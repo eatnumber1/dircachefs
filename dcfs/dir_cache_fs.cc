@@ -1386,8 +1386,10 @@ namespace {
 // number. The rest is an empty directory's, whatever is in it (russ,
 // 2026-12-18: "Empty dir, refuse changes"): two links, and its times the epoch,
 // so that nobody takes them for the backing's.
-struct stat AsAnEmptyDirectory(const struct stat &st) {
-  struct stat empty = {};
+// `Stat` is struct stat or a row's StatFields.
+template <typename Stat>
+Stat AsAnEmptyDirectory(const Stat &st) {
+  Stat empty = {};
   empty.st_ino = st.st_ino;
   empty.st_mode = st.st_mode;
   empty.st_uid = st.st_uid;
@@ -1801,14 +1803,15 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryAtName(InodeId id) {
   return EntryOfKnownDirectory(id, entry.status());
 }
 
-absl::StatusOr<EntryReply> DirCacheFS::LastKnownEntry(
-    InodeId id, const CachedAttr &row) const {
-  ASSIGN_OR_RETURN(EntryReply entry,
-                   EntryForThisReply(id, ReplyAttr{.attr = row}));
+absl::StatusOr<EntryReply> DirCacheFS::LastKnownEntry(InodeId id,
+                                                      CachedAttr row) const {
   if (ctx_.mountpoints.Covers(id)) {
-    entry.attr = AsAnEmptyDirectory(entry.attr);
+    row.st = AsAnEmptyDirectory(row.st);
+    row.times = {.atime = absl::UnixEpoch(),
+                 .mtime = absl::UnixEpoch(),
+                 .ctime = absl::UnixEpoch()};
   }
-  return entry;
+  return EntryForThisReply(id, ReplyAttr{.attr = row});
 }
 
 absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(

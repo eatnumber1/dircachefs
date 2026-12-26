@@ -133,6 +133,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/string_view.h"
 #include "absl/synchronization/notification.h"
 #include "absl/time/simulated_clock.h"
 #include "absl/time/time.h"
@@ -168,6 +169,7 @@
 #include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/sync_point.h"
@@ -1784,6 +1786,59 @@ class DuringSyncOf : public ProtocolEvents {
   absl::AnyInvocable<void()> hook_;
 };
 
+// While alive, the `at`-th run (from 1) of a statement that reads or changes
+// rows fails at its first step, as one that cannot read its file does. (One
+// that ends a transaction fails by ending it otherwise: FailedRestoreTest.) If
+// `only` is given, of those statements alone.
+class FailsAStatement {
+ public:
+  FailsAStatement(sqlite3::Connection &db, int64_t at,
+                  std::vector<std::string_view> only = {})
+      : db_(db), left_(at), only_(std::move(only)) {
+    sqlite3_progress_handler(
+        db_.Get(), 1,
+        [](void *absl_nonnull self) {
+          return static_cast<FailsAStatement *>(self)->FailsNow() ? 1 : 0;
+        },
+        this);
+  }
+  ~FailsAStatement() {
+    sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
+  }
+  FailsAStatement(const FailsAStatement &) = delete;
+  FailsAStatement &operator=(const FailsAStatement &) = delete;
+  FailsAStatement(FailsAStatement &&) = delete;
+  FailsAStatement &operator=(FailsAStatement &&) = delete;
+
+  bool failed() const { return left_ <= 0; }
+
+ private:
+  bool FailsNow() {
+    bool begins = false;
+    for (sqlite3_stmt *stmt = sqlite3_next_stmt(db_.Get(), nullptr);
+         stmt != nullptr; stmt = sqlite3_next_stmt(db_.Get(), stmt)) {
+      if (sqlite3_stmt_busy(stmt) == 0) continue;
+      std::string_view sql = absl::NullSafeStringView(sqlite3_sql(stmt));
+      if (absl::c_any_of(
+              std::to_array<std::string_view>(
+                  {"BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE"}),
+              [&](std::string_view word) { return sql.starts_with(word); })) {
+        return false;
+      }
+      if (!only_.empty() && !absl::c_linear_search(only_, sql)) continue;
+      int run = sqlite3_stmt_status(stmt, SQLITE_STMTSTATUS_RUN, 0);
+      begins = seen_.emplace(stmt, run).second || begins;
+    }
+    return begins && --left_ == 0;
+  }
+
+  sqlite3::Connection &db_;
+  int64_t left_;
+  std::vector<std::string_view> only_;
+  // The runs so far, by the statement and how many it had.
+  absl::flat_hash_set<std::pair<sqlite3_stmt *absl_nonnull, int>> seen_;
+};
+
 class DirCacheFSTest : public ::testing::Test {
  protected:
   // A session of the harness: SessionLoop over a stand-in for /dev/fuse,
@@ -2811,11 +2866,39 @@ class DirCacheFSTest : public ::testing::Test {
     return IsOkAndHolds(Optional(Field(&HeldRowSeen::copied, copied)));
   }
 
+  // Runs `run`, with `before` ahead of it and `after` behind, once for each run
+  // of a statement in it, which fails (FailsAStatement), and once more with no
+  // failure. (The invariant checker reads the cache too: a check of its that
+  // fails so says nothing.)
+  void FailEachStatement(
+      absl::FunctionRef<void()> run, absl::FunctionRef<void()> before = [] {},
+      absl::FunctionRef<void()> after = [] {}) {
+    bool failed = true;
+    int64_t at = 0;
+    while (failed) {
+      SCOPED_TRACE(absl::StrCat("failed at ", ++at));
+      before();
+      checker_->RecordViolations(true);
+      {
+        FailsAStatement failure(db_, at);
+        run();
+        failed = failure.failed();
+      }
+      EXPECT_THAT(checker_->violations(),
+                  testing::Each(HasSubstr("a check could not run")));
+      checker_->RecordViolations(false);
+      after();
+      if (HasFailure()) return;
+    }
+    EXPECT_GT(at, 1) << "nothing was asked of the cache";
+  }
+
   // One reply of a READDIRPLUS (plus = true) or READDIR of `dir` from `offset`:
   // its names, in order, and the offset to go on from; an error reply as its
   // errno.
   struct ListingPart {
     std::vector<std::string> names;
+    std::vector<uint64_t> inos = {};  // Each name's inode number.
     off_t next = 0;
   };
   static constexpr uint32_t kRoomyListingBuffer = 64 * 1024;
@@ -2844,6 +2927,7 @@ class DirCacheFSTest : public ::testing::Test {
       ReadBytes(p, d, dirent_at);
       part.names.emplace_back(
           p.substr(dirent_at + FUSE_NAME_OFFSET, d.namelen));
+      part.inos.push_back(d.ino);
       part.next = static_cast<off_t>(d.off);
       pos += plus ? FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS + d.namelen)
                   : FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET + d.namelen);
@@ -28122,6 +28206,7 @@ class NamesBelowTest : public DirCacheFSTest {
   static constexpr mode_t kOldMode = 0644;
   static constexpr mode_t kNewMode = 0604;
   static constexpr int64_t kNoMark = -1;
+  static constexpr InodeId kNoSuchRow = 99999;
   using Names = absl::btree_set<std::string>;
   enum class Stop { kOrderly, kCrash };
 
@@ -28183,8 +28268,11 @@ class NamesBelowTest : public DirCacheFSTest {
     std::vector<std::string> list(names.begin(), names.end());
     ASSIGN_OR_RETURN(MountpointsOnBacking found,
                      CheckMountpointsOnBacking(ctx_.filesystem, source, list));
-    return Startup(ctx_, std::move(source), boot_id, mount_id_,
-                   /*dead_connection_lives=*/false, found);
+    FailsAStatement failure(db_, start_fails_at_, start_fails_in_);
+    absl::Status started = Startup(ctx_, std::move(source), boot_id, mount_id_,
+                                   /*dead_connection_lives=*/false, found);
+    start_failed_ = failure.failed();
+    return started;
   }
 
   void ChangeMode(std::string_view path, mode_t mode) {
@@ -28254,6 +28342,11 @@ class NamesBelowTest : public DirCacheFSTest {
     return known.ok() && *known;
   }
 
+  // Where the next starts fail (FailsAStatement; 0: nowhere), and whether the
+  // last one got there.
+  int64_t start_fails_at_ = 0;
+  std::vector<std::string_view> start_fails_in_;
+  bool start_failed_ = false;
   InodeId mp_ = 0, sub_ = 0, mp2_ = 0, d_ = 0, e_ = 0;
   InodeId x_ = 0, only_ = 0, old_ = 0, z_ = 0, f_ = 0;
 };
@@ -29013,6 +29106,339 @@ TEST_F(NamesBelowTest, AMarkThatNothingProvesDrivesNoSyncPoint) {
   EXPECT_EQ(Needs(sub_), static_cast<int64_t>(DirtyNeeds::kFailed));
 }
 
+// Whatever read of the cache fails, a request below a name replies an error or
+// what the backing has.
+TEST_F(NamesBelowTest, ARequestBelowWhoseCacheFailsIsAnErrorOrTheTruth) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  FailEachStatement([&] {
+    auto [reply, attr] = Getattr(only_);
+    if (reply.error == 0) EXPECT_EQ(attr.mode & ALLPERMS, kOldMode);
+  });
+  FailEachStatement([&] {
+    auto [reply, entry] = Lookup(sub_, "old");
+    if (reply.error == 0) {
+      EXPECT_EQ(static_cast<InodeId>(entry.nodeid), old_);
+    }
+  });
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    FailEachStatement([&] {
+      absl::StatusOr<std::vector<std::string>> names = List(sub_, plus);
+      if (names.ok()) {
+        EXPECT_THAT(*names, UnorderedElementsAre(".", "..", "old"));
+      }
+    });
+    FailEachStatement([&] {
+      absl::StatusOr<std::vector<std::string>> names = List(mp_, plus);
+      if (names.ok()) EXPECT_THAT(*names, UnorderedElementsAre(".", ".."));
+    });
+    FailEachStatement([&] {
+      absl::StatusOr<std::vector<std::string>> names = List(kRootInode, plus);
+      if (names.ok()) EXPECT_THAT(*names, Contains("mp"));
+    });
+  }
+}
+
+// The kernel's own walk to a child that it holds, the same: the child's name,
+// or none.
+TEST_F(NamesBelowTest, AWalkWhoseCacheFailsFindsTheChildOrNone) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_EQ(Find(sub_, "."), sub_);
+  ASSERT_OK_AND_ASSIGN(uint64_t walk, OpenAs(mp_, 0));
+  for (bool plus : {false, true}) {
+    FailEachStatement([&] {
+      absl::StatusOr<ListingPart> part =
+          ListPart(mp_, plus, 0, kRoomyListingBuffer, walk);
+      if (part.ok()) {
+        EXPECT_THAT(part->names,
+                    testing::AnyOf(UnorderedElementsAre(".", ".."),
+                                   UnorderedElementsAre(".", "..", "sub")));
+      }
+    });
+  }
+  EXPECT_EQ(CloseDirectory(mp_, walk).error, 0);
+  FailEachStatement([&] {
+    auto [reply, entry] = Lookup(mp_, "sub");
+    if (reply.error == 0) {
+      EXPECT_EQ(static_cast<InodeId>(entry.nodeid), sub_);
+    }
+  });
+}
+
+// A change below a name whose record fails: what is read afterwards is the
+// backing's.
+TEST_F(NamesBelowTest, AChangeBelowWhoseCacheFailsIsReadFromTheBacking) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  constexpr uint32_t kRoom = 1024;
+  constexpr std::string_view kXattr = "user.a";
+  // The value on the backing, "" for none.
+  auto on_backing = [&] {
+    std::string had(kRoom, '\0');
+    absl::StatusOr<size_t> got =
+        BackingGetxattr(Path("mp/only"), kXattr, had.data(), had.size());
+    had.resize(got.ok() ? *got : 0);
+    return had;
+  };
+  auto expect_the_backings = [&] {
+    std::string had = on_backing();
+    Reply reply = Getxattr(only_, kXattr, kRoom);
+    EXPECT_EQ(reply.error, had.empty() ? -ENODATA : 0);
+    if (reply.error == 0) EXPECT_EQ(reply.payload, had);
+  };
+  // (Another value each time: one longer.)
+  FailEachStatement(
+      [&] { Setxattr(only_, kXattr, absl::StrCat(on_backing(), "v")); }, [] {},
+      expect_the_backings);
+  FailEachStatement([&] {
+    Reply reply = Listxattr(only_, kRoom);
+    if (reply.error == 0) EXPECT_THAT(reply.payload, HasSubstr(kXattr));
+  });
+  FailEachStatement([&] { Removexattr(only_, kXattr); },
+                    [&] { EXPECT_EQ(Setxattr(only_, kXattr, "v").error, 0); },
+                    expect_the_backings);
+  FailEachStatement(
+      [&] { Link(z_, sub_, "z too"); }, [] {},
+      [&] {
+        bool there = BackingFstatat(DirFd::Cwd(), Path("mp/sub/z too")).ok();
+        EXPECT_EQ(Find(sub_, "z too"), there ? z_ : 0);
+        if (there) Remove("mp/sub/z too");
+      });
+}
+
+TEST_F(NamesBelowTest, ASubvolumesNameWhoseCacheFailsIsAnErrorOrItsDirectory) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("snaps"), 0755), IsOk());
+  FakeSubvolume("snaps");
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"snaps"}));
+  FailEachStatement([&] {
+    auto [reply, entry] = Lookup(kRootInode, "snaps");
+    if (reply.error == 0) EXPECT_EQ(entry.attr.mode & S_IFMT, S_IFDIR);
+  });
+}
+
+// The kernel finds the name of a directory opened by handle by the inode number
+// in its parent's listing, so a subvolume's there is the one its look-up shows.
+TEST_F(NamesBelowTest, AListingBelowGivesASubvolumeTheNumberOfItsLookup) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp/sub/snaps"), 0755), IsOk());
+  FakeSubvolume("mp/sub/snaps");
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  ctx_.filesystem.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(sub_, false, 0));
+  auto [reply, entry] = Lookup(sub_, "snaps");
+  ASSERT_EQ(reply.error, 0);
+  ASSERT_NE(entry.attr.ino, InoOf(Path("mp/sub/snaps")));
+  auto at = absl::c_find(part.names, "snaps");
+  ASSERT_NE(at, part.names.end());
+  EXPECT_EQ(part.inos[static_cast<size_t>(at - part.names.begin())],
+            entry.attr.ino);
+}
+
+// The first record of what may have been below a name: whatever fails, it is
+// not taken as known without its mark.
+TEST_F(NamesBelowTest, AFirstRecordThatFailsIsMadeAgainWithItsMark) {
+  for (const Names &names : {Names{}, Names{"mp2"}}) {
+    SCOPED_TRACE(absl::StrJoin(names, ","));
+    ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+    ASSERT_NO_FATAL_FAILURE(StartAgain(names));
+    auto forget = [&] {
+      ASSERT_OK_AND_ASSIGN(InodeId g, Id("g", e_));
+      ASSERT_THAT(DeleteInode(ctx_, g), IsOk());
+      ASSERT_THAT(ForgetSides(ctx_, {{d_, e_, f_}}), IsOk());
+      std::string name = "d";
+      ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {&name, 1}), IsOk());
+      ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
+      ctx_.mountpoints.outside.clear();
+    };
+    auto expect_marked = [&] {
+      InodeId g = Find(e_, "g");
+      EXPECT_NE(g, 0);
+      EXPECT_EQ(ModeOf(f_), kOldMode);
+      EXPECT_EQ(Find(d_, "f"), f_);
+      for (InodeId id : {d_, e_, f_, g}) {
+        EXPECT_TRUE(!Known(id) || Needs(id) != kNoMark) << id;
+      }
+      EXPECT_TRUE(Known(e_));
+    };
+    for (bool plus : {false, true}) {
+      FailEachStatement(
+          [&] {
+            absl::StatusOr<std::vector<std::string>> listed = List(e_, plus);
+            if (listed.ok()) {
+              EXPECT_THAT(*listed, UnorderedElementsAre(".", "..", "g"));
+            }
+          },
+          forget, expect_marked);
+    }
+    FailEachStatement(
+        [&] {
+          auto [reply, entry] = Lookup(d_, "f");
+          if (reply.error == 0) {
+            EXPECT_EQ(static_cast<InodeId>(entry.nodeid), f_);
+          }
+        },
+        forget, expect_marked);
+  }
+}
+
+// A start whose cache fails has forgotten what may be below, or it fails and
+// the next one does.
+TEST_F(NamesBelowTest, AStartWhoseCacheFailsLeavesNothingOldBelow) {
+  struct Case {
+    std::string what;
+    Names names;
+    absl::AnyInvocable<void()> before;
+  };
+  // (`sub_` has no name left, and `e_` one that is not in the root.)
+  std::string ids = absl::StrJoin({mp_, sub_, e_, kNoSuchRow}, ",");
+  Case cases[] = {
+      {.what = "v0.3.0's names",
+       .names = {},
+       .before = [&] { ASSERT_THAT(SetClosedMountpoints(db_, ids), IsOk()); }},
+      {.what = "v0.3.0 without one",
+       .names = {},
+       .before = [&] { ASSERT_THAT(SetClosedMountpoints(db_, ""), IsOk()); }},
+      {.what = "the same name again", .names = {"mp"}, .before = [] {}},
+      {.what = "a name without a row",
+       .names = {"mp"},
+       .before =
+           [&] {
+             absl::StatusOr<InodeId> mp = Id("mp");
+             if (mp.ok() && *mp != 0) {
+               ASSERT_THAT(DeleteInode(ctx_, *mp), IsOk());
+             }
+           }},
+  };
+  // What only the start of a run with names asks; backing_fault_test fails each
+  // of a start's others.
+  start_fails_in_ = {kSqlLookup, kSqlPresentDentryByInode, kSqlHasRowBelowRoot,
+                     kSqlHasDoubtedRow, kSqlInsertNewRow};
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  mode_t mode = kOldMode;
+  mode_t other = kNewMode;
+  for (Case &c : cases) {
+    SCOPED_TRACE(c.what);
+    int64_t at = 0;
+    do {
+      SCOPED_TRACE(++at);
+      ASSERT_NO_FATAL_FAILURE(c.before());
+      std::swap(mode, other);
+      ASSERT_NO_FATAL_FAILURE(ChangeMode("mp/only", mode));
+      start_fails_at_ = at;
+      absl::Status started = TryStartAgain(c.names, Stop::kCrash, "boot");
+      bool reached = start_failed_;
+      start_fails_at_ = 0;
+      if (!started.ok()) {
+        ASSERT_THAT(TryStartAgain(c.names, Stop::kCrash, "boot"), IsOk())
+            << "after " << started;
+      }
+      ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+      EXPECT_EQ(ModeOf(only_), mode);
+      EXPECT_EQ(ModeOf(z_), kOldMode);
+      if (!reached || HasFailure()) break;
+    } while (true);
+    EXPECT_GT(at, 1);
+  }
+}
+
+// The backing's own errors of a listing below come through.
+TEST_F(NamesBelowTest, AListingBelowThatTheBackingRefusesIsItsError) {
+  constexpr uint32_t kTooSmall = 8;  // For any name: EINVAL (getdents(2)).
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  ASSERT_OK_AND_ASSIGN(uint64_t walk, OpenAs(mp_, 0));
+  for (auto [dir, fh] : {std::pair(sub_, uint64_t{0}), std::pair(mp_, walk)}) {
+    for (bool plus : {false, true}) {
+      EXPECT_EQ(StatusToErrno(ListPart(dir, plus, 0, kTooSmall, fh).status()),
+                EINVAL);
+      OpenByHandleFailures() = {EIO};
+      EXPECT_EQ(StatusToErrno(
+                    ListPart(dir, plus, 0, kRoomyListingBuffer, fh).status()),
+                EIO);
+    }
+  }
+}
+
+// Interrupted, a listing below ends before the name it would look up next, and
+// goes on from there; one with no name yet is an error.
+TEST_F(NamesBelowTest, AnInterruptedListingBelowGivesEachNameOnce) {
+  for (std::string_view name : {"a", "b"}) {
+    WriteFile(Path(absl::StrCat("mp/sub/", name)));
+  }
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  FakeInterrupts interrupts;
+  ctx_.interrupts = &interrupts;
+  absl::Cleanup restore = [this] { ctx_.interrupts = &NoInterrupts(); };
+  size_t shortest = kRoomyListingBuffer;
+  for (interrupts.at = 1;; ++interrupts.at) {
+    interrupts.checkpoints = 0;
+    absl::StatusOr<ListingPart> part = ListPart(sub_, true, 0);
+    bool interrupted = interrupts.checkpoints >= interrupts.at;
+    if (!part.ok()) {
+      EXPECT_EQ(StatusToErrno(part.status()), EINTR);
+      continue;
+    }
+    shortest = std::min(shortest, part->names.size());
+    int at = std::exchange(interrupts.at, 0);
+    ASSERT_OK_AND_ASSIGN(ListingPart rest, ListPart(sub_, true, part->next));
+    interrupts.at = at;
+    absl::c_copy(rest.names, std::back_inserter(part->names));
+    EXPECT_THAT(part->names, UnorderedElementsAre(".", "..", "old", "a", "b"));
+    if (!interrupted) break;
+  }
+  EXPECT_LT(shortest, 5U);
+}
+
+// A walk's reply that is full goes on at the next name; a name that leads to
+// another object by the time it is looked up is not the child's.
+TEST_F(NamesBelowTest, AWalkGoesOnAndTakesNoOtherObject) {
+  constexpr uint32_t kTwoNames = 400;
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  EXPECT_EQ(Find(sub_, "."), sub_);
+  EXPECT_EQ(Find(only_, "."), only_);
+  ASSERT_OK_AND_ASSIGN(uint64_t walk, OpenAs(mp_, 0));
+  std::vector<std::string> listed;
+  int parts = 0;
+  for (off_t at = 0;; ++parts) {
+    ASSERT_OK_AND_ASSIGN(ListingPart part,
+                         ListPart(mp_, true, at, kTwoNames, walk));
+    if (part.names.empty()) break;
+    absl::c_copy(part.names, std::back_inserter(listed));
+    at = part.next;
+  }
+  EXPECT_THAT(listed, UnorderedElementsAre(".", "..", "sub", "only"));
+  EXPECT_GT(parts, 1);
+  WriteFile(Path("mp/other"));
+  AtBackingCall swap("ProbeChild", [&](int n) {
+    if (n != 1) return;
+    ASSERT_NO_FATAL_FAILURE(Move("mp/other", "mp/only"));
+    ASSERT_NO_FATAL_FAILURE(Move("mp/sub", "mp/away"));
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp/sub"), 0755), IsOk());
+  });
+  observers_->Add(&swap);
+  ASSERT_OK_AND_ASSIGN(ListingPart part,
+                       ListPart(mp_, true, 0, kRoomyListingBuffer, walk));
+  observers_->Remove(&swap);
+  EXPECT_THAT(part.names, UnorderedElementsAre(".", ".."));
+  EXPECT_EQ(CloseDirectory(mp_, walk).error, 0);
+}
+
+// While a change of a directory is under way nothing is recorded of it, so on
+// which side it is stays unknown, and is an error.
+TEST_F(NamesBelowTest, ADirectoryThatIsBeingChangedHasNoSideYet) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  ASSERT_THAT(ForgetSides(ctx_, {{e_}}), IsOk());
+  InodeId changed[] = {e_};
+  {
+    ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginMutation(ctx_, changed, [] {
+                           return absl::OkStatus();
+                         }));
+    EXPECT_THAT(LookAtSide(ctx_, e_),
+                StatusIs(absl::StatusCode::kFailedPrecondition));
+    mutation.End();
+  }
+  // The next request finds it.
+  EXPECT_NE(Find(e_, "g"), 0);
+  EXPECT_TRUE(Known(e_));
+}
+
 // "mp", a name of dcfs.mountpoints, and "out" each hold "a/b", with
 // directories "dir" and "dir2" and files "f" and "g" in it. An NFS client's
 // handles lead below "mp".
@@ -29342,6 +29768,102 @@ TEST_F(RenameAcrossTest, AnotherNamesErrorFailsNoRename) {
   observers_->Remove(&calls);
   EXPECT_THAT(Cached(kRootInode, "unread").first, LookupResult::Kind::kUnknown);
   EXPECT_THAT(calls.calls, Not(Contains("ProbeChild")));
+}
+
+// A rename of a directory whose side the request could not find asks once more,
+// as it has to know.
+TEST_F(RenameAcrossTest, ADirectoryWhoseSideIsUnknownIsAskedForAgain) {
+  auto forget = [&] {
+    ASSERT_THAT(ForgetSides(ctx_, {{outside_.deep}}), IsOk());
+    ctx_.mountpoints.outside.clear();
+    std::string name = "b";
+    ASSERT_THAT(MarkUnknown(ctx_, outside_.top, {&name, 1}), IsOk());
+  };
+  auto rename = [&] {
+    return Rename2(outside_.deep, "dir", outside_.top, "dir", 0).error;
+  };
+  ASSERT_NO_FATAL_FAILURE(forget());
+  OpenByHandleFailures() = {EIO, EIO};
+  EXPECT_EQ(rename(), -EIO);
+  EXPECT_THAT(InoAt(outside_, "dir"), IsOk());
+  ASSERT_NO_FATAL_FAILURE(forget());
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(rename(), 0);
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path("out/a/dir")), IsOk());
+}
+
+// Whatever fails in the cache, a rename is refused or made, and what the names
+// lead to afterwards is what the backing has.
+TEST_F(RenameAcrossTest, ARenameWhoseCacheFailsIsReadFromTheBacking) {
+  auto make = [&](const Side &side, std::string_view name) {
+    Created made = Create(side.deep, name, O_WRONLY);
+    ASSERT_THAT(made.reply.error, testing::AnyOf(0, -EEXIST));
+    if (made.reply.error == 0) {
+      EXPECT_EQ(Release(made.id, made.fh).error, 0);
+      Forget(made.id, 1);
+    }
+  };
+  auto expect_the_backings = [&](const Side &side, std::string_view name) {
+    absl::StatusOr<ino_t> ino = InoAt(side, name);
+    auto [reply, entry] = Lookup(side.deep, name);
+    ASSERT_EQ(reply.error, 0);
+    EXPECT_EQ(entry.nodeid != 0, ino.ok());
+    if (ino.ok()) EXPECT_EQ(entry.attr.ino, *ino);
+  };
+  struct Case {
+    const Side &from;
+    std::string_view name;
+    const Side &to;
+    std::string_view newname;
+    unsigned int flags = 0;
+  };
+  for (const Case &c :
+       {Case{.from = below_, .name = "f", .to = outside_, .newname = "g"},
+        Case{.from = outside_, .name = "f", .to = below_, .newname = "g"},
+        Case{.from = outside_, .name = "f", .to = outside_, .newname = "g"},
+        Case{.from = outside_,
+             .name = "f",
+             .to = below_,
+             .newname = "g",
+             .flags = RENAME_EXCHANGE},
+        Case{.from = below_,
+             .name = "dir",
+             .to = outside_,
+             .newname = "dir",
+             .flags = RENAME_EXCHANGE}}) {
+    SCOPED_TRACE(absl::StrCat(c.from.path, "/", c.name, " to ", c.to.path, "/",
+                              c.newname, ", flags ", c.flags));
+    bool files = c.name == "f";
+    FailEachStatement(
+        [&] { Rename2(c.from.deep, c.name, c.to.deep, c.newname, c.flags); },
+        [&] {
+          if (!files) return;
+          ASSERT_NO_FATAL_FAILURE(make(c.from, c.name));
+          ASSERT_NO_FATAL_FAILURE(make(c.to, c.newname));
+        },
+        [&] {
+          expect_the_backings(c.from, c.name);
+          expect_the_backings(c.to, c.newname);
+        });
+  }
+}
+
+// A native program made the file below another link of the one outside just
+// before the rename, which then does nothing: the name outside keeps its file.
+TEST_F(RenameAcrossTest, ARenameThatDidNothingKeepsTheFileOutside) {
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", outside_.deep));
+  AtBackingCall link("renameat2", [&](int n) {
+    if (n != 1) return;
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("mp/a/b/f"), 0), IsOk());
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("out/a/b/f"), DirFd::Cwd(),
+                              Path("mp/a/b/f"), 0),
+                IsOk());
+  });
+  observers_->Add(&link);
+  EXPECT_EQ(Rename(below_.deep, "f", outside_.deep, "f").error, 0);
+  observers_->Remove(&link);
+  EXPECT_EQ(Find(outside_.deep, "f"), f);
+  EXPECT_EQ(Getattr(f).second.nlink, 2U);
 }
 
 // The kernel sends ACCESS only when default_permissions is not in effect
