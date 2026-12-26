@@ -292,6 +292,7 @@ with the `docs/style.md` section it enforces, and each has a `_bad.cc` and a
 
 | Matcher | Rule | State |
 |---|---|---|
+| `banned_libc` | no `atoi`, `strto*`, `sscanf`, `strcpy`, `strcat`, `strtok` (style 1.2) | enforced; no allowlist entries |
 | `banned_std` | no `std::function`, `std::unordered_*`, `std::chrono` (style 1.2) | enforced; no allowlist entries now |
 | `iterator_pair_algorithm` | `absl::c_sort(v)`, not `std::sort(v.begin(), v.end())` (1.2) | enforced; no allowlist entries now |
 | `dcfs_qualified_inside_dcfs` | no `dcfs::` qualifier inside `namespace dcfs` (1.3); replaced a regex that guessed the namespace | enforced; zero sites |

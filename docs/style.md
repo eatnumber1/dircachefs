@@ -331,6 +331,8 @@ use it as design guidance rather than firm rules."
 - No `std::function`, `std::unordered_*`, `std::map`/`set`, `std::bind`,
   `std::to_string`, `std::sto*` or `std::chrono`; the finding names each
   Abseil replacement. [details](/docs/rules/style/banned-std-names.md)
+- No `atoi`, `strto*`, `sscanf`, `strcpy`, `strcat` or `strtok`, nor their kin;
+  the finding names each Abseil replacement. [details](/docs/rules/style/banned-libc-strings.md)
 - **Times are `absl::Time` and durations `absl::Duration` throughout** (russ,
   2026-10-17). A time arriving in a C struct (`statx`, `timespec`) is
   converted where it is pulled out of the struct. Provisional until 25.38

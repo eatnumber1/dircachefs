@@ -6,13 +6,11 @@
 #  - `.value_or(X)` of a std::optional where X is a literal or an empty value
 #    (0, -1, false, "", {}, T{}): the absent value then reads as one that
 #    was there. (A StatusOr's value_or is failure_dropped's.) A default that is
-#    computed or named is a decision and is not reported;
-#  - atoi, atol, atoll and atof, which read a text that is no number as 0, and
-#    strtol and its like with a null end pointer, which nobody can ask whether
-#    there was a number.
+#    computed or named is a decision and is not reported.
+# atoi and strtol, which read a text that is no number as 0, are banned
+# everywhere by banned_libc.query.
 # What it does not see: a map's operator[], which makes a 0 for a missing key,
-# int() as the default,
-# and a strtol whose end pointer nobody reads. No C
+# and int() as the default. No C
 # file is read by clang-tidy here, so not tools/base/testutil.c (F4076). The shell of the guests is
 # tools/repo_shape.py's (shell_absent_defaults).
 let inTests isExpansionInFileMatching("_test[.]cc$|(^|/)testonly/|(^|/)test/qemu/|absent_value_default_bad[.]cc$")
@@ -21,5 +19,3 @@ let emptyValue anyOf(cxxConstructExpr(argumentCountIs(0)), implicitValueInitExpr
 let literalValue anyOf(integerLiteral(), floatLiteral(), characterLiteral(), cxxBoolLiteral(), stringLiteral(), unaryOperator(hasUnaryOperand(ignoringParenImpCasts(anyOf(integerLiteral(), floatLiteral())))))
 let fixedDefault anyOf(literalValue, emptyValue)
 match cxxMemberCallExpr(callee(cxxMethodDecl(hasName("value_or"), ofClass(hasName("::std::optional")))), hasArgument(0, anyOf(fixedDefault, ignoringParenImpCasts(fixedDefault), ignoringImplicit(fixedDefault), cxxFunctionalCastExpr(hasSourceExpression(ignoringImplicit(fixedDefault))), materializeTemporaryExpr(has(cxxFunctionalCastExpr(hasSourceExpression(ignoringImplicit(fixedDefault))))))), inTests, ours).bind("absent_value_default")
-match callExpr(callee(functionDecl(hasAnyName("::atoi", "::atol", "::atoll", "::atof"))), inTests, ours).bind("absent_value_default")
-match callExpr(callee(functionDecl(hasAnyName("::strtol", "::strtoll", "::strtoul", "::strtoull", "::strtod"))), hasArgument(1, ignoringParenImpCasts(anyOf(cxxNullPtrLiteralExpr(), gnuNullExpr(), integerLiteral(), cStyleCastExpr(hasSourceExpression(integerLiteral()))))), inTests, ours).bind("absent_value_default")

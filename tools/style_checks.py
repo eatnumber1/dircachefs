@@ -114,6 +114,7 @@ MATCHER_RULES = (
     "absent_value_default",
     "adl_hook_not_hidden",
     "backing_access",
+    "banned_libc",
     "banned_std",
     "capturing_mutating_lambda",
     "char_pointer_string",
@@ -814,6 +815,12 @@ MATCHER_FIXES = {
         "call the Backing* function; a BackingFd is unwrapped only through "
         "BackingAccess, in its holders (dcfs/backing_fd.h)",
         "docs/rules/style/ownership.md"),
+    "banned_libc": (
+        "parse with absl::SimpleAtoi, SimpleAtod or SimpleHexAtoi for ato*, "
+        "strto* and sscanf, and ask the answer; join with absl::StrCat or "
+        "StrAppend for strcpy and strcat; split with absl::StrSplit for "
+        "strtok",
+        "docs/rules/style/banned-libc-strings.md"),
     "banned_std": (
         "use absl::AnyInvocable or absl::FunctionRef for std::function; "
         "for std::unordered_*, std::map and std::set (multi forms too) "
