@@ -594,6 +594,17 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<EntryReply> EntryFor(
       InodeId id,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
+  // A READDIRPLUS's entry for `id`: EntryFor's or, if the attributes cannot be
+  // read, the row's inode number and type, as READDIR gives them, with nodeid
+  // 0, for which the kernel links nothing (fs/fuse/readdir.c:
+  // fuse_direntplus_link, Linux v7.3). The backing's getdents64 reads no inode
+  // of what it names, so no error of reading one is a listing's, ENOMEM
+  // included: it lists such a name too. An interrupt (EINTR) is not about the
+  // name, and still the caller's to answer.
+  // Pinned: KernelFactsFuseRequestsTest.AnEntryWithNoNodeIdIsAskedForWhenUsed
+  // Pinned: BlockedCallTest.AListingWaitsForNoInodeOnExt4
+  absl::StatusOr<EntryReply> EntryToList(
+      InodeId id, std::optional<InterruptionPoint> interruption_point);
   // The ACL that the server decides by about `id` (ReadAclFd), from the cache,
   // or read and recorded.
   absl::StatusOr<std::string> AclOf(InodeId id);
@@ -744,6 +755,11 @@ class DirCacheFS : private Bookkeeping {
   // error-worse-than-miss.md).
   void LogUncachedReply(std::string_view op, const absl::Status &status);
 
+  // Warns that a reply has what dcfs had of `id`, since its attributes could
+  // not be read again (`unread`), under a limit of its own (MayWarnUnread).
+  // Nothing of ESTALE: the backing did answer.
+  void LogUnread(InodeId id, const absl::Status &unread);
+
   // AttrTimeoutFor, but none for a reply of times as the backing reported
   // them, uncached (ReplyAttr::raw_times).
   absl::Duration ReplyTimeoutFor(InodeId id, const ReplyAttr &reply) const;
@@ -807,9 +823,15 @@ class DirCacheFS : private Bookkeeping {
   absl::Status AppendDirEntries(InodeId dir, off_t off,
                                 const std::vector<Listed> &listed,
                                 std::vector<FuseDirEntry> &entries);
+  // READDIRPLUS's end early, OK, before a name whose object it finds gone: the
+  // name is unknown then, and the next listing from there resolves it.
   absl::Status AppendDirEntriesPlus(InodeId dir, off_t off,
                                     const std::vector<Listed> &listed,
                                     std::vector<FuseDirEntryPlus> &entries);
+  // A READDIRPLUS's entries from offset `off`, `size` bytes at most, into the
+  // empty `entries`: none only at the end of the listing.
+  absl::Status ListPlus(InodeId dir, size_t size, off_t off,
+                        std::vector<FuseDirEntryPlus> &entries);
 
   // `current` (id's row, or a removed object's statx) if valid, else
   // refreshed (RefreshAttrsOf) and answered from the fresh statx itself,

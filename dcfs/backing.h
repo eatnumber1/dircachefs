@@ -299,6 +299,10 @@ bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last);
 // by the one limit for the whole daemon (kUncachedWarningInterval, by
 // Context::now); true counts it as logged.
 bool MayWarnUncached(Context &ctx);
+// The same, by a limit of its own, of a warning that a request was answered
+// though the backing could not be read: it holds back no line of a cache that
+// fails.
+bool MayWarnUnread(Context &ctx);
 
 // Logs `status`, if a failure, as a warning about `id` under that limit; `what`
 // is what failed and what follows from it.

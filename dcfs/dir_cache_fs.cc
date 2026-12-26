@@ -863,6 +863,14 @@ void DirCacheFS::LogUncachedReply(std::string_view op,
   LogPhase3Failure(op, status);
 }
 
+void DirCacheFS::LogUnread(InodeId id, const absl::Status &unread) {
+  if (CarriedErrno(unread) == ESTALE || !MayWarnUnread(ctx_)) return;
+  LOG(WARNING) << "inode " << id
+               << ": its attributes could not be read again; answered with "
+                  "what dcfs had: "
+               << unread;
+}
+
 absl::StatusOr<ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
   auto it = removed_.Find(id);
   if (it == removed_.end()) {
@@ -1185,7 +1193,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
   // An error would have the kernel detach what is mounted on the one it holds
   // (EntryOfKnownDirectory).
   if (!made.ok() && held != placeholders_.end() && AnswersThoughUnread(made)) {
-    LogUncachedReply("Lookup", made);
+    LogUnread(stub.parent, made);
     return held->second;
   }
   RETURN_IF_ERROR(made);
@@ -1686,7 +1694,7 @@ absl::StatusOr<EntryReply> DirCacheFS::EntryOfKnownDirectory(
   // an object only with its row, which this then does not find.)
   ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
   if (!S_ISDIR(row.st.st_mode) || !row.times.has_value()) return unread;
-  LogUncachedReply("Lookup", unread);
+  LogUnread(id, unread);
   return EntryForThisReply(id, ReplyAttr{.attr = row});
 }
 
@@ -4690,13 +4698,26 @@ absl::Status DirCacheFS::AppendDirEntries(InodeId dir, off_t off,
   return absl::OkStatus();
 }
 
+absl::StatusOr<EntryReply> DirCacheFS::EntryToList(
+    InodeId id, std::optional<InterruptionPoint> interruption_point) {
+  absl::StatusOr<EntryReply> entry = EntryFor(id, interruption_point);
+  if (entry.ok() || CarriedErrno(entry.status()) == EINTR) return entry;
+  ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(id));
+  LogUnread(id, entry.status());
+  EntryReply name_alone{};
+  name_alone.attr.st_ino = row.backing_ino;
+  name_alone.attr.st_mode = row.st.st_mode;
+  return name_alone;
+}
+
 absl::Status DirCacheFS::AppendDirEntriesPlus(
     InodeId dir, off_t off, const std::vector<Listed> &listed,
     std::vector<FuseDirEntryPlus> &entries) {
   constexpr InterruptionPoint kRefresh("refreshing a listing's entry");
   if (off < 1) {
-    ASSIGN_OR_RETURN(EntryReply entry,
-                     EntryFor(dir, OnceListingHasEntries(entries, kRefresh)));
+    ASSIGN_OR_RETURN(
+        EntryReply entry,
+        EntryToList(dir, OnceListingHasEntries(entries, kRefresh)));
     entries.push_back({.name = ".", .entry = entry, .off = 1});
   }
   if (off < 2) {
@@ -4705,10 +4726,10 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
         ParentOf(ctx_, dir, OnceListingHasEntries(entries, kListingParent)));
     ASSIGN_OR_RETURN(
         EntryReply entry,
-        EntryFor(parent, OnceListingHasEntries(entries, kRefresh)));
+        EntryToList(parent, OnceListingHasEntries(entries, kRefresh)));
     entries.push_back({.name = "..", .entry = entry, .off = 2});
   }
-  // EntryFor may refresh an entry's attributes (syscalls; a fill, guarded on
+  // EntryToList may refresh an entry's attributes (syscalls; a fill, guarded on
   // its own). Only entries that fit the reply were listed, so nothing is
   // refreshed for an entry the reply then drops.
   for (const Listed &e : listed) {
@@ -4718,22 +4739,13 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
     if (dir == kRootInode) {
       RETURN_IF_ERROR(NoteMountpoint(ctx_, e.name, e.child));
     }
-    absl::StatusOr<EntryReply> entry = [&]() -> absl::StatusOr<EntryReply> {
-      if (ctx_.mountpoints.Covers(e.child)) return MountpointEntry(e.child);
-      if (e.attr.has_value()) return EntryForAttr(e.child, *e.attr, point);
-      return EntryFor(e.child, point);
-    }();
-    // A stub whose name no longer holds its subvolume (PinBoundary
-    // marked the name unknown, so the next lookup probes it): listed as
-    // READDIR lists it, from its row, with nodeid 0, which the kernel links
-    // nothing for (fs/fuse/readdir.c:fuse_direntplus_link, Linux v6.18).
-    // getdents is not retried, so failing would lose the whole listing.
-    if (!entry.ok() && IsStub(e.child) &&
-        GetErrnoFromStatus(entry.status()).value_or(0) == ESTALE) {
-      ASSIGN_OR_RETURN(CachedAttr row, RequireAttr(e.child));
-      entry = EntryReply{};
-      entry->attr.st_ino = row.backing_ino;
-      entry->attr.st_mode = row.st.st_mode;
+    absl::StatusOr<EntryReply> entry =
+        e.attr.has_value() && !ctx_.mountpoints.Covers(e.child)
+            ? EntryForAttr(e.child, *e.attr, point)
+            : EntryToList(e.child, point);
+    // Its object was found gone: the reply ends before the name, unknown now.
+    if (!entry.ok() && CarriedErrno(RequireAttr(e.child).status()) == ESTALE) {
+      return absl::OkStatus();
     }
     RETURN_IF_ERROR(entry.status());
     entries.push_back(
@@ -4783,6 +4795,33 @@ absl::Status DirCacheFS::Readdir(FuseRequest &req, InodeId dir, size_t size,
   return req.ReplyDirs(entries, size);
 }
 
+absl::Status DirCacheFS::ListPlus(InodeId dir, size_t size, off_t off,
+                                  std::vector<FuseDirEntryPlus> &entries) {
+  size_t used = 0;
+  if (off < 1) used += DirEntryPlusSize(".");
+  if (off < 2) used += DirEntryPlusSize("..");
+  // An empty reply would be the end of the listing, so one whose first name was
+  // found gone is made again, with what the name leads to now. This tries no
+  // failed call again: each turn has taken a row that a name of `dir` led to,
+  // and a row written in its place was just read from the backing, so it does
+  // not go again without a change from outside.
+  std::vector<Listed> listed;
+  do {
+    // First, before any syscall: see ListCached.
+    ASSIGN_OR_RETURN(
+        listed, ListCached(dir, CursorFromOffset(off),
+                           size > used ? size - used : 0, DirEntryPlusSize));
+    // Served from the cache: the access time is stamped there (step 23.8),
+    // once per listing, as for Readdir (a reply from 0 has ".").
+    if (off == 0) StampAtime(dir);
+    // Between the failure and the reply: an interrupt after some entries
+    // were built replies those.
+    RETURN_IF_ERROR(ShortListingOnInterrupt(
+        AppendDirEntriesPlus(dir, off, listed, entries), entries.size()));
+  } while (entries.empty() && !listed.empty());
+  return absl::OkStatus();
+}
+
 absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, size_t size,
                                      off_t off) {
   if (ctx_.mountpoints.Covers(dir)) {
@@ -4801,17 +4840,6 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, size_t size,
     return req.ReplyDirsPlus(entries, size);
   }
   if (IsStub(dir)) return RefuseStub(req, dir, "readdirplus");
-  size_t used = 0;
-  if (off < 1) used += DirEntryPlusSize(".");
-  if (off < 2) used += DirEntryPlusSize("..");
-  // First, before any syscall: see ListCached.
-  ASSIGN_OR_RETURN(std::vector<Listed> listed,
-                   ListCached(dir, CursorFromOffset(off),
-                              size > used ? size - used : 0, DirEntryPlusSize));
-  // Served from the cache: the access time is stamped there (step 23.8),
-  // once per listing, as for Readdir.
-  if (off == 0) StampAtime(dir);
-
   std::vector<FuseDirEntryPlus> entries;
   // The placeholders listed in a reply that did not reach the kernel go.
   absl::Cleanup settle = [&] {
@@ -4819,10 +4847,7 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, InodeId dir, size_t size,
       SettlePlaceholder(static_cast<InodeId>(e.entry.nodeid));
     }
   };
-  // Between the failure and the reply: an interrupt after some entries
-  // were built replies those.
-  absl::Status built = AppendDirEntriesPlus(dir, off, listed, entries);
-  RETURN_IF_ERROR(ShortListingOnInterrupt(built, entries.size()));
+  RETURN_IF_ERROR(ListPlus(dir, size, off, entries));
   RETURN_IF_ERROR(req.ReplyDirsPlus(entries, size));
   // The kernel counts a lookup for every entry in the reply with a nonzero
   // nodeid except "." and ".." (fuse_direntplus_link), whether or not it

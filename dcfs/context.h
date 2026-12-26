@@ -423,6 +423,8 @@ struct Context {
   // When MayWarnUncached (backing.h) last allowed a warning; none yet at
   // first.
   absl::Time last_uncached_warning = absl::InfinitePast();
+  // The same of MayWarnUnread.
+  absl::Time last_unread_warning = absl::InfinitePast();
   // How often a request reached the backing filesystem so far (each
   // ProtocolEvents::BackingCall site), and the first such call since
   // `first_backing_call` was last cleared. The request handler

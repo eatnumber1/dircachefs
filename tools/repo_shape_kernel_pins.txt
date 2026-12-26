@@ -140,7 +140,7 @@ dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_rename_common|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_link|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c:create_new_link|identity|1
 dcfs/dir_cache_fs.cc|fs/readdir.c|identity|1
-dcfs/dir_cache_fs.cc|fs/fuse/readdir.c:fuse_direntplus_link|identity|2
+dcfs/dir_cache_fs.cc|fs/fuse/readdir.c:fuse_direntplus_link|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/xattr.c:fuse_setxattr|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c:fuse_atomic_open fs/namei.c:lookup_open|identity|1
 dcfs/dir_cache_fs.cc|fs/fuse/ioctl.c:fuse_fileattr_set|identity|1

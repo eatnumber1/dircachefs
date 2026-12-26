@@ -2190,7 +2190,6 @@ dcfs/backing_syscalls_test.cc|FileStat|failure_dropped|1
 dcfs/backing_syscalls_test.cc|Names|failure_dropped|1
 dcfs/backing_test.cc|ErrnoOf|failure_dropped|1
 dcfs/backing_test.cc|TEST|failure_dropped|1
-dcfs/dir_cache_fs.cc|DirCacheFS::AppendDirEntriesPlus|failure_dropped|1
 dcfs/dir_cache_fs.cc|ShortListingOnInterrupt|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|CrashPoint|failure_dropped|1
 dcfs/dir_cache_fs_test.cc|DirtyReason|failure_dropped|1

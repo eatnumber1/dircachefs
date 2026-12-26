@@ -13622,6 +13622,60 @@ TEST_F(ClockTest, WithoutAClockANotATimeIsWarnedAbout) {
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 2) << log.Dump();
 }
 
+// A LOOKUP or a listing answered though the backing failed a read says so once
+// a minute, by a line and a limit of their own: nothing changed on the backing,
+// and the cache did not fail, whose line must not be held back by them.
+TEST_F(ClockTest, AFailedReadIsWarnedAboutAsOne) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "d");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId d = static_cast<InodeId>(entry.nodeid);
+  constexpr std::string_view kLine = "could not be read again";
+  ASSERT_THAT(List(d, false), IsOk());
+  AllLogCapture log;
+  auto fail_a_read = [&] {
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
+    OpenByHandleFailures() = {EIO};
+  };
+  fail_a_read();
+  EXPECT_EQ(Lookup(kRootInode, "d").first.error, 0);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kLine), 1) << log.Dump();
+  fail_a_read();
+  EXPECT_THAT(PlusEntries(d), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kLine), 1) << log.Dump();
+  clock_.AdvanceTime(absl::Minutes(1));
+  fail_a_read();
+  EXPECT_THAT(PlusEntries(d), IsOk());
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, kLine), 2) << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, ""), 0) << log.Dump();
+  EXPECT_TRUE(MayWarnUncached(ctx_)) << "its own line can still come";
+}
+
+// ... and so does a LOOKUP answered with the placeholder the kernel holds, as
+// the parent's attributes, which a new one takes its times from, cannot be
+// read.
+TEST_F(ClockTest, AParentThatCannotBeReadIsWarnedAboutAsOne) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("p"), kDirMode), IsOk());
+  Start();
+  FakePlaceholder("p");
+  auto [lookup, entry] = Lookup(kRootInode, "p");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  StatxFailure() = EIO;
+  AllLogCapture log;
+  auto [again, held] = Lookup(kRootInode, "p");
+  EXPECT_EQ(StatxFailure(), 0) << "the parent's";
+  EXPECT_EQ(again.error, 0);
+  EXPECT_EQ(held.nodeid, entry.nodeid);
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kWarning, "inode 1: its attributes could"),
+      1)
+      << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kError, ""), 0) << log.Dump();
+}
+
 // --v=1: one line per request that reached the backing filesystem; --v=2:
 // every request with its reply; nothing of either by default.
 TEST_F(DirCacheFSTest, VerboseLevelsShowRequestsAndTheirReplies) {
@@ -16272,7 +16326,11 @@ TEST_F(DirCacheFSTest, AReaddirplusMeetingAMovedStubListsItPlainly) {
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("mp"), AT_REMOVEDIR), IsOk());
   WriteFile(Path("mp"));  // behind dcfs's back
 
+  AllLogCapture log;
   ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(kRootInode));
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not be read again"),
+            0)
+      << "no read failed: " << log.Dump();
   EXPECT_THAT(entries,
               ElementsAre(Key("."), Key(".."), Key("a"), Key("mp"), Key("z")));
   EXPECT_EQ(entries["mp"].nodeid, 0u) << "nothing for the kernel to link";
@@ -26529,6 +26587,136 @@ TEST_F(DirCacheFSTest, ReaddirplusWhoseFirstRefreshFailsRepliesTheError) {
   ctx_.interrupts = &NoInterrupts();
   OpenByHandleFailures() = {EINTR};
   EXPECT_EQ(ErrnoOf(List(d, true).status()), EINTR);
+}
+
+// A READDIRPLUS whose entries' attributes cannot be read lists them as a
+// READDIR does, from their rows, with nothing for the kernel to link (nodeid
+// 0): the backing's getdents64 reads no inode of what it names. "." is one of
+// them. The next listing, with the backing's answers again, has them whole.
+TEST_F(DirCacheFSTest, AReaddirplusListsANameWhoseAttributesCannotBeRead) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/f"));
+  WriteFile(Path("d/g"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(List(d, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d));
+  for (InodeId id : {d, f}) {
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(struct stat d_stat,
+                       BackingFstatat(DirFd::Cwd(), Path("d"), 0));
+  ASSERT_OK_AND_ASSIGN(struct stat f_stat,
+                       BackingFstatat(DirFd::Cwd(), Path("d/f"), 0));
+  OpenByHandleFailures() = {EIO, EIO};
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d));
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(entries, ElementsAre(Key("."), Key(".."), Key("f"), Key("g")));
+  EXPECT_EQ(entries["."].nodeid, 0u);
+  EXPECT_EQ(entries["."].attr.ino, d_stat.st_ino);
+  EXPECT_TRUE(S_ISDIR(entries["."].attr.mode));
+  EXPECT_EQ(entries["f"].nodeid, 0u) << "nothing for the kernel to link";
+  EXPECT_EQ(entries["f"].attr.ino, f_stat.st_ino);
+  EXPECT_TRUE(S_ISREG(entries["f"].attr.mode));
+  EXPECT_NE(entries["g"].nodeid, 0u);
+
+  ASSERT_OK_AND_ASSIGN(entries, PlusEntries(d));
+  EXPECT_EQ(entries["f"].nodeid, static_cast<uint64_t>(f));
+}
+
+// ... and one whose row goes with that read, its object being gone from the
+// backing: the listing says what the name leads to now. Nothing fails, and no
+// other name is missed or given twice, whether the name comes amid a reply or
+// first in it.
+class ListingOfAGoneRowTest : public DirCacheFSTest {
+ protected:
+  // The size of a READDIRPLUS reply that holds one name and no more.
+  static constexpr uint32_t kOneName =
+      FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS + 2);
+
+  void SetUp() override {
+    DirCacheFSTest::SetUp();
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    for (std::string_view name : {"d/a", "d/b", "d/c"}) WriteFile(Path(name));
+    Start();
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ASSERT_THAT(List(d_, false), IsOk());
+    ASSERT_OK_AND_ASSIGN(b_, Id("b", d_));
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, b_), IsOk());
+  }
+
+  // Every name of d, by as many READDIRPLUS of `size` bytes as it takes.
+  absl::StatusOr<std::vector<std::string>> ListWhole(uint32_t size) {
+    std::vector<std::string> names;
+    off_t next = 0;
+    while (true) {
+      ASSIGN_OR_RETURN(ListingPart part, ListPart(d_, true, next, size));
+      if (part.names.empty()) return names;
+      absl::c_move(part.names, std::back_inserter(names));
+      next = part.next;
+    }
+  }
+
+  InodeId d_ = 0;
+  InodeId b_ = 0;
+};
+
+// Its handle leads to another object, as in
+// AReusedInodeNumberNeverGetsTheHeldNodeidAgain.
+TEST_F(ListingOfAGoneRowTest, TheNewObjectOfTheNameIsListed) {
+  for (uint32_t size : {kRoomyListingBuffer, kOneName}) {
+    SCOPED_TRACE(size);
+    ASSERT_OK_AND_ASSIGN(InodeId b, Id("b", d_));
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, b), IsOk());
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET backing_gen = "
+                                      "backing_gen + 1 WHERE id = ",
+                                      b)),
+                IsOk());
+    EXPECT_THAT(ListWhole(size),
+                IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "b", "c")));
+    EXPECT_THAT(GetAttr(ctx_, b),
+                ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
+    EXPECT_THAT(Id("b", d_), IsOkAndHolds(Ne(b)));
+  }
+}
+
+TEST_F(ListingOfAGoneRowTest, ANameThatIsGoneIsNotListed) {
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/b"), 0), IsOk());
+  EXPECT_THAT(ListWhole(kRoomyListingBuffer),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "c")));
+}
+
+TEST_F(ListingOfAGoneRowTest, AFirstNameThatIsGoneIsNotTheEnd) {
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/b"), 0), IsOk());
+  EXPECT_THAT(ListWhole(kOneName),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "a", "c")));
+}
+
+// No name leads to a directory's own entry, so there the error stays.
+TEST_F(ListingOfAGoneRowTest, ADirectoryThatIsGoneIsNoListing) {
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+  ASSERT_THAT(syscalls::rename(Path("d"), Path("elsewhere")), IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET backing_gen = "
+                                    "backing_gen + 1 WHERE id = ",
+                                    d_)),
+              IsOk());
+  EXPECT_EQ(ErrnoOf(ListWhole(kRoomyListingBuffer).status()), ESTALE);
+}
+
+// The handle answers ESTALE, as that of a gone object, and the disk fails the
+// read of the name that would say so: the row stays, and the name is listed
+// from it.
+TEST_F(ListingOfAGoneRowTest, ANameThatCannotBeAskedAboutIsListed) {
+  OpenByHandleFailures() = {ESTALE};
+  NameToHandleFailure() = EIO;
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d_));
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  EXPECT_THAT(entries,
+              ElementsAre(Key("."), Key(".."), Key("a"), Key("b"), Key("c")));
+  EXPECT_EQ(entries["b"].nodeid, 0u);
+  ASSERT_OK_AND_ASSIGN(struct stat stat,
+                       BackingFstatat(DirFd::Cwd(), Path("d/b"), 0));
+  EXPECT_EQ(entries["b"].attr.ino, stat.st_ino);
 }
 
 // A GETATTR of a file dcfs holds open answers from a held fill, a statx

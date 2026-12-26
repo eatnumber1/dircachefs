@@ -1487,16 +1487,28 @@ bool MayLogAgain(absl::Time now, absl::Duration interval, absl::Time &last) {
   return true;
 }
 
-bool MayWarnUncached(Context &ctx) {
-  // "at most one such line per minute for the whole daemon", one limit shared
-  // by every case (docs/rules/design/error-worse-than-miss.md). A clock
-  // decides log volume here, never what is served (AGENTS.md, "What protects
-  // the product", item 6).
+namespace {
+
+// Whether a line about what dcfs could not cache or read may be logged now,
+// `last` being when the last one was: "at most one such line per minute for the
+// whole daemon" (docs/rules/design/error-worse-than-miss.md). A clock decides
+// log volume here, never what is served (AGENTS.md, "What protects the
+// product", item 6).
+bool MayWarnAgain(Context &ctx, absl::Time &last) {
   constexpr absl::Duration kUncachedWarningInterval = absl::Minutes(1);
   ClockReading now = ctx.now();
   // Without a time, rather one line too many than none.
-  return !now.ok() ||
-         MayLogAgain(*now, kUncachedWarningInterval, ctx.last_uncached_warning);
+  return !now.ok() || MayLogAgain(*now, kUncachedWarningInterval, last);
+}
+
+}  // namespace
+
+bool MayWarnUncached(Context &ctx) {
+  return MayWarnAgain(ctx, ctx.last_uncached_warning);
+}
+
+bool MayWarnUnread(Context &ctx) {
+  return MayWarnAgain(ctx, ctx.last_unread_warning);
 }
 
 void WarnUncached(Context &ctx, InodeId id, const absl::Status &status,

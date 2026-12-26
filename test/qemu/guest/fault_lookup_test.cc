@@ -15,25 +15,30 @@
 #include <linux/btrfs.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 
 #include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/container/btree_map.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/dirents.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
@@ -54,6 +59,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::ElementsAre;
 using ::testing::Not;
+using ::testing::SizeIs;
 
 // mount(2)'s filesystem type.
 constexpr std::string_view kFstype = DCFS_BACKING_FSTYPE;
@@ -117,6 +123,14 @@ absl::Status MakePadding(std::string_view dir, int files) {
 // The errno of a stat of `path`, 0 if it answered.
 int StatErrno(std::string_view path) {
   return StatusToErrno(BackingFstatat(DirFd::Cwd(), path, 0).status());
+}
+
+// The errno of a stat of `path` that dcfs answers: the kernel is not to use the
+// attributes it holds, which it keeps when a change fails.
+int StatErrnoFromDcfs(std::string_view path) {
+  return StatusToErrno(
+      BackingStatx(DirFd::Cwd(), path, AT_STATX_FORCE_SYNC, STATX_BASIC_STATS)
+          .status());
 }
 
 class FaultLookupTest : public ::testing::Test {
@@ -221,7 +235,75 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   EXPECT_THAT(mount_->Running(), IsOk()) << "the daemon died after the heal";
 }
 
+// The names in the directory `path` with their inode numbers, or the error that
+// ends the listing.
+absl::StatusOr<absl::btree_map<std::string, uint64_t>> Entries(
+    std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+  absl::btree_map<std::string, uint64_t> entries;
+  constexpr size_t kBufferBytes = 4096;  // chosen: room for /d1's entries
+  std::vector<char> buf(kBufferBytes);
+  while (true) {
+    ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(dir, buf.data(), buf.size()));
+    if (n == 0) return entries;
+    RETURN_IF_ERROR(ForEachDirent(
+        std::span<const char>(buf).first(static_cast<size_t>(n)),
+        [&](uint64_t ino, std::string_view name) { entries[name] = ino; }));
+  }
+}
+
 constexpr mode_t kFileMode = 0644;
+
+// A listing reads no inode of the files it names, so one that cannot be read
+// is listed all the same, natively and through dcfs: also where dcfs does not
+// know the attributes, which the kernel asks for with the names (READDIRPLUS).
+TEST_F(FaultLookupTest, AListingNamesAFileWhoseInodeCannotBeRead) {
+  std::string backing_known = absl::StrCat(kSrc, kKnown);
+  std::string served_known = absl::StrCat(kMnt, kKnown);
+  std::string backing_dir = absl::StrCat(kSrc, "/d1");
+  std::string served_dir = absl::StrCat(kMnt, "/d1");
+  ASSERT_NO_FATAL_FAILURE(MakeLayout());
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  MountSpec options = {.source = std::string(kSrc),
+                       .mountpoint = std::string(kMnt),
+                       .cache_db = absl::StrCat(TestTmp(), "/listing.db")};
+  // dcfs learns the names in a run before, and the backing is then mounted
+  // afresh, so that nothing has read the file's inode since (as in
+  // MountOverANameTest).
+  ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start(options));
+  ASSERT_THAT(ListDirectory(served_dir), IsOkAndHolds(ElementsAre("known")));
+  ASSERT_THAT(mount_->Unmount(), IsOk());
+  mount_.reset();
+  ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
+  backing_mounted_ = false;
+  ASSERT_THAT(MountBacking(*disk_), IsOk());
+  backing_mounted_ = true;
+  ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start(options));
+
+  // The directory's own blocks are in memory; the file's inode is not.
+  ASSERT_THAT(Entries(backing_dir), IsOk());
+  ASSERT_THAT(disk_->ErrorReads(), IsOk());
+  // The change fails, and leaves the attributes unknown to dcfs.
+  EXPECT_EQ(
+      StatusToErrno(BackingFchmodat(DirFd::Cwd(), served_known, kFileMode, 0)),
+      EIO);
+
+  EXPECT_EQ(StatErrnoFromDcfs(served_known), EIO)
+      << "dcfs knows the attributes still";
+
+  ASSERT_OK_AND_ASSIGN(auto native, Entries(backing_dir));
+  EXPECT_THAT(native, SizeIs(1));
+  EXPECT_EQ(StatErrno(backing_known), EIO)
+      << "the inode was in memory: this case needs one that is read";
+  EXPECT_THAT(Entries(served_dir), IsOkAndHolds(native));
+  EXPECT_EQ(StatErrnoFromDcfs(served_known), EIO)
+      << "the listing told dcfs what cannot be read";
+  EXPECT_THAT(mount_->Running(), IsOk());
+  ASSERT_THAT(disk_->Heal(), IsOk());
+  EXPECT_EQ(StatErrnoFromDcfs(served_known), 0);
+}
+
 // The file that shows which filesystem a path leads to: the one mounted there.
 constexpr std::string_view kOnTop = "on_top";
 

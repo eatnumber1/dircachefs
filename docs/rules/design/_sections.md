@@ -1437,7 +1437,12 @@ dentries with the children's inode rows (`ListDir`), so a child whose
 attributes are valid arrives with them (plain READDIR needs only the inode
 number and type; READDIRPLUS the whole entry, through the same
 `FreshAttr` as any other entry), and only a child with unknown attributes
-(or a stub) is read, and refreshed, per entry afterwards. The query reads
+(or a stub) is read, and refreshed, per entry afterwards. If that read fails,
+the entry has the row's inode number and type and nodeid 0, as the backing's
+own `getdents64` lists a name whose inode cannot be read
+(`fault_lookup_test`). If the read finds the object gone, its row goes and the
+name is unknown: the reply ends before it, or, if it would then be empty, is
+made again, with what the name leads to now (`ListPlus`). The query reads
 only as many rows as the reply can hold at its smallest entry (about 26 for
 a 4 KiB READDIRPLUS reply), not the cache's usual 64, and goes on a batch at
 a time if more fit. Attributes are therefore read at listing time: under
