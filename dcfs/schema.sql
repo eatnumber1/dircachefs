@@ -72,8 +72,11 @@
 --                     old handle of the nodeid stale.
 --   source_id_map     how the mount SOURCE was opened in mapped ids at the
 --                     last start (StartRun; SourceIdMap, dcfs/mount_fds.h):
---                     '' if not at all. Every owner, group, ACL and file
---                     capability here is as that mount shows it. NULL: not
+--                     '' if not at all, else with the ids by which a stat
+--                     then showed what the mount does not map (IdMapRecord;
+--                     also set when a request finds them changed). Every
+--                     owner, group, ACL and file capability here is as that
+--                     mount shows it. NULL: not
 --                     known (before the first start, after an update from
 --                     v0.3.0, whose starts did not look, or while a start
 --                     forgets them), so the next start forgets them.

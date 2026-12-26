@@ -73,10 +73,8 @@ class ProcDir final {
   // may open).
   absl::StatusOr<bool> SeesAnIdmappedOverlay(pid_t tid) const;
 
-  // Whether a stat shows an owner or a group that has no mapping as `uid` or
-  // as `gid`: two settings of the kernel, asked each time.
-  // Pinned: FileClockFactsTest.AnUnmappedOwnersAccessTimeDoesNotMove
-  absl::StatusOr<bool> LooksUnmapped(uid_t uid, gid_t gid) const;
+  // The two settings as they are now.
+  absl::StatusOr<OverflowIds> ReadOverflowIds() const;
 
   // The descriptor itself, /proc's root (O_PATH), for what the daemon reads
   // of its own process beneath it: its mount table and its start time.

@@ -82,6 +82,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/dm_device.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "dcfs/nfs4_acl.h"
 #include "dcfs/nfs_client.h"
 #include "gmock/gmock.h"
@@ -3190,6 +3191,26 @@ TEST_F(NfsDelegationFactsTest, TheCallsOfAColdListingPerFile) {
   // has a call.
   ExpectColdCalls(counter.steps());
   EXPECT_EQ(CallsOf(Delta(start, listed), "READDIR"), 1u);
+}
+
+// An NFS mount cannot be idmapped (no FS_ALLOW_IDMAP:
+// fs/namespace.c:can_idmap_mount), so an automount point of its keeps the owner
+// that it shows, whatever kernel.overflowuid is. A mount of the disk below the
+// export can, so the refusal is of NFS.
+TEST_F(NfsFactsTest, AnNfsMountCannotBeIdmapped) {
+  constexpr uid_t kMappedTo = 1000;  // chosen
+  ASSERT_THAT(Export(""), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
+                       UserNamespaceMappingRootTo(kMappedTo));
+  auto idmap = [&](const std::string &mount) -> absl::Status {
+    ASSIGN_OR_RETURN(
+        FileDescriptor tree,
+        syscalls::open_tree(DirFd::kCwd, mount, 1 /* OPEN_TREE_CLONE */));
+    return IdmapDetachedMount(tree, userns);
+  };
+  EXPECT_THAT(idmap(ServerDir()), IsOk());
+  EXPECT_EQ(StatusToErrno(idmap(nfs)), EINVAL);
 }
 
 // M2 and M1: a clone (open_tree) of an NFS mount and of its automounted

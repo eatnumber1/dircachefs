@@ -1959,6 +1959,7 @@ cc_library(
     srcs = ["dir_cache_fs.cc"],
     hdrs = ["dir_cache_fs.h"],
     deps = [
+      "//bedrock:proc_status",
         "//fusewire:proc_dir",
       ":backing_filesystem",
       ":fuse_init_policy",
@@ -1978,6 +1979,7 @@ cc_library(
       "//bedrock:credentials",
       "//bedrock:fusectl",
       ":migrate",
+      ":mount_fds",
       ":mounts_below",
       "//fusewire:fuse_request",
       "//fusewire:fuse_wire",
@@ -3391,6 +3393,7 @@ cc_library(
     ],
     hdrs = ["context.h"],
     deps = [
+      "//bedrock:proc_status",
       ":backing_filesystem",
       "//bedrock:clock_reading",
       ":dirty_ages",
@@ -3599,6 +3602,7 @@ cc_library(
     srcs = ["backing.cc"],
     hdrs = ["backing.h"],
     deps = [
+      "//bedrock:proc_status",
       ":as_caller",
       ":nfs4_acl",
       "//bedrock:capability_set",
@@ -3615,6 +3619,7 @@ cc_library(
       "//fusewire:proc_dir",
       ":metadata_cache",
       ":migrate",
+      ":mount_fds",
       ":mount_flags",
       "//bedrock:ret_check",
       "//bedrock:span_of",

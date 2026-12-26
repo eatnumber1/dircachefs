@@ -7865,6 +7865,7 @@ qemu_cc_test(
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",

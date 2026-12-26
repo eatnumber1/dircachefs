@@ -2146,9 +2146,10 @@ TEST(ProcDirTest, ReadsThisProcess) {
 TEST(ProcDirTest, AnIdLooksUnmappedByTheKernelsSettings) {
   constexpr uid_t kOverflow = 65534;
   ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
-  EXPECT_THAT(proc.LooksUnmapped(kOverflow, 0), IsOkAndHolds(true));
-  EXPECT_THAT(proc.LooksUnmapped(0, kOverflow), IsOkAndHolds(true));
-  EXPECT_THAT(proc.LooksUnmapped(0, 0), IsOkAndHolds(false));
+  ASSERT_OK_AND_ASSIGN(OverflowIds shown, proc.ReadOverflowIds());
+  EXPECT_TRUE(shown.MayBeOf(kOverflow, 0));
+  EXPECT_TRUE(shown.MayBeOf(0, kOverflow));
+  EXPECT_FALSE(shown.MayBeOf(0, 0));
 }
 
 // A ProcDir nothing opened reads nothing, as an unreadable /proc would.

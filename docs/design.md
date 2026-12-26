@@ -3869,7 +3869,17 @@ time does move. So on an idmapped source an object that looks so is read there
 once, as the program read it; the row takes the source's time, and whether it
 moved is kept in memory (`Context::owner_is_mapped`) until a change of its
 attributes or the kernel's last `FORGET`. That is the one stamp that may read
-the disk. While no row of the cache changes, a time that was
+the disk. The setting, and `kernel.overflowgid` beside it, may change at any
+time, and a stat shows the new id at once. So on an idmapped source dcfs reads
+the two before each request (`DirCacheFS::FollowOverflowIds`) and at each start,
+and where they are not the ones recorded with the mapping
+(`cache_state.source_id_map`) it forgets every owner before it answers. If that
+cannot be recorded the request fails, but for a flush and the two releases,
+which give back what an open holds and show no owner. For the
+request to come at all, the kernel keeps no attributes of an object that looks
+unmapped: each stat of one is a request (`OwnerMayShowOtherwise`). A setting
+that is changed and changed back while one request is served is not noticed.
+While no row of the cache changes, a time that was
 not due is not asked for again (`Context::atime_not_due`). dcfs reads the
 `+A` flag only where it has the directory open anyway, at a listing of the
 source and at a change of the flags, and keeps it in memory until the kernel's

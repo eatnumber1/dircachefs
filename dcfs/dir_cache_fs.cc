@@ -56,6 +56,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
 #include "bedrock/ioctl_requests.h"
+#include "bedrock/proc_status.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -66,6 +67,7 @@
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
+#include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/nfs4_acl.h"
@@ -1168,7 +1170,10 @@ absl::StatusOr<EntryReply> DirCacheFS::StubEntry(InodeId id) {
     // An automount point: as its directory's listing read it. To ask again is a
     // request to the server, which may be away, for a directory that is there
     // to be mounted over. A change of the other filesystem's root shows at the
-    // next listing.
+    // next listing. Its owner shows by no id mapping, which could change: only
+    // NFS has such points of the file systems that dcfs takes (cifs, afs,
+    // autofs, debugfs and fuse have no UUID), and it allows no idmapped mount.
+    // Pinned: NfsFactsTest.AnNfsMountCannotBeIdmapped
     reply = ReplyAttr{.attr = stub->attr};
     reply.attr.valid = true;
   } else {
@@ -1212,7 +1217,9 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
     const SubvolumeRow &stub) {
   bool remake = remaking_placeholder_ == stub.id;
   auto held = placeholders_.find(stub.id);
-  if (!remake && held != placeholders_.end()) return held->second;
+  if (!remake && held != placeholders_.end() && held->second.attr.valid) {
+    return held->second;
+  }
   // The parent is no stub: a stub refuses everything inside it.
   ASSIGN_OR_RETURN(CachedAttr parent_row, RequireAttr(stub.parent));
   absl::StatusOr<EntryReply> parent =
@@ -1226,6 +1233,13 @@ absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
     return held->second;
   }
   RETURN_IF_ERROR(made);
+  if (!remake && held != placeholders_.end()) {
+    CachedAttr &kept = held->second.attr;
+    kept.st.st_uid = parent->attr.st_uid;
+    kept.st.st_gid = parent->attr.st_gid;
+    kept.valid = true;
+    return held->second;
+  }
   // The row keeps the placeholder's nodeid (st_ino) and generation.
   ReplyAttr reply{.attr = stub.attr};
   CachedAttr &attr = reply.attr;
@@ -1366,6 +1380,25 @@ std::optional<std::string> DirCacheFS::MountpointOf(
     return std::string(request.newname);
   }
   return std::nullopt;
+}
+
+absl::Status DirCacheFS::FollowOverflowIdsOfIdmappedSource() {
+  absl::StatusOr<OverflowIds> now = opts_.proc_dir.ReadOverflowIds();
+  if (!now.ok()) {
+    LOG_EVERY_N_SEC(WARNING, 60)
+        << "Could not read which ids a stat shows for an owner that SOURCE's "
+           "mount does not map, taking them as they were: "
+        << now.status();
+    return absl::OkStatus();
+  }
+  if (*now == ctx_.overflow_ids) return absl::OkStatus();
+  RETURN_IF_ERROR(ChangeOverflowIds(ctx_, *now))
+      << "forgetting the owners read before kernel.overflowuid or "
+         "kernel.overflowgid changed";
+  for (InodeId id : SortedKeys(placeholders_)) {
+    placeholders_.at(id).attr.valid = false;
+  }
+  return absl::OkStatus();
 }
 
 void DirCacheFS::LookAtSides(const ProtocolRequest &request) {
@@ -1635,6 +1668,7 @@ absl::Duration DirCacheFS::ReplyTimeoutFor(InodeId id,
   // A reply that carries times as the backing reported them, uncached, is
   // asked for again.
   if (reply.raw_times.has_value()) return absl::ZeroDuration();
+  if (OwnerMayShowOtherwise(reply.attr)) return absl::ZeroDuration();
   // Whether the row records the attributes (a record can fail, or a mutation
   // overlap the read: CanFill) changes nothing here. They are what the
   // backing said at this reply, and the kernel's copy stays right until the
@@ -1642,6 +1676,18 @@ absl::Duration DirCacheFS::ReplyTimeoutFor(InodeId id,
   // recorded or not (DropKernelAttrs), and what changes with no request is
   // known from memory, not from the row (AttrTimeoutFor).
   return AttrTimeoutFor(id);
+}
+
+bool DirCacheFS::OwnerMayShowOtherwise(const CachedAttr &attr) const {
+  // One that is mapped to the same id costs the same requests, and is answered
+  // as rightly.
+  if (!ctx_.mounts.source_is_idmapped()) return false;
+  if (ctx_.overflow_ids.MayBeOf(attr.st.st_uid, attr.st.st_gid)) return true;
+  // From the rows alone, which were read when the settings were those.
+  if (ctx_.first_backing_call.empty()) return false;
+  // Read during this request, before or after a change of them in it.
+  absl::StatusOr<OverflowIds> now = opts_.proc_dir.ReadOverflowIds();
+  return !now.ok() || now->MayBeOf(attr.st.st_uid, attr.st.st_gid);
 }
 
 bool DirCacheFS::KernelMayWrite(InodeId id) const {

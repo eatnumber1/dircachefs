@@ -35,6 +35,7 @@
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
+#include "dcfs/mount_fds.h"
 #include "dcfs/mount_flags.h"
 #include "dcfs/subvolume.h"
 #include "fusewire/fuse_wire.h"
@@ -1287,6 +1288,15 @@ struct MountpointOnBacking {
 // hash table is seeded with an address, and so follows ASLR).
 using MountpointsOnBacking =
     absl::btree_map<std::string, std::optional<MountpointOnBacking>>;
+
+// cache_state.source_id_map for a mount that maps ids so: with the ids by which
+// a stat shows those that it does not map, `shown`, if it maps any.
+std::string IdMapRecord(const SourceIdMap &id_map, const OverflowIds &shown);
+
+// On an idmapped source: makes `now` the ids by which the rows show owners and
+// groups that have no mapping (Context::overflow_ids), and forgets every owner
+// that was read when they were others, both or neither.
+absl::Status ChangeOverflowIds(Context &ctx, const OverflowIds &now);
 
 // The whole start, after Migrate(), in the one order main.cc and the tests
 // use: StartRun, InitRoot(source_fd) (with the sync a fresh database owes),

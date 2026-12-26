@@ -21,6 +21,7 @@
 #include "absl/time/time.h"
 #include "bedrock/clock_reading.h"
 #include "bedrock/file_clock.h"
+#include "bedrock/proc_status.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/dirty_ages.h"
 #include "dcfs/mount_fds.h"
@@ -412,6 +413,10 @@ struct Context {
   // for it once. A mount keeps its maps; a SETATTR, which may change the owner,
   // a change of the flags and the last FORGET each take one out.
   absl::flat_hash_map<int64_t, bool> owner_is_mapped = {};
+  // By which ids the rows show owners and groups that an idmapped source does
+  // not map: as main.cc read the settings before the start, and as each request
+  // finds them (DirCacheFS::FollowOverflowIds). Of no use on another source.
+  OverflowIds overflow_ids = {};
   // Whether the source filesystem was read-only when this run started
   // (InitRoot), and neither a sync point nor a change through dcfs has found it
   // writable since (MutationReturned, OpenInode). A program's sync

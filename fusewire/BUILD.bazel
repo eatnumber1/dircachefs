@@ -436,6 +436,7 @@ cc_library(
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:proc_status",
+        "//bedrock:ret_check",
         "//bedrock:status",
         "//bedrock:syscalls",
         "@absl//absl/base:nullability",

@@ -88,10 +88,11 @@ absl::Status Serve(SourceClones clones, const std::string &mountpoint,
   mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
   absl::BitGen rng = SeededBitGen();
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
+  ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
+  ASSIGN_OR_RETURN(ctx.overflow_ids, proc.ReadOverflowIds());
   ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
   RETURN_IF_ERROR(Migrate(db, identity));
   RETURN_IF_ERROR(Startup(ctx, std::move(root), "boot", /*mount_id=*/1));
-  ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
   std::vector<std::string> options = {std::string(kDefaultPermissions),
                                       std::string(kAllowOther)};
   // As a daemon has, whose limit of descriptors main.cc raises: by default a

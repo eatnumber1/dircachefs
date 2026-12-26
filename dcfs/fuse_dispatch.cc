@@ -60,6 +60,16 @@ void LogRequest(DirCacheFS &fs, const ProtocolRequest &request,
           << (status.ok() ? std::string("OK") : status.ToString());
 }
 
+// Whether `op` ends an open, or one descriptor of it, and so is served even if
+// the owners could not be forgotten (DirCacheFS::FollowOverflowIds): the kernel
+// sends a release once and ignores its error, and a flush's error is the
+// program's close(2)'s. None of them shows an owner. The last release records
+// one, which the next request forgets if it can: the change is still
+// unrecorded.
+bool EndsAnOpen(Op op) {
+  return op == Op::kFlush || op == Op::kRelease || op == Op::kReleasedir;
+}
+
 // Serves one request as one frame of the protocol events (see
 // dcfs/protocol_events.h), which ends after the reply; a periodic sync
 // point after it is a frame of its own (AfterRequest). `handler(fs, fr)`
@@ -91,14 +101,17 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
       fs.LookAtSides(request);
     }
     std::optional<absl::Status> failed = fs.TakeFailedMake(fr, request);
-    auto serve = [&] {
-      return mountpoint.has_value()
-                 ? fs.ServeMountpoint(fr, request, *mountpoint,
-                                      [&] { return handler(fs, fr); })
-                 : handler(fs, fr);
-    };
-    absl::Status status =
-        scope.Finish(failed.has_value() ? *std::move(failed) : serve());
+    absl::Status status = scope.Finish([&]() -> absl::Status {
+      if (failed.has_value()) return *std::move(failed);
+      absl::Status followed = fs.FollowOverflowIds();
+      if (!followed.ok()) {
+        if (!EndsAnOpen(request.op)) return followed;
+        LOG_EVERY_N_SEC(WARNING, 60) << request << " is served: " << followed;
+      }
+      if (!mountpoint.has_value()) return handler(fs, fr);
+      return fs.ServeMountpoint(fr, request, *mountpoint,
+                                [&] { return handler(fs, fr); });
+    }());
     // Before the next request can reach a nodeid the request gave its row
     // back to without an entry reply (a listing's), or the invariant
     // checks read it.

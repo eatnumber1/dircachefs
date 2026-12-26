@@ -692,6 +692,14 @@ absl::Status RefuseNfs(const HeldSourceMount &source,
             "\"Network backings\")";
 }
 
+// The ids by which a stat shows what SOURCE's mount does not map, if it maps
+// any: no other SOURCE needs them, and none is refused for them.
+absl::StatusOr<OverflowIds> OverflowIdsOver(const MountFds &mounts,
+                                            const ProcDir &proc) {
+  if (!mounts.source_is_idmapped()) return OverflowIds();
+  return proc.ReadOverflowIds();
+}
+
 void NoteSubvolumes(const MountpointsOnBacking &found, MountpointNames &names) {
   for (const auto &[name, on_backing] : found) {
     if (!on_backing.has_value()) names.subvolumes.insert(name);
@@ -757,6 +765,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       std::move(prepared.no_atime_fd), std::move(prepared.id_map));
   absl::BitGen bitgen;
   Context ctx{.db = db, .mounts = mounts, .rng = bitgen};
+  ASSIGN_OR_RETURN(ctx.overflow_ids,
+                   OverflowIdsOver(mounts, request.dirs.proc));
   // Observes nothing, except in the testonly checking and recording builds
   // (see dcfs/protocol_events.h).
   Observe(ctx, &MainProtocolEvents());

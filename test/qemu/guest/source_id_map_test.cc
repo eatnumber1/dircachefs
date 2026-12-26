@@ -15,6 +15,7 @@
 #include <string_view>
 
 #include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -202,6 +203,29 @@ TEST_F(SourceIdMapTest, OnTheSameMappingAStartReadsNothingAgain) {
     ASSERT_OK_AND_ASSIGN(uint64_t other_mount, ReadsToLook());
     EXPECT_EQ(other_mount == 0, map.empty() || shows_maps) << other_mount;
     ASSERT_THAT(StopDcfs(), IsOk());
+    ASSERT_THAT(UnmountSource(), IsOk());
+  }
+}
+
+// Without the ids by which a stat shows what the mount does not map, dcfs could
+// not tell which owners to read again: it refuses an idmapped SOURCE, and no
+// other.
+TEST_F(SourceIdMapTest, AnIdmappedSourceNeedsTheIdsShownForTheUnmapped) {
+  std::string nothing = absl::StrCat(TestTmp(), "/nothing");
+  std::string setting = "/proc/sys/kernel/overflowuid";
+  ASSERT_THAT(WriteFile(nothing, ""), IsOk());
+  ASSERT_THAT(BackingMount(nothing.c_str(), setting, "", MS_BIND, nullptr),
+              IsOk());
+  absl::Cleanup uncover = [&] {
+    EXPECT_THAT(BackingUmount2(setting, 0), IsOk());
+    RemoveAll(nothing);
+  };
+  for (std::string_view map : {kPlain, kMap}) {
+    SCOPED_TRACE(map);
+    ASSERT_THAT(MountSource(map), IsOk());
+    absl::Status started = StartDcfs();
+    EXPECT_EQ(started.ok(), map.empty()) << started;
+    if (started.ok()) ASSERT_THAT(StopDcfs(), IsOk());
     ASSERT_THAT(UnmountSource(), IsOk());
   }
 }

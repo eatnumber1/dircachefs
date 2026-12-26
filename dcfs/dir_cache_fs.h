@@ -430,6 +430,17 @@ class DirCacheFS : private Bookkeeping {
   // LookAtSide of the directories of `request`, before it is served; only
   // where MountpointNames::MarksFirstRecords.
   void LookAtSides(const ProtocolRequest &request);
+  // On an idmapped source, before a request is served: forgets every owner if
+  // the ids by which a stat shows one that has no mapping are others than when
+  // the rows were read (Context::overflow_ids), so that the request answers
+  // from no such row. A held placeholder's attributes become not valid, by
+  // which it takes its parent's owner again (PlaceholderAttr). An error if the
+  // change could not be recorded: the request fails, unless it ends an open.
+  absl::Status FollowOverflowIds() {
+    // Here, as every request of any other source passes it.
+    if (!ctx_.mounts.source_is_idmapped()) return absl::OkStatus();
+    return FollowOverflowIdsOfIdmappedSource();
+  }
   // Serves `request`, which reaches mountpoint `name` (MountpointOf), as an
   // empty directory (MountpointEntry; russ, 2026-12-18: "Empty
   // dir, refuse changes"): every change at or below it EROFS, reads answered
@@ -482,6 +493,9 @@ class DirCacheFS : private Bookkeeping {
     ctx_.NoteBackingCall(what);
     ctx_.events->BackingCall(ctx_, what, site);
   }
+
+  // FollowOverflowIds, of an idmapped source.
+  absl::Status FollowOverflowIdsOfIdmappedSource();
 
   // GetAttr(ctx_, id), except that NotFound from a non-root id is
   // reported as ESTALE, not NotFound: that is what a nodeid the kernel is
@@ -868,6 +882,10 @@ class DirCacheFS : private Bookkeeping {
   // AttrTimeoutFor, but none for a reply of times as the backing reported
   // them, uncached (ReplyAttr::raw_times).
   absl::Duration ReplyTimeoutFor(InodeId id, const ReplyAttr &reply) const;
+
+  // Whether a stat may show `attr`'s owner otherwise at any time, with no
+  // change of the object: on an idmapped source, if it may have no mapping.
+  bool OwnerMayShowOtherwise(const CachedAttr &attr) const;
 
   // One reply's worth of `dir`'s entries after `cursor` (a ListDir cursor), as
   // many as fit in `budget` bytes by `entry_size`, populating `dir` first if

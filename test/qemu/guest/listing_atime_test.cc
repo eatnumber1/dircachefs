@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
@@ -471,6 +472,56 @@ TEST_F(MountRuleTest, WhereTheSourceTakesNoAccessTimeDcfsGivesNone) {
       ASSERT_OK_AND_ASSIGN(Moved moved, ListAndReadLink(dir));
       EXPECT_EQ(moved.listing, rule.listing_moves);
       EXPECT_EQ(moved.readlink, rule.readlink_moves);
+    }
+    ASSERT_THAT(End(), IsOk());
+  }
+}
+
+// The ids that a stat shows for an owner and a group that have no mapping are
+// two settings. After a change of them dcfs shows the new ones at once, as
+// natively, whether it ran at the change or not, and gives such an object no
+// access time still.
+TEST_F(MountRuleTest, AnUnmappedOwnerFollowsAChangeOfTheIdsShownForIt) {
+  constexpr RuleCase kNobodys = {
+      .name = "nobody's", .owner = kUnmapped, .group = kUnmapped};
+  auto owners = [](const std::string &root) -> absl::StatusOr<std::string> {
+    std::string shown;
+    for (std::string_view name : {"/dcfs", "/dcfs/link"}) {
+      ASSIGN_OR_RETURN(struct stat st,
+                       BackingFstatat(DirFd::kCwd, absl::StrCat(root, name),
+                                      AT_SYMLINK_NOFOLLOW));
+      absl::StrAppend(&shown, st.st_uid, ":", st.st_gid, " ");
+    }
+    return shown;
+  };
+  for (bool running : {true, false}) {
+    SCOPED_TRACE(running);
+    ASSERT_THAT(Begin(), IsOk());
+    ASSERT_THAT(MakeDirectory(kNobodys, "/native"), IsOk());
+    ASSERT_THAT(MakeDirectory(kNobodys, "/dcfs"), IsOk());
+    ASSERT_THAT(MountDisk(MOUNT_ATTR_RELATIME, kMappedTo), IsOk());
+    ASSERT_THAT(StartDcfs(), IsOk());
+    std::string last;
+    for (auto [uid, gid] :
+         {std::pair(kDefaultOverflowId, kDefaultOverflowId),
+          std::pair(kOtherOverflowUid, kDefaultOverflowId),
+          std::pair(kOtherOverflowUid, kOtherOverflowGid),
+          std::pair(kDefaultOverflowId, kDefaultOverflowId)}) {
+      SCOPED_TRACE(absl::StrCat(uid, ":", gid));
+      if (!running) ASSERT_THAT(StopDcfs(), IsOk());
+      ASSERT_THAT(SetOverflowIds(uid, gid), IsOk());
+      if (!running) ASSERT_THAT(StartDcfs(), IsOk());
+      ASSERT_OK_AND_ASSIGN(std::string native, owners(source_));
+      ASSERT_NE(native, last) << "the change shows nothing";
+      EXPECT_THAT(owners(mnt_), IsOkAndHolds(native));
+      last = native;
+      for (const std::string &dir :
+           {absl::StrCat(source_, "/native"), absl::StrCat(mnt_, "/dcfs")}) {
+        SCOPED_TRACE(dir);
+        ASSERT_OK_AND_ASSIGN(Moved moved, ListAndReadLink(dir));
+        EXPECT_EQ(moved.listing, false);
+        EXPECT_EQ(moved.readlink, false);
+      }
     }
     ASSERT_THAT(End(), IsOk());
   }

@@ -72,6 +72,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "bedrock/ioctl_requests.h"           // IWYU pragma: keep
+#include "bedrock/proc_status.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -1495,9 +1496,8 @@ absl::StatusOr<bool> SourceStamps(Context &ctx, const ProcDir &proc, InodeId id,
   ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(*mount));
   if ((vfs.f_flag & ST_RDONLY) != 0) return false;
   if (!ctx.mounts.source_is_idmapped()) return true;
-  ASSIGN_OR_RETURN(bool looks_unmapped,
-                   proc.LooksUnmapped(attr.st.st_uid, attr.st.st_gid));
-  if (!looks_unmapped) return true;
+  ASSIGN_OR_RETURN(OverflowIds shown, proc.ReadOverflowIds());
+  if (!shown.MayBeOf(attr.st.st_uid, attr.st.st_gid)) return true;
   // Nothing that dcfs can read without the disk tells such an owner from one
   // that is mapped to the same id, whose access time does move. (statmount(2)
   // shows a mount's maps since Linux 6.15 only: STATMOUNT_MNT_UIDMAP.)
@@ -4766,17 +4766,19 @@ absl::StatusOr<std::string> ForgetForMountpoints(Context &ctx, bool rebooted) {
 }
 
 // Forgets what SOURCE's mount shows by its id mapping, unless that is known to
-// be the last start's. Where the kernel does not show the maps, it is if the
-// mount is the same one: no one can change the mapping of an attached mount
+// be as at the last start, and the ids shown for what it does not map are too.
+// Where the kernel does not show the maps, it is if the mount is the same one:
+// no one can change the mapping of an attached mount
 // (fs/namespace.c:can_idmap_mount, Linux v6.18). That vouches for the owners
 // only as the last start looked at their mapping too, which v0.3.0 did not.
 // Pinned: MountIdFactsTest.AnAttachedMountsIdMappingCannotChange
 absl::Status ForgetOwnersMappedOtherwise(Context &ctx, bool first_start,
                                          bool same_mount) {
   if (first_start) return absl::OkStatus();  // Nothing is cached.
-  const SourceIdMap &now = ctx.mounts.source_id_map();
+  bool shown = ctx.mounts.source_id_map() != kIdMapNotShown;
   ASSIGN_OR_RETURN(std::optional<std::string> last, GetSourceIdMap(ctx.db));
-  if (last == now && (now != kIdMapNotShown || same_mount)) {
+  if (last == IdMapRecord(ctx.mounts.source_id_map(), ctx.overflow_ids) &&
+      (shown || same_mount)) {
     return absl::OkStatus();
   }
   LOG(INFO) << "SOURCE's mount is not known to map ids as at the last start: "
@@ -4803,6 +4805,12 @@ absl::Status DoubtUnlinkedAfter(Context &ctx, bool had_last_run,
 }
 
 }  // namespace
+
+std::string IdMapRecord(const SourceIdMap &id_map, const OverflowIds &shown) {
+  if (id_map.empty()) return "";
+  return absl::StrCat(id_map, "\nunmapped shown as ", shown.uid, " ",
+                      shown.gid);
+}
 
 absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
                                        uint64_t mount_id,
@@ -4926,7 +4934,8 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
         }
         RETURN_IF_ERROR(SetBootId(ctx.db, boot_id));
         RETURN_IF_ERROR(SetMountId(ctx.db, mount_id));
-        RETURN_IF_ERROR(SetSourceIdMap(ctx.db, ctx.mounts.source_id_map()));
+        RETURN_IF_ERROR(SetSourceIdMap(
+            ctx.db, IdMapRecord(ctx.mounts.source_id_map(), ctx.overflow_ids)));
         return SetClosedMountpoints(ctx.db, mountpoints);
       },
       sqlite3::Durability::kSync));
@@ -4938,6 +4947,19 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   ctx.events->RunStarted(ctx);
   ctx.events->CheckRunStarting(ctx);
   return rows;
+}
+
+absl::Status ChangeOverflowIds(Context &ctx, const OverflowIds &now) {
+  LOG(INFO) << "kernel.overflowuid and kernel.overflowgid are now " << now.uid
+            << " and " << now.gid
+            << ": owners, groups and xattrs are read again when used";
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(ForgetEveryOwner(ctx));
+    return SetSourceIdMap(ctx.db, IdMapRecord(ctx.mounts.source_id_map(), now));
+  }));
+  ctx.overflow_ids = now;
+  ctx.owner_is_mapped.clear();
+  return absl::OkStatus();
 }
 
 namespace {

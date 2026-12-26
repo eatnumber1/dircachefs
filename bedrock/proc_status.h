@@ -66,6 +66,24 @@ absl::StatusOr<bool> ListsIdmappedOverlay(std::string_view mountinfo);
 // Pinned: UserNamespaceFactsTest.OnlyTheInitUserNamespaceHasUserNsInitIno
 absl::StatusOr<bool> InInitUserNamespace();
 
+// What a stat through an idmapped mount shows for an owner, and for a group,
+// that the mount does not map: two settings of the machine
+// (kernel.overflowuid and kernel.overflowgid), which may change at any time.
+// The defaults are the kernel's (include/linux/highuid.h, Linux v6.18).
+// Pinned: FileClockFactsTest.AnUnmappedOwnersAccessTimeDoesNotMove
+struct OverflowIds {
+  static constexpr id_t kDefault = 65534;
+  uid_t uid = kDefault;
+  gid_t gid = kDefault;
+
+  // Whether an owner or a group shown so may be one that has no mapping. A
+  // mount may map one to that very id too, and no stat tells the two apart.
+  bool MayBeOf(uid_t shown_uid, gid_t shown_gid) const {
+    return shown_uid == uid || shown_gid == gid;
+  }
+  bool operator==(const OverflowIds &) const = default;
+};
+
 }  // namespace dcfs
 
 #endif  // BEDROCK_PROC_STATUS_H_

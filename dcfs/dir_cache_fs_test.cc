@@ -147,6 +147,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
+#include "bedrock/proc_status.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -1561,16 +1562,20 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
+using ::testing::AnyOf;
 using ::testing::Contains;
+using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
 using ::testing::Field;
+using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Key;
 using ::testing::Ne;
 using ::testing::Not;
 using ::testing::Optional;
+using ::testing::Pair;
 using ::testing::SizeIs;
 using ::testing::UnorderedElementsAre;
 
@@ -2016,6 +2021,7 @@ class DirCacheFSTest : public ::testing::Test {
     // The new process is checked too (step 26.2), and recorded.
     ctx.events = ctx_.events;
     ctx.mountpoints.names = ctx_.mountpoints.names;  // The same options.
+    ctx.overflow_ids = ctx_.overflow_ids;
     RETURN_IF_ERROR(SetNoAtime(mounts));
     ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
     absl::Status started = Startup(ctx, std::move(source), boot_id, mount_id_,
@@ -14226,6 +14232,8 @@ class IdmappedSourceTest : public ListingAtimeTest {
  protected:
   static constexpr uid_t kOverflowId = 65534;  // The kernel's default.
   static constexpr uid_t kUnmapped = 5;        // chosen: not root
+  // chosen: what the settings are not
+  static constexpr uid_t kOtherOverflow = 4000;
 
   // SOURCE's root on a mount of its own, idmapped so, with `flags`
   // (MOUNT_ATTR_*).
@@ -14262,6 +14270,25 @@ class IdmappedSourceTest : public ListingAtimeTest {
     ASSERT_EQ(row.st.st_uid, kOverflowId);
     ASSERT_EQ(row.st.st_gid, kOverflowId);
     observers_->Add(&source_reads_);
+  }
+
+  // The record of a change of the settings fails, until refuse_map is dropped.
+  absl::Status RefuseTheRecord() {
+    return db_.Exec(
+        "CREATE TEMP TRIGGER refuse_map BEFORE UPDATE OF source_id_map ON "
+        "cache_state BEGIN SELECT RAISE(FAIL, 'refused'); END");
+  }
+
+  // The attributes' timeout in a GETATTR's reply for d, and the owner in it.
+  std::pair<uint64_t, uid_t> TimeoutAndOwner() {
+    std::string body;
+    AppendBytes(body, fuse_getattr_in{});
+    Reply reply = Send(FUSE_GETATTR, static_cast<uint64_t>(d_), body);
+    EXPECT_EQ(reply.error, 0);
+    struct fuse_attr_out out{};
+    EXPECT_GE(reply.payload.size(), sizeof(out));
+    if (reply.payload.size() >= sizeof(out)) ReadBytes(reply.payload, out);
+    return {out.attr_valid, out.attr.uid};
   }
 
   // Takes what the test changed on the source for d's row and its names.
@@ -14336,6 +14363,66 @@ TEST_F(IdmappedSourceTest, AnUnmappedOwnersTimeDoesNot) {
   EXPECT_THAT(capture.lines, IsEmpty());
 }
 
+// An owner that may have no mapping may show otherwise with no change of the
+// object, so the kernel asks for it each time; no other.
+TEST_F(IdmappedSourceTest, TheKernelKeepsNoOwnerThatMayBeUnmapped) {
+  StartOverDirectoryOf(0);
+  EXPECT_THAT(TimeoutAndOwner(), Pair(0, kOverflowId));
+  mounts_.SetNoAtime(FileDescriptor(), /*id_map=*/"");
+  EXPECT_THAT(TimeoutAndOwner(), Pair(Gt(0), kOverflowId));
+}
+
+// Of an object read in the request, the settings may have changed before that,
+// which only the next request finds: here the recorded ones are not d's.
+TEST_F(IdmappedSourceTest, NorOneReadAsTheSettingsChanged) {
+  StartOverDirectoryOf(kUnmapped);
+  for (bool readable : {true, false}) {
+    SCOPED_TRACE(readable);
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+    AtBackingCall read("statx", [&](int n) {
+      if (n > 1) return;
+      ctx_.overflow_ids = {.uid = kOtherOverflow, .gid = kOtherOverflow};
+      if (!readable) OpenatFailsOf() = "sys/kernel/overflowuid";
+    });
+    observers_->Add(&read);
+    EXPECT_THAT(TimeoutAndOwner(), Pair(0, kOverflowId));
+    observers_->Remove(&read);
+    OpenatFailsOf() = {};
+    EXPECT_GT(read.count(), 0);
+  }
+}
+
+// A request that finds the settings changed forgets every owner, in memory too,
+// and answers from the source; if it cannot record that, it fails, and the next
+// one tries again.
+TEST_F(IdmappedSourceTest, ARequestFollowsAChangeOfTheSettings) {
+  StartOverDirectoryOf(0);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d_));
+  ASSERT_THAT(RefreshAttrs(ctx_, f), IsOk());
+  ctx_.overflow_ids = {.uid = kOtherOverflow, .gid = kOtherOverflow};
+  ctx_.owner_is_mapped[d_] = true;
+  ASSERT_THAT(RefuseTheRecord(), IsOk());
+  EXPECT_NE(Getattr(d_).first.error, 0);
+  ASSERT_OK_AND_ASSIGN(CachedAttr kept, GetAttr(ctx_, f));
+  EXPECT_EQ(kept.valid, true) << "half of it was recorded";
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_map"), IsOk());
+
+  AtBackingCall read("statx", [](int /*n*/) {});
+  observers_->Add(&read);
+  EXPECT_EQ(Getattr(d_).second.uid, kOverflowId);
+  int reads = read.count();
+  EXPECT_GT(reads, 0) << "answered from an old row";
+  ASSERT_OK_AND_ASSIGN(CachedAttr forgotten, GetAttr(ctx_, f));
+  EXPECT_EQ(forgotten.valid, false);
+  EXPECT_TRUE(ctx_.owner_is_mapped.empty());
+  EXPECT_EQ(ctx_.overflow_ids, OverflowIds{});
+  EXPECT_THAT(GetSourceIdMap(db_),
+              IsOkAndHolds(IdMapRecord(std::string(kIdMapNotShown), {})));
+  EXPECT_EQ(Getattr(d_).second.uid, kOverflowId);
+  EXPECT_EQ(read.count(), reads) << "forgotten twice";
+  observers_->Remove(&read);
+}
+
 // The source has a time that is not due: nothing is learnt of the owner, and
 // the row takes it. So with one due that is not before the clock's: it could
 // not have moved in that tick.
@@ -14366,7 +14453,7 @@ TEST_F(IdmappedSourceTest, ATimeThatWasNotDueSaysNothingOfTheOwner) {
   EXPECT_FALSE(learnt->second);
 }
 
-// The row was stamped while the owner did not look unmapped (F3192), so its
+// The row was stamped while the owner was known as a mapped one, so its
 // time is later than the source's, which is due: the source is asked once then
 // too.
 TEST_F(IdmappedSourceTest, AnUnmappedOwnerIsLearntUnderARowsLaterTime) {
@@ -14400,8 +14487,11 @@ TEST_F(IdmappedSourceTest, AFailureLeavesTheTimeToTheSource) {
     WarningCapture capture;
     arm();
     EXPECT_THAT(List(d_, false), IsOkAndHolds(Contains("f")));
+    auto unrecorded = HasSubstr("Could not record the access time");
+    EXPECT_THAT(capture.lines, Contains(unrecorded).Times(1));
+    // (Said once a minute, so not in each case.)
     EXPECT_THAT(capture.lines,
-                ElementsAre(HasSubstr("Could not record the access time")));
+                Each(AnyOf(unrecorded, HasSubstr("Could not read which ids"))));
     EXPECT_GT(BackingAtime(Path("d")), old_);
     EXPECT_EQ(RowAtime(d_), old_);
     EXPECT_TRUE(ctx_.owner_is_mapped.empty());
@@ -15527,6 +15617,29 @@ TEST_F(ListingAtimeTest, TheQuietOpenIsHeldUntilTheServingOne) {
   };
   EXPECT_EQ(Mkdir(d_, "new").first.error, 0);
   EXPECT_FALSE(OpenByHandleHook()) << "one open alone";
+}
+
+// The kernel sends a release once and ignores its error, and a flush's is the
+// program's close(2)'s: each is served though a change of the settings cannot
+// be recorded, and the open's descriptors are closed.
+TEST_F(IdmappedSourceTest, AnOpenEndsThoughTheSettingsCannotBeFollowed) {
+  StartOverDirectoryOf(0);
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f", d_));
+  ASSERT_THAT(RefuseTheRecord(), IsOk());
+  int before = OpenFdCount();
+  auto [opened, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(opened.error, 0);
+  ASSERT_GT(OpenFdCount(), before);
+  ASSERT_EQ(Opendir(d_).error, 0);
+  ctx_.overflow_ids = {.uid = kOtherOverflow, .gid = kOtherOverflow};
+  ASSERT_NE(Getattr(d_).first.error, 0);
+
+  EXPECT_EQ(Flush(f, fh).error, 0);
+  EXPECT_EQ(Release(f, fh).error, 0);
+  EXPECT_EQ(Releasedir(d_).error, 0);
+  EXPECT_EQ(OpenFdCount(), before + 1)
+      << "not only the O_PATH one of a written file, until its last FORGET";
+  EXPECT_NE(Getattr(d_).first.error, 0) << "taken as followed";
 }
 
 // The RLIMIT_NOFILE under which `free` more descriptors can be opened: the
@@ -18794,6 +18907,35 @@ TEST_F(DirCacheFSTest, APlaceholderIsMadeAtEachLookupAndKeptBetween) {
   EXPECT_EQ(Getattr(p).second.atime, uint64_t{kFirstAtime});
 }
 
+// A held placeholder keeps its instance when the ids that a stat shows for an
+// owner with no mapping change, and shows its parent's owner by the new ones.
+TEST_F(DirCacheFSTest, AHeldPlaceholderFollowsItsParentsOwner) {
+  constexpr uid_t kOwner = 5;             // chosen: not the root's
+  constexpr uid_t kFormerly = 4000;       // chosen
+  constexpr int64_t kAtime = 1000000000;  // chosen: no clock gives it now
+  ASSERT_THAT(BackingMkdirat(DirFd::kCwd, Path("p"), 0755), IsOk());
+  Start();
+  FakePlaceholder("p");
+  ASSERT_EQ(SetAtime(kRootInode, absl::FromUnixSeconds(kAtime)).error, 0);
+  auto [lookup, entry] = Lookup(kRootInode, "p");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_EQ(SetAtime(kRootInode, absl::FromUnixSeconds(kAtime + 1)).error, 0);
+  // As if the settings had been others, and the owner had shown otherwise.
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, source_, kOwner, kOwner, 0), IsOk());
+  id_map_ = std::string(kIdMapNotShown);
+  ASSERT_THAT(SetNoAtime(mounts_), IsOk());
+  ctx_.overflow_ids = {.uid = kFormerly, .gid = kFormerly};
+  for (int i = 0; i < 2; ++i) {
+    auto [held, attr] = Getattr(static_cast<InodeId>(entry.nodeid));
+    ASSERT_EQ(held.error, 0);
+    EXPECT_EQ(attr.uid, kOwner);
+    EXPECT_EQ(attr.gid, kOwner);
+    EXPECT_EQ(attr.atime, uint64_t{kAtime});
+    EXPECT_EQ(attr.ctime, entry.attr.ctime);
+    EXPECT_EQ(attr.ctimensec, entry.attr.ctimensec);
+  }
+}
+
 // A placeholder instance made for a reply that never counted a lookup (a
 // LOOKUP or READDIRPLUS reply the kernel no longer waited for, a GETATTR of
 // a nodeid it holds no lookup of) is dropped again (SettlePlaceholder): the
@@ -21157,8 +21299,9 @@ class IdMapRestartTest : public DirCacheFSTest {
     ASSERT_THAT(KnowAll(), IsOk());
     ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
     ASSERT_THAT(SetMountId(db_, mount_id), IsOk());
-    ASSERT_THAT(id_map.has_value() ? SetSourceIdMap(db_, *id_map)
-                                   : ForgetSourceIdMap(db_),
+    ASSERT_THAT(id_map.has_value()
+                    ? SetSourceIdMap(db_, IdMapRecord(*id_map, {}))
+                    : ForgetSourceIdMap(db_),
                 IsOk());
     ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
   }
@@ -21185,8 +21328,12 @@ TEST_F(IdMapRestartTest, OwnersAreKeptWhereTheMappingIsKnownToBeTheSame) {
     SourceIdMap now;
     bool same_mount = false;
     std::string_view boot = "boot";
+    // The settings now. The last start had the default.
+    OverflowIds shown = {};
     bool kept = false;
   };
+  constexpr OverflowIds kOtherUid = {.uid = 4000};  // chosen
+  constexpr OverflowIds kOtherGid = {.gid = 4001};  // chosen
   std::string map(kIdMap);
   std::string other(kOtherIdMap);
   std::string hidden(kIdMapNotShown);
@@ -21207,6 +21354,24 @@ TEST_F(IdMapRestartTest, OwnersAreKeptWhereTheMappingIsKnownToBeTheSame) {
            .last = std::nullopt,
            .now = "",
            .same_mount = true},
+      Case{.what = "plain, other ids shown for none",
+           .last = "",
+           .now = "",
+           .shown = kOtherUid,
+           .kept = true},
+      Case{.what = "the same maps, another owner shown for none",
+           .last = map,
+           .now = map,
+           .shown = kOtherUid},
+      Case{.what = "the same maps, another group shown for none",
+           .last = map,
+           .now = map,
+           .shown = kOtherGid},
+      Case{.what = "maps not shown, another owner shown for none",
+           .last = hidden,
+           .now = hidden,
+           .same_mount = true,
+           .shown = kOtherUid},
       Case{.what = "maps not shown, on another mount",
            .last = hidden,
            .now = hidden},
@@ -21227,6 +21392,7 @@ TEST_F(IdMapRestartTest, OwnersAreKeptWhereTheMappingIsKnownToBeTheSame) {
     ASSERT_NO_FATAL_FAILURE(
         LeaveCache(c.same_mount ? mount_id_ : mount_id_ + 1, c.last));
     id_map_ = c.now;
+    ctx_.overflow_ids = c.shown;
     ASSERT_THAT(Restart(c.boot,
                         [&](Context &ctx) {
                           EXPECT_EQ(KnowsOwner(ctx), c.kept);
@@ -21234,7 +21400,7 @@ TEST_F(IdMapRestartTest, OwnersAreKeptWhereTheMappingIsKnownToBeTheSame) {
                                       IsOkAndHolds(true));
                         }),
                 IsOk());
-    EXPECT_THAT(GetSourceIdMap(db_), IsOkAndHolds(c.now));
+    EXPECT_THAT(GetSourceIdMap(db_), IsOkAndHolds(IdMapRecord(c.now, c.shown)));
   }
 }
 

@@ -18,12 +18,15 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/escaping.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/proc_status.h"
+#include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 
@@ -141,10 +144,14 @@ absl::StatusOr<bool> ProcDir::SharesMyUserNamespace(pid_t tid) const {
          theirs.st_ino == user_namespace_ino_;
 }
 
-absl::StatusOr<bool> ProcDir::LooksUnmapped(uid_t uid, gid_t gid) const {
-  ASSIGN_OR_RETURN(std::string no_uid, ReadFile("sys/kernel/overflowuid"));
-  ASSIGN_OR_RETURN(std::string no_gid, ReadFile("sys/kernel/overflowgid"));
-  return absl::StrCat(uid, "\n") == no_uid || absl::StrCat(gid, "\n") == no_gid;
+absl::StatusOr<OverflowIds> ProcDir::ReadOverflowIds() const {
+  ASSIGN_OR_RETURN(std::string uid, ReadFile("sys/kernel/overflowuid"));
+  ASSIGN_OR_RETURN(std::string gid, ReadFile("sys/kernel/overflowgid"));
+  OverflowIds ids;
+  RET_CHECK(absl::SimpleAtoi(uid, &ids.uid) && absl::SimpleAtoi(gid, &ids.gid))
+      << "kernel.overflowuid is \"" << absl::CEscape(uid)
+      << "\" and kernel.overflowgid \"" << absl::CEscape(gid) << "\"";
+  return ids;
 }
 
 absl::StatusOr<bool> ProcDir::MapsUid(pid_t tid, uid_t uid) const {
