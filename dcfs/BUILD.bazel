@@ -1135,7 +1135,10 @@ cc_library(
     name = "fuse_request",
     hdrs = ["fuse_request.h"],
     srcs = ["fuse_request.cc"],
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     deps = [
       ":backing",
       ":capability_set",
@@ -1179,6 +1182,7 @@ exports_files(
     [
       "as_caller.cc",
       "backing.cc",
+      "dir_cache_fs.cc",
       "fuse_init_policy.cc",
       "fuse_wire.cc",
     ],
@@ -2438,7 +2442,10 @@ cc_library(
 
 cc_library(
     name = "dir_cache_fs",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     srcs = ["dir_cache_fs.cc"],
     hdrs = ["dir_cache_fs.h"],
     deps = [
@@ -3900,7 +3907,10 @@ cc_library(
 
 cc_library(
     name = "kernel_cache",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     srcs = ["kernel_cache.cc"],
     hdrs = ["kernel_cache.h"],
     deps = [
@@ -3973,7 +3983,10 @@ qemu_cc_test(
 
 cc_library(
     name = "interruption_point",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     srcs = ["interruption_point.cc"],
     hdrs = ["interruption_point.h"],
     deps = [

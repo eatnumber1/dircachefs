@@ -1195,6 +1195,236 @@ call_proof(
     ],
 )
 
+# A removal (removal_stubs.cc).
+cc_library(
+    name = "log_stubs",
+    srcs = ["proof_only/log_stubs.cc"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+cc_library(
+    name = "removal_ghost",
+    hdrs = ["removal_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "removal_stubs",
+    srcs = ["proof_only/removal_stubs.cc"],
+    deps = [
+        ":crucible",
+        ":io_ghost",
+        ":removal_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:credentials",
+        "//dcfs:fuse_request",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//dcfs:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+# The symbols that log_stubs.cc and removal_stubs.cc define.
+REMOVAL_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferI" +
+    "LNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIc" +
+    "EEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTa" +
+    "gE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_stri" +
+    "ng_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_st" +
+    "ringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
+    "rERKl",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
+    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE",
+    "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
+    "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEEl",
+    "_ZN4dcfs11DeleteInodeERNS_7ContextElN4absl12lts_2026081711FunctionRefI" +
+    "FvvEEE",
+    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcE" +
+    "EEE",
+    "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
+    "_ZN4dcfs11SetNegativeERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEE",
+    "_ZN4dcfs12CountLinkOffERNS_7ContextEl",
+    "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
+    "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
+    "edsE",
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
+    "_refIKNS_14FileDescriptorEEE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
+    "S2_11char_traitsIcEEEE",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl",
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8Mutation3EndEv",
+    "_ZN4dcfs8MutationC1EOS0_",
+    "_ZN4dcfs8MutationC2EOS0_",
+    "_ZN4dcfs8MutationD1Ev",
+    "_ZN4dcfs8MutationD2Ev",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__117basic_stri" +
+    "ng_viewIcNS5_11char_traitsIcEEEEi",
+    "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
+    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
+    "_ZNK4dcfs8Mutation4OwnsEl",
+]
+
+REMOVAL_DEPS = [
+    ":removal_ghost",
+    "//dcfs:context",
+    "//dcfs:dir_cache_fs",
+    "//dcfs:fuse_request",
+    "//dcfs:kernel_cache",
+    "//dcfs:metadata_cache",
+    "//dcfs:sqlite",
+    "@absl//absl/random",
+    "@absl//absl/time",
+]
+
+call_proof(
+    name = "remove_file",
+    source = "proof_only/harness_remove_child.cc",
+    src = "dir_cache_fs.cc",
+    stubs = [
+        ":log_stubs",
+        ":removal_stubs",
+    ],
+    replaced = REMOVAL_STUBS,
+    deps = REMOVAL_DEPS,
+    plants = [
+        (
+            "name_not_owned",
+            "name-not-owned",
+            "    if (mutation.Owns(parent)) {\n" +
+            "      RETURN_IF_ERROR(Phase3Step(",
+            "    if (true) {\n      RETURN_IF_ERROR(Phase3Step(",
+        ),
+        (
+            "row_of_a_file_with_a_link",
+            "row-deleted-of-a-live-file",
+            "read->stx->stx_nlink == 0) {",
+            "read->stx->stx_nlink <= 1) {",
+        ),
+        (
+            "row_of_two_links_not_read",
+            "row-deleted-of-a-live-file",
+            "row->st.st_nlink <= 1;",
+            "row->st.st_nlink <= 2;",
+        ),
+        (
+            "reply_with_the_mutation_in_flight",
+            "reply-too-early",
+            "  LogPhase3Failure(kOp, recorded);\n  mutation.End();\n" +
+            "  SettleRemoval(",
+            "  LogPhase3Failure(kOp, recorded);\n  SettleRemoval(",
+        ),
+        (
+            "a_failed_record_told",
+            "answer",
+            "  LogPhase3Failure(kOp, recorded);\n  mutation.End();\n" +
+            "  SettleRemoval(",
+            "  RETURN_IF_ERROR(recorded);\n  mutation.End();\n" +
+            "  SettleRemoval(",
+        ),
+        (
+            "a_failure_told_done",
+            "answer",
+            "    RefreshAfterFailure(std::to_array({parent}));\n" +
+            "    return absl::StatusBuilder(std::move(unlinked));",
+            "    RefreshAfterFailure(std::to_array({parent}));\n" +
+            "    return req.ReplyErrno(0);",
+        ),
+        (
+            "failure_drops_nothing",
+            "not-dropped",
+            "    DropKernelAttrs(mutation.Ids(), " +
+            "absl::StrCat(\"a change (\", status, \")\"));\n",
+            "",
+        ),
+        (
+            "an_open_files_row",
+            "row-deleted-of-an-open-file",
+            "if (!open && read->stx.has_value() && ",
+            "if (read->stx.has_value() && ",
+        ),
+        (
+            "an_unread_open_files_row",
+            "row-deleted-of-an-open-file",
+            "last && !open ? Removal",
+            "last ? Removal",
+        ),
+        (
+            "not_held_for_the_kernel",
+            "not-kept-for-the-kernel",
+            "  if (!lookups_.Counted(id).has_value()) return std::nullopt;\n" +
+            "  absl::StatusOr<FileDescriptor> fd = OpenNode(",
+            "  if (id != 0) return std::nullopt;\n" +
+            "  absl::StatusOr<FileDescriptor> fd = OpenNode(",
+        ),
+        (
+            "child_not_dropped",
+            "not-dropped",
+            "std::to_array({parent, child.id}), kOp",
+            "std::to_array({parent}), kOp",
+        ),
+        (
+            "attributes_of_the_parent_for_the_child",
+            "attributes-of-another",
+            "RecordPhase3Attrs(ctx_, mutation, removal.id, removal.stx)",
+            "RecordPhase3Attrs(ctx_, mutation, removal.id + 0, " +
+            "[] { struct statx s = {}; return s; }())",
+        ),
+    ],
+)
+
+call_proof(
+    name = "remove_dir",
+    source = "proof_only/harness_remove_child.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["RMDIR"],
+    stubs = [
+        ":log_stubs",
+        ":removal_stubs",
+    ],
+    replaced = REMOVAL_STUBS,
+    deps = REMOVAL_DEPS,
+    plants = [
+        (
+            "not_a_directorys_flag",
+            "unlink-flags",
+            "is_dir ? AT_REMOVEDIR : 0",
+            "0",
+        ),
+    ],
+)
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,

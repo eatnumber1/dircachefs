@@ -1,0 +1,527 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The edge of dcfs for the proof of a removal (harness_remove_child.cc): the
+// metadata cache, the backing filesystem, the caller and the reply. Each stub
+// is the contract of the function it is linked over: any answer that it may
+// give, failures included, and its change of the ghost (removal_ghost.h).
+#include <linux/stat.h>
+
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/credentials.h"
+#include "dcfs/fd.h"
+#include "dcfs/fuse_request.h"
+#include "dcfs/interruption_point.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/sqlite.h"
+#include "dcfs/status.h"
+#include "tools/parser_proof/crucible.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/removal_ghost.h"
+
+namespace dcfs {
+
+RemovalGhost g_removal;
+
+using Kind = LookupResult::Kind;
+using FdRef = absl::optional_ref<const FileDescriptor>;
+using Statements = absl::FunctionRef<absl::Status()>;
+
+void CheckTheDatabaseIsTrue() {
+  const Database &db = g_removal.db;
+  const Backing &backing = g_removal.backing;
+  if (db.name == Kind::kFound) Check(backing.name, "cached-name-is-gone");
+  if (db.name == Kind::kNegative) Check(!backing.name, "cached-absent-exists");
+  if (db.parent.known) {
+    Check(db.parent.fresh || !backing.changed, "parent-attributes-old");
+  }
+  if (!db.child_row) {
+    if (g_removal.forgotten) return;
+    Check(!g_removal.open, "row-deleted-of-an-open-file");
+    Check(backing.links == 0 || g_removal.is_dir, "row-deleted-of-a-live-file");
+    return;
+  }
+  if (db.child.known) {
+    Check(db.child.fresh || !backing.changed, "child-attributes-old");
+    Check(backing.links != 0, "child-known-though-removed");
+  }
+  if (!g_removal.is_dir) {
+    Check(db.child_links >= backing.links, "child-links-too-few");
+  }
+}
+
+namespace {
+
+// NotFound, with no text (io_stubs.cc, OfErrno).
+absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
+
+// A statement fails alone, or ends the transaction that it is in.
+absl::Status FailedStatement() {
+  if (Either("ends-the-transaction")) g_removal.ended = true;
+  return AnyErrno();
+}
+
+// What a failure to open or to read `id` by its handle may do besides: its row
+// goes, and what the database knows by it.
+void MayForget(InodeId id) {
+  if (!Either("forgotten")) return;
+  Check(g_removal.transactions == 0, "forgotten-in-a-transaction");
+  Database &db = g_removal.db;
+  if (id == g_removal.child) {
+    db.child_row = false;
+    g_removal.forgotten = true;
+    if (db.name == Kind::kFound) db.name = Kind::kUnknown;
+  } else {
+    db.parent_row = false;
+    db.parent.known = false;
+    db.name = Kind::kUnknown;
+  }
+  CheckTheDatabaseIsTrue();
+}
+
+// Before each read of the backing filesystem in phase 3.
+void CheckMayRead() {
+  Check(g_removal.in_flight, "statx-after-the-mutation");
+  Check(g_removal.transactions == 0, "statx-in-a-transaction");
+}
+
+// A status's code as it lies in memory (absl/status/status.h).
+constexpr uintptr_t Inlined(int code) {
+  return (static_cast<uintptr_t>(code) << 2) + 1;
+}
+
+// The child's slots in dcfs's tables: its id, then the kernel's lookups of it,
+// or its BackingFile, which begins with its FileDescriptor, a number (the rest
+// zero: no registration, no writer).
+// Enough: the find's caller reads no field past the last of it.
+constexpr size_t kRestOfBackingFile = 124;
+struct {
+  InodeId id = kRemovedChild;
+  uint64_t count = 1;
+} g_lookups;
+struct {
+  InodeId id = kRemovedChild;
+  int fd = -1;
+  char rest[kRestOfBackingFile] = {};
+} g_open;
+constexpr signed char kFull = 1;
+
+// Before each statement.
+void CheckMayRun() { Check(!g_removal.ended, "statement-after-the-end"); }
+
+}  // namespace
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
+// are given by `__asm__`.
+
+using sqlite3::Durability;
+absl::Status
+AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711"
+    "FunctionRefIFNS3_6StatusEvEEENS0_10DurabilityE");
+absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
+                            sqlite3::Durability) {
+  CheckMayRun();
+  if (Either("begin")) return AnyErrno();
+  Database before = g_removal.db;
+  ++g_removal.transactions;
+  absl::Status status = body();
+  --g_removal.transactions;
+  bool outermost = g_removal.transactions == 0;
+  if (g_removal.ended) Check(!status.ok(), "ended-but-ok");
+  if (outermost) g_removal.ended = false;
+  if (!status.ok()) {
+    g_removal.db = before;
+    return status;
+  }
+  if (outermost) CheckTheDatabaseIsTrue();
+  if (Either("commit")) {
+    g_removal.db = before;
+    return AnyErrno();
+  }
+  return absl::OkStatus();
+}
+
+bool InATransaction(const sqlite3::Connection &) __asm__(
+    "_ZNK4dcfs7sqlite310Connection13InTransactionEv");
+bool InATransaction(const sqlite3::Connection &) {
+  return g_removal.transactions > 0 && !g_removal.ended;
+}
+
+int GuardAcquire(const uint8_t *absl_nonnull guard) __asm__(
+    "__cxa_guard_acquire");
+int GuardAcquire(const uint8_t *absl_nonnull guard) {
+  return *guard == 0 ? 1 : 0;
+}
+void GuardRelease(uint8_t *absl_nonnull guard) __asm__("__cxa_guard_release");
+void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
+
+// absl::StatusOr<CachedAttr> as it lies in memory: an error has a value here
+// too (io_stubs.cc, RawStat).
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): AnyAttr sets it.
+struct RawAttr {
+  uintptr_t status;
+  CachedAttr value;
+};
+RawAttr AnyAttr(Context &,
+                InodeId id) __asm__("_ZN4dcfs7GetAttrERNS_7ContextEl");
+RawAttr AnyAttr(Context &, InodeId id) {
+  constexpr int kNoRow = static_cast<int>(absl::StatusCode::kNotFound);
+  CheckMayRun();
+  Check(id == g_removal.parent || id == g_removal.child, "getattr-inode");
+  bool of_child = id == g_removal.child;
+  RawAttr raw;
+  // Any value, the padding too: a load of the time's second half takes some.
+  CrucibleHavocMemory(&raw, sizeof(raw));
+  raw.status = Inlined(0);
+  std::construct_at(&raw.value.btime, absl::UnixEpoch());
+  std::construct_at(&raw.value.times, StatxTimeSet{});
+  raw.value.valid =
+      of_child ? g_removal.db.child.known : g_removal.db.parent.known;
+  raw.value.st.st_nlink = of_child ? g_removal.db.child_links : 1;
+  if (of_child ? !g_removal.db.child_row
+               : !g_removal.db.parent_row || Either("no-row")) {
+    raw.status = Inlined(kNoRow);
+  }
+  // A read's failure too may end the transaction (SQLITE_IOERR, SQLITE_NOMEM:
+  // sqlite3VdbeHalt, SQLite 3.53.4).
+  if (Either("getattr")) {
+    absl::Status failed =
+        g_removal.transactions > 0 ? FailedStatement() : AnyErrno();
+    raw.status = Inlined(failed.raw_code());
+  }
+  return raw;
+}
+
+absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
+  if (Either("subvolume")) return AnyErrno();
+  if (Either("no-subvolume")) return NoRow();
+  return SubvolumeRow{};
+}
+
+// The name is what the backing filesystem has, or an error; what it records of
+// it, it may fail to.
+absl::StatusOr<LookupResult> LookupOrPopulate(Context &, InodeId parent,
+                                              std::string_view) {
+  Check(parent == g_removal.parent, "lookup-parent");
+  Check(g_removal.transactions == 0, "lookup-in-a-transaction");
+  if (Either("lookup")) {
+    MayForget(parent);
+    return AnyErrno();
+  }
+  if (!g_removal.backing.name) {
+    if (g_removal.db.parent_row && Either("recorded")) {
+      g_removal.db.name = Kind::kNegative;
+    }
+    return LookupResult{.kind = Kind::kNegative};
+  }
+  if (Either("refused")) {
+    return LookupResult{.kind = Kind::kRefused, .id = -1};
+  }
+  if (g_removal.db.parent_row && Either("recorded")) {
+    g_removal.db.name = Kind::kFound;
+  }
+  return LookupResult{.kind = Kind::kFound, .id = g_removal.child};
+}
+
+// Phase 1: durable before it returns, or nothing of it.
+absl::StatusOr<Mutation> BeginMutation(Context &ctx,
+                                       std::span<const InodeId> ids,
+                                       Statements body, DirtyNeeds) {
+  if (Either("phase-1")) return AnyErrno();
+  RETURN_IF_ERROR(body());
+  g_removal.db.dirty = true;
+  g_removal.in_flight = true;
+  Mutation mutation(&ctx);
+  for (InodeId id : ids) mutation.ids_.emplace_back(id, 1);
+  return mutation;
+}
+absl::StatusOr<Mutation> BeginRemove(Context &ctx, InodeId parent,
+                                     std::string_view, InodeId child) {
+  Check(parent == g_removal.parent && child == g_removal.child,
+        "phase-1-inodes");
+  Check(g_removal.transactions == 0, "phase-1-in-a-transaction");
+  return BeginMutation(
+      ctx, std::to_array({parent, child}),
+      [&db = g_removal.db] {
+        db.name = Kind::kUnknown;
+        db.parent = {};
+        db.child = {};
+        return absl::OkStatus();
+      },
+      DirtyNeeds::kChanged);
+}
+// NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
+// dcfs's own, whose members these are.
+Mutation::Mutation(Mutation &&other) noexcept
+    : ctx_(other.ctx_), ids_(std::move(other.ids_)) {
+  other.ctx_ = nullptr;
+}
+Mutation::~Mutation() {
+  if (ctx_ != nullptr) End();
+}
+void Mutation::End() { g_removal.in_flight = false; }
+bool Mutation::Owns(InodeId id) const {
+  if (!g_removal.in_flight) return false;
+  return id == g_removal.parent ? g_removal.owns_parent : g_removal.owns_child;
+}
+// NOLINTEND(readability-convert-member-functions-to-static)
+
+absl::Status CheckInterrupted(Context &, InterruptionPoint) {
+  if (Either("interrupted")) return ErrnoToStatus(EINTR, "");
+  return absl::OkStatus();
+}
+
+// Phase 2. What the database says now is what a power cut leaves beside
+// whatever the syscall did.
+absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
+                      std::string_view, int flags) {
+  Check(parent == g_removal.parent, "unlink-parent");
+  Check((flags != 0) == g_removal.is_dir, "unlink-flags");
+  Check(g_removal.transactions == 0, "unlink-in-a-transaction");
+  Check(g_removal.in_flight && g_removal.db.dirty, "unlink-not-dirty");
+  Check(g_removal.db.name == Kind::kUnknown, "unlink-name-cached");
+  Check(!g_removal.db.parent.known && !g_removal.db.child.known,
+        "unlink-attributes-cached");
+  Check(!g_removal.backing.asked, "a-second-unlink");
+  g_removal.backing.asked = true;
+  if (Either("directory-not-opened")) {
+    MayForget(parent);
+    return AnyErrno();
+  }
+  g_removal.backing.removed = !Either("unlink");
+  if (g_removal.backing.removed || Either("changed-though-an-error")) {
+    g_removal.backing.changed = true;
+    g_removal.backing.name = false;
+    --g_removal.backing.links;
+  }
+  if (!g_removal.backing.removed) return AnyErrno();
+  return absl::OkStatus();
+}
+
+namespace {
+
+// A statx of `id` now. The inode number says whose it is, and the device
+// whether it was read after the syscall.
+struct statx StatxOf(InodeId id) {
+  struct statx stx = {};
+  stx.stx_ino = static_cast<uint64_t>(id);
+  stx.stx_dev_minor = g_removal.backing.asked ? 1 : 0;
+  stx.stx_nlink = id == g_removal.child
+                      ? static_cast<uint32_t>(g_removal.backing.links)
+                      : 1;
+  return stx;
+}
+
+}  // namespace
+
+struct RawStatx {
+  uintptr_t status;
+  struct statx value;
+};
+RawStatx Phase3Statx(Context &, InodeId id, FdRef) __asm__(
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional_"
+    "refIKNS_14FileDescriptorEEE");
+RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
+  CheckMayRead();
+  if (id == g_removal.child) {
+    Check(fd.has_value() && (g_removal.open || g_removal.held), "statx-child");
+    Check((static_cast<const void *>(&*fd) == &g_open.fd) == g_removal.open,
+          "statx-other-descriptor");
+  }
+  RawStatx raw = {.status = Inlined(0), .value = StatxOf(id)};
+  if (Either("statx")) {
+    if (!fd.has_value()) MayForget(id);
+    raw.status = Inlined(AnyErrno().raw_code());
+  }
+  return raw;
+}
+
+struct RawRemovedRead {
+  uintptr_t status;
+  RemovedRead value;
+};
+RawRemovedRead RemovedStatx(Context &, InodeId id) __asm__(
+    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl");
+RawRemovedRead RemovedStatx(Context &, InodeId id) {
+  CheckMayRead();
+  Check(id == g_removal.child && !g_removal.open && !g_removal.held,
+        "statx-by-handle");
+  RawRemovedRead raw = {.status = Inlined(0), .value = {.stx = StatxOf(id)}};
+  if (Either("stale")) {
+    raw.value.stx.reset();
+    raw.value.stale = true;
+  }
+  if (Either("read-removed")) raw.status = Inlined(AnyErrno().raw_code());
+  if (!g_removal.db.child_row) raw.status = Inlined(NoRow().raw_code());
+  return raw;
+}
+
+// What harness_refresh_attrs.cc proves of it.
+absl::Status RefreshAttrs(Context &, InodeId id,
+                          struct statx *absl_nullable fetched) {
+  Check(!g_removal.in_flight && g_removal.transactions == 0, "refresh-early");
+  Check(id == g_removal.parent && fetched == nullptr, "refresh-inode");
+  if (Either("refresh")) {
+    MayForget(id);
+    return AnyErrno();
+  }
+  if (g_removal.db.parent_row && Either("filled")) {
+    g_removal.db.parent = {.known = true, .fresh = g_removal.backing.asked};
+  }
+  return absl::OkStatus();
+}
+
+// The descriptor on the child, which only the time before the syscall can give.
+absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
+  Check(id == g_removal.child && g_removal.counted, "hold-inode");
+  Check(!g_removal.renames_held && !g_removal.held, "hold-not-allowed");
+  Check(!g_removal.backing.asked && g_removal.in_flight, "hold-too-late");
+  if (Either("open")) {
+    g_removal.hold_refused = true;
+    MayForget(id);
+    return AnyErrno();
+  }
+  g_removal.held = true;
+  return FileDescriptor();
+}
+
+// The record of a removed object, once its row is gone for good. (`void *`: the
+// record's type is DirCacheFS's own.)
+void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) __asm__(
+    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE");
+void KeepRecord(void *absl_nonnull, InodeId id, void *absl_nonnull) {
+  Check(id == g_removal.child && g_removal.held && g_removal.counted,
+        "kept-not-held");
+  Check(g_removal.transactions == 0 && !g_removal.db.child_row, "kept-early");
+  Check(!g_removal.kept, "kept-twice");
+  g_removal.kept = true;
+}
+
+// What dcfs has in memory of the child, in its two tables: the kernel's lookups
+// and the open files. Their hash is not run: a find answers from the ghost.
+// (Found is an iterator of absl's table as it lies in memory: the control
+// byte, whose sign says full, and the slot.)
+struct Found {
+  const signed char *absl_nullable control;
+  void *absl_nullable slot;
+};
+Found FindLookups(const void *absl_nonnull, const InodeId &id) __asm__(
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
+    "FlatHashMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl");
+Found FindLookups(const void *absl_nonnull, const InodeId &id) {
+  if (id != g_removal.child || !g_removal.counted) return {};
+  return {.control = &kFull, .slot = &g_lookups};
+}
+Found FindOpen(const void *absl_nonnull, const InodeId &id) __asm__(
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17"
+    "FlatHashMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8"
+    "iteratorERKl");
+Found FindOpen(const void *absl_nonnull, const InodeId &id) {
+  if (id != g_removal.child || !g_removal.open) return {};
+  return {.control = &kFull, .slot = &g_open};
+}
+
+// NOLINTEND(misc-use-internal-linkage)
+
+absl::Status SetNegative(Context &, InodeId parent, std::string_view) {
+  CheckMayRun();
+  Check(parent == g_removal.parent && g_removal.owns_parent, "name-not-owned");
+  if (Either("set-negative")) return FailedStatement();
+  if (!g_removal.db.parent_row) return NoRow();
+  g_removal.db.name = Kind::kNegative;
+  return absl::OkStatus();
+}
+
+bool StatxTimesAreTimes(const struct statx &) { return Either("times"); }
+
+absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
+  CheckMayRun();
+  Check(stx.stx_ino == static_cast<uint64_t>(id), "attributes-of-another");
+  Check(id == g_removal.parent ? g_removal.owns_parent : g_removal.owns_child,
+        "attributes-not-owned");
+  if (Either("update")) return FailedStatement();
+  CachedAttrs now = {.known = !Either("bad-times"),
+                     .fresh = stx.stx_dev_minor == 1};
+  if (id == g_removal.parent) {
+    if (!g_removal.db.parent_row) return NoRow();
+    g_removal.db.parent = now;
+    return absl::OkStatus();
+  }
+  if (!g_removal.db.child_row) return NoRow();
+  g_removal.db.child = now;
+  if (now.known) g_removal.db.child_links = stx.stx_nlink;
+  return absl::OkStatus();
+}
+
+absl::Status MarkAttrsUnknown(Context &, InodeId id) {
+  CheckMayRun();
+  if (Either("mark")) return FailedStatement();
+  if (id == g_removal.parent ? !g_removal.db.parent_row
+                             : !g_removal.db.child_row) {
+    return NoRow();
+  }
+  (id == g_removal.parent ? g_removal.db.parent : g_removal.db.child).known =
+      false;
+  return absl::OkStatus();
+}
+
+absl::Status CountLinkOff(Context &, InodeId id) {
+  CheckMayRun();
+  Check(id == g_removal.child, "count-inode");
+  if (Either("count-off")) return FailedStatement();
+  // No row: a statement that changes none, and no error.
+  if (g_removal.db.child_row && g_removal.db.child_links > 0) {
+    --g_removal.db.child_links;
+  }
+  return absl::OkStatus();
+}
+
+absl::Status DeleteInode(Context &, InodeId id,
+                         absl::FunctionRef<void()> deleted) {
+  CheckMayRun();
+  Check(id == g_removal.child, "delete-inode");
+  if (Either("delete")) return FailedStatement();
+  if (!g_removal.db.child_row) return NoRow();
+  g_removal.db.child_row = false;
+  if (g_removal.db.name == Kind::kFound) g_removal.db.name = Kind::kUnknown;
+  deleted();
+  return absl::OkStatus();
+}
+
+// NOLINTBEGIN(readability-convert-member-functions-to-static): members of a
+// class of dcfs's own.
+absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
+  if (Either("caller")) return AnyErrno();
+  return Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+}
+
+// What the reply says is so when it is sent.
+absl::Status FuseRequest::ReplyErrno(int errnum) {
+  Check(!g_removal.replied, "a-second-reply");
+  Check(!g_removal.in_flight && g_removal.transactions == 0, "reply-too-early");
+  Check(errnum != ENOENT || !g_removal.backing.name, "absent-but-exists");
+  g_removal.replied = true;
+  g_removal.errnum = errnum;
+  if (Either("reply")) return AnyErrno();
+  return absl::OkStatus();
+}
+// NOLINTEND(readability-convert-member-functions-to-static)
+
+}  // namespace dcfs

@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// A whole request: UNLINK and RMDIR (dcfs/dir_cache_fs.cc:RemoveChild, as it
+// is, with what it calls there and RecordPhase3Attrs), for crux-llvm, over the
+// stubs of the database, the backing filesystem and the reply
+// (removal_stubs.cc).
+
+// Proved, whatever fails: the database never says other than the backing
+// filesystem has, at each commit and when the syscall is made; the caller is
+// told of a removal exactly if there was one; the kernel's attributes of both
+// objects are dropped after any change; the row of an open file stays; and a
+// removed object that the kernel holds is kept for it.
+
+// Not covered: a parent that is a stub, other ids than these two, deletes
+// refused earlier (RetryRefusedDeletes), and a commit that fails but is
+// durable.
+#include <cstdint>
+#include <optional>
+#include <type_traits>
+
+#include "absl/random/random.h"
+#include "absl/status/status.h"
+#include "absl/time/time.h"
+#include "dcfs/context.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/fuse_request.h"
+#include "dcfs/kernel_cache.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/sqlite.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/removal_ghost.h"
+
+namespace dcfs {
+namespace {
+
+template <typename T>
+union Storage {
+  Storage() : none() {}
+  Storage(const Storage &) = delete;
+  Storage &operator=(const Storage &) = delete;
+  Storage(Storage &&) = delete;
+  Storage &operator=(Storage &&) = delete;
+  ~Storage() {}
+  char none;
+  T value;
+};
+
+class Kernel final : public KernelCache {
+ public:
+  absl::Status DropAttributes(uint64_t ino) override {
+    // Dropped before what follows is recorded, the kernel could be given the
+    // old attributes again; after a failure nothing is.
+    Check(g_removal.backing.asked && g_removal.transactions == 0, "drop-early");
+    Check(!g_removal.in_flight || !g_removal.backing.removed, "drop-early");
+    InodeId id = static_cast<InodeId>(ino);
+    if (id == g_removal.parent) g_removal.dropped_parent = true;
+    if (id == g_removal.child) g_removal.dropped_child = true;
+    if (Either("drop")) return AnyErrno();
+    return absl::OkStatus();
+  }
+};
+
+#ifdef RMDIR
+constexpr bool kIsDir = true;
+#else
+constexpr bool kIsDir = false;
+#endif
+
+void Prove() {
+  g_removal.parent = kRemovedParent;
+  g_removal.child = kRemovedChild;
+  g_removal.is_dir = kIsDir;
+  g_removal.owns_parent = Either("owns-parent");
+  g_removal.owns_child = Either("owns-child");
+  g_removal.backing.name = Either("name");
+  g_removal.backing.links = Any32("links");
+  Assume(g_removal.backing.links > 0);
+  g_removal.db.child_links = Any32("cached-links");
+  Assume(g_removal.db.child_links >= g_removal.backing.links);
+  g_removal.db.parent.known = Either("parent-known");
+  g_removal.db.child.known = Either("child-known");
+  // An open file's attributes may be known; a directory's open is not kept.
+  g_removal.open = !kIsDir && Either("open-in-dcfs");
+  g_removal.counted = Either("held-by-the-kernel");
+  g_removal.renames_held = Either("renames-held-files");
+
+  Storage<sqlite3::Connection> db;
+  Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
+  Storage<absl::BitGen> numbers;
+  Storage<Context> ctx;
+  Kernel kernel;
+  new (&ctx.value)
+      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
+  ctx.value.kernel_cache = &kernel;
+  ctx.value.filesystem.removal_renames_held_files = g_removal.renames_held;
+  Storage<DirCacheFS> fs;
+  Storage<DirCacheFS::Options> options;
+  new (&options.value) DirCacheFS::Options();
+  options.value.max_held_fds = 1;
+  new (&fs.value) DirCacheFS(ctx.value, options.value, absl::UnixEpoch());
+  Storage<FuseRequest> request;
+
+  absl::Status answer =
+      g_removal.is_dir ? fs.value.Rmdir(request.value, g_removal.parent, "a")
+                       : fs.value.Unlink(request.value, g_removal.parent, "a");
+
+  Check(g_removal.transactions == 0, "transaction-left-open");
+  Check(!g_removal.in_flight, "mutation-left-open");
+  Check(g_removal.replied || !answer.ok(), "no-reply");
+  CheckTheDatabaseIsTrue();
+  bool success = g_removal.replied && g_removal.errnum == 0;
+  Check(success == g_removal.backing.removed, "answer");
+  if (g_removal.backing.changed) {
+    Check(g_removal.dropped_parent && g_removal.dropped_child, "not-dropped");
+  }
+  if (!g_removal.db.child_row && g_removal.counted && !g_removal.renames_held &&
+      !g_removal.hold_refused) {
+    Check(g_removal.kept, "not-kept-for-the-kernel");
+  }
+  Check(!g_removal.kept || !g_removal.db.child_row, "kept-with-a-row");
+#ifdef VACUITY_ACCEPT
+  if (success && !g_removal.db.child_row && !g_removal.forgotten) {
+    Check(false, "vacuity-accept");
+  }
+#endif
+#ifdef VACUITY_REFUSE
+  if (!answer.ok() && g_removal.backing.asked) Check(false, "vacuity-refuse");
+#endif
+}
+
+}  // namespace
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}

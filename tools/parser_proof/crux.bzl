@@ -39,10 +39,19 @@ _EXTRACT = ("--recursive --keep-const-init --func=main --rglob=proof_.* " +
 # Of the text of the module: the "align" operand bundles of llvm.assume that
 # crux-llvm's reader does not read are dropped (an assumption less, so a
 # weaker proof), a struct that a function returns in registers starts as undef,
-# any value, where LLVM starts it as poison, which crux-llvm refuses to touch (a
-# field that is then never set stays unknown, and a check of it is disproved),
+# any value, where LLVM starts it, or one field, as poison, which crux-llvm
+# refuses to touch (a field that is then never set stays unknown, and a check of
+# it is disproved), an empty asm that hands back its operand (absl's barrier
+# against an optimization) is that operand,
 # and a copy of a length that is a value goes to the stubs' loop (stubs.cc, 5).
 _REWRITE = ("-e 's/(insertvalue \\{[^}]*\\}) poison,/\\1 undef,/' " +
+            "-e 's/(insertvalue \\{[^}]*\\} \\{[^}]*)" +
+            " poison( \\})/\\1 undef\\2/' " +
+            "-e '/(= (insertelement|shufflevector)|^ .*call) /" +
+            "s/\\bpoison\\b/undef/g' " +
+            "-e 's/call noundef (i[0-9]+) asm \"\", \"=r,0,[^\"]*\"" +
+            "\\(i[0-9]+ (%[A-Za-z0-9_.]+)\\).*/or \\1 \\2, 0/' " +
+            "-e 's/= tail or /= or /' " +
             "-e 's/ \\[ \"align\"\\([^)]*\\) \\]//' " +
             "-e 's/call void @llvm\\.(memmove|memcpy)\\.p0\\.p0\\.i64\\(ptr " +
             "([^%,]*)(%[A-Za-z0-9_.]+|null), ptr " +
