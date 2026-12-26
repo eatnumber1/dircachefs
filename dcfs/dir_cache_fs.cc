@@ -3153,6 +3153,88 @@ absl::Status RecordOldName(Context &ctx, std::string_view op, InodeId parent,
 
 }  // namespace
 
+absl::StatusOr<bool> DirCacheFS::IsBelowMountpoint(InodeId dir) {
+  while (dir != kRootInode) {
+    if (ctx_.mountpoints.Covers(dir)) return true;
+    ASSIGN_OR_RETURN(
+        dir, ParentOf(ctx_, dir, InterruptionPoint("a directory's parent")));
+  }
+  return false;
+}
+
+absl::StatusOr<bool> DirCacheFS::TakesDirectoryAcross(InodeId parent,
+                                                      InodeId newparent,
+                                                      InodeId src,
+                                                      const RenamePlan &plan) {
+  if (ctx_.mountpoints.names.empty() || parent == newparent) return false;
+  ASSIGN_OR_RETURN(CachedAttr moved, RequireAttr(src));
+  bool directory = S_ISDIR(moved.st.st_mode);
+  if (plan.displaced.has_value() && !plan.replaced) {
+    ASSIGN_OR_RETURN(CachedAttr exchanged, RequireAttr(*plan.displaced));
+    directory = directory || S_ISDIR(exchanged.st.st_mode);
+  }
+  if (!directory) return false;
+  for (const std::string &name : ctx_.mountpoints.names) {
+    ASSIGN_OR_RETURN(LookupResult at_name,
+                     LookupOrPopulate(ctx_, kRootInode, name));
+    RETURN_IF_ERROR(NoteMountpoint(ctx_, name, at_name.id));
+  }
+  ASSIGN_OR_RETURN(bool from_below, IsBelowMountpoint(parent));
+  ASSIGN_OR_RETURN(bool to_below, IsBelowMountpoint(newparent));
+  return from_below != to_below;
+}
+
+void DirCacheFS::RecordRename(const RenameCall &rename, const RenamePlan &plan,
+                              std::optional<FileDescriptor> held_dst,
+                              Mutation &mutation) {
+  // The rename has happened: from here on each failure is logged and
+  // leaves what it did not record unknown, never replied (audit-races F7).
+  // Phase 3, one transaction (row F1513; see Removal): the reads first,
+  // with the mutation in flight (both parents' statx, the model's R_dstat
+  // and R_estat; src's; an exchanged dst's; a replaced dst's fate), then
+  // the dentries as they now are and what was read, each under Owns of its
+  // object. A moved directory's cached subtree hangs off its unchanged id.
+  // src and dst are what the names held when renameat2 ran (the kernel's
+  // lock: Rename), whatever other links the objects have.
+  constexpr std::string_view kOp = "Rename";
+  std::vector<AttrsRead> reads;
+  for (InodeId id : plan.read_again.Span()) {
+    ReadAttrs(id, std::nullopt, kOp, reads);
+  }
+  bool dst_was_held = held_dst.has_value();
+  Removal removal{.id = rename.dst, .held = std::move(held_dst)};
+  if (plan.replaced) {
+    // A replaced directory can only have been empty, and is gone for good;
+    // a file follows Unlink's row-lifetime rule.
+    if (absl::StatusOr<CachedAttr> dst_attr = RequireAttr(rename.dst);
+        !dst_attr.ok()) {
+      LogPhase3Failure(kOp, dst_attr.status());
+    } else {
+      ReadRemoval(removal, S_ISDIR(dst_attr->st.st_mode), kOp);
+    }
+  }
+  absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
+    if (mutation.Owns(rename.newparent)) {
+      RETURN_IF_ERROR(Phase3Step(ctx_, kOp, [&] {
+        return LinkDentry(ctx_, rename.newparent, rename.newname, rename.src);
+      }));
+    }
+    if (mutation.Owns(rename.parent)) {
+      RETURN_IF_ERROR(RecordOldName(ctx_, kOp, rename.parent, rename.name,
+                                    plan.old_name, rename.dst));
+    }
+    RETURN_IF_ERROR(RecordAttrs(mutation, reads, kOp));
+    return RecordRemoval(mutation, removal, kOp);
+  });
+  LogPhase3Failure(kOp, recorded);
+  mutation.End();
+  SettleRemoval(removal, recorded.ok());
+  if (plan.replaced) {
+    // The lifetime model's Remove and Settle (formal/lifetime.tla).
+    NoteLifetime(rename.dst, LifetimeStep::kRemoved, dst_was_held ? 1 : 0);
+  }
+}
+
 absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
                                 std::string_view name, InodeId newparent,
                                 std::string_view newname, unsigned int flags) {
@@ -3213,6 +3295,9 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
                                                      : std::nullopt},
       flags);
   if (!plan.has_value()) return req.ReplyErrno(ENOENT);
+  ASSIGN_OR_RETURN(bool refused,
+                   TakesDirectoryAcross(parent, newparent, src.id, *plan));
+  if (refused) return req.ReplyErrno(EXDEV);
   std::vector<std::string> names = {std::string(name)};
   std::vector<std::string> newnames = {std::string(newname)};
 
@@ -3251,58 +3336,19 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, InodeId parent,
     return absl::StatusBuilder(std::move(renamed));
   }
 
-  // The rename has happened: from here on each failure is logged and
-  // leaves what it did not record unknown, never replied (audit-races F7).
-  // Phase 3, one transaction (row F1513; see Removal): the reads first,
-  // with the mutation in flight (both parents' statx, the model's R_dstat
-  // and R_estat; src's; an exchanged dst's; a replaced dst's fate), then
-  // the dentries as they now are and what was read, each under Owns of its
-  // object. A moved directory's cached subtree hangs off its unchanged id.
-  // src and dst are what the names held when renameat2 ran (the kernel's
-  // lock, above), whatever other links the objects have.
-  constexpr std::string_view kOp = "Rename";
-  std::vector<AttrsRead> reads;
-  for (InodeId id : plan->read_again.Span()) {
-    ReadAttrs(id, std::nullopt, kOp, reads);
-  }
-  bool dst_was_held = held_dst.has_value();
-  Removal removal{.id = dst.id, .held = std::move(held_dst)};
-  if (plan->replaced) {
-    // A replaced directory can only have been empty, and is gone for good;
-    // a file follows Unlink's row-lifetime rule.
-    if (absl::StatusOr<CachedAttr> dst_attr = RequireAttr(dst.id);
-        !dst_attr.ok()) {
-      LogPhase3Failure(kOp, dst_attr.status());
-    } else {
-      ReadRemoval(removal, S_ISDIR(dst_attr->st.st_mode), kOp);
-    }
-  }
-  absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
-    if (mutation.Owns(newparent)) {
-      RETURN_IF_ERROR(Phase3Step(ctx_, kOp, [&] {
-        return LinkDentry(ctx_, newparent, newname, src.id);
-      }));
-    }
-    if (mutation.Owns(parent)) {
-      RETURN_IF_ERROR(
-          RecordOldName(ctx_, kOp, parent, name, plan->old_name, dst.id));
-    }
-    RETURN_IF_ERROR(RecordAttrs(mutation, reads, kOp));
-    return RecordRemoval(mutation, removal, kOp);
-  });
-  LogPhase3Failure(kOp, recorded);
-  mutation.End();
-  SettleRemoval(removal, recorded.ok());
-  if (plan->replaced) {
-    // The lifetime model's Remove and Settle (formal/lifetime.tla).
-    NoteLifetime(dst.id, LifetimeStep::kRemoved, dst_was_held ? 1 : 0);
-  }
+  RecordRename({.parent = parent,
+                .name = name,
+                .newparent = newparent,
+                .newname = newname,
+                .src = src.id,
+                .dst = dst.id},
+               *plan, std::move(held_dst), mutation);
   // The kernel marks the parents' and the moved objects' fields stale
   // without moving their attr_version (fs/fuse/dir.c: fuse_rename_common,
   // fuse_dir_changed, fuse_update_ctime, Linux v7.3-rc7): every inode the
   // rename changed is dropped, after phase 3 (formal/kcache.tla's
   // drop_after_change).
-  DropKernelAttrs(plan->changed.Span(), kOp);
+  DropKernelAttrs(plan->changed.Span(), "Rename");
   return req.ReplyErrno(0);
 }
 

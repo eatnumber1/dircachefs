@@ -6,12 +6,16 @@
 // one is noticed here. Kernel citations are path:symbol in Linux v7.3-rc7. Run
 // in the guest as a qemu_cc_test on ext4; no dcfs is mounted.
 #include <fcntl.h>
+#include <linux/fs.h>  // IWYU pragma: keep (before stdio.h, whose macro counts)
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/mount.h>
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
 #include <linux/stat.h>
+// include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <stdio.h>
 #include <sys/inotify.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
@@ -216,6 +220,29 @@ TEST_F(BackingCallsFactsTest, MountinfoShowsAnIdMapToWhoeverReachesTheMount) {
     EXPECT_EQ(StatusToErrno(mapped), EINVAL) << mapped;
   }
   ASSERT_THAT(BackingUmount2(at, 0), IsOk());
+}
+
+// A rename between two mounts of one filesystem is EXDEV once both parents are
+// found, before either name is looked up (fs/namei.c:do_renameat2, Linux
+// 6.12.122 and 6.18.68; filename_renameat2, 7.3.9). A link looks up both names
+// first: ENOENT, EEXIST, then EXDEV (do_linkat; filename_linkat).
+TEST_F(BackingCallsFactsTest, ARenameOrLinkBetweenTwoMountsIsExdev) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor copy,
+      syscalls::open_tree(dir_, "", OPEN_TREE_CLONE | AT_EMPTY_PATH));
+  ASSERT_THAT(BackingMkdirat(dir_, "d", kDirMode), IsOk());
+  for (std::string_view name : {"f", "d", "missing"}) {
+    SCOPED_TRACE(name);
+    EXPECT_EQ(StatusToErrno(BackingRenameat2(dir_, name, copy, "new", 0)),
+              EXDEV);
+    EXPECT_EQ(
+        StatusToErrno(BackingRenameat2(dir_, name, copy, "f", RENAME_EXCHANGE)),
+        EXDEV);
+  }
+  EXPECT_EQ(StatusToErrno(BackingLinkat(dir_, "missing", copy, "f", 0)),
+            ENOENT);
+  EXPECT_EQ(StatusToErrno(BackingLinkat(dir_, "f", copy, "f", 0)), EEXIST);
+  EXPECT_EQ(StatusToErrno(BackingLinkat(dir_, "f", copy, "new", 0)), EXDEV);
 }
 
 // IN_DONT_FOLLOW on the path of a /proc/self/fd link watches the link's own

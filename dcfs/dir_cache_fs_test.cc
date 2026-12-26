@@ -28221,6 +28221,134 @@ TEST_F(FuseRequestLiveTest, ForgetOfASpentRequestLogsOnce) {
   EndSession(se);
 }
 
+// "mp", a name of dcfs.mountpoints, and "out" each hold "a/b", with
+// directories "dir" and "dir2" and files "f" and "g" in it. An NFS client's
+// handles lead below "mp".
+class RenameAcrossTest : public DirCacheFSTest {
+ protected:
+  struct Side {
+    std::string path;
+    InodeId top = 0;   // "a"
+    InodeId deep = 0;  // "a/b"
+  };
+
+  void SetUp() override {
+    DirCacheFSTest::SetUp();
+    for (Side *side : {&below_, &outside_}) {
+      for (std::string_view dir : {"", "/a", "/a/b", "/a/b/dir", "/a/b/dir2"}) {
+        ASSERT_THAT(BackingMkdirat(DirFd::Cwd(),
+                                   Path(absl::StrCat(side->path, dir)), 0755),
+                    IsOk());
+      }
+      WriteFile(Path(side->path + "/a/b/f"));
+      WriteFile(Path(side->path + "/a/b/g"));
+    }
+    ctx_.mountpoints.names.insert("mp");
+    Start();
+    ASSERT_EQ(Lookup(kRootInode, "mp").first.error, 0);
+    for (Side *side : {&below_, &outside_}) {
+      ASSERT_OK_AND_ASSIGN(InodeId name, Id(side->path));
+      ASSERT_OK_AND_ASSIGN(side->top, Id("a", name));
+      ASSERT_OK_AND_ASSIGN(side->deep, Id("b", side->top));
+      ASSERT_THAT(PopulateDirectory(ctx_, side->deep), IsOk());
+    }
+  }
+
+  // The inode number at `name` in `side`'s "a/b".
+  absl::StatusOr<ino_t> InoAt(const Side &side, std::string_view name) {
+    ASSIGN_OR_RETURN(
+        struct stat st,
+        BackingFstatat(DirFd::Cwd(),
+                       Path(absl::StrCat(side.path, "/a/b/", name)),
+                       AT_SYMLINK_NOFOLLOW));
+    return st.st_ino;
+  }
+
+  // A rename from `from`'s "a/b" to `to`'s that must be refused with EXDEV
+  // before it changed or marked anything.
+  void ExpectRefused(const Side &from, std::string_view name, const Side &to,
+                     std::string_view newname, unsigned int flags) {
+    SCOPED_TRACE(absl::StrCat(from.path, "/", name, " to ", to.path, "/",
+                              newname, ", flags ", flags));
+    ASSERT_OK_AND_ASSIGN(ino_t ino, InoAt(from, name));
+    BackingCalls calls;
+    observers_->Add(&calls);
+    EXPECT_EQ(Rename2(from.deep, name, to.deep, newname, flags).error, -EXDEV);
+    observers_->Remove(&calls);
+    EXPECT_THAT(calls.calls, IsEmpty());
+    EXPECT_THAT(InoAt(from, name), IsOkAndHolds(ino));
+    for (InodeId dir : {from.deep, to.deep}) {
+      EXPECT_THAT(IsDirty(ctx_, dir), IsOkAndHolds(false));
+      EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(true));
+    }
+  }
+
+  // One that must go through, as on the backing.
+  void ExpectRenamed(const Side &from, std::string_view name, const Side &to,
+                     std::string_view newname, unsigned int flags = 0) {
+    SCOPED_TRACE(absl::StrCat(from.path, "/", name, " to ", to.path, "/",
+                              newname, ", flags ", flags));
+    ASSERT_OK_AND_ASSIGN(ino_t ino, InoAt(from, name));
+    EXPECT_EQ(Rename2(from.deep, name, to.deep, newname, flags).error, 0);
+    EXPECT_THAT(InoAt(to, newname), IsOkAndHolds(ino));
+  }
+
+  Side below_ = {.path = "mp"};
+  Side outside_ = {.path = "out"};
+};
+
+// It would take below, or bring out, all that is in it (formal/README.md, "The
+// names below model").
+TEST_F(RenameAcrossTest, ADirectoryIsRefused) {
+  for (auto [from, to] :
+       {std::pair(&below_, &outside_), std::pair(&outside_, &below_)}) {
+    ExpectRefused(*from, "dir", *to, "new", 0);
+    ExpectRefused(*from, "dir", *to, "new", RENAME_NOREPLACE);
+    ExpectRefused(*from, "dir", *to, "dir", 0);
+    ExpectRefused(*from, "dir", *to, "dir", RENAME_EXCHANGE);
+    ExpectRefused(*from, "dir", *to, "f", RENAME_EXCHANGE);
+    // The file goes one way, and the directory the other.
+    ExpectRefused(*from, "f", *to, "dir", RENAME_EXCHANGE);
+  }
+}
+
+TEST_F(RenameAcrossTest, AFileGoesThrough) {
+  ExpectRenamed(outside_, "f", below_, "new");
+  ExpectRenamed(below_, "new", outside_, "f");
+  ExpectRenamed(below_, "f", outside_, "f");
+  ExpectRenamed(outside_, "g", below_, "g", RENAME_EXCHANGE);
+  ExpectRenamed(outside_, "g", below_, "g");
+}
+
+TEST_F(RenameAcrossTest, ADirectoryMovesWithinItsSide) {
+  for (const Side &side : {below_, outside_}) {
+    ExpectRenamed(side, "dir", side, "new");
+    ExpectRenamed(side, "dir2", side, "new", RENAME_EXCHANGE);
+    EXPECT_EQ(Rename(side.deep, "new", side.top, "up").error, 0);
+    EXPECT_EQ(Rename(side.top, "up", side.deep, "dir").error, 0);
+  }
+}
+
+// Where the cache has no way from a directory to the root, the backing is
+// asked: a rename is refused only if it crosses, and always if it does.
+TEST_F(RenameAcrossTest, AWayThatIsNotCachedIsAskedOfTheBacking) {
+  auto forget_ways = [&] {
+    for (const Side &side : {below_, outside_}) {
+      EXPECT_THAT(MarkUnknown(ctx_, side.top, {{"b"}}), IsOk());
+      EXPECT_THAT(MarkUnknown(ctx_, kRootInode, {{side.path}}), IsOk());
+    }
+  };
+  for (auto [from, to] :
+       {std::pair(&below_, &outside_), std::pair(&outside_, &below_)}) {
+    forget_ways();
+    EXPECT_EQ(Rename(from->deep, "dir", to->deep, "new").error, -EXDEV);
+    forget_ways();
+    ExpectRenamed(*from, "dir", *from, "new");
+    forget_ways();
+    EXPECT_EQ(Rename(from->deep, "new", from->top, "up").error, 0);
+  }
+}
+
 // The kernel sends ACCESS only when default_permissions is not in effect
 // (fuse_permission, fs/fuse/dir.c). dcfs checks no permissions itself, so
 // one arriving is denied, loudly: ENOSYS would make the kernel allow every

@@ -212,7 +212,7 @@ enum class AtimePolicy {
 // there; the cached rows below it are forgotten when it is first found in a
 // run (ForgetBelow). With the mount in place no request reaches it.
 struct MountpointNames {
-  absl::flat_hash_set<std::string> names;
+  absl::btree_set<std::string> names;
   absl::flat_hash_map<int64_t, std::string> ids;
 
   // Records that `id` is at `name` in SOURCE's root, if that name is a
