@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/rule_language.h"
 
+#include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -205,6 +208,13 @@ TEST(ParseRuleSentenceTest, ReadsAChoiceOfStates) {
               Refused("has 'or' where"));
 }
 
+TEST(ParseRuleSentenceTest, RefusesAListWithTwoReadings) {
+  EXPECT_THAT(Read("Code must use a test, a tool and a timer or a string."),
+              Refused("has 'or' where"));
+  EXPECT_THAT(Read("Code must use a test, a tool."),
+              Refused("ends where 'and' or 'or'"));
+}
+
 TEST(ParseRuleSentenceTest, ReadsEachShape) {
   for (std::string_view text :
        {"Only Integration may push main.", "Code should not use a timer.",
@@ -316,6 +326,109 @@ TEST(CompareRulesTest, APhraseNarrowsARule) {
   EXPECT_THAT(Relation("Code may use a timer in a tool.", kBan),
               IsOkAndHolds(RuleRelation::kNone));
   EXPECT_THAT(Relation("Code may use a timer.", kBan),
+              IsOkAndHolds(RuleRelation::kNone));
+}
+
+TEST(CompareRulesTest, APhraseThatExcludesIsNotNarrowedByANarrowerNoun) {
+  for (std::string_view phrase : {"without", "outside", "before", "until"}) {
+    std::string broad =
+        absl::StrCat("An agent must not push main ", phrase, " a test.");
+    std::string narrow =
+        absl::StrCat("An agent must not push main ", phrase, " a large test.");
+    EXPECT_THAT(Relation(narrow, broad), IsOkAndHolds(RuleRelation::kNone))
+        << phrase;
+    EXPECT_THAT(Relation(broad, narrow), IsOkAndHolds(RuleRelation::kNone))
+        << phrase;
+  }
+}
+
+TEST(CompareRulesTest, APermissionOnlySomewhereRepeatsNoBroaderOne) {
+  constexpr std::string_view kNarrow =
+      "Code may use a timer only in a large test.";
+  EXPECT_THAT(Relation(kNarrow, "Code may use a timer only in a test."),
+              IsOkAndHolds(RuleRelation::kNone));
+  EXPECT_THAT(Relation(kNarrow, "Code may use a timer."),
+              IsOkAndHolds(RuleRelation::kNone));
+  EXPECT_THAT(
+      Relation(kNarrow, "Code may use a tool or a timer only in a large test."),
+      IsOkAndHolds(RuleRelation::kRepeats));
+}
+
+TEST(CompareRulesTest, ADutyWithAChoiceIsNotADutyToTakeOneOfThem) {
+  for (std::string_view choice : {"An author must write a test or a tool.",
+                                  "An author should write a test or a tool.",
+                                  "An author must write, run or fix a test.",
+                                  "An author or a tool must write a test."}) {
+    std::string duty = absl::StrContains(choice, "should")
+                           ? "An author should write a test."
+                           : "An author must write a test.";
+    EXPECT_THAT(Relation(duty, choice), IsOkAndHolds(RuleRelation::kNone))
+        << choice;
+    EXPECT_THAT(Relation(choice, duty), IsOkAndHolds(RuleRelation::kRepeats))
+        << choice;
+    EXPECT_THAT(Relation(choice, "An author must not write a test."),
+                IsOkAndHolds(RuleRelation::kNone))
+        << choice;
+  }
+}
+
+TEST(CompareRulesTest, ADutyWithAChoiceConflictsWithABanOnEachPartOfIt) {
+  EXPECT_THAT(Relation("An author must write a test or a tool.",
+                       "An author must not write a tool or a test."),
+              IsOkAndHolds(RuleRelation::kConflict));
+}
+
+TEST(CompareRulesTest, ADutyTowardsTwoThingsHoldsForEach) {
+  constexpr std::string_view kBoth = "An author must write a test and a tool.";
+  EXPECT_THAT(Relation("An author must write a tool.", kBoth),
+              IsOkAndHolds(RuleRelation::kRepeats));
+  EXPECT_THAT(Relation(kBoth, "An author must not write a tool."),
+              IsOkAndHolds(RuleRelation::kConflict));
+}
+
+TEST(CompareRulesTest, ADutyInTwoPlacesDoesNotFollowFromADutyInOne) {
+  EXPECT_THAT(Relation("An author must run the tool in a test and a gate.",
+                       "An author must run the tool in a test."),
+              IsOkAndHolds(RuleRelation::kNone));
+}
+
+TEST(CompareRulesTest, ADutyOfAGroupConflictsWithABanOnAMember) {
+  EXPECT_THAT(
+      Relation("An agent must push main.", "An author must not push main."),
+      IsOkAndHolds(RuleRelation::kConflict));
+  EXPECT_THAT(Relation("An agent should push main.",
+                       "An author must not push a branch."),
+              IsOkAndHolds(RuleRelation::kConflict));
+  EXPECT_THAT(
+      Relation("An agent may push main.", "An author must not push main."),
+      IsOkAndHolds(RuleRelation::kNone));
+  EXPECT_THAT(
+      Relation("An agent must push a branch.", "An author must not push main."),
+      IsOkAndHolds(RuleRelation::kNone));
+}
+
+TEST(CompareRulesTest, ADutyConflictsWithABanUnderACondition) {
+  constexpr std::string_view kDuty = "An agent must run the test.";
+  EXPECT_THAT(
+      Relation(kDuty, "When a test fails, an agent must not run the test."),
+      IsOkAndHolds(RuleRelation::kConflict));
+  EXPECT_THAT(Relation("When a test fails, an agent must run the test.",
+                       "When a gate fails, an agent must not run the test."),
+              IsOkAndHolds(RuleRelation::kNone));
+  EXPECT_THAT(
+      Relation(kDuty, "When a test fails, only Integration may run the test."),
+      IsOkAndHolds(RuleRelation::kConflict));
+}
+
+TEST(CompareRulesTest, ADutyTowardsEachThingIsOneWithShouldToo) {
+  EXPECT_THAT(Relation("The gate should run each test.",
+                       "The gate must not run a large test."),
+              IsOkAndHolds(RuleRelation::kConflict));
+  EXPECT_THAT(Relation("An agent must run each test.",
+                       "Only Integration may run a large test."),
+              IsOkAndHolds(RuleRelation::kConflict));
+  EXPECT_THAT(Relation("The gate must run each test.",
+                       "The gate must not run a large test in a tool."),
               IsOkAndHolds(RuleRelation::kNone));
 }
 
