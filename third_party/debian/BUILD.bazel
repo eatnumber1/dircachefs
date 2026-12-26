@@ -1,10 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_distroless//distroless:defs.bzl", "flatten")
-load("@rules_python//python:py_binary.bzl", "py_binary")
-load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -28,7 +25,7 @@ tree_files()
 # data.tar (our 22 explicitly requested packages plus everything they pull
 # in transitively -- 150 packages total as of this pin) into one tar.
 #
-# The image is made without privilege by scripts/mkrootfs.py: it unpacks
+# The image is made without privilege by mkrootfs: it unpacks
 # @debian//:flat into a directory (following the tar's own symlinks only
 # inside it), makes the filesystem with trixie's mke2fs -d (mke2fs cannot read
 # a tar) and sets ownership and modes with debugfs. mke2fs and debugfs are the
@@ -36,21 +33,109 @@ tree_files()
 # loader (debian_tool, trixie.bzl).
 # The profile is third_party/e2fsprogs/mke2fs.conf. See README.md's
 # "Ownership" section.
-py_binary(
+cc_binary(
     name = "mkrootfs",
-    srcs = ["scripts/mkrootfs.py"],
-    main = "scripts/mkrootfs.py",
+    testonly = True,
+    srcs = ["mkrootfs_main.cc"],
     visibility = ["//examples/loopback:__pkg__"],
+    deps = [
+        ":mkrootfs_lib",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
-py_library(
+# What mkrootfs does (mkrootfs.h).
+cc_library(
     name = "mkrootfs_lib",
-    srcs = ["scripts/mkrootfs.py"],
-    imports = ["scripts"],
+    testonly = True,
+    srcs = ["mkrootfs.cc"],
+    hdrs = ["mkrootfs.h"],
+    deps = [
+        ":rootfs_tree",
+        ":tar_entries",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The files of an image, before there is one.
+cc_library(
+    name = "rootfs_tree",
+    testonly = True,
+    srcs = ["rootfs_tree.cc"],
+    hdrs = ["rootfs_tree.h"],
+    deps = [
+        ":tar_entries",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# Reads and writes tar files.
+cc_library(
+    name = "tar_entries",
+    testonly = True,
+    srcs = ["tar_entries.cc"],
+    hdrs = ["tar_entries.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# What an image holds, as debugfs says.
+cc_library(
+    name = "image_inodes",
+    testonly = True,
+    srcs = ["image_inodes.cc"],
+    hdrs = ["image_inodes.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
 )
 
 genrule(
     name = "rootfs",
+    testonly = True,
     srcs = ["@debian//:flat"],
     outs = ["rootfs-debian.ext4"],
     cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
@@ -60,7 +145,7 @@ genrule(
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           # e2fsprogs's clock: the newest snapshot's timestamp (MODULE.bazel,
           # the trixie-security sources_list: 20261210T131311Z), later than
-          # every package's mtime. mkrootfs.py fails if a package is newer,
+          # every package's mtime. mkrootfs fails if a package is newer,
           # so move this with the snapshot pin.
           "--source-date-epoch 1796908391",
     tools = [
@@ -140,7 +225,7 @@ flatten(
 # //test/qemu:deployment_systemd_test and
 # //test/qemu:mount_libmount_options_test: their systemd guest boots it.
 # Compressed
-# qcow2; mkrootfs.py --base says what is added and how.
+# qcow2; mkrootfs --base says what is added and how.
 genrule(
     name = "cloud_nfs",
     testonly = 1,
@@ -170,29 +255,68 @@ genrule(
     visibility = ["//test/qemu:__pkg__"],
 )
 
-# Test first: before scripts/mkrootfs.py existed the image was made by
-# `mke2fs -d <tarball>` of a source-built e2fsprogs; this checks the new
-# builder on a small tar with the real tools (ownership, modes, hard links,
-# symlinked parents, fixed-up paths, reproducibility).
-py_test(
+# The builder on small tars, with the real tools.
+cc_test(
     name = "mkrootfs_test",
     size = "small",
-    srcs = ["scripts/mkrootfs_test.py"],
-    args = [
-        "$(location //test/env:mke2fs)",
-        "$(location //test/env:debugfs)",
-        "$(location //third_party/e2fsprogs:mke2fs.conf)",
-        "$(location //test/env:qemu_img)",
-    ],
+    timeout = "short",
+    srcs = ["mkrootfs_test.cc"],
     data = [
-        "//third_party/e2fsprogs:mke2fs.conf",
+        ":mkrootfs",
         "//test/env:debugfs",
         "//test/env:mke2fs",
         "//test/env:qemu_img",
+        "//third_party/e2fsprogs:mke2fs.conf",
     ],
-    main = "scripts/mkrootfs_test.py",
-    deps = [":mkrootfs_lib"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "DEBUGFS": "$(rootpath //test/env:debugfs)",
+        "MKE2FS": "$(rootpath //test/env:mke2fs)",
+        "MKE2FS_CONF": "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
+        "MKROOTFS": "$(rootpath :mkrootfs)",
+        "QEMU_IMG": "$(rootpath //test/env:qemu_img)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":image_inodes",
+        ":mkrootfs_lib",
+        ":tar_entries",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tar_entries_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tar_entries_test.cc"],
+    data = ["//test/env:busybox"],
+    env = {"BUSYBOX": "$(rootpath //test/env:busybox)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":tar_entries",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The packages of each set are those checked in (version_check_test.cc): a new
@@ -407,54 +531,66 @@ genrule(
 # debugfs stat gives type, mode, owner, group, size and hard-link grouping,
 # compared with the header. (ownership_test keeps its spot checks and the
 # ext4 features.)
-py_test(
+cc_test(
     name = "rootfs_invariant_test",
     size = "medium",
-    srcs = ["scripts/rootfs_invariant_test.py"],
-    args = [
-        "$(location @debian//:flat)",
-        "$(location :rootfs)",
-        "$(location //test/env:debugfs)",
-    ],
+    srcs = ["rootfs_invariant_test.cc"],
     data = [
         ":rootfs",
         "//test/env:debugfs",
         "@debian//:flat",
     ],
-    main = "scripts/rootfs_invariant_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-py_library(
-    name = "rootfs_invariant_lib",
-    testonly = 1,
-    srcs = ["scripts/rootfs_invariant_test.py"],
-    imports = ["scripts"],
-)
-
-# Step 26.1: self-check of rootfs_invariant_test: a synthetic tar and image
-# made with the real mkrootfs.py, then the test's own header comparison
-# (header_problems) over a tar whose mode or owner was altered.
-py_test(
-    name = "rootfs_invariant_self_check",
-    size = "small",
-    srcs = ["scripts/rootfs_invariant_self_check.py"],
-    args = [
-        "$(location //test/env:mke2fs)",
-        "$(location //test/env:debugfs)",
-        "$(location //third_party/e2fsprogs:mke2fs.conf)",
-    ],
-    data = [
-        "//third_party/e2fsprogs:mke2fs.conf",
-        "//test/env:debugfs",
-        "//test/env:mke2fs",
-    ],
-    main = "scripts/rootfs_invariant_self_check.py",
+    env = {
+        "DEBUGFS": "$(rootpath //test/env:debugfs)",
+        "IMAGE": "$(rootpath :rootfs)",
+        "TAR": "$(rootpath @debian//:flat)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":mkrootfs_lib",
-        ":rootfs_invariant_lib",
+        ":image_inodes",
+        ":rootfs_expectation",
+        ":tar_entries",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@googletest//:gtest_main",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# What the headers of a tar say of the image made from it.
+cc_library(
+    name = "rootfs_expectation",
+    testonly = True,
+    srcs = ["rootfs_expectation.cc"],
+    hdrs = ["rootfs_expectation.h"],
+    deps = [
+        ":image_inodes",
+        ":tar_entries",
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "rootfs_expectation_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rootfs_expectation_test.cc"],
+    deps = [
+        ":image_inodes",
+        ":rootfs_expectation",
+        ":tar_entries",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # F1338: Debian trixie host tools and guest userland, which the test

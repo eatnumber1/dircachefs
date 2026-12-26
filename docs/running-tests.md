@@ -27,7 +27,7 @@ boot), so `bazel test //...` is dominated by compilation, not booting.
    emulation (TCG), 2-9x slower (`DCFS_FORCE_TCG=1` forces this).
 3. For `nfs_test` only, the small Debian root image it chroots into is
    built by Bazel from a pinned package set
-   (`third_party/debian/scripts/mkrootfs.py`, with Debian's `mke2fs` and
+   (`third_party/debian/mkrootfs.cc`, with Debian's `mke2fs` and
    `debugfs`; no host tool, no root):
 
    ```bash

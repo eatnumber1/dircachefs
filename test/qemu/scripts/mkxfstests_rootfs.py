@@ -331,7 +331,7 @@ def _write_image(work, root, args, mount_points, label, uuid, hash_seed):
     # convention for a build's timestamp
     # (https://reproducible-builds.org/specs/source-date-epoch/);
     # E2FSPROGS_FAKE_TIME is e2fsprogs' own clock override, used the same way
-    # in `build` of third_party/debian/scripts/mkrootfs.py (its behaviour is
+    # in `build` of third_party/debian/mkrootfs.cc (its behaviour is
     # from that use, not from a man page: mke2fs(8) documents neither variable).
     # MKE2FS_CONFIG names the config file (mke2fs(8), "ENVIRONMENT").
     env = dict(os.environ, MKE2FS_CONFIG=os.path.abspath(args.mke2fs_conf),

@@ -114,7 +114,6 @@ test/qemu/scripts/cov-lcov.sh 2
 test/qemu/scripts/mkinitramfs.sh 6
 test/qemu/scripts/run-qemu.sh 39
 test/qemu/testdata/cov_fork_fixture.cc 1
-third_party/debian/BUILD.bazel 1
 third_party/debian_cloud/BUILD.bazel 1
 third_party/llvm/BUILD.bazel 1
 third_party/llvm/extract_test.py 1
