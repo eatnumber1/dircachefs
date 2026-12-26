@@ -30,6 +30,7 @@
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/log/globals.h"
 #include "absl/random/bit_gen_ref.h"
@@ -323,9 +324,20 @@ SqlOutcome RowsToRecoverOf(const SqlDb &db, std::span<const SqlCell>) {
 
 // A row of this `needs` or more stays through a sync point (schema.sql).
 constexpr int64_t kNeedsStays = 3;
+// The needs a dead-open hold's row has at least: its writes are still to come.
+constexpr int64_t kNeedsOfADeadOpen = 2;
 // The rows of two held inodes with a dirty row of a mutation each: the row of
 // inodes, of held_inodes and of dirty, of both.
 constexpr int kRowsOfTwoHeldMutations = 6;
+// RecoverDirty's scopes: a hold, its row and its inode, twice; and a left
+// row with its inode, a name and a directory's listing.
+constexpr int kRowsOfADeadOpen = 4;
+constexpr int kRowsOfARecovery = 4;
+constexpr int kRowsOfTwoDirtyRows = 2;
+// The arguments of FindOldestDirty with two bounds: both, and the kept.
+constexpr size_t kArgumentsOfTwoBounds = 3;
+// Two parents with a name and its stub each, and a left row of one.
+constexpr int kRowsOfTwoStubs = 7;
 
 // `oldest` after a row of this seq: the least seq there is, 0 for none.
 void Older(int64_t &oldest, int64_t seq) {
@@ -372,16 +384,54 @@ SqlOutcome NoneCarried(const SqlDb &db, std::span<const SqlCell>) {
 constexpr std::array<std::string_view, 2> kOldestReasons = {"mutation",
                                                             "atime"};
 
-// The ids of a set of inodes as the 'm' argument writes it.
-std::vector<int64_t> KeptInodes(std::string_view ids) {
-  std::vector<int64_t> kept;
-  for (std::string_view id : absl::StrSplit(ids, ',', absl::SkipEmpty())) {
-    int64_t value = 0;
-    if (absl::SimpleAtoi(id, &value)) {
-      kept.push_back(value);
+// A kept inode: the 'w' argument's `id:set`.
+struct Keeper {
+  int64_t id = 0;
+  int64_t set = 0;  // 0 dead_held, 1 open_for_write, 2 unmarked_holds
+};
+
+std::vector<Keeper> KeepersOf(std::string_view text) {
+  std::vector<Keeper> keepers;
+  for (std::string_view pair : absl::StrSplit(text, ',', absl::SkipEmpty())) {
+    std::pair<std::string_view, std::string_view> parts =
+        absl::StrSplit(pair, ':');
+    Keeper keeper;
+    if (absl::SimpleAtoi(parts.first, &keeper.id) &&
+        absl::SimpleAtoi(parts.second, &keeper.set)) {
+      keepers.push_back(keeper);
     }
   }
-  return kept;
+  return keepers;
+}
+
+// The set a keeper is in: 0 dead_held, 1 open_for_write, 2 unmarked_holds.
+absl::flat_hash_set<int64_t> &SetOf(int64_t which,
+                                    absl::flat_hash_set<int64_t> &dead_held,
+                                    absl::flat_hash_set<int64_t> &open,
+                                    absl::flat_hash_set<int64_t> &unmarked) {
+  if (which == 0) {
+    return dead_held;
+  }
+  return which == 1 ? open : unmarked;
+}
+
+// What the arguments of FindOldestDirty say: one bound for both reasons and
+// the kept inodes ("bw"), or the two bounds and the kept inodes ("bbw").
+struct OldestArguments {
+  int64_t mutation_bound = 0;
+  int64_t atime_bound = 0;
+  std::string kept = {};
+};
+
+OldestArguments OldestArgumentsOf(std::span<const SqlCell> args) {
+  if (args.size() == kArgumentsOfTwoBounds) {
+    return {.mutation_bound = std::get<int64_t>(args[0]),
+            .atime_bound = std::get<int64_t>(args[1]),
+            .kept = std::get<std::string>(args[2])};
+  }
+  return {.mutation_bound = std::get<int64_t>(args[0]),
+          .atime_bound = std::get<int64_t>(args[0]),
+          .kept = std::get<std::string>(args[1])};
 }
 
 // FindOldestDirty: of each reason, the seq of the oldest row a sync point may
@@ -390,16 +440,20 @@ std::vector<int64_t> KeptInodes(std::string_view ids) {
 // many as the inodes kept, and one more: the answer is the same.
 SqlOutcome OldestClearable(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
-  std::vector<int64_t> kept = KeptInodes(std::get<std::string>(args[2]));
+  OldestArguments given = OldestArgumentsOf(args);
+  std::vector<Keeper> kept = KeepersOf(given.kept);
   SqlCells oldest;
-  for (size_t reason = 0; reason < kOldestReasons.size(); ++reason) {
-    int64_t bound = std::get<int64_t>(args[reason]);
+  for (std::string_view reason : kOldestReasons) {
+    int64_t bound =
+        reason == kOldestReasons[0] ? given.mutation_bound : given.atime_bound;
     int64_t seq = 0;
     for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
-      bool clearable = Is(row["reason"], kOldestReasons[reason]) &&
+      bool clearable = Is(row["reason"], reason) &&
                        row.Int("needs") < kNeedsStays &&
                        row.Int("seq") > bound &&
-                       !absl::c_linear_search(kept, row.Int("inode"));
+                       !absl::c_any_of(kept, [&](const Keeper &keeper) {
+                         return keeper.id == row.Int("inode");
+                       });
       if (clearable && (seq == 0 || row.Int("seq") < seq)) {
         seq = row.Int("seq");
       }
@@ -407,6 +461,273 @@ SqlOutcome OldestClearable(const SqlDb &db, std::span<const SqlCell> args) {
     oldest.emplace_back(seq);
   }
   out.rows.push_back(std::move(oldest));
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// RecoverDirty: what a start makes of the rows a crash left.
+//
+// Precondition of dead_open: no dirty row is carried (StartRun runs
+// UncarryDirty whenever a dead connection lives, and never CarryDirty with
+// it); the scope of the dead-open block has none, the recovery's has both.
+//
+// The rows left are the dirty rows not carried when the recovery reads them,
+// after the dead-open block. A *forgotten inode* has its attributes and its
+// xattrs unknown (attrs_valid and xattrs_complete 0) and no xattr row and no
+// symlink target. An *unknown name* is a dentry of state unknown with no
+// inode, never an absent one. A directory's *own names* (its parent column)
+// are deleted, which reads unknown only because its listing is then not
+// complete (children_complete 0, epoch one more).
+
+// The cells of a row of `table`, those named and NULL elsewhere.
+void AddRow(SqlDb &db, std::string_view table,
+            std::initializer_list<std::pair<std::string_view, SqlCell>> named) {
+  SqlTable &t = db.find(table)->second;
+  SqlCells row(t.columns.size());
+  for (const auto &[column, cell] : named) {
+    row[static_cast<size_t>(absl::c_find(t.columns, column) -
+                            t.columns.begin())] = cell;
+  }
+  t.rows.push_back(std::move(row));
+}
+
+// The table's largest seq: the clock the start goes on from.
+int64_t LargestSeq(SqlDb &db) {
+  int64_t largest = 0;
+  for (const SqlRow &row : SqlRowsOf(db, "dirty")) {
+    largest = std::max(largest, row.Int("seq"));
+  }
+  return largest;
+}
+
+bool HasRow(SqlDb &db, std::string_view table, std::string_view key,
+            int64_t id) {
+  return absl::c_any_of(SqlRowsOf(db, table),
+                        [&](const SqlRow &row) { return row.Int(key) == id; });
+}
+
+// The dead-open block's holds: every regular file with a mutation's row has
+// one, a copy of none.
+void HoldRegularFiles(SqlDb &db) {
+  std::vector<int64_t> files;
+  for (const SqlRow &inode : SqlRowsOf(db, "inodes")) {
+    const int64_t *mode = std::get_if<int64_t>(&inode["mode"]);
+    if (mode != nullptr && (*mode & S_IFMT) == S_IFREG) {
+      files.push_back(inode.Int("id"));
+    }
+  }
+  for (int64_t id : files) {
+    bool mutated =
+        absl::c_any_of(SqlRowsOf(db, "dirty"), [&](const SqlRow &row) {
+          return row.Int("inode") == id && Is(row["reason"], "mutation");
+        });
+    if (mutated && !HasRow(db, "held_inodes", "inode", id)) {
+      AddRow(db, "held_inodes",
+             {{"inode", id}, {"copied", int64_t{0}}, {"written", int64_t{0}}});
+    }
+  }
+}
+
+// Every held inode's row a mutation's, of `seq` if it had none and of at
+// least needs 2; whether there was a hold.
+bool MarkHeldInodes(SqlDb &db, int64_t seq) {
+  std::vector<int64_t> held;
+  for (const SqlRow &row : SqlRowsOf(db, "held_inodes")) {
+    held.push_back(row.Int("inode"));
+  }
+  for (int64_t id : held) {
+    bool found = false;
+    for (const SqlRow &row : SqlRowsOf(db, "dirty")) {
+      if (row.Int("inode") == id) {
+        found = true;
+        row["reason"] = std::string("mutation");
+        row["needs"] = std::max(row.Int("needs"), kNeedsOfADeadOpen);
+      }
+    }
+    if (!found) {
+      AddRow(db, "dirty",
+             {{"inode", id},
+              {"reason", std::string("mutation")},
+              {"seq", seq},
+              {"carried", int64_t{0}},
+              {"needs", kNeedsOfADeadOpen},
+              {"untold", int64_t{0}}});
+    }
+  }
+  return !held.empty();
+}
+
+// The dead-open block: holds, marks, and holds that stand for no copy.
+void DeadOpenBlock(SqlDb &db, int64_t seq) {
+  HoldRegularFiles(db);
+  if (MarkHeldInodes(db, seq)) {
+    for (const SqlRow &row : SqlRowsOf(db, "cache_state")) {
+      row["clean_shutdown"] = int64_t{0};
+    }
+  }
+  for (const SqlRow &row : SqlRowsOf(db, "held_inodes")) {
+    row["copied"] = int64_t{0};
+    row["written"] = int64_t{0};
+  }
+}
+
+// The inodes of the rows left, by what they are for.
+struct LeftRows {
+  absl::btree_set<int64_t> mutated = {};  // a mutation's
+  absl::btree_set<int64_t> others = {};   // an access time's or a store's
+  absl::btree_set<int64_t> stored = {};   // a store's
+};
+
+LeftRows LeftOf(SqlDb &db) {
+  LeftRows left;
+  for (const SqlRow &row : SqlRowsOf(db, "dirty")) {
+    if (row.Int("carried") != 0) {
+      continue;
+    }
+    if (Is(row["reason"], "mutation")) {
+      left.mutated.insert(row.Int("inode"));
+    } else {
+      left.others.insert(row.Int("inode"));
+    }
+    if (Is(row["reason"], "store")) {
+      left.stored.insert(row.Int("inode"));
+    }
+  }
+  return left;
+}
+
+// The id in a cell, or none for a NULL.
+std::optional<int64_t> IdIn(const SqlCell &cell) {
+  const int64_t *id = std::get_if<int64_t>(&cell);
+  return id == nullptr ? std::nullopt : std::optional<int64_t>(*id);
+}
+
+// A directory's own names are deleted, and the stub of a refused or unknown one
+// goes with it (the trigger, which counts it in cache_state); every name
+// elsewhere that led to a forgotten inode is unknown.
+void ForgetNames(SqlDb &db, const absl::btree_set<int64_t> &mutated) {
+  std::vector<std::pair<int64_t, SqlCell>> stubbed;
+  SqlEraseIf(db, "dentries", [&](const SqlRow &row) {
+    bool own = mutated.contains(row.Int("parent"));
+    if (own && (Is(row["state"], "refused") || Is(row["state"], "unknown"))) {
+      stubbed.emplace_back(row.Int("parent"), row["name"]);
+    }
+    return own;
+  });
+  int64_t dropped = SqlEraseIf(db, "subvolumes", [&](const SqlRow &row) {
+    return absl::c_any_of(stubbed, [&](const auto &name) {
+      return name.first == row.Int("parent") && name.second == row["name"];
+    });
+  });
+  for (const SqlRow &row : SqlRowsOf(db, "cache_state")) {
+    row["subvolume_rows_dropped"] = row.Int("subvolume_rows_dropped") + dropped;
+  }
+  for (const SqlRow &row : SqlRowsOf(db, "dentries")) {
+    std::optional<int64_t> inode = IdIn(row["inode"]);
+    if (inode.has_value() && mutated.contains(*inode)) {
+      row["state"] = std::string("unknown");
+      row["inode"] = std::monostate{};
+    }
+  }
+}
+
+// A mutation's inode forgotten: attributes, xattrs, symlink target, and a
+// directory's listing.
+void ForgetMutated(SqlDb &db, const absl::btree_set<int64_t> &mutated) {
+  for (const SqlRow &row : SqlRowsOf(db, "inodes")) {
+    if (mutated.contains(row.Int("id"))) {
+      row["attrs_valid"] = int64_t{0};
+      row["xattrs_complete"] = int64_t{0};
+    }
+  }
+  for (const SqlRow &row : SqlRowsOf(db, "directories")) {
+    if (mutated.contains(row.Int("inode"))) {
+      row["children_complete"] = int64_t{0};
+      row["epoch"] = row.Int("epoch") + 1;
+    }
+  }
+  ForgetNames(db, mutated);
+  auto forgotten = [&](const SqlRow &row) {
+    return mutated.contains(row.Int("inode"));
+  };
+  SqlEraseIf(db, "xattrs", forgotten);
+  SqlEraseIf(db, "symlinks", forgotten);
+}
+
+// An access time's or a store's inode: its attributes unknown, nothing else.
+void ForgetAttributes(SqlDb &db, const absl::btree_set<int64_t> &others) {
+  for (const SqlRow &row : SqlRowsOf(db, "inodes")) {
+    if (others.contains(row.Int("id"))) {
+      row["attrs_valid"] = int64_t{0};
+    }
+  }
+}
+
+// A store's inode with a row: its security.capability unknown, the only xattr
+// that is (a punched hole removes it).
+void ForgetCapability(SqlDb &db, const absl::btree_set<int64_t> &stored) {
+  absl::btree_set<int64_t> missing;
+  for (int64_t id : stored) {
+    if (HasRow(db, "inodes", "id", id)) {
+      missing.insert(id);
+    }
+  }
+  for (const SqlRow &row : SqlRowsOf(db, "xattrs")) {
+    if (missing.contains(row.Int("inode")) &&
+        Is(row["name"], kCapabilityXattr)) {
+      missing.erase(row.Int("inode"));
+      row["state"] = std::string("unknown");
+      row["value"] = std::monostate{};
+      row["recorded"] = int64_t{0};
+    }
+  }
+  for (int64_t id : missing) {
+    AddRow(db, "xattrs",
+           {{"inode", id},
+            {"name", std::string(kCapabilityXattr)},
+            {"state", std::string("unknown")},
+            {"recorded", int64_t{0}}});
+  }
+}
+
+// What the cache knows of the rows in memory afterwards: the oldest seq of a
+// mutation's row and of an access time's that a sync point may clear.
+SqlCells DrivingFlags(SqlDb &db, int64_t clock) {
+  int64_t oldest_mutation = 0;
+  int64_t oldest_atime = 0;
+  for (const SqlRow &row : SqlRowsOf(db, "dirty")) {
+    bool clearable = row.Int("needs") < kNeedsStays && row.Int("seq") > 0;
+    if (clearable && Is(row["reason"], "mutation")) {
+      Older(oldest_mutation, row.Int("seq"));
+    } else if (clearable && Is(row["reason"], "atime")) {
+      Older(oldest_atime, row.Int("seq"));
+    }
+  }
+  return {clock, int64_t{oldest_mutation != 0}, oldest_mutation,
+          int64_t{oldest_atime != 0}, oldest_atime};
+}
+
+// RecoverDirty(dead_open): the dead-open block if asked, then each row left
+// forgets what it stands for; the rows themselves stay. It returns how many
+// rows were left, and the flags. (The durability, sync if and only if
+// dead_open, is not in the database: no check here sees it.)
+SqlOutcome Recovered(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  bool dead_open = std::get<int64_t>(args[0]) != 0;
+  int64_t clock = LargestSeq(out.after);
+  if (dead_open) {
+    DeadOpenBlock(out.after, ++clock);
+  }
+  LeftRows left = LeftOf(out.after);
+  int64_t count = SqlCount(out.after, "dirty", [](const SqlRow &row) {
+    return row.Int("carried") == 0;
+  });
+  if (count > 0) {
+    ForgetMutated(out.after, left.mutated);
+    ForgetAttributes(out.after, left.others);
+    ForgetCapability(out.after, left.stored);
+  }
+  out.rows = {{count}, DrivingFlags(out.after, clock)};
   return out;
 }
 
@@ -1020,6 +1341,173 @@ std::vector<SqlEntry> MakeEntries() {
   return entries;
 }
 
+// RecoverDirty, in its own group: what a start makes of the rows a crash
+// left (the specification is Recovered).
+SqlEntry MakeRecoverDirtyEntry() {
+  return SqlEntry{
+      .name = "RecoverDirty",
+      .group = SqlGroup::kRecover,
+      .tables = {"dirty", "inodes", "held_inodes", "cache_state", "dentries",
+                 "directories", "xattrs", "symlinks", "subvolumes"},
+      .statements = {kSqlMaxDirtySeq, kSqlDeadOpenHold, kSqlDeadOpenMark,
+                     kSqlSetCleanShutdown, kSqlDeadOpenOpensHolds,
+                     kSqlCountDirtyToRecover, kSqlRecoverResetDirectories,
+                     kSqlRecoverResetDentries, kSqlRecoverResetDentriesUnknown,
+                     kSqlRecoverInvalidateInodes,
+                     kSqlRecoverInvalidateInodesAtime,
+                     kSqlRecoverForgetStoredXattr, kSqlRecoverResetXattrs,
+                     kSqlRecoverResetSymlinks, kSqlOldestDirty},
+      // Whether a dead connection lives (dead_open).
+      .arguments = "d",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ctx.dirty.seq = 0;  // the clock starts at the table's largest seq
+        ASSIGN_OR_RETURN(int64_t count,
+                         RecoverDirty(ctx, std::get<int64_t>(args[0]) != 0));
+        const DirtyState &dirty = ctx.dirty;
+        return std::vector<SqlCells>{
+            {count},
+            {static_cast<int64_t>(dirty.seq), int64_t{dirty.any},
+             static_cast<int64_t>(dirty.any_seq), int64_t{dirty.atime},
+             static_cast<int64_t>(dirty.atime_seq)}};
+      },
+      .spec = Recovered,
+      .large_scope =
+          "a recovery is thirteen statements over nine tables: the dirty "
+          "rows alone take every column, and the rows of every table the "
+          "statements reach take the columns each names (the rows left, "
+          "the names, the xattrs, the symlinks, the directories); a mutant "
+          "of one needs the row of another beside it. 587,186 databases in "
+          "nine scopes",
+      // A directory and a child of it, both left, stand in no scope (that
+      // takes five rows): the two forgettings commute, the directory's own
+      // names are deleted and the names that lead to the child are made
+      // unknown only where they still stand, so the result is the same in
+      // either order. Nine scopes (a mutant is found if one finds it; it is
+      // run only through those whose function prepares its text, the cheap ones
+      // first). The dirty rows alone, every column: the clock, the flags,
+      // which rows a sync point may clear.
+      .first = SqlScopeShape{.ids = 2,
+                             .row_tables = {"dirty"},
+                             .rows_max = kRowsOfTwoDirtyRows,
+                             .arguments = "f"},
+      // A refused or unknown name and its stub (the trigger), one name.
+      .second =
+          SqlScopeShape{
+              .ids = 2,
+              .row_tables = {"inodes", "dirty", "dentries", "subvolumes"},
+              .rows_max = kRowsOfARecovery,
+              .fixed = {"dirty.seq", "dirty.needs", "inodes.mode"},
+              .arguments = "f",
+              .name_values = {"a"}},
+      .more_scopes =
+          {// The recovery's, with no dead connection: the xattrs and the
+           // symlink targets, both kinds of dirty row left and carried, and
+           // four rows at most, which a carried row beside a left one takes
+           // (the left row makes the recovery run). The names are a and the
+           // one xattr the store's statement binds.
+           SqlScopeShape{
+               .ids = 2,
+               .row_tables = {"inodes", "dirty", "xattrs", "symlinks"},
+               .rows_max = kRowsOfARecovery,
+               .fixed = {"dirty.seq", "dirty.needs", "inodes.mode"},
+               .arguments = "f",
+               .name_values = {"a", kCapabilityXattr}},
+           // The same for the listings and the names.
+           SqlScopeShape{
+               .ids = 2,
+               .row_tables = {"inodes", "dirty", "directories", "dentries"},
+               .rows_max = kRowsOfARecovery,
+               .fixed = {"dirty.seq", "dirty.needs", "inodes.mode"},
+               .arguments = "f",
+               .name_values = {"a", kCapabilityXattr}},
+           // The dead-open block (a dead connection lives: no row is carried,
+           // StartRun uncarries them first): the tables it reads and writes,
+           // a mutation's rows of regular files or not, with and without an
+           // inode. The durability of its commit (sync if and only if
+           // dead_open) is not seen here: the database is in memory, and the
+           // scope runs the function inside a durable transaction, which a
+           // durable one may nest in. metadata_cache_test's
+           // ARecoveryCommitsDurablyOnlyWithDeadOpenRows holds it.
+           SqlScopeShape{
+               .ids = 2,
+               .row_tables = {"inodes", "dirty", "held_inodes"},
+               .rows_max = kRowsOfADeadOpen,
+               .fixed = {"dirty.carried", "dirty.seq", "inodes.attrs_valid",
+                         "inodes.xattrs_complete"},
+               .arguments = "t",
+               .durable = true},
+           // Two parents that have a name of one name and its stub each, one
+           // of them left: the stub of the other stays.
+           SqlScopeShape{
+               .ids = 2,
+               .row_tables = {"inodes", "dirty", "dentries", "subvolumes"},
+               .rows_max = kRowsOfTwoStubs,
+               .fixed = {"dirty.reason", "dirty.carried", "dirty.seq",
+                         "dirty.needs", "inodes.attrs_valid",
+                         "inodes.xattrs_complete", "inodes.mode"},
+               .arguments = "f",
+               .name_values = {"a"}},
+           // A dead connection, and what the recovery then forgets of the
+           // rows the dead-open block has just made: the inode of a held
+           // file (its attributes, its xattrs, the names that lead to it),
+           // which the order of the block and the recovery is for (a dead
+           // mount's writer removes security.capability on the backing
+           // alone).
+           SqlScopeShape{.ids = 2,
+                         .row_tables = {"inodes", "dirty", "held_inodes",
+                                        "xattrs", "dentries"},
+                         .rows_max = kRowsOfARecovery,
+                         .fixed = {"dirty.carried", "dirty.seq", "dirty.needs",
+                                   "held_inodes.copied", "held_inodes.written"},
+                         .arguments = "t",
+                         .name_values = {kCapabilityXattr},
+                         .durable = true},
+           // The same with the clock, the needs and the two flags of what is
+           // known of the file all free: the rows the mark raises (needs 0 and
+           // 1 to 2; 2 and 3 stay), the seq it takes (past the table's
+           // largest), and what the recovery forgets of a row left at each
+           // needs.
+           SqlScopeShape{
+               .ids = 2,
+               .row_tables = {"inodes", "dirty", "held_inodes", "xattrs"},
+               .rows_max = kRowsOfARecovery,
+               .fixed = {"dirty.carried", "held_inodes.copied",
+                         "held_inodes.written", "inodes.mode"},
+               .arguments = "t",
+               .name_values = {kCapabilityXattr},
+               .durable = true},
+           // What the recovery forgets of each kind of row at each needs:
+           // the dirty row's needs free (and its flags), with the clock
+           // and the carrying held, over the listings, the names and the
+           // symlink targets. (The scopes that free the needs have no
+           // such rows.) A directory whose sync failed (needs 3) has its
+           // listing forgotten like any other. rows_max stays four:
+           // kSqlRecoverResetDentriesUnknown needs all four rows (32 runs
+           // differ with a hand-made `needs < 3`), as a name in its own
+           // parent is deleted before it.
+           SqlScopeShape{.ids = 2,
+                         .row_tables = {"inodes", "dirty", "directories",
+                                        "dentries", "symlinks"},
+                         .rows_max = kRowsOfARecovery,
+                         .fixed = {"dirty.carried", "dirty.seq", "inodes.mode"},
+                         .arguments = "f",
+                         .name_values = {"a"}}},
+      .equivalent = {
+          {.mutant = "INSERT INTO dirty (inode, reason, seq, n: < -> <= after "
+                     "needs",
+           .reason = "at needs 2 the mark gives 2 either way"},
+          {.mutant = "UPDATE cache_state SET clean_shutdown = : drop conjunct "
+                     "after WHERE (id ...)",
+           .reason = "cache_state has the one row (CHECK id = 1)"},
+          {.mutant = "UPDATE inodes SET attrs_valid = 0 WHERE : drop conjunct "
+                     "after WHERE (reason ...)",
+           .reason = "the statement before forgets a mutation's inode too"},
+          {.mutant = "drop trigger dentries_unrefused",
+           .reason = "RecoverDirty only makes names unknown, and the trigger "
+                     "fires when one becomes present or absent"}}};
+}
+
 // The entries of the dirty group: the dirty set and what a start recovers.
 std::vector<SqlEntry> MakeDirtyEntries() {
   std::vector<SqlEntry> entries;
@@ -1095,29 +1583,43 @@ std::vector<SqlEntry> MakeDirtyEntries() {
       .group = SqlGroup::kDirty,
       .tables = {"dirty"},
       .statements = {kSqlOldestDirty},
-      // The bounds of the mutation rows and of the atime rows, and the
-      // inodes kept (held for a dead connection).
-      .arguments = "bbm",
+      // The bound of both reasons (they are two queries of one text), and the
+      // inodes kept: each by none or one of the three sets that keep one
+      // (OldestSeq adds them up).
+      .arguments = "bw",
       .function = [](Context &ctx, std::span<const SqlCell> args)
           -> absl::StatusOr<std::vector<SqlCells>> {
-        std::vector<int64_t> kept = KeptInodes(std::get<std::string>(args[2]));
+        absl::flat_hash_set<int64_t> open;
+        absl::flat_hash_set<int64_t> unmarked;
         ctx.dead_held.clear();
-        ctx.dead_held.insert(kept.begin(), kept.end());
-        ASSIGN_OR_RETURN(
-            OldestDirty oldest,
-            FindOldestDirty(
-                ctx,
-                {.mutation = static_cast<uint64_t>(std::get<int64_t>(args[0])),
-                 .atime = static_cast<uint64_t>(std::get<int64_t>(args[1]))}));
-        return std::vector<SqlCells>{{static_cast<int64_t>(oldest.mutation),
-                                      static_cast<int64_t>(oldest.atime)}};
+        OldestArguments given = OldestArgumentsOf(args);
+        for (const Keeper &keeper : KeepersOf(given.kept)) {
+          SetOf(keeper.set, ctx.dead_held, open, unmarked).insert(keeper.id);
+        }
+        ctx.open_for_write = &open;
+        ctx.unmarked_holds = &unmarked;
+        absl::StatusOr<OldestDirty> found = FindOldestDirty(
+            ctx, {.mutation = static_cast<uint64_t>(given.mutation_bound),
+                  .atime = static_cast<uint64_t>(given.atime_bound)});
+        ctx.open_for_write = nullptr;
+        ctx.unmarked_holds = nullptr;
+        RETURN_IF_ERROR(found.status());
+        return std::vector<SqlCells>{{static_cast<int64_t>(found->mutation),
+                                      static_cast<int64_t>(found->atime)}};
       },
       .spec = OldestClearable,
       .large_scope =
-          "the two bounds and the set of kept inodes are arguments of "
-          "their own, and each mutant of a comparison with a bound "
+          "the bound of both reasons with the kept inodes (each by none or "
+          "one of three sets), and the two bounds with them, are arguments "
+          "of their own, and each mutant of a comparison with a bound "
           "(> to >=) needs a row at the bound, with the other bound and "
-          "the kept set around it; 197,136 databases, about 50 seconds"});
+          "the kept set around it; 459,984 databases, about 100 seconds",
+      // The two bounds, which RecountUntried gives different ones, and the
+      // kept inodes: a swap of the reasons' bounds shows here.
+      .second = SqlScopeShape{.ids = 2,
+                              .row_tables = {"dirty"},
+                              .rows_max = kRowsOfTwoDirtyRows,
+                              .arguments = "bbw"}});
   entries.push_back(SqlEntry{
       .name = "ListHeld",
       .group = SqlGroup::kDirty,
@@ -1165,6 +1667,7 @@ std::vector<SqlEntry> MakeDirtyEntries() {
                      "term h.inode",
            .reason = "the inode is the rowid of both tables, and the join "
                      "walks one of them in that order"}}});
+  entries.push_back(MakeRecoverDirtyEntry());
   return entries;
 }
 

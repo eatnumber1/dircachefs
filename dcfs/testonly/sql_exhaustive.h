@@ -220,6 +220,19 @@ struct SqlScopeShape {
   // Attribute tuples of this scope's own, in place of the entry's
   // (SqlEntry::tuples).
   std::vector<SqlTuple> tuples = {};
+  // Columns, as `table.column`, that stay at their first value in this scope
+  // though a statement names them (a precondition of the scope: carried 0).
+  std::vector<std::string_view> fixed = {};
+  // The kinds of the arguments in this scope, where they are not the entry's
+  // (a scope for one value of a flag).
+  std::optional<std::string_view> arguments = std::nullopt;
+  // The names the scope has, where they are not a and b (a name a statement
+  // binds); two names, and then no renaming of them is taken as the same.
+  std::vector<std::string_view> name_values = {};
+  // The function runs inside a transaction of Durability::kSync, which it
+  // may nest a durable one in (the database is in memory: that a commit is
+  // synced is not seen).
+  bool durable = false;
 };
 
 // The groups of entries, each with a target of its own (BUILD.bazel names
@@ -237,6 +250,7 @@ enum class SqlGroup {
   kMarks,
   kInodeRows,
   kUpsert,
+  kRecover,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
@@ -259,7 +273,9 @@ struct SqlEntry {
   // backing inode number (each row's own key, the number rows share and one no
   // row has), 'u' a stub id (each stub's own, a shared one and an absent one),
   // 'b' a bound (0, 1 or 2: a seq), 'm' a set of inode ids (decimal, comma
-  // between, as text).
+  // between), 'w' for each inode id, none or one of
+  // three sets that keep it (`id:set`, comma between, as text), 'f' false,
+  // 't' true, 'd' either (a flag).
   std::string_view arguments;
   SqlFunction function;
   SqlSpec spec;
@@ -285,6 +301,9 @@ struct SqlEntry {
   // Columns, as `table.column`, that vary though no statement names them (a
   // CHECK that joins them to one that does).
   std::vector<std::string_view> vary = {};
+  // The first scope, where it is not the default one of `rows_max` (what
+  // `rows_max` says is then the shape's own).
+  std::optional<SqlScopeShape> first = std::nullopt;
   // A second scope; a mutant is found if either finds it.
   std::optional<SqlScopeShape> second = std::nullopt;
   // Further scopes, for a mutant that no one scope is both small enough and

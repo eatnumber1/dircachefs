@@ -3480,6 +3480,7 @@ WRAP_BINARIES = [
     "//dcfs/testonly:sql_exhaustive_inode_rows_test",
     "//dcfs/testonly:sql_exhaustive_upsert_test",
     "//dcfs/testonly:sql_exhaustive_xattr_writes_test",
+    "//dcfs/testonly:sql_exhaustive_recover_test",
     "//dcfs/testonly:sql_exhaustive_test",
     "//dcfs/testonly:sql_exhaustive_xattrs_test",
     "//dcfs/testonly:wrapper_calls_test_bin",

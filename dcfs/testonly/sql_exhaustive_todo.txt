@@ -119,49 +119,11 @@ DELETE FROM dirty WHERE inode = ? AND needs < 3
 | todo
 UPDATE dirty SET seq = ? WHERE inode = ? AND seq <= ?
 | todo
-INSERT INTO dirty (inode, reason, seq, needs) SELECT inode, 'mutation', ?, 2
-FROM held_inodes WHERE true ON CONFLICT (inode) DO UPDATE SET reason =
-'mutation', needs = CASE WHEN needs < 2 THEN 2 ELSE needs END
-| todo
-INSERT INTO held_inodes (inode, copied) SELECT d.inode, 0 FROM dirty AS d JOIN
-inodes AS i ON i.id = d.inode WHERE d.reason = 'mutation' AND (i.mode & ?) = ?
-ON CONFLICT (inode) DO NOTHING
-| todo
-UPDATE held_inodes SET copied = 0, written = 0 WHERE copied = 1 OR written = 1
-| todo
 DELETE FROM dirty WHERE seq <= ? AND needs < 2
 | todo
 DELETE FROM inodes WHERE id != ? AND nlink = 0 AND (mode & ?) != ? AND NOT
 EXISTS (SELECT 1 FROM dentries WHERE dentries.inode = inodes.id AND state =
 'present')
-| todo
-SELECT COUNT(*) FROM dirty WHERE carried = 0
-| todo
-UPDATE directories SET children_complete = 0, epoch = epoch + 1 WHERE inode IN
-(SELECT inode FROM dirty WHERE reason = 'mutation' AND carried = 0)
-| todo
-DELETE FROM dentries WHERE parent IN (SELECT inode FROM dirty WHERE reason =
-'mutation' AND carried = 0)
-| todo
-UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode IN (SELECT inode
-FROM dirty WHERE reason = 'mutation' AND carried = 0)
-| todo
-UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN (SELECT inode
-FROM dirty WHERE reason = 'mutation' AND carried = 0)
-| todo
-UPDATE inodes SET attrs_valid = 0 WHERE id IN (SELECT inode FROM dirty WHERE
-reason != 'mutation' AND carried = 0)
-| todo
-INSERT INTO xattrs (inode, name, state) SELECT d.inode, ?, 'unknown' FROM dirty
-AS d JOIN inodes AS i ON i.id = d.inode WHERE d.reason = 'store' AND d.carried =
-0 ON CONFLICT (inode, name) DO UPDATE SET state = 'unknown', value = NULL,
-recorded = 0
-| todo
-DELETE FROM xattrs WHERE inode IN (SELECT inode FROM dirty WHERE reason =
-'mutation' AND carried = 0)
-| todo
-DELETE FROM symlinks WHERE inode IN (SELECT inode FROM dirty WHERE reason =
-'mutation' AND carried = 0)
 | todo
 SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?
 | todo

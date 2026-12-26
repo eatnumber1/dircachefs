@@ -1355,6 +1355,7 @@ cc_library(
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/log:globals",
         "@absl//absl/random",
@@ -1457,6 +1458,7 @@ SQL_GROUPS = {
     "marks": "sql_exhaustive_marks_test",
     "inode_rows": "sql_exhaustive_inode_rows_test",
     "upsert": "sql_exhaustive_upsert_test",
+    "recover": "sql_exhaustive_recover_test",
 }
 
 # The exhaustive tests of the functions that run statements with logic

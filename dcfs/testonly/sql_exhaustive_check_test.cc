@@ -218,6 +218,41 @@ TEST(SqlCheck, ReportsAColumnTheSpecificationNamesThatDoesNotVary) {
               Contains(HasSubstr("directories.epoch, which does not vary")));
 }
 
+// A column the scope holds still, which no other scope varies.
+TEST(SqlCheck, ReportsAColumnThatEveryScopeHoldsStill) {
+  SqlEntry entry = EntryOf("IsDirComplete");
+  entry.spec = [right = std::move(entry.spec)](const SqlDb &db,
+                                               std::span<const SqlCell> args) {
+    SqlDb after = db;
+    for (const SqlRow &row : SqlRowsOf(after, "directories")) {
+      static_cast<void>(row.Int("epoch"));
+    }
+    return right(db, args);
+  };
+  entry.vary = {"directories.epoch"};
+  entry.first = SqlScopeShape{.fixed = {"directories.epoch"}};
+  EXPECT_THAT(ProblemsOf(entry),
+              Contains(HasSubstr("holds directories.epoch still")));
+}
+
+// The column the specification names may be held still in one scope if
+// another has it vary.
+TEST(SqlCheck, AcceptsAColumnThatVariesInOneScopeOnly) {
+  SqlEntry entry = EntryOf("IsDirComplete");
+  entry.spec = [right = std::move(entry.spec)](const SqlDb &db,
+                                               std::span<const SqlCell> args) {
+    SqlDb after = db;
+    for (const SqlRow &row : SqlRowsOf(after, "directories")) {
+      static_cast<void>(row.Int("epoch"));
+    }
+    return right(db, args);
+  };
+  entry.vary = {"directories.epoch"};
+  entry.first = SqlScopeShape{.fixed = {"directories.epoch"}};
+  entry.second = SqlScopeShape{};
+  EXPECT_THAT(ProblemsOf(entry), Not(Contains(HasSubstr("directories.epoch"))));
+}
+
 TEST(SqlCheck, ReportsTwoMutantsOfOneName) {
   SqlEntry entry = EntryOf("IsDirComplete");
   entry.statements = {

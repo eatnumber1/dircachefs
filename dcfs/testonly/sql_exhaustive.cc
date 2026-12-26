@@ -743,6 +743,12 @@ struct Plan {
   // The tables that may have rows in this scope (all, if none): the others
   // are in the plan, empty, and compared.
   std::vector<std::string> shape_tables = {};
+  std::vector<std::string> fixed = {};  // table.column the scope holds still
+  std::string arguments = {};           // the kinds of the arguments here
+  bool durable = false;                 // the function nests in a kSync one
+  // The texts the function prepared over the scope (set by the baseline): a
+  // mutant of another text is not run here, it cannot show.
+  std::vector<std::string> prepared = {};
 };
 
 const TableInfo *absl_nullable Find(const std::vector<TableInfo> &tables,
@@ -941,10 +947,13 @@ std::optional<std::vector<SqlCell>> ColumnValues(const TableInfo &table,
 
 // Whether the column takes all its values: a statement or a trigger names it,
 // or the entry says so.
-bool Varies(const SqlEntry &entry, const TableInfo &table,
+bool Varies(const SqlEntry &entry, const Plan &plan, const TableInfo &table,
             const ColumnInfo &column,
             const absl::btree_set<std::string> &words) {
   std::string qualified = absl::StrCat(table.name, ".", column.name);
+  if (absl::c_linear_search(plan.fixed, qualified)) {
+    return false;
+  }
   return words.contains(absl::AsciiStrToLower(column.name)) ||
          absl::c_linear_search(entry.vary, qualified);
 }
@@ -1091,9 +1100,9 @@ std::optional<std::vector<ColumnScope>> ColumnsOf(
                                            " has no line in the values table"));
       return std::nullopt;
     }
-    columns.push_back(
-        {.values = *std::move(values),
-         .varies = Varies(entry, table, column, words) && column.key == 0});
+    columns.push_back({.values = *std::move(values),
+                       .varies = Varies(entry, plan, table, column, words) &&
+                                 column.key == 0});
     if (columns.back().varies || column.key > 0) {
       plan.varying.insert(absl::StrCat(table.name, ".", column.name));
     }
@@ -1308,8 +1317,11 @@ void SetIdsAndNames(const SqlEntry &entry, const SqlScopeShape &shape,
   for (size_t n = 0; n < kMaxNames; ++n) {
     plan.names.emplace_back(1, static_cast<char>('a' + n));
   }
-  if (!entry.names.empty()) {
-    plan.names.assign(entry.names.begin(), entry.names.end());
+  const std::vector<std::string_view> &names =
+      shape.name_values.empty() ? entry.names : shape.name_values;
+  if (!names.empty()) {
+    plan.names.assign(names.begin(), names.end());
+    plan.names_ordered = true;  // they are not alike: no renaming
   }
   if (shape.names > 0 && shape.names < plan.names.size()) {
     plan.names.resize(shape.names);
@@ -1331,6 +1343,9 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
                               ? SqlAttributeTuples().size()
                               : shape.attribute_tuples;
   plan.shape_tables.assign(shape.row_tables.begin(), shape.row_tables.end());
+  plan.fixed.assign(shape.fixed.begin(), shape.fixed.end());
+  plan.arguments = std::string(shape.arguments.value_or(entry.arguments));
+  plan.durable = shape.durable;
   ASSIGN_OR_RETURN(sqlite3::Connection base,
                    EmptyConnection(WithSchema(entry, "")));
   ASSIGN_OR_RETURN(std::vector<TableInfo> all, ReadSchema(base));
@@ -1545,6 +1560,49 @@ std::vector<SqlCell> StubDomain(const Plan &plan) {
   return domain;
 }
 
+constexpr int kKeepingSets = 3;  // the sets 'w' puts an id in, or none
+
+// Every way of putting each id in none of the sets or in one, as `id:set`
+// pairs, comma between.
+std::vector<SqlCell> Keepers(const Plan &plan) {
+  std::vector<SqlCell> domain;
+  std::vector<size_t> pick(plan.ids.size(), 0);
+  std::vector<size_t> sizes(plan.ids.size(),
+                            static_cast<size_t>(kKeepingSets) + 1);
+  do {
+    std::vector<std::string> pairs;
+    for (size_t i = 0; i < plan.ids.size(); ++i) {
+      if (pick[i] > 0) {
+        pairs.push_back(absl::StrCat(plan.ids[i], ":", pick[i] - 1));
+      }
+    }
+    domain.emplace_back(absl::StrJoin(pairs, ","));
+  } while (NextCombination(pick, sizes));
+  return domain;
+}
+
+// Every set of the plan's ids, as decimal, comma between.
+std::vector<SqlCell> IdSets(const Plan &plan) {
+  std::vector<std::string> ids;
+  ids.reserve(plan.ids.size());
+  for (int64_t id : plan.ids) {
+    ids.push_back(absl::StrCat(id));
+  }
+  return Subsets(ids);
+}
+
+// false ('f'), true ('t') or either ('d').
+std::vector<SqlCell> FlagDomain(char kind) {
+  std::vector<SqlCell> domain;
+  if (kind != 't') {
+    domain.emplace_back(int64_t{0});
+  }
+  if (kind != 'f') {
+    domain.emplace_back(int64_t{1});
+  }
+  return domain;
+}
+
 std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
   std::vector<SqlCell> domain;
   if (kind == 'i') {
@@ -1559,18 +1617,17 @@ std::vector<SqlCell> ArgumentDomain(char kind, const Plan &plan) {
     domain = StubDomain(plan);
   } else if (kind == 'l') {  // a limit: a batch's rows
     domain = LimitDomain(plan);
+  } else if (kind == 'f' || kind == 't' || kind == 'd') {  // a flag
+    domain = FlagDomain(kind);
   } else if (kind == 'b') {  // a bound: a seq a row may be past
     domain.reserve(static_cast<size_t>(kBoundsMax) + 1);
     for (int64_t bound = 0; bound <= kBoundsMax; ++bound) {
       domain.emplace_back(bound);
     }
   } else if (kind == 'm') {  // a set of inode ids, as decimal, comma between
-    std::vector<std::string> ids;
-    ids.reserve(plan.ids.size());
-    for (int64_t id : plan.ids) {
-      ids.push_back(absl::StrCat(id));
-    }
-    domain = Subsets(ids);
+    domain = IdSets(plan);
+  } else if (kind == 'w') {  // who keeps each id: none, or one of three
+    domain = Keepers(plan);
   } else {  // 'k': a set of names, as the letters
     std::vector<std::string> letters(plan.names.begin(), plan.names.end());
     for (SqlCell &subset : Subsets(letters)) {
@@ -1721,22 +1778,24 @@ absl::StatusOr<Observed> Observe(Harness &h, const Plan &plan,
                                  const SqlEntry &entry, const SqlDb &db,
                                  std::span<const SqlCell> args) {
   Observed seen;
-  absl::Status ended = h.conn.Transaction([&]() -> absl::Status {
-    RETURN_IF_ERROR(Load(h.conn, plan, db));
-    ASSIGN_OR_RETURN(seen.impossible_before, Violates(h.conn, plan));
-    if (seen.impossible_before) {
-      return AbortedErrorBuilder() << "rolled back";
-    }
-    TheHook().in_function = true;
-    absl::StatusOr<std::vector<SqlCells>> result =
-        entry.function(h.context, args);
-    TheHook().in_function = false;
-    ASSIGN_OR_RETURN(seen.impossible_after, Violates(h.conn, plan));
-    ASSIGN_OR_RETURN(seen.after, Dump(h.conn, plan));
-    seen.code = result.status().code();
-    seen.rows = std::move(result).value_or(std::vector<SqlCells>());
-    return AbortedErrorBuilder() << "rolled back";
-  });
+  absl::Status ended = h.conn.Transaction(
+      [&]() -> absl::Status {
+        RETURN_IF_ERROR(Load(h.conn, plan, db));
+        ASSIGN_OR_RETURN(seen.impossible_before, Violates(h.conn, plan));
+        if (seen.impossible_before) {
+          return AbortedErrorBuilder() << "rolled back";
+        }
+        TheHook().in_function = true;
+        absl::StatusOr<std::vector<SqlCells>> result =
+            entry.function(h.context, args);
+        TheHook().in_function = false;
+        ASSIGN_OR_RETURN(seen.impossible_after, Violates(h.conn, plan));
+        ASSIGN_OR_RETURN(seen.after, Dump(h.conn, plan));
+        seen.code = result.status().code();
+        seen.rows = std::move(result).value_or(std::vector<SqlCells>());
+        return AbortedErrorBuilder() << "rolled back";
+      },
+      plan.durable ? sqlite3::Durability::kSync : sqlite3::Durability::kNormal);
   if (ended.code() != absl::StatusCode::kAborted) {
     return ended;
   }
@@ -1868,7 +1927,7 @@ class ScopeRun {
       : plan_(plan),
         entry_(entry),
         harness_(std::move(conn)),
-        arguments_(Arguments(entry.arguments, plan)) {}
+        arguments_(Arguments(plan.arguments, plan)) {}
 
   absl::StatusOr<ScopeResult> Run() {
     RETURN_IF_ERROR(ForEachDatabase(
@@ -2102,11 +2161,11 @@ class MutantScope {
   MutantScope(const Plan &plan, const SqlEntry &entry)
       : plan_(plan),
         entry_(entry),
-        arguments_(Arguments(entry.arguments, plan)) {}
+        arguments_(Arguments(plan.arguments, plan)) {}
 
   absl::Status Run(std::vector<MutantRun> &runs) {
     for (MutantRun &run : runs) {
-      if (run.found) {
+      if (run.found || !RunsHere(run)) {
         continue;
       }
       ASSIGN_OR_RETURN(sqlite3::Connection conn,
@@ -2120,6 +2179,12 @@ class MutantScope {
   }
 
  private:
+  // A mutant runs only in a scope whose function prepared its text.
+  bool RunsHere(const MutantRun &run) const {
+    return run.mutant->from.empty() ||
+           absl::c_linear_search(plan_.prepared, run.mutant->from);
+  }
+
   // A mutant that no database has told from the original yet.
   struct Live {
     MutantRun *absl_nonnull run;
@@ -2208,25 +2273,28 @@ std::optional<std::string> ProblemOf(const MutantRun &run) {
 namespace {
 
 // The function against its specification over the scope, and what it prepared.
-absl::Status CheckBaseline(const SqlEntry &entry, const Plan &plan,
+absl::Status CheckBaseline(const SqlEntry &entry, Plan &plan,
+                           std::vector<std::string> &prepared,
                            SqlEntryReport &report) {
-  std::vector<std::string> prepared;
   ASSIGN_OR_RETURN(sqlite3::Connection conn,
                    EmptyConnection(WithSchema(entry, "")));
   ScopeRun baseline(plan, entry, std::move(conn));
-  TheHook().record = &prepared;
+  TheHook().record = &plan.prepared;
   absl::StatusOr<ScopeResult> base = baseline.Run();
   TheHook().record = nullptr;
+  prepared.insert(prepared.end(), plan.prepared.begin(), plan.prepared.end());
   RETURN_IF_ERROR(base.status());
   report.databases += base->databases;
   if (!base->spec_problem.empty()) {
     report.problems.push_back(base->spec_problem);
   }
   for (const std::string &column : base->columns_named) {
-    if (!plan.varying.contains(column)) {
+    if (!plan.varying.contains(column) &&
+        !absl::c_linear_search(plan.fixed, column)) {
       report.problems.push_back(absl::StrCat(
           "the specification names ", column,
-          ", which does not vary in the scope: name it in .vary, or the "
+          ", which does not vary in the scope: name it in .vary, hold it "
+          "still in .fixed (another scope then varies it), or the "
           "specification says only what the program under test left"));
     }
   }
@@ -2235,7 +2303,6 @@ absl::Status CheckBaseline(const SqlEntry &entry, const Plan &plan,
         base->differing, " of ", base->databases,
         " runs differ from the specification; the smallest: ", base->example));
   }
-  CheckPrepared(entry, prepared, report.problems);
   return absl::OkStatus();
 }
 
@@ -2272,11 +2339,11 @@ void CheckMutantList(const SqlEntry &entry, const std::vector<Mutant> &mutants,
 // The scopes of an entry: its own, and its second if it has one.
 absl::StatusOr<std::vector<Plan>> PlansOf(const SqlEntry &entry,
                                           SqlEntryReport &report) {
-  std::vector<SqlScopeShape> shapes = {
+  std::vector<SqlScopeShape> shapes = {entry.first.value_or(
       SqlScopeShape{.row_tables = entry.row_tables,
                     .rows_max = entry.rows_max,
                     .attribute_tuples = entry.attribute_tuples,
-                    .limits = entry.limits}};
+                    .limits = entry.limits})};
   if (entry.second.has_value()) {
     shapes.push_back(*entry.second);
   }
@@ -2313,14 +2380,45 @@ void CheckScopeSize(const SqlEntry &entry, SqlEntryReport &report) {
   }
 }
 
+// Whether a scope other than `at` varies `column`.
+bool VariesElsewhere(const std::vector<Plan> &plans, size_t at,
+                     const std::string &column) {
+  for (size_t other = 0; other < plans.size(); ++other) {
+    if (other != at && plans[other].varying.contains(column)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// What is wrong with the scopes as a whole: a column a scope holds still
+// (.fixed) that no other scope varies (what is held still in each scope is
+// checked in none).
+void CheckScopes(const std::vector<Plan> &plans,
+                 std::vector<std::string> &problems) {
+  for (size_t at = 0; at < plans.size(); ++at) {
+    for (const std::string &column : plans[at].fixed) {
+      if (!VariesElsewhere(plans, at, column)) {
+        problems.push_back(absl::StrCat(
+            "scope ", at, " holds ", column,
+            " still (.fixed), and no other scope varies it: what is held "
+            "still in each scope is checked in none"));
+      }
+    }
+  }
+}
+
 absl::Status CheckEntry(const SqlEntry &entry, SqlEntryReport &report) {
   ASSIGN_OR_RETURN(std::vector<Plan> plans, PlansOf(entry, report));
   if (!report.problems.empty()) {
     return absl::OkStatus();
   }
-  for (const Plan &plan : plans) {
-    RETURN_IF_ERROR(CheckBaseline(entry, plan, report));
+  std::vector<std::string> prepared;  // by the function in all the scopes
+  for (Plan &plan : plans) {
+    RETURN_IF_ERROR(CheckBaseline(entry, plan, prepared, report));
   }
+  CheckPrepared(entry, prepared, report.problems);
+  CheckScopes(plans, report.problems);
   CheckScopeSize(entry, report);
   ASSIGN_OR_RETURN(std::vector<Mutant> mutants,
                    MutantsOf(entry, plans.front()));
@@ -2371,6 +2469,8 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "inode_rows";
     case SqlGroup::kUpsert:
       return "upsert";
+    case SqlGroup::kRecover:
+      return "recover";
     case SqlGroup::kCount:
       break;
   }
