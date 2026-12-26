@@ -2408,7 +2408,33 @@ void CheckScopes(const std::vector<Plan> &plans,
   }
 }
 
-absl::Status CheckEntry(const SqlEntry &entry, SqlEntryReport &report) {
+// The mutants of the part. The listed ones, which live to the end of every
+// scope and cost the most, are dealt one to a part, and the others after
+// them: no part has two of them while another has none.
+std::vector<MutantRun> Dealt(const SqlEntry &entry,
+                             const std::vector<Mutant> &mutants, SqlPart part) {
+  std::vector<MutantRun> runs;
+  size_t listed_seen = 0;
+  size_t others_seen = static_cast<size_t>(absl::c_count_if(
+      mutants, [&](const Mutant &m) { return Listed(entry, m.description); }));
+  for (const Mutant &mutant : mutants) {
+    bool listed = Listed(entry, mutant.description);
+    size_t &seen = listed ? listed_seen : others_seen;
+    if (seen++ % part.count == part.index) {
+      runs.push_back(MutantRun{.mutant = &mutant, .listed = listed});
+    }
+  }
+  return runs;
+}
+
+absl::Status CheckEntry(const SqlEntry &entry, SqlPart part,
+                        SqlEntryReport &report) {
+  if (part.count == 0 || part.index >= part.count) {
+    report.problems.push_back(
+        absl::StrCat("part ", part.index, " of ", part.count,
+                     " is no part: the mutants it would run are run by none"));
+    return absl::OkStatus();
+  }
   ASSIGN_OR_RETURN(std::vector<Plan> plans, PlansOf(entry, report));
   if (!report.problems.empty()) {
     return absl::OkStatus();
@@ -2423,11 +2449,10 @@ absl::Status CheckEntry(const SqlEntry &entry, SqlEntryReport &report) {
   ASSIGN_OR_RETURN(std::vector<Mutant> mutants,
                    MutantsOf(entry, plans.front()));
   CheckMutantList(entry, mutants, report.problems);
-  std::vector<MutantRun> runs;
-  runs.reserve(mutants.size());
-  for (const Mutant &mutant : mutants) {
-    runs.push_back(MutantRun{.mutant = &mutant,
-                             .listed = Listed(entry, mutant.description)});
+  report.mutants_total = static_cast<int>(mutants.size());
+  std::vector<MutantRun> runs = Dealt(entry, mutants, part);
+  for (const MutantRun &run : runs) {
+    report.ran.emplace_back(run.mutant->description);
   }
   for (const Plan &plan : plans) {
     RETURN_IF_ERROR(MutantScope(plan, entry).Run(runs));
@@ -2486,9 +2511,9 @@ std::optional<SqlGroup> SqlGroupNamed(std::string_view name) {
   return std::nullopt;
 }
 
-SqlEntryReport SqlCheckEntry(const SqlEntry &entry) {
+SqlEntryReport SqlCheckEntry(const SqlEntry &entry, SqlPart part) {
   SqlEntryReport report;
-  absl::Status failed = CheckEntry(entry, report);
+  absl::Status failed = CheckEntry(entry, part, report);
   if (!failed.ok()) {
     report.problems.push_back(failed.ToString());
   }

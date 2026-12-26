@@ -335,11 +335,26 @@ struct SqlEntry {
 // The databases a scope has before its entry must say why (large_scope).
 constexpr int64_t kSqlDatabasesMax = 100'000;
 
+// One part of an entry's check, for a target that is sharded (shard_count in
+// BUILD.bazel): every part runs the baseline over all scopes and the checks of
+// the prepared texts, and a share of the mutants: the ones whose place in the
+// entry's list (the listed equivalents dealt first, one to a part, then the
+// others), counted from 0, leaves `index` when divided by `count`. The
+// parts together run each mutant once; a part that is out of range, or fewer
+// parts than `count`, leave mutants that no part ran, and the registered tests
+// are `count` for each entry (sql_entry_tests.cc), as many as there are shards.
+struct SqlPart {
+  size_t index = 0;
+  size_t count = 1;
+};
+
 struct SqlEntryReport {
   std::vector<std::string> problems;  // empty: the entry holds
   int64_t databases = 0;              // run for the baseline
-  int mutants = 0;
+  int mutants = 0;                    // run by this part
   int found = 0;
+  int mutants_total = 0;         // all of the entry's, whichever part runs them
+  std::vector<std::string> ran;  // the names of the mutants this part ran
 };
 
 // The value that stands for the row's own key in a column's line.
@@ -377,7 +392,7 @@ std::optional<std::vector<SqlCell>> SqlValuesOf(std::string_view table,
                                                 std::string_view column);
 
 // Runs the baseline and every mutant of `entry`.
-SqlEntryReport SqlCheckEntry(const SqlEntry &entry);
+SqlEntryReport SqlCheckEntry(const SqlEntry &entry, SqlPart part = {});
 
 // The entries of the tree (dcfs/testonly/sql_entries.cc): made once, and made
 // afresh for a test of the check that spoils one.

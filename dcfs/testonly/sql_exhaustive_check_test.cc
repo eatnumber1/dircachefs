@@ -727,6 +727,39 @@ TEST(SqlCheck, AnUpsertsSetTermsAndConflictClauseAreMutated) {
   EXPECT_EQ(report.found, 5);
 }
 
+// An entry checked in parts: each part runs the baseline and its share of the
+// mutants, and the parts together run every mutant once, found or listed.
+TEST(SqlCheck, ThePartsOfAnEntryRunEveryMutantOnce) {
+  constexpr size_t kParts = 3;
+  int found = 0;
+  absl::btree_multiset<std::string> ran;
+  for (size_t index = 0; index < kParts; ++index) {
+    SqlEntry entry = ExtraEntry(
+        "INSERT INTO extra (k, uid, gid) VALUES (?1, 1, 2) ON CONFLICT (k) DO "
+        "UPDATE SET uid = excluded.uid, gid = excluded.gid",
+        SetBoth);
+    SqlEntryReport report =
+        SqlCheckEntry(entry, SqlPart{.index = index, .count = kParts});
+    EXPECT_THAT(report.problems, IsEmpty());
+    EXPECT_EQ(report.mutants_total, 5);
+    ran.insert(report.ran.begin(), report.ran.end());
+    found += report.found;
+  }
+  // Five different mutants, each once (not one twice and another not at all).
+  EXPECT_EQ(ran.size(), 5);
+  EXPECT_EQ(absl::btree_set<std::string>(ran.begin(), ran.end()).size(), 5);
+  EXPECT_EQ(found, 5);
+}
+
+// A part that is no part of the count leaves mutants that no part runs: red.
+TEST(SqlCheck, APartOutsideTheCountIsReported) {
+  SqlEntry entry = EntryOf("IsDirComplete");
+  EXPECT_THAT(SqlCheckEntry(entry, SqlPart{.index = 2, .count = 2}).problems,
+              Contains(HasSubstr("is no part")));
+  EXPECT_THAT(SqlCheckEntry(entry, SqlPart{.index = 0, .count = 0}).problems,
+              Contains(HasSubstr("is no part")));
+}
+
 // An INSERT OR IGNORE is logic, too: without the clause a row there is an
 // error.
 TEST(SqlCheck, AnInsertOrIgnoreIsMutated) {
