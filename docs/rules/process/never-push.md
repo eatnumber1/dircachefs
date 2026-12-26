@@ -23,10 +23,13 @@ on 2026-12-26. Workers and every other session on this machine do not push:
 they hand Integration what is ready.
 
 Integration pushes `main` to `origin` by fast-forward, never with force, and
-no other branch, tag or remote (russ, 2026-12-20, asked "fast-forward pushes
-of main to origin only, never force, never other branches or tags. Do you want
-that?", answered "Yes I agree"). It uses the repository's deploy key, named on
-the command, so no configuration changes and russ's own pushes keep his key:
+no tag but a release's, on russ's word. It may push any other branch as well
+(russ, 2026-12-26, asked whether it may push branches for cloud threads to
+go on with: "yes, Integration can push any branch. amend the rule"; until
+then it was `main` alone). It reads such a branch first, never pushes it
+with force, and pushes to no other remote. It uses the repository's deploy
+key, named on the command, so no configuration changes and russ's own pushes
+keep his key:
 
 ```bash
 GIT_SSH_COMMAND='ssh -i ~/.ssh/dcfs_deploy -o IdentitiesOnly=yes' \
