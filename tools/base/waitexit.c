@@ -336,8 +336,8 @@ int cmd_count(char *const args[], int count) {
   return 0;
 }
 
-/* waithandles: waits until every OPEN, CREATE and OPENDIR the daemon
- * replied since the counters file BEFORE has its RELEASE and RELEASEDIR
+/* waithandles: waits until every OPEN, CREATE, TMPFILE and OPENDIR the
+ * daemon replied since the counters file BEFORE has its RELEASE and RELEASEDIR
  * ended. It counts the replies without an error (ok.*): a failed open is in
  * request.* but has no RELEASE. A key of a predicate may be a sum "A+B".
  * With NODES, lookup_nodes==NODES must hold too: the FORGETs after a
@@ -349,8 +349,8 @@ int cmd_waithandles(char *const args[], int count) {
   static char before[1 << 20];
   static char work_done[] = "work_left==0";
   static const char started[] =
-      "ok.OPEN 0\nok.CREATE 0\nok.OPENDIR 0\nended.RELEASE 0\n"
-      "ended.RELEASEDIR 0\n";
+      "ok.OPEN 0\nok.CREATE 0\nok.TMPFILE 0\nok.OPENDIR 0\n"
+      "ended.RELEASE 0\nended.RELEASEDIR 0\n";
   struct counters since = {"/dev/null", started};
   char file_pred[2][128];
   char **wait_args;
@@ -369,9 +369,9 @@ int cmd_waithandles(char *const args[], int count) {
   if (strcmp(args[1], since.file) != 0)
     since = read_counters(args[1], before, sizeof(before));
   snprintf(file_pred[0], sizeof(file_pred[0]),
-           "ended.RELEASE-%lld==ok.OPEN+ok.CREATE-%lld",
+           "ended.RELEASE-%lld==ok.OPEN+ok.CREATE+ok.TMPFILE-%lld",
            counter_value(since, "ended.RELEASE"),
-           counter_sum(since, "ok.OPEN+ok.CREATE"));
+           counter_sum(since, "ok.OPEN+ok.CREATE+ok.TMPFILE"));
   snprintf(file_pred[1], sizeof(file_pred[1]),
            "ended.RELEASEDIR-%lld==ok.OPENDIR-%lld",
            counter_value(since, "ended.RELEASEDIR"),

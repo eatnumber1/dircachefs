@@ -116,7 +116,8 @@ class Waits : public ::testing::Test {
             {"STRACE_LIB", Absolute("STRACE_LIB")}};
     // An idle daemon's counters, those that strace_op reads.
     Write(dir_ + "/counters",
-          "steps 0\ntransactions 0\nok.OPEN 0\nok.CREATE 0\nok.OPENDIR 0\n"
+          "steps 0\ntransactions 0\nok.OPEN 0\nok.CREATE 0\nok.TMPFILE "
+          "0\nok.OPENDIR 0\n"
           "ended.RELEASE 0\nended.RELEASEDIR 0\nwork_left 0\n");
   }
 
@@ -216,7 +217,8 @@ TEST_F(Waits, StraceOpSaysWhyStraceCouldNotAttach) {
 TEST_F(Waits, StraceOpEndsTheScriptWhenACounterIsAbsent) {
   Link("testutil");
   Write(dir_ + "/counters",
-        "steps 0\nok.OPEN 0\nok.CREATE 0\nok.OPENDIR 0\nended.RELEASE 0\n"
+        "steps 0\nok.OPEN 0\nok.CREATE 0\nok.TMPFILE 0\nok.OPENDIR "
+        "0\nended.RELEASE 0\n"
         "ended.RELEASEDIR 0\nwork_left 0\n");
   env_.insert({{"SRC", "/src/t"},
                {"DB", "/cache/dcfs.db"},

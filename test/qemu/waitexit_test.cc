@@ -663,7 +663,7 @@ class WaithandlesTest : public WaitcountTest {
   // daemon's file has one for every counter from the start.
   static std::string Daemon(std::string text) {
     for (std::string_view name :
-         {"ok.OPEN", "ok.CREATE", "ok.OPENDIR", "ended.RELEASE",
+         {"ok.OPEN", "ok.CREATE", "ok.TMPFILE", "ok.OPENDIR", "ended.RELEASE",
           "ended.RELEASEDIR", "lookup_nodes", "work_left"}) {
       if (!absl::StrContains(absl::StrCat("\n", text),
                              absl::StrCat("\n", name, " "))) {
@@ -683,10 +683,10 @@ class WaithandlesTest : public WaitcountTest {
 
 TEST_F(WaithandlesTest, ComparesTheChangeSinceBefore) {
   WriteBefore(
-      "ok.OPEN 5\nok.CREATE 0\nended.RELEASE 3\nok.OPENDIR 2\n"
+      "ok.OPEN 5\nok.CREATE 0\nok.TMPFILE 0\nended.RELEASE 3\nok.OPENDIR 2\n"
       "ended.RELEASEDIR 1\n");
   Write(
-      "ok.OPEN 7\nok.CREATE 0\nended.RELEASE 5\nok.OPENDIR 3\n"
+      "ok.OPEN 7\nok.CREATE 0\nok.TMPFILE 0\nended.RELEASE 5\nok.OPENDIR 3\n"
       "ended.RELEASEDIR 2\nwork_left 0\n");
   Waiter w({file_, before_}, cmd_waithandles);
   EXPECT_EQ(w.Exit(), 0);
@@ -694,19 +694,19 @@ TEST_F(WaithandlesTest, ComparesTheChangeSinceBefore) {
 
 TEST_F(WaithandlesTest, EndsOnlyWhenBothPairsAreSettled) {
   WriteBefore(
-      "ok.OPEN 1\nok.CREATE 0\nended.RELEASE 0\nok.OPENDIR 0\n"
+      "ok.OPEN 1\nok.CREATE 0\nok.TMPFILE 0\nended.RELEASE 0\nok.OPENDIR 0\n"
       "ended.RELEASEDIR 0\n");
   Write(
-      "ok.OPEN 3\nok.CREATE 0\nended.RELEASE 0\nok.OPENDIR 1\n"
+      "ok.OPEN 3\nok.CREATE 0\nok.TMPFILE 0\nended.RELEASE 0\nok.OPENDIR 1\n"
       "ended.RELEASEDIR 0\nwork_left 0\n");
   Waiter w({file_, before_}, cmd_waithandles);
   w.AwaitWaitingLine();
   Write(
-      "ok.OPEN 3\nok.CREATE 0\nended.RELEASE 2\nok.OPENDIR 1\n"
+      "ok.OPEN 3\nok.CREATE 0\nok.TMPFILE 0\nended.RELEASE 2\nok.OPENDIR 1\n"
       "ended.RELEASEDIR 0\nwork_left 0\n");
   EXPECT_TRUE(w.Running());
   Write(
-      "ok.OPEN 3\nok.CREATE 0\nended.RELEASE 2\nok.OPENDIR 1\n"
+      "ok.OPEN 3\nok.CREATE 0\nok.TMPFILE 0\nended.RELEASE 2\nok.OPENDIR 1\n"
       "ended.RELEASEDIR 1\nwork_left 0\n");
   EXPECT_EQ(w.Exit(), 0);
 }
@@ -715,14 +715,15 @@ TEST_F(WaithandlesTest, EndsOnlyWhenBothPairsAreSettled) {
 // daemon started"; a copy that is not there, or lacks a name, is an error.
 TEST_F(WaithandlesTest, BeforeIsACopyOrDevNullNeverAnAbsentFile) {
   Write(
-      "ok.OPEN 2\nok.CREATE 0\nended.RELEASE 2\nok.OPENDIR 1\n"
+      "ok.OPEN 2\nok.CREATE 0\nok.TMPFILE 0\nended.RELEASE 2\nok.OPENDIR 1\n"
       "ended.RELEASEDIR 1\nwork_left 0\n");
   Waiter since_start({file_, "/dev/null"}, cmd_waithandles);
   EXPECT_EQ(since_start.Exit(), 0);
   Waiter no_copy({file_, before_}, cmd_waithandles);
   EXPECT_EQ(no_copy.Exit(), 2);
   EXPECT_EQ(no_copy.Stderr(), "testutil: no counters in " + before_ + "\n");
-  WriteBefore("ok.OPEN 0\nok.CREATE 0\nended.RELEASE 0\nok.OPENDIR 0\n");
+  WriteBefore(
+      "ok.OPEN 0\nok.CREATE 0\nok.TMPFILE 0\nended.RELEASE 0\nok.OPENDIR 0\n");
   Waiter lacking({file_, before_}, cmd_waithandles);
   EXPECT_EQ(lacking.Exit(), 2);
   EXPECT_EQ(lacking.Stderr(), "testutil: " + before_ +
@@ -954,6 +955,17 @@ TEST_F(WaithandlesTest, ACreateGetsARelease) {
   Write(
       Daemon("ok.OPEN 2\nok.CREATE 3\nended.RELEASE 5\n"
              "ok.OPENDIR 0\nended.RELEASEDIR 0\n"));
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+// An unnamed file (O_TMPFILE) is opened by its TMPFILE.
+TEST_F(WaithandlesTest, ATmpfileGetsARelease) {
+  WriteBefore(Daemon("ok.OPEN 1\nok.TMPFILE 1\nended.RELEASE 2\n"));
+  Write(Daemon("ok.OPEN 2\nok.TMPFILE 2\nended.RELEASE 3\n"));
+  Waiter w({file_, before_}, cmd_waithandles);
+  w.AwaitWaitingLine();
+  EXPECT_TRUE(w.Running());
+  Write(Daemon("ok.OPEN 2\nok.TMPFILE 2\nended.RELEASE 4\n"));
   EXPECT_EQ(w.Exit(), 0);
 }
 

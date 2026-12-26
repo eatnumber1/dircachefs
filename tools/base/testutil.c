@@ -313,12 +313,12 @@
  *       they return (guest/passthrough.sh, guest/write.sh).
  *   testutil waithandles <file> <before> [<nodes>] [-- <pid>...]
  *       Waits, as waitcount does, until the daemon has ended a RELEASE for
- *       every OPEN and CREATE and a RELEASEDIR for every OPENDIR it
- *       replied since <before>, an earlier copy of the counters file (the
+ *       every OPEN, CREATE and TMPFILE and a RELEASEDIR for every OPENDIR
+ *       it replied since <before>, an earlier copy of the counters file (the
  *       kernel sends them after the close, asynchronously): ended.RELEASE
- *       less its value in <before> equals ok.OPEN plus ok.CREATE less
- *       theirs there, and the same for the directory pair. A failed OPEN
- *       or CREATE has no RELEASE and is not in ok.*. With
+ *       less its value in <before> equals ok.OPEN plus ok.CREATE plus
+ *       ok.TMPFILE less theirs there, and the same for the directory pair. A
+ *       failed one of them has no RELEASE and is not in ok.*. With
  *       <nodes>, lookup_nodes must also equal it (the FORGETs after a
  *       drop_caches or an unlink). The pids after "--" are waitcount's:
  *       the wait ends with a failure if one ends first. Used by
