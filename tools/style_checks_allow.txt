@@ -968,8 +968,8 @@ test/qemu/flight_recorder_killed_check_main.cc|main|pointer_without_nullability|
 test/qemu/flight_recorder_markers_check_main.cc|main|pointer_without_nullability|1
 test/qemu/flight_stream.cc|EncodeFlightRecord|status_without_builder|1
 test/qemu/gtest_filter_word.cc|GuestFilterWord|status_without_builder|2
-test/qemu/guest/backing_probes.cc|MakeAlignedBuffer|pointer_without_nullability|1
-test/qemu/guest/backing_probes.h|<file scope>|pointer_without_nullability|1
+test/qemu/guest/aligned_buffer.cc|MakeAlignedBuffer|pointer_without_nullability|1
+test/qemu/guest/aligned_buffer.h|<file scope>|pointer_without_nullability|1
 test/qemu/guest/btrfs_root_item.cc|Unsupported|status_without_builder|1
 test/qemu/guest/caller_capabilities_test.cc|<file scope>|pointer_without_nullability|4
 test/qemu/guest/caller_capabilities_test.cc|<file scope>|function_pointer|2

@@ -60,7 +60,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/aligned_buffer.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -170,8 +170,8 @@ absl::StatusOr<AlignedBuffer> ReadFromDisk(const std::string &path) {
 // the writer's context (O_DIRECT) and one that the page cache writes back, are
 // durable and intact while the virtio ring's allocations fail.
 TEST(FailslabFactsTest, AWriteToTheDiskCompletesIntactWhileAllocationsFail) {
-  std::string direct = Path(TestTmp(), "direct");
-  std::string buffered = Path(TestTmp(), "buffered");
+  std::string direct = absl::StrCat(TestTmp(), "/direct");
+  std::string buffered = absl::StrCat(TestTmp(), "/buffered");
   AlignedBuffer pattern = MakeAlignedBuffer(kBytes);
   // The buffered file's bytes differ from the direct one's by a shift, so that
   // one file's content cannot stand in for the other's.

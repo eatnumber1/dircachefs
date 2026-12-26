@@ -5617,7 +5617,7 @@ qemu_cc_test(
     srcs = ["guest/kernel_facts_failslab_test.cc"],
     disks = [("vdb", "ext4", "64M")],
     deps = [
-        ":backing_probes",
+        ":aligned_buffer",
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:span_of",
@@ -10565,6 +10565,16 @@ qemu_cc_test(
     ],
 )
 
+# The page-aligned buffer of the guest tests that use O_DIRECT.
+cc_library(
+    name = "aligned_buffer",
+    testonly = 1,
+    srcs = ["guest/aligned_buffer.cc"],
+    hdrs = ["guest/aligned_buffer.h"],
+    visibility = ["//visibility:private"],
+    deps = ["//dcfs:span_of"],
+)
+
 # What the guest tests that compare dcfs with its backing share (Outcome,
 # AlignedBuffer, ResidentPages, Overlay, kRefusal): kernel_facts_test,
 # stacked_backing_test and per_open_flags_test. kernel_facts_btrfs_dio_test,
@@ -10576,9 +10586,9 @@ cc_library(
     hdrs = ["guest/backing_probes.h"],
     visibility = ["//visibility:private"],
     deps = [
+        ":aligned_buffer",
         ":guest",
         "//dcfs:backing_syscalls",
-        "//dcfs:span_of",
         "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/cleanup",
