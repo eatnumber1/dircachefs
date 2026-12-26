@@ -9,7 +9,7 @@ the rules that say when they apply are here.
 - A test is red on main, or you are about to land:
   [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md)
 - The disk is short of space or inodes, or you want to clean a Bazel output
-  base: [Bazel output bases are Main's to
+  base: [Bazel output bases are Integration's to
   clean](/docs/rules/process/bazel-output-bases.md)
 - You add a test, or find two that cover the same behaviour: [Test each
   behaviour one way](/docs/rules/style/test-each-behaviour-one-way.md)
@@ -20,7 +20,7 @@ the rules that say when they apply are here.
 - You are about to edit a file from a shell command:
   [No sed in place](/docs/rules/agents/no-sed-in-place.md)
 - You are about to push, open a pull request, send mail or publish anything:
-  [Only Main pushes and publishes](/docs/rules/process/never-push.md)
+  [Only Integration pushes and publishes](/docs/rules/process/never-push.md)
 - You are about to stop or signal a process:
   [Kill only your own processes](/docs/rules/process/kill-only-your-own.md)
 - You are about to use pkill or pgrep:

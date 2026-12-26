@@ -20,12 +20,13 @@ index_text: The history check lists every deleted test case, every assertion sta
 **A commit that deletes a test case, loses an assertion from a function
 or changes an expected value in a looser assertion does not
 merge without a `Weakens:` trailer whose reason its judge accepts.** The
-judge is Main, and russ for a real loosening of a dcfs test ("Who judges",
-below). The history check (F282, `docs/plan/followups/`) lists every deleted
-test case, every assertion statement lost and every expected value changed
-in a looser assertion in each commit of the slice and refuses the commit
-unless it carries the trailer (russ, 2026-12-18: "Fix the weakens trailer
-so it's only needed on weakening tests"). When in doubt a change is a
+judge is Integration, and russ for a real loosening of a dcfs test
+("Who judges", below). The history check (F282, `docs/plan/followups/`)
+lists every deleted test case, every assertion statement lost and every
+expected value changed in a looser assertion in each commit of the slice and
+refuses the commit unless it carries the trailer (russ, 2026-12-18: "Fix the
+weakens trailer so it's only needed on weakening tests"). When in doubt a
+change is a
 finding. `tools/weakens.cc` reads each changed test file whole, before and
 after the commit, and judges its assertion statements, not the lines of the
 diff (F1595). A deleted file is read as the old side against nothing;
@@ -204,9 +205,10 @@ in a file whose language has no reader, a BUILD file and a file whose
 contents are absent; the expectation files are judged by their own rules
 (`tools/weakens_build.cc` and `tools/weakens_lists.cc`).
 
-**Who judges.** Main judges a `Weakens:` reason; a real loosening of a dcfs
-test goes to russ (russ, 2026-11-27: "In the future, test weakening must go to
-you, and _may_ go to me subject to your judgement, *except* for dcfs tests
+**Who judges.** Integration (called Main until 2026-12-26) judges a
+`Weakens:` reason; a real loosening of a dcfs test goes to
+russ (russ, 2026-11-27: "In the future, test weakening must go to you,
+and _may_ go to me subject to your judgement, *except* for dcfs tests
 which must go to me."). A change that checks as much as before does not (russ,
 2026-12-18, to Main, on F1583, a dcfs test whose expectation went from one
 exact value to another: "If it is not a loosening it does not need me"). russ
@@ -236,7 +238,7 @@ reasons, each checked by the gate:
   what it tests";
 - `Weakens: //a:t: russ YYYY-MM-DD: "his words"`: a real date, not after the
   commit's own, and words that are not empty. This asks russ first, by way of
-  Main.
+  Integration.
 
 Several labels with one reason are one entry: the labels one to a
 continuation line, each but the last ended by a comma, the reason once at the
@@ -251,7 +253,7 @@ Weakens: //a:t,
 Any other line (prose, a night-only reason, a line on a single case or file)
 waives no test; the refusal names the test, says why a line that names it
 does not hold, and says the three forms. What the gate cannot know (that
-`//x:t` covers the same, that a quote is russ's) is Main's judgement.
+`//x:t` covers the same, that a quote is russ's) is Integration's judgement.
 
 - Only test files count (`IsTestFile`, `tools/weakens.cc`): test sources
   (`*_test.{cc,py,sh,bzl}`), BUILD files, and files under `test/`,
@@ -300,7 +302,7 @@ names each finding (commit, file, line,
 old and new text) without a waiver, and prints for each uncovered file the
 line to add, `Weakens: FILE TEST: WHY`, with the file and the test filled in;
 the author answers the judge's question
-(Main's, or russ's under "Who judges") and puts the reason in that
+(Integration's, or russ's under "Who judges") and puts the reason in that
 commit's message. Once the change's review has started, that is the
 reword a history check demands, not an amend of the commit's tree,
 and a weakening the judge rejects is undone in a new commit on top; before
@@ -365,9 +367,9 @@ words, in quotes, right after `russ, YYYY-MM-DD` in one field of the row.
 The check reads the row at the range's BASE, the tree main has before the
 range, so the approval is already on main and cannot arrive in the change it
 waives; it refuses a row that is missing there or has no such quote. Whether
-the words are his and allow the growth is Main's judgment, against the row
-and its source, as Main judges a `Weakens:` reason. The lists that ask for it
-are the ones whose marker says so.
+the words are his and allow the growth is Integration's judgment, against
+the row and its source, as Integration judges a `Weakens:` reason. The lists
+that ask for it are the ones whose marker says so.
 
 The gate judges each commit with the tool it built at BASE, so the check
 bites for a range whose BASE has it.

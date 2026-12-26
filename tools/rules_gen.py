@@ -21,8 +21,8 @@ other value is a string):
 - purpose, who and applies_when: optional, but all three or none. Why the
   rule exists, in russ's words with their date where there are any, and `Not
   stated.` where no reason was recorded, never a guess; whom it binds (a list
-  of everyone, session, main or worker); and what an agent is about to do
-  when it needs the rule, in a sentence;
+  of everyone, session, integration or worker); and what an agent is about
+  to do when it needs the rule, in a sentence;
 - exception_to: optional, the ids of the rules this one is an exception to;
 - waits_for: optional, the open follow-up rows whose work changes this rule's
   text (a list; repo_shape's rule_waits refuses a row that is closed);
@@ -136,7 +136,7 @@ INDEX_KEYS = ("index", "index_order", "index_text", "index_with",
 LAYOUTS = ("block", "bullet")
 # Why a rule exists, whom it binds and when: a rule has all three or none.
 USE_KEYS = ("purpose", "who", "applies_when")
-WHO = ("everyone", "session", "main", "worker")
+WHO = ("everyone", "session", "integration", "worker")
 # A ruling credited to russ, and its date.
 RUSS_RE = re.compile(r"\bruss\b")
 DATE_RE = re.compile(r"\b\d{4}-\d\d-\d\d\b")

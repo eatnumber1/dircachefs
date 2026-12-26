@@ -34,9 +34,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   stay in your lane. [process](/docs/rules/process/two-failures-stop.md),
   [process](/docs/rules/process/report-only-observed.md),
   [process](/docs/rules/process/stay-in-lane.md)
-- Main may clean, without asking, the Bazel output base of a checkout that will
-  never be used again, once no build or run uses it; russ advised against
-  cleaning a live lane's (russ, 2026-10-25).
+- Integration may clean, without asking, the Bazel output base of a checkout
+  that will never be used again, once no build or run uses it; russ advised
+  against cleaning a live lane's (russ, 2026-10-25).
   [process](/docs/rules/process/bazel-output-bases.md)
 - Keep build and test output out of the context window: lanes run Bazel with
   `--config=agent`, the inner loop tests only changed targets, a subagent
@@ -54,7 +54,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   from its wording, and what cannot be traced is named "not traced" (russ,
   2026-11-18: "a reminder to apply chesterton's fence"; the form is Main's, row
   F1075). [process](/docs/rules/process/chesterton-fence.md)
-- Only the Main session pushes and publishes (russ, 2026-12-22); confirm
+- Only the Integration session pushes and publishes (russ, 2026-12-22); confirm
   destructive actions first. [process](/docs/rules/process/never-push.md),
   [process](/docs/rules/process/confirm-destructive.md)
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (russ,

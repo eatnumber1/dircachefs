@@ -1212,7 +1212,7 @@ std::string WaiverGrammar() {
          "no test: not what the lost test itself names); "
          "`Weakens: //a:t: russ YYYY-MM-DD: \"his words\"` (a real date, not "
          "after the commit's; the third means asking russ first, by way of "
-         "Main). Several labels with one reason: the labels one to a "
+         "Integration). Several labels with one reason: the labels one to a "
          "continuation line, each but the last ended by a comma, the reason "
          "once at the end after the last label's colon. Night-only, `manual`, "
          "incompatible and filtered all count as no longer run";

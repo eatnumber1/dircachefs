@@ -10,29 +10,29 @@ applies_when: You are about to push, open a pull request, send mail or publish a
 section: never-push
 order: 10
 layout: bullet
-title: Only Main pushes and publishes
+title: Only Integration pushes and publishes
 index: process
 index_order: 280
-index_text: Only the Main session pushes and publishes (russ, 2026-12-22); confirm destructive actions first.
+index_text: Only the Integration session pushes and publishes (russ, 2026-12-22); confirm destructive actions first.
 ---
 
-**Only the Main session pushes and publishes** (russ, 2026-12-22, on the
-older ban on all pushing: "that's a stale rule. Main can now push and
-publish"). Workers, Product and Mechanization do not: they hand Main what is
-ready.
+**Only the Integration session pushes and publishes** (russ, 2026-12-22, on
+the older ban on all pushing: "that's a stale rule. Main can now push and
+publish"). Main is the name that Integration had until russ renamed the role
+on 2026-12-26. Workers, Product and Mechanization do not push: they hand
+Integration what is ready.
 
-Main pushes `main` to `origin` by fast-forward, never with force, and no
-other branch, tag or remote (russ, 2026-12-20, asked "fast-forward pushes of
-main to origin only, never force, never other branches or tags. Do you want
-that?", answered "Yes I agree"). It uses the repository's deploy key, named
-on the command, so no configuration changes and russ's own pushes keep his
-key:
+Integration pushes `main` to `origin` by fast-forward, never with force, and
+no other branch, tag or remote (russ, 2026-12-20, asked "fast-forward pushes
+of main to origin only, never force, never other branches or tags. Do you want
+that?", answered "Yes I agree"). It uses the repository's deploy key, named on
+the command, so no configuration changes and russ's own pushes keep his key:
 
 ```bash
 GIT_SSH_COMMAND='ssh -i ~/.ssh/dcfs_deploy -o IdentitiesOnly=yes' \
     git push origin main
 ```
 
-Nothing on GitHub enforces the limits (russ chose no ruleset,
-2026-12-20), so they hold only as this rule: before a push, Main checks
-that `origin/main` is an ancestor of `main`.
+Nothing on GitHub enforces the limits (russ chose no ruleset, 2026-12-20), so
+they hold only as this rule: before a push, Integration checks that
+`origin/main` is an ancestor of `main`.

@@ -3,7 +3,7 @@
 # a step of the C++ names it in a comment line directly above its
 # definition: `\* Models: dcfs/FILE.cc Class::Method`. A row is deleted when
 # its operator names one; a row whose operator is gone or names one is
-# refused. Judged by Main and the models' owner.
+# refused. Judged by Integration and the models' owner.
 # Format: formal/FILE.tla:OPERATOR
 # shrink-only: lines
 formal/dcfs_atime.tla:OpenMarkCode

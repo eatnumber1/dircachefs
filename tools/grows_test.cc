@@ -552,7 +552,7 @@ TEST(JudgeCommit, AGrowsLineOutsideTheLastParagraphIsNamedAsNotRead) {
   report.commits.push_back(refused);
   std::string text = FormatGrowsReport(report);
   EXPECT_THAT(text, HasSubstr("has a `Grows:` line that is not read"));
-  EXPECT_THAT(text, HasSubstr("send it to Main to judge"));
+  EXPECT_THAT(text, HasSubstr("send it to Integration to judge"));
   // Also beside a trailer that is read: the other list's line is above it.
   lists.emplace("b.txt", Grown("y"));
   GrowsCommit mixed = JudgeCommit(

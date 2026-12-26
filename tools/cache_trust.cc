@@ -175,7 +175,7 @@ void CheckTest(const std::string &label, const GuestRule &rule,
         Phrase("take the tag off ", label,
                " and declare what it needs in its target instead; only a "
                "no-remote-exec line may be added, by a `Grows:` trailer that "
-               "Main judges"),
+               "Integration judges"),
         Rule("tools/cache_trust_allow.txt"));
   }
   if (HandedModuleFile(rule) &&
@@ -192,7 +192,7 @@ void CheckTest(const std::string &label, const GuestRule &rule,
                "instead; where it must keep it, it needs an existing "
                "`external` line and the `external` tag, or an existing "
                "`module-file` line, and a new line needs a `Grows:` trailer "
-               "that Main judges"),
+               "that Integration judges"),
         Rule("tools/cache_trust_allow.txt"));
   }
 }
@@ -222,7 +222,7 @@ std::vector<Refusal> CacheTrustProblems(
                "<guest tests> | reason | row` in tools/cache_trust_allow.txt"),
         Phrase("put the guest line `no-sandbox | <guest tests> | reason | "
                "row` back; it is a new line of a shrink-only list, so it "
-               "needs a `Grows:` trailer that Main judges"),
+               "needs a `Grows:` trailer that Integration judges"),
         Rule("tools/cache_trust_allow.txt"));
   }
   for (const Line &line : lines) {

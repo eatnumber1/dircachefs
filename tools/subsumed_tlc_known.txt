@@ -1,8 +1,8 @@
 # Pairs of formal tests where the first is subsumed by the second
 # (formal/dcfs_modules_test.py, SubsumedTlcTest): the same spec, modules,
 # constants and constraints, the second's invariants and properties include
-# the first's, and the second has no VIEW or the same one. Judged by Main
-# and the models' owner; a test may go with a Weakens line naming the
-# second. A row whose pair is no longer subsumed is refused.
+# the first's, and the second has no VIEW or the same one. Judged by
+# Integration and the models' owner; a test may go with a Weakens line naming
+# the second. A row whose pair is no longer subsumed is refused.
 # Format: TEST SUBSUMING_TEST
 # shrink-only: lines

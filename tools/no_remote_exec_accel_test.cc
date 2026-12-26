@@ -46,8 +46,8 @@ constexpr std::string_view kUntaggedFix =
     "; fix: stop the test reading the accelerator, so that it runs on the "
     "remote executors. If it must run off them, add the tag to its BUILD "
     "target with a comment naming why, and its line to "
-    "tools/cache_trust_allow.txt, by a `Grows:` trailer that Main judges "
-    "(test/qemu/README.md, \"Under --config=remote\")";
+    "tools/cache_trust_allow.txt, by a `Grows:` trailer that "
+    "Integration judges (test/qemu/README.md, \"Under --config=remote\")";
 
 // One line for each guest test without the tag whose own files read the
 // accelerator, naming the file and line.
@@ -174,8 +174,9 @@ TEST_F(FixtureTest, UntaggedScriptReadingForceTcgFails) {
           "DCFS_FORCE_TCG; fix: stop the test reading the accelerator, so that "
           "it runs on the remote executors. If it must run off them, add the "
           "tag to its BUILD target with a comment naming why, and its line to "
-          "tools/cache_trust_allow.txt, by a `Grows:` trailer that Main judges "
-          "(test/qemu/README.md, \"Under --config=remote\")")));
+          "tools/cache_trust_allow.txt, by a `Grows:` trailer that "
+          "Integration judges (test/qemu/README.md, \"Under "
+          "--config=remote\")")));
 }
 
 TEST_F(FixtureTest, TaggedScriptReadingForceTcgPasses) {

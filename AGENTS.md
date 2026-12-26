@@ -29,8 +29,8 @@ code, not as rules. Each item below links the rule files it replaces.
    often in the gate); the same verdict by measurement (every run on
    record agrees, and a deliberate break the removed check catches is
    caught by the remaining one too); or its subject deleted in the same
-   range. Main judges it. russ is asked when the check is not fully
-   subsumed, when it is the last check of its kind (of a build, a file
+   range. Integration judges it. russ is asked when the check is not
+   fully subsumed, when it is the last check of its kind (of a build, a file
    system, a kernel or a tool), or when product behaviour goes (russ,
    2026-12-20: "Adopt as written").
    A test that a landing no longer runs, a night-only one too, is waived
@@ -51,8 +51,9 @@ code, not as rules. Each item below links the rule files it replaces.
    (`AGENTS.local.md`, docker-is-production).
 2. Never print, log or send a credential
    ([keys stay here](docs/rules/process/keys-stay-on-this-machine.md)).
-3. Only Main pushes and publishes (russ, 2026-12-22); it pushes `main` to
-   `origin`, by fast-forward only
+3. Only Integration, the role called Main until russ renamed it on
+   2026-12-26, pushes and publishes (russ, 2026-12-22); it pushes `main`
+   to `origin`, by fast-forward only
    ([who pushes](docs/rules/process/never-push.md)).
 4. Stop a process only by its exact, checked PID
    ([kill only your own](docs/rules/process/kill-only-your-own.md),
@@ -61,9 +62,9 @@ code, not as rules. Each item below links the rule files it replaces.
    ([numbered lanes](docs/rules/process/numbered-trusted-lanes.md),
    [warm lanes only](docs/rules/process/warm-lanes-only.md),
    [lane clones](docs/rules/process/lane-clones.md)).
-6. Main may clean, without asking, the Bazel output base of a checkout
-   that will never be used again, once no build or run uses it; never a
-   live lane's (russ, 2026-10-25)
+6. Integration may clean, without asking, the Bazel output base of a
+   checkout that will never be used again, once no build or run uses it;
+   never a live lane's (russ, 2026-10-25)
    ([output bases](docs/rules/process/bazel-output-bases.md)).
 7. A background wait loop also checks that what it waits for is alive
    (`kill -0 PID`), so it ends when the run dies

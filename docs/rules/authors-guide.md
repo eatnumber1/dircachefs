@@ -436,7 +436,7 @@ rules that have one are in
 ## Standing instructions from russ (as of 2026-10-05)
 
 - [Dont modify linux](/docs/rules/process/dont-modify-linux.md)
-- [Only Main pushes and publishes](/docs/rules/process/never-push.md)
+- [Only Integration pushes and publishes](/docs/rules/process/never-push.md)
 - [Confirm destructive](/docs/rules/process/confirm-destructive.md)
 
 ## Rules for every agent

@@ -3539,8 +3539,8 @@ constexpr std::string_view kWeakensFix =
     "test got stricter, or the line is no expected value), the line is "
     "`Weakens: none: WHY`, with the reason in place of WHY: a bare `none`, or "
     "a line that still says WHY or REASON, is no reason. Either "
-    "way send the line to its judge: Main, or russ for a test under dcfs/. "
-    "See docs/rules/process/test-weakening.md\n";
+    "way send the line to its judge: Integration, or russ for a test under "
+    "dcfs/. See docs/rules/process/test-weakening.md\n";
 
 }  // namespace
 

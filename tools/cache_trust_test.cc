@@ -113,7 +113,7 @@ TEST(CacheTrustTest, AnUnlistedTagFailsNamingTheTestAndTheTag) {
                   "tools/cache_trust_allow.txt; fix: take the tag off //t:a "
                   "and declare what it needs in its target instead; only a "
                   "no-remote-exec line may be added, by a `Grows:` trailer "
-                  "that Main judges; see tools/cache_trust_allow.txt"));
+                  "that Integration judges; see tools/cache_trust_allow.txt"));
 }
 
 TEST(CacheTrustTest, EveryListedTagFailsUnlisted) {
@@ -219,7 +219,7 @@ TEST(CacheTrustTest, AnyHandOverOfMODULEBazelWithoutALineFails) {
             "instead; where it must keep it, it needs an existing "
             "`external` line and the `external` tag, or an existing "
             "`module-file` line, and a new line needs a `Grows:` trailer "
-            "that Main judges; see tools/cache_trust_allow.txt"));
+            "that Integration judges; see tools/cache_trust_allow.txt"));
   }
 }
 
@@ -276,7 +276,7 @@ TEST(CacheTrustTest, AGuestTestFailsWithoutTheGuestLine) {
                   "tools/cache_trust_allow.txt; fix: put the guest line "
                   "`no-sandbox | <guest tests> | reason | row` back; it is "
                   "a new line of a shrink-only list, so it needs a `Grows:` "
-                  "trailer that Main judges; see "
+                  "trailer that Integration judges; see "
                   "tools/cache_trust_allow.txt"));
 }
 

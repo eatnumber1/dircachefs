@@ -2111,7 +2111,7 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   being written, so history keeps its old messages.
   A commit that weakens a test carries a `Weakens:` trailer
   (docs/rules/process/test-weakening.md).
-  Only Main pushes.
+  Only Integration pushes.
 
 ## 8. No test-only things in production code
 

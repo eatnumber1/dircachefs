@@ -126,12 +126,13 @@ the rule is applied from this file.
 **A commit that deletes a test case, loses an assertion from a function
 or changes an expected value in a looser assertion does not
 merge without a `Weakens:` trailer whose reason its judge accepts.** The
-judge is Main, and russ for a real loosening of a dcfs test ("Who judges",
-below). The history check (F282, `docs/plan/followups/`) lists every deleted
-test case, every assertion statement lost and every expected value changed
-in a looser assertion in each commit of the slice and refuses the commit
-unless it carries the trailer (russ, 2026-12-18: "Fix the weakens trailer
-so it's only needed on weakening tests"). When in doubt a change is a
+judge is Integration, and russ for a real loosening of a dcfs test
+("Who judges", below). The history check (F282, `docs/plan/followups/`)
+lists every deleted test case, every assertion statement lost and every
+expected value changed in a looser assertion in each commit of the slice and
+refuses the commit unless it carries the trailer (russ, 2026-12-18: "Fix the
+weakens trailer so it's only needed on weakening tests"). When in doubt a
+change is a
 finding. `tools/weakens.cc` reads each changed test file whole, before and
 after the commit, and judges its assertion statements, not the lines of the
 diff (F1595). A deleted file is read as the old side against nothing;
@@ -310,9 +311,10 @@ in a file whose language has no reader, a BUILD file and a file whose
 contents are absent; the expectation files are judged by their own rules
 (`tools/weakens_build.cc` and `tools/weakens_lists.cc`).
 
-**Who judges.** Main judges a `Weakens:` reason; a real loosening of a dcfs
-test goes to russ (russ, 2026-11-27: "In the future, test weakening must go to
-you, and _may_ go to me subject to your judgement, *except* for dcfs tests
+**Who judges.** Integration (called Main until 2026-12-26) judges a
+`Weakens:` reason; a real loosening of a dcfs test goes to
+russ (russ, 2026-11-27: "In the future, test weakening must go to you,
+and _may_ go to me subject to your judgement, *except* for dcfs tests
 which must go to me."). A change that checks as much as before does not (russ,
 2026-12-18, to Main, on F1583, a dcfs test whose expectation went from one
 exact value to another: "If it is not a loosening it does not need me"). russ
@@ -342,7 +344,7 @@ reasons, each checked by the gate:
   what it tests";
 - `Weakens: //a:t: russ YYYY-MM-DD: "his words"`: a real date, not after the
   commit's own, and words that are not empty. This asks russ first, by way of
-  Main.
+  Integration.
 
 Several labels with one reason are one entry: the labels one to a
 continuation line, each but the last ended by a comma, the reason once at the
@@ -357,7 +359,7 @@ Weakens: //a:t,
 Any other line (prose, a night-only reason, a line on a single case or file)
 waives no test; the refusal names the test, says why a line that names it
 does not hold, and says the three forms. What the gate cannot know (that
-`//x:t` covers the same, that a quote is russ's) is Main's judgement.
+`//x:t` covers the same, that a quote is russ's) is Integration's judgement.
 
 - Only test files count (`IsTestFile`, `tools/weakens.cc`): test sources
   (`*_test.{cc,py,sh,bzl}`), BUILD files, and files under `test/`,
@@ -406,7 +408,7 @@ names each finding (commit, file, line,
 old and new text) without a waiver, and prints for each uncovered file the
 line to add, `Weakens: FILE TEST: WHY`, with the file and the test filled in;
 the author answers the judge's question
-(Main's, or russ's under "Who judges") and puts the reason in that
+(Integration's, or russ's under "Who judges") and puts the reason in that
 commit's message. Once the change's review has started, that is the
 reword a history check demands, not an amend of the commit's tree,
 and a weakening the judge rejects is undone in a new commit on top; before
@@ -471,9 +473,9 @@ words, in quotes, right after `russ, YYYY-MM-DD` in one field of the row.
 The check reads the row at the range's BASE, the tree main has before the
 range, so the approval is already on main and cannot arrive in the change it
 waives; it refuses a row that is missing there or has no such quote. Whether
-the words are his and allow the growth is Main's judgment, against the row
-and its source, as Main judges a `Weakens:` reason. The lists that ask for it
-are the ones whose marker says so.
+the words are his and allow the growth is Integration's judgment, against
+the row and its source, as Integration judges a `Weakens:` reason. The lists
+that ask for it are the ones whose marker says so.
 
 The gate judges each commit with the tool it built at BASE, so the check
 bites for a range whose BASE has it.
@@ -698,26 +700,26 @@ route those by hand. [details](/docs/rules/process/every-bazel-client-through-th
 
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (the
   kernel patch's test suite, shared with reviewers) unless asked.
-- **Only the Main session pushes and publishes** (russ, 2026-12-22, on the
-  older ban on all pushing: "that's a stale rule. Main can now push and
-  publish"). Workers, Product and Mechanization do not: they hand Main what is
-  ready.
+- **Only the Integration session pushes and publishes** (russ, 2026-12-22, on
+  the older ban on all pushing: "that's a stale rule. Main can now push and
+  publish"). Main is the name that Integration had until russ renamed the role
+  on 2026-12-26. Workers, Product and Mechanization do not push: they hand
+  Integration what is ready.
 
-  Main pushes `main` to `origin` by fast-forward, never with force, and no
-  other branch, tag or remote (russ, 2026-12-20, asked "fast-forward pushes of
-  main to origin only, never force, never other branches or tags. Do you want
-  that?", answered "Yes I agree"). It uses the repository's deploy key, named
-  on the command, so no configuration changes and russ's own pushes keep his
-  key:
+  Integration pushes `main` to `origin` by fast-forward, never with force, and
+  no other branch, tag or remote (russ, 2026-12-20, asked "fast-forward pushes
+  of main to origin only, never force, never other branches or tags. Do you want
+  that?", answered "Yes I agree"). It uses the repository's deploy key, named on
+  the command, so no configuration changes and russ's own pushes keep his key:
 
   ```bash
   GIT_SSH_COMMAND='ssh -i ~/.ssh/dcfs_deploy -o IdentitiesOnly=yes' \
       git push origin main
   ```
 
-  Nothing on GitHub enforces the limits (russ chose no ruleset,
-  2026-12-20), so they hold only as this rule: before a push, Main checks
-  that `origin/main` is an ancestor of `main`.
+  Nothing on GitHub enforces the limits (russ chose no ruleset, 2026-12-20), so
+  they hold only as this rule: before a push, Integration checks that
+  `origin/main` is an ancestor of `main`.
 - Confirm destructive actions first.
 
 ## Rules for every agent
@@ -766,16 +768,16 @@ Signal only processes you own (your lane's, your agent CLI's and its
 descendants, a coordinator run you launched) or orphans; bash_guard refuses a
 `kill`, `pkill` or `killall` of anyone else's. [details](/docs/rules/process/kill-only-your-own.md)
 
-- **Main may clean, without asking, the Bazel output base of a checkout that
-  will never be used again** (russ, 2026-10-25: "From now on: you own the bazel
-  output directories, meaning you can clean them at your discretion.", and "You
-  probably should only clean the output base on lanes that are not being ever
-  used again."). Why: the root filesystem ran out of inodes that day, one lane's
-  output base holding 6.4 million of them, while Main waited to ask before
-  deleting. First check that no build or run uses the output base. A live lane's
-  output base is not cleaned, as russ advised: the next agent there pays a full
-  rebuild, so inode pressure in a live lane goes to russ. This covers Bazel
-  output bases only, not other caches or working trees.
+- **Integration may clean, without asking, the Bazel output base of a checkout
+  that will never be used again** (russ, 2026-10-25: "From now on: you own the
+  bazel output directories, meaning you can clean them at your discretion.", and
+  "You probably should only clean the output base on lanes that are not being
+  ever used again."). Why: the root filesystem ran out of inodes that day, one
+  lane's output base holding 6.4 million of them, while Integration (then called
+  Main) waited to ask before deleting. First check that no build or run uses the
+  output base. A live lane's output base is not cleaned, as russ advised: the
+  next agent there pays a full rebuild, so inode pressure in a live lane goes to
+  russ. This covers Bazel output bases only, not other caches or working trees.
 
 - **Keep build and test output out of the context window** (russ, 2026-10-18:
   "In general both pieces of advice are to keep bazel & test output out of the

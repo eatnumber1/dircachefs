@@ -88,9 +88,9 @@ def _short(path, what):
 
 
 # What a refused run is told to do: the room is not its to make.
-SPACE_FIX = ("; fix: delete nothing yourself: stop, and tell Main, who may "
-             "clean the output base of a checkout that will never be used "
-             "again (a live lane's goes to russ); see "
+SPACE_FIX = ("; fix: delete nothing yourself: stop, and tell Integration, "
+             "who may clean the output base of a checkout that will never be "
+             "used again (a live lane's goes to russ); see "
              "docs/rules/process/bazel-output-bases.md")
 
 

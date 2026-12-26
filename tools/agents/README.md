@@ -42,7 +42,7 @@ What `main` does, in order:
    filesystem of `~/.cache/bazel` (or of the image behind it, on a loop
    device) has under 14 GiB or 5% of its inodes free (F1109: a cold lane
    costs 9.1 GiB, and a full disk failed every run with ENOSPC). The message
-   says what to do: delete nothing yourself, stop and tell Main
+   says what to do: delete nothing yourself, stop and tell Integration
    (`docs/rules/process/bazel-output-bases.md`). "May run an action" is
    every command not in `NO_ACTION` (`query`, `cquery`, `aquery`, `info`,
    `shutdown`, `version`, `help`, `license`, `clean`, `dump`,

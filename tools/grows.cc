@@ -833,9 +833,9 @@ constexpr std::string_view kGrowsFix =
     "what the new entry admits and take it out. If the entry has to stay, "
     "add a line `Grows: PATH REASON` (the list's path, then why) to the last "
     "paragraph of the message of the commit that adds it, beside its other "
-    "trailers, and send it to Main to judge; a list marked `approval=russ` "
-    "takes only `Grows: PATH russ YYYY-MM-DD Fnnnn`, the day he "
-    "approved and the followups row that "
+    "trailers, and send it to Integration to judge; a list marked "
+    "`approval=russ` takes only `Grows: PATH russ YYYY-MM-DD Fnnnn`, the day "
+    "he approved and the followups row that "
     "records it, so ask him first. A marker is not edited to make room, and "
     "a `Grows:` line for a list that did not grow is taken out. See "
     "docs/rules/process/test-weakening.md, \"Lists that only shrink\".\n";
