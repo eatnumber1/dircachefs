@@ -52,6 +52,27 @@ TLC_CLASSES = {
     "largest": (4, "3g", 3500),
 }
 
+def tlc_timeout(timeout, expect_violation):
+    """Returns the timeout of a tlc_test that asks for `timeout`.
+
+    TLC looks for a violation of a temporal property when it reports its
+    progress, after 3 s and then once a minute, and at the end. What the first
+    look misses, because the machine was slower, the second finds at 63 s. So
+    "short" (60 s) gives a verdict by the machine's speed:
+    known_bug_listing_ends_at_once_test took 4 s or timed out, 2 of 3 times
+    (2026-12-25).
+
+    Args:
+      timeout: the timeout the target names.
+      expect_violation: the text of the violation it expects, or "".
+
+    Returns:
+      "moderate" in place of "short" for a temporal property, else `timeout`.
+    """
+    if timeout == "short" and expect_violation.startswith("Temporal"):
+        return "moderate"
+    return timeout
+
 def tlc_tags(resources, workers):
     """Returns the tags Bazel schedules a tlc_test by.
 
@@ -238,6 +259,11 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
     refusal = tlc_order_refusal(name, native.existing_rule("tlc_runs") != None)
     if refusal:
         fail(refusal)
+    if "timeout" in kwargs:
+        kwargs["timeout"] = tlc_timeout(
+            kwargs["timeout"],
+            kwargs.get("expect_violation", ""),
+        )
     exec_properties = {}
     if resources in TLC_CLASSES and (workers or TLC_CLASSES[resources][0]) >= 2:
         exec_properties = remote_cpus(

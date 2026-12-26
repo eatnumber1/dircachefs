@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Pins every refusal of tlc_test.
+"""Pins every refusal of tlc_test, and its choice of a timeout.
 
 One skylib unit test per refusal, each asserting the exact message
 (third_party/tlaplus/refusals.bzl); tlc.bzl passes that message to fail().
@@ -12,6 +12,7 @@ load(
     "tlc_outcomes_refusal",
     "tlc_resources_refusal",
 )
+load("//third_party/tlaplus:tlc.bzl", "tlc_timeout")
 
 def _outcomes_impl(ctx):
     env = unittest.begin(ctx)
@@ -61,10 +62,22 @@ def _order_impl(ctx):
 
 _order_test = unittest.make(_order_impl)
 
+def _temporal_timeout_impl(ctx):
+    env = unittest.begin(ctx)
+    temporal = "Temporal properties were violated"
+    asserts.equals(env, "moderate", tlc_timeout("short", temporal))
+    asserts.equals(env, "long", tlc_timeout("long", temporal))
+    asserts.equals(env, "short", tlc_timeout("short", "Invariant I is violated"))
+    asserts.equals(env, "short", tlc_timeout("short", ""))
+    return unittest.end(env)
+
+_temporal_timeout_test = unittest.make(_temporal_timeout_impl)
+
 _TESTS = {
     "outcomes": _outcomes_test,
     "resources": _resources_test,
     "order": _order_test,
+    "temporal_timeout": _temporal_timeout_test,
 }
 
 def tlc_refusals_test_suite(name):
