@@ -922,6 +922,83 @@ TEST(ProcFactsTest, AStatusFileIsAnyonesButANamespaceLinkNeedsPtrace) {
 }
 
 // ---------------------------------------------------------------------------
+// Who may open a file for writing, and what an open file keeps
+//
+// What dcfs's opens for writing of the backing's file rest on
+// (DirCacheFS::OpenToWrite, KeepsWriteFd). Linux v7.3-rc7.
+// ---------------------------------------------------------------------------
+
+constexpr mode_t kProgramMode = 0755;
+
+// An open file that may write keeps the kernel from starting a program of the
+// file (fs/exec.c:do_open_execat's exe_file_deny_write_access against
+// include/linux/fs.h:get_write_access), whoever has it open and whether it has
+// written; one that only reads does not. The file is no program in any format,
+// which the kernel finds out after that: ENOEXEC.
+TEST(WritableOpenFactsTest, NoProgramStartsFromAFileOpenForWriting) {
+  std::string path = Path(Native(), "started");
+  ASSERT_THAT(WriteFile(path, "x"), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, path, kProgramMode, 0), IsOk());
+  auto start = [&] {
+    std::vector<std::string> argv = {path};
+    return Result(syscalls::posix_spawn(path, {}, argv, {}).status());
+  };
+  EXPECT_EQ(start(), "ENOEXEC");
+  for (int flags : {O_WRONLY, O_RDWR}) {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor writer, syscalls::open(path, flags));
+    EXPECT_EQ(start(), "ETXTBSY") << flags;
+    ASSERT_THAT(writer.Close(), IsOk());
+    EXPECT_EQ(start(), "ENOEXEC") << flags;
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader, syscalls::open(path, O_RDONLY));
+  EXPECT_EQ(start(), "ENOEXEC");
+}
+
+// Access mode 3 asks for the permission to read and to write, and gives an
+// open file neither (include/linux/fs.h:OPEN_FMODE).
+TEST(WritableOpenFactsTest, AnOpenOfModeThreeNeitherReadsNorWrites) {
+  std::string path = Path(Native(), "mode_three");
+  ASSERT_THAT(WriteFile(path, "x"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::open(path, O_ACCMODE));
+  char byte = 0;
+  EXPECT_EQ(Result(BackingPread(file, &byte, 1, 0).status()), "EBADF");
+  EXPECT_EQ(Result(BackingPwrite(file, "y", 1, 0).status()), "EBADF");
+}
+
+// A flag set since a file was opened for writing refuses new opens
+// (fs/namei.c:may_open): append-only those without O_APPEND, immutable each.
+// The open there was goes on: of an append-only file it still preallocates
+// (fs/open.c:vfs_fallocate looks at no O_APPEND) and takes a copy
+// (fs/read_write.c:generic_copy_file_checks); of an immutable one it does
+// neither.
+TEST(WritableOpenFactsTest, AnOpenKeepsItsRightsWhenTheFlagsChange) {
+  std::string path = Path(Native(), "flags_since");
+  std::string source = Path(Native(), "flags_since_source");
+  ASSERT_THAT(WriteFile(path, std::string(kPage, 'a')), IsOk());
+  ASSERT_THAT(WriteFile(source, std::string(kPage, 'b')), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor from, syscalls::open(source, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer, syscalls::open(path, O_RDWR));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(writer, &flags), IsOk());
+  absl::Cleanup clear = [&] {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(writer, &flags), IsOk());
+  };
+  auto results = [&](int flag) -> absl::StatusOr<std::vector<std::string>> {
+    int with = flags | flag;
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(writer, &with).status());
+    return std::vector<std::string>{
+        Result(syscalls::open(path, O_WRONLY).status()),
+        Result(syscalls::open(path, O_WRONLY | O_APPEND).status()),
+        Result(BackingFallocate(writer, 0, 0, 2 * kPage)),
+        Result(BackingCopyFileRange(from, 0, writer, 0, kPage, 0).status())};
+  };
+  EXPECT_THAT(results(FS_APPEND_FL),
+              IsOkAndHolds(ElementsAre("EPERM", "ok", "ok", "ok")));
+  EXPECT_THAT(results(FS_IMMUTABLE_FL),
+              IsOkAndHolds(ElementsAre("EPERM", "EPERM", "EPERM", "EPERM")));
+}
+
+// ---------------------------------------------------------------------------
 // flock(2), pidfds and the files of a killed process
 //
 // The umount helper waits on the cache database's own lock, not on another

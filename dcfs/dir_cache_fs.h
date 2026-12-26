@@ -1187,6 +1187,7 @@ class DirCacheFS : private Bookkeeping {
     // program from starting from the backing's own path (ETXTBSY:
     // include/linux/fs.h:get_write_access, Linux v7.3-rc7), as natively only a
     // program that has the file open for writing does.
+    // Pinned: WritableOpenFactsTest.NoProgramStartsFromAFileOpenForWriting
     FileDescriptor fd;
     // The registration made when this BackingFile was, whose id every open of
     // the inode is answered with; none if the kernel did not grant
@@ -1330,6 +1331,7 @@ class DirCacheFS : private Bookkeeping {
   // written from starting. Without passthrough it is all that tells the
   // backing of a writer; and where the backing tells a write's error at the
   // close, all that hears it (Flush).
+  // Pinned: FusePassthroughFactsTest.AWritersCloseLetsTheProgramStart
   bool KeepsWriteFd(const BackingFile &file) const;
 
   // `shared` opened again for writing with `flags` (O_ACCMODE, O_APPEND and
@@ -1341,6 +1343,7 @@ class DirCacheFS : private Bookkeeping {
   // `refused`, what a writable open of `fd`'s file got, saying for the log
   // which flag of the file refuses it (fs/namei.c:may_open, Linux v7.3-rc7), if
   // the backing says that one does.
+  // Pinned: WritableOpenFactsTest.AnOpenKeepsItsRightsWhenTheFlagsChange
   absl::Status NameRefusingFlag(const FileDescriptor &fd,
                                 const absl::Status &refused);
 

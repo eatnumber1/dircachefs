@@ -57,6 +57,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::SizeIs;
 
 constexpr mode_t kPrivateMode = 0600;
@@ -710,10 +711,10 @@ class FusePassthroughFactsTest : public testing::Test {
     ASSERT_THAT(fuse_->Serve([&] { return SizeOf(fuse_->In("f")); }), IsOk());
   }
 
-  // Registers the backing file, each time anew: the id.
-  absl::StatusOr<int> Register() {
+  // Registers the backing file, opened with `flags`, each time anew: the id.
+  absl::StatusOr<int> Register(int flags = O_RDWR) {
     ASSIGN_OR_RETURN(FileDescriptor backing,
-                     BackingOpenat(DirFd::kCwd, backing_path_, O_RDWR));
+                     BackingOpenat(DirFd::kCwd, backing_path_, flags));
     return BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(fuse_->device(), backing);
   }
   absl::Status EndRegistration(int id) {
@@ -794,6 +795,42 @@ TEST_F(FusePassthroughFactsTest, AnOpenGoesOnAfterItsRegistrationEnds) {
   EXPECT_THAT(FirstByte(file), IsOkAndHolds('w'));
   EXPECT_THAT(Asked(*fuse_, from), IsEmpty());
   EXPECT_EQ(OpenErrno(id), EIO);
+}
+
+// A registration opened O_RDONLY carries a writer's writes: the open has a
+// backing file of its own, with the program's flags
+// (fs/fuse/passthrough.c:fuse_passthrough_open). While it lasts no program
+// starts from the backing file (ETXTBSY), and it goes before the writer's
+// close(2) returns (fs/fuse/file.c:fuse_prepare_release), whenever the server
+// answers the RELEASE. (The backing file is no program in any format: ENOEXEC,
+// which the kernel finds out after it has looked for writers.)
+TEST_F(FusePassthroughFactsTest, AWritersCloseLetsTheProgramStart) {
+  constexpr mode_t kProgramMode = 0755;
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, backing_path_, kProgramMode, 0),
+              IsOk());
+  // Served: the child ends with its copy of the writer's descriptor, whose
+  // close sends a FLUSH.
+  auto start = [&] {
+    return StatusToErrno(fuse_->Serve([&] {
+      std::vector<std::string> argv = {backing_path_};
+      return syscalls::posix_spawn(backing_path_, {}, argv, {}).status();
+    }));
+  };
+  ASSERT_OK_AND_ASSIGN(int id, Register(O_RDONLY));
+  EXPECT_EQ(start(), ENOEXEC);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer, Open(id));
+  EXPECT_THAT(fuse_->Serve([&] { return BackingPwrite(writer, "w", 1, 0); }),
+              IsOkAndHolds(1u));
+  EXPECT_EQ(start(), ETXTBSY);
+  size_t from = fuse_->LogSize();
+  // Not answered until the end.
+  fuse_->OnNext(FUSE_RELEASE, [](const RequestHeader &) { return true; });
+  Close(*fuse_, writer);
+  std::vector<DecodedRequest> asked = fuse_->Decoded(from);
+  ASSERT_THAT(asked, Not(IsEmpty()));
+  ASSERT_EQ(asked.back().header.opcode, uint32_t{FUSE_RELEASE});
+  EXPECT_EQ(start(), ENOEXEC);
+  fuse_->Send(asked.back().header.unique, "");
 }
 
 // On a connection that was not granted FUSE_PASSTHROUGH a registration is

@@ -43,11 +43,9 @@ dcfs/dcfs_ioctl.h|Documentation/userspace-api/ioctl/ioctl-number.rst|write|1
 dcfs/dir_cache_fs.cc|fs/attr.c:setattr_prepare fs/inode.c fs/nfsd/vfs.c:__nfsd_setattr fs/open.c fs/posix_acl.c|write|1
 dcfs/dir_cache_fs.cc|Documentation/filesystems/vfs.rst fs/ext4/page-io.c|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/dir.c|write|2
-dcfs/dir_cache_fs.cc|fs/open.c:do_dentry_open|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/passthrough.c:fuse_passthrough_open|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/file.c:fuse_open fs/fuse/passthrough.c|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/file.c|write|2
-dcfs/dir_cache_fs.cc|fs/nfs/nfs4file.c:nfs4_file_flush|write|1
 dcfs/dir_cache_fs.cc|fs/fuse/file.c:fuse_vma_close|write|1
 dcfs/dir_cache_fs.cc|fs/read_write.c:vfs_copy_file_range|write|1
 dcfs/dir_cache_fs.cc|fs/xfs/xfs_file.c:xfs_file_remap_range|write|1

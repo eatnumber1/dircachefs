@@ -3794,6 +3794,7 @@ absl::Status DirCacheFS::ReopenToWrite(InodeId id, BackingFile &shared,
     // and its close would wait until the server has the writers' data
     // (fs/nfs/nfs4file.c:nfs4_file_flush, Linux v7.3-rc7): none is made. And
     // never O_APPEND, so that none has to replace it.
+    // Pinned: NfsFactsTest.EachCloseOfTwoOpensTellsTheError
     if (shared.write_fd.has_value()) return absl::OkStatus();
     flags &= ~O_APPEND;
   }
@@ -3809,6 +3810,7 @@ absl::Status DirCacheFS::ReopenToWrite(InodeId id, BackingFile &shared,
   // append-only allows only O_APPEND descriptors: a write at its end
   // appends, and one anywhere else is refused with EPERM, as natively.)
   // One of access mode 3 may not write (include/linux/fs.h:OPEN_FMODE).
+  // Pinned: WritableOpenFactsTest.AnOpenOfModeThreeNeitherReadsNorWrites
   bool appends = (flags & O_APPEND) != 0;
   std::optional<FileDescriptor> goes = std::move(allowed);
   if ((flags & O_ACCMODE) != O_ACCMODE &&
@@ -4207,6 +4209,7 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, InodeId /*ino*/,
     // What a sync point was told first, the server's close no longer tells.
     // Natively every close is told until an fsync has been, and marks nobody as
     // told (fs/nfs/nfs4file.c:nfs4_file_flush, Linux v6.18).
+    // Pinned: NfsFactsTest.EachCloseOfTwoOpensTellsTheError
     if (int untold = UntoldWriteError(ctx_, it->second.ino); untold != 0) {
       return ErrnoToStatus(untold,
                            "an earlier write of the file's data failed");
@@ -5534,7 +5537,7 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, InodeId id,
   // With O_APPEND: a file made append-only since the program opened it takes
   // no other open, and an fallocate through the program's own would be served
   // (fs/open.c:vfs_fallocate looks at no O_APPEND, Linux v7.3-rc7).
-  // Pinned: PerOpenFlagsTest.AnOpenKeepsItsRightsWhenTheFlagsChange
+  // Pinned: WritableOpenFactsTest.AnOpenKeepsItsRightsWhenTheFlagsChange
   std::optional<FileDescriptor> for_this_call;
   if (!KeepsWriteFd(backing_it->second)) {
     ASSIGN_OR_RETURN(for_this_call,
@@ -5653,7 +5656,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
     // but a copy through the program's own: the kernel makes that one itself,
     // through its own open file (fs/fuse/file.c:fuse_copy_file_range, Linux
     // v7.3-rc7). An immutable one takes neither open, nor a copy.
-    // Pinned: PerOpenFlagsTest.AnOpenKeepsItsRightsWhenTheFlagsChange
+    // Pinned: WritableOpenFactsTest.AnOpenKeepsItsRightsWhenTheFlagsChange
     // Pinned: KernelFactsFuseRequestsTest.ADeclinedCopyIsTheKernels
     if (StatusToErrno(opened.status()) == EPERM &&
         OpenToWrite(out_backing->second, O_WRONLY | O_APPEND).ok()) {
