@@ -1028,6 +1028,17 @@ http_file(
     urls = ["https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz"],
 )
 
+# The Linux Kernel Library's architecture, arch/lkl, that the proofs of
+# tools/kernel_proof compile C sources of the kernel.org releases above with
+# (third_party/lkl/README.md). GPL-2.0, test-only. One file, so that a remote
+# build uploads one blob, and only :arch_lkl reads it.
+http_file(
+    name = "lkl_archive",
+    downloaded_file_path = "lkl.tar.gz",
+    sha256 = "6cdf49abdc3e3e7099527f96583c418662b2e921d9f5d321d9db8609c35d3257",
+    urls = ["https://github.com/lkl/linux/archive/81e4bf92d7b9af95ddf37b11908824e6dc3f4913.tar.gz"],
+)
+
 # The FUSE protocol header dcfs speaks, include/uapi/linux/fuse.h of Linux
 # v7.3 (protocol 7.46), the newest tested kernel's: see
 # third_party/linux_uapi/README.md. One file, not the tarball, so that the

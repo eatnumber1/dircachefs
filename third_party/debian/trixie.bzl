@@ -113,6 +113,7 @@ KBUILD_USERS = [
     "//third_party/linux:__subpackages__",
     "//third_party/linux_uapi:__pkg__",
     "//tools/fuse_extract:__pkg__",
+    "//tools/kernel_proof:__pkg__",
 ]
 
 # {wrapper name: path in the tree}, per tree.

@@ -292,6 +292,7 @@ def linux_kernel(
         setup_srcs = [],
         extra_used = [],
         patches = [],
+        one_job = False,
         visibility = None):
     """Builds one configuration of the kernel of `tarball`.
 
@@ -323,6 +324,8 @@ def linux_kernel(
         not looked for as "absent" (pahole, for a kernel with BTF).
       patches: labels of patches (`patch -p1`, from the source's root) applied
         to the unpacked source before the build, in this order.
+      one_job: whether make runs one job at a time, for a `make_target` that
+        kbuild would make twice at once.
       visibility: of every target.
     """
     # The environment of every action: what its PATH reaches is exactly the
@@ -367,7 +370,8 @@ def linux_kernel(
                'cp $(location :%s_config) "$$work/build/.config"\n' % name +
                make + 'olddefconfig\n' +
                'check_fragments "$$work/build/.config" %s\n' % frags +
-               make + '-j"$$(nproc)" %s\n' % make_target +
+               make + ("-j1" if one_job else '-j"$$(nproc)"') +
+               " %s\n" % make_target +
                "".join([
                    'cp "$$work/build/%s" $(location :%s.%s)\n' %
                    (outputs[k], name, k)
@@ -375,7 +379,7 @@ def linux_kernel(
                ])),
         # The kernel's make is parallel: ask the executor for the cores
         # (remote_cpus: 16 gave 19 and 26 s of make where 3 took 141 s).
-        exec_properties = remote_cpus(16, 8192),
+        exec_properties = {} if one_job else remote_cpus(16, 8192),
         tools = tools,
         visibility = visibility,
     )

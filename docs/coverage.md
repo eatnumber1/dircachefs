@@ -251,6 +251,9 @@ those lines, add its row here.
 | `tools/directories.cc` | `ASSIGN_OR_RETURN(count,` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered |
 | `tools/parser_proof/table_header_gen.cc` | `(no coverage record)` | the program the `row_shapes` and `reply_rules` genrules run to write row_shapes.h and reply_rules.h from the table; it is a few lines over row_shapes_text.cc and reply_rules_text.cc, which their own tests cover, and every proof builds with its output |
 | `bedrock/proof/verdict_main.cc` | `(no coverage record)` | the main of the proof and canary tests, which the sanitizer and coverage builds skip; verdict.cc, which it calls, is covered by verdict_unit_test |
+| `tools/kernel_proof/credential_calls.cc` | `(no coverage record)` | the stand-ins of the kernel's calls: crux-llvm alone runs them, on bitcode, and proves them against the kernel's code (tools/kernel_proof/README.md) |
+| `tools/kernel_proof/kernel_glue.c` | `(no coverage record)` | compiled as a file of the kernel, for the bitcode of that proof alone |
+| `tools/kernel_proof/harness_credential_calls.cc` | `(no coverage record)` | the harness of that proof, which crux-llvm alone runs |
 | `tools/fuse_extract/extract_main.cc` | `(no coverage record)` | the program the rows genrules run on the executor over a kernel's prepared tree; it links Clang, so no instrumented binary links it. table_check_test compares what it prints, byte for byte |
 | `tools/fuse_extract/table_regen.cc` | `(no coverage record)` | the one-command regeneration of the checked-in table (`bazel run`): no test runs it; table_check_test fails with its command when a file is stale, and compares the result |
 | `tools/licence_use/fixtures/approved_use.cc` | `(no coverage record)` | a source that //tools/licence_use:tree_test has read by the check, as text: no test binary links it, and nothing runs it |
