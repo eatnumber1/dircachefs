@@ -3365,6 +3365,11 @@ NFS_REMOVAL_DEEP = [
     "known_bugs/nfs_removal_waits_unchecked",
 ]
 
+# Over 100,000 distinct states, so class "default" (formal/tlc_classes.bzl):
+# 1,146,500, which took 1 worker 54 to 60 s of the 60 s "short" gives, and
+# takes 3 workers 19 to 36 s (2026-12-26, on executors).
+NFS_REMOVAL_WIDE = NFS_REMOVAL_DEEP + ["known_bugs/nfs_removal_times_unlisted"]
+
 [
     tlc_test(
         name = "%s_test" % config.replace(
@@ -3374,7 +3379,7 @@ NFS_REMOVAL_DEEP = [
             "limitations/",
             "limitation_",
         ).removeprefix("MC_"),
-        resources = "default" if config in NFS_REMOVAL_DEEP else "small",
+        resources = "default" if config in NFS_REMOVAL_WIDE else "small",
         size = "medium" if config in NFS_REMOVAL_DEEP else "small",
         timeout = "moderate" if config in NFS_REMOVAL_DEEP else "short",
         config = "%s.cfg" % config,
