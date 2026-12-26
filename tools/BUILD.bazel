@@ -18,7 +18,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIB
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
-load("//tools:first_party_objects.bzl", "linked_objects")
+load("//tools:first_party_objects.bzl", "linked_objects", "unoptimized_binary")
 load("//tools:graph_query.bzl", "GRAPH_QUERY_OPTS", "graph_attributes_header")
 load("//tools:refusals_test.bzl", "tools_refusals_test_suite")
 load("//tools:remote_cpus.bzl", "remote_cpus")
@@ -161,6 +161,11 @@ linked_objects(
     binaries = ["//dcfs:main"],
 )
 
+unoptimized_binary(
+    name = "main_unoptimized",
+    binary = "//dcfs:main",
+)
+
 # Known-bad input for the self-check: references realpath(3).
 cc_binary(
     name = "banned_symbols_fixture",
@@ -181,15 +186,12 @@ py_library(
 )
 
 # The gate: fails when the shipped //dcfs:main, or a library it links,
-# references a symbol in banned_symbols.txt that no `allow` line covers. The
-# pinned clang's llvm-nm (step 7.1), shipped as data.
-#
-# The allow lines in banned_symbols.txt describe the shipped binary in a
-# fastbuild (-O0; a `-c opt` build folds calls differently, e.g. printf to
-# puts, so some lines would match nothing). A sanitizer build cannot pass: its
-# static runtime defines interceptors named like the banned symbols, -O1 folds
-# calls, and the binary is dynamic. The gate is about the shipped unsanitized
-# binary, so the two tests are incompatible with --config=asan/ubsan.
+# references a symbol in banned_symbols.txt that no `allow` line covers (the
+# pinned clang's llvm-nm, step 7.1). The allow lines describe a build with -O0
+# (first_party_objects.bzl): an optimized one folds calls, e.g. printf to puts,
+# and some lines would match nothing. Incompatible with --config=asan/ubsan:
+# the static runtime defines interceptors named like the banned symbols, and
+# the binary is dynamic.
 py_test(
     name = "banned_symbols_test",
     size = "small",
@@ -200,7 +202,7 @@ py_test(
         "objdump=$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
         "deny_list=$(location banned_symbols.txt)",
         "objects=$(location :main_objects)",
-        "binary=$(location //dcfs:main)",
+        "binary=$(location :main_unoptimized)",
         "settings=$(location approved_settings.txt)",
         "readobj=$(rootpath @dcfs_llvm//:bin/llvm-readobj)",
         "archive=$(rootpath @dcfs_llvm//:lib/x86_64-unknown-linux-gnu/libc++.a)",
@@ -219,7 +221,7 @@ py_test(
         "approved_settings.txt",
         "banned_symbols.txt",
         ":main_objects",
-        "//dcfs:main",
+        ":main_unoptimized",
         "@dcfs_llvm//:bin/llvm-nm",
         "@dcfs_llvm//:bin/llvm-objdump",
         "@dcfs_llvm//:runtime_libs",

@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A test binary built as the release is: `-c opt`, whatever the invocation.
 
-`bazel test` sets no compilation mode, so a test binary is fastbuild (-O0)
-with Abseil, SQLite and libc++ unoptimized, and a count of its instructions
-says little about what users run. `optimized_binary` forwards a binary built
-in the configuration of `--compilation_mode=opt` (its whole dependency graph:
-the transition is on this rule), so a plain `bazel test` gets the release's
-code. Used by `qemu_cc_test(optimized = True)` (the instruction counts).
+`bazel test` builds with -O2 but with the asserts (.bazelrc), and a count of
+those instructions is not of what users run. `optimized_binary` forwards a
+binary built in the configuration of `--compilation_mode=opt` (its whole
+dependency graph: the transition is on this rule), so a plain `bazel test` gets
+the release's code. Used by `qemu_cc_test(optimized = True)` (the instruction counts).
 """
 
 def _opt_impl(_settings, _attr):

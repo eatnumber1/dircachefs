@@ -57,6 +57,11 @@ build --repo_env=BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1
 # makes the rule create its empty repository.
 build --repo_env=ANDROID_HOME=
 build --copt -D_FILE_OFFSET_BITS=64
+# Optimized, with the asserts (no -DNDEBUG): a test spends most of its time in
+# dcfs, SQLite and Abseil, and a guest without KVM emulates each instruction. A
+# sanitizer's config comes later on the command line, and its -O1 counts.
+# (//test/qemu:guest_daemon_optimized_test)
+build --copt=-O2
 # Each function and object of dcfs/ in a section of its own, so that a link
 # with --gc-sections can leave out what is not used (//tools:stage). Not of
 # external code, which does not change from commit to commit.
@@ -314,10 +319,6 @@ build:coverage_build --copt=-runtime-counter-relocation
 # four dcfs daemons at once), and a function's counters then disagree, which
 # llvm-cov shows as a branch count of 2^32-1 (a negative difference).
 build:coverage_build --copt=-fprofile-update=atomic
-# As the plain build's daemon in a guest is compiled. Without it a guest, which
-# emulates the CPU, took up to 15 times as long. The counters are the front
-# end's, so the report is the same.
-build:coverage_build --copt=-O2
 # Third-party code has no counters: the filter above chooses what is reported,
 # not what is instrumented.
 build:coverage_build --per_file_copt=external/.*@-fno-profile-instr-generate,-fno-coverage-mapping

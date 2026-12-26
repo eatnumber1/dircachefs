@@ -944,8 +944,7 @@ The image's copy of a program has no debug sections (the BUILD rules that
 stage it strip them; the guest reads none): the host symbolizes an offset
 against the binary the copy was made from, which has them and the same build
 ID, and file and line come from there. For the daemon that is
-`//test/qemu:guest_main_static_unstripped` (in a plain build the guests run
-the -O2 daemon of `guest_daemon`, not `//dcfs:main_static`), and for the
+`//test/qemu:guest_main_static_unstripped`, and for the
 sanitized daemon of `:initramfs_sanitized` (the one ASan guest the plain gate
 runs) `//test/qemu:guest_main_static_sanitized_unstripped`
 (`guest_image_symbols_test` and `guest_image_symbols_sanitized_test`).

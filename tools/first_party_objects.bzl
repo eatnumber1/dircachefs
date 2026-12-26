@@ -9,6 +9,20 @@ references it; the linked binary alone cannot (glibc's printf is in it
 because a library references it).
 """
 
+def _unoptimized_impl(settings, _attr):
+    copts = settings["//command_line_option:copt"]
+    return {"//command_line_option:copt": list(copts) + ["-O0"]}
+
+# Which function refers to a symbol is only in the object as long as nothing is
+# inlined: the plain build's -O2 puts Abseil's asserts into functions of ours,
+# and a wrapper's call where its caller was. So the objects, and the binary
+# beside them, are built with -O0 (the last -O counts).
+_unoptimized = transition(
+    implementation = _unoptimized_impl,
+    inputs = ["//command_line_option:copt"],
+    outputs = ["//command_line_option:copt"],
+)
+
 LinkedObjectsInfo = provider(
     doc = "Compiled objects of a target and everything it depends on.",
     fields = {"objects": "depset of File"},
@@ -44,8 +58,21 @@ def _linked_objects_impl(ctx):
 
 linked_objects = rule(
     implementation = _linked_objects_impl,
+    cfg = _unoptimized,
     attrs = {
         "binaries": attr.label_list(aspects = [_objects_aspect], mandatory = True),
     },
     doc = "Manifest and runfiles of the objects linked into `binaries`.",
+)
+
+def _unoptimized_binary_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(output = out, target_file = ctx.file.binary)
+    return [DefaultInfo(files = depset([out]))]
+
+unoptimized_binary = rule(
+    implementation = _unoptimized_binary_impl,
+    cfg = _unoptimized,
+    attrs = {"binary": attr.label(allow_single_file = True, mandatory = True)},
+    doc = "The binary that is linked of `linked_objects`' objects.",
 )

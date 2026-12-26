@@ -3310,16 +3310,13 @@ is installed in the e2e initramfs as `/bin/dcfs_bench` and run by
 
 `bench_readdir_test` (small tier, the build that ships) runs only the three
 `Readdir` cases on a `READDIR_ENTRIES`-entry directory (default 10000), for the
-readdir performance work. The default build is fastbuild (unoptimized), but
-the daemon a guest boots is built with `-O2` and its asserts
-(`guest_daemon.bzl`; not under the sanitizers or coverage), so a guest's
-dcfs CPU is that of an optimized daemon; the benchmark library and the host
-builds stay fastbuild. To measure an optimized benchmark library too, without
-rebuilding the kernel and QEMU (`-c opt` does, and the QEMU build then needs
-network access), optimize just those sources:
+readdir performance work. The default build has `-O2` and its asserts
+(`.bazelrc`; `-O1` under the sanitizers). To measure without the asserts,
+without rebuilding the kernel and QEMU (`-c opt` does, and the QEMU build then
+needs network access), take them from just those sources:
 
     bazel test //test/qemu:bench_readdir_test --test_output=all \
-      '--per_file_copt=^(dcfs|bench)/.*,external/(abseil-cpp|sqlite3|libfuse|google_benchmark)\+/.*@-O2,-DNDEBUG'
+      '--per_file_copt=^(dcfs|bench)/.*,external/(abseil-cpp|sqlite3|libfuse|google_benchmark)\+/.*@-DNDEBUG'
 
 `bench_write_test` (manual: run it by name) runs only `Write` and
 `SetidWrite`, with the daemons' request log on

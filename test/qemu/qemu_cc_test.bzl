@@ -469,7 +469,7 @@ def qemu_cc_test(
         else:
             dcfs_label = ["//dcfs:main_static"]
 
-        # The guest's copy is optimized (guest_daemon.bzl).
+        # The guest's copy has no debug sections (guest_daemon.bzl).
         guest_daemon(
             name = name + "_daemon",
             testonly = 1,

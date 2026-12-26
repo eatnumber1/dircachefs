@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Analysis tests of guest_daemon: what the guest's dcfs is built with.
 
-Nothing else notices if the daemon the initramfs takes drops back to -O0,
-or gains -DNDEBUG (which would turn off the asserts the guests check).
+Nothing else notices if the plain build, and with it the daemon that the
+initramfs takes, drops back to -O0, or gains -DNDEBUG (which would turn off the
+asserts the guests check).
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
@@ -32,15 +33,13 @@ def _untransitioned_impl(ctx):
         env,
         list(ctx.fragments.cpp.copts),
         copts,
-        "the daemon's flags are not the build's under a sanitizer or coverage",
+        "the daemon's flags are not the build's",
     )
     return analysistest.end(env)
 
+# The daemon is the invocation's own build, in every configuration.
 guest_daemon_untransitioned_test = analysistest.make(
     _untransitioned_impl,
-    # A transition cannot set --define, so coverage stands for the configs
-    # that keep their own flags (their select()s are alike).
-    config_settings = {"//command_line_option:collect_code_coverage": True},
     fragments = ["cpp"],
 )
 
@@ -95,7 +94,7 @@ def _image_impl(ctx):
     return analysistest.end(env)
 
 # A guest image takes its daemon through guest_daemon, never a //dcfs
-# daemon binary directly (which would boot the -O0 build).
+# daemon binary directly (which would carry its debug sections).
 guest_image_daemon_test = analysistest.make(
     _image_impl,
     extra_target_under_test_aspects = [_image_srcs],
@@ -112,7 +111,7 @@ def _sanitized_impl(ctx):
                 flag in flags,
                 "%s missing from the daemon %s: %s" % (flag, label, flags),
             )
-        # The last one is what clang obeys: coverage_build's -O2 comes before.
+        # The last one is what clang obeys: the plain build's -O2 comes before.
         asserts.equals(
             env,
             "-O1",
