@@ -117,6 +117,9 @@ class Statement {
   // Binds a BLOB. The bytes are copied (SQLITE_TRANSIENT). An empty span
   // binds a zero-length BLOB, not SQL NULL -- use Null()/nullopt for NULL.
   absl::Status Bind(int index, std::span<const uint8_t> value);
+  // The same of one that no log may have: Step() then logs the statement
+  // without its values, from now on.
+  absl::Status BindSecret(int index, std::span<const uint8_t> value);
   // Binds SQL NULL. Same effect as Null(index).
   absl::Status Bind(int index, std::nullopt_t);
   absl::Status Null(int index);
@@ -224,6 +227,7 @@ class Statement {
 
   sqlite3_stmt *absl_nullable stmt_ = nullptr;
   ProtocolEvents *absl_nullable const *absl_nonnull observer_ = &kNoObserver;
+  bool has_secret_ = false;  // BindSecret
 };
 
 // A single SQLite connection. Move-only: exactly one Connection should own a
