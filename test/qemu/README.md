@@ -1104,7 +1104,7 @@ lists the tests of a size or tag and runs them with `--shard=I/N`:
   `--tag=xfstests`). The other jobs: `history` (the history
   gate over the pushed range), `coverage` (the coverage gate and the diff
   coverage check), `reproducible`, `mutation-changed`, `osv`, and the weekly
-  `noisy`, `sanitizers-weekly`, `xfstests-sanitizers-weekly` and `lock-drift`.
+  `noisy`, `sanitizers-weekly` and `xfstests-sanitizers-weekly`.
   `docs/testing.md`, "Test tiers and where they run", has the table.
 - `.github/ci/prepare.sh` makes `/dev/kvm` usable when the runner has it and
   installs the host tools (README.md, "Host requirements"). Tests that run

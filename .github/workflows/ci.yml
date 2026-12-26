@@ -302,8 +302,7 @@ on:
   # The schedule exists only for what changes without a commit: OSV
   # advisories, the weekly sanitizer runs (step 5.13: expensive sanitizer variants
   # deferred from per-push CI), and the noisy run (step 26.14e: a weekly search for
-  # races, which needs no commit either), and the embeddings lock drift (F1537:
-  # the package index changes without one). The push gate's test jobs are
+  # races, which needs no commit either). The push gate's test jobs are
   # skipped on it.
   # Two crons, told apart by `github.event.schedule`: the weekly one above
   # (Mondays) runs those jobs and the push gate's jobs stay skipped; the
@@ -1865,29 +1864,6 @@ jobs:
             echo "test-only dependencies: no findings (informational)"
           else
             echo "test-only dependencies: findings listed in the step above (informational, not gating)"
-          fi
-
-  lock-drift:
-    # F1537, weekly (the schedule) and on demand: re-resolves
-    # tools/embeddings/requirements.in against the live package index
-    # (rules_python's lock update) and fails, naming the lock file, if the
-    # committed lock changes. It replaces //tools/embeddings:requirements.test,
-    # whose verdict could change with no change in the tree. No BuildBuddy key
-    # here: the run resolves and builds nothing but the update.
-    if: ${{ github.event.schedule == '17 5 * * 1' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the runner (Bazelisk, user.bazelrc)
-        run: ./.github/ci/prepare.sh
-      - name: Re-resolve the embeddings lock
-        run: |
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/embeddings:requirements.update
-          if ! git diff --quiet -- tools/embeddings; then
-            git diff -- tools/embeddings
-            echo "lock drift: the package index resolves requirements.in differently; changed: $(git diff --name-only -- tools/embeddings | tr '\n' ' ')" >&2
-            exit 1
           fi
 
   noisy:

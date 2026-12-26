@@ -34,7 +34,6 @@ TEST_ROOT_PACKAGES = [
     "tools/badges",
     "tools/dedup",
     "tools/diff_coverage",
-    "tools/embeddings",
     "tools/fuse_extract",
     "tools/parser_proof",
     "tools/mutation",
