@@ -97,6 +97,10 @@
 #   cross_memory_attach
 #                     process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH): the test
 #                     calls it, or dcfs does for a FS_IOC_SHUTDOWN (row F1442).
+#   ia32_emulation    the system calls of i386 programs (CONFIG_IA32_EMULATION):
+#                     the test makes one with `int $0x80`. No test uses it yet
+#                     (row F1045). UML cannot provide it: the option is
+#                     arch/x86's.
 #   thp               transparent huge pages (CONFIG_TRANSPARENT_HUGEPAGE) and
 #                     the huge page size in /proc/meminfo (CONFIG_HUGETLBFS):
 #                     xfstests' generic/759 and generic/760 are "not run"

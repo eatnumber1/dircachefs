@@ -50,6 +50,7 @@ const absl::btree_set<std::string> &NeedVocabulary() {
                                          "fscrypt",
                                          "fuse_io_uring",
                                          "fuse_passthrough",
+                                         "ia32_emulation",
                                          "io_counters",
                                          "kernel_min_6_18",
                                          "killable_machine",

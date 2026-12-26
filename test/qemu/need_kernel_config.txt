@@ -48,6 +48,7 @@ fail_alloc | CONFIG_DEBUG_FS=y CONFIG_DEBUG_KERNEL=y CONFIG_FAILSLAB=y CONFIG_FA
 fscrypt | CONFIG_FS_ENCRYPTION=y | fs/crypto/Kconfig:FS_ENCRYPTION (ext4 selects its algorithms when it is on)
 fuse_io_uring | CONFIG_FUSE_IO_URING=y | fs/fuse/Kconfig:FUSE_IO_URING (depends on FUSE_FS and IO_URING; Linux 6.14 or later), init/Kconfig:IO_URING
 fuse_passthrough | CONFIG_FUSE_PASSTHROUGH=y | fs/fuse/Kconfig:FUSE_PASSTHROUGH (depends on FUSE_FS; dcfs offers FUSE_CAP_PASSTHROUGH in dir_cache_fs.cc and falls back to its own READ and WRITE without it, so the tests that count the daemon's requests to prove passthrough need it)
+ia32_emulation | CONFIG_IA32_EMULATION=y | arch/x86/Kconfig:IA32_EMULATION (depends on X86_64; tinyconfig turns it off): the system calls of i386 programs, which a 64-bit program makes with `int $0x80` (row F1045: what /proc/TID/syscall shows of an i386 chown or write)
 io_counters | not a kernel option: the I/O counters a verdict reads (the disk's sectors read, the cost cgroup's io.stat) are the machine's to keep, as the runner counts devices | test/qemu/test_needs.txt header
 kernel_min_6_18 | not a kernel option: a kernel version fact (Linux 6.18 or later), not a symbol | test/qemu/test_needs.txt header
 killable_machine | not a kernel option: the runner kills the machine process (--power-cut) | test/qemu/test_needs.txt header
