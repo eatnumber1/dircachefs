@@ -1338,6 +1338,387 @@ call_proof(
     ],
 )
 
+# One call on an open file (calls_stubs.cc).
+cc_library(
+    name = "calls_ghost",
+    hdrs = ["calls_ghost.h"],
+    deps = [
+        "//dcfs:as_caller",
+        "@llvm-raw//:c++_proof",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+cc_library(
+    name = "calls_stubs",
+    srcs = ["proof_only/calls_stubs.cc"],
+    deps = [
+        ":calls_ghost",
+        ":io_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:capability_set",
+        "//bedrock:credentials",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//dcfs:as_caller",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@llvm-raw//:c++_proof",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+CALLS_DEPS = [
+    ":calls_ghost",
+    "//bedrock/proof:crucible",
+]
+
+CALLS_STUBS = [
+    "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetENS_" +
+    "16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE",
+    "_ZN7bedrock12BackingPreadERKNS_14FileDescriptorEPvml",
+    "_ZN7bedrock16BackingFallocateERKNS_14FileDescriptorEill",
+    "_ZN7bedrock20BackingCopyFileRangeERKNS_14FileDescriptorElS2_lmj",
+    "_ZN7bedrock8syscalls12call_with_fdERKNS_14FileDescriptorEN4absl12lts_2" +
+    "026081711FunctionRefIFiiEEENSt3__117basic_string_viewIcNS9_11char_trai" +
+    "tsIcEEEE",
+]
+
+call_proof(
+    name = "call_read_file",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kRead"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "place_not_moved",
+            "another-place",
+            "    offset += static_cast<off_t>(n);\n" +
+            "  }\n" +
+            "  return std::string(buf.data()",
+            "  }\n" +
+            "  return std::string(buf.data()",
+        ),
+        (
+            "read_past_the_end",
+            "read-after-the-end",
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n" +
+            "    if (n == 0) break;  // EOF short of `size`.\n",
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n",
+        ),
+        (
+            "one_read_alone",
+            "short-of-the-end",
+            "  while (!rest.empty()) {\n" +
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n" +
+            "    if (n == 0) break;  // EOF short of `size`.\n",
+            "  for (bool first = true; first && !rest.empty(); first = " +
+            "false) {\n" +
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n" +
+            "    if (n == 0) break;  // EOF short of `size`.\n",
+        ),
+        (
+            "half_of_it_told",
+            "another-size",
+            "std::string(buf.data(), size - rest.size());",
+            "std::string(buf.data(), (size - rest.size()) / 2);",
+        ),
+        (
+            "error_told_as_the_end",
+            "another-errno",
+            "    ASSIGN_OR_RETURN(size_t n,\n" +
+            "                     BackingPread(fd, rest.data(), " +
+            "rest.size(), offset));\n" +
+            "    if (n == 0) break;  // EOF short of `size`.\n",
+            "    size_t n =\n" +
+            "        BackingPread(fd, rest.data(), rest.size(), " +
+            "offset).value_or(0);\n" +
+            "    if (n == 0) break;\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_copy_file_range",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kCopy"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "offsets_exchanged",
+            "another-copy",
+            "fd_in, off_in, fd_out, off_out, len, flags);\n" +
+            "  });",
+            "fd_in, off_out, fd_out, off_in, len, flags);\n" +
+            "  });",
+        ),
+        (
+            "without_the_capability",
+            "another-requirement",
+            "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+            "  return AsCaller(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+        ),
+        (
+            "as_root",
+            "not-as-the-caller",
+            "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+            "  if (caller.uid == 0) {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  }\n" +
+            "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+        ),
+        (
+            "all_of_it_told",
+            "another-count-told",
+            "  return AsCallerKeepingCapFsetid(caller, [&] {\n" +
+            "    return BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags);\n" +
+            "  });\n",
+            "  return AsCallerKeepingCapFsetid(caller, [&]() -> " +
+            "absl::StatusOr<size_t> {\n" +
+            "    RETURN_IF_ERROR(\n" +
+            "        BackingCopyFileRange(fd_in, off_in, fd_out, " +
+            "off_out, len, flags)\n" +
+            "            .status());\n" +
+            "    return len;\n" +
+            "  });\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_fallocate_file",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kFallocate"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "length_as_the_place",
+            "another-fallocate",
+            "BackingFallocate(fd, mode, offset, length)",
+            "BackingFallocate(fd, mode, length, offset)",
+        ),
+        (
+            "without_the_capability",
+            "another-requirement",
+            "  return AsCallerKeepingCapFsetid(\n" +
+            "      caller, [&] { return BackingFallocate(fd, mode, " +
+            "offset, length); });\n",
+            "  return AsCaller(\n" +
+            "      caller, [&] { return BackingFallocate(fd, mode, " +
+            "offset, length); });\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_ioctl_as_root",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kIoctl"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "buffer_not_zeroed",
+            "another-input",
+            "      std::max<size_t>({in.size(), out_size, " +
+            "FSLABEL_MAX}), '\\0');\n",
+            "      std::max<size_t>({in.size(), out_size, " +
+            "FSLABEL_MAX}), ' ');\n",
+        ),
+        (
+            "zeros_told",
+            "other-bytes",
+            "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
+            "buf.data()).status());\n" +
+            "  return std::string(buf.data(), out_size);\n",
+            "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
+            "buf.data()).status());\n" +
+            "  return std::string(out_size, '\\0');\n",
+        ),
+        (
+            "failure_told_as_done",
+            "another-errno",
+            "  RETURN_IF_ERROR(BackingIoctl(fd, cmd, " +
+            "buf.data()).status());\n" +
+            "  return std::string(buf.data(), out_size);\n",
+            "  BackingIoctl(fd, cmd, " +
+            "buf.data()).status().IgnoreError();\n" +
+            "  return std::string(buf.data(), out_size);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_ioctl_as_caller",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kIoctlAsCaller"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "input_left_out",
+            "another-input",
+            "  absl::c_copy(in, buf.begin());\n" +
+            "  return buf;\n",
+            "  return buf;\n",
+        ),
+        (
+            "as_root",
+            "not-as-the-caller",
+            "  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, " +
+            "in, out_size); });\n",
+            "  if (caller.uid == 0) return IoctlFd(fd, cmd, in, " +
+            "out_size);\n" +
+            "  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, " +
+            "in, out_size); });\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_set_flags",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kSetFlags"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "all_of_roots_capabilities",
+            "another-root",
+            "RootCapabilities::kTheDaemonsButItsOwnSysResource",
+            "RootCapabilities::kTheDaemons",
+        ),
+        (
+            "another_request",
+            "another-ioctl",
+            "IoctlFd(fd, FS_IOC_SETFLAGS, in, out_size)",
+            "IoctlFd(fd, FS_IOC_GETFLAGS, in, out_size)",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_filesystem_ioctl",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kFilesystemIoctl"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "capabilities_of_the_daemon",
+            "another-root",
+            "      caller, CapabilitySet(), " +
+            "RootCapabilities::kItsOwn,\n" +
+            "      [&]() -> absl::StatusOr<IoctlAnswer> {\n",
+            "      caller, CapabilitySet(), " +
+            "RootCapabilities::kTheDaemons,\n" +
+            "      [&]() -> absl::StatusOr<IoctlAnswer> {\n",
+        ),
+        (
+            "failure_told_as_done",
+            "another-result",
+            "            .result = done.ok() ? 0 : " +
+            "-StatusToErrno(done.status()),\n" +
+            "            .out = std::string(buf.data(), out_size)};\n",
+            "            .result = done.ok() ? 0 : 0,\n" +
+            "            .out = std::string(buf.data(), out_size)};\n",
+        ),
+        (
+            "input_told",
+            "other-bytes",
+            "            .out = std::string(buf.data(), out_size)};\n",
+            "            .out = std::string(in.data(), out_size)};\n",
+        ),
+        (
+            "zeros_told",
+            "other-bytes",
+            "            .result = done.ok() ? 0 : " +
+            "-StatusToErrno(done.status()),\n" +
+            "            .out = std::string(buf.data(), out_size)};\n",
+            "            .result = done.ok() ? 0 : " +
+            "-StatusToErrno(done.status()),\n" +
+            "            .out = std::string(out_size, '\\0')};\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "call_stop_filesystem",
+    source = "proof_only/harness_calls.cc",
+    src = "backing.cc",
+    defines = ["CALL=kStop"],
+    stubs = [":calls_stubs"],
+    replaced = CALLS_STUBS,
+    deps = CALLS_DEPS,
+    plants = [
+        (
+            "flag_of_zero_unread",
+            "another-address",
+            "fd, flag.has_value() ? &*flag : nullptr);",
+            "fd, flag.value_or(0) != 0 ? &*flag : nullptr);",
+        ),
+        (
+            "capabilities_of_the_daemon",
+            "another-root",
+            "  return AsCallerRaising(caller, CapabilitySet(), " +
+            "RootCapabilities::kItsOwn,\n" +
+            "                         [&]() -> absl::StatusOr<int> {",
+            "  return AsCallerRaising(caller, CapabilitySet(), " +
+            "RootCapabilities::kTheDaemons,\n" +
+            "                         [&]() -> absl::StatusOr<int> {",
+        ),
+        (
+            "errno_not_negative",
+            "another-result",
+            "return done.ok() ? 0 : -StatusToErrno(done.status());\n" +
+            "                         });",
+            "return done.ok() ? 0 : StatusToErrno(done.status());\n" +
+            "                         });",
+        ),
+    ],
+)
+
 # The metadata cache (cache_stubs.cc): the transaction, and the reads and writes
 # of one inode's attributes.
 cc_library(
