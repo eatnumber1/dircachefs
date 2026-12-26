@@ -985,6 +985,18 @@ call_proof(
             "",
         ),
         (
+            "fowner_left",
+            "body-capabilities",
+            "    if (caller.lacks_cap_fowner) effective.Remove(CAP_FOWNER);\n",
+            "",
+        ),
+        (
+            "fowner_alone_passed_over",
+            "body-capabilities",
+            "  if (caller.uid != 0 || caller.lacks_cap_fowner ||\n",
+            "  if (caller.uid != 0 ||\n",
+        ),
+        (
             "fsgid_not_restored",
             "after-ids",
             "  ExitIfNotRestored(syscalls::setfsgid(0));\n",

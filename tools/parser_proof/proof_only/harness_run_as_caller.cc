@@ -3,7 +3,8 @@
 // for crux-llvm, over the stubs of its system calls (io_stubs.cc).
 //
 // Proved, for every uid, gid, group, umask, capability set, `required` set and
-// RootCapabilities, and every answer of each call:
+// RootCapabilities, a caller shown to lack CAP_FOWNER or not, and every answer
+// of each call:
 // - the body runs once with exactly the caller's credentials and capabilities,
 //   or, a step having been refused, not at all, and an error is returned;
 // - after a return the thread has root's ids and its own group, umask and
@@ -48,6 +49,7 @@ CapabilitySet Expected(const Credentials &caller, CapabilitySet required,
       !caller.capabilities.Has(CAP_SYS_RESOURCE)) {
     all.Remove(CAP_SYS_RESOURCE);
   }
+  if (caller.lacks_cap_fowner) all.Remove(CAP_FOWNER);
   return all;
 }
 
@@ -80,6 +82,7 @@ void Prove() {
       .gid = Any32("gid"),
       .groups = {callers_group},
       .umask = AnyUmask("umask"),
+      .lacks_cap_fowner = Either("lacks-cap-fowner"),
       .capabilities = CapabilitySet::FromKernel(Any64("capabilities"))};
   CapabilitySet required = CapabilitySet::FromKernel(Any64("required"));
   RootCapabilities root = AnyRoot();
