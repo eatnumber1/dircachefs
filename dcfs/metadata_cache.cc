@@ -918,13 +918,8 @@ namespace {
 // opened, a FIFO has none.) Elsewhere nothing proves it before the next boot,
 // as a failed write is told to whoever asks first.
 DirtyNeeds FirstRecordNeeds(const Context &ctx, mode_t mode) {
-  switch (ctx.filesystem.sync_scheme) {
-    case SyncScheme::kEachObject:
-      return DirtyNeeds::kFailed;
-    case SyncScheme::kEachObjectAndAsk:
-    case SyncScheme::kOneCommit:
-    case SyncScheme::kOneCommitProvedLater:
-      break;
+  if (ctx.filesystem.sync_scheme == SyncScheme::kEachObject) {
+    return DirtyNeeds::kFailed;
   }
   return S_ISREG(mode) ? DirtyNeeds::kWritten : DirtyNeeds::kChanged;
 }
@@ -932,11 +927,13 @@ DirtyNeeds FirstRecordNeeds(const Context &ctx, mode_t mode) {
 // Whether what was read of `id` just now, `stx`, shows it to be outside every
 // mountpoint name. Every present name that the cache has is in a directory that
 // is (CanFill, Mutation::Owns): of a directory one is enough, of anything else
-// there are as many as it has links.
+// there are as many as it has links. (Not asked of the root, which has no name:
+// every start records its link count before all else (UpsertRoot), so it is
+// known to be outside.)
 absl::StatusOr<bool> ShownOutside(Context &ctx, InodeId id,
                                   const struct statx &stx) {
   const MountpointNames &mountpoints = ctx.mountpoints;
-  if (!mountpoints.Guarded() || id == kRootInode) return true;
+  if (!mountpoints.Guarded()) return true;
   if (mountpoints.Below(id)) return false;
   if (mountpoints.outside.contains(id)) return true;
   ASSIGN_OR_RETURN(int64_t names, CountNamesOf(ctx, id));
@@ -1204,7 +1201,8 @@ absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
       RETURN_IF_ERROR(
           update->BindAll(static_cast<uint64_t>(stx.stx_ino), backing_gen));
       RETURN_IF_ERROR(BindHandle(*update, 3, handle));
-      RETURN_IF_ERROR(update->Bind(5, kRootInode));
+      RETURN_IF_ERROR(update->Bind(5, static_cast<int64_t>(stx.stx_nlink)));
+      RETURN_IF_ERROR(update->Bind(6, kRootInode));
       return update->ExecuteOnce();
     }
     ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateRoot));

@@ -231,10 +231,9 @@ struct MountpointNames {
   absl::flat_hash_set<int64_t> unsettled;
 
   // Records that `id` is at `name` in SOURCE's root, if that name is a
-  // mountpoint. Callers pass only names of the root. (0 is no object: a
-  // subvolume whose stub could not be recorded.)
+  // mountpoint. Callers pass only names of the root, and an object's id.
   void NoteInRoot(std::string_view name, int64_t id) {
-    if (id != 0 && names.contains(name)) {
+    if (names.contains(name)) {
       ids.insert_or_assign(id, std::string(name));
     }
   }

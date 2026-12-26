@@ -755,8 +755,7 @@ class DirCacheFS : private Bookkeeping {
   // The entry a LOOKUP of a name that leads to `id` gets.
   absl::StatusOr<EntryReply> EntryAtName(InodeId id);
   // The entry of `id`, a directory, by its `row`, for this reply alone.
-  absl::StatusOr<EntryReply> LastKnownEntry(InodeId id,
-                                            const CachedAttr &row) const;
+  absl::StatusOr<EntryReply> LastKnownEntry(InodeId id, CachedAttr row) const;
 
   // Whether the kernel may write to `id` with no request: a writable open
   // of it is outstanding (open_for_write_), or one was during this run and

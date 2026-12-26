@@ -204,7 +204,7 @@ inline constexpr std::string_view kSqlUpdateMatchingHandle =
 
 inline constexpr std::string_view kSqlUpdateRootIdentity =
     "UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, "
-    "handle = ?, attrs_valid = 0 WHERE id = ?";
+    "handle = ?, attrs_valid = 0, nlink = ? WHERE id = ?";
 
 inline constexpr auto kSqlInsertNewRowText =
     FixedString(

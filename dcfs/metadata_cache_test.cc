@@ -2021,6 +2021,20 @@ TEST_F(MetadataCacheTest, UpsertRootKeepsOnlyAReportedBirthTime) {
               IsOkAndHolds(1));
 }
 
+// The root is outside every mountpoint name from the first start on, by the
+// link count that UpsertRoot records, whatever times the backing gives: so its
+// first attributes stay, and nothing looks above it.
+TEST_F(MetadataCacheTest, TheRootOfANewCacheIsKnownToBeOutside) {
+  ctx_.mountpoints.names.insert("mp");
+  struct statx bad = Stx(kRootIno, S_IFDIR);
+  bad.stx_mtime.tv_nsec = kNanosPerSecond;
+  ASSERT_THAT(UpsertRoot(ctx_, Handle("root"), bad, 0), IsOk());
+  EXPECT_THAT(KnownOutside(ctx_, kRootInode), IsOkAndHolds(true));
+  ASSERT_THAT(UpdateAttr(ctx_, kRootInode, Stx(kRootIno, S_IFDIR)), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, kRootInode));
+  EXPECT_TRUE(attr.valid);
+}
+
 // T24 (C9c): a poisoned statx reinstates the row with no birth time.
 TEST_F(MetadataCacheTest, ReinstateInodeIgnoresAnUnreportedBirthTime) {
   // chosen: an id and an identity nothing else in this test holds;
@@ -3214,6 +3228,12 @@ TEST_F(MetadataCacheTest, ANameFilledAbsentInACompleteSetHasNoRow) {
 TEST_F(MetadataCacheTest, XattrsThatCannotBeReadAreAFailure) {
   ASSERT_THAT(db_.Exec("DROP TABLE xattrs"), IsOk());
   EXPECT_THAT(XattrsRecordedWhole(ctx_, 1), Not(IsOk()));
+}
+
+// Rows that cannot be read are a failure, not a number that no row has.
+TEST_F(MetadataCacheTest, RowsOfANumberThatCannotBeReadAreAFailure) {
+  ASSERT_THAT(db_.Exec("ALTER TABLE inodes RENAME TO hidden"), IsOk());
+  EXPECT_THAT(RowsOfBackingNumber(ctx_, 1), Not(IsOk()));
 }
 
 // A dirty table that cannot be read is no empty one: a sync point that took it

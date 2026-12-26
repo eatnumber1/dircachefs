@@ -6,7 +6,7 @@
 # with logic needs a test, or a Grows: reason to be listed.
 # shrink-only: lines
 UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, handle = ?,
-attrs_valid = 0 WHERE id = ?
+attrs_valid = 0, nlink = ? WHERE id = ?
 | todo
 SELECT id FROM inodes WHERE backing_ino = ? AND id != ?
 | todo

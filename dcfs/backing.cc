@@ -3001,7 +3001,7 @@ absl::StatusOr<bool> FindSide(Context &ctx, InodeId id) {
     ASSIGN_OR_RETURN(bool outside, KnownOutside(ctx, at));
     if (mountpoints.Covers(at) || mountpoints.below.contains(at)) {
       below = true;
-    } else if (outside || at == kRootInode) {
+    } else if (outside) {
       below = false;
     } else if (!way.insert(at).second) {
       return ProducedErrnoToStatus(
@@ -5189,7 +5189,7 @@ absl::Status NoteMountpoints(Context &ctx,
                    "forgetting that";
       RETURN_IF_ERROR(ForgetName(ctx, kRootInode, name));
     }
-    // (0: no row, or a refused name with no stub.)
+    // (0: no row.)
     if (found.id != 0) ctx.mountpoints.NoteInRoot(name, found.id);
     if (!on_backing.has_value()) continue;
     ASSIGN_OR_RETURN(
