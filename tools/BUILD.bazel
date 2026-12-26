@@ -445,6 +445,7 @@ SHIPPED_BINARIES = [
     "//tools:man_source",
     "//tools:repro_compare",
     "//tools:repro_date_fixture",
+    "//tools:rule_check",
     "//tools:trim_disk_cache",
     "//tools:unchanged_lines",
     "//tools:weakens_input_keys_gen",
@@ -1543,6 +1544,67 @@ cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Checks the rule files as a whole (rule_check.h).
+cc_library(
+    name = "rule_check_lib",
+    srcs = ["rule_check.cc"],
+    hdrs = ["rule_check.h"],
+    deps = [
+        ":refusal",
+        ":rule_file",
+        ":rule_language",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+    ],
+)
+
+cc_binary(
+    name = "rule_check",
+    srcs = ["rule_check_main.cc"],
+    deps = [
+        ":refusal",
+        ":rule_check_lib",
+        ":rule_language",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "rule_check_test",
+    size = "small",
+    srcs = ["rule_check_test.cc"],
+    # The files its refusals cite.
+    data = [
+        "rule_check.h",
+        "rule_language.h",
+    ],
+    deps = [
+        ":refusal_testonly",
+        ":rule_check_lib",
+        ":rule_language",
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
