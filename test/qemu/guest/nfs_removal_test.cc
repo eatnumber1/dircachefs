@@ -69,6 +69,12 @@ std::string Stat(const std::string &path) {
 // delegation is recalled for the name made there.
 constexpr std::string_view kClock = "/src/clock";
 
+// The cache of the mount that most checks share.
+constexpr char kDatabase[] = "/cache/dcfs.db";
+
+// Another mount, for ExpectAnOpenToAskLittle.
+constexpr std::string_view kKept = "/kept";
+
 // In each of the directories that ExpectAnOpenToAskLittle lists.
 constexpr int kListedFiles = 4;
 
@@ -97,8 +103,7 @@ class NfsRemovalTest : public Cthon04Test {
                                                     "127.0.0.1:/", kNfs))),
         IsOk());
     ASSERT_OK_AND_ASSIGN(
-        mount_,
-        InProcessMount::Start(Outside(kNfs), Outside(kMnt), "/cache/dcfs.db"));
+        mount_, InProcessMount::Start(Outside(kNfs), Outside(kMnt), kDatabase));
     ASSERT_THAT(Mkdir(Through("")), IsOk());
   }
   void TearDown() override {
@@ -140,6 +145,8 @@ class NfsRemovalTest : public Cthon04Test {
   static void ExpectOpenFilesToStay();
   static void ExpectAnotherNamesDirectoryToWait();
   void ExpectAnOpenToAskLittle();
+  void MountKept();
+  void UnmountKept();
 
   // The directory's names on the server.
   static absl::StatusOr<std::vector<std::string>> Names() {
@@ -574,15 +581,9 @@ void NfsRemovalTest::ExpectAnotherNamesDirectoryToWait() {
   }
 }
 
-// Opening a file by its name asks the server no more than the client itself
-// does where dcfs has just listed the directory; where the client remembers
-// nothing of it, one LOOKUP more for each file.
-void NfsRemovalTest::ExpectAnOpenToAskLittle() {
-  // Another mount, whose attributes the client keeps for as long as the test
-  // runs, so that no request is made for their age.
-  ASSERT_THAT(mount_->Stop(), IsOk());
-  constexpr std::string_view kKept = "/kept";
-  ASSERT_THAT(Mkdir(Outside(kKept)), IsOk());
+// Its attributes the client keeps for as long as the test runs, so that no
+// request is made for their age.
+void NfsRemovalTest::MountKept() {
   ASSERT_THAT(
       InDebian(Command("/bin/mount",
                        NfsMountArgs(NfsClientVersion::kV42, "127.0.0.1:/",
@@ -591,6 +592,20 @@ void NfsRemovalTest::ExpectAnOpenToAskLittle() {
   ASSERT_OK_AND_ASSIGN(
       mount_,
       InProcessMount::Start(Outside(kKept), Outside(kMnt), "/cache/kept.db"));
+}
+
+void NfsRemovalTest::UnmountKept() {
+  ASSERT_THAT(mount_->Stop(), IsOk());
+  ASSERT_THAT(InDebian({"/bin/umount", std::string(kKept)}), IsOk());
+}
+
+// Opening a file by its name asks the server no more than the client itself
+// does where dcfs has just listed the directory; where the client remembers
+// nothing of it, one LOOKUP more for each file.
+void NfsRemovalTest::ExpectAnOpenToAskLittle() {
+  ASSERT_THAT(mount_->Stop(), IsOk());
+  ASSERT_THAT(Mkdir(Outside(kKept)), IsOk());
+  ASSERT_NO_FATAL_FAILURE(MountKept());
   // What the open of each file but the first asks: that one finds the
   // directory.
   auto asked_by_opens = [](const std::string &dir) {
@@ -606,20 +621,27 @@ void NfsRemovalTest::ExpectAnOpenToAskLittle() {
   };
   std::string natively = absl::StrCat(Outside(kKept), "/by_client");
   std::string through = absl::StrCat(Outside(kMnt), "/by_dcfs");
-  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
   for (const std::string &dir : {natively, through}) {
     ASSERT_THAT(ListDirectory(dir), IsOk());
     EXPECT_THAT(asked_by_opens(dir), testing::Each(1)) << dir;
   }
-  // Twice, as the first lets go of what the second then drops.
-  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
-  ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
+  // The client forgets by an unmount, which returns its delegations before it
+  // ends. DropCaches, here or earlier, has nfsd ask for them back, at any time
+  // after (fs/nfsd/nfs4state.c:deleg_reaper, v7.3), and without one the second
+  // open that the kernel's passthrough makes of a file is a request too.
+  ASSERT_NO_FATAL_FAILURE(UnmountKept());
+  ASSERT_NO_FATAL_FAILURE(MountKept());
   EXPECT_THAT(asked_by_opens(natively), testing::Each(1));
   EXPECT_THAT(asked_by_opens(through), testing::Each(2));
   EXPECT_THAT(NoRecallYet(), IsOk());
+  // The mount of the other checks again.
+  ASSERT_NO_FATAL_FAILURE(UnmountKept());
+  ASSERT_OK_AND_ASSIGN(
+      mount_, InProcessMount::Start(Outside(kNfs), Outside(kMnt), kDatabase));
 }
 
 TEST_F(NfsRemovalTest, WhatIsLeftIsTheServers) {
+  ASSERT_NO_FATAL_FAILURE(ExpectAnOpenToAskLittle());
   ExpectUnlinksAsTheServer();
   ExpectNoXattrAsTheClient();
   ExpectWrittenFilesAsTheServer();
@@ -631,7 +653,6 @@ TEST_F(NfsRemovalTest, WhatIsLeftIsTheServers) {
   ExpectForgottenFilesToBeKnown();
   ExpectOpenFilesToStay();
   ExpectAnotherNamesDirectoryToWait();
-  ExpectAnOpenToAskLittle();
 }
 
 }  // namespace
