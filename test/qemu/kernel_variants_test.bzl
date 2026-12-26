@@ -81,7 +81,13 @@ def _push_impl(ctx):
 
     # A test that is manual already is not tagged twice.
     plan = kernel_variant_plan("//p:t", "t", ["manual"], {}, {})
-    asserts.equals(env, ["manual", "dcfs-kernel-6-12"], plan[0]["tags"])
+    # Only the night runs it, and so its variants (the history gate reads the
+    # tag).
+    asserts.equals(
+        env,
+        ["manual", "dcfs-kernel-6-12", "dcfs-night-only"],
+        plan[0]["tags"],
+    )
     return unittest.end(env)
 
 def _facts_impl(ctx):

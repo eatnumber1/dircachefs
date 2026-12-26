@@ -268,7 +268,8 @@ kernel facts variant), on every push to main, and `dcfs-kernel-6-12` and
 `dcfs-kernel-7-3`, every variant, nightly. The history gate also runs, beside
 its tests, the variants of each guest test whose own source (a source or data
 file under `test/` or `dcfs/testonly/`, not a BUILD file, `.bzl` or `.md`) the
-range changed or added; a file that more than 40 variants depend on runs none,
+range changed or added; those of a `manual` test, which no gate runs, it leaves
+to the night by name; a file that more than 40 variants depend on runs none,
 and the gate prints it with the command to run them by hand
 (`tools/history_gate_main.cc`, "kernel variants"). A variant that does not
 exist is in `NOT_ON` with its reason (`kernel_not_on.txt`, which only shrinks), and one
