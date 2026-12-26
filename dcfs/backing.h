@@ -1100,8 +1100,10 @@ absl::StatusOr<bool> PinGone(Context &ctx, const FileHandle &handle);
 // still held its nodeid (see DirCacheFS::removed_). `fd` is any descriptor
 // on the object, O_PATH included. None of these touches the cache.
 
-// statx of `fd` (the attributes RefreshAttrs would record).
-absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd);
+// statx of `fd` (the attributes RefreshAttrs would record), its hidden links
+// not counted.
+absl::StatusOr<struct statx> StatFd(const Context &ctx,
+                                    const FileDescriptor &fd);
 // Xattr `name` of `fd`'s object, and the names of its xattrs, for a client's
 // getxattr(2) or listxattr(2) that offers `size` bytes (as ReadXattrSized and
 // ListXattrsSized): nullopt if `name` is absent.

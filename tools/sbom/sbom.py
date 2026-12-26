@@ -177,12 +177,17 @@ def graph_repos(graph_text):
     return repos
 
 
+def graph_repo(name, pin):
+    """The canonical name of a shipped pin: a module's, or an http_archive's."""
+    return f"+http_archive+{name}" if pin.get("http_archive") else name + "+"
+
+
 def check_graph(graph_text, pins):
     """Every linked repository is shipped or build-only, and vice versa.
 
     Returns the linked shipped module names.
     """
-    shipped = {m + "+": m for m in pins["shipped"]}
+    shipped = {graph_repo(m, pin): m for m, pin in pins["shipped"].items()}
     build_only = set(pins["build_only"])
     repos = graph_repos(graph_text)
     if not repos:
@@ -228,7 +233,8 @@ def shipped_component(module, pin, version, direct, pin_label=None):
             {"name": "dcfs:kind", "value": "code"},
             {"name": "dcfs:scope", "value": "shipped"},
             {"name": "dcfs:commit", "value": pin["commit"]},
-            {"name": "dcfs:tag", "value": pin["tag"]},
+            # Empty: upstream has no release that is this commit.
+            {"name": "dcfs:tag", "value": pin.get("tag", "")},
             {"name": "dcfs:osv-matchable", "value": "true"},
             {"name": "dcfs:osv-records", "value": pin["osv"]},
             {"name": "dcfs:purl-type", "value": "github"},
@@ -277,6 +283,8 @@ def verify_commits(shipped_pins, ls_remote=_git_ls_remote):
     """
     problems = []
     for module, pin in sorted(shipped_pins.items()):
+        if "tag" not in pin:
+            continue  # the archive's URL names the commit, and its integrity
         tag = pin["tag"]
         out = ls_remote(pin["repo"], [f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"])
         refs = {}
@@ -330,6 +338,18 @@ def build(module_text, lock_text, graph_text, debs_lock, sources_tsv,
     versions = parse_lock_versions(lock_text)
     shipped = []
     for module in linked:
+        pin = pins["shipped"][module]
+        if pin.get("http_archive"):
+            if module not in repos:
+                raise SbomError(
+                    f"{module}: MODULE.bazel has no such http_archive; fix: "
+                    "remove its entry from tools/sbom/pins.json; see "
+                    "tools/sbom/README.md")
+            shipped.append(shipped_component(
+                module, pin,
+                repo_version(module, repos[module], "strip_prefix"), False,
+                pin_label="repository:" + module))
+            continue
         if module in pins["bazel_dep"]:
             raise SbomError(
                 f"{module} is shipped: remove it from 'bazel_dep' in "
@@ -337,8 +357,8 @@ def build(module_text, lock_text, graph_text, debs_lock, sources_tsv,
                 "see tools/sbom/README.md")
         if module not in versions:
             raise SbomError(f"{module}: not selected in MODULE.bazel.lock")
-        shipped.append(shipped_component(module, pins["shipped"][module],
-                                         versions[module], module in deps))
+        shipped.append(shipped_component(module, pin, versions[module],
+                                         module in deps))
     # What the toolchain links into every binary (libc++, libc++abi, libunwind
     # and compiler-rt's builtins, statically): not a Bazel repository of the
     # graph, so pinned apart; its version is MODULE.bazel's llvm_version.
@@ -376,6 +396,8 @@ def build(module_text, lock_text, graph_text, debs_lock, sources_tsv,
         add(name, version, pin["purl"], f"bazel_dep:{name}", pin["kind"], False)
 
     for name, kwargs in sorted(repos.items()):
+        if name in linked:
+            continue
         pin = pins["repository"].get(name)
         if pin is None:
             raise SbomError(

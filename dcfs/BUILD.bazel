@@ -286,6 +286,31 @@ cc_test(
     ],
 )
 
+# Those that a run knows.
+cc_library(
+    name = "hidden_files",
+    srcs = ["hidden_files.cc"],
+    hdrs = ["hidden_files.h"],
+    deps = [
+      ":file_handle",
+      ":hidden_names",
+      "@absl//absl/container:flat_hash_map",
+      "@absl//absl/container:flat_hash_set",
+    ],
+)
+
+cc_test(
+    name = "hidden_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["hidden_files_test.cc"],
+    deps = [
+      ":hidden_files",
+      ":hidden_names",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # The database beside the cache's with the key of those names.
 cc_library(
     name = "hidden_name_notes",
@@ -1953,6 +1978,9 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//fusewire:fuse_init_policy",
     "//fusewire:fuse_wire",
     "//bedrock:fusectl",
+    ":file_handle",
+    ":hidden_files",
+    ":hidden_names",
     "//fusewire:linux_uapi_fuse",
     ":mounts_below",
     "//fusewire:interrupts",
@@ -3309,6 +3337,7 @@ cc_library(
       ":backing_filesystem",
       "//bedrock:clock_reading",
       ":dirty_ages",
+      ":hidden_files",
       "//bedrock:syscalls",
       ":write_error",
       "//fusewire:interrupts",
@@ -3533,6 +3562,8 @@ cc_library(
       ":device_id",
       ":file_handle",
       "//fusewire:fuse_wire",
+      ":hidden_files",
+      ":hidden_names",
       ":metadata_cache",
       ":migrate",
       ":mount_flags",

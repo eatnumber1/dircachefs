@@ -4,7 +4,7 @@ The reference implementation by the authors of SipHash
 (github.com/veorq/SipHash). dcfs uses SipHash-2-4 with 64 bits of output, a
 keyed hash for short inputs, to know the names that it gave removed files
 (`dcfs/hidden_names.h`). Nobody without the key can make such a name for a file
-of his. Linked into dcfs; built with no patch and no define.
+of his. Linked into dcfs; built with no patch, and with `NDEBUG`.
 
 ## Pin
 
@@ -24,7 +24,8 @@ Upstream's one tag, `1.0`, is older and has no `vectors.h` of its own.
 `BUILD.siphash` (the overlay `http_archive` lays on the source) compiles
 `siphash.c` with its default rounds, 2 and 4. `siphash()` has one `assert`: the
 output is 8 or 16 bytes long. `dcfs/sip_hash.cc` passes a constant 8, so it
-cannot fire, and nothing else in it can fail.
+cannot fail, and `NDEBUG` leaves it out: dcfs has no intentional crash. Nothing
+else in it can fail.
 `//dcfs:sip_hash_test` compares all 64 published vectors
 (`vectors.h`), which shows that this is the right function with the right
 rounds and output length.

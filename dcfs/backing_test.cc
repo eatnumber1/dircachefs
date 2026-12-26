@@ -559,7 +559,7 @@ TEST_F(BackingTest, ReadSymlinkFdReadsALinkThatReportsSizeZero) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
       BackingOpenat(DirFd::kCwd, "/proc/self", O_PATH | O_NOFOLLOW));
-  ASSERT_OK_AND_ASSIGN(struct statx stx, StatFd(link));
+  ASSERT_OK_AND_ASSIGN(struct statx stx, StatFd(ctx_, link));
   ASSERT_EQ(stx.stx_size, 0u);
   EXPECT_THAT(ReadSymlinkFd(link),
               IsOkAndHolds(absl::StrCat(syscalls::getpid())));

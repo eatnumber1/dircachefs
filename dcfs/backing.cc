@@ -78,6 +78,8 @@
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/hidden_files.h"
+#include "dcfs/hidden_names.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -719,6 +721,35 @@ absl::StatusOr<BoundaryIdentity> IdentifyBoundary(
   return DeriveSubvolumeIdentity(info);
 }
 
+// `stx` with the links alone that a program may know of.
+struct statx WithoutHiddenLinks(const Context &ctx, struct statx stx) {
+  if (ctx.hidden_files.has_value()) {
+    stx.stx_nlink -= static_cast<uint32_t>(std::min(
+        uint64_t{stx.stx_nlink}, ctx.hidden_files->LinksOf(stx.stx_ino)));
+  }
+  return stx;
+}
+
+// Whether `name` in `dir_fd` is dcfs's own, for the removed file `fd`: no
+// program is told of it. One that a run before this one left is this one's from
+// here on.
+absl::StatusOr<bool> IsHiddenFile(Context &ctx, const FileDescriptor &dir_fd,
+                                  std::string_view name,
+                                  const FileDescriptor &fd) {
+  if (!ctx.hidden_files.has_value() || !MayBeHiddenName(name)) return false;
+  HiddenNameFile file;
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(fd, "", AT_EMPTY_PATH, STATX_INO));
+  file.ino = stx.stx_ino;
+  ASSIGN_OR_RETURN(file.handle, FileHandle::FromFd(fd));
+  ASSIGN_OR_RETURN(file.directory, FileHandle::FromFd(dir_fd));
+  if (!IsHiddenName(ctx.hidden_files->key(), name, file)) return false;
+  ctx.hidden_files->Add({.directory = std::move(file.directory),
+                         .name = std::string(name),
+                         .ino = file.ino});
+  return true;
+}
+
 // Reads everything the cache stores about child `name` of `dir_fd`
 // (InodeId `dir`). nullopt if the child vanished before it could be opened
 // (ENOENT racing the listing) or if it is a subvolume boundary
@@ -750,8 +781,12 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     }
     return child.status();
   }
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(*child, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(bool hidden, IsHiddenFile(ctx, dir_fd, name, *child));
+  if (hidden) {
+    on_read({.kind = NameProbe::Kind::kAbsent});
+    return std::nullopt;
+  }
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, *child));
 
   if (IsBoundary(dir_stx, stx)) {
     refused = RefusedBoundary{
@@ -1065,8 +1100,7 @@ absl::StatusOr<Reached> StatOpened(Context &ctx,
   Reached reached;
   ASSIGN_OR_RETURN(reached.fd, std::move(fd));
   BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(reached.stx,
-                   BackingStatx(reached.fd, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(reached.stx, StatFd(ctx, reached.fd));
   return reached;
 }
 
@@ -1509,7 +1543,7 @@ absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNodeBy(ctx, id, O_PATH | O_NOFOLLOW,
                                                  OpenBy::kHandleQuietly));
   BackingCall(ctx, "statx");
-  return BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask);
+  return StatFd(ctx, fd);
 }
 
 absl::Status RefreshAttrs(Context &ctx, InodeId id, struct statx *fetched) {
@@ -1535,8 +1569,7 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
   return scope.Finish([&]() -> absl::Status {
     const FillSnapshot snapshot = BeginFill(ctx);
     BackingCall(ctx, "statx");
-    ASSIGN_OR_RETURN(struct statx stx,
-                     BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
     // Model: as in RefreshAttrs.
     ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
     if (fetched != nullptr) *fetched = stx;
@@ -1561,7 +1594,7 @@ absl::StatusOr<struct statx> ReadPhase3Attrs(
   struct statx stx{};
   if (fd.has_value()) {
     BackingCall(ctx, "statx");
-    ASSIGN_OR_RETURN(stx, BackingStatx(*fd, "", AT_EMPTY_PATH, kAttrMask));
+    ASSIGN_OR_RETURN(stx, StatFd(ctx, *fd));
   } else {
     ASSIGN_OR_RETURN(stx, StatNode(ctx, id));
   }
@@ -1683,8 +1716,7 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
     // A descriptor dcfs holds, so no disk access, and not noted as a request
     // reaching the backing filesystem.
     ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
-    ASSIGN_OR_RETURN(struct statx stx,
-                     BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
     // Model: the read's statx (FG_wstat), then WritingFill, which records
     // nothing.
     ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
@@ -1766,8 +1798,7 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
     // the --v=1 line, the INFO line about the first access after an idle
     // period, which stand for disk accesses).
     ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
-    absl::StatusOr<struct statx> stx =
-        BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask);
+    absl::StatusOr<struct statx> stx = StatFd(ctx, fd);
     if (stx.ok()) {
       // Model: the last release's statx (FR_stat).
       ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(*stx));
@@ -2115,7 +2146,7 @@ absl::StatusOr<std::string> ReadSymlink(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(fd));
   BackingCall(ctx, "statx, open_by_handle_at, readlinkat");
-  ASSIGN_OR_RETURN(struct statx stx, StatFd(fd));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
   return ReadTarget(ctx, handle, stx.stx_size);
 }
 
@@ -3347,8 +3378,7 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
     }
     return child_fd.status();
   }
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(*child_fd, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, *child_fd));
   // The statx saw the object: from here on a failure is one to record an
   // object that exists (step 11.5b).
   if (probed != nullptr) *probed = true;
@@ -3491,8 +3521,7 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
 absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, const FileDescriptor &fd) {
   const FillSnapshot snapshot = BeginFill(ctx);
   BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
   BackingCall(ctx, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", stx));
   NewChild result;
@@ -3537,8 +3566,7 @@ absl::StatusOr<struct statx> RecordRelinked(
     Context &ctx, const Mutation &mutation, InodeId id, uint32_t fuse_gen,
     const FileDescriptor &fd, InodeId newparent, std::string_view newname) {
   BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
   BackingCall(ctx, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", stx));
   // The link changed `newparent` too: its statx, with the mutation in
@@ -3574,8 +3602,7 @@ absl::StatusOr<struct statx> RecordRelinked(
 absl::Status RecordNamedRemoved(Context &ctx, InodeId id, uint32_t fuse_gen,
                                 const FileDescriptor &fd, ReinstatedHold hold) {
   BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
   BackingCall(ctx, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record, ProbeObject(ctx, fd, "", stx));
   return ctx.db.Transaction([&]() -> absl::Status {
@@ -3646,9 +3673,9 @@ absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id) {
   if (ErrnoOf(fd.status()) == ESTALE) return std::nullopt;
   RETURN_IF_ERROR(fd.status());
   BackingCall(ctx, "statx");
-  ASSIGN_OR_RETURN(struct statx stx,
-                   BackingStatx(*fd, "", AT_EMPTY_PATH, STATX_NLINK));
-  return static_cast<uint64_t>(stx.stx_nlink);
+  ASSIGN_OR_RETURN(struct statx stx, BackingStatx(*fd, "", AT_EMPTY_PATH,
+                                                  STATX_NLINK | STATX_INO));
+  return static_cast<uint64_t>(WithoutHiddenLinks(ctx, stx).stx_nlink);
 }
 
 absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
@@ -3671,8 +3698,11 @@ absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
   return RemovedRead{.stx = *stx};
 }
 
-absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd) {
-  return BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask);
+absl::StatusOr<struct statx> StatFd(const Context &ctx,
+                                    const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  return WithoutHiddenLinks(ctx, stx);
 }
 
 namespace {
@@ -3771,7 +3801,8 @@ absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
 }
 
 absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd) {
-  ASSIGN_OR_RETURN(struct statx stx, StatFd(fd));
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(fd, "", AT_EMPTY_PATH, STATX_SIZE));
   return ReadLinkAt(fd, stx.stx_size);
 }
 

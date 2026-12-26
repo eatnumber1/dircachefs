@@ -227,12 +227,12 @@ class Shipped(unittest.TestCase):
         # Guards the graph file itself: a genquery that went empty would make
         # every check below pass vacuously.
         repos = sbom.graph_repos(read("graph"))
-        for r in ("abseil-cpp+", "sqlite3+", "gloop+"):
+        for r in ("abseil-cpp+", "sqlite3+", "gloop+", "+http_archive+siphash"):
             self.assertIn(r, repos)
 
     def test_every_external_repo_in_the_graph_is_accounted_for(self):
         pins = self.pins()
-        shipped = {k + "+" for k in pins["shipped"]}
+        shipped = {k + "+" for k in pins["shipped"]} | {"+http_archive+siphash"}
         build_only = set(pins["build_only"])
         for r in sbom.graph_repos(read("graph")):
             self.assertIn(r, shipped | build_only,
@@ -242,7 +242,7 @@ class Shipped(unittest.TestCase):
         docs = build()
         names = {c["name"] for c in docs["shipped"]["components"]
                  if not c["purl"].startswith("pkg:deb/")}
-        expected = {r.rstrip("+") for r in sbom.graph_repos(read("graph"))
+        expected = {r.removeprefix("+http_archive+").rstrip("+") for r in sbom.graph_repos(read("graph"))
                     if r not in self.pins()["build_only"]}
         self.assertEqual({self.pins()["shipped"][m].get("name", m)
                           for m in expected} | set(self.pins()["toolchain_runtime"]),
@@ -373,7 +373,8 @@ class Shipped(unittest.TestCase):
             props = {p["name"]: p["value"] for p in c["properties"]}
             self.assertRegex(props["dcfs:commit"], r"^[0-9a-f]{40}$")
             self.assertRegex(c["purl"], r"^pkg:github/[^/@]+/[^/@]+@" + props["dcfs:commit"] + "$")
-            self.assertTrue(props["dcfs:tag"])
+            # An archive of a commit that no release is.
+            self.assertEqual(c["name"] == "siphash", not props["dcfs:tag"])
             self.assertEqual(c["externalReferences"][0]["url"].split("/")[2], "github.com")
 
     def test_pins_version_must_equal_the_resolved_module_version(self):
@@ -391,6 +392,19 @@ class Shipped(unittest.TestCase):
             if "/gloop/20260708.rc1/source.json" not in k}
         with self.assertRaisesRegex(sbom.SbomError, "gloop"):
             build(lock=json.dumps(lock))
+
+    def test_a_linked_archive_is_shipped_at_its_own_commit(self):
+        by_name = {c["name"]: c for c in build()["shipped"]["components"]}
+        commit = self.pins()["shipped"]["siphash"]["commit"]
+        self.assertEqual(by_name["siphash"]["purl"],
+                         f"pkg:github/veorq/SipHash@{commit}")
+        with self.assertRaisesRegex(sbom.SbomError, "siphash.*" + "1" * 40):
+            build(module=read("module").replace(commit, "1" * 40))
+        with self.assertRaisesRegex(sbom.SbomError, "siphash.*http_archive"):
+            build(module=read("module").replace('"siphash"', '"other"'))
+        self.assertEqual([], sbom.verify_commits(
+            {"siphash": self.pins()["shipped"]["siphash"]},
+            ls_remote=lambda *_: self.fail("there is no tag to ask for")))
 
     def test_a_bad_commit_fails(self):
         pins = self.pins()
@@ -457,7 +471,11 @@ class VerifyCommits(unittest.TestCase):
         return lambda repo, patterns: refs
 
     def pins(self):
-        return json.loads(read("pins"))["shipped"]
+        # Those of a release: a commit that no tag names is not asked for
+        # (test_a_linked_archive_is_shipped_at_its_own_commit).
+        return {name: pin
+                for name, pin in json.loads(read("pins"))["shipped"].items()
+                if "tag" in pin}
 
     def test_agreeing_commits_pass(self):
         pins = self.pins()

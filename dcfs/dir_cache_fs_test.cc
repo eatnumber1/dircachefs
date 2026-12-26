@@ -160,7 +160,10 @@
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/exit_status.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/fuse_dispatch.h"
+#include "dcfs/hidden_files.h"
+#include "dcfs/hidden_names.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -18747,6 +18750,69 @@ TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
   EXPECT_EQ(Open(there, O_RDONLY).first.error, 0);
 }
 
+// What a program is told of the names that dcfs gave removed files there:
+// nothing, neither of the name nor of the link. One that is no more than like
+// them, as a copy's in another directory is, is a file's as any other.
+TEST_F(DirCacheFSTest, NoProgramIsToldOfAHiddenName) {
+  constexpr HiddenNameKey kKey = {};
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  // The hidden name of `file` in the root, and what this run knows of it.
+  auto hidden = [&](std::string_view file) -> absl::StatusOr<HiddenFile> {
+    HiddenNameFile of;
+    ASSIGN_OR_RETURN(struct statx stx,
+                     BackingStatx(DirFd::Cwd(), Path(file), 0, STATX_INO));
+    of.ino = stx.stx_ino;
+    ASSIGN_OR_RETURN(FileDescriptor root,
+                     BackingOpenat(DirFd::Cwd(), source_, O_RDONLY));
+    ASSIGN_OR_RETURN(of.handle, FileHandle::FromDirEntry(root, file));
+    ASSIGN_OR_RETURN(of.directory, FileHandle::FromFd(root));
+    std::string name = MakeHiddenName(kKey, of, /*random=*/1);
+    return HiddenFile{
+        .directory = of.directory, .name = std::move(name), .ino = of.ino};
+  };
+  auto link = [&](std::string_view from, const std::string &to) {
+    return BackingLinkat(DirFd::Cwd(), Path(from), DirFd::Cwd(), Path(to), 0);
+  };
+  WriteFile(Path("kept"));
+  WriteFile(Path("gone"));
+  ASSERT_OK_AND_ASSIGN(HiddenFile kept, hidden("kept"));
+  ASSERT_OK_AND_ASSIGN(HiddenFile gone, hidden("gone"));
+  std::string copy = absl::StrCat("d/", kept.name);
+  ASSERT_THAT(link("kept", kept.name), IsOk());
+  ASSERT_THAT(link("kept", copy), IsOk());
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("gone"), DirFd::Cwd(),
+                               Path(gone.name), 0),
+              IsOk());
+  Start();
+  ctx_.filesystem.removal_renames_held_files = true;
+  ctx_.hidden_files.emplace(kKey);
+  ctx_.hidden_files->Add(kept);
+
+  EXPECT_THAT(List(kRootInode, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "d", "kept")));
+  // The run knows now of the one that an earlier run had left.
+  EXPECT_EQ(ctx_.hidden_files->LinksOf(gone.ino), 1u);
+  for (const std::string &name : {kept.name, gone.name}) {
+    ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector{name}), IsOk());
+    EXPECT_EQ(Lookup(kRootInode, name).second.nodeid, 0u) << name;
+  }
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  EXPECT_THAT(List(d, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", kept.name)));
+
+  // "kept" and its copy, by the listing's read, by a later one, and by that of
+  // a file that is open for writing.
+  ASSERT_OK_AND_ASSIGN(InodeId id, Id("kept"));
+  EXPECT_EQ(Getattr(id).second.nlink, 2u);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+  EXPECT_EQ(Getattr(id).second.nlink, 2u);
+  auto [opened, fh] = Open(id, O_WRONLY);
+  ASSERT_EQ(opened.error, 0);
+  EXPECT_EQ(Getattr(id).second.nlink, 2u);
+  EXPECT_EQ(Release(id, fh).error, 0);
+  EXPECT_THAT(BackingNlink(ctx_, id), IsOkAndHolds(testing::Eq(2u)));
+}
+
 // A file that a program has open there loses its only name: the backing keeps
 // it under another until the close, so its row is left, with that link. Once it
 // is gone the kernel's handle of it says so, as natively.
@@ -26969,8 +27035,9 @@ TEST_F(DirCacheFSDeathTest, UnhookedBackingSyscallInATransaction) {
                        BackingOpenat(DirFd::Cwd(), source_, O_PATH));
   EXPECT_DEATH(
       {
-        ASSERT_THAT(ctx_.db.Transaction(
-                        [&]() -> absl::Status { return StatFd(fd).status(); }),
+        ASSERT_THAT(ctx_.db.Transaction([&]() -> absl::Status {
+          return StatFd(ctx_, fd).status();
+        }),
                     IsOk());
       },
       "invariant violated: no-transaction-at-backing-call "

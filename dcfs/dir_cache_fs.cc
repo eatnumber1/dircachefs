@@ -904,7 +904,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
     return ReplyAttr{.attr = attr};
   }
   BackingCall("StatFd");
-  ASSIGN_OR_RETURN(struct statx stx, StatFd(it->second.fd));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, it->second.fd));
   ReplyAttr reply = WithStatxLogged(id, it->second.row, stx);
   reply.attr.valid = true;
   return reply;
@@ -1287,7 +1287,7 @@ absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
     if (CarriedErrno(live) == ESTALE) pins_.erase(pin);
     RETURN_IF_ERROR(live);
     BackingCall(kPinnedRootCall);
-    return StatFd(pin->second.fd);
+    return StatFd(ctx_, pin->second.fd);
   }
   ASSIGN_OR_RETURN(PinnedRoot pinned, PinBoundary(ctx_, stub));
   pins_.emplace(stub.id, Pin{.fd = std::move(pinned.fd),
@@ -2812,7 +2812,7 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
       // inode number to check for), and the statx touches no disk.
       snapshot = BeginFill(ctx_);
       BackingCall("StatFd");
-      absl::StatusOr<struct statx> stx = StatFd(*held);
+      absl::StatusOr<struct statx> stx = StatFd(ctx_, *held);
       if (stx.ok()) {
         fresh = *stx;
       } else {
@@ -3906,7 +3906,7 @@ absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
 void DirCacheFS::CountWriter(InodeId id, BackingFile &file) {
   if (file.writable_refs++ > 0) return;
   BackingCall("StatFd");
-  absl::StatusOr<struct statx> now = StatFd(file.fd);
+  absl::StatusOr<struct statx> now = StatFd(ctx_, file.fd);
   WarnUncached(ctx_, id, now.status(),
                "could not read the attributes before the first open for "
                "writing, which counts as one that stored");
@@ -5628,7 +5628,7 @@ absl::Status DirCacheFS::Lseek(FuseRequest &req, InodeId ino,
     // as the kernel does for a daemon with no lseek operation (fuse_lseek's
     // fallback to generic_file_llseek): the file is all data, to its size.
     BackingCall("StatFd");
-    ASSIGN_OR_RETURN(struct statx stx, StatFd(backing_file.fd));
+    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, backing_file.fd));
     off_t size = static_cast<off_t>(stx.stx_size);
     if (offset < 0) return ErrnoToStatus(EINVAL, "lseek");
     if (offset >= size) return ErrnoToStatus(ENXIO, "lseek");

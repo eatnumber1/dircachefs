@@ -17,6 +17,7 @@
 dcfs | dcfs itself | - | PolyForm-Noncommercial-1.0.0 | | dcfs/LICENSE
 abseil-cpp | abseil-cpp | abseil-cpp+ | | no NOTICE file | abseil-cpp/LICENSE
 gloop | gloop (headers only) | gloop+ | | no NOTICE file | gloop/LICENSE
+siphash | SipHash | +http_archive+siphash | | nothing owed; dedicated to the public domain |
 sqlite | SQLite | sqlite3+ | public domain | nothing owed; no licence text exists (the source carries a blessing) |
 llvm-project | LLVM libc++, libc++abi, libunwind, compiler-rt builtins | - | Apache-2.0 WITH LLVM-exception | libc++, libc++abi, libunwind and compiler-rt each also carry the legacy dual licence (University of Illinois "BSD-Like" or MIT, at the user's choice) | llvm-project/LICENSE.TXT, llvm-project/libcxx/LICENSE.TXT, llvm-project/libcxxabi/LICENSE.TXT, llvm-project/libunwind/LICENSE.TXT, llvm-project/compiler-rt/LICENSE.TXT
 linux-kernel | Linux UAPI fuse.h (compile time only) | +http_file+linux_uapi_fuse_h, //third_party/linux_uapi | | the header's BSD-2-Clause alternative is elected; the text is in the header | linux/include/uapi/linux/fuse.h

@@ -27,11 +27,11 @@ the wording quoted.
 
 ## Headline
 
-- **5 components are linked into the shipped dcfs binary** (`//dcfs:main`;
+- **6 components are linked into the shipped dcfs binary** (`//dcfs:main`;
   libfuse, liburing and numactl left in F440: dcfs makes its own FUSE
   mount). By licence: Apache-2.0 (abseil-cpp, gloop: 2), Apache-2.0 WITH
   LLVM-exception (the LLVM runtime libraries: 1), LGPL-2.1 (glibc: 1),
-  public domain (SQLite: 1).
+  public domain (SQLite: 1), CC0-1.0 (SipHash: 1).
 - **27 more Bazel modules** are in the resolved graph (30 in all): 16
   Apache-2.0, 3 BSD-3-Clause, 1 zlib, 1 MIT (liburing, which only the
   testonly xfstests programs link; elected from a dual licence), 1
@@ -72,7 +72,8 @@ shows, for `//dcfs:main`, the one shipped binary (F1627), and for the
 `sqlite3+/_objs/sqlite3/sqlite3.pic.o` (the `libfuse+`, `liburing+` and
 `numactl+` objects the link once took are gone:
 `bazel query 'deps(//dcfs:main)'` names no libfuse, liburing or numactl label).
-`gloop+` appears only as an include directory. - The C++ runtime statically:
+`gloop+` appears only as an include directory. SipHash is one object,
+`siphash.pic.o`. - The C++ runtime statically:
 `-l:libc++.a -l:libc++abi.a -l:libunwind.a` (the toolchain's builtin libc++) and
 `-rtlib=compiler-rt` (the builtins archive). - glibc: `main` is linked
 dynamically against the sysroot's glibc (`-lm -lpthread -ldl`, no `-static`), so
@@ -123,7 +124,7 @@ dynamically.
 | abseil-cpp | 20260817.0 | Apache-2.0 | `external/abseil-cpp+/LICENSE` (Apache License 2.0); no NOTICE file | static objects |
 | gloop (abseil's) | 20260708.rc1 | Apache-2.0 | `external/gloop+/LICENSE`; no NOTICE file | headers only; in `//dcfs:linked_deps` |
 | SQLite | 3.53.4 | public domain (SPDX `blessing`) | `sqlite3.h`, `sqlite3.c`: "The author disclaims copyright to this source code. In place of a legal notice, here is a blessing"; the BCR archive has no LICENSE file | one object |
-| SipHash (`siphash`) | commit 32d067603b93 | CC0-1.0, elected; MIT and Apache-2.0 WITH LLVM-exception are offered too | `LICENSE_CC0`, and `siphash.c`: "the author(s) have dedicated all copyright and related and neighboring rights to this software to the public domain worldwide"; `third_party/siphash/README.md` | one object, in `//dcfs:sip_hash`; the shipped binary does not link it yet (row F3137) |
+| SipHash (`siphash`) | commit 32d067603b93 | CC0-1.0, elected; MIT and Apache-2.0 WITH LLVM-exception are offered too | `LICENSE_CC0`, and `siphash.c`: "the author(s) have dedicated all copyright and related and neighboring rights to this software to the public domain worldwide"; `third_party/siphash/README.md` | one object, statically linked; in `//dcfs:linked_deps` |
 | glibc | 2.41-12+deb13u6 (`libc6-dev` of the Debian 13 sysroot, which only builds dcfs) | LGPL-2.1-or-later; one htl file LGPL-3+; some files under LGPL-2.1+ with a link exception; BSD and others per file | `sysroot/usr/share/doc/libc6-dev/copyright` (DEP-5): "Files: * / Copyright: 1991-2025 Free Software Foundation, Inc. / License: LGPL-2.1+"; "License: LGPL-2.1+-with-link-exception"; "Files: sysdeps/htl/raise.c ... License: LGPL-3+" | dynamically in `main` (the host's glibc), plus the startfiles `Scrt1.o`, `crti.o` and `crtn.o` linked statically into it (`tools/sysroot_objects.txt`); `libc.a` only in `main_static` and the other fully static binaries, which are `testonly` and not shipped (F1627) |
 | LLVM libc++, libc++abi, libunwind, compiler-rt builtins | 22.1.8 | Apache-2.0 WITH LLVM-exception; libc++, libc++abi, libunwind and compiler-rt each carry a legacy dual licence (UIUC "BSD-like" or MIT, the user's choice; each one's `LICENSE.TXT` says "dual licensed") | `include/c++/v1/vector`: "Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions ... SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception"; upstream `llvmorg-22.1.8` `compiler-rt/LICENSE.TXT` and `libunwind/LICENSE.TXT`: "The LLVM Project is under the Apache License v2.0 with LLVM Exceptions"; "The libunwind library is dual licensed under both the University of Illinois "BSD-Like" license and the MIT license ... you may choose to use it under either license". The v0.1.0 release bundle carries the five `LICENSE.TXT` texts | static archives in both binaries |
 | Linux UAPI headers (`linux-libc-dev` 6.12.107-1 of the sysroot) | 6.12.107 | `GPL-2.0 WITH Linux-syscall-note` | `sysroot/usr/include/linux/fs.h` line 1; its `copyright`: "Files: * ... License: GPL-2" | compile-time headers only; the syscall note exists for programs that include them |

@@ -48,6 +48,8 @@ TEST(HiddenNameTest, TheNameOfAKeyAFileAndANumberIsFixed) {
 TEST(HiddenNameTest, ANameIsOfItsKeyAndItsFileAlone) {
   std::string name = MakeHiddenName(kKey, File(), kRandom);
   EXPECT_TRUE(IsHiddenName(kKey, name, File()));
+  EXPECT_TRUE(MayBeHiddenName(name));
+  EXPECT_FALSE(MayBeHiddenName(".nfs0000000000001234"));
   HiddenNameFile other = File();
   ++other.ino;
   EXPECT_FALSE(IsHiddenName(kKey, name, other));

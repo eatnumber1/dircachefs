@@ -5,6 +5,7 @@
 # tools/sbom/pins.json, which //tools/sbom:sbom_test checks).
 # A golden compared for equality with the linked deps.
 # shrink-only: no
++http_archive+siphash
 +http_file+linux_uapi_fuse_h
 abseil-cpp+
 gloop+
