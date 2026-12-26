@@ -2497,6 +2497,7 @@ cc_library(
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
     ":span_of",
+    "//test/qemu:coarse_clock",
     "//dcfs/testonly:cache_rows",
     "//dcfs/testonly:wrapper_calls",
     ":backing",

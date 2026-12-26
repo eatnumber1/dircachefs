@@ -191,6 +191,7 @@
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
+#include "test/qemu/guest/coarse_clock.h"
 
 #ifdef DCFS_INSTRUCTION_COUNTS
 // The instruction-counts test (the end of this file), built into its own
@@ -11288,11 +11289,6 @@ TEST_F(ReaddirWorkTest, ThousandEntriesPlusAreLinearToo) {
   EXPECT_LE(steps * 10, kReaddirplusStepsPerEntry * 1000 + kReaddirStepsFixed);
 }
 
-absl::StatusOr<absl::Time> CoarseNow() {
-  ASSIGN_OR_RETURN(auto now, syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
-  return absl::TimeFromTimespec(now);
-}
-
 // Production's Context::now is the coarse clock's time: between two reads of it
 // that are one it has no other to give.
 TEST_F(DirCacheFSTest, NowIsTheClockOfFiles) {
@@ -15084,6 +15080,44 @@ TEST_F(KeptAtimeTest, ButNotOverOneSetAfterTheRemoval) {
   }
 }
 
+// A set that fails leaves it, unless the backing took the time all the same.
+TEST_F(KeptAtimeTest, AfterAFailedSetOfARemovedOneThatChangedNothing) {
+  static constexpr int64_t kSetSeconds = 1'000'000'000;
+  struct TakesTheTime : ProtocolEvents {
+    explicit TakesTheTime(FileDescriptor dir) : fd(std::move(dir)) {}
+    void BackingCall(Context & /*ctx*/, std::string_view what,
+                     absl::SourceLocation /*site*/) override {
+      if (what != "SetAttrFd") return;
+      // Else Linux 6.12 may stamp the change with the removal's ctime.
+      EXPECT_THAT(WaitOutEveryStamp(), IsOk());
+      struct timespec times[] = {{.tv_sec = kSetSeconds, .tv_nsec = 0},
+                                 {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+      EXPECT_THAT(BackingFutimens(fd, times), IsOk());
+    }
+    FileDescriptor fd;
+  };
+  constexpr uid_t kStranger = 1000;  // chosen: not the owner, root
+  auto set_as_stranger = [&] {
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_ATIME;
+    in.atime = kSetSeconds;
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_SETATTR, static_cast<uint64_t>(d_), body, kStranger).error;
+  };
+  StartWithBothRead();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY));
+  RemoveBoth();
+  EXPECT_EQ(set_as_stranger(), -EPERM);
+  EXPECT_EQ(Served(d_), read_at_);
+  TakesTheTime takes(std::move(dir));
+  observers_->Add(&takes);
+  EXPECT_EQ(set_as_stranger(), -EPERM);
+  observers_->Remove(&takes);
+  EXPECT_EQ(Served(d_), absl::FromUnixSeconds(kSetSeconds));
+}
+
 // Step 23.8: the atime-only dirty rows (a last release's after a read) do
 // not drive the periodic sync point (its syncfs would force the backing
 // filesystem's lazy atime write-back, which lazytime defers by a day); one
@@ -15465,24 +15499,58 @@ TEST_F(ClockTest, ASyncPointKeepsARowAddedBetweenItsSteps) {
   EXPECT_THAT(Dirty(), ElementsAre(f));
 }
 
+absl::Status SetImmutable(const std::string &path, bool immutable) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+  int flags = 0;
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
+  flags = immutable ? flags | FS_IMMUTABLE_FL : flags & ~FS_IMMUTABLE_FL;
+  return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
+}
+
 // Step 23.8 (review): an explicit access time that the backing filesystem
 // refuses (an immutable directory: EPERM) leaves the cached stamp.
 TEST_F(ClockTest, AFailedAtimeSetKeepsTheStamp) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(SetImmutable(Path("d"), true), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(List(d, false), IsOk());
   const absl::Time stamp = RowAtime(d);
   ASSERT_EQ(stamp, clock_.TimeNow());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY));
-  int flags = 0;
-  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags), IsOk());
-  const int immutable = flags | FS_IMMUTABLE_FL;
-  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &immutable), IsOk());
   EXPECT_EQ(SetAtime(d, absl::FromUnixSeconds(1'000'000'000)).error, -EPERM);
   EXPECT_EQ(RowAtime(d), stamp);
-  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags), IsOk());
+  ASSERT_THAT(SetImmutable(Path("d"), false), IsOk());
+}
+
+// The backing takes the access time and fails all the same, as btrfs and xfs
+// may (fs/btrfs/inode.c:btrfs_setattr, Linux v6.18): then it is the backing's
+// time that a stat shows, not the later stamp.
+TEST_F(ClockTest, AFailedAtimeSetThatTheBackingTookDropsTheStamp) {
+  constexpr int64_t kSetSeconds = 1'000'000'000;
+  struct TakesTheTime : ProtocolEvents {
+    explicit TakesTheTime(std::string dir) : path(std::move(dir)) {}
+    void MutationSyscallStarting(Context & /*ctx*/) override {
+      // Else Linux 6.12 may stamp the change with the mkdir's ctime.
+      EXPECT_THAT(WaitOutEveryStamp(), IsOk());
+      struct timespec times[] = {{.tv_sec = kSetSeconds, .tv_nsec = 0},
+                                 {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+      EXPECT_THAT(BackingUtimensat(DirFd::Cwd(), path, times, 0), IsOk());
+      EXPECT_THAT(SetImmutable(path, true), IsOk());
+    }
+    std::string path;
+  };
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(List(d, false), IsOk());
+  ASSERT_EQ(RowAtime(d), clock_.TimeNow());
+  TakesTheTime takes(Path("d"));
+  observers_->Add(&takes);
+  EXPECT_EQ(SetAtime(d, absl::FromUnixSeconds(kSetSeconds)).error, -EPERM);
+  observers_->Remove(&takes);
+  ASSERT_THAT(SetImmutable(Path("d"), false), IsOk());
+  EXPECT_EQ(RowAtime(d), absl::FromUnixSeconds(kSetSeconds));
 }
 
 // Row F1513 (review D1): an explicit access time drops the cached stamp
@@ -28543,6 +28611,38 @@ class BackingCallSweep final : public ProtocolEvents {
   std::vector<std::string> after;
   SweepInterrupts interrupts;
 };
+
+// A row without times has no stamp to put back after a set of the access time
+// that the backing refused, or that an interruption ended before its call: the
+// next stat shows the backing's time.
+TEST_F(DirCacheFSTest, ASetThatDidNotHappenPutsBackNoStampOfARowWithoutTimes) {
+  constexpr absl::Time kSet = absl::FromUnixSeconds(1'000'000'000);
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(SetImmutable(Path("d"), true), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  SweepInterrupts interrupts;
+  ctx_.interrupts = &interrupts;
+  for (int error : {EPERM, EINTR}) {
+    SCOPED_TRACE(error);
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "UPDATE inodes SET atime_s = NULL, atime_ns = NULL, "
+                    "mtime_s = NULL, mtime_ns = NULL, ctime_s = NULL, "
+                    "ctime_ns = NULL WHERE id = ",
+                    d)),
+                IsOk());
+    interrupts.pending = error == EINTR;
+    EXPECT_EQ(SetAtime(d, kSet).error, -error);
+    interrupts.pending = false;
+    auto [reply, attr] = Getattr(d);
+    ASSERT_EQ(reply.error, 0);
+    EXPECT_EQ(absl::FromUnixSeconds(static_cast<int64_t>(attr.atime)) +
+                  absl::Nanoseconds(attr.atimensec),
+              BackingAtime(Path("d")));
+  }
+  ctx_.interrupts = &NoInterrupts();
+  ASSERT_THAT(SetImmutable(Path("d"), false), IsOk());
+}
 
 // One fresh fixture per run of a scenario.
 class InterruptRun : public DirCacheFSTest {

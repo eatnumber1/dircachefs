@@ -2313,6 +2313,20 @@ absl::Status DirCacheFS::Getattr(FuseRequest &req, InodeId id) {
 
 namespace {
 
+// Whether `after`, the times read after a set that failed, still has the ctime
+// of `before`: what an inode takes, it takes with a new ctime (fs/attr.c:
+// setattr_copy, Linux v6.18), so then it took nothing. False too where that is
+// not known. Read, not pinned: a time that the backing took from a set that
+// failed would lose to dcfs's later one; no fault of ours makes it do so.
+bool SameCtime(absl::optional_ref<const StatxTimeSet> after,
+               absl::optional_ref<const StatxTimeSet> before) {
+  // No row's ctime is InfinitePast.
+  constexpr StatxTimeSet kNotKnown = {.atime = absl::InfinitePast(),
+                                      .mtime = absl::InfinitePast(),
+                                      .ctime = absl::InfinitePast()};
+  return before.has_value() && after.value_or(kNotKnown).ctime == before->ctime;
+}
+
 // Whether `update` sets an access time, explicitly or to now.
 bool SetsAtime(const AttrUpdate &update) {
   return update.request.changes.atime || update.request.changes.atime_now;
@@ -2473,23 +2487,11 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // the attributes it makes unknown (BeginAtimeSet), so that whatever phase
   // 3 does (it may roll back), the next record of the attributes is the
   // backing filesystem's (a kept stamp would win over an earlier explicit
-  // time: kKeepStamp). Where the backing did not change (the syscall
-  // failed, or never ran), restore_stamp puts it back.
-  bool sets_atime = SetsAtime(update);
+  // time: kKeepStamp). Where the backing did not take the time (the syscall
+  // never ran, or failed and left the inode alone), RestoreStamp puts it back.
   ASSIGN_OR_RETURN(Mutation mutation,
-                   sets_atime ? BeginAtimeSet(ctx_, id, side_effects)
-                              : BeginAttrChange(ctx_, id, side_effects));
-  // The stamp put back after a set that failed (`current`: the
-  // row before phase 1). Best effort, as the refresh it comes with: if it
-  // fails, the row records the backing's earlier access time, an advance
-  // dcfs had recorded lost, never a later time than the backing's. A crash
-  // after phase 1's durable drop, before the syscall, loses it the same
-  // way, as a power loss loses any cache-only stamp.
-  auto restore_stamp = [&] {
-    if (!sets_atime || !current.times.has_value()) return;
-    NoteBestEffort("restore of the access-time stamp after a failed set",
-                   RestoreAtimeStamp(ctx_, id, current.times->atime));
-  };
+                   SetsAtime(update) ? BeginAtimeSet(ctx_, id, side_effects)
+                                     : BeginAttrChange(ctx_, id, side_effects));
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
   // phase 1's unknown records stay.
@@ -2497,7 +2499,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
           CheckInterrupted(ctx_, InterruptionPoint("a setattr's syscall"));
       !interrupted.ok()) {
     mutation.End();
-    restore_stamp();
+    RestoreStamp(id, update, current);
     return interrupted;
   }
 
@@ -2509,7 +2511,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   MutationReturned(mutation, set_status, /*journaled=*/false);
   if (!set_status.ok()) {
     mutation.End();
-    restore_stamp();
+    RestoreStampUnlessTaken(id, update, current);
     return AfterFailedSet(id, std::move(set_status));
   }
 
@@ -2531,6 +2533,23 @@ absl::Status DirCacheFS::DropAfterChange(InodeId id, std::string_view op,
                                          absl::Status status) const {
   DropKernelAttrs(std::to_array({id}), op);
   return status;
+}
+
+void DirCacheFS::RestoreStamp(InodeId id, const AttrUpdate &update,
+                              const CachedAttr &before) {
+  if (!SetsAtime(update) || !before.times.has_value()) return;
+  NoteBestEffort("restore of the access-time stamp after a failed set",
+                 RestoreAtimeStamp(ctx_, id, before.times->atime));
+}
+
+void DirCacheFS::RestoreStampUnlessTaken(InodeId id, const AttrUpdate &update,
+                                         const CachedAttr &before) {
+  if (!SetsAtime(update)) return;
+  absl::StatusOr<struct statx> stx = StatNode(ctx_, id);
+  NoteBestEffort("stat after a failed set of an access time", stx.status());
+  if (stx.ok() && SameCtime(StatxTimes(*stx), before.times)) {
+    RestoreStamp(id, update, before);
+  }
 }
 
 absl::Status DirCacheFS::AfterFailedSet(InodeId id, absl::Status set_status) {
@@ -2572,7 +2591,16 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
   BackingCall("SetAttrFd");
   absl::Status set = SetAttrFd(caller, removed.fd, update,
                                InItsOwnNamespace(req, opts_.proc_dir));
-  if (!set.ok()) return DropAfterChange(id, "Setattr", std::move(set));
+  if (!set.ok()) {
+    // A refused set leaves the time as it was: the stamp stays.
+    absl::StatusOr<ReplyAttr> after = RequireAttrOrRemoved(id);
+    LogIfFailed(after, "whether a failed set took the time: taken for yes");
+    if (SetsAtime(update) &&
+        !SameCtime(after.value_or(ReplyAttr{}).attr.times, before.attr.times)) {
+      removed.row.times = std::nullopt;
+    }
+    return DropAfterChange(id, "Setattr", std::move(set));
+  }
   // The program's own time, or now: the source's is it.
   if (SetsAtime(update)) removed.row.times = std::nullopt;
   absl::StatusOr<ReplyAttr> fresh = RequireAttrOrRemoved(id);

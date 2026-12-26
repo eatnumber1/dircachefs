@@ -904,6 +904,19 @@ class DirCacheFS : private Bookkeeping {
   absl::Status AfterFailedIoctl(InodeId id, const FileDescriptor &fd,
                                 std::optional<Mutation> &mutation,
                                 absl::Status status);
+  // Puts back the access-time stamp of `before`, `id`'s row before phase 1 of a
+  // SETATTR of `update`, which dropped it if it sets an access time (else there
+  // is nothing to put back). Best effort, as the refresh it comes with: if it
+  // fails, the row records the backing's earlier access time, an advance dcfs
+  // had recorded lost, never a later time than the backing's. A crash after
+  // phase 1's durable drop, before the syscall, loses it the same way, as a
+  // power loss loses any cache-only stamp.
+  void RestoreStamp(InodeId id, const AttrUpdate &update,
+                    const CachedAttr &before);
+  // The same after the syscall failed, unless the backing took the time.
+  void RestoreStampUnlessTaken(InodeId id, const AttrUpdate &update,
+                               const CachedAttr &before);
+
   // Setattr's end after its backing call failed with `set_status`, which it
   // returns.
   absl::Status AfterFailedSet(InodeId id, absl::Status set_status);

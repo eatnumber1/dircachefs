@@ -11291,6 +11291,8 @@ cc_library(
 cc_library(
     name = "coarse_clock",
     testonly = 1,
+    # //dcfs: dir_cache_fs_test changes files behind dcfs.
+    visibility = ["//dcfs:__pkg__"],
     srcs = ["guest/coarse_clock.cc"],
     hdrs = ["guest/coarse_clock.h"],
     deps = [
