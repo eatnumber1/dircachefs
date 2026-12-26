@@ -98,35 +98,44 @@ bool HasGtestFilter(const GuestRule &rule) {
 struct Target {
   std::string label;
   std::string kernel;
+  std::string dcfs;  // the first label of dcfs it reaches, "" if none
 };
 
 // The guest targets: rules named by a kernel label among their inputs.
 std::vector<Target> GuestTargets(
-    const absl::btree_map<std::string, GuestRule> &rules,
-    const Kernels &kernels) {
+    const absl::btree_map<std::string, GuestRule> &rules, Reach &reach,
+    const KernelPinWorld &world) {
   std::vector<Target> targets;
   for (const auto &[label, rule] : rules) {
     if (!absl::EndsWith(rule.kind, "_test")) continue;
-    for (const std::string &kernel : kernels.names) {
-      if (absl::c_linear_search(rule.inputs, KernelLabelOf(kernels, kernel))) {
-        targets.push_back({.label = label, .kernel = kernel});
+    for (const std::string &kernel : world.kernels.names) {
+      if (!absl::c_linear_search(rule.inputs,
+                                 KernelLabelOf(world.kernels, kernel))) {
+        continue;
       }
+      const absl::flat_hash_set<std::string> &closure = reach.Of(label);
+      auto dcfs = absl::c_find_if(world.dcfs, [&](const std::string &name) {
+        return closure.contains(name);
+      });
+      targets.push_back({.label = label,
+                         .kernel = kernel,
+                         .dcfs = dcfs == world.dcfs.end() ? "" : *dcfs});
     }
   }
   return targets;
 }
 
-// The labels of the rules that hold a file of `paths` in their srcs or hdrs.
-absl::flat_hash_set<std::string> HoldersOf(
-    const absl::btree_map<std::string, GuestRule> &rules,
-    const std::vector<std::string> &paths) {
-  absl::flat_hash_set<std::string> holders;
+// The labels of the rules that hold a file in their srcs or hdrs, by the
+// file's path.
+using Holders =
+    absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>>;
+
+Holders HoldersIn(const absl::btree_map<std::string, GuestRule> &rules) {
+  Holders holders;
   for (const auto &[label, rule] : rules) {
     for (const std::vector<std::string> *files : {&rule.srcs, &rule.hdrs}) {
       for (const std::string &file : *files) {
-        if (absl::c_linear_search(paths, PathOfLabel(file))) {
-          holders.insert(label);
-        }
+        holders[PathOfLabel(file)].insert(label);
       }
     }
   }
@@ -170,10 +179,8 @@ bool FiltersCases(const std::string &label,
                   const absl::flat_hash_set<std::string> &closure,
                   const absl::flat_hash_set<std::string> &holders) {
   if (HasGtestFilter(rules.at(label))) return true;
-  return absl::c_any_of(closure, [&](const std::string &name) {
-    auto rule = rules.find(name);
-    return rule != rules.end() && holders.contains(name) &&
-           HasGtestFilter(rule->second);
+  return absl::c_any_of(holders, [&](const std::string &name) {
+    return closure.contains(name) && HasGtestFilter(rules.at(name));
   });
 }
 
@@ -181,25 +188,27 @@ bool FiltersCases(const std::string &label,
 // targets that hold it.
 absl::btree_map<std::string, KernelVerdict> VerdictsOf(
     const std::vector<std::string> &files, const std::vector<Target> &targets,
-    const absl::btree_map<std::string, GuestRule> &rules, Reach &reach,
-    const KernelPinWorld &world) {
-  absl::flat_hash_set<std::string> holders = HoldersOf(rules, files);
+    const absl::btree_map<std::string, GuestRule> &rules,
+    const Holders &holders_of, Reach &reach, const KernelPinWorld &world) {
+  absl::flat_hash_set<std::string> holders;
+  for (const std::string &file : files) {
+    auto found = holders_of.find(file);
+    if (found == holders_of.end()) continue;
+    holders.insert(found->second.begin(), found->second.end());
+  }
   absl::btree_map<std::string, KernelVerdict> verdicts;
   for (const std::string &kernel : world.kernels.names) verdicts[kernel];
   for (const Target &target : targets) {
     const absl::flat_hash_set<std::string> &closure = reach.Of(target.label);
-    if (!absl::c_any_of(closure, [&](const std::string &label) {
-          return holders.contains(label);
+    if (!absl::c_any_of(holders, [&](const std::string &label) {
+          return closure.contains(label);
         })) {
       continue;
     }
     KernelVerdict &verdict = verdicts[target.kernel];
     verdict.holds = true;
-    auto dcfs = absl::c_find_if(world.dcfs, [&](const std::string &label) {
-      return closure.contains(label);
-    });
-    if (dcfs != world.dcfs.end()) {
-      verdict.reaches = *dcfs;
+    if (!target.dcfs.empty()) {
+      verdict.reaches = target.dcfs;
       continue;
     }
     if (FiltersCases(target.label, rules, closure, holders)) {
@@ -359,7 +368,8 @@ std::vector<std::string> KernelPinProblems(
     const KernelPinWorld &world) {
   std::vector<std::string> problems = StaleLabels(rules, world);
   Reach reach(rules);
-  std::vector<Target> targets = GuestTargets(rules, world.kernels);
+  std::vector<Target> targets = GuestTargets(rules, reach, world);
+  Holders holders = HoldersIn(rules);
   for (const PinnedCase &pin : pins) {
     if (std::string refusal = RefusalOfName(pin); !refusal.empty()) {
       problems.push_back(std::move(refusal));
@@ -377,7 +387,7 @@ std::vector<std::string> KernelPinProblems(
     }
     std::vector<std::string> reasons;
     for (const auto &[kernel, verdict] :
-         VerdictsOf(files->second, targets, rules, reach, world)) {
+         VerdictsOf(files->second, targets, rules, holders, reach, world)) {
       if (!verdict.runs) {
         reasons.push_back(absl::StrCat(kernel, ": ", Reason(verdict)));
       }
