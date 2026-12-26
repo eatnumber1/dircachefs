@@ -119,11 +119,11 @@ genrule(
         OUT=$$(pwd)/$(@D)
         mkdir -p $$T
         # The locations are exec-root paths under the repo's directory
-        # (external/+http_archive+ltp, the http_archive's bzlmod name);
-        # strip it so $$T mirrors the repo root, where configure expects
-        # its files.
+        # (external/+http_archive+ltp, or external/dircachefs++http_archive+ltp
+        # where another module is the root); strip it so $$T mirrors the
+        # repo root, where configure expects its files.
         for f in $(locations :configure_inputs); do
-            r=$${f#external/+http_archive+ltp/}
+            r=$${f#external/*+http_archive+ltp/}
             mkdir -p $$T/$$(dirname $$r)
             cp $$f $$T/$$r
         done
