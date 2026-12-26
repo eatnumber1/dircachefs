@@ -1,17 +1,41 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_python//python:py_binary.bzl", "py_binary")
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-py_binary(
+cc_library(
+    name = "tips_index",
+    srcs = ["tips_index.cc"],
+    hdrs = ["tips_index.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2//:re2",
+    ],
+)
+
+cc_binary(
     name = "make_index",
-    srcs = ["make_index.py"],
-    imports = ["."],
-    visibility = ["//visibility:private"],
+    testonly = True,
+    srcs = ["make_index_main.cc"],
+    deps = [
+        ":tips_index",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 # index.tsv: number, title and archive file of every published tip.
@@ -19,6 +43,7 @@ py_binary(
 # `# TotW #N: title` heading, so `grep -n '^# TotW #122'` finds one.
 genrule(
     name = "index",
+    testonly = True,
     srcs = ["@abseil_tips//:tips"],
     outs = [
         "index.tsv",
@@ -33,6 +58,7 @@ genrule(
 # the licence in bazel-bin/third_party/abseil_tips/ (README.md).
 filegroup(
     name = "tips",
+    testonly = True,
     srcs = [
         ":index.tsv",
         ":tips.md",
@@ -40,31 +66,51 @@ filegroup(
     ],
 )
 
-py_test(
+cc_test(
     name = "index_test",
     size = "small",
     timeout = "short",
-    srcs = ["index_test.py"],
-    args = [
-        "$(location :index.tsv)",
-        "$(location :tips.md)",
-    ],
+    srcs = ["index_test.cc"],
     data = [
         ":index.tsv",
         ":tips.md",
     ],
-    main = "index_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "INDEX": "$(rootpath :index.tsv)",
+        "TIPS": "$(rootpath :tips.md)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@re2//:re2",
+    ],
 )
 
-py_test(
+cc_test(
     name = "make_index_test",
     size = "small",
     timeout = "short",
-    srcs = ["make_index_test.py"],
-    main = "make_index_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":make_index"],
+    srcs = ["make_index_test.cc"],
+    data = [
+        ":make_index",
+    ],
+    env = {
+        "MAKE_INDEX": "$(rootpath :make_index)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":tips_index",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
@@ -80,3 +126,6 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+# clang-tidy and the custom matchers over every C++ target above (25.21).
+style_findings_here()

@@ -26,7 +26,8 @@ which is `published: false` and so left out. The Performance Tips
 (`*-fast-N.md`) and the blog posts are not read.
 
 `third_party/abseil_tips/` holds the BUILD overlay (`BUILD.abseil_tips`),
-the index rules (`BUILD.bazel`, `make_index.py`) and their tests.
+the index rules (`BUILD.bazel`, `make_index_main.cc`, `tips_index.cc`) and
+their tests.
 
 ## Reading the tips
 

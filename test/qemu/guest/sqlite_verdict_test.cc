@@ -2,7 +2,7 @@
 // The verdict on a SQLite test file (docs/plan/notes/
 // sqlite-testfixture-design-2026-10-31.md, "What counts as a dcfs failure").
 // Each test names its input and the expected output. The output lines parsed
-// are the ones testfixture_test.py:test_runs_a_real_test_file_to_zero_errors
+// are the ones testfixture_test.cc RunsARealTestFileWithoutAnError
 // reads (`N errors out of M tests`); `!Failures on these tests: a b ...` is
 // printed with `output2 -nonewline` by finish_test (SQLite 3.53.4,
 // test/tester.tcl:1304, names appended at :1305-1307; the summary is :1301).

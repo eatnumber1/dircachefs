@@ -77,7 +77,10 @@ import re
 
 import approved_macros
 
-OURS = re.compile(r"^(bedrock|dcfs|fusewire|tools|bench|examples|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
+OURS = re.compile(
+    r"^(bedrock|dcfs|fusewire|tools|bench|examples|test/qemu|"
+    r"third_party/(abseil_tips|debian|"
+    r"google_styleguide|linux|llvm|ltp|pynfs|sqlite_src|tcl|xfstests))/")
 FILE_SCOPE = "<file scope>"
 FUNCTION_RULE = "function"
 # The check whose allowlist rows hold the measured value, not a count

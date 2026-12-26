@@ -23,10 +23,10 @@ What is here:
 
 - `BUILD.sqlite_src`: the overlay for `@sqlite_src`. The tools main.mk builds
   with the build compiler (`lemon`, `mksourceid`, `mkkeywordhash`), `:generated`
-  (`gen_sources.py` under the Tcl of `third_party/tcl`), and `:testfixture`:
+  (`gen_sources` under the Tcl of `third_party/tcl`), and `:testfixture`:
   main.mk's `TESTFIXTURE_SRC` with `USE_AMALGAMATION=1` (`main.mk:1770-1801`),
   statically linked.
-- `gen_sources.py`: the steps of `main.mk` that produce `sqlite3.h`, `parse.c`,
+- `gen_sources`: the steps of `main.mk` that produce `sqlite3.h`, `parse.c`,
   `opcodes.h`, `keywordhash.h`, `pragma.h`, `tclsqlite-ex.c`, `fts5.c` and the
   amalgamation `sqlite3.c`, in make's order, without make (not hermetic).
   Left out: `src-verify` (a check that the sources are consistent, not an
@@ -36,11 +36,11 @@ What is here:
   from the same tree: `sqlite3.h`, `tclsqlite-ex.c`, `opcodes.h`, `parse.h`,
   `keywordhash.h` and `pragma.h` are byte-identical, and `sqlite3.c` differs
   in one comment only (6 lines of its header): make runs `src-verify`, which
-  puts the Fossil check-in id there, and `gen_sources.py` does not, so the
+  puts the Fossil check-in id there, and `gen_sources` does not, so the
   header says the origin is unknown. The identity of the tree is `identity_test`'s.
 - `lists.bzl`: `SRC`, `TESTSRC` and `TESTFIXTURE_FLAGS` of `main.mk`.
   `lists_test` compares them with the pinned `main.mk`.
-- `sqlite_cfg.h` is written by hand in `gen_sources.py`: the `HAVE_` macros
+- `sqlite_cfg.h` is written by hand in `gen_sources`: the `HAVE_` macros
   autosetup's configure writes for Linux with glibc. A bound: another macro
   set could change which code paths the fixture takes.
 - `identity_test`, `testfixture_test` (the fixture reports the pinned version

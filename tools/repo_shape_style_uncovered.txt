@@ -8,7 +8,6 @@
 # docs/plan/followups/) that owns the gap.
 # shrink-only: word
 third_party/pynfs/BUILD.bazel our code; 56 findings not yet fixed (row F1531)
-third_party/sqlite_src/BUILD.bazel C sources only; the style aspect reads C++
 third_party/xfstests/BUILD.bazel our stand-in headers xfs.h and xqm.h must keep xfsprogs' API names; 36 findings, 27 of them naming (row F1532)
 tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel C sources only; the style aspect reads C++
 tools/kernel_bugs/ext4_casefold_tune/BUILD.bazel C sources only; the style aspect reads C++

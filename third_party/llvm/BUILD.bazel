@@ -2,7 +2,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_SANITIZER_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE", "NOT_SANITIZER_COMPATIBLE")
 load(":overlay.bzl", "llvm_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -40,18 +40,10 @@ py_test(
 # overlay's dependency stubs are empty (README.md, "The source overlay").
 # The stub directory is declared whole (every file under stub/), and the test
 # lists it in the runfiles: a file added there is an input that fails it.
-py_test(
+cc_test(
     name = "source_overlay_test",
     size = "small",
-    srcs = ["source_overlay_test.py"],
-    args = [
-        "module=$(location //:MODULE.bazel)",
-        "pins=$(location //tools/sbom:pins.json)",
-        "bazelrc=$(location //:.bazelrc)",
-        "overlay=$(location overlay.bzl)",
-        "stub=$(location stub/README.md)",
-        "support_test=$(location support_test.cc)",
-    ],
+    srcs = ["source_overlay_test.cc"],
     data = glob(["stub/**"]) + [
         "overlay.bzl",
         "support_test.cc",
@@ -59,8 +51,26 @@ py_test(
         "//:MODULE.bazel",
         "//tools/sbom:pins.json",
     ],
-    main = "source_overlay_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "BAZELRC": "$(rootpath //:.bazelrc)",
+        "MODULE": "$(rootpath //:MODULE.bazel)",
+        "OVERLAY": "$(rootpath overlay.bzl)",
+        "PINS": "$(rootpath //tools/sbom:pins.json)",
+        "STUB": "$(rootpath stub/README.md)",
+        "SUPPORT_TEST": "$(rootpath support_test.cc)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@re2//:re2",
+        "@simdjson",
+    ],
 )
 
 # LLVM's Support library, from the source above, without zlib, zstd or
