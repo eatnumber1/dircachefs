@@ -19,7 +19,7 @@ fi
 profile_args=()
 if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 	mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
-	# The label and primary output let tools/ci_profile.py tell a third-party
+	# The label and primary output let tools/ci_profile.cc tell a third-party
 	# action from ours. The compact execution log (zstd; 0.9 MB for a fast-tier
 	# run) shows what each spawn ran and whether it hit the cache.
 	profile_args=("--profile=$DCFS_CI_PROFILE" --generate_json_trace_profile

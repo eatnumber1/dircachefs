@@ -51,8 +51,6 @@ tools/banned_symbols_self_check_test.py
 tools/banned_symbols_test.py
 tools/ci_diff_coverage_test.py
 tools/ci_disk_cache_test.py
-tools/ci_profile.py
-tools/ci_profile_test.py
 tools/clang_tidy_inventory.py
 tools/clang_tidy_inventory_test.py
 tools/coverage_diff.py
@@ -159,8 +157,6 @@ tools/totw_citations_test.py
 //tools:approved_macros_lib
 //tools:backing_syscalls_users_lib
 //tools:banned_symbols_lib
-//tools:ci_profile
-//tools:ci_profile_lib
 //tools:clang_tidy_inventory_lib
 //tools:coverage_diff
 //tools:coverage_diff_lib
