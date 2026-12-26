@@ -6128,6 +6128,10 @@ std::string_view StatusToString(const absl::Status &status) {
 
 // What damages the cache, a clause; empty if nothing does.
 std::string DamageOf(SqlDb &db, const SqlRow &state) {
+  if (state.Int("schema_version") < 1) {
+    return absl::StrCat("holds schema version ", state.Int("schema_version"),
+                        ", which dcfs never writes");
+  }
   std::vector<std::string> damaged = DamagedValues(db);
   if (!damaged.empty()) {
     damaged.resize(std::min(damaged.size(), kMostNamedByFsck));
@@ -6171,7 +6175,7 @@ SqlOutcome WhatFsckSays(const SqlDb &db, std::span<const SqlCell>) {
     return out;
   }
   std::string clean = absl::StrCat("cache database ", kShownPath, ": clean");
-  if (version < kSchemaVersion) {
+  if (version >= 1 && version < kSchemaVersion) {
     out.rows = {{int64_t{kFsckOk}},
                 {absl::StrCat("the cache database has schema version ", version,
                               ", older than this dcfs's ", kSchemaVersion,
@@ -6277,6 +6281,7 @@ SqlEntry MakeFsckEntry() {
       state({{"sync_owed", int64_t{0}}}),
       state({{"sync_owed", int64_t{1}}}),
       state({{"sync_owed", kNoFlag}}),
+      state({{"schema_version", int64_t{0}}}),
       state({{"schema_version", int64_t{1}}}),
       state({{"schema_version", int64_t{kSchemaVersion + 1}}}),
       state({{"source_identity", std::string("none")}})};

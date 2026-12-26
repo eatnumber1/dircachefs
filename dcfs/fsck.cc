@@ -210,7 +210,11 @@ Finding Inspect(const std::string &path) {
                        "dcfs and is not corrupt; use that dcfs; otherwise ",
                        DeleteDatabaseAdvice(EscapeBytes(path)))};
   }
-  if (*version >= 1 && *version < kSchemaVersion) {
+  if (*version < 1) {
+    return Corrupt(absl::StrCat("holds schema version ", *version,
+                                ", which dcfs never writes"));
+  }
+  if (*version < kSchemaVersion) {
     // Nothing below is looked at: its schema need not have the tables and
     // columns.
     return Finding{

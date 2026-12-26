@@ -631,13 +631,17 @@ TEST(CheckCacheDatabaseTest, AnOlderSchemaIsLeftToTheNextMount) {
   }
 }
 
-// No dcfs wrote version 0, and the next mount refuses it: no promise of a cold
-// start.
-TEST(CheckCacheDatabaseTest, AVersionNoDcfsWroteIsNoOlderSchema) {
-  std::string path = MakeCache("fsck_version_0.db",
-                               "UPDATE cache_state SET schema_version = 0;");
-  CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
-  EXPECT_THAT(Joined(report), Not(HasSubstr("starts it cold")));
+// No dcfs wrote a version below 1, and the next mount refuses it: it is no
+// older schema, which that mount would start cold, but damage.
+TEST(CheckCacheDatabaseTest, AVersionNoDcfsWroteIsCorrupt) {
+  for (int64_t version : {int64_t{0}, int64_t{-1}}) {
+    std::string path = MakeCache(
+        "fsck_no_version.db",
+        absl::StrCat("UPDATE cache_state SET schema_version = ", version, ";"));
+    ExpectCorruptThenRebuilt(path,
+                             absl::StrCat("holds schema version ", version,
+                                          ", which dcfs never writes"));
+  }
 }
 
 TEST(CheckCacheDatabaseTest, ARebuildRemovesTheWalAndSharedMemoryToo) {
