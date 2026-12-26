@@ -1,0 +1,561 @@
+# The generic tests that xfstests does not run on the loopback file system, each
+# with the reason that it gives ("generic/NNN <reason>").
+generic/009 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/012 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/015 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/016 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/017 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/018 defragmentation not supported for fstype "fuse"
+generic/021 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/022 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/026 fuse does not define maximum ACL count
+generic/027 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/031 xfs_io fcollapse failed (old kernel/wrong fs?)
+generic/032 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/034 require loopback_scratch to be valid block disk
+generic/038 This test requires at least NGB free on /mnt/scratch to run
+generic/039 require loopback_scratch to be valid block disk
+generic/040 require loopback_scratch to be valid block disk
+generic/041 require loopback_scratch to be valid block disk
+generic/042 fuse does not support shutdown
+generic/043 fuse does not support shutdown
+generic/044 fuse does not support shutdown
+generic/045 fuse does not support shutdown
+generic/046 fuse does not support shutdown
+generic/047 fuse does not support shutdown
+generic/048 fuse does not support shutdown
+generic/049 fuse does not support shutdown
+generic/050 fuse does not support shutdown
+generic/051 fuse does not support shutdown
+generic/052 fuse does not support shutdown
+generic/054 fuse does not support shutdown
+generic/055 fuse does not support shutdown
+generic/056 require loopback_scratch to be valid block disk
+generic/057 require loopback_scratch to be valid block disk
+generic/058 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/059 require loopback_scratch to be valid block disk
+generic/060 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/061 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/063 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/064 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/065 require loopback_scratch to be valid block disk
+generic/066 require loopback_scratch to be valid block disk
+generic/067 require loopback_scratch to be valid block disk
+generic/068 fuse does not support freezing
+generic/072 xfs_io fcollapse failed (old kernel/wrong fs?)
+generic/073 require loopback_scratch to be valid block disk
+generic/076 require loopback_scratch to be local device
+generic/077 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/079 file system doesn't support chattr +ia
+generic/081 require loopback_scratch to be valid block disk
+generic/082 disk quotas not supported by this filesystem type: fuse
+generic/083 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/085 require loopback_scratch to be valid block disk
+generic/090 require loopback_scratch to be valid block disk
+generic/092 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/094 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/096 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/101 require loopback_scratch to be valid block disk
+generic/102 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/104 require loopback_scratch to be valid block disk
+generic/106 require loopback_scratch to be valid block disk
+generic/107 require loopback_scratch to be valid block disk
+generic/108 require loopback_scratch to be valid block disk
+generic/110 Reflink not supported by test filesystem type: fuse
+generic/111 Reflink not supported by test filesystem type: fuse
+generic/114 device block size: N greater than N
+generic/115 Reflink not supported by test filesystem type: fuse
+generic/116 Reflink not supported by test filesystem type: fuse
+generic/118 Reflink not supported by test filesystem type: fuse
+generic/119 Reflink not supported by test filesystem type: fuse
+generic/121 Dedupe not supported by test filesystem type: fuse
+generic/122 Dedupe not supported by test filesystem type: fuse
+generic/134 Reflink not supported by test filesystem type: fuse
+generic/136 Dedupe not supported by test filesystem type: fuse
+generic/137 Reflink not supported by test filesystem type: fuse
+generic/138 Reflink not supported by test filesystem type: fuse
+generic/139 Reflink not supported by test filesystem type: fuse
+generic/140 Reflink not supported by test filesystem type: fuse
+generic/142 Reflink not supported by test filesystem type: fuse
+generic/143 Reflink not supported by test filesystem type: fuse
+generic/144 Reflink not supported by test filesystem type: fuse
+generic/145 Reflink not supported by test filesystem type: fuse
+generic/146 Reflink not supported by test filesystem type: fuse
+generic/147 Reflink not supported by test filesystem type: fuse
+generic/148 Reflink not supported by test filesystem type: fuse
+generic/149 Reflink not supported by test filesystem type: fuse
+generic/150 Reflink not supported by test filesystem type: fuse
+generic/151 Reflink not supported by test filesystem type: fuse
+generic/152 Reflink not supported by test filesystem type: fuse
+generic/153 Reflink not supported by test filesystem type: fuse
+generic/154 Reflink not supported by test filesystem type: fuse
+generic/155 Reflink not supported by test filesystem type: fuse
+generic/156 Reflink not supported by test filesystem type: fuse
+generic/157 Reflink not supported by test filesystem type: fuse
+generic/158 Dedupe not supported by test filesystem type: fuse
+generic/159 file system doesn't support chattr +i
+generic/160 file system doesn't support chattr +i
+generic/161 Reflink not supported by scratch filesystem type: fuse
+generic/162 Dedupe not supported by scratch filesystem type: fuse
+generic/163 Dedupe not supported by scratch filesystem type: fuse
+generic/164 Reflink not supported by scratch filesystem type: fuse
+generic/165 Reflink not supported by scratch filesystem type: fuse
+generic/166 Reflink not supported by scratch filesystem type: fuse
+generic/167 Reflink not supported by scratch filesystem type: fuse
+generic/168 Reflink not supported by scratch filesystem type: fuse
+generic/170 Reflink not supported by scratch filesystem type: fuse
+generic/171 Reflink not supported by scratch filesystem type: fuse
+generic/172 Reflink not supported by scratch filesystem type: fuse
+generic/173 Reflink not supported by scratch filesystem type: fuse
+generic/174 Reflink not supported by scratch filesystem type: fuse
+generic/175 Reflink not supported by scratch filesystem type: fuse
+generic/176 Reflink not supported by scratch filesystem type: fuse
+generic/177 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/178 Reflink not supported by test filesystem type: fuse
+generic/179 Reflink not supported by test filesystem type: fuse
+generic/180 Reflink not supported by test filesystem type: fuse
+generic/181 Reflink not supported by test filesystem type: fuse
+generic/182 Dedupe not supported by test filesystem type: fuse
+generic/183 Reflink not supported by scratch filesystem type: fuse
+generic/185 Reflink not supported by scratch filesystem type: fuse
+generic/186 Reflink not supported by scratch filesystem type: fuse
+generic/187 Reflink not supported by scratch filesystem type: fuse
+generic/188 Reflink not supported by scratch filesystem type: fuse
+generic/189 Reflink not supported by scratch filesystem type: fuse
+generic/190 Reflink not supported by scratch filesystem type: fuse
+generic/191 Reflink not supported by scratch filesystem type: fuse
+generic/194 Reflink not supported by scratch filesystem type: fuse
+generic/195 Reflink not supported by scratch filesystem type: fuse
+generic/196 Reflink not supported by scratch filesystem type: fuse
+generic/197 Reflink not supported by scratch filesystem type: fuse
+generic/199 Reflink not supported by scratch filesystem type: fuse
+generic/200 Reflink not supported by scratch filesystem type: fuse
+generic/201 Reflink not supported by scratch filesystem type: fuse
+generic/202 Reflink not supported by scratch filesystem type: fuse
+generic/203 Reflink not supported by scratch filesystem type: fuse
+generic/204 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/205 Reflink not supported by scratch filesystem type: fuse
+generic/206 Reflink not supported by scratch filesystem type: fuse
+generic/211 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/216 Reflink not supported by scratch filesystem type: fuse
+generic/217 Reflink not supported by scratch filesystem type: fuse
+generic/218 Reflink not supported by scratch filesystem type: fuse
+generic/219 disk quotas not supported by this filesystem type: fuse
+generic/220 Reflink not supported by scratch filesystem type: fuse
+generic/222 Reflink not supported by scratch filesystem type: fuse
+generic/223 can't mkfs fuse with geometry
+generic/224 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/225 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/226 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/227 Reflink not supported by scratch filesystem type: fuse
+generic/229 Reflink not supported by scratch filesystem type: fuse
+generic/230 disk quotas not supported by this filesystem type: fuse
+generic/231 disk quotas not supported by this filesystem type: fuse
+generic/232 disk quotas not supported by this filesystem type: fuse
+generic/233 disk quotas not supported by this filesystem type: fuse
+generic/234 disk quotas not supported by this filesystem type: fuse
+generic/235 disk quotas not supported by this filesystem type: fuse
+generic/238 Reflink not supported by scratch filesystem type: fuse
+generic/240 fs block size must be larger than the device block size. fs block size: N, device block size: N
+generic/242 Reflink not supported by scratch filesystem type: fuse
+generic/243 Reflink not supported by scratch filesystem type: fuse
+generic/244 disk quotas not supported by this filesystem type: fuse
+generic/250 require loopback_scratch to be valid block disk
+generic/251 FITRIM not supported on /mnt/scratch
+generic/252 require loopback_scratch to be valid block disk
+generic/253 Reflink not supported by scratch filesystem type: fuse
+generic/254 Reflink not supported by scratch filesystem type: fuse
+generic/255 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/256 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/259 Reflink not supported by scratch filesystem type: fuse
+generic/260 FITRIM not supported on /mnt/scratch
+generic/261 Reflink not supported by scratch filesystem type: fuse
+generic/262 Reflink not supported by scratch filesystem type: fuse
+generic/264 Reflink not supported by scratch filesystem type: fuse
+generic/265 Reflink not supported by scratch filesystem type: fuse
+generic/266 Reflink not supported by scratch filesystem type: fuse
+generic/267 Reflink not supported by scratch filesystem type: fuse
+generic/268 Reflink not supported by scratch filesystem type: fuse
+generic/269 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/270 disk quotas not supported by this filesystem type: fuse
+generic/271 Reflink not supported by scratch filesystem type: fuse
+generic/272 Reflink not supported by scratch filesystem type: fuse
+generic/273 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/274 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/275 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/276 Reflink not supported by scratch filesystem type: fuse
+generic/277 file system doesn't support chattr +A
+generic/278 Reflink not supported by scratch filesystem type: fuse
+generic/279 Reflink not supported by scratch filesystem type: fuse
+generic/280 disk quotas not supported by this filesystem type: fuse
+generic/281 Reflink not supported by scratch filesystem type: fuse
+generic/282 Reflink not supported by scratch filesystem type: fuse
+generic/283 Reflink not supported by scratch filesystem type: fuse
+generic/284 Reflink not supported by scratch filesystem type: fuse
+generic/287 Reflink not supported by scratch filesystem type: fuse
+generic/288 FITRIM not supported on /mnt/scratch
+generic/289 Reflink not supported by scratch filesystem type: fuse
+generic/290 Reflink not supported by scratch filesystem type: fuse
+generic/291 Reflink not supported by scratch filesystem type: fuse
+generic/292 Reflink not supported by scratch filesystem type: fuse
+generic/293 Reflink not supported by scratch filesystem type: fuse
+generic/295 Reflink not supported by scratch filesystem type: fuse
+generic/296 Reflink not supported by scratch filesystem type: fuse
+generic/297 Reflink not supported by scratch filesystem type: fuse
+generic/298 Reflink not supported by scratch filesystem type: fuse
+generic/299 require loopback_scratch to be valid block disk
+generic/300 require loopback_scratch to be valid block disk
+generic/301 Reflink not supported by scratch filesystem type: fuse
+generic/302 Reflink not supported by scratch filesystem type: fuse
+generic/303 Reflink not supported by test filesystem type: fuse
+generic/304 Dedupe not supported by test filesystem type: fuse
+generic/305 Reflink not supported by scratch filesystem type: fuse
+generic/311 require loopback_scratch to be valid block disk
+generic/312 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/316 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/317 userns not supported by this kernel
+generic/318 userns not supported by this kernel
+generic/320 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/321 require loopback_scratch to be valid block disk
+generic/322 require loopback_scratch to be valid block disk
+generic/324 defragmentation not supported for fstype "fuse"
+generic/325 require loopback_scratch to be valid block disk
+generic/326 Reflink not supported by scratch filesystem type: fuse
+generic/327 Reflink not supported by scratch filesystem type: fuse
+generic/328 Reflink not supported by scratch filesystem type: fuse
+generic/329 Reflink not supported by scratch filesystem type: fuse
+generic/330 Reflink not supported by scratch filesystem type: fuse
+generic/331 Reflink not supported by scratch filesystem type: fuse
+generic/332 Reflink not supported by scratch filesystem type: fuse
+generic/333 Reflink not supported by scratch filesystem type: fuse
+generic/334 Reflink not supported by scratch filesystem type: fuse
+generic/335 require loopback_scratch to be valid block disk
+generic/336 require loopback_scratch to be valid block disk
+generic/338 require loopback_scratch to be valid block disk
+generic/341 require loopback_scratch to be valid block disk
+generic/342 require loopback_scratch to be valid block disk
+generic/343 require loopback_scratch to be valid block disk
+generic/347 require loopback_scratch to be valid block disk
+generic/348 require loopback_scratch to be valid block disk
+generic/352 Reflink not supported by scratch filesystem type: fuse
+generic/353 Reflink not supported by scratch filesystem type: fuse
+generic/356 swapfiles are not supported
+generic/357 swapfiles are not supported
+generic/358 Reflink not supported by scratch filesystem type: fuse
+generic/359 Reflink not supported by scratch filesystem type: fuse
+generic/361 require loopback_scratch to be valid block disk
+generic/365 xfs_io fsmap support is missing
+generic/368 filesystem doesn't support -o inlinecrypt
+generic/369 filesystem doesn't support -o inlinecrypt
+generic/370 swapfiles are not supported
+generic/371 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/372 Reflink not supported by scratch filesystem type: fuse
+generic/373 Reflink not supported by scratch filesystem type: fuse
+generic/374 Dedupe not supported by scratch filesystem type: fuse
+generic/376 require loopback_scratch to be valid block disk
+generic/379 disk quotas not supported by this filesystem type: fuse
+generic/380 disk quotas not supported by this filesystem type: fuse
+generic/381 disk quotas not supported by this filesystem type: fuse
+generic/382 disk quotas not supported by this filesystem type: fuse
+generic/383 disk quotas not supported by this filesystem type: fuse
+generic/384 disk quotas not supported by this filesystem type: fuse
+generic/385 disk quotas not supported by this filesystem type: fuse
+generic/386 disk quotas not supported by this filesystem type: fuse
+generic/387 Reflink not supported by scratch filesystem type: fuse
+generic/388 require loopback_scratch to be local device
+generic/390 fuse does not support freezing
+generic/392 fuse does not support shutdown
+generic/395 No encryption support for fuse
+generic/396 No encryption support for fuse
+generic/397 No encryption support for fuse
+generic/398 No encryption support for fuse
+generic/399 No encryption support for fuse
+generic/400 disk quotas not supported by this filesystem type: fuse
+generic/402 filesystem fuse timestamp bounds are unknown
+generic/404 xfs_io finsert failed (old kernel/wrong fs?)
+generic/405 require loopback_scratch to be valid block disk
+generic/407 Reflink not supported by test filesystem type: fuse
+generic/408 Dedupe not supported by test filesystem type: fuse
+generic/409 require loopback_scratch to be local device
+generic/410 require loopback_scratch to be local device
+generic/411 require loopback_scratch to be local device
+generic/413 mount loopback_scratch with dax failed
+generic/414 Reflink not supported by scratch filesystem type: fuse
+generic/415 Reflink not supported by scratch filesystem type: fuse
+generic/416 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/417 fuse does not support shutdown
+generic/418 require loopback_test to be valid block disk
+generic/419 No encryption support for fuse
+generic/421 No encryption support for fuse
+generic/424 file system doesn't support any of /usr/bin/chattr +a/+c/+d/+i
+generic/425 xfs_io fiemap -a failed (old kernel/wrong fs?)
+generic/427 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/429 No encryption support for fuse
+generic/435 No encryption support for fuse
+generic/440 No encryption support for fuse
+generic/441 require loopback_scratch to be valid block disk
+generic/447 Reflink not supported by scratch filesystem type: fuse
+generic/449 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/450 Only test on sector size < half of block size
+generic/453 fuse does not allow unrestricted byte streams for names
+generic/454 fuse does not allow unrestricted byte streams for names
+generic/455 This test requires a valid $LOGWRITES_DEV
+generic/456 require loopback_scratch to be valid block disk
+generic/457 Reflink not supported by scratch filesystem type: fuse
+generic/458 Reflink not supported by scratch filesystem type: fuse
+generic/459 require loopback_scratch to be valid block disk
+generic/461 fuse does not support shutdown
+generic/462 mount loopback_scratch with dax failed
+generic/463 Reflink not supported by test filesystem type: fuse
+generic/466 require loopback_scratch to be valid block disk
+generic/468 fuse does not support shutdown
+generic/470 This test requires a valid $LOGWRITES_DEV
+generic/472 swapfiles are not supported
+generic/474 fuse does not support shutdown
+generic/475 require loopback_scratch to be valid block disk
+generic/479 require loopback_scratch to be valid block disk
+generic/480 require loopback_scratch to be valid block disk
+generic/481 require loopback_scratch to be valid block disk
+generic/482 This test requires a valid $LOGWRITES_DEV
+generic/483 require loopback_scratch to be valid block disk
+generic/484 require loopback_scratch to be valid block disk
+generic/485 xfs_io finsert failed (old kernel/wrong fs?)
+generic/487 This test requires a valid $SCRATCH_LOGDEV
+generic/488 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/489 require loopback_scratch to be valid block disk
+generic/491 fuse does not support freezing
+generic/492 xfs_io label failed (old kernel/wrong fs?)
+generic/493 swapfiles are not supported
+generic/494 swapfiles are not supported
+generic/495 swapfiles are not supported
+generic/496 swapfiles are not supported
+generic/497 swapfiles are not supported
+generic/498 require loopback_scratch to be valid block disk
+generic/499 xfs_io fcollapse failed (old kernel/wrong fs?)
+generic/500 require loopback_scratch to be valid block disk
+generic/501 Reflink not supported by scratch filesystem type: fuse
+generic/502 require loopback_scratch to be valid block disk
+generic/503 xfs_io fcollapse failed (old kernel/wrong fs?)
+generic/505 fuse does not support shutdown
+generic/506 disk quotas not supported by this filesystem type: fuse
+generic/507 file system doesn't support chattr +ASai
+generic/508 lsattr not supported by test filesystem type: fuse
+generic/509 require loopback_scratch to be valid block disk
+generic/510 require loopback_scratch to be valid block disk
+generic/511 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/512 require loopback_scratch to be valid block disk
+generic/513 Reflink not supported by scratch filesystem type: fuse
+generic/514 Reflink not supported by scratch filesystem type: fuse
+generic/515 Reflink not supported by scratch filesystem type: fuse
+generic/516 Dedupe not supported by test filesystem type: fuse
+generic/517 Dedupe not supported by scratch filesystem type: fuse
+generic/518 Reflink not supported by scratch filesystem type: fuse
+generic/520 require loopback_scratch to be valid block disk
+generic/525 filesystem does not support huge file size
+generic/526 require loopback_scratch to be valid block disk
+generic/527 require loopback_scratch to be valid block disk
+generic/528 inode creation time not supported by this filesystem
+generic/530 fuse does not support shutdown
+generic/534 require loopback_scratch to be valid block disk
+generic/535 require loopback_scratch to be valid block disk
+generic/536 fuse does not support shutdown
+generic/537 FSTRIM not supported
+generic/538 Need device logical block size(N) < fs block size(N)
+generic/540 Reflink not supported by scratch filesystem type: fuse
+generic/541 Reflink not supported by scratch filesystem type: fuse
+generic/542 Reflink not supported by scratch filesystem type: fuse
+generic/543 Reflink not supported by scratch filesystem type: fuse
+generic/544 Reflink not supported by scratch filesystem type: fuse
+generic/545 file system doesn't support chattr +i
+generic/546 Reflink not supported by scratch filesystem type: fuse
+generic/547 require loopback_scratch to be valid block disk
+generic/548 No encryption support for fuse
+generic/549 No encryption support for fuse
+generic/550 No encryption support for fuse
+generic/552 require loopback_scratch to be valid block disk
+generic/553 xfs_io chattr +i failed (old kernel/wrong fs?)
+generic/554 swapfiles are not supported
+generic/555 xfs_io chattr +ia failed (old kernel/wrong fs?)
+generic/556 fuse does not support casefold feature
+generic/557 require loopback_scratch to be valid block disk
+generic/558 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/559 Dedupe not supported by scratch filesystem type: fuse
+generic/560 Dedupe not supported by scratch filesystem type: fuse
+generic/561 Dedupe not supported by scratch filesystem type: fuse
+generic/562 Reflink not supported by scratch filesystem type: fuse
+generic/563 Test requires cgroupN enabled
+generic/566 disk quotas not supported by this filesystem type: fuse
+generic/569 swapfiles are not supported
+generic/570 require loopback_scratch to be valid block disk
+generic/572 No verity support for fuse
+generic/573 No verity support for fuse
+generic/574 No verity support for fuse
+generic/575 No verity support for fuse
+generic/576 No verity support for fuse
+generic/577 No verity support for fuse
+generic/578 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/579 No verity support for fuse
+generic/580 No encryption support for fuse
+generic/581 No encryption support for fuse
+generic/582 No encryption support for fuse
+generic/583 No encryption support for fuse
+generic/584 No encryption support for fuse
+generic/587 disk quotas not supported by this filesystem type: fuse
+generic/588 Reflink not supported by scratch filesystem type: fuse
+generic/589 require loopback_scratch to be local device
+generic/590 This test requires at least NGB free on /mnt/scratch to run
+generic/592 No encryption support for fuse
+generic/593 No encryption support for fuse
+generic/594 disk quotas not supported by this filesystem type: fuse
+generic/595 No encryption support for fuse
+generic/596 BSD process accounting support unavailable
+generic/599 fuse does not support shutdown
+generic/600 disk quotas not supported by this filesystem type: fuse
+generic/601 disk quotas not supported by this filesystem type: fuse
+generic/602 No encryption support for fuse
+generic/603 disk quotas not supported by this filesystem type: fuse
+generic/605 mount loopback_scratch with dax=always failed
+generic/606 mount loopback_scratch with dax=always failed
+generic/607 xfs_io chattr +x failed (old kernel/wrong fs?)
+generic/608 mount loopback_scratch with dax=always failed
+generic/612 Reflink not supported by test filesystem type: fuse
+generic/613 No encryption support for fuse
+generic/614 test requires delayed allocation buffered writes
+generic/619 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/620 require loopback_scratch to be valid block disk
+generic/621 No encryption support for fuse
+generic/622 fuse does not support shutdown
+generic/623 xfs_io shutdown failed (old kernel/wrong fs?)
+generic/624 No verity support for fuse
+generic/625 No verity support for fuse
+generic/626 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/627 require loopback_scratch to be valid block disk
+generic/628 Reflink not supported by scratch filesystem type: fuse
+generic/629 require loopback_scratch to be valid block disk
+generic/630 Dedupe not supported by scratch filesystem type: fuse
+generic/635 fuse does not support shutdown
+generic/636 swapfiles are not supported
+generic/640 require loopback_scratch to be valid block disk
+generic/641 swapfiles are not supported
+generic/643 swapfiles are not supported
+generic/644 idmapped mounts not support by fuse
+generic/645 idmapped mounts not support by fuse
+generic/646 fuse does not support shutdown
+generic/648 Reflink not supported by scratch filesystem type: fuse
+generic/649 Reflink not supported by test filesystem type: fuse
+generic/650 CPU hotplugging not supported
+generic/651 Reflink not supported by scratch filesystem type: fuse
+generic/652 Reflink not supported by scratch filesystem type: fuse
+generic/653 Reflink not supported by scratch filesystem type: fuse
+generic/654 Reflink not supported by scratch filesystem type: fuse
+generic/655 Reflink not supported by scratch filesystem type: fuse
+generic/656 idmapped mounts not support by fuse
+generic/657 Reflink not supported by scratch filesystem type: fuse
+generic/658 Reflink not supported by scratch filesystem type: fuse
+generic/659 Reflink not supported by scratch filesystem type: fuse
+generic/660 Reflink not supported by scratch filesystem type: fuse
+generic/661 Reflink not supported by scratch filesystem type: fuse
+generic/662 Reflink not supported by scratch filesystem type: fuse
+generic/663 Reflink not supported by scratch filesystem type: fuse
+generic/664 Reflink not supported by scratch filesystem type: fuse
+generic/665 Reflink not supported by scratch filesystem type: fuse
+generic/666 Reflink not supported by scratch filesystem type: fuse
+generic/667 Reflink not supported by scratch filesystem type: fuse
+generic/668 Reflink not supported by scratch filesystem type: fuse
+generic/669 Reflink not supported by scratch filesystem type: fuse
+generic/670 Reflink not supported by scratch filesystem type: fuse
+generic/671 Reflink not supported by scratch filesystem type: fuse
+generic/672 Reflink not supported by scratch filesystem type: fuse
+generic/673 Reflink not supported by scratch filesystem type: fuse
+generic/674 Dedupe not supported by scratch filesystem type: fuse
+generic/675 Reflink not supported by scratch filesystem type: fuse
+generic/677 require loopback_scratch to be valid block disk
+generic/679 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/681 disk quotas not supported by this filesystem type: fuse
+generic/682 disk quotas not supported by this filesystem type: fuse
+generic/686 xfs_io finsert failed (old kernel/wrong fs?)
+generic/687 xfs_io fcollapse failed (old kernel/wrong fs?)
+generic/689 idmapped mounts not support by fuse
+generic/690 require loopback_scratch to be valid block disk
+generic/691 disk quotas not supported by this filesystem type: fuse
+generic/692 No verity support for fuse
+generic/693 No encryption support for fuse
+generic/694 This test requires at least NGB free on /mnt/test to run
+generic/695 require loopback_scratch to be valid block disk
+generic/698 idmapped mounts not support by fuse
+generic/699 idmapped mounts not support by fuse
+generic/700 Require selinux to be enabled
+generic/701 This test requires at least NGB free on /mnt/test to run
+generic/702 Reflink not supported by scratch filesystem type: fuse
+generic/703 require loopback_scratch to be valid block disk
+generic/704 scsi_debug module not found
+generic/705 fuse does not support shutdown
+generic/709 xfs_io exchangerange not supported on fuse
+generic/710 xfs_io exchangerange not supported on fuse
+generic/711 xfs_io swapext not supported on fuse
+generic/712 xfs_io exchangerange not supported on fuse
+generic/713 xfs_io exchangerange -s Nk -l Nk not supported on fuse
+generic/714 xfs_io exchangerange not supported on fuse
+generic/715 xfs_io exchangerange -s Nk -l Nk not supported on fuse
+generic/716 xfs_io exchangerange not supported on fuse
+generic/717 xfs_io exchangerange not supported on fuse
+generic/718 xfs_io exchangerange not supported on fuse
+generic/719 xfs_io exchangerange not supported on fuse
+generic/720 xfs_io exchangerange not supported on fuse
+generic/721 xfs_io startupdate not supported on fuse
+generic/722 xfs_io exchangerange not supported on fuse
+generic/723 xfs_io exchangerange not supported on fuse
+generic/724 xfs_io exchangerange not supported on fuse
+generic/725 xfs_io exchangerange not supported on fuse
+generic/726 xfs_io exchangerange not supported on fuse
+generic/727 xfs_io exchangerange not supported on fuse
+generic/730 require loopback_test to be valid block disk
+generic/731 require loopback_test to be valid block disk
+generic/733 Reflink not supported by scratch filesystem type: fuse
+generic/734 Reflink not supported by test filesystem type: fuse
+generic/735 xfs_io finsert failed (old kernel/wrong fs?)
+generic/737 fuse does not support shutdown
+generic/738 fuse does not support freezing
+generic/739 No encryption support for fuse
+generic/740 require loopback_scratch to be valid block disk
+generic/741 require loopback_scratch to be valid block disk
+generic/742 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/743 require loopback_scratch to be valid block disk
+generic/744 fuse does not support duplicate fsid
+generic/745 require loopback_scratch to be valid block disk
+generic/746 xfs_io fiemap failed (old kernel/wrong fs?)
+generic/747 Filesystem fuse not supported in _scratch_mkfs_sized
+generic/751 Cannot find debugfs on /sys/kernel/debug
+generic/752 xfs_io exchangerange not supported on fuse
+generic/753 require loopback_scratch to be valid block disk
+generic/757 This test requires a valid $LOGWRITES_DEV
+generic/762 disk quotas not supported by this filesystem type: fuse
+generic/764 require loopback_scratch to be valid block disk
+generic/765 write atomic not supported by this block device
+generic/766 fuse does not support shutdown
+generic/767 scsi_debug module not found
+generic/768 require loopback_scratch to be valid block disk
+generic/769 require loopback_scratch to be valid block disk
+generic/770 require loopback_scratch to be valid block disk
+generic/771 require loopback_scratch to be valid block disk
+generic/772 file_getattr not supported for regular files on fuse
+generic/773 write atomic not supported by this block device
+generic/774 multi-block atomic writes not supported by this filesystem
+generic/775 multi-block atomic writes not supported by this filesystem
+generic/776 write atomic not supported by this block device
+generic/778 multi-block atomic writes not supported by this filesystem
+generic/779 require loopback_scratch to be valid block disk
+generic/781 require loopback_scratch to be valid block disk
+generic/782 require loopback_scratch to be valid block disk
+generic/783 fuse does not support casefold feature
+generic/784 require loopback_scratch to be valid block disk
+generic/785 require loopback_scratch to be valid block disk
+generic/786 Require fcntl setdeleg support
+generic/787 Require fcntl setdeleg support
+generic/788 No verity support for fuse
+generic/789 require loopback_scratch to be valid block disk
+generic/790 require loopback_scratch to be valid block disk
+generic/791 require loopback_scratch to be valid block disk
+generic/792 require loopback_scratch to be valid block disk
+generic/793 this test requires a zoned block device
+generic/794 require loopback_scratch to be valid block disk
