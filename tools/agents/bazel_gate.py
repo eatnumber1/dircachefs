@@ -9,8 +9,8 @@ below, found on PATH or in ~/.cache/dcfs, or downloaded and verified
 output base's disk is short of space (space_refusal), and a test or coverage
 command that sets --test_timeout is refused (test_limit_refusal); a coverage
 command, and a sanitizer's, runs in an output base of its own (apart); an
-accepted command starts its client at once: nothing queues, nothing is
-counted. The wrapper forwards
+accepted command starts its client at once, at nice 10 (lower_priority):
+nothing queues, nothing is counted. The wrapper forwards
 SIGINT, SIGTERM, SIGHUP and SIGQUIT to the client and returns its status;
 a `bazel run`'s program it runs itself, and a signal before the program may
 start cancels the program (exit 128+N).
@@ -421,6 +421,19 @@ def runs_program(argv):
         arg.split("=", 1)[0] == "--script_path" for arg in args)
 
 
+def lower_priority():
+    """Sets this process, a client about to start, to nice 10 at least.
+
+    The server that it starts and the server's actions inherit that, so the
+    sessions' own commands go first. At nice 0 bash_guard, 0.2 s of CPU, took
+    7 to 9 s behind some 100 analysis threads, and its limit is 10 s; with the
+    servers at 10 it took 1.3 s (2026-12-26).
+    https://man7.org/linux/man-pages/man2/setpriority.2.html
+    """
+    os.setpriority(os.PRIO_PROCESS, 0,
+                   max(10, os.getpriority(os.PRIO_PROCESS, 0)))
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("args", nargs=argparse.REMAINDER,
@@ -525,8 +538,8 @@ def main(argv):
             # Popen's close_fds keeps descriptors of the gate out of a Bazel
             # server that outlives the client.
             # https://docs.python.org/3/library/subprocess.html#subprocess.Popen
-            with subprocess.Popen([executable] + client,
-                                  close_fds=True) as process:
+            with subprocess.Popen([executable] + client, close_fds=True,
+                                  preexec_fn=lower_priority) as process:
                 child = process
                 for signum in pending:
                     child.send_signal(signum)

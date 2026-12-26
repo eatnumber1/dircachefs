@@ -776,6 +776,22 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual(child.stdout.readline().strip(), "x")
         self.assertEqual(child.wait(), 3)
 
+    def test_the_client_runs_at_nice_10_and_a_runs_program_does_not(self):
+        # The server and its actions have the client's priority. What starts
+        # the test may have lowered it already: from 10 on, it stays.
+        own = os.getpriority(os.PRIO_PROCESS, 0)
+        write = ("import os\nopen(%r, 'w').write(str("
+                 "os.getpriority(os.PRIO_PROCESS, 0)))\n")
+        client = self.root / "client"
+        program = self.root / "program"
+        executable = self.fake_run(write % str(program),
+                                   client_prefix=write % str(client))
+        self.assertEqual(self.run_main(executable, "run", "//x"), 0)
+        self.assertEqual(int(client.read_text(encoding="utf-8")),
+                         max(own, 10))
+        self.assertEqual(int(program.read_text(encoding="utf-8")), own)
+        self.assertEqual(os.getpriority(os.PRIO_PROCESS, 0), own)
+
     def test_a_signal_during_the_program_of_a_run_reaches_the_program(self):
         # tools/ci_test_driver relies on this: a step timeout signals the
         # top process, the gate, and the program must hear it.
