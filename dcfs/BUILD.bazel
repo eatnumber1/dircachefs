@@ -3363,6 +3363,7 @@ qemu_cc_test(
     ],
 )
 
+      "@absl//absl/algorithm:container",
 qemu_cc_test(
     name = "interruption_point_test",
     size = "small",

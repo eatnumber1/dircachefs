@@ -976,7 +976,8 @@ class DirCacheFS : private Bookkeeping {
   // Whether a call that was to make `name` in `parent`, and returned `failed`,
   // made it, where a server does such calls (Context::hidden_files): then the
   // kernel must drop its negative entry of the name, and what it has of
-  // `parent`, which this drops.
+  // `parent`, which this drops. That, and any time kept for `parent`, goes also
+  // where it is not known, or EEXIST may be the answer to a call sent twice.
   bool MadeAllTheSame(InodeId parent, std::string_view name,
                       const absl::Status &failed);
 
@@ -1124,7 +1125,23 @@ class DirCacheFS : private Bookkeeping {
   absl::Status ReresolveAfterFailure(InodeId parent,
                                      std::span<const std::string> names);
 
-  // After that, for every name: reads the attributes of `parents` again, which
+  // Before that, as it reads attributes: the answer to a removal or a rename
+  // that failed as `failed`. Where a server may have done it
+  // (Context::hidden_files), and one of `entries`, which the kernel has, is not
+  // known to be right still, the time kept for its directory goes, and the
+  // answer is EINTR: on that the kernel looks the names up again, but for one
+  // that it knows to be of no file (fs/fuse/dir.c: fuse_unlink, fuse_rmdir,
+  // fuse_rename_common).
+  // Pinned: FusePresentNameFactsTest.EintrAndEnoentMakeTheKernelAskAgain
+  struct KernelEntry {
+    InodeId directory = 0;
+    std::string_view name;
+    LookupResult is;
+  };
+  absl::Status AnswerToFailedChange(absl::Status failed,
+                                    std::initializer_list<KernelEntry> entries);
+
+  // Then, for every name: reads the attributes of `parents` again, which
   // phase 1 made unknown too. The kernel has dropped its own of them, so that
   // the next stat would otherwise come here, and wake the disk. Best effort.
   void RefreshAfterFailure(std::span<const InodeId> parents);

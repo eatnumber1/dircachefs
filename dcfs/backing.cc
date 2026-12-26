@@ -3857,15 +3857,37 @@ absl::StatusOr<std::optional<FileHandle>> HeldBy(Context &ctx,
   return FileHandle::FromFd(*fd);
 }
 
+// What `name` in `dir` holds on the server now, whatever its client remembers.
+absl::StatusOr<std::optional<FileHandle>> HeldOnServer(Context &ctx,
+                                                       InodeId dir,
+                                                       std::string_view name) {
+  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
+                   OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(AskForNamesAgain(ctx, dir_fd));
+  return HeldBy(ctx, dir_fd, name);
+}
+
 }  // namespace
 
 absl::StatusOr<bool> ServerHasName(Context &ctx, InodeId dir,
                                    std::string_view name) {
-  ASSIGN_OR_RETURN(FileDescriptor dir_fd,
-                   OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY));
-  RETURN_IF_ERROR(AskForNamesAgain(ctx, dir_fd));
-  ASSIGN_OR_RETURN(std::optional<FileHandle> held, HeldBy(ctx, dir_fd, name));
+  ASSIGN_OR_RETURN(std::optional<FileHandle> held,
+                   HeldOnServer(ctx, dir, name));
   return held.has_value();
+}
+
+absl::StatusOr<bool> ServerHasAsBefore(Context &ctx, InodeId dir,
+                                       std::string_view name,
+                                       const LookupResult &before) {
+  // A name that dcfs took is the file's again first.
+  RETURN_IF_ERROR(SettleNamesIn(ctx, dir));
+  ASSIGN_OR_RETURN(std::optional<FileHandle> held,
+                   HeldOnServer(ctx, dir, name));
+  if (!held.has_value() || before.kind != LookupResult::Kind::kFound) {
+    return !held.has_value() && before.kind == LookupResult::Kind::kNegative;
+  }
+  ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, before.id));
+  return held == row.handle;
 }
 
 absl::Status UnlessDone(Context &ctx, InodeId parent, std::string_view name,
@@ -3879,12 +3901,12 @@ absl::Status UnlessDone(Context &ctx, InodeId parent, std::string_view name,
 namespace {
 
 // Keeps the modification time of the directory `dir` before dcfs changes it by
-// itself (rule 7). `before` is its row from before phase 1 of that.
-absl::Status KeepTime(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
-                      const CachedAttr &before, const FileDescriptor &dir_fd) {
-  if (hidden_files.KeptTime(before.backing_ino).has_value()) {
-    return absl::OkStatus();
-  }
+// itself (rule 7), unless one is kept: whether it did. `before` is its row from
+// before phase 1 of that.
+absl::StatusOr<bool> KeepTime(Context &ctx, HiddenFiles &hidden_files,
+                              InodeId dir, const CachedAttr &before,
+                              const FileDescriptor &dir_fd) {
+  if (hidden_files.KeptTime(before.backing_ino).has_value()) return false;
   std::optional<StatxTimeSet> times = before.times;
   if (!before.valid) {
     BackingCall(ctx, "statx");
@@ -3892,10 +3914,8 @@ absl::Status KeepTime(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
                      BackingStatx(dir_fd, "", AT_EMPTY_PATH, kAttrMask));
     times = StatxTimes(stx);
   }
-  if (times.has_value()) {
-    hidden_files.KeepTime(before.backing_ino, dir, times->mtime);
-  }
-  return absl::OkStatus();
+  return times.has_value() &&
+         hidden_files.KeepTime(before.backing_ino, dir, times->mtime);
 }
 
 // A hidden name for a file, from before the server is asked for it.
@@ -3903,7 +3923,17 @@ struct NewHiddenName {
   FileDescriptor dir_fd;
   HiddenNameFile file;
   std::string name;
+  // Whether the directory's time is kept for this name alone.
+  bool keeps_time = false;
 };
+
+// `hidden` was not made in `parent`, whose times nothing moved then.
+void WasNotMade(HiddenFiles &hidden_files, InodeId parent,
+                const NewHiddenName &hidden) {
+  hidden_files.Remove(hidden.file.ino,
+                      {.directory = parent, .name = hidden.name});
+  if (hidden.keeps_time) hidden_files.DropTime(parent);
+}
 
 // Notes for a later run that directory `dir`, open as `dir_fd`, will have a
 // hidden name of a file, which has another name if `linked`: its handle.
@@ -3935,11 +3965,12 @@ absl::StatusOr<std::optional<NewHiddenName>> PrepareHiddenName(
   ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, child.id));
   ASSIGN_OR_RETURN(FileDescriptor dir_fd,
                    OpenNode(ctx, parent, O_RDONLY | O_DIRECTORY));
-  RETURN_IF_ERROR(KeepTime(ctx, hidden_files, parent, child.directory, dir_fd));
   ASSIGN_OR_RETURN(std::optional<FileHandle> directory,
                    NoteHiddenNameIn(ctx, hidden_files, parent, dir_fd,
                                     row.attr.st.st_nlink > 1));
   if (!directory.has_value()) return std::nullopt;
+  ASSIGN_OR_RETURN(bool keeps_time, KeepTime(ctx, hidden_files, parent,
+                                             child.directory, dir_fd));
   HiddenNameFile file = {.ino = row.attr.backing_ino,
                          .handle = std::move(row.handle),
                          .directory = *std::move(directory)};
@@ -3947,7 +3978,8 @@ absl::StatusOr<std::optional<NewHiddenName>> PrepareHiddenName(
                                        absl::Uniform<uint64_t>(ctx.rng));
   return NewHiddenName{.dir_fd = std::move(dir_fd),
                        .file = std::move(file),
-                       .name = std::move(name)};
+                       .name = std::move(name),
+                       .keeps_time = keeps_time};
 }
 
 // Whether the file of `name` in `parent` has the hidden name `hidden` after
@@ -3971,7 +4003,7 @@ absl::StatusOr<bool> IsHidden(Context &ctx, HiddenFiles &hidden_files,
   }
   ASSIGN_OR_RETURN(there, HeldBy(ctx, hidden.dir_fd, name));
   if (there != hidden.file.handle) return asked;
-  hidden_files.Remove(hidden.file.ino, hidden_name);
+  WasNotMade(hidden_files, parent, hidden);
   return false;
 }
 
@@ -4059,8 +4091,7 @@ absl::StatusOr<bool> TakeName(Context &ctx, HiddenFiles &hidden_files,
       !taken.ok()) {
     LOG(WARNING) << "could not note that a file is to get its name back: "
                  << taken;
-    hidden_files.Remove(hidden->file.ino,
-                        {.directory = parent, .name = hidden->name});
+    WasNotMade(hidden_files, parent, *hidden);
     return false;
   }
   ASSIGN_OR_RETURN(bool is_hidden, RenameToHidden(ctx, hidden_files, caller,
@@ -4223,7 +4254,7 @@ absl::Status KeepTimeOf(Context &ctx, HiddenFiles &hidden_files, InodeId dir,
                         const CachedAttr &before) {
   ASSIGN_OR_RETURN(FileDescriptor dir_fd,
                    OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY));
-  return KeepTime(ctx, hidden_files, dir, before, dir_fd);
+  return KeepTime(ctx, hidden_files, dir, before, dir_fd).status();
 }
 
 absl::StatusOr<FileDescriptor> OpenHidden(Context &ctx,

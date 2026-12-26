@@ -1038,6 +1038,10 @@ absl::Status UnlinkAt(Context &ctx, const Credentials &caller, InodeId parent,
 // Whether the server has `name` in `dir` now, whatever its client remembers.
 absl::StatusOr<bool> ServerHasName(Context &ctx, InodeId dir,
                                    std::string_view name);
+// Whether that name holds what the lookup `before` found, or nothing as then.
+absl::StatusOr<bool> ServerHasAsBefore(Context &ctx, InodeId dir,
+                                       std::string_view name,
+                                       const LookupResult &before);
 
 // `answered`, which a call that takes `name` out of `parent` returned; or
 // success where a server does such calls (Context::hidden_files) and `name` is

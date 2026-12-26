@@ -136,7 +136,13 @@ class HiddenFiles {
   // for as long as the FUSE connections of those live. None of them waits.
   void KeepPrior(const HiddenName &hidden);
   bool HasPrior() const { return !prior_.empty(); }
-  absl::btree_set<HiddenName> EndPrior() { return std::exchange(prior_, {}); }
+  bool IsPrior(const HiddenName &hidden) const {
+    return prior_.contains(hidden);
+  }
+  // Those connections are gone. Returns the names that no program of this run
+  // needs either: a file that this one hid too keeps them until the kernel
+  // forgets it.
+  absl::btree_set<HiddenName> EndPrior();
 
   // Whether the client may have kept a removed file by a name of its own since
   // the last call (SillyRenames::MayHaveMadeOne).
@@ -172,8 +178,8 @@ class HiddenFiles {
   // The modification time of a directory from before a change of dcfs's own,
   // which it is to get back (rule 7), and is given only if none is kept: the
   // directory's number is `ino`, its nodeid `directory`. None is kept once a
-  // program has made a change, whose time is the right one.
-  void KeepTime(uint64_t ino, int64_t directory, absl::Time modified);
+  // program has made a change, whose time is the right one. Whether none was.
+  bool KeepTime(uint64_t ino, int64_t directory, absl::Time modified);
   std::optional<absl::Time> KeptTime(uint64_t ino) const;
   void DropTime(int64_t directory);
   void DropTimeOf(uint64_t ino) { times_.erase(ino); }
@@ -193,7 +199,8 @@ class HiddenFiles {
   void OpenedByAny(int64_t id);
   bool MayBeOpenBy(int64_t id, const NameInDirectory &name) const;
   void Renamed(int64_t id, const NameInDirectory &from, NameInDirectory to);
-  // The kernel forgot it. Its hidden names wait from here on.
+  // The kernel forgot it. Its hidden names wait from here on, but for those of
+  // earlier runs whose connections live.
   void Forgotten(int64_t id);
 
  private:
@@ -205,6 +212,7 @@ class HiddenFiles {
   // Whether it was not known.
   bool Insert(uint64_t ino, NameInDirectory name);
   void EndWait(const HiddenName &hidden);
+  bool IsWaiting(const HiddenName &hidden) const;
 
   HiddenNameNotes notes_;
   std::string boot_id_;

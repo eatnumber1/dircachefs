@@ -452,6 +452,89 @@ TEST(FuseAbsentNameFactsTest, EexistMakesTheKernelAskAgainAndEnospcDoesNot) {
   }
 }
 
+// A removal or a rename that fails with EINTR or ENOENT has the kernel ask
+// again for the names it knew of files, and one with another error, here EIO,
+// does not (fs/fuse/dir.c: fuse_unlink, fuse_rmdir and fuse_rename_common). A
+// name that it had as absent, which the rename was to make, it keeps so in
+// either case.
+TEST(FusePresentNameFactsTest, EintrAndEnoentMakeTheKernelAskAgain) {
+  struct Case {
+    std::string_view name;
+    uint32_t opcode;
+    // Of files, then what it has as absent.
+    std::vector<std::string> known;
+    std::vector<std::string> absent;
+    absl::AnyInvocable<absl::Status(const RawFuse &)> change;
+  };
+  Case cases[] = {
+      {.name = "unlink",
+       .opcode = FUSE_UNLINK,
+       .known = {"f"},
+       .absent = {},
+       .change =
+           [](const RawFuse &fuse) {
+             return BackingUnlinkat(DirFd::kCwd, fuse.In("f"), 0);
+           }},
+      {.name = "rmdir",
+       .opcode = FUSE_RMDIR,
+       .known = {"d"},
+       .absent = {},
+       .change =
+           [](const RawFuse &fuse) {
+             return BackingUnlinkat(DirFd::kCwd, fuse.In("d"), AT_REMOVEDIR);
+           }},
+      {.name = "replace",
+       .opcode = FUSE_RENAME,
+       .known = {"f", "g"},
+       .absent = {},
+       .change =
+           [](const RawFuse &fuse) {
+             return Rename(fuse.In("f"), fuse.In("g"));
+           }},
+      {.name = "rename",
+       .opcode = FUSE_RENAME,
+       .known = {"f"},
+       .absent = {"new"},
+       .change =
+           [](const RawFuse &fuse) {
+             return Rename(fuse.In("f"), fuse.In("new"));
+           }},
+  };
+  ReplyError answers[] = {ReplyError::Of<EIO>(), ReplyError::Of<EINTR>(),
+                          ReplyError::Of<ENOENT>()};
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("present_name", {.dcfs_policy = true}));
+  for (Case &c : cases) {
+    auto look = [&]() -> absl::Status {
+      for (const std::string &name : c.known) {
+        RETURN_IF_ERROR(SizeOf(fuse->In(name)).status());
+      }
+      for (const std::string &name : c.absent) {
+        absl::Status seen = SizeOf(fuse->In(name)).status();
+        if (StatusToErrno(seen) != ENOENT) return seen;
+      }
+      return absl::OkStatus();
+    };
+    for (ReplyError answer : answers) {
+      SCOPED_TRACE(absl::StrCat(c.name, " ", answer.errnum()));
+      ASSERT_THAT(fuse->Serve(look), IsOk());
+      size_t known = fuse->LogSize();
+      ASSERT_THAT(fuse->Serve(look), IsOk());
+      ASSERT_THAT(Asked(*fuse, known), IsEmpty());
+      fuse->OnNext(c.opcode, [&](const RequestHeader &header) {
+        fuse->Fail(header.unique, answer);
+        return true;
+      });
+      absl::Status changed = fuse->Serve([&] { return c.change(*fuse); });
+      EXPECT_EQ(StatusToErrno(changed), answer.errnum()) << changed;
+      size_t after = fuse->LogSize();
+      EXPECT_THAT(fuse->Serve(look), IsOk());
+      EXPECT_THAT(Asked(*fuse, after),
+                  SizeIs(answer.errnum() == EIO ? 0u : c.known.size()));
+    }
+  }
+}
+
 // A change that would make a name and is answered ESTALE is made again, once,
 // with LOOKUP_REVAL (fs/namei.c: do_filp_open, or do_file_open in v7.3, and
 // retry_estale), under which the kernel drops the name it has as absent and

@@ -23,6 +23,7 @@
 #include <utility>
 #include <variant>
 
+#include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/inlined_vector.h"
 #include "absl/functional/overload.h"
@@ -94,6 +95,12 @@ absl::Status CheckWhole(size_t n) {
   return ProducedErrnoToStatus(
       EIO, absl::StrCat("a read of /dev/fuse of ", n,
                         " bytes, shorter than a request's header"));
+}
+
+bool IsForget(const std::string &message) {
+  absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
+  return header.ok() &&
+         (header->opcode == FUSE_FORGET || header->opcode == FUSE_BATCH_FORGET);
 }
 
 }  // namespace
@@ -560,17 +567,17 @@ void SessionLoop::ServeForgetsBefore(std::span<const char> message) {
       TakeInterrupt(message)) {
     return;
   }
+  // What the device has comes after what was read ahead, and the serving of a
+  // FORGET may read ahead too.
   while (std::optional<std::span<const char>> next = ReadToDrain()) {
-    if (TakeInterrupt(*next)) continue;
-    // A copy, as in Drain: the serving of a FORGET may drain too.
-    std::string copy(next->begin(), next->end());
-    absl::StatusOr<RequestHeader> header = DecodeRequestHeader(copy);
-    if (header.ok() && (header->opcode == FUSE_FORGET ||
-                        header->opcode == FUSE_BATCH_FORGET)) {
-      ServeMessage(copy);
-    } else {
-      queued_.push_back(std::move(copy));
-    }
+    if (!TakeInterrupt(*next)) queued_.emplace_back(next->begin(), next->end());
+  }
+  while (true) {
+    auto forget = absl::c_find_if(queued_, IsForget);
+    if (forget == queued_.end()) return;
+    std::string taken = std::move(*forget);
+    queued_.erase(forget);
+    ServeMessage(taken);
   }
 }
 

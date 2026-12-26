@@ -1212,6 +1212,26 @@ TEST(SessionLoopDrainTest, TheForgetsComeBeforeARequestIfTheHandlerAsks) {
                                             "forget", "write", "write"));
 }
 
+// One that the interruption points of an earlier request read ahead, behind the
+// next request, comes before that too.
+TEST(SessionLoopDrainTest, AForgetReadAheadComesBeforeTheRequestsReadWithIt) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  struct fuse_forget_in one = {.nlookup = 1};
+  std::string args;
+  Append(args, one);
+  Script script;
+  script.points_in_first_statfs = 2;
+  script.forgets_first_after_statfs = true;
+  script.requests = {InitRequest(), StatfsRequest(kFirst),
+                     StatfsRequest(kSecond),
+                     RawMessage(FUSE_FORGET, /*unique=*/0, args), ""};
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst, kSecond));
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write",
+                                         "forget", "write"));
+}
+
 // An INTERRUPT naming no request read and not answered cannot come from a
 // correct kernel (kernel_facts_fuse_interrupt_test.cc: the kernel queues
 // one only for a request read, and none after its reply): it is dropped,
