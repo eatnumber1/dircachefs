@@ -9,4 +9,4 @@ generic/551 takes too long: 720 s in an emulated guest
 generic/642 takes too long: 420 s in an emulated guest
 generic/707 takes too long: 360 s in an emulated guest
 generic/750 takes too long: more than 2340 s in an emulated guest
-generic/777 needs file handles that outlive a mount, which the loopback has none of; on 6.12 the kernel refuses its handles, so it does not run there
+generic/777 passes, but Linux 6.12 refuses the connectable file handles it asks for, so it does not run there

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # A complete file system tested by this repository's harness, to start another
 # one from (examples/loopback/loopback.h).
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//test/qemu:ltp_lock_tests.bzl", "LTP_LOCK_TESTS")
 load(
     "//test/qemu:manual_tests.bzl",
@@ -31,6 +31,7 @@ cc_binary(
     ],
     visibility = ["//visibility:private"],
     deps = [
+        ":source_handles",
         "//bedrock:fork_split",
         "//fusewire:fuse_init_policy",
         "//fusewire:fuse_mount",
@@ -55,6 +56,23 @@ cc_binary(
     ],
 )
 
+cc_library(
+    name = "source_handles",
+    testonly = True,
+    srcs = ["source_handles.cc"],
+    hdrs = ["source_handles.h"],
+    deps = [
+        "//bedrock:ret_check",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
 qemu_cc_test(
     name = "loopback_test",
     size = "small",
@@ -63,6 +81,7 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     fs = LOOPBACK,
     deps = [
+        ":source_handles",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",

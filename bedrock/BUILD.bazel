@@ -273,6 +273,7 @@ cc_library(
         "//bedrock/testonly:__pkg__",
         "//dcfs:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//examples/loopback:__pkg__",
         "//fusewire:__pkg__",
         "//test/qemu:__pkg__",
     ],

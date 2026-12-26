@@ -6,10 +6,6 @@ generic/120 as generic/003, with noatime and a file that is executed
 generic/169 xfs_io asks for attributes with FS_IOC_FSGETXATTR, and the file system answers no ioctl
 generic/375 a new ACL by a user outside the file's group leaves setgid set: the daemon sets it as root
 generic/420 xfs_io asks for attributes with FS_IOC_FSGETXATTR, and the file system answers no ioctl
-generic/426 opens a file by its handle after the kernel forgot the file: the file system has no lookup by node id
-generic/467 opens a file by its handle after the kernel forgot the file: the file system has no lookup by node id
-generic/477 opens a file by its handle after the kernel forgot the file: the file system has no lookup by node id
 generic/683 a user's fallocate leaves setgid on a file that is not group-executable: the daemon calls it as root, and the kernel clears the bit by itself only where the group can execute
 generic/684 as generic/683, with a hole punched
 generic/685 as generic/683, with a range zeroed
-generic/756 opens a file by its handle after the kernel forgot the file: the file system has no lookup by node id

@@ -17,6 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <limits>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,6 +42,7 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/termination_signals.h"
 #include "examples/loopback/mount_request.h"
+#include "examples/loopback/source_handles.h"
 #include "fusewire/fuse_init_policy.h"
 #include "fusewire/fuse_mount.h"
 #include "fusewire/fuse_request.h"
@@ -60,29 +63,42 @@ using ::dcfs::RequestHeader;
 // The node id by which the kernel knows the root (FUSE_ROOT_ID).
 constexpr uint64_t kRoot = 1;
 
+using Identity = std::pair<dev_t, ino_t>;
+
 // What the kernel knows an object of the source by. The O_PATH descriptor
 // keeps the object's inode number from being given to another one for as long
 // as the kernel may name it.
 struct Node {
   FileDescriptor fd;
-  std::pair<dev_t, ino_t> identity;
+  Identity identity;
+  uint32_t generation = 0;
   uint64_t lookups = 0;  // replies that named it, less what was forgotten
 };
 
 // The objects the kernel can name.
 class Nodes {
  public:
-  explicit Nodes(FileDescriptor root) {
-    // The kernel names the root without a lookup and never forgets it.
-    nodes_[kRoot] = {.fd = std::move(root), .identity = {}};
+  // `handles`, if there are any, find the objects of the root's file system.
+  static absl::StatusOr<Nodes> Of(FileDescriptor root,
+                                  std::optional<SourceHandles> handles) {
+    ASSIGN_OR_RETURN(struct stat st, syscalls::fstat(root));
+    return Nodes(std::move(root), Identity(st.st_dev, st.st_ino),
+                 std::move(handles));
   }
+
+  // Whether an object is found by its node id after the kernel forgot it, and
+  // after this process has ended.
+  bool Lasting() const { return handles_.has_value(); }
 
   const FileDescriptor &Object(uint64_t node) const {
     return nodes_.at(node).fd;
   }
 
-  // The entry of `name` in `parent`, counted as one lookup.
+  // The entry of `name` in `parent`, counted as one lookup. The kernel asks for
+  // "." and ".." only to use a file handle: "." is the object itself, which it
+  // may not know.
   absl::StatusOr<EntryReply> Lookup(uint64_t parent, std::string_view name) {
+    if (name == ".") return Find(parent);
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      syscalls::openat(Object(parent), name,
                                       O_PATH | O_NOFOLLOW | O_CLOEXEC));
@@ -93,15 +109,31 @@ class Nodes {
   // lookup.
   absl::StatusOr<EntryReply> Enter(FileDescriptor fd) {
     ASSIGN_OR_RETURN(struct stat st, syscalls::fstat(fd));
-    std::pair<dev_t, ino_t> identity = {st.st_dev, st.st_ino};
-    auto [known, is_new] = by_identity_.try_emplace(identity, next_);
-    if (is_new) {
-      nodes_[next_] = {.fd = std::move(fd), .identity = identity};
-      ++next_;
+    Identity identity(st.st_dev, st.st_ino);
+    auto known = by_identity_.find(identity);
+    if (known == by_identity_.end()) {
+      uint64_t node = 0;
+      uint32_t generation = 0;
+      if (handles_ && st.st_dev == device_) {
+        ASSIGN_OR_RETURN(generation, SourceHandles::Generation(fd));
+        node = st.st_ino;
+      } else {
+        node = next_++;
+      }
+      nodes_[node] = {
+          .fd = std::move(fd), .identity = identity, .generation = generation};
+      known = by_identity_.emplace(identity, node).first;
     }
-    ++nodes_.at(known->second).lookups;
+    return Name(known->second, st);
+  }
+
+  // The entry of `node`, whose attributes are `st`, counted as one lookup.
+  EntryReply Name(uint64_t node, const struct stat &st) {
+    Node &named = nodes_.at(node);
+    ++named.lookups;
     // No timeouts: the source can change without the kernel hearing of it.
-    return EntryReply{.nodeid = known->second,
+    return EntryReply{.nodeid = node,
+                      .generation = named.generation,
                       .attr = st,
                       .entry_timeout = absl::ZeroDuration(),
                       .attr_timeout = absl::ZeroDuration()};
@@ -117,10 +149,37 @@ class Nodes {
   }
 
  private:
+  Nodes(FileDescriptor root, Identity identity,
+        std::optional<SourceHandles> handles)
+      : device_(identity.first), handles_(std::move(handles)) {
+    // The kernel names the root without a lookup and never forgets it.
+    nodes_[kRoot] = {.fd = std::move(root), .identity = identity};
+    by_identity_[identity] = kRoot;
+  }
+
+  // The entry of an object that may be named by nothing but a file handle.
+  absl::StatusOr<EntryReply> Find(uint64_t node) {
+    if (auto known = nodes_.find(node); known != nodes_.end()) {
+      ASSIGN_OR_RETURN(struct stat known_st, syscalls::fstat(known->second.fd));
+      return Name(node, known_st);
+    }
+    if (!handles_) return dcfs::NotFoundErrorBuilder() << "node " << node;
+    ASSIGN_OR_RETURN(FileDescriptor fd, handles_->Open(node));
+    // Of a directory the kernel asks next what is above it, and opens it only
+    // if that ends at the root. A file outside the source is served to whoever
+    // makes up a handle of it, as by an NFS server without subtree_check: it
+    // takes CAP_DAC_READ_SEARCH, or an NFS client.
+    return Enter(std::move(fd));
+  }
+
+  dev_t device_;  // the root's
+  std::optional<SourceHandles> handles_;
   absl::node_hash_map<uint64_t, Node> nodes_;
-  absl::flat_hash_map<std::pair<dev_t, ino_t>, uint64_t> by_identity_;
-  // Never given twice, so an entry needs no generation.
-  uint64_t next_ = kRoot + 1;
+  absl::flat_hash_map<Identity, uint64_t> by_identity_;
+  // The node id of the next object that has none of its own: with handles_, an
+  // object of the root's file system has its inode number. Never given twice,
+  // so such an entry needs no generation, and above every inode number of ext4.
+  uint64_t next_ = uint64_t{std::numeric_limits<uint32_t>::max()} + 1;
 };
 
 // The files and directories the kernel has open.
@@ -252,7 +311,7 @@ absl::StatusOr<std::vector<char>> Entries(const FileDescriptor &directory,
 // failed, which Serve replies, or sends its own reply.
 class Loopback final : public dcfs::RequestHandler {
  public:
-  explicit Loopback(FileDescriptor root) : nodes_(std::move(root)) {}
+  explicit Loopback(Nodes nodes) : nodes_(std::move(nodes)) {}
 
   void Serve(const dcfs::DecodedRequest &request,
              dcfs::ReplySink &sink) override {
@@ -273,6 +332,7 @@ class Loopback final : public dcfs::RequestHandler {
                                 kAsyncDio, kInitExt, kPosixAcl, kDontMask}) {
       grants.Grant(flag);
     }
+    if (nodes_.Lasting()) grants.Grant(kExportSupport);
     // Without MAX_PAGES a request has 32 pages at most
     // (FUSE_DEFAULT_MAX_PAGES_PER_REQ).
     constexpr uint16_t kDefaultPages = 32;
@@ -670,7 +730,10 @@ absl::Status Serve(const MountRequest &request) {
   ASSIGN_OR_RETURN(
       FileDescriptor root,
       syscalls::open(request.source, O_PATH | O_DIRECTORY | O_CLOEXEC));
-  Loopback fs(std::move(root));
+  ASSIGN_OR_RETURN(std::optional<SourceHandles> handles,
+                   SourceHandles::Of(request.source));
+  ASSIGN_OR_RETURN(Nodes nodes, Nodes::Of(std::move(root), std::move(handles)));
+  Loopback fs(std::move(nodes));
 
   dcfs::TerminationFlag termination;
   dcfs::TerminationSignals handlers =
