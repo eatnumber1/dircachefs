@@ -77,8 +77,6 @@ tools/embeddings/common.py
 tools/embeddings/cpp_funcs.py
 tools/embeddings/cpp_funcs_test.py
 tools/embeddings/rules.py
-tools/format.py
-tools/format_test.py
 tools/githooks_test.py
 tools/google_section.py
 tools/google_stubs.py
@@ -151,8 +149,6 @@ tools/testonly/pinned_guides_fixture.py
 //tools:clang_tidy_inventory_lib
 //tools:coverage_diff
 //tools:coverage_diff_lib
-//tools:format
-//tools:format_lib
 //tools:google_section
 //tools:google_section_lib
 //tools:google_stubs

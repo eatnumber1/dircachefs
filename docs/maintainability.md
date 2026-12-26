@@ -376,7 +376,7 @@ is not a trend of one quantity: checks were also added and fixed in between.
   shellcheck), Python (the 80-column rule and the rest of Google's Python
   guide) and Markdown. `docs/style.md` section 3 says the BUILD list layout is
   "enforced by `//tools:format_test`"; that is not true today because the
-  test's file filter is C and C++ only (`tools/format.py`, `wanted()`).
+  test's file filter is C and C++ only (`tools/format.h`, `FilesToFormat()`).
   Pinning buildifier, shfmt and shellcheck is step 7.6b (in milestone M2,
   not started). No pre-commit hook exists (`.githooks`, row F4 of the guide's
   appendix).
