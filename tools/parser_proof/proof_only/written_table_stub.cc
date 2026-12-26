@@ -3,6 +3,8 @@
 // hash crux cannot follow: it answers from the ghost (release_ghost.h). Apart
 // from release_stubs.cc, because no file that has the table's header can define
 // its symbol.
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include "absl/base/nullability.h"
@@ -11,9 +13,12 @@
 namespace dcfs {
 namespace {
 
-// The inode's slot: its id, and an entry that nothing looks into.
+// The inode's slot: its id, and room for its entry, whose type is private. In
+// zeros it holds no descriptor, and a release noted nothing in it.
+constexpr size_t kEntrySize = 128;  // chosen: more than it needs
 struct {
   int64_t id = 0;
+  alignas(int64_t) std::array<unsigned char, kEntrySize> entry = {};
 } g_slot;
 constexpr signed char kFull = 1;
 

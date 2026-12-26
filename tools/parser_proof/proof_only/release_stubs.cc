@@ -47,13 +47,15 @@ using XattrSet = std::vector<std::pair<std::string, std::string>>;
 // database either way.
 void CheckWhatIsCommitted() {
   const ReleasedRows &rows = g_release.rows;
+  // Without a row in `inodes` there is nothing to keep.
+  if (!g_release.exists) return;
   if (rows.known && rows.recorded) {
     Check(!g_release.unseen, "known-though-stored-to-unseen");
     Check(g_release.stx.stx_nlink != 0, "known-though-removed");
   }
   // A hold that a dead connection or the kernel's last FORGET is to end.
   if (g_release.dead || g_release.written) {
-    Check(rows.held, "hold-lost");
+    Check(rows.held || !g_release.had_hold, "hold-lost");
     Check(rows.dirty, "kept-hold-not-dirty");
   }
   // The access time that the kernel's reads left is not durable, so the row is
