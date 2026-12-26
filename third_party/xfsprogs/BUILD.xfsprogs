@@ -50,18 +50,37 @@ cc_library(
     deps = ["@dircachefs//third_party/xfstests:uuid_headers"],
 )
 
-# xfs_fs.h alone, which includes nothing: the bulkstat ioctls' structs and
-# numbers, for a test that asks the kernel what it answers (the include
-# directory of uuid_headers is not needed for it).
+# <xfs/xfs_fs.h> alone: the one header here that a shipped binary may be
+# compiled against, for what section 5 of its licence leaves unrestricted
+# (docs/rules/licenses/lgpl-header-layouts.md). It includes nothing, and
+# neither the target nor its file reaches another file of the archive:
+# <xfs/xfs.h> would bring xfs_types.h, which is under the GPL.
 cc_library(
     name = "xfs_fs_header",
-    testonly = 1,
-    hdrs = [
-        "staged/xfs/xfs_fs.h",
-        "staged/xfs/xfs_fs_compat.h",
+    hdrs = ["libxfs/xfs_fs.h"],
+    include_prefix = "xfs",
+    strip_include_prefix = "libxfs",
+    visibility = [
+        "@dircachefs//dcfs:__pkg__",
+        "@dircachefs//test/qemu:__pkg__",
+        "@dircachefs//third_party/xfstests:__pkg__",
+        "@dircachefs//tools/licence_use:__pkg__",
     ],
-    includes = ["staged"],
-    visibility = ["//visibility:public"],
+)
+
+# <xfs/xfs_fs_compat.h> alone, for the stand-in <xfs/xfs.h> of xfstests.
+cc_library(
+    name = "xfs_fs_compat_header",
+    testonly = 1,
+    hdrs = ["include/xfs_fs_compat.h"],
+    include_prefix = "xfs",
+    strip_include_prefix = "include",
+    visibility = ["@dircachefs//third_party/xfstests:__pkg__"],
+)
+
+exports_files(
+    ["libxfs/xfs_fs.h"],
+    visibility = ["@dircachefs//tools/licence_use:__pkg__"],
 )
 
 cc_library(
