@@ -10255,7 +10255,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/guest.cc"],
     hdrs = ["guest/guest.h"],
-    visibility = ["//visibility:private"],
+    visibility = ["//examples/loopback:__pkg__"],
     deps = [
         ":flush_devices_lib",
         "//dcfs:escape",

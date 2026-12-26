@@ -25,6 +25,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -102,8 +103,8 @@ char TypeLetter(mode_t mode) {
 
 enum class MountWait { kMounted, kDaemonExited };
 
-// Whether a dcfs mount at `mountpoint` is in the table that `mounts` (an
-// open /proc/self/mounts) reads, or the process `pidfd` is of exits first.
+// Whether a mount of type `type` at `mountpoint` is in the table that `mounts`
+// (an open /proc/self/mounts) reads, or the process `pidfd` is of exits first.
 // The type is matched too: the mount point may be a mount already. The
 // daemon's exit is the event to wait on, not a timer. poll(2) on
 // /proc/self/mounts reports POLLPRI|POLLERR when the mount table changed since
@@ -111,9 +112,10 @@ enum class MountWait { kMounted, kDaemonExited };
 // open records the table's event count, fs/proc_namespace.c:272).
 absl::StatusOr<MountWait> WaitForMount(const FileDescriptor &mounts,
                                        const FileDescriptor &pidfd,
-                                       std::string_view mountpoint) {
+                                       std::string_view mountpoint,
+                                       std::string_view type) {
   // proc_pid_mounts(5): the spec, the mount point, the type.
-  std::string needle = absl::StrCat(" ", mountpoint, " fuse.dcfs ");
+  std::string needle = absl::StrCat(" ", mountpoint, " ", type, " ");
   for (;;) {
     RETURN_IF_ERROR(BackingLseek(mounts, 0, SEEK_SET).status());
     ASSIGN_OR_RETURN(std::string table, ReadAllFromBacking(mounts));
@@ -260,6 +262,12 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   std::string program =
       spec.run_under.empty() ? std::string(kDcfsBinary) : spec.run_under[0];
 
+  return Spawn(std::move(spec), program, argv);
+}
+
+absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
+    MountSpec spec, const std::string &program,
+    std::span<const std::string> argv) {
   std::string log_path = "/tmp/dcfs-XXXXXX";
   ASSIGN_OR_RETURN(FileDescriptor log, syscalls::mkstemp(log_path));
   absl::Cleanup remove_log = [&log_path] {
@@ -300,10 +308,29 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Start(
   ASSIGN_OR_RETURN(FileDescriptor mounts,
                    syscalls::open("/proc/self/mounts", O_RDONLY));
   ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> daemon, Spawn(std::move(spec)));
+  return AwaitServing(std::move(daemon), mounts, "fuse.dcfs");
+}
+
+absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::StartProgram(
+    const std::string &program, const std::vector<std::string> &argv,
+    std::string_view type, std::string mountpoint) {
+  // Opened before the daemon starts, as in Start().
+  ASSIGN_OR_RETURN(FileDescriptor mounts,
+                   syscalls::open("/proc/self/mounts", O_RDONLY));
+  MountSpec spec;
+  spec.mountpoint = std::move(mountpoint);
+  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> daemon,
+                   Spawn(std::move(spec), program, argv));
+  return AwaitServing(std::move(daemon), mounts, type);
+}
+
+absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::AwaitServing(
+    std::unique_ptr<DcfsMount> absl_nonnull daemon,
+    const FileDescriptor &mounts, std::string_view type) {
   ASSIGN_OR_RETURN(pid_t pid, daemon->Running());
   ASSIGN_OR_RETURN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
   ASSIGN_OR_RETURN(MountWait waited,
-                   WaitForMount(mounts, pidfd, daemon->spec_.mountpoint));
+                   WaitForMount(mounts, pidfd, daemon->spec_.mountpoint, type));
   if (waited == MountWait::kMounted) {
     // The mount is in the table before the daemon serves it, from
     // fs/fuse/inode.c:fuse_fill_super, which sends FUSE_INIT without waiting

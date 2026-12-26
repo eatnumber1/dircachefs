@@ -1177,7 +1177,8 @@ def testonly_template_and_function_names(root):
     is neither."""
     tests = [set(), set()]
     production = [set(), set()]
-    for top in ("dcfs", "bench", "tools", "test", "third_party"):
+    for top in ("dcfs", "bench", "examples", "tools", "test",
+                "third_party"):
         for dirpath, _, files in walk(os.path.join(root, top)):
             for name in files:
                 if not name.endswith((".h", ".cc")):
@@ -1376,7 +1377,7 @@ def absl_macro_sites(text):
 def absl_macro_files(root):
     """Every .h and .cc under dcfs/, bench/, tools/ and test/qemu/guest/
     (fixtures included)."""
-    for top in ("dcfs", "bench", "tools",
+    for top in ("dcfs", "bench", "examples", "tools",
                 os.path.join("test", "qemu", "guest")):
         for dirpath, _, names in walk(os.path.join(root, top)):
             for name in sorted(names):
@@ -3982,7 +3983,7 @@ def first_person_in_docs(root, tracked=None):
         root)
 
 
-SCAN_DIRS = ("dcfs", "tools", "bench", "test/qemu")
+SCAN_DIRS = ("dcfs", "tools", "bench", "examples", "test/qemu")
 SCAN_GROUP = "all_cxx_sources"
 
 

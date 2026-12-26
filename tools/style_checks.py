@@ -77,7 +77,7 @@ import re
 
 import approved_macros
 
-OURS = re.compile(r"^(dcfs|tools|bench|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
+OURS = re.compile(r"^(dcfs|tools|bench|examples|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
 FILE_SCOPE = "<file scope>"
 FUNCTION_RULE = "function"
 # The check whose allowlist rows hold the measured value, not a count

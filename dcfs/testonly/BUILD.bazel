@@ -20,6 +20,7 @@ cc_library(
     hdrs = ["assert_ok_and_assign.h"],
     visibility = [
         "//dcfs:__pkg__",
+        "//examples/loopback:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",
@@ -270,6 +271,7 @@ cc_library(
         "//tools/base:__pkg__",
         "//bench:__pkg__",
         "//dcfs:__pkg__",
+        "//examples/loopback:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",

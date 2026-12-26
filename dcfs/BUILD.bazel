@@ -464,6 +464,7 @@ cc_library(
     visibility = [
       "//bench:__pkg__",
       "//dcfs/testonly:__pkg__",
+      "//examples/loopback:__pkg__",
       "//test/qemu:__pkg__",
       "//third_party/debian:__pkg__",
       "//third_party/linux:__pkg__",
@@ -595,6 +596,7 @@ cc_library(
     visibility = [
       "//bench:__pkg__",
       "//dcfs/testonly:__pkg__",
+      "//examples/loopback:__pkg__",
       "//test/qemu:__pkg__",
       "//third_party/debian:__pkg__",
       "//third_party/linux:__pkg__",
@@ -702,6 +704,7 @@ cc_library(
     visibility = [
       "//bench:__pkg__",
       "//dcfs/testonly:__pkg__",
+      "//examples/loopback:__pkg__",
         "//test/qemu:__pkg__",
       "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
@@ -1149,6 +1152,7 @@ cc_library(
     srcs = ["fuse_request.cc"],
     visibility = [
         "//dcfs/testonly:__pkg__",
+        "//examples/loopback:__pkg__",
         "//tools/parser_proof:__pkg__",
     ],
     deps = [
@@ -1210,6 +1214,7 @@ cc_library(
     srcs = ["fuse_wire.cc"],
     visibility = [
       "//dcfs/testonly:__pkg__",
+      "//examples/loopback:__pkg__",
       "//test/qemu:__pkg__",
       "//tools/fuse_extract:__pkg__",
       "//tools/parser_proof:__pkg__",
@@ -1325,6 +1330,7 @@ cc_library(
     srcs = ["fuse_init_policy.cc"],
     visibility = [
       "//dcfs/testonly:__pkg__",
+      "//examples/loopback:__pkg__",
       "//tools/fuse_extract:__pkg__",
       "//tools/parser_proof:__pkg__",
     ],
@@ -1818,7 +1824,10 @@ cc_test(
 # The data of the FUSE mount, which dcfs makes with mount(2) (fuse_mount.h).
 cc_library(
     name = "fuse_mount",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//examples/loopback:__pkg__",
+    ],
     hdrs = ["fuse_mount.h"],
     srcs = ["fuse_mount.cc"],
     deps = [
@@ -3944,7 +3953,11 @@ cc_library(
     name = "termination_signals",
     srcs = ["termination_signals.cc"],
     hdrs = ["termination_signals.h"],
-    visibility = ["//dcfs/testonly:__pkg__", "//test/qemu:__pkg__"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//examples/loopback:__pkg__",
+      "//test/qemu:__pkg__",
+    ],
     deps = [
       ":status",
       ":syscalls",
@@ -3957,7 +3970,10 @@ cc_library(
 
 cc_library(
     name = "session_loop",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//examples/loopback:__pkg__",
+    ],
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
     deps = [

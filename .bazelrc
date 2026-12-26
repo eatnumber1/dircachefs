@@ -304,7 +304,7 @@ build:ubsan --//tools/build_settings:sanitizer=ubsan
 # kernels' action keys) takes them by name: `--config=coverage_build`.
 coverage --config=coverage_build
 build:coverage_build --collect_code_coverage
-build:coverage_build --instrumentation_filter=^//(dcfs|bench|tools)[/:],-^//tools/warnings[/:]
+build:coverage_build --instrumentation_filter=^//(dcfs|bench|examples|tools)[/:],-^//tools/warnings[/:]
 # (The report is the coverage command's alone; it changes no action.)
 coverage --combined_report=lcov
 # Host tests (plain cc_test) measure too: with these two Bazel's native LLVM

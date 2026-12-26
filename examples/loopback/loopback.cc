@@ -1,0 +1,636 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "examples/loopback/loopback.h"
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <linux/limits.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
+#include <sys/statvfs.h>
+#include <sys/types.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/container/node_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "dcfs/fd.h"
+#include "dcfs/fuse_init_policy.h"
+#include "dcfs/fuse_mount.h"
+#include "dcfs/fuse_request.h"
+#include "dcfs/fuse_wire.h"
+#include "dcfs/session_loop.h"
+#include "dcfs/span_of.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/termination_signals.h"
+
+namespace loopback {
+namespace {
+
+namespace syscalls = ::dcfs::syscalls;
+using ::dcfs::DirFd;
+using ::dcfs::EntryReply;
+using ::dcfs::FileDescriptor;
+using ::dcfs::FuseRequest;
+using ::dcfs::Load;
+using ::dcfs::RequestHeader;
+
+// The node id by which the kernel knows the root (FUSE_ROOT_ID).
+constexpr uint64_t kRoot = 1;
+
+// What the kernel knows an object of the source by. The O_PATH descriptor
+// keeps the object's inode number from being given to another one for as long
+// as the kernel may name it.
+struct Node {
+  FileDescriptor fd;
+  std::pair<dev_t, ino_t> identity;
+  uint64_t lookups = 0;  // replies that named it, less what was forgotten
+};
+
+// The objects the kernel can name.
+class Nodes {
+ public:
+  explicit Nodes(FileDescriptor root) {
+    // The kernel names the root without a lookup and never forgets it.
+    nodes_[kRoot] = {.fd = std::move(root), .identity = {}};
+  }
+
+  const FileDescriptor &Object(uint64_t node) const {
+    return nodes_.at(node).fd;
+  }
+
+  // The entry of `name` in `parent`, counted as one lookup.
+  absl::StatusOr<EntryReply> Lookup(uint64_t parent, std::string_view name) {
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     syscalls::openat(Object(parent), name,
+                                      O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    return Enter(std::move(fd));
+  }
+
+  // The entry of the object behind the O_PATH descriptor `fd`, counted as one
+  // lookup.
+  absl::StatusOr<EntryReply> Enter(FileDescriptor fd) {
+    ASSIGN_OR_RETURN(struct stat st, syscalls::fstat(fd));
+    std::pair<dev_t, ino_t> identity = {st.st_dev, st.st_ino};
+    auto [known, is_new] = by_identity_.try_emplace(identity, next_);
+    if (is_new) {
+      nodes_[next_] = {.fd = std::move(fd), .identity = identity};
+      ++next_;
+    }
+    ++nodes_.at(known->second).lookups;
+    // No timeouts: the source can change without the kernel hearing of it.
+    return EntryReply{.nodeid = known->second,
+                      .attr = st,
+                      .entry_timeout = absl::ZeroDuration(),
+                      .attr_timeout = absl::ZeroDuration()};
+  }
+
+  void Forget(uint64_t node, uint64_t count) {
+    auto known = nodes_.find(node);
+    if (node == kRoot || known == nodes_.end()) return;
+    known->second.lookups -= std::min(count, known->second.lookups);
+    if (known->second.lookups > 0) return;
+    by_identity_.erase(known->second.identity);
+    nodes_.erase(known);
+  }
+
+ private:
+  absl::node_hash_map<uint64_t, Node> nodes_;
+  absl::flat_hash_map<std::pair<dev_t, ino_t>, uint64_t> by_identity_;
+  // Never given twice, so an entry needs no generation.
+  uint64_t next_ = kRoot + 1;
+};
+
+// The files and directories the kernel has open.
+class OpenFiles {
+ public:
+  uint64_t Keep(FileDescriptor fd) {
+    files_[next_] = std::move(fd);
+    return next_++;
+  }
+  const FileDescriptor &Get(uint64_t handle) const { return files_.at(handle); }
+  void Close(uint64_t handle) { files_.erase(handle); }
+
+ private:
+  absl::node_hash_map<uint64_t, FileDescriptor> files_;
+  uint64_t next_ = 1;
+};
+
+// Runs `create` with the caller's umask, user and group, so that what it makes
+// belongs to the caller (or to the group of a setgid directory). The kernel
+// has checked the caller's permission already (default_permissions), so the
+// capabilities that a change of the user takes away are taken back.
+template <typename Create>
+auto AsCaller(const RequestHeader &caller, mode_t umask, Create create)
+    -> decltype(create()) {
+  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+  // Left to the source's file system, which applies it only where there is no
+  // default ACL.
+  syscalls::umask(umask);
+  RETURN_IF_ERROR(syscalls::setfsgid(caller.gid));
+  absl::Cleanup restore_group = [] {
+    dcfs::LogIfFailed(syscalls::setfsgid(0), "root's group for file access");
+  };
+  RETURN_IF_ERROR(syscalls::setfsuid(caller.uid));
+  absl::Cleanup restore_user = [] {
+    dcfs::LogIfFailed(syscalls::setfsuid(0), "root's user for file access");
+  };
+  RETURN_IF_ERROR(syscalls::capset(sets));
+  return create();
+}
+
+// The flags to open the source's file with, of those the caller gave. O_DIRECT
+// goes: this daemon's buffers are not aligned. O_APPEND goes: each request says
+// where it writes, and pwrite(2) on a descriptor with O_APPEND would append.
+// So an append goes where the kernel believes the end is, and can overwrite
+// what another writer has just appended to the source itself.
+int SourceFlags(int flags) {
+  return (flags & ~(O_DIRECT | O_APPEND)) | O_CLOEXEC;
+}
+
+// Opens the object behind an O_PATH descriptor.
+absl::StatusOr<FileDescriptor> Reopen(const FileDescriptor &object,
+                                      uint32_t flags) {
+  return syscalls::open(
+      dcfs::ProcFdPath(object),
+      SourceFlags(static_cast<int>(flags) & ~(O_NOFOLLOW | O_CREAT | O_EXCL)));
+}
+
+timespec TimeToSet(bool set, bool set_now, uint64_t seconds,
+                   uint32_t nanoseconds) {
+  if (set_now) return {.tv_sec = 0, .tv_nsec = UTIME_NOW};
+  if (!set) return {.tv_sec = 0, .tv_nsec = UTIME_OMIT};
+  return {.tv_sec = static_cast<time_t>(seconds), .tv_nsec = nanoseconds};
+}
+
+// The changes in the order in which one does not undo another: a change of
+// owner clears setuid bits, and a change of size sets the times.
+absl::Status ApplyAttributes(const FileDescriptor &object,
+                             const dcfs::SetattrRequest &r) {
+  // An O_PATH descriptor takes no f*() call; its /proc link leads to the
+  // object itself, a symbolic link included.
+  std::string path = dcfs::ProcFdPath(object);
+  const dcfs::AttrChanges &changes = r.changes;
+  if (changes.uid || changes.gid) {
+    constexpr uid_t kKeepUser = static_cast<uid_t>(-1);
+    constexpr gid_t kKeepGroup = static_cast<gid_t>(-1);
+    RETURN_IF_ERROR(
+        syscalls::fchownat(object, "", changes.uid ? r.uid : kKeepUser,
+                           changes.gid ? r.gid : kKeepGroup, AT_EMPTY_PATH));
+  }
+  if (changes.mode) RETURN_IF_ERROR(syscalls::chmod(path, r.mode));
+  if (changes.size) {
+    RETURN_IF_ERROR(syscalls::truncate(path, static_cast<int64_t>(r.size)));
+  }
+  if (changes.atime || changes.mtime || changes.atime_now ||
+      changes.mtime_now) {
+    std::array<timespec, 2> times = {
+        TimeToSet(changes.atime, changes.atime_now, r.atime, r.atimensec),
+        TimeToSet(changes.mtime, changes.mtime_now, r.mtime, r.mtimensec)};
+    RETURN_IF_ERROR(syscalls::utimensat(DirFd::kCwd, path, times.data(), 0));
+  }
+  return absl::OkStatus();
+}
+
+// The entries of `directory` from `offset` (0 or an earlier entry's d_off) on,
+// as many as fit in `size` bytes of a reply.
+absl::StatusOr<std::vector<char>> Entries(const FileDescriptor &directory,
+                                          size_t size, uint64_t offset) {
+  RETURN_IF_ERROR(
+      syscalls::lseek(directory, static_cast<int64_t>(offset), SEEK_SET)
+          .status());
+  std::vector<char> records(size);
+  ASSIGN_OR_RETURN(int64_t read,
+                   syscalls::getdents64(directory, records.data(), size));
+  using Record = syscalls::linux_dirent64;
+  std::vector<char> reply(size);
+  dcfs::DirentWriter writer{std::span(reply)};
+  std::span<const char> left =
+      std::span(records).first(static_cast<size_t>(read));
+  while (!left.empty()) {
+    mode_t type = static_cast<mode_t>(
+        DTTOIF(Load<unsigned char>(left.subspan(offsetof(Record, d_type)))));
+    std::string_view name = left.subspan(offsetof(Record, d_name)).data();
+    // A FUSE entry is larger than a getdents64 record, so the last ones may
+    // not fit: the kernel asks for them from the last offset it got.
+    if (!writer.Add(
+            name, Load<uint64_t>(left.subspan(offsetof(Record, d_ino))), type,
+            static_cast<uint64_t>(
+                Load<int64_t>(left.subspan(offsetof(Record, d_off)))))) {
+      break;
+    }
+    left =
+        left.subspan(Load<uint16_t>(left.subspan(offsetof(Record, d_reclen))));
+  }
+  reply.resize(writer.size());
+  return reply;
+}
+
+// Serves each request the session loop hands it. An operation returns why it
+// failed, which Serve replies, or sends its own reply.
+class Loopback final : public dcfs::RequestHandler {
+ public:
+  explicit Loopback(FileDescriptor root) : nodes_(std::move(root)) {}
+
+  void Serve(const dcfs::DecodedRequest &request,
+             dcfs::ReplySink &sink) override {
+    FuseRequest fr(sink, request);
+    fr.ReplyFailureAndLogIfNotOk(std::visit(
+        [&](const auto &body) { return Do(fr, request.header, body); },
+        request.body));
+  }
+
+  bool AfterRequest() override { return false; }
+
+  absl::StatusOr<dcfs::InitChoice> Init(const dcfs::InitOffer &offer) override {
+    using enum dcfs::InitFlag;
+    dcfs::InitGrants grants(offer);
+    // Not READDIRPLUS, which would look up every name of a directory, for
+    // attributes that are not kept.
+    for (dcfs::InitFlag flag : {kAsyncRead, kBigWrites, kAutoInvalData,
+                                kAsyncDio, kInitExt, kPosixAcl, kDontMask}) {
+      grants.Grant(flag);
+    }
+    // Without MAX_PAGES a request has 32 pages at most
+    // (FUSE_DEFAULT_MAX_PAGES_PER_REQ).
+    constexpr uint16_t kDefaultPages = 32;
+    bool max_pages = grants.Grant(kMaxPages);
+    uint16_t pages = max_pages ? dcfs::kMaxWritePages : kDefaultPages;
+    return dcfs::InitChoice{
+        .grants = grants,
+        .limits = {
+            .max_readahead = offer.max_readahead,
+            .max_write = pages * static_cast<uint32_t>(syscalls::page_size()),
+            .max_pages = max_pages ? pages : uint16_t{0},
+            .time_gran = 1}};
+  }
+
+  void Destroy() override {}
+
+ private:
+  // An operation this file system has no function for. The kernel answers the
+  // caller EOPNOTSUPP, or does without the operation (fuse(4), ENOSYS).
+  template <typename Other>
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const Other & /*r*/) {
+    return fr.ReplyUnsupported();
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::LookupRequest &r) {
+    return ReplyEntry(fr, header.nodeid, r.name);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::ForgetRequest &r) {
+    nodes_.Forget(header.nodeid, r.nlookup);
+    fr.ReplyNone();
+    return absl::OkStatus();
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::BatchForgetRequest &r) {
+    for (const dcfs::ForgetOne &one : r.forgets) {
+      nodes_.Forget(one.nodeid, one.nlookup);
+    }
+    fr.ReplyNone();
+    return absl::OkStatus();
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::GetattrRequest & /*r*/) {
+    return ReplyAttr(fr, header.nodeid);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::SetattrRequest &r) {
+    RETURN_IF_ERROR(ApplyAttributes(nodes_.Object(header.nodeid), r));
+    return ReplyAttr(fr, header.nodeid);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::MkdirRequest &r) {
+    RETURN_IF_ERROR(AsCaller(header, r.umask, [&] {
+      return syscalls::mkdirat(nodes_.Object(header.nodeid), r.name, r.mode);
+    }));
+    return ReplyEntry(fr, header.nodeid, r.name);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::MknodRequest &r) {
+    RETURN_IF_ERROR(AsCaller(header, r.umask, [&] {
+      return syscalls::mknodat(nodes_.Object(header.nodeid), r.name, r.mode,
+                               r.rdev);
+    }));
+    return ReplyEntry(fr, header.nodeid, r.name);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::SymlinkRequest &r) {
+    RETURN_IF_ERROR(AsCaller(header, /*umask=*/0, [&] {
+      return syscalls::symlinkat(r.target, nodes_.Object(header.nodeid),
+                                 r.name);
+    }));
+    return ReplyEntry(fr, header.nodeid, r.name);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::ReadlinkRequest & /*r*/) {
+    std::string target(PATH_MAX, '\0');
+    ASSIGN_OR_RETURN(size_t size,
+                     syscalls::readlinkat(nodes_.Object(header.nodeid), "",
+                                          target.data(), target.size()));
+    return fr.ReplyReadlink(std::string_view(target).substr(0, size));
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::LinkRequest &r) {
+    RETURN_IF_ERROR(syscalls::linkat(nodes_.Object(r.oldnodeid), "",
+                                     nodes_.Object(header.nodeid), r.newname,
+                                     AT_EMPTY_PATH));
+    return ReplyEntry(fr, header.nodeid, r.newname);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::UnlinkRequest &r) {
+    RETURN_IF_ERROR(
+        syscalls::unlinkat(nodes_.Object(header.nodeid), r.name, 0));
+    return fr.ReplyErrno(0);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::RmdirRequest &r) {
+    RETURN_IF_ERROR(
+        syscalls::unlinkat(nodes_.Object(header.nodeid), r.name, AT_REMOVEDIR));
+    return fr.ReplyErrno(0);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::RenameRequest &r) {
+    RETURN_IF_ERROR(syscalls::renameat2(nodes_.Object(header.nodeid), r.oldname,
+                                        nodes_.Object(r.newdir), r.newname,
+                                        r.flags));
+    return fr.ReplyErrno(0);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::CreateRequest &r) {
+    return Create(fr, header, r.name, static_cast<int>(r.flags) | O_CREAT,
+                  r.mode, r.umask);
+  }
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::TmpfileRequest &r) {
+    return Create(fr, header, ".", static_cast<int>(r.flags) | O_TMPFILE,
+                  r.mode, r.umask);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::OpenRequest &r) {
+    return Open(fr, header.nodeid, r.flags);
+  }
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::OpendirRequest &r) {
+    return Open(fr, header.nodeid, r.flags);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::ReleaseRequest &r) {
+    files_.Close(r.fh);
+    return fr.ReplyErrno(0);
+  }
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::ReleasedirRequest &r) {
+    files_.Close(r.fh);
+    return fr.ReplyErrno(0);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::ReadRequest &r) {
+    std::string data(r.size, '\0');
+    size_t got = 0;
+    // A short reply is the end of the file to the kernel, so only that ends
+    // it.
+    while (got < data.size()) {
+      std::span<char> rest = std::span(data).subspan(got);
+      ASSIGN_OR_RETURN(
+          size_t n, syscalls::pread(files_.Get(r.fh), rest.data(), rest.size(),
+                                    static_cast<int64_t>(r.offset + got)));
+      if (n == 0) break;
+      got += n;
+    }
+    return fr.ReplyBuf(std::string_view(data).substr(0, got));
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::WriteRequest &r) {
+    ASSIGN_OR_RETURN(
+        size_t n,
+        syscalls::pwrite(files_.Get(r.fh), r.data.data(), r.data.size(),
+                         static_cast<int64_t>(r.offset)));
+    return fr.ReplyWrite(n);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::FallocateRequest &r) {
+    RETURN_IF_ERROR(syscalls::fallocate(
+        files_.Get(r.fh), static_cast<int>(r.mode),
+        static_cast<int64_t>(r.offset), static_cast<int64_t>(r.length)));
+    return fr.ReplyErrno(0);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::LseekRequest &r) {
+    ASSIGN_OR_RETURN(int64_t offset,
+                     syscalls::lseek(files_.Get(r.fh), r.offset,
+                                     static_cast<int>(r.whence)));
+    return fr.ReplyLseek(offset);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::FsyncRequest &r) {
+    return Sync(fr, r.fh, r.datasync);
+  }
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::FsyncdirRequest &r) {
+    return Sync(fr, r.fh, r.datasync);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader & /*header*/,
+                  const dcfs::ReaddirRequest &r) {
+    ASSIGN_OR_RETURN(std::vector<char> entries,
+                     Entries(files_.Get(r.fh), r.size, r.offset));
+    return fr.ReplyBuf(std::string_view(entries.data(), entries.size()));
+  }
+
+  // An O_PATH descriptor takes no f*xattr(2) either: by its /proc link, as in
+  // ApplyAttributes.
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::SetxattrRequest &r) {
+    RETURN_IF_ERROR(syscalls::setxattr(
+        dcfs::ProcFdPath(nodes_.Object(header.nodeid)), r.name,
+        dcfs::BlobOf(std::string_view(r.value.data(), r.value.size())),
+        static_cast<int>(r.flags)));
+    return fr.ReplyErrno(0);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::GetxattrRequest &r) {
+    std::string value(r.size, '\0');
+    ASSIGN_OR_RETURN(
+        size_t size,
+        syscalls::getxattr(dcfs::ProcFdPath(nodes_.Object(header.nodeid)),
+                           r.name, value.data(), value.size()));
+    return ReplyXattr(fr, value, size);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::ListxattrRequest &r) {
+    std::string names(r.size, '\0');
+    ASSIGN_OR_RETURN(
+        size_t size,
+        syscalls::listxattr(dcfs::ProcFdPath(nodes_.Object(header.nodeid)),
+                            names.data(), names.size()));
+    return ReplyXattr(fr, names, size);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::RemovexattrRequest &r) {
+    RETURN_IF_ERROR(syscalls::removexattr(
+        dcfs::ProcFdPath(nodes_.Object(header.nodeid)), r.name));
+    return fr.ReplyErrno(0);
+  }
+
+  absl::Status Do(FuseRequest &fr, const RequestHeader &header,
+                  const dcfs::StatfsRequest & /*r*/) {
+    ASSIGN_OR_RETURN(struct statvfs st,
+                     syscalls::fstatvfs(nodes_.Object(header.nodeid)));
+    return fr.ReplyStatfs(st);
+  }
+
+  // Of a file with a name (`flags` with O_CREAT) and of one without
+  // (O_TMPFILE, `name` then the directory itself).
+  absl::Status Create(FuseRequest &fr, const RequestHeader &header,
+                      std::string_view name, int flags, mode_t mode,
+                      mode_t umask) {
+    ASSIGN_OR_RETURN(FileDescriptor file, AsCaller(header, umask, [&] {
+                       return syscalls::openat(
+                           nodes_.Object(header.nodeid), name,
+                           SourceFlags(flags) | O_NOFOLLOW, mode);
+                     }));
+    ASSIGN_OR_RETURN(
+        FileDescriptor object,
+        syscalls::open(dcfs::ProcFdPath(file), O_PATH | O_CLOEXEC));
+    ASSIGN_OR_RETURN(EntryReply entry, nodes_.Enter(std::move(object)));
+    uint64_t handle = files_.Keep(std::move(file));
+    absl::Status sent = fr.ReplyCreate(entry, {.fh = handle, .backing_id = {}});
+    if (!sent.ok()) {
+      files_.Close(handle);
+      nodes_.Forget(entry.nodeid, 1);
+      return sent;
+    }
+    return absl::OkStatus();
+  }
+
+  // `value`, or its size `size` if the caller asked only for that, with an
+  // empty buffer.
+  static absl::Status ReplyXattr(FuseRequest &fr, std::string_view value,
+                                 size_t size) {
+    if (value.empty()) return fr.ReplyXattrSize(size);
+    return fr.ReplyBuf(value.substr(0, size));
+  }
+
+  // Replies with the entry of `name`, whose lookup is taken back if the
+  // kernel never got it.
+  absl::Status ReplyEntry(FuseRequest &fr, uint64_t parent,
+                          std::string_view name) {
+    ASSIGN_OR_RETURN(EntryReply entry, nodes_.Lookup(parent, name));
+    absl::Status sent = fr.ReplyEntry(entry);
+    if (!sent.ok()) {
+      nodes_.Forget(entry.nodeid, 1);
+      return sent;
+    }
+    return absl::OkStatus();
+  }
+
+  absl::Status ReplyAttr(FuseRequest &fr, uint64_t node) {
+    ASSIGN_OR_RETURN(struct stat st, syscalls::fstat(nodes_.Object(node)));
+    return fr.ReplyAttr(st, absl::ZeroDuration());
+  }
+
+  absl::Status Open(FuseRequest &fr, uint64_t node, uint32_t flags) {
+    ASSIGN_OR_RETURN(FileDescriptor file, Reopen(nodes_.Object(node), flags));
+    uint64_t handle = files_.Keep(std::move(file));
+    absl::Status sent = fr.ReplyOpen({.fh = handle, .backing_id = {}});
+    if (!sent.ok()) {
+      files_.Close(handle);
+      return sent;
+    }
+    return absl::OkStatus();
+  }
+
+  absl::Status Sync(FuseRequest &fr, uint64_t handle, bool data_only) {
+    const FileDescriptor &file = files_.Get(handle);
+    RETURN_IF_ERROR(data_only ? syscalls::fdatasync(file)
+                              : syscalls::fsync(file));
+    return fr.ReplyErrno(0);
+  }
+
+  Nodes nodes_;
+  OpenFiles files_;
+};
+
+// Mounts a FUSE file system of this type at `mountpoint`: the device it is
+// served through.
+absl::StatusOr<FileDescriptor> Mount(std::string_view mountpoint) {
+  ASSIGN_OR_RETURN(FileDescriptor device,
+                   syscalls::open(dcfs::kFuseDevice, O_RDWR | O_CLOEXEC));
+  std::array<std::string, 2> options = {"default_permissions", "allow_other"};
+  std::string data =
+      dcfs::FuseMountData(options, syscalls::FuseDeviceOption(device),
+                          syscalls::getuid(), syscalls::getgid());
+  RETURN_IF_ERROR(syscalls::mount("loopback", mountpoint, "fuse.loopback",
+                                  MS_NOSUID | MS_NODEV, data.c_str()));
+  return device;
+}
+
+}  // namespace
+
+absl::Status Serve(std::string_view source, std::string_view mountpoint) {
+  ASSIGN_OR_RETURN(FileDescriptor root,
+                   syscalls::open(source, O_PATH | O_DIRECTORY | O_CLOEXEC));
+  Loopback fs(std::move(root));
+
+  dcfs::TerminationFlag termination;
+  dcfs::TerminationSignals handlers =
+      dcfs::TerminationSignals::Install(termination);
+  ASSIGN_OR_RETURN(FileDescriptor device, Mount(mountpoint));
+  dcfs::DeviceMessageSource messages(device);
+  dcfs::DeviceReplySink replies(device);
+  uint64_t unique = 0;
+  dcfs::SessionLoop loop(messages, unique, replies, fs, termination);
+  absl::Status served = loop.Run();
+  // After a signal or a failure the mount is still there. Whoever has a file
+  // open in it gets ENOTCONN once the device is closed.
+  if (!loop.DeviceGone()) {
+    served.Update(syscalls::umount2(mountpoint, MNT_DETACH));
+  }
+  loop.Finish();
+  return served;
+}
+
+}  // namespace loopback

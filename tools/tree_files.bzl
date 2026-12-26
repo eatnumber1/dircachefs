@@ -26,6 +26,7 @@ TREE_PACKAGES = [
     "dcfs",
     "dcfs/testonly",
     "docs/plan/followups",
+    "examples/loopback",
     "formal",
     "formal/spec_check",
     "man",

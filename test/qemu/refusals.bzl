@@ -93,7 +93,7 @@ def guest_filesystem_refusal(name, daemons, images):
             "test/qemu/guest_filesystem.bzl, \"guest_filesystem: daemons\"",
         )
     for build in daemons:
-        if build not in images:
+        if images and build not in images:
             return refusal(
                 "guest_filesystem(%s): images has no \"%s\"" % (name, build),
                 "give every build of daemons an image, or drop the daemon",
@@ -108,7 +108,7 @@ def fs_build_refusal(name, build, images):
             "the file system %s has no %s image, only %s" % (
                 name,
                 build,
-                ", ".join(sorted(images)),
+                ", ".join(sorted(images)) or "none",
             ),
             "name a build it has, or give it that image in images",
             "test/qemu/guest_filesystem.bzl, \"guest_filesystem: images\"",
