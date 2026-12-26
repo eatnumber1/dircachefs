@@ -14328,6 +14328,7 @@ cc_library(
     srcs = ["gzip_unpacked_size.cc"],
     hdrs = ["gzip_unpacked_size.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    visibility = ["//tools:__pkg__"],
     deps = [
         "@absl//absl/status",
         "@absl//absl/status:statusor",

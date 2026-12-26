@@ -2619,39 +2619,69 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Step 26.16: where a CI job's time went. Sums Bazel's JSON trace profile
-# (`--profile`) into fetch, @dcfs_llvm, third-party builds, our build, tests
-# and the critical path; the job `reports` of ci.yml runs it on the profiles of
-# a run's jobs, into its summary.
-py_library(
+# Where a CI job's time went: sums Bazel's JSON trace profile (`--profile`)
+# into fetches, @dcfs_llvm, third-party builds, our build, tests and the
+# critical path; the job `reports` of ci.yml runs it on the profiles of a run's
+# jobs, into its summary.
+cc_library(
     name = "ci_profile_lib",
-    srcs = ["ci_profile.py"],
-    imports = ["."],
+    srcs = ["ci_profile.cc"],
+    hdrs = ["ci_profile.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@simdjson",
+    ],
 )
 
-py_binary(
+cc_binary(
     name = "ci_profile",
-    srcs = ["ci_profile.py"],
-    main = "ci_profile.py",
+    testonly = True,
+    srcs = ["ci_profile_main.cc"],
+    deps = [
+        ":ci_profile_lib",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "//test/qemu:gzip_unpacked_size_lib",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
-# The fixture is a trimmed real profile (scrubbed of paths outside the
-# repository); expected.md was added up by hand from its events.
-py_test(
+cc_test(
     name = "ci_profile_test",
     size = "small",
     timeout = "short",
-    srcs = ["ci_profile_test.py"],
-    args = [
-        "fixture=$(location ci_profile_testdata/fast_profile.json)",
-        "expected=$(location ci_profile_testdata/expected.md)",
-    ],
+    srcs = ["ci_profile_test.cc"],
     data = [
         "ci_profile_testdata/expected.md",
         "ci_profile_testdata/fast_profile.json",
+        ":ci_profile",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":ci_profile_lib"],
+    env = {
+        "CI_PROFILE": "$(rootpath :ci_profile)",
+        "EXPECTED": "$(rootpath ci_profile_testdata/expected.md)",
+        "FIXTURE": "$(rootpath ci_profile_testdata/fast_profile.json)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":ci_profile_lib",
+        ":script_test",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 26.14e: the summary of the noisy CI job (.github/ci/noisy.sh): the tests
