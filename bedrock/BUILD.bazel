@@ -240,6 +240,7 @@ cc_library(
     srcs = ["proc_file.cc"],
     deps = [
       ":syscalls",
+      "@absl//absl/functional:function_ref",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",

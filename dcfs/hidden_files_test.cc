@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/hidden_files.h"
 
+#include <fcntl.h>
+
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -9,12 +12,17 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/silly_renames.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/testonly/mount_stats_text.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -39,7 +47,14 @@ absl::StatusOr<HiddenFiles> NewFiles() {
                                          []() -> absl::StatusOr<HiddenNameKey> {
                                            return HiddenNameKey();
                                          }));
-  return HiddenFiles(std::move(notes), "boot", kConnection);
+  std::string path = absl::StrCat(testing::TempDir(), "/mountstats");
+  ASSIGN_OR_RETURN(
+      FileDescriptor file,
+      BackingOpenat(DirFd::kCwd, path, O_RDWR | O_CREAT | O_TRUNC, 0600));
+  std::string text = MountStatsText(0);
+  RETURN_IF_ERROR(BackingPwrite(file, text.data(), text.size(), 0).status());
+  ASSIGN_OR_RETURN(SillyRenames renames, SillyRenames::Make(std::move(file)));
+  return HiddenFiles(std::move(notes), "boot", kConnection, std::move(renames));
 }
 
 NameInDirectory In(int64_t directory, const std::string &name) {
@@ -193,6 +208,39 @@ TEST(HiddenFilesTest, KnowsByWhichNamesAFileWasOpened) {
   EXPECT_TRUE(files.MayBeOpenBy(1, In(1, "d")));
   files.Forgotten(1);
   EXPECT_FALSE(files.MayBeOpenBy(1, In(2, "b")));
+}
+
+// A directory that may have a name of the client's is suspect with its files,
+// and so is what is recorded of them, until it is known to have none.
+TEST(HiddenFilesTest, SuspectsADirectoryAndItsFilesUntilItHasNone) {
+  constexpr int64_t kDirectory = 2;
+  constexpr int64_t kFile = 3;
+  constexpr int64_t kOther = 4;
+  ASSERT_OK_AND_ASSIGN(HiddenFiles files, NewFiles());
+  EXPECT_FALSE(files.IsSuspect(kDirectory));
+  files.Suspect(kDirectory, std::to_array({kFile}));
+  files.Suspect(kDirectory, std::to_array({kOther}));
+  files.Suspect(kOther, {});
+  EXPECT_THAT(files.ClientsNamesIn(kDirectory), IsEmpty());
+  files.FoundClientsName(kDirectory, "b");
+  files.FoundClientsName(kDirectory, "a");
+  files.FoundClientsName(kDirectory, "b");
+  EXPECT_THAT(files.ClientsNamesIn(kDirectory), ElementsAre("a", "b"));
+  EXPECT_THAT(files.ClientsNamesIn(kFile), IsEmpty());
+  EXPECT_THAT(files.Marked(), ElementsAre(kDirectory, kFile, kOther));
+  for (int64_t id : {kDirectory, kFile, kOther}) {
+    EXPECT_TRUE(files.IsSuspect(id));
+    EXPECT_TRUE(files.IsMarked(id));
+  }
+  EXPECT_TRUE(files.MayHaveClientsName(kDirectory));
+  EXPECT_FALSE(files.MayHaveClientsName(kFile));
+  EXPECT_THAT(files.EndSuspicion(kFile), IsEmpty());
+  EXPECT_THAT(files.EndSuspicion(kDirectory), ElementsAre(kFile, kOther));
+  EXPECT_THAT(files.ClientsNamesIn(kDirectory), IsEmpty());
+  EXPECT_THAT(files.Marked(), ElementsAre(kOther));
+  EXPECT_FALSE(files.IsSuspect(kDirectory));
+  EXPECT_FALSE(files.IsMarked(kFile));
+  EXPECT_TRUE(files.IsSuspect(kOther));
 }
 
 }  // namespace

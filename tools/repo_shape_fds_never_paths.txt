@@ -33,7 +33,9 @@ dcfs/main.cc | HoldMountPoint | startup: the mount helper opens MOUNTPOINT (O_PA
 dcfs/absolute_paths.cc | MakePathsAbsolute | startup: the mount helper makes SOURCE, MOUNTPOINT and cache_db absolute (realpath of the current directory) before the daemon starts
 dcfs/clone_namespace.cc | InPrivateMountNamespace | startup: PrepareDaemon's clone of SOURCE, and MountFuse's mount, before it is attached: opens its own mount namespace's /proc file, / and . to return to them (the rule's item 1)
 dcfs/clone_namespace.cc | InNewNamespace | startup: in a mount namespace of its own (the clone of SOURCE's, or MountFuse's), before the mount is attached, opens its /proc file and makes / private (the rule's item 1)
-dcfs/clone_source.cc | CloneInNewNamespace | startup: in a mount namespace of its own, before fuse_session_mount, opens SOURCE again by the path /proc/self/fd shows for it (the rule's item 1)
+dcfs/clone_source.cc | CloneFoundAgain | startup: in a mount namespace of its own, before the mount is attached, opens SOURCE again by the path /proc/self/fd shows for it (the rule's item 1)
+dcfs/clone_namespace.cc | DetachAllButTheRoot | startup: in a private mount namespace, before the mount is attached, unmounts by path what its own mountinfo lists (umount2 takes no descriptor)
+dcfs/clone_namespace.cc | OpenMountStatsOf | startup: in a private mount namespace, before the mount is attached, opens /proc and mounts the clone of SOURCE at a path of that namespace; the daemon reads the held file after it
 dcfs/clone_namespace.cc | ReturnTo | startup: chroot(".") back to the root the caller had, before the mount is attached (the rule's item 1)
 dcfs/mounts_below.cc | BackingStackDepth | startup: PrepareDaemon reads the stack depth of SOURCE's layers (statx of each layer's path in mountinfo) before fuse_session_mount
 bedrock/proc_status.cc | InInitUserNamespace | startup: RequireInitUserNamespace refuses to start outside the init user namespace (a stat of /proc/self/ns/user)
