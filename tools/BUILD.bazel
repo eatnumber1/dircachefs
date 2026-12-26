@@ -3433,35 +3433,41 @@ py_test(
     ],
 )
 
-py_library(
-    name = "clang_tidy_inventory_lib",
-    srcs = ["clang_tidy_inventory.py"],
-    imports = ["."],
-)
-
 # docs/plan/notes/clang-tidy-inventory-2026-10-23.md has a row for every check
 # the pinned clang-tidy lists and for no other, each in the state .clang-tidy
 # gives it (the pinned clang-tidy itself lists them), and the check refuses
 # the known-bad tables of testdata/clang_tidy_inventory.
-py_test(
+cc_test(
     name = "clang_tidy_inventory_test",
     size = "small",
-    srcs = ["clang_tidy_inventory_test.py"],
-    args = [
-        "tidy=$(rootpath @dcfs_llvm//:bin/clang-tidy)",
-        "table=$(rootpath //:docs/plan/notes/clang-tidy-inventory-2026-10-23.md)",
-        "config=$(rootpath //:.clang-tidy)",
-        "fixtures=tools/testdata/clang_tidy_inventory",
-    ],
+    srcs = ["clang_tidy_inventory_test.cc"],
     data = [
         "//:.clang-tidy",
         "//:docs/plan/notes/clang-tidy-inventory-2026-10-23.md",
         "@dcfs_llvm//:bin/clang-tidy",
         "@dcfs_llvm//:runtime_libs",
     ] + glob(["testdata/clang_tidy_inventory/*"]),
-    main = "clang_tidy_inventory_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":clang_tidy_inventory_lib"],
+    env = {
+        "CLANG_TIDY": "$(rootpath @dcfs_llvm//:bin/clang-tidy)",
+        "CONFIG": "$(rootpath //:.clang-tidy)",
+        "INVENTORY": "$(rootpath //:docs/plan/notes/clang-tidy-inventory-2026-10-23.md)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
 )
 
 # The approved macros (docs/style.md 1.2, rule-macros-discouraged): the list
