@@ -61,7 +61,8 @@ What is here:
   (dynamically under a sanitizer, like pjdfstest), all `testonly`.
 - `shim/xfs/xfs.h` and `shim/xfs/xqm.h` (`//third_party/xfstests:xfs_shim`):
   our own stand-ins for xfsprogs' `<xfs/xfs.h>`, which `fsstress.c` and
-  `fsx.c` need for the XFS ioctl structures, `xfsctl()` and `getopt_long`, and
+  `fsx.c` need for the XFS ioctl structures (taken from the pinned xfsprogs'
+  `<xfs/xfs_fs.h>`, not restated here), `xfsctl()` and `getopt_long`, and
   `<xfs/xqm.h>`, which `src/feature.c` takes the quota flags from.
 - `//third_party/xfstests:dev_files`: the static libraries (libacl, libattr,
   gdbm and its ndbm compatibility library) and headers that link

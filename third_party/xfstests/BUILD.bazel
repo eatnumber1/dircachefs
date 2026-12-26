@@ -21,7 +21,10 @@ cc_library(
     includes = ["shim"],
     visibility = ["//visibility:public"],
     # Every xfstests program depends on this target (BUILD.xfstests).
-    deps = select({
+    deps = [
+        "@xfsprogs//:xfs_fs_compat_header",
+        "@xfsprogs//:xfs_fs_header",
+    ] + select({
         "//tools/build_settings:asan_build": [":no_leak_check"],
         "//conditions:default": [],
     }),
