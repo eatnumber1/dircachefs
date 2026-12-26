@@ -3129,7 +3129,8 @@ cc_library(
 cc_test(
     name = "kernel_pins_test",
     size = "small",
-    timeout = "short",
+    # Under msan, on a runner of CI: 33 s, 38 s, and stopped at 60 s.
+    timeout = "moderate",
     srcs = ["kernel_pins_test.cc"],
     data = [
         "kernel_fact_dcfs.txt",

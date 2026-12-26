@@ -3286,8 +3286,11 @@ SUBVOL_PINS_KNOWN_BUGS = {
         size = "medium",
         # Those of 6 to 8 minutes could run out of "long" on a loaded
         # executor, as one of 10 did (2026-12-26).
+        # On a runner of CI "_note_replace" took 803 s, "_replace_apart" 747 s,
+        # and "_path_replace" was stopped at 900 s (run 51998646401).
         timeout = "eternal" if variant in [
             "_note_replace",
+            "_path_replace",
             "_replace_apart",
         ] else "long",
         config = "MC_nfs_removal%s.cfg" % variant,
@@ -3415,9 +3418,13 @@ NFS_REMOVAL_VIOLATIONS = {
     "MC_nfs_removal_reach_suspicion_ended": "NoSuspicionEndedReached",
 }
 
-# Those that take a minute or more to get there.
+# Those that take a minute or more to get there, or near it: on a runner of CI
+# "reaps_by_count" took 55 s, and "times_unlisted" was stopped at 60 s (run
+# 51998646401).
 NFS_REMOVAL_DEEP = [
+    "known_bugs/nfs_removal_reaps_by_count",
     "known_bugs/nfs_removal_suspect_cleared",
+    "known_bugs/nfs_removal_times_unlisted",
     "known_bugs/nfs_removal_waits_unchecked",
 ]
 
