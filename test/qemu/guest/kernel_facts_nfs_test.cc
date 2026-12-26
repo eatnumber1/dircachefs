@@ -4728,6 +4728,40 @@ absl::Status TakeSteps(NamesRun &run, bool all) {
   return absl::OkStatus();
 }
 
+// What a client that holds a delegation of a directory asks the server while
+// nothing changes: nothing. A statx that asks the server, a listing and the
+// lookups of names that are there and of one that is not are all answered from
+// its cache (fs/nfs/inode.c:__nfs_revalidate_inode, fs/nfs/dir.c, Linux
+// v7.3.9). Where a kernel has no delegation of a directory, each statx is a
+// GETATTR, and that is all the fact says there.
+TEST_F(NfsDelegationFactsTest, ADelegatedDirectoryAsksNothingAgain) {
+  ASSERT_OK_AND_ASSIGN(std::string was, DirectoryDelegations());
+  std::string at_server = absl::StrCat(ServerDir(), "/held");
+  ASSERT_THAT(MakeFiles(at_server, {"a", "b"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string dir = absl::StrCat(nfs, "/held");
+  // The listing asks for the permission, which makes the client ask for a
+  // delegation with its next GETATTR, which the statx forces.
+  ASSERT_THAT(InodesListed(dir), IsOk());
+  for (std::string_view name : {"a", "b", "absent"}) FileOf(dir, name);
+  ASSERT_THAT(Fresh(dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(OpCounts asked, Measure(nfs, [&]() -> absl::Status {
+                         for (int i = 0; i < 5; ++i) {
+                           RETURN_IF_ERROR(Fresh(dir).status());
+                           RETURN_IF_ERROR(InodesListed(dir).status());
+                           for (std::string_view name : {"a", "b", "absent"}) {
+                             FileOf(dir, name);
+                           }
+                         }
+                         return absl::OkStatus();
+                       }));
+  if (was.empty()) {
+    Fact("held.repeat", Describe(asked));
+  } else {
+    Pin("held.repeat", Describe(asked), "");
+  }
+}
+
 // The client's names in a directory after a statx that asked the server, where
 // the directory changed there. The statx gives the directory another verifier,
 // and the client asks for each name again (fs/nfs/dir.c:nfs_check_verifier).
