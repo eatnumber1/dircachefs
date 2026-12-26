@@ -1,0 +1,12 @@
+# The generic tests that are not started on the loopback file system, each with
+# the reason ("generic/NNN <reason>").
+generic/069 takes too long: more than 1500 s in an emulated guest
+generic/074 takes too long: 2040 s in an emulated guest
+generic/089 takes too long: 240 s in an emulated guest
+generic/127 takes too long: 360 s in an emulated guest
+generic/476 takes too long: more than 1440 s in an emulated guest
+generic/551 takes too long: 720 s in an emulated guest
+generic/642 takes too long: 420 s in an emulated guest
+generic/707 takes too long: 360 s in an emulated guest
+generic/750 takes too long: more than 2340 s in an emulated guest
+generic/777 needs file handles that outlive a mount, which the loopback has none of; on 6.12 the kernel refuses its handles, so it does not run there

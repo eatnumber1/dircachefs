@@ -14628,7 +14628,10 @@ postsubmit_tests_suite(name = "postsubmit_tests")
 # executors (row F1525): `bazel test //test/qemu:daily_manual_tests`.
 daily_manual_tests_suite(
     name = "daily_manual_tests",
-    suites = [":postsubmit_tests"],
+    suites = [
+        ":postsubmit_tests",
+        "//examples/loopback:daily_manual_tests",
+    ],
     not_daily = {
         "memory_selection_test_unit_fixture_test": "a fixture another test runs; it fails alone",
     } | {

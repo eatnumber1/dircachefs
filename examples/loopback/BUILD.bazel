@@ -3,7 +3,11 @@
 # one from (examples/loopback/loopback.h).
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//test/qemu:ltp_lock_tests.bzl", "LTP_LOCK_TESTS")
-load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load(
+    "//test/qemu:manual_tests.bzl",
+    "daily_manual_tests_suite",
+    "manual_guest_tests_suite",
+)
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
@@ -130,6 +134,46 @@ qemu_cc_test(
     ],
 )
 
+# The generic tests of xfstests, a guest for each shard.
+qemu_cc_test(
+    name = "xfstests_test",
+    size = "enormous",
+    srcs = ["xfstests_test.cc"],
+    data = [
+        "xfstests.excluded",
+        "xfstests.expected_failures",
+        "xfstests.not_run",
+    ],
+    dcfs = True,
+    disks = [("vdb", "ext4", "2G")],
+    fs = LOOPBACK,
+    mem = 1024,
+    modules = [
+        "loop",
+        "overlay",
+    ],
+    rootfs = "//test/qemu:xfstests_rootfs",
+    shard_count = 8,
+    # 17 minutes, and every landing already runs xfstests on dcfs: daily.
+    tags = ["manual"],
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "//test/qemu:guest",
+        "//test/qemu:rootfs_image",
+        "//test/qemu:xfstests",
+        "//test/qemu:xfstests_lists_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What //tools:approved_macros_test scans.
 filegroup(
     name = "all_cxx_sources",
@@ -142,6 +186,13 @@ test_suite(
     name = "every_test",
     tags = ["manual"],
     visibility = ["//tools:__pkg__"],
+)
+
+# //test/qemu:daily_manual_tests holds it.
+daily_manual_tests_suite(
+    name = "daily_manual_tests",
+    not_daily = {},
+    visibility = ["//test/qemu:__pkg__"],
 )
 
 # The manual ones. Last of the tests: it takes the targets declared above it.

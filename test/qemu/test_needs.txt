@@ -185,6 +185,12 @@
 //dcfs:dir_cache_fs_trace_c_test | cross_memory_attach | runs dir_cache_fs_test's AShutdown* tests and TraceScenarioBackingStop, in which dcfs reads the caller's flag with process_vm_readv(2)
 //dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
 //dcfs:syscalls_test | cachestat | SyscallsTest.Cachestat calls cachestat(2), which answers ENOSYS without it
+//examples/loopback:xfstests_test | module_loop | the modules bundle has loop
+//examples/loopback:xfstests_test | module_overlay | the modules bundle has overlay
+//examples/loopback:xfstests_test_6_12 | module_loop | the modules bundle has loop
+//examples/loopback:xfstests_test_6_12 | module_overlay | the modules bundle has overlay
+//examples/loopback:xfstests_test_latest | module_loop | the modules bundle has loop
+//examples/loopback:xfstests_test_latest | module_overlay | the modules bundle has overlay
 //test/qemu:atime_test_btrfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
 //test/qemu:atime_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:atime_test_ext4 | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict

@@ -132,7 +132,7 @@ def postsubmit_tests_suite(name):
         tests = sorted(tests),
     )
 
-def daily_manual_tests_suite(name, not_daily, suites = []):
+def daily_manual_tests_suite(name, not_daily, suites = [], visibility = None):
     """A manual test_suite of the manual tests that are to run once a day.
 
     A manual test runs in no gate; the ones a landing must be followed by
@@ -154,6 +154,7 @@ def daily_manual_tests_suite(name, not_daily, suites = []):
             (not_daily_reason_refusal).
         suites: labels of other test_suites that the daily suite holds, such
             as the package's postsubmit_tests_suite.
+        visibility: its visibility, for the suite of another package.
     """
     tests = []
     left = dict(not_daily)
@@ -175,4 +176,5 @@ def daily_manual_tests_suite(name, not_daily, suites = []):
         name = name,
         tags = ["manual"],
         tests = sorted(tests) + suites,
+        visibility = visibility,
     )

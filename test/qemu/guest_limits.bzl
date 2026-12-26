@@ -134,6 +134,7 @@ GUEST_LIMITS = {
     "//examples/loopback:loopback_test": ("short", 6, 5.95, 9.9, "2026-12-26", "plain"),
     "//examples/loopback:ltp_test": ("moderate", 5, 43.2, 93.9, "2026-12-26", "asan"),
     "//examples/loopback:pjdfstest_test": ("long", 10, 53, 128.6, "2026-12-26", "asan"),
+    "//examples/loopback:xfstests_test": ("eternal", 16, 568, 1143, "2026-12-26", "plain"),
     "//test/qemu:atime_test_btrfs": ("moderate", 163, 8.9, 35.1, "2026-12-19", "plain"),
     "//test/qemu:atime_test_ext4": ("moderate", 163, 8.9, 48.1, "2026-12-19", "plain"),
     "//test/qemu:atime_test_xfs": ("moderate", 164, 10.45, 36.4, "2026-12-19", "plain"),
