@@ -38,12 +38,16 @@ constexpr unsigned kWriteAndWait = SYNC_FILE_RANGE_WAIT_BEFORE |
                                    SYNC_FILE_RANGE_WRITE |
                                    SYNC_FILE_RANGE_WAIT_AFTER;
 
+// No commit of the filesystem's own: one that met the failing disk would stop
+// the journal, and with it every later sync.
+constexpr std::string_view kNoCommit = "commit=3600";
+
 class DataErrorFactsTest : public FailingDiskTest {};
 
 TEST_F(DataErrorFactsTest,
        AFailedWriteThatSyncFileRangeReportedIsNotReportedAgain) {
   ASSERT_OK_AND_ASSIGN(std::string fs, VariantFilesystem());
-  ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
+  ASSERT_THAT(Mount(fs, kNoCommit), IsOk());
   std::vector<std::string> steps;
   {
     ASSERT_OK_AND_ASSIGN(
@@ -79,6 +83,48 @@ TEST_F(DataErrorFactsTest,
   EXPECT_THAT(steps,
               ElementsAre("sync_file_range: EIO", "fsync after it: ok",
                           "sync_file_range again: ok", "fsync again: ok"));
+}
+
+// BackingUnheardError, a wait for a page past every one written: the error of a
+// write-back that another descriptor's fsync ended, once, and as a look that
+// leaves nothing for the descriptor's own fsync (fs/sync.c:sync_file_range,
+// mm/filemap.c:file_fdatawait_range).
+TEST_F(DataErrorFactsTest, ADescriptorHearsOnceOfAnErrorByWaitingForNoPage) {
+  ASSERT_OK_AND_ASSIGN(std::string fs, VariantFilesystem());
+  ASSERT_THAT(Mount(fs, kNoCommit), IsOk());
+  std::vector<std::string> steps;
+  {
+    std::string path = absl::StrCat(mount_point_, "/data");
+    ASSERT_THAT(WriteFile(path, ""), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor root,
+        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+    ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
+    ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                         BackingOpenat(DirFd::Cwd(), path, O_WRONLY));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
+                         BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+    auto step = [&](std::string_view what, const absl::Status &status) {
+      steps.push_back(absl::StrCat(what, ": ", Result(status)));
+    };
+    step("before", BackingUnheardError(reader));
+    ASSERT_THAT(FailWrites(), IsOk());
+    constexpr size_t kPage = 4096;
+    std::string data(kPage, 'x');
+    ASSERT_THAT(BackingPwrite(writer, data.data(), data.size(), 0),
+                absl_testing::IsOkAndHolds(data.size()));
+    step("the writer's fsync", BackingFdatasync(writer));
+    ASSERT_THAT(Works(), IsOk());
+    step("the writer, which heard", BackingUnheardError(writer));
+    step("the reader", BackingUnheardError(reader));
+    step("the reader again", BackingUnheardError(reader));
+    step("the reader's fsync", BackingFdatasync(reader));
+  }
+  ASSERT_THAT(Unmount(), IsOk());
+  EXPECT_THAT(steps,
+              ElementsAre("before: ok", "the writer's fsync: EIO",
+                          "the writer, which heard: ok", "the reader: EIO",
+                          "the reader again: ok", "the reader's fsync: ok"));
 }
 
 }  // namespace

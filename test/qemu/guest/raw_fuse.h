@@ -33,6 +33,7 @@
 
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_map.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -138,6 +139,12 @@ class RawFuse {
     // timeouts (not those of GETATTR, SETATTR or a negative entry, which dcfs
     // gives others), so what the kernel knows it does not ask again.
     bool dcfs_policy = false;
+    // FUSE_PASSTHROUGH: the server may register backing files
+    // (FUSE_DEV_IOC_BACKING_OPEN) and answer an OPEN with one's id.
+    bool passthrough = false;
+    // FUSE_ASYNC_READ, which dcfs grants: a readahead does not wait for its
+    // reply.
+    bool async_read = false;
   };
   // How a LOOKUP of "." answers in place of the node itself (see
   // AnswerDotWith).
@@ -213,6 +220,15 @@ class RawFuse {
   // Makes the next request COPY_FILE_RANGE_64 answered ENOSYS, as a server
   // that does not know it (the kernel then asks with COPY_FILE_RANGE).
   void RefuseWideCopyOnce() { refuse_wide_copy_ = true; }
+
+  // Calls `act` when the next request of `opcode` is to be answered, once: true
+  // if it has answered it (Send, Fail), false for the server's own answer.
+  void OnNext(uint32_t opcode,
+              absl::AnyInvocable<bool(const RequestHeader &)> act) {
+    on_next_ = {.opcode = opcode, .act = std::move(act)};
+  }
+  // Whether no request has called it yet.
+  bool ActIsDue() const { return on_next_.act != nullptr; }
 
   // Runs `action` (a Status or StatusOr result) on a thread of its own and
   // answers the requests it makes until it returns; its result. With
@@ -406,6 +422,9 @@ class RawFuse {
       return;
     }
     state_ = SessionState::kInitialized;
+    if (on_next_.act && header.opcode == on_next_.opcode) {
+      if (std::exchange(on_next_, {}).act(decoded->header)) return;
+    }
     std::visit(Answerer{.s = *this, .h = decoded->header}, decoded->body);
   }
 
@@ -445,6 +464,11 @@ class RawFuse {
     Send(h.unique, EncodeEntry(EntryOf(id)));
   }
 
+  struct Intercept {
+    uint32_t opcode = 0;
+    absl::AnyInvocable<bool(const RequestHeader &)> act = nullptr;
+  };
+
   struct Answerer {
     RawFuse &s;
     const RequestHeader &h;
@@ -456,13 +480,21 @@ class RawFuse {
       }
       if (s.options_.dcfs_policy) grants.Grant(InitFlag::kReaddirplusAuto);
       if (s.options_.export_support) grants.Grant(InitFlag::kExportSupport);
+      if (s.options_.passthrough) {
+        // The upper half of the flags counts only with INIT_EXT.
+        grants.Grant(InitFlag::kInitExt);
+        grants.Grant(InitFlag::kPassthrough);
+      }
+      if (s.options_.async_read) grants.Grant(InitFlag::kAsyncRead);
       InitRepliesSent &sent = ObservedInitReplies();
       sent.lowest_minor = std::min(sent.lowest_minor, kFuseProtocolMinor);
       sent.granted_flags |= grants.flags();
       s.Send(h.unique,
-             EncodeInit(grants, {.max_readahead = r.offer.max_readahead,
-                                 .max_write = kMaxWrite,
-                                 .time_gran = 1}));
+             EncodeInit(grants,
+                        {.max_readahead = r.offer.max_readahead,
+                         .max_write = kMaxWrite,
+                         .time_gran = 1,
+                         .max_stack_depth = s.options_.passthrough ? 1u : 0u}));
     }
     void operator()(const DestroyRequest &) { s.Send(h.unique, ""); }
     void operator()(const LookupRequest &r) {
@@ -673,6 +705,7 @@ class RawFuse {
   const Options options_;
   bool unmounted_ = false;
   bool refuse_wide_copy_ = false;
+  Intercept on_next_;
   pid_t caller_thread_ = 0;
   SessionState state_ = SessionState::kAwaitingInit;
   absl::btree_map<uint64_t, Node> nodes_;
@@ -682,6 +715,11 @@ class RawFuse {
   // Every message read; a deque, so that a decoded request's names stay put.
   std::deque<std::string> log_;
 };
+
+// The opcode of a message that Next read.
+inline uint32_t OpcodeOf(const std::string &message) {
+  return Load<fuse_in_header>(std::span<const char>(message)).opcode;
+}
 
 // The first request of type `T` that `matches`, with its header; a test
 // failure, and an empty request, if there is none.

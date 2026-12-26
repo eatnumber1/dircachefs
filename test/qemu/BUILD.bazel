@@ -5042,6 +5042,48 @@ kernel_facts_test(
         "@absl//absl/base:no_destructor",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the kernel keeps of a FUSE server's replies and what makes it drop it,
+# and the directory's lock while a change of its names is unanswered (F3106,
+# guest/kernel_facts_fuse_cache_test.cc, with the server of guest/raw_fuse.h):
+# on 6.12, 6.18 and the latest kernel, without dcfs.
+kernel_facts_test(
+    name = "kernel_facts_fuse_cache_test",
+    size = "small",
+    srcs = [
+        "guest/kernel_facts_fuse_cache_test.cc",
+        "guest/raw_fuse.h",
+    ],
+    deps = [
+        ":fuse_read_buffer",
+        ":guest",
+        ":observed",
+        "//dcfs:backing_syscalls",
+        "//dcfs:fuse_wire",
+        "//dcfs:linux_uapi_fuse",
+        "//dcfs:span_of",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -5239,6 +5281,7 @@ kernel_facts_test(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -10852,6 +10895,32 @@ cc_library(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# Which file with no name can get one (F3106,
+# guest/kernel_facts_relink_test.cc): what dcfs takes a relinked file for. One
+# guest with a disk of each file system.
+kernel_facts_test(
+    name = "kernel_facts_relink_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_relink_test.cc"],
+    disks = [
+        ("vdb", "ext4", "32M"),
+        ("sda", "ext4", "32M"),
+        ("sdb", "xfs", "320M"),
+        ("sdc", "btrfs", "320M"),
+    ],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # guest/kernel_facts_xfs_bulkstat_test.cc (docs/plan/handles-design.md, T2):
 # what xfs's bulkstat of one inode answers for a live, an unlinked but open and
 # a freed inode, to a caller without the capability and on an idmapped mount.
@@ -10917,6 +10986,7 @@ kernel_facts_test(
         "@absl//absl/base:no_destructor",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",

@@ -1,0 +1,880 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the kernel keeps of a FUSE server's replies, what makes it drop it, and
+// which changes of a directory it sends while one of them is unanswered: what
+// dcfs's infinite timeouts and its handlers of name changes rest on. The server
+// is test/qemu/guest/raw_fuse.h, mounted with dcfs's timeouts; no dcfs. Read at
+// Linux v6.12, v6.18 and v7.3, and run on each.
+#include <fcntl.h>
+#include <linux/fuse.h>
+#include <linux/stat.h>
+#include <sched.h>
+#include <sys/mman.h>
+#include <sys/poll.h>
+#include <sys/stat.h>
+
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <future>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
+#include "absl/functional/any_invocable.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/fuse_wire.h"
+#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "dcfs/testonly/syscalls_extra.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/raw_fuse.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+using ::testing::SizeIs;
+
+constexpr mode_t kPrivateMode = 0600;
+constexpr mode_t kPrivateDirMode = 0700;
+// The size of the server's file, and one it did not have.
+constexpr off_t kOldSize = kFileSize;
+constexpr off_t kNewSize = 12345;
+constexpr size_t kReadSize = 100;
+
+// FUSE_NOTIFY_INVAL_INODE of `node` with a negative offset, as dcfs sends it
+// (SessionLoop::DropAttributes): the kernel's answer to the write.
+absl::Status DropAttributes(const RawFuse &fuse, uint64_t node) {
+  WireBytes<kFuseInvalInodeSize> message =
+      EncodeInvalInode(node, /*offset=*/-1, /*length=*/0);
+  return BackingWrite(fuse.device(), message.data(), message.size()).status();
+}
+
+// The opcodes read since `from` that ask or change something of a name, an
+// object's attributes or its data; not those of a close and not a FORGET.
+std::vector<std::string> Asked(const RawFuse &fuse, size_t from) {
+  std::vector<std::string> asked;
+  for (const DecodedRequest &request : fuse.Decoded(from)) {
+    switch (request.header.opcode) {
+      case FUSE_LOOKUP:
+        asked.emplace_back("LOOKUP");
+        break;
+      case FUSE_GETATTR:
+        asked.emplace_back("GETATTR");
+        break;
+      case FUSE_OPEN:
+        asked.emplace_back("OPEN");
+        break;
+      case FUSE_READ:
+        asked.emplace_back("READ");
+        break;
+      case FUSE_CREATE:
+        asked.emplace_back("CREATE");
+        break;
+      case FUSE_WRITE:
+        asked.emplace_back("WRITE");
+        break;
+      case FUSE_FSYNC:
+        asked.emplace_back("FSYNC");
+        break;
+      case FUSE_FALLOCATE:
+        asked.emplace_back("FALLOCATE");
+        break;
+      case FUSE_COPY_FILE_RANGE:
+      case FUSE_COPY_FILE_RANGE_64:
+        asked.emplace_back("COPY");
+        break;
+      default:
+        break;
+    }
+  }
+  return asked;
+}
+
+// The ids of the requests of `opcode` read since `from`.
+std::vector<uint64_t> UniquesOf(const RawFuse &fuse, size_t from,
+                                uint32_t opcode) {
+  std::vector<uint64_t> uniques;
+  for (const DecodedRequest &request : fuse.Decoded(from)) {
+    if (request.header.opcode == opcode) {
+      uniques.push_back(request.header.unique);
+    }
+  }
+  return uniques;
+}
+
+// The size alone: a read makes the access time stale, which a stat of every
+// field then asks for (fs/fuse/dir.c:fuse_invalidate_atime).
+absl::StatusOr<off_t> SizeOf(const std::string &path) {
+  ASSIGN_OR_RETURN(struct statx st,
+                   BackingStatx(DirFd::Cwd(), path, 0, STATX_SIZE));
+  return static_cast<off_t>(st.stx_size);
+}
+
+// Closes `file` while the server answers: a close waits for the reply to its
+// FLUSH.
+void Close(RawFuse &fuse, FileDescriptor &file) {
+  EXPECT_THAT(fuse.Serve([&] { return file.Close(); }), IsOk());
+}
+
+absl::Status CreateFile(const std::string &path) {
+  return BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_WRONLY, kPrivateMode)
+      .status();
+}
+
+absl::Status MakeDir(const std::string &path) {
+  return BackingMkdirat(DirFd::Cwd(), path, kPrivateDirMode);
+}
+
+absl::Status MakeLink(const std::string &from, const std::string &to) {
+  return BackingLinkat(DirFd::Cwd(), from, DirFd::Cwd(), to, 0);
+}
+
+absl::Status MakeSymlink(const std::string &path) {
+  return BackingSymlinkat("t", DirFd::Cwd(), path);
+}
+
+absl::Status MakeNode(const std::string &path) {
+  return BackingMknodat(DirFd::Cwd(), path, S_IFREG | kPrivateMode, 0);
+}
+
+absl::Status Rename(const std::string &from, const std::string &to) {
+  return BackingRenameat2(DirFd::Cwd(), from, DirFd::Cwd(), to, 0);
+}
+
+// ---------------------------------------------------------------------------
+// FUSE_NOTIFY_INVAL_INODE with a negative offset
+// ---------------------------------------------------------------------------
+
+// It drops the attributes, whose timeout has not ended, and not the name or the
+// data (fs/fuse/inode.c:fuse_reverse_inval_inode: fuse_invalidate_attr, and
+// pages only for an offset of 0 or more).
+TEST(FuseInvalInodeFactsTest, ANegativeOffsetDropsTheAttributesAlone) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RawFuse> fuse,
+      RawFuse::Mount("inval_attributes", {.dcfs_policy = true}));
+  std::string path = fuse->In("f");
+  auto size = [&] { return SizeOf(path); };
+  ASSERT_THAT(fuse->Serve(size), IsOkAndHolds(kOldSize));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, fuse->Serve([&] {
+    return BackingOpenat(DirFd::Cwd(), path, O_RDONLY);
+  }));
+  absl::Cleanup close = [&] { Close(*fuse, file); };
+  auto read = [&] {
+    std::string bytes(kReadSize, '\0');
+    return BackingPread(file, bytes.data(), bytes.size(), 0);
+  };
+  ASSERT_THAT(fuse->Serve(read), IsOkAndHolds(kReadSize));
+
+  size_t kept = fuse->LogSize();
+  EXPECT_THAT(fuse->Serve(size), IsOkAndHolds(kOldSize));
+  EXPECT_THAT(fuse->Serve(read), IsOkAndHolds(kReadSize));
+  EXPECT_THAT(Asked(*fuse, kept), IsEmpty());
+
+  ASSERT_THAT(DropAttributes(*fuse, kFile), IsOk());
+  size_t dropped = fuse->LogSize();
+  EXPECT_THAT(fuse->Serve(read), IsOkAndHolds(kReadSize));
+  EXPECT_THAT(Asked(*fuse, dropped), IsEmpty());
+  EXPECT_THAT(fuse->Serve(size), IsOkAndHolds(kOldSize));
+  EXPECT_THAT(Asked(*fuse, dropped), ElementsAre("GETATTR"));
+}
+
+// A GETATTR the server had read before the notification is not kept, whatever
+// timeout its reply gives: the notification moves the inode's attr_version past
+// the one the request began with (fuse_reverse_inval_inode, and
+// fuse_change_attributes, which returns early). Without the notification the
+// same reply is kept.
+TEST(FuseInvalInodeFactsTest, AnOlderReplyIsNotKept) {
+  for (bool notify : {false, true}) {
+    SCOPED_TRACE(notify ? "with the notification" : "without it");
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                         RawFuse::Mount(absl::StrCat("older_reply_", notify),
+                                        {.dcfs_policy = true}));
+    std::string path = fuse->In("f");
+    auto size = [&] { return SizeOf(path); };
+    ASSERT_THAT(fuse->Serve(size), IsOkAndHolds(kOldSize));
+    ASSERT_THAT(DropAttributes(*fuse, kFile), IsOk());
+
+    auto answer = [&](const RequestHeader &header, off_t reply) {
+      fuse->Send(header.unique, EncodeAttr(StatOf(kFile, S_IFREG | kFileMode,
+                                                  static_cast<uint64_t>(reply)),
+                                           absl::InfiniteDuration()));
+    };
+    fuse->OnNext(FUSE_GETATTR, [&](const RequestHeader &header) {
+      if (notify) {
+        EXPECT_THAT(DropAttributes(*fuse, kFile), IsOk());
+      }
+      answer(header, kOldSize);
+      return true;
+    });
+    ASSERT_THAT(fuse->Serve(size).status(), IsOk());
+
+    if (notify) {
+      fuse->OnNext(FUSE_GETATTR, [&](const RequestHeader &header) {
+        answer(header, kNewSize);
+        return true;
+      });
+    }
+    size_t after = fuse->LogSize();
+    off_t expected = notify ? kNewSize : kOldSize;
+    EXPECT_THAT(fuse->Serve(size), IsOkAndHolds(expected));
+    // The reply no notification overtook is kept.
+    EXPECT_THAT(fuse->Serve(size), IsOkAndHolds(expected));
+    EXPECT_EQ(Asked(*fuse, after).size(), notify ? 1u : 0u);
+  }
+}
+
+// It may be written while a request on the inode, or on a name in the
+// directory, is unanswered: it takes no lock the caller of that request holds
+// (fs/fuse/dev.c:fuse_notify_inval_inode: fc->killsb shared, and
+// fuse_reverse_inval_inode: fi->lock; no i_rwsem). If it took one, the write
+// would never return and the test would end at its limit.
+TEST(FuseInvalInodeFactsTest, ItIsTakenWhileARequestOnTheInodeIsServed) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("inval_inside", {.dcfs_policy = true}));
+  std::string path = fuse->In("f");
+  ASSERT_THAT(fuse->Serve([&] { return SizeOf(path); }), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, fuse->Serve([&] {
+    return BackingOpenat(DirFd::Cwd(), path, O_RDWR);
+  }));
+  absl::Cleanup close = [&] { Close(*fuse, file); };
+  struct Case {
+    std::string_view name;
+    uint32_t opcode;
+    absl::AnyInvocable<absl::Status()> change;
+  };
+  Case cases[] = {
+      {.name = "read",
+       .opcode = FUSE_READ,
+       .change =
+           [&] {
+             char byte = 0;
+             return BackingPread(file, &byte, 1, 0).status();
+           }},
+      {.name = "write",
+       .opcode = FUSE_WRITE,
+       .change = [&] { return BackingPwrite(file, "x", 1, 0).status(); }},
+      {.name = "chmod",
+       .opcode = FUSE_SETATTR,
+       .change = [&] { return BackingFchmod(file, kPrivateMode); }},
+      {.name = "truncate",
+       .opcode = FUSE_SETATTR,
+       .change = [&] { return BackingFtruncate(file, kNewSize); }},
+      {.name = "open",
+       .opcode = FUSE_OPEN,
+       .change =
+           [&] {
+             return BackingOpenat(DirFd::Cwd(), path, O_WRONLY).status();
+           }},
+      {.name = "mkdir",
+       .opcode = FUSE_MKDIR,
+       .change = [&] { return MakeDir(fuse->In("n")); }},
+      {.name = "create",
+       .opcode = FUSE_CREATE,
+       .change = [&] { return CreateFile(fuse->In("c")); }},
+      {.name = "link",
+       .opcode = FUSE_LINK,
+       .change = [&] { return MakeLink(path, fuse->In("f2")); }},
+      {.name = "rename",
+       .opcode = FUSE_RENAME,
+       .change = [&] { return Rename(path, fuse->In("f3")); }},
+      {.name = "unlink",
+       .opcode = FUSE_UNLINK,
+       .change =
+           [&] { return BackingUnlinkat(DirFd::Cwd(), fuse->In("f3"), 0); }},
+  };
+  for (Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    fuse->OnNext(c.opcode, [&](const RequestHeader &) {
+      EXPECT_THAT(DropAttributes(*fuse, kFile), IsOk());
+      EXPECT_THAT(DropAttributes(*fuse, kRoot), IsOk());
+      return false;
+    });
+    EXPECT_THAT(fuse->Serve([&] { return c.change(); }), IsOk());
+    EXPECT_FALSE(fuse->ActIsDue()) << "the request was not sent";
+  }
+}
+
+// It may be written too while a readahead of the inode is unanswered, though
+// the file is closed and its last name gone. The end of the inode would wait
+// for the pages the READ holds (fs/inode.c:evict, fuse_evict_inode's
+// truncate_inode_pages_final), and the notification for that end (ilookup5), so
+// a server of one thread would wait for itself. The READ keeps the inode: it
+// holds the open file, whose close holds the inode until the RELEASE that
+// follows the READ is answered (fs/fuse/file.c:fuse_send_readpages and
+// fuse_prepare_release's igrab), when the server answers OPEN: of one that says
+// ENOSYS to it, v6.12 and v6.18 keep no inode. If it did not, the unlink would
+// never return and the test would end at its limit.
+TEST(FuseInvalInodeFactsTest, AnUnansweredReadaheadKeepsTheInode) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("inval_reading", {.dcfs_policy = true,
+                                                        .async_read = true}));
+  std::string path = fuse->In("f");
+  // Left unanswered.
+  fuse->OnNext(FUSE_READ, [](const RequestHeader &) { return true; });
+  size_t from = fuse->LogSize();
+  ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor file,
+                     BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+    ASSIGN_OR_RETURN(
+        void *absl_nonnull pages,
+        syscalls::mmap(nullptr, kFileSize, PROT_READ, MAP_SHARED, file, 0));
+    // Asks for the pages and does not wait for them.
+    absl::Status asked = Madvise(pages, kFileSize, MADV_WILLNEED);
+    RETURN_IF_ERROR(syscalls::munmap(pages, kFileSize));
+    return asked;
+  }),
+              IsOk());
+  ASSERT_THAT(
+      fuse->Serve([&] { return BackingUnlinkat(DirFd::Cwd(), path, 0); }),
+      IsOk());
+  std::vector<uint64_t> reads = UniquesOf(*fuse, from, FUSE_READ);
+  ASSERT_THAT(reads, SizeIs(1));
+  EXPECT_THAT(DropAttributes(*fuse, kFile), IsOk());
+
+  // The READ's reply sends the RELEASE, and the RELEASE's ends the inode.
+  fuse->Send(reads.front(), std::string(kFileSize, 'r'));
+  absl::Status absent =
+      fuse->Serve([&] { return SizeOf(fuse->In("none")).status(); });
+  EXPECT_EQ(StatusToErrno(absent), ENOENT) << absent;
+  absl::Status ended = DropAttributes(*fuse, kFile);
+  EXPECT_EQ(StatusToErrno(ended), ENOENT) << ended;
+}
+
+// Of an inode the kernel does not hold, the write fails with ENOENT
+// (fuse_reverse_inval_inode's fuse_ilookup), and changes nothing.
+TEST(FuseInvalInodeFactsTest, AnInodeNotHeldIsEnoent) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("inval_unknown", {.dcfs_policy = true}));
+  auto size = [&] { return SizeOf(fuse->In("f")).status(); };
+  ASSERT_THAT(fuse->Serve(size), IsOk());
+  size_t known = fuse->LogSize();
+  absl::Status unknown = DropAttributes(*fuse, kOtherFile);
+  EXPECT_EQ(StatusToErrno(unknown), ENOENT) << unknown;
+  EXPECT_THAT(fuse->Serve(size), IsOk());
+  EXPECT_THAT(Asked(*fuse, known), IsEmpty());
+  EXPECT_THAT(DropAttributes(*fuse, kFile), IsOk());
+}
+
+// ---------------------------------------------------------------------------
+// A name the kernel has as absent
+// ---------------------------------------------------------------------------
+
+// The kernel keeps a name as absent for the timeout the server gave. A change
+// that would make it and is answered EEXIST drops that, so the next use of the
+// name asks (fs/fuse/dir.c:create_new_entry and fuse_create_open,
+// fuse_invalidate_entry). Another error, here ENOSPC, keeps it, which is why
+// dcfs answers EEXIST when it made the object and cannot reply with it.
+TEST(FuseAbsentNameFactsTest, EexistMakesTheKernelAskAgainAndEnospcDoesNot) {
+  struct Case {
+    std::string_view name;
+    uint32_t opcode;
+    absl::AnyInvocable<absl::Status(const RawFuse &, const std::string &)> make;
+  };
+  Case cases[] = {
+      {.name = "mkdir",
+       .opcode = FUSE_MKDIR,
+       .make = [](const RawFuse &,
+                  const std::string &p) { return MakeDir(p); }},
+      {.name = "mknod",
+       .opcode = FUSE_MKNOD,
+       .make = [](const RawFuse &,
+                  const std::string &p) { return MakeNode(p); }},
+      {.name = "symlink",
+       .opcode = FUSE_SYMLINK,
+       .make = [](const RawFuse &,
+                  const std::string &p) { return MakeSymlink(p); }},
+      {.name = "create",
+       .opcode = FUSE_CREATE,
+       .make = [](const RawFuse &,
+                  const std::string &p) { return CreateFile(p); }},
+      {.name = "link",
+       .opcode = FUSE_LINK,
+       .make = [](const RawFuse &fuse,
+                  const std::string &p) { return MakeLink(fuse.In("f"), p); }},
+  };
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("absent_name", {.dcfs_policy = true}));
+  for (Case &c : cases) {
+    for (int error : {EEXIST, ENOSPC}) {
+      std::string name = absl::StrCat(c.name, "_", error);
+      SCOPED_TRACE(name);
+      std::string path = fuse->In(name);
+      auto look = [&] { return SizeOf(path).status(); };
+      ASSERT_EQ(StatusToErrno(fuse->Serve(look)), ENOENT);
+      size_t known = fuse->LogSize();
+      ASSERT_EQ(StatusToErrno(fuse->Serve(look)), ENOENT);
+      ASSERT_THAT(Asked(*fuse, known), IsEmpty());
+
+      fuse->OnNext(c.opcode, [&](const RequestHeader &header) {
+        fuse->Fail(header.unique, error == EEXIST ? ReplyError::Of<EEXIST>()
+                                                  : ReplyError::Of<ENOSPC>());
+        return true;
+      });
+      absl::Status made = fuse->Serve([&] { return c.make(*fuse, path); });
+      EXPECT_EQ(StatusToErrno(made), error) << made;
+      // The object is there all the same.
+      fuse->ReuseNode(kOtherFile, /*generation=*/1, name);
+
+      size_t after = fuse->LogSize();
+      absl::Status seen = fuse->Serve(look);
+      if (error == EEXIST) {
+        EXPECT_THAT(seen, IsOk());
+        EXPECT_THAT(Asked(*fuse, after), ElementsAre("LOOKUP"));
+      } else {
+        EXPECT_EQ(StatusToErrno(seen), ENOENT) << seen;
+        EXPECT_THAT(Asked(*fuse, after), IsEmpty());
+      }
+    }
+  }
+}
+
+// An open(2) with O_CREAT sends CREATE only for a name the kernel found absent,
+// by a LOOKUP or as it knew already (fs/namei.c:lookup_open,
+// fs/fuse/dir.c:fuse_atomic_open): of one that is there it sends OPEN.
+TEST(FuseAbsentNameFactsTest, CreateIsSentOnlyOfANameFoundAbsent) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("create_absent", {.dcfs_policy = true}));
+  auto asked_by = [&](std::string_view name) {
+    size_t from = fuse->LogSize();
+    EXPECT_THAT(fuse->Serve([&] { return CreateFile(fuse->In(name)); }),
+                IsOk());
+    return Asked(*fuse, from);
+  };
+  EXPECT_THAT(asked_by("f"), ElementsAre("LOOKUP", "OPEN"));
+  EXPECT_THAT(asked_by("f"), ElementsAre("OPEN"));
+  EXPECT_THAT(asked_by("new"), ElementsAre("LOOKUP", "CREATE"));
+  EXPECT_THAT(asked_by("new"), ElementsAre("OPEN"));
+  absl::Status absent =
+      fuse->Serve([&] { return SizeOf(fuse->In("known")).status(); });
+  ASSERT_EQ(StatusToErrno(absent), ENOENT) << absent;
+  EXPECT_THAT(asked_by("known"), ElementsAre("CREATE"));
+}
+
+// ---------------------------------------------------------------------------
+// The directory's lock while a change of its names is unanswered
+// ---------------------------------------------------------------------------
+
+// The state letter of this process's thread `tid` (the first field after the
+// name in parentheses: Documentation/filesystems/proc.rst, "stat").
+absl::StatusOr<char> StateOf(pid_t tid) {
+  ASSIGN_OR_RETURN(std::string stat, ReadFileToString(absl::StrCat(
+                                         "/proc/self/task/", tid, "/stat")));
+  size_t name_end = stat.rfind(") ");
+  if (name_end == std::string::npos || name_end + 2 >= stat.size()) {
+    return InternalErrorBuilder() << "no state in " << stat;
+  }
+  return stat[name_end + 2];
+}
+
+// Starts changes and sees where each stops, without a wait for any time: the
+// guest has one CPU, the server's thread (the one that makes this object) is
+// real-time and each change's thread more so, so that the server runs again
+// only once the change sleeps or has ended.
+class Changes {
+ public:
+  static constexpr int kServerPriority = 1;
+  static constexpr int kChangePriority = 2;
+
+  explicit Changes(RawFuse &fuse) : fuse_(fuse) {
+    EXPECT_THAT(ReadFileToString("/sys/devices/system/cpu/online"),
+                IsOkAndHolds("0\n"));
+    EXPECT_THAT(syscalls::sched_setscheduler(0, SCHED_FIFO, kServerPriority),
+                IsOk());
+  }
+  Changes(const Changes &) = delete;
+  Changes &operator=(const Changes &) = delete;
+  Changes(Changes &&) = delete;
+  Changes &operator=(Changes &&) = delete;
+  // Answers what is still asked until every change has returned.
+  ~Changes() {
+    EXPECT_THAT(syscalls::sched_setscheduler(0, SCHED_OTHER, 0), IsOk());
+    EXPECT_THAT(fuse_.Serve([this] {
+      for (std::future<absl::Status> &change : running_) {
+        EXPECT_THAT(change.get(), IsOk());
+      }
+      return absl::OkStatus();
+    }),
+                IsOk());
+  }
+
+  // Runs `change` until it sleeps: its thread's state, 'D' for one that waits
+  // for a lock and 'S' for one that waits for the server's reply
+  // (fs/fuse/dev.c:request_wait_answer sleeps interruptibly).
+  absl::StatusOr<char> Start(absl::AnyInvocable<absl::Status()> change) {
+    std::promise<pid_t> raised;
+    std::future<pid_t> thread = raised.get_future();
+    running_.push_back(std::async(
+        std::launch::async,
+        [run = std::move(change),
+         started = std::move(raised)]() mutable -> absl::Status {
+          absl::Status priority =
+              syscalls::sched_setscheduler(0, SCHED_FIFO, kChangePriority);
+          started.set_value(syscalls::gettid());
+          RETURN_IF_ERROR(priority);
+          return run();
+        }));
+    return StateOf(thread.get());
+  }
+
+  // Whether the server has a message to read now.
+  absl::StatusOr<bool> Sent() const {
+    ASSIGN_OR_RETURN(int ready, syscalls::poll(fuse_.device(), POLLIN, 0));
+    return ready != 0;
+  }
+
+ private:
+  RawFuse &fuse_;
+  std::vector<std::future<absl::Status>> running_;
+};
+
+struct NameChange {
+  std::string_view name;
+  absl::AnyInvocable<absl::Status()> make;
+};
+constexpr size_t kNameChanges = 8;
+
+// The changes of the names in directory `in` ("" for the root), each of names
+// of its own; "g" of the root is what they link.
+std::array<NameChange, kNameChanges> ChangesOf(const RawFuse &fuse,
+                                               const std::string &in) {
+  auto at = [&fuse, in](std::string_view name) {
+    return fuse.In(absl::StrCat(in, name));
+  };
+  return {{
+      {.name = "unlink",
+       .make = [=] { return BackingUnlinkat(DirFd::Cwd(), at("x000"), 0); }},
+      {.name = "rmdir",
+       .make =
+           [=] {
+             return BackingUnlinkat(DirFd::Cwd(), at("empty"), AT_REMOVEDIR);
+           }},
+      {.name = "rename",
+       .make = [=] { return Rename(at("x001"), at("renamed")); }},
+      {.name = "create", .make = [=] { return CreateFile(at("created")); }},
+      {.name = "mkdir", .make = [=] { return MakeDir(at("made")); }},
+      {.name = "mknod", .make = [=] { return MakeNode(at("node")); }},
+      {.name = "symlink", .make = [=] { return MakeSymlink(at("symlink")); }},
+      {.name = "link",
+       .make = [=, g = fuse.In("g")] { return MakeLink(g, at("linked")); }},
+  }};
+}
+
+// From before an UNLINK or a RENAME is sent until its reply, no other change of
+// the names of its directory, or of either of a RENAME's, is sent: each waits
+// for that directory's lock (fs/namei.c: do_unlinkat and do_renameat2 at v6.12,
+// filename_unlinkat and filename_renameat2 at v7.3). One of another directory
+// is sent, which shows that the test sees one.
+TEST(FuseDirectoryLockFactsTest, NoOtherChangeIsSentBeforeTheReply) {
+  struct Case {
+    std::string_view name;
+    uint32_t opcode;
+    // The directories it changes, "" for the root, and one it does not.
+    std::vector<std::string> changed;
+    std::string other;
+    absl::AnyInvocable<absl::Status(const RawFuse &)> first;
+  };
+  Case cases[] = {
+      {.name = "unlink",
+       .opcode = FUSE_UNLINK,
+       .changed = {""},
+       .other = "d/",
+       .first =
+           [](const RawFuse &fuse) {
+             return BackingUnlinkat(DirFd::Cwd(), fuse.In("f"), 0);
+           }},
+      {.name = "rename",
+       .opcode = FUSE_RENAME,
+       .changed = {"", "d/"},
+       .other = "e/",
+       .first =
+           [](const RawFuse &fuse) {
+             return Rename(fuse.In("f"), fuse.In("d/moved"));
+           }},
+  };
+  for (Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<RawFuse> fuse,
+        RawFuse::Mount(absl::StrCat("locked_", c.name), {.dcfs_policy = true}));
+    // What the changes walk through and remove is known, so that none of them
+    // asks before it takes the lock.
+    constexpr int kRootFiles = 3;
+    fuse->AddFiles(kRoot, kRootFiles, "x");
+    fuse->AddFiles(kDir, 2, "x");
+    ASSERT_THAT(fuse->Serve([&]() -> absl::Status {
+      for (std::string_view name : {"e", "empty", "d/empty"}) {
+        RETURN_IF_ERROR(MakeDir(fuse->In(name)));
+      }
+      for (std::string_view name : {"f", "g", "d", "e", "empty", "x000", "x001",
+                                    "x002", "d/empty", "d/x000", "d/x001"}) {
+        RETURN_IF_ERROR(SizeOf(fuse->In(name)).status());
+      }
+      return absl::OkStatus();
+    }),
+                IsOk());
+
+    Changes changes(*fuse);
+    ASSERT_THAT(changes.Start([&] { return c.first(*fuse); }),
+                IsOkAndHolds('S'));
+    std::optional<std::string> first = fuse->Next();
+    // Whatever it asks before the change itself, it asks with the lock held or
+    // before it: only the change is left unanswered.
+    while (first.has_value() && OpcodeOf(*first) != c.opcode) {
+      fuse->Take(*std::move(first));
+      first = fuse->Next();
+    }
+    if (!first.has_value()) FAIL() << "the connection ended";
+
+    for (const std::string &dir : c.changed) {
+      for (NameChange &change : ChangesOf(*fuse, dir)) {
+        SCOPED_TRACE(absl::StrCat(change.name, " in /", dir));
+        EXPECT_THAT(changes.Start(std::move(change.make)), IsOkAndHolds('D'));
+        EXPECT_THAT(changes.Sent(), IsOkAndHolds(false));
+      }
+    }
+    if (c.opcode == FUSE_UNLINK) {
+      // A RENAME between two directories would wait for another's end by the
+      // lock of all such renames too, so here alone it shows the directory's.
+      SCOPED_TRACE("a rename to another directory");
+      EXPECT_THAT(changes.Start([&] {
+        return Rename(fuse->In("x002"), fuse->In("e/moved"));
+      }),
+                  IsOkAndHolds('D'));
+      EXPECT_THAT(changes.Sent(), IsOkAndHolds(false));
+    }
+    EXPECT_THAT(changes.Start([&] { return MakeDir(fuse->In(c.other + "n")); }),
+                IsOkAndHolds('S'));
+    EXPECT_THAT(changes.Sent(), IsOkAndHolds(true));
+    fuse->Take(*std::move(first));
+  }
+}
+
+// Of two programs that create one name, the second waits for the first one's
+// reply and then opens what it made: no second CREATE is sent.
+TEST(FuseDirectoryLockFactsTest, ASecondCreatorOpensWhatTheFirstMade) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("two_creators", {.dcfs_policy = true}));
+  std::string path = fuse->In("new");
+  absl::Status absent = fuse->Serve([&] { return SizeOf(path).status(); });
+  ASSERT_EQ(StatusToErrno(absent), ENOENT) << absent;
+  size_t from = fuse->LogSize();
+  {
+    Changes changes(*fuse);
+    ASSERT_THAT(changes.Start([&] { return CreateFile(path); }),
+                IsOkAndHolds('S'));
+    std::optional<std::string> create = fuse->Next();
+    if (!create.has_value()) FAIL() << "the connection ended";
+    EXPECT_EQ(OpcodeOf(*create), uint32_t{FUSE_CREATE});
+    EXPECT_THAT(changes.Start([&] { return CreateFile(path); }),
+                IsOkAndHolds('D'));
+    EXPECT_THAT(changes.Sent(), IsOkAndHolds(false));
+    fuse->Take(*std::move(create));
+  }
+  EXPECT_THAT(Asked(*fuse, from), ElementsAre("CREATE", "OPEN"));
+}
+
+// ---------------------------------------------------------------------------
+// The backing file of a passthrough open
+// ---------------------------------------------------------------------------
+
+class FusePassthroughFactsTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    std::string name =
+        testing::UnitTest::GetInstance()->current_test_info()->name();
+    backing_path_ = absl::StrCat(TestTmp(), "/backing_", name);
+    ASSERT_THAT(WriteFile(backing_path_, std::string(kReadSize, 'b')), IsOk());
+    ASSERT_OK_AND_ASSIGN(fuse_, RawFuse::Mount(name, {.dcfs_policy = true,
+                                                      .passthrough = true}));
+    ASSERT_THAT(fuse_->Serve([&] { return SizeOf(fuse_->In("f")); }), IsOk());
+  }
+
+  // Registers the backing file, each time anew: the id.
+  absl::StatusOr<int> Register() {
+    ASSIGN_OR_RETURN(FileDescriptor backing,
+                     BackingOpenat(DirFd::Cwd(), backing_path_, O_RDWR));
+    return BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(fuse_->device(), backing);
+  }
+  absl::Status EndRegistration(int id) {
+    auto number = static_cast<uint32_t>(id);
+    return BackingIoctl<FUSE_DEV_IOC_BACKING_CLOSE>(fuse_->device(), &number)
+        .status();
+  }
+
+  // An open(2) of the served file that the server answers with `id`, or with
+  // none, as a server that serves the reads itself.
+  absl::StatusOr<FileDescriptor> Open(std::optional<int32_t> id) {
+    fuse_->OnNext(FUSE_OPEN, [this, id](const RequestHeader &header) {
+      fuse_->Send(header.unique,
+                  EncodeOpen({.fh = kFileHandle + kFile, .backing_id = id}));
+      return true;
+    });
+    return fuse_->Serve(
+        [this] { return BackingOpenat(DirFd::Cwd(), fuse_->In("f"), O_RDWR); });
+  }
+  int OpenErrno(std::optional<int32_t> id) {
+    absl::StatusOr<FileDescriptor> file = Open(id);
+    if (!file.ok()) return StatusToErrno(file.status());
+    Close(*fuse_, *file);
+    return 0;
+  }
+
+  // The first byte read through `file`, 'b' from the backing file and 'r' from
+  // the server.
+  absl::StatusOr<char> FirstByte(const FileDescriptor &file) {
+    return fuse_->Serve([&]() -> absl::StatusOr<char> {
+      char byte = 0;
+      RETURN_IF_ERROR(BackingPread(file, &byte, 1, 0).status());
+      return byte;
+    });
+  }
+
+  std::string backing_path_;
+  // Null until SetUp has mounted it.
+  absl_nullable std::unique_ptr<RawFuse> fuse_;
+};
+
+// While a passthrough open of an inode lasts, every other open of it must be
+// answered with the same id (fs/fuse/iomode.c:fuse_inode_uncached_io_start and
+// fuse_file_io_open): with that of a second registration, of the same file
+// even, or with none, the program's open(2) fails with EIO.
+TEST_F(FusePassthroughFactsTest, AnInodeHasOneRegistrationWhileItIsOpen) {
+  ASSERT_OK_AND_ASSIGN(int id, Register());
+  ASSERT_OK_AND_ASSIGN(int other, Register());
+  ASSERT_NE(id, other);
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file, Open(id));
+    absl::Cleanup close = [&] { Close(*fuse_, file); };
+    EXPECT_THAT(FirstByte(file), IsOkAndHolds('b'));
+    EXPECT_EQ(OpenErrno(id), 0);
+    EXPECT_EQ(OpenErrno(other), EIO);
+    EXPECT_EQ(OpenErrno(std::nullopt), EIO);
+    // The refused opens took nothing from the one that lasts.
+    EXPECT_THAT(FirstByte(file), IsOkAndHolds('b'));
+  }
+  // The last close frees the inode of its registration.
+  EXPECT_EQ(OpenErrno(other), 0);
+  EXPECT_EQ(OpenErrno(std::nullopt), 0);
+}
+
+// FUSE_DEV_IOC_BACKING_CLOSE ends the registration and not the opens made with
+// it, each of which has a backing file of its own
+// (fs/fuse/passthrough.c:fuse_passthrough_open): they read and write as before,
+// with no request. An open answered with the ended id fails with EIO.
+TEST_F(FusePassthroughFactsTest, AnOpenGoesOnAfterItsRegistrationEnds) {
+  ASSERT_OK_AND_ASSIGN(int id, Register());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, Open(id));
+  absl::Cleanup close = [&] { Close(*fuse_, file); };
+  ASSERT_THAT(EndRegistration(id), IsOk());
+  size_t from = fuse_->LogSize();
+  EXPECT_THAT(FirstByte(file), IsOkAndHolds('b'));
+  EXPECT_THAT(fuse_->Serve([&] { return BackingPwrite(file, "w", 1, 0); }),
+              IsOkAndHolds(1u));
+  EXPECT_THAT(FirstByte(file), IsOkAndHolds('w'));
+  EXPECT_THAT(Asked(*fuse_, from), IsEmpty());
+  EXPECT_EQ(OpenErrno(id), EIO);
+}
+
+// On a connection that was not granted FUSE_PASSTHROUGH a registration is
+// EPERM, root's too (fuse_backing_open: fs/fuse/passthrough.c at v6.12,
+// fs/fuse/backing.c at v6.18 and v7.3).
+TEST_F(FusePassthroughFactsTest, ARegistrationWithoutTheGrantIsEperm) {
+  ASSERT_THAT(Register().status(), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RawFuse> without,
+      RawFuse::Mount("without_passthrough", {.dcfs_policy = true}));
+  ASSERT_THAT(without->Serve([&] { return SizeOf(without->In("f")); }), IsOk());
+  std::swap(fuse_, without);
+  absl::Status refused = Register().status();
+  EXPECT_EQ(StatusToErrno(refused), EPERM) << refused;
+}
+
+// ---------------------------------------------------------------------------
+// A file open with O_SYNC or O_DSYNC
+// ---------------------------------------------------------------------------
+
+// The kernel sends an FSYNC after a write (fs/fuse/file.c:
+// fuse_cache_write_iter's generic_write_sync), and none after a copy or an
+// allocation (__fuse_copy_file_range and fuse_file_fallocate), so the server
+// has to make those durable itself.
+TEST(FuseSyncOpenFactsTest, NoFsyncFollowsACopyOrAnAllocation) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("sync_open", {.dcfs_policy = true}));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, fuse->Serve([&] {
+    return BackingOpenat(DirFd::Cwd(), fuse->In("g"), O_RDONLY);
+  }));
+  absl::Cleanup close_source = [&] { Close(*fuse, source); };
+  for (int flags : {O_DSYNC, O_SYNC}) {
+    SCOPED_TRACE(flags == O_SYNC ? "O_SYNC" : "O_DSYNC");
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file, fuse->Serve([&] {
+      return BackingOpenat(DirFd::Cwd(), fuse->In("f"), O_RDWR | flags);
+    }));
+    absl::Cleanup close = [&] { Close(*fuse, file); };
+    auto asked_by = [&](absl::FunctionRef<absl::Status()> change) {
+      size_t from = fuse->LogSize();
+      EXPECT_THAT(fuse->Serve(change), IsOk());
+      return Asked(*fuse, from);
+    };
+    EXPECT_THAT(
+        asked_by([&] { return BackingPwrite(file, "x", 1, 0).status(); }),
+        ElementsAre("WRITE", "FSYNC"));
+    EXPECT_THAT(asked_by([&] {
+                  return BackingCopyFileRange(source, 0, file, 0, kReadSize, 0)
+                      .status();
+                }),
+                ElementsAre("COPY"));
+    EXPECT_THAT(
+        asked_by([&] { return BackingFallocate(file, 0, 0, kReadSize); }),
+        ElementsAre("FALLOCATE"));
+  }
+}
+
+// F_SETFL takes O_SYNC and O_DSYNC without an error and changes neither
+// (fs/fcntl.c:setfl, SETFL_MASK), so what an open asked for holds till its
+// close.
+TEST(FuseSyncOpenFactsTest, FSetflChangesNeitherSyncFlag) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("sync_setfl", {.dcfs_policy = true}));
+  for (int opened : {0, O_DSYNC, O_SYNC}) {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor file, fuse->Serve([&] {
+      return BackingOpenat(DirFd::Cwd(), fuse->In("f"), O_RDWR | opened);
+    }));
+    absl::Cleanup close = [&] { Close(*fuse, file); };
+    for (int asked : {0, O_DSYNC, O_SYNC}) {
+      SCOPED_TRACE(absl::StrCat("opened with ", opened, ", set to ", asked));
+      // O_APPEND shows that the call set what it can.
+      EXPECT_THAT(syscalls::fcntl<F_SETFL>(file, asked | O_APPEND), IsOk());
+      ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFL>(file));
+      EXPECT_EQ(flags & (O_SYNC | O_APPEND), opened | O_APPEND);
+      EXPECT_THAT(syscalls::fcntl<F_SETFL>(file, asked), IsOk());
+    }
+  }
+}
+
+}  // namespace
+}  // namespace dcfs
