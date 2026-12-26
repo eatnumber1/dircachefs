@@ -62,10 +62,24 @@ class HiddenNameNotes {
   // Never logged.
   const HiddenNameKey &key() const { return key_; }
 
+  // What the NFS client may still do for runs before this one.
+  struct Before {
+    // One ran on this boot, or that is not known: the client may still remove
+    // names of its own, for that one.
+    bool on_this_boot = false;
+    // Such a one, whose removals the cache was not told of: it was made anew
+    // since, or is an older one that was put back. Until the next boot nothing
+    // in the cache says which directories may have such a name (rule 13:
+    // `doubts`).
+    bool cache_missed_removals = false;
+
+    friend bool operator==(const Before &, const Before &) = default;
+  };
   // A run begins on `boot_id`, durably, as is then all that an earlier run
-  // left here. Whether an earlier one did on the same
-  // boot: the client may then still remove names of its own, for that one.
-  absl::StatusOr<bool> BeginRun(std::string_view boot_id);
+  // left here. `cache_boot_id` is the boot of the last run that the cache knows
+  // of.
+  absl::StatusOr<Before> BeginRun(std::string_view boot_id,
+                                  std::optional<std::string> cache_boot_id);
 
   // Notes `noted`, before a hidden name is made there. A kill takes nothing of
   // it; `durability` says whether a power loss may. If this fails, a later run
@@ -85,6 +99,11 @@ class HiddenNameNotes {
   absl::Status Take(const TakenName &taken);
   absl::Status GiveBack();
   absl::StatusOr<std::optional<TakenName>> Taken();
+
+  // The failure of its disk that the connection holds
+  // (sqlite3::Connection::StorageFailure): nothing is noted from then on. What
+  // was noted before stands, so the next start reads the same file again.
+  absl::Status StorageFailure() const { return db_.StorageFailure(); }
 
   // Closes the database.
   absl::Status Close() { return db_.Close(); }

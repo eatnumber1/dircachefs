@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/log/globals.h"
 #include "absl/log/scoped_mock_log.h"
@@ -167,13 +168,49 @@ TEST_F(HiddenNameNotesTest, AKeyOfAnotherSizeIsRefusedAndNotQuoted) {
   EXPECT_THAT(opened.ToString(), Not(HasSubstr("ABC")));
 }
 
-// A new cache after a run that was killed must doubt what it reads.
-TEST_F(HiddenNameNotesTest, SaysWhetherThisBootHadARun) {
-  ASSERT_OK_AND_ASSIGN(HiddenNameNotes notes, Open());
-  EXPECT_THAT(notes.BeginRun(kBoot), IsOkAndHolds(false));
-  EXPECT_THAT(notes.BeginRun(kBoot), IsOkAndHolds(true));
-  EXPECT_THAT(notes.BeginRun(kNextBoot), IsOkAndHolds(false));
-  EXPECT_THAT(notes.BeginRun(kBoot), IsOkAndHolds(false));
+// Whether this boot had a run, and whether the cache was there for it: one that
+// was not has to doubt what it reads until the next boot.
+TEST_F(HiddenNameNotesTest, SaysWhetherThisBootHadARunThatTheCacheMissed) {
+  using Before = HiddenNameNotes::Before;
+  constexpr std::string_view kThirdBoot = "9a07";
+  struct Run {
+    std::string_view boot;
+    std::optional<std::string> cache_boot;
+    Before before;
+  };
+  constexpr Before kNone = {};
+  constexpr Before kKnown = {.on_this_boot = true};
+  constexpr Before kMissed = {.on_this_boot = true,
+                              .cache_missed_removals = true};
+  auto expect = [](HiddenNameNotes notes, const std::vector<Run> &runs) {
+    for (const Run &run : runs) {
+      EXPECT_THAT(notes.BeginRun(run.boot, run.cache_boot),
+                  IsOkAndHolds(run.before))
+          << run.boot << " after " << testing::PrintToString(run.cache_boot);
+    }
+  };
+  std::string boot(kBoot);
+  std::string next(kNextBoot);
+  ASSERT_OK_AND_ASSIGN(HiddenNameNotes made, Open());
+  // The notes are new, or were lost: only the cache knows of a run.
+  expect(std::move(made),
+         {{.boot = kBoot, .cache_boot = boot, .before = kKnown},
+          {.boot = kBoot, .cache_boot = boot, .before = kKnown},
+          {.boot = kNextBoot, .cache_boot = boot, .before = kNone},
+          {.boot = kNextBoot, .cache_boot = next, .before = kKnown},
+          // Deleted, and the runs after that.
+          {.boot = kNextBoot, .cache_boot = std::nullopt, .before = kMissed},
+          {.boot = kNextBoot, .cache_boot = next, .before = kMissed},
+          // A new boot, with a new cache.
+          {.boot = kBoot, .cache_boot = std::nullopt, .before = kNone},
+          {.boot = kBoot, .cache_boot = boot, .before = kKnown},
+          // An older cache, put back.
+          {.boot = kBoot, .cache_boot = next, .before = kMissed},
+          {.boot = kThirdBoot, .cache_boot = boot, .before = kNone}});
+  path_ += ".lost";
+  ASSERT_OK_AND_ASSIGN(HiddenNameNotes lost, Open());
+  expect(std::move(lost),
+         {{.boot = kBoot, .cache_boot = std::nullopt, .before = kMissed}});
 }
 
 TEST_F(HiddenNameNotesTest, ALaterRunFindsTheDirectories) {

@@ -38,22 +38,32 @@ struct NameInDirectory {
 
 class HiddenFiles {
  public:
-  // Of a run on `boot_id` whose FUSE connection is `connection`, on the client
-  // that counts its silly renames in `silly_renames`.
+  // Of a run on `boot_id`, on the client that counts its silly renames in
+  // `silly_renames`.
   HiddenFiles(HiddenNameNotes notes, std::string_view boot_id,
-              uint32_t connection, SillyRenames silly_renames)
+              SillyRenames silly_renames)
       : notes_(std::move(notes)),
         boot_id_(boot_id),
-        connection_(connection),
         silly_renames_(std::move(silly_renames)) {}
 
   // Never logged.
   const HiddenNameKey &key() const { return notes_.key(); }
 
+  // A start's, before the cache takes this run for its last
+  // (HiddenNameNotes::BeginRun).
+  absl::Status BeginRun(std::optional<std::string> cache_boot_id);
+  const HiddenNameNotes::Before &before() const { return before_; }
+
+  // The run's FUSE connection, once it is mounted: before that no program has a
+  // file by it.
+  void SetConnection(uint32_t connection) { connection_ = connection; }
+
   // Notes `directory` for a later run (HiddenNameNotes::Note), before a hidden
   // name is made in it.
   absl::Status Note(const FileHandle &directory,
                     sqlite3::Durability durability);
+
+  absl::Status StorageFailure() const { return notes_.StorageFailure(); }
 
   // Those noted, by every run.
   absl::StatusOr<std::vector<NotedDirectory>> Directories() {
@@ -200,6 +210,7 @@ class HiddenFiles {
   std::string boot_id_;
   uint32_t connection_ = 0;
   SillyRenames silly_renames_;
+  HiddenNameNotes::Before before_;
   struct Suspected {
     absl::btree_set<int64_t> files;
     absl::btree_set<std::string> names;

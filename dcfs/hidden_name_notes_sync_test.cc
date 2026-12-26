@@ -45,7 +45,7 @@ TEST(HiddenNameNotesSyncTest, WhatALaterRunMustHaveIsSynced) {
   // Also if nothing changes: an earlier run may have left something unsynced.
   for (int run = 0; run < 2; ++run) {
     before = Syncs();
-    EXPECT_THAT(notes.BeginRun("0d1f"), IsOk());
+    EXPECT_THAT(notes.BeginRun("0d1f", "0d1f"), IsOk());
     EXPECT_GT(Syncs(), before);
   }
 
