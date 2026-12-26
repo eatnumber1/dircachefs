@@ -25,7 +25,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
 #include <memory>
 #include <span>
 #include <string>
@@ -199,7 +198,7 @@ absl::StatusOr<std::string> UseOverlay(std::string_view name,
   absl::Status mounted =
       BackingMount("overlay", merged, "overlay", 0, options.c_str());
   if (!mounted.ok()) {
-    std::cout << "MEASURE kernel: " << OverlayfsLog() << "\n";
+    absl::PrintF("MEASURE kernel: %s\n", OverlayfsLog());
     return absl::StrCat("mount ", Outcome(mounted));
   }
   ASSIGN_OR_RETURN(
@@ -282,7 +281,7 @@ absl::StatusOr<std::string> SetFlagsThroughOverlay(std::string_view name,
   absl::Status mounted =
       BackingMount("overlay", merged, "overlay", 0, options.c_str());
   if (!mounted.ok()) {
-    std::cout << "MEASURE kernel: " << OverlayfsLog() << "\n";
+    absl::PrintF("MEASURE kernel: %s\n", OverlayfsLog());
     return absl::StrCat("mount ", Outcome(mounted));
   }
   std::string upper_a =
@@ -383,10 +382,9 @@ class OverlayOverDcfsTest : public ::testing::Test {
           std::string dcfs_result,
           UseOverlay(absl::StrCat(prefix, user.name, "_dcfs"), through,
                      user.uid, user.caps, lower_xattrs));
-      std::cout << "MEASURE " << on_dcfs << " " << user.name
-                << " native: " << native_result << "\n"
-                << "MEASURE " << on_dcfs << " " << user.name
-                << " dcfs: " << dcfs_result << "\n";
+      absl::PrintF("MEASURE %s %s native: %s\nMEASURE %s %s dcfs: %s\n",
+                   on_dcfs, user.name, native_result, on_dcfs, user.name,
+                   dcfs_result);
       // Each user's own copy-up and rename work on the disk, so the
       // comparison below covers both.
       EXPECT_THAT(native_result,
@@ -469,9 +467,8 @@ TEST_F(OverlayOverDcfsTest, AnUpperOnDcfsTakesFileFlagsAsOnTheDisk) {
         std::string dcfs_result,
         SetFlagsThroughOverlay(absl::StrCat("flags_", user.name, "_dcfs"),
                                through, user.uid, user.caps));
-    std::cout << "MEASURE flags " << user.name << " native: " << native_result
-              << "\nMEASURE flags " << user.name << " dcfs: " << dcfs_result
-              << "\n";
+    absl::PrintF("MEASURE flags %s native: %s\nMEASURE flags %s dcfs: %s\n",
+                 user.name, native_result, user.name, dcfs_result);
     EXPECT_EQ(native_result,
               "copy-up ok flags=A; chattr +d ok flags=Ad; "
               "chattr +j EPERM flags=Ad");

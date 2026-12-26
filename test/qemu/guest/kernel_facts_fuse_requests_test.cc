@@ -21,7 +21,6 @@
 #include <cstdio>
 #include <ctime>
 #include <future>
-#include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -39,6 +38,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/dirents.h"
@@ -1143,13 +1143,12 @@ class ObservedShapesEnvironment : public ::testing::Environment {
     // run: a run that failed, or ran only some of the tests, may have sent
     // fewer requests, and its block must not become the table.
     const ::testing::UnitTest &unit = *::testing::UnitTest::GetInstance();
-    std::cout << kBlockBegin << " " << release << " "
-              << Verdict(unit.Failed(),
+    absl::PrintF("%s %s %s\n", kBlockBegin, release,
+                 Verdict(unit.Failed(),
                          unit.test_to_run_count() - unit.skipped_test_count(),
-                         unit.total_test_count(), init_problem)
-              << "\n";
-    for (const std::string &key : observed) std::cout << key << "\n";
-    std::cout << kBlockEnd << "\n";
+                         unit.total_test_count(), init_problem));
+    for (const std::string &key : observed) absl::PrintF("%s\n", key);
+    absl::PrintF("%s\n", kBlockEnd);
     EXPECT_TRUE(init_problem.empty()) << init_problem;
     absl::StatusOr<std::string> text = ReadFileToString(kShapesTable);
     if (!text.ok()) {

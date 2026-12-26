@@ -32,7 +32,6 @@
 #include <ctime>
 #include <functional>
 #include <future>
-#include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1873,7 +1872,7 @@ std::string AsRootWithoutBothWays(
   std::string result =
       absl::StrCat("native ", run(native), ", through dcfs ", run(mounted),
                    ", backing ", state(Path(dirs.src, name)));
-  std::cout << "MEASURE " << name << ": " << result << "\n";
+  absl::PrintF("MEASURE %s: %s\n", name, result);
   return result;
 }
 
@@ -2321,7 +2320,7 @@ TEST(CallerCapabilitiesTest,
     std::string result =
         absl::StrCat("native ", listed(c.dirs.native), ", through dcfs ",
                      listed(c.dirs.mounted));
-    std::cout << "MEASURE gap_trusted " << c.fs << ": " << result << "\n";
+    absl::PrintF("MEASURE gap_trusted %s: %s\n", c.fs, result);
     // "user.k\0" is 7 bytes, with "trusted.k\0" 17.
     EXPECT_EQ(result, absl::StrCat("native ", HoldsAllBut(CAP_SYS_ADMIN),
                                    "user.k size=7 short=ERANGE, through dcfs ",

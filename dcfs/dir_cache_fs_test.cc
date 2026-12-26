@@ -88,7 +88,6 @@
 #include <ctime>
 #include <deque>
 #include <functional>
-#include <iostream>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -11309,8 +11308,8 @@ class ReaddirWorkTest : public DirCacheFSTest {
     counter_.Reset();
     EXPECT_EQ(ListAll(many, plus).size(), static_cast<size_t>(n));
     *steps = counter_.counts().steps;
-    std::cerr << "READDIR-STEPS " << (plus ? "plus" : "plain") << " n=" << n
-              << " steps=" << *steps << "\n";
+    absl::FPrintF(stderr, "READDIR-STEPS %s n=%d steps=%d\n",
+                  plus ? "plus" : "plain", n, *steps);
   }
 };
 
@@ -23515,8 +23514,8 @@ TEST_F(DirCacheFSTest, InvariantChecksDoNotWalkTheWrittenEntries) {
   constexpr size_t kMany = 10 * kFew;
   size_t few = visits_of_a_request_with(kFew);
   size_t many = visits_of_a_request_with(kMany);
-  std::cout << "WRITTEN-VISITS entries=" << kFew << " visits=" << few
-            << " entries=" << kMany << " visits=" << many << '\n';
+  absl::PrintF("WRITTEN-VISITS entries=%d visits=%d entries=%d visits=%d\n",
+               kFew, few, kMany, many);
   EXPECT_EQ(few, 0);
   EXPECT_EQ(many, 0);
 }
@@ -23573,8 +23572,8 @@ TEST_F(DirCacheFSTest, OpenCountVisitsEachOpenFileOnce) {
   AddFakeOpenFiles(book, kManyOpen);
   book.open_file_visits = 0;
   EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
-  std::cout << "OPEN-FILE-VISITS open=" << book.open_files.size()
-            << " visits=" << book.open_file_visits << '\n';
+  absl::PrintF("OPEN-FILE-VISITS open=%d visits=%d\n", book.open_files.size(),
+               book.open_file_visits);
   EXPECT_LE(book.open_file_visits, book.open_files.size());
 }
 
@@ -23593,9 +23592,8 @@ TEST_F(DirCacheFSTest, OpenCountLooksUpNoSharedFileWhenItHolds) {
   AddFakeOpenFiles(book, kOthersOpen);
   book.shared_file_lookups = 0;
   EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
-  std::cout << "SHARED-FILE-LOOKUPS open=" << book.open_files.size()
-            << " lookups=" << book.shared_file_lookups << " without=" << without
-            << '\n';
+  absl::PrintF("SHARED-FILE-LOOKUPS open=%d lookups=%d without=%d\n",
+               book.open_files.size(), book.shared_file_lookups, without);
   EXPECT_EQ(book.shared_file_lookups, without);
 }
 
@@ -23661,8 +23659,10 @@ TEST_F(DirCacheFSTest, InvariantChecksDoNotScanTheDirtyTable) {
   ctx_.dirty.atime = false;
   size_t many_rows = Dirty().size();
   int64_t many = getattr_instructions();
-  std::cout << "INSTRUCTIONS dirty_rows=" << few_rows << " instructions=" << few
-            << " dirty_rows=" << many_rows << " instructions=" << many << '\n';
+  absl::PrintF(
+      "INSTRUCTIONS dirty_rows=%d instructions=%d dirty_rows=%d "
+      "instructions=%d\n",
+      few_rows, few, many_rows, many);
   ASSERT_GE(many_rows, 10 * few_rows);
   EXPECT_GT(few, 0);
   EXPECT_EQ(many, few) << "with " << few_rows << " and " << many_rows
@@ -29281,14 +29281,14 @@ TEST(InterruptSweepTest, BackingCallsAfterAnInterruptStayWithinTheRun) {
     }
     // For the log: the request's calls, and its longest run after an
     // interrupt.
-    std::cout << "INTERRUPT-SWEEP " << c.scenario << ": " << total
-              << " backing calls ("
-              << absl::StrJoin(absl::MakeConstSpan(every).first(
-                                   std::min<size_t>(every.size(), 12)),
-                               "; ")
-              << (total > 12 ? "; ..." : "")
-              << "); the longest run after an interrupt: " << worst.what
-              << '\n';
+    absl::PrintF(
+        "INTERRUPT-SWEEP %s: %d backing calls (%s%s); the longest run after an "
+        "interrupt: %s\n",
+        c.scenario, total,
+        absl::StrJoin(absl::MakeConstSpan(every).first(
+                          std::min<size_t>(every.size(), 12)),
+                      "; "),
+        total > 12 ? "; ..." : "", worst.what);
   }
   EXPECT_THAT(findings, ::testing::IsEmpty());
 }
@@ -29685,10 +29685,11 @@ TEST(FaultSitesTest, EveryBackingCallSiteFailedOnce) {
   for (const char *workload : kWorkloads) {
     const absl::Time began = ClockNow();
     SweepResult r = SweepWorkload(workload, done);
-    std::cout << "FAULT-SWEEP " << workload << ": " << r.hooks
-              << " hooks reached, " << r.calls << " new sites, " << r.iterations
-              << " iterations, "
-              << absl::ToInt64Milliseconds(ClockNow() - began) << " ms" << '\n';
+    absl::PrintF(
+        "FAULT-SWEEP %s: %d hooks reached, %d new sites, %d iterations, %d "
+        "ms\n",
+        workload, r.hooks, r.calls, r.iterations,
+        absl::ToInt64Milliseconds(ClockNow() - began));
     all.hooks += r.hooks;
     all.calls += r.calls;
     all.iterations += r.iterations;
@@ -29696,11 +29697,11 @@ TEST(FaultSitesTest, EveryBackingCallSiteFailedOnce) {
     all.findings.insert(all.findings.end(), r.findings.begin(),
                         r.findings.end());
   }
-  std::cout << "FAULT-SWEEP total: " << all.calls << " sites, "
-            << all.iterations << " iterations, "
-            << absl::ToInt64Milliseconds(ClockNow() - start)
-            << " ms; hooks with no wrapped call after them (not failed): "
-            << absl::StrJoin(all.silent, " ") << '\n';
+  absl::PrintF(
+      "FAULT-SWEEP total: %d sites, %d iterations, %d ms; hooks with no "
+      "wrapped call after them (not failed): %s\n",
+      all.calls, all.iterations, absl::ToInt64Milliseconds(ClockNow() - start),
+      absl::StrJoin(all.silent, " "));
   EXPECT_GT(all.calls, 0);
   EXPECT_THAT(all.findings, ::testing::IsEmpty());
 }
@@ -30634,7 +30635,6 @@ class CrashIteration : public FaultIteration {
   // forked grandchild: its crash after its workload), then the start over
   // its cache, watched, so that the crash points are the start's own.
   bool StartAfterACrashWatched() {
-    std::cout.flush();
     if (std::fflush(nullptr) != 0) return false;
     absl::StatusOr<pid_t> crashed = syscalls::fork();
     if (!crashed.ok()) {
@@ -30705,7 +30705,6 @@ std::vector<std::string> CrashOnce(
   if (!channel.ok()) {
     return {absl::StrCat("socketpair: ", channel.status().ToString())};
   }
-  std::cout.flush();
   // So that the child writes none of this process's buffered output.
   if (std::fflush(nullptr) != 0) return {"fflush failed"};
   absl::StatusOr<pid_t> child = syscalls::fork();
@@ -30776,8 +30775,8 @@ void ExpectCrashesRecover(
     std::string_view workload,
     const std::vector<std::pair<uint32_t, int>> &failures = {}) {
   CrashResult r = SweepCrashes(workload);
-  std::cout << "CRASH-SWEEP " << workload << ": " << r.points << " points, "
-            << r.points + 1 << " crashes\n";
+  absl::PrintF("CRASH-SWEEP %s: %d points, %d crashes\n", workload, r.points,
+               r.points + 1);
   EXPECT_GT(r.points, 0);
   EXPECT_THAT(r.findings, ::testing::IsEmpty());
   EXPECT_EQ(r.failed_requests, failures);
@@ -31077,11 +31076,10 @@ class SlopeRun : public DirCacheFSTest {
                       .durable = c.durable_transactions,
                       .backing = WrappedCalls()};
     TearDown();
-    std::cout << "SLOPE " << op << (in_sub ? "-sub" : "") << " n=" << n
-              << " steps=" << slope.steps
-              << " transactions=" << slope.transactions
-              << " durable=" << slope.durable << " backing=" << slope.backing
-              << '\n';
+    absl::PrintF(
+        "SLOPE %s%s n=%d steps=%d transactions=%d durable=%d backing=%d\n", op,
+        in_sub ? "-sub" : "", n, slope.steps, slope.transactions, slope.durable,
+        slope.backing);
     return slope;
   }
 
@@ -32929,9 +32927,9 @@ TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
         << operation << ": " << profile.status() << "\nthe counted run said:\n"
         << child.output;
     ASSERT_EQ(profile->name, operation);
-    std::cerr << "INSTRUCTIONS " << operation << " " << profile->served
-              << " (the test's own code in the loop: " << profile->test_code
-              << ")\n";
+    absl::FPrintF(stderr,
+                  "INSTRUCTIONS %s %d (the test's own code in the loop: %d)\n",
+                  operation, profile->served, profile->test_code);
     EXPECT_THAT(profile->unexpected, IsEmpty())
         << operation << ": test code runs inside the request loop and is "
         << "neither a known hook nor a trampoline (kHooks), so its "

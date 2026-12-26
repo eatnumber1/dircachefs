@@ -11,10 +11,10 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
-#include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -99,7 +99,7 @@ namespace {
 // A command-line mistake of the plain `dcfs` binary (everything else is
 // started as mount.dcfs): the usage message, then the error.
 absl::Status UsageError(std::string_view message) {
-  std::cerr << absl::ProgramUsageMessage() << "\n";
+  absl::FPrintF(stderr, "%s\n", absl::ProgramUsageMessage());
   return InvalidArgumentErrorBuilder() << message;
 }
 
@@ -1190,7 +1190,7 @@ int MountHelperMain(std::span<const std::string> words) {
     return 1;
   }
   if (args->version) {
-    std::cout << "mount.dcfs (dcfs " << kVersion << ")" << '\n';
+    absl::PrintF("mount.dcfs (dcfs %s)\n", kVersion);
     return 0;
   }
   absl::StatusOr<HelperOptions> options = SplitHelperOptions(args->options);
@@ -1220,7 +1220,7 @@ int UmountHelperMain(std::span<const std::string> words) {
                                          : absl::LogSeverityAtLeast::kWarning);
   if (args->verbose) absl::EnableLogPrefix(false);
   if (args->version) {
-    std::cout << "umount.fuse.dcfs (dcfs " << kVersion << ")" << '\n';
+    absl::PrintF("umount.fuse.dcfs (dcfs %s)\n", kVersion);
     return 0;
   }
   absl::Status done = UmountAndWait(*args);
