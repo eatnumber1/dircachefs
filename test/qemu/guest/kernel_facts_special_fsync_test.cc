@@ -17,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -181,6 +182,96 @@ TEST_F(SpecialObjectFactsTest, ANewFileAndDirectoryKeepTheirMetadataOverACut) {
                                  "sub: directory mode 750 owner 1000:1000",
                                  "late: file mode 640 owner 1000:1000",
                                  "after: ENOENT"));
+}
+
+// A change that takes an object from directory "a" to "b", synced by the fsync
+// of one directory alone: what is in both after a power cut. A link made after
+// that fsync is the control: it is not there, so the cut dropped something.
+class MovedObjectFactsTest : public SpecialObjectFactsTest {
+ protected:
+  std::string At(std::string_view path) {
+    return absl::StrCat(
+        mount_point_, "/",
+        testing::UnitTest::GetInstance()->current_test_info()->name(), cuts_,
+        "/", path);
+  }
+
+  // Runs `change`, fsyncs `synced`, makes the control, cuts the power, and
+  // appends each of `names` that is there.
+  void Cut(absl::FunctionRef<absl::Status()> change, std::string_view synced,
+           const std::vector<std::string> &names,
+           std::vector<std::string> &found) {
+    SCOPED_TRACE(synced);
+    ASSERT_OK_AND_ASSIGN(std::string fs, VariantFilesystem());
+    ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
+    {
+      for (std::string_view dir : {"", "a", "b", "a/sub"}) {
+        ASSERT_THAT(Mkdir(At(dir)), IsOk());
+      }
+      ASSERT_THAT(WriteFile(At("a/f")), IsOk());
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor root,
+          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+      ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
+      ASSERT_THAT(change(), IsOk());
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor held,
+          BackingOpenat(DirFd::Cwd(), At(synced), O_RDONLY | O_DIRECTORY));
+      ASSERT_EQ(Result(BackingFsync(held)), "ok");
+      ASSERT_THAT(BackingSymlinkat("later", DirFd::Cwd(), At("b/after")),
+                  IsOk());
+      ASSERT_THAT(DropWrites(), IsOk());
+    }
+    ASSERT_THAT(Unmount(), IsOk());
+    ASSERT_THAT(Works(), IsOk());
+    ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
+    for (const std::string &name : names) {
+      if (BackingFstatat(DirFd::Cwd(), At(name), AT_SYMLINK_NOFOLLOW).ok()) {
+        found.push_back(name);
+      }
+    }
+    EXPECT_EQ(Described(At("b/after")), "ENOENT");
+    ASSERT_THAT(Unmount(), IsOk());
+    ++cuts_;
+  }
+  absl::Status Move(std::string_view from, std::string_view to) {
+    return BackingRenameat2(DirFd::Cwd(), At(from), DirFd::Cwd(), At(to), 0);
+  }
+
+ private:
+  int cuts_ = 0;  // Each has directories of its own.
+};
+
+TEST_F(MovedObjectFactsTest, ALinksOwnDirectorysFsyncKeepsIt) {
+  std::vector<std::string> found;
+  ASSERT_NO_FATAL_FAILURE(Cut(
+      [&] {
+        return BackingLinkat(DirFd::Cwd(), At("a/f"), DirFd::Cwd(),
+                             At("b/link"), 0);
+      },
+      "b", {"a/f", "b/link"}, found));
+  EXPECT_THAT(found, ElementsAre("a/f", "b/link"));
+}
+
+// The fsync of either parent has the rename whole; but on btrfs the new one's
+// alone leaves the old name too, where dcfs syncs by a commit of everything.
+TEST_F(MovedObjectFactsTest, EitherDirectorysFsyncKeepsARename) {
+  ASSERT_OK_AND_ASSIGN(std::string fs, VariantFilesystem());
+  for (std::string_view synced : {"b", "a"}) {
+    std::vector<std::string> found;
+    ASSERT_NO_FATAL_FAILURE(
+        Cut([&] { return Move("a/f", "b/f"); }, synced, {"a/f", "b/f"}, found));
+    std::vector<std::string> whole = {"b/f"};
+    if (fs == "btrfs" && synced == "b") whole = {"a/f", "b/f"};
+    EXPECT_EQ(found, whole) << synced;
+  }
+}
+
+TEST_F(MovedObjectFactsTest, AMovedDirectorysOwnFsyncKeepsItsMove) {
+  std::vector<std::string> found;
+  ASSERT_NO_FATAL_FAILURE(Cut([&] { return Move("a/sub", "b/sub"); }, "b/sub",
+                              {"a/sub", "b/sub"}, found));
+  EXPECT_THAT(found, ElementsAre("b/sub"));
 }
 
 }  // namespace

@@ -4758,6 +4758,7 @@ qemu_cc_test(
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -11653,6 +11654,13 @@ kernel_facts_test(
 kernel_facts_test(
     name = "kernel_facts_fuse_handles_test",
     size = "small",
+    expected_skips_by_kernel = {
+        "6_12": {
+            "ExpiringFuseHandlesTest.AFilesHandleListsItsDirectory":
+                "no AT_HANDLE_CONNECTABLE before 6.13; nfsd makes such " +
+                "handles in names_below_nfs_test_6_12",
+        },
+    },
     srcs = [
         "guest/kernel_facts_fuse_handles_test.cc",
         "guest/raw_fuse.h",
