@@ -3352,7 +3352,7 @@ qemu_cc_test(
 
 exports_files([
     "main.cc",
-    "mount_dcfs.cc",  # man/flags_consistency_test.py
+    "mount_dcfs.cc",  # //tools:flags_consistency_test
     "schema.sql",
     "shipped_deps.txt",  # the golden of //tools:shipped_deps_test (step 26.9)
     "version.h",

@@ -9,10 +9,6 @@ formal/dcfs_modules_test.py
 formal/spec_check/spec_check.py
 formal/spec_check/spec_check_self_check_test.py
 formal/spec_check/spec_check_test.py
-man/dcfs_8_test.py
-man/dcfs_8_test_self_check.py
-man/flags_consistency_test.py
-man/flags_consistency_test_self_check.py
 test/qemu/scripts/mkfstools.py
 test/qemu/scripts/mkfstools_test.py
 test/qemu/scripts/mkxfstests_rootfs.py

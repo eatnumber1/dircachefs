@@ -1226,8 +1226,8 @@ gate is disabled.
 | the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite) and `no_out_of_band` (the shared out-of-band check of `guest/lib.sh`) | `//test/qemu:sibylfs_lib_test` (the real `guest/sibylfs_lib.sh` and `guest/lib.sh` under the guest's busybox over canned input) |
 | the SibylFS wrapper's verdicts (accepted, rejected, no verdict), the tools end to end (a real run accepted, the same trace doctored rejected) and the account commands `fs_test_posix` runs (12.18b) | `//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
 | required kernel options | `//third_party/linux:qemu_6_18_config_test` |
-| dcfs_8_test (man page sections/flags) | `//man:dcfs_8_test_self_check` (runs the real `dcfs_8_test.py`) |
-| flags_consistency_test (README/main.cc match) | `//man:flags_consistency_test_self_check` (runs the real `flags_consistency_test.py`) |
+| man_page_test (man page sections/flags) | its own cases over canned pages |
+| flags_consistency_test (README/main.cc match) | its own cases over canned files |
 | sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (test_every_pin_has_an_entry, test_pins_json_entry_removed_fails) |
 | ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (its `--skip-ownership` control image must be user-owned, the real one root-owned) |
 | rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_invariant_self_check` (imports the real `header_problems`) |

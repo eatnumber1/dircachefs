@@ -2329,6 +2329,54 @@ cc_test(
     ],
 )
 
+# The generated page has its sections and options (//man:dcfs_8).
+cc_test(
+    name = "man_page_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["man_page_test.cc"],
+    data = ["//man:dcfs_8_plain"],
+    env = {"PAGE": "$(rootpath //man:dcfs_8_plain)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+# The flags of dcfs, the options of mount.dcfs and the README agree.
+cc_test(
+    name = "flags_consistency_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["flags_consistency_test.cc"],
+    data = [
+        "//:README.md",
+        "//dcfs:main.cc",
+        "//dcfs:mount_dcfs.cc",
+    ],
+    env = {
+        "MAIN_CC": "$(rootpath //dcfs:main.cc)",
+        "MOUNT_DCFS_CC": "$(rootpath //dcfs:mount_dcfs.cc)",
+        "README": "$(rootpath //:README.md)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
 # ---- Step 26.12: reproducible build -------------------------------------
 
 # The gate itself is `bazel run //tools:reproducible_build` (CI runs it): it

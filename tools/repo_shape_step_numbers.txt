@@ -50,8 +50,7 @@ dcfs/testonly/trace_recorder_test.cc 9
 dcfs/ubsan_runtime_test.cc 1
 dcfs/umount_helper.h 1
 formal/BUILD.bazel 49
-man/BUILD.bazel 3
-man/flags_consistency_test.py 1
+man/BUILD.bazel 1
 test/qemu/BUILD.bazel 103
 test/qemu/cost_report_test.sh 1
 test/qemu/coverage_pipeline_test.sh 2
