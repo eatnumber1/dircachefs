@@ -64,13 +64,13 @@ std::optional<Heading> ParseHeading(std::string_view line) {
   return Heading{.level = level, .title = title};
 }
 
-// The sections of the README by title; the last one of a title counts.
+// The sections of the text by title; the last one of a title counts.
 absl::flat_hash_map<std::string_view, Section> ParseSections(
-    std::string_view readme) {
+    std::string_view manual) {
   absl::flat_hash_map<std::string_view, Section> sections;
   Section *current = nullptr;
   CodeBlocks code;
-  for (std::string_view line : absl::StrSplit(readme, '\n')) {
+  for (std::string_view line : absl::StrSplit(manual, '\n')) {
     bool in_code = code.Contains(line);
     std::optional<Heading> heading = ParseHeading(line);
     if (!in_code && heading.has_value() && heading->level <= kMaxSectionLevel) {
@@ -169,9 +169,18 @@ std::optional<std::string_view> Between(std::string_view text,
   return text.substr(0, end);
 }
 
+// What the first code block of `text` holds; its fence may name a language.
+std::optional<std::string_view> FirstCodeBlock(std::string_view text) {
+  std::optional<std::string_view> block = Between(text, kFence, "\n```");
+  if (!block.has_value()) return std::nullopt;
+  size_t end_of_fence = block->find('\n');
+  if (end_of_fence == std::string_view::npos) return std::nullopt;
+  return block->substr(end_of_fence + 1);
+}
+
 }  // namespace
 
-absl::StatusOr<std::string> ManSource(std::string_view readme,
+absl::StatusOr<std::string> ManSource(std::string_view manual,
                                       std::string_view version_header,
                                       std::span<const std::string> titles) {
   std::optional<std::string_view> version =
@@ -180,14 +189,14 @@ absl::StatusOr<std::string> ManSource(std::string_view readme,
     return InvalidArgumentErrorBuilder() << "no kVersion in the header";
   }
   absl::flat_hash_map<std::string_view, Section> sections =
-      ParseSections(readme);
+      ParseSections(manual);
   std::vector<std::string_view> missing;
   for (const std::string &title : titles) {
     if (!sections.contains(title)) missing.push_back(title);
   }
   if (!missing.empty()) {
     return InvalidArgumentErrorBuilder()
-           << "README.md has no section(s): " << absl::StrJoin(missing, ", ");
+           << "the manual has no section(s): " << absl::StrJoin(missing, ", ");
   }
   std::string page = absl::StrCat(
       "% dcfs(8) dcfs ", *version, " | System Administration\n\n",
@@ -196,8 +205,7 @@ absl::StatusOr<std::string> ManSource(std::string_view readme,
     const Section &section = sections[title];
     if (title == "Usage") {
       std::string body = absl::StrJoin(section.body, "\n");
-      std::optional<std::string_view> synopsis =
-          Between(body, "```\n", "\n```");
+      std::optional<std::string_view> synopsis = FirstCodeBlock(body);
       if (!synopsis.has_value()) {
         return InvalidArgumentErrorBuilder()
                << "no code block in the Usage section";

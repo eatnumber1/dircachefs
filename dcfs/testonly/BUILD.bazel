@@ -1520,7 +1520,7 @@ cc_test(
     ],
 )
 
-# The marks of the cache's columns and the list of their facts: the README, the
+# The marks of the cache's columns and the list of their facts: the manual, the
 # follow-up rows and cache_facts.txt are its data, so it is a tree check
 # (TREE_CHECKS), and forget_list_test, which has none of them, is not.
 cc_test(
@@ -1529,7 +1529,7 @@ cc_test(
     timeout = "short",
     srcs = ["cache_marks_test.cc"],
     data = [
-        "//:README.md",
+        "//:docs/manual.md",
         "cache_facts.txt",
         "//tools:followup_rows",
     ],

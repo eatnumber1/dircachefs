@@ -6,8 +6,10 @@ For: Ubuntu 24.04 with the HWE kernel 7.0, a btrfs media pool at
 over dcfs's view of them, snapshots left unbound, the export over NFS
 (Samba later), local services reading `/mnt/btrfs.cached`.
 
-Commands first, the reason in one line. Each step cites its source. "Not
-tested" means no test runs the step; it rests on the README alone.
+Commands first, the reason in one line. Each step cites its source:
+"manual" is `docs/manual.md` and "limitations" is `docs/limitations.md`.
+"Not tested" means no test runs the step; it rests on those pages and the
+README alone.
 `TEST` is `test/qemu/guest/deployment_systemd.cc`, which runs this layout
 from `/etc/fstab` under systemd (boot, clean reboot, power cut), with the
 loopback NFS client standing in for the network.
@@ -36,21 +38,21 @@ All commands run as root (`sudo -i`).
    `TEST` mounts the pool with `defaults`, which is `relatime`. The
    cost: a reread served from the page cache still stamps the file's
    access time, and btrfs's next commit writes it and wakes a sleeping
-   disk, at most once per file per day (README Limitations, "Under atime
+   disk, at most once per file per day (limitations, "Under atime
    or relatime, a read can spin the backing disk up later"). A file's
    access time is btrfs's own; a directory's is kept in dcfs's database
-   (README Limitations, "Access times of directories and symlinks are
+   (limitations, "Access times of directories and symlinks are
    dcfs's own"), so read directories' times through `/mnt/btrfs.cached`,
    and expect them to fall back to btrfs's older ones if the cache is
    wiped or poisoned.
-3. You are root. dcfs refuses to run as anyone else (README "Usage").
+3. You are root. dcfs refuses to run as anyone else (manual "Usage").
 4. The pool and every submount are mounted before dcfs starts: the fstab
    lines in step 3 order that.
 5. The filesystem under `/var/lib/dcfs` (russ's OS disk) keeps the cache
    database's crash contract: xfs, btrfs (NOCOW is fine) or ext4 with a
    journal mounted `data=ordered` (README "Requirements"). dcfs checks at
    each start and logs a WARNING naming the violation, then starts; the
-   line is in the journal (README "What the log messages mean"):
+   line is in the journal (manual "What the log messages mean"):
 
    ```bash
    findmnt -no FSTYPE,OPTIONS -T /var/lib/dcfs
@@ -92,11 +94,11 @@ install -d -m 0700 /var/lib/dcfs
 ```
 
 dcfs creates that directory mode 0700 if it is missing, one level only
-(README "Running under systemd").
+(manual "Running under systemd").
 
 ## 3. The fstab lines
 
-Source: `WriteFstab` in `TEST`, with the README "Running under systemd"
+Source: `WriteFstab` in `TEST`, with the manual "Running under systemd"
 text on `nofail`. Replace the two UUIDs with `blkid` output; the media
 line is the submount (here an ext4 filesystem at `/mnt/btrfs/media`).
 
@@ -115,10 +117,10 @@ The pool line's `relatime` is what `TEST`'s `defaults` gives.)
 
 - One `bind` line per subvolume or submount you want uncached, bound over
   its name inside dcfs's view. Snapshots (snapper, btrbk) get no line:
-  dcfs shows them as stubs (README "What a btrfs subvolume below SOURCE
+  dcfs shows them as stubs (manual "What a btrfs subvolume below SOURCE
   does").
 - `nofail` on every dcfs and bind line, so a failed start does not send
-  the machine to emergency mode (README "Running under systemd").
+  the machine to emergency mode (manual "Running under systemd").
 - `dcfs.cache_db` is required and is one database per mount.
 - `dcfs.stderrthreshold=0` adds the INFO lifecycle lines to the journal;
   `TEST` reads them (`journalctl -t dcfs`) to see how the last run ended.
@@ -130,7 +132,7 @@ The pool line's `relatime` is what `TEST`'s `defaults` gives.)
   deletes snapshots of the pool) and `snapraid-ignore` (a subvolume it
   leaves out) are bound like the others, and the dcfs line names them in
   `dcfs.mountpoints`, once per name (mount options are split at commas),
-  so that they are outside dcfs's cache (README "Binding a raw directory
+  so that they are outside dcfs's cache (manual "Binding a raw directory
   over its name").
 - Make `.snapraid` once before the option is first used, through dcfs
   (`mkdir /mnt/btrfs.cached/.snapraid`) or on `/mnt/btrfs`. Made on
@@ -169,7 +171,7 @@ OnFailure=notify-me.service
 ```
 
 `notify-me.service` is a unit of yours that mails or pages; the drop-in
-fires when the mount's start fails (README "Running under systemd", "Put
+fires when the mount's start fails (manual "Running under systemd", "Put
 `nofail` on every dcfs line"). Add the same drop-in to each bind unit
 (`systemd-escape -p --suffix=mount /mnt/btrfs.cached/subvol`). Whatever
 has `RequiresMountsFor=/mnt/btrfs.cached` then does not start either. The
@@ -188,7 +190,7 @@ Check the binds show the real contents, not stubs:
 
 ## 4. The NFS export
 
-Source: README "Exporting over NFS" and `kExportOptions` in `TEST`.
+Source: manual "Exporting over NFS" and `kExportOptions` in `TEST`.
 `/etc/exports`, with your network in place of the loopback address:
 
 ```text
@@ -219,14 +221,14 @@ RequiresMountsFor=/mnt/btrfs.cached/media
 ```
 
 Not tested: `TEST` starts nfsd by hand after the mounts. The drop-in is
-the README's own rule for a service that depends on a mount
+the manual's own rule for a service that depends on a mount
 ("Running under systemd"). Name every bind in it.
 
 ## 5. The first mount: a cold cache
 
 The first mount starts with an empty database. Each directory is read from
 the pool the first time it is listed. Warm it once, in a maintenance
-window (README "Usage"):
+window (manual "Usage"):
 
 ```bash
 find /mnt/btrfs.cached -xdev > /dev/null
@@ -245,12 +247,12 @@ pool itself reads some. The `find` command itself is not tested.
 
 - **While dcfs is stopped, nothing may change the pool outside the
   subvolumes** (russ's assumption). dcfs trusts its cache and does not
-  re-read after a clean stop (README "After an out-of-band change"). A
+  re-read after a clean stop (manual "After an out-of-band change"). A
   change anyway: wipe the cache (step 8). Not tested.
 - **Write to the pool through `/mnt/btrfs.cached`, never through
   `/mnt/btrfs`.** A write to `/mnt/btrfs` is an out-of-band change: dcfs
   logs `out-of-band change on the backing filesystem (unsupported)` and
-  what it answers from the cache stays stale (README "Responsibilities of
+  what it answers from the cache stays stale (manual "Responsibilities of
   the administrator"). Writes through the bound subvolumes at
   `/mnt/btrfs.cached/subvol` go to the native filesystem and are fine.
   `TEST` checks an NFS write shows in both views.
@@ -262,18 +264,18 @@ pool itself reads some. The `find` command itself is not tested.
   Make and delete them on `/mnt/btrfs`. A subvolume made in a directory
   dcfs has already listed is unseen until a cache wipe; one made in a
   directory it has not listed is seen at once. A deleted one is gone at the
-  next `stat` (README Limitations; `subvolume_test`:
+  next `stat` (limitations; `subvolume_test`:
   `ASubvolumeMadeWhileRunningIsSeen`).
 - **Do not unmount or rename the bound names**: `rmdir` and `rename` of
   them fail with `EBUSY`, as on the native filesystem (`TEST`: `CheckBusy`).
 - **Do not remount the pool read-only** while dcfs runs: every change goes
-  dirty and sync points fail (README Limitations, "A backing filesystem
+  dirty and sync points fail (limitations, "A backing filesystem
   that went read-only by itself is refused"). Not tested on this layout.
 
 ## 7. Seeing what woke a disk
 
 Add `dcfs.v=1` to the dcfs line's options (with `dcfs.stderrthreshold=0`,
-which `VLOG` lines need to be seen; README "Logging"), then:
+which `VLOG` lines need to be seen; manual "Logging"), then:
 
 ```bash
 umount /mnt/btrfs.cached/subvol /mnt/btrfs.cached/media   # the binds first
@@ -283,7 +285,7 @@ systemctl daemon-reload && systemctl start mnt-btrfs.cached.mount \
 journalctl -t dcfs -f
 ```
 
-An option change needs an unmount and a mount (README "Remounting"); an
+An option change needs an unmount and a mount (manual "Remounting"); an
 NFS export needs `exportfs -f` after. Lines to look for (`dcfs/fuse_dispatch.cc`
 `LogRequest`, `dcfs/backing.cc`):
 
@@ -311,7 +313,7 @@ Not tested on real hardware (`TEST` counts sectors read in the guest).
 ### A dead daemon (`Transport endpoint is not connected`)
 
 Order matters: the export and the binds hold the dead mount. Source:
-README "Exporting over NFS" (the bind-mount restart order) and "Shutdown,
+manual "Exporting over NFS" (the bind-mount restart order) and "Shutdown,
 crashes and restarts". Not tested: no test kills the daemon under this
 layout.
 
@@ -363,7 +365,7 @@ step 5). Check the cache disk first.
 ### A start that refuses
 
 The reason is on the standard error of `mount`, in the journal under
-systemd: `journalctl -u mnt-btrfs.cached.mount` (README "What the log
+systemd: `journalctl -u mnt-btrfs.cached.mount` (manual "What the log
 messages mean"):
 
 - `Cache database X is in use by another dcfs process`: a second dcfs, or
@@ -372,12 +374,12 @@ messages mean"):
   database is another filesystem's. Wrong `dcfs.cache_db`, or the pool was
   replaced. Wipe it only if the pool is the intended one.
 - A refusal that names a newer schema: the database was written by a newer
-  dcfs, after a downgrade (README "Upgrading dcfs"). Wipe it.
+  dcfs, after a downgrade (manual "Upgrading dcfs"). Wipe it.
 - A refusal that says the superblock is read-only under a read-write
   mount: btrfs went read-only after an error. Unmount everything over it,
   check the filesystem, mount it again.
 
-Wipe one cache (README "Wiping the cache of one instance"):
+Wipe one cache (manual "Wiping the cache of one instance"):
 
 ```bash
 exportfs -ua
@@ -393,14 +395,14 @@ exportfs -ra
 Before the `rm`, every dcfs mount of the pool has to be gone, one
 unmounted with `umount -l` after a dead daemon included: end the programs
 that still hold files open on it, or reboot. The new cache does not know
-of that mount and would miss what they write (README).
+of that mount and would miss what they write (manual).
 
 NFS clients holding handles get `ESTALE` (`EBADF` on a file held open);
 they never get another file. Nothing is lost on the pool. Then warm the
 cache again (step 5). Not tested.
 
 `fsck.dcfs -n -o dcfs.cache_db=/var/lib/dcfs/btrfs.db /mnt/btrfs` checks
-the database while unmounted (README "Checking a dcfs filesystem"; not
+the database while unmounted (manual "Checking a dcfs filesystem"; not
 tested here).
 
 ### After a power cut
@@ -429,7 +431,7 @@ A running dcfs keeps its old binary: the upgrade takes effect when the
 mount is unmounted and mounted again. Do that as the recovery sequence of
 step 8 (export off, binds off, dcfs off, dcfs on, binds on, export on,
 `exportfs -f`); stop programs that use the mount first, or the unmount
-fails with `EBUSY` (README "Upgrading dcfs").
+fails with `EBUSY` (manual "Upgrading dcfs").
 
 From 0.3.0 on an update keeps the cache, whose schema the first start brings
 up to the new version's. An update from 0.2 means a cold cache: it starts an
@@ -468,7 +470,7 @@ and submounts as used there. Record the result in `docs/plan/log.md`.
 4. Read a file: the disk spins up (expected). Let it spin down again and
    repeat step 3 briefly. Reading that file again from memory may wake
    the disk once more: `relatime` stamps it at most once a day, and
-   btrfs's commit writes the stamp (expected, README Limitations).
+   btrfs's commit writes the stamp (expected, limitations).
 5. Unmount and mount again (the sequence of step 8); repeat step 3 briefly
    (a warm restart).
 6. The unclean shutdown: with the disks idle and in standby, power the

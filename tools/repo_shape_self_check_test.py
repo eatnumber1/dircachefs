@@ -244,8 +244,8 @@ def good_tree(root):
           "int a;  // the tests for this are in a_test.cc\n")
     write(root, "dcfs/a_test.cc", "// only in tests, for testing.\n")
     write(root, "dcfs/testonly/b.h", "// test-only helper.\n")
-    write(root, "README.md",
-          "# x\n\n## Limitations\n\n- the `kernel-bug` check.\n\n## More\n")
+    write(root, "docs/limitations.md",
+          "# Limitations\n\n- the `kernel-bug` check.\n")
     write(root, "docs/style.md", "# Style\n\n### 1.11 No timers\n")
     write(root, "docs/design.md", "# Design\n")
     write(root, "docs/licenses.md", "# Licences\n")
@@ -1024,9 +1024,9 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertIn("has 2 default(s) for an absent value, 1 known",
                       problems[0])
 
-    def test_name_outside_the_limitations_section_does_not_count(self):
-        write(self.root, "README.md",
-              "# x\n\nthe kernel-bug check\n\n## Limitations\n\n- none\n")
+    def test_name_outside_the_limitations_page_does_not_count(self):
+        write(self.root, "README.md", "# x\n\nthe kernel-bug check\n")
+        write(self.root, "docs/limitations.md", "# Limitations\n\n- none\n")
         self.assertEqual(1, len(repo_shape.disabled_checks_listed(self.root)))
 
     def test_test_reasons_in_production_comments_are_reported(self):

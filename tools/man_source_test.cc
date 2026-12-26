@@ -154,12 +154,20 @@ TEST(ManSourceTest, EveryMissingSectionIsNamed) {
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("B, C")));
 }
 
+TEST(ManSourceTest, TheSynopsisMayNameItsLanguage) {
+  EXPECT_THAT(Source("## Usage\n```text\ndcfs SOURCE\n```\n", {"Usage"}),
+              IsOkAndHolds(HasSubstr("# SYNOPSIS\n\n```\ndcfs SOURCE\n```\n")));
+}
+
 TEST(ManSourceTest, UsageWithoutACodeBlockIsAnError) {
   EXPECT_THAT(
       Source("## Usage\nnone\n", {"Usage"}),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("code block")));
   EXPECT_THAT(
       Source("## Usage\n```\nopen\n", {"Usage"}),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("code block")));
+  EXPECT_THAT(
+      Source("## Usage\n```\n```\n", {"Usage"}),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("code block")));
 }
 

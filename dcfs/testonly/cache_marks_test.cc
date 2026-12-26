@@ -2,7 +2,7 @@
 // The marks of the cache's columns (forget_list.h, CacheMarks) and the list
 // of their facts (cache_facts.txt): each column says whether a start with no
 // cache gets it again from the backing; planted schemas, marks and lists show
-// each refusal. It reads the README and the follow-up
+// each refusal. It reads the manual and the follow-up
 // rows, files of three packages, so it is a tree check (tools/BUILD.bazel).
 #include <algorithm>
 #include <optional>
@@ -185,12 +185,12 @@ TEST(CacheMarksTest, AnAllowedFactWithNoDateIsRefused) {
 
 TEST(CacheMarksTest, AnAllowedFactWhoseHeadingIsGoneIsRefused) {
   CacheMarks marks = MakeCacheMarks();
-  EXPECT_THAT(
-      Joined(MarkRefusals(
-          marks, "", {{"README.md", "# dcfs\n\n## Operations\n\ntext\n"}})),
-      HasSubstr("Fact H2 is documented under the heading \"Wiping "
-                "the cache of one instance\" of README.md, which "
-                "it has not"));
+  EXPECT_THAT(Joined(MarkRefusals(
+                  marks, "",
+                  {{"docs/manual.md", "# dcfs\n\n## Operations\n\ntext\n"}})),
+              HasSubstr("Fact H2 is documented under the heading \"Wiping "
+                        "the cache of one instance\" of docs/manual.md, which "
+                        "it has not"));
 }
 
 TEST(CacheMarksTest, AnAllowedFactWhoseParagraphIsGoneIsRefused) {
@@ -198,7 +198,7 @@ TEST(CacheMarksTest, AnAllowedFactWhoseParagraphIsGoneIsRefused) {
   EXPECT_THAT(
       Joined(
           MarkRefusals(marks, "",
-                       {{"README.md",
+                       {{"docs/manual.md",
                          "### Wiping the cache of one instance\n\nOther.\n"
                          "\n### Next\n\nThe access times that dcfs stamped "
                          "for directories and symlinks go with the cache\n"}})),
@@ -220,7 +220,7 @@ TEST(CacheMarksTest,
   EXPECT_THAT(
       Joined(MarkRefusals(
           marks, "",
-          {{"README.md",
+          {{"docs/manual.md",
             "### Wiping the cache of one instance\n\nOther. The access times "
             "that dcfs stamped for directories and symlinks go with the "
             "cache\n"}})),

@@ -10,7 +10,7 @@ layout: bullet
 title: Every guest script is used
 index: tests
 index_order: 60
-index_text: Every guest script is used by a test, is a named helper or is sourced by another guest script (step 26.13), and every disabled guest check is named in README.md's Limitations (step 26.13).
+index_text: Every guest script is used by a test, is a named helper or is sourced by another guest script (step 26.13), and every disabled guest check is named in docs/limitations.md (step 26.13).
 ---
 
 Every `test/qemu/guest/*.sh` is the `guest_script` of a test, is sourced by

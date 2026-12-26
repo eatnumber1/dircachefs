@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Prints the markdown source of the dcfs(8) man page (tools/man_source.h):
 //
-//   man_source README.md version.h SECTION [SECTION...] > dcfs.8.md
+//   man_source MANUAL.md version.h SECTION [SECTION...] > dcfs.8.md
 //
 // The exit code is 1 when a section or the version is missing, a file cannot be
 // read or the page cannot be written, and 2 for a usage error.
@@ -34,9 +34,9 @@ absl::StatusOr<std::string> ReadFile(const std::string &path) {
 }
 
 absl::StatusOr<std::string> Page(std::span<const std::string> args) {
-  ASSIGN_OR_RETURN(std::string readme, ReadFile(args[1]));
+  ASSIGN_OR_RETURN(std::string manual, ReadFile(args[1]));
   ASSIGN_OR_RETURN(std::string header, ReadFile(args[2]));
-  return dcfs::ManSource(readme, header, args.subspan(kFirstTitle));
+  return dcfs::ManSource(manual, header, args.subspan(kFirstTitle));
 }
 
 }  // namespace
@@ -50,7 +50,7 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
       dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string> args(argv_span.begin(), argv_span.end());
   if (args.size() <= kFirstTitle) {
-    absl::FPrintF(stderr, "usage: man_source README.md version.h SECTION...\n");
+    absl::FPrintF(stderr, "usage: man_source MANUAL.md version.h SECTION...\n");
     return 2;
   }
   absl::StatusOr<std::string> page = Page(args);

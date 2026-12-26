@@ -1915,8 +1915,8 @@ spaces."). A tab-indented file is converted, in one commit, by
 - Every `test/qemu/guest/*.sh` is the `guest_script` of a test, is sourced by
   another guest script, or is a named helper in `tools/repo_shape.py`'s
   exception list. [details](/docs/rules/style/guest-scripts-used.md)
-- Name every `disabled NAME` guest check as `DISABLED_NAME` in the Limitations
-  section of `README.md`. [details](/docs/rules/style/disabled-checks-listed.md)
+- Name every `disabled NAME` guest check as `DISABLED_NAME` in
+  `docs/limitations.md`. [details](/docs/rules/style/disabled-checks-listed.md)
 
 ## 5. Python
 
@@ -2007,8 +2007,10 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
 ## 7. Docs and commits
 
 - **Where things go.** Decisions and reasons: `docs/design.md`. User-facing
-  behavior and limitations: `README.md` (also the source of the `dcfs(8)`
-  man page). Test usage: `test/qemu/README.md`. A pin: its
+  behavior: `docs/manual.md`, and limitations: `docs/limitations.md`
+  (together the source of the `dcfs(8)` man page). What dcfs is, how to
+  build it and where the rest is: `README.md`, which stays short. Test
+  usage: `test/qemu/README.md`. A pin: its
   `third_party/<name>/README.md`. Plan, log, status: `docs/plan/`. The
   implementing agent writes its own step's "As built" notes in that
   step's phase file; everything else in `docs/plan/` (status, log, other

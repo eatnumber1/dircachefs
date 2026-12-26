@@ -12,7 +12,7 @@
 # lines in 98 files; it shrinks from there.
 # FORMAT: path count
 # shrink-only: count
-README.md 9
+README.md 3
 bedrock/capability_set.h 1
 bedrock/credentials.h 1
 bedrock/proc_status.cc 1

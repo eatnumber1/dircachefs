@@ -1,0 +1,850 @@
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
+# Limitations
+
+Where dcfs behaves otherwise than the filesystem it serves, and what it does
+not do. The [manual](manual.md) says how to run it.
+
+## Access that does not go through dcfs
+
+- **Exclusive access to the backing tree is required.** Everything that
+  changes the backing tree must go through dcfs. There is no fanotify
+  watch and no time-based revalidation. Changes made behind dcfs's back
+  are unsupported: dcfs notices them only when a syscall it makes anyway
+  reveals them (when it reopens an object by handle, or lists a
+  directory), then logs a warning and adopts what it sees. Anything
+  answered purely from the cache, or from the kernel's caches, notices
+  nothing and stays stale until the cache is wiped and the kernel's caches
+  dropped (an unmount): their entries and attributes do not expire.
+- **The kernel's caches are not invalidated** when dcfs does notice an
+  out-of-band change. The kernel keeps serving attributes and dentries it
+  already has until it evicts them: they do not expire, so a stale one may
+  be served until the unmount. This is a deliberate decision: sending
+  invalidations safely needs a separate notifier thread, and out-of-band
+  changes are unsupported anyway.
+- **inotify and fanotify on the mount see only changes made through the
+  mount.** A change made on the backing raises no event on the mount, as
+  the exclusive-access rule above implies.
+- **A mount below the source is not served, and a btrfs subvolume is a stub.**
+  dcfs reads the backing through a non-recursive clone of SOURCE's mount, so a
+  mount below SOURCE shows the directory it covers, never the mounted
+  filesystem (see [Instances, trees and
+  boundaries](manual.md#instances-trees-and-boundaries)): bind the filesystem
+  you want over that name of the dcfs mount. The clone is made at the start
+  from what SOURCE's mount is then, which has three limits.
+  - Its per-mount flags are SOURCE's as they are at the start. A later bind
+    remount of SOURCE's mount (`mount -o remount,bind,ro`, `noatime`) is not
+    seen. A remount of the filesystem itself is seen where it makes it
+    read-only, and where it makes it writable again; but if SOURCE was mounted
+    read-only when dcfs started, dcfs stays read-only until it is started
+    again. The access-time policy that such a remount sets
+    (`mount -o remount,noatime`) is not seen: it is of SOURCE's mount alone.
+  - A bind of SOURCE over itself with an idmapped mount (`mount_setattr` with
+    `MOUNT_ATTR_IDMAP`), made after dcfs opened SOURCE and before it made
+    the clone, is not noticed: dcfs then serves the mapped owners that the
+    mount it holds does not show. A bind with other mount flags is noticed and
+    refuses the start. russ accepted the race (2026-12-15: "Just let the race
+    exist, but add a test to show that the race is present"); the test is
+    `dcfs/backing_test.cc`: `ACloneOfAnIdmappedBindOverTheSourceIsAccepted`.
+  - On Linux before 6.15 an idmapped mount does not show how it maps ids. So if
+    SOURCE is on one there, the first start after each reboot, and after each
+    new mount of SOURCE, makes dcfs read the owner, mode, size and xattrs of
+    each file again when they are next used, though the mapping may be the
+    same.
+
+  A btrfs subvolume is not a mount, so it is in the clone, and all objects
+  of a FUSE mount share one `st_dev`: so dcfs shows it as a **stub**, an
+  empty directory that is a mount point for what you bind over it, and
+  serves nothing behind it. This is what a stub is, as the code makes it:
+  - **Identity.** The inode number (`st_ino` and `d_ino`) is 2^63 plus the
+    subvolume's tree id; the NFS generation is 32 bits of a hash of its uuid,
+    never 0. Both are derived from the subvolume, stored nowhere, so they are
+    the same across restarts, relistings and a cache wipe, and an NFS handle of
+    a subvolume still works after a wipe. The native filesystem differs: its
+    `getdents` gives the tree id as `d_ino` and the root's `st_ino` is 256
+    (`kernel_facts_btrfs_subvol_test`), so on dcfs both numbers differ from the
+    native filesystem's. dcfs refuses with `ENOTSUP` a subvolume whose tree id
+    is 2^62 or more, and any object whose backing inode number is 2^63 or more.
+    A 32-bit program built without large-file support cannot list a directory
+    that holds a stub: the kernel's compat `getdents` returns `EOVERFLOW` for
+    the inode number (`fs/readdir.c:compat_filldir`, Linux v7.3-rc7).
+  - **Attributes are live.** Writes inside a subvolume never pass through
+    dcfs, so the stub's attributes (mode, owner, size, times) are not cached:
+    dcfs holds a descriptor on the subvolume's root and answers each `stat`
+    from it (attribute timeout 0), so a write inside, made through the
+    subvolume's own bind mount, shows at the next `stat`. A subvolume deleted
+    behind dcfs's back is `ESTALE` at the next request that reaches it, and
+    is then absent. One renamed or replaced behind dcfs's back is **not
+    noticed** while dcfs holds its descriptor: the old name keeps answering
+    with the old subvolume's attributes, as a plain directory renamed behind
+    dcfs is not noticed either (only subvolumes may be modified behind
+    dcfs; `formal/subvol_pins.tla`'s assumptions).
+  - **The descriptor is held until dcfs stops** (russ, 2026-12-16: "Pin for
+    dcfs's lifetime"), not only while the kernel holds the stub, so that a
+    scan that stats the subvolumes does not spin the disks up once the host
+    has evicted their inodes (`unbound_subvolume_idle_test`). Cost: one
+    descriptor and one inode in memory for each subvolume dcfs has handed
+    out; dcfs raises its open-file limit at the start (to `fs.nr_open`, or
+    the hard limit), and the held written files leave at least 16384
+    descriptors of it for these. **A snapshot deleted behind dcfs's back
+    keeps its space allocated until dcfs next stats that name, or until its
+    next sync point finds its descriptor unlisted and dead**
+    (`DirCacheFS::SweepPins`, which reads no disk, run by the first request
+    after each `vm.dirty_writeback_centisecs`; with the kernel's periodic
+    writeback off, only at a sync point a dirty entry drives): btrfs frees
+    a deleted
+    subvolume's tree only when its last inode is gone
+    (`fs/btrfs/inode.c:btrfs_del_inode_from_root` adds it to the dead
+    roots then, Linux v6.18). Until then, an unlisted subvolume's
+    descriptor is held; a live one's is kept.
+  - **Inside.** Listing it, looking up, creating, opening, `chmod` and so on
+    fail with `ENOTSUP`, logged once per stub; `rmdir` of the stub fails with
+    `EBUSY` (as for a mount point; the native filesystem deletes an empty
+    subvolume with `rmdir`, so this is stricter and pinned by
+    `kernel_facts_btrfs_subvol_test`'s
+    `RmdirOfAnEmptySubvolumeThroughTheCloneDeletesIt`); renaming it fails with
+    `EXDEV`; a link or rename *into* a stub fails with `ENOTSUP` rather than
+    `EXDEV`, because the kernel looks the target name up in the stub first.
+  - **NFS handles.** A stub's handle decodes from its tree id alone, after a
+    restart and after a wipe. It is `ESTALE` once the subvolume is deleted,
+    made again under a new tree id, moved out of SOURCE, nested in another
+    subvolume, or SOURCE itself (`subvolume_test`). A subvolume whose root
+    item an older kernel wrote has no uuid of its own: btrfs draws one at each
+    mount until it writes the item back, so its handles are `ESTALE` after a
+    remount, never another object's (russ, 2026-12-04: "Yes", accepting it;
+    `formal/README.md`, "The identity model").
+  - **A snapshot's placeholder.** A snapshot of a subvolume that holds a
+    nested subvolume shows an empty directory where it was (inode 2). dcfs
+    serves it as a stub too, with a nodeid of its own from 2^63 + 2^62 up
+    (a counter in the cache) and a random generation, so its handle is
+    `ESTALE` after a wipe. Its attributes are made as btrfs makes them, with
+    no backing call: mode 0755, one link, the owner and access time of its
+    parent as dcfs serves them, and the time of the lookup as its change and
+    modification times; each lookup of the name makes a new one, as btrfs
+    does, and a held one keeps its own while the kernel holds the nodeid. The
+    bounded gap: FUSE gives dcfs no sign of a walk of a name the kernel holds,
+    so such a walk makes a new instance where btrfs would find the held one,
+    and a descriptor held on the placeholder then follows it
+    (`subvolume_test`: `APlaceholderIsMadeAsTheBackingMakesIt`,
+    `AHeldPlaceholderKeepsItsInstance`).
+  - **Creating and deleting a subvolume through dcfs is not forwarded.**
+    `btrfs subvolume create` and `delete` on a directory of the dcfs mount
+    fail with `ENOTTY`: dcfs forwards only the ioctls named in the
+    "Ioctls" item of `docs/design.md` (russ, 2026-12-16: "Let's defer
+    creating and deleting subvolumes to later"; row F1545). A subvolume made
+    on the backing in a directory dcfs has not listed is seen at the next
+    lookup or listing; in a directory it has already listed (complete in the
+    cache) it is an out-of-band change, unseen until the cache is wiped
+    (`subvolume_test`: `ASubvolumeMadeWhileRunningIsSeen`). A deleted one is
+    gone at the next `stat`, as above.
+- **Something mounted on a file in dcfs, or on anything once dcfs has died,
+  can be detached by a create of that name.** The kernel asks dcfs again for a
+  name in the dcfs mount at each exclusive create of it, `mkdir` (so at a
+  `mkdir -p` of a path through it) or rename onto it, and at an error it drops
+  the name, with the bind mount on it. For a file that is so when the backing
+  cannot be read or the cache database's disk is full, and dcfs does not hold
+  the file's attributes; for every name when dcfs has died. Later writes then go
+  to what is below. Mount it again (`findmnt` shows whether it is there). A
+  directory is not at risk while dcfs runs, unless the backing never gave a
+  valid time for it
+  (`test/qemu/guest/fault_lookup_test.cc`).
+- **A program just written may be "Text file busy" for a moment, on some
+  sources.** Linux starts no program whose file is open for writing. Where
+  the kernel does not grant passthrough, or the source is NFS or a filesystem
+  that dcfs serves the generic way (it says so at the start), dcfs itself holds
+  a file open for writing until it hears that the last writer has closed it,
+  which the kernel tells it only after that writer's `close` has returned. In
+  that moment, starting the program from the source's own path, not through
+  dcfs, fails with `ETXTBSY`; a moment later it starts. Elsewhere it
+  starts at once, as without dcfs.
+  On those sources each file open for writing also takes two of the daemon's
+  file descriptors, not one, so where dcfs cannot raise its limit of open files
+  (in a container, say; it warns at the start), half as many files can be open
+  for writing.
+
+## Starting, stopping and unmounting
+
+- **An unmount that does not go through the unmount helper does not wait for the
+  daemon.** The kernel does not wait for the daemon of a plain FUSE mount (it
+  sends FUSE_DESTROY and waits for the answer only for `fuseblk` and virtiofs:
+  `fs/fuse/inode.c:fuse_conn_destroy`, `fs/fuse/inode.c:fuse_init_fs_context`
+  and `fs/fuse/virtio_fs.c:virtio_fs_ctx_set_defaults`, Linux v7.3-rc7), so
+  `umount -i`, `fusermount -u`, a program calling `umount2`, a plain
+  `umount PATH` without the optional `umount.fuse` link (see
+  [Building](../README.md#building)), and an installation without any link
+  return while the daemon is still closing the cache database, for a moment. A
+  `mount` of the same instance in that moment fails with
+  `Cache database ... is in use by another dcfs process` (exit status 32), and
+  for a mount that `local-fs.target` requires (any fstab line without `nofail`)
+  a failed start at boot or restart sends systemd to emergency mode. Wait until
+  the daemon has let go of its database (`flock <the cache database> true`
+  blocks until then; Ctrl-C ends the wait) before mounting. `umount.fuse.dcfs`
+  removes the race for the unmounts that use it (systemd's mount units,
+  `umount -c`, and plain `umount` with the `umount.fuse` link).
+- **The helper does not wait when it cannot know the daemon is stopping.**
+  `umount -l` detaches at once as it promises (the daemon exits when the last
+  user lets go, which may be never for a busy mount); an unmount that leaves
+  the filesystem mounted elsewhere (a bind mount or a copy in another mount
+  namespace, `umount -r` on a busy mount) did not stop the daemon, so there is
+  nothing to wait for; and `umount -N` (another namespace) and a machine
+  where `fusectl` (`/sys/fs/fuse/connections`) is not mounted do not wait
+  either. A wait that is expected and does not end (a daemon stuck in the
+  kernel on a dead backing disk) ends with Ctrl-C, or when systemd's stop
+  timeout kills the helper; there is no timeout of dcfs's own.
+- **After a killed daemon, the helper's return means it has stopped, not
+  that its cache database is free.** The kernel lets go of a killed
+  process's files one at a time, so for an instant after the daemon's lock
+  file in `/run/dcfs` is free (when the helper returns) its cache database
+  may still be locked, and a `mount` of the same instance in that instant
+  fails with `Cache database ... is in use by another dcfs process`; run it
+  again. The daemon will not touch the database again (russ, 2026-12-12: "I
+  still think flock is safe ... it's guaranteed to not do anything with the
+  database, which is the real thing it's protecting"). A daemon that stops in
+  order lets go of its database before it exits, and a start after the
+  helper's return finds it free.
+  Without `fusectl`, then, a mount of the same cache database started right
+  after an unmount can find the earlier daemon still finishing and fail with
+  "cache database ... is in use by another dcfs process"; run the mount again
+  once it has exited. dcfs works without `fusectl`; it works better with it,
+  and systemd mounts it whenever the fuse module loads. The limitation goes
+  when the kernel can tell the daemon to finish before `umount` returns
+  (`docs/plan/notes/kernel-patches.md`, patch 6).
+- **A mount started while the daemon of an earlier mount with the same device
+  number is still shutting down waits for it.** The daemon of a new mount
+  takes its lock after the kernel's mount exists, so for that long the mount
+  point is mounted and not yet served: requests block, and `mount` does not
+  return. Ctrl-C ends the `mount` command and leaves the daemon waiting (it
+  finishes starting when the earlier daemon exits; `kill` it, or `umount -l`
+  the mount point, to cancel). If the new mount point covers something the
+  earlier daemon needs to finish (another instance's cache directory, or
+  `/run/dcfs`, where its lock file is), the two wait for each
+  other: the new daemon for the old one's exit, the old one for a path the
+  unserved mount hides. Ctrl-C, or systemd's start timeout, breaks it. Keep
+  cache databases and `/run/dcfs` out from under dcfs mount points.
+- **dcfs aborts if it is refused `CLOCK_REALTIME`.** Each log line takes its
+  time from Abseil, which ends the process when that read fails. No kernel dcfs
+  runs on refuses it; a seccomp policy of the administrator's could.
+- **A backing filesystem that went read-only by itself is refused.** After
+  an error, ext4 (`errors=remount-ro`) and btrfs (a transaction abort) go
+  read-only while their mount stays read-write, and still show changes
+  their disk never got. dcfs keeps everything changed since that moment
+  dirty (its sync points fail, and a stop syncs nothing) and refuses
+  to start over such a filesystem until it is unmounted, checked and
+  mounted again; the next start then re-reads those entries. On Linux
+  6.12 to 6.14 ext4 shows no read-only mark after an error (it stops, as
+  after `FS_IOC_SHUTDOWN`), so dcfs starts over it, still keeping
+  everything changed dirty until a sync point succeeds. A filesystem
+  mounted read-only on purpose is fine. `mount -o remount,ro` of another
+  mount of the same filesystem (a bind mount, another btrfs subvolume)
+  looks the same to dcfs, since it makes the shared superblock read-only:
+  dcfs refuses to start over SOURCE then, and a running dcfs keeps
+  every change dirty (its sync points fail); remount it read-write, or
+  mount SOURCE read-only too.
+- **After a poisoned cache, a file left open on the dead mount is cached
+  again at once.** When dcfs discards its cache after a failed fsync of
+  the WAL (see "What the log messages mean"), the record of its own
+  mount's FUSE connection, and of the earlier ones it was still watching,
+  goes aside with the database, so the next start does not know the
+  files open through them: their writes (size, times,
+  `security.capability`) can leave the new cache stale (row F1607).
+  Restart the programs that held files open through the dead mount.
+
+## Serving requests
+
+- **Single-threaded.** dcfs serves one request at a time, so a request that
+  has to wait for a disk to spin up delays every other request, including
+  ones the cache could answer. The coroutine and io_uring design that
+  lifts this is future work.
+- **Interrupting a request is prompt only between backing syscalls.** A
+  signal to a process waiting on dcfs (Ctrl+C, `timeout`, even `kill -9`)
+  ends the wait with `EINTR` at dcfs's next interruption point, just
+  before its next backing syscall: within about a second while dcfs lists a
+  large uncached directory on a slow disk. A change past its backing
+  syscall takes at most a few more short backing operations (a new name's
+  probe, a refresh of attributes); a lookup may still refresh its answer's
+  attributes; a directory being read into the cache may finish its current
+  batch of up to 16 names and then answer. An `ls` interrupted once the
+  directory is read gets the entries it has, at least one, as a short
+  listing (the next `getdents` continues), as the kernel's own `getdents`
+  does. A backing syscall already blocked in the kernel (a disk spinning
+  up, a hung network mount, a long `fsync`) is waited out first. A change
+  that already reached the backing filesystem is completed and reported as
+  done, never as `EINTR`. See
+  docs/design.md, "Cancellation".
+- **A backing filesystem that stops taking writes holds the whole daemon.**
+  With the backing filesystem frozen (`fsfreeze -f`, an LVM or storage
+  snapshot, a hung network mount), a change through dcfs blocks in its
+  backing syscall, and since dcfs serves one request at a time, so does
+  every request behind it, a read of cached state included: nothing is
+  served until the thaw, and a signal to the waiting process cannot help (the
+  daemon is inside the syscall; the interruption points before it have
+  passed).
+  Measured (`//test/qemu:fault_freeze_test`, `test/qemu/README.md`): while
+  nothing is held, a frozen backing filesystem does not stop reads: stat,
+  listings of cached directories, lookups, opens and reads (including
+  passthrough reads) are answered, and a write through passthrough blocks
+  its client in the kernel, not the daemon. A change made during the freeze
+  completes after the thaw and what dcfs then serves is the backing
+  filesystem's. `SIGTERM` while frozen shuts the daemon down at once (the
+  shutdown makes no request to the backing filesystem); with a change
+  held it waits behind it, and the next start recovers the dirty entries.
+  A sync point during a freeze, a program's or a periodic one, keeps no request
+  waiting; on ext4 what it synced leaves the dirty set with the first change
+  after the thaw (`//test/qemu:frozen_sync_test_ext4`).
+- **Filesystem coverage.** ext4, xfs and btrfs are all exercised by the
+  test suite (step 5.2). ZFS is refused until it supports
+  `FS_IOC_GETFSUUID`.
+
+## Durability and failing disks
+
+- **Power loss re-reads recent changes.** After a power loss or kernel
+  crash, everything cached about entries changed since the last sync point
+  that cleared them, up to `vm.dirty_expire_centisecs` plus a
+  `vm.dirty_writeback_centisecs` plus 10 s ago (45 s by default; longer if
+  dcfs was restarted more often than that, and on ext4 the last entries
+  changed, however old, until dcfs changes something again), is forgotten and
+  re-read from the backing filesystem, which spins it up; so is what the
+  cache recorded in the last period (lookups and listings) and had not yet
+  made durable (at a sync point or an `fsync`), and, with the kernel's
+  periodic writeback off, all of it since the last `fsync`, change past its
+  expiry or start. An idle dcfs has a timer for its changes alone, so what
+  lookups and listings cached last is only made durable by
+  the next request or a shutdown; that is safe but makes
+  the re-read larger
+  (`formal/durability.tla`; `limitations/durability_idle.cfg`,
+  `durability_zero_period.cfg`). The start reads what it forgot at once:
+  the listings, names, attributes and extended attributes. Every start that
+  has to forget entries does this, also after a crash of dcfs alone, when
+  it may have to spin the disk up. What dcfs had cached but not yet saved
+  safely in its own database is read when it is next asked for.
+- **`fsync` is the backing filesystem's, no stronger.** dcfs passes
+  `fsync` and `fdatasync` of a file or a directory through and adds no
+  barrier of its own (no `syncfs`), so a program gets the crash guarantees
+  the backing filesystem gives it and no more: on ext4 as Ferrite's model
+  specifies it, a new file's directory entry may be lost after the file's
+  `fsync`, and a directory's `fsync` alone may leave a new file's data
+  behind; fsync both, as on any filesystem. `formal/no_stronger/` pins
+  these.
+- **`syncfs(2)` of a dcfs mount, and a read-only remount made without the
+  helper, do not reach the backing filesystem.** The kernel sends a FUSE
+  server `FUSE_SYNCFS` only where `fc->sync_fs` is set (virtiofs, and
+  fuseblk from Linux 6.18), not for a `/dev/fuse` server like dcfs, and
+  answers 0 (`fs/fuse/inode.c:fuse_sync_fs`, Linux v7.3-rc7); its
+  read-only remount (`fuse_reconfigure`) ends at the same place. So
+  `syncfs` on a file or directory of the mount, and a read-only remount
+  made by `mount(2)` itself (a program's own call, or `mount -i`, which
+  runs no helper), return having written back only what the kernel holds
+  dirty for dcfs's own inodes (with passthrough none: file data is the
+  backing file's page cache), with nothing below dcfs synced (row F1643).
+  `mount -o remount,ro` through mount(8) runs `mount.fuse.dcfs`, which
+  syncs (see "Remounting"); `fsync`, `sync(2)` and `DCFS_IOC_SYNC`
+  reach the backing too (see "Making a dcfs mount
+  durable"), and dcfs's own sync points are unaffected. xfstests'
+  generic/474 fails on the syncfs, and generic/622 on its case of an
+  access time under `lazytime`. Closing it needs the kernel:
+  `fc->sync_fs` set for a `/dev/fuse` mount of a privileged server (the
+  kernel withholds it because an untrusted server could stall `sync(2)`:
+  2d82ab251ef0, v5.14), which would carry both. The contract and these
+  exceptions are `formal/app_sync.tla`'s.
+- **Without passthrough, `DCFS_IOC_SYNC`, and on most kernels `sync(2)`,
+  may miss what a program wrote through a shared `mmap` it still holds.**
+  They can return before those pages reach the backing filesystem, so a
+  power cut just after loses them. `fsync` or `msync(MS_SYNC)` of the file
+  is not affected, nor is anything written with `write(2)`. dcfs runs
+  without passthrough for a backing that is an overlayfs on another
+  overlayfs, for files of a FUSE filesystem inside the backing, on a kernel
+  built without `CONFIG_FUSE_PASSTHROUGH`, and for a file the kernel had no
+  memory to register; never otherwise for ext4, xfs or btrfs. For
+  `sync(2)`, the kernel starts writing the pages to dcfs and does not wait
+  (FUSE is left out of the wait from v6.19, f9a49aa302a0 and 76f9377cd2ab,
+  and in 6.18.68; before 6.16 it waited only until the WRITEs were queued;
+  6.16, 6.17 and the first 6.18 releases do wait); the ioctl does not start
+  it, on any kernel (`kernel_facts_sync_calls_test`).
+- **On Linux before 6.16, without passthrough, a read-only remount or
+  `DCFS_IOC_SYNC` may miss a shared mapping's last writes.** There the
+  kernel ends a mapped page's writeback once it has queued the WRITE to
+  dcfs (`fuse_writepage_locked`'s temporary folio, `fs/fuse/file.c`,
+  v6.12; removed by 0c58a97f919c in v6.16), and the WRITEs of a mapping
+  unmapped just before may wait in FUSE's background queue while the
+  helper's request, sent in the foreground, is served first: dcfs then
+  writes them after its sync point, and the remount has already returned.
+  With passthrough (the default where the kernel allows it) the mapping
+  writes to the backing file directly and nothing waits. Closing it needs
+  the kernel (an fsync of each file waits for its WRITEs:
+  `fuse_sync_writes`); `formal/limitations/app_sync_queued_writes.cfg`.
+- **A failed ext4 journal commit can go unseen by a program's sync.** When
+  ext4's journal cannot write a commit (an I/O error), jbd2 aborts the journal,
+  and ext4 notices only at its next change. Exactly one later `syncfs` on the
+  device, by any process, reports `EIO`: the failed write marked the block
+  device, not the descriptor, and the first `syncfs` to reach the device clears
+  the mark. `DCFS_IOC_SYNC` and a read-only remount of dcfs after it return
+  success until ext4's next change detects the abort: the `syncfs`, the fsync
+  of SOURCE's root and `statfs` all succeed, as they do natively (Linux 6.12,
+  6.18 and 7.3; `test/qemu/guest/kernel_facts_test.cc`,
+  `AbortedJournalFactsTest`; `formal/limitations/writeback_syncfs_idle_abort`).
+  dcfs itself is not misled: what it changed stays in its dirty set until a
+  later change of its own succeeds, which an aborted journal refuses, so it
+  serves nothing the disk lost.
+- **A backing device that fails is met, not hidden, but a lost write can
+  leave a stale size until a restart.** When the backing device fails reads
+  or writes, a change through dcfs returns the filesystem's error (EIO, or
+  EROFS once ext4's journal has aborted), nothing is recorded as having
+  succeeded, and after the device recovers the same operations work
+  (`//test/qemu:fault_recover_test`, `test/qemu/README.md`, "Fault
+  injection"). This differs from the backing filesystem: once that has failed,
+  btrfs lists nothing, while dcfs still lists the directories it has cached
+  in full and still gives the file details it has cached (russ, 2026-12-25:
+  "Yes that's fine"). On xfs and
+  btrfs an inode the device cannot read makes the backing filesystem answer
+  "stale handle"; dcfs then looks the name up in its directory and replies EIO
+  while the name is still there, keeping what it cached (step 11.3b). One
+  limit: a write through passthrough whose write-back later fails loses its
+  pages in the backing filesystem, which then reports its old size once it
+  re-reads the inode, while dcfs keeps serving the size it read earlier. Once
+  dcfs knows of the failure, the file stays in the dirty set until the machine
+  starts again: the kernel tells of it once, so no later sync could show that
+  the size is on the disk. The writer is told by its `fsync` (EIO); a writer
+  that never calls it is not told by anything, as on any filesystem. Each open
+  is told once, as natively, also of what only dcfs's own sync was told ("Who
+  is told of a failed write", below). On btrfs the kernel itself warns when it
+  cannot read a cold inode (`DISABLED_BTRFS_FAILED_INODE_READ_WARNS`,
+  `//test/qemu:fault_recover_btrfs_unpinned_test`; a kernel bug, the test
+  tolerates exactly that warning).
+- **Who is told of a failed write** is as natively, each open file once, by its
+  next `fsync`, but in these cases:
+  - Told once more than natively: after an `O_SYNC` or `RWF_DSYNC` write or an
+    `msync` that failed, whose program was told, the next program to open and
+    `fsync` the file hears `EIO` once. And on a filesystem type dcfs does not
+    know, a `close` of a file open for writing may answer `EIO` for a write that
+    dcfs's own sync found failed, where natively no `close` there does.
+  - Not told: what dcfs alone had been told is forgotten when the daemon is
+    killed between the kernel's answer and its own record of it, and when dcfs
+    is started again over another mount of SOURCE (a new bind mount of a
+    filesystem that stayed mounted). That of a file whose last name is gone is
+    dropped at its last close: a program that opens it again through an
+    `O_PATH` descriptor it kept hears nothing.
+  - A program that was told itself knows that its data failed. What dcfs may
+    then hold wrongly, after a crash of the machine, is the file's size and
+    times, and only where dcfs did not hear of the failure: a shared writable
+    mapping that outlives the file's last close, whose failure an `msync`
+    tells of after it; SOURCE on overlayfs, where the error stays with the
+    file of the layer below; and ext4 without a journal, where the `fsync` of
+    a new file writes its directory too and may be told of that one's failure
+    in its place (`fs/ext4/fsync.c:ext4_sync_parent`, Linux v6.18).
+- **On a filesystem dcfs has no choices for, and ext4 without a journal, the
+  dirty set can grow until a reboot.** There a directory's failure to be written
+  is told once too, so after a crash of the daemon alone every directory in the
+  dirty set stays in it, with what changes below it, until the machine starts
+  again: nothing is served wrongly, and the start after a power loss reads more.
+  A program's own sync (`DCFS_IOC_SYNC`) takes nothing out of the dirty set
+  there.
+- **A full disk fails requests.** With the backing filesystem full, a
+  change that needs space fails with `ENOSPC`, as on the backing
+  filesystem itself, and nothing about it is cached (on btrfs, which
+  keeps metadata space apart, only writes of data may fail). With the
+  cache database's disk full, a change fails with `ENOSPC`, and so does
+  opening a file (dcfs must first record that its access time may change
+  unseen), the first listing of a directory, or a look-up of a name that is
+  there and that the cache does not know: in a directory that was never
+  listed, or one that an interrupted change left to be looked up again (dcfs
+  has to record what it finds). What is cached already is still served, and
+  what dcfs has to read again of an object it
+  knows (attributes, extended attributes, a symlink's target) is read from
+  the backing filesystem at each request. A create that reached the backing
+  filesystem but could not be recorded fails with `EEXIST`: the file
+  exists, and the kernel then asks dcfs about the name again instead of
+  remembering it as absent. A program that creates names until one is
+  new (`mkstemp`, `mkdtemp`) takes `EEXIST` as "try another name", so
+  while the cache cannot record anything but its first write still
+  succeeds, each retry can leave a new empty file or directory behind on
+  the backing filesystem (in practice the next create's first, durable
+  write fails with `ENOSPC` first and ends the loop). Free space and
+  everything works again; the entries changed meanwhile are re-read after
+  the next restart.
+- **A writeback setting changed through another proc mount is not seen.**
+  dcfs follows `vm.dirty_writeback_centisecs`, `vm.dirty_expire_centisecs`
+  and `vm.dirtytime_expire_seconds` with an inotify watch on each file, on
+  the inode its own `/proc` makes. A write through another mount of proc
+  (a container's `/proc`, a second `mount -t proc`) changes the setting
+  through that mount's own inode (every proc mount is a superblock of its
+  own, `fs/proc/root.c:proc_get_tree`, and makes its own inodes,
+  `fs/proc/proc_sysctl.c:proc_sys_make_inode`, Linux v7.3-rc7), so no event
+  reaches dcfs, and it keeps the value it read last until the next change
+  it does see or its next start. The kernel's sysctls offer nothing else
+  to wait on: these files do not support `poll(2)`
+  (`fs/proc/proc_sysctl.c:proc_sys_poll` serves only entries that declare
+  it, the host and domain names). A missed change leaves dcfs on the old
+  value: a missed increase makes it sync sooner than the kernel would
+  write the same changes back, a missed decrease later; either costs
+  spin-ups or re-reads, not correctness (`formal/durability.tla`'s
+  properties hold for any values;
+  `limitations/durability_missed_change.cfg`). A write through a bind
+  mount of `/proc/sys` is seen (the same inode), and so is one after the
+  kernel drops its cached dentries: dcfs holds each file open, which keeps
+  its dentry, and so the watched inode, the one a later open of the path
+  reaches (`fs/dcache.c:dentry_lru_isolate`;
+  `SysctlInotifyTest` in `test/qemu/guest/kernel_facts_test.cc`,
+  `WritebackWatchTest` in `dcfs/backing_test.cc`).
+
+## Permissions, quotas and special bits
+
+- **Passthrough writes go past quota limits and may use the blocks
+  reserved for root.** The kernel makes a passthrough write itself, with
+  the credentials of the thread that registered the backing file
+  (fs/fuse/backing.c:`fuse_backing_open`'s `get_current_cred()`, kept by
+  fs/fuse/passthrough.c:`fuse_passthrough_open` and put on by
+  fs/backing-file.c:`backing_file_write_iter`, Linux v7.3-rc7), and dcfs
+  registers it as root, once per file for every opener. So on an ext4
+  backing filesystem a user's `write(2)` that would get `EDQUOT` at a
+  quota's hard limit, or `ENOSPC` at the root reserve (`mkfs -m`),
+  succeeds through dcfs. `APassthroughWriteUsesRootsReserve` in
+  `test/qemu/guest/caller_capabilities_test.cc` shows the reserve through
+  dcfs; `WhoMayExceedAQuotaThroughPassthrough` and
+  `WhoMayUseTheReserveThroughPassthrough` in
+  `test/qemu/guest/kernel_facts_passthrough_rights_test.cc` show both for
+  a backing file registered as dcfs registers it, on Linux 6.12, 6.18 and
+  7.3. By reading, btrfs's qgroup limits are skipped the same way, only
+  with `quota_override` on, and xfs's quota is not. A store through a
+  mapping is judged by the rights of the process that makes it, as
+  natively (`AStoreThroughAMappingUsesTheFaultersRights`). It stays so
+  until the kernel can make these checks with the writer's own rights (row
+  14 of `docs/plan/notes/kernel-patches.md`). The calls dcfs makes as the
+  caller (create, mkdir, fallocate, `copy_file_range`, truncate, xattrs, a
+  declined write) decide the reserve as natively
+  (`CallsAsTheCallerUseRootsReserveAsNatively`), and the quota limits by
+  the same capability (not tested yet), but for a root caller that dropped
+  `CAP_SYS_RESOURCE`: it still skips quota hard limits through dcfs.
+- **Setuid and setgid bits on writes follow the backing filesystem, with
+  some gaps.** A write, fallocate, copy_file_range, truncate or chown
+  through dcfs clears setuid and setgid as the backing filesystem would
+  for the caller, by its `CAP_FSETID` as the kernel sees it: on a write,
+  fallocate, copy_file_range or truncate, root without it loses the bits,
+  and a non-root process that holds it keeps them. A chown clears setuid
+  from anyone, and setgid where the file is group-executable; it keeps
+  setgid on another file exactly where the caller holds `CAP_FSETID` or
+  is in the file's group. The gaps:
+  while a setuid or setgid file is open for writing, `chown(path, -1, -1)`
+  by someone who does not own it succeeds and clears the bits, where the
+  backing filesystem refuses it with `EPERM`, and root's clears setgid
+  from a file without group execute in a group root is not in, where the
+  backing filesystem keeps it; if a setuid or setgid file open for
+  writing has file capabilities (`security.capability`), root's
+  `chown(path, -1, -1)` keeps the setuid or setgid bit where the backing
+  filesystem clears it: this one is the unsafe direction, and dcfs leaves
+  it for the kernel fix (FUSE forwarding the kill bits). Without a
+  writable open, a non-owner's `chown(path, -1, -1)` of a
+  setuid or setgid file with file capabilities removes the capabilities
+  and then fails with `EPERM`; the backing filesystem fails it before it
+  touches them. While a setgid file without group execute is open for
+  writing, a `CAP_FSETID` holder's `chown(path, -1, -1)` of it clears
+  setgid where the backing filesystem keeps it: a `chown(path, -1, -1)`
+  of a file held open for writing is still taken for a write's removal.
+  And a caller that dcfs cannot confirm from `/proc` holds `CAP_FSETID`
+  (a process outside dcfs's pid namespace, a kernel service such as nfsd
+  acting for a client) is taken to lack it: writing a file with file
+  capabilities, it loses the bits even where the backing filesystem would
+  keep them, and as root, its chown of a setgid file without group
+  execute, outside the file's group, clears setgid where the backing
+  filesystem would keep it.
+  A root that holds `CAP_CHOWN` and not `CAP_FOWNER`, and that dcfs cannot
+  see, can chown (by any call: `chown`, `fchown`, `lchown`, `fchownat`) a
+  setuid file of another user, or a setgid one whose bit the chown clears:
+  it succeeds and clears the bits, where the backing filesystem refuses it
+  with `EPERM`. dcfs cannot see a process outside its pid namespace, so
+  this takes a dcfs that runs in a pid namespace of its own, as in a
+  container, and a caller outside it, on the machine or in another
+  container; a container below dcfs's pid namespace is seen. Running
+  dcfs's container in the machine's pid namespace (`--pid=host`) avoids
+  it. It does not help where a security module hides the caller from dcfs.
+  Linux 7.3 can mount an overlayfs with mapped user ids, and dcfs cannot
+  tell what a root without `CAP_FOWNER` does through one from what it does
+  on dcfs itself. So where such an overlayfs is in that root's mount table
+  (`/proc/PID/mountinfo`), its chown of another user's setuid or setgid
+  file directly on dcfs succeeds and clears the bits, as above. And where
+  it uses such an overlayfs that is not in that table, a chown that the
+  overlayfs allows it fails with `EPERM`, if the file's owner on dcfs is
+  another user: by a descriptor from another container, by one from
+  outside the root directory that it has changed to since (`chroot`), or
+  by one of an overlayfs that is open but mounted nowhere. Both end with
+  a kernel fix (FUSE asking for the owner itself).
+  dcfs needs a kernel with
+  `FUSE_CAP_HANDLE_KILLPRIV_V2` (Linux 5.11 and later) and refuses to
+  mount without it (`docs/design.md`, "Caller credentials").
+- **A caller's capabilities reach the backing filesystem only where `/proc`
+  vouches for them.** dcfs makes most backing calls as the caller (its
+  fsuid, fsgid and groups), which takes every filesystem capability
+  (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER`,
+  `CAP_FSETID`, `CAP_MKNOD`, ...) out of dcfs's effective set; for a caller
+  other than root it raises again exactly the ones the caller's
+  `/proc/<tid>/task/<tid>/status` shows in its effective set, so that the
+  backing filesystem decides as it would natively. Where `/proc` cannot
+  vouch for them dcfs raises none, and the request may get `EPERM` or
+  `EACCES` where a native one succeeds: a caller in a user namespace other
+  than dcfs's, even one whose namespace capabilities the kernel would
+  count over the file, but for a chmod, where dcfs counts them too; and a
+  caller acting under overridden credentials (nfsd serving a client,
+  overlayfs acting as its mounter, an io_uring worker), which may be
+  refused, since its status can show credentials other than the ones the
+  request carries. So an overlayfs mounted inside a user namespace over dcfs
+  gets `EPERM` for a chmod of a file of another of the namespace's uids.
+- **A root caller without `CAP_SYS_ADMIN` sees `trusted.*` names.** ext4
+  and xfs list `trusted.*` xattr names only to a holder of `CAP_SYS_ADMIN`;
+  through dcfs a caller of another uid is listed as natively (dcfs leaves
+  them out of its cached list for it, or on a filesystem type it does not
+  know asks the backing as the caller:
+  `TrustedXattrNamesAreListedAsNatively`), but uid 0 without the
+  capability, as in a container that drops it, is listed them all: dcfs
+  does not read root's capabilities. Their values stay out of its reach
+  (the kernel refuses the `getxattr` itself).
+- **With dcfs chrooted in a directory closed to others, the ACL of a FIFO, a
+  socket or a device cannot be set or removed by its owner.** Unless the
+  owner may search the daemon's root directory, the `setxattr` or
+  `removexattr` gets `EACCES`: Linux 6.12 has no such call by an `O_PATH`
+  descriptor, so dcfs makes it as the caller by `/proc/self/fd`, a path that
+  begins at that root.
+- **A POSIX ACL longer than a page (over 511 entries, with 4 KiB pages) is
+  `E2BIG`.** The kernel's FUSE client asks for an ACL with one page of room,
+  so every check of permissions that needs a longer one fails, root's too,
+  and none can be set through dcfs. xfs and btrfs can hold such an ACL, made
+  on the backing filesystem itself; ext4 cannot, unless it was made with
+  `ea_inode` (`test/qemu/guest/caller_capabilities_test.cc`:
+  `AnAclLongerThanAPageIsE2bigOnlyThroughDcfs`).
+- **A program refused by fanotify or by a security module on the backing
+  sees `EIO`.** The kernel opens the backing file itself for each open of a
+  file through dcfs, and answers any failure of that with `EIO`, not with
+  the refusal's own error (`EPERM`, `EACCES`).
+
+## NFS clients
+
+- **NFS clients see writes through a shared writable `mmap` after the last
+  `close()` late.** With passthrough, the mapping holds only the backing file,
+  so the kernel releases the dcfs file at `close()` and later stores reach
+  the backing file without dcfs hearing of them. dcfs re-reads the
+  attributes of every file that was open for writing when the kernel
+  finally lets go of its inode (which cannot happen before the mapping is
+  gone) and at unmount, through a descriptor it keeps on each such file
+  until then, so that costs no disk access (dcfs raises its open-file limit
+  at startup for these, and leaves half of it, at least 16,384 and at most
+  65,536, for everything else; past that, or if the limit cannot be raised
+  from the usual 1,024 (dcfs warns at startup then), the re-read waits for
+  the next access and reads the disk). Until then every `stat` that reaches
+  dcfs reads the backing file's attributes as they are, but NFS clients,
+  which detect changes through ctime, are not told of a store and may serve
+  stale data. A mapping that is still writing when dcfs ends (a crash,
+  `SIGTERM`) keeps writing to the backing file through the dead mount: the
+  next start sees that the mount is still held, and does not cache the
+  files written in that run until it is gone (above). When dcfs is
+  unmounted or stopped by a signal, it asks the kernel of each file it knows
+  as written whether any program still has it open or mapped. If none has,
+  dcfs records the file as it stops, from memory, and the next start on the
+  same boot, over the same mount of the backing filesystem and with the old
+  dcfs mount gone, reads nothing of it. If one has, or dcfs keeps no
+  descriptor on the file (above), or the backing is an overlayfs, an
+  eCryptfs or a FUSE filesystem, that start
+  reads the file at its first access once the mapping is gone. Fixing this
+  fully needs a kernel change (docs/design.md, "mmap after close").
+- **NFS handles do not survive deleting the cache database.** They fail
+  with `ESTALE`, never by resolving to a different file. Handles do survive
+  restarts of dcfs, and crashes, but a power loss can lose those of rows
+  recorded since the database's last durable commit (see "Shutdown,
+  crashes and restarts"; the same `ESTALE`).
+
+## Access times and spin-ups
+
+- **Access times of directories and symlinks are dcfs's own.** A regular
+  file's access time is the backing filesystem's: reads go through
+  passthrough and the backing filesystem stamps them by its mount's rule
+  (relatime, strictatime, noatime) and the file's own flags (`chattr +A`,
+  `O_NOATIME`), and while dcfs has the file open it caches none of the
+  file's attributes: a stat reads them from the open descriptor, and the
+  last close records them, so a stat shows exactly what the backing
+  filesystem has. A
+  directory's listing and a symlink's target are served from the cache and
+  never read on the backing filesystem, so dcfs stamps the access time the
+  backing mount's rule gives in its own database, never on the backing
+  filesystem: it survives a restart of dcfs and is lost when the cache is
+  wiped (the backing filesystem's older one comes back). So under relatime and
+  strictatime the kernel asks dcfs for a symlink's target at each `readlink`
+  and at each walk through it, one request each time, which dcfs answers from
+  its cache. Under `noatime` the kernel keeps the target. dcfs stamps none where
+  the backing filesystem takes none: read-only, `nodiratime`, an owner that
+  an idmapped mount does not map, and a directory with `chattr +A`. That last
+  flag dcfs knows of a directory that it has listed on the backing filesystem,
+  or whose flags were set through dcfs, only while the kernel keeps the
+  directory's inode. After that, or a restart of dcfs, one listed from the cache
+  alone is stamped all the same. So is one made through dcfs in a directory
+  with the flag, which it inherits on ext4 and xfs, until it is listed on the
+  backing filesystem; and a symlink that inherited it always. Neither is
+  mended yet (rows F3164 and F3165). After a power loss while a
+  file was open, the next start leaves its attributes unknown and reads
+  nothing; the first stat then shows what the backing filesystem kept,
+  which may be the access time from before the last reads (the backing
+  filesystem had not written theirs back). `st_blocks` can lag
+  behind delayed allocation until the file's attributes are next refreshed
+  (not while the file is open).
+- **Under atime or relatime, a read can spin the backing disk up later.**
+  A read of a file stamps its access time on the backing filesystem even
+  when the kernel serves it from its page cache and the disk stays asleep
+  (the page cache's `filemap_read` calls `file_accessed`, Linux 6.18). The
+  kernel writes that stamp back later (with the journal's next commit, or
+  under `lazytime` at its dirtytime expiry, 12 hours by default), and the
+  write spins up a disk that has gone to sleep meanwhile. A listing or a
+  readlink through dcfs stamps the cache alone. Mount the backing filesystem
+  `noatime` to keep a sleeping disk asleep after reads; dcfs still supports
+  atime, relatime and strictatime, as the backing mount sets them. Under
+  `noatime` a file opened for reading still leaves dcfs an access-time mark,
+  and the sync point for it (after 45 s, or the dirtytime expiry on a
+  `lazytime` mount) is an `fsync` of the file on xfs and on a type dcfs does
+  not know, which sends the disk a cache flush even if nothing is unwritten.
+  The formal model shows each case
+  (`formal/limitations/spinup_strictatime_writeback.cfg`,
+  `spinup_relatime_writeback.cfg` and `spinup_noatime_open_sync.cfg`;
+  [`formal/README.md`](../formal/README.md),
+  "Spin-ups").
+- **xfs writes to the disk by itself for about a minute after the last
+  write.** Not dcfs: after the last change to an xfs filesystem, its log
+  worker writes two small log records (+4 block writes in all), one per
+  30-second tick (`fs.xfs.xfssyncd_centisecs`), to mark the log clean. A
+  disk that spins down after less than about a minute of inactivity can
+  spin up once more because of it; after that an idle xfs and an idle dcfs
+  on top of it do no I/O (measured in the test guest: 240 s with
+  dcfs mounted, 100 s with dcfs stopped; ext4 and btrfs did not show it in
+  the 60 s idle test). Syncing and freezing/thawing the filesystem
+  (`fsfreeze -f` / `-u`) does that work immediately, which is what the idle
+  test does before its measurement. No mount option was needed or tested.
+
+## Differences a program can see
+
+- **O_DIRECT is direct, with gaps.** With passthrough the kernel opens its
+  backing file with the caller's flags, so O_DIRECT is direct as natively, but
+  an `F_SETFL` that turns it on or off later does not reach that backing file
+  (tracked in the plan: 17.6). "As natively" includes the backing's own
+  fallbacks: on btrfs before 7.3 an O_DIRECT write to a file with data
+  checksums is done as a buffered one
+  (`fs/btrfs/direct-io.c:btrfs_direct_write`; v6.15, commit 968f19c5b1b7,
+  backported to 6.12.122), whose ordered extent completes after the call
+  returns, and an O_DIRECT read in that gap fails with `-ENOTBLK` in
+  `lock_extent_direct` and is served through the page cache, natively as
+  through dcfs. A write's fdatasync closes the gap; 7.3 writes direct again
+  (e9b7b9d9e78e). Measured natively at 6.12.122: 3139 of 5000 unsynced writes
+  were followed by a cached read, none of 5000 synced
+  (`kernel_facts_passthrough_test.cc:DirectPagesAfterWriteAndRead`). Without
+  passthrough dcfs reads and writes through a descriptor opened with the
+  caller's O_DIRECT, and follows `F_SETFL`, so the backing's alignment rules
+  apply to the offset and the length, but not to the caller's buffer address,
+  which the kernel does not pass to dcfs (it pins the caller's pages and copies
+  them to or from dcfs's own buffer: `fs/fuse/file.c:fuse_get_user_pages`,
+  `fs/fuse/dev.c:fuse_copy_args`, Linux v7.3-rc7). Natively on ext4 and xfs, a
+  buffer whose address is not a multiple of the device's DMA alignment (its
+  queue's `dma_alignment` plus one: 512 bytes unless the driver asks for more,
+  `block/blk-settings.c:blk_validate_limits`) is EINVAL
+  (`fs/iomap/direct-io.c:iomap_dio_bio_iter_one` through
+  `block/bio.c:bio_iov_iter_get_pages`; pinned by
+  `test/qemu/guest/kernel_facts_passthrough_test.cc:ODirectPassthroughTest.BehavesLikeTheBacking`);
+  through dcfs it is served, through the bounce buffer of
+  `dcfs/backing.cc:ReadFile` and `WriteFile`. Also without passthrough, dcfs
+  reopens the file with O_DIRECT at the first READ or WRITE that carries it,
+  not at the open, so a reopen the backing refuses fails that I/O. On a backing
+  without direct I/O, the open and the `F_SETFL` succeed where natively they
+  are EINVAL (`fs/open.c:do_dentry_open`, `fs/fcntl.c:setfl`), and each such
+  READ and WRITE then fails with EINVAL. On a file made immutable since a
+  writable open, such a READ is EPERM where the native descriptor reads on
+  (`dcfs/dir_cache_fs_test.cc:DirCacheFSTest.ADirectReadOrWriteWhoseReopenTheBackingRefusesFails`).
+- **`st_blksize` is a power of two.** The kernel's FUSE client rounds what
+  dcfs says down to one (`fs/fuse/dir.c:fuse_fillattr`, Linux v6.12 to v7.3).
+  Natively xfs says the stripe's width when it is mounted with `largeio`, and
+  the extent size for a file of its realtime volume, which need not be one. It
+  is the I/O size a program is advised to use, and nothing else.
+- **A file's mtime or ctime can be more precise than it would be natively.**
+  On ext4, xfs and btrfs from Linux 6.13 the kernel gives a change a
+  fine-grained time only if somebody asked for the file's times since its last
+  change, and else the coarse time of the last clock tick
+  (`fs/inode.c:inode_set_ctime_current`). dcfs asks for them itself right after
+  it creates or truncates a file, so the write that follows can get the fine
+  one. Each is a time that the kernel could have given natively too, and the
+  times never go backwards.
+- **A listing's order is not always the backing's.** A directory that dcfs
+  lists for the first time comes in the backing's order, and in the same from
+  the cache. Names that dcfs met before that listing come first, and names
+  created after it last, as POSIX allows; boundary stubs come after the rest.
+- **Reflinks fail with `EOPNOTSUPP`; most ioctls with `ENOTTY`.** The kernel
+  answers `FICLONE`, `FICLONERANGE` and `FIDEDUPERANGE` itself and FUSE has no
+  way to forward them (`fs/ioctl.c:do_vfs_ioctl`;
+  `fs/fuse/file.c:fuse_file_operations` has `.copy_file_range` and no
+  `.remap_file_range`; Linux v7.3-rc7), so `cp --reflink=always` fails on every
+  backing filesystem. `copy_file_range` does reach the backing filesystem, which
+  on btrfs and xfs shares the extents as a reflink would: `cp --reflink=auto`
+  (coreutils' default) gets that. Of the other ioctls only
+  `FS_IOC_GETFLAGS`/`FS_IOC_SETFLAGS` and
+  `FS_IOC_FSGETXATTR`/`FS_IOC_FSSETXATTR` (`chattr`, `lsattr`),
+  `FS_IOC_GETVERSION`, `FITRIM` (`fstrim`) and `FS_IOC_GETFSLABEL`/
+  `FS_IOC_SETFSLABEL` (`xfs_io -c label`, `btrfs filesystem label` on the mount)
+  reach the backing filesystem (but `chattr +F`, which would make a directory
+  case-insensitive, fails with `EOPNOTSUPP`); any other fails with `ENOTTY`. A
+  set, a trim and a label go to the backing as the caller, with the caller's
+  capabilities, so the backing filesystem's own checks answer as natively
+  (`chattr +j` on ext4 needs `CAP_SYS_RESOURCE`, `fstrim` and a label set
+  `CAP_SYS_ADMIN`; a read-only backing refuses a label set with `EROFS`, but a
+  dcfs mount started or remounted `dcfs.ro`, or bound read-only, does not), and
+  a label read through dcfs fills the caller's whole buffer (the rest with
+  zeros) where the backing writes only its own label size. The kernel keeps its
+  cached attributes of a FUSE file after a successful `FS_IOC_SETFLAGS` or
+  `FS_IOC_FSSETXATTR`, so dcfs drops them before it replies: a `stat` right
+  after `chattr` shows the new ctime, and after an xfs `FS_IOC_FSSETXATTR` the
+  setuid and setgid bits it cleared, as natively. `O_TMPFILE`, and linking such
+  a file into a name, work. File locks are handled by the kernel, locally within
+  the mount.
+- **`statx(2)` does not report the `chattr` attributes.** `chattr +a +i +d`
+  reaches the backing file, but the
+  attributes (`STATX_ATTR_APPEND`, `_IMMUTABLE`, `_NODUMP`, `_COMPRESSED`) are
+  not in `statx(2)`'s answer through dcfs: FUSE has no way to carry them
+  (generic/424). A
+  second dcfs over a source another dcfs already serves needs its own cache
+  database, and then sees the other's changes as out-of-band (xfstests mounts
+  its scratch device several times at once in generic/411, 589 and 732).
+- **An unappended write at the end of an append-only file succeeds where the
+  kernel refuses it, when dcfs serves the write itself.** A file that is
+  `chattr +a` takes only appends, and a `pwritev2(RWF_NOAPPEND)` (which musl's
+  `pwrite` is) answers `EPERM` at any offset. Through passthrough the write
+  goes straight to the backing file and answers so (pinned by
+  `test/qemu/guest/kernel_facts_passthrough_test.cc:NoAppendPassthroughTest`).
+  Where dcfs serves it, a write off the end of the file gets that `EPERM` and
+  changes nothing, but one at the end reaches dcfs as an append does and
+  appends: the kernel's request does not say which it was.
+- **Removed objects that are still referenced behave as on the backing
+  filesystem.** A process whose working directory was removed, or an `O_PATH`
+  descriptor on an unlinked file, sees and can change what a local filesystem
+  allows (`stat` reports `nlink` 0, `chmod`, `truncate` and xattrs work, an
+  unlinked file can be reopened through `/proc/<pid>/fd/<n>`), and linking one
+  back gets the local filesystem's answer: `ENOENT` for a file with no link left
+  (Linux links such a file only if `O_TMPFILE` made it, `fs/namei.c:vfs_link`,
+  Linux v7.3-rc7, which works through dcfs), `EPERM` for a directory.
+- **File names are bytes, but only the logs show them escaped.** dcfs
+  treats names, symlink targets and xattr names as unmodified bytes (any
+  byte but NUL, and `/` in a name; no normalization, no case folding, no
+  text decoding), and whatever the backing filesystem accepts or rejects
+  (255-byte names, 4095-byte symlink targets, 1023 on xfs) it accepts or
+  rejects the same way. Wherever dcfs prints one in a log line or error
+  message it escapes it (`\n`, `\xff`; see `bedrock/escape.h`), so a name
+  with a newline cannot forge a log line. The escaping of mount points and
+  sources in `mountinfo`, `/etc/fstab` and `exports(5)` text (octal
+  escapes) does not exist yet: it arrives with the NFS export tooling
+  (plan phase 15). The paths given on the command line (SOURCE, the
+  mount point, `dcfs.cache_db`) are not escaped in startup messages yet.
+- **Generation 0 objects.** dcfs reads the backing inode generation
+  (`FS_IOC_GETVERSION`) only for regular files and directories; symlinks,
+  device nodes, FIFOs and sockets, and every object on a filesystem without
+  generations, have generation 0. For them, detecting a recycled inode
+  number relies on the stored file handle and the birth time. ext4, xfs
+  and btrfs encode the generation in their handles, so this is covered
+  there; on a filesystem whose handles carry no generation and which
+  reports no birth time, a stale row could match a new object.
+
+## Bugs of the kernel
+
+- **A Linux bug can oops the kernel when casefold is enabled online.**
+  `EXT4_IOC_SET_TUNE_SB_PARAM` turns the casefold feature on under a
+  mounted ext4 without loading the filesystem's encoding, so the next
+  `readdir` of a `chattr +F` directory dereferences NULL (Linux 6.18 to
+  7.3-rc). It needs no dcfs; the guest check
+  `casefold-tune-online-oops` (`DISABLED_casefold-tune-online-oops`)
+  reproduces it and is kept disabled.

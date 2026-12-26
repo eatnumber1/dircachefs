@@ -402,7 +402,7 @@ test calls separately:
 | 2 | `guest_scripts_used` | a `test/qemu/guest/*.sh` that no test target or sourcing script uses (dead guest scripts) | built-in list of five non-test names |
 | 3 | `guest_sleeps` | a bare `sleep` in a guest script (a timer standing for an event, style 1.11); the count per file must equal the list's | `tools/repo_shape_sleeps.txt`: 26 files, 50 sleeps, each with the event that would replace it |
 | 4 | `no_new_guest_shell` | a `*.sh` under `test/qemu/` not on the list (guest tests are C++ from step 25.34) | `tools/repo_shape_guest_shell.txt`: 124 scripts; only shrinks |
-| 5 | `disabled_checks_listed` | a guest check marked `disabled` that the README's Limitations section does not name | none |
+| 5 | `disabled_checks_listed` | a guest check marked `disabled` that `docs/limitations.md` does not name | none |
 | 6 | `no_test_only_comments` | a production comment that gives tests as the reason for code, or a `ForTest` / `_for_test` name (style section 8) | none |
 | 7 | `no_testonly_friends` | a production class that declares a class template or free function of a test file as a friend, by name (the `friend_of_testonly` matcher judges classes, from the AST) | none |
 | 8 | `fixed_arrays` | a local buffer sized once as `std::vector<T> v(n);` or `std::string s(n, '\0');` instead of `absl::FixedArray` (style 1.2, step 25.12) | `tools/repo_shape_fixed_arrays.txt`: 1 entry (a vector that is a caller's `Credentials::groups`, resized after construction) |
@@ -743,7 +743,8 @@ weight the review of risky code. The dead-code category (5) is why a
 ## 12. Documentation conventions
 
 - Decisions and their reasons go in `docs/design.md`; user-facing behavior
-  and limitations in `README.md`; test usage in `test/qemu/README.md`; each
+  in `docs/manual.md` and limitations in `docs/limitations.md`; test usage
+  in `test/qemu/README.md`; each
   pin in its own `third_party/<name>/README.md` (style 7). A design decision
   that has a real alternative is reported with that alternative, and, if it
   changes user-visible behavior or a guarantee, gets a question row for

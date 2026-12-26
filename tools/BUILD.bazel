@@ -2413,7 +2413,8 @@ cc_test(
 
 # ---- The source of the man page -------------------------------------------
 
-# The markdown of dcfs(8), from README.md (man/BUILD.bazel runs it).
+# The markdown of dcfs(8), from docs/manual.md and docs/limitations.md
+# (man/BUILD.bazel runs it).
 cc_library(
     name = "man_source_lib",
     srcs = ["man_source.cc"],
@@ -2518,21 +2519,21 @@ cc_test(
     ],
 )
 
-# The flags of dcfs, the options of mount.dcfs and the README agree.
+# The flags of dcfs, the options of mount.dcfs and the manual agree.
 cc_test(
     name = "flags_consistency_test",
     size = "small",
     timeout = "short",
     srcs = ["flags_consistency_test.cc"],
     data = [
-        "//:README.md",
+        "//:docs/manual.md",
         "//dcfs:main.cc",
         "//dcfs:mount_dcfs.cc",
     ],
     env = {
         "MAIN_CC": "$(rootpath //dcfs:main.cc)",
         "MOUNT_DCFS_CC": "$(rootpath //dcfs:mount_dcfs.cc)",
-        "README": "$(rootpath //:README.md)",
+        "MANUAL": "$(rootpath //:docs/manual.md)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [

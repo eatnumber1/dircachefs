@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// dcfs/main.cc's flags, mount.dcfs's options and the README agree. The check
+// dcfs/main.cc's flags, mount.dcfs's options and the manual agree. The check
 // itself is tried on canned files first, each missing what one part of it asks
 // for.
 #include <string>
@@ -41,20 +41,20 @@ void Require(const Names &names, const Names &known, std::string_view problem,
   }
 }
 
-// Where the texts of main.cc, README.md and mount_dcfs.cc disagree.
+// Where the texts of main.cc, docs/manual.md and mount_dcfs.cc disagree.
 std::vector<std::string> Problems(std::string_view main_cc,
-                                  std::string_view readme,
+                                  std::string_view manual,
                                   std::string_view mount_dcfs_cc) {
   std::string flags_section;
   std::string options_section;
   std::string settable_table;
-  if (!RE2::PartialMatch(readme, R"((?ms)^### Flags\n(.*?)^#{1,3} )",
+  if (!RE2::PartialMatch(manual, R"((?ms)^### Flags\n(.*?)^#{1,3} )",
                          &flags_section)) {
-    return {"README.md has no Flags section"};
+    return {"docs/manual.md has no Flags section"};
   }
-  if (!RE2::PartialMatch(readme, R"((?ms)^### Options\n(.*?)^#{1,3} )",
+  if (!RE2::PartialMatch(manual, R"((?ms)^### Options\n(.*?)^#{1,3} )",
                          &options_section)) {
-    return {"README.md has no Options section"};
+    return {"docs/manual.md has no Options section"};
   }
   if (!RE2::PartialMatch(mount_dcfs_cc,
                          R"((?s)kSettableFlags\[\] = \{(.*?)\};)",
@@ -72,13 +72,13 @@ std::vector<std::string> Problems(std::string_view main_cc,
   if (options.empty()) return {"mount_dcfs.cc has no options"};
 
   // main.cc defines no flag today; this is the guard for the next one. The
-  // README's entries are not all main.cc's (the logging flags are Abseil's), so
+  // manual's entries are not all main.cc's (the logging flags are Abseil's), so
   // only this direction is checked.
   Names defined = FindAll(main_cc, R"(ABSL_FLAG\(\s*[^,]+,\s*(\w+),)");
   std::vector<std::string> problems;
   Require(defined, in_flags_table,
-          "in main.cc, not in README; fix: add a `dcfs.NAME` row to the Flags "
-          "table in README.md",
+          "in main.cc, not in the manual; fix: add a `dcfs.NAME` row to the "
+          "Flags table in docs/manual.md",
           problems);
   Require(defined, settable,
           "ABSL_FLAG in main.cc, not settable in mount_dcfs.cc; fix: add the "
@@ -88,8 +88,8 @@ std::vector<std::string> Problems(std::string_view main_cc,
   documented.merge(FindAll(options_section, row));
   documented.merge(FindAll(flags_section, R"((?m)^- `dcfs\.(\w+)`)"));
   Require(options, documented,
-          "in mount_dcfs.cc, not in README; fix: add a `dcfs.NAME` row to the "
-          "Options or Flags table in README.md",
+          "in mount_dcfs.cc, not in the manual; fix: add a `dcfs.NAME` row to "
+          "the Options or Flags table in docs/manual.md",
           problems);
   return problems;
 }
@@ -112,7 +112,7 @@ std::string Rows(const List &names) {
   return text;
 }
 
-std::string Readme(const List &flags) {
+std::string Manual(const List &flags) {
   return absl::StrCat("# dcfs\n\n### Options\n\n", Rows({"fstype"}),
                       "\n### Flags\n\n", Rows(flags), "\n## Next\n");
 }
@@ -132,64 +132,63 @@ std::string MountDcfsCc(const List &options, const List &settable) {
 
 TEST(FlagsConsistencyTest, FilesThatAgreeHaveNoProblem) {
   EXPECT_THAT(
-      Problems(MainCc({"source", "cache_db"}), Readme({"source", "cache_db"}),
+      Problems(MainCc({"source", "cache_db"}), Manual({"source", "cache_db"}),
                MountDcfsCc({"fstype", "allow_other"}, {"source", "cache_db"})),
       IsEmpty());
 }
 
-TEST(FlagsConsistencyTest, AFlagMissingFromTheReadmeIsAProblem) {
-  EXPECT_THAT(
-      Problems(MainCc({"source", "cache_db"}), Readme({"source"}),
-               MountDcfsCc({"fstype"}, {"source", "cache_db"})),
-      Contains("cache_db: in main.cc, not in README; fix: add a `dcfs.NAME` "
-               "row to the Flags table in README.md"));
+TEST(FlagsConsistencyTest, AFlagMissingFromTheManualIsAProblem) {
+  EXPECT_THAT(Problems(MainCc({"source", "cache_db"}), Manual({"source"}),
+                       MountDcfsCc({"fstype"}, {"source", "cache_db"})),
+              Contains("cache_db: in main.cc, not in the manual; fix: add a "
+                       "`dcfs.NAME` row to the Flags table in docs/manual.md"));
 }
 
-// The README's Flags section also lists Abseil's logging flags, which main.cc
+// The manual's Flags section also lists Abseil's logging flags, which main.cc
 // does not define.
-TEST(FlagsConsistencyTest, AReadmeFlagThatMainDoesNotDefineIsNoProblem) {
-  EXPECT_THAT(Problems(MainCc({"source"}), Readme({"source", "v"}),
+TEST(FlagsConsistencyTest, AManualFlagThatMainDoesNotDefineIsNoProblem) {
+  EXPECT_THAT(Problems(MainCc({"source"}), Manual({"source", "v"}),
                        MountDcfsCc({"fstype"}, {"source"})),
               IsEmpty());
 }
 
 TEST(FlagsConsistencyTest, AFlagTheWrapperCannotSetIsAProblem) {
   EXPECT_THAT(
-      Problems(MainCc({"source", "extra"}), Readme({"source", "extra"}),
+      Problems(MainCc({"source", "extra"}), Manual({"source", "extra"}),
                MountDcfsCc({"fstype"}, {"source"})),
       ElementsAre("extra: ABSL_FLAG in main.cc, not settable in "
                   "mount_dcfs.cc; fix: add the name to kSettableFlags[] in "
                   "dcfs/mount_dcfs.cc"));
 }
 
-TEST(FlagsConsistencyTest, AWrapperOptionMissingFromTheReadmeIsAProblem) {
-  EXPECT_THAT(Problems(MainCc({"source"}), Readme({"source"}),
+TEST(FlagsConsistencyTest, AWrapperOptionMissingFromTheManualIsAProblem) {
+  EXPECT_THAT(Problems(MainCc({"source"}), Manual({"source"}),
                        MountDcfsCc({"fstype", "newopt"}, {"source"})),
-              ElementsAre("newopt: in mount_dcfs.cc, not in README; fix: add a "
-                          "`dcfs.NAME` row to the Options or Flags table in "
-                          "README.md"));
+              ElementsAre("newopt: in mount_dcfs.cc, not in the manual; fix: "
+                          "add a `dcfs.NAME` row to the Options or Flags "
+                          "table in docs/manual.md"));
 }
 
 TEST(FlagsConsistencyTest, AFileWithoutWhatIsReadIsAProblem) {
   std::string wrapper = MountDcfsCc({"fstype"}, {"source"});
   EXPECT_THAT(Problems("", "### Options\n## Next\n", wrapper),
-              ElementsAre("README.md has no Flags section"));
+              ElementsAre("docs/manual.md has no Flags section"));
   EXPECT_THAT(Problems("", "### Flags\n## Next\n", wrapper),
-              ElementsAre("README.md has no Options section"));
-  EXPECT_THAT(Problems("", Readme({}), ""),
+              ElementsAre("docs/manual.md has no Options section"));
+  EXPECT_THAT(Problems("", Manual({}), ""),
               ElementsAre("mount_dcfs.cc has no kSettableFlags"));
-  EXPECT_THAT(Problems("", Readme({}), MountDcfsCc({}, {})),
+  EXPECT_THAT(Problems("", Manual({}), MountDcfsCc({}, {})),
               ElementsAre("mount_dcfs.cc has no options"));
 }
 
 TEST(FlagsConsistencyTest, TheTreesFilesAgree) {
   ASSERT_OK_AND_ASSIGN(std::string main_cc,
                        ScriptReadFile(ScriptPathFromEnv("MAIN_CC")));
-  ASSERT_OK_AND_ASSIGN(std::string readme,
-                       ScriptReadFile(ScriptPathFromEnv("README")));
+  ASSERT_OK_AND_ASSIGN(std::string manual,
+                       ScriptReadFile(ScriptPathFromEnv("MANUAL")));
   ASSERT_OK_AND_ASSIGN(std::string mount_dcfs_cc,
                        ScriptReadFile(ScriptPathFromEnv("MOUNT_DCFS_CC")));
-  EXPECT_THAT(Problems(main_cc, readme, mount_dcfs_cc), IsEmpty());
+  EXPECT_THAT(Problems(main_cc, manual, mount_dcfs_cc), IsEmpty());
 }
 
 }  // namespace

@@ -4,20 +4,24 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# dcfs(8), generated from README.md by the pinned pandoc (step 15.0;
-# third_party/pandoc/README.md). //tools:man_source fails the
-# build if a named README section no longer exists.
+# dcfs(8), generated from docs/manual.md and docs/limitations.md by the
+# pinned pandoc (third_party/pandoc/README.md). //tools:man_source fails the
+# build if a named section no longer exists; a limitation outside the named
+# sections is not on the page.
 #
 # TODO(Phase 24): add a `groff -man -ww -z` render check once groff is
 # pinned (a Debian package of third_party/debian); no host groff is called.
 genrule(
     name = "dcfs_8_md",
     srcs = [
-        "//:README.md",
+        "//:docs/limitations.md",
+        "//:docs/manual.md",
         "//dcfs:version.h",
     ],
     outs = ["dcfs.8.md"],
-    cmd = "$(location //tools:man_source) $(location //:README.md) " +
+    cmd = "cat $(location //:docs/manual.md) " +
+          "$(location //:docs/limitations.md) > $@.in && " +
+          "$(location //tools:man_source) $@.in " +
           "$(location //dcfs:version.h) Usage Options Flags Example " +
           "Remounting Logging 'The bind form and the native bind recipe' " +
           "'Instances, trees and boundaries' 'Running under systemd' " +
@@ -26,7 +30,17 @@ genrule(
           "'Checking a dcfs filesystem' " +
           "'Wiping the cache of one instance' " +
           "'After an out-of-band change' 'Upgrading dcfs' " +
-          "'What the log messages mean' Limitations > $@",
+          "'What the log messages mean' Limitations " +
+          "'Access that does not go through dcfs' " +
+          "'Starting, stopping and unmounting' " +
+          "'Serving requests' " +
+          "'Durability and failing disks' " +
+          "'Permissions, quotas and special bits' " +
+          "'NFS clients' " +
+          "'Access times and spin-ups' " +
+          "'Differences a program can see' " +
+          "'Bugs of the kernel' " +
+          "> $@",
     tools = ["//tools:man_source"],
 )
 

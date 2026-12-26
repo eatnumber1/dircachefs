@@ -18,7 +18,7 @@ Each function takes the root of a source tree and returns a list of problems
   that is higher than the file's, or lower, is a problem: new sleeps are
   refused, removed ones must be taken off);
 - disabled_checks_listed: every `disabled NAME ...` check of the guest
-  scripts is named in README.md's Limitations section;
+  scripts is named in docs/limitations.md;
 - fixed_arrays: a local buffer sized once (`std::vector<T> v(n);`,
   `std::string s(n, '\0');`) in dcfs/ and in a .cc file of tools/ is an
   absl::FixedArray (docs/style.md, 1.2), except the known ones counted per
@@ -980,22 +980,18 @@ def disabled_check_names(root):
     return sorted(names)
 
 
-def limitations(readme):
-    match = re.search(r"^## Limitations\n(.*?)(?=^## |\Z)", readme,
-                      re.MULTILINE | re.DOTALL)
-    return match.group(1) if match else ""
+LIMITATIONS = ("docs", "limitations.md")
 
 
 def disabled_checks_listed(root):
-    section = limitations(read(root, "README.md"))
+    page = read(root, *LIMITATIONS)
     return [
-        problem("README.md",
-                "DISABLED_%s (test/qemu/guest) is not named in the "
-                "Limitations section" % name,
-                "name DISABLED_%s in the Limitations section" % name,
+        problem("/".join(LIMITATIONS),
+                "DISABLED_%s (test/qemu/guest) is not named" % name,
+                "name DISABLED_%s under the limitation it is of" % name,
                 "docs/rules/style/disabled-checks-listed.md")
         for name in disabled_check_names(root)
-        if name not in section
+        if name not in page
     ]
 
 

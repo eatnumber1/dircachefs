@@ -517,7 +517,7 @@ CacheMarks MakeCacheMarks() {
                "more important to me than atime inaccuracy in the case of "
                "cache loss (as long as we document it).",
            .date = "2026-12-25",
-           .file = "README.md",
+           .file = "docs/manual.md",
            .heading = "Wiping the cache of one instance",
            .paragraph = "The access times that dcfs stamped for directories "
                         "and symlinks go with the cache"}});
