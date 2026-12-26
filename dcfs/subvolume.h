@@ -86,10 +86,10 @@ absl::StatusOr<SubvolumeIdentity> DeriveSubvolumeIdentity(
 // automount point (IsAutomountPoint in backing.cc). Each gets a nodeid of its
 // own from kPlaceholderNodeidBase up, from a counter in the cache, and a random
 // generation (SetRefused): the same two for two would make the kernel move one
-// directory's dentry to the other (fs/dcache.c:__d_unalias, Linux v6.18). The
-// first's attributes are made from its parent's at each reply, as btrfs makes
-// them (DirCacheFS::PlaceholderAttr); the second's are what its probe read.
+// directory's dentry to the other (fs/dcache.c:__d_unalias, Linux v6.18).
+// Attributes: DirCacheFS::PlaceholderAttr; an automount point's, its probe's.
 // Pinned: SubvolFactsTest.ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume
+// Pinned: KernelFactsFuseRequestsTest.ADirectoryOfTwoNamesMovesToTheLastOne
 struct Placeholder {
   friend bool operator==(const Placeholder &, const Placeholder &) = default;
 };

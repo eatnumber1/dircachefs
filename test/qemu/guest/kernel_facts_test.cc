@@ -2918,6 +2918,45 @@ TEST(ProcessVmReadvFactsTest, AReadThatRunsOffTheReadableMemoryIsShort) {
   EXPECT_THAT(syscalls::munmap(pages, 2 * kVmPageBytes), IsOk());
 }
 
+// Another process's memory needs ptrace attach access by the real ids
+// (PTRACE_MODE_ATTACH_REALCREDS, kernel/ptrace.c:__ptrace_may_access, Linux
+// v7.3-rc7): without CAP_SYS_PTRACE a caller of another real uid is refused
+// whatever its effective one, and one of another effective uid is not.
+TEST(ProcessVmReadvFactsTest, WithoutCapSysPtraceTheRealUidDecides) {
+  // The task read is a child of root's without the capability, which its own
+  // child may then read only by its uids.
+  absl::StatusOr<std::string> answers =
+      InChild([]() -> absl::StatusOr<std::string> {
+        ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+        sets.effective = Without(sets.effective, CAP_SYS_PTRACE);
+        sets.permitted = Without(sets.permitted, CAP_SYS_PTRACE);
+        RETURN_IF_ERROR(syscalls::capset(sets));
+        pid_t target = syscalls::getpid();
+        std::array<char, sizeof(uint32_t)> there = {};
+        std::string all;
+        for (auto [real, effective] :
+             {std::pair<uid_t, uid_t>{0, 0}, {kBobUid, 0}, {0, kBobUid}}) {
+          ASSIGN_OR_RETURN(
+              std::string answer, InChild([&]() -> absl::StatusOr<std::string> {
+                RETURN_IF_ERROR(syscalls::setresuid(real, effective, 0));
+                std::array<char, sizeof(uint32_t)> value = {};
+                absl::StatusOr<size_t> n = syscalls::process_vm_readv(
+                    target, std::span<char>(value),
+                    reinterpret_cast<uint64_t>(&there));
+                return n.ok() ? absl::StrCat("ok ", *n)
+                              : ErrnoToErrorName(StatusToErrno(n.status()));
+              }));
+          absl::StrAppend(&all, "real ", real, " effective ", effective, ": ",
+                          answer, "; ");
+        }
+        return all;
+      });
+  EXPECT_THAT(answers, IsOkAndHolds(absl::StrCat(
+                           "real 0 effective 0: ok 4; real ", kBobUid,
+                           " effective 0: EPERM; real 0 effective ", kBobUid,
+                           ": ok 4; ")));
+}
+
 TEST(ProcessVmReadvFactsTest, NoSuchTaskIsEsrch) {
   // One above PID_MAX_LIMIT (include/linux/threads.h, 4 * 1024 * 1024 on
   // 64-bit, Linux v7.3-rc7): no task can have it.

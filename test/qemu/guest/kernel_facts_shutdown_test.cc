@@ -48,6 +48,7 @@
 #include <sys/statfs.h>
 #include <sys/utsname.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -66,6 +67,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/testonly/capabilities.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -158,6 +160,26 @@ class StoppedFilesystemFactsTest : public ::testing::Test {
     if (mounted_) EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
   }
 
+  // Unmounts it and mounts it again, with no commit of its own while a test
+  // runs (as forget_power_loss_test.cc's MountIt).
+  absl::Status MountAgain() {
+    root_ = FileDescriptor();
+    RETURN_IF_ERROR(BackingUmount2(mount_point_, 0));
+    mounted_ = false;
+    if (fs_ == Fs::kXfs) {
+      // The most it takes (Documentation/admin-guide/xfs.rst): two hours.
+      RETURN_IF_ERROR(
+          WriteStringToFile("/proc/sys/fs/xfs/xfssyncd_centisecs", "720000"));
+    }
+    RETURN_IF_ERROR(BackingMount("/dev/vdc", mount_point_,
+                                 std::string(FsName(fs_)).c_str(), 0,
+                                 fs_ == Fs::kXfs ? nullptr : "commit=3600"));
+    mounted_ = true;
+    ASSIGN_OR_RETURN(root_, BackingOpenat(DirFd::kCwd, mount_point_,
+                                          O_RDONLY | O_DIRECTORY));
+    return absl::OkStatus();
+  }
+
   // The ioctl on the root with `flag`.
   std::string Stop(uint32_t flag) const {
     return Result(BackingIoctl<kFsIocShutdown>(root_, &flag).status());
@@ -222,6 +244,36 @@ TEST_F(StoppedFilesystemFactsTest, AStatAfterAStopFailsOnlyOnXfs) {
   EXPECT_EQ(Result(BackingFstat(held).status()),
             has_shutdown_ && fs_ == Fs::kXfs ? "EIO" : "ok")
       << release_;
+}
+
+// What a mount after the stop finds of a file written before it that nothing
+// synced. The default freezes first, which syncs: all of it. LOGFLUSH commits
+// the log alone, which has the name but not the size: that is logged when the
+// writeback allocates the blocks (ext4) or has written them (xfs), and none
+// ran. btrfs treats it as the default. NOLOGFLUSH writes nothing. (The ioctls
+// as in the header, Linux v7.3-rc7.)
+TEST_F(StoppedFilesystemFactsTest, TheFlagSaysWhatIsWrittenBeforeTheStop) {
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  // As a quiet guest does at boot: else 6.12 writes the first page at once.
+  ASSERT_THAT(ReserveDiskWriteback(), IsOk());
+  constexpr size_t kSize = 4096;
+  std::vector<std::string> found;
+  for (uint32_t flag :
+       {kShutdownDefault, kShutdownLogflush, kShutdownNologflush}) {
+    ASSERT_THAT(MountAgain(), IsOk());
+    std::string path = absl::StrCat(mount_point_, "/unsynced", flag);
+    ASSERT_THAT(WriteFile(path, std::string(kSize, 'x')), IsOk());
+    ASSERT_EQ(Stop(flag), Expected("ok")) << release_;
+    ASSERT_THAT(MountAgain(), IsOk());
+    absl::StatusOr<struct stat> after = BackingFstatat(DirFd::kCwd, path);
+    found.push_back(after.ok() ? absl::StrCat("size ", after->st_size)
+                               : Result(after.status()));
+  }
+  std::vector<std::string> want = {"size 4096", "size 0", "ENOENT"};
+  if (fs_ == Fs::kBtrfs) want[1] = "size 4096";
+  // Nothing stopped, so the unmount wrote it.
+  if (!has_shutdown_) want[2] = "size 4096";
+  EXPECT_EQ(found, want) << release_;
 }
 
 // btrfs only: ext4's and xfs's are kernel_facts_test.cc's (the header).

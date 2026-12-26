@@ -3304,6 +3304,26 @@ TEST_F(NfsFactsTest, EveryObjectButASymlinkListsTheAcl) {
   }
 }
 
+// The server makes the list from the mode where the file has none of its own
+// (fs/nfsd/nfs4acl.c:nfsd4_get_nfs4_acl, Linux v6.18): a chmod changes it.
+TEST_F(NfsFactsTest, TheAclChangesWithTheMode) {
+  ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/file")), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string path = absl::StrCat(nfs, "/file");
+  auto acl_at = [&](mode_t mode) -> absl::StatusOr<std::string> {
+    RETURN_IF_ERROR(BackingFchmodat(DirFd::kCwd, path, mode, 0));
+    std::string value(kXattrBuffer, 0);
+    ASSIGN_OR_RETURN(size_t size, BackingGetxattr(path, "system.nfs4_acl",
+                                                  value.data(), value.size()));
+    value.resize(size);
+    return value;
+  };
+  ASSERT_OK_AND_ASSIGN(std::string owner_only, acl_at(0600));
+  ASSERT_OK_AND_ASSIGN(std::string all_read, acl_at(0644));
+  EXPECT_NE(owner_only, all_read);
+  EXPECT_THAT(acl_at(0600), absl_testing::IsOkAndHolds(owner_only));
+}
+
 // The next names of the open directory `dir`, of one getdents64 (64 KiB, as
 // dcfs reads them): empty at the end.
 absl::StatusOr<std::vector<std::string>> NextNames(const FileDescriptor &dir) {

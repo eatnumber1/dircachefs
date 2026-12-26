@@ -108,8 +108,10 @@ struct IoctlRequest<BLKFLSBUF> {
 // Pinned: StoppedFilesystemFactsTest.TheCapabilityIsCheckedBeforeTheFlagIsRead
 inline constexpr uint64_t kFsIocShutdown = _IOR('X', 125, uint32_t);
 // Its flags (include/uapi/linux/fs.h, FS_SHUTDOWN_FLAGS_*, Linux v7.3-rc7):
-// freeze and sync first, commit the log first, or neither.
+// freeze and sync first, commit the log first (btrfs: as the first), or
+// neither.
 // Pinned: StoppedFilesystemFactsTest.AFlagAboveNologflushIsEinvalAndStopsNothing
+// Pinned: StoppedFilesystemFactsTest.TheFlagSaysWhatIsWrittenBeforeTheStop
 inline constexpr uint32_t kShutdownDefault = 0;
 inline constexpr uint32_t kShutdownLogflush = 1;
 inline constexpr uint32_t kShutdownNologflush = 2;

@@ -1128,6 +1128,29 @@ TEST(KernelFactsFuseRequestsTest, AGenerationTellsTwoInodesApart) {
   EXPECT_THAT(fuse->Serve(stat_new), IsOk());
 }
 
+// The same node id and generation under a second name: a directory has one
+// dentry, so the kernel moves it to the name looked up last (fs/dcache.c:
+// d_splice_alias_ops, __d_unalias, Linux v7.3-rc7), and what holds it open is
+// then under that name.
+TEST(KernelFactsFuseRequestsTest, ADirectoryOfTwoNamesMovesToTheLastOne) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("two_names", {}));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held, fuse->Serve([&] {
+    return BackingOpenat(DirFd::kCwd, fuse->In("d"), O_PATH | O_DIRECTORY);
+  }));
+  EXPECT_THAT(syscalls::readlink(ProcFdPath(held)),
+              IsOkAndHolds(fuse->In("d")));
+
+  constexpr uint64_t kSameGeneration = 1;  // Every node's first.
+  fuse->ReuseNode(kDir, kSameGeneration, "e");
+  ASSERT_THAT(fuse->Serve([&] {
+    return BackingFstatat(DirFd::kCwd, fuse->In("e")).status();
+  }),
+              IsOk());
+  EXPECT_THAT(syscalls::readlink(ProcFdPath(held)),
+              IsOkAndHolds(fuse->In("e")));
+}
+
 // ---------------------------------------------------------------------------
 // The shapes of every request of this binary, against the checked-in table
 // ---------------------------------------------------------------------------

@@ -68,6 +68,7 @@ enum class SyncScheme {
   // alone tells whether the filesystem had failed (fs/btrfs/transaction.c,
   // Linux v6.12, v6.18, v7.3-rc7).
   // Pinned: BtrfsAbortFactsTest.StartSyncAndStatvfsSayStoppedWaitSyncDoesNot
+  // Pinned: BtrfsAbortFactsTest.ACommitLeavesOutTheSizeOfAFileNotFsynced
   kOneCommit,
   // ext4 with a journal: the written files' data, and one fsync of the root,
   // which commits all there is; but its 0 says nothing over a journal that
@@ -140,6 +141,7 @@ struct BackingFilesystem {
   // lists the same ones for every object but a symlink (Context::
   // derived_xattr_names).
   // Pinned: NfsFactsTest.EveryObjectButASymlinkListsTheAcl
+  // Pinned: NfsFactsTest.TheAclChangesWithTheMode
   std::string_view derived_xattrs = {};
 
   // Whether the flags of the source's mount say how a read moves an access time

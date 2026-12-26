@@ -33,6 +33,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/fsync_facts.h"
@@ -256,6 +257,59 @@ TEST_F(BtrfsAbortFactsTest, AShutDownBtrfsIsNotReadOnlyInStatvfs) {
           "EROFS; fsync of the file: ok; fsync of the root: ok",
           "with a change: shutdown: ok; START_SYNC: EROFS; read-only: no; "
           "syncfs: EROFS; fsync of the file: EROFS; fsync of the root: ok"));
+}
+
+// Lets every mounted btrfs hold a page dirty until something asks for it: on
+// 6.12 a file system that has written nothing has no share of the writeback
+// threshold, and its first dirty page wakes the flusher at once
+// (docs/design.md, "Whose cgroup a write is charged to"). The bdi is
+// fs/btrfs/sysfs.c:btrfs_sysfs_add_mounted's link (Linux v6.12), and its file
+// Documentation/ABI/testing/sysfs-class-bdi's.
+absl::Status LetPagesStayDirty() {
+  constexpr std::string_view kSysfs = "/sys/fs/btrfs";
+  // chosen: percent of the threshold; any share is above one page, and the
+  // disks' 40 and this for two file systems stay under the 100 of all.
+  constexpr std::string_view kShare = "10";
+  ASSIGN_OR_RETURN(std::vector<std::string> entries,
+                   ListDirectory(std::string(kSysfs)));
+  for (const std::string &entry : entries) {
+    if (entry == "features") continue;  // The one that is no file system.
+    RETURN_IF_ERROR(
+        WriteFile(absl::StrCat(kSysfs, "/", entry, "/bdi/min_ratio"), kShare));
+  }
+  return absl::OkStatus();
+}
+
+// A commit writes no file's data, and a size joins a transaction only after its
+// data is written (fs/btrfs/inode.c:btrfs_finish_one_ordered, Linux v7.3-rc7):
+// a power loss after START_SYNC and WAIT_SYNC keeps the new file's name but not
+// its size, and an fsync of the file keeps that too.
+TEST_F(BtrfsAbortFactsTest, ACommitLeavesOutTheSizeOfAFileNotFsynced) {
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  constexpr size_t kSize = 4096;
+  std::vector<off_t> sizes;
+  for (bool with_fsync : {false, true}) {
+    ASSERT_THAT(Mount("btrfs", kNoNaturalCommit), IsOk());
+    ASSERT_THAT(LetPagesStayDirty(), IsOk());
+    std::string path =
+        absl::StrCat(mount_point_, with_fsync ? "/fsynced" : "/committed");
+    ASSERT_THAT(WriteFile(path, std::string(kSize, 'x')), IsOk());
+    {
+      ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                           BackingOpenat(DirFd::kCwd, path, O_RDWR));
+      ASSERT_OK_AND_ASSIGN(uint64_t transid, StartSync(file));
+      ASSERT_THAT(WaitSync(file, transid), IsOk());
+      if (with_fsync) ASSERT_THAT(BackingFsync(file), IsOk());
+      ASSERT_THAT(DropWrites(), IsOk());
+    }
+    ASSERT_THAT(Unmount(), IsOk());
+    ASSERT_THAT(Works(), IsOk());
+    ASSERT_THAT(Mount("btrfs", kNoNaturalCommit), IsOk());
+    ASSERT_OK_AND_ASSIGN(struct stat after, BackingFstatat(DirFd::kCwd, path));
+    sizes.push_back(after.st_size);
+    ASSERT_THAT(Unmount(), IsOk());
+  }
+  EXPECT_THAT(sizes, ElementsAre(0, off_t{kSize}));
 }
 
 }  // namespace

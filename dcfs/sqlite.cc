@@ -498,6 +498,7 @@ absl::Status Connection::MakeDurable() {
   // that gap. SQLITE_SYNC_NORMAL is what SQLite's own WAL syncs
   // pass at synchronous=NORMAL or FULL.
   // Pinned: FileDataErrorFactsTest.ADescriptorIsToldOnceAndTheNewSizeIsLostExceptOnExt4
+  // Pinned: FileDataErrorFactsTest.AnEvictedInodeTakesItsErrorAndTheNewSizeWithIt
   if (int rc = wal->pMethods->xSync(wal, SQLITE_SYNC_NORMAL); rc != SQLITE_OK) {
     wal_->failure = absl::StatusBuilder(Sqlite3ErrorCodeToStatus(rc))
                     << "fsync of the cache database's WAL";

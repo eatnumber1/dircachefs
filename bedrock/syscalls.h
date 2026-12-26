@@ -285,13 +285,13 @@ absl::StatusOr<FileDescriptor> pidfd_getfd(const FileDescriptor &pidfd,
 // process_vm_readv(2) (no flags) of `local.size()` bytes at `remote` in
 // the memory of task `pid` into `local`: how many it read, which is fewer
 // where the readable memory there ends. It needs ptrace attach access to
-// the task by the real ids (mm/process_vm_access.c:process_vm_rw_core; ESRCH
-// for no such task), and reads only what the task itself may (no FOLL_FORCE,
-// process_vm_rw_single_vec; Linux v6.12 and v7.3-rc7): a PROT_NONE page fails
-// as an unmapped one does, with EFAULT.
+// the task by the real ids (mm/process_vm_access.c:process_vm_rw_core), and
+// reads only what the task itself may (no FOLL_FORCE, process_vm_rw_single_vec;
+// Linux v6.12 and v7.3-rc7): a PROT_NONE page is EFAULT, as an unmapped one.
 // Pinned: ProcessVmReadvFactsTest.AReadThatRunsOffTheReadableMemoryIsShort
 // Pinned: ProcessVmReadvFactsTest.NothingReadableThereIsEfault
 // Pinned: ProcessVmReadvFactsTest.NoSuchTaskIsEsrch
+// Pinned: ProcessVmReadvFactsTest.WithoutCapSysPtraceTheRealUidDecides
 absl::StatusOr<size_t> process_vm_readv(pid_t pid, std::span<char> local,
                                         uint64_t remote);
 
@@ -656,11 +656,11 @@ absl::Status umount2(std::string_view target, int flags);
 // (none: commands that need no superblock), which names a superblock by its
 // device number, anonymous (FUSE's) included (fs/quota/quota.c:quotactl_block,
 // fs/super.c:user_get_super). It waits for a teardown of that superblock in
-// progress (s_umount), then ENODEV. ENODEV is NOT "no superblock has the
-// number" on Linux 6.12 and 6.18: a stale dying one listed ahead of a live
-// one with the number answers ENODEV for it. Read ENODEV as gone only after
-// ENOSYS (alive, no quota operations) from the same file once it existed.
+// progress (s_umount), then ENODEV. On Linux 6.12 and 6.18 a stale dying one
+// listed ahead of a live one with the number is ENODEV too, so that means gone
+// only after ENOSYS (alive, no quota operations) from the same file.
 // Pinned: FusectlFactsTest.TheProbeWaitsForAPlainUnmountsTeardown
+// Read, not pinned: the stale one, which no test can put ahead.
 absl::Status quotactl(int cmd, std::optional<std::string_view> special, int id,
                       void *addr);
 
