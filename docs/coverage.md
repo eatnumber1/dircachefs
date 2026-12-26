@@ -553,6 +553,8 @@ add its row here.
 | `tools/sbom/sbom.cc` | `builder.view().get(quoted) != simdjson::SUCCESS) {` | a string_builder that holds valid UTF-8 has no view only when it could not allocate; text that is not UTF-8 is tested |
 | `tools/sbom/sbom.h` | `const DebianPackage &) = default;` | the report counts no false result of this defaulted comparison, though sbom_test compares packages that differ in each of the four fields |
 | `tools/module_file.cc` | `while (true) {` | the false branch of an infinite loop does not exist (each reads tokens until it returns at the end of the call or of the text) |
+| `tools/gpl_link.cc` | `switch (license.verdict) {` | the switch names every LicenseVerdict, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
+| `tools/banned_symbols.cc` | `if (!via.has_value() \|\| !GlobMatches(*via, function)) continue;` | UseWholeLines has returned already if one of the lines has no `via`; the test of it is there for the read of the optional behind it |
 
 ## Known coverage artifacts
 

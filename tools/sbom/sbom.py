@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The pins that tools/repo_shape.py and tools/shipped_deps.py read.
+"""The pins that tools/repo_shape.py reads.
 
 The SBOM is //tools/sbom:sbom's; this goes when those two are C++.
 """
