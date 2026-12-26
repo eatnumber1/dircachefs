@@ -1731,6 +1731,7 @@ right after the code the model's step stands for, with no backing syscall
 | `PopulateStarted`, `PopulateRead` | `PopulateDirectory`: after its snapshot and epoch; after phase A | `populate_read` (placed at `PopulateStarted`) | `PopulateRead` | Population policy |
 | `PopulateCommitted` | `PopulateDirectory`, after phase B | `populate_commit`, or `interrupt` if an interrupt ended its probes; then its `child_fill` lines | `PopulateCommit` | Population policy; Concurrency (completeness epoch) |
 | `ListChecked` | `DirCacheFS::ListCached`, when it takes the reply's names from the cache (`complete`) or cannot; `ListUntilComplete`, before and after its population | `list_check` | `ReaddirStep`, or the `Arrive` of a readdir (`RDFrom`) | Population policy (Readdir) |
+| `NamesReadAlone` | `ReadNamesAlone`, before it reads: a read for the listing failed (F3126) | a cut, "failed" | none here: `listing.tla`, `ReadAlone` | Population policy (Readdir) |
 | `ListResolves` | `ResolveNames`, before each name's probe | `list_resolve`; the names of a transaction one after the other, as the model has them: the lines of each but the first are written with its record, until which it counts as unknown (`TraceRecorder::ResolveCommitted`) | the same, with `RN_probe` next (`RDPartFrom`) | Population policy (Readdir) |
 | `AttrsStatted` | `RefreshAttrs*` and `ReadPhase3Attrs`, after the statx; `bad` says the statx has a time that is no time | `stat` (`bad`) | `GetattrStat`, `ReaddirplusStat`, `CreateDirStat`, `UnlinkDirStat`, `RenameDirStat`, `AttrChangeDirStat` | Phase 3 |
 | `AttrsFilled` | `FillAttrs`, after its transaction | `fill` | `GetattrFill`, `ReaddirplusFill` | Concurrency (fill guards) |
@@ -6652,6 +6653,16 @@ The rules:
    (`InterruptedPopulationTest.KeepsWhatItProbed`.) One interrupted amid the
    reading of the names (`ReadingInterrupted`) records nothing: it does not
    know them all. (`DirCacheFSTest.ListingIsInterruptedBetweenItsReads`.)
+5. **After a read that fails, no inode is read for the reader** (F3126). A
+   probe that fails ends its population as an interrupt does. For the reader
+   the directory's names are then read alone, once: getdents64 reads no inode,
+   so on a disk with an error it lists them all. Each has a row, an unknown one
+   if it had none, and the reader is given the names of that reading, known or
+   not. Rule 1 is for a reader for which no read has failed.
+   (`ListingPartsTest.AnOpenDirectoryMeetsOneFailure`.)
+6. **If that reading fails too, the reader gets its names and then the error**,
+   never an end that says there is no more.
+   (`ListingPartsTest.TheNamesBeforeAnErrorAreGivenAndThenTheError`.)
 
 What it claims:
 
@@ -6660,7 +6671,7 @@ What it claims:
 | `GivenOnce`, `GivenByTheEnd` | a name that is there from the reader's start to its end is given exactly once |
 | `NoneThatNeverWas` | a name that was there at no time in between is not given: one removed before the start, say |
 | `RowsTrue` | a known row's name is there; an absent one's is not, nor, with the listing complete, one with no row |
-| `ReadingEnds` | the reader comes to its end, however many populations are interrupted, if the interrupts amid the reading of the names stop coming (`ReadingsGetThrough`, an assumption) |
+| `ReadingEnds` | the reader comes to its end, or to the error of rule 6, however many populations are interrupted or fail, if the interrupts amid the reading of the names stop coming (`ReadingsGetThrough`, an assumption) |
 
 A name renamed meanwhile may be given under both its names or under neither,
 as natively.
@@ -6670,15 +6681,17 @@ A change of the directory drops a population under way (`CanFill`;
 properties it need not: a change writes its name's row first, so a listed name
 with no row is still as it was. The model has both.
 
-Distinct states and TLC's time on a remote executor (2026-12-25):
+Distinct states and TLC's time on a remote executor (2026-12-26):
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_listing.cfg` | every property; three names, two changes, one forgetting | 853,737 | 60 s |
+| `MC_listing.cfg` | every property; three names, two changes, one forgetting; no read fails | 853,737 | 60 s |
+| `MC_listing_reads_fail.cfg` | the same with reads that fail, and one change | 1,215,285 | 108 s |
 
 The witnesses, `MC_listing_reach_*.cfg`: a reader amid a directory whose
-population was interrupted (`fill_ended`), and one that gets a renamed file
-under both its names (`renamed_twice`).
+population was interrupted (`fill_ended`), one that is given a name no probe
+has reached (`unprobed_given`), and one that gets a renamed file under both its
+names (`renamed_twice`).
 
 | `known_bugs/listing_*` | Violates | The counterexample |
 |---|---|---|
@@ -6690,6 +6703,8 @@ under both its names (`renamed_twice`).
 | `gives_unknown` | `NoneThatNeverWas` | a name removed before the reader's start is given, its row unknown (rule 1) |
 | `drops_all` | `ReadingEnds` | the code before F3068: what an interrupted population had probed is dropped, and the next starts from nothing (rule 4) |
 | `ends_at_once` | `ReadingEnds` | a population ends before its first probe, at each request (rule 4) |
+| `cut_is_end` | `GivenByTheEnd` | the reading of the names fails, the reader gets those before the error, and then the end (rule 6) |
+| `probes_on` | `ReadingEnds` | a reader whose probe failed waits for the next one: on a disk that fails each it gets no name and no end (rule 5) |
 
 | `limitations/listing_*` | Violates | The counterexample |
 |---|---|---|
