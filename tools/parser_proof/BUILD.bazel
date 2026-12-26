@@ -17,6 +17,7 @@ load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":acl_proofs.bzl", "acl_proof")
+load(":linked_licences.bzl", "linked_licences_tests")
 load(
     ":proofs.bzl",
     "call_proof",
@@ -6448,6 +6449,56 @@ verdict_test(
     run = "no_body",
     args = ["found", "no-body"],
 )
+
+cc_library(
+    name = "linked_licences_lib",
+    srcs = ["linked_licences.cc"],
+    hdrs = ["linked_licences.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+        "@simdjson",
+    ],
+)
+
+cc_test(
+    name = "linked_licences_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["linked_licences_test.cc"],
+    deps = [
+        ":linked_licences_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "linked_licences_tree_test_lib",
+    testonly = True,
+    srcs = ["linked_licences_tree_test.cc"],
+    alwayslink = True,
+    visibility = ["//tools/kernel_proof:__pkg__"],
+    deps = [
+        ":linked_licences_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//tools:test_environment",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# No code under the GPL alone is linked with dcfs's.
+linked_licences_tests(name = "linked_licences_of_proofs")
 
 filegroup(
     name = "all_cxx_sources",
