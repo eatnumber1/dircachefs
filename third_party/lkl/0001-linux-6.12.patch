@@ -1,0 +1,41 @@
+SPDX-License-Identifier: GPL-2.0-only
+
+What the C sources of Linux 6.12 that are compiled with LKL's arch/lkl
+(README.md) need of either. LKL's own tree is Linux 6.18.0 with some of
+these changes made in it.
+
+- cpu.h: arch/lkl has a function that its own tree declares there.
+- asm-generic/atomic64.h: on 64 bits <linux/types.h> has atomic64_t.
+- page-nommu.h: page_to_phys, which later releases have for every
+  architecture.
+--- a/include/linux/cpu.h
++++ b/include/linux/cpu.h
+@@ -174,3 +174,4 @@
+ void arch_tick_broadcast_exit(void);
+ void __noreturn arch_cpu_idle_dead(void);
++void cpu_yield_to_irqs(void);
+ 
+--- a/include/asm-generic/atomic64.h
++++ b/include/asm-generic/atomic64.h
+@@ -9,9 +9,11 @@
+ #define _ASM_GENERIC_ATOMIC64_H
+ #include <linux/types.h>
+ 
++#ifndef CONFIG_64BIT
+ typedef struct {
+ 	s64 counter;
+ } atomic64_t;
++#endif
+ 
+ #define ATOMIC64_INIT(i)	{ (i) }
+ 
+--- a/arch/lkl/include/asm/page-nommu.h
++++ b/arch/lkl/include/asm/page-nommu.h
+@@ -87,6 +87,7 @@
+ 
+ #define virt_to_page(addr)	pfn_to_page(virt_to_pfn(addr))
+ #define page_to_virt(page)	pfn_to_virt(page_to_pfn(page))
++#define page_to_phys(page)	(page_to_pfn(page) << PAGE_SHIFT)
+ 
+ #define	virt_addr_valid(kaddr)	(((void *)(kaddr) >= (void *)PAGE_OFFSET) && \
+ 				((void *)(kaddr) < (void *)memory_end))
