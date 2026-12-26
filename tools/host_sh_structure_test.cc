@@ -47,13 +47,11 @@ const Prefixes &KnownUnconverted() {
 // that drives something outside a hermetic test, so its commands are the
 // machine's (F1523, "Open after the rewrite"):
 //   tools/BUILD.bazel: smoke_readonly (mounts dcfs with FUSE and runs strace)
-//     and reproducible_build (starts Bazel in two output bases, with git);
-//   third_party/act/BUILD.bazel: act (starts docker).
+//     and reproducible_build (starts Bazel in two output bases, with git).
 const absl::btree_map<std::string_view, int> &ShBinaryFiles() {
   static const absl::NoDestructor<absl::btree_map<std::string_view, int>>
       kFiles({
           {"tools/BUILD.bazel", 2},
-          {"third_party/act/BUILD.bazel", 1},
       });
   return *kFiles;
 }

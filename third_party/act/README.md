@@ -21,7 +21,7 @@ Both are declared here and in `MODULE.bazel`; neither is a host install.
   (`runner_image.txt`). This is the digest the tag `act-latest` pointed at on
   2026-10-06 (the same as `act-24.04`: Ubuntu 24.04 with the tools of
   GitHub's `ubuntu-24.04` image that actions commonly need). It is a
-  multi-architecture index; `act.sh.tpl` selects `linux/amd64`. act maps
+  multi-architecture index; the launcher selects `linux/amd64`. act maps
   `runs-on: ubuntu-latest` and `ubuntu-24.04` to it.
 
 ## Running a job
@@ -39,14 +39,14 @@ bazel build //third_party/act
 bazel-bin/third_party/act/act -j presubmit
 ```
 
-Everything after `--` goes to act. The wrapper (`act.sh.tpl`, the only place
-these settings live) adds:
+Everything after `--` goes to act. The launcher (`tools/act_launcher.cc`, the
+only place these settings live) adds:
 
 - `--platform ubuntu-latest=<image> --platform ubuntu-24.04=<image>` with the
   pinned digest; it runs `docker pull` once if the image is absent
   (`--pull=false` afterwards: the digest cannot change).
 - `--container-options "--label dcfs.owner=act --device /dev/kvm
-  --group-add <kvm gid>"` (the gid from `getent group kvm`; the device is
+  --group-add <kvm gid>"` (the gid of the device itself; the device is
   left out, with a message, when the host has no `/dev/kvm`) and `--rm`.
   Every job container therefore carries `dcfs.owner=act`; clean up only by
   that label (`docker ps -a --filter label=dcfs.owner=act`).

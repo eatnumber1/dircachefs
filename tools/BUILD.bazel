@@ -5471,6 +5471,92 @@ cc_test(
     ],
 )
 
+# ---- The act launcher --------------------------------------------------------
+
+# What `bazel run //third_party/act` starts.
+cc_library(
+    name = "act_launcher",
+    testonly = True,
+    srcs = ["act_launcher.cc"],
+    hdrs = ["act_launcher.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "act_launcher_tool",
+    testonly = True,
+    srcs = ["act_launcher_main.cc"],
+    visibility = ["//third_party/act:__pkg__"],
+    deps = [
+        ":act_launcher",
+        ":script_test",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Stands in for docker, id and act in the test below.
+cc_binary(
+    name = "fake_act_tools",
+    testonly = True,
+    srcs = ["testonly/fake_act_tools_main.cc"],
+    deps = [
+        ":script_test",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "act_launcher_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["act_launcher_test.cc"],
+    data = [
+        ":act_launcher_tool",
+        ":fake_act_tools",
+        "//third_party/act",
+    ],
+    env = {
+        "ACT_LAUNCHER": "$(rootpath :act_launcher_tool)",
+        "ACT_TARGET": "$(rootpath //third_party/act)",
+        "FAKE_TOOLS": "$(rootpath :fake_act_tools)",
+    },
+    deps = [
+        ":act_launcher",
+        ":script_test",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # ---- The access-time matrix's results ---------------------------------------
 
 # Writes formal/atime_results.bzl from a survey's logs (formal/atime_matrix.bzl

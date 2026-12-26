@@ -2889,7 +2889,7 @@ class WaitingLoopsTest(unittest.TestCase):
 
     def test_the_guest_init_script_and_templates_are_shell(self):
         loop = "while :; do\n  sleep 1\ndone\n"
-        for path in ("test/qemu/guest/init", "third_party/act/act.sh.tpl"):
+        for path in ("test/qemu/guest/init", "tools/a.sh.tpl"):
             with self.subTest(path=path):
                 self.one(path, loop)
 
