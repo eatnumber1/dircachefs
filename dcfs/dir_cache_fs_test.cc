@@ -39034,6 +39034,23 @@ TEST_F(Ext4SyncPointTest, WhereTimesStayInMemoryEveryFileHasItsFsync) {
   EXPECT_THAT(NeedsOf(changed), IsOkAndHolds(std::nullopt));
 }
 
+// An unseen store's row drives no point (schema.sql, dirty.reason), though a
+// point met it too young for its bounds.
+TEST_F(Ext4SyncPointTest, AnUnseenStoresRowThatIsLeftDrivesNoPoint) {
+  MakeOldFile();
+  StartOnExt4();
+  InodeId f = Look("f");
+  MadeDir("d");
+  uint64_t old = ctx_.dirty.seq;
+  ASSERT_THAT(MarkUnseenStore(ctx_, f), IsOk());
+  SyncPoint point({.mutation = old, .atime = old});
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  ASSERT_TRUE(point.AwaitsProof());
+  ASSERT_OK_AND_ASSIGN(OldestDirty left, point.Left(ctx_));
+  EXPECT_EQ(left.mutation, 0);
+  EXPECT_EQ(left.atime, 0);
+}
+
 // What the commit covers, however young, waits for the proof and drives no
 // other point, nor does a file that no point may clear.
 TEST_F(Ext4SyncPointTest, WhatTheCommitCoversIsNotLeft) {

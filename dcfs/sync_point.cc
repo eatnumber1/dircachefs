@@ -242,6 +242,8 @@ bool SyncPoint::NeedsOwnFsync(const DirtyRow &row) const {
 }
 
 void SyncPoint::NoteLeft(const DirtyRow &row) {
+  // An unseen store's row makes no point run (schema.sql, dirty.reason).
+  if (row.reason == DirtyReason::kStore) return;
   OldestDirty &left = NeedsOwnFsync(row) ? left_written_ : left_others_;
   uint64_t &seq =
       row.reason == DirtyReason::kAtime ? left.atime : left.mutation;
