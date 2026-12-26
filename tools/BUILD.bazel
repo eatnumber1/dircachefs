@@ -1050,6 +1050,7 @@ cc_library(
     visibility = [
         "//third_party/debian:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools/badges:__pkg__",
         "//third_party/linux:__pkg__",
     ],
     deps = [
@@ -2367,6 +2368,38 @@ cc_test(
     ],
 )
 
+# The findings the vulnerability scanner is told to ignore: osv-scanner.toml.
+cc_library(
+    name = "osv_ignores",
+    srcs = ["osv_ignores.cc"],
+    hdrs = ["osv_ignores.h"],
+    visibility = ["//tools/badges:__pkg__"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "osv_ignores_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["osv_ignores_test.cc"],
+    deps = [
+        ":osv_ignores",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The generated page has its sections and options (//man:dcfs_8).
 cc_test(
     name = "man_page_test",
@@ -3121,6 +3154,7 @@ py_test(
         "$(rootpaths //bench:style_findings)",
         "$(rootpaths //examples/loopback:style_findings)",
         "$(rootpaths //tools/agents:style_findings)",
+        "$(rootpaths //tools/badges:style_findings)",
         "$(rootpaths //tools/base:style_findings)",
         "$(rootpaths //tools/fuse_extract:style_findings)",
         "$(rootpaths //tools/licence_use:style_findings)",
@@ -3150,6 +3184,7 @@ py_test(
         "//examples/loopback:style_findings",
         "//test/qemu:style_findings",
         "//tools/agents:style_findings",
+        "//tools/badges:style_findings",
         "//tools/base:style_findings",
         "//tools/fuse_extract:style_findings",
         "//tools/licence_use:style_findings",
@@ -3322,6 +3357,7 @@ py_test(
         "$(locations //bedrock/testonly:all_cxx_sources)",
         "$(locations //examples/loopback:all_cxx_sources)",
         "$(locations //test/qemu:all_cxx_sources)",
+        "$(locations //tools/badges:all_cxx_sources)",
         "$(locations //tools/base:all_cxx_sources)",
         "$(locations //tools/dedup:all_cxx_sources)",
         "$(locations //tools/fuse_extract:all_cxx_sources)",
@@ -3345,6 +3381,7 @@ py_test(
         "//bedrock/testonly:all_cxx_sources",
         "//examples/loopback:all_cxx_sources",
         "//test/qemu:all_cxx_sources",
+        "//tools/badges:all_cxx_sources",
         "//tools/base:all_cxx_sources",
         "//tools/dedup:all_cxx_sources",
         "//tools/fuse_extract:all_cxx_sources",

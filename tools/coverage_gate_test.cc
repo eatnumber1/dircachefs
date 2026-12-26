@@ -60,7 +60,7 @@ TEST(CoverageGateTest, BranchesBelowTheBaselineFail) {
   EXPECT_THAT(verdict.failure, HasSubstr("branches 49.90 (baseline 50.00)"));
 }
 
-// The whole output: tools/badges/badge_json.py reads the first line. Headers
+// The whole output: tools/badges/badge_json.cc reads the first line. Headers
 // count nowhere, bench/ and tools/ are not gated.
 TEST(CoverageGateTest, TheBaselineItselfPasses) {
   ASSERT_OK_AND_ASSIGN(CoverageVerdict verdict, Judge("equal.lcov"));
