@@ -39,6 +39,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/schema.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/invariant_rules.h"
 #include "dcfs/testonly/sql_text.h"
@@ -78,6 +79,7 @@ PrepareHook &TheHook() {
 // The schema, as SQLite says it.
 
 constexpr std::string_view kInodes = "inodes";
+constexpr std::string_view kCacheState = "cache_state";
 constexpr int64_t kFirstId = 2;  // 1 is the root, which dcfs never deletes
 // The second id is above 32 bits, so that an id cut to 32 bits is the first.
 constexpr int64_t kSecondId = (int64_t{1} << 32) + 2;
@@ -741,6 +743,7 @@ struct Plan {
   size_t attribute_tuples = 0;              // of the tuples, the first these
   std::vector<SqlTuple> extra_tuples = {};  // and these, after them
   std::vector<int64_t> limits = {};         // the values of a limit argument
+  std::vector<SqlTuple> cache_states = {};  // SqlScopeShape's
   // The tables that may have rows in this scope (all, if none): the others
   // are in the plan, empty, and compared.
   std::vector<std::string> shape_tables = {};
@@ -1098,6 +1101,12 @@ std::optional<std::vector<ColumnScope>> ColumnsOf(
                                            " has no line in the values table"));
       return std::nullopt;
     }
+    if (values->empty()) {
+      plan.problems.push_back(absl::StrCat(table.name, ".", column.name,
+                                           " has no value in the scope: every "
+                                           "tuple gives it NULL"));
+      return std::nullopt;
+    }
     columns.push_back({.values = *std::move(values),
                        .varies = Varies(entry, plan, table, column, words) &&
                                  column.key == 0});
@@ -1344,6 +1353,7 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
   plan.fixed.assign(shape.fixed.begin(), shape.fixed.end());
   plan.arguments = std::string(shape.arguments.value_or(entry.arguments));
   plan.durable = shape.durable;
+  plan.cache_states = shape.cache_states;
   ASSIGN_OR_RETURN(sqlite3::Connection base,
                    EmptyConnection(WithSchema(entry, "")));
   ASSIGN_OR_RETURN(std::vector<TableInfo> all, ReadSchema(base));
@@ -1362,6 +1372,12 @@ absl::StatusOr<Plan> BuildPlan(const SqlEntry &entry,
     if (table.fixed) {
       ASSIGN_OR_RETURN(out.rows, ReadRows(base, table));
     }
+  }
+  if (!plan.cache_states.empty() &&
+      (entry.own_database.empty() || !plan.empty.contains(kCacheState))) {
+    plan.problems.emplace_back(
+        "a scope gives cache_state rows, and the entry has no database of its "
+        "own or does not name the table");
   }
   CollectFacts(plan);
   plan.has_stub_rules = Find(plan.tables, "dentries") != nullptr &&
@@ -1743,10 +1759,12 @@ std::mt19937_64 FixedGenerator() {
 // generation): the same on every run.
 
 struct Harness {
-  explicit Harness(sqlite3::Connection c)
+  explicit Harness(sqlite3::Connection c, std::string s = {})
       : conn(std::move(c)),
+        script(std::move(s)),
         context{.db = conn, .mounts = mounts, .rng = bits} {}
   sqlite3::Connection conn;
+  std::string script;  // what makes the schema a mutant's
   MountFds mounts = {};
   std::mt19937_64 bits = FixedGenerator();
   Context context;
@@ -1773,10 +1791,14 @@ absl::StatusOr<bool> Violates(sqlite3::Connection &conn, const Plan &plan) {
   return found;
 }
 
-absl::Status Load(sqlite3::Connection &conn, const Plan &plan,
-                  const SqlDb &db) {
+// Whether the rows Migrate leaves are in the database already, or are loaded
+// with the others.
+enum class FixedRows : uint8_t { kThere, kLoaded };
+
+absl::Status Load(sqlite3::Connection &conn, const Plan &plan, const SqlDb &db,
+                  FixedRows fixed = FixedRows::kThere) {
   for (const TableInfo &table : plan.tables) {
-    if (table.fixed) {
+    if (table.fixed && fixed == FixedRows::kThere) {
       continue;
     }
     for (const SqlCells &row : db.at(table.name).rows) {
@@ -1799,10 +1821,52 @@ absl::StatusOr<SqlDb> Dump(sqlite3::Connection &conn, const Plan &plan) {
 // Whether what the function left is read back, or it only runs.
 enum class After : uint8_t { kRead, kLeft };
 
+// Runs the function, and sees what it answered and left.
+absl::Status RunAndSee(Harness &h, const Plan &plan, const SqlEntry &entry,
+                       std::span<const SqlCell> args, After after,
+                       Observed &seen) {
+  TheHook().in_function = true;
+  absl::StatusOr<std::vector<SqlCells>> result =
+      entry.function(h.context, args);
+  TheHook().in_function = false;
+  seen.code = result.status().code();
+  if (result.ok()) {
+    seen.rows = *std::move(result);
+  }
+  if (after == After::kLeft) {
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(seen.impossible_after, Violates(h.conn, plan));
+  ASSIGN_OR_RETURN(seen.after, Dump(h.conn, plan));
+  return absl::OkStatus();
+}
+
+// Observe, of an entry with a database of its own (SqlEntry::own_database).
+absl::StatusOr<Observed> ObserveAlone(std::string_view script, const Plan &plan,
+                                      const SqlEntry &entry, const SqlDb &db,
+                                      std::span<const SqlCell> args,
+                                      After after) {
+  ASSIGN_OR_RETURN(sqlite3::Connection conn,
+                   sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+  RETURN_IF_ERROR(conn.ExecScript(kSchemaSql));
+  RETURN_IF_ERROR(conn.ExecScript(WithSchema(entry, script)));
+  Harness own(std::move(conn));
+  RETURN_IF_ERROR(Load(own.conn, plan, db, FixedRows::kLoaded));
+  Observed seen;
+  ASSIGN_OR_RETURN(seen.impossible_before, Violates(own.conn, plan));
+  if (!seen.impossible_before) {
+    RETURN_IF_ERROR(RunAndSee(own, plan, entry, args, after, seen));
+  }
+  return seen;
+}
+
 absl::StatusOr<Observed> Observe(Harness &h, const Plan &plan,
                                  const SqlEntry &entry, const SqlDb &db,
                                  std::span<const SqlCell> args,
                                  After after = After::kRead) {
+  if (!entry.own_database.empty()) {
+    return ObserveAlone(h.script, plan, entry, db, args, after);
+  }
   Observed seen;
   absl::Status ended = h.conn.Transaction(
       [&]() -> absl::Status {
@@ -1811,17 +1875,7 @@ absl::StatusOr<Observed> Observe(Harness &h, const Plan &plan,
         if (seen.impossible_before) {
           return AbortedErrorBuilder() << "rolled back";
         }
-        TheHook().in_function = true;
-        absl::StatusOr<std::vector<SqlCells>> result =
-            entry.function(h.context, args);
-        TheHook().in_function = false;
-        if (after == After::kLeft) {
-          return AbortedErrorBuilder() << "rolled back";
-        }
-        ASSIGN_OR_RETURN(seen.impossible_after, Violates(h.conn, plan));
-        ASSIGN_OR_RETURN(seen.after, Dump(h.conn, plan));
-        seen.code = result.status().code();
-        seen.rows = std::move(result).value_or(std::vector<SqlCells>());
+        RETURN_IF_ERROR(RunAndSee(h, plan, entry, args, after, seen));
         return AbortedErrorBuilder() << "rolled back";
       },
       plan.durable ? sqlite3::Durability::kSync : sqlite3::Durability::kNormal);
@@ -1924,6 +1978,39 @@ struct ScopeResult {
   bool prepared_nothing = false;
 };
 
+// The databases `db` is with each of the scope's rows of cache_state.
+std::vector<SqlDb> WithCacheStates(const Plan &plan, const SqlDb &db) {
+  std::vector<SqlDb> all;
+  all.reserve(plan.cache_states.size());
+  for (const SqlTuple &state : plan.cache_states) {
+    SqlTable &table = all.emplace_back(db).at(kCacheState);
+    for (const auto &[column, cell] : state) {
+      auto at = absl::c_find(table.columns, column);
+      CHECK(at != table.columns.end()) << "cache_state has no " << column;
+      table.rows.front()[static_cast<size_t>(at - table.columns.begin())] =
+          cell;
+    }
+  }
+  if (all.empty()) {
+    all.push_back(db);
+  }
+  return all;
+}
+
+// Gives `see` those databases, each of `rows` rows, until it says there is no
+// more to see: false then.
+absl::StatusOr<bool> SeeWithCacheStates(
+    const Plan &plan, const SqlDb &db, size_t rows,
+    absl::FunctionRef<absl::StatusOr<bool>(const SqlDb &, size_t)> see) {
+  for (const SqlDb &one : WithCacheStates(plan, db)) {
+    ASSIGN_OR_RETURN(bool more, see(one, rows));
+    if (!more) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Gives `see` every database of the plan's scope, fewest rows first, and how
 // many rows it has, until `see` says there is no more to see.
 absl::Status ForEachDatabase(
@@ -1942,7 +2029,8 @@ absl::Status ForEachDatabase(
     }
     OrderWalker orders(db, plan.rowid_matters);
     do {
-      ASSIGN_OR_RETURN(bool more, see(db, sets.Rows()));
+      ASSIGN_OR_RETURN(bool more,
+                       SeeWithCacheStates(plan, db, sets.Rows(), see));
       if (!more) {
         return absl::OkStatus();
       }
@@ -2206,8 +2294,9 @@ class ScopeRun {
   absl::Status GoLive(MutantRun &run) {
     ASSIGN_OR_RETURN(sqlite3::Connection conn,
                      EmptyConnection(WithSchema(entry_, run.mutant->script)));
-    live_.push_back(Live{
-        .run = &run, .harness = std::make_unique<Harness>(std::move(conn))});
+    live_.push_back(Live{.run = &run,
+                         .harness = std::make_unique<Harness>(
+                             std::move(conn), run.mutant->script)});
     return absl::OkStatus();
   }
 
@@ -2610,6 +2699,10 @@ std::string_view SqlGroupName(SqlGroup group) {
       return "failures";
     case SqlGroup::kLinks:
       return "links";
+    case SqlGroup::kStart:
+      return "start";
+    case SqlGroup::kFsck:
+      return "fsck";
     case SqlGroup::kCount:
       break;
   }

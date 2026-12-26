@@ -233,6 +233,10 @@ struct SqlScopeShape {
   // may nest a durable one in (the database is in memory: that a commit is
   // synced is not seen).
   bool durable = false;
+  // The rows cache_state has in turn, each as the columns that are not as
+  // Migrate makes them (none: that row alone). For an entry with a database of
+  // its own.
+  std::vector<SqlTuple> cache_states = {};
 };
 
 // The groups of entries, each with a target of its own (BUILD.bazel names
@@ -254,6 +258,8 @@ enum class SqlGroup {
   kSweep,
   kFailures,
   kLinks,
+  kStart,
+  kFsck,
   kCount
 };
 constexpr size_t kSqlGroupCount = static_cast<size_t>(SqlGroup::kCount);
@@ -334,6 +340,11 @@ struct SqlEntry {
   // is the one of the smaller id), so that the renamings are not alike.
   // Before listing a mutant as equivalent, try this.
   bool every_argument = false;
+  // Why the function cannot run in the transaction that is rolled back, if it
+  // cannot. Each run then has a database of its own, made from schema.sql, on
+  // a connection that has prepared none of dcfs's statements, and no
+  // transaction is open. (Slower, about a millisecond a run.)
+  std::string_view own_database = {};
 };
 
 // The sets a 'w' argument puts an id in (or none): dead_held, open_for_write,

@@ -3,6 +3,7 @@
 // statements it prepares, its arguments, the function itself and what it
 // does, as a plain function of the database before. The scope, the
 // mutants and the comparison are derived (sql_exhaustive.cc).
+#include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
 
@@ -42,16 +43,24 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
+#include "absl/types/optional_ref.h"
 #include "bedrock/clock_reading.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/context.h"
+#include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/fsck.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
+#include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/sql_exhaustive.h"
+#include "gtest/gtest.h"
 
 namespace dcfs {
 namespace {
@@ -5348,8 +5357,8 @@ SqlOutcome LinkCountedOff(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
-// ForgetUnnamedRows: every row but the root's of an object that is no
-// directory, has no link and no name goes, with what hangs off it (as
+// ForgetUnnamedRows: every row but the root's of an object that is known to be
+// no directory, has no link and no name goes, with what hangs off it (as
 // DeleteInode has it). The answer is how many went.
 SqlOutcome UnnamedRowsForgotten(const SqlDb &db, std::span<const SqlCell>) {
   SqlOutcome out{.after = db};
@@ -5362,6 +5371,7 @@ SqlOutcome UnnamedRowsForgotten(const SqlDb &db, std::span<const SqlCell>) {
   std::vector<int64_t> gone;
   for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
     bool unlinked = row["nlink"] == SqlCell(int64_t{0}) &&
+                    row["mode"] != SqlCell() &&
                     (row.Int("mode") & S_IFMT) != S_IFDIR;
     if (unlinked && row.Int("id") != kRootInode &&
         !named.contains(row.Int("id"))) {
@@ -5378,11 +5388,16 @@ SqlOutcome UnnamedRowsForgotten(const SqlDb &db, std::span<const SqlCell>) {
 // The index in SqlAttributeTuples() of the unlinked file's.
 constexpr size_t kUnlinkedFileTuple = 3;
 
-// An unlinked file, and a directory with no link.
+// An unlinked file, a directory with no link, and an object with no link whose
+// type is unknown (which may be a directory; no writer makes such a row but the
+// root's, as each writes the mode with the first count).
 std::vector<SqlTuple> UnlinkedTuples() {
   SqlTuple directory = SqlAttributeTuples().at(kDirectoryTuple);
   directory["nlink"] = int64_t{0};
-  return {SqlAttributeTuples().at(kUnlinkedFileTuple), std::move(directory)};
+  SqlTuple unknown = SqlAttributeTuples().front();
+  unknown["nlink"] = int64_t{0};
+  return {SqlAttributeTuples().at(kUnlinkedFileTuple), std::move(directory),
+          std::move(unknown)};
 }
 
 // The entries of the links group.
@@ -5503,6 +5518,828 @@ std::vector<SqlEntry> MakeLinkEntries() {
   return entries;
 }
 
+// ---------------------------------------------------------------------------
+// A start: whose cache it is, and a cold one in its place.
+
+// HasHeldMounts, of a database whose held_mounts is there (args[0] 0), is not
+// (1), or is a view (2): whether it has the table.
+SqlOutcome WhetherATableIsThere(const SqlDb &db,
+                                std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  out.rows = {{int64_t{Number(args[0]) == 0}}};
+  return out;
+}
+
+absl::StatusOr<std::vector<SqlCells>> RunHasHeldMounts(
+    Context &ctx, std::span<const SqlCell> args) {
+  constexpr std::array<std::string_view, 3> kScripts = {
+      "", "DROP TABLE held_mounts",
+      "DROP TABLE held_mounts; CREATE VIEW held_mounts AS SELECT 1"};
+  RETURN_IF_ERROR(
+      ctx.db.ExecScript(kScripts.at(static_cast<size_t>(Number(args[0])))));
+  ASSIGN_OR_RETURN(bool there, HasHeldMounts(ctx.db));
+  return std::vector<SqlCells>{{int64_t{there}}};
+}
+
+// What the start probes of SOURCE's root, and what SOURCE says of the objects
+// it is asked about: the digits of the variant in base three, from the least.
+constexpr int kRootNumberPlace = 0;      // the root row's, another
+constexpr int kRootGenerationPlace = 1;  // unknown, the row's, another
+constexpr int kRootBirthPlace = 2;       // unknown, the row's, another
+constexpr int kRootHandlePlace = 3;      // the row's, other bytes, other type
+constexpr int kRootChangePlace = 4;      // unknown, the row's, another
+constexpr int kAnswerPlace = 5;          // no answer, unchanged, changed
+constexpr int kSourcePlace = 6;          // the cache's, another
+
+constexpr int64_t kNoFlag = 2;  // a value no flag has
+constexpr std::string_view kThisBoot = "this boot";
+constexpr std::string_view kAnotherBoot = "another boot";
+constexpr int64_t kThisMount = 7;
+constexpr int64_t kAnotherMount = 8;
+
+// The times of the root's rows, and one that no row has.
+constexpr TimePair kRowBirth{22, 23};
+constexpr TimePair kRowChange{31, 32};
+constexpr TimePair kOtherTime{41, 42};
+
+absl::Time TimeOf(const TimePair &time) {
+  return absl::FromUnixSeconds(time.seconds) +
+         absl::Nanoseconds(time.nanoseconds);
+}
+
+// The time a digit says: unknown, the row's, or another.
+std::optional<TimePair> TimeOfDigit(int64_t digit, const TimePair &row) {
+  if (digit == 0) {
+    return std::nullopt;
+  }
+  return digit == 1 ? row : kOtherTime;
+}
+
+SourceIdentity NfsSource() {
+  return SourceIdentity{.kind = SourceIdentity::Kind::kNfs};
+}
+
+RootIdentity RootOf(int64_t variant) {
+  auto time = [&](int place, const TimePair &row) -> std::optional<absl::Time> {
+    std::optional<TimePair> pair = TimeOfDigit(DigitOf(variant, place), row);
+    if (!pair.has_value()) {
+      return std::nullopt;
+    }
+    return TimeOf(*pair);
+  };
+  constexpr std::array<uint64_t, 3> kGenerations = {0, kRootInode,
+                                                    kSqlDerivedOffset};
+  const ProbeHandle &handle =
+      kProbeHandles.at(static_cast<size_t>(DigitOf(variant, kRootHandlePlace)));
+  return RootIdentity{
+      .source =
+          DigitOf(variant, kSourcePlace) == 0 ? NfsSource() : SourceIdentity{},
+      .backing_ino = static_cast<uint64_t>(kRootInode + kSqlDerivedOffset +
+                                           DigitOf(variant, kRootNumberPlace)),
+      .backing_gen = kGenerations.at(
+          static_cast<size_t>(DigitOf(variant, kRootGenerationPlace))),
+      .btime = time(kRootBirthPlace, kRowBirth),
+      .handle = FileHandle{.handle_type = handle.type,
+                           .bytes = {handle.bytes.begin(), handle.bytes.end()}},
+      .ctime = time(kRootChangePlace, kRowChange)};
+}
+
+// Migrate: its status, then each object it asked SOURCE about.
+absl::StatusOr<std::vector<SqlCells>> RunMigrate(
+    Context &ctx, std::span<const SqlCell> args) {
+  constexpr std::array<ObjectNow, 3> kAnswers = {
+      ObjectNow::kNoAnswer, ObjectNow::kUnchanged, ObjectNow::kChanged};
+  // A cold start is logged each time: not a line for each of the runs.
+  absl::ScopedStderrThreshold quiet(absl::LogSeverityAtLeast::kError);
+  int64_t variant = Number(args[0]);
+  std::vector<SqlCells> rows(1);
+  auto look_at = [&](const CachedObject &object) -> absl::StatusOr<ObjectNow> {
+    struct timespec ctime = absl::ToTimespec(object.ctime);
+    rows.push_back(
+        {static_cast<int64_t>(object.ino), int64_t{object.handle.handle_type},
+         std::string(object.handle.bytes.begin(), object.handle.bytes.end()),
+         int64_t{ctime.tv_sec}, int64_t{ctime.tv_nsec}});
+    return kAnswers.at(static_cast<size_t>(DigitOf(variant, kAnswerPlace)));
+  };
+  absl::Status status = Migrate(ctx.db, RootOf(variant),
+                                StartFacts{.boot_id = std::string(kThisBoot),
+                                           .mount_id = uint64_t{kThisMount},
+                                           .look_at = look_at});
+  rows.front() = {static_cast<int64_t>(status.code())};
+  return rows;
+}
+
+// What a start makes of a cache.
+enum class Verdict : uint8_t { kKept, kCold, kRefused };
+
+bool IsFlag(const SqlRow &row, std::string_view column) {
+  return row.Int(column) == 0 || row.Int(column) == 1;
+}
+
+// Whether a value that decides what a whole mount serves is damaged.
+bool Damaged(SqlDb &db, const SqlRow &state) {
+  constexpr int64_t kLargest = std::numeric_limits<uint32_t>::max();
+  if (!IsFlag(state, "clean_shutdown") || !IsFlag(state, "sync_owed")) {
+    return true;
+  }
+  return SqlCount(db, "held_mounts",
+                  [&](const SqlRow &row) {
+                    return row.Int("connection") > kLargest;
+                  }) > 0 ||
+         SqlCount(db, "inodes",
+                  [&](const SqlRow &row) {
+                    return row.Int("id") == kRootInode &&
+                           (row.Int("fuse_gen") < 0 ||
+                            row.Int("fuse_gen") > kLargest);
+                  }) > 0 ||
+         SqlCount(db, "directories", [&](const SqlRow &row) {
+           return row.Int("inode") == kRootInode &&
+                  !IsFlag(row, "children_complete");
+         }) > 0;
+}
+
+// The change time the row has, if its attributes are known and it is a time.
+std::optional<TimePair> ChangeTimeOf(const SqlRow &row) {
+  if (row.Int("attrs_valid") != 1 || row["ctime_s"] == SqlCell() ||
+      row.Int("ctime_s") == 0) {
+    return std::nullopt;
+  }
+  return TimePair{row.Int("ctime_s"), row.Int("ctime_ns")};
+}
+
+bool IsTime(absl::optional_ref<const TimePair> time, const TimePair &other) {
+  return time.has_value() && time->seconds == other.seconds &&
+         time->nanoseconds == other.nanoseconds;
+}
+
+// Whether the row is of the object the start probed.
+bool IsTheRoot(const SqlRow &row, int64_t variant) {
+  RootIdentity root = RootOf(variant);
+  int64_t generation = static_cast<int64_t>(root.backing_gen);
+  std::optional<TimePair> birth =
+      TimeOfDigit(DigitOf(variant, kRootBirthPlace), kRowBirth);
+  bool same_birth =
+      !birth.has_value() || row["btime_s"] == SqlCell() ||
+      IsTime(birth, TimePair{row.Int("btime_s"), row.Int("btime_ns")});
+  return row.Int("backing_ino") == static_cast<int64_t>(root.backing_ino) &&
+         (row.Int("backing_gen") == 0 || generation == 0 ||
+          row.Int("backing_gen") == generation) &&
+         same_birth && row["handle"] != SqlCell() &&
+         HandleAgrees(row, root.handle);
+}
+
+// Whose the cache is, by what it holds: the mount it was over, its root's
+// change time, or an object that SOURCE has as its row has it. `asked` gets
+// the objects SOURCE is asked about.
+Verdict WhoseCache(SqlDb &db, const SqlRow &state, const SqlRow &root,
+                   int64_t variant, std::vector<SqlCells> &asked) {
+  if (Is(state["boot_id"], kThisBoot) &&
+      state["mount_id"] == SqlCell(kThisMount)) {
+    return Verdict::kKept;
+  }
+  auto dirty = [&](int64_t id) {
+    return RowOf(db, "dirty", "inode", id).has_value();
+  };
+  std::optional<TimePair> was = ChangeTimeOf(root);
+  std::optional<TimePair> now =
+      TimeOfDigit(DigitOf(variant, kRootChangePlace), kRowChange);
+  if (now.has_value() && IsTime(was, *now)) {
+    return Verdict::kKept;
+  }
+  bool another = was.has_value() && now.has_value() && !dirty(kRootInode);
+  absl::btree_map<int64_t, SqlCells> objects;
+  for (const SqlRow &row : SqlRowsOf(db, "inodes")) {
+    std::optional<TimePair> change = ChangeTimeOf(row);
+    int64_t id = row.Int("id");
+    if (id != kRootInode && change.has_value() && !dirty(id)) {
+      objects[id] = {row["backing_ino"], row["handle_type"], row["handle"],
+                     change->seconds, change->nanoseconds};
+    }
+  }
+  int64_t answer = DigitOf(variant, kAnswerPlace);
+  for (const auto &[id, object] : objects) {
+    asked.push_back(object);
+    if (answer == 1) {
+      return Verdict::kKept;
+    }
+    another = another || answer == 2;
+  }
+  return another || !objects.empty() ? Verdict::kRefused : Verdict::kCold;
+}
+
+Verdict Judged(SqlDb &db, int64_t variant, std::vector<SqlCells> &asked) {
+  SqlRow state = SqlRowsOf(db, "cache_state").front();
+  if (state.Int("schema_version") < 1 ||
+      state.Int("schema_version") > kSchemaVersion) {
+    return Verdict::kRefused;
+  }
+  if (state.Int("schema_version") != kSchemaVersion) {
+    return Verdict::kCold;
+  }
+  std::optional<SqlRow> root = RowOf(db, "inodes", "id", kRootInode);
+  SourceIdentity source = RootOf(variant).source;
+  if (Damaged(db, state) || !Is(state["source_identity"], source.Serialize()) ||
+      !root.has_value() || !IsTheRoot(*root, variant)) {
+    return Verdict::kRefused;
+  }
+  return source.kind == SourceIdentity::Kind::kFsUuid
+             ? Verdict::kKept
+             : WhoseCache(db, state, *root, variant, asked);
+}
+
+// What a cold start leaves: the root's row, with nothing known but its
+// identity, its directory record, and a cache_state that owes a sync.
+void MakeCold(SqlDb &db, const RootIdentity &root) {
+  for (auto &[name, table] : db) {
+    table.rows.clear();
+  }
+  SqlTable &states = db.at("cache_state");
+  states.rows = {SqlCells(states.columns.size())};
+  SqlRow state = SqlRowsOf(db, "cache_state").front();
+  state["id"] = int64_t{1};
+  state["schema_version"] = int64_t{kSchemaVersion};
+  state["source_identity"] = root.source.Serialize();
+  state["clean_shutdown"] = int64_t{1};
+  state["sync_owed"] = int64_t{1};
+  state["subvolume_rows_dropped"] = int64_t{0};
+  state["closed_mountpoints"] = std::string();
+  SqlTable &inodes = db.at("inodes");
+  inodes.rows = {SqlCells(inodes.columns.size())};
+  SqlRow row = SqlRowsOf(db, "inodes").front();
+  row["id"] = kRootInode;
+  row["backing_ino"] = static_cast<int64_t>(root.backing_ino);
+  row["backing_gen"] = static_cast<int64_t>(root.backing_gen);
+  row["handle_type"] = int64_t{root.handle.handle_type};
+  row["handle"] =
+      std::string(root.handle.bytes.begin(), root.handle.bytes.end());
+  for (std::string_view column :
+       {"fuse_gen", "attrs_valid", "xattrs_complete", "removing_only_link"}) {
+    row[column] = int64_t{0};
+  }
+  db.at("directories").rows = {{kRootInode, int64_t{0}, int64_t{0}}};
+}
+
+SqlOutcome Started(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  int64_t variant = Number(args[0]);
+  std::vector<SqlCells> asked;
+  Verdict verdict = Judged(out.after, variant, asked);
+  absl::StatusCode code = verdict == Verdict::kRefused
+                              ? absl::StatusCode::kFailedPrecondition
+                              : absl::StatusCode::kOk;
+  out.rows = {{static_cast<int64_t>(code)}};
+  out.rows.insert(out.rows.end(), asked.begin(), asked.end());
+  if (verdict == Verdict::kCold) {
+    MakeCold(out.after, RootOf(variant));
+  }
+  return out;
+}
+
+// The rows of cache_state a start finds: of this build's schema and of an NFS
+// source but where a column says otherwise.
+SqlTuple StateWith(SqlTuple columns) {
+  columns.try_emplace("schema_version", int64_t{kSchemaVersion});
+  columns.try_emplace("source_identity", NfsSource().Serialize());
+  columns.try_emplace("boot_id", std::string(kAnotherBoot));
+  columns.try_emplace("mount_id", kAnotherMount);
+  return columns;
+}
+
+// Each boot and mount, this start's or not; each value of the flags, one that
+// is no flag too; each kind of schema version, but for those that steps lead
+// from to this build's (schema_steps_test has those); and another source.
+std::vector<SqlTuple> EveryState() {
+  std::string this_boot(kThisBoot);
+  return {StateWith({}),
+          StateWith({{"boot_id", this_boot}, {"mount_id", kThisMount}}),
+          StateWith({{"boot_id", this_boot}}),
+          StateWith({{"mount_id", kThisMount}}),
+          StateWith({{"boot_id", SqlCell{}}, {"mount_id", SqlCell{}}}),
+          StateWith({{"boot_id", SqlCell{}}, {"mount_id", kThisMount}}),
+          StateWith({{"boot_id", this_boot}, {"mount_id", SqlCell{}}}),
+          StateWith({{"clean_shutdown", int64_t{0}}}),
+          StateWith({{"clean_shutdown", kNoFlag}}),
+          StateWith({{"sync_owed", int64_t{1}}}),
+          StateWith({{"sync_owed", kNoFlag}}),
+          StateWith({{"schema_version", int64_t{0}}}),
+          StateWith({{"schema_version", int64_t{1}}}),
+          StateWith({{"schema_version", int64_t{kSchemaVersion + 1}}}),
+          StateWith({{"source_identity", SourceIdentity{}.Serialize()}})};
+}
+
+// The variants of the root's identity: each number, generation, birth time and
+// handle, with the row's change time; another source; and each change time.
+std::vector<int64_t> RootVariants() {
+  constexpr int64_t kOfTheRow = 1;
+  std::vector<int64_t> variants;
+  for (int64_t identity = 0; identity < ValueOf(1, kRootChangePlace);
+       ++identity) {
+    if (DigitOf(identity, kRootNumberPlace) <= kOfTheRow) {
+      variants.push_back(identity + ValueOf(kOfTheRow, kRootChangePlace));
+    }
+  }
+  variants.push_back(ValueOf(1, kSourcePlace));
+  variants.push_back(0);
+  variants.push_back(ValueOf(2, kRootChangePlace));
+  return variants;
+}
+
+// A root's or an object's rows: with a birth time and a change time, with a
+// change time in second 0, and with a change time but no birth time.
+std::vector<SqlTuple> ChangeTuples() {
+  constexpr size_t kFileTuple = 2;
+  SqlTuple whole = SqlAttributeTuples().at(kFileTuple);
+  whole["btime_s"] = kRowBirth.seconds;
+  whole["btime_ns"] = kRowBirth.nanoseconds;
+  whole["ctime_s"] = kRowChange.seconds;
+  whole["ctime_ns"] = kRowChange.nanoseconds;
+  SqlTuple epoch = whole;
+  epoch["ctime_s"] = int64_t{0};
+  SqlTuple unborn = whole;
+  unborn["btime_s"] = SqlCell{};
+  unborn["btime_ns"] = SqlCell{};
+  return {std::move(whole), std::move(epoch), std::move(unborn)};
+}
+
+constexpr int kRowsOfARootAndTwoObjects = 4;  // and a dirty row
+constexpr int kRowsOfAnotherDirectory = 3;    // the root, it, and its record
+
+// Every object but the root has a handle, whose type is there with it: each
+// statement that writes a row gives it one. The root's without one is damage
+// that a start refuses.
+bool ObjectsHaveHandles(const SqlDb &db) {
+  SqlDb copy = db;
+  return HandlesAreWhole(db) &&
+         absl::c_all_of(SqlRowsOf(copy, "inodes"), [](const SqlRow &row) {
+           return row.Int("id") == kRootInode || row["handle"] != SqlCell();
+         });
+}
+
+std::vector<SqlEquivalent> MigrateEquivalents() {
+  constexpr std::string_view kOneRow =
+      "cache_state has one row, whose id is 1 (its CHECK)";
+  constexpr std::string_view kThereAnyway =
+      "a cache has the table it asks for; HasHeldMounts, which asks for one "
+      "that may not be there, finds it";
+  constexpr std::string_view kOrderUnseen =
+      "a start only refuses a number out of range, whichever comes first; "
+      "ListHeldMounts finds it";
+  return {
+      {.mutant = "SELECT 1 FROM sqlite_master WHERE type =: drop conjunct "
+                 "after WHERE (type ...)",
+       .reason = kThereAnyway},
+      {.mutant = "SELECT 1 FROM sqlite_master WHERE type =: = -> != after name",
+       .reason = kThereAnyway},
+      {.mutant = "SELECT schema_version FROM cache_state W: drop conjunct "
+                 "after WHERE (id ...)",
+       .reason = kOneRow},
+      {.mutant = "SELECT clean_shutdown FROM cache_state W: drop conjunct "
+                 "after WHERE (id ...)",
+       .reason = kOneRow},
+      {.mutant = "SELECT sync_owed FROM cache_state WHERE : drop conjunct "
+                 "after WHERE (id ...)",
+       .reason = kOneRow},
+      {.mutant = "SELECT source_identity FROM cache_state : drop conjunct "
+                 "after WHERE (id ...)",
+       .reason = kOneRow},
+      {.mutant = "SELECT backing_ino, backing_gen, handle_: drop conjunct "
+                 "after AND (c.id ...)",
+       .reason = kOneRow},
+      {.mutant = "SELECT connection FROM held_mounts ORDER: drop ORDER BY "
+                 "term connection",
+       .reason = kOrderUnseen},
+      {.mutant = "SELECT connection FROM held_mounts ORDER: reverse ORDER BY "
+                 "term connection",
+       .reason = kOrderUnseen},
+      {.mutant = "SELECT backing_ino, handle_type, handle,: drop ORDER BY "
+                 "term i.id",
+       .reason = "SQLite reads the table in the order of its key"},
+      {.mutant = "SELECT backing_ino, handle_type, handle,: LIMIT one less",
+       .reason = "a scope has two objects and the limit is 16; "
+                 "NfsProofTest.ACacheOfWhichNothingIsAsItWasIsRefused "
+                 "(dcfs/migrate_test.cc) finds it"}};
+}
+
+SqlEntry MakeMigrateEntry() {
+  absl::btree_map<std::string_view, SqlCells> plain = {
+      {"inodes.handle_type", {int64_t{2}}},
+      {"inodes.handle", {std::string("AB")}},
+      {"inodes.backing_ino", {kSqlDerivedKey}},
+      {"inodes.backing_gen", {kSqlOwnKey}},
+      // What a cold root's row has as 0.
+      {"inodes.xattrs_complete", {int64_t{1}}},
+      {"inodes.removing_only_link", {int64_t{1}}}};
+  absl::btree_map<std::string_view, SqlCells> older = plain;
+  older["dentries.state"] = {std::string("present"), std::string("refused")};
+  older["directories.children_complete"] = {int64_t{1}};
+  older["directories.epoch"] = {int64_t{1}};
+  older["inodes.attrs_valid"] = {int64_t{1}};
+  absl::btree_map<std::string_view, SqlCells> identity = plain;
+  identity["inodes.backing_gen"] = {int64_t{0}, kSqlOwnKey};
+  absl::btree_map<std::string_view, SqlCells> stored = plain;
+  stored["*.fuse_gen"] = {int64_t{1}};
+  stored["inodes.fuse_gen"] = {int64_t{1}, int64_t{-1}};
+  int64_t other_change = ValueOf(2, kRootChangePlace);
+  return SqlEntry{
+      .name = "Migrate",
+      .group = SqlGroup::kStart,
+      .tables = {"inodes", "directories", "dentries", "subvolumes", "dirty",
+                 "held_mounts", "cache_state"},
+      .statements = {kSqlTableExists, kSqlGetSchemaVersion, kSqlListHeldMounts,
+                     kSqlGetCleanShutdown, kSqlGetSyncOwed,
+                     kSqlRootStoredValues, kSqlGetSourceIdentity, kSqlRootRow,
+                     kSqlRowsToTry, kSqlListTables, kSqlCreateSchemaState,
+                     kSqlCreateSchemaInode, kSqlCreateSchemaDirectory},
+      .arguments = "l",
+      .function = RunMigrate,
+      .spec = Started,
+      .vary = {"dentries.state", "inodes.xattrs_complete",
+               "inodes.removing_only_link"},
+      // Whose cache it is by the root's row alone.
+      .first = SqlScopeShape{.id_values = {kRootInode},
+                             .row_tables = {"inodes"},
+                             .rows_max = 1,
+                             .attribute_tuples = 1,
+                             .limits = RootVariants(),
+                             .values = identity,
+                             .tuples = ChangeTuples(),
+                             .cache_states = {StateWith({})}},
+      // The values that a start refuses, of the root and of another row.
+      .second =
+          SqlScopeShape{.id_values = {kRootInode, kNoConnection},
+                        .row_tables = {"inodes", "directories", "held_mounts"},
+                        .rows_max = kRowsOfAnotherDirectory,
+                        .attribute_tuples = 1,
+                        .limits = {other_change},
+                        .values = stored,
+                        .cache_states = {StateWith({})}},
+      .more_scopes =
+          {// The row of cache_state.
+           SqlScopeShape{.id_values = {kRootInode},
+                         .row_tables = {"inodes"},
+                         .rows_max = 1,
+                         .attribute_tuples = 1,
+                         .limits = {0, other_change},
+                         .values = plain,
+                         .tuples = ChangeTuples(),
+                         .cache_states = EveryState()},
+           // The objects that SOURCE is asked about.
+           SqlScopeShape{
+               .id_values = {kRootInode, kFirstRowId, kSecondRowId},
+               .row_tables = {"inodes", "dirty"},
+               .rows_max = kRowsOfARootAndTwoObjects,
+               .attribute_tuples = 1,
+               .limits = {other_change, other_change + ValueOf(1, kAnswerPlace),
+                          other_change + ValueOf(2, kAnswerPlace)},
+               .values = plain,
+               .tuples = {ChangeTuples().at(0), ChangeTuples().at(1)},
+               .cache_states = {StateWith({})}},
+           // The rows of an older schema that go, stubs and names too.
+           SqlScopeShape{
+               .id_values = {kRootInode, kFirstRowId},
+               .row_tables = {"inodes", "dentries", "subvolumes",
+                              "directories"},
+               .attribute_tuples = 1,
+               .names = 1,
+               .limits = {0},
+               .values = older,
+               .tuples = {ChangeTuples().front(), ChangeTuples().back()},
+               // A cold cache does not know by which ids its owners were read.
+               .cache_states = {StateWith(
+                   {{"schema_version", int64_t{1}},
+                    {"source_id_map", std::string("a mapping")}})}}},
+      .equivalent = MigrateEquivalents(),
+      .precondition = ObjectsHaveHandles,
+      .own_database =
+          "Migrate checkpoints the write-ahead log, which SQLite "
+          "refuses inside a transaction"};
+}
+
+// The entries of the start group.
+std::vector<SqlEntry> MakeStartEntries() {
+  std::vector<SqlEntry> entries;
+  entries.push_back(SqlEntry{.name = "HasHeldMounts",
+                             .group = SqlGroup::kStart,
+                             .tables = {"inodes"},
+                             .statements = {kSqlTableExists},
+                             .arguments = "b",
+                             .function = RunHasHeldMounts,
+                             .spec = WhetherATableIsThere,
+                             .rows_max = 1,
+                             .own_database = "Migrate, which makes the other "
+                                             "entries' databases, has prepared "
+                                             "the statement on theirs"});
+  entries.push_back(MakeMigrateEntry());
+  return entries;
+}
+
+// ---------------------------------------------------------------------------
+// fsck.dcfs: what it says of a cache.
+
+constexpr std::string_view kShownPath = "PATH";
+constexpr size_t kMostNamedByFsck = 3;
+
+// CheckCacheDatabase, of a copy of the database in a file: its status, then
+// its lines, which name the file as kShownPath.
+absl::StatusOr<std::vector<SqlCells>> RunFsck(Context &ctx,
+                                              std::span<const SqlCell>) {
+  ASSIGN_OR_RETURN(
+      std::string directory,
+      MakeTempDirectory(testing::TempDir(), "sql_exhaustive_fsck"));
+  absl::Cleanup remove = [&] { RemoveAll(directory); };
+  std::string path = absl::StrCat(directory, "/cache.db");
+  RETURN_IF_ERROR(ctx.db.ExecScript(absl::StrCat("VACUUM INTO '", path, "'")));
+  // The copy is in no WAL mode, which a read-only open cannot give it.
+  RETURN_IF_ERROR(sqlite3::ConnectionFactory{.path = path}.Open().status());
+  CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
+  std::vector<SqlCells> rows = {{int64_t{report.status}}};
+  for (const std::string &line : report.lines) {
+    rows.push_back({absl::StrReplaceAll(line, {{path, kShownPath}})});
+  }
+  return rows;
+}
+
+// The values dcfs writes in a column that holds a flag, or one of a few.
+struct FewValues {
+  std::string_view table;
+  std::string_view key;
+  std::string_view column;
+  std::vector<SqlCell> values = {};
+};
+
+constexpr int64_t kMostNeeds = 3;  // the greatest value of dirty.needs
+
+// The columns in the order fsck.dcfs names them.
+std::vector<FewValues> ColumnsOfFewValues() {
+  auto flag = [](std::string_view table, std::string_view key,
+                 std::string_view column) {
+    return FewValues{.table = table,
+                     .key = key,
+                     .column = column,
+                     .values = {int64_t{0}, int64_t{1}}};
+  };
+  FewValues needs{.table = "dirty", .key = "inode", .column = "needs"};
+  for (int64_t value = 0; value <= kMostNeeds; ++value) {
+    needs.values.emplace_back(value);
+  }
+  return {flag("dirty", "inode", "carried"),
+          FewValues{.table = "dirty",
+                    .key = "inode",
+                    .column = "reason",
+                    .values = {std::string("mutation"), std::string("atime"),
+                               std::string("store")}},
+          std::move(needs),
+          flag("held_inodes", "inode", "copied"),
+          flag("held_inodes", "inode", "written"),
+          flag("xattrs", "inode", "recorded"),
+          flag("inodes", "id", "attrs_valid"),
+          flag("inodes", "id", "xattrs_complete"),
+          flag("directories", "inode", "children_complete"),
+          flag("cache_state", "id", "clean_shutdown"),
+          flag("cache_state", "id", "sync_owed")};
+}
+
+// The damaged values, in the order of the columns and then of the keys.
+std::vector<std::string> DamagedValues(SqlDb &db) {
+  std::vector<std::string> damaged;
+  for (const FewValues &few : ColumnsOfFewValues()) {
+    absl::btree_map<int64_t, std::string> of_column;
+    for (const SqlRow &row : SqlRowsOf(db, few.table)) {
+      const SqlCell &value = row[few.column];
+      if (!absl::c_linear_search(few.values, value)) {
+        const std::string *text = std::get_if<std::string>(&value);
+        of_column[row.Int(few.key)] = absl::StrCat(
+            few.table, ".", few.column, " of row ", row.Int(few.key), " is ",
+            text != nullptr ? *text : absl::StrCat(row.Int(few.column)));
+      }
+    }
+    for (const auto &[id, line] : of_column) {
+      damaged.push_back(line);
+    }
+  }
+  return damaged;
+}
+
+// Where a lower layer's Status is itself what fsck.dcfs answers, its message
+// is the text of the finding.
+std::string_view StatusToString(const absl::Status &status) {
+  return status.message();
+}
+
+// What damages the cache, a clause; empty if nothing does.
+std::string DamageOf(SqlDb &db, const SqlRow &state) {
+  std::vector<std::string> damaged = DamagedValues(db);
+  if (!damaged.empty()) {
+    damaged.resize(std::min(damaged.size(), kMostNamedByFsck));
+    return absl::StrCat("holds a flag dcfs never writes: ",
+                        absl::StrJoin(damaged, ", "));
+  }
+  absl::Status source =
+      SourceIdentity::Parse(std::get<std::string>(state["source_identity"]))
+          .status();
+  if (!source.ok()) {
+    return absl::StrCat("the source's identity is unreadable: ",
+                        StatusToString(source));
+  }
+  int64_t writers = SqlCount(db, "held_inodes", [&](const SqlRow &held) {
+    std::optional<SqlRow> dirty =
+        RowOf(db, "dirty", "inode", held.Int("inode"));
+    return held.Int("written") == 0 && dirty.has_value() &&
+           Is((*dirty)["reason"], "mutation");
+  });
+  if (state.Int("clean_shutdown") == 1 && writers > 0) {
+    return absl::StrCat(
+        "marks a clean shutdown with ", writers,
+        " files held open for writing (a clean stop leaves none)");
+  }
+  return "";
+}
+
+SqlOutcome WhatFsckSays(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  SqlRow state = SqlRowsOf(out.after, "cache_state").front();
+  int64_t version = state.Int("schema_version");
+  std::string cache = absl::StrCat("the cache database ", kShownPath);
+  if (version > kSchemaVersion) {
+    out.rows = {
+        {int64_t{kFsckUncorrected}},
+        {absl::StrCat(cache, " has schema version ", version,
+                      ", newer than the ", kSchemaVersion,
+                      " this dcfs knows: it was written by a newer dcfs and "
+                      "is not corrupt; use that dcfs; otherwise ",
+                      DeleteDatabaseAdvice(kShownPath))}};
+    return out;
+  }
+  std::string clean = absl::StrCat("cache database ", kShownPath, ": clean");
+  if (version < kSchemaVersion) {
+    out.rows = {{int64_t{kFsckOk}},
+                {absl::StrCat("the cache database has schema version ", version,
+                              ", older than this dcfs's ", kSchemaVersion,
+                              ": the next mount starts it cold")},
+                {clean}};
+    return out;
+  }
+  if (std::string damage = DamageOf(out.after, state); !damage.empty()) {
+    out.rows = {{int64_t{kFsckUncorrected}},
+                {absl::StrCat(cache, " is corrupt (", damage, "); ",
+                              kUnmountBeforeDeleting,
+                              ", then fsck -y (or -a) deletes it, and the "
+                              "next mount starts cold")}};
+    return out;
+  }
+  out.rows = {{int64_t{kFsckOk}}};
+  size_t dirty = SqlRowsOf(out.after, "dirty").size();
+  if (dirty > 0) {
+    out.rows.push_back(
+        {state.Int("clean_shutdown") == 1
+             ? absl::StrCat("the last run stopped cleanly with ", dirty,
+                            " dirty entries, which the next mount carries or "
+                            "recovers by itself")
+             : absl::StrCat("the last run did not end cleanly: ", dirty,
+                            " dirty entries, which the next mount recovers "
+                            "by itself")});
+  }
+  out.rows.push_back({clean});
+  return out;
+}
+
+std::vector<SqlEquivalent> FsckEquivalents() {
+  constexpr std::string_view kOneRow =
+      "cache_state has one row, whose id is 1 (its CHECK)";
+  constexpr std::string_view kCounted =
+      "fsck.dcfs only counts them; HeldMutationRows finds it";
+  return {{.mutant = "SELECT schema_version FROM cache_state W: drop conjunct "
+                     "after WHERE (id ...)",
+           .reason = kOneRow},
+          {.mutant = "SELECT clean_shutdown FROM cache_state W: drop conjunct "
+                     "after WHERE (id ...)",
+           .reason = kOneRow},
+          {.mutant = "SELECT source_identity FROM cache_state : drop conjunct "
+                     "after WHERE (id ...)",
+           .reason = kOneRow},
+          {.mutant = "SELECT h.inode FROM held_inodes AS h JOI: drop ORDER BY "
+                     "term h.inode",
+           .reason = kCounted},
+          {.mutant = "SELECT h.inode FROM held_inodes AS h JOI: reverse ORDER "
+                     "BY term h.inode",
+           .reason = kCounted}};
+}
+
+// The entry of the fsck group. Its databases break the rules (CHECK) of the
+// flags' columns, as a damaged file does.
+SqlEntry MakeFsckEntry() {
+  using Values = absl::btree_map<std::string_view, SqlCells>;
+  constexpr int kRowsOfTwoHeldFiles = 5;  // two objects, two held, one dirty
+  constexpr int kRowsOfAnObject = 3;      // itself, its record and an xattr
+  SqlCells good = {int64_t{0}};
+  SqlCells any = {int64_t{0}, int64_t{1}, kNoFlag};
+  SqlCells all_reasons = {std::string("mutation"), std::string("atime"),
+                          std::string("store"), std::string("another")};
+  Values whole = {{"dirty.carried", good},
+                  {"dirty.needs", good},
+                  {"held_inodes.copied", good},
+                  {"held_inodes.written", good},
+                  {"xattrs.recorded", good},
+                  {"inodes.attrs_valid", good},
+                  {"inodes.xattrs_complete", good},
+                  {"directories.children_complete", good},
+                  {"inodes.backing_ino", {kSqlOwnKey}}};
+  Values one_dirty = whole;
+  one_dirty["dirty.carried"] = any;
+  one_dirty["dirty.reason"] = all_reasons;
+  one_dirty["dirty.needs"] = {int64_t{0}, int64_t{1}, int64_t{2}, kMostNeeds,
+                              kMostNeeds + 1};
+  Values two_dirty = whole;
+  two_dirty["dirty.carried"] = {int64_t{0}, kNoFlag};
+  two_dirty["dirty.reason"] = {std::string("mutation"), std::string("another")};
+  two_dirty["dirty.needs"] = {int64_t{0}, kMostNeeds + 1};
+  Values objects = whole;
+  objects["xattrs.recorded"] = any;
+  objects["inodes.attrs_valid"] = any;
+  objects["inodes.xattrs_complete"] = any;
+  objects["directories.children_complete"] = any;
+  Values held = whole;
+  held["held_inodes.copied"] = any;
+  held["held_inodes.written"] = any;
+  Values writers = whole;
+  writers["held_inodes.written"] = {int64_t{0}, int64_t{1}};
+  writers["dirty.reason"] = {std::string("mutation"), std::string("atime")};
+  auto state = [](SqlTuple columns) {
+    columns.try_emplace("clean_shutdown", int64_t{1});
+    return StateWith(std::move(columns));
+  };
+  SqlTuple clean = state({});
+  SqlTuple killed = state({{"clean_shutdown", int64_t{0}}});
+  std::vector<SqlTuple> states = {
+      clean,
+      killed,
+      state({{"clean_shutdown", kNoFlag}}),
+      state({{"sync_owed", int64_t{0}}}),
+      state({{"sync_owed", int64_t{1}}}),
+      state({{"sync_owed", kNoFlag}}),
+      state({{"schema_version", int64_t{1}}}),
+      state({{"schema_version", int64_t{kSchemaVersion + 1}}}),
+      state({{"source_identity", std::string("none")}})};
+  return SqlEntry{
+      .name = "CheckCacheDatabase",
+      .group = SqlGroup::kFsck,
+      .tables = {"inodes", "directories", "xattrs", "dirty", "held_inodes",
+                 "cache_state"},
+      .statements = {kSqlFsckDamagedFlags, kSqlGetSchemaVersion,
+                     kSqlGetCleanShutdown, kSqlGetSourceIdentity,
+                     kSqlCountDirty, kSqlHeldMutationRows},
+      .arguments = "",
+      .function = RunFsck,
+      .spec = WhatFsckSays,
+      .first = SqlScopeShape{.id_values = {kFirstRowId},
+                             .row_tables = {"dirty"},
+                             .rows_max = 1,
+                             .attribute_tuples = 1,
+                             .values = one_dirty,
+                             .cache_states = {clean}},
+      // The first findings of more, and the order they are named in.
+      .second = SqlScopeShape{.id_values = {kFirstRowId, kNoConnection},
+                              .row_tables = {"dirty"},
+                              .rows_max = 2,
+                              .attribute_tuples = 1,
+                              .values = two_dirty,
+                              .cache_states = {killed}},
+      .more_scopes =
+          {// The flags of an object.
+           SqlScopeShape{.id_values = {kFirstRowId},
+                         .row_tables = {"inodes", "directories", "xattrs"},
+                         .rows_max = kRowsOfAnObject,
+                         .attribute_tuples = 1,
+                         .names = 1,
+                         .values = objects,
+                         .cache_states = {clean}},
+           SqlScopeShape{.id_values = {kFirstRowId},
+                         .row_tables = {"inodes", "held_inodes"},
+                         .rows_max = 2,
+                         .attribute_tuples = 1,
+                         .values = held,
+                         .cache_states = {clean}},
+           // The writers a clean stop leaves none of.
+           SqlScopeShape{.id_values = {kFirstRowId, kNoConnection},
+                         .row_tables = {"inodes", "held_inodes", "dirty"},
+                         .rows_max = kRowsOfTwoHeldFiles,
+                         .attribute_tuples = 1,
+                         .values = writers,
+                         .cache_states = {clean, killed}},
+           // The row of cache_state.
+           SqlScopeShape{.id_values = {kFirstRowId},
+                         .row_tables = {"dirty"},
+                         .rows_max = 1,
+                         .attribute_tuples = 1,
+                         .values = whole,
+                         .cache_states = states}},
+      .equivalent = FsckEquivalents(),
+      .schema = "PRAGMA ignore_check_constraints = ON",
+      .own_database =
+          "fsck.dcfs reads a file, and VACUUM INTO, which makes "
+          "it, runs in no transaction"};
+}
+
 }  // namespace
 
 std::vector<SqlEntry> SqlMakeEntries() {
@@ -5519,6 +6356,10 @@ std::vector<SqlEntry> SqlMakeEntries() {
   for (SqlEntry &entry : MakeLinkEntries()) {
     entries.push_back(std::move(entry));
   }
+  for (SqlEntry &entry : MakeStartEntries()) {
+    entries.push_back(std::move(entry));
+  }
+  entries.push_back(MakeFsckEntry());
   for (SqlEntry &entry : MakeXattrEntries()) {
     entries.push_back(std::move(entry));
   }

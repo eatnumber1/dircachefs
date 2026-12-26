@@ -1169,10 +1169,15 @@ cc_library(
     deps = [
         ":sql_exhaustive_api",
         "//bedrock:clock_reading",
+        "//bedrock/testonly:files",
         "//dcfs:context",
+        "//dcfs:device_id",
         "//dcfs:file_handle",
+        "//dcfs:fsck",
         "//dcfs:metadata_cache",
+        "//dcfs:migrate",
         "//dcfs:sql_statements",
+        "//dcfs:sqlite",
         "//dcfs:subvolume",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:log_severity",
@@ -1192,6 +1197,8 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+        "@googletest//:gtest",
     ],
 )
 
@@ -1235,6 +1242,7 @@ cc_library(
         ":sql_text",
         "//dcfs:device_id",
         "//dcfs:migrate",
+        "//dcfs:schema",
         "//dcfs:sqlite",
         "//bedrock:status",
         "//dcfs:context",
@@ -1288,6 +1296,7 @@ SQL_GROUPS = {
     "sweep": "sql_exhaustive_sweep_test",
     "failures": "sql_exhaustive_failures_test",
     "links": "sql_exhaustive_links_test",
+    "fsck": "sql_exhaustive_fsck_test",
 }
 
 # The groups with a target for each of so many parts (SqlPart), each of which
@@ -1296,6 +1305,7 @@ SQL_GROUPS = {
 # "eternal": a sanitizer's build takes several times as long.
 SQL_GROUP_PARTS = {
     "recover": 4,
+    "start": 4,
 }
 
 # Each target of a group: its name, group, part and count of parts.

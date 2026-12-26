@@ -212,6 +212,36 @@ TEST(SqlCheck, ReportsAValueThatStandsInNoRow) {
   EXPECT_THAT(ProblemsOf(entry), Contains(HasSubstr("stands in no row")));
 }
 
+// A column that takes no NULL, in a scope whose every tuple gives it NULL.
+TEST(SqlCheck, ReportsAColumnThatAScopeGivesNoValue) {
+  SqlEntry entry = EntryOf("GetSubvolume");
+  entry.first = SqlScopeShape{.attribute_tuples = 1};
+  EXPECT_THAT(ProblemsOf(entry),
+              Contains(HasSubstr("subvolumes.mode has no value in the scope")));
+}
+
+// A checkpoint, which SQLite refuses inside a transaction, before the function:
+// only an entry with a database of its own can run it.
+TEST(SqlCheck, AnEntryWithADatabaseOfItsOwnRunsOutsideATransaction) {
+  SqlEntry entry = EntryOf("IsDirComplete");
+  entry.function = [right = std::move(entry.function)](
+                       Context &ctx, std::span<const SqlCell> args)
+      -> absl::StatusOr<std::vector<SqlCells>> {
+    RETURN_IF_ERROR(ctx.db.Checkpoint());
+    return right(ctx, args);
+  };
+  EXPECT_THAT(ProblemsOf(entry), Not(IsEmpty()));
+  entry.own_database = "it checkpoints";
+  EXPECT_THAT(ProblemsOf(entry), IsEmpty());
+}
+
+TEST(SqlCheck, ReportsRowsOfCacheStateInASharedDatabase) {
+  SqlEntry entry = EntryOf("IsDirComplete");
+  entry.first = SqlScopeShape{.cache_states = {SqlTuple{}}};
+  EXPECT_THAT(ProblemsOf(entry),
+              Contains(HasSubstr("a scope gives cache_state rows")));
+}
+
 TEST(SqlCheck, ReportsAColumnWithNoLine) {
   SqlEntry entry = EntryOf("IsDirComplete");
   entry.schema = "CREATE TABLE extra (k INTEGER PRIMARY KEY, c INTEGER) STRICT";

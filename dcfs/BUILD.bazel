@@ -1508,6 +1508,7 @@ cc_library(
     name = "fsck",
     srcs = ["fsck.cc"],
     hdrs = ["fsck.h"],
+    visibility = ["//dcfs/testonly:__pkg__"],
     deps = [
       "//bedrock:escape",
       "//bedrock:fusectl",
@@ -3119,6 +3120,7 @@ printf '%s' '
 
 cc_library(
     name = "schema",
+    visibility = ["//dcfs/testonly:__pkg__"],
     srcs = [":schema_sql_cc"],
     hdrs = ["schema.h"],
 )
