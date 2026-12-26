@@ -17,8 +17,10 @@ the rest only what those refer to, one reference after another (llvm-link
 objects of `plants` replace, there, what is defined in the rest, and those of
 `last` what the overrides define. Clang inlines none of the functions
 `not_inlined` (by their symbols), so that an override of one replaces it for its
-callers in its own file too. The output groups `roots` and `all` are the two,
-for replaced_names below.
+callers in its own file too. It may still use there what it learned of the real
+body, such as a constant that it returns: list none that returns a plain value
+and not, as a StatusOr is, through memory. The output groups `roots` and `all`
+are the two, for replaced_names below.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")

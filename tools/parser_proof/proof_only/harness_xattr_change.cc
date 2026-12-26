@@ -8,12 +8,13 @@
 // the access ACL and for any name of two bytes, any value of 24 bytes (kLong;
 // the first and the last are any), or none after the change, and any flags, and
 // for a failure of any one call with any errno:
-// - the xattr is changed once, with the name, value and flags of the request,
-//   as the caller; the access ACL is set with CAP_FSETID exactly where the
-//   caller holds it over the inode;
+// - the xattr is changed once, and not after a call before it failed, with the
+//   name, value and flags of the request, as the caller; the access ACL is set
+//   with CAP_FSETID exactly where the caller holds it over the inode;
 // - it is changed by the open descriptor where there is one, by one opened anew
 //   for another regular file or directory, and by its path for a special file,
-//   which is never opened;
+//   which is never opened; what was opened here is closed, and what was given
+//   is not;
 // - the answer is OK exactly if the xattr was changed, else the failed call's
 //   errno;
 // - what is read back, for phase 3 to record, is what the object has after the
@@ -28,7 +29,6 @@
 #include <linux/capability.h>
 #include <sys/stat.h>
 
-#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -64,8 +64,11 @@ constexpr bool kRemove = false;
 // descriptor alone.
 enum class By { kInode, kInodeAndFd, kFdAlone };
 
+// What is opened anew, and any of the other five types, which is not.
+enum class Kind { kRegular, kDirectory, kSpecial };
+
 struct Case {
-  mode_t type = S_IFREG;
+  Kind kind = Kind::kRegular;
   By by = By::kInode;
   bool acl = false;
   // The object after the change.
@@ -73,6 +76,14 @@ struct Case {
   size_t length = kLong;
   int failing = -1;
 };
+
+mode_t TypeOf(Kind kind) {
+  if (kind == Kind::kRegular) return S_IFREG;
+  if (kind == Kind::kDirectory) return S_IFDIR;
+  mode_t special = Any32("type") & S_IFMT;
+  Assume(special != S_IFREG && special != S_IFDIR);
+  return special;
+}
 
 void ARequest(const Case &c) {
   g_xattr = {};
@@ -89,7 +100,7 @@ void ARequest(const Case &c) {
   g_xattr_change.name = stored.name;
   g_xattr_change.value = AnyLongValue(kLong);
   g_xattr_change.flags = static_cast<int>(Any32("flags"));
-  g_xattr_change.type = c.type;
+  g_xattr_change.type = TypeOf(c.kind);
   g_xattr_change.after = {.name = stored.name,
                           .value = AnyLongValue(c.gone ? 0 : c.length),
                           .gone = c.gone};
@@ -137,6 +148,8 @@ void CheckStored(absl::optional_ref<const std::string> stored) {
 }
 
 void CheckReadBack(const XattrReadBack &read_back) {
+  // (No planted mistake shows this one: where the read is made there is no
+  // caller to switch to.)
   Check(!g_xattr.read_as_caller, "read-back-as-the-caller");
   if (g_xattr.failed == FailedCall::kValue && g_xattr.error != ENODATA &&
       g_xattr.error != ENOTSUP) {
@@ -150,7 +163,7 @@ void CheckReadBack(const XattrReadBack &read_back) {
 }
 
 XattrFd TheWayTo(const Case &c) {
-  if (!S_ISREG(c.type) && !S_ISDIR(c.type)) return kPathFd;
+  if (c.kind == Kind::kSpecial) return kPathFd;
   return c.by == By::kInodeAndFd ? kOpenFd : kReopenedFd;
 }
 
@@ -161,6 +174,9 @@ void ProveChange(const Case &c) {
 
   Answer answer = Ask(caller, c.by);
 
+  for (XattrFd fd : {kPathFd, kReopenedFd}) {
+    Check(!g_xattr_change.opened[fd] || g_xattr_change.closed[fd], "left-open");
+  }
   Check(g_xattr_change.changes <= 1, "changed-twice");
   Check(answer.status.ok() == (g_xattr_change.changes == 1), "answer");
   if (!answer.status.ok()) {
@@ -173,6 +189,9 @@ void ProveChange(const Case &c) {
 #ifdef VACUITY_ACCEPT
   Check(false, "vacuity-accept");
 #endif
+  // Nothing before the change was tried again after a failure.
+  bool a_call_failed = c.failing >= 0 && g_xattr.calls > c.failing;
+  Check(!a_call_failed || g_xattr.failed == FailedCall::kValue, "tried-again");
   Check(g_xattr_change.changed_by == TheWayTo(c), "changed-by");
   bool decides = c.acl && !kRemove;
   uint64_t raised =
@@ -190,14 +209,14 @@ void Prove() {
   // sizing and the read of what is read back.
   constexpr int kMostCalls = 7;
   constexpr By kBy = BY;
-  for (mode_t type : std::to_array<mode_t>({S_IFREG, S_IFDIR, S_IFLNK})) {
+  for (Kind kind : {Kind::kRegular, Kind::kDirectory, Kind::kSpecial}) {
     for (bool acl : {false, true}) {
-      ProveChange({.type = type, .by = kBy, .acl = acl});
-    }
-    ProveChange({.type = type, .by = kBy, .gone = true});
-    ProveChange({.type = type, .by = kBy, .length = 0});
-    for (int failing = 0; failing < kMostCalls; ++failing) {
-      ProveChange({.type = type, .by = kBy, .failing = failing});
+      ProveChange({.kind = kind, .by = kBy, .acl = acl});
+      ProveChange({.kind = kind, .by = kBy, .acl = acl, .gone = true});
+      ProveChange({.kind = kind, .by = kBy, .acl = acl, .length = 0});
+      for (int failing = 0; failing < kMostCalls; ++failing) {
+        ProveChange({.kind = kind, .by = kBy, .acl = acl, .failing = failing});
+      }
     }
   }
 }

@@ -261,6 +261,10 @@ def call_proof(
     own file calls (bitcode.bzl). `config` is crux_run's. `deps` are what
     `source` needs beside what every one does.
     """
+    for function in not_inlined:
+        # A misspelt one is ignored by clang; replaced_names checks `replaced`.
+        if function not in replaced:
+            fail("%s: %s is in not_inlined, not in replaced" % (name, function))
     call_run(
         name,
         source,

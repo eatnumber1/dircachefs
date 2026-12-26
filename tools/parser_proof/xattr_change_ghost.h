@@ -37,10 +37,11 @@ struct XattrChange {
   // stored in another form, or not at all.
   StoredXattr after;
 
-  // How often the xattr was changed, by which descriptor, and which were
-  // closed.
+  // How often the xattr was changed, by which descriptor, and which were opened
+  // here and which closed.
   int changes = 0;
   XattrFd changed_by = kPathFd;
+  std::array<bool, kXattrFds> opened = {};
   std::array<bool, kXattrFds> closed = {};
 };
 extern XattrChange g_xattr_change __asm__("proof_xattr_change");

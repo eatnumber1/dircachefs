@@ -2481,6 +2481,28 @@ call_proof(
             "ErrnoToStatus(EIO, \"\");",
         ),
         (
+            "a_failure_is_tried_again",
+            "tried-again",
+            "RETURN_IF_ERROR(apply_opath(opath_fd));",
+            "if (!apply_opath(opath_fd).ok()) {\n" +
+            "      RETURN_IF_ERROR(apply_opath(opath_fd));\n    }",
+        ),
+        (
+            "a_fifo_opened",
+            "reopened-a-special-file",
+            "if (S_ISREG(type) || S_ISDIR(type)) {\n" +
+            "    if (open_fd.has_value()) {",
+            "if (S_ISREG(type) || S_ISDIR(type) || S_ISFIFO(type)) {\n" +
+            "    if (open_fd.has_value()) {",
+        ),
+        (
+            "the_opened_one_kept",
+            "left-open",
+            "RETURN_IF_ERROR(apply_real(fd));",
+            "RETURN_IF_ERROR(apply_real(fd));\n" +
+            "      static_cast<void>(new FileDescriptor(std::move(fd)));",
+        ),
+        (
             "set_twice",
             "changed-twice",
             "RETURN_IF_ERROR(apply_real(fd));",
@@ -2547,6 +2569,14 @@ call_proof(
     stubs = XATTR_CHANGE_STUBS,
     deps = XATTR_CHANGE_DEPS,
     plants = [
+        (
+            "the_open_one_closed",
+            "closed-the-given",
+            "  XattrReadBack read_back = std::nullopt;\n",
+            "  XattrReadBack read_back = std::nullopt;\n" +
+            "  FileDescriptor closed = std::move(\n" +
+            "      const_cast<FileDescriptor &>(*open_fd));\n",
+        ),
         (
             "the_open_one_unused",
             "changed-by",
