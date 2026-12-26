@@ -12,7 +12,7 @@
 # provider: kind:name, where the kind is
 #   module         a module MODULE.bazel.lock selects (transitive ones too);
 #   repository     an http_archive or http_file of MODULE.bazel, or a stub
-#                  (new_local_repository) or an overlay (llvm_configure) of
+#                  (empty_libraries) or an overlay (llvm_configure) of
 #                  it: those supply no library, their row says `-`;
 #   toolchain      a runtime pin of tools/sbom/pins.json (toolchain_runtime);
 #   toolchain-deb  a Debian source package of the llvm_distribution call in

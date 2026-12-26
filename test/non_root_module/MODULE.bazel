@@ -9,3 +9,11 @@ local_path_override(
     module_name = "dircachefs",
     path = "../..",
 )
+
+# What a module that depends on the repository has to write to compile with its
+# toolchain. Without it Bazel takes the machine's compiler here, without a
+# word, because rules_cc comes before dircachefs.
+llvm = use_extension("@dircachefs//third_party/llvm:toolchain.bzl", "toolchain")
+use_repo(llvm, "llvm_toolchain")
+
+register_toolchains("@llvm_toolchain//:all")

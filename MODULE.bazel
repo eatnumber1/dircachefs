@@ -894,32 +894,7 @@ llvm_distribution(
     url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-Linux-X64.tar.xz",
 )
 
-llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm")
-llvm.toolchain(
-    name = "llvm_toolchain",
-    cxx_standard = {"": "c++20"},
-    llvm_version = "22.1.8",
-    stdlib = {"": "builtin-libc++"},
-)
-llvm.toolchain_root(
-    name = "llvm_toolchain",
-    label = "@dcfs_llvm//:clang",
-)
-llvm.sysroot(
-    name = "llvm_toolchain",
-    label = "@dcfs_llvm//sysroot",
-    targets = ["linux-x86_64"],
-)
-llvm.extra_compiler_files(
-    name = "llvm_toolchain",
-    label = "@dcfs_llvm//:clang_cfg",
-    targets = ["linux-x86_64"],
-)
-llvm.extra_linker_files(
-    name = "llvm_toolchain",
-    label = "@dcfs_llvm//:clang_cfg",
-    targets = ["linux-x86_64"],
-)
+llvm = use_extension("//third_party/llvm:toolchain.bzl", "toolchain")
 use_repo(llvm, "llvm_toolchain")
 
 register_toolchains("@llvm_toolchain//:all")
@@ -961,49 +936,24 @@ llvm_configure(
 # empty library, never a second copy of a library the repository links
 # (docs/rules/style/one-copy-of-each-library.md).
 # //third_party/llvm:source_overlay_test fails if one is not empty.
-new_local_repository = use_repo_rule(
-    "@bazel_tools//tools/build_defs/repo:local.bzl",
-    "new_local_repository",
-)
+empty_libraries = use_repo_rule("//third_party/llvm:empty_libraries.bzl", "empty_libraries")
 
-new_local_repository(
+empty_libraries(
     name = "llvm_zlib",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-
-cc_library(name = "zlib-ng", visibility = ["//visibility:public"])
-""",
-    path = "third_party/llvm/stub",
+    libraries = ["zlib-ng"],
 )
 
-new_local_repository(
+empty_libraries(
     name = "llvm_zstd",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-
-cc_library(name = "zstd", visibility = ["//visibility:public"])
-""",
-    path = "third_party/llvm/stub",
+    libraries = ["zstd"],
 )
 
-new_local_repository(
+empty_libraries(
     name = "pfm",
-    build_file_content = """
-load("@rules_cc//cc:defs.bzl", "cc_library")
-
-cc_library(name = "pfm_external", visibility = ["//visibility:public"])
-
-cc_library(name = "pfm_system", visibility = ["//visibility:public"])
-""",
-    path = "third_party/llvm/stub",
-)
-
-# toolchains_llvm: see third_party/toolchains_llvm/README.md.
-single_version_override(
-    module_name = "toolchains_llvm",
-    patch_strip = 1,
-    patches = ["//third_party/toolchains_llvm:0001-umbrella-only-directories.patch"],
-    version = "1.11.1",
+    libraries = [
+        "pfm_external",
+        "pfm_system",
+    ],
 )
 
 # liburing: see third_party/liburing/README.md.

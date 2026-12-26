@@ -22,8 +22,8 @@ workspace, so that the host contributes only its kernel, its libc and the
 shell Bazel itself uses:
 
 - LLVM's own release tarball (clang, lld, libc++, compiler-rt, the tools),
-  laid out as toolchains_llvm's `BUILD.llvm_repo` expects, so MODULE.bazel
-  hands the repository to toolchains_llvm as its `toolchain_root`.
+  laid out as toolchains_llvm's `BUILD.llvm_repo` expects, so toolchain.bzl
+  hands the repository to toolchains_llvm as its toolchain root.
   extract.py leaves out the static libraries of LLVM, MLIR and flang, lldb
   and the tools nothing here runs (9.7 of the 11.6 GB).
 - `sysroot/`: the target's glibc headers and static libraries and the Linux
@@ -88,8 +88,10 @@ filegroup(
 """
 
 # The configuration files and the runtime libraries as inputs of compile and
-# link actions (llvm.extra_compiler_files and extra_linker_files in
-# MODULE.bazel).
+# link actions, through the template's `clang` filegroup, which both take. Not
+# through toolchains_llvm's extra_compiler_files: those also become umbrellas
+# of the toolchain's module map, and clang warns about each file that is one
+# (//tools/warnings:umbrella_fixture).
 _CFG_FILEGROUP = """
 filegroup(
     name = "clang_cfg",
@@ -149,7 +151,7 @@ _TOOL_BINARIES = [
 ]
 
 def _with_runtime_libs(template):
-    """The template's BUILD text with the runtime libraries in each tool."""
+    """The template's BUILD text with the libraries and .cfg files added."""
     for name, srcs in _TOOL_FILEGROUPS.items():
         old = 'filegroup(\n    name = "%s",\n    srcs = [%s],\n)' % (
             name,
@@ -161,7 +163,11 @@ def _with_runtime_libs(template):
             fail("the toolchains_llvm template has no filegroup %s of " % name +
                  "the shape llvm.bzl rewrites; update _TOOL_FILEGROUPS")
         template = template.replace(old, new)
-    return template
+    old = 'filegroup(\n    name = "clang",\n    srcs = [\n'
+    if template.count(old) != 1:
+        fail("the toolchains_llvm template has no filegroup clang of the " +
+             "shape llvm.bzl rewrites")
+    return template.replace(old, old + '        ":clang_cfg",\n')
 
 def _python(rctx, args, what):
     result = rctx.execute(
@@ -264,7 +270,7 @@ filegroup(
         rctx.rename(lib, "lib/" + lib.basename)
 
     # The tools toolchains_llvm runs through symlinks of its own repository
-    # (external/toolchains_llvm++llvm+llvm_toolchain/bin/llvm-ar -> here).
+    # (external/+toolchain+llvm_toolchain/bin/llvm-ar -> here).
     # Locally glibc takes $ORIGIN from /proc/self/exe, which resolves the
     # symlink, so $ORIGIN/../lib works there. On an executor the inputs are
     # materialized as plain files beside the symlink tree, $ORIGIN is the

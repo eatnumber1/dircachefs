@@ -341,11 +341,14 @@ def build(module_text, lock_text, graph_text, debs_lock, sources_tsv,
                                          versions[module], module in deps))
     # What the toolchain links into every binary (libc++, libc++abi, libunwind
     # and compiler-rt's builtins, statically): not a Bazel repository of the
-    # graph, so pinned apart; its version is MODULE.bazel's llvm_version.
-    llvm = re.search(r'llvm_version\s*=\s*"([^"]+)"', module_text)
+    # graph, so pinned apart; its version is that of the release MODULE.bazel
+    # fetches (source_overlay_test compares it with toolchain.bzl's).
+    llvm = re.search(r'strip_prefix\s*=\s*"LLVM-([0-9.]+)-Linux-X64"',
+                     module_text)
     for name, pin in sorted(pins.get("toolchain_runtime", {}).items()):
         if llvm is None:
-            raise SbomError("MODULE.bazel has no llvm_version for 'toolchain_runtime'")
+            raise SbomError("MODULE.bazel has no strip_prefix of an LLVM release "
+                            "for 'toolchain_runtime'")
         shipped.append(shipped_component(name, pin, llvm.group(1), False,
                                          pin_label="toolchain:" + name))
     comps = []

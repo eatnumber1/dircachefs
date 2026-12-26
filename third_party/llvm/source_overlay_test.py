@@ -7,12 +7,13 @@ are empty stubs: a second zlib, zstd or libpfm in the link would be a second
 copy of a library (docs/rules/style/one-copy-of-each-library.md).
 
 argv: module=<MODULE.bazel> pins=<tools/sbom/pins.json> bazelrc=<.bazelrc>
-overlay=<overlay.bzl> stub=<stub/README.md> support_test=<support_test.cc>
+overlay=<overlay.bzl> toolchain=<toolchain.bzl> support_test=<support_test.cc>
+llvm_zlib=<BUILD.bazel>, llvm_zstd=<BUILD.bazel> and pfm=<BUILD.bazel>, as
+generated in the stub repository of that name
 """
 
 import ast
 import json
-import os
 import re
 import sys
 import unittest
@@ -42,7 +43,6 @@ OVERLAY_SETTINGS = {
     "@llvm-project//llvm:pfm": "disable",
 }
 
-STUB_PATH = "third_party/llvm/stub"
 RULES_CC = "@rules_cc//cc:defs.bzl"
 URL_PREFIX = "https://github.com/llvm/llvm-project/releases/download/"
 
@@ -66,24 +66,22 @@ def keywords(call):
 
 
 def module_calls():
-    """[(dotted function name, keyword arguments)] of every call statement
-    in MODULE.bazel, at the top level: `http_archive(...)` and
-    `llvm.toolchain(...)` alike."""
+    """[(function name, keyword arguments)] of every call statement of a
+    plain name in MODULE.bazel, at the top level: `http_archive(...)`."""
     calls = []
     for node in ast.parse(read("module")).body:
-        if not (isinstance(node, ast.Expr)
-                and isinstance(node.value, ast.Call)):
-            continue
-        func = node.value.func
-        if isinstance(func, ast.Attribute) and isinstance(
-                func.value, ast.Name):
-            name = func.value.id + "." + func.attr
-        elif isinstance(func, ast.Name):
-            name = func.id
-        else:
-            continue
-        calls.append((name, keywords(node.value)))
+        if (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Name)):
+            calls.append((node.value.func.id, keywords(node.value)))
     return calls
+
+
+def toolchain_call():
+    """The keyword arguments of toolchain.bzl's call of `llvm_toolchain`."""
+    (call,) = [n for n in ast.walk(ast.parse(read("toolchain")))
+               if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+               and n.func.id == "llvm_toolchain"]
+    return keywords(call)
 
 
 def calls_named(function):
@@ -118,14 +116,13 @@ class SourcePinTest(unittest.TestCase):
             the_call("llvm_distribution", "dcfs_llvm")["url"])
         self.assertIsNotNone(tarball)
         pin = json.loads(read("pins"))["toolchain_runtime"]["llvm-project"]
-        toolchain = the_call("llvm.toolchain", "llvm_toolchain")
         return {
             "llvm-raw tag": source.group(1),
             "llvm-raw file": source.group(2),
             "llvm-raw strip_prefix": raw["strip_prefix"],
             "dcfs_llvm tag": tarball.group(1),
             "dcfs_llvm file": tarball.group(2),
-            "toolchains_llvm llvm_version": toolchain["llvm_version"],
+            "toolchains_llvm llvm_version": toolchain_call()["llvm_version"],
             "pins.json version": pin["version"],
             "pins.json tag": pin["tag"],
         }
@@ -196,18 +193,19 @@ class StubTest(unittest.TestCase):
     """The repositories the overlay names but must not build are empty."""
 
     def test_every_repository_the_overlay_names_has_a_stub(self):
-        self.assertEqual(sorted(STUBS), sorted(
-            calls_named("new_local_repository")))
+        self.assertEqual(sorted(STUBS), sorted(calls_named("empty_libraries")))
 
     def test_each_stub_defines_only_empty_libraries(self):
+        # The BUILD file as the rule wrote it, not the rule's text.
         for name, targets in STUBS.items():
             with self.subTest(stub=name):
-                stub = the_call("new_local_repository", name)
-                self.assertEqual(STUB_PATH, stub["path"])
-                body = ast.parse(stub["build_file_content"]).body
+                body = ast.parse(read(name)).body
                 loads = [n for n in body if n.value.func.id == "load"]
                 libraries = [n for n in body if n.value.func.id == "cc_library"]
-                self.assertEqual(len(body), len(loads) + len(libraries))
+                exports = [n for n in body
+                           if ast.unparse(n) == "exports_files(['BUILD.bazel'])"]
+                self.assertEqual(
+                    len(body), len(loads) + len(exports) + len(libraries))
                 self.assertEqual(
                     [[RULES_CC, "cc_library"]],
                     [[a.value for a in n.value.args] for n in loads])
@@ -220,18 +218,13 @@ class StubTest(unittest.TestCase):
                         "a stub library is empty: no srcs, hdrs, deps, "
                         "includes, defines or copts")
 
-    def test_the_stub_directory_holds_only_its_readme(self):
-        directory = os.path.dirname(os.path.abspath(FILES["stub"]))
-        self.assertTrue(directory.endswith("/" + STUB_PATH), directory)
-        self.assertEqual(["README.md"], os.listdir(directory))
-
 
 def main():
     rest = []
     for arg in sys.argv[1:]:
         key, sep, value = arg.partition("=")
-        if sep and key in ("module", "pins", "bazelrc", "overlay", "stub",
-                           "support_test"):
+        if sep and key in ("module", "pins", "bazelrc", "overlay", "toolchain",
+                           "support_test", *STUBS):
             FILES[key] = value
         else:
             rest.append(arg)

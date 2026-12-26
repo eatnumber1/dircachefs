@@ -250,15 +250,15 @@ class Shipped(unittest.TestCase):
 
     def test_the_toolchains_static_runtime_is_shipped(self):
         # libc++, libc++abi, libunwind and compiler-rt's builtins are in
-        # every binary: llvm-project at the llvm_version of MODULE.bazel.
+        # every binary: llvm-project, the release MODULE.bazel fetches.
         by_name = {c["name"]: c for c in build()["shipped"]["components"]}
         llvm = by_name["llvm-project"]
         self.assertEqual(llvm["version"], "22.1.8")
         self.assertIn("ca7933e47d3a3451d81e72ac174dcb5aa28b59d1", llvm["purl"])
 
     def test_llvm_version_change_without_a_new_pin_fails(self):
-        module = read("module").replace('llvm_version = "22.1.8"',
-                                        'llvm_version = "22.1.9"')
+        module = read("module").replace('"LLVM-22.1.8-Linux-X64"',
+                                        '"LLVM-22.1.9-Linux-X64"')
         with self.assertRaisesRegex(sbom.SbomError, "llvm-project.*22.1.8"):
             build(module=module)
 
