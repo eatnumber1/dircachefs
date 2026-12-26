@@ -395,6 +395,9 @@ SyncClearsE(r) ==
 \* overrides it.
 SyncClearsD(r) ==
     BugSyncIgnoresMutations \/ (inflight = 0 /\ seq <= r.snap)
+\* F's likewise, on F's guard. known_bugs/sync_clears_file_in_flight
+\* overrides it.
+SyncClearsF(r) == fm.inflight = 0 /\ fm.seq <= r.fsnap
 \* Step 25.28f: a row goes only if a step that persists its kind
 \* succeeded (DoneSteps, Covers*), and F's "mut" row only once F's name
 \* is durable too (FNameDurable); F's written bit goes once its row is no
@@ -409,7 +412,7 @@ S2(p) ==
            clearE == CoversE(done) /\ SyncClearsE(r)
            fd == dbCur.fDirty
            coveredF == /\ CoversF(r, done) \/ SyncTrustsClock(r)
-                       /\ r.fdirty /\ fm.inflight = 0 /\ fm.seq <= r.fsnap
+                       /\ r.fdirty /\ SyncClearsF(r)
                        /\ fd = "mut" => FNameDurable(r, done)
            nf == IF ~coveredF \/ SyncKeepsWriting THEN fd ELSE "no"
        IN Commit([dbCur EXCEPT !.dirty = IF clear THEN FALSE ELSE dbCur.dirty,
@@ -440,11 +443,15 @@ S2(p) ==
 \* and before the next request is read (DirCacheFS::RunDueSyncPoint); here it may run at any moment no request
 \* is between two syscalls, which covers that. When it runs, and the bound
 \* on what a power loss loses that this gives, is durability.tla's subject.
-CacheDurable ==
+MakeCacheDurable ==
     /\ mode = "up" /\ running = None
     /\ dbOpts' = {dbCur}
     /\ UNCHANGED <<bCur, bSeq, dbCur, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, fm, stamp, muts, crashes, bStop>>
+\* As a step (Next), only where it changes something: one that is enabled and
+\* changes nothing hides a deadlock from TLC (row F3084;
+\* known_bugs/stuck_request_is_a_deadlock.cfg).
+CacheDurable == dbOpts # {dbCur} /\ MakeCacheDurable
 
 (***************************************************************************)
 (* The kernel's FSYNC of the file a name of D holds ("fsync") and its      *)

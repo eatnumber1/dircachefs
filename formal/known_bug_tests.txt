@@ -314,6 +314,7 @@ unmapped: sync_aged_clears_young
 unmapped: sync_born_row_on_file_fsync
 unmapped: sync_born_row_on_file_fsync_dir_failed
 unmapped: sync_by_file_fsync
+sync_clears_file_in_flight | //dcfs:metadata_cache_test MetadataCacheTest.ClearDirtyKeepsWhatChangedDuringTheSync
 unmapped: sync_clears_before_return
 unmapped: sync_clears_without_step
 sync_dead_open_no_bit | //dcfs:dir_cache_fs_test DirtyNeedsTest.EveryFileADeadConnectionKeepsMayGrow
