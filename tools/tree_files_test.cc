@@ -14,6 +14,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status_macros.h"
@@ -40,7 +41,9 @@ using ::testing::IsEmpty;
 constexpr std::string_view kRulesDirectory = "docs/rules/";
 constexpr std::string_view kGuestDirectory = "test/qemu/guest/";
 constexpr std::string_view kMatcherDirectory = "tools/style_matchers/";
-constexpr std::string_view kModulesDirectory = "modules/";
+// Directories that hold Bazel modules of their own.
+constexpr std::string_view kModuleDirectories[] = {"modules/",
+                                                   "test/non_root_module/"};
 constexpr std::string_view kFormatIgnore = ".clang-format-ignore";
 
 std::string Env(std::string_view name) { return RequiredVariable(name); }
@@ -306,7 +309,11 @@ absl::btree_set<std::string> TrackedPaths(std::string_view output) {
   absl::btree_set<std::string> paths;
   for (std::string_view path :
        absl::StrSplit(output, '\n', absl::SkipEmpty())) {
-    if (!absl::StartsWith(path, kModulesDirectory)) paths.emplace(path);
+    if (absl::c_none_of(kModuleDirectories, [&](std::string_view directory) {
+          return absl::StartsWith(path, directory);
+        })) {
+      paths.emplace(path);
+    }
   }
   return paths;
 }
@@ -359,7 +366,8 @@ class TreeFilesTest : public ::testing::Test {
 
 TEST(TrackedPathsTest, AModuleOfItsOwnIsLeftOut) {
   EXPECT_THAT(TrackedPaths("modules/example/BUILD.bazel\nmodules/README.md\n"
-                           "modules.cc\ntools/modules/a.cc\n"),
+                           "modules.cc\ntools/modules/a.cc\n"
+                           "test/non_root_module/MODULE.bazel\n"),
               ElementsAre("modules.cc", "tools/modules/a.cc"));
 }
 
@@ -405,7 +413,9 @@ TEST_F(TreeFilesTest, BazelIgnoresTheModulesOfTheirOwn) {
   absl::StatusOr<std::string> ignored = ReadFileToString(".bazelignore");
   ASSERT_THAT(ignored, absl_testing::IsOk());
   std::vector<std::string> lines = absl::StrSplit(*ignored, '\n');
-  EXPECT_THAT(lines, Contains(absl::StripSuffix(kModulesDirectory, "/")));
+  for (std::string_view directory : kModuleDirectories) {
+    EXPECT_THAT(lines, Contains(absl::StripSuffix(directory, "/")));
+  }
 }
 
 TEST_F(TreeFilesTest, EveryBuildFileIsDeclared) {

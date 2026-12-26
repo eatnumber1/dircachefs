@@ -9,3 +9,5 @@ lanes
 .git
 # Bazel modules of their own, each depending on this one.
 modules
+# A module of its own, which depends on this one (its README.md).
+test/non_root_module

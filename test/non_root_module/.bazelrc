@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# A dependency's .bazelrc is not read, so nothing of the repository's own
+# applies here but the addresses of downloads.
+common --downloader_config=../../tools/bazel_downloader.cfg
+common --lockfile_mode=off
+# No bazel-* links in the checkout.
+build --symlink_prefix=/
