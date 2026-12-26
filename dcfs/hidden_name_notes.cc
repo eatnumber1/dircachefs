@@ -31,11 +31,14 @@ constexpr int64_t kApplicationId = 0x6463'666e;
 constexpr int64_t kVersion = 1;
 
 // `one` keeps a table at one row.
+// `missed_boot_id` is the boot on which a run began with a cache that had
+// missed the removals of an earlier one (HiddenNameNotes::Before).
 constexpr std::string_view kSchema = R"sql(
 CREATE TABLE run (
   one INTEGER PRIMARY KEY CHECK (one = 1),
   key BLOB NOT NULL,
-  boot_id TEXT NULL
+  boot_id TEXT NULL,
+  missed_boot_id TEXT NULL
 ) STRICT;
 CREATE TABLE noted (
   seq INTEGER PRIMARY KEY,
@@ -160,24 +163,40 @@ absl::StatusOr<HiddenNameNotes> HiddenNameNotes::Open(
   return HiddenNameNotes(std::move(db), key);
 }
 
-absl::StatusOr<bool> HiddenNameNotes::BeginRun(std::string_view boot_id) {
+absl::StatusOr<HiddenNameNotes::Before> HiddenNameNotes::BeginRun(
+    std::string_view boot_id, std::optional<std::string> cache_boot_id) {
   ASSIGN_OR_RETURN(
-      std::optional<bool> earlier,
-      OneRow<bool>(
-          db_, "SELECT boot_id FROM run", [boot_id](sqlite3::Statement &row) {
-            return row.Column<std::optional<std::string>>(0) == boot_id;
-          }));
+      std::optional<Before> before,
+      OneRow<Before>(db_, "SELECT boot_id, missed_boot_id FROM run",
+                     [&](sqlite3::Statement &row) {
+                       std::optional<std::string> last =
+                           row.Column<std::optional<std::string>>(0);
+                       bool on_this_boot = !last.has_value() || last == boot_id;
+                       return Before{
+                           .on_this_boot = on_this_boot,
+                           .cache_missed_removals =
+                               row.Column<std::optional<std::string>>(1) ==
+                                   boot_id ||
+                               (on_this_boot && cache_boot_id != boot_id)};
+                     }));
+  if (!before.has_value()) {
+    return FailedPreconditionErrorBuilder()
+           << "the database for the key of the hidden names has lost its row";
+  }
   RETURN_IF_ERROR(db_.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(sqlite3::Statement * write,
-                     db_.Prepared("UPDATE run SET boot_id = ?"));
+    ASSIGN_OR_RETURN(
+        sqlite3::Statement * write,
+        db_.Prepared("UPDATE run SET boot_id = ?1, missed_boot_id = "
+                     "CASE WHEN ?2 THEN ?1 END"));
     RETURN_IF_ERROR(write->Bind(1, boot_id));
+    RETURN_IF_ERROR(write->Bind(2, before->cache_missed_removals));
     return write->ExecuteOnce();
   }));
   // Not a kSync transaction, which syncs nothing if the boot is the same: the
   // run before may have been killed between a commit and its sync, and this one
   // goes by what it read.
   RETURN_IF_ERROR(db_.MakeDurable());
-  return earlier.value_or(false);
+  return *before;
 }
 
 absl::Status HiddenNameNotes::Note(const NotedDirectory &noted,

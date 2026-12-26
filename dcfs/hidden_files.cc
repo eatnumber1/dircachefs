@@ -21,6 +21,12 @@
 
 namespace dcfs {
 
+absl::Status HiddenFiles::BeginRun(std::optional<std::string> cache_boot_id) {
+  ASSIGN_OR_RETURN(before_,
+                   notes_.BeginRun(boot_id_, std::move(cache_boot_id)));
+  return absl::OkStatus();
+}
+
 absl::Status HiddenFiles::Note(const FileHandle &directory,
                                sqlite3::Durability durability) {
   return notes_.Note(

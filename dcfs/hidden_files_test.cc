@@ -54,7 +54,9 @@ absl::StatusOr<HiddenFiles> NewFiles() {
   std::string text = MountStatsText(0);
   RETURN_IF_ERROR(BackingPwrite(file, text.data(), text.size(), 0).status());
   ASSIGN_OR_RETURN(SillyRenames renames, SillyRenames::Make(std::move(file)));
-  return HiddenFiles(std::move(notes), "boot", kConnection, std::move(renames));
+  HiddenFiles files(std::move(notes), "boot", std::move(renames));
+  files.SetConnection(kConnection);
+  return files;
 }
 
 NameInDirectory In(int64_t directory, const std::string &name) {
