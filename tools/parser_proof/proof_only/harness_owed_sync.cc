@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The sync that a fresh database owes (dcfs/backing.cc:SyncIfOwed, as it is,
+// in the start that calls it, InitRoot), for crux-llvm, over the stubs of the
+// calls that make changes durable (durable_stubs.cc) and of what a start reads
+// and records (first_start_stubs.cc).
+//
+// Proved, whatever fails, and though the filesystem may stop, go read-only or
+// be remounted before any call:
+// - nothing is recorded of the source while the database owes the sync;
+// - the debt goes only once all that the source held is on its disk, but for
+//   the three cases below, and by a commit that is synced itself;
+// - a start whose sync failed fails, and leaves the debt; one that succeeds has
+//   none left;
+// - a start that owes nothing makes no sync.
+//
+// The debt goes with less on the disk for a source that is read-only as the
+// run starts (row F3163); for one that failed with no call saying so, an ext4
+// whose journal aborted while idle among them (row F3226); and on the generic
+// scheme where an earlier sync was told of a block that could not be written
+// (row F3151).
+//
+// Not covered: what the start reads of the source before (Probe); and that the
+// sync goes to the source's own mount, because while a start runs the stubs
+// take any descriptor for the root's (CheckRoot, RootStatx).
+
+#include <type_traits>
+
+#include "absl/random/random.h"
+#include "absl/status/status.h"
+#include "bedrock/fd.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/sqlite.h"
+#include "tools/parser_proof/durable_ghost.h"
+#include "tools/parser_proof/io_ghost.h"
+
+namespace dcfs {
+namespace {
+
+// A T that is never constructed, or never destroyed (harness_refresh_attrs.cc).
+template <typename T>
+union Storage {
+  Storage() : none() {}
+  Storage(const Storage &) = delete;
+  Storage &operator=(const Storage &) = delete;
+  Storage(Storage &&) = delete;
+  Storage &operator=(Storage &&) = delete;
+  ~Storage() {}
+  char none;
+  T value;
+};
+
+void Prove() {
+  DurableGhost &g = g_durable;
+  FileDescriptor root;
+  AnySource(root);
+  g.starting = true;
+  g.owed = Either("owed");
+  bool owed = g.owed;
+  bool data_error = g.data_error;
+
+  Storage<sqlite3::Connection> db;
+  Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
+  new (&mounts.value) std::remove_reference_t<decltype(Context::mounts)>();
+  Storage<absl::BitGen> numbers;
+  Storage<Context> ctx;
+  new (&ctx.value)
+      Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
+  ctx.value.first_backing_call = "first";
+
+  absl::Status answer = InitRoot(ctx.value, FileDescriptor());
+
+  if (owed && !g.owed) {
+    Check(!data_error, "data-error-unheard");
+    Check(g.debt_cleared_as_durable || g.silent || g.told_before ||
+              ctx.value.source_read_only_at_start,
+          "debt-cleared-not-durable");
+  }
+  if (g.syncfs_failed) {
+    Check(g.owed, "debt-cleared-though-failed");
+    Check(!answer.ok(), "started-though-failed");
+  }
+  if (!owed) Check(!g.syncfs_asked, "a-sync-not-owed");
+  if (answer.ok()) Check(!g.owed && g.recorded, "started-with-the-debt");
+#ifdef VACUITY_ACCEPT
+  if (answer.ok() && owed) Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  if (!answer.ok() && owed && !g.owed) Check(false, "vacuity-refuse");
+#endif
+}
+
+}  // namespace
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}

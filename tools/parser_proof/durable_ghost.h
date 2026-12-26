@@ -52,6 +52,7 @@ struct DurableGhost {
   bool refused = false;
   int refusal = 0;
   bool syncfs_failed = false;
+  bool syncfs_asked = false;
   // Whether fstatvfs has shown the filesystem read-only.
   bool found_read_only = false;
   // Whether the descriptor has an error of a file's data to hear of.
@@ -67,6 +68,14 @@ struct DurableGhost {
   // held by a dead mount.
   static constexpr int kKept = 3;
   std::array<InodeId, kKept> kept = {};
+
+  // A start (first_start_stubs.cc), whose descriptor of the root is its own at
+  // first: whether the database owes a sync, whether all was on the disk as
+  // that was cleared, and whether anything was recorded of the source.
+  bool starting = false;
+  bool owed = false;
+  bool debt_cleared_as_durable = false;
+  bool recorded = false;
 
   // Whether the source may fail with no call saying so: an ext4 whose journal
   // aborted while idle (Ext4AbortFactsTest), or a filesystem dcfs knows
