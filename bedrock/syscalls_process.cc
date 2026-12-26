@@ -237,6 +237,13 @@ absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask) {
   return absl::OkStatus();
 }
 
+absl::Status shutdown(const FileDescriptor &fd, int how) {
+  if (::shutdown(FdAccess::Get(fd), how) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("shutdown(", how, ")"));
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<cpu_set_t> sched_getaffinity(pid_t pid) {
   cpu_set_t mask = {};
   if (::sched_getaffinity(pid, sizeof(mask), &mask) == -1) {

@@ -359,6 +359,10 @@
 //dcfs:absolute_paths_test_bin
 //dcfs:session_loop_test_bin
 //test/qemu:subvolume_test_bin
+//test/qemu:rootfs_image
+//test/qemu:xfstests
+//test/qemu:xfstests_image_test_bin
+//test/qemu:xfstests_test
 //dcfs:startup_channel_test_bin
 //dcfs:syscalls_process_test_bin
 //dcfs:syscalls_signals_test_bin

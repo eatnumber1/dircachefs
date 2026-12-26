@@ -2154,6 +2154,15 @@
 //test/qemu:xfstests_generic_705_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_generic_705_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_generic_705_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_image_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:xfstests_image_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:xfstests_image_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:xfstests_image_test_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:xfstests_image_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:xfstests_image_test_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:xfstests_image_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:xfstests_image_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:xfstests_image_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:xfstests_notrun_1_test_btrfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_notrun_1_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_notrun_1_test_btrfs | module_loop | the modules bundle has loop

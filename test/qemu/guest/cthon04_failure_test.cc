@@ -35,6 +35,7 @@
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/rootfs_image.h"
 
 namespace {
 

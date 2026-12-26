@@ -472,5 +472,27 @@ TEST(SyscallsProcessTest, ConnectReachesABoundSocketAndKeepsErrors) {
   EXPECT_THAT(syscalls::connect(sender, generic, length), IsOk());
 }
 
+// What was sent before the reader's shutdown is still read, then the end; a
+// later send fails.
+TEST(SyscallsProcessTest, ShutdownOfTheReaderKeepsWhatWasSent) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[reader, sender] = pair;
+  std::string_view sent = "before";
+  ASSERT_THAT(syscalls::send(sender, sent.data(), sent.size(), MSG_NOSIGNAL),
+              IsOkAndHolds(sent.size()));
+  ASSERT_THAT(syscalls::shutdown(reader, SHUT_RD), IsOk());
+  EXPECT_EQ(StatusToErrno(
+                syscalls::send(sender, sent.data(), 1, MSG_NOSIGNAL).status()),
+            EPIPE);
+  std::string got(sent.size() + 1, ' ');
+  EXPECT_THAT(BackingRead(reader, got.data(), got.size()),
+              IsOkAndHolds(sent.size()));
+  EXPECT_THAT(got, testing::StartsWith(sent));
+  EXPECT_THAT(BackingRead(reader, got.data(), got.size()), IsOkAndHolds(0u));
+  // SHUT_RDWR is the last of them (sys/socket.h).
+  EXPECT_EQ(StatusToErrno(syscalls::shutdown(reader, SHUT_RDWR + 1)), EINVAL);
+}
+
 }  // namespace
 }  // namespace dcfs

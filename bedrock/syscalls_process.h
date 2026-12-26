@@ -141,6 +141,12 @@ absl::Status dup2(const FileDescriptor &oldfd, int newfd);
 // it referred to loses this descriptor: closed, as dup2 closes it).
 absl::Status dup2(const FileDescriptor &oldfd, const FileDescriptor &newfd);
 absl::Status pause();  // returns (EINTR) once a signal handler ran
+// shutdown(2) of `how`, SHUT_RD or its like. After SHUT_RD of a stream socket
+// of AF_UNIX the peer's sends fail with EPIPE, and reads give what it had sent
+// by then and after that the end (net/unix/af_unix.c, Linux v7.3-rc7:
+// unix_stream_sendmsg and unix_stream_read_generic look at RCV_SHUTDOWN).
+// Pinned: SyscallsProcessTest.ShutdownOfTheReaderKeepsWhatWasSent
+absl::Status shutdown(const FileDescriptor &fd, int how);
 // sched_setaffinity(2): sets the CPU affinity mask of thread or process `pid`
 // (0 for the calling thread).
 absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask);

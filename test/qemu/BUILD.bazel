@@ -6389,6 +6389,7 @@ CTHON04_MODULES = {
 CTHON04_TEST_DEPS = [
     ":guest",
     ":nfs_server",
+    ":rootfs_image",
     "//bedrock:backing_syscalls",
     "//bedrock:ret_check",
     "//bedrock:status",
@@ -9521,6 +9522,159 @@ cc_library(
     ],
 )
 
+# The programs of a guest test's `rootfs`.
+cc_library(
+    name = "rootfs_image",
+    visibility = ["//examples/loopback:__pkg__"],
+    testonly = True,
+    srcs = ["guest/rootfs_image.cc"],
+    hdrs = ["guest/rootfs_image.h"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# xfstests on any file system (guest/xfstests.h).
+cc_library(
+    name = "xfstests_lists_lib",
+    visibility = ["//examples/loopback:__pkg__"],
+    testonly = True,
+    srcs = ["guest/xfstests_lists.cc"],
+    hdrs = ["guest/xfstests_lists.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/types:span",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "xfstests",
+    visibility = ["//examples/loopback:__pkg__"],
+    testonly = True,
+    srcs = ["guest/xfstests.cc"],
+    hdrs = ["guest/xfstests.h"],
+    deps = [
+        ":xfstests_lists_lib",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "xfstests_lists_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/xfstests_lists_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":xfstests_lists_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Stands in for xfstests' check in the test below.
+cc_binary(
+    name = "fake_xfstests_check",
+    testonly = True,
+    srcs = ["guest/fake_xfstests_check_main.cc"],
+    deps = [
+        ":environment_of_this_process",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "xfstests_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/xfstests_test.cc"],
+    data = [":fake_xfstests_check"],
+    env = {"FAKE_CHECK": "$(rootpath :fake_xfstests_check)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":test_environment_value",
+        ":xfstests",
+        ":xfstests_lists_lib",
+        "//bedrock:status",
+        "//bedrock:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//bedrock:backing_syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# mem: README.md's "Guest memory" rule; the guest peaked at 67 MiB.
+qemu_cc_test(
+    name = "xfstests_image_test",
+    size = "small",
+    srcs = ["guest/xfstests_image_test.cc"],
+    disks = [
+        ("sda", "ext4", "64M"),
+        ("sdb", "ext4", "512M"),
+        ("sdc", "ext4", "512M"),
+    ],
+    mem = 256,
+    rootfs = ":xfstests_rootfs",
+    deps = [
+        ":guest",
+        ":rootfs_image",
+        "//bedrock:backing_syscalls",
+        ":xfstests",
+        ":xfstests_lists_lib",
+        "//bedrock:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "xfstests_mount_options_test",
     size = "small",
@@ -9548,6 +9702,7 @@ cc_test(
 # device in the guest) and ASan (mke2fs, writing the staged helpers).
 genrule(
     name = "xfstests_rootfs",
+    visibility = ["//examples/loopback:__pkg__"],
     testonly = 1,
     srcs = [
         ":xfstests_lists",

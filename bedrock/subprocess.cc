@@ -222,9 +222,19 @@ struct Streams {
   std::string &output;
   // ProgramSetting::on_output.
   std::optional<absl::FunctionRef<void(std::string_view)>> on_output;
+  // The child whose end is the output's (ProgramSetting::
+  // output_ends_with_child), or not valid.
+  FileDescriptor ends_with;
   // Where to send the signals of ProgramSetting::forwarded_signals, if any.
   std::optional<Forwarding> forwarding;
 };
+
+// Ends the input: the child reads the end of it.
+void EndInput(Streams &streams) {
+  streams.input.reset();
+  LogIfFailed(streams.input_socket.first.Close(),
+              "the close of the child's input");
+}
 
 // Sends what the socket takes of the input now, and ends the input (the child
 // reads the end of it) when it is all sent or the child has gone (EPIPE or
@@ -252,11 +262,7 @@ absl::Status SendSome(Streams &streams, std::string_view &rest) {
     if (error != EPIPE && error != ECONNRESET) return sent.status();
     rest = {};
   }
-  if (rest.empty()) {
-    streams.input.reset();
-    LogIfFailed(streams.input_socket.first.Close(),
-                "the close of the child's input");
-  }
+  if (rest.empty()) EndInput(streams);
   return absl::OkStatus();
 }
 
@@ -279,6 +285,17 @@ absl::Status ReadSome(Streams &streams) {
   } else if (streams.on_output.has_value()) {
     (*streams.on_output)(std::string_view(streams.output).substr(old_size));
   }
+  return absl::OkStatus();
+}
+
+// The child has ended, and its streams with it: reads the output that is there
+// now, which has all of the child's. After the shutdown another process that
+// has the output can add nothing (EPIPE), so the reads come to an end.
+absl::Status EndWithChild(Streams &streams) {
+  if (streams.input.has_value()) EndInput(streams);
+  if (!streams.reading) return absl::OkStatus();
+  RETURN_IF_ERROR(syscalls::shutdown(streams.output_socket.first, SHUT_RD));
+  while (streams.reading) RETURN_IF_ERROR(ReadSome(streams));
   return absl::OkStatus();
 }
 
@@ -312,26 +329,28 @@ void ForwardIfReady(Streams &streams, const syscalls::PollEntry &entry) {
 // before it has read it all. It waits for the sockets, with no time limit.
 absl::Status Exchange(Streams &streams) {
   if (streams.input.has_value() && streams.input->empty()) {
-    streams.input.reset();
-    LogIfFailed(streams.input_socket.first.Close(),
-                "the close of the child's input");
+    EndInput(streams);
   }
   while (streams.input.has_value() || streams.reading) {
     // The entries' places in `entries`.
     constexpr size_t kInput = 0;
     constexpr size_t kOutput = 1;
     constexpr size_t kSignals = 2;
-    std::array<syscalls::PollEntry, kSignals + 1> entries{
+    constexpr size_t kEnd = 3;
+    std::array<syscalls::PollEntry, kEnd + 1> entries{
         {{.fd = Watched(streams.input.has_value(), streams.input_socket.first),
           .events = POLLOUT},
          {.fd = Watched(streams.reading, streams.output_socket.first),
           .events = POLLIN},
-         {.fd = Signals(streams.forwarding), .events = POLLIN}}};
+         {.fd = Signals(streams.forwarding), .events = POLLIN},
+         {.fd = Watched(streams.ends_with.valid(), streams.ends_with),
+          .events = POLLIN}}};
     absl::StatusOr<int> ready =
         syscalls::poll(entries, absl::InfiniteDuration());
     if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) continue;
     RETURN_IF_ERROR(ready.status());
     ForwardIfReady(streams, entries[kSignals]);
+    if (entries[kEnd].revents != 0) return EndWithChild(streams);
     if (streams.input.has_value() && entries[kInput].revents != 0) {
       RETURN_IF_ERROR(SendSome(streams, *streams.input));
     }
@@ -368,25 +387,33 @@ void ForwardUntilExit(const Forwarding &forwarding) {
   }
 }
 
-// Sets up the forwarding of `setting`'s signals to `child`, if it has any. When
-// that fails the child is killed, not left to run unsignalled; the caller
-// still waits for it.
-absl::Status StartForwarding(int child, const ProgramSetting &setting,
-                             std::optional<Forwarding> &forwarding) {
-  if (setting.forwarded_signals == nullptr) return absl::OkStatus();
+// A pidfd of `child`. When there is none the child is killed, not left to run
+// unwatched and unsignalled; the caller still waits for it.
+absl::StatusOr<FileDescriptor> OpenChild(int child) {
   absl::StatusOr<FileDescriptor> pidfd = syscalls::pidfd_open(child);
-  if (!pidfd.ok()) {
-    absl::Status killed = syscalls::kill(child, SIGKILL);
-    if (killed.ok()) return pidfd.status();
-    // Nothing bounds the wait that follows: the child runs on, unsignalled,
-    // and RunProgram returns when it ends by itself.
-    return absl::StatusBuilder(pidfd.status())
-           << " (and the child was not killed, so it runs on unsignalled and"
-              " is waited for until it ends: "
-           << killed << ")";
+  if (pidfd.ok()) return pidfd;
+  absl::Status killed = syscalls::kill(child, SIGKILL);
+  if (killed.ok()) return pidfd.status();
+  // Nothing bounds the wait that follows: the child runs on, unsignalled,
+  // and RunProgram returns when it ends by itself.
+  return absl::StatusBuilder(pidfd.status())
+         << " (and the child was not killed, so it runs on unsignalled and"
+            " is waited for until it ends: "
+         << killed << ")";
+}
+
+// Opens what `setting` asks RunProgram to know of `child`: where to forward
+// its signals, and whose end is the output's.
+absl::Status Watch(int child, const ProgramSetting &setting,
+                   std::optional<Forwarding> &forwarding,
+                   FileDescriptor &ends_with) {
+  if (setting.output_ends_with_child) {
+    ASSIGN_OR_RETURN(ends_with, OpenChild(child));
   }
+  if (setting.forwarded_signals == nullptr) return absl::OkStatus();
+  ASSIGN_OR_RETURN(FileDescriptor pidfd, OpenChild(child));
   forwarding.emplace(Forwarding{.signals = *setting.forwarded_signals,
-                                .child = *std::move(pidfd),
+                                .child = std::move(pidfd),
                                 .pid = child});
   return absl::OkStatus();
 }
@@ -433,13 +460,15 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
   LogIfFailed(standard_input.second.Close(), "the close of the child's end");
   LogIfFailed(pipe.second.Close(), "the close of the child's end");
   std::optional<Forwarding> forwarding;
-  absl::Status watched = StartForwarding(child, setting, forwarding);
+  FileDescriptor ends_with;
+  absl::Status watched = Watch(child, setting, forwarding, ends_with);
   Streams streams{.input_socket = standard_input,
                   .output_socket = pipe,
                   .input = setting.input,
                   .reading = capture != Capture::kNothing,
                   .output = run.output,
                   .on_output = setting.on_output,
+                  .ends_with = std::move(ends_with),
                   .forwarding = std::move(forwarding)};
   absl::Status exchanged = watched.ok() ? Exchange(streams) : watched;
   absl::Status read = absl::OkStatus();

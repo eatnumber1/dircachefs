@@ -40,8 +40,6 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -57,6 +55,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/rootfs_image.h"
 
 namespace dcfs {
 
@@ -209,18 +208,6 @@ inline absl::StatusOr<std::unique_ptr<Background> absl_nonnull> StartRpcbind() {
                          "/sbin/rpcbind", "-f"}));
   RETURN_IF_ERROR(rpcbind->AwaitReady(socket));
   return rpcbind;
-}
-
-// The device of the Debian image: run-qemu.sh --rootfs attaches it and names
-// it as dcfs_rootfs= on the kernel command line.
-inline absl::StatusOr<std::string> RootfsDevice() {
-  ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
-  for (std::string_view word :
-       absl::StrSplit(cmdline, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
-    if (absl::ConsumePrefix(&word, "dcfs_rootfs=")) return std::string(word);
-  }
-  return NotFoundErrorBuilder()
-         << "No dcfs_rootfs= on the kernel command line: " << cmdline;
 }
 
 // Mounts the Debian image at kDebian as guest/init's dcfs_rootfs= branch does

@@ -314,6 +314,71 @@ TEST(RunProgramTest, OutputReachesTheCallerWhileTheChildRuns) {
   EXPECT_EQ(seen, run.output);
 }
 
+// The program leaves another behind that has its output, as a mount leaves a
+// daemon: that one waits on the FIFO, which only this test opens again, after
+// RunProgram has returned.
+TEST(RunProgramTest, OutputCanEndWithTheChild) {
+  std::string fifo = absl::StrCat(testing::TempDir(), "/left.fifo");
+  std::vector<std::string> argv = {
+      "sh", "-c", R"(mkfifo "$0"; cat "$0" & echo said; exit 3)", fifo};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kStdout,
+                                  {.output_ends_with_child = true}));
+  EXPECT_EQ(run.output, "said\n");
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 3);
+  EXPECT_THAT(WriteStringToFile(fifo, ""), IsOk());
+}
+
+// All that the child wrote is there, however late it is read: the first piece
+// is not taken before the child has ended (the FIFO has no writer then).
+TEST(RunProgramTest, NoOutputIsLostWhenTheChildEnds) {
+  std::string fifo = absl::StrCat(testing::TempDir(), "/end.fifo");
+  // chosen: many reads of RunProgram, and less than the socket holds, since
+  // nothing reads it meanwhile.
+  constexpr size_t kBytes = 50000;
+  std::vector<std::string> argv = {
+      "sh", "-c",
+      R"(mkfifo "$0"; echo; exec 3>"$0"; head -c "$1" /dev/zero; exit 0)", fifo,
+      absl::StrCat(kBytes)};
+  bool waited = false;
+  auto wait_for_the_end = [&](std::string_view) {
+    if (std::exchange(waited, true)) return;
+    EXPECT_THAT(ReadFileToString(fifo), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kStdout,
+                                  {.on_output = wait_for_the_end,
+                                   .output_ends_with_child = true}));
+  EXPECT_EQ(run.output.size(), kBytes + 1);
+}
+
+// Nor does RunProgram go on for as long as the process left behind writes.
+TEST(RunProgramTest, OutputEndsWithTheChildThoughAnotherStillWrites) {
+  std::vector<std::string> argv = {"sh", "-c", "cat /dev/zero & exit 3"};
+  ASSERT_OK_AND_ASSIGN(ProgramRun run,
+                       RunProgram("/bin/sh", argv, Capture::kStdout,
+                                  {.output_ends_with_child = true}));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 3);
+}
+
+// The process left behind has the input too (by way of 3, as a shell gives a
+// background command /dev/null for 0), and reads none of it.
+TEST(RunProgramTest, InputEndsWithTheChildToo) {
+  std::string fifo = absl::StrCat(testing::TempDir(), "/input.fifo");
+  std::vector<std::string> argv = {
+      "sh", "-c", R"(mkfifo "$0"; exec 3<&0; cat "$0" <&3 3<&- & exit 3)",
+      fifo};
+  // chosen: more than the socket holds.
+  constexpr size_t kInputBytes = 1048576;
+  std::string input(kInputBytes, 'x');
+  ASSERT_OK_AND_ASSIGN(
+      ProgramRun run,
+      RunProgram("/bin/sh", argv, Capture::kNothing,
+                 {.input = input, .output_ends_with_child = true}));
+  EXPECT_EQ(WEXITSTATUS(run.wait_status), 3);
+  EXPECT_THAT(WriteStringToFile(fifo, ""), IsOk());
+}
+
 TEST(RunProgramTest, AProgramThatCannotBeExecutedExits127) {
   const std::vector<std::string> argv = {"passwd"};
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
@@ -768,7 +833,7 @@ TEST(RunProgramTest, APollThatFailsWhileForwardingStillWaitsForTheChild) {
 // The run of `script` with the descriptor table full as far as the limit lets
 // it be, so that the pidfd for the child has no room (EMFILE).
 absl::StatusOr<ProgramRun> RunWithNoRoomForAPidfd(
-    const std::string &script, const FileDescriptor &signals) {
+    const std::string &script, const ProgramSetting &setting) {
   absl::StatusOr<struct rlimit> before = syscalls::getrlimit(RLIMIT_NOFILE);
   if (!before.ok()) return before.status();
   // chosen: a limit the guest's open descriptors are well below.
@@ -784,7 +849,9 @@ absl::StatusOr<ProgramRun> RunWithNoRoomForAPidfd(
        opened = open_null()) {
     filling.push_back(*std::move(opened));
   }
-  absl::StatusOr<ProgramRun> run = RunSh(script, Capture::kNothing, &signals);
+  std::vector<std::string> argv = {"sh", "-c", script};
+  absl::StatusOr<ProgramRun> run =
+      RunProgram("/bin/sh", argv, Capture::kNothing, setting);
   filling.clear();
   RETURN_IF_ERROR(syscalls::setrlimit(RLIMIT_NOFILE, *before));
   return run;
@@ -794,8 +861,17 @@ absl::StatusOr<ProgramRun> RunWithNoRoomForAPidfd(
 // left to run unsignalled, and waited for.
 TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheChildFailsTheRun) {
   BlockedSigterm sigterm;
-  absl::StatusOr<ProgramRun> run =
-      RunWithNoRoomForAPidfd("exec sleep 1000", *sigterm.signals());
+  absl::StatusOr<ProgramRun> run = RunWithNoRoomForAPidfd(
+      "exec sleep 1000", {.forwarded_signals = sigterm.signals()});
+  ASSERT_FALSE(run.ok());
+  EXPECT_EQ(StatusToErrno(run.status()), EMFILE);
+  ExpectNoChildLeft();
+}
+
+// Nor is one whose end is the output's, which nothing would read.
+TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheEndFailsTheRun) {
+  absl::StatusOr<ProgramRun> run = RunWithNoRoomForAPidfd(
+      "exec sleep 1000", {.output_ends_with_child = true});
   ASSERT_FALSE(run.ok());
   EXPECT_EQ(StatusToErrno(run.status()), EMFILE);
   ExpectNoChildLeft();
@@ -807,8 +883,8 @@ TEST(RunProgramTest, ADescriptorThatCannotBeOpenedForTheChildFailsTheRun) {
 TEST(RunProgramTest, AChildThatCannotBeKilledEitherIsWaitedForUntilItEnds) {
   BlockedSigterm sigterm;
   g_kill_error = EPERM;
-  absl::StatusOr<ProgramRun> run =
-      RunWithNoRoomForAPidfd("exit 5", *sigterm.signals());
+  absl::StatusOr<ProgramRun> run = RunWithNoRoomForAPidfd(
+      "exit 5", {.forwarded_signals = sigterm.signals()});
   g_kill_error = 0;
   ASSERT_FALSE(run.ok());
   EXPECT_EQ(StatusToErrno(run.status()), EMFILE);

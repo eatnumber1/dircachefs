@@ -70,6 +70,11 @@ struct ProgramSetting {
   // captured.
   std::optional<absl::FunctionRef<void(std::string_view)>> on_output =
       std::nullopt;
+  // Whether the input and the captured output end when the child does, the
+  // output with what is in it by then. Without this they end when every process
+  // that has them has closed them: a daemon the child left running would keep
+  // RunProgram from returning.
+  bool output_ends_with_child = false;
   // A signalfd(2) of signals the caller has blocked: RunProgram sends the
   // child each one it reads, through a pidfd, so the caller ends as the child
   // does. A blocked signal stays pending for the next child; one that comes
