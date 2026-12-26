@@ -49,6 +49,8 @@ dcfs_instance | dcfs | formal/instance.tla | -
 gap: dcfs_instance | formal/instance.tla models daemon shutdown, start and the umount helper and has no *Trace.tla; checked by TLC against the bug and candidate variants
 dcfs_subvol_pins | dcfs | formal/subvol_pins.tla | -
 gap: dcfs_subvol_pins | formal/subvol_pins.tla models the pins of subvolume roots, whose attributes change by writes inside the subvolumes that never reach dcfs and that it emits no event for, so no *Trace.tla can replay them; checked by TLC against its known bugs, and the pins' lifetime by subvolume_test's descriptor counts
+dcfs_full_cache | dcfs | formal/full_cache.tla | -
+gap: dcfs_full_cache | formal/full_cache.tla has the opens that the cache cannot record and the mark that tells the next start of them, which the code does not have yet (row F3122), so no run of it can be replayed; checked by TLC against its known bugs and reach witnesses
 dcfs_nfs_removal | dcfs | formal/nfs_removal.tla | -
 gap: dcfs_nfs_removal | formal/nfs_removal.tla puts the NFS client's .nfs renames and deferred REMOVEs beside dcfs's removals over an NFS backing, which dcfs refuses today (row F1628), so no run of the code can be replayed; checked by TLC against its known bugs, limitations and reach witnesses
 dcfs_listing | dcfs | formal/listing.tla | -

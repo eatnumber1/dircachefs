@@ -60,6 +60,10 @@ with no request of dcfs's: see
 `listing.tla` covers a directory that is listed in parts, with changes of it
 and a reader in between: see [The listing model](#the-listing-model).
 
+`full_cache.tla` covers an open for reading that the cache cannot record,
+its disk being full, and what the next start knows of it: see
+[The full cache model](#the-full-cache-model).
+
 `kcache.tla` covers the kernel's caches between a client and dcfs (its
 dentries, negative dentries and attributes, field by field): what the kernel
 serves with no request is what the backing holds, for any timeout. Today's
@@ -6230,6 +6234,74 @@ under both its names (`renamed_twice`).
 
 Not covered: a crash. It ends the readers with the daemon; an NFS client's
 reader goes on over it, and a recovery deletes rows (row F3123).
+
+## The full cache model
+
+`full_cache.tla` (row F3122) covers an open for reading while the cache's
+disk is full. The kernel reads an open file with no request to dcfs, and the
+backing moves its access time, so an open first records that the file's
+attributes are not known. When that cannot be written the open is answered all
+the same. The model comes before the code.
+
+It is a module of its own: one file, its row, and the mark below, whose steps
+would multiply with everything `dcfs.tla` has. The row's own protocol is
+`dcfs_atime.tla`'s in its least form.
+
+The rules:
+
+1. In the run dcfs remembers the file and answers for its attributes from the
+   backing, whatever the row says, until a record of it succeeds. That record
+   makes the row unknown too.
+2. Beside the database is a file, the mark, made while there was space. Before
+   the first such open is answered it is removed, and the removal is made
+   durable. That needs no free block (`kernel_facts_full_disk_unlink_test.cc`
+   pins it on ext4, xfs and btrfs, a power cut included). A mark that is gone
+   already may be gone in memory only, after a crash between the two: the
+   directory is synced then too, until this run has done it once.
+3. A start that finds no mark takes no row for known. While a dead mount of an
+   earlier run may still have readers, it keeps every file so.
+4. Such a start owes a sync of the backing before it records anything, and
+   again when the last dead reader has gone: the reads that nobody recorded
+   may have moved access times that are not on the disk, and a power loss
+   would leave the cache ahead of it.
+5. The mark is made again once every hold has its row durably and no dead
+   reader is left. A crash between the two leaves no mark: the next start
+   forgets rows that were right, which costs reads and nothing else.
+6. A cache of a version that had no mark gets one, durably, before the commit
+   that says its schema has one. A start judges only such a cache by the
+   mark's absence. A new cache is made in the same order.
+
+| Property | Says |
+|---|---|
+| `RowTrue` | attributes answered from a row are the backing's, but for what today's protocol already gives up (`limitations/atime_power_loss_while_open`): a power loss that takes the record an open made. One made later than its open is not excused |
+| `UnrecordedHasNoMark` | while an open is not recorded, no mark is on the disk |
+| `NoNeedlessForget` | a start forgets every row only after such a spell |
+| `SpellEnds` | once the disk has space for good, the mark is there again for good |
+
+Distinct states and TLC's time on a remote executor (3 workers, 2026-12-26):
+
+| Configuration | Checks | States | Time |
+|---|---|---|---|
+| `MC_full_cache.cfg` | the first three properties: three reads, three crashes or power losses, two spells | 3,049,425 | 25 s |
+| `MC_full_cache_upgrade.cfg` | the same, from a cache that had no mark | 3,049,535 | 18 s |
+| `MC_full_cache_liveness.cfg` | `SpellEnds`: two reads, two crashes, one spell | 261,649 | 5 s |
+
+The witnesses, `MC_full_cache_reach_*.cfg`: a read through an open that was
+not recorded, a start with no mark while a dead reader lives, and a mark made
+again. Each known bug leaves out one rule:
+
+| `known_bugs/full_cache_*` | Violates | Rule |
+|---|---|---|
+| `retry_keeps_row` | `RowTrue` | 1: the late record leaves the row known |
+| `no_mark` | `RowTrue` | 2 |
+| `mark_not_synced` | `RowTrue` | 2: the removal is not durable |
+| `row_trusted` | `RowTrue` | 3 |
+| `dead_reader_ignored` | `RowTrue` | 3: the dead mount's readers |
+| `no_sync_owed` | `RowTrue` | 4 |
+| `mark_early` | `RowTrue` | 5: a hold is not recorded |
+| `record_not_synced` | `RowTrue` | 5: the records are not durable |
+| `mark_with_dead_reader` | `RowTrue` | 5: the dead mount's readers |
+| `version_first` | `NoNeedlessForget` | 6 |
 
 ## The gone rows model
 

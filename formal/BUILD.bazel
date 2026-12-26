@@ -3245,6 +3245,58 @@ NFS_REMOVAL_VIOLATIONS = {
 ]
 
 
+# The full cache model (full_cache.tla; README.md, "The full cache model"; row
+# F3122): an open for reading that the cache cannot record.
+[
+    tlc_test(
+        name = "full_cache%s_test" % variant,
+        resources = "default",
+        size = "medium",
+        timeout = "moderate",
+        config = "MC_full_cache%s.cfg" % variant,
+        spec = "full_cache.tla",
+    )
+    for variant in [
+        "",
+        "_liveness",
+        "_upgrade",
+    ]
+]
+
+# Its known bugs (each a rule left out) and the witnesses of what the rules
+# are about.
+FULL_CACHE_VIOLATIONS = {
+    "known_bugs/full_cache_dead_reader_ignored": "RowTrue",
+    "known_bugs/full_cache_mark_early": "RowTrue",
+    "known_bugs/full_cache_mark_not_synced": "RowTrue",
+    "known_bugs/full_cache_mark_with_dead_reader": "RowTrue",
+    "known_bugs/full_cache_no_mark": "RowTrue",
+    "known_bugs/full_cache_no_sync_owed": "RowTrue",
+    "known_bugs/full_cache_record_not_synced": "RowTrue",
+    "known_bugs/full_cache_retry_keeps_row": "RowTrue",
+    "known_bugs/full_cache_row_trusted": "RowTrue",
+    "known_bugs/full_cache_version_first": "NoNeedlessForget",
+    "MC_full_cache_reach_forget_with_reader": "ForgetWithReaderUnreached",
+    "MC_full_cache_reach_mark_again": "MarkAgainUnreached",
+    "MC_full_cache_reach_unrecorded_read": "UnrecordedReadUnreached",
+}
+
+[
+    tlc_test(
+        name = "%s_test" % config.replace(
+            "known_bugs/",
+            "known_bug_",
+        ).removeprefix("MC_"),
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "%s.cfg" % config,
+        expect_violation = "Invariant %s is violated" % invariant,
+        spec = "full_cache.tla",
+    )
+    for config, invariant in FULL_CACHE_VIOLATIONS.items()
+]
+
 # The listing model (listing.tla; README.md, "The listing model"; F3068): a
 # directory listed in parts, with changes of it and a reader between them.
 tlc_test(

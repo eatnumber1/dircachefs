@@ -183,6 +183,16 @@ listing_gives_unknown | //dcfs:metadata_cache_test MetadataCacheTest.ListDirOrde
 listing_passes_unknown | //dcfs:dir_cache_fs_test ListingPartsTest.AnInterruptedListingStopsAtTheFirstUnknownName
 listing_prunes_unlisted | planned: F3068
 listing_renumbers | //dcfs:metadata_cache_test MetadataCacheTest.ListDirCursorSurvivesRenameOverAndFailedRemove
+full_cache_dead_reader_ignored | planned: F3122
+full_cache_mark_early | planned: F3122
+full_cache_mark_not_synced | planned: F3122
+full_cache_mark_with_dead_reader | planned: F3122
+full_cache_no_mark | planned: F3122
+full_cache_no_sync_owed | planned: F3122
+full_cache_record_not_synced | planned: F3122
+full_cache_retry_keeps_row | planned: F3122
+full_cache_row_trusted | planned: F3122
+full_cache_version_first | planned: F3122
 nfs_removal_closes_serving | planned: F1628
 nfs_removal_count_missing | planned: F1628
 nfs_removal_count_retires | planned: F1628
