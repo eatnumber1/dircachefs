@@ -108,8 +108,8 @@ usage fact, russ must approve the loss. [details](/docs/rules/design/pay-on-the-
 - When an interrupted read has a partial result, dcfs must return the partial
   result. [details](/docs/rules/design/most-useful-result.md)
 - When dcfs does not cache an answer, dcfs must return the answer instead of an
-  error. When dcfs does not cache an answer, dcfs must log a warning. When the
-  cache does not become durable, dcfs must fail the `FSYNC`. [details](/docs/rules/design/error-worse-than-miss.md)
+  error. After a failed cache write, dcfs must log a warning. When the cache
+  does not become durable, dcfs must fail the `FSYNC`. [details](/docs/rules/design/error-worse-than-miss.md)
 
 ### Bounded memory
 
@@ -135,17 +135,19 @@ directory. dcfs must not hold a whole directory. [details](/docs/rules/design/bo
   and start"; 2026-12-17: "Warn, except tmpfs", as a tmpfs cache does not
   outlive the crash).
 - CI must run each guest test on the minimum supported kernel and the newest
-  stable kernel. A kernel in the range of the tested kernels is a tested
-  kernel. [details](/docs/rules/design/test-minimum-kernel.md)
+  stable kernel. An author may assume the support of a kernel in the range of
+  the tested kernels. [details](/docs/rules/design/test-minimum-kernel.md)
 - A dcfs build for an older kernel must work on a newer kernel. dcfs must
-  accept a longer struct and a newer protocol minor from the kernel. dcfs must
-  reply the protocol minor of dcfs. dcfs must answer an unknown opcode with
-  `ENOSYS`. dcfs must not grant an unknown INIT flag. dcfs must not refuse a
-  kernel for the release of the kernel. [details](/docs/rules/design/older-build-newer-kernel.md)
+  accept a newer protocol minor from the kernel. When a struct ends a request,
+  dcfs must accept a longer struct. When a struct precedes a name or data, dcfs
+  must refuse a longer struct. dcfs must reply the protocol minor of dcfs. dcfs
+  must answer an unknown opcode with `ENOSYS`. dcfs must not grant an unknown
+  INIT flag. dcfs must not refuse a kernel for the release of the kernel. [details](/docs/rules/design/older-build-newer-kernel.md)
 - When a documented API serves, dcfs must not depend on undocumented kernel
   behaviour. When a redesign serves, dcfs must not depend on undocumented
   kernel behaviour. When dcfs depends on undocumented kernel behaviour, the
-  design must state the reason. [details](/docs/rules/design/undocumented-kernel-behaviour.md)
+  design must state the reason. When dcfs depends on undocumented kernel
+  behaviour, a test must pin the kernel fact. [details](/docs/rules/design/undocumented-kernel-behaviour.md)
 - When dcfs lacks a privilege, dcfs must refuse to start. dcfs must not contain
   a fallback for a missing privilege. [details](/docs/rules/design/root-required.md)
 - **Kernel features.**
@@ -1586,10 +1588,10 @@ crash of dcfs, the effect of each finished backing syscall must stay. [details](
 ### A power loss or kernel crash
 
 dcfs must commit a dirty row durably before the backing syscall. Only a sync
-point may remove the dirty row of a live object. After an unclean stop,
+point may remove the dirty row of a live object. When a start follows an
+unclean stop or a new boot or a new instance of the backing filesystem,
 recovery must forget each cached attribute and each cached name of a dirty
-inode. Before a start trusts a dirty row, the start must check for an unclean
-stop, a new boot and a new instance of the backing filesystem. [details](/docs/rules/design/power-loss-recovery.md)
+inode. [details](/docs/rules/design/power-loss-recovery.md)
 
 ### Recovery rebuilds state
 

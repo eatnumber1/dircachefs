@@ -14,7 +14,7 @@ index_text: Tests may crash on what is not under test, but ASSERT/EXPECT only th
 ---
 
 When the setup of a test fails, the test may crash. An `EXPECT_*` or an
-`ASSERT_*` must check a tested property.
+`ASSERT_*` should check a tested property.
 
 <!-- background -->
 

@@ -17,7 +17,8 @@ index_text: A design relies on kernel facts only when no documented API gives th
 When a documented API serves, dcfs must not depend on undocumented kernel
 behaviour. When a redesign serves, dcfs must not depend on undocumented
 kernel behaviour. When dcfs depends on undocumented kernel behaviour, the
-design must state the reason.
+design must state the reason. When dcfs depends on undocumented kernel
+behaviour, a test must pin the kernel fact.
 
 <!-- background -->
 

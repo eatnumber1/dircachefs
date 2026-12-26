@@ -2,7 +2,7 @@
 id: rule-no-timers
 kind: local
 mechanized: none
-audience: [author, style-review]
+audience: [author, style-review, protocol, correctness]
 strength: rule
 purpose: russ, 2026-10-09: "Timers are inherently brittle. If things are slow, the system breaks."
 who: [everyone]

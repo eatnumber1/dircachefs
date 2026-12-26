@@ -154,6 +154,7 @@ term crash
 term create
 term credential
 term credential switch
+term data
 term data file
 term database
 term date
@@ -240,6 +241,7 @@ term explicit size
 term explicit timeout
 term external input
 term fact
+term failed cache write
 term failed call
 term failed operation
 term failing test
@@ -369,7 +371,6 @@ term kernel headers
 term kernel patch
 term kernel trap
 term kernel value
-term kernel version
 term kernel-facts test
 term key
 term kind
@@ -653,6 +654,7 @@ term several calls
 term sharded test
 term shared list
 term shared state
+term shebang
 term shell
 term shell ban
 term shell change
@@ -700,12 +702,14 @@ term status macro
 term step
 term stop
 term string
+term struct
 term style
 term style question
 term style rule
 term subject
 term successful backing syscall
 term summary
+term support
 term suppression
 term surviving mutant
 term surviving subject
@@ -741,7 +745,6 @@ term test-only feature
 term test-only friend
 term test-only library
 term test-only syscall helper
-term tested kernel
 term tested kernels
 term tested property
 term text
@@ -825,6 +828,7 @@ verb announce announces
 verb answer answers
 verb approve approves
 verb assert asserts
+verb assume assumes
 verb await awaits
 verb become becomes
 verb break breaks
@@ -874,6 +878,7 @@ verb lose loses
 verb model models
 verb pass passes
 verb pin pins
+verb precede precedes
 verb rebuild rebuilds
 verb record records
 verb release releases

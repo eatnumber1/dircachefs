@@ -163,8 +163,8 @@ A syscall wrapper must make a single syscall. A syscall wrapper must carry the
 name of the manpage. The return type of a syscall wrapper must state whether
 the syscall fails. [details](/docs/rules/style/syscall-wrappers.md)
 
-Code must hold a process as a pidfd. Code must signal a process through the
-pidfd. Code must await a process through the pidfd. [details](/docs/rules/style/pidfds-over-pids.md)
+Code should hold a process as a pidfd. Code should signal a process through the
+pidfd. Code should await a process through the pidfd. [details](/docs/rules/style/pidfds-over-pids.md)
 
 Code must not make a raw syscall outside a syscall wrapper. Code must not use
 `std::filesystem` or a file stream. When a syscall lacks a syscall wrapper, an
@@ -210,7 +210,7 @@ Production code must not use `CHECK`, `LOG(FATAL)`, `assert`, `abort` or
 `exit`. Only russ may approve a crash. [details](/docs/rules/style/no-intentional-crashes.md)
 
 - When the setup of a test fails, the test may crash. An `EXPECT_*` or an
-  `ASSERT_*` must check a tested property. [details](/docs/rules/style/tests-may-crash.md)
+  `ASSERT_*` should check a tested property. [details](/docs/rules/style/tests-may-crash.md)
 - A shipped binary must not contain `abort`, `exit`, `__assert_fail` or
   `std::terminate`. [details](/docs/rules/style/no-crashes-mechanized.md)
 
@@ -302,9 +302,9 @@ obvious step. [details](/docs/rules/style/comments-explain-why.md)
 - The comment of a function must describe the function for each caller. The
   comment of a call must state the reason for the call. [details](/docs/rules/style/comments-lower-layer.md)
 - When code exists for a reason, a comment must name the source of the reason. [details](/docs/rules/style/comments-name-source.md)
-- A kernel citation must name the path, the symbol and the kernel version. A
-  kernel citation must not name a line. A kernel citation must state whether a
-  test pins the kernel fact. [details](/docs/rules/style/kernel-citation-form.md)
+- A kernel citation must name the path and the version. A kernel citation
+  should name the symbol. A kernel citation must not name a line. A kernel
+  citation must state whether a test pins the fact. [details](/docs/rules/style/kernel-citation-form.md)
 
 - Durable text must cite a symbol instead of a line.
 - Durable text may cite a line of a pinned external source.

@@ -301,6 +301,10 @@ the guide. A rule a check enforces is in
 
 - [Every branch names its reachable cause](/docs/rules/style/reachable-cause.md)
 
+## 1.11 No timers
+
+- [No timers](/docs/rules/style/no-timers.md)
+
 ## 1.12 No retry loops
 
 - [No retry loops](/docs/rules/style/no-retry-loops.md)

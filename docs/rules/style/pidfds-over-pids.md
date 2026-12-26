@@ -13,8 +13,8 @@ index_order: 190
 index_text: Prefer pidfds over plain pids (russ, 2026-10-18).
 ---
 
-Code must hold a process as a pidfd. Code must signal a process through the
-pidfd. Code must await a process through the pidfd.
+Code should hold a process as a pidfd. Code should signal a process through the
+pidfd. Code should await a process through the pidfd.
 
 <!-- background -->
 

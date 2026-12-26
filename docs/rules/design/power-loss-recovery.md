@@ -15,10 +15,10 @@ index_with: daemon-crash-safe
 ---
 
 dcfs must commit a dirty row durably before the backing syscall. Only a sync
-point may remove the dirty row of a live object. After an unclean stop,
+point may remove the dirty row of a live object. When a start follows an
+unclean stop or a new boot or a new instance of the backing filesystem,
 recovery must forget each cached attribute and each cached name of a dirty
-inode. Before a start trusts a dirty row, the start must check for an unclean
-stop, a new boot and a new instance of the backing filesystem.
+inode.
 
 <!-- background -->
 

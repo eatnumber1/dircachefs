@@ -14,8 +14,8 @@ index_text: Test the minimum supported kernel and the newest; every kernel betwe
 ---
 
 CI must run each guest test on the minimum supported kernel and the newest
-stable kernel. A kernel in the range of the tested kernels is a tested
-kernel.
+stable kernel. An author may assume the support of a kernel in the range of
+the tested kernels.
 
 <!-- background -->
 

@@ -14,9 +14,9 @@ index_with: comments-explain-why
 index_note: (russ, 2026-10-17; russ, 2026-11-16, relayed by Brooks)
 ---
 
-A kernel citation must name the path, the symbol and the kernel version. A
-kernel citation must not name a line. A kernel citation must state whether a
-test pins the kernel fact.
+A kernel citation must name the path and the version. A kernel citation
+should name the symbol. A kernel citation must not name a line. A kernel
+citation must state whether a test pins the fact.
 
 <!-- background -->
 
