@@ -11,6 +11,7 @@ test.sh: listed small //a:small_1
 test.sh: listed small //a:small_2
 bazel test ran
 bazel test said so
+accelerator: (stand-in)
 == calls ==
 call:
   [python3]

@@ -8,6 +8,7 @@ bazel test ran
 == standard output and error, in the order written ==
 bazel test ran
 bazel test said so
+accelerator: (stand-in)
 == calls ==
 call:
   [python3]

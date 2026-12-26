@@ -33,6 +33,8 @@ class CiSystemHost : public CiHost {
   absl::StatusOr<std::string> WriteTemporaryFile(
       std::string_view contents) override;
   void RemoveFile(std::string_view path) override;
+  absl::Status KeepTestLogs(std::string_view label) override;
+  std::string AcceleratorLine() override;
   void Out(std::string_view text) override;
   void Err(std::string_view text) override;
 

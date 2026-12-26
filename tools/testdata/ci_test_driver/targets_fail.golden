@@ -1,0 +1,22 @@
+args: [--targets=//t:all_manual]
+DCFS_CI_KVM: unset
+DCFS_CI_PROFILE: unset
+exit status: 3
+profile directory made: none
+== standard output ==
+bazel test ran
+== standard output and error, in the order written ==
+bazel test ran
+bazel test said so
+accelerator: (stand-in)
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [test]
+  [--keep_going]
+  [--]
+  [//t:all_manual]
+logs kept: __targets___t_all_manual

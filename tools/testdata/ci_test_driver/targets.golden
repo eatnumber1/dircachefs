@@ -1,0 +1,28 @@
+args: [--targets=//t:all_manual,-//t:slow] [--config=asan]
+DCFS_CI_KVM: unset
+DCFS_CI_PROFILE: ci-profile/job.json.gz
+exit status: 0
+profile directory made: ci-profile
+== standard output ==
+bazel test ran
+== standard output and error, in the order written ==
+bazel test ran
+bazel test said so
+accelerator: (stand-in)
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [test]
+  [--keep_going]
+  [--profile=ci-profile/job.json.gz]
+  [--generate_json_trace_profile]
+  [--experimental_profile_include_target_label]
+  [--experimental_profile_include_primary_output]
+  [--execution_log_compact_file=ci-profile/job.execlog.zst]
+  [--config=asan]
+  [--]
+  [//t:all_manual]
+  [-//t:slow]

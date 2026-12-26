@@ -1,0 +1,11 @@
+args: [--keep-logs=coverage] [--accelerator]
+DCFS_CI_KVM: unset
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+accelerator: (stand-in)
+== standard output and error, in the order written ==
+accelerator: (stand-in)
+== calls ==
+logs kept: coverage

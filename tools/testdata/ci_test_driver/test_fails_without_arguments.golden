@@ -8,6 +8,7 @@ bazel test ran
 == standard output and error, in the order written ==
 bazel test ran
 bazel test said so
+accelerator: (stand-in)
 == calls ==
 call:
   [python3]
@@ -28,6 +29,4 @@ call:
   [--test_tag_filters=-llvm_static_analyzer]
   [--]
   [//...]
-call:
-  [./.github/ci/collect-logs.sh]
-  [all]
+logs kept: all

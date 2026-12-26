@@ -121,6 +121,14 @@ std::vector<CiCase> CiCases() {
     cases.back().canned.labels_of_size = {{"enormous", labels}};
     cases.back().canned.incompatible.clear();
   }
+  cases.push_back(Make("targets",
+                       {"--targets=//t:all_manual,-//t:slow", "--config=asan"},
+                       false, "ci-profile/job.json.gz"));
+  cases.push_back(Make("targets_fail", {"--targets=//t:all_manual"}));
+  cases.back().canned.test_status = kTestExit;
+  cases.push_back(Make("keep_logs_and_accelerator",
+                       {"--keep-logs=coverage", "--accelerator"}));
+  cases.push_back(Make("keep_logs", {"--keep-logs=coverage"}));
   cases.push_back(
       Make("print_queries_no_sizes", {"--print-queries", "--sizes="}));
   cases.push_back(Make("whole_suite_without_kvm", {"--config=fast"}));
@@ -274,7 +282,6 @@ CiReply CiGateDouble::Handle(
             .out = "bazel test ran\n",
             .err = "bazel test said so\n"};
   }
-  if (!argv.empty() && argv[0] == "./.github/ci/collect-logs.sh") return {};
   return {.exit_code = kUnknownCall, .err = "stand-in: not a call it knows\n"};
 }
 

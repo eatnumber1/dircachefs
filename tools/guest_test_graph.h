@@ -36,6 +36,8 @@ struct GuestSwitch {
   std::vector<std::string_view> words;
   // If not empty, a line must also match this regular expression.
   std::string_view regex = {};
+  // If not empty, the source file whose lines do not count.
+  std::string_view except_in = {};
 };
 
 // Every switch the accelerator reads are made of.

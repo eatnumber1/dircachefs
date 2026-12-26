@@ -6,7 +6,6 @@
 # shrink-only: count
 
 .github/ci/badges.sh 1
-.github/ci/collect-logs.sh 1
 .github/ci/coverage.sh 3
 .github/ci/noisy.sh 1
 .github/ci/prepare.sh 2
@@ -123,7 +122,7 @@ third_party/debian_cloud/BUILD.bazel 1
 third_party/llvm/BUILD.bazel 1
 third_party/llvm/extract_test.py 1
 third_party/tlaplus/tlc.bzl 2
-tools/BUILD.bazel 13
+tools/BUILD.bazel 12
 tools/banned_symbols_fixture.cc 1
 tools/base/testutil.c 11
 tools/gated_files.h 1

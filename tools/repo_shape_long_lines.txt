@@ -85,8 +85,6 @@ docs/testing.md 1
 formal/BUILD.bazel 1
 formal/README.md 13
 formal/trace.bzl 4
-.github/ci/accelerator.sh 2
-.github/ci/collect-logs.sh 1
 test/qemu/BUILD.bazel 11
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1

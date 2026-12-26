@@ -533,9 +533,6 @@ jobs:
         run: |
           df -h /
           du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents" 2>&1 || true
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -767,9 +764,6 @@ jobs:
           name: coverage-lcov
           path: ci-coverage
           if-no-files-found: ignore
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -886,9 +880,6 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: test/non_root_module
         run: python3 -I ../../tools/agents/bazel_gate.py bazel build --nobuild --repository_cache=$HOME/.cache/bazel-repo-cache --override_repository=dircachefs++llvm_distribution+dcfs_llvm=$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm --target_pattern_file=targets.txt
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1263,9 +1254,6 @@ jobs:
           name: badge-input-tlc
           path: bazel-testlogs/formal/large_test/test.log
           if-no-files-found: ignore
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1376,9 +1364,6 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1477,9 +1462,6 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=asan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1586,9 +1568,6 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=ubsan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1693,9 +1672,6 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=msan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=msan --shard=${{ matrix.shard }}/3
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2031,9 +2007,6 @@ jobs:
           ./.github/ci/noisy.sh plain-mixed-${{ matrix.shard }}
           --targets=//test/qemu:fault_ace_mixed_long_test_${{ matrix.fs }}
           --test_env=DCFS_SEED=${{ github.run_number }}
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2129,9 +2102,6 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 4)
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=sibylfs_full --include-manual --shard=${{ matrix.shard }}/4
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2206,9 +2176,6 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-push --include-manual --local_test_jobs=4
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2314,9 +2281,6 @@ jobs:
       - name: Test (7.3, shard ${{ matrix.shard }} of 2)
         if: ${{ matrix.kernel == '7-3' }}
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-7-3 --include-manual --shard=${{ matrix.shard }}/2 --local_test_jobs=4
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2400,9 +2364,6 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }})
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=dcfs-kernel-push --include-manual --local_test_jobs=4
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2508,17 +2469,7 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $BUILD_CONFIG $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.build }})
         id: test
-        run: |
-          mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
-          python3 -I tools/agents/bazel_gate.py bazel test --keep_going $BUILD_CONFIG \
-            --local_test_jobs=4 --test_output=errors "--profile=$DCFS_CI_PROFILE" \
-            --generate_json_trace_profile --experimental_profile_include_target_label \
-            -- //test/qemu:daily_manual_tests \
-            2> >(tee "$RUNNER_TEMP/bazel-test.err" >&2) || {
-              status=$?
-              ./.github/ci/collect-logs.sh manual-${{ matrix.build }}
-              exit "$status"
-            }
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --targets=//test/qemu:daily_manual_tests $BUILD_CONFIG --local_test_jobs=4 --test_output=errors
       # Runs in a cancelled job too (see `presubmit`). Only `plain` saves, and
       # only a run of main: the tool takes no artifact of another branch.
       - name: Save the Bazel disk cache
@@ -2527,9 +2478,6 @@ jobs:
         with:
           name: bazel-disk-v2-manual-nightly-plain
           epoch: ${{ steps.cache.outputs.epoch }}
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2596,22 +2544,14 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
+      - name: Make the profile's directory
+        run: mkdir -p ci-profile
+      - name: Run ${{ matrix.models }}
+        if: ${{ matrix.models != 'others' }}
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run --profile=$DCFS_CI_PROFILE --generate_json_trace_profile --experimental_profile_include_target_label //formal:$MODELS
       - name: Test (${{ matrix.models }})
-        run: |
-          mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
-          profile=("--profile=$DCFS_CI_PROFILE" --generate_json_trace_profile
-            --experimental_profile_include_target_label)
-          if [ "$MODELS" != others ]; then
-            python3 -I tools/agents/bazel_gate.py bazel run "${profile[@]}" "//formal:$MODELS"
-            exit
-          fi
-          python3 -I tools/agents/bazel_gate.py bazel test --keep_going \
-            --test_output=errors "${profile[@]}" -- //formal:daily_manual_tests \
-            -//formal:atime_view_epoch_w16_test -//formal:atime_view_unfolded_w16_test || {
-              status=$?
-              ./.github/ci/collect-logs.sh formal-nightly
-              exit "$status"
-            }
+        if: ${{ matrix.models == 'others' }}
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --targets=//formal:daily_manual_tests,-//formal:atime_view_epoch_w16_test,-//formal:atime_view_unfolded_w16_test --test_output=errors
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2690,9 +2630,6 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }})
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --weekly
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2774,9 +2711,6 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }})
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=xfstests
-      - name: Report the accelerator
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/accelerator.sh
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

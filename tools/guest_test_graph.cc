@@ -38,7 +38,10 @@ const std::vector<GuestSwitch> &GuestSwitches() {
           {.name = "dcfs_accel= on the kernel command line",
            .words = {"dcfs_accel"}},
           {.name = "/dev/kvm", .words = {"/dev/kvm"}},
-          {.name = "run-qemu.sh's \"using tcg\" line", .words = {"using tcg"}},
+          {.name = "run-qemu.sh's \"using tcg\" line",
+           .words = {"using tcg"},
+           // It looks in the logs of CI's other tests, not in its own guest's.
+           .except_in = "tools/ci_test_logs.cc"},
           {.name = "the CPUID hypervisor signature",
            .words = {"HypervisorSignature"}},
           {.name = "the CPUID hypervisor signature", .words = {"__cpuid"}},
@@ -519,7 +522,7 @@ std::vector<std::string> ReadsOfText(const std::string &text, bool cxx,
     std::string_view line = absl::StripLeadingAsciiWhitespace(raw);
     if (IsComment(line, cxx, &in_block)) continue;
     for (const GuestSwitch &s : switches) {
-      if (ReadsSwitch(line, s)) {
+      if (name != s.except_in && ReadsSwitch(line, s)) {
         reads.push_back(absl::StrCat(name, ":", number, " reads ", s.name));
       }
     }

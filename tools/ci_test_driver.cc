@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/ci_test_driver.h"
 
+#include <linux/limits.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -44,8 +46,6 @@ constexpr std::string_view kLogPrefix = "test.sh: ";
 // The Bazel client: every one goes through the gate, which is always on.
 constexpr std::string_view kGate[] = {"python3", "-I",
                                       "tools/agents/bazel_gate.py", "bazel"};
-
-constexpr std::string_view kCollectLogs = "./.github/ci/collect-logs.sh";
 
 // In 28 CI runs these sanitizer runs never caught a bug and cost about 150
 // busy minutes per run: the weekly workflow runs them (--weekly).
@@ -105,9 +105,44 @@ struct Options {
   bool list = false;
   bool weekly = false;
   bool include_manual = false;
+  bool accelerator = false;
+  std::string keep_logs;
+  std::vector<std::string> targets;
   std::vector<std::string> bazel_args;
   std::vector<std::string> config_args;  // the build options among them
 };
+
+// Whether `arg` is one of the driver's switches, which then is on.
+bool TakeSwitch(std::string_view arg, Options &options) {
+  bool *option = nullptr;
+  if (arg == "--accelerator") option = &options.accelerator;
+  if (arg == "--list") option = &options.list;
+  if (arg == "--print-queries") option = &options.print_queries;
+  if (arg == "--weekly") option = &options.weekly;
+  if (arg == "--include-manual") option = &options.include_manual;
+  if (option == nullptr) return false;
+  *option = true;
+  return true;
+}
+
+// Whether `arg` is one of the driver's options with a value, which then has
+// it.
+bool TakeValue(std::string_view arg, Options &options) {
+  if (absl::ConsumePrefix(&arg, "--shard=")) {
+    options.shard = arg;
+  } else if (absl::ConsumePrefix(&arg, "--sizes=")) {
+    options.sizes = arg;
+  } else if (absl::ConsumePrefix(&arg, "--tag=")) {
+    options.tag = arg;
+  } else if (absl::ConsumePrefix(&arg, "--targets=")) {
+    options.targets = absl::StrSplit(arg, ',', absl::SkipEmpty());
+  } else if (absl::ConsumePrefix(&arg, "--keep-logs=")) {
+    options.keep_logs = arg;
+  } else {
+    return false;
+  }
+  return true;
+}
 
 // The driver's own arguments are consumed; every other one goes to Bazel, and
 // the build options among those (--config=, --define=) go to cquery too: it
@@ -115,27 +150,11 @@ struct Options {
 Options ParseOptions(std::span<const std::string> args) {
   Options options;
   for (const std::string &arg : args) {
-    std::string_view value = arg;
-    if (absl::ConsumePrefix(&value, "--shard=")) {
-      options.shard = value;
-    } else if (absl::ConsumePrefix(&value, "--sizes=")) {
-      options.sizes = value;
-    } else if (absl::ConsumePrefix(&value, "--tag=")) {
-      options.tag = value;
-    } else if (arg == "--list") {
-      options.list = true;
-    } else if (arg == "--print-queries") {
-      options.print_queries = true;
-    } else if (arg == "--weekly") {
-      options.weekly = true;
-    } else if (arg == "--include-manual") {
-      options.include_manual = true;
-    } else {
-      options.bazel_args.push_back(arg);
-      if (absl::StartsWith(arg, "--config=") ||
-          absl::StartsWith(arg, "--define=")) {
-        options.config_args.push_back(arg);
-      }
+    if (TakeSwitch(arg, options) || TakeValue(arg, options)) continue;
+    options.bazel_args.push_back(arg);
+    if (absl::StartsWith(arg, "--config=") ||
+        absl::StartsWith(arg, "--define=")) {
+      options.config_args.push_back(arg);
     }
   }
   return options;
@@ -515,7 +534,9 @@ absl::StatusOr<std::vector<std::string>> ProfileArgs(std::string_view profile,
 
 // The name of the directory that keeps a failed run's logs: the arguments
 // with every character but a letter, a digit or a newline an underscore (the
-// shell's `tr -c 'A-Za-z0-9\n' _`), or "all" without arguments.
+// shell's `tr -c 'A-Za-z0-9\n' _`), or "all" without arguments. Of a name
+// longer than a file system takes, the end: the arguments of a workflow's step
+// come after those its script adds to each.
 std::string LogLabel(std::span<const std::string> args) {
   std::string joined = absl::StrJoin(args, " ");
   if (joined.empty()) joined = "all";
@@ -527,7 +548,14 @@ std::string LogLabel(std::span<const std::string> args) {
   std::string_view label = joined;
   while (absl::ConsumeSuffix(&label, "\n")) {
   }
+  if (label.size() > NAME_MAX) label.remove_prefix(label.size() - NAME_MAX);
   return std::string(label);
+}
+
+void KeepLogs(std::string_view label, CiHost &host) {
+  if (absl::Status kept = host.KeepTestLogs(label); !kept.ok()) {
+    host.Err(absl::StrCat(kLogPrefix, kept.ToString(), "\n"));
+  }
 }
 
 // `bazel test` of `targets`, and when it fails the logs of the run kept.
@@ -568,11 +596,9 @@ int RunTest(std::span<const std::string> args, const Options &options,
     // configuration, and bazel-testlogs only follows the latest). A `bazel
     // test` that could not start counts: the logs of an earlier run of the
     // job are still there.
-    host.Run(
-            std::vector<std::string>{std::string(kCollectLogs), LogLabel(args)},
-            false)
-        .IgnoreError();
+    KeepLogs(LogLabel(args), host);
   }
+  host.Err(absl::StrCat(host.AcceleratorLine(), "\n"));
   return status;
 }
 
@@ -654,16 +680,34 @@ std::vector<std::string> WholeSuite(const std::vector<std::string> &excluded) {
   return targets;
 }
 
+// Whether this invocation is only about the last one's tests: it has then kept
+// their logs or said their accelerator.
+bool ReportsOnly(const Options &options, CiHost &host) {
+  if (!options.keep_logs.empty()) KeepLogs(options.keep_logs, host);
+  if (options.accelerator) {
+    host.Out(absl::StrCat(host.AcceleratorLine(), "\n"));
+  }
+  return options.accelerator || !options.keep_logs.empty();
+}
+
+void PrintQueries(const Options &options, CiHost &host) {
+  for (const std::string &size : SizeList(options)) {
+    host.Out(absl::StrCat(Query(options, size), "\n"));
+  }
+}
+
 }  // namespace
 
 int DriveCiTest(std::span<const std::string> args,
                 const CiEnvironment &environment, CiHost &host) {
   Options options = ParseOptions(args);
+  if (ReportsOnly(options, host)) return 0;
+  if (!options.targets.empty()) {
+    return RunTest(args, options, environment, options.targets, false, host);
+  }
   if (SkipsXfstests(options, environment, host)) return 0;
   if (options.print_queries) {
-    for (const std::string &size : SizeList(options)) {
-      host.Out(absl::StrCat(Query(options, size), "\n"));
-    }
+    PrintQueries(options, host);
     return 0;
   }
   if (std::optional<int> refused = RefuseUntaggedDependents(options, host)) {

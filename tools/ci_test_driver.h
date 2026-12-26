@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // CI's test driver (it was a bash script): `bazel test` of the suite or
 // of one shard of it, through the Bazel gate. The arguments are Bazel's, bar
-// the ones named in kUsage, which the driver consumes. The effects (running
-// programs, files, output) are a CiHost's, so a test scripts them.
+// the ones ParseOptions consumes. After the tests it says which accelerator
+// they used, and a failed run's logs are kept in ci-test-logs/. The effects
+// (running programs, files, output) are a CiHost's, so a test scripts them.
+//   --targets=LABEL,-LABEL...  tests these, with nothing listed or dealt out
+//   --keep-logs=NAME, --accelerator  test nothing: keep the logs, or say the
+//       accelerator, of the last `bazel test` or `bazel coverage`
 #ifndef DCFS_TOOLS_CI_TEST_DRIVER_H_
 #define DCFS_TOOLS_CI_TEST_DRIVER_H_
 
@@ -42,6 +46,11 @@ class CiHost {
   virtual absl::StatusOr<std::string> WriteTemporaryFile(
       std::string_view contents) = 0;
   virtual void RemoveFile(std::string_view path) = 0;
+  // What tools/ci_test_logs.h does for the tests of the last `bazel test`:
+  // their logs copied to ci-test-logs/`label`, and the line that says which
+  // accelerator they used.
+  virtual absl::Status KeepTestLogs(std::string_view label) = 0;
+  virtual std::string AcceleratorLine() = 0;
   // Standard output and standard error, written at once.
   virtual void Out(std::string_view text) = 0;
   virtual void Err(std::string_view text) = 0;

@@ -8,6 +8,7 @@ bazel test ran
 == standard output and error, in the order written ==
 bazel test ran
 bazel test said so
+accelerator: (stand-in)
 == calls ==
 call:
   [python3]
@@ -30,6 +31,4 @@ call:
   [--test_output=errors]
   [--]
   [//...]
-call:
-  [./.github/ci/collect-logs.sh]
-  [__config_fast___test_output_errors]
+logs kept: __config_fast___test_output_errors

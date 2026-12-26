@@ -52,7 +52,7 @@ struct CiReply {
   std::string err = {};
 };
 
-// The program the driver runs for Bazel (the gate) and for the log collector.
+// The program the driver runs for Bazel (the gate).
 // It answers from `canned` and records every call it gets in log(), in the
 // form the goldens hold. The path of a --query_file is replaced by
 // QUERY_FILE there, and the file's contents follow the call.
@@ -87,7 +87,7 @@ struct CiOutcome {
   int exit_code = 0;
   std::string out;     // standard output
   std::string output;  // standard output and error, in the order written
-  std::string calls;   // CiGateDouble::log()
+  std::string calls;   // CiGateDouble::log(), and the logs kept
   std::string made_directory;  // the profile's directory, or empty
 };
 

@@ -6,8 +6,6 @@
 #include <bits/types/sigset_t.h>
 // NOLINTNEXTLINE(modernize-deprecated-headers): the declarations' header.
 #include <signal.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 
 // WIFSIGNALED, WTERMSIG and WEXITSTATUS: misc-include-cleaner attributes the
 // POSIX macros to this C header (docs/style.md, "A POSIX macro").
@@ -26,16 +24,24 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "tools/ci_test_driver.h"
+#include "tools/ci_test_logs.h"
+#include "tools/directories.h"
 #include "tools/process_runner.h"
 
 namespace dcfs {
+namespace {
+
+// Of the checkout, where the driver runs: the latest invocation's.
+constexpr char kTestLogs[] = "bazel-testlogs";
+
+}  // namespace
+
 absl::StatusOr<CiProcessResult> CiSystemHost::Run(
     std::span<const std::string> argv, bool capture_stdout) {
   if (argv.empty()) return InvalidArgumentErrorBuilder() << "no program";
@@ -60,22 +66,7 @@ absl::StatusOr<CiProcessResult> CiSystemHost::Run(
 }
 
 absl::Status CiSystemHost::MakeDirectories(std::string_view path) {
-  std::string prefix = path.starts_with('/') ? "/" : "";
-  for (std::string_view part : absl::StrSplit(path, '/', absl::SkipEmpty())) {
-    absl::StrAppend(&prefix, part);
-    // The mode mkdir -p gives the directories it makes, before the umask.
-    constexpr mode_t kDirectoryMode = 0777;
-    if (absl::Status made = syscalls::mkdir(prefix, kDirectoryMode);
-        !made.ok() && !absl::IsAlreadyExists(made)) {
-      return made;
-    }
-    absl::StrAppend(&prefix, "/");
-  }
-  ASSIGN_OR_RETURN(struct stat found, syscalls::stat(path));
-  if (!S_ISDIR(found.st_mode)) {
-    return FailedPreconditionErrorBuilder() << path << " is not a directory";
-  }
-  return absl::OkStatus();
+  return MakeDirectoryPath(path);
 }
 
 absl::StatusOr<std::string> CiSystemHost::WriteTemporaryFile(
@@ -98,6 +89,12 @@ absl::StatusOr<std::string> CiSystemHost::WriteTemporaryFile(
 void CiSystemHost::RemoveFile(std::string_view path) {
   syscalls::unlink(path).IgnoreError();
 }
+
+absl::Status CiSystemHost::KeepTestLogs(std::string_view label) {
+  return CopyTestLogs(kTestLogs, absl::StrCat("ci-test-logs/", label));
+}
+
+std::string CiSystemHost::AcceleratorLine() { return AcceleratorOf(kTestLogs); }
 
 void CiSystemHost::Out(std::string_view text) {
   absl::FPrintF(stdout, "%s", text);

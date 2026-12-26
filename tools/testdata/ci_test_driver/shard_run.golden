@@ -13,6 +13,7 @@ test.sh: listed enormous //test/qemu:pjdfstest_rest_test_btrfs
 test.sh: listed enormous //test/qemu:bench_full_test
 bazel test ran
 bazel test said so
+accelerator: (stand-in)
 == calls ==
 call:
   [python3]

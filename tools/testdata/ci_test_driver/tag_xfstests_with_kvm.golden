@@ -15,6 +15,7 @@ test.sh: listed large //test/qemu:idle_long_test_uml
 test.sh: listed large //test/qemu:pjdfstest_chown_test_ext4_uml
 bazel test ran
 bazel test said so
+accelerator: (stand-in)
 == calls ==
 call:
   [python3]

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -29,14 +30,18 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
+#include "tools/directories.h"
 #include "tools/process_runner.h"
 
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -83,6 +88,26 @@ TEST(CiTestDriverMain, AWorkspaceThatCannotBeEnteredExitsOneNamingIt) {
   EXPECT_THAT(result.output, HasSubstr("test.sh:"));
   EXPECT_THAT(result.output, HasSubstr("/nonexistent-ci-workspace"));
   EXPECT_THAT(result.output, Not(HasSubstr("usage:")));
+}
+
+// What coverage.sh runs at its end.
+TEST(CiTestDriverMain, TheLogsOfTheWorkspaceAreKeptAndCounted) {
+  ASSERT_OK_AND_ASSIGN(std::string workspace,
+                       syscalls::mkdtemp("/tmp/workspace.XXXXXX"));
+  std::string test = workspace + "/bazel-testlogs/t";
+  ASSERT_THAT(MakeDirectoryPath(test), IsOk());
+  ASSERT_THAT(WriteStringToFile(test + "/test.log", "PASS\n"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      CommandResult result,
+      Tool({"PATH=/bin", "BUILD_WORKSPACE_DIRECTORY=" + workspace},
+           {"--keep-logs=coverage", "--accelerator"}));
+  EXPECT_EQ(result.exit_code, 0) << result.output;
+  EXPECT_EQ(result.output,
+            "accelerator: 1 of 1 test logs show no TCG fallback (KVM), 0 ran "
+            "under TCG\n");
+  EXPECT_THAT(ReadFileToString(workspace + "/ci-test-logs/coverage/t/test.log"),
+              IsOkAndHolds("PASS\n"));
+  RemoveAll(workspace);
 }
 
 constexpr char kSignalChild[] = "/test/data/ci_signal_child";

@@ -1877,8 +1877,6 @@ tools/cache_trust_test.cc|ReadFile|raw_syscall|1
 tools/cache_trust_test.cc|TEST|raw_syscall|1
 tools/ci_test_driver.cc|ProfileArgs|raw_syscall|1
 tools/ci_test_driver.cc|operator()|status_without_builder|1
-tools/collect_logs_test.cc|TEST_F|raw_syscall|21
-tools/collect_logs_test.cc|TearDown|raw_syscall|6
 tools/commit_subjects_test.cc|TEST_F|raw_syscall|3
 tools/guest_script_closure_test.cc|<file scope>|raw_syscall|1
 tools/guest_script_closure_test.cc|ListOf|raw_syscall|1
@@ -2282,7 +2280,6 @@ tools/bench_tree_test.cc|~FileSizeLimit|failure_dropped|2
 tools/buildbuddy_log_test.cc|SetUp|failure_dropped|1
 tools/ci_signal_child.cc|main|failure_dropped|1
 tools/ci_system_host.cc|CiSystemHost::RemoveFile|failure_dropped|1
-tools/ci_test_driver.cc|RunTest|failure_dropped|1
 tools/ci_test_driver_main_test.cc|StartDriverOverSignalChild|failure_dropped|1
 tools/commit_subjects.cc|ReadTrailers|failure_dropped|1
 tools/duplicate_tests_test.cc|Slurp|failure_dropped|1

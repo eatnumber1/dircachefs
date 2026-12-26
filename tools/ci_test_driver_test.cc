@@ -6,6 +6,8 @@
 // (the goldens were written by running that script over the same cases).
 #include "tools/ci_test_driver.h"
 
+#include <linux/limits.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <span>
@@ -51,6 +53,7 @@ struct Faults {
   std::string unstartable_command = {};
   absl::Status make_directories = {};
   absl::Status temporary_file = {};
+  absl::Status keep_logs = {};
 };
 
 // A CiHost whose programs are the CiGateDouble, whose files are in memory and
@@ -90,6 +93,11 @@ class ScriptedHost : public CiHost {
     return std::string(kFakeQueryFile);
   }
   void RemoveFile(std::string_view) override {}
+  absl::Status KeepTestLogs(std::string_view label) override {
+    kept_ += absl::StrCat("logs kept: ", label, "\n");
+    return faults_.keep_logs;
+  }
+  std::string AcceleratorLine() override { return "accelerator: (stand-in)"; }
   void Out(std::string_view text) override {
     out_ += text;
     output_ += text;
@@ -100,7 +108,7 @@ class ScriptedHost : public CiHost {
     return {.exit_code = exit_code,
             .out = out_,
             .output = output_,
-            .calls = gate_.log(),
+            .calls = absl::StrCat(gate_.log(), kept_),
             .made_directory = made_directory_};
   }
 
@@ -108,6 +116,7 @@ class ScriptedHost : public CiHost {
   CiGateDouble gate_;
   Faults faults_;
   std::string query_file_;
+  std::string kept_;
   std::string out_;
   std::string output_;
   std::string made_directory_;
@@ -427,9 +436,26 @@ TEST(CiTestDriverFaultTest, ABazelTestThatCannotStartStillKeepsTheLogs) {
   EXPECT_EQ(run.exit_code, 127);
   EXPECT_THAT(run.outcome.output,
               HasSubstr("test.sh: UNAVAILABLE: test cannot be started\n"));
+  EXPECT_THAT(run.outcome.calls, HasSubstr("logs kept: __config_fast\n"));
+}
+
+TEST(CiTestDriverFaultTest, LogsThatCannotBeKeptAreSaidAndChangeNoStatus) {
+  Faulty run = DriveWithFaults(
+      {"--config=fast"}, "",
+      {.unstartable_command = "test", .keep_logs = absl::InternalError("ro")});
+  EXPECT_EQ(run.exit_code, 127);
+  EXPECT_THAT(run.outcome.output, HasSubstr("test.sh: INTERNAL: ro\n"));
+}
+
+// The noisy job's arguments are longer than the name of a file may be.
+TEST(CiTestDriverFaultTest, TheDirectoryOfTheLogsHasANameThatFits) {
+  Faulty run = DriveWithFaults(
+      {"--test_env=" + std::string(NAME_MAX, 'x'), "--config=fast"}, "",
+      {.unstartable_command = "test"});
+  std::string end = "___config_fast";
   EXPECT_THAT(run.outcome.calls,
-              HasSubstr("call:\n  [./.github/ci/collect-logs.sh]\n"
-                        "  [__config_fast]\n"));
+              HasSubstr("logs kept: " +
+                        std::string(NAME_MAX - end.size(), 'x') + end + "\n"));
 }
 
 TEST(SystemHostTest, RunsAProgramFoundOnPathAndCapturesItsOutput) {
@@ -473,6 +499,8 @@ TEST(SystemHostTest, MakesNestedDirectoriesAndTemporaryFiles) {
   EXPECT_THAT(syscalls::rename(made, file), ::absl_testing::IsOk());
   EXPECT_THAT(host.MakeDirectories(file),
               ::absl_testing::StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(host.MakeDirectories(""),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   RemoveAll(root);
 }
 

@@ -12,6 +12,7 @@ test.sh: listed large //test/qemu:idle_long_test_uml
 test.sh: listed large //test/qemu:pjdfstest_chown_test_ext4_uml
 bazel test ran
 bazel test said so
+accelerator: (stand-in)
 == calls ==
 call:
   [python3]
@@ -52,6 +53,4 @@ call:
   [//t:large_b]
   [//test/qemu:idle_long_test_uml]
   [//test/qemu:pjdfstest_chown_test_ext4_uml]
-call:
-  [./.github/ci/collect-logs.sh]
-  [__shard_1_2___sizes_large___define_k_v]
+logs kept: __shard_1_2___sizes_large___define_k_v

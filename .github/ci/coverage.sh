@@ -27,11 +27,12 @@ if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 		--experimental_profile_include_primary_output
 		"--execution_log_compact_file=${DCFS_CI_PROFILE%.json.gz}.execlog.zst")
 fi
-# The gate's command, built and set aside before the tests: at the end the
-# runner is too full to build, and the coverage build shares bazel-bin.
-"${BAZEL[@]}" build //tools:coverage_gate_tool
-gate_tool="$(mktemp -d)/coverage_gate_tool"
-cp bazel-bin/tools/coverage_gate_tool "$gate_tool"
+# What the job's end runs, built and set aside before the tests: at the end
+# the runner is too full to build, and the coverage build shares bazel-bin.
+"${BAZEL[@]}" build //tools:coverage_gate_tool //tools:ci_test_driver
+tools="$(mktemp -d)"
+gate_tool="$tools/coverage_gate_tool"
+cp bazel-bin/tools/coverage_gate_tool bazel-bin/tools/ci_test_driver "$tools"
 status=0
 # Only what the tests need: `//...` also built the style findings and the IR
 # reports, which no test of this run reads and presubmit's first shard builds
@@ -43,6 +44,7 @@ status=0
 output_base="--output_base=$("${BAZEL[@]}" info output_base)"
 "${BAZEL[@]}" "$output_base" coverage --keep_going --build_tests_only "${profile_args[@]}" "$@" \
 	-- "${targets[@]}" || status=$?
+"$tools/ci_test_driver" --accelerator || true
 report="$("${BAZEL[@]}" "$output_base" info output_path)/_coverage/_coverage_report.dat"
 mkdir -p ci-coverage
 if [ -s "$report" ]; then
@@ -68,6 +70,6 @@ else
 	status=1
 fi
 if [ "$status" != 0 ]; then
-	./.github/ci/collect-logs.sh coverage || true
+	"$tools/ci_test_driver" --keep-logs=coverage || true
 fi
 exit "$status"

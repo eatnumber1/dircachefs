@@ -7,7 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -23,8 +22,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
-#include "bedrock/dirents.h"
 #include "bedrock/fd.h"
+#include "tools/directories.h"
 
 namespace dcfs {
 namespace {
@@ -146,28 +145,6 @@ struct DiskFile {
   int64_t seconds = 0;
   int64_t nanoseconds = 0;
 };
-
-// The names in the directory `path`, without "." and "..". A directory that
-// is not there has none.
-absl::StatusOr<std::vector<std::string>> ListNames(const std::string &path) {
-  absl::StatusOr<FileDescriptor> dir =
-      BackingOpenat(DirFd::kCwd, path, O_RDONLY | O_DIRECTORY);
-  if (absl::IsNotFound(dir.status())) return std::vector<std::string>();
-  RETURN_IF_ERROR(dir.status());
-  std::vector<std::string> names;
-  // chosen: 32 KiB, room for many entries per getdents64 call; the loop reads
-  // to the end, so any size lists the same names.
-  constexpr size_t kBufferBytes = 32768;
-  absl::FixedArray<char> buffer(kBufferBytes);
-  while (true) {
-    ASSIGN_OR_RETURN(auto count,
-                     BackingGetdents64(*dir, buffer.data(), buffer.size()));
-    if (count == 0) return names;
-    RETURN_IF_ERROR(ForEachDirentName(
-        std::span<const char>(buffer).first(static_cast<size_t>(count)),
-        [&](std::string_view name) { names.emplace_back(name); }));
-  }
-}
 
 // Every regular file under `root`, with the blocks it occupies.
 absl::Status Scan(const std::string &root, std::vector<DiskFile> &files) {

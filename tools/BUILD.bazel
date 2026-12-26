@@ -2158,20 +2158,20 @@ cc_test(
     ],
 )
 
-# Self-check of .github/ci/collect-logs.sh (step 26.22) over a tree shaped like
-# bazel-testlogs, whose outputs Bazel leaves read-only.
 cc_test(
-    name = "collect_logs_test",
+    name = "ci_test_logs_test",
     size = "small",
-    srcs = ["collect_logs_test.cc"],
-    data = ["//:.github/ci/collect-logs.sh"],
-    env = {"COLLECT_LOGS_SH": "$(rootpath //:.github/ci/collect-logs.sh)"},
+    srcs = ["ci_test_logs_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        ":ci_test_logs",
+        ":directories",
         ":script_test",
+        "//bedrock:syscalls",
+        "@absl//absl/log:check",
         "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -2193,8 +2193,8 @@ cc_library(
     srcs = ["trim_disk_cache.cc"],
     hdrs = ["trim_disk_cache.h"],
     deps = [
+        ":directories",
         "//bedrock:backing_syscalls",
-        "//bedrock:dirents",
         "//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:fixed_array",
@@ -2341,12 +2341,50 @@ cc_library(
 )
 
 cc_library(
+    name = "directories",
+    srcs = ["directories.cc"],
+    hdrs = ["directories.h"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What a CI job says and keeps of its tests: the accelerator they used, and
+# the logs of a failed run.
+cc_library(
+    name = "ci_test_logs",
+    srcs = ["ci_test_logs.cc"],
+    hdrs = ["ci_test_logs.h"],
+    deps = [
+        ":directories",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
     name = "ci_system_host",
     srcs = ["ci_system_host.cc"],
     hdrs = ["ci_system_host.h"],
     deps = [
         "@absl//absl/container:btree",
         ":ci_driver",
+        ":ci_test_logs",
+        ":directories",
         ":process_runner",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -2439,14 +2477,17 @@ qemu_cc_test(
     ],
     deps = [
         ":command_runner",
+        ":directories",
         ":process_runner",
         "//bedrock:backing_syscalls",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

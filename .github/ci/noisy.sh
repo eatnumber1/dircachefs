@@ -31,14 +31,7 @@ BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 
 name=$1
 shift
-targets=""
-args=()
-for arg in "$@"; do
-	case "$arg" in
-	--targets=*) targets="${arg#--targets=}" ;;
-	*) args+=("$arg") ;;
-	esac
-done
+args=("$@")
 
 mkdir -p noisy-report
 bep="$PWD/noisy-report/$name.bep.json"
@@ -52,19 +45,8 @@ if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 fi
 
 status=0
-if [ -n "$targets" ]; then
-	profile_args=()
-	if [ -n "${DCFS_CI_PROFILE:-}" ]; then
-		mkdir -p "$(dirname "$DCFS_CI_PROFILE")"
-		profile_args=("--profile=$DCFS_CI_PROFILE")
-	fi
-	# shellcheck disable=SC2086 # the labels are words
-	"${BAZEL[@]}" test --keep_going "${profile_args[@]}" "${common[@]}" \
-		"${args[@]}" -- ${targets//,/ } || status=$?
-else
-	python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver \
-		-- "${common[@]}" "${args[@]}" || status=$?
-fi
+python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver \
+	-- "${common[@]}" "${args[@]}" || status=$?
 
 # The logs of the tests above. Read before the `bazel run`s below, which build
 # in another configuration than a sanitizer's tests and so repoint the link.

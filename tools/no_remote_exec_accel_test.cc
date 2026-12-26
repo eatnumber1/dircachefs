@@ -468,6 +468,17 @@ TEST_F(FixtureTest, ASymlinkedFileIsNamedByItsPathUnderTheRoot) {
                   kUntaggedFix)));
 }
 
+// The lines of the file a switch excepts are not reads of it, and of the
+// others they are.
+TEST_F(FixtureTest, AnExceptedFileReadsTheOtherSwitches) {
+  Check({{"a.sh", "x=$DCFS_FORCE_TCG\ny=$DCFS_ACCEL\n"}}, ShCase());
+  std::vector<dcfs::GuestSwitch> switches = {
+      {.name = "one", .words = {"DCFS_FORCE_TCG"}, .except_in = "t/a.sh"},
+      {.name = "other", .words = {"DCFS_ACCEL"}}};
+  EXPECT_THAT(dcfs::GuestReader(root_, switches).ReadsOf("//t:a.sh"),
+              ElementsAre("t/a.sh:2 reads other"));
+}
+
 // One line for each switch of the table, so that removing one fails.
 TEST_F(FixtureTest, EachSwitchIsFound) {
   std::vector<std::pair<std::string, std::string>> cases = {

@@ -1110,7 +1110,7 @@ lists the tests of a size or tag and runs them with `--shard=I/N`:
   installs the host tools (`docs/contributing.md`, "Host requirements"). Tests
   that run
   under TCG are visible in the log: `run-qemu.sh` prints `using tcg` and
-  `.github/ci/accelerator.sh` counts them.
+  CI's test driver counts them.
 - Without KVM `ci_test_driver` leaves out the xfs and btrfs shards of the
   QEMU pjdfstest (`rename`, `rename2`, `rest`: under TCG a file system's
   pjdfstest took as long as the one guest limit) and, for the `xfstests` job,

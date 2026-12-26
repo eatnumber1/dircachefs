@@ -3289,6 +3289,18 @@ class KernelsPushTest(unittest.TestCase):
             self.assertTrue(kernels_push_problems(bad), old)
 
 
+# A step that is only this command has the driver's exit status. The driver
+# adds --keep_going to its `bazel test` (ci_test_driver_test).
+TEST_DRIVER = ("exec python3 -I tools/agents/bazel_gate.py bazel run "
+               "//tools:ci_test_driver -- ")
+
+
+def runs_the_driver(run, targets):
+    """The step is one command, the driver on the targets."""
+    return (run.strip().startswith(TEST_DRIVER + "--targets=" + targets)
+            and not re.search(r"[|;&\n]", run.strip()))
+
+
 def manual_nightly_problems(text):
     """The manual guest tests that run nowhere else run every night, in the
     plain build and under each sanitizer (row F2015)."""
@@ -3306,10 +3318,9 @@ def manual_nightly_problems(text):
     if len(tests) != 1:
         out.append("the job has not one step that runs the daily suite")
     for run in tests:
-        for word in ("bazel test", "--keep_going", "$BUILD_CONFIG",
-                     'exit "$status"'):
-            if word not in run:
-                out.append("the test step lacks " + word)
+        if not runs_the_driver(run, "//test/qemu:daily_manual_tests "
+                               "$BUILD_CONFIG "):
+            out.append("the test step is not the driver on the daily suite")
     return out
 
 
@@ -3327,8 +3338,10 @@ class ManualNightlyTest(unittest.TestCase):
              "build: [plain, asan, ubsan]"),
             ("format('--config={0}', matrix.build)", "''"),
             ("//test/qemu:daily_manual_tests", "//test/qemu:postsubmit_tests"),
-            ('exit "$status"', "true"),
-            ("--keep_going $BUILD_CONFIG", "--keep_going")):
+            ("exec python3", "true || exec python3"),
+            ("--local_test_jobs=4 --test_output=errors",
+             "--local_test_jobs=4 --test_output=errors || true"),
+            ("daily_manual_tests $BUILD_CONFIG", "daily_manual_tests")):
             with self.subTest(old=old):
                 self.assertIn(old, text[at:])
                 bad = text[:at] + text[at:].replace(old, new, 1)
@@ -3347,18 +3360,29 @@ def formal_nightly_problems(text):
     models = re.findall(r"- (\S+)", matrix.group(1)) if matrix else []
     if "others" not in models:
         out.append("the job's matrix lacks `others`")
-    runs = [run_text(s) for s in steps(text) if s["job"] == "formal-nightly"]
-    tests = [r for r in runs if "//formal:daily_manual_tests" in r]
+    job_steps = [s for s in steps(text) if s["job"] == "formal-nightly"]
+    tests = [s for s in job_steps
+             if "//formal:daily_manual_tests" in run_text(s)]
     if len(tests) != 1:
         out.append("the job has not one step that runs the daily suite")
-    for run in tests:
-        left_out = re.findall(r"(?<= )-//formal:(\S+)", run)
+    for step in tests:
+        run = run_text(step)
+        left_out = re.findall(r"(?<=,)-//formal:([^\s,]+)", run)
         if sorted(left_out) != sorted(m for m in models if m != "others"):
             out.append("a model the suite leaves out is not in the matrix")
-        for word in ("bazel test --keep_going", 'exit "$status"',
-                     'bazel run "${profile[@]}" "//formal:$MODELS"'):
-            if word not in run:
-                out.append("the test step lacks " + word)
+        if not runs_the_driver(run, "//formal:daily_manual_tests,"):
+            out.append("the test step is not the driver on the daily suite")
+        if "if: ${{ matrix.models == 'others' }}\n" not in step["body"]:
+            out.append("the daily suite does not run for `others`")
+    alone = [s for s in job_steps
+             if re.fullmatch(r"exec python3 -I tools/agents/bazel_gate\.py "
+                             r"bazel run --profile=\S+( --\S+)* "
+                             r"//formal:\$MODELS", run_text(s).strip())]
+    if len(alone) != 1:
+        out.append("the job has not one step that runs a model by itself")
+    for step in alone:
+        if "if: ${{ matrix.models != 'others' }}\n" not in step["body"]:
+            out.append("the models left out do not run by themselves")
     return out
 
 
@@ -3374,11 +3398,16 @@ class FormalNightlyTest(unittest.TestCase):
             ("\n  formal-nightly:\n", "\n  formal-other:\n"),
             ("          - others\n", ""),
             ("          - atime_view_epoch_w16_test\n", ""),
-            ("-- //formal:daily_manual_tests", "-- //formal:every_test"),
-            (" -//formal:atime_view_unfolded_w16_test", ""),
-            ('"//formal:$MODELS"', '"//formal:$OTHER"'),
-            ("--keep_going", "--nokeep_going"),
-            ('exit "$status"', "true")):
+            ("--targets=//formal:daily_manual_tests",
+             "--targets=//formal:every_test"),
+            (",-//formal:atime_view_unfolded_w16_test", ""),
+            ("//formal:$MODELS", "//formal:$OTHER"),
+            ("//formal:$MODELS", "//formal:$MODELS || true"),
+            ("matrix.models != 'others'", "matrix.models == 'none'"),
+            ("matrix.models == 'others'", "matrix.models == 'none'"),
+            ("exec python3 -I tools/agents/bazel_gate.py bazel run //tools",
+             "true || python3 -I tools/agents/bazel_gate.py bazel run //tools"
+             )):
             with self.subTest(old=old):
                 self.assertIn(old, text[at:])
                 bad = text[:at] + text[at:].replace(old, new, 1)
