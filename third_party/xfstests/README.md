@@ -1,7 +1,7 @@
 # xfstests (pinned): fsstress, fsx, replay-log and the generic tests
 
 Why (step 17.1): the generic tests are the standard file system conformance
-suite; `test/qemu/guest/xfstests.sh` runs them against dcfs on each backing
+suite; `test/qemu/guest/dcfs_xfstests_main.cc` runs them against dcfs on each backing
 file system (the `xfstests_*` QEMU tests, "The runtime" below).
 
 Why (steps 11.2b and 12.14): `fsstress` (random concurrent namespace and data operations) and `fsx`
@@ -74,7 +74,7 @@ What is here:
 
 ## The runtime (step 17.1)
 
-`test/qemu/guest/xfstests.sh` runs the generic tests against dcfs in a QEMU
+`test/qemu/guest/dcfs_xfstests_main.cc` runs the generic tests against dcfs in a QEMU
 guest. The pinned xfstests needs bash, GNU userland, util-linux's `mount` and
 `findmnt`, perl and `xfs_io`, and about 100 MB of helper programs, which is
 far more than the busybox initramfs every other test boots (it would sit in
@@ -219,8 +219,7 @@ Declared in `MODULE.bazel` (`http_archive` `xfstests`).
    gate then reports each test that is new in the group list as an unlisted
    failure or "not run"; list them with their reasons in
    `test/qemu/guest/xfstests.<fstype>.expected_failures` and `.notrun`
-   (`test/qemu/scripts/xfstests-notrun.sh` writes the latter from the serial
-   logs), move tests that now take most of the limit to `xfstests.slow`,
+   (a failed shard names each with the reason to list), move tests that now take most of the limit to `xfstests.slow`,
    delete entries for tests that left the group, and run again. The shards are
    dealt by position, so adding or removing tests moves every later test to
    another shard: re-check the per-shard times (the summary line of each

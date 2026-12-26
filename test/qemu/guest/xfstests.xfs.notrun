@@ -1,7 +1,7 @@
 # The tests that are "not run" through dcfs on xfs, with the reason xfstests gives
-# (guest/xfstests_lib.sh: xfstests_reason): "generic/NNN <reason>". Generated from a run by
-# test/qemu/scripts/xfstests-notrun.sh; the gate fails on a "not run" test that is not here,
-# on one whose reason changed and on one here that now runs.
+# (guest/xfstests_lists.h: XfstestsReason): "generic/NNN <reason>". The run fails on a
+# "not run" test that is not here, naming it with its reason, on one whose reason changed
+# and on one here that now runs.
 # A reason that differs between the QEMU and UML guests is listed for each:
 # "generic/NNN qemu: <reason> || uml: <reason>"; the run of each gives its own.
 generic/009 xfs_io fiemap failed (old kernel/wrong fs?)

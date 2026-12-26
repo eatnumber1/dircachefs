@@ -220,14 +220,13 @@ struct NotRead {
   std::vector<std::string_view> lines;
 };
 
-// 8 entries:
+// 7 entries:
 // - run_qemu_verdict_test.sh passes boot.sh, casefold_tune_oops.sh and
 //   mount_dcfs_systemd.sh to run-qemu.sh as the guest test to run (in the
 //   guest), and names lib.sh in a message about its OOM pattern;
 // - kernel_mode_test.sh writes noisy_kernel.sh and quiet_kernel.sh into canned
 //   kernel command lines (dcfs_test=): they run in the guest;
-// - mkinitramfs_test.sh writes a file of its own, $WORK/names.sh;
-// - xfstests_notrun_test.sh has a canned log line `xfstests.sh: shard 1/6`.
+// - mkinitramfs_test.sh writes a file of its own, $WORK/names.sh.
 const std::vector<NotRead> &KnownNotRead() {
   static const absl::NoDestructor<std::vector<NotRead>> kEntries(std::vector<
                                                                  NotRead>{
@@ -280,12 +279,6 @@ const std::vector<NotRead> &KnownNotRead() {
                R"sh("$WORK/testbin" "$WORK/init" "$WORK/names.sh" && mv rel.cpio.gz "$2"))sh",
                R"sh(for n in init bin/busybox bin/dcfs bin/testutil tests/names.sh; do want "$WORK/e2e.cpio.gz" "$n"; done)sh",
                R"sh(printf '#!%s/sh\n' "$PATH" >"$WORK/names.sh")sh",
-           }},
-      {.host = "test/qemu/xfstests_notrun_test.sh",
-       .guest = "xfstests.sh",
-       .lines =
-           {
-               R"sh(xfstests.sh: shard 1/6)sh",
            }},
   });
   return *kEntries;

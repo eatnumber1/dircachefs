@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "absl/types/span.h"
 #include "bedrock/status.h"
 #include "re2/re2.h"
@@ -76,15 +78,6 @@ bool IsMixed(std::string_view reason) {
         return RE2::PartialMatch(part, *kGuestPrefix);
       }));
   return prefixed != 0 && prefixed != parts.size();
-}
-
-// Whether the listed reason `listed` is `reason` in the guest `guest`. A reason
-// is one for each guest only if it starts with such a prefix.
-bool SameReason(std::string_view listed, std::string_view reason,
-                std::string_view guest) {
-  if (!RE2::PartialMatch(listed, *kGuestPrefix)) return listed == reason;
-  std::vector<std::string_view> parts = absl::StrSplit(listed, kAlternative);
-  return absl::c_linear_search(parts, absl::StrCat(guest, ": ", reason));
 }
 
 // The problems of one list, called `name`, by itself.
@@ -145,7 +138,7 @@ std::string Difference(
     if (listed == not_run.end()) {
       return absl::StrCat("unexpected not run: ", id, " (", detail, ")");
     }
-    if (SameReason(listed->second, detail, guest)) return "";
+    if (XfstestsReasonIn(listed->second, guest) == detail) return "";
     return absl::StrCat("not-run reason changed: ", id, " (was \"",
                         listed->second, "\", now \"", detail, "\")");
   }
@@ -243,6 +236,17 @@ std::string XfstestsReason(std::string_view text) {
   RE2::GlobalReplace(&reason, "[ \t]+", " ");
   return std::string(
       absl::StripAsciiWhitespace(std::string_view(reason).substr(0, kLongest)));
+}
+
+std::optional<std::string_view> XfstestsReasonIn(std::string_view listed,
+                                                 std::string_view guest) {
+  // A reason is one for each guest only if it starts with such a prefix.
+  if (!RE2::PartialMatch(listed, *kGuestPrefix)) return listed;
+  std::string prefix = absl::StrCat(guest, ": ");
+  for (std::string_view part : absl::StrSplit(listed, kAlternative)) {
+    if (absl::ConsumePrefix(&part, prefix)) return part;
+  }
+  return std::nullopt;
 }
 
 std::vector<std::string> XfstestsUnexpected(

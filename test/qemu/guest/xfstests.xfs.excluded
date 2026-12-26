@@ -1,2 +1,2 @@
-# Tests of the generic group that guest/xfstests.sh does not run on xfs only,
+# Tests of the generic group that the xfstests guests do not run on xfs only,
 # each with the reason ("generic/NNN <reason>"); xfstests.excluded has the rest.

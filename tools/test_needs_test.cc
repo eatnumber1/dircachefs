@@ -43,6 +43,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/xfstests_lists.h"
 #include "test/qemu/uml_verdict.h"
 #include "third_party/linux/need_fragment.h"
 #include "tools/guest_test_graph.h"
@@ -100,10 +101,10 @@ bool BundleModules(const std::string &bundle,
   return true;
 }
 
-// The test ids of a list file of the xfstests guest (guest/xfstests.sh): the
-// first word of each line that is not a comment, in order. A list that cannot
-// be read is a problem, not an empty list: a renamed list would drop its
-// entries without a word.
+// The test ids of a list file of the xfstests guest
+// (guest/dcfs_xfstests_plan.h): the first word of each line that is not a
+// comment, in order. A list that cannot be read is a problem, not an empty
+// list: a renamed list would drop its entries without a word.
 std::vector<std::string> ListIds(const fs::path &path, const fs::path &root,
                                  const std::string &label,
                                  std::vector<std::string> *problems) {
@@ -133,6 +134,9 @@ std::string AddRowFix(const std::string &label, const std::string &need) {
 }
 
 constexpr std::string_view kHotPlug = "generic/650";
+
+// What an xfstests guest runs (test/qemu/xfstests.bzl).
+constexpr std::string_view kXfstestsProgram = "/usr/local/bin/dcfs_xfstests";
 
 // The groups of a test in the suite's own script: its _begin_fstest line, as
 // mkxfstests_rootfs.py reads it to build the group list. `tests` is the
@@ -257,12 +261,12 @@ std::string SlowSetReason(const std::vector<std::string> &slow, int shard,
 }
 
 // Why an xfstests guest runs the test `id`, or "": the same selection as
-// guest/xfstests.sh makes, from the command line, the lists, the groups the
-// suite gives the test and the hash of the name (guest/xfstests.shard.awk).
+// guest/dcfs_xfstests_plan.h makes, from the command line, the lists, the
+// groups the suite gives the test and its shard.
 std::string RunsCase(const std::string &label, const GuestRule &rule,
                      const fs::path &root, const fs::path &xfstests_tests,
                      std::string_view id, std::vector<std::string> *problems) {
-  if (!absl::c_linear_search(rule.args, "xfstests.sh")) return "";
+  if (!absl::c_linear_search(rule.args, kXfstestsProgram)) return "";
   XfstestsArgs parsed = ParseXfstestsArgs(rule.args);
   absl::btree_map<std::string, std::string> &words = parsed.words;
   if (words.contains("xfstests_run")) {
@@ -295,7 +299,13 @@ std::string RunsCase(const std::string &label, const GuestRule &rule,
     return "";
   }
   if (!absl::c_linear_search(*groups, "auto")) return "";
-  if (dcfs::NeedShardOf(std::string(id), shards) != shard) return "";
+  absl::StatusOr<std::vector<std::string>> in_shard =
+      dcfs::XfstestsShard(std::vector{std::string(id)}, shard, shards);
+  if (!in_shard.ok()) {
+    problems->push_back(absl::StrCat(label, ": ", in_shard.status()));
+    return "";
+  }
+  if (in_shard->empty()) return "";
   return absl::StrCat(id, " is in shard ", shard, " of ", shards);
 }
 
@@ -1415,9 +1425,8 @@ TEST_F(FixtureTest, ASecondCpuAccountsForTwoCpus) {
   guest.cpus = 2;
   guest.flags = {"--cmdline", "'xfstests_shard=18 xfstests_shards=20'",
                  "vdb:ext4:1G"};
-  guest.script = "xfstests.sh";
+  guest.script = std::string(kXfstestsProgram);
   absl::btree_map<std::string, std::string> files = {
-      {"xfstests.sh", "echo hi\n"},
       {"test/qemu/guest/xfstests.excluded", ""},
       {"test/qemu/guest/xfstests.ext4.excluded", ""},
       {"test/qemu/guest/xfstests.slow", ""},
@@ -1441,7 +1450,7 @@ TEST_F(FixtureTest, ASecondCpuAccountsForTwoCpus) {
                           "cpus_faster and second_cpu"));
   Guest one;
   one.flags = guest.flags;
-  one.script = "xfstests.sh";
+  one.script = std::string(kXfstestsProgram);
   EXPECT_THAT(Check({one}, files, "//t:a_test | second_cpu | x\n"),
               ElementsAre(::testing::HasSubstr("fewer than 2 CPUs")));
 }
@@ -1449,10 +1458,9 @@ TEST_F(FixtureTest, ASecondCpuAccountsForTwoCpus) {
 // The xfstests shards that run generic/650, which hot-plugs CPU 1, derive
 // second_cpu from the lists and the hash of the name, as the guest selects.
 // Shard 18 of 20 is the one that holds generic/650 (the hash of its name, see
-// guest/xfstests.shard.awk); with 7 shards it is another.
+// guest/xfstests_lists.h); with 7 shards it is another.
 constexpr int kHotPlugShard = 18;
 constexpr int kHotPlugShards = 20;
-constexpr int kOtherShards = 7;
 // Fewer guest tests than this in the graph means it was not read.
 constexpr int kFewGuests = 100;
 // The three input files of test_needs_fit.
@@ -1545,11 +1553,10 @@ class SecondCpuTest : public FixtureTest {
       const std::string &group = "_begin_fstest auto rw stress soak\n") {
     Guest guest;
     guest.cpus = 2;
-    guest.script = "xfstests.sh";
+    guest.script = std::string(kXfstestsProgram);
     guest.flags = {"--cmdline", absl::StrCat("'", cmdline, "'"),
                    absl::StrCat("vdb:", fs, ":1G")};
-    absl::btree_map<std::string, std::string> files = {
-        {"xfstests.sh", "echo hi\n"}};
+    absl::btree_map<std::string, std::string> files;
     if (default_lists) {
       for (std::string_view name : {"xfstests.excluded", "xfstests.slow"}) {
         files[absl::StrCat("test/qemu/guest/", name)] = "";
@@ -1601,11 +1608,11 @@ TEST_F(SecondCpuTest, TheShardOfGeneric650NeedsASecondCpu) {
 
 // Changing the shard count moves the shard of generic/650.
 TEST_F(SecondCpuTest, AnotherShardCountMovesTheRow) {
-  int shard = dcfs::NeedShardOf("generic/650", kOtherShards);
-  EXPECT_TRUE(
-      Needs(Run(absl::StrCat("xfstests_shard=", shard, " xfstests_shards=7"))));
-  EXPECT_FALSE(Needs(Run(absl::StrCat(
-      "xfstests_shard=", shard % kOtherShards + 1, " xfstests_shards=7"))));
+  constexpr int kShard = 1;
+  EXPECT_TRUE(Needs(
+      Run(absl::StrCat("xfstests_shard=", kShard, " xfstests_shards=7"))));
+  EXPECT_FALSE(Needs(
+      Run(absl::StrCat("xfstests_shard=", kShard + 1, " xfstests_shards=7"))));
 }
 
 TEST_F(SecondCpuTest, TheNativeShardRunsTheSameTests) {
@@ -2353,44 +2360,6 @@ TEST(FitTest, ATestThatNeedsASecondCpuDoesNotFit) {
               ::testing::ElementsAre("//t:faster"));
   EXPECT_THAT(dcfs::WithNeeds(rules, rows),
               ::testing::ElementsAre("//t:second"));
-}
-
-// The hash the derivation uses is the guest's: the awk that shards the lists
-// puts each of these names in the shard the C++ says.
-TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
-  std::optional<std::string> awk = dcfs::TestVariable("XFSTESTS_SHARD_AWK");
-  // The guest's awk is busybox's applet (guest/lib.sh GUEST_COMMANDS).
-  std::optional<std::string> busybox = dcfs::TestVariable("XFSTESTS_BUSYBOX");
-  if (!awk.has_value()) FAIL() << "XFSTESTS_SHARD_AWK is not set";
-  if (!busybox.has_value()) FAIL() << "XFSTESTS_BUSYBOX is not set";
-  fs::path dir = fs::path(dcfs::RequiredVariable("TEST_TMPDIR")) / "shard";
-  fs::create_directories(dir);
-  for (std::string_view id :
-       {"generic/650", "generic/001", "generic/476", "generic/999", "xfs/123",
-        "btrfs/007", "generic/1"}) {
-    for (int k : {1, 7, 20, 21}) {
-      int n = dcfs::NeedShardOf(id, k);
-      ASSERT_GE(n, 1);
-      ASSERT_LE(n, k);
-      std::ofstream(dir / "ids") << id << "\n";
-      std::vector<std::string> argv = {*busybox,
-                                       "awk",
-                                       "-v",
-                                       absl::StrCat("n=", n),
-                                       "-v",
-                                       absl::StrCat("k=", k),
-                                       "-v",
-                                       "by=",
-                                       "-f",
-                                       *awk,
-                                       (dir / "ids").string()};
-      absl::StatusOr<dcfs::ProgramRun> run =
-          dcfs::RunProgram(*busybox, argv, dcfs::Capture::kStdout);
-      ASSERT_THAT(run, absl_testing::IsOk());
-      ASSERT_EQ(run->wait_status, 0) << *busybox;
-      EXPECT_EQ(run->output, absl::StrCat(id, "\n")) << id << " k=" << k;
-    }
-  }
 }
 
 class ManualSuiteTest : public ::testing::Test {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Where the slow xfstests cases spend their time. guest/xfstests.sh prints a
-// line per test:
+// Where the slow xfstests cases spend their time. An xfstests guest prints a
+// line per test (XfstestsCostLine):
 //
 //   xfstests: generic/001 pass 12s dcfs-cpu=2.500s reads=10 writes=40
 //   sectors_read=80 sectors_written=900 flushes=30

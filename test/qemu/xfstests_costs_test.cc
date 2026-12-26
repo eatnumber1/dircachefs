@@ -29,9 +29,9 @@ using ::testing::IsEmpty;
 using ::testing::Optional;
 using ::testing::Pair;
 
-// The lines guest/xfstests.sh prints.
+// The lines an xfstests guest prints.
 constexpr std::string_view kDcfs =
-    "xfstests.sh: shard 1/6: 5 tests, limit 200s each\n"
+    "xfstests: 5 tests on ext4\n"
     "xfstests: generic/001 pass 12s dcfs-cpu=2.500s reads=10 writes=40 "
     "sectors_read=80 sectors_written=900 flushes=30\r\n"
     "xfstests: generic/002 pass 3s dcfs-cpu=0.100s reads=1 writes=5 "
@@ -69,7 +69,7 @@ TEST(ParseXfstestsCostsTest, ALineHasItsNumbers) {
 }
 
 TEST(ParseXfstestsCostsTest, OtherLinesAreNoTestsAndTheLastOfATestCounts) {
-  EXPECT_THAT(ParseXfstestsCosts("xfstests.sh: shard 1/6\n"), IsEmpty());
+  EXPECT_THAT(ParseXfstestsCosts("xfstests: 4 tests on ext4\n"), IsEmpty());
   EXPECT_THAT(ParseXfstestsCosts(kOld), IsEmpty());
   EXPECT_THAT(
       ParseXfstestsCosts(

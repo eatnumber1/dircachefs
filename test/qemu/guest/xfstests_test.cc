@@ -8,6 +8,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <cstdio>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -38,6 +40,10 @@ using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+
+// The macro is <sys/stat.h>'s, which the check does not find.
+// NOLINTNEXTLINE(misc-include-cleaner): included above
+constexpr mode_t kOwnersFifo = S_IFIFO | 0600;
 
 auto Result(std::string_view id, XfstestsOutcome outcome,
             const testing::Matcher<std::string> &detail = IsEmpty()) {
@@ -153,9 +159,6 @@ TEST_F(RunXfstestsTest, ATestThatNeverEndsHasNoResult) {
 
 // A daemon of the last mount has check's output, and is no reason to wait.
 TEST_F(RunXfstestsTest, ADaemonThatOutlivesCheckDoesNotHoldTheRun) {
-  // The macro is <sys/stat.h>'s, which the check does not find.
-  // NOLINTNEXTLINE(misc-include-cleaner): included above
-  constexpr mode_t kOwnersFifo = S_IFIFO | 0600;
   ASSERT_THAT(BackingMknodat(DirFd::kCwd, Path("daemon"), kOwnersFifo, 0),
               IsOk());
   EXPECT_THAT(
@@ -180,6 +183,33 @@ TEST_F(RunXfstestsTest, TheLogHasWhatCheckPrintsAndMoreOfAWrongOutput) {
   ASSERT_THAT(results, IsOk());
   EXPECT_THAT(
       log, HasSubstr("generic/001       - output mismatch (40 lines shown)\n"));
+}
+
+// The last name in the log of a guest that was stopped is the test that hung.
+TEST_F(RunXfstestsTest, TheLogNamesATestWhileItRuns) {
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, Path("log"), kOwnersFifo, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor log,
+                       BackingOpenat(DirFd::kCwd, Path("log"), O_RDWR));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor output,
+                       syscalls::dup(BorrowedFd(STDOUT_FILENO).get()));
+  static_cast<void>(std::fflush(stdout));
+  ASSERT_THAT(syscalls::dup2(log, STDOUT_FILENO), IsOk());
+  absl::StatusOr<std::vector<XfstestsResult>> results =
+      Run("generic/001 watch\n", {"generic/001"});
+  static_cast<void>(std::fflush(stdout));
+  ASSERT_THAT(syscalls::dup2(output, STDOUT_FILENO), IsOk());
+  EXPECT_THAT(
+      results,
+      IsOkAndHolds(ElementsAre(Result("generic/001", XfstestsOutcome::kPass))));
+}
+
+TEST_F(RunXfstestsTest, TellsWhichTestsHaveEnded) {
+  std::vector<std::string> ended;
+  suite_.ended = [&](std::string_view id) { ended.emplace_back(id); };
+  ASSERT_THAT(Run("generic/001 notrun\ngeneric/003 interrupt-once\n",
+                  {"generic/001", "generic/002", "generic/003"}),
+              IsOk());
+  EXPECT_THAT(ended, ElementsAre("generic/001", "generic/002", "generic/003"));
 }
 
 TEST_F(RunXfstestsTest, AScratchThatCannotBeMadeEndsTheRun) {

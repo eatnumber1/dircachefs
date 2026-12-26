@@ -1355,9 +1355,6 @@ test/qemu/waitexit_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/waitexit_test.cc|StartHolder|pointer_without_nullability|1
 test/qemu/waitexit_test.cc|StartSeqpacketWaitcount|pointer_without_nullability|2
 test/qemu/waitexit_test.cc|Waiter|pointer_without_nullability|1
-test/qemu/xfstests_script_test.cc|Run|pointer_without_nullability|1
-test/qemu/xfstests_script_test.cc|Shard|pointer_without_nullability|1
-test/qemu/xfstests_script_test.cc|TEST_F|pointer_without_nullability|1
 third_party/debian/closure_check.cc|ElfPrograms|char_pointer_string|1
 third_party/debian/closure_check.cc|ElfPrograms|iterator_pair_algorithm|1
 third_party/debian/closure_check.cc|List|const_local_value|1
@@ -1873,15 +1870,6 @@ test/qemu/waitexit_test.cc|Waiter|raw_syscall|7
 test/qemu/waitexit_test.cc|Waiter|function_pointer|1
 test/qemu/waitexit_test.cc|__wrap_pidfd_open|raw_syscall|2
 test/qemu/waitexit_test.cc|~Waiter|raw_syscall|1
-test/qemu/xfstests_script_test.cc|<file scope>|raw_syscall|1
-test/qemu/xfstests_script_test.cc|Fixture|raw_syscall|1
-test/qemu/xfstests_script_test.cc|ReadFile|raw_syscall|1
-test/qemu/xfstests_script_test.cc|ReplaceAwk|raw_syscall|4
-test/qemu/xfstests_script_test.cc|Run|raw_syscall|1
-test/qemu/xfstests_script_test.cc|SetUp|raw_syscall|6
-test/qemu/xfstests_script_test.cc|Shard|raw_syscall|2
-test/qemu/xfstests_script_test.cc|TEST_F|raw_syscall|18
-test/qemu/xfstests_script_test.cc|TearDown|raw_syscall|1
 third_party/linux/qemu_boot_test.cc|TEST|raw_syscall|2
 third_party/linux/uml_smoke_init.cc|Dump|raw_syscall|1
 third_party/linux/uml_smoke_init.cc|MountFileSystem|raw_syscall|1
@@ -1951,7 +1939,6 @@ tools/test_needs_test.cc|RunsCase|raw_syscall|3
 tools/test_needs_test.cc|SetUp|raw_syscall|6
 tools/test_needs_test.cc|Slurp|raw_syscall|1
 tools/test_needs_test.cc|TEST_F|raw_syscall|7
-tools/test_needs_test.cc|TEST|raw_syscall|4
 tools/test_needs_test.cc|ThpCases|raw_syscall|1
 tools/test_needs_test.cc|XfstestsTests|raw_syscall|2
 tools/test_scope_test.cc|BuildFiles|raw_syscall|3

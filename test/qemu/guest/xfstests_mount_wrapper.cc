@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The xfstests guest's /sbin/mount.fuse.dcfs (guest/xfstests.sh installs it
-// over the real one, which it renames mount.fuse.dcfs.real). mount(8) runs it
-// for every `mount -t fuse.dcfs` xfstests makes. Before it becomes the real
+// The xfstests guest's /sbin/mount.fuse.dcfs (guest/dcfs_xfstests_main.cc puts
+// it over the real one, which it renames mount.fuse.dcfs.real). mount(8) runs
+// it for every `mount -t fuse.dcfs` xfstests makes. Before it becomes the real
 // helper (the same arguments, argv[0] kept: dcfs dispatches on it), it
 //
 // 1. joins the cgroup the guest counts a test's CPU time in ($COST_CGROUP,

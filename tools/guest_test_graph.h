@@ -81,8 +81,9 @@ std::vector<std::string> GuestBinaries(
     const std::string &label,
     const absl::btree_map<std::string, GuestRule> &rules);
 
-// The guest script a UML target runs, which uml_test_target passes as
-// `--e2e NAME`, or "".
+// The label of the guest script a UML target runs, which uml_test_target
+// passes as `--e2e NAME`, the path of the program of its image if it runs one
+// (qemu_test's guest_binary), or "".
 std::string E2eScript(const GuestRule &test);
 
 // The labels of the sources of one guest test: a qemu_cc_test's binary and

@@ -5,7 +5,6 @@
 #ifndef TOOLS_TEST_NEEDS_ROWS_H_
 #define TOOLS_TEST_NEEDS_ROWS_H_
 
-#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,13 +41,6 @@ std::string VariantBaseLabel(const std::string &label, const GuestRule &rule);
 std::vector<NeedRow> WithVariantRows(
     const absl::btree_map<std::string, GuestRule> &rules,
     std::vector<NeedRow> rows);
-
-// The hash of a test's name that shards the xfstests lists
-// (guest/xfstests.shard.awk): Java's String.hashCode over the bytes.
-uint32_t NameHash(std::string_view name);
-
-// The shard, 1..k, of a test's name when the lists are sharded k ways.
-int NeedShardOf(std::string_view name, int k);
 
 // A guest kernel, by the label a guest test names it with among its inputs
 // (//test/env:kernel), and the needs it provides (the needs of the files of

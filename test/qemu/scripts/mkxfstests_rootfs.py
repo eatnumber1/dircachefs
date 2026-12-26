@@ -5,7 +5,7 @@ The generic tests need bash, GNU coreutils, util-linux's mount and a dozen
 other tools, and about 100 MB of helper programs; none of it fits the
 busybox initramfs every other test boots (it would sit in the guest's
 tmpfs). The image is the guest's root instead: guest/init mounts it, chroots
-into it and runs guest/xfstests.sh there, the way the NFS test runs in its
+into it and runs dcfs_xfstests there, the way the NFS test runs in its
 Debian image (qemu_test's `rootfs`). Contents:
 
   /                  the Debian trixie packages of @trixie_xfstests (bash,

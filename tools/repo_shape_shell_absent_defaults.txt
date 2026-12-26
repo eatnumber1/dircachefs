@@ -13,5 +13,4 @@ test/qemu/guest/readdir_boundary.sh 1
 test/qemu/guest/sqlite_durability.sh 1
 test/qemu/guest/sqlite_durability_lib.sh 1
 test/qemu/guest/strace_lib.sh 3
-test/qemu/guest/xfstests.sh 2
 test/qemu/scripts/run-qemu.sh 4

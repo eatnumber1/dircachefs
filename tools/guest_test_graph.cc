@@ -380,12 +380,20 @@ std::vector<std::string> SourcedNames(const fs::path &script) {
 
 }  // namespace
 
-// The guest script a UML target runs, which uml_test_target passes as
-// `--e2e NAME`, or "".
+namespace {
+
+// qemu_test's guest_binary, a path in the image, and no script's name.
+bool IsImageProgram(std::string_view e2e) {
+  return absl::StartsWith(e2e, "/") && !absl::StartsWith(e2e, "//");
+}
+
+}  // namespace
+
 std::string E2eScript(const GuestRule &test) {
   if (!IsUmlGuestTest(test)) return "";
   auto e2e = absl::c_find(test.args, "--e2e");
   if (e2e == test.args.end() || e2e + 1 == test.args.end()) return "";
+  if (IsImageProgram(*(e2e + 1))) return *(e2e + 1);
   return absl::StrCat("//test/qemu:guest/", *(e2e + 1));
 }
 
@@ -408,7 +416,7 @@ std::vector<std::string> ScriptFiles(const std::string &label,
   if (!test.guest_script.empty()) {
     pending.push_back(absl::StrCat("//test/qemu:guest/", test.guest_script));
   }
-  if (std::string e2e = E2eScript(test); !e2e.empty()) {
+  if (std::string e2e = E2eScript(test); !e2e.empty() && !IsImageProgram(e2e)) {
     pending.push_back(std::move(e2e));
   }
   while (!pending.empty()) {
@@ -629,7 +637,10 @@ std::vector<std::string> ExistingGuestOwnFiles(
   }
   // A guest whose source is not found would derive no need and pass: a
   // finding, not an empty list.
-  if (own.empty() && IsUmlGuestTest(rules.at(label))) {
+  // Nothing in the graph leads from a program of the image to its source: its
+  // needs are the rows' alone, as a QEMU guest's are.
+  if (own.empty() && IsUmlGuestTest(rules.at(label)) &&
+      !IsImageProgram(E2eScript(rules.at(label)))) {
     problems->push_back(absl::StrCat(
         label,
         ": no own source file of its binary or its script was found, "

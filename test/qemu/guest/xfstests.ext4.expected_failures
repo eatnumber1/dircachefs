@@ -1,5 +1,5 @@
 # Tests that fail through dcfs on ext4, each with the reason: one "generic/NNN <reason>"
-# per line (guest/xfstests.sh, xfstests_lib.sh). The run fails on a failure that is not listed,
+# per line (guest/xfstests_lists.h). The run fails on a failure that is not listed,
 # on a listed test that passes, does not run or times out. Reasons that name README.md point
 # at the sentence that documents the behavior; "dcfs bug" is a finding for plan step 17.2
 # (run FallocateFd, WriteFile and CopyFileRangeFd as the caller), fixed with a test first.

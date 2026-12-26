@@ -175,6 +175,22 @@ TEST_F(ScriptTest, ATestWithABinaryOfTheImageOwnsNoScript) {
   EXPECT_THAT(problems, IsEmpty());
 }
 
+TEST_F(ScriptTest, AUmlTargetWithABinaryOfTheImageOwnsNoScript) {
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(
+      RuleXml("cc_test", "//t:binary_uml",
+              ListXml("args", "string",
+                      {"--label", "//t:binary_uml", "--needs", "--provides",
+                       "--e2e", "/usr/local/bin/prog"})));
+  ASSERT_TRUE(dcfs::IsUmlGuestTest(rules.at("//t:binary_uml")));
+  EXPECT_EQ(dcfs::E2eScript(rules.at("//t:binary_uml")), "/usr/local/bin/prog");
+  dcfs::GuestReader reader(root_, {});
+  std::vector<std::string> problems;
+  EXPECT_THAT(
+      dcfs::ExistingGuestOwnFiles("//t:binary_uml", rules, reader, &problems),
+      IsEmpty());
+  EXPECT_THAT(problems, IsEmpty());
+}
+
 // What uml_test_target (test/qemu/qemu_test.bzl) makes of a guest: a cc_test
 // of the UML runner whose --label is the row label of the test.
 std::string UmlXml(const std::string &name, const std::string &label,
