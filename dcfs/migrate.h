@@ -187,6 +187,14 @@ absl::Status RefuseDamagedDatabase(std::string_view cache_db,
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
                      const StartFacts &facts = {});
 
+// Refuses a cache of this build's schema that is not `root`'s
+// (FailedPrecondition), or whose stored values are damaged (InvalidArgument).
+// Otherwise whether it is known to be `root`'s: it is, but on NFS, where
+// `facts` have to show it.
+absl::StatusOr<bool> CheckCacheIsOfSource(sqlite3::Connection &db,
+                                          const RootIdentity &root,
+                                          const StartFacts &facts);
+
 // --- cache_state accessors ------------------------------------------------
 //
 // Typed access to the one cache_state row (see schema.sql for what each

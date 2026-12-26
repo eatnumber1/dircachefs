@@ -11120,6 +11120,7 @@ qemu_cc_test(
             "//bedrock:dirents",
             "//dcfs:file_handle",
             "//bedrock:status",
+            "//bedrock:subprocess",
             "//bedrock:syscalls",
             "//dcfs/testonly:assert_ok_and_assign",
             "//dcfs/testonly:files",
@@ -11560,6 +11561,35 @@ qemu_cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# fsck.dcfs --with-source (F3220): no difference after ordinary use, and each
+# difference of a source that was changed behind dcfs.
+[qemu_cc_test(
+    name = "fsck_source_test_" + fstype,
+    size = "small",
+    srcs = ["guest/fsck_source_test.cc"],
+    dcfs = True,
+    disks = [("vdb", fstype, "64M" if fstype == "ext4" else "320M")],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//dcfs:sqlite",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
 
 # DESTROY with files open: a SIGTERM while a reader and a writer hold files
 # leaves the kernel no RELEASE to send, so DirCacheFS::Destroy keeps both

@@ -911,6 +911,10 @@ inline constexpr std::string_view kSqlFsckDamagedFlags =
     "(0, 1) UNION ALL SELECT format('cache_state.sync_owed of row %d is "
     "%d', id, sync_owed) FROM cache_state WHERE sync_owed NOT IN (0, 1)";
 
+// SQL statements prepared by dcfs/fsck_source.cc.
+inline constexpr std::string_view kSqlCountInodes =
+    "SELECT COUNT(*) FROM inodes";
+
 // All SQL statements prepared by dcfs against the real schema.
 inline constexpr std::array kAllSqlStatements = {
     kSqlRequireInode,
@@ -1065,6 +1069,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlAddHeldMount,
     kSqlRemoveHeldMount,
     kSqlFsckDamagedFlags,
+    kSqlCountInodes,
 };
 
 inline std::span<const std::string_view> AllSqlStatements() {

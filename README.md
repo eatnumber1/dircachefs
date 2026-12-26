@@ -1352,11 +1352,24 @@ sixth field, systemd does not (see [Running under systemd](#running-under-system
    to this version's, or, one from before 0.3.0, that it starts it cold.
    A cache a newer dcfs wrote is not corrupt and never deleted. No
    cache file is nothing to check.
+3. **The cache against the source**, only with `--with-source`, which nothing
+   but you passes: whether the cache says what the source has. It reads every
+   directory of the source, and the attributes and extended attributes of every
+   object, but no file's contents: about the disk reads of `find -ls` over the
+   whole source, and those of the cache database. Each difference is a line on
+   the standard error. It changes nothing, in the cache or in the source, access
+   times included, and with `-a`, `-p` or `-y` it is refused. What the next
+   mount reads again by itself is not compared, only counted, and access times
+   and allocated blocks are no difference. A difference means that something
+   changed the source while no dcfs was mounted over it, or that dcfs has a bug:
+   dcfs goes on serving what its cache has until you wipe the cache ([Wiping the
+   cache of one instance](#wiping-the-cache-of-one-instance)).
 
 The exit status is `fsck(8)`'s: 0 no errors, 1 errors corrected (the cache was
-rebuilt), 4 errors left uncorrected, 8 operational error (a database a daemon
-holds or that could not be checked, no fstab line, no `dcfs.cache_db`), 16
-usage, 32 cancelled; several are added together.
+rebuilt), 4 errors left uncorrected (a difference from the source too), 8
+operational error (a database a daemon holds or that could not be checked, a
+part of the source that could not be read, no fstab line, no `dcfs.cache_db`),
+16 usage, 32 cancelled; several are added together.
 
 By hand, with the filesystem unmounted:
 
@@ -1365,6 +1378,7 @@ sudo fsck /data                  # the line in /etc/fstab, interactively where t
 sudo fsck /data -- -n            # report only: nothing is changed
 sudo fsck /data -- -y            # repair; a corrupt cache is deleted
 sudo fsck.dcfs -n -o dcfs.cache_db=/var/lib/dcfs/data.db /srv/raw/data
+sudo fsck.dcfs -n --with-source -o dcfs.cache_db=/var/lib/dcfs/data.db /srv/raw/data
 ```
 
 `fsck.dcfs` finds the line's `dcfs.` options through `findmnt --fstab` (from

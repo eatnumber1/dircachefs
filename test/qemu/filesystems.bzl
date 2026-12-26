@@ -124,6 +124,7 @@ STAYING_FAMILIES = {
     ],
     # what each file system answers is its own (a known difference)
     "known difference": [
+        "fsck_source_test",  # how an object is recognized; subvolumes
         "nfs_source_test",
         "copy_test", "file_data_error_test", "handles_test",
         "kernel_facts_clock_test", "kernel_facts_clone_test",

@@ -262,6 +262,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::SizeIs;
@@ -323,6 +324,25 @@ TEST(ParseFsckArgsTest, ProgressDescriptorAndUnknownFlagsGoToTheBacking) {
                        ParseFsckArgs(Strings{"-a", "-C3", "-T", "/dev/vda"}));
   EXPECT_EQ(args.backing_flags, (Strings{"-a", "-C3", "-T"}));
   EXPECT_EQ(args.device, "/dev/vda");
+}
+
+TEST(ParseFsckArgsTest, WithSource) {
+  ASSERT_OK_AND_ASSIGN(FsckArgs args, ParseFsckArgs(Strings{"/srv/x"}));
+  EXPECT_FALSE(args.with_source);
+  for (const Strings &words :
+       {Strings{"--with-source", "/srv/x"},
+        Strings{"-n", "--with-source", "/srv/x"},
+        Strings{"-y", "-n", "--with-source", "/srv/x"}}) {
+    ASSERT_OK_AND_ASSIGN(args, ParseFsckArgs(words));
+    EXPECT_TRUE(args.with_source);
+    EXPECT_EQ(args.mode, FsckMode::kReport);
+    EXPECT_THAT(args.backing_flags, Not(Contains("--with-source")));
+  }
+  for (const std::string &repair : Strings{"-a", "-p", "-y"}) {
+    EXPECT_THAT(ParseFsckArgs(Strings{repair, "--with-source", "/srv/x"}),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("--with-source only reports")));
+  }
 }
 
 TEST(ParseFsckArgsTest, OptionsAndVersion) {

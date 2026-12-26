@@ -37,6 +37,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
+#include "dcfs/fsck_source.h"
 #include "dcfs/fusectl.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
@@ -54,7 +55,7 @@ namespace {
 // on merged-usr systems.
 constexpr char kFindmntProgram[] = "/bin/findmnt";
 constexpr char kUsage[] =
-    "usage: fsck.dcfs [-apynf] [-C[FD]] [-o OPTIONS] DEVICE";
+    "usage: fsck.dcfs [-apynf] [--with-source] [-C[FD]] [-o OPTIONS] DEVICE";
 
 // chosen: how many findings of one kind a line names. The rest are as corrupt.
 constexpr size_t kMostNamed = 3;
@@ -366,6 +367,59 @@ std::string WhyNotDeleted(const std::string &path) {
   return live.empty() ? "" : LiveMountsClause(live);
 }
 
+bool IsRepairFlag(std::string_view arg) {
+  return arg == "-a" || arg == "-p" || arg == "-y";
+}
+
+absl::Status RefuseRepairFromSource(const FsckArgs &args) {
+  if (!args.with_source || args.mode == FsckMode::kReport) {
+    return absl::OkStatus();
+  }
+  return InvalidArgumentErrorBuilder()
+         << "--with-source only reports: give it -n, not -a, -p or -y";
+}
+
+// "1 row", "2 rows".
+std::string Count(int64_t count, std::string_view one) {
+  return absl::StrCat(count, " ", one, count == 1 ? "" : "s");
+}
+
+// Compares the cache with its source and says what it found. The exit status.
+int ReportAgainstSource(const SourceToCompare &what) {
+  absl::StatusOr<SourceComparison> found =
+      CompareWithSource(what, [](std::string_view line) {
+        absl::FPrintF(stderr, "fsck.dcfs: %s\n", line);
+      });
+  if (!found.ok()) {
+    LOG(ERROR) << "the cache was not compared with the source: "
+               << found.status();
+    return kFsckOperational;
+  }
+  bool same = found->differences == 0 && found->unread == 0;
+  absl::FPrintF(same ? stdout : stderr,
+                "fsck.dcfs: compared %s with the source: %s, %d that could not "
+                "be read, %s that the next mount reads again, %s whose object "
+                "has no name\n",
+                Count(found->objects, "object"),
+                Count(found->differences, "difference"), found->unread,
+                Count(found->left_to_the_start, "dirty row"),
+                Count(found->nameless_rows, "row"));
+  int status = kFsckOk;
+  if (found->unread != 0) status |= kFsckOperational;
+  if (found->differences != 0) {
+    status |= kFsckUncorrected;
+    absl::FPrintF(
+        stderr,
+        "fsck.dcfs: dcfs serves what the cache has. Either something changed "
+        "the source while dcfs was not mounted over it, or dcfs has a bug. To "
+        "serve the source as it is, %s. That loses no file; every directory is "
+        "then read from the disk again at its next use, and the handles that "
+        "NFS clients hold become stale\n",
+        DeleteDatabaseAdvice(EscapeBytes(what.cache_db)));
+  }
+  return status;
+}
+
 }  // namespace
 
 bool IsFsckHelperName(std::string_view name) { return name == kFsckHelperName; }
@@ -386,10 +440,12 @@ absl::StatusOr<FsckArgs> ParseFsckArgs(std::span<const std::string> args) {
         return InvalidArgumentErrorBuilder() << "-o needs its options";
       }
       parsed.options = args[++i];
+    } else if (arg == "--with-source") {
+      parsed.with_source = true;
     } else if (arg == "-n") {
       report_only = true;
       parsed.backing_flags.push_back(arg);
-    } else if (arg == "-a" || arg == "-p" || arg == "-y") {
+    } else if (IsRepairFlag(arg)) {
       repair = true;
       parsed.backing_flags.push_back(arg);
     } else if (arg.size() > 1 && arg[0] == '-') {
@@ -407,12 +463,18 @@ absl::StatusOr<FsckArgs> ParseFsckArgs(std::span<const std::string> args) {
   }
   // fsck(8) never changes what -n told it not to.
   parsed.mode = repair && !report_only ? FsckMode::kRepair : FsckMode::kReport;
+  RETURN_IF_ERROR(RefuseRepairFromSource(parsed));
   return parsed;
 }
 
-CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
+namespace {
+
+// CheckCacheDatabase; `lock` gets the lock of a cache that is there and clean,
+// so that no dcfs starts over it meanwhile.
+CacheReport CheckAndHold(const std::string &path, FsckMode mode,
+                         std::optional<InstanceLock> &lock) {
   CacheReport report;
-  const std::string shown = EscapeBytes(path);
+  std::string shown = EscapeBytes(path);
   absl::StatusOr<FileDescriptor> opened =
       BackingOpenat(DirFd::kCwd, path, O_RDWR | O_NOFOLLOW);
   if (!opened.ok()) {
@@ -449,6 +511,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
     case Finding::Kind::kOk:
       report.lines = std::move(found.notes);
       report.lines.push_back(absl::StrCat("cache database ", shown, ": clean"));
+      lock = *std::move(instance_lock);
       return report;
     case Finding::Kind::kLocked:
       report.status = kFsckOperational;
@@ -489,7 +552,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   }
   // A cache is rebuilt, not repaired: nothing in it is the only copy of
   // anything, but the record of its earlier mounts (WhyNotDeleted).
-  for (const char *suffix : {"", "-wal", "-shm"}) {
+  for (std::string_view suffix : {"", "-wal", "-shm"}) {
     absl::Status removed =
         BackingUnlinkat(DirFd::kCwd, absl::StrCat(path, suffix), 0);
     if (!removed.ok() && StatusToErrno(removed) != ENOENT) {
@@ -505,6 +568,13 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
       absl::StrCat("the cache database ", shown, " was corrupt (", found.detail,
                    "); deleted: the next mount starts cold"));
   return report;
+}
+
+}  // namespace
+
+CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
+  std::optional<InstanceLock> until_checked;
+  return CheckAndHold(path, mode, until_checked);
 }
 
 int FsckMain(std::span<const std::string> words) {
@@ -549,12 +619,21 @@ int FsckMain(std::span<const std::string> words) {
                   "cache database to check";
     return CombineFsckStatus(status, kFsckOperational);
   }
-  const CacheReport cache = CheckCacheDatabase(*split->cache_db, args->mode);
+  std::optional<InstanceLock> lock;
+  const CacheReport cache = CheckAndHold(*split->cache_db, args->mode, lock);
   for (const std::string &line : cache.lines) {
     absl::FPrintF(cache.status == kFsckOk ? stdout : stderr, "fsck.dcfs: %s\n",
                   line);
   }
-  return CombineFsckStatus(status, cache.status);
+  status = CombineFsckStatus(status, cache.status);
+  // 3. The cache against the source, under the cache's lock.
+  if (args->with_source && lock.has_value()) {
+    status = CombineFsckStatus(
+        status, ReportAgainstSource({.source = args->device,
+                                     .cache_db = *split->cache_db,
+                                     .mountpoints = split->mountpoints}));
+  }
+  return status;
 }
 
 }  // namespace dcfs

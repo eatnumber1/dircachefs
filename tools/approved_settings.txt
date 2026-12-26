@@ -108,3 +108,4 @@ arg fsck.dcfs -n | russ, 2026-12-10 | fsck(8)'s report-only, also passed to the 
 arg fsck.dcfs -a | russ, 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
 arg fsck.dcfs -p | russ, 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
 arg fsck.dcfs -y | russ, 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
+arg fsck.dcfs --with-source | russ, 2026-12-26 ("Yes", asked whether the option is OK) | compares the cache with the source and reports the differences

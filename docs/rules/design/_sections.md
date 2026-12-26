@@ -4086,6 +4086,24 @@ corrupt the helper reads its file and its `-wal` whole. The database is opened
 read-only, so a check changes nothing, and a missing file is nothing to check (a
 check never creates one).
 
+*Against the source* (row F3220, `dcfs/fsck_source.h`). `--with-source` compares
+what the next start would serve without asking with what SOURCE has, and says
+each difference. It holds the cache's lock, refuses a cache of another source or
+schema and one an earlier mount of which still lives, and reads through a clone
+of SOURCE's mount that moves no access time, as the daemon does. It walks SOURCE
+by its names, each directory's in the order of their inode numbers, and finds
+each object's row as a fill does (`RowOfBackingObject`); it enters no other
+subvolume or filesystem. Below a name of `dcfs.mountpoints` it only notes whose
+rows are there. What the cache does not know is no difference: a row with
+attributes that are not valid, an unknown name or xattr, an object with no row.
+Nor is what the next start makes unknown because of a dirty row
+(`RecoverDirty`; an access time's row takes only the attributes), unless it
+would carry the row (`StartRun`: a clean stop, the same boot and the same mount
+of the backing). Nor are the access time
+and the blocks, which change with no change of the object. An xattr's value is
+never printed. It only reports: a difference is a change behind dcfs, which is
+not supported, or a bug, and to delete the cache cures either.
+
 *Statuses* are fsck(8)'s bits, the backing's and the cache's or'ed as fsck(8)
 combines several checkers: 0 ok, 1 corrected, 4 uncorrected, 8 operational,
 16 usage.

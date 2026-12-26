@@ -296,8 +296,8 @@ absl::StatusOr<bool> HasProof(sqlite3::Connection &db, const RootRow &stored,
          << DeleteDatabaseAdvice(DatabaseFile(db));
 }
 
-// Refuses a cache that is not `root`'s, or whose stored values are damaged
-// (InvalidArgument). Otherwise whether it is known to be `root`'s (HasProof).
+}  // namespace
+
 absl::StatusOr<bool> CheckCacheIsOfSource(sqlite3::Connection &db,
                                           const RootIdentity &root,
                                           const StartFacts &facts) {
@@ -333,6 +333,8 @@ absl::StatusOr<bool> CheckCacheIsOfSource(sqlite3::Connection &db,
   if (root.source.kind == SourceIdentity::Kind::kFsUuid) return true;
   return HasProof(db, stored, root, facts);
 }
+
+namespace {
 
 // Why the existing cache, of the schema `version`, is replaced with a cold one,
 // completing "the cache database ..."; empty if it is kept. Whose a cache was

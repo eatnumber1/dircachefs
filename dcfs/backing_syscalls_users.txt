@@ -37,6 +37,8 @@
 //dcfs:remount
 //dcfs:startup_channel
 //dcfs:fsck
+# F3220: fsck.dcfs --with-source reads the whole source: openat, getdents64, statx and readlinkat of every name
+//dcfs:fsck_source
 # the daemon's lock directory /run/dcfs and procfs's root, held from startup: after its mount the daemon reaches its lock file and its own /proc files with *at calls on them, never by path (docs/rules/design/fds-never-paths.md; russ, 2026-12-11: "FDs only."); a failed credential restore's exit leaves the files, as a killed daemon does
 //dcfs:umount_helper
 # SQLite's unix VFS's open, stat, access, unlink and directory open of the cache database's files, made with *at calls on its directory held from startup (docs/rules/design/fds-never-paths.md); a failed credential restore's exit leaves them, and SQLite keeps the -wal for the next start
@@ -261,6 +263,10 @@
 //test/qemu:file_data_error_test_btrfs_bin
 //test/qemu:file_data_error_test_ext4_bin
 //test/qemu:file_data_error_test_xfs_bin
+# fsck.dcfs --with-source: changes the source behind dcfs, and sets and reads its times
+//test/qemu:fsck_source_test_btrfs_bin
+//test/qemu:fsck_source_test_ext4_bin
+//test/qemu:fsck_source_test_xfs_bin
 //test/qemu:frozen_sync_test_btrfs_bin
 //test/qemu:frozen_sync_test_ext4_bin
 //test/qemu:frozen_sync_test_xfs_bin

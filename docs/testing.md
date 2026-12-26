@@ -853,6 +853,7 @@ must not have aborted.
 | Crash during recovery | `dir_cache_fs_crash_during_recovery_test` plus its trace-validated variant | 2 |
 | Stress | `fsstress` and `fsx` from a pinned xfstests, tree digested right after, after `drop_caches`, after a restart, each compared with the backing; the checking daemon aborts on a broken invariant. `stress_short_test` (medium), `stress_long_test` (large, fixed seeds), `stress_random_test` (`manual`, fixed seeds, in the daily run) | 3 + 3 + 3 |
 | `fsck.dcfs` | Cache database checks, tested through the unit harness (with `--wrap` fakes of `fork`, `flock` and others) and the guests | `//dcfs:fsck_test` |
+| `fsck.dcfs --with-source` | The cache against its source: no difference after ordinary use, and each kind of difference planted behind dcfs, on every supported filesystem | `//test/qemu:fsck_source_test_ext4`, `_xfs`, `_btrfs` |
 
 Honest bounds. A guest's page cache survives anything short of a reboot, so
 `power_test` constructs the aftermath of a power loss instead of causing one;
