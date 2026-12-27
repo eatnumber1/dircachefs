@@ -7,7 +7,6 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -23,9 +22,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/backing_syscalls.h"
-#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -107,19 +104,6 @@ class CreateTest : public ::testing::Test {
     return absl::OkStatus();
   }
 
-  // A SIGTERM ends the daemon, which leaves its mount, dead.
-  absl::Status Restart() {
-    RETURN_IF_ERROR(syscalls::kill(daemon_.pid, SIGTERM));
-    ASSIGN_OR_RETURN(int wait_status, mount_->Reap());
-    mount_.reset();
-    if (wait_status != 0) {
-      return InternalErrorBuilder()
-             << "the daemon ended with wait status " << wait_status;
-    }
-    RETURN_IF_ERROR(BackingUmount2(kMnt, 0));
-    return Start();
-  }
-
   std::string Src(std::string_view name) const {
     return absl::StrCat(source_, "/", name);
   }
@@ -193,7 +177,9 @@ TEST_F(CreateTest, WhatIsMadeIsOnTheBackingAndInTheCache) {
   EXPECT_THAT(Listing(kMnt), IsOkAndHolds(listing));
   ASSERT_NO_FATAL_FAILURE(ExpectListedFromTheCache(listing));
 
-  ASSERT_THAT(Restart(), IsOk());
+  ASSERT_THAT(StopDcfsMount(*mount_, kMnt), IsOk());
+  mount_.reset();
+  ASSERT_THAT(Start(), IsOk());
   ExpectListedFromTheCache(listing);
 }
 

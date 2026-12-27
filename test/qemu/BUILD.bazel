@@ -6617,15 +6617,6 @@ qemu_test(
 )
 
 qemu_test_matrix(
-    name = "setattr_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/setattr.sh",
-    size = "small",
-    other_size = "medium",
-)
-
-qemu_test_matrix(
     name = "rename_test",
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/rename.sh",
@@ -9989,7 +9980,7 @@ genrule(
 # Each run's traces end only at the cuts trace_cuts.txt lists for its suite,
 # exactly (tools/trace_validate.h, CheckCutList), and a root trace
 # (e2e:/cache/dcfs.db@1) must reach the run's final event or one of
-# root_cuts. write.sh's and setattr.sh's last daemons record no clean
+# root_cuts. write.sh's last daemon records no clean
 # shutdown, and lifecycle.sh uses no /cache/dcfs.db: they name no root.
 # Sizes: the run of 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md).
 TRACED_GUEST_SCRIPTS = {
@@ -10005,13 +9996,6 @@ TRACED_GUEST_SCRIPTS = {
         root_cuts = [],
         mem = 320,  # write_test's: dd and the page cache
         asan_mem = 768,
-        size = "small",
-    ),
-    "setattr": dict(
-        disks = ["vdb:ext4:320M"],
-        root = "",
-        root_cuts = [],
-        mem = MEM_BIG_MODULES,
         size = "small",
     ),
     # Whether the overmount database's restart finds a hold the stop left
@@ -10222,8 +10206,6 @@ TRACED_GUEST_TESTS = {
     ),
     "create": dict(
         deps = [
-            "//bedrock:status",
-            "//bedrock:syscalls_process",
             "@absl//absl/strings:str_format",
         ],
         root = "e2e:/cache/dcfs.db@1",
@@ -10235,6 +10217,17 @@ TRACED_GUEST_TESTS = {
         root = "e2e:/cache/dcfs.db@1",
         root_cuts = [],
         size = "medium",
+    ),
+    "setattr": dict(
+        deps = [
+            ":shown_xattrs",
+            "//bedrock:status",
+            "@absl//absl/strings:str_format",
+            "@absl//absl/time",
+        ],
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = [],
+        size = "small",
     ),
 }
 

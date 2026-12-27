@@ -2024,8 +2024,7 @@ categories:
 The root traces (`e2e:/cache/dcfs.db@1`): `power_test`'s and
 `removed_test`'s reach the end of the run; `crash_test`'s ends at its first
 cross-directory rename, `rename.sh`'s and `create_test`'s at their first
-link. `write.sh` and
-`setattr.sh` name no root: their last daemon records no clean shutdown, so
+link. `write.sh` names no root: its last daemon records no clean shutdown, so
 the root's trace ends at a reply, not at the run's final event. Following
 them further needs the model (or the projection) to have links and
 cross-directory renames (renames with flags and syscall failures it has

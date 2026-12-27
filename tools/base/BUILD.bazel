@@ -27,8 +27,7 @@ cc_binary(
     visibility = ["//visibility:public"],
 )
 
-# Small guest-only helpers for the QEMU setattr/rename/write tests (see
-# //test/qemu:setattr_test / test/qemu/guest/setattr.sh,
+# Small guest-only helpers for the QEMU rename/write tests (see
 # //test/qemu:rename_test / test/qemu/guest/rename.sh, and
 # //test/qemu:write_test / test/qemu/guest/write.sh): syscalls busybox's own
 # applets can't drive precisely enough or don't expose at all (truncate(2)

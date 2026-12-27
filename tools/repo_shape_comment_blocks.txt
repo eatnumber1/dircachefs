@@ -34,7 +34,6 @@ test/qemu/guest/lib.sh 2
 test/qemu/guest/lifecycle.sh 1
 test/qemu/guest/removed_test.cc 1
 test/qemu/guest/rename.sh 1
-test/qemu/guest/setattr.sh 1
 test/qemu/guest/sqlite_durability.sh 3
 test/qemu/guest/syscall_traces.sh 2
 test/qemu/guest/systemd_install.sh 1

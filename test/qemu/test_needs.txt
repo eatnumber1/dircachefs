@@ -1447,10 +1447,11 @@
 //test/qemu:scsi_disks_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:scsi_disks_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:scsi_disks_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:setattr_test_btrfs | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
+//test/qemu:setattr_test_btrfs | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:setattr_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:setattr_test_ext4 | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
-//test/qemu:setattr_test_xfs | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
+//test/qemu:setattr_test_ext4 | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:setattr_test_traced | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:setattr_test_xfs | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:setattr_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_btrfs_chown | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_copy_file_range | module_btrfs | the modules bundle has btrfs
@@ -1686,8 +1687,8 @@
 //test/qemu:trace_power_test_uml | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_rename_test | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:trace_rename_test_uml | io_counters | guest/rename.sh:85 reads the disk's sectors read
-//test/qemu:trace_setattr_test | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_setattr_test_uml | io_counters | guest/setattr.sh:109 reads the disk's sectors read
+//test/qemu:trace_setattr_test | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_setattr_test_uml | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_write_test | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:trace_write_test_uml | io_counters | guest/write.sh:101 reads the disk's sectors read
 //test/qemu:trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
