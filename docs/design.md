@@ -4408,12 +4408,15 @@ an access time's row takes only the attributes), unless it would carry the row
 (`StartRun`: a clean stop, the same boot and the same mount of the backing); nor
 what it forgets for the names of `mountpoints` that the check was given
 (`ForgetForMountpoints`: a name is new, or the start recovers), found by the
-same `ListNotShownOutside`. A cache whose last start was 0.3.0's does not have
-the names it needs for that, and is refused. Nor are the access time and the
-blocks, which change with no change of the object. An xattr's value is never
-printed. A difference is a change behind dcfs, which is not supported, or a bug.
-After a crash on the same boot and mount the rows that the crashed run only
-carried (`dirty.carried`) are compared too, as that start keeps them.
+same `ListNotShownOutside`; nor, where SOURCE's mount maps ids otherwise than at
+the last start, or may (`cache_state.source_id_map`), the attributes and the
+values of xattrs, all of which that start forgets
+(`ForgetOwnersMappedOtherwise`). A cache whose last start was 0.3.0's does not
+have the names of its `mountpoints`, and is refused. Nor are the access
+time and the blocks, which change with no change of the object. An xattr's value
+is never printed. A difference is a change behind dcfs, which is not supported,
+or a bug. After a crash on the same boot and mount the rows that the crashed run
+only carried (`dirty.carried`) are compared too, as that start keeps them.
 
 *Its repair* (`-y`; `-a` and `-p`, a boot's, are refused) writes only "unknown",
 never what it read, so a source that changes during the walk costs a read and no

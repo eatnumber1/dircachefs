@@ -43,6 +43,7 @@
 #include "bedrock/escape.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
+#include "bedrock/proc_status.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "dcfs/backing.h"
@@ -61,6 +62,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/time_convert.h"
+#include "fusewire/proc_dir.h"
 #include "sqlite3.h"
 
 namespace dcfs {
@@ -240,6 +242,10 @@ struct NextStart {
   // The rows of which it forgets all that can change, because of these names
   // (ForgetForMountpoints).
   absl::btree_set<InodeId> forgotten;
+  // It forgets every row's attributes and the value of every xattr, as SOURCE's
+  // mount may show them otherwise than at the last start
+  // (ForgetOwnersMappedOtherwise).
+  bool forgets_owners = false;
 };
 
 class Comparison {
@@ -295,7 +301,8 @@ class Comparison {
   absl::Status CompareXattrs(InodeId id, const std::string &path,
                              const FileDescriptor &fd, bool keeps_attributes);
 
-  // Whether the next start keeps what the cache has of `id` (RecoverDirty):
+  // Whether the next start keeps what the cache has of `id` (RecoverDirty), but
+  // for owners that are mapped otherwise (NextStart::forgets_owners):
   // its attributes; and all else, its names in any directory too. An access
   // time's or a store's dirty row takes the attributes alone.
   absl::StatusOr<bool> KeepsAttributes(InodeId id);
@@ -630,11 +637,12 @@ absl::Status Comparison::CompareObject(InodeId id, const std::string &path,
                                        const FileDescriptor &fd,
                                        const struct statx &stx) {
   ASSIGN_OR_RETURN(bool keeps_attributes, KeepsAttributes(id));
-  if (!keeps_attributes) ++found_.left_to_the_start;
+  bool compares_attributes = keeps_attributes && !next_.forgets_owners;
+  if (!compares_attributes) ++found_.left_to_the_start;
   ASSIGN_OR_RETURN(bool keeps_the_rest, KeepsTheRest(id));
   if (!keeps_the_rest) return absl::OkStatus();
   ASSIGN_OR_RETURN(CachedAttr cached, GetAttr(ctx_, id));
-  if (cached.valid && keeps_attributes) {
+  if (cached.valid && compares_attributes) {
     std::string differ = AttributesThatDiffer(cached, stx);
     if (!differ.empty()) {
       // A directory's count is none of its names.
@@ -695,13 +703,14 @@ absl::Status Comparison::CompareXattrs(InodeId id, const std::string &path,
     }
     RETURN_IF_ERROR(held.status());
     // The values may be secret (a label or a key), so neither is said.
-    if (held->has_value() && **held != value) {
+    if (held->has_value() && **held != value && !next_.forgets_owners) {
       Differs(path,
               absl::StrCat("the cache has another value of the xattr ",
                            EscapeBytes(name)),
               forget);
     }
   }
+  if (next_.forgets_owners) return absl::OkStatus();
   // Of a set that is not known whole too, each name that is known is served.
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
                    ctx_.db.Prepared(kSqlListPresentXattrs));
@@ -740,6 +749,24 @@ absl::Status SetWhatIsCarried(sqlite3::Connection &db,
   next.keeps_carried_rows =
       last_boot_id == boot_id && last_mount_id == mount_id;
   next.trusts_dirty_rows = clean && next.keeps_carried_rows;
+  return absl::OkStatus();
+}
+
+// Sets whether the next start forgets the owners, by the record and the
+// condition of its ForgetOwnersMappedOtherwise. What a mount's mapping is that
+// the kernel does not show is known only of the mount that the last start had.
+absl::Status SetWhetherOwnersAreForgotten(sqlite3::Connection &db,
+                                          const SourceIdMap &id_map,
+                                          NextStart &next) {
+  OverflowIds shown;
+  // As a start, which needs them of no other SOURCE.
+  if (!id_map.empty()) {
+    ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
+    ASSIGN_OR_RETURN(shown, proc.ReadOverflowIds());
+  }
+  ASSIGN_OR_RETURN(std::optional<std::string> last, GetSourceIdMap(db));
+  bool is_known = id_map != kIdMapNotShown || next.keeps_carried_rows;
+  next.forgets_owners = last != IdMapRecord(id_map, shown) || !is_known;
   return absl::OkStatus();
 }
 
@@ -875,7 +902,8 @@ absl::StatusOr<SourceComparison> CompareWithSource(
   ASSIGN_OR_RETURN(
       FileDescriptor opened,
       BackingOpenat(DirFd::kCwd, what.source, O_RDONLY | O_DIRECTORY));
-  ASSIGN_OR_RETURN(FileDescriptor source, CloneSourceNoAtime(opened));
+  ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened));
+  FileDescriptor source = std::move(clones.no_atime);
   HeldSourceMount own_mount(std::move(opened));
 
   MountFds mounts;
@@ -889,6 +917,7 @@ absl::StatusOr<SourceComparison> CompareWithSource(
   RETURN_IF_ERROR(CheckCacheIsOfSource(db, root, {}).status());
   NextStart next;
   RETURN_IF_ERROR(SetWhatIsCarried(db, own_mount, next));
+  RETURN_IF_ERROR(SetWhetherOwnersAreForgotten(db, clones.id_map, next));
   ASSIGN_OR_RETURN(
       MountpointsOnBacking mountpoints,
       CheckMountpointsOnBacking(ctx.filesystem, source, what.mountpoints));
