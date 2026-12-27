@@ -3,6 +3,7 @@
 #include <bits/time.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
+#include <linux/fs.h>
 #include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/statfs.h>
@@ -42,6 +43,7 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "dcfs/backing_filesystem.h"
@@ -578,6 +580,7 @@ class Settle {
   // Starts recording; call before the change, so no commit or handle is
   // missed.
   absl::Status Start() {
+    if (filesystem_ == SyncFilesystem::kXfs) RETURN_IF_ERROR(EmptyAil());
     RETURN_IF_ERROR(NewInstance(kSettleInstance));
     Tracefs tracefs(kSettleInstance);
     RETURN_IF_ERROR(Write(tracefs.Path("tracing_on"), "0"));
@@ -603,6 +606,8 @@ class Settle {
       others.insert(others.end(),
                     {"jbd2/jbd2_handle_start", "jbd2/jbd2_end_commit"});
     } else if (filesystem_ == SyncFilesystem::kXfs) {
+      others.insert(others.end(), {"xfs/xfs_ail_insert", "xfs/xfs_ail_move",
+                                   "xfs/xfs_ail_delete"});
     }
     for (std::string_view event : others) {
       RETURN_IF_ERROR(
@@ -620,8 +625,8 @@ class Settle {
   absl::StatusOr<Settled> Run() {
     int pass = 0;
     // A pass is idle when no bio was queued since the end of the pass before:
-    // the writes a worker's last run set going (xfs's AIL push, which runs
-    // after the worker ends) count against the pass that follows it.
+    // the writes a worker's last run set going count against the pass that
+    // follows it.
     uint64_t quiet_since = bios_;
     for (; pass < kMaxSettlePasses; ++pass) {
       // btrfs keeps its dirty metadata pages (the btree inode's) until the
@@ -654,7 +659,49 @@ class Settle {
     return FinalPasses(pass);
   }
 
+  // Waits for the disk's events until no page is dirty or under writeback and
+  // no request is in flight (an xfs log or metadata write is no page), and
+  // until xfs's AIL is empty: the end of the log worker is not the end of the
+  // push it started, whose thread may not have run yet. The worker pushes
+  // again at each period until the AIL is empty. After its last short period
+  // (PutTimersBack) nothing new is in the log, since the pass before was idle,
+  // so that run pushes all there is. An
+  // event ends each wait, never a timeout: a request in flight completes, and
+  // its completion is an event (checked again after a read, as the count
+  // drops just after the event it follows).
+  absl::Status DrainUntilClean() {
+    while (true) {
+      RETURN_IF_ERROR(Pump(false));
+      ASSIGN_OR_RETURN(bool clean, IsClean());
+      if (clean) {
+        // An end_bbio_data_write between the first read and Writeback's queues
+        // its work and ends the writeback: read the trace again, so that the
+        // work is seen before Empty() is asked. Not when pages are under
+        // writeback: the events that end it must be left to wake the wait.
+        RETURN_IF_ERROR(Pump(false));
+        if (btrfs_work_.Empty() && ail_.Count() == 0) {
+          ASSIGN_OR_RETURN(bool idle, NothingInFlight());
+          if (idle) return absl::OkStatus();
+        }
+      }
+      Step("waiting", -1);
+      RETURN_IF_ERROR(Pump(true));
+    }
+  }
+
+  // The items the last read of the trace left in xfs's AIL.
+  size_t ItemsInAil() const { return ail_.Count(); }
+
  private:
+  // Writes what the baseline left in the AIL, so that the trace that begins
+  // now sees each item of it: a freeze waits until the AIL is empty and covers
+  // the log (fs/xfs/xfs_log.c:xfs_log_quiesce, Linux v6.12), and the thaw
+  // starts the log worker again.
+  absl::Status EmptyAil() {
+    RETURN_IF_ERROR(BackingIoctl<FIFREEZE>(*root_, 0).status());
+    return BackingIoctl<FITHAW>(*root_, 0).status();
+  }
+
   // The timers are as the window runs under them: kernel writeback passes
   // alone from here, two idle ones in a row (a flusher pass leaves an inode
   // dirtied in the jiffy of the wake to the next pass).
@@ -723,6 +770,7 @@ class Settle {
   absl::Status Consume(std::string_view line) {
     ASSIGN_OR_RETURN(TraceLine event, ParseTraceLine(line));
     if (filesystem_ == SyncFilesystem::kBtrfs) btrfs_work_.Consume(event);
+    if (filesystem_ == SyncFilesystem::kXfs) ail_.Consume(event);
     if (show_events_ && event.name != "block_rq_issue" &&
         event.name != "block_rq_complete") {
       absl::PrintF("SETTLE-EVENT %s\n", line);
@@ -826,31 +874,6 @@ class Settle {
     return counts.size() == 2 && counts[0] == "0" && counts[1] == "0";
   }
 
-  // Waits for the disk's events until no page is dirty or under writeback and
-  // no request is in flight (an xfs log or metadata write is no page). An
-  // event ends each wait, never a timeout: a request in flight completes, and
-  // its completion is an event (checked again after a read, as the count
-  // drops just after the event it follows).
-  absl::Status DrainUntilClean() {
-    while (true) {
-      RETURN_IF_ERROR(Pump(false));
-      ASSIGN_OR_RETURN(bool clean, IsClean());
-      if (clean) {
-        // An end_bbio_data_write between the first read and Writeback's queues
-        // its work and ends the writeback: read the trace again, so that the
-        // work is seen before Empty() is asked. Not when pages are under
-        // writeback: the events that end it must be left to wake the wait.
-        RETURN_IF_ERROR(Pump(false));
-        if (btrfs_work_.Empty()) {
-          ASSIGN_OR_RETURN(bool idle, NothingInFlight());
-          if (idle) return absl::OkStatus();
-        }
-      }
-      Step("waiting", -1);
-      RETURN_IF_ERROR(Pump(true));
-    }
-  }
-
   absl::StatusOr<uint64_t> BtrfsGeneration() {
     btrfs_ioctl_fs_info_args args = {};
     args.flags = BTRFS_FS_INFO_FLAG_GENERATION;
@@ -934,11 +957,13 @@ class Settle {
     ASSIGN_OR_RETURN(bool idle, NothingInFlight());
     ASSIGN_OR_RETURN(bool committed, Committed());
     RETURN_IF_ERROR(Pump(false));
-    if (!clean || !idle || !committed || !btrfs_work_.Empty()) {
+    if (!clean || !idle || !committed || !btrfs_work_.Empty() ||
+        ail_.Count() != 0) {
       return FailedPreconditionErrorBuilder()
              << "not settled: dirty " << dirty_kb_ << " kB, writeback "
              << writeback_kb_ << " kB, idle " << idle << ", btrfs work "
-             << (btrfs_work_.Empty() ? "none" : "queued");
+             << (btrfs_work_.Empty() ? "none" : "queued")
+             << ", items in the AIL " << ail_.Count();
     }
     return Settled{.passes = passes,
                    .bios = bios_,
@@ -960,6 +985,7 @@ class Settle {
   FileDescriptor pipe_;
   std::string pending_;
   QueuedWork btrfs_work_;
+  AilItems ail_;
   bool flusher_queued_ = false;
   bool flusher_running_ = false;
   uint64_t bios_ = 0;
@@ -1605,6 +1631,31 @@ TEST(SyncPointCostTest, BtrfsNewFilesDroppedInodes) {
 
 TEST(SyncPointCostTest, MatrixHasIdenticalExactCountsInTwoFreshRuns) {
   EXPECT_THAT(RunMatrix(), absl_testing::IsOkAndHolds(testing::IsEmpty()));
+}
+
+// A syncfs puts the changes in the log, so their items are in the AIL with no
+// page dirty and no request in flight. A drain ends only when the log worker's
+// push has written them.
+TEST(SyncPointCostTest, AnXfsDrainEndsWithAnEmptyAil) {
+  ASSERT_THAT(GuestReady(), absl_testing::IsOk());
+  constexpr size_t kFiles = 100;
+  SyncCase spec = ShapeCase(SyncFilesystem::kXfs, SyncShape::kChmodFiles,
+                            SyncState::kWrittenBack, kFiles, SyncArm::kSyncfs);
+  ASSERT_THAT(Format(spec.filesystem), absl_testing::IsOk());
+  ASSERT_THAT(Mount(spec.filesystem, kShortCommitSeconds),
+              absl_testing::IsOk());
+  absl::Cleanup unmount = [] {
+    EXPECT_THAT(BackingUmount2(kMount, 0), absl_testing::IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(auto work, Baseline(spec));
+  ASSERT_OK_AND_ASSIGN(auto disk, syscalls::stat(kDevice));
+  Settle settle(spec.filesystem, major(disk.st_rdev), minor(disk.st_rdev),
+                work.root, false);
+  ASSERT_THAT(settle.Start(), absl_testing::IsOk());
+  ASSERT_THAT(Dirty(spec, work), absl_testing::IsOk());
+  ASSERT_THAT(BackingSyncfs(work.root), absl_testing::IsOk());
+  ASSERT_THAT(settle.DrainUntilClean(), absl_testing::IsOk());
+  EXPECT_EQ(settle.ItemsInAil(), 0);
 }
 
 }  // namespace
