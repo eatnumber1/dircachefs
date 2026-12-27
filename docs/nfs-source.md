@@ -168,6 +168,11 @@ the NFS mount. But a program that has a file open with `O_APPEND` can turn on
 `EINVAL`: the kernel does not ask dcfs. What it writes then is appended as it
 should be.
 
+**What other programs have waiting on the same NFS mount** is written out at a
+sync point of dcfs that has a file in it: only a `syncfs(2)` of the whole mount
+hears of every write that the server lost. Requests to dcfs that wait for that
+sync point wait for the others' data too.
+
 **A removed file that a program has open** stays readable and writable until its
 last close, as on the NFS mount. The client keeps such a file under a `.nfs`
 name, which programs see and which counts as a link; dcfs keeps it under a name

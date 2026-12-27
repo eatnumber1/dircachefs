@@ -8126,6 +8126,7 @@ call_proof(
             "  if (absl::Status marked = MarkWrittenFailed(ctx); !marke" +
             "d.ok()) {\n" +
             "    LOG(WARNING) << \"marking the",
+            "  static_cast<void>(ctx);\n" +
             "  if (absl::Status marked; !marked.ok()) {\n" +
             "    LOG(WARNING) << \"marking the",
         ),
@@ -11308,9 +11309,21 @@ call_proof(
             "a_failed_fsync_clears",
             "cleared-not-synced",
             "  if (!synced) return false;\n" +
-            "  ctx.events->ObjectSynced",
+            "  if (ctx.filesystem.syncfs_leaves_commits",
             "  if (!synced && cleared_ != 0) return false;\n" +
-            "  ctx.events->ObjectSynced",
+            "  if (ctx.filesystem.syncfs_leaves_commits",
+        ),
+        (
+            "a_file_on_nfs_cleared_at_once",
+            "cleared-before-the-syncfs",
+            "syncfs_leaves_commits && S_ISREG(object.mode)",
+            "syncfs_leaves_commits && S_ISDIR(object.mode)",
+        ),
+        (
+            "a_file_on_nfs_not_noted",
+            "synced-not-noted",
+            "    fsynced_.insert(object.id);\n",
+            "",
         ),
         (
             "nobody_asks_whether_it_stopped",

@@ -1276,7 +1276,7 @@ the first may return 0 before the server has put a file on its disk. If the
 server restarts between the two, neither waits for what the client then
 writes again, and the start hears nothing if that fails: wrong times or a
 wrong size of a file that was being written while dcfs started, until
-something changes it (row F3118). The history, for reading an old cache
+something changes it. The history, for reading an old cache
 (`kSchemaVersion` in `dcfs/migrate.h`): version 4 added the `stubs` table;
 version 5 `cache_state.last_stub_id` (a stub's nodeid is never handed out
 again) and the partial index `inodes_unlinked`; version 6 `dirty.atime_only`:
