@@ -1626,6 +1626,140 @@ _FINDS_THE_STATE = (
     "TableExists(db, \"cache_state\"));"
 )
 
+_MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(Execute(ctx, kSqlMarkWrittenFailed).status());
+    return Execute(ctx, kSqlMarkHeldFailed,
+                   static_cast<int64_t>(++ctx.dirty.seq))
+        .status();
+  }));
+"""
+
+# The end of a sync of the whole file system.
+[
+    snapshot_proof(
+        name = name,
+        # ClearDirty has a btree_set, whose asserts ask how addresses are
+        # aligned.
+        asserts = harness != "clear_dirty",
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_%s.cc" % harness,
+        vacuity = vacuity,
+    )
+    for name, harness, defines, vacuity, plants in [
+        (
+            "clear_dirty",
+            "clear_dirty",
+            [],
+            ["accept"],
+            [
+                (
+                    "an_open_file_cleared",
+                    "the-files-row",
+                    "whole(keep.begin(), keep.end());",
+                    "whole(keep.begin(), keep.begin());",
+                ),
+                (
+                    "a_file_open_before_cleared",
+                    "the-files-row",
+                    "whole.insert(synced.open_for_write.begin(),",
+                    "whole.insert(synced.open_for_write.end(),",
+                ),
+                (
+                    "a_changing_file_cleared",
+                    "the-files-row",
+                    "for (const auto &[id, count] : ctx.fills.inflight) " +
+                    "whole.insert(id);",
+                    "",
+                ),
+                (
+                    "a_sync_due_for_a_failure",
+                    "whether-a-sync-is-due",
+                    "if (cleared != nullptr) *cleared = removed;",
+                    "if (!ctx.dirty.write_errors.empty()) " +
+                    "ctx.dirty.any = true;\n" +
+                    "  if (cleared != nullptr) *cleared = removed;",
+                ),
+                (
+                    "a_changed_file_cleared",
+                    "the-files-row",
+                    "if (at > synced.fills.seq) whole.insert(id);",
+                    "if (at > synced.fills.seq + 1) whole.insert(id);",
+                ),
+                (
+                    "cleared_though_forgotten",
+                    "the-roots-row",
+                    "bool guards_forgot = synced.fills.seq < ctx.fills.floor;",
+                    "bool guards_forgot = synced.seq == UINT64_MAX;",
+                ),
+            ],
+        ),
+        (
+            "clear_dirty_fails",
+            "clear_dirty",
+            ["A_CALL_FAILS"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "its_number_taken_early",
+                    "changed-after-an-error",
+                    "uint64_t kept_at = ctx.dirty.seq + 1;",
+                    "uint64_t kept_at = ++ctx.dirty.seq;",
+                ),
+            ],
+        ),
+        (
+            "mark_written_failed",
+            "mark_written_failed",
+            [],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "not_remembered",
+                    "the-rows",
+                    "ctx.dirty.unrecorded_failed_syncfs = true;",
+                    "",
+                ),
+                (
+                    "a_failure_passed_over",
+                    "ok-though-not-marked",
+                    _MARKS_THE_WRITTEN,
+                    _MARKS_THE_WRITTEN.replace(
+                        "RETURN_IF_ERROR(ctx.db",
+                        "absl::Status passed_over = (ctx.db",
+                    ) + "  if (!passed_over.ok()) return absl::OkStatus();\n",
+                ),
+                (
+                    "not_counted_again",
+                    "no-sync-point-is-due",
+                    "ctx.dirty.unrecorded_failed_syncfs = false;\n" +
+                    "  return RecountDirty(ctx);",
+                    "ctx.dirty.unrecorded_failed_syncfs = false;\n" +
+                    "  return absl::OkStatus();",
+                ),
+                (
+                    "a_held_file_not_marked",
+                    "the-rows",
+                    "return Execute(ctx, kSqlMarkHeldFailed,",
+                    "if (ctx.dirty.unrecorded_failed_syncfs) " +
+                    "return absl::OkStatus();\n" +
+                    "    return Execute(ctx, kSqlMarkHeldFailed,",
+                ),
+            ],
+        ),
+    ]
+]
+
 # What a start reads of an existing cache.
 [
     snapshot_proof(

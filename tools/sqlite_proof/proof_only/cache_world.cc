@@ -140,6 +140,14 @@ bool ReadsAStart(Context &ctx) {
       [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
 }
 
+// Prepares what ends a sync of the whole file system.
+bool EndsASync(Context &ctx) {
+  return absl::c_all_of(
+      std::array{kSqlKeepDirtyRow, kSqlClearSyncedDirty, kSqlOldestDirty,
+                 kSqlMarkWrittenFailed, kSqlMarkHeldFailed},
+      [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
+}
+
 // Leaves inode kGoneAgain, which has a row that needs what no sync gives, none
 // that is dirty, and prepares what clears one and reads one.
 bool Clears(Context &ctx) {
@@ -216,6 +224,7 @@ void ProofPrefix() {
   Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
         "setup: a mark and an undo");
   Check(g_world->ctx.db.Prepared(kSqlUpdateAttr).ok(), "setup: an update");
+  Check(EndsASync(g_world->ctx), "setup: the end of a sync");
   Check(Holds(g_world->ctx), "setup: a hold");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();

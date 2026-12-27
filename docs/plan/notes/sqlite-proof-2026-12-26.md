@@ -45,9 +45,12 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `start_again_dirty`, `start_again_all_dirty`, and each with `_early_calls` | the same, where one of the two rows is dirty, and where both are | the same, but of no dirty row; with none left, and a dirty root, it wants a cold cache | 68 to 111 s, 13.0 GB |
 | `update_attr`, `update_attr_of_a_directory`, `update_attr_with_no_time` | nodeid; the statx of a file, of a directory with no time of birth, or with a time that is no time | `UpdateAttr` says OK only of a row that is there, which then has what the statx says and is known, but for the later access time of a directory and a known time of birth, which stay; with a time that is no time the row is as it was, and not known; NotFound only where there is none; every other row is as it was | 44 s, 7.6 GB; 41 s, 7.6 GB; 38 s, 7.5 GB |
 | `update_attr_fails` | one system call that fails with EIO, or none, for one file | the same, of that file alone; without OK it is as it was; any other error only if a call failed | 21 s, 3.9 GB |
+| `clear_dirty` | a file that a sync covers, or one that is open, was open when the sync began, has changed since, is changing, or whose fsync has failed; or what has changed is no longer known | `ClearDirty` clears the dirty row of the root, and that of the file only in the first case; it says how many went, and whether another sync is due; in the last case both stay | 47 s, 6.5 GB |
+| `clear_dirty_fails` | one system call that fails with EIO, or none, for an open file | the same; without OK the rows, their next number and what is remembered are as they were; an error only if a call failed | 50 s, 6.5 GB |
+| `mark_written_failed` | one system call that fails with EIO, or none; two files held for writing, one of them dirty | `MarkWrittenFailed` makes both dirty for a failure, and the root's row stays; or no row changes, and it is remembered that they have to be marked; an error only if a call failed | 80 s, 13.3 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last fifty-nine are what the stand-ins of `tools/parser_proof` say of these
+The last sixty-two are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -215,6 +218,13 @@ nodeid of the 2^64, a read and a write one byte past a block of the heap.
   a symlink's access time, of a directory's that is later than the row's, or of
   the rules for mountpoint names (`RecordAttrs`), which these runs have none of.
   A run of all three statx at once took 29 GB.
+- Of `ClearDirty` nothing is said of a row of an access time, of a written file,
+  newer than the sync, or of a file kept for a hold (`unmarked_holds`,
+  `dead_held`), or of the number that a row takes that stays. Its `btree_set`
+  asks in its asserts how addresses are aligned, which crux cannot tell, so
+  dcfs's code has no asserts there. Of `MarkWrittenFailed` nothing is said of a
+  written file that is no longer held. It may say that it failed though the rows
+  are marked: what counts them comes after.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld` and `EndHold` are called: they
   are proved alone.
