@@ -68,5 +68,19 @@ TEST(BaseName, IsTheLastComponent) {
   EXPECT_EQ(BaseName("b.txt"), "b.txt");
 }
 
+TEST(WithoutNestedModules, KeepsTheRootAndDropsWhatIsBelowAModule) {
+  SourceTree tree({{"MODULE.bazel", ""},
+                   {"a/MODULE.bazel", ""},
+                   {"a/b/c.bin", std::nullopt},
+                   {"a.bin", std::nullopt},
+                   {"ab/MODULE.bazel.md", ""}},
+                  {"a.bin", "a/b/c.bin"});
+  SourceTree root = WithoutNestedModules(tree);
+  EXPECT_EQ(root.files(), (SourceTree::Files{{"MODULE.bazel", ""},
+                                             {"a.bin", std::nullopt},
+                                             {"ab/MODULE.bazel.md", ""}}));
+  EXPECT_THAT(root.binaries(), ElementsAre("a.bin"));
+}
+
 }  // namespace
 }  // namespace dcfs
