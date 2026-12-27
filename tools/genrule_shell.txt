@@ -4,4 +4,3 @@
 # A list that only shrinks: a new command is one statement, or a program.
 # shrink-only: lines
 //third_party/lkl:arch_lkl
-//tools:cc_toolchain_probe

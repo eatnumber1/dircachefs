@@ -511,7 +511,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `bench/process.cc` | `absl::FPrintF(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",` | a write of one digit from 1 to 3 to a drop_caches that root has opened is taken whole (fs/drop_caches.c) |
 | `bench/process.cc` | `n.ok() ? *n : size_t{0}, n.status().ToString());` | the arguments of that message |
 | `tools/base/progress.cc` | `return printed >= 0 && std::fflush(stdout) == 0 ? 0 : 1;` | the never-taken branch is a standard output that refuses the line; the C programs of the guests that call this have the console, and none is given a full one |
-| `tools/toolchain_hermetic_filter.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
+| `tools/toolchain_probe_main.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(std::string here, dcfs::syscalls::getcwd());` | getcwd(2) fails only in a directory that has been removed; the launcher starts in the repository or in its runfiles |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun` | the error side of starting /usr/bin/env, which fails only for a full process or descriptor table or a host without env(1); a program that env does not find is an exit status, which act_launcher_test covers |
 | `fusewire/proc_dir.cc` | `while (true) {` | ReadFileBeneath's loop, whose false side `true` has not; it is left only by its returns |
