@@ -16,8 +16,10 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -26,6 +28,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "bedrock/subprocess.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -37,6 +40,8 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::HasSubstr;
 
 constexpr std::string_view kContents = "contents\n";
 // Before the files' change times, so that relatime moves it at the first read.
@@ -252,17 +257,79 @@ TEST_P(FullCacheReadTest, ARunAfterACrashHasTheAccessTime) {
   ExpectMovedAtime("/a");
 }
 
-// (Not yet on btrfs: row F3255.)
-class FullCacheUnmountTest : public FullCacheReadTest {};
-
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
-TEST_P(FullCacheUnmountTest, ARunAfterAnUnmountHasTheAccessTime) {
+TEST_P(FullCacheReadTest, ARunAfterAnUnmountHasTheAccessTime) {
   ASSERT_NO_FATAL_FAILURE(FillCache());
   ASSERT_NO_FATAL_FAILURE(ReadServed("/a"));
   ASSERT_THAT(mount_->Unmount(), IsOk());
   ASSERT_NO_FATAL_FAILURE(FreeCache());
   ASSERT_NO_FATAL_FAILURE(Start());
   ExpectMovedAtime("/a");
+}
+
+// With the disk full still, a start says so and mounts nothing.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FullCacheReadTest, AStartSaysThatTheDiskIsFull) {
+  ASSERT_NO_FATAL_FAILURE(FillCache());
+  ASSERT_THAT(mount_->Unmount(), IsOk());
+  mount_.reset();
+  EXPECT_THAT(StartDcfsMount({.source = source_,
+                              .mountpoint = mnt_,
+                              .cache_db = absl::StrCat(cache_, "/db")})
+                  .status(),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("database or disk is full")));
+}
+
+// fsck cannot look at a killed daemon's cache with the disk full, and says so:
+// the cache is no worse for it, and stays, also where fsck may delete.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FullCacheReadTest, FsckKeepsACacheThatItCannotCheck) {
+  ASSERT_NO_FATAL_FAILURE(FillCache());
+  ASSERT_THAT(mount_->Crash(), IsOk());
+  mount_.reset();
+  std::vector<std::string> argv = {"fsck.dcfs", "-y", "-o",
+                                   absl::StrCat("cache_db=", cache_, "/db"),
+                                   source_};
+  ASSERT_OK_AND_ASSIGN(ProgramRun fsck,
+                       RunProgram(kDcfsBinary, argv, Capture::kOutput));
+  EXPECT_EQ(fsck.wait_status, W_EXITCODE(8, 0)) << fsck.output;
+  EXPECT_THAT(fsck.output, HasSubstr("could not be checked"));
+  ASSERT_NO_FATAL_FAILURE(FreeCache());
+  ASSERT_NO_FATAL_FAILURE(Start());
+}
+
+// A little space at a time, and a change at each, with everything that dcfs
+// wrote on the disk before it: what it writes next may need a new block.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FullCacheReadTest, AChangeWithLittleSpaceIsRefusedOrMade) {
+  // chosen: two blocks a round, up to more than a change needs.
+  constexpr size_t kStep = 8192;
+  constexpr int kRounds = 40;
+  auto spare = [this](int round) {
+    return absl::StrCat(cache_, "/spare", round);
+  };
+  for (int round = 0; round < kRounds; ++round) {
+    ASSERT_THAT(WriteFile(spare(round), std::string(kStep, 's')), IsOk());
+  }
+  ASSERT_NO_FATAL_FAILURE(FillCache());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir,
+      BackingOpenat(DirFd::kCwd, cache_, O_RDONLY | O_DIRECTORY));
+  for (int round = 0; round < kRounds; ++round) {
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, spare(round), 0), IsOk());
+    ASSERT_THAT(BackingSyncfs(dir), IsOk());
+    std::string name = absl::StrCat("/new", round);
+    absl::Status made = Mkdir(absl::StrCat(mnt_, name));
+    ASSERT_THAT(mount_->Alive(), IsOk())
+        << "round " << round << ", mkdir: " << made;
+    // Refused or not, the source may have it (docs/limitations.md).
+    ASSERT_THAT(
+        OkIfErrno(BackingUnlinkat(DirFd::kCwd, absl::StrCat(source_, name),
+                                  AT_REMOVEDIR),
+                  ENOENT),
+        IsOk());
+  }
 }
 
 // The next open after there is space again records what could not be recorded:
@@ -298,9 +365,6 @@ std::string FsName(const ::testing::TestParamInfo<CacheDisk> &disk) {
 INSTANTIATE_TEST_SUITE_P(CacheOn, FullCacheReadTest,
                          ::testing::Values(kTmpfs, kExt4, kXfs, kBtrfs),
                          FsName);
-// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
-INSTANTIATE_TEST_SUITE_P(CacheOn, FullCacheUnmountTest,
-                         ::testing::Values(kTmpfs, kExt4, kXfs), FsName);
 
 }  // namespace
 }  // namespace dcfs

@@ -716,7 +716,9 @@ bool Connection::InTransaction() const {
 
 namespace {
 
-absl::Status ApplyOpenPragmas(Connection &conn) {
+absl::Status ApplyOpenPragmas(Connection &conn, bool only_user) {
+  // Before the database is first read, or SQLite has made the -shm file.
+  if (only_user) RETURN_IF_ERROR(conn.Exec("PRAGMA locking_mode=EXCLUSIVE"));
   // SQLite answers journal_mode=WAL with the journal mode it ended up in,
   // not an error, when it cannot switch: "memory" for an in-memory or
   // temporary database (fine: nothing about it needs to be durable), and
@@ -812,7 +814,7 @@ absl::StatusOr<Connection> ConnectionFactory::Open() const {
   Connection conn(*db);
   if (rc != SQLITE_OK) return conn.LastErrorStatus();
 
-  RETURN_IF_ERROR(ApplyOpenPragmas(conn));
+  RETURN_IF_ERROR(ApplyOpenPragmas(conn, only_user));
   ASSIGN_OR_RETURN(int frames, AutocheckpointFrames(conn));
   conn.wal_ =
       std::make_unique<WalState>(WalState{.autocheckpoint_frames = frames});

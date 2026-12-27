@@ -812,8 +812,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   std::unique_ptr<SqliteFilesAt> sqlite_files =
       std::move(prepared.sqlite_files);
 
-  ASSIGN_OR_RETURN(sqlite3::Connection db,
-                   sqlite3::ConnectionFactory{.path = cache_db}.Open());
+  sqlite3::ConnectionFactory database = {.path = cache_db, .only_user = true};
+  ASSIGN_OR_RETURN(sqlite3::Connection db, database.Open());
   // A start that is refused changes nothing of a crashed cache.
   RETURN_IF_ERROR(db.LeaveWalAsFound());
   // On every return from here on, a failed fsync of the WAL

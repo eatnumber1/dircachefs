@@ -557,6 +557,7 @@ qemu_cc_test(
       "@bedrock//bedrock:syscalls",
       "@bedrock//bedrock:backing_syscalls",
       "@bedrock//bedrock/testonly:assert_ok_and_assign",
+      "@bedrock//bedrock/testonly:files",
       "@absl//absl/cleanup",
       "@absl//absl/log",
       "@absl//absl/log:globals",
