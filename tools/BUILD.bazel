@@ -455,6 +455,7 @@ SHIPPED_BINARIES = [
     "//third_party/debian:debian_exec",
     "//third_party/debian:lock_debs",
     "//third_party/debian:tree_links",
+    "//third_party/linux:kernel_action",
     "//third_party/linux:need_fragment",
     "//tools:atime_results",
     "//tools:buildbuddy_log",
@@ -5675,6 +5676,7 @@ cc_library(
     visibility = [
         "//test/qemu:__pkg__",
         "//third_party/debian:__pkg__",
+        "//third_party/linux:__pkg__",
         "//tools/agents:__pkg__",
         "//tools/diff_coverage:__pkg__",
         "//tools/mutation:__pkg__",

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The rows of one kernel (analysis.h):
 //   fuse_extract --kernel=LABEL --root=SRC --excluded=FILE --compile-log=FILE
-//       --synchronous=FUNCTION
+//       --synchronous=FUNCTION --read=FILE --rules=FILE --stats=FILE
 // `--read` is user_memory_read.txt, `--rules` reply_rules_read.txt
 // (read_functions.h).
 // `--excluded` lists the fs/fuse sources the config does not build (inputs.h),
 // `--compile-log` is `make V=1`'s output for the rest, `--synchronous` the
 // funnel member that waits for the reply (analysis.h). Run in the kernel's
-// build directory. Rows to standard output, facts to standard error.
+// build directory. Rows to standard output, facts to `--stats`.
 #include <algorithm>
 #include <cstddef>
 #include <memory>
@@ -38,6 +38,7 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 #include "llvm/Support/Signals.h"
+#include "llvm/Support/raw_ostream.h"
 #include "tools/fuse_extract/analysis.h"
 #include "tools/fuse_extract/copies.h"
 #include "tools/fuse_extract/inputs.h"
@@ -51,7 +52,8 @@ namespace {
 
 constexpr char kUsage[] =
     "usage: fuse_extract --kernel=LABEL --root=DIR --excluded=FILE "
-    "--read=FILE --rules=FILE --compile-log=FILE --synchronous=FUNCTION\n";
+    "--read=FILE --rules=FILE --compile-log=FILE --synchronous=FUNCTION "
+    "--stats=FILE\n";
 
 // The post-funnel stage the call-site rows leave unapplied (the fact check:
 // dev.c's fuse_adjust_compat, called by the synchronous funnel only).
@@ -74,6 +76,7 @@ struct Flags {
   // The funnel member of this kernel that waits for the reply (analysis.h,
   // SliceOptions::synchronous): there is no default.
   std::string synchronous;
+  std::string stats;  // the file for the facts about the run
 };
 
 absl::StatusOr<Flags> ParseFlags(const std::vector<std::string> &arguments) {
@@ -91,13 +94,14 @@ absl::StatusOr<Flags> ParseFlags(const std::vector<std::string> &arguments) {
         !value("--excluded=", flags.excluded) &&
         !value("--read=", flags.read) && !value("--rules=", flags.rules) &&
         !value("--compile-log=", flags.compile_log) &&
-        !value("--synchronous=", flags.synchronous)) {
+        !value("--synchronous=", flags.synchronous) &&
+        !value("--stats=", flags.stats)) {
       return absl::InvalidArgumentError(absl::StrCat("unknown ", argument));
     }
   }
   if (flags.kernel.empty() || flags.root.empty() || flags.excluded.empty() ||
       flags.read.empty() || flags.rules.empty() || flags.compile_log.empty() ||
-      flags.synchronous.empty()) {
+      flags.synchronous.empty() || flags.stats.empty()) {
     return absl::InvalidArgumentError("every flag is required");
   }
   return flags;
@@ -113,6 +117,18 @@ absl::StatusOr<std::string> ReadFile(const std::string &path) {
     return dcfs::ErrnoToStatus(error.value(), path);
   }
   return (*buffer)->getBuffer().str();
+}
+
+absl::Status WriteFile(const std::string &path, std::string_view text) {
+  std::error_code error;
+  llvm::raw_fd_ostream file(path, error);
+  if (error) return dcfs::ErrnoToStatus(error.value(), path);
+  file << text;
+  file.close();
+  if (file.has_error()) {
+    return dcfs::ErrnoToStatus(file.error().value(), path);
+  }
+  return absl::OkStatus();
 }
 
 // The `.c` files directly in `directory`, as `prefix/NAME`, sorted.
@@ -180,10 +196,11 @@ absl::StatusOr<std::vector<std::string>> Run(const Flags &flags) {
       ListSources(absl::StrCat(flags.root, "/fs/fuse"), "fs/fuse"));
   ASSIGN_OR_RETURN(dcfs::UnitSplit split,
                    dcfs::SplitUnits(present, dcfs::ListLines(excluded), log));
-  absl::FPrintF(stderr, "assertions: %s\n",
-                LlvmAssertionsAreOn() ? "on" : "off");
-  absl::FPrintF(stderr, "units: %u analysed, %u excluded\n",
-                split.analysed.size(), split.excluded.size());
+  RETURN_IF_ERROR(WriteFile(
+      flags.stats,
+      absl::StrFormat("assertions: %s\nunits: %u analysed, %u excluded\n",
+                      LlvmAssertionsAreOn() ? "on" : "off",
+                      split.analysed.size(), split.excluded.size())));
   ASSIGN_OR_RETURN(std::string read_list, ReadFile(flags.read));
   ASSIGN_OR_RETURN(std::string rules_list, ReadFile(flags.rules));
   auto file = [&](const std::string &name) {
