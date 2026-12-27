@@ -3,12 +3,14 @@
 // code of them and of its ramfs (name_glue.c), for crux-llvm.
 //
 // Proved, for renameat2 and unlinkat with any flags, linkat with AT_EMPTY_PATH,
-// mknodat of a regular file and of a FIFO, mkdirat and symlinkat, whatever the
-// two names hold (Holds), and every way for the kernel's allocations to fail,
+// mknodat of a regular file and of a FIFO, mkdirat and symlinkat, and openat
+// with O_CREAT, any mode but S_ISGID and any flags but O_PATH, whatever the two
+// names hold (Holds), and every way for the kernel's allocations to fail,
 // in the layouts of their directories (Layout) that names.bzl has for the call:
 // - where none failed, the kernel answers just what the stand-in does without a
 //   refusal, and leaves the same: which object each name holds, and of each
-//   object its kind, its links and how many names it has in it;
+//   object its kind, its links and how many names it has in it; a descriptor
+//   that openat answers is open on the object that the name holds then;
 // - where one failed, that, or it answers ENOMEM or ENOSPC and all is as it
 // was.
 //
@@ -22,12 +24,15 @@
 // - what the stand-in does not show: times, owners and permissions, a symlink's
 //   target, the device of a node;
 // - a socket or device that mknodat makes, and the other flags of linkat;
+// - an openat that follows a symlink, or finds a FIFO, socket or device; what
+//   O_TRUNC does to the file; and with which rights and flags it is open;
 // - other threads, and that the kernel frees what it allocates.
 //
 // A run is of one CALL and one LAYOUT, and of one SOURCE_HOLDS if that is
 // defined (names.bzl): in one run crux would take an hour. NEVER_REFUSED is for
-// planted breaks alone, and TARGET_HOLDS for what is only to be reached
-// (VACUITY): one input shows it, so it need not be looked for among them all.
+// planted breaks alone, TARGET_HOLDS for what is only to be reached (VACUITY),
+// and FLAGS, those of an openat, for both: one input shows it, so it need not
+// be looked for among them all.
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -36,6 +41,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 #include "tools/kernel_proof/name_calls.h"
 #include "tools/kernel_proof/name_glue.h"
@@ -51,7 +57,7 @@ int32_t crucible_int32_t(const void *_Nonnull name);
 namespace dcfs {
 namespace {
 
-enum class Call : uint32_t { kRename, kLink, kMake, kUnlink };
+enum class Call : uint32_t { kRename, kLink, kMake, kCreate, kUnlink };
 
 enum class Layout : uint32_t {
   kOneDirectory,
@@ -351,6 +357,8 @@ struct Arguments {
   bool fifo;
   size_t to;
   int64_t file;
+  // Of a file that openat makes.
+  uint32_t mode;
 };
 
 Arguments AnyArguments(const World &world) {
@@ -359,13 +367,28 @@ Arguments AnyArguments(const World &world) {
                    .kind = NamedKind::kFile,
                    .fifo = false,
                    .to = kLayout == Layout::kOneName ? kFirst : kSecond,
-                   .file = 0};
+                   .file = 0,
+                   .mode = 0};
   if (kCall == Call::kRename || kCall == Call::kUnlink) {
     any.flags = Any32("flags");
   }
   if (kCall == Call::kMake) {
     any.kind = static_cast<NamedKind>(AnyBelow(kKindsThatAreMade, "kind"));
     any.fifo = any.kind == NamedKind::kFile && AnyBelow(2, "fifo") == 1;
+  }
+  if (kCall == Call::kCreate) {
+#ifdef FLAGS
+    any.flags = O_CREAT | FLAGS;
+#else
+    any.flags = O_CREAT | Any32("flags");
+#endif
+    any.mode = Any32("mode") & ~uint32_t{S_ISGID};
+    Assume((any.flags & O_PATH) == 0);
+    size_t held = world.tree.holds[any.to];
+    if (held != kNothing &&
+        world.tree.objects[held].kind == NamedKind::kSymlink) {
+      Assume((any.flags & (O_EXCL | O_NOFOLLOW)) != 0);
+    }
   }
   if (kLayout == Layout::kObjectRemoved) {
     any.file = world.removed;
@@ -388,6 +411,8 @@ int64_t OfTheKernel(const World &world, const Arguments &with) {
     case Call::kMake:
       return with.fifo ? kernel_proof_mknodat(to, name, S_IFIFO | kFileMode, 0)
                        : Make(to, name, with.kind);
+    case Call::kCreate:
+      return kernel_proof_openat(to, name, with.flags, with.mode);
     case Call::kUnlink:
       return kernel_proof_unlinkat(to, name, with.flags);
   }
@@ -402,10 +427,23 @@ int64_t OfTheStandIn(NameTree &tree, const Arguments &with, int64_t refusal) {
       return KernelLinkAt(tree, kFirstObject, with.to, refusal);
     case Call::kMake:
       return KernelMakeAt(tree, with.to, with.kind, refusal);
+    case Call::kCreate:
+      return KernelCreateAt(tree, with.to, with.flags, refusal);
     case Call::kUnlink:
       return KernelUnlinkAt(tree, with.to, with.flags, refusal);
   }
   __builtin_unreachable();
+}
+
+// Whether the kernel's answer is the stand-in's, `as`, which left `tree`. For a
+// descriptor that is: it is open on what the name holds now.
+bool SameAnswer(const World &world, const NameTree &tree, const Arguments &with,
+                int64_t answer, int64_t as) {
+  if (kCall != Call::kCreate || answer < 0 || as < 0) return answer == as;
+  uint64_t held = kernel_proof_object_in(world.objects[tree.directory[with.to]],
+                                         kNames[with.to]);
+  return std::cmp_equal(as, tree.holds[with.to]) &&
+         kernel_proof_opened(answer) == held;
 }
 
 // One call of the stand-in from the same start, compared with the kernel's.
@@ -413,7 +451,8 @@ bool StandInDoes(const World &world, const Arguments &with, int64_t refusal,
                  int64_t answer) {
   NameTree tree = world.tree;
   int64_t of_the_stand_in = OfTheStandIn(tree, with, refusal);
-  return answer == of_the_stand_in && KernelHas(world, tree);
+  return SameAnswer(world, tree, with, answer, of_the_stand_in) &&
+         KernelHas(world, tree);
 }
 
 void Prove() {
@@ -443,8 +482,8 @@ void Prove() {
 #ifdef VACUITY
   // A run that finds each of these reaches the end of a call that was done, or
   // refused for each reason.
-  if (answer == 0) Check(false, "vacuity-done");
-  if (refused && answer != 0) Check(false, "vacuity-refused");
+  if (answer >= 0) Check(false, "vacuity-done");
+  if (refused && answer < 0) Check(false, "vacuity-refused");
 #endif
 }
 

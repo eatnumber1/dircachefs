@@ -44,6 +44,8 @@ using ::absl_testing::IsOkAndHolds;
 
 constexpr mode_t kFileMode = 0644;
 constexpr mode_t kDirMode = 0755;
+// What O_TMPFILE has besides O_DIRECTORY.
+constexpr int kTmpfileBit = O_TMPFILE & ~O_DIRECTORY;
 
 // How the directories of the two names lie to each other.
 enum class Layout : uint8_t {
@@ -79,7 +81,7 @@ struct Start {
   Holds second;
 };
 
-enum class Call : uint8_t { kRename, kLink, kMake, kUnlink };
+enum class Call : uint8_t { kRename, kLink, kMake, kCreate, kUnlink };
 
 struct Arguments {
   Call call;
@@ -169,6 +171,7 @@ class World {
         directories_have_links_(directories_have_links) {
     tree_.makes_whiteouts = true;
     tree_.full_target_errno = full_target_errno;
+    tree_.opens_direct = true;
   }
 
   absl::Status Begin(const Start &start) {
@@ -209,7 +212,8 @@ class World {
     return Fill(kSecond, kSecondObject, start.second);
   }
 
-  int64_t OfTheKernel(const Arguments &with) const {
+  // In place of a descriptor, the place of the object that it is open on.
+  absl::StatusOr<int64_t> OfTheKernel(const Arguments &with) const {
     const FileDescriptor &to = DirectoryOf(with.to);
     std::string_view name = kNames[with.to];
     switch (with.call) {
@@ -221,6 +225,14 @@ class World {
             BackingLinkat(objects_[kFirstObject], "", to, name, AT_EMPTY_PATH));
       case Call::kMake:
         return Answer(Make(to, name, with.kind));
+      case Call::kCreate: {
+        absl::StatusOr<FileDescriptor> opened =
+            BackingOpenat(to, name, static_cast<int>(with.flags), kFileMode);
+        if (!opened.ok()) return Answer(opened.status());
+        ASSIGN_OR_RETURN(struct stat is, BackingFstat(*opened));
+        ASSIGN_OR_RETURN(size_t place, PlaceOf(is.st_ino));
+        return static_cast<int64_t>(place);
+      }
       case Call::kUnlink:
         return Answer(BackingUnlinkat(to, name, static_cast<int>(with.flags)));
     }
@@ -234,6 +246,8 @@ class World {
         return KernelLinkAt(tree_, kFirstObject, with.to, 0);
       case Call::kMake:
         return KernelMakeAt(tree_, with.to, with.kind, 0);
+      case Call::kCreate:
+        return KernelCreateAt(tree_, with.to, with.flags, 0);
       case Call::kUnlink:
         return KernelUnlinkAt(tree_, with.to, with.flags, 0);
     }
@@ -254,8 +268,14 @@ class World {
     return differs.empty() ? "same" : differs;
   }
 
-  // Whether there is an object for a link.
-  bool HasFirstObject() const { return objects_[kFirstObject].valid(); }
+  // Whether the stand-in is for the call: a link needs an object, and a symlink
+  // is not followed (KernelCreateAt).
+  bool IsFor(const Arguments &with) const {
+    if (with.call == Call::kLink) return objects_[kFirstObject].valid();
+    if (with.call != Call::kCreate) return true;
+    return tree_.objects[tree_.holds[with.to]].kind != NamedKind::kSymlink ||
+           (with.flags & (O_EXCL | O_NOFOLLOW)) != 0;
+  }
 
  private:
   static int64_t Answer(const absl::Status &status) {
@@ -408,6 +428,29 @@ std::vector<Start> EveryStart() {
   return starts;
 }
 
+// Each set of the flags that the kernel's code decides by, for a file that is
+// read and written, and each other access mode: 3 is one too, with neither.
+void AddCreates(std::vector<Arguments> &calls) {
+  constexpr std::array kDeciding = {O_EXCL,   O_NOFOLLOW,  O_TRUNC,
+                                    O_DIRECT, O_DIRECTORY, kTmpfileBit};
+  Arguments create = {.call = Call::kCreate,
+                      .to = kSecond,
+                      .flags = O_CREAT,
+                      .kind = NamedKind::kFile};
+  for (uint32_t set = 0; set < 1U << kDeciding.size(); ++set) {
+    create.flags = O_CREAT | O_RDWR;
+    for (size_t bit = 0; bit < kDeciding.size(); ++bit) {
+      if ((set >> bit & 1) == 0) continue;
+      create.flags |= static_cast<uint32_t>(kDeciding[bit]);
+    }
+    calls.push_back(create);
+  }
+  for (uint32_t access : {0U, uint32_t{O_WRONLY}, uint32_t{O_ACCMODE}}) {
+    create.flags = O_CREAT | access;
+    calls.push_back(create);
+  }
+}
+
 std::vector<Arguments> EveryCall() {
   // Each set of the three flags that renameat2 knows, and one that it does not.
   constexpr uint32_t kUnknownRenameFlag = RENAME_WHITEOUT << 1;
@@ -429,6 +472,7 @@ std::vector<Arguments> EveryCall() {
     calls.push_back(
         {.call = Call::kMake, .to = kSecond, .flags = 0, .kind = kind});
   }
+  AddCreates(calls);
   for (uint32_t flags : {0U, uint32_t{AT_REMOVEDIR}, uint32_t{AT_EMPTY_PATH}}) {
     calls.push_back({.call = Call::kUnlink,
                      .to = kSecond,
@@ -474,11 +518,11 @@ class NameCallsFactsTest : public testing::TestWithParam<Disk> {
                 GetParam().full_target_errno);
     ASSERT_THAT(world.Begin(start), IsOk());
     ASSERT_THAT(world.Compare(), IsOkAndHolds("same")) << "at the start";
-    if (with.call == Call::kLink && !world.HasFirstObject()) return;
-    int64_t answer = world.OfTheKernel(with);
-    EXPECT_EQ(answer, world.OfTheStandIn(with));
+    if (!world.IsFor(with)) return;
+    absl::StatusOr<int64_t> answer = world.OfTheKernel(with);
+    EXPECT_THAT(answer, IsOkAndHolds(world.OfTheStandIn(with)));
     EXPECT_THAT(world.Compare(), IsOkAndHolds("same"));
-    if (answer == 0) ++done_;
+    if (answer.ok() && *answer >= 0) ++done_;
   }
 
   // How many calls were done, and not refused.
@@ -511,7 +555,11 @@ INSTANTIATE_TEST_SUITE_P(EachFilesystem, NameCallsFactsTest,
 TEST_P(NameCallsFactsTest, EachCallDoesWhatItsStandInDoes) {
   int number = 0;
   for (const Start &start : EveryStart()) {
+    // A create has one name, so what the other holds is all the same to it.
+    bool creates =
+        start.first == Holds::kNothing || start.second == Holds::kTheOther;
     for (const Arguments &with : EveryCall()) {
+      if (with.call == Call::kCreate && !creates) continue;
       SCOPED_TRACE(absl::StrCat(
           "layout ", static_cast<int>(start.layout), ", first holds ",
           static_cast<int>(start.first), ", second holds ",
@@ -523,7 +571,7 @@ TEST_P(NameCallsFactsTest, EachCallDoesWhatItsStandInDoes) {
     }
   }
   // So many of them are done, on each file system, and the rest refused.
-  constexpr int kDone = 361;
+  constexpr int kDone = 473;
   EXPECT_EQ(done_, kDone);
 }
 

@@ -167,6 +167,30 @@ int64_t KernelMakeAt(NameTree &tree, size_t name, NamedKind kind,
   return 0;
 }
 
+// fs/open.c:build_open_flags, fs/namei.c:lookup_open and do_open, and
+// fs/open.c:do_dentry_open
+int64_t KernelCreateAt(NameTree &tree, size_t name, uint32_t flags,
+                       int64_t refusal) {
+  // O_TMPFILE is O_DIRECTORY and a bit that means nothing without it.
+  if ((flags & O_TMPFILE) != 0) return -EINVAL;
+  if (refusal != 0) return refusal;
+  if (DirectoryOf(tree, name).links == 0) return -ENOENT;
+  bool makes = tree.holds[name] == kNothing;
+  if (makes) {
+    tree.objects[kMadeObject] = {
+        .kind = NamedKind::kFile, .links = 1, .names = 0};
+    Enter(tree, name, kMadeObject);
+  } else {
+    const NamedObject &object = tree.objects[tree.holds[name]];
+    if ((flags & O_EXCL) != 0) return -EEXIST;
+    if (IsDirectory(object)) return -EISDIR;
+    if (object.kind == NamedKind::kSymlink) return -ELOOP;
+  }
+  // What was made stays, though the caller is told of an error.
+  if ((flags & O_DIRECT) != 0 && !tree.opens_direct) return -EINVAL;
+  return static_cast<int64_t>(tree.holds[name]);
+}
+
 // fs/namei.c:SYSCALL_DEFINE3(unlinkat), do_unlinkat and do_rmdir, and
 // fs/libfs.c:simple_unlink and simple_rmdir
 int64_t KernelUnlinkAt(NameTree &tree, size_t name, uint32_t flags,
