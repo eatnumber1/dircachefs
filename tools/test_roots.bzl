@@ -14,6 +14,7 @@ TEST_ROOT_PACKAGES = [
     "formal",
     "formal/spec_check",
     "fusewire",
+    "fusewire/testonly",
     "man",
     "test/qemu",
     "third_party/abseil_tips",

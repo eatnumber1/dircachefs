@@ -30,6 +30,7 @@ TREE_PACKAGES = [
     "docs/plan/followups",
     "examples/loopback",
     "fusewire",
+    "fusewire/testonly",
     "formal",
     "formal/spec_check",
     "man",

@@ -2,8 +2,8 @@
 // What the kernel keeps of a FUSE server's replies, what makes it drop it, and
 // which changes of a directory it sends while one of them is unanswered: what
 // dcfs's infinite timeouts and its handlers of name changes rest on. The server
-// is test/qemu/guest/raw_fuse.h, mounted with dcfs's timeouts; no dcfs. Read at
-// Linux v6.12, v6.18 and v7.3, and run on each.
+// is fusewire/testonly/raw_fuse.h, mounted with dcfs's timeouts; no dcfs. Read
+// at Linux v6.12, v6.18 and v7.3, and run on each.
 #include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/fs.h>
@@ -49,10 +49,10 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/syscalls_extra.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
-#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {

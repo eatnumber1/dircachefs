@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The requests the kernel sends over /dev/fuse, as bytes, decoded by
-// //fusewire:fuse_wire (the server is test/qemu/guest/raw_fuse.h). Each test
+// //fusewire:fuse_wire (the server is fusewire/testonly/raw_fuse.h). Each test
 // makes the syscalls that send some opcodes and checks that
 // DecodeDeviceMessage gives back the fields the syscalls named. Linux
 // v7.3-rc7, and v6.18 and v6.12 where a test says so.
@@ -52,10 +52,10 @@
 #include "bedrock/testonly/files.h"
 #include "dcfs/testonly/fuse_init_offers.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/observed.h"
+#include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/observed.h"
-#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {
@@ -1155,16 +1155,15 @@ TEST(KernelFactsFuseRequestsTest, ADirectoryOfTwoNamesMovesToTheLastOne) {
 // The shapes of every request of this binary, against the checked-in table
 // ---------------------------------------------------------------------------
 
-constexpr std::string_view kShapesTable =
-    "/test/data/guest/observed_shapes.txt";
+constexpr std::string_view kShapesTable = "/test/data/observed_shapes.txt";
 
 // At the end of the binary (the tests make requests of every opcode dcfs
-// serves, and the INTERRUPT test its own), the shapes (guest/observed.h) of
-// everything this kernel sent must be exactly the table's block for it. The
-// table is regenerated from the pinned kernels, never edited: a shape that is
-// new is a fact about a kernel, to be seen in the diff of the table. A
-// `--gtest_filter` that runs fewer tests sees fewer shapes and fails here,
-// and its block is marked `partial`.
+// serves, and the INTERRUPT test its own), the shapes
+// (fusewire/testonly/observed.h) of everything this kernel sent must be exactly
+// the table's block for it. The table is regenerated from the pinned kernels,
+// never edited: a shape that is new is a fact about a kernel, to be seen in the
+// diff of the table. A `--gtest_filter` that runs fewer tests sees fewer shapes
+// and fails here, and its block is marked `partial`.
 class ObservedShapesEnvironment : public ::testing::Environment {
  public:
   void TearDown() override {

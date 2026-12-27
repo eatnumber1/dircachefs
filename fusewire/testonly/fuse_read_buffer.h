@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The buffer that a FUSE server of a test's own reads /dev/fuse into.
-#ifndef TEST_QEMU_GUEST_FUSE_READ_BUFFER_H_
-#define TEST_QEMU_GUEST_FUSE_READ_BUFFER_H_
+#ifndef FUSEWIRE_TESTONLY_FUSE_READ_BUFFER_H_
+#define FUSEWIRE_TESTONLY_FUSE_READ_BUFFER_H_
 
 #include <cstddef>
 #include <span>
@@ -41,4 +41,4 @@ class FuseReadBuffer {
 
 }  // namespace dcfs
 
-#endif  // TEST_QEMU_GUEST_FUSE_READ_BUFFER_H_
+#endif  // FUSEWIRE_TESTONLY_FUSE_READ_BUFFER_H_

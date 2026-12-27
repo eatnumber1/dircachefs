@@ -47,10 +47,10 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/testonly/capabilities.h"
+#include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
-#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {

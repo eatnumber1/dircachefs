@@ -5,10 +5,10 @@
 // message's bytes, and of the kernel's behaviour, not of the test's data: the
 // opcode's name, then the structure its bytes show (grammar in ShapeKey's
 // comment). The guest test (guest/kernel_facts_fuse_requests_test.cc) keeps
-// the set of keys each kernel sent in guest/observed_shapes.txt, byte for
+// the set of keys each kernel sent in observed_shapes.txt, byte for
 // byte; this library is pure, so its tests run on the host.
-#ifndef TEST_QEMU_GUEST_OBSERVED_H_
-#define TEST_QEMU_GUEST_OBSERVED_H_
+#ifndef FUSEWIRE_TESTONLY_OBSERVED_H_
+#define FUSEWIRE_TESTONLY_OBSERVED_H_
 
 #include <array>
 #include <cstdint>
@@ -44,7 +44,7 @@ inline constexpr std::string_view kRegenerateCommand =
     "bazel run --config=remote //test/qemu:observed_shapes_regen";
 
 // The shape key of one message read from /dev/fuse (header and body); the
-// grammar is in the header of guest/observed_shapes.txt. What fits no
+// grammar is in the header of observed_shapes.txt. What fits no
 // structure is `unclassified`, never a guess.
 std::string ShapeKey(std::string_view message);
 
@@ -133,4 +133,4 @@ std::string KernelDifferences(const ShapeTable &table);
 
 }  // namespace dcfs
 
-#endif  // TEST_QEMU_GUEST_OBSERVED_H_
+#endif  // FUSEWIRE_TESTONLY_OBSERVED_H_

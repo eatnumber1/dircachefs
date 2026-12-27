@@ -1,5 +1,5 @@
 # The shapes of the requests the pinned kernels send over /dev/fuse, as the
-# scenario of kernel_facts_fuse_requests_test makes them (guest/observed.h):
+# scenario of kernel_facts_fuse_requests_test makes them (observed.h):
 # an INDEPENDENT audit of what the kernel carries in each request, to set
 # against any table derived from the kernel's source. One block per kernel
 # (the exact uname release), each the sorted set of distinct shape keys that
@@ -37,7 +37,7 @@
 # kernels, by this one command, and the test fails loudly when a kernel sends
 # something else:
 #   bazel test --config=remote --cache_test_results=no //test/qemu:kernel_facts_fuse_requests_test //test/qemu:kernel_facts_fuse_requests_test_6_12 //test/qemu:kernel_facts_fuse_requests_test_latest ; bazel run --config=remote //test/qemu:observed_shapes_regen
-# (test/qemu/guest/observed_test.cc checks this file's form and prints the keys
+# (observed_test.cc checks this file's form and prints the keys
 # that differ between kernels: a protocol change between versions.)
 kernel 6.12.122
 ACCESS len=8

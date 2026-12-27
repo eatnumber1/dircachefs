@@ -2,7 +2,7 @@
 //
 // What a derived row of the table says the kernel puts on /dev/fuse, in the
 // grammar of the keys the pinned kernels were observed to send
-// (test/qemu/guest/observed_shapes.txt), so that a test can set the one
+// (fusewire/testonly/observed_shapes.txt), so that a test can set the one
 // against the other. The mapping is "wire:dev": the bytes after the request
 // header are the request's in arguments, one after another (fuse_copy_args).
 #ifndef TOOLS_FUSE_EXTRACT_WIRE_KEY_H_

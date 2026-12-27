@@ -5,11 +5,16 @@
 // message it reads, which //fusewire:fuse_wire then decodes. The golden request
 // bytes of docs/plan/notes/own-fuse-protocol-2026-12-19.md, section 4, are
 // the kernel's own, never typed. Every wait is for an event, never a time.
-#ifndef TEST_QEMU_GUEST_RAW_FUSE_H_
-#define TEST_QEMU_GUEST_RAW_FUSE_H_
+#ifndef FUSEWIRE_TESTONLY_RAW_FUSE_H_
+#define FUSEWIRE_TESTONLY_RAW_FUSE_H_
 
 #include <fcntl.h>
+#include <linux/fs.h>  // IWYU pragma: keep
 #include <linux/fuse.h>
+// include-cleaner looks for RENAME_* in <linux/fs.h> or in <stdio.h>, by which
+// a file that includes this one has first; never in <cstdio>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <stdio.h>  // IWYU pragma: keep
 #include <sys/poll.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -19,7 +24,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <deque>
 #include <future>
 #include <memory>
@@ -40,8 +44,8 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
@@ -52,10 +56,10 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/fuse_read_buffer.h"
+#include "fusewire/testonly/observed.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/fuse_read_buffer.h"
-#include "test/qemu/guest/guest.h"
-#include "test/qemu/guest/observed.h"
 
 namespace dcfs {
 
@@ -110,7 +114,7 @@ struct Node {
   uint64_t generation = 1;
 };
 
-// The shape key (guest/observed.h) of every message that any RawFuse of this
+// The shape key (observed.h) of every message that any RawFuse of this
 // process read, so that a test binary can say at its end which shapes its
 // kernel sent (kernel_facts_fuse_requests_test).
 inline ShapeSet &ObservedShapes() {
@@ -178,9 +182,10 @@ class RawFuse {
 
   static absl::StatusOr<std::unique_ptr<RawFuse>> Mount(std::string_view name,
                                                         Options options) {
-    std::string mountpoint = absl::StrCat(TestTmp(), "/", name);
+    std::string mountpoint =
+        absl::StrCat(absl::StripSuffix(::testing::TempDir(), "/"), "/", name);
     std::string source(name);
-    RETURN_IF_ERROR(Mkdir(mountpoint));
+    RETURN_IF_ERROR(syscalls::mkdir(mountpoint, kDirMode));
     // Not blocking: a poll that saw the device readable does not promise a
     // message (a killed caller's request leaves it).
     ASSIGN_OR_RETURN(
@@ -998,11 +1003,11 @@ inline absl::Status Barrier(const RawFuse &fuse) {
 // Serve.
 inline absl::Status MountOverlayOn(RawFuse &fuse, const std::string &merged) {
   std::string lower = absl::StrCat(merged, "-lower");
-  RETURN_IF_ERROR(Mkdir(lower));
-  RETURN_IF_ERROR(Mkdir(merged));
+  RETURN_IF_ERROR(syscalls::mkdir(lower, kDirMode));
+  RETURN_IF_ERROR(syscalls::mkdir(merged, kDirMode));
   return fuse.Serve([&]() -> absl::Status {
-    RETURN_IF_ERROR(Mkdir(fuse.In("upper")));
-    RETURN_IF_ERROR(Mkdir(fuse.In("work")));
+    RETURN_IF_ERROR(syscalls::mkdir(fuse.In("upper"), kDirMode));
+    RETURN_IF_ERROR(syscalls::mkdir(fuse.In("work"), kDirMode));
     RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), fuse.In("f"), DirFd::Cwd(),
                                   fuse.In("upper/f"), 0));
     std::string options =
@@ -1033,4 +1038,4 @@ inline absl::StatusOr<std::unique_ptr<RawFuse>> MountMirror(
 
 }  // namespace dcfs
 
-#endif  // TEST_QEMU_GUEST_RAW_FUSE_H_
+#endif  // FUSEWIRE_TESTONLY_RAW_FUSE_H_

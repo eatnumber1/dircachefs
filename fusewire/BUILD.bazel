@@ -68,6 +68,7 @@ system_header(
         "//test/qemu:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//fusewire/testonly:__pkg__",
     ],
 )
 
@@ -82,6 +83,7 @@ cc_library(
         "//dcfs:__pkg__",
         "//dcfs/testonly:__pkg__",
         "//examples/loopback:__pkg__",
+        "//fusewire/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/fuse_extract:__pkg__",
         "//tools/parser_proof:__pkg__",

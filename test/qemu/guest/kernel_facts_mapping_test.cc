@@ -112,10 +112,10 @@
 #include "bedrock/testonly/syscalls_extra.h"
 #include "dcfs/testonly/capabilities.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
-#include "test/qemu/guest/raw_fuse.h"
 #include "test/qemu/guest/timestamps.h"
 
 namespace dcfs {

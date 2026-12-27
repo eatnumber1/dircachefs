@@ -1221,7 +1221,7 @@ What pins dcfs against the kernels afterwards:
    and merged (section 1.6); a disagreement fails the build.
 3. **The kernel-facts guest tests on each tested kernel.** READ:
    `test/qemu/guest/kernel_facts_fuse_requests_test.cc` drives scripted
-   syscalls against the raw server of `test/qemu/guest/raw_fuse.h`, whose
+   syscalls against the raw server of `fusewire/testonly/raw_fuse.h`, whose
    `Decoded` runs every message the kernel wrote through `DecodeDeviceMessage`
    and fails the test (`ADD_FAILURE`) on a refusal. It asserts 37 request
    **C++ types** (not opcodes: `RenameRequest` is one type for RENAME and
@@ -2833,7 +2833,7 @@ minors: one block for each kernel, the rows being sorted) and
 `refusals.txt` (every "not derived" row), both compared byte for byte by
 `table_check_test`; `bazel run //tools/fuse_extract:table_regen` rewrites
 them. `observed_check_test` sets each derived opcode's rows against
-`test/qemu/guest/observed_shapes.txt` (15 observed keys on each kernel at the
+`fusewire/testonly/observed_shapes.txt` (15 observed keys on each kernel at the
 first run; after the third reader's fixes 12 / 11 / 11 keys of 17 / 16 / 16
 opcodes, nothing skipped, all explained; with one derived row changed by
 hand it fails naming the key).

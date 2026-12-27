@@ -75,11 +75,11 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/syscalls_extra.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/guest.h"
-#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {

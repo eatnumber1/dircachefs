@@ -68,12 +68,12 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/deadlock.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/mem_sampler.h"
-#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "test/qemu/guest/fuse_read_buffer.h"
+#include "fusewire/testonly/fuse_read_buffer.h"
 
 #include <fcntl.h>
 #include <sys/mman.h>

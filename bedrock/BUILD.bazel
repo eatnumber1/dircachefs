@@ -60,6 +60,7 @@ cc_library(
         "//dcfs:__pkg__",
         "//dcfs/testonly:__pkg__",
         "//fusewire:__pkg__",
+        "//fusewire/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools:__pkg__",
         "//tools/base:__pkg__",

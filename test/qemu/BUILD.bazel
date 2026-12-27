@@ -684,11 +684,6 @@ exports_files(
     visibility = ["//visibility:public"],
 )
 
-exports_files(
-    ["guest/observed_shapes.txt"],
-    visibility = ["//tools/fuse_extract:__pkg__"],
-)
-
 qemu_cc_test(
     name = "cost_line_test",
     size = "small",
@@ -1339,79 +1334,16 @@ cc_test(
     ],
 )
 
-# The buffer a FUSE server of a test's own reads /dev/fuse into, which a fork in
-# another thread does not copy (guest/fuse_read_buffer.h).
-cc_library(
-    name = "fuse_read_buffer",
-    testonly = 1,
-    srcs = ["guest/fuse_read_buffer.cc"],
-    hdrs = ["guest/fuse_read_buffer.h"],
-    visibility = ["//visibility:private"],
-    deps = [
-        "//bedrock:backing_syscalls",
-        "//bedrock:span_of",
-        "//bedrock:syscalls",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@googletest//:gtest",
-    ],
-)
-
-# The shapes of the requests the kernel sends over /dev/fuse (guest/observed.h):
-# a key for each raw message that holds the kernel's behaviour and none of the
-# test's data. Pure, so its tests, and the check of the form of
-# guest/observed_shapes.txt, run on the host in every build.
-cc_library(
-    name = "observed",
-    testonly = 1,
-    srcs = ["guest/observed.cc"],
-    hdrs = ["guest/observed.h"],
-    visibility = ["//tools/fuse_extract:__pkg__"],
-    deps = [
-        "//fusewire:linux_uapi_fuse",
-        "//bedrock:span_of",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-cc_test(
-    name = "observed_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["guest/observed_test.cc"],
-    data = ["guest/observed_shapes.txt"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":observed",
-        ":test_environment_value",
-        "//fusewire:linux_uapi_fuse",
-        "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
-        "//bedrock:span_of",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Regenerates guest/observed_shapes.txt from the logs of the three kernels'
-# runs of kernel_facts_fuse_requests_test (`bazel run`; kRegenerateCommand in
-# guest/observed.h says the whole command).
+# Regenerates fusewire/testonly/observed_shapes.txt from the logs of the three
+# kernels' runs of kernel_facts_fuse_requests_test (`bazel run`;
+# kRegenerateCommand in fusewire/testonly/observed.h says the whole command).
 cc_binary(
     name = "observed_shapes_regen",
     testonly = 1,
     srcs = ["guest/observed_shapes_regen.cc"],
     deps = [
+        "//fusewire/testonly:observed",
         ":environment_of_this_process",
-        ":observed",
         "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -3639,8 +3571,8 @@ cc_library(
     srcs = ["guest/kernel_facts_test.cc"],
     alwayslink = True,
     deps = [
+        "//fusewire/testonly:fuse_read_buffer",
         ":backing_probes",
-        ":fuse_read_buffer",
         ":guest",
         ":kernel_facts_files",
         ":user_namespace",
@@ -5278,7 +5210,7 @@ kernel_facts_test(
     size = "small",
     srcs = ["guest/kernel_facts_fuse_checks_test.cc"],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:fuse_read_buffer",
         ":guest",
         "//bedrock:backing_syscalls",
         "//fusewire:linux_uapi_fuse",
@@ -5305,25 +5237,24 @@ kernel_facts_test(
 # //fusewire:fuse_wire, and its rules for FUSE_INTERRUPT
 # (guest/kernel_facts_fuse_requests_test.cc and
 # guest/kernel_facts_fuse_interrupt_test.cc, with the server of
-# guest/raw_fuse.h): the golden request bytes of the own-FUSE-protocol note
-# (section 4) are the kernel's own. It runs the kernel's requests through
-# //fusewire:fuse_wire, so it reruns when the decoder changes (a cached pass
-# otherwise).
+# fusewire/testonly/raw_fuse.h): the golden request bytes of the
+# own-FUSE-protocol note (section 4) are the kernel's own. It runs the kernel's
+# requests through //fusewire:fuse_wire, so it reruns when the decoder changes
+# (a cached pass otherwise).
 kernel_facts_test(
     name = "kernel_facts_fuse_requests_test",
     size = "small",
     srcs = [
         "guest/kernel_facts_fuse_interrupt_test.cc",
         "guest/kernel_facts_fuse_requests_test.cc",
-        "guest/raw_fuse.h",
     ],
     # The table the shapes the kernel sent are compared with, which is
-    # regenerated, never edited (guest/observed_shapes.txt).
-    data = ["guest/observed_shapes.txt"],
+    # regenerated, never edited (fusewire/testonly/observed_shapes.txt).
+    data = ["//fusewire/testonly:observed_shapes.txt"],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:observed",
+        "//fusewire/testonly:raw_fuse",
         ":guest",
-        ":observed",
         "//bedrock:backing_syscalls",
         "//bedrock:dirents",
         "//fusewire:fuse_wire",
@@ -5336,47 +5267,41 @@ kernel_facts_test(
         "//bedrock/testonly:files",
         "//dcfs/testonly:fuse_init_offers",
         "//bedrock/testonly:process",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )
 
 # What the kernel keeps of a FUSE server's replies and what makes it drop it,
 # and the directory's lock while a change of its names is unanswered (F3106,
-# guest/kernel_facts_fuse_cache_test.cc, with the server of guest/raw_fuse.h):
-# on 6.12, 6.18 and the latest kernel, without dcfs.
+# guest/kernel_facts_fuse_cache_test.cc, with the server of
+# fusewire/testonly/raw_fuse.h): on 6.12, 6.18 and the latest kernel, without
+# dcfs.
 kernel_facts_test(
     name = "kernel_facts_fuse_cache_test",
     size = "small",
     srcs = [
         "guest/kernel_facts_fuse_cache_test.cc",
-        "guest/raw_fuse.h",
     ],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:raw_fuse",
         ":guest",
-        ":observed",
         "//bedrock:backing_syscalls",
         "//fusewire:fuse_wire",
         "//fusewire:linux_uapi_fuse",
-        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:syscalls_extra",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
         "@absl//absl/container:btree",
@@ -5395,41 +5320,34 @@ kernel_facts_test(
 # What the FUSE device takes as a reply and as a read's buffer, an ioctl's
 # result, and a read-only remount of a FUSE mount (F3106,
 # guest/kernel_facts_fuse_replies_test.cc, with the server of
-# guest/raw_fuse.h): on each kernel, without dcfs.
+# fusewire/testonly/raw_fuse.h): on each kernel, without dcfs.
 kernel_facts_test(
     name = "kernel_facts_fuse_replies_test",
     size = "small",
     srcs = [
         "guest/kernel_facts_fuse_replies_test.cc",
-        "guest/raw_fuse.h",
     ],
     modules = ["overlay"],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:raw_fuse",
         ":guest",
-        ":observed",
         "//bedrock:backing_syscalls",
         "//fusewire:fuse_wire",
         "//fusewire:linux_uapi_fuse",
-        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:syscalls_extra",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )
@@ -5630,7 +5548,7 @@ kernel_facts_test(
         ("sdb", "ext4", "16M", "-O quota -E quotatype=usrquota"),
     ],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:fuse_read_buffer",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:capability_set",
@@ -5703,15 +5621,12 @@ kernel_facts_test(
     size = "small",
     srcs = [
         "guest/kernel_facts_caller_syscall_test.cc",
-        "guest/raw_fuse.h",
     ],
     modules = ["overlay"],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:raw_fuse",
         ":guest",
-        ":observed",
         "//bedrock:backing_syscalls",
-        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
@@ -5720,17 +5635,13 @@ kernel_facts_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:syscalls_extra",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )
@@ -5744,13 +5655,11 @@ kernel_facts_test(
     size = "small",
     srcs = [
         "guest/kernel_facts_capability_removal_test.cc",
-        "guest/raw_fuse.h",
     ],
     modules = ["overlay"],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:raw_fuse",
         ":guest",
-        ":observed",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:status",
@@ -5758,18 +5667,13 @@ kernel_facts_test(
         "//fusewire:fuse_wire",
         "//fusewire:linux_uapi_fuse",
         "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
         "//bedrock/testonly:process",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )
@@ -5785,31 +5689,23 @@ kernel_facts_test(
     size = "small",
     srcs = [
         "guest/kernel_facts_dead_mount_test.cc",
-        "guest/raw_fuse.h",
     ],
     disks = [("vdb", "ext4", "64M")],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:raw_fuse",
         ":guest",
-        ":observed",
         "//bedrock:backing_syscalls",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//dcfs/testonly:capabilities",
         "//bedrock/testonly:files",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )
@@ -5829,14 +5725,12 @@ kernel_facts_test(
     size = "small",
     srcs = [
         "guest/kernel_facts_fusectl_test.cc",
-        "guest/raw_fuse.h",
     ],
     no_sampler_fusectl = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:raw_fuse",
         ":guest",
-        ":observed",
         ":mem_sampler_lib",
         "//bedrock:backing_syscalls",
         "//bedrock:dirents",
@@ -5850,10 +5744,7 @@ kernel_facts_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
         "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -5861,7 +5752,6 @@ kernel_facts_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/synchronization",
-        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )
@@ -5878,14 +5768,12 @@ cc_library(
     testonly = 1,
     srcs = [
         "guest/kernel_facts_mapping_test.cc",
-        "guest/raw_fuse.h",
     ],
     alwayslink = True,
     deps = [
+        "//fusewire/testonly:raw_fuse",
         ":timestamps",
-        ":fuse_read_buffer",
         ":guest",
-        ":observed",
         "//bedrock:backing_syscalls",
         "//fusewire:fuse_wire",
         "//fusewire:linux_uapi_fuse",
@@ -5896,9 +5784,7 @@ cc_library(
         "//dcfs/testonly:capabilities",
         "//bedrock/testonly:files",
         "//bedrock/testonly:syscalls_extra",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -5906,7 +5792,6 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
-        "@absl//absl/time",
         "@googletest//:gtest",
     ],
 )
@@ -5920,35 +5805,27 @@ cc_library(
     testonly = 1,
     srcs = [
         "guest/kernel_facts_lease_test.cc",
-        "guest/raw_fuse.h",
     ],
     alwayslink = True,
     deps = [
+        "//fusewire/testonly:raw_fuse",
         ":backing_probes",
-        ":fuse_read_buffer",
         ":guest",
-        ":observed",
         "//bedrock:backing_syscalls",
         "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
-        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:termination_signals",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:syscalls_extra",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
         "@googletest//:gtest",
     ],
 )
@@ -7054,10 +6931,10 @@ cc_library(
     srcs = ["guest/kernel_facts_nfs_test.cc"],
     alwayslink = True,
     deps = CTHON04_TEST_DEPS + [
+        "//fusewire/testonly:fuse_read_buffer",
         ":coarse_clock",
         ":cthon04_fixture",
         ":failing_commit",
-        ":fuse_read_buffer",
         ":posix_acl",
         ":source_clone",
         ":timestamps",
@@ -7127,26 +7004,18 @@ kernel_facts_test(
 kernel_facts_test(
     name = "kernel_facts_fuse_stacked_test",
     size = "small",
-    srcs = [
-        "guest/kernel_facts_fuse_stacked_test.cc",
-        "guest/raw_fuse.h",
-    ],
+    srcs = ["guest/kernel_facts_fuse_stacked_test.cc"],
     disks = [("sda", "ext4", "16M")],
     mem = 320,
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:] + ["overlay"],
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
+        "//fusewire/testonly:raw_fuse",
         ":cthon04_fixture",
-        ":fuse_read_buffer",
         ":kernel_facts_nfs_stack",
         ":kernel_release",
-        ":observed",
         "//fusewire:fuse_wire",
         "//bedrock:proc_status",
-        "//bedrock:span_of",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
     ],
 )
 
@@ -11562,7 +11431,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
-        ":fuse_read_buffer",
+        "//fusewire/testonly:fuse_read_buffer",
         ":guest",
         "//bedrock:ret_check",
         "//bedrock:span_of",
@@ -12272,18 +12141,15 @@ kernel_facts_test(
     },
     srcs = [
         "guest/kernel_facts_fuse_handles_test.cc",
-        "guest/raw_fuse.h",
     ],
     deps = [
+        "//fusewire/testonly:raw_fuse",
         ":exported_handle",
-        ":fuse_read_buffer",
         ":guest",
-        ":observed",
         ":posix_acl",
         "//bedrock:backing_syscalls",
         "//fusewire:fuse_wire",
         "//fusewire:linux_uapi_fuse",
-        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
@@ -12292,16 +12158,12 @@ kernel_facts_test(
         "//dcfs/testonly:fuse_init_offers",
         "//bedrock/testonly:process",
         "@absl//absl/algorithm:container",
-        "@absl//absl/base:no_destructor",
         "@absl//absl/cleanup",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )
@@ -13405,6 +13267,7 @@ cc_library(
     name = "test_environment_value",
     testonly = 1,
     hdrs = ["test_environment_value.h"],
+    visibility = ["//fusewire/testonly:__pkg__"],
     deps = [
         ":environment_of_this_process",
         "@absl//absl/status:statusor",

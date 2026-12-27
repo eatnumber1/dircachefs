@@ -54,9 +54,9 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/syscalls_extra.h"
+#include "fusewire/testonly/fuse_read_buffer.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/fuse_read_buffer.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {

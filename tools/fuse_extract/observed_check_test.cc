@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // The table set against what the pinned kernels were seen to send
-// (test/qemu/guest/observed_shapes.txt). For every opcode with a fully
+// (fusewire/testonly/observed_shapes.txt). For every opcode with a fully
 // derived row on a kernel, each key observed for it must be explained by one
 // of its rows under "wire:dev" (wire_key.h); one that is not is a shape the
 // extractor missed. A `compat=adjusted` row is compared only when dcfs's
@@ -31,9 +31,9 @@
 #include "absl/strings/strip.h"
 #include "bedrock/testonly/files.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/observed.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/observed.h"
 #include "tools/fuse_extract/table.h"
 #include "tools/fuse_extract/wire_key.h"
 #include "tools/test_environment.h"

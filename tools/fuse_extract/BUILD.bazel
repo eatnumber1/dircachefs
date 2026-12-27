@@ -842,10 +842,10 @@ cc_test(
     data = [
         "refusals.txt",
         "table.txt",
-        "//test/qemu:guest/observed_shapes.txt",
+        "//fusewire/testonly:observed_shapes.txt",
     ],
     env = {
-        "OBSERVED": "$(rootpath //test/qemu:guest/observed_shapes.txt)",
+        "OBSERVED": "$(rootpath //fusewire/testonly:observed_shapes.txt)",
         "REFUSALS": "$(rootpath refusals.txt)",
         "TABLE": "$(rootpath table.txt)",
     },
@@ -854,7 +854,7 @@ cc_test(
         ":wire_key_lib",
         "//fusewire:fuse_wire",
         "//bedrock/testonly:files",
-        "//test/qemu:observed",
+        "//fusewire/testonly:observed",
         "//tools:test_environment",
         "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",

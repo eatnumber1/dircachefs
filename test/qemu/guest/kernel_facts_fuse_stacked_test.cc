@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Kernel facts: what a make of a name that fails looks like through nfsd and
 // through overlayfs, which make it inside the kernel on a FUSE file system of
-// dcfs's timeouts (test/qemu/guest/raw_fuse.h; no dcfs). Neither asks for the
+// dcfs's timeouts (fusewire/testonly/raw_fuse.h; no dcfs). Neither asks for the
 // name again as open(2), mknod(2) and symlink(2) do after an ESTALE
 // (kernel_facts_fuse_cache_test).
 #include <asm-generic/errno.h>
@@ -33,6 +33,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
@@ -40,7 +41,6 @@
 #include "test/qemu/guest/kernel_facts_nfs.h"
 #include "test/qemu/guest/kernel_release.h"
 #include "test/qemu/guest/nfs_server.h"
-#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {

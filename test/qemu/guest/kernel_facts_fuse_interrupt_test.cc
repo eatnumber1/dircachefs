@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the kernel does with FUSE_INTERRUPT, seen by a server of the test's
-// own (test/qemu/guest/raw_fuse.h): a caller (a child of the test) blocks in
+// own (fusewire/testonly/raw_fuse.h): a caller (a child of the test) blocks in
 // a STATFS of the mount, a signal ends its wait, and the server reads and
 // answers by hand. The signal is SIGSTOP: not fatal, so the caller's wait for
 // the reply goes on after the interrupt is queued (fs/fuse/dev.c:
@@ -54,10 +54,10 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
-#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {

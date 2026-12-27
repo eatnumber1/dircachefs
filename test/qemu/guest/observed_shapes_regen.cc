@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Regenerates guest/observed_shapes.txt from the logs of the three guest
-// targets (guest/observed.h: kRegenerateCommand); the table's header is kept.
-// What guards the table is not this tool but the guest check, which compares
-// each kernel's live requests with its block exactly in every gate run: a
-// table made from a stale, filtered or failed log fails the gate. The tool's
-// refusals (RegeneratedTable) are a convenience; it does not look at a log's
-// age.
+// Regenerates fusewire/testonly/observed_shapes.txt from the logs of the three
+// guest targets (fusewire/testonly/observed.h: kRegenerateCommand); the table's
+// header is kept. What guards the table is not this tool but the guest check,
+// which compares each kernel's live requests with its block exactly in every
+// gate run: a table made from a stale, filtered or failed log fails the gate.
+// The tool's refusals (RegeneratedTable) are a convenience; it does not look at
+// a log's age.
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,8 +16,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/testonly/files.h"
+#include "fusewire/testonly/observed.h"
 #include "test/qemu/environment_of_this_process.h"
-#include "test/qemu/guest/observed.h"
 
 namespace dcfs {
 namespace {
@@ -25,7 +25,7 @@ namespace {
 constexpr std::string_view kTargets[] = {
     "kernel_facts_fuse_requests_test", "kernel_facts_fuse_requests_test_6_12",
     "kernel_facts_fuse_requests_test_latest"};
-constexpr std::string_view kTable = "test/qemu/guest/observed_shapes.txt";
+constexpr std::string_view kTable = "fusewire/testonly/observed_shapes.txt";
 
 absl::Status Regenerate() {
   ASSIGN_OR_RETURN(std::string workspace,

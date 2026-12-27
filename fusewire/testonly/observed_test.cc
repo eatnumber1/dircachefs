@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The shape keys of observed.h on hand-built messages, and the form of the
-// checked-in table (guest/observed_shapes.txt). The kernels' own requests are
+// checked-in table (observed_shapes.txt). The kernels' own requests are
 // checked in guest/kernel_facts_fuse_requests_test.cc.
-#include "test/qemu/guest/observed.h"
+#include "fusewire/testonly/observed.h"
 
 #include <linux/fuse.h>
 
@@ -455,7 +455,7 @@ TEST(ObservedShapesFileTest, HasTheThreePinnedKernelsInSortedForm) {
   ASSERT_OK_AND_ASSIGN(std::string text,
                        ReadFileToString(absl::StrCat(
                            TestEnvironmentValue("TEST_SRCDIR"),
-                           "/_main/test/qemu/guest/", "observed_shapes.txt")));
+                           "/_main/fusewire/testonly/observed_shapes.txt")));
   ASSERT_OK_AND_ASSIGN(ShapeTable table, ParseShapeTable(text));
   EXPECT_THAT(MissingReleases(table), IsEmpty());
   EXPECT_THAT(UnpinnedReleases(table), IsEmpty());

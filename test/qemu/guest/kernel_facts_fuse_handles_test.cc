@@ -3,8 +3,8 @@
 // server when a handle's inode is no longer in its cache
 // (docs/plan/handles-design.md, facts 5 to 8; Linux v6.12, v6.18 and
 // v7.3-rc7: fs/fuse/inode.c:fuse_encode_fh, fuse_get_dentry, fuse_get_parent,
-// fuse_iget, fs/fuse/dir.c:fuse_lookup_name). The server is guest/raw_fuse.h
-// with FUSE_EXPORT_SUPPORT.
+// fuse_iget, fs/fuse/dir.c:fuse_lookup_name). The server is
+// fusewire/testonly/raw_fuse.h with FUSE_EXPORT_SUPPORT.
 //
 // Design step 3 derives a node id and a generation from the backing's inode
 // number and generation; step 4 rebuilds the row of a node id the kernel asks
@@ -64,12 +64,12 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "fusewire/fuse_wire.h"
+#include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/exported_handle.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/posix_acl.h"
-#include "test/qemu/guest/raw_fuse.h"
 
 namespace dcfs {
 namespace {
