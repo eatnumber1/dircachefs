@@ -10,9 +10,9 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/proof/proved_test.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/parser_proof/proved_test.h"
 
 namespace dcfs {
 namespace {
