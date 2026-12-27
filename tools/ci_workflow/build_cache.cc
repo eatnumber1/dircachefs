@@ -88,12 +88,23 @@ Problems SharedCacheProblems(std::string_view bazelrc) {
       {.line = "common --remote_default_exec_properties=container-image=docker:"
                "//gcr.io/flame-public/rbe-ubuntu24-04:latest",
        .loss = "the same action has another key here than on BuildBuddy"},
-      {.line = "common:remote_cache --remote_download_outputs=all",
-       .loss = "a result comes without its files"},
-      {.line = "common:remote_cache --noexperimental_inmemory_dotd_files",
-       .loss = "a compile's result comes without its .d file"},
   });
   return MissingLines(bazelrc, kNeeded);
+}
+
+Problems DownloadProblems(std::string_view bazelrc) {
+  // remote_cache has `minimal` from remote.
+  static const absl::NoDestructor<RE2> kDownloads(
+      R"((?m)^[a-z]+:remote_cache .*--(remote_download_outputs=)"
+      R"(|noexperimental_inmemory_dotd_files))");
+  static constexpr auto kNeeded = std::to_array<Needed>({
+      {.line = "common:remote --remote_download_outputs=minimal",
+       .loss = "a job downloads what nothing in it uses"},
+  });
+  Problems problems = MissingLines(bazelrc, kNeeded);
+  Require(!Matches(bazelrc, *kDownloads),
+          "remote_cache downloads what nothing in the job uses", problems);
+  return problems;
 }
 
 Problems OutageProblems(std::string_view bazelrc) {

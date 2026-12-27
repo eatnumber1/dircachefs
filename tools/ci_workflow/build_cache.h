@@ -19,9 +19,13 @@ std::vector<std::string> JobsThatTakeBuilds(const Workflow &workflow);
 // does not answer, must build everything itself, and a `cold` run must.
 Problems TakeBuildsProblems(const Workflow &workflow);
 
-// What is wrong with .bazelrc: a disk cache that a job filled from BuildBuddy
-// must serve the jobs that take nothing from it.
+// What is wrong with .bazelrc: an action must have one key here and on
+// BuildBuddy, in a disk cache too.
 Problems SharedCacheProblems(std::string_view bazelrc);
+
+// What is wrong with .bazelrc: a job must download only what runs in it. Every
+// file between a source and a test filled the runner's disk (run 52121254806).
+Problems DownloadProblems(std::string_view bazelrc);
 
 // What is wrong with .bazelrc: without BuildBuddy a job must build everything
 // itself. An outage would fail every job that takes builds.
