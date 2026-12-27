@@ -119,6 +119,28 @@ void AppendUnreproduced(std::string_view file, std::string_view config,
   }
 }
 
+// The lines of another command than build that give msan or tsan a flag which
+// the transition of `file` takes away.
+void AppendOtherCommands(std::string_view file, std::string_view bazelrc,
+                         std::vector<std::string> &problems) {
+  // The transition takes away the lists of build:msan and build:tsan alone,
+  // and the same flags of another command reach the helper as well.
+  static const absl::NoDestructor<RE2> kOtherCommand(
+      R"(\s*(\w+):(msan|tsan)\s+--(?:copt|linkopt|custom_malloc)\b.*)");
+  for (std::string_view line : absl::StrSplit(bazelrc, '\n')) {
+    std::string command;
+    std::string config;
+    if (RE2::FullMatch(line, *kOtherCommand, &command, &config) &&
+        command != "build") {
+      problems.push_back(absl::StrCat(
+          config, ": only build:", config,
+          " may set copts, linkopts or custom_malloc (", file,
+          " strips those lists); fix: move this line to build:", config,
+          " and the transition: ", line));
+    }
+  }
+}
+
 }  // namespace
 
 std::vector<std::string> StyleFlagProblems(std::string_view style_checks_bzl,
@@ -130,7 +152,7 @@ std::vector<std::string> StyleFlagProblems(std::string_view style_checks_bzl,
     return {Undefined(kFile, kName)};
   }
   std::vector<std::string> problems;
-  for (std::string_view config : {"asan", "ubsan", "msan"}) {
+  for (std::string_view config : {"asan", "ubsan", "msan", "tsan"}) {
     CompareFlags(kFile, absl::StrCat(kName, "[", config, "]"),
                  EntryOf(*table, config), OptionValues(bazelrc, config, "copt"),
                  config, "copt", problems);
@@ -175,51 +197,44 @@ std::vector<std::string> SanitizedTransitionProblems(
 std::vector<std::string> UnsanitizedTransitionProblems(
     std::string_view unsanitized_bzl, std::string_view bazelrc) {
   constexpr std::string_view kFile = "test/qemu/unsanitized.bzl";
-  struct List {
+  constexpr std::string_view kConfigs[] = {"msan", "tsan"};
+  struct Table {
     std::string_view name;
     std::string_view option;
   };
-  constexpr List kLists[] = {
-      {.name = "_MSAN_COPTS", .option = "copt"},
-      {.name = "_MSAN_LINKOPTS", .option = "linkopt"},
+  constexpr Table kTables[] = {
+      {.name = "_COPTS", .option = "copt"},
+      {.name = "_LINKOPTS", .option = "linkopt"},
   };
-  // The transition takes away build:msan's lists alone, and the same flags of
-  // another command reach the helper as well.
-  static const absl::NoDestructor<RE2> kOtherCommand(
-      R"(\s*(\w+):msan\s+--(?:copt|linkopt|custom_malloc)\b.*)");
   static const absl::NoDestructor<RE2> kReproduced(
-      R"(--(?:copt |linkopt |custom_malloc=).*|--strip=never|)"
-      R"(--//tools/build_settings:sanitizer=msan)");
+      R"(--(?:copt |linkopt |custom_malloc=).*|--strip=never)");
   std::vector<std::string> problems;
-  for (std::string_view line : absl::StrSplit(bazelrc, '\n')) {
-    std::string command;
-    if (RE2::FullMatch(line, *kOtherCommand, &command) && command != "build") {
-      problems.push_back(absl::StrCat(
-          "msan: only build:msan may set copts, linkopts or custom_malloc (",
-          kFile,
-          " strips those lists); fix: move this line to build:msan and the "
-          "transition: ",
-          line));
+  AppendOtherCommands(kFile, bazelrc, problems);
+  for (std::string_view config : kConfigs) {
+    std::string sanitizer =
+        absl::StrCat("--//tools/build_settings:sanitizer=", config);
+    for (std::string_view flag : BuildFlags(bazelrc, config)) {
+      if (flag != sanitizer && !RE2::FullMatch(flag, *kReproduced)) {
+        problems.push_back(absl::StrCat(
+            config, ": ", kFile,
+            " does not reproduce this line (add it to the transition and to "
+            "tools/style/sanitizer_flags.cc): build:",
+            config, " ", flag));
+      }
     }
   }
-  for (std::string_view flag : BuildFlags(bazelrc, "msan")) {
-    if (!RE2::FullMatch(flag, *kReproduced)) {
-      problems.push_back(absl::StrCat(
-          "msan: ", kFile,
-          " does not reproduce this line (add it to the transition and to "
-          "tools/style/sanitizer_flags.cc): build:msan ",
-          flag));
-    }
-  }
-  for (const List &list : kLists) {
-    std::optional<std::string> body = Definition(unsanitized_bzl, list.name);
+  for (const Table &table : kTables) {
+    std::optional<std::string> body = Definition(unsanitized_bzl, table.name);
     if (!body.has_value()) {
-      problems.push_back(Undefined(kFile, list.name));
+      problems.push_back(Undefined(kFile, table.name));
       continue;
     }
-    CompareFlags(kFile, list.name, ListOf(*body),
-                 OptionValues(bazelrc, "msan", list.option), "msan",
-                 list.option, problems);
+    for (std::string_view config : kConfigs) {
+      CompareFlags(kFile, absl::StrCat(table.name, "[", config, "]"),
+                   EntryOf(*body, config),
+                   OptionValues(bazelrc, config, table.option), config,
+                   table.option, problems);
+    }
   }
   return problems;
 }

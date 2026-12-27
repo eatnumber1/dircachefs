@@ -328,7 +328,7 @@ def test_limit_refusal(argv):
 # at 14:20 on 2026-12-24, 23 servers held 42 GB of the machine's 62, and its
 # load was 200.
 APART_IDLE_SECS = {"coverage": 5400, "sanitizer": 900}
-SANITIZERS = ("asan", "ubsan", "msan")
+SANITIZERS = ("asan", "ubsan", "msan", "tsan")
 
 
 def names_a_sanitizer(args):

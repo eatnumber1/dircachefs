@@ -153,6 +153,7 @@ TEST_F(BazelScriptTest, CoverageHasAnOutputBaseOfItsOwn) {
 TEST_F(BazelScriptTest, ASanitizerHasAnOutputBaseOfItsOwn) {
   for (const Words &args : {Words{"test", "--config=asan", "//a"},
                             Words{"build", "//a", "--config=ubsan"},
+                            Words{"test", "//a", "--config=tsan"},
                             Words{"test", "--config", "msan", "//a"}}) {
     Words words = Started(args);
     EXPECT_THAT(words, Contains("--max_idle_secs=900"));
