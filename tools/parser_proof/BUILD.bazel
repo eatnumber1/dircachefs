@@ -3953,6 +3953,498 @@ cc_library(
     deps = ["@absl//absl/base:nullability"],
 )
 
+cc_library(
+    name = "written_text",
+    hdrs = ["written_text.h"],
+    deps = [
+        ":text_harness",
+        "//bedrock/proof:crucible",
+        "@absl//absl/container:fixed_array",
+    ],
+)
+
+PROC_STATUS_DEPS = [
+    ":written_text",
+    "//bedrock/proof:crucible",
+    "@absl//absl/status:statusor",
+]
+
+# What the files of a task in /proc say, one proof for each kind of file.
+text_proof(
+    name = "proc_ns_pids",
+    source = "proof_only/harness_proc_status.cc",
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = PROC_STATUS_DEPS,
+    lib = "//bedrock:proc_status",
+    src = "//bedrock:proc_status.cc",
+    plants = [
+        (
+            "the_last_number_first",
+            "pids",
+            "numbers.push_back(parsed);",
+            "numbers.insert(numbers.begin(), parsed);",
+        ),
+        (
+            "only_tabs_part_numbers",
+            "pids-verdict",
+            "absl::ByAnyChar(\" \\t\")",
+            "absl::ByAnyChar(\"\\t\")",
+        ),
+        (
+            "a_number_too_high_taken",
+            "pids-verdict",
+            "if (!absl::SimpleAtoi(number, &parsed)) {",
+            "if (!absl::SimpleAtoi(number, &parsed) && parsed != UINT32_MAX) {",
+        ),
+        (
+            "the_name_anywhere",
+            "no-pids",
+            "if (absl::ConsumePrefix(&line, \"NSpid:\")) return",
+            "if (absl::ConsumePrefix(&line, \"NSp\")) return",
+        ),
+    ],
+)
+
+text_proof(
+    name = "proc_credentials_lines",
+    source = "proof_only/harness_proc_status.cc",
+    defines = ["LINES"],
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = PROC_STATUS_DEPS,
+    lib = "//bedrock:proc_status",
+    src = "//bedrock:proc_status.cc",
+    plants = [
+        (
+            "the_effective_uid",
+            "status-fsuid",
+            "(*uids)[3]",
+            "(*uids)[1]",
+        ),
+        (
+            "no_groups_needed",
+            "status-verdict",
+            "  if (!groups.has_value()) {\n" +
+            "    return InvalidArgumentErrorBuilder() << " +
+            "\"A status file with no Groups line\";\n  }\n",
+            "  if (!groups.has_value()) groups.emplace();\n",
+        ),
+    ],
+)
+
+text_proof(
+    name = "proc_credentials_numbers",
+    source = "proof_only/harness_proc_status.cc",
+    defines = ["NUMBERS"],
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = PROC_STATUS_DEPS,
+    lib = "//bedrock:proc_status",
+    src = "//bedrock:proc_status.cc",
+    plants = [
+        (
+            "more_uids_taken",
+            "status-verdict",
+            "uids->size() != 4",
+            "uids->size() < 4",
+        ),
+        (
+            "a_uid_past_the_last",
+            "memory",
+            "uids->size() != 4",
+            "uids->size() > 4",
+        ),
+        (
+            "capabilities_of_32_bits",
+            "status-capabilities",
+            "FromKernel(bits)",
+            "FromKernel(static_cast<uint32_t>(bits))",
+        ),
+    ],
+)
+
+text_proof(
+    name = "proc_stat",
+    source = "proof_only/harness_proc_task.cc",
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = PROC_STATUS_DEPS,
+    lib = "//bedrock:proc_status",
+    src = "//bedrock:proc_status.cc",
+    plants = [
+        (
+            "the_first_parenthesis",
+            "thread-verdict",
+            "stat.rfind(')')",
+            "stat.find(')')",
+        ),
+        (
+            "a_field_past_the_last",
+            "memory",
+            "fields.size() > kFlagsAfterName",
+            "fields.size() >= kFlagsAfterName",
+        ),
+        (
+            "a_user_worker_shown",
+            "own",
+            "kPfUserWorker = 0x4000",
+            "kPfUserWorker = 0",
+        ),
+        (
+            "another_flag",
+            "thread",
+            "kPfKthread = 0x00200000",
+            "kPfKthread = 0x00400000",
+        ),
+    ],
+)
+
+text_proof(
+    name = "proc_syscall",
+    source = "proof_only/harness_proc_task.cc",
+    defines = ["SYSCALL"],
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = PROC_STATUS_DEPS,
+    lib = "//bedrock:proc_status",
+    src = "//bedrock:proc_status.cc",
+    plants = [
+        (
+            "more_words_taken",
+            "syscall-refused",
+            "words.size() == arguments + kOtherWords",
+            "words.size() >= arguments + kOtherWords",
+        ),
+        (
+            "any_number_of_words",
+            "memory",
+            "words.size() == arguments + kOtherWords",
+            "words.size() <= arguments + kOtherWords",
+        ),
+        (
+            "arguments_of_no_call",
+            "syscall-there",
+            "call.number == -1 ? 0 : call.args.size()",
+            "call.args.size()",
+        ),
+        (
+            "the_number_for_the_first",
+            "syscall-argument",
+            "words[i + 1]",
+            "words[i]",
+        ),
+    ],
+)
+
+text_proof(
+    name = "id_map",
+    source = "proof_only/harness_id_maps.cc",
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = PROC_STATUS_DEPS,
+    lib = "//bedrock:proc_status",
+    src = "//bedrock:proc_status.cc",
+    plants = [
+        (
+            "the_inside_column",
+            "answer",
+            "kOutsideColumn = 1",
+            "kOutsideColumn = 0",
+        ),
+        (
+            "one_id_more",
+            "answer",
+            "outer_id < end",
+            "outer_id <= end",
+        ),
+        (
+            "an_end_of_32_bits",
+            "answer",
+            "uint64_t end = first + fields[kCountColumn];",
+            "uint32_t end = fields[kOutsideColumn] + fields[kCountColumn];",
+        ),
+        (
+            "four_columns_taken",
+            "verdict",
+            "fields.size() != kMapColumns",
+            "fields.size() < kMapColumns",
+        ),
+    ],
+)
+
+text_proof(
+    name = "idmapped_overlay",
+    source = "proof_only/harness_id_maps.cc",
+    defines = ["OVERLAY"],
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = PROC_STATUS_DEPS,
+    lib = "//bedrock:proc_status",
+    src = "//bedrock:proc_status.cc",
+    plants = [
+        (
+            "of_any_type",
+            "answer",
+            "mount->type == \"overlay\" &&\n        ",
+            "",
+        ),
+        (
+            "the_only_option",
+            "answer",
+            "absl::c_linear_search(options, \"idmapped\")",
+            "mount->mount_options == \"idmapped\"",
+        ),
+        (
+            "a_malformed_line_passed_over",
+            "verdict",
+            "      return InvalidArgumentErrorBuilder() << \"Not a mountinfo line: \" << line;\n",
+            "      continue;\n",
+        ),
+    ],
+)
+
+text_proof(
+    name = "mountinfo_device",
+    source = "proof_only/harness_mountinfo_device.cc",
+    last = [":report_text_stubs"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = [
+        ":written_text",
+        "//bedrock/proof:crucible",
+    ],
+    lib = "//dcfs:mount_holders",
+    src = "//dcfs:mount_holders.cc",
+    plants = [
+        (
+            "a_connection_that_starts_so",
+            "mountinfo-line-is",
+            "fields[kDeviceField] == absl::StrCat(\"0:\", connection)",
+            "fields[kDeviceField].starts_with(absl::StrCat(\"0:\", connection))",
+        ),
+        (
+            "a_field_past_the_last",
+            "memory",
+            "fields.size() > kDeviceField &&",
+            "fields.size() >= kDeviceField &&",
+        ),
+        (
+            "any_field",
+            "mountinfo-line-is",
+            "fields[kDeviceField] == absl::StrCat(\"0:\", connection)",
+            "absl::c_linear_search(fields, absl::StrCat(\"0:\", connection))",
+        ),
+    ],
+)
+
+cc_library(
+    name = "writeback_ghost",
+    hdrs = ["proof_only/writeback_ghost.h"],
+    deps = [":written_text"],
+)
+
+cc_library(
+    name = "writeback_stubs",
+    srcs = ["proof_only/writeback_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":writeback_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@llvm-raw//:c++_proof",
+    ],
+)
+
+# The symbols that log_stubs.cc, writeback_stubs.cc, exact_memory_stubs.cc and
+# any_heap_stub.cc define.
+WRITEBACK_STUBS = LOG_STUBS + [
+    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIvv" +
+    "EEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1" +
+    "_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb",
+    "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
+    "_ZN4absl12lts_202608177CEscapeENSt3__117basic_string_viewIcNS1_11char_" +
+    "traitsIcEEEE",
+    "_Znwm",
+    "_ZN7bedrock11BackingReadERKNS_14FileDescriptorEPvm",
+    "_ZN7bedrock12BackingPreadERKNS_14FileDescriptorEPvml",
+    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
+    "char_traitsIcEEEEij",
+    "_ZN7bedrock8syscalls13inotify_init1Ei",
+    "_ZN7bedrock8syscalls17inotify_add_watchERKNS_14FileDescriptorENSt3__117" +
+    "basic_string_viewIcNS4_11char_traitsIcEEEEj",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+]
+
+call_proof(
+    name = "writeback_open",
+    source = "proof_only/harness_writeback.cc",
+    src = "backing.cc",
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":writeback_stubs",
+    ],
+    replaced = WRITEBACK_STUBS,
+    last = [":report_text_stubs"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = [
+        ":writeback_ghost",
+        ":written_text",
+        "//dcfs:context",
+        "@absl//absl/time",
+    ],
+    # Without a define, the calls that fail.
+    plants = [
+        (
+            "read_before_it_is_watched",
+            "read-before-the-watch",
+            "    ASSIGN_OR_RETURN(\n" +
+            "        file.watch,\n" +
+            "        syscalls::inotify_add_watch(watch.inotify_, path, IN_MODIFY),\n" +
+            "        _ << path);\n" +
+            "    RETURN_IF_ERROR(watch.Read(which)) << path;\n",
+            "    RETURN_IF_ERROR(watch.Read(which)) << path;\n" +
+            "    ASSIGN_OR_RETURN(\n" +
+            "        file.watch,\n" +
+            "        syscalls::inotify_add_watch(watch.inotify_, path, IN_MODIFY),\n" +
+            "        _ << path);\n",
+        ),
+        (
+            "a_watch_that_failed",
+            "open-verdict",
+            "        syscalls::inotify_add_watch(watch.inotify_, path, IN_MODIFY),\n",
+            "        absl::StatusOr<int>(\n" +
+            "            syscalls::inotify_add_watch(watch.inotify_, path, IN_MODIFY)\n" +
+            "                .value_or(-1)),\n",
+        ),
+    ],
+)
+
+WRITEBACK_PLANTS = {
+    0: [
+        (
+            "a_negative_one_as_it_is",
+            "open-setting",
+            "file.unit * static_cast<int64_t>(static_cast<uint32_t>(value))",
+            "file.unit * static_cast<int64_t>(value)",
+        ),
+        (
+            "no_number_is_none",
+            "open-verdict",
+            "  if (!absl::SimpleAtoi(text, &value)) {",
+            "  if (!absl::SimpleAtoi(text, &value) && value != 0) {",
+        ),
+    ],
+    1: [
+        (
+            "seconds_for_the_expiry",
+            "open-setting",
+            "     .field = &WritebackSettings::expiry,\n     .unit = absl::Milliseconds(10)},",
+            "     .field = &WritebackSettings::expiry,\n     .unit = absl::Seconds(1)},",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = "writeback_setting_%d" % which,
+        source = "proof_only/harness_writeback.cc",
+        src = "backing.cc",
+        defines = ["WHICH=%d" % which],
+        stubs = [
+            "//bedrock/proof:log_stubs",
+            ":writeback_stubs",
+        ],
+        replaced = WRITEBACK_STUBS,
+        last = [":report_text_stubs"] + MOVED_STRINGS_STUBS,
+        flags = MOVED_STRINGS_FLAGS,
+        rewrite = ANY_STACK_REWRITE,
+        deps = [
+            ":writeback_ghost",
+            ":written_text",
+            "//dcfs:context",
+            "@absl//absl/time",
+        ],
+        plants = WRITEBACK_PLANTS.get(which, []),
+    )
+    for which in range(3)
+]
+
+call_proof(
+    name = "writeback_changes",
+    source = "proof_only/harness_writeback.cc",
+    src = "backing.cc",
+    defines = ["CHANGES"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":writeback_stubs",
+    ],
+    replaced = WRITEBACK_STUBS,
+    last = [":report_text_stubs"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = [
+        ":writeback_ghost",
+        ":written_text",
+        "//dcfs:context",
+        "@absl//absl/time",
+    ],
+    plants = [
+        (
+            "a_failure_not_told",
+            "changes-verdict",
+            "status.Update(Read(which));",
+            "Read(which).IgnoreError();",
+        ),
+        (
+            "a_setting_lost_by_a_failure",
+            "changed-setting",
+            "  char buf[kValueBytes];\n",
+            "  char buf[kValueBytes];\n" +
+            "  settings_->*file.field = absl::ZeroDuration();\n",
+        ),
+        (
+            "no_name_after_an_event",
+            "read-again",
+            "at += sizeof(struct inotify_event) + event->len;",
+            "at += sizeof(struct inotify_event);",
+        ),
+        (
+            "an_overflow_passed_over",
+            "read-again",
+            "changed[which] || (event->mask & IN_Q_OVERFLOW) != 0 ||",
+            "changed[which] ||",
+        ),
+        (
+            "the_last_event_alone",
+            "read-again",
+            "changed[which] = changed[which] || ",
+            "changed[which] = ",
+        ),
+        (
+            "a_byte_past_the_read",
+            "read-again",
+            "for (size_t at = 0; at < bytes.size();) {",
+            "for (size_t at = 0; at <= bytes.size();) {",
+        ),
+    ],
+)
+
 # The layers of an overlayfs, from the options that it shows.
 text_proof(
     name = "overlay_lowerdir_0",
