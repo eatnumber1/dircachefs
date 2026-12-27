@@ -35,7 +35,10 @@
 (* request it was needs no fill from then on: D is read once for it, names *)
 (* alone, and it is given those, known or not, as the backing filesystem   *)
 (* gives them. If that reading fails too, the reader gets the names before *)
-(* the error, and then the error in place of the end.                      *)
+(* the error, and then the error in place of the end. A row that the reader  *)
+(* would pass, for a name of the reading behind it, gets a new, higher     *)
+(* number: nfsd opens D again for each part, and so may go on with the     *)
+(* rows and no word of the error (listing_reopen.tla; F3253).              *)
 (*                                                                         *)
 (* On such a disk a name may also be gone while its row says it is there:  *)
 (* the power failed before the disk had the name, and the start after it   *)
@@ -86,6 +89,8 @@ CONSTANTS
                  \*    as D's
                  \*  "alone_gives_known": a reader with a reading of its own
                  \*    is given every known row, in the reading or not
+                 \*  "passed_over_stay": the rows that a reader with a cut
+                 \*    reading passes keep their numbers (the code before)
 
 VARIABLES
     there,     \* the names in D, on the backing filesystem
@@ -273,6 +278,14 @@ FillEnds ==
     /\ complete' = (complete \/ "drops_all" \notin Bugs) /\ NoFill
     /\ UNCHANGED <<there, readv, changes, forgets>>
 
+\* The rows r with those of the names in s after every other, in any order.
+RECURSIVE MoveAll(_, _)
+MoveAll(r, s) ==
+    IF s = {} THEN {r}
+    ELSE UNION {MoveAll(<<[r[1] EXCEPT ![n] =
+                             Highest({r[1][m] : m \in Names}) + 1], r[2]>>,
+                        s \ {n}) : n \in s}
+
 \* D read for the reader alone, with the rows r: a name that has none gets an
 \* unknown one, for its number. (That says nothing false of the others.) A
 \* lost name is not among them, and is not given from here on.
@@ -281,7 +294,13 @@ ReadAlone(r) ==
     /\ \E s \in SUBSET there :
         /\ seen' = s
         /\ alone' \in IF s = there THEN {"whole", "cut"} ELSE {"cut"}
-        /\ \E w \in PutAll(r, s \cap In(r, "none")) : Rows(w)
+        /\ \E w \in PutAll(r, s \cap In(r, "none")) :
+             LET passed == {n \in Names \ s :
+                              /\ w[1][n] > off
+                              /\ \E m \in s : w[1][m] > w[1][n]}
+             IN \E m \in MoveAll(w, IF alone' = "whole" \/
+                                       "passed_over_stay" \in Bugs
+                                    THEN {} ELSE passed) : Rows(m)
 Needs == reader = "on" /\ alone = "no" /\ "probes_on" \notin Bugs
 
 \* A probe fails, maybe the fill's first one. The fill was for the reader if

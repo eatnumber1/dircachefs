@@ -44,6 +44,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
@@ -4017,9 +4018,38 @@ bool ReadMoreNames(Context &ctx, const DirectoryToList &dir,
   return reading.end.ok() && *got > 0;
 }
 
+// The names of `dir` that a listing from `cursor` on passes over with
+// `reading`, there or unknown, by the cursors of their rows: those that it
+// lacks, with a name that it has behind them.
+absl::StatusOr<absl::btree_map<int64_t, std::string>> NamesPassedOver(
+    Context &ctx, InodeId dir, int64_t cursor,
+    const DirectoryReading &reading) {
+  absl::btree_map<int64_t, std::string> names;
+  RETURN_IF_ERROR(ListDir(ctx, dir, cursor,
+                          [&](std::string_view name, InodeId /*child*/,
+                              int64_t row) -> absl::StatusOr<bool> {
+                            names.emplace(row, name);
+                            return true;
+                          }));
+  ASSIGN_OR_RETURN(
+      std::vector<UnknownRow> unknown,
+      ListUnknownRows(ctx, dir, cursor, std::numeric_limits<int64_t>::max()));
+  for (UnknownRow &row : unknown) {
+    names.emplace(row.cursor, std::move(row.name));
+  }
+  auto read = [&](const auto &row) {
+    return reading.names.contains(row.second);
+  };
+  names.erase(std::find_if(names.rbegin(), names.rend(), read).base(),
+              names.end());
+  absl::erase_if(names, read);
+  return names;
+}
+
 }  // namespace
 
-absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir) {
+absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir,
+                                                int64_t cursor) {
   DirectoryReading reading;
   ctx.events->NamesReadAlone(ctx, dir);
   absl::StatusOr<DirectoryToList> opened = OpenToList(ctx, dir);
@@ -4041,6 +4071,13 @@ absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir) {
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     for (const std::string &name : names) {
       RETURN_IF_ERROR(EnsureDentry(ctx, dir, name));
+    }
+    if (reading.end.ok()) return absl::OkStatus();
+    // In their order, which a listing after this one has too.
+    ASSIGN_OR_RETURN(auto passed_over,
+                     NamesPassedOver(ctx, dir, cursor, reading));
+    for (const auto &[row, name] : passed_over) {
+      RETURN_IF_ERROR(MoveDentryToTheEnd(ctx, dir, name));
     }
     return absl::OkStatus();
   }));

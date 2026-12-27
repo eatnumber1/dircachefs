@@ -6634,6 +6634,22 @@ The rules:
 6. **If that reading fails too, the reader gets its names and then the error**,
    never an end that says there is no more.
    (`ListingPartsTest.TheNamesBeforeAnErrorAreGivenAndThenTheError`.)
+7. **The reader does not pass a name that such a reading lacks** (F3253).
+   nfsd opens the directory for each part of an NFS client's listing, and rule
+   6's error is kept with the open directory. If the disk works again before the
+   next part, nobody has that error any more. So a row after the reader's offset
+   that the reading lacks, with a name of the reading behind it, gets a new
+   number, the highest: the reader comes to it, and gets the name or, if the
+   disk fails again, the error. Rule 3 holds for this reader, which was given
+   none of them; another one at that time may get a name twice. No other row is
+   written, so a disk that goes on failing costs no more writes.
+   (`ListingPartsTest.APartOnAFailingDiskHidesNoNameFromTheNextOpen`,
+   `ListingPartsTest.AFailingDiskMovesNoRowThatIsNotPassedOver`.)
+
+   `listing_reopen.tla` is `listing.tla` with a reader that opens the directory
+   again between two parts (`OpenedAgain`). It claims the invariants below and
+   not that the reader comes to its end: it may open again and again with no
+   reply between, which nfsd does not.
 
 What it claims:
 
@@ -6659,7 +6675,9 @@ Distinct states and TLC's time on a remote executor (2026-12-27):
 | Configuration | Checks | States | Time |
 |---|---|---|---|
 | `MC_listing.cfg` | every property; three names, two changes, one forgetting; no read fails | 924,140 | 91 s |
-| `MC_listing_reads_fail.cfg` | the same with reads that fail, one change, and one forgetting or name lost | 2,650,035 | 261 s |
+| `MC_listing_reads_fail.cfg` | the same with reads that fail, one change, and one forgetting or name lost | 2,725,605 | 278 s |
+| `MC_listing_reopen.cfg` | the invariants with reads that fail and a reader that opens the directory again; three names, one forgetting or name lost | 1,180,923 | 38 s |
+| `MC_listing_reopen_change.cfg` | the same with two names and one change | 240,688 | 7 s |
 
 The witnesses, `MC_listing_reach_*.cfg`: a reader amid a directory whose
 population was interrupted (`fill_ended`), one that is given a name no probe
@@ -6682,13 +6700,21 @@ names (`renamed_twice`).
 | `cut_is_end` | `GivenByTheEnd` | the reading of the names fails, the reader gets those before the error, and then the end (rule 6) |
 | `probes_on` | `ReadingEnds` | a reader whose probe failed waits for the next one: on a disk that fails each it gets no name and no end (rule 5) |
 | `alone_gives_known` | `NoneThatNeverWas` | a name that a power loss took is given from its row after the directory was read without it (rule 5) |
+| `passed_over_stay` | `GivenByTheEnd` | the code before F3253, in `listing_reopen.tla`: a failed reading leaves a name out, the reader goes past its row, opens the directory again and gets the end (rule 7) |
 
 | `limitations/listing_*` | Violates | The counterexample |
 |---|---|---|
 | `reading_dropped` | `ReaderEnds`, which is `ReadingEnds` without the assumption | each request is interrupted amid the reading of the names, and its place is lost each time before the next |
 
-Not covered: a crash amid a listing. It ends the readers with the daemon; an
-NFS client's reader goes on over it, and a recovery deletes rows (row F3123).
+Not covered: a name that one open directory's reader was to get after a failed
+reading, which is removed, pruned by another's whole listing and made again
+before that reader's next reply. Its new row is the highest; given it, the
+reader passes the names that the reading lacks, and if it then opens the
+directory again (rule 7) it never gets them. It takes two changes of one name
+and a listing amid one request of nfsd, on a disk that failed and works again.
+
+Not covered either: a crash amid a listing. It ends the readers with the daemon;
+an NFS client's reader goes on over it, and a recovery deletes rows (row F3123).
 
 ## The full cache model
 

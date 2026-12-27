@@ -5357,7 +5357,7 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListFrom(
   int64_t cursor = CursorFromOffset(off);
   if (!open.read_failed) return ListCached(dir, cursor, budget, entry_size);
   if (off == 0 || !open.reading.has_value()) {
-    ASSIGN_OR_RETURN(open.reading, ReadNamesAlone(ctx_, dir));
+    ASSIGN_OR_RETURN(open.reading, ReadNamesAlone(ctx_, dir, cursor));
   }
   return ListAlone(dir, cursor, budget, entry_size, *open.reading);
 }
