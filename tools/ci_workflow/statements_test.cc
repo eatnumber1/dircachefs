@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -15,6 +16,8 @@
 namespace dcfs {
 namespace {
 
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
 using ::testing::UnorderedElementsAreArray;
 
 TEST(IsOneStatementTest, AcceptsOne) {
@@ -23,6 +26,7 @@ TEST(IsOneStatementTest, AcceptsOne) {
            R"sh( echo "a=$(date +%s)" >>"$GITHUB_OUTPUT")sh",
            " |\n  a --b \\\n    --c\n\n",
            " >-\n  a\n  --b",
+           " >\n  a \\\n    --b\n\n",
            " a\n  --b",
            " (a)",
            " jq '.a | .b; .c'",
@@ -50,9 +54,29 @@ TEST(IsOneStatementTest, RefusesSeveral) {
            " echo $(a) | b",
            " echo 'a' | b",
            " >\n  a &&\n  b",
+           // YAML keeps the newline at an empty and a more indented line.
+           " >\n  a\n\n  b",
+           " >-\n  a\n    b\n  c",
+           " a\n\n  b",
+           R"sh( echo "`a; b`")sh",
+           " echo `a`",
        }) {
     EXPECT_FALSE(IsOneStatement(script)) << script;
   }
+}
+
+TEST(StepsOfSeveralStatementsTest, AProgramBuiltAndThenRunIsNone) {
+  constexpr std::string_view kBuild =
+      "tools/bazel run --script_path=\"$RUNNER_TEMP/run.sh\" //a:b -- --c";
+  auto steps_of = [kBuild](std::string_view last) {
+    return StepsOfSeveralStatements(
+        "f", {{.job = "j",
+               .name = "s",
+               .script = absl::StrCat(" |\n          ", kBuild, "\n          ",
+                                      last, "\n")}});
+  };
+  EXPECT_THAT(steps_of("exec \"$RUNNER_TEMP/run.sh\""), IsEmpty());
+  EXPECT_THAT(steps_of("\"$RUNNER_TEMP/run.sh\""), ElementsAre("f|j|s"));
 }
 
 // The steps that are still more are in shell_steps.txt, which only shrinks.
