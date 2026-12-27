@@ -1246,7 +1246,7 @@ gate is disabled.
 | every line and branch a change adds or touches has a hit in the coverage report or is listed in `docs/coverage.md` (25.39a) | `//tools/diff_coverage:diff_coverage_test` (the real check over an lcov file and diffs: an uncovered new branch, line, dead block and unknown new file refused naming file and line; a covered change, a listed line, a deletion and an untouched uncovered line accepted) |
 | banned symbols in `//dcfs:main_static` (26.8; the crash symbols since 25.9b) | `//tools:banned_symbols_self_check_test` (the real checker and deny list over a program that calls `realpath`; an allow line's `via` silences only the functions it names, and never a reference from data) |
 | the ASan build reports and dies (C++ runtime linked, 7.1) | `//dcfs:asan_runtime_test` (only under `--config=asan`: alloc-dealloc-mismatch must kill the process) |
-| the UBSan build reports and dies (7.4) | `//dcfs:ubsan_runtime_test` (only under `--config=ubsan`: a signed overflow, a misaligned load and a vptr misuse must each kill the process; the vptr one failed to die until `-fsanitize=vptr` was named) |
+| the UBSan build reports and dies (7.4) | `//dcfs:ubsan_runtime_test` (only under `--config=ubsan`: a signed overflow, a misaligned load, a null passed as `absl_nonnull` and a vptr misuse must each kill the process; the vptr one failed to die until `-fsanitize=vptr` was named) |
 | a sanitizer build checks the bounds of a `std::span` (25.113) | `//dcfs:sanitizer_hardening_test` (only under `--config=asan`, `--config=ubsan` and `--config=msan`: a read and a prefix past a span, inside its buffer, must each die with the sanitizer's report of the trap) |
 | a sanitizer build's guest says so on its command line, which leaves the run out of the budgets (26.37) | `//dcfs:sanitizer_cmdline_test` (only under `--config=asan` and `--config=ubsan`: `/proc/cmdline` has the `dcfs_sanitizer=` word of the sanitizer the binary was built with) |
 | the fault-injection harness injects (11.1) | `//test/qemu:fault_selftest_test` (each mode of `guest/fault_lib.sh` on a filesystem over the wrapped disk; with `fault_table` answering `healthy` for every mode, 6 of its checks and the checks of all three failure tests below fail) |
@@ -2224,27 +2224,27 @@ prints the trap's stack (`//dcfs:sanitizer_hardening_test`). The plain build and
 the release have no such check (russ, 2026-12-22: "We shouldn't ship those
 bounds checks in the release binary.").
 
-`--config=ubsan` is `-fsanitize=undefined -fsanitize=vptr` with
-`-fno-sanitize-recover=all` (any report kills the process, so the test fails)
-and the C++ runtime linked (`-fsanitize-link-c++-runtime`). Named explicitly
-because clang 23's `undefined` omits `vptr`, so `//dcfs:ubsan_runtime_test`
-would not catch the misuse. Deliberately left out: `implicit-conversion`
-(measured 2026-10-07: the first report of every unit test is SQLite's
-`sqlite3.c:190778`, a defined `int` to `unsigned` sign change, and it ends the
-run) and `unsigned-integer-overflow` (defined wraparound that Abseil's hashing
-and SQLite rely on; `-Weverything` finds our own conversions at compile time),
-`float-divide-by-zero` (defined by IEEE 754), `local-bounds` (traps without a
-message; `array-bounds` in `undefined` reports), `nullability` (we have no
-annotations). `guest/init` sets
+`--config=ubsan` is `-fsanitize=undefined`, `-fsanitize=vptr` and
+`-fsanitize=nullability` with `-fno-sanitize-recover=all` (any report kills the
+process, so the test fails) and the C++ runtime linked
+(`-fsanitize-link-c++-runtime`). Named explicitly because clang 23's `undefined`
+omits `vptr`, so `//dcfs:ubsan_runtime_test` would not catch the misuse; it
+omits `nullability` too, which reports a null where `absl_nonnull` says there is
+none. Deliberately left out: `implicit-conversion` (measured 2026-10-07: the
+first report of every unit test is SQLite's `sqlite3.c:190778`, a defined `int`
+to `unsigned` sign change, and it ends the run) and `unsigned-integer-overflow`
+(defined wraparound that Abseil's hashing and SQLite rely on; `-Weverything`
+finds our own conversions at compile time), `float-divide-by-zero` (defined by
+IEEE 754), `local-bounds` (traps without a message; `array-bounds` in
+`undefined` reports). `guest/init` sets
 `UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:handle_sigill=1` (only if
-unset); the guest
-has no llvm-symbolizer, so a stack is addresses and module offsets, while the
-report's first line names the source file, line and column from the compiler's
-own data. The whole suite passes under it with no report in our code, Abseil or
-SQLite, so there is no suppressions file (`UBSAN_OPTIONS=suppressions=` is the
-way to add one, with a reason per line). UBSan guests need no more memory than
-ASan's `asan_mem=`; `memory_test_xfs` reclaims (`reclaim_scans` > 0) in the
-plain build too, at its 448 MiB.
+unset); the guest has no llvm-symbolizer, so a stack is addresses and module
+offsets, while the report's first line names the source file, line and column
+from the compiler's own data. The whole suite passes under it with no report in
+our code, Abseil or SQLite, so there is no suppressions file
+(`UBSAN_OPTIONS=suppressions=` is the way to add one, with a reason per line).
+UBSan guests need no more memory than ASan's `asan_mem=`; `memory_test_xfs`
+reclaims (`reclaim_scans` > 0) in the plain build too, at its 448 MiB.
 
 Tests that run on the host and do not depend on how our code is built (TLC,
 the man page and flag checks, the repository-shape, SBOM and toolchain checks,

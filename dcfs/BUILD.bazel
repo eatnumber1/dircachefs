@@ -4608,7 +4608,10 @@ qemu_cc_test(
         "//tools/build_settings:ubsan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    deps = ["@googletest//:gtest_main"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # TSan's self-check: a guest's test fails on a data race, and a forked child has

@@ -33,6 +33,7 @@ SANITIZER_COPTS = {
     "ubsan": [
         "-fsanitize=undefined",
         "-fsanitize=vptr",
+        "-fsanitize=nullability",
         "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
         "-fno-sanitize-recover=all",
         "-O1",
@@ -49,6 +50,7 @@ SANITIZER_LINKOPTS = {
     "ubsan": [
         "-fsanitize=undefined",
         "-fsanitize=vptr",
+        "-fsanitize=nullability",
         "-fsanitize-link-c++-runtime",
         "-fno-sanitize-recover=all",
     ],
