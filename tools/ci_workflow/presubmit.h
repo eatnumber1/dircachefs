@@ -43,13 +43,12 @@ Problems KeyActionProblems(std::string_view action);
 // `pull_request_rules` would do it too, so neither key may be there.
 Problems QueueProblems(std::string_view mergify);
 
-// What is wrong with submit-label.yml. It must take the label `submit` off at
-// each push, or the queue takes commits that no reviewer read. Its trigger must
-// be `pull_request`, since GitHub does not start `pull_request_target` in a
-// public repository. Its token may write to pull requests, so it may run
-// nothing but its one script, put no text of the branch into it, and have no
-// other permission and no secret.
-Problems LabelProblems(const Workflow &label);
+// What is wrong with the step of the job `presubmit` that takes the label
+// `submit` off at each push, without which the queue takes commits that no
+// reviewer read. The job runs the branch's code after it, so the step comes
+// before the checkout and no other step is given its token, which may write to
+// pull requests.
+Problems LabelProblems(const Workflow &presubmit);
 
 }  // namespace dcfs
 

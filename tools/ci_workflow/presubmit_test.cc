@@ -14,6 +14,7 @@
 namespace dcfs {
 namespace {
 
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -21,7 +22,6 @@ using ::testing::IsEmpty;
 constexpr std::string_view kPresubmit = "PRESUBMIT_WORKFLOW";
 constexpr std::string_view kKeyAction = "KEY_ACTION";
 constexpr std::string_view kMergify = "MERGIFY";
-constexpr std::string_view kLabelWorkflow = "LABEL_WORKFLOW";
 constexpr std::string_view kRunsThePresubmit =
     R"(exec "$RUNNER_TEMP/history_gate")";
 constexpr std::string_view kGivesTheRange =
@@ -141,7 +141,7 @@ TEST(PresubmitTest, APresubmitThatNeedNotRunOrPassIsRejected) {
 TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
   for (std::string_view workflow :
        {kPresubmit, kCi, std::string_view("ROTATION_WORKFLOW"),
-        std::string_view("BACKFILL_WORKFLOW"), kLabelWorkflow}) {
+        std::string_view("BACKFILL_WORKFLOW")}) {
     EXPECT_THAT(KeyProblems(WorkflowOf(workflow)), IsEmpty()) << workflow;
   }
   EXPECT_THAT(KeyActionProblems(FileOf(kKeyAction)), IsEmpty());
@@ -280,74 +280,67 @@ TEST(QueueTest, AnotherWayIntoTheQueueIsRejected) {
 }
 
 TEST(LabelTest, APushTakesTheLabelOff) {
-  EXPECT_THAT(LabelProblems(WorkflowOf(kLabelWorkflow)), IsEmpty());
+  EXPECT_THAT(LabelProblems(WorkflowOf(kPresubmit)), IsEmpty());
 }
 
-TEST(LabelTest, ABrokenLabelWorkflowIsRejected) {
+TEST(LabelTest, APresubmitThatMayLeaveTheLabelIsRejected) {
   struct Case {
     Edit edit;
     std::string_view problem;
   };
+  constexpr std::string_view kStep =
+      "      - name: Take the label `submit` off after a push\n";
   for (const Case &broken : {
-           // GitHub does not start it in a public repository.
-           Case{.edit = {.old_text = "  pull_request:\n",
-                         .new_text = "  pull_request_target:\n"},
-                .problem = "at each push"},
-           Case{.edit = {.old_text = "[synchronize, reopened]",
-                         .new_text = "[opened]"},
-                .problem = "at each push"},
            // Nothing runs for a push while the pull request is closed.
-           Case{.edit = {.old_text = ", reopened]", .new_text = "]"},
-                .problem = "at each push"},
-           Case{.edit = {.old_text = "  pull-requests: write\n",
-                         .new_text =
-                             "  pull-requests: write\n  contents: write\n"},
-                .problem = "permission"},
+           Case{.edit = {.old_text = " || github.event.action == 'reopened'",
+                         .new_text = ""},
+                .problem = "at each push and reopening"},
            Case{
-               .edit = {.old_text = "    runs-on:",
-                        .new_text = "    permissions: write-all\n    runs-on:"},
-               .problem = "permission"},
-           Case{.edit = {.old_text = "    runs-on:",
-                         .new_text =
-                             "    if: ${{ github.token }}\n    runs-on:"},
-                .problem = "condition"},
-           Case{.edit = {.old_text = "        run: |",
-                         .new_text = "        if: false\n        run: |"},
-                .problem = "condition"},
-           Case{.edit = {.old_text = "    steps:\n",
-                         .new_text =
-                             "    steps:\n      - uses: actions/checkout@v7\n"},
-                .problem = "one step"},
-           Case{.edit = {.old_text = "        env:\n",
-                         .new_text = "        uses: a/b@v1\n        env:\n"},
-                .problem = "one step"},
-           Case{
-               .edit = {.old_text = "  take-off:\n", .new_text = "  remove:\n"},
-               .problem = "take-off"},
-           Case{.edit = {.old_text = "jobs:\n",
-                         .new_text = "jobs:\n  other:\n    runs-on: x\n"},
-                .problem = "one step"},
+               .edit = {.old_text = kStep,
+                        .new_text = "      - name: Early\n        run: ls\n"
+                                    "      - name: Take the label `submit` off "
+                                    "after a push\n"},
+               .problem = "is not the second step"},
            Case{.edit = {.old_text = "labels/submit",
                          .new_text = "labels/other"},
                 .problem = "does not delete"},
            Case{.edit = {.old_text = "== 404 ]]",
                          .new_text = "== 404 ]] || true"},
                 .problem = "does not delete"},
-           Case{.edit = {.old_text = "        run: |",
-                         .new_text =
-                             "        continue-on-error: true\n        run: |"},
-                .problem = "hides an error"},
-           Case{.edit = {.old_text = "${{ github.event.pull_request.number }}",
-                         .new_text = "${{ github.event.pull_request.title }}"},
-                .problem = "pull_request.title"},
-           Case{.edit = {.old_text = "${{ github.token }}",
-                         .new_text = "${{secrets.BUILDBUDDY_API_KEY}}"},
-                .problem = "secrets.BUILDBUDDY_API_KEY"},
+           Case{.edit = {.old_text = "          NUMBER: ${{ "
+                                     "github.event.pull_request.number }}\n",
+                         .new_text = "          NUMBER: ${{ "
+                                     "github.event.pull_request.title }}\n"},
+                .problem = "is given something else"},
        }) {
-    EXPECT_THAT(LabelProblems(
-                    ParseWorkflow(Edited(FileOf(kLabelWorkflow), broken.edit))),
+    EXPECT_THAT(LabelProblems(PresubmitEdited(broken.edit)),
                 ElementsAre(HasSubstr(broken.problem)))
         << broken.edit.new_text;
+  }
+  EXPECT_THAT(LabelProblems(ParseWorkflow("jobs:\n")),
+              Contains(HasSubstr("is not the second step")));
+}
+
+// The rest of the job runs the branch's code.
+TEST(LabelTest, ATokenThatTheBranchsCodeCouldUseIsRejected) {
+  for (const Edit &edit :
+       {Edit{.old_text = "      pull-requests: write\n",
+             .new_text = "      pull-requests: write\n      actions: write\n"},
+        Edit{.old_text = "\npermissions:\n  contents: read\n",
+             .new_text = "\npermissions: write-all\n"},
+        Edit{.old_text = "\njobs:\n",
+             .new_text = "\njobs:\n  other:\n    permissions: write-all\n"},
+        Edit{.old_text = "          persist-credentials: false\n",
+             .new_text = ""},
+        Edit{.old_text = "      HEAD_SHA:",
+             .new_text = "      TOKEN: ${{ github.token }}\n      HEAD_SHA:"},
+        Edit{
+            .old_text = "      HEAD_SHA:",
+            .new_text =
+                "      TOKEN: ${{ secrets.GITHUB_TOKEN }}\n      HEAD_SHA:"}}) {
+    EXPECT_THAT(LabelProblems(PresubmitEdited(edit)),
+                ElementsAre(HasSubstr("token")))
+        << edit.new_text;
   }
 }
 
