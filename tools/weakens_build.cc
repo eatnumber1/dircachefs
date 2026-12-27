@@ -24,6 +24,7 @@
 #include "absl/strings/strip.h"
 #include "tools/weakens.h"
 #include "tools/weakens_input_keys.h"
+#include "tools/weakens_text.h"
 
 namespace dcfs {
 namespace {
@@ -44,22 +45,63 @@ struct Code {
   std::vector<std::string> strings;  // the literals' bodies, in order
 };
 
-Code Strip(std::string_view line) {
+// A string literal of a line: its body, where it ends, and what closes it on a
+// later line (empty: it ends on this one).
+struct LineLiteral {
+  std::string_view body;
+  size_t end = 0;
+  std::string closer;
+};
+
+// The literal that the quote at `line[i]` opens.
+LineLiteral LiteralAt(std::string_view line, size_t i) {
+  std::optional<LongLiteral> literal = LongLiteralAt(line, i);
+  size_t body = literal ? literal->body : i + 1;
+  size_t quotes = literal ? literal->closer.size() : 1;
+  if (literal && !absl::StrContains(line.substr(body), literal->closer)) {
+    return LineLiteral{.body = line.substr(body),
+                       .end = line.size(),
+                       .closer = std::move(literal->closer)};
+  }
+  size_t end = LiteralEnd(line, i);
+  // A quote that nothing closes runs to the end of the line.
+  bool closed = end >= body + quotes && line[end - 1] == line[i];
+  return LineLiteral{
+      .body = line.substr(body, end - body - (closed ? quotes : 0)),
+      .end = end,
+      .closer = ""};
+}
+
+// `closer` is what closes the literal that the line starts inside (empty:
+// none), and after it the one the next line starts inside: a triple-quoted
+// string may span lines.
+Code Strip(std::string_view line, std::string &closer) {
   Code code;
-  for (size_t i = 0; i < line.size(); ++i) {
-    char c = line[i];
-    if (c == '#') break;
-    if (c != '"' && c != '\'') {
-      code.text += c;
+  size_t i = 0;
+  if (!closer.empty()) {
+    size_t close = line.find(closer);
+    if (close == std::string_view::npos) return code;
+    i = close + closer.size();
+    closer.clear();
+  }
+  while (i < line.size() && line[i] != '#') {
+    if (line[i] != '"' && line[i] != '\'') {
+      code.text += line[i++];
       continue;
     }
-    size_t end = line.find(c, i + 1);
-    if (end == std::string_view::npos) end = line.size();
-    code.strings.emplace_back(line.substr(i + 1, end - i - 1));
+    LineLiteral literal = LiteralAt(line, i);
     code.text += "\"\"";
-    i = end;
+    code.strings.emplace_back(literal.body);
+    closer = std::move(literal.closer);
+    i = literal.end;
   }
   return code;
+}
+
+// The same, for a line that starts outside every literal.
+Code Strip(std::string_view line) {
+  std::string closer;
+  return Strip(line, closer);
 }
 
 // The `name` of a line that starts `name = `, or none.
@@ -109,12 +151,12 @@ std::optional<std::string> CalledMacroInComprehension(std::string_view text) {
 // large file, a walk up from every one took 142 s on one commit.
 class BuildLines {
  public:
-  explicit BuildLines(std::string_view contents)
-      : contents_(contents), lines_(absl::StrSplit(contents, '\n')) {
+  explicit BuildLines(std::string_view contents) {
     std::optional<size_t> innermost;
-    for (std::string_view line : lines_) {
+    std::string closer;
+    for (std::string_view line : absl::StrSplit(contents, '\n')) {
       open_at_.push_back(innermost);
-      std::string text = Strip(line).text;
+      const std::string &text = codes_.emplace_back(Strip(line, closer)).text;
       for (size_t i = 0; i < text.size(); ++i) {
         char c = text[i];
         if (c == '(' || c == '[' || c == '{') {
@@ -128,8 +170,8 @@ class BuildLines {
     }
   }
 
-  std::string_view contents() const { return contents_; }
-  const std::vector<std::string_view> &lines() const { return lines_; }
+  // The code of each line, by index.
+  const std::vector<Code> &codes() const { return codes_; }
 
   // The place of line `number` (1-based): its own `attribute =`, else the one
   // whose brackets hold it (the call's child), and the target's call: the
@@ -141,8 +183,8 @@ class BuildLines {
     Place place;
     // A number under 1 wraps round to one past the end.
     size_t at = static_cast<size_t>(number) - 1;
-    if (at >= lines_.size()) return place;
-    Code own = Strip(lines_[at]);
+    if (at >= codes_.size()) return place;
+    const Code &own = codes_[at];
     std::optional<std::string> attribute = AssignedName(own.text);
     std::vector<std::string_view> openers = OpenersAt(at);
     // The openers up to the outermost `(`: those inside the target's call.
@@ -182,8 +224,7 @@ class BuildLines {
     return texts;
   }
 
-  std::string_view contents_;
-  std::vector<std::string_view> lines_;
+  std::vector<Code> codes_;
   std::vector<Opener> openers_;
   std::vector<std::optional<size_t>> open_at_;  // the innermost, by line
 };
@@ -202,20 +243,19 @@ int BracketBalance(std::string_view code) {
   return balance;
 }
 
-// Where the call that holds line `number` (1-based) of `lines` opens: the
+// Where the call that holds line `number` (1-based) of `codes` opens: the
 // line (0-based) and column of the outermost `(` open at the start of the
 // line, else the first `(` of the line itself (the end of the line when it
 // has none, so that the call reads as empty). That is the target's call,
 // also inside a comprehension (`[` alone on a line, or `[cc_test(`); a
 // `glob(` or `select(` inside it is deeper. Brackets of other kinds
 // (`[`, `{`) only count toward the balance.
-std::pair<size_t, size_t> CallOpen(const std::vector<std::string_view> &lines,
-                                   int number) {
+std::pair<size_t, size_t> CallOpen(const std::vector<Code> &codes, int number) {
   std::optional<std::pair<size_t, size_t>> open;
   int balance = 0;
   size_t above = number > 1 ? static_cast<size_t>(number - 1) : 0;
   for (size_t at = above; at-- > 0;) {
-    Code code = Strip(lines[at]);
+    const Code &code = codes[at];
     for (size_t i = code.text.size(); i-- > 0;) {
       char c = code.text[i];
       if (c == ')' || c == ']' || c == '}') {
@@ -228,7 +268,7 @@ std::pair<size_t, size_t> CallOpen(const std::vector<std::string_view> &lines,
     }
   }
   if (open) return *open;
-  std::string own = Strip(lines[static_cast<size_t>(number) - 1]).text;
+  const std::string &own = codes[static_cast<size_t>(number) - 1].text;
   return std::make_pair(static_cast<size_t>(number - 1),
                         std::min(own.find('('), own.size()));
 }
@@ -272,17 +312,17 @@ std::string FirstLiteral(const std::string &expression) {
 }
 
 // The expression of the `name = ...` of the call that holds line `number`
-// (1-based) of `contents`: the first such line from the call's opening to
+// (1-based) of `build`: the first such line from the call's opening to
 // the line that closes its bracket, or empty (a call with no name of its own,
 // or a name with no literal). The whole expression is the name, so two
 // comprehensions' `"x_" + f` and `"x_" + g` are two targets.
-std::string CallName(std::string_view contents, int number) {
-  std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
-  if (static_cast<size_t>(number - 1) >= lines.size()) return "";
-  std::pair<size_t, size_t> open = CallOpen(lines, number);
+std::string CallName(const BuildLines &build, int number) {
+  const std::vector<Code> &codes = build.codes();
+  if (static_cast<size_t>(number - 1) >= codes.size()) return "";
+  std::pair<size_t, size_t> open = CallOpen(codes, number);
   int depth = 0;
-  for (size_t at = open.first; at < lines.size(); ++at) {
-    Code code = Strip(lines[at]);
+  for (size_t at = open.first; at < codes.size(); ++at) {
+    const Code &code = codes[at];
     std::string_view text = CallText(code, at, open);
     if (depth == 1 && AssignedName(text) == "name" && !code.strings.empty()) {
       return NameExpression(code);
@@ -293,22 +333,22 @@ std::string CallName(std::string_view contents, int number) {
   return "";
 }
 
-// Whether the added line `number` of `file` is in a call whose name no call
-// of the old file has: a new target, which weakens no test. Names are
-// compared by their first literal, so a name respelled
+// Whether the added line `number` of `after` is in a call whose name no call
+// of the old file, `before`, has: a new target, which weakens no test. Names
+// are compared by their first literal, so a name respelled
 // (`"a_%s_test" % f` for `% fs`) is the same target. Known limit: a renamed
 // target is new too.
-bool IsInNewTarget(const FileDiff &file, int number) {
-  std::string name = CallName(file.new_contents, number);
+bool IsInNewTarget(const BuildLines &before, const BuildLines &after,
+                   int number) {
+  std::string name = CallName(after, number);
   if (name.empty()) return false;
-  absl::flat_hash_set<std::string> before;
-  for (std::string_view line : absl::StrSplit(file.old_contents, '\n')) {
-    Code code = Strip(line);
+  absl::flat_hash_set<std::string> names;
+  for (const Code &code : before.codes()) {
     if (AssignedName(code.text) == "name" && !code.strings.empty()) {
-      before.insert(FirstLiteral(NameExpression(code)));
+      names.insert(FirstLiteral(NameExpression(code)));
     }
   }
-  return !before.contains(FirstLiteral(name));
+  return !names.contains(FirstLiteral(name));
 }
 
 // Whether the macro of `place` is a test rule: named `_test`, or one of the
@@ -339,19 +379,18 @@ bool Contains(const std::vector<std::string> &strings, std::string_view s) {
 // with no name literal has no key:
 // it pairs with nothing, so its change is a finding ("when in doubt a
 // finding").
-std::optional<std::string> PairKey(std::string_view contents, int number,
+std::optional<std::string> PairKey(const BuildLines &build, int number,
                                    const Place &place,
                                    std::string_view literal) {
-  std::string name = CallName(contents, number);
+  std::string name = CallName(build, number);
   if (name.empty()) return std::nullopt;
   return absl::StrCat(name, "\x01", place.attribute, "\x01", literal);
 }
 
-// Whether `keys` hold the pair key of `literal` at line `number` of
-// `contents`.
-bool HasPair(const std::vector<std::string> &keys, std::string_view contents,
+// Whether `keys` hold the pair key of `literal` at line `number` of `build`.
+bool HasPair(const std::vector<std::string> &keys, const BuildLines &build,
              int number, const Place &place, std::string_view literal) {
-  std::optional<std::string> key = PairKey(contents, number, place, literal);
+  std::optional<std::string> key = PairKey(build, number, place, literal);
   return key && Contains(keys, *key);
 }
 
@@ -362,8 +401,7 @@ std::vector<std::string> LineKeys(const BuildLines &build, int number,
   std::vector<std::string> keys;
   Place place = build.PlaceOf(number);
   for (const std::string &s : Strip(text).strings) {
-    std::optional<std::string> key =
-        PairKey(build.contents(), number, place, s);
+    std::optional<std::string> key = PairKey(build, number, place, s);
     if (key) keys.push_back(*std::move(key));
   }
   return keys;
@@ -454,25 +492,25 @@ bool IsJudgedLiteral(const Place &place, bool is_added, bool paired) {
 }
 
 // The findings of the changed line `line`; `other` holds the literals of the
-// diff's other side (added back, or removed), and `build` is the side of
-// `file` that has the line.
-void LineFindings(const FileDiff &file, const BuildLines &build,
-                  const DiffHunkLine &line,
+// diff's other side (added back, or removed), and `before` and `after` are the
+// sides of `file` that has the line.
+void LineFindings(const FileDiff &file, const BuildLines &before,
+                  const BuildLines &after, const DiffHunkLine &line,
                   const absl::flat_hash_set<std::string> &macros,
                   const std::vector<std::string> &other,
                   std::vector<WeakensFinding> &findings) {
   bool is_added = line.marker == '+';
   int number = is_added ? line.new_line : line.old_line;
   // An addition to a new target weakens no test.
-  if (is_added && IsInNewTarget(file, number)) return;
+  if (is_added && IsInNewTarget(before, after, number)) return;
+  const BuildLines &build = is_added ? after : before;
   Place place = build.PlaceOf(number);
   if (!IsJudgedPlace(place, macros, is_added)) return;
   std::vector<std::string> literals = LineLiterals(place, line.text);
   if (place.attribute == "shard_count") literals = {""};
   for (const std::string &literal : literals) {
-    if (!IsJudgedLiteral(
-            place, is_added,
-            HasPair(other, build.contents(), number, place, literal))) {
+    if (!IsJudgedLiteral(place, is_added,
+                         HasPair(other, build, number, place, literal))) {
       continue;
     }
     findings.push_back(WeakensFinding{
@@ -536,7 +574,7 @@ std::vector<WeakensFinding> BuildFindings(
     for (const DiffHunkLine &line : hunk.lines) {
       if (line.marker != '-' && line.marker != '+') continue;
       bool is_added = line.marker == '+';
-      LineFindings(file, is_added ? after : before, line, macros,
+      LineFindings(file, before, after, line, macros,
                    is_added ? removed : added, findings);
     }
   }
@@ -919,13 +957,14 @@ bool IsPlainList(const Code &code, std::string_view name) {
 // `contents`, as plain strings; none when the list is not plain strings. A
 // call that never closes is read to the end of the file.
 std::vector<std::string> CallSources(std::string_view contents, int number) {
-  std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
+  BuildLines build(contents);
+  const std::vector<Code> &codes = build.codes();
   std::vector<std::string> sources;
   int depth = 0;
   bool in_srcs = false;
-  std::pair<size_t, size_t> open = CallOpen(lines, number);
-  for (size_t at = open.first; at < lines.size(); ++at) {
-    Code code = Strip(lines[at]);
+  std::pair<size_t, size_t> open = CallOpen(codes, number);
+  for (size_t at = open.first; at < codes.size(); ++at) {
+    const Code &code = codes[at];
     std::string_view text = CallText(code, at, open);
     bool in_list = in_srcs || (depth == 1 && AssignedName(text) == "srcs");
     if (in_list && !IsPlainList(code, "srcs")) {
@@ -933,7 +972,7 @@ std::vector<std::string> CallSources(std::string_view contents, int number) {
       return sources;
     }
     if (in_list) {
-      for (std::string &s : code.strings) sources.push_back(std::move(s));
+      sources.insert(sources.end(), code.strings.begin(), code.strings.end());
     }
     depth += BracketBalance(text);
     in_srcs = in_list && depth > 1;
@@ -1178,14 +1217,13 @@ struct CmdlineScan {
 // that ends it.
 std::optional<Cmdline> CmdlineAt(const BuildLines &build, int number) {
   if (build.PlaceOf(number).attribute != "cmdline") return std::nullopt;
-  const std::vector<std::string_view> &lines = build.lines();
-  std::pair<size_t, size_t> open = CallOpen(lines, number);
+  const std::vector<Code> &codes = build.codes();
+  std::pair<size_t, size_t> open = CallOpen(codes, number);
   CmdlineScan scan;
-  for (size_t at = open.first; at < lines.size(); ++at) {
-    Code line = Strip(lines[at]);
+  for (size_t at = open.first; at < codes.size(); ++at) {
+    const Code &line = codes[at];
     if (!scan.Feed(at, line, CallText(line, at, open))) continue;
-    scan.cmdline.name =
-        CallName(build.contents(), static_cast<int>(scan.first) + 1);
+    scan.cmdline.name = CallName(build, static_cast<int>(scan.first) + 1);
     return IsPlainCmdlineCode(scan.code) ? std::optional<Cmdline>(scan.cmdline)
                                          : std::nullopt;
   }

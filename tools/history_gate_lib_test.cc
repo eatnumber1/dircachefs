@@ -29,6 +29,7 @@
 #include "gtest/gtest.h"
 #include "tools/history_gate.h"
 #include "tools/test_environment.h"
+#include "tools/weakens_waiver.h"
 
 namespace dcfs {
 namespace {
@@ -860,6 +861,12 @@ TEST(UnusableWaivers, NoOtherEntryIsOne) {
         "//a:u: russ asked for it", "none: docs", ""}) {
     EXPECT_THAT(Unusable({text}), ::testing::IsEmpty()) << text;
   }
+}
+
+TEST(UnusableWaivers, AMisplacedOneIsAmongThemInTheOrderOfTheEntries) {
+  EXPECT_THAT(Unusable({"//a:u: moved to //a:v.", "x.cc //a:u: moved to //a:v",
+                        "//a:t: moved to //a:v."}),
+              ::testing::ElementsAre(0, 1, 2));
 }
 
 TEST(UnusableWaivers, AnotherEntryOfASoundFormMakesUpForIt) {
