@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_set.h"
+
 namespace dcfs {
 
 struct MarkdownLine {
@@ -37,6 +39,14 @@ int CountMarkdownFormProblems(std::string_view text);
 
 // The lines that say I, we, our or us outside code and double quotes.
 int CountFirstPersonLines(std::string_view text);
+
+// The headings outside code fences, without their `#`s.
+std::vector<std::string_view> MarkdownHeadings(std::string_view text);
+
+// The anchors that a link can name: the one that GitHub makes of each heading,
+// which gets `-1`, `-2` and so on where it is taken, and each `<a id="...">`
+// outside code fences.
+absl::btree_set<std::string> MarkdownAnchors(std::string_view text);
 
 // A link's target, as `[text](target)` has it.
 struct MarkdownLink {

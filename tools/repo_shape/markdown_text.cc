@@ -9,8 +9,10 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
+#include "absl/container/btree_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "re2/re2.h"
@@ -179,6 +181,42 @@ int CountFirstPersonLines(std::string_view text) {
     count += CountFirstPersonLinesOfBlock(block);
   }
   return count;
+}
+
+std::vector<std::string_view> MarkdownHeadings(std::string_view text) {
+  static const absl::NoDestructor<RE2> kHeading(
+      R"(#{1,6} \s*(.*?)(?:\s+#+)?\s*)");
+  std::vector<std::string_view> headings;
+  std::string_view heading;
+  for (const MarkdownLine &line : MarkdownLines(text)) {
+    if (!line.fenced && RE2::FullMatch(line.text, *kHeading, &heading)) {
+      headings.push_back(heading);
+    }
+  }
+  return headings;
+}
+
+absl::btree_set<std::string> MarkdownAnchors(std::string_view text) {
+  static const absl::NoDestructor<RE2> kPunctuation(R"([^\w\- ])");
+  static const absl::NoDestructor<RE2> kAnchor(R"re(<a id="([^"]+)")re");
+  absl::btree_set<std::string> anchors;
+  for (std::string_view heading : MarkdownHeadings(text)) {
+    std::string slug = absl::AsciiStrToLower(heading);
+    RE2::GlobalReplace(&slug, *kPunctuation, "");
+    absl::c_replace(slug, ' ', '-');
+    std::string anchor = slug;
+    for (int i = 1; !anchors.insert(anchor).second; ++i) {
+      anchor = absl::StrCat(slug, "-", i);
+    }
+  }
+  std::string anchor;
+  for (const MarkdownLine &line : MarkdownLines(text)) {
+    std::string_view rest = line.fenced ? "" : line.text;
+    while (RE2::FindAndConsume(&rest, *kAnchor, &anchor)) {
+      anchors.insert(anchor);
+    }
+  }
+  return anchors;
 }
 
 std::vector<MarkdownLink> MarkdownLinks(std::string_view text) {

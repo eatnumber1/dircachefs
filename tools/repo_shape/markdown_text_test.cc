@@ -99,6 +99,26 @@ TEST(CountFirstPersonLines, PassesOverQuotesCodeAndOtherWords) {
       0);
 }
 
+TEST(MarkdownHeadings, PassesOverFences) {
+  EXPECT_THAT(MarkdownHeadings("# A  b\n\n```sh\n# c\n```\n### D ##\n"
+                               "## C#\n#e\n####### f\n"),
+              ElementsAre("A  b", "D", "C#"));
+}
+
+TEST(MarkdownAnchors, AreWhatGitHubMakesOfHeadings) {
+  EXPECT_THAT(MarkdownAnchors("# Guest timeout (step 1)\n## C#\n## A-b_c\n"),
+              ElementsAre("a-b_c", "c", "guest-timeout-step-1"));
+  // The third takes the number after the one that the second has.
+  EXPECT_THAT(MarkdownAnchors("# Dup\n# Dup 1\n# Dup\n# Dup\n"),
+              ElementsAre("dup", "dup-1", "dup-2", "dup-3"));
+}
+
+TEST(MarkdownAnchors, HaveTheOnesThatThePageSets) {
+  EXPECT_THAT(MarkdownAnchors("<a id=\"x\"></a> <a id=\"y\"></a>\n"
+                              "```html\n<a id=\"z\"></a>\n```\n"),
+              ElementsAre("x", "y"));
+}
+
 TEST(MarkdownLinks, SaysTheLineOfEachTarget) {
   EXPECT_THAT(MarkdownLinks("[a](b.md) [c\nd](/e#f)\n[g] (h)\n"),
               ElementsAre(FieldsAre("b.md", 1), FieldsAre("/e#f", 2)));
