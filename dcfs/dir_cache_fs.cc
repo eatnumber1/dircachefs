@@ -2398,14 +2398,30 @@ void DirCacheFS::NoteBackingAccess(std::string_view what, absl::Time at) {
   }
 }
 
+absl::Status DirCacheFS::AnswerToFailedMake(
+    const FuseRequest *absl_nullable asked_again, InodeId parent,
+    std::string_view name, absl::Status failed, std::optional<InodeId> linked) {
+  absl::StatusOr<LookupResult> now = ReresolveName(parent, name);
+  if (StatusToErrno(now.status()) == EINTR) {
+    failed = now.status();
+  } else {
+    RefreshAfterFailure(std::to_array({parent}));
+    // Best effort, as Setattr: the op's own error is what gets replied.
+    if (linked.has_value()) {
+      NoteBestEffort("refresh after a failed link", RefreshAttrsOf(*linked));
+    }
+  }
+  // One that could not be looked at may be there.
+  bool absent = now.ok() && now->kind == LookupResult::Kind::kNegative;
+  if (asked_again == nullptr || absent) return failed;
+  return AskedAgain(*asked_again, parent, name, std::move(failed));
+}
+
 absl::Status DirCacheFS::AskedAgain(const FuseRequest &req, InodeId parent,
                                     std::string_view name,
                                     absl::Status failed) {
   int error = StatusToErrno(failed);
   if (error == EEXIST || error == ENOENT) return failed;
-  // As the re-resolve left it: unknown where that failed too.
-  absl::StatusOr<LookupResult> now = CachedLookup(ctx_, parent, name);
-  if (now.ok() && now->kind == LookupResult::Kind::kNegative) return failed;
   if (!req.CallerIsShownAProgram(opts_.proc_dir)) return failed;
   absl::Status again = ErrnoToStatus(
       ESTALE,
@@ -2424,8 +2440,11 @@ std::optional<absl::Status> DirCacheFS::TakeFailedMake(
       failed_make_->thread != req.caller_thread()) {
     return std::nullopt;
   }
-  bool names_it = req.nodeid() == failed_make_->parent &&
-                  request.name == failed_make_->name;
+  // A LINK's nodeid is the directory of its new name.
+  std::string_view name =
+      req.opcode() == FUSE_LINK ? request.newname : request.name;
+  bool names_it =
+      req.nodeid() == failed_make_->parent && name == failed_make_->name;
   if (names_it &&
       (request.op == Op::kLookup || req.opcode() == failed_make_->opcode)) {
     absl::Status error = std::move(failed_make_->error);
@@ -2455,7 +2474,6 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   // (resolved on the next lookup) rather than stale; every other name of
   // `parent` keeps its state. Also marks `parent`'s attributes unknown
   // (refreshed below).
-  std::vector<std::string> names = {std::string(name)};
   ASSIGN_OR_RETURN(Mutation mutation, BeginCreate(ctx_, parent, name));
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
@@ -2481,10 +2499,7 @@ absl::StatusOr<NewChild> DirCacheFS::CreateChild(
   MutationReturned(mutation, created, /*journaled=*/true);
   if (!created.ok()) {
     mutation.End();
-    RETURN_IF_ERROR(ReresolveAfterFailure(parent, names));
-    RefreshAfterFailure(std::to_array({parent}));
-    if (asked_again == nullptr) return created;
-    return AskedAgain(*asked_again, parent, name, std::move(created));
+    return AnswerToFailedMake(asked_again, parent, name, std::move(created));
   }
 
   // Phase 3, one transaction (row F1513; RecordNewChild): the new
@@ -3213,7 +3228,7 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, InodeId parent,
                                          return MkdirAt(ctx_, caller, parent_fd,
                                                         name, mode);
                                        },
-                                       /*asked_again=*/nullptr));
+                                       &req));
   // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create, and a reply that still
   // cannot be made is EEXIST (CreatedButNotCompleted).
@@ -3676,16 +3691,21 @@ absl::Status DirCacheFS::ReresolveAfterFailure(
   // (formal/dcfs.tla's Interrupt at the re-resolve's RN_probe or PD_read:
   // the request is done).
   for (const std::string &name : names) {
-    // Model: RenameFailed2 before a rename's second re-resolve.
-    ctx_.events->Reresolve(ctx_, parent, name);
-    absl::StatusOr<LookupResult> resolved =
-        LookupOrPopulate(ctx_, parent, name);
-    if (!resolved.ok() && StatusToErrno(resolved.status()) == EINTR) {
-      return resolved.status();
-    }
-    NoteBestEffort("resolving a name after a failure", resolved.status());
+    absl::Status resolved = ReresolveName(parent, name).status();
+    if (StatusToErrno(resolved) == EINTR) return resolved;
   }
   return absl::OkStatus();
+}
+
+absl::StatusOr<LookupResult> DirCacheFS::ReresolveName(InodeId parent,
+                                                       std::string_view name) {
+  // Model: RenameFailed2 before a rename's second re-resolve.
+  ctx_.events->Reresolve(ctx_, parent, name);
+  absl::StatusOr<LookupResult> resolved = LookupOrPopulate(ctx_, parent, name);
+  if (StatusToErrno(resolved.status()) != EINTR) {
+    NoteBestEffort("resolving a name after a failure", resolved.status());
+  }
+  return resolved;
 }
 
 void DirCacheFS::RefreshAfterFailure(std::span<const InodeId> parents) {
@@ -3862,7 +3882,6 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   // Phase 1 as for a create of `newname` (BeginCreate: the name and
   // newparent's attributes unknown, newparent dirty): if the link happens,
   // the name holds an object the cache has no row for.
-  std::vector<std::string> names = {std::string(newname)};
   ASSIGN_OR_RETURN(Mutation mutation, BeginCreate(ctx_, newparent, newname));
   if (absl::Status interrupted =
           CheckInterrupted(ctx_, InterruptionPoint("a link's syscall"));
@@ -3882,11 +3901,7 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     mutation.End();
     // The linked object's too, which the mutation does not name (no row).
     DropKernelAttrs(std::to_array({src}), "Link");
-    // The name is resolved again (the error is the reply, or EINTR if a
-    // re-resolve is interrupted).
-    RETURN_IF_ERROR(ReresolveAfterFailure(newparent, names));
-    RefreshAfterFailure(std::to_array({newparent}));
-    return absl::StatusBuilder(std::move(linked));
+    return AnswerToFailedMake(&req, newparent, newname, std::move(linked));
   }
   // Phase 3, one transaction (row F1513): the object's row back under its
   // nodeid, the name linked to it, the row dirty, newparent's attributes
@@ -3974,7 +3989,6 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
 
   // Phase 1: mark (newparent, newname) unknown, and the attributes the
   // link changes (src's nlink/ctime, newparent's mtime/ctime/size).
-  std::vector<std::string> names = {std::string(newname)};
   std::vector<InodeId> crossing;
   if (ctx_.mountpoints.Below(newparent)) crossing.push_back(src);
   ASSIGN_OR_RETURN(Mutation mutation,
@@ -3992,19 +4006,14 @@ absl::Status DirCacheFS::Link(FuseRequest &req, InodeId src, InodeId newparent,
   }
 
   // Phase 2: the backing linkat. On failure (EEXIST, EXDEV, ...)
-  // (newparent, newname) is re-resolved from the backing filesystem (see
-  // CreateChild's identical handling) before the error (errno payload
-  // intact) is returned.
+  // (newparent, newname) is re-resolved from the backing filesystem, as
+  // CreateChild does, before the error is replied (AnswerToFailedMake).
   ctx_.events->MutationSyscallStarting(ctx_);
   absl::Status linked = LinkAt(ctx_, caller, src, newparent, newname);
   MutationReturned(mutation, linked, /*journaled=*/true);
   if (!linked.ok()) {
     mutation.End();
-    RETURN_IF_ERROR(ReresolveAfterFailure(newparent, names));
-    RefreshAfterFailure(std::to_array({newparent}));
-    // Best effort, as Setattr: the op's own error is what gets replied.
-    NoteBestEffort("refresh after a failed link", RefreshAttrsOf(src));
-    return absl::StatusBuilder(std::move(linked));
+    return AnswerToFailedMake(&req, newparent, newname, std::move(linked), src);
   }
 
   // Phase 3, one transaction (row F1513): the new dentry, the bumped nlink

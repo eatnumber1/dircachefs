@@ -484,11 +484,14 @@ TEST(FuseAbsentNameFactsTest, EexistMakesTheKernelAskAgainAndEnospcDoesNot) {
 // asks for it (fs/fuse/dir.c:fuse_dentry_revalidate). The error of that LOOKUP
 // is what the program gets, and the kernel keeps nothing of the name.
 TEST(FuseAbsentNameFactsTest, EstaleMakesTheKernelAskOnceMoreAndGiveThatError) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
+                       RawFuse::Mount("absent_estale", {.dcfs_policy = true}));
   struct Case {
     std::string_view name;
     uint32_t opcode;
     absl::AnyInvocable<absl::Status(const std::string &)> make;
     std::vector<std::string> asked;
+    bool names_another = false;  // whose LOOKUP comes before the name's
   };
   Case cases[] = {
       {.name = "create",
@@ -513,9 +516,17 @@ TEST(FuseAbsentNameFactsTest, EstaleMakesTheKernelAskOnceMoreAndGiveThatError) {
        .opcode = FUSE_SYMLINK,
        .make = [](const std::string &p) { return MakeSymlink(p); },
        .asked = {"LOOKUP", "LOOKUP"}},
+      {.name = "mkdir",
+       .opcode = FUSE_MKDIR,
+       .make = [](const std::string &p) { return MakeDir(p); },
+       .asked = {"LOOKUP", "LOOKUP"}},
+      // The file that is linked is looked up too, before the name each time.
+      {.name = "link",
+       .opcode = FUSE_LINK,
+       .make = [&](const std::string &p) { return MakeLink(fuse->In("f"), p); },
+       .asked = {"LOOKUP", "LOOKUP", "LOOKUP", "LOOKUP"},
+       .names_another = true},
   };
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
-                       RawFuse::Mount("absent_estale", {.dcfs_policy = true}));
   for (Case &c : cases) {
     SCOPED_TRACE(c.name);
     std::string path = fuse->In(c.name);
@@ -524,9 +535,17 @@ TEST(FuseAbsentNameFactsTest, EstaleMakesTheKernelAskOnceMoreAndGiveThatError) {
 
     fuse->OnNext(c.opcode, [&](const RequestHeader &change) {
       fuse->Fail(change.unique, ReplyError::Of<ESTALE>());
-      fuse->OnNext(FUSE_LOOKUP, [&](const RequestHeader &lookup) {
+      auto fail = [&](const RequestHeader &lookup) {
         fuse->Fail(lookup.unique, ReplyError::Of<EIO>());
         return true;
+      };
+      if (!c.names_another) {
+        fuse->OnNext(FUSE_LOOKUP, fail);
+        return true;
+      }
+      fuse->OnNext(FUSE_LOOKUP, [&, fail](const RequestHeader &) {
+        fuse->OnNext(FUSE_LOOKUP, fail);
+        return false;
       });
       return true;
     });

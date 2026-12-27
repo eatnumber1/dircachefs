@@ -1229,6 +1229,45 @@ TEST_F(NfsFactsTest, AProgramKilledInItsUnlinkLeavesNoDotNfsName) {
   Pin("killed_in_unlink.in_the_end", after, "keep");
 }
 
+// A make whose answer a soft mount gave up waiting for, and that the server did
+// all the same: the client had found the name absent before, and finds it now,
+// with every attribute it has cached still good. A LINK drops the dentry before
+// its call (fs/nfs/dir.c:nfs_link). A failed MKDIR marks the directory changed
+// (fs/nfs/nfs3proc.c:nfs3_do_create, nfs_post_op_update_inode), so that the
+// name is asked for again (Linux v6.18). Read, not pinned: NFSv4 shares
+// nfs_link, and gives up only once the connection is lost
+// (net/sunrpc/clnt.c:rpc_check_timeout), which a frozen disk does not do.
+TEST_F(NfsFactsTest, AMakeWhoseAnswerWasLostShowsItsName) {
+  ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/f"), "hello"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor server_disk,
+      BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(std::string nfs,
+                       MountExport(NfsClientVersion::kV3,
+                                   "soft,timeo=1,retrans=1,actimeo=3600"));
+  std::string f = absl::StrCat(nfs, "/f");
+  ASSERT_THAT(Fresh(f), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor names, syscalls::inotify_init1(0));
+  ASSERT_THAT(syscalls::inotify_add_watch(names, ServerDir(), IN_CREATE),
+              IsOk());
+  for (std::string_view made : {"mkdir", "link"}) {
+    std::string path = absl::StrCat(nfs, "/", made);
+    ASSERT_EQ(StatusToErrno(Fresh(path).status()), ENOENT);
+    ASSERT_THAT(BackingIoctl<FIFREEZE>(server_disk, 0), IsOk());
+    absl::Status failed =
+        made == "mkdir" ? Mkdir(path)
+                        : BackingLinkat(DirFd::Cwd(), f, DirFd::Cwd(), path, 0);
+    ASSERT_THAT(BackingIoctl<FITHAW>(server_disk, 0), IsOk());
+    Pin(absl::StrCat("lost_answer.", made), Describe(failed), "EIO");
+    // Returns once the server's thread, which goes on now, has made the name.
+    std::array<char, kPage> event = {};
+    ASSERT_THAT(BackingRead(names, event.data(), event.size()), IsOk());
+    ASSERT_THAT(Fresh(absl::StrCat(ServerDir(), "/", made)), IsOk());
+    Pin(absl::StrCat("lost_answer.", made, ".stat"),
+        Describe(BackingStatx(DirFd::Cwd(), path, 0, STATX_TYPE)), "OK");
+  }
+}
+
 // A shared read-only mapping of the start of a file, unmapped when it goes (a
 // failed ASSERT leaves no mapping to keep a mount busy).
 class Mapping {

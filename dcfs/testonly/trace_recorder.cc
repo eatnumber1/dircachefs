@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/testonly/trace_recorder.h"
 
+#include <asm-generic/errno.h>
 #include <fcntl.h>       // O_ACCMODE, O_APPEND
 #include <linux/fs.h>    // FS_IOC_*, FS_*_FL
 #include <linux/fuse.h>  // FATTR_*
@@ -388,9 +389,10 @@ void TraceRecorder::Close(
     } else if (Traced(dir) && req.arrived) {
       // An interrupted request's EINTR is the model's (its interrupt line
       // made the request idle); anything else is the frame's to judge.
-      const std::string why = req.interrupted && ErrnoOf(status) == EINTR
-                                  ? ""
-                                  : unmodelled_end(req);
+      const std::string why =
+          req.interrupted && ErrnoForProgram(req, ErrnoOf(status)) == EINTR
+              ? ""
+              : unmodelled_end(req);
       if (why.empty() && frame.sent_errno == kNotReplied) {
         // ~FuseRequest sends ECOMM, which no model request replies.
         Unexplained(ctx, dir, "its request returned OK without replying");
@@ -399,7 +401,8 @@ void TraceRecorder::Close(
         // errno the FUSE request sent (Replied), else the frame's status
         // (a frame inside one, or no reply sent through fuse_dispatch); and a
         // lookup's answer.
-        const int err = frame.sent_errno.value_or(ErrnoOf(status));
+        const int err =
+            ErrnoForProgram(req, frame.sent_errno.value_or(ErrnoOf(status)));
         Emit(ctx, dir, &req, "reply",
              absl::StrCat(",\"errno\":", err,
                           req.answer.empty()
@@ -805,6 +808,12 @@ void TraceRecorder::RequestEnd(Context &ctx, const absl::Status &status) {
     return absl::StrCat("failed: the request failed: ", status.ToString());
   });
   After(ctx);
+}
+
+// A make that was interrupted is answered ESTALE, on which the LOOKUP of the
+// kernel's repeat gets the EINTR (DirCacheFS::AskedAgain), as the program does.
+int TraceRecorder::ErrnoForProgram(const Req &req, int err) {
+  return req.interrupted && IsCreate(req.kind) && err == ESTALE ? EINTR : err;
 }
 
 // The errors the model has: a create's EEXIST from its syscall, an

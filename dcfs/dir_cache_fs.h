@@ -1142,11 +1142,22 @@ class DirCacheFS : private Bookkeeping {
       const FuseRequest *absl_nullable asked_again,
       bool open_for_write = false);
 
-  // The error to reply to `req`, a make of `name` in `parent` that the backing
-  // failed with `failed`: ESTALE, with `failed` kept in failed_make_, if the
-  // name may be there (docs/design.md, "The write-through protocol"); else, and
-  // where nobody would make the call again (a kernel thread, one that /proc
-  // does not show, ENOENT), `failed`.
+  // The error to reply to a make of `name` in `parent`, a create's or a link's,
+  // that the backing failed with `failed`: resolves the name again, and reads
+  // again the attributes that phase 1 made unknown: `parent`'s and, of a link,
+  // those of `linked`, if it has a row. An interrupt of the resolve takes the
+  // place of `failed`, and leaves the name unknown. If the name is not found
+  // absent, and `asked_again` is given, what AskedAgain says.
+  absl::Status AnswerToFailedMake(const FuseRequest *absl_nullable asked_again,
+                                  InodeId parent, std::string_view name,
+                                  absl::Status failed,
+                                  std::optional<InodeId> linked = std::nullopt);
+
+  // The error to reply to `req`, a make that the backing failed with `failed`,
+  // of `name` in `parent`, which may be there: ESTALE, with `failed` kept in
+  // failed_make_ (docs/design.md, "The write-through protocol"); where nobody
+  // would make the call again (a kernel thread, one that /proc does not show,
+  // ENOENT), and for EEXIST, `failed`.
   // Pinned: FuseAbsentNameFactsTest.EstaleMakesTheKernelAskOnceMoreAndGiveThatError
   // Pinned: FuseUnderNfsdFactsTest.AFailedCreateLeavesTheNameAbsentForClients
   absl::Status AskedAgain(const FuseRequest &req, InodeId parent,
@@ -1164,6 +1175,9 @@ class DirCacheFS : private Bookkeeping {
   // returned: the request replies it.
   absl::Status ReresolveAfterFailure(InodeId parent,
                                      std::span<const std::string> names);
+  // The same for one name: what it is found to be.
+  absl::StatusOr<LookupResult> ReresolveName(InodeId parent,
+                                             std::string_view name);
 
   // After that, for every name: reads the attributes of `parents` again, which
   // phase 1 made unknown too. The kernel has dropped its own of them, so that

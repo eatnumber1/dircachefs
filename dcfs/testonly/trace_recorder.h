@@ -418,6 +418,9 @@ class TraceRecorder final : public ProtocolEvents {
                               const absl::Status &status);
   // Whether the model's `req` may reply `err` (not 0), for RequestEnd.
   static bool ModelReplies(const Req &req, int err);
+  // The errno that the program gets of a request replied with `err`, which is
+  // the one that the model replies.
+  static int ErrnoForProgram(const Req &req, int err);
   void Write(Ino dir, const std::string &json);
   // After every callback outside a transaction: begins the traces of new
   // directories, ends those of deleted ones, and gives every other

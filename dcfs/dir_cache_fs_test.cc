@@ -7804,6 +7804,15 @@ class MakeAfterFailedSyscall : public ProtocolEvents {
   std::string path_;
 };
 
+absl::Status SetImmutable(const std::string &path, bool immutable) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+  int flags = 0;
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
+  flags = immutable ? flags | FS_IMMUTABLE_FL : flags & ~FS_IMMUTABLE_FL;
+  return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
+}
+
 // Makes of names that the backing refuses, and makes all the same.
 class FailedMakeTest : public DirCacheFSTest {
  protected:
@@ -7811,6 +7820,7 @@ class FailedMakeTest : public DirCacheFSTest {
     std::string name;
     uint32_t opcode = 0;
     std::string body;
+    int error = EACCES;  // the backing's
   };
   // Not the directory's owner: the backing refuses it.
   static constexpr uid_t kStranger = 1000;
@@ -7835,6 +7845,44 @@ class FailedMakeTest : public DirCacheFSTest {
     AppendBytes(body, in);
     return {.name = name, .opcode = FUSE_CREATE, .body = body + NameBody(name)};
   }
+  static Make Mkdir(const std::string &name) {
+    struct fuse_mkdir_in in = {};
+    in.mode = S_IRWXU;
+    std::string body;
+    AppendBytes(body, in);
+    return {.name = name, .opcode = FUSE_MKDIR, .body = body + NameBody(name)};
+  }
+  static Make Link(const std::string &name, InodeId file) {
+    struct fuse_link_in in = {};
+    in.oldnodeid = static_cast<uint64_t>(file);
+    std::string body;
+    AppendBytes(body, in);
+    return {.name = name,
+            .opcode = FUSE_LINK,
+            .body = body + NameBody(name),
+            .error = EPERM};
+  }
+
+  // Starts with two files that the backing links for nobody, for they are
+  // immutable: one that has a name, and one that has none but that the kernel
+  // knows, as it does an O_TMPFILE file that is closed.
+  void StartWithFilesThatCannotBeLinked() {
+    WriteFile(Path("f"));
+    WriteFile(Path("removed"));
+    ASSERT_THAT(SetImmutable(Path("f"), true), IsOk());
+    ASSERT_OK_AND_ASSIGN(held_,
+                         BackingOpenat(DirFd::kCwd, Path("removed"), O_RDONLY));
+    Start();
+    named_ = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
+    removed_ =
+        static_cast<InodeId>(Lookup(kRootInode, "removed").second.nodeid);
+    ASSERT_EQ(Send(FUSE_UNLINK, kRootInode, NameBody("removed")).error, 0);
+    ASSERT_THAT(SetImmutable(ProcFdPath(held_), true), IsOk());
+  }
+  void TearDown() override {
+    if (named_ != 0) EXPECT_THAT(SetImmutable(Path("f"), false), IsOk());
+    DirCacheFSTest::TearDown();
+  }
 
   int Ask(const Make &make, uid_t uid = kStranger) {
     return Send(make.opcode, kRootInode, make.body, uid, uid).error;
@@ -7858,6 +7906,12 @@ class FailedMakeTest : public DirCacheFSTest {
     EXPECT_EQ(reply.error, 0);
     EXPECT_NE(entry.nodeid, 0u);
   }
+
+  InodeId named_ = 0;
+  InodeId removed_ = 0;
+
+ private:
+  FileDescriptor held_;
 };
 
 // The kernel answers ESTALE by making the call again, once, and asks for the
@@ -7866,13 +7920,15 @@ class FailedMakeTest : public DirCacheFSTest {
 // finds the object. Any other error would leave the kernel with the name as
 // absent for good.
 TEST_F(FailedMakeTest, AMakeThatFailsWithItsNameMadeIsAskedAgain) {
-  Start();
-  Make makes[] = {Mknod("fifo", S_IFIFO), Symlink("link", "t"), Creat("file")};
+  StartWithFilesThatCannotBeLinked();
+  Make makes[] = {Mknod("fifo", S_IFIFO), Symlink("link", "t"),
+                  Creat("file"),          Mkdir("dir"),
+                  Link("hard", named_),   Link("named", removed_)};
   for (const Make &make : makes) {
     for (bool make_again : {false, true}) {
       SCOPED_TRACE(absl::StrCat(make.name, make_again ? " made again" : ""));
       EXPECT_EQ(AskAndMake(make), -ESTALE);
-      EXPECT_EQ(make_again ? Ask(make) : LookupError(make.name), -EACCES);
+      EXPECT_EQ(make_again ? Ask(make) : LookupError(make.name), -make.error);
       ExpectFound(make.name);
       ASSERT_EQ(Send(FUSE_UNLINK, kRootInode, NameBody(make.name)).error, 0);
     }
@@ -7938,21 +7994,9 @@ TEST_F(FailedMakeTest, TheErrorIsTheMakersOwn) {
 // (F3207).
 TEST_F(FailedMakeTest, WhereNobodyRepeatsTheBackingsErrorIsTheAnswer) {
   Start();
-  // bind(2) of a Unix socket, and mkdir(2), which natively leaves the name as
-  // absent too.
-  struct fuse_mkdir_in mkdir = {};
-  mkdir.mode = S_IRWXU;
-  std::string mkdir_body;
-  AppendBytes(mkdir_body, mkdir);
-  Make makes[] = {Mknod("socket", S_IFSOCK),
-                  {.name = "dir",
-                   .opcode = FUSE_MKDIR,
-                   .body = mkdir_body + NameBody("dir")}};
-  for (const Make &make : makes) {
-    SCOPED_TRACE(make.name);
-    EXPECT_EQ(AskAndMake(make), -EACCES);
-    ExpectFound(make.name);
-  }
+  // bind(2) of a Unix socket.
+  EXPECT_EQ(AskAndMake(Mknod("socket", S_IFSOCK)), -EACCES);
+  ExpectFound("socket");
   // kthreadd, a kernel thread as nfsd's are, a caller of another pid namespace,
   // and one that /proc does not show: no pid is above PID_MAX_LIMIT
   // (include/linux/threads.h).
@@ -15497,15 +15541,6 @@ TEST_F(ClockTest, ASyncPointKeepsARowAddedBetweenItsSteps) {
   EndSyncPoint();
   EXPECT_EQ(counter_.counts().cache_durable_points, 1) << "it has ended";
   EXPECT_THAT(Dirty(), ElementsAre(f));
-}
-
-absl::Status SetImmutable(const std::string &path, bool immutable) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
-  int flags = 0;
-  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
-  flags = immutable ? flags | FS_IMMUTABLE_FL : flags & ~FS_IMMUTABLE_FL;
-  return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
 }
 
 // Step 23.8 (review): an explicit access time that the backing filesystem
@@ -30063,6 +30098,18 @@ TEST_F(NamesBelowTest, AChangeBelowWhoseCacheFailsIsReadFromTheBacking) {
       });
 }
 
+// Below a name nothing is recorded as absent, but the look after a make that
+// failed finds it so: the kernel is not told to ask again.
+TEST_F(NamesBelowTest, AFailedMakeBelowOfANameThatIsNotThereIsNotAskedAgain) {
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}));
+  ASSERT_THAT(SetImmutable(Path("z"), true), IsOk());
+  absl::Cleanup mutable_again = [&] {
+    EXPECT_THAT(SetImmutable(Path("z"), false), IsOk());
+  };
+  EXPECT_EQ(Link(z_, sub_, "z too").error, -EPERM);
+  EXPECT_EQ(Find(sub_, "z too"), 0);
+}
+
 TEST_F(NamesBelowTest, ASubvolumesNameWhoseCacheFailsIsAnErrorOrItsDirectory) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("snaps"), 0755), IsOk());
   FakeSubvolume("snaps");
@@ -31098,7 +31145,8 @@ TEST_F(DirCacheFSTest, InterruptedReresolveStopsAFailedRename) {
 }
 
 // The same for a mkdir whose syscall fails (EEXIST, a step the model has),
-// traced: the re-resolve's interrupt is the model's Interrupt at its probe.
+// traced: the re-resolve's interrupt is the model's Interrupt at its probe. The
+// kernel is told to ask for the name again, and that gets the EINTR.
 TEST_F(DirCacheFSTest, InterruptedReresolveIsTraced) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("a"), 0755), IsOk());
   Start();
@@ -31107,10 +31155,12 @@ TEST_F(DirCacheFSTest, InterruptedReresolveIsTraced) {
   ctx_.interrupts = &interrupts;
   StartTrace();
   interrupts.at = 2;
-  EXPECT_EQ(Mkdir(kRootInode, "a").first.error, -EINTR);
+  EXPECT_EQ(Mkdir(kRootInode, "a").first.error, -ESTALE);
   EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(ctx_.fills.inflight.empty());
   ctx_.interrupts = &NoInterrupts();
+  EXPECT_EQ(Lookup(kRootInode, "a").first.error, -EINTR);
+  EXPECT_EQ(Lookup(kRootInode, "a").first.error, 0);
 }
 
 // What an interruption point drains besides the interrupt: the first other
@@ -31398,6 +31448,43 @@ class BackingCallSweep final : public ProtocolEvents {
   std::vector<std::string> after;
   SweepInterrupts interrupts;
 };
+
+// Interrupts the request when its syscall has failed and made the name.
+class InterruptAfterFailedMake final : public MakeAfterFailedSyscall {
+ public:
+  using MakeAfterFailedSyscall::MakeAfterFailedSyscall;
+  void MutationSyscall(Context &ctx, const absl::Status &status) override {
+    MakeAfterFailedSyscall::MutationSyscall(ctx, status);
+    interrupts.pending = true;
+  }
+  SweepInterrupts interrupts;
+};
+
+// A look at the name that is interrupted leaves it unknown, so it may be there:
+// the kernel is told to ask again, and the program gets the EINTR.
+TEST_F(FailedMakeTest, AnInterruptedLookAtTheNameIsAskedAgain) {
+  StartWithFilesThatCannotBeLinked();
+  auto interrupted = [&](const Make &make) {
+    InterruptAfterFailedMake maker(Path(make.name));
+    observers_->Add(&maker);
+    ctx_.interrupts = &maker.interrupts;
+    int error = Ask(make);
+    ctx_.interrupts = &NoInterrupts();
+    observers_->Remove(&maker);
+    EXPECT_EQ(maker.syscalls, 1);
+    return error;
+  };
+  for (const Make &make : {Mknod("fifo", S_IFIFO), Mkdir("dir"),
+                           Link("hard", named_), Link("named", removed_)}) {
+    SCOPED_TRACE(make.name);
+    EXPECT_EQ(interrupted(make), -ESTALE);
+    EXPECT_EQ(LookupError(make.name), -EINTR);
+    ExpectFound(make.name);
+  }
+  // Nobody makes a bind(2) again.
+  EXPECT_EQ(interrupted(Mknod("socket", S_IFSOCK)), -EINTR);
+  ExpectFound("socket");
+}
 
 // A row without times has no stamp to put back after a set of the access time
 // that the backing refused, or that an interruption ended before its call: the
