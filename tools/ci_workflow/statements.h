@@ -19,7 +19,8 @@ namespace dcfs {
 bool IsOneStatement(std::string_view script);
 
 // "FILE|JOB|STEP" for each of `steps`, of the file `file`, whose script is
-// more than one statement.
+// more than one statement, and not the two that build a program with Bazel and
+// become it (ProgramRunAlone).
 std::vector<std::string> StepsOfSeveralStatements(
     std::string_view file, const std::vector<WorkflowStep> &steps);
 
