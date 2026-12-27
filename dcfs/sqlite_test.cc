@@ -374,6 +374,20 @@ TEST_F(StatementTest, BindAndColumnRoundTripEveryOverload) {
   ASSERT_THAT(select->Step(), IsOkAndHolds(false));
 }
 
+TEST_F(StatementTest, EmptyTextIsNotNull) {
+  ASSERT_OK_AND_ASSIGN(
+      Statement * insert,
+      conn_.Prepared("INSERT INTO t (id, text) VALUES (1, ?)"));
+  ASSERT_THAT(insert->Bind(1, std::string_view()), IsOk());
+  ASSERT_THAT(insert->ExecuteOnce(), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(Statement * select,
+                       conn_.Prepared("SELECT text FROM t WHERE id = 1"));
+  ASSERT_THAT(select->Step(), IsOkAndHolds(true));
+  EXPECT_FALSE(select->ColumnIsNull(0));
+  EXPECT_EQ(select->Column<std::string>(0), "");
+}
+
 TEST_F(StatementTest, ZeroLengthBlobIsNotNull) {
   ASSERT_OK_AND_ASSIGN(
       Statement * insert,
