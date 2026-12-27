@@ -129,6 +129,7 @@ RULE_SUMMARY = {
         "stash was made, in an earlier command.",
 }
 
+SUBSTITUTIONS = {"<(", ">("}
 OPERATORS = {"&&", "||", ";", ";;", "|", "|&", "&", "\n", "(", ")"}
 PIPES = {"|", "|&"}
 ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
@@ -175,6 +176,8 @@ def refuse(rule, what, fix):
 # characters in a quoted span or after a backslash are swapped for private-use
 # characters before splitting; parse() swaps them back in each word.
 OPERATOR_CHARS = ";&|()<>\n"
+# What a word ends at: a `#` begins a comment only after one of these.
+WORD_ENDS = set(OPERATOR_CHARS + " \t\r")
 MASKED = {c: chr(0xE000 + i) for i, c in enumerate(OPERATOR_CHARS)}
 UNMASK = str.maketrans({m: c for c, m in MASKED.items()})
 
@@ -186,10 +189,7 @@ def mask_quoted_operators(command):
     for c in command:
         if escaped:
             escaped = False
-            if c == "\n" and not quote:
-                out.pop()  # a line continuation joins the lines
-            else:
-                out.append(MASKED.get(c, c))
+            out.append(MASKED.get(c, c))
         elif c == "\\" and quote != "'":
             escaped = True
             out.append(c)
@@ -225,9 +225,10 @@ def after_bodies(command, at, delimiters):
     return at
 
 
-def without_here_documents(command):
-    """Returns the command less its here-documents, whose bodies are text and
-    no commands, or None if one does not end."""
+def without_text(command):
+    """Returns the command with its continued lines joined, less its comments
+    and its here-documents, whose bodies are text and no commands; or None if
+    a here-document does not end."""
     out = []
     delimiters = []
     quote = ""
@@ -235,7 +236,8 @@ def without_here_documents(command):
     while i < len(command):
         c = command[i]
         if c == "\\" and quote != "'":
-            out.append(command[i:i + 2])
+            if quote or command[i:i + 2] != "\\\n":
+                out.append(command[i:i + 2])
             i += 2
             continue
         if quote:
@@ -250,6 +252,10 @@ def without_here_documents(command):
             delimiters.append((found[1], re.sub(r"['\"\\]", "", found[2])))
             out.append(" ")
             i = found.end()
+            continue
+        elif c == "#" and (not out or out[-1] in WORD_ENDS):
+            end = command.find("\n", i)
+            i = len(command) if end < 0 else end
             continue
         elif c == "\n" and delimiters:
             i = after_bodies(command, i + 1, delimiters)
@@ -271,33 +277,51 @@ def tokenize(command):
                       punctuation_chars=OPERATOR_CHARS)
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
+    lex.commenters = ""
     try:
         return list(lex)
     except ValueError:
         return None
 
 
+REDIRECTS = {"<<<", "&>>", "&>", "<&", ">&", "<>", ">>", ">|", "<", ">"}
+OPERATOR_RUN = re.compile(
+    r"[<>]\(|&&|\|\||\|&|;;|<<<|&>>|&>|[<>]&|<>|>>|>\||[;&|()<>\n]")
+
+
 def split_operator_runs(tokens):
     """Splits a run of operator characters, such as `&&\\n`, into operators."""
     for token in tokens:
-        if set(token) <= set(";&|()\n"):
-            yield from re.findall(r"&&|\|\||\|&|;;|[;&|()\n]", token)
+        if token and set(token) <= set(OPERATOR_CHARS):
+            yield from OPERATOR_RUN.findall(token)
         else:
             yield token
 
 
 def parse(command):
     """Returns the simple commands of the command, or None to allow it."""
-    command = without_here_documents(command)
+    command = without_text(command)
     tokens = None if command is None else tokenize(command)
     if tokens is None:
         return None
+    return read_commands(split_operator_runs(tokens))
+
+
+def read_commands(tokens, substituted=False):
+    """Returns the simple commands of the tokens, to the `)` that ends them if
+    they are those of a `<(...)` or `>(...)`. The commands of one inside come
+    after the chain that it is in, so that they part no pipeline."""
     simples = []
+    inner = []
     words = []
-    pending = ""
+    pending = ";" if substituted else ""
     redirects = []
     skip_target = False
-    for token in split_operator_runs(tokens):
+    depth = 0
+    for token in tokens:
+        if token in SUBSTITUTIONS:
+            inner += read_commands(tokens, substituted=True)
+            token += ")"  # the word that the shell puts there
         if skip_target:
             skip_target = False
             redirects.append(token.translate(UNMASK))
@@ -309,13 +333,19 @@ def parse(command):
                 pending = ";" if token in ("\n", "(", ")") else token
             elif token not in ("\n", "(", ")"):
                 pending = token
-        elif set(token) <= set("&|<>") and ("<" in token or ">" in token):
+            if token in (";", ";;", "&") or (token == "\n" and pending == ";"):
+                simples += inner
+                inner = []
+            if token == ")" and substituted and depth == 0:
+                break
+            depth += {"(": 1, ")": -1}.get(token, 0)
+        elif token in REDIRECTS:
             skip_target = True
         else:
             words.append(token.translate(UNMASK))
     if words or redirects:
         simples.append(Simple(words, pending, redirects))
-    return simples
+    return simples + inner
 
 
 def command_index(words):
