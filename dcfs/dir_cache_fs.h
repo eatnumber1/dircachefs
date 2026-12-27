@@ -1393,6 +1393,9 @@ class DirCacheFS : private Bookkeeping {
   // Reads the objects of unread_removals_ again, then tries the deletes of
   // refused_deletes_ again, each once: at the next removal and at the stop.
   void RetryRefusedDeletes();
+  // One of them, unless the descriptor held on the file says that it has a name
+  // again (a link behind dcfs), or cannot say: then it waits.
+  void RetryRefusedDelete(InodeId id);
 
   // RetireRemoved's two halves. In the cache: `id`'s row deleted, with the
   // row it had (nullopt: already gone) in `removal`.
