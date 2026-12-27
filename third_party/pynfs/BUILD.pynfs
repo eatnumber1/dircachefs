@@ -10,9 +10,5 @@
 filegroup(
     name = "all",
     srcs = glob(["**/*"]),
-    # Not @@//, which is the root module's repository, maybe another's.
-    visibility = [
-        "@dircachefs//examples/loopback:__pkg__",
-        "@dircachefs//third_party/debian:__pkg__",
-    ],
+    visibility = ["//visibility:public"],
 )

@@ -25,7 +25,7 @@ namespace loopback {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::dcfs::DcfsMount;
+using ::dcfs::DaemonMount;
 using ::testing::IsEmpty;
 
 constexpr std::string_view kData = "/test/data/";
@@ -45,10 +45,12 @@ TEST(LoopbackSibylfsTest, OnlyTheListedScriptsAreRejected) {
   std::string mount = absl::StrCat(dcfs::TestTmp(), "/mount");
   ASSERT_THAT(dcfs::Mkdir(source), IsOk());
   ASSERT_THAT(dcfs::Mkdir(mount), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::StartProgram(absl::StrCat(kData, "loopback"),
-                                               {"loopback", source, mount},
-                                               "fuse.loopback", mount));
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DaemonMount> daemon,
+      DaemonMount::Start({.program = absl::StrCat(kData, "loopback"),
+                          .argv = {"loopback", source, mount},
+                          .type = "fuse.loopback",
+                          .mountpoint = mount}));
 
   ASSERT_OK_AND_ASSIGN(
       dcfs::SibylfsResults results,

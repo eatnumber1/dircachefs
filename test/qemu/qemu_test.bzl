@@ -228,7 +228,7 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
             ],
             outs = [name + ".cpio.gz", name + ".list"],
             cmd = cmd,
-            visibility = [own("//examples/loopback:__pkg__")],
+            visibility = ["//visibility:public"],
             tools = [own("//test/qemu:make_scripts_archive")],
         )
     return ":" + name + ".cpio.gz"

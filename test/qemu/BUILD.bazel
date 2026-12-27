@@ -11758,8 +11758,16 @@ cc_test(
 cc_library(
     name = "guest",
     testonly = 1,
-    srcs = ["guest/guest.cc"],
-    hdrs = ["guest/guest.h"],
+    # dcfs_mount.* are here while guest.h has the old names, and then move to
+    # :dcfs_mount.
+    srcs = [
+        "guest/dcfs_mount.cc",
+        "guest/guest.cc",
+    ],
+    hdrs = [
+        "guest/dcfs_mount.h",
+        "guest/guest.h",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":flush_devices_lib",
@@ -11788,6 +11796,13 @@ cc_library(
         "@absl//absl/types:optional_ref",
         "@googletest//:gtest",
     ],
+)
+
+# A dcfs mount of such a test: the mount.dcfs command line for guest.h's
+# DaemonMount.
+alias(
+    name = "dcfs_mount",
+    actual = ":guest",
 )
 
 # After startup the daemon holds no path (docs/rules/design/fds-never-paths.md):
