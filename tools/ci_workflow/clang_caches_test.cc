@@ -45,17 +45,17 @@ TEST(AnalyzerTest, BadJobsAreRejected) {
             .new_text = "timeout-minutes: 120"},
            {.old_text = "prepare.sh", .new_text = "other.sh"},
            {.old_text = "key: bazel-repo-", .new_text = "key: bazel-other-"},
-           {.old_text = "bazel-analyzer-v1-${{",
+           {.old_text = "bazel-analyzer-v2-${{",
             .new_text = "bazel-analyzer-v0-${{"},
            {.old_text = "'third_party/llvm/*.bazel'",
             .new_text = "'third_party/llvm/x'"},
            {.old_text = "'tools/fuse_extract/*.bazel', ", .new_text = ""},
            {.old_text = "'tools/fuse_extract/*.bzl', ", .new_text = ""},
            {.old_text =
-                "          restore-keys: |\n            bazel-analyzer-v1-\n",
+                "          restore-keys: |\n            bazel-analyzer-v2-\n",
             .new_text = ""},
            {.old_text =
-                "          restore-keys: |\n            bazel-analyzer-v1-\n",
+                "          restore-keys: |\n            bazel-analyzer-v2-\n",
             .new_text =
                 "          restore-keys: |\n            bazel-disk-v2-\n"},
            {.old_text = "--older-than=${{ steps.analyzerstart",
@@ -116,12 +116,12 @@ TEST(CoverageClangTest, TheRunMayNameTheBuildsConfigItself) {
 
 TEST(CoverageClangTest, BadJobsAreRejected) {
   for (const Edit &edit : std::to_array<Edit>({
-           {.old_text = "bazel-clang-cov-v1-${{",
+           {.old_text = "bazel-clang-cov-v2-${{",
             .new_text = "bazel-clang-cov-v0-${{"},
            {.old_text = "'tools/fuse_extract/*.bzl', ", .new_text = ""},
            {.old_text = "'.bazelrc'", .new_text = "'.bazelversion'"},
            {.old_text =
-                "          restore-keys: |\n            bazel-clang-cov-v1-\n",
+                "          restore-keys: |\n            bazel-clang-cov-v2-\n",
             .new_text = ""},
            {.old_text = "--older-than=${{ steps.clangstart",
             .new_text = "--x=${{ steps.clangstart"},

@@ -107,7 +107,7 @@
 # The kernels (row F1615): the kernel builds (DCFS_KERNEL_TARGETS below, one
 # target of all in CACHED_KERNELS of test/env/kernel.bzl) took, when they were
 # six, about 75 of 120 minutes of a test run. Every job that runs tests
-# restores `bazel-kernels-v1-<hash>`, a disk cache of those builds' outputs
+# restores `bazel-kernels-v2-<hash>`, a disk cache of those builds' outputs
 # only (~/.cache/bazel-kernel-cache), and,
 # on a hit, builds them from it in seconds, so its tests find them in the
 # output base. The hash is //tools:ci_kernel_key's (what it hashes is in
@@ -127,7 +127,7 @@
 # (No QEMU build exists: qemu-system comes from the Debian tree, fetched.)
 #
 # A key change restores the newest older cache of the same build
-# (`restore-keys`: `bazel-kernels-v1-plain-`, and `-coverage-` for coverage's
+# (`restore-keys`: `bazel-kernels-v2-plain-`, and `-coverage-` for coverage's
 # options, which change every action key, so each build keeps its own). Bazel's
 # disk cache is content addressed and each hit is checked by action key, so an
 # older cache is always safe, and only the actions whose inputs changed rebuild
@@ -163,7 +163,7 @@
 # 3 hours on a 4-vCPU runner), which no other job may do: the driver leaves the
 # tag out of every listing and of the whole suite's run
 # (tools/ci_test_driver.cc), and only that job names it. Its disk cache holds
-# those targets' outputs only, under `bazel-analyzer-v1-<hash>`, restored by
+# those targets' outputs only, under `bazel-analyzer-v2-<hash>`, restored by
 # every push (the touch that keeps it in the quota).
 #
 # Three designs, each for a failure of the first one (a key of the pins and
@@ -179,7 +179,7 @@
 #    *.bazel and *.bzl and linux.bzl (hashFiles of a glob with no match, as
 #    before the directory exists, is empty, not an error).
 # 2. A key change restored nothing and rebuilt the 3,914 actions. The restore
-#    now has `restore-keys: bazel-analyzer-v1-`: the newest older cache
+#    now has `restore-keys: bazel-analyzer-v2-`: the newest older cache
 #    restores (cache-hit is then not `true`, so the build runs), Bazel's disk
 #    cache is content addressed and checked by action key, and only the
 #    changed actions rebuild, then save under the new key.
@@ -220,7 +220,7 @@
 # Clang's libraries, which `bazel coverage` then compiled (4,363 actions, 3,191
 # compiles; 42 minutes on the remote executors, hours on a runner) on every
 # push, uncached. The job now builds them in a step of their own, with
-# --config=coverage_build and a disk cache of their own (`bazel-clang-cov-v1-`,
+# --config=coverage_build and a disk cache of their own (`bazel-clang-cov-v2-`,
 # the analyzer cache's design: a key over the pins, third_party/llvm,
 # fuse_extract's BUILD files and .bazelrc, restore-keys, a trim by
 # --older-than, saved on a push that missed, touched by every push). The step
@@ -358,6 +358,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        # What the presubmit built there. Without the key the job builds
+        # everything itself. No pull request that starts this job gets the key
+        # (presubmit.yml).
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -388,9 +398,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Record when the kernel build starts
         id: kernelstart
         if: ${{ inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' }}
@@ -457,6 +467,13 @@ jobs:
         run: ./.github/ci/prepare.sh
         env:
           DCFS_SAVED_DISK_CACHE_GIB: 2
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -512,9 +529,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
+          key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -623,6 +640,13 @@ jobs:
           fetch-depth: 0  # the diff-coverage step below diffs against the base
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -656,9 +680,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-clang-cache
-          key: bazel-clang-cov-v1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', '.bazelrc', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
+          key: bazel-clang-cov-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', '.bazelrc', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
-            bazel-clang-cov-v1-
+            bazel-clang-cov-v2-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -674,9 +698,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-coverage-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-coverage-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-coverage-
+            bazel-kernels-v2-coverage-
       - name: Record when the kernel build starts
         id: kernelstart
         run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
@@ -827,6 +851,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -853,9 +884,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-analyzer-cache
-          key: bazel-analyzer-v1-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
+          key: bazel-analyzer-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
-            bazel-analyzer-v1-
+            bazel-analyzer-v2-
       - name: Record when the analyzer build starts
         id: analyzerstart
         if: ${{ inputs.cold != true && steps.analyzer.outputs.cache-hit != 'true' }}
@@ -944,18 +975,13 @@ jobs:
         run: ./.github/ci/prepare.sh
         env:
           DCFS_SAVED_DISK_CACHE_GIB: 1
-      - name: Give Bazel the BuildBuddy key
-        id: buildbuddy
-        # Without the key, or on a cold run, the job builds everything itself.
-        # No pull request that starts this job gets the key (presubmit.yml).
+      - name: Take builds from BuildBuddy's cache
         if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
         continue-on-error: true
         uses: ./.github/actions/buildbuddy-key
         with:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
-      - name: Take builds from BuildBuddy's cache
-        if: ${{ steps.buildbuddy.outcome == 'success' }}
-        run: echo "common --config=remote_cache" >>user.bazelrc
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -1231,6 +1257,13 @@ jobs:
         run: ./.github/ci/prepare.sh
         env:
           DCFS_SAVED_DISK_CACHE_GIB: 1
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -1265,9 +1298,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
+          key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1355,6 +1388,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -1387,9 +1427,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
+          key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1485,9 +1525,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
+          key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1591,9 +1631,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
+          key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1695,9 +1735,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
+          key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2007,9 +2047,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2125,9 +2165,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2170,6 +2210,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2199,9 +2246,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ needs.kernels.outputs.kernel_key }}
+          key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2300,9 +2347,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2387,9 +2434,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2492,9 +2539,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2653,9 +2700,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -2734,9 +2781,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-plain-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-plain-
+            bazel-kernels-v2-plain-
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
