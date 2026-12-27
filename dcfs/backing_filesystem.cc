@@ -147,6 +147,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.refuses_direct_append = true;
       fs.removal_renames_held_files = true;
       fs.syncfs_leaves_commits = true;
+      fs.exclusive_create_keeps_times = false;
       fs.has_own_choices = true;
       break;
     default:

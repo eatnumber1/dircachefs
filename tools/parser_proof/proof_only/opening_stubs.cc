@@ -51,6 +51,18 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &, const Credentials &caller,
   return FileDescriptor();
 }
 
+// Asked only of a file that something behind dcfs made, which is not covered:
+// nothing is there that can be opened.
+absl::StatusOr<FileDescriptor> OpenFileAt(Context &, const Credentials &caller,
+                                          const FileDescriptor &,
+                                          std::string_view name, int flags) {
+  Check(g_names.asked && !g_names.done && !g_names.by_a_program,
+        "open-what-is-there");
+  Check(caller.uid == g_names.caller && name == "a", "open-another");
+  Check(std::cmp_equal(flags, g_names.flags), "open-what-is-there-flags");
+  return AnyErrno();
+}
+
 // absl::StatusOr<DirCacheFS::CountedOpen> as it lies in memory.
 struct RawCounted {
   uintptr_t status = 1;

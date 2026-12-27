@@ -980,16 +980,30 @@ absl::Status SymlinkAt(Context &ctx, const Credentials &caller,
                        const FileDescriptor &parent_fd, std::string_view name,
                        std::string_view target);
 
-// openat(2) of `name` inside the already-open `parent_fd`, with O_CREAT
-// added to whatever the kernel sent in `flags` (which already carries
-// O_EXCL when the caller asked for it); the returned fd is the new file,
-// open exactly as the caller requested, ready for DirCacheFS::Create to
-// hand to MakeBackingFile. As `caller`, like MkdirAt (and, if `name`
-// already exists without O_EXCL, opened with the caller's permissions).
+// openat(2) of `name` inside the already-open `parent_fd`, with O_CREAT and
+// O_EXCL added to whatever the kernel sent in `flags`: EEXIST if anything is
+// there, which is not opened. On NFS with O_NOFOLLOW in the place of O_EXCL
+// (BackingFilesystem::exclusive_create_keeps_times): what is there is opened,
+// but a symlink, which is ELOOP. The returned fd is the new file, open exactly
+// as the caller requested. As `caller`, like MkdirAt.
 absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         const FileDescriptor &parent_fd,
                                         std::string_view name, int flags,
                                         mode_t mode);
+
+// The regular file at `name` in the already-open `parent_fd`, opened with
+// `flags` and the caller's permissions: what a CREATE without O_EXCL finds if
+// something behind dcfs made it. EEXIST of anything else there, which is not
+// opened: a symlink would be followed in dcfs's own namespace, a FIFO waits for
+// its other end, and the open of a device may do anything. EEXIST too with
+// O_TRUNC of a file that the kernel may refuse to create over
+// (fs.protected_regular; fs/namei.c:may_create_in_sticky, Linux v7.3-rc7): it
+// judges that after dcfs's reply, when the file would be empty already.
+// Read, not pinned: a rule that refuses more files would empty those first.
+absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx,
+                                          const Credentials &caller,
+                                          const FileDescriptor &parent_fd,
+                                          std::string_view name, int flags);
 
 // linkat(2) of `src` as `newname` inside `newparent`, as `caller`: the new name
 // can take a block, which ext4 gives out of root's reserve to root alone and a
