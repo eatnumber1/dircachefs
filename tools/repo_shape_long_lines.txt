@@ -113,4 +113,3 @@ tools/kernel_bugs/btrfs_failed_inode_read/README.md 2
 tools/kernel_bugs/ext4_casefold_tune/README.md 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
 tools/mutation/README.md 8
-tools/reproducible_build.sh 1

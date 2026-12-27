@@ -75,6 +75,10 @@ std::vector<std::string> CiBazelArgv(std::span<const std::string> args);
 absl::StatusOr<std::vector<std::string>> CiProfileArgs(std::string_view profile,
                                                        CiHost &host);
 
+// `profile` with `-NAME` before its `.json.gz`: the profile of one of the
+// Bazel commands of a job that runs several.
+std::string CiProfileNamed(std::string_view profile, std::string_view name);
+
 // Keeps the logs of the last run under `label`, and says so if it cannot.
 void CiKeepLogs(std::string_view label, CiHost &host);
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Every sh_test is a host_sh_test (test/qemu/host_sh.bzl, row F1523) or a
 // known-unconverted one (a list that only shrinks), run-qemu.sh's too (row
-// F1544); each sh_binary is an excluded one, with its reason.
+// F1544); there is no sh_binary.
 // Inputs are the environment variables of this test's BUILD rule.
 #include <algorithm>
 #include <cstddef>
@@ -41,19 +41,6 @@ using testing::UnorderedElementsAreArray;
 const Prefixes &KnownUnconverted() {
   static const absl::NoDestructor<Prefixes> kPrefixes;
   return *kPrefixes;
-}
-
-// The BUILD files that hold sh_binary rules, and how many. Each is a program
-// that drives something outside a hermetic test, so its commands are the
-// machine's (F1523, "Open after the rewrite"):
-//   tools/BUILD.bazel: reproducible_build (starts Bazel in two output bases,
-//     with git).
-const absl::btree_map<std::string_view, int> &ShBinaryFiles() {
-  static const absl::NoDestructor<absl::btree_map<std::string_view, int>>
-      kFiles({
-          {"tools/BUILD.bazel", 1},
-      });
-  return *kFiles;
 }
 
 std::string ReadFile(const std::string &path) {
@@ -384,15 +371,9 @@ TEST(HostShStructure, TheRuleKeepsTheCoverageAttributes) {
   }
 }
 
-TEST(HostShStructure, TheShBinariesAreTheExcludedOnes) {
-  absl::btree_map<std::string, int> counts =
-      ShBinaryCounts(Words("BUILD_FILES"));
-  absl::btree_map<std::string, int> want;
-  for (const auto &entry : ShBinaryFiles()) {
-    want[std::string(entry.first)] = entry.second;
-  }
-  EXPECT_EQ(counts, want) << "an sh_binary has its own PATH, so it is a "
-                             "reasoned exclusion in ShBinaryFiles()";
+TEST(HostShStructure, NoShBinary) {
+  EXPECT_THAT(ShBinaryCounts(Words("BUILD_FILES")), IsEmpty())
+      << "an sh_binary has its own PATH; fix: write a cc_binary";
 }
 
 // A shell file that a host test ships is read by host_script_commands_test

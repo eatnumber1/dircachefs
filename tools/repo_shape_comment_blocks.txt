@@ -45,4 +45,3 @@ tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c 1
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh 1
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
-tools/reproducible_build.sh 1

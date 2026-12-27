@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
@@ -472,7 +471,6 @@ SHIPPED_BINARIES = [
     "//tools:install_hooks",
     "//tools:last_judged",
     "//tools:man_source",
-    "//tools:repro_compare",
     "//tools:repro_date_fixture",
     "//tools:trim_disk_cache",
     "//tools:unchanged_lines",
@@ -3253,7 +3251,7 @@ release_build_test(
 # The gate itself is `bazel run //tools:reproducible_build` (CI runs it): it
 # builds the release bundle (//tools/release:bundle: the shipped //dcfs:main
 # optimized and stripped, //man:dcfs.8 and the rest) in two output bases
-# and compares them with :repro_compare. Since 7.1b the glibc, the headers
+# and compares them with :repro_compare_lib. Since 7.1b the glibc, the headers
 # and the compiler's libraries are pinned (@dcfs_llvm); the host's glibc,
 # which runs clang and lld, is what is left of the host (two hosts: not yet
 # measured). It cannot be a `bazel test` (it starts Bazel).
@@ -3267,25 +3265,63 @@ cc_library(
     ],
 )
 
-cc_binary(
-    name = "repro_compare",
-    srcs = ["repro_compare_main.cc"],
+cc_library(
+    name = "reproducible_build_lib",
+    srcs = ["reproducible_build.cc"],
+    hdrs = ["reproducible_build.h"],
     deps = [
+        ":ci_driver",
+        ":directories",
         ":repro_compare_lib",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:subprocess",
+        ":text_files",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
-        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
+        "@absl//absl/strings",
     ],
 )
 
-sh_binary(
+# testonly: CI runs it, nothing ships it (SHIPPED_BINARIES).
+cc_binary(
     name = "reproducible_build",
-    srcs = ["reproducible_build.sh"],
-    data = [":repro_compare"],
+    testonly = True,
+    srcs = ["reproducible_build_main.cc"],
+    deps = [
+        ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
+        ":reproducible_build_lib",
+        "@bedrock//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_test(
+    name = "reproducible_build_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reproducible_build_test.cc"],
+    data = [":reproducible_build"],
+    env = {"REPRODUCIBLE_BUILD": "$(rootpath :reproducible_build)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":ci_driver",
+        ":ci_system_host",
+        ":directories",
+        ":reproducible_build_lib",
+        ":script_test",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Known-bad input for the self-check: a binary with the build time in it.
@@ -3314,11 +3350,9 @@ cc_test(
     timeout = "short",
     srcs = ["repro_compare_self_check_test.cc"],
     data = [
-        ":repro_compare",
         ":repro_date_fixture",
     ],
     env = {
-        "REPRO_COMPARE": "$(rootpath :repro_compare)",
         "REPRO_DATE_FIXTURE": "$(rootpath :repro_date_fixture)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -3327,7 +3361,6 @@ cc_test(
         ":script_test",
         ":test_environment",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -4514,8 +4547,8 @@ genquery(
     scope = TEST_ROOTS,
 )
 
-# Every sh_test is a host_sh_test or a known-unconverted one, every sh_binary
-# an excluded one, each with its reason (host_sh_structure_test.cc). Not in
+# Every sh_test is a host_sh_test or a known-unconverted one, with its
+# reason, and there is no sh_binary (host_sh_structure_test.cc). Not in
 # test/qemu: its closure reaches the whole tree through the genqueries'
 # scope, and //dcfs's golden lists of users read that closure.
 cc_test(
