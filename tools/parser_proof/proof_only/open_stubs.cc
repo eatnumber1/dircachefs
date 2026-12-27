@@ -304,8 +304,9 @@ absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
     g_open.phase_1_failed = true;
     return AnyErrno();
   }
+  if (!g_open.exists) return absl::Status(absl::StatusCode::kNotFound, "");
   g_open.marked = true;
-  g_open.held = g_open.exists;
+  g_open.held = true;
   return BeginMutation(
       ctx, {}, [] { return absl::OkStatus(); }, DirtyNeeds::kWritten);
 }

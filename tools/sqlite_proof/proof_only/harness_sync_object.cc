@@ -2,12 +2,12 @@
 //
 // What the stand-ins of //tools/parser_proof say of the end of an object's
 // fsync (dcfs/metadata_cache.cc), over the real SQLite, while any one system
-// call of SQLite's fails with EIO, or none. MARK_FAILED: once MarkSyncFailed
-// says OK the inode has a dirty row that no sync clears, with the errno;
-// without OK its row is as it was, and it is remembered that the failure has to
-// be marked. Else ClearSynced: once it says that it did, the row is gone, but
-// that one stays, with FAILED_BEFORE; without OK it is as it was. Of a file
-// without a dirty row, or, with DIRTY_BEFORE, of an inode with one.
+// call fails with EIO, or none. MARK_FAILED: MarkSyncFailed says OK of a dirty
+// row that no sync clears, with the errno; else it is remembered that the
+// failure has to be marked. If not, ClearSynced: the row is gone, but one of a
+// failure stays (FAILED_BEFORE), and one that changed since (CHANGED_SINCE), of
+// which it says so. Without OK the row is as it was. DIRTY_BEFORE: of an inode
+// with a dirty row.
 #include <cerrno>
 #include <cstdint>
 
@@ -44,6 +44,13 @@ constexpr const DirtySays *absl_nullable kBefore = &kChangedRow;
 constexpr const DirtySays *absl_nullable kBefore = nullptr;
 #endif
 
+// Whether what is called does what it is for.
+#ifdef CHANGED_SINCE
+constexpr bool kClears = false;
+#else
+constexpr bool kClears = true;
+#endif
+
 #ifdef MARK_FAILED
 constexpr const DirtySays *absl_nullable kAfter = &kFailedRow;
 absl::StatusOr<bool> Run(Context &ctx) {
@@ -53,9 +60,13 @@ absl::StatusOr<bool> Run(Context &ctx) {
 }
 #else
 constexpr const DirtySays *absl_nullable kAfter =
-    kBefore == &kFailedRow ? kBefore : nullptr;
+    kBefore == &kFailedRow || !kClears ? kBefore : nullptr;
 absl::StatusOr<bool> Run(Context &ctx) {
-  return ClearSynced(ctx, BeginObjectSync(ctx), kId);
+  ObjectSnapshot before = BeginObjectSync(ctx);
+#ifdef CHANGED_SINCE
+  AdvanceGuard(ctx, kId);
+#endif
+  return ClearSynced(ctx, before, kId);
 }
 #endif
 
@@ -71,8 +82,7 @@ void CheckRow(const DirtySays *absl_nullable row) {
 
 // Not covered: what harness_get_row.cc does not; the reason and the number of a
 // row, and whether it is carried; ClearSynced of a row that needs less than
-// kChanged or that says kWritten; ClearSynced after a mutation since the fsync
-// began, which writes nothing; a second failure of one file; and with
+// kChanged or that says kWritten; a second failure of one file; and with
 // FAILED_BEFORE, the one failure that os_ghost.h names (mark_kept_locked).
 void Prove() {
   Context &ctx = World();
@@ -103,10 +113,10 @@ void Prove() {
 #endif
     return;
   }
-  Check(*done, "nothing-changed-it");
+  Check(*done == kClears, "nothing-changed-it");
   CheckRow(kAfter);
 #ifndef MARK_FAILED
-  Check(!ctx.dirty.durable.contains(kId), "still-known-as-durable");
+  Check(ctx.dirty.durable.contains(kId) != kClears, "still-known-as-durable");
 #endif
 #ifdef VACUITY_ACCEPT
   Check(false, "vacuity-accept");

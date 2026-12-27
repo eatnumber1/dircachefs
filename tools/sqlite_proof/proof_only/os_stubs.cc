@@ -51,7 +51,7 @@ constexpr int kFiles = 5;
 constexpr int kDescriptors = 12;
 // The first descriptor given out: SQLite closes and opens again one below.
 constexpr int kFirstDescriptor = 3;
-constexpr int64_t kCapacity = int64_t{256} * 1024;
+constexpr int64_t kCapacity = int64_t{512} * 1024;
 constexpr size_t kLongestName = 64;
 constexpr time_t kNow = 1'800'000'000;
 constexpr int kPageSize = 4096;
