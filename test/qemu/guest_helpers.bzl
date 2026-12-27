@@ -21,8 +21,6 @@ RARE_GUEST_HELPERS = [
 
 # The rare helpers of the guest that runs each script, by script file name.
 GUEST_HELPERS_OF_SCRIPT = {
-    "cancel.sh": ["dcfs_bench"],
-    "cancel_inventory.sh": ["dcfs_bench"],
     "fault_recover.sh": ["dcfs_bench"],
     "sqlite_durability.sh": ["crash_states", "replay-log"],
 }

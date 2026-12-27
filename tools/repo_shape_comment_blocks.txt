@@ -25,8 +25,6 @@ dcfs/sqlite.cc 1
 dcfs/sqlite.h 1
 test/qemu/BUILD.bazel 3
 test/qemu/crash_states.c 1
-test/qemu/guest/cancel.sh 1
-test/qemu/guest/cancel_inventory.sh 1
 test/qemu/guest/casefold_tune_oops.sh 1
 test/qemu/guest/crash.sh 1
 test/qemu/guest/crashed_daemon_test.cc 1

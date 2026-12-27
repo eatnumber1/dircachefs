@@ -85,12 +85,10 @@ docs/testing.md 1
 formal/BUILD.bazel 1
 formal/README.md 13
 formal/trace.bzl 4
-test/qemu/BUILD.bazel 11
+test/qemu/BUILD.bazel 10
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1
 test/qemu/guest/boot.sh 6
-test/qemu/guest/cancel_inventory.sh 1
-test/qemu/guest/cancel.sh 1
 test/qemu/guest/casefold_tune_oops.sh 2
 test/qemu/guest/cost_lib.sh 7
 test/qemu/guest/crash.sh 1

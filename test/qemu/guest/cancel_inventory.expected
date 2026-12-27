@@ -2,7 +2,7 @@
 # against boot 1 of the guest (test/qemu/README.md, "Expected numbers"): all
 # three sets in the plain build only (russ, 2026-12-20).
 # <set> | <step> | <metric> | <value>, the set plain, max or cost.
-# A step is a TT-LOG step of guest/cancel_inventory.sh (metric ms: virtual
+# A step is a TT-LOG step of guest/cancel_inventory_test.cc (metric ms: virtual
 # milliseconds) or diskN-KIND (N: the disk's number, 0 for vda; KIND: its
 # requests' kind), whose metrics are the requests and their bytes over the
 # whole run.
@@ -12,74 +12,72 @@ plain | cold-lookup-depth3 | ms | 100
 plain | warm-lookup | ms | 0
 plain | cold-populate-big | ms | 1660
 plain | backing-only-cold-ls-l-big | ms | 1660
-plain | warm-readdirplus-stat-big | ms | 20
+plain | warm-readdirplus-stat-big | ms | 10
 plain | cold-open-read | ms | 70
-plain | create | ms | 100
+plain | create | ms | 160
 plain | rename | ms | 20
-plain | unlink | ms | 60
-plain | write-32m | ms | 120
+plain | unlink | ms | 50
+plain | write-32m | ms | 110
 plain | fsync-after-32m | ms | 80
 plain | write-fsync-32m | ms | 120
-plain | cold-read-32m | ms | 60
+plain | cold-read-32m | ms | 50
 plain | destroy-finishrun-500 | ms | 100
-plain | start-clean | ms | 60
+plain | start-clean | ms | 70
 plain | start-after-crash-500-dirty | ms | 110
-plain | disk0-read | runs | 1
-plain | disk0-read | bytes | 4096
-plain | disk1-read | runs | 1383
-plain | disk1-read | bytes | 27098112
-plain | disk2-read | runs | 461
-plain | disk2-read | bytes | 46934016
-plain | disk1-write | runs | 737
-plain | disk1-write | bytes | 98234368
-plain | disk1-flush | runs | 226
+plain | disk0-read | runs | 1386
+plain | disk0-read | bytes | 27427840
+plain | disk1-read | runs | 453
+plain | disk1-read | bytes | 46913536
+plain | disk0-write | runs | 736
+plain | disk0-write | bytes | 98234368
+plain | disk0-flush | runs | 222
+plain | disk0-flush | bytes | 0
+plain | disk1-write | runs | 799
+plain | disk1-write | bytes | 177201152
+plain | disk1-flush | runs | 68
 plain | disk1-flush | bytes | 0
-plain | disk2-write | runs | 797
-plain | disk2-write | bytes | 177102848
-plain | disk2-flush | runs | 70
-plain | disk2-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000012365166827
-plain | rng-at-end | hash | 6951015718316712212
+plain | clock-at-end | ns | 1700000010365166827
+plain | rng-at-end | hash | 1538397780209549850
 
-# Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
+# Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
 # reads and 1557 writes, the guest's writeback, F4004; they are no longer
 # judged).
-max | disk2-read | runs | 461
-max | disk2-write | runs | 797
-max | disk2-flush | runs | 70
+max | disk1-read | runs | 453
+max | disk1-write | runs | 799
+max | disk1-flush | runs | 68
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in the plain build.
-cost | daemon | backing_calls | 32047
+cost | daemon | backing_calls | 40050
 cost | daemon | cache_durable_points | 2
-cost | daemon | durable_transactions | 9
+cost | daemon | durable_transactions | 10
 cost | daemon | io_backing_read_bytes | 72
 cost | daemon | io_backing_read_calls | 12
 cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 3
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 28280268
-cost | daemon | io_cache_read_calls | 6910
-cost | daemon | io_cache_resize_calls | 15
-cost | daemon | io_cache_sync_calls | 51
-cost | daemon | io_cache_write_bytes | 52086436
-cost | daemon | io_cache_write_calls | 24130
-cost | daemon | requests_CREATE | 504
-cost | daemon | requests_FLUSH | 1010
+cost | daemon | io_cache_read_bytes | 29537836
+cost | daemon | io_cache_read_calls | 7217
+cost | daemon | io_cache_resize_calls | 25
+cost | daemon | io_cache_sync_calls | 82
+cost | daemon | io_cache_write_bytes | 95327868
+cost | daemon | io_cache_write_calls | 44862
+cost | daemon | requests_CREATE | 1004
+cost | daemon | requests_FLUSH | 1009
 cost | daemon | requests_FSYNC | 2
-cost | daemon | requests_GETATTR | 1007
+cost | daemon | requests_GETATTR | 2009
 cost | daemon | requests_GETXATTR | 503
-cost | daemon | requests_LOOKUP | 537
-cost | daemon | requests_MKDIR | 1
+cost | daemon | requests_LOOKUP | 1038
+cost | daemon | requests_MKDIR | 2
 cost | daemon | requests_OPEN | 2
 cost | daemon | requests_OPENDIR | 3
 cost | daemon | requests_READDIRPLUS | 202
-cost | daemon | requests_RELEASE | 506
+cost | daemon | requests_RELEASE | 1005
 cost | daemon | requests_RELEASEDIR | 3
 cost | daemon | requests_RENAME | 1
 cost | daemon | requests_UNLINK | 1
-cost | daemon | steps | 450921
-cost | daemon | transactions | 2062
+cost | daemon | steps | 482961
+cost | daemon | transactions | 4063

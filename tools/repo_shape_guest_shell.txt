@@ -9,8 +9,6 @@
 
 test/qemu/cost_report_test.sh
 test/qemu/guest/boot.sh
-test/qemu/guest/cancel.sh
-test/qemu/guest/cancel_inventory.sh
 test/qemu/guest/casefold_tune_oops.sh
 test/qemu/guest/cost_lib.sh
 test/qemu/guest/crash.sh

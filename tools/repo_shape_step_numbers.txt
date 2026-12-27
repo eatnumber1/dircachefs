@@ -51,7 +51,6 @@ test/qemu/BUILD.bazel 65
 test/qemu/cost_report_test.sh 1
 test/qemu/crash_states.c 1
 test/qemu/guest/boot.sh 1
-test/qemu/guest/cancel_inventory.sh 2
 test/qemu/guest/casefold_tune_oops.sh 1
 test/qemu/guest/cost_lib.sh 1
 test/qemu/guest/crash.sh 2

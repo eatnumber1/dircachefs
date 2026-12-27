@@ -8374,6 +8374,26 @@ cc_library(
     SUPPORTED_FILESYSTEMS,
 )]
 
+# A backing filesystem on a slow disk, for the tests of cancellation.
+cc_library(
+    name = "slow_backing",
+    testonly = 1,
+    srcs = ["guest/slow_backing.cc"],
+    hdrs = ["guest/slow_backing.h"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:process",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # The requests that a disk has served, for idle_test.
 cc_library(
     name = "disk_requests",
@@ -9483,19 +9503,24 @@ cc_test(
 # time-travel=ext only (no QEMU run): the second of `timeout -s INT 1` is
 # virtual. The counts are TT-LOG lines that two boots must print alike, with
 # their requests (uml_boots = 2), and, with the run's disk requests, are
-# checked against guest/cancel.expected (uml_expect). vda is a raw spare
-# that nothing mounts, so that the script's disks stay vdb and vdc.
-qemu_test(
+# checked against guest/cancel.expected (uml_expect).
+qemu_cc_test(
     name = "cancel_test",
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "320M"),
-    ],
-    guest_script = "guest/cancel.sh",
-    modules = ["dm_delay"],
-    mem = 384,  # at the default 256 the cold listing makes kswapd scan 18073 pages (peak_used 90 MiB); 0 at 384
+    srcs = ["guest/cancel_test.cc"],
     asan_mem = ASAN_CANCEL_MEM,
+    data = [
+        "//bench:dcfs_bench",
+        "//tools/base:testutil",
+    ],
+    dcfs = True,
+    disks = [
+        ("vda", "ext4", "320M"),
+        ("vdb", "ext4", "320M"),
+    ],
+    # At the default 256 the cold listing makes kswapd scan 18073 pages
+    # (peak_used 90 MiB); 0 at 384.
+    mem = 384,
+    modules = ["dm_delay"],
     size = "small",  # 23 s four at a time (f304-sizing-2026-10-31.md)
     time_travel = "ext",
     time_travel_request_log = True,
@@ -9503,6 +9528,24 @@ qemu_test(
     uml_boots = 2,
     uml_expect = "guest/cancel.expected",
     uml_sanitizers = True,
+    deps = [
+        ":guest",
+        ":reclaim",
+        ":slow_backing",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 22.1: the cancellation inventory's measurements: each request path
@@ -9511,21 +9554,23 @@ qemu_test(
 # time-travel=ext only (no QEMU run): two boots must print the same times
 # (TT-LOG) and requests (uml_boots = 2), and the times and the run's disk
 # requests are checked against guest/cancel_inventory.expected (uml_expect).
-# vda is a raw spare that nothing mounts, so that the script's disks stay vdb
-# and vdc.
-qemu_test(
+qemu_cc_test(
     name = "cancel_inventory_test",
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "320M"),
+    srcs = ["guest/cancel_inventory_test.cc"],
+    asan_mem = ASAN_CANCEL_MEM,
+    data = [
+        "//bench:dcfs_bench",
+        "//tools/base:testutil",
     ],
-    guest_script = "guest/cancel_inventory.sh",
-    modules = ["dm_delay"],
-    # At the default 256 the inventory scans 1022 pages (require_no_reclaim
+    dcfs = True,
+    disks = [
+        ("vda", "ext4", "320M"),
+        ("vdb", "ext4", "320M"),
+    ],
+    # At the default 256 the inventory scans 1022 pages (NothingReclaimed
     # fails it); at 384 none. See test/qemu/README.md, "Disk request counts".
     mem = 384,
-    asan_mem = ASAN_CANCEL_MEM,
+    modules = ["dm_delay"],
     size = "small",  # 26 to 29 s four at a time (f304-sizing-2026-10-31.md)
     time_travel = "ext",
     time_travel_request_log = True,
@@ -9533,6 +9578,28 @@ qemu_test(
     uml_boots = 2,
     uml_expect = "guest/cancel_inventory.expected",
     uml_sanitizers = True,
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        ":reclaim",
+        ":slow_backing",
+        "//bedrock:environment",
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
 )
 
 qemu_cc_test(

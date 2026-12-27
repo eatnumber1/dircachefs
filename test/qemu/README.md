@@ -2013,8 +2013,8 @@ No correctness check of a test compares wall time, with one exception that
 cannot fail from load: `mount_dcfs.sh` (the unmount helper took at least a
 second with the backing disk's writes delayed by `dm-delay` for two, under
 UML's virtual clock: a lower bound on a latency the test injected, which load
-only lengthens). The timings that other scripts print (`cancel_inventory.sh`,
-`stress_test.cc`) decide nothing.
+only lengthens). The timings that other tests print (`stress_test.cc`,
+`bench_test.cc`) decide nothing.
 
 ### Load starvation
 
@@ -3345,7 +3345,7 @@ ioctls; the guest has no dmsetup) are subcommands of the same binary.
 | `idle_long_test` | large | the same for 600 s of virtual time: UML only, with time travel, about a minute of wall time (see "A UML guest with time travel"); its UML target is in the weekly ASan and UBSan runs; no QEMU run |
 | `memory_test` (matrix) | medium | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory_test.cc` for why "RSS shrinks back" cannot be asserted |
 | `cancel_inventory_test` | small | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below; passes if every step ran, two boots print the same times and they are the build's expected ones (UML with `time_travel = "ext"` only, no QEMU run; 2026-12-18) |
-| `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) does under a quarter of the reads of the full listing (UML with `time_travel = "ext"` only, no QEMU run: the QEMU kernel with virtio disks under dm-delay is not exercised; two boots print the same counts, which are asserted per build; 2026-12-18), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
+| `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`timeout -s KILL 1`) listing of an unlisted 20,000-entry directory (a different one each) does under a quarter of the reads of the full listing (UML with `time_travel = "ext"` only, no QEMU run: the QEMU kernel with virtio disks under dm-delay is not exercised; two boots print the same counts, which are asserted per build; 2026-12-18), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
 
 `cancel_test` and `cancel_inventory_test` run on UML with the virtual clock
 and boot twice (`uml_boots = 2`, `time_travel_request_log = True`): the boots
@@ -3364,21 +3364,20 @@ Under the virtual clock a read of the delay device and the second of
 of the workload and of what the daemon's code does for it, and no value
 differed between two runs of one unchanged build (5 uncached runs of each
 build, each test). `uml_runner --expect FILE --build NAME` (`uml_expect` of
-`qemu_test`; `NAME` is plain, asan, ubsan or coverage, from a `select()` on
-the host's own arguments) compares boot 1, once the boots agree, with the
-rows of `guest/cancel.expected` and `guest/cancel_inventory.expected`, lines of
-`<set> | <step> | <metric> | <value>`, the set one of three. Counts and bounds
-are judged in the plain build only (russ, 2026-12-20, asked "Drop every
+`qemu_test` and `qemu_cc_test`; `NAME` is plain, asan, ubsan or coverage, from
+a `select()` on the host's own arguments) compares boot 1, once the boots agree,
+with the rows of `guest/cancel.expected` and `guest/cancel_inventory.expected`,
+lines of `<set> | <step> | <metric> | <value>`, the set one of three. Counts and
+bounds are judged in the plain build only (russ, 2026-12-20, asked "Drop every
 count/bound check (the cancel tests' cost and max rows, syscall_budgets,
-request_budgets) from the asan, ubsan and coverage builds, keeping them in
-plain only?", chose "Yes, plain only (Recommended)", and said "same question
-for coverage builds"): asan, ubsan and coverage check correctness only, each
-test's functional assertions and the sanitizers' own reports, and pass with
-any rows. (Before, they held the daemon's `COST-DAEMON` line and the bounds;
-their disk rows had caught no regression in 21 commits, and 14 of the 20
-re-pastes touched only them, all artifacts: binary layout, F4004, and the
-coverage profile's tar, F4009.) A configuration that is none of the four is
-still refused.
+request_budgets) from the asan, ubsan and coverage builds, keeping them in plain
+only?", chose "Yes, plain only (Recommended)", and said "same question for
+coverage builds"): asan, ubsan and coverage check correctness only, each test's
+functional assertions and the sanitizers' own reports, and pass with any rows.
+(Before, they held the daemon's `COST-DAEMON` line and the bounds; their disk
+rows had caught no regression in 21 commits, and 14 of the 20 re-pastes touched
+only them, all artifacts: binary layout, F4004, and the coverage profile's tar,
+F4009.) A configuration that is none of the four is still refused.
 
 - `plain`: exact: the rows of the next two bullets, but the daemon's;
 - `cost`: exact, checked in the plain build: every count of the daemon's
@@ -3446,11 +3445,11 @@ still refused.
 
 The rows of the plain set are:
 
-- a `TT-LOG` step of the guest script (`cancel`: reads of the delay device
+- a `TT-LOG` step of the test (`cancel`: reads of the delay device
   of the interrupted `ls`, of the killed `find` and of the full listing;
   `cancel_inventory`: the virtual milliseconds of each of seventeen steps, a
-  function of the requests, the delay target's 10 ms, the guest's sleeps and
-  the scripts' clock, whose resolution is the 10 ms of `uptime`);
+  function of the requests, the delay target's 10 ms and the
+  test's clock, whose resolution is the 10 ms of `/proc/uptime`);
 - `diskN-KIND` (N the disk's number, 0 for vda; KIND read, write or flush),
   with the metrics `runs` and `bytes`: the totals of the host's `TT-REQ`
   lines over the whole run, which the daemon's I/O moves (the cache disk's
@@ -3631,8 +3630,7 @@ random guest time, which would shift their `TT-LOG` lines (the host seeds the
 guest's randomness). `uml_boots = 2` boots the guest twice and
 fails unless the `TT-LOG` lines of the boots are the same bytes
 (`time_travel_determinism_test`: 20 of 20 boots equal). A shell test
-(`qemu_test`) prints no `TT-LOG` lines unless its script echoes some
-(`cancel.sh` and `cancel_inventory.sh` print their numbers so), so its
+(`qemu_test`) prints no `TT-LOG` lines unless its script echoes some, so its
 `uml_boots = 2` needs `time_travel_request_log = True`
 (`uml_shell_boots_refusal`) and the boots are
 compared on the host's request lines, less their `boot=N` field:
