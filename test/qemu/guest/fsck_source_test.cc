@@ -633,6 +633,14 @@ TEST_F(FsckSourceTest, ACacheThatIsWrongAboutMostIsNotRepaired) {
                 IsOk());
   }
   ExpectRepaired();
+  {
+    SCOPED_TRACE("rows that cannot be decoded");
+    ASSERT_THAT(RunSql("UPDATE inodes SET uid = -1"), IsOk());
+    ASSERT_OK_AND_ASSIGN(checked, Check(src_, "", "-y"));
+    EXPECT_EQ(checked.status, kLeftUncorrected);
+    EXPECT_THAT(checked.output,
+                HasSubstr("-y repairs nothing here, as too much differs"));
+  }
 }
 
 // An object that two names lead to is compared once.
