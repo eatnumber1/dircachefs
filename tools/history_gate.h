@@ -273,6 +273,10 @@ struct WaiverFacts {
       own_sources;
 };
 
+// The labels of the entry `text` if its reason is `subject deleted:`, the one
+// that is judged against the files of the lost test (WaiverFacts::own_sources).
+std::vector<std::string> SubjectDeletedLabels(std::string_view text);
+
 // Why `reason` is none of the three that waive a test that stopped running, or
 // empty when it is one and holds: `moved to //x:t[, WHY]` or `subsumed by`
 // (//x:t is in TIP's run set); `subject deleted: PATH[, WHY]` (PATH exists at

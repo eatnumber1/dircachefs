@@ -41,6 +41,10 @@
 //     (a `# shrink-only:` line in its header), or raises a count in one,
 //     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h).
 //
+// Then, still at BASE, everything the later groups need of it is read (AtBase),
+// so that the gate switches from BASE to TIP once: Bazel analyses again after
+// each switch.
+//
 // Group 2, at TIP, in the order that brings the verdicts soonest. A refusal,
 // here and in the groups after, is said whole, text and fix, the moment it is
 // known (`REFUSED so far:`: a session starts mending at the first it sees), the
@@ -773,10 +777,11 @@ class Gate {
   std::vector<std::string> ToolCommand(std::string_view name) const;
   bool RunRangeTools();
   bool RunSetStage();
+  bool AtBase();
+  bool OwnSourcesAtBase();
   absl::StatusOr<std::vector<std::string>> OwnSources(
-      std::string_view label, std::optional<bool> *absl_nonnull at_base);
-  bool JudgeLosses(const absl::btree_set<std::string> &base_tests,
-                   const absl::btree_set<std::string> &tip_tests);
+      std::string_view label) const;
+  bool JudgeLosses(const absl::btree_set<std::string> &tip_tests);
   bool UseKeptList(absl::btree_set<std::string> *absl_nonnull tests);
   std::string TryKeptList(const std::string &repo,
                           const std::vector<std::string> &key,
@@ -828,7 +833,6 @@ class Gate {
   bool RunBuiltTool(std::string_view name, std::vector<std::string> args,
                     int refusal_code, bool *refused,
                     std::string *output = nullptr);
-  bool BuildAtBase(std::string_view name);
   bool Delegate(std::vector<std::string> command,
                 const std::vector<std::string> &args, const std::string &head);
   bool RunLegacy();
@@ -1050,6 +1054,11 @@ class Gate {
   // TIP's listing, the key it depends on and its roots, for the kept list a
   // pass writes.
   absl::btree_set<std::string> tip_list_;
+  // What AtBase reads at BASE for the run set: BASE's tests, and the files
+  // that the tests of a `subject deleted:` entry name as their own there.
+  absl::btree_set<std::string> base_tests_;
+  absl::btree_map<std::string, absl::StatusOr<std::vector<std::string>>>
+      own_sources_;
   std::vector<std::string> tip_key_;
   std::vector<std::string> tip_roots_;
   std::int64_t start_ = 0;
@@ -1377,13 +1386,6 @@ std::vector<std::string> Gate::ToolCommand(std::string_view name) const {
   }
   command.push_back(std::move(tool));
   return command;
-}
-
-// Builds the tool `name` at BASE and puts TIP back (a self-check brings its
-// own tools).
-bool Gate::BuildAtBase(std::string_view name) {
-  if (!Env(kToolsVariable).empty()) return true;
-  return Checkout(base_) && BuildTool(name) && Checkout(tip_);
 }
 
 // Runs one tool of the range checks (`--workspace` is the checkout, which the
@@ -3042,8 +3044,7 @@ bool Gate::Group2() {
   if (!RunSetStage()) return false;
   ReportNew();
   // Every stage from here reads the tree at TIP, and none leaves another
-  // commit checked out: BuildAtBase puts TIP back, and the stages that run
-  // tests only run them.
+  // commit checked out.
   return AtTip();
 }
 
@@ -3104,15 +3105,15 @@ bool Gate::TestStages() {
 }
 
 // The tools diff coverage runs, built at BASE like the others, for a range that
-// changes a file it judges; before the stages that read TIP, since the build
-// checks BASE out.
+// changes a file it judges (AtBase).
 bool Gate::BuildCoverageTools() {
   // CI's modes run no diff coverage.
   if (!mode_.empty()) return true;
   std::vector<std::string> changed;
   if (!ChangedFiles(&changed)) return false;
   if (absl::c_none_of(changed, dcfs::IsDiffCoverageFile)) return true;
-  return BuildAtBase(kUnchangedTool) && BuildAtBase(kDiffCoverageTool);
+  if (!Env(kToolsVariable).empty()) return true;
+  return BuildTool(kUnchangedTool) && BuildTool(kDiffCoverageTool);
 }
 
 // The output base Bazel gives the checkout. False once it cannot say, which
@@ -3621,15 +3622,13 @@ void Gate::KeepTipList() {
 // `Weakens:` entry of the range names its label and gives one of the three
 // reasons that hold (history_gate.h, WaiverProblem). A test BASE skipped as
 // incompatible was never run, and a test added is no loss. BASE's listing (a
-// kept one, if BASE's gate passed with one) is made where BASE is checked out,
-// after the tools are built, and TIP's where TIP is, which AFTER and the
-// coverage analysis then find loaded.
+// kept one, if BASE's gate passed with one) was made while BASE was checked out
+// (AtBase); TIP's is made here, which AFTER and the coverage analysis then find
+// loaded.
 bool Gate::RunSetStage() {
   if (commits_.empty()) return true;
   std::int64_t started = Monotonic();
-  absl::btree_set<std::string> base_tests;
   absl::btree_set<std::string> tip_tests;
-  if (!ListBase(&base_tests)) return false;
   if (!AtTip() || !ListRun(tip_, &tip_tests)) return false;
   tip_list_ = tip_tests;
   tip_roots_ = roots_;
@@ -3637,23 +3636,18 @@ bool Gate::RunSetStage() {
   StageTime("run set", Monotonic() - started);
   // A tree whose every test is skipped is no real tree: a loss would be
   // judged against nothing.
-  if (base_tests.empty() || tip_tests.empty()) {
+  if (base_tests_.empty() || tip_tests.empty()) {
     return Die(absl::StrCat("Bazel lists no test to run at ",
-                            Short(base_tests.empty() ? base_ : tip_)));
+                            Short(base_tests_.empty() ? base_ : tip_)));
   }
-  return JudgeLosses(base_tests, tip_tests);
+  return JudgeLosses(tip_tests);
 }
 
 // The files `label` names as its own at BASE: the source files one step from
 // it in the graph (its srcs, its guest script, its data), as paths. BASE is
-// checked out for the first query; `*at_base` says whether that worked,
-// nothing before it.
+// checked out (AtBase).
 absl::StatusOr<std::vector<std::string>> Gate::OwnSources(
-    std::string_view label, std::optional<bool> *absl_nonnull at_base) {
-  if (!at_base->has_value()) *at_base = Checkout(base_);
-  if (!**at_base) {
-    return dcfs::InternalErrorBuilder() << "BASE cannot be checked out";
-  }
+    std::string_view label) const {
   absl::StatusOr<std::string> found =
       BazelOutput({"query", "--output=label",
                    absl::StrCat("kind('source file', deps(", label, ", 1))")});
@@ -3668,11 +3662,41 @@ absl::StatusOr<std::vector<std::string>> Gate::OwnSources(
   return paths;
 }
 
+// The files of each test of BASE that an entry of the range names with the
+// reason `subject deleted:`, the one that is judged against them. A query that
+// fails is that test's error, said only if the test is lost.
+bool Gate::OwnSourcesAtBase() {
+  std::vector<std::pair<std::string, dcfs::WeakensEntry>> weakens;
+  if (!WeakensLines(&weakens)) return false;
+  for (const auto &[commit, entry] : weakens) {
+    for (const std::string &label : dcfs::SubjectDeletedLabels(entry.text)) {
+      if (!base_tests_.contains(label) || own_sources_.contains(label)) {
+        continue;
+      }
+      own_sources_.emplace(label, OwnSources(label));
+    }
+  }
+  return true;
+}
+
+// All that the later stages need of BASE, read while it is checked out for the
+// tools of the range checks: each switch between BASE and TIP makes Bazel load
+// and analyse what the range changes again, on up to 8 cores (2026-12-27: PR
+// 67's 40 commits switched to TIP three times). A range with no commit has
+// nothing to compare.
+bool Gate::AtBase() {
+  if (commits_.empty()) return true;
+  std::int64_t started = Monotonic();
+  if (!BuildCoverageTools() || !ListBase(&base_tests_)) return false;
+  if (!OwnSourcesAtBase()) return false;
+  StageTime("BASE read", Monotonic() - started);
+  return true;
+}
+
 // The tests BASE ran that TIP does not, each judged against the `Weakens:`
 // entries of the range (history_gate.h, JudgeLostTest); the refusal names the
 // ones no entry waives, and why each entry that names one does not.
-bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
-                       const absl::btree_set<std::string> &tip_tests) {
+bool Gate::JudgeLosses(const absl::btree_set<std::string> &tip_tests) {
   std::vector<std::pair<std::string, dcfs::WeakensEntry>> weakens;
   if (!WeakensLines(&weakens)) return false;
   std::vector<dcfs::WeakensEntry> entries;
@@ -3681,20 +3705,20 @@ bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
   auto exists_at = [this](const std::string &commit, std::string_view path) {
     return Git({"cat-file", "-e", absl::StrCat(commit, ":", path)}).code == 0;
   };
-  // The files a lost test names as its own, read where it still exists: BASE,
-  // checked out the first time one is asked for, and TIP again after.
-  std::optional<bool> at_base;
   dcfs::WaiverFacts facts = {
       .tip_run = tip_tests,
       .exists_at_base =
           [&](std::string_view path) { return exists_at(base_, path); },
       .exists_at_tip =
           [&](std::string_view path) { return exists_at(tip_, path); },
+      // AtBase asked for each label that an entry of this reason names.
       .own_sources =
-          [&](std::string_view label) { return OwnSources(label, &at_base); }};
+          [this](std::string_view label) {
+            return own_sources_.at(std::string(label));
+          }};
   std::vector<std::string> unwaived;
   std::vector<std::string> problems;
-  for (const std::string &lost : dcfs::LostTests(base_tests, tip_tests)) {
+  for (const std::string &lost : dcfs::LostTests(base_tests_, tip_tests)) {
     dcfs::WaiverJudgement judged = dcfs::JudgeLostTest(lost, entries, facts);
     if (!judged.waived_by.has_value()) {
       unwaived.push_back(lost);
@@ -3707,8 +3731,6 @@ bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
                      Short(weakens[*judged.waived_by].first),
                      ": Weakens: ", weakens[*judged.waived_by].second.text));
   }
-  // A BASE or a TIP that cannot be checked out is no verdict on the range.
-  if (at_base.has_value() && !(*at_base && AtTip())) return false;
   if (unwaived.empty()) KeepTipList();
   if (!unwaived.empty()) {
     refusals_.push_back(
@@ -3744,8 +3766,7 @@ bool Gate::CheckTheRange() {
 
 // The stages that come before those of the coverage, and what these need.
 bool Gate::BeforeCoverage() {
-  return CheckRange() && Prepare() && CheckTheRange() && Group2() &&
-         BuildCoverageTools();
+  return CheckRange() && Prepare() && CheckTheRange() && AtBase() && Group2();
 }
 
 // Ends a landing that group 2 or a test of //tools has refused: the refusals

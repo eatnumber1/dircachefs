@@ -988,6 +988,9 @@ std::vector<std::string> LostTests(const absl::btree_set<std::string> &base,
 
 namespace {
 
+// How the reason begins that is judged by the files of the lost test.
+constexpr std::string_view kSubjectDeleted = "subject deleted: ";
+
 // A problem of `moved to` or `subsumed by`: its test is in TIP's run set.
 std::string MovedProblem(std::string_view form, std::string_view rest,
                          const WaiverFacts &facts) {
@@ -1029,6 +1032,15 @@ std::string DeletedProblem(std::string_view rest, std::string_view label,
 
 }  // namespace
 
+std::vector<std::string> SubjectDeletedLabels(std::string_view text) {
+  std::optional<ParsedWeakens> parsed = ParseWeakensEntry(text);
+  if (!parsed.has_value() ||
+      !absl::StartsWith(parsed->reason, kSubjectDeleted)) {
+    return {};
+  }
+  return parsed->labels;
+}
+
 std::string WaiverProblem(std::string_view reason, std::string_view label,
                           std::string_view date, const WaiverFacts &facts) {
   for (std::string_view form : {"moved to ", "subsumed by "}) {
@@ -1038,7 +1050,7 @@ std::string WaiverProblem(std::string_view reason, std::string_view label,
     }
   }
   std::string_view rest = reason;
-  if (absl::ConsumePrefix(&rest, "subject deleted: ")) {
+  if (absl::ConsumePrefix(&rest, kSubjectDeleted)) {
     return DeletedProblem(rest, label, facts);
   }
   if (absl::ConsumePrefix(&rest, "russ ")) return RussProblem(rest, date);
