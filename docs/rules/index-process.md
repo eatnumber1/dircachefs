@@ -24,8 +24,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
   [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
-- A session rebases, runs the history gate, announces the landing and
-  fast-forwards; nobody waits for a turn (russ, 2026-12-12).
+- A range is a pull request that the merge queue tests and submits; anyone
+  queues it once a reviewer has accepted it.
   [process](/docs/rules/process/landing.md)
 - No change introduces a file that independent changes routinely all edit (russ,
   2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical
@@ -62,8 +62,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   from its wording, and what cannot be traced is named "not traced" (russ,
   2026-11-18: "a reminder to apply chesterton's fence"; the form is Main's, row
   F1075). [process](/docs/rules/process/chesterton-fence.md)
-- Only the Integration session pushes and publishes (russ, 2026-12-22); confirm
-  destructive actions first. [process](/docs/rules/process/never-push.md),
+- Only the merge queue moves main; every agent pushes its own branches and opens
+  pull requests; only Integration publishes a release; confirm destructive
+  actions first. [process](/docs/rules/process/never-push.md),
   [process](/docs/rules/process/confirm-destructive.md)
 - Docker on this machine is production: an agent uses only a container, image,
   volume or network that an agent made, never prunes and leaves the daemon alone
@@ -166,9 +167,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   a looser assertion (a change from one exact expectation to another is none;
   russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening
   tests") in a diff and refuses the commit unless it carries a Weakens: trailer
-  with a reason; Main judges the reason; a real loosening of a dcfs test goes to
-  russ, who is also asked where AGENTS.md says so. A test that stops running is
-  refused by the gate unless a Weakens entry names its label and gives one of
-  three reasons, each checked: moved to or subsumed by a test in the run set at
-  TIP, subject deleted (a path at BASE and not at TIP, no part of the test), or
-  russ's dated words. [process](/docs/rules/process/test-weakening.md)
+  with a reason; the reviewer judges the reason; a real loosening of a dcfs test
+  goes to russ, who is also asked where AGENTS.md says so. A test that stops
+  running is refused by the gate unless a Weakens entry names its label and
+  gives one of three reasons, each checked: moved to or subsumed by a test in
+  the run set at TIP, subject deleted (a path at BASE and not at TIP, no part of
+  the test), or russ's dated words.
+  [process](/docs/rules/process/test-weakening.md)

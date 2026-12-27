@@ -414,7 +414,7 @@ class DirCacheFS : private Bookkeeping {
   // "Runtime invariant checks").
   const Bookkeeping &bookkeeping() const { return *this; }
 
-  // dcfs.mountpoints (Context::mountpoints): the mountpoint name `request`
+  // mountpoints= (Context::mountpoints): the mountpoint name `request`
   // reaches, if any: on a mountpoint's nodeid, or a change of the name
   // itself in SOURCE's root (its LOOKUP is any name's, answered with its
   // empty directory by EntryFor).

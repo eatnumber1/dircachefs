@@ -62,7 +62,7 @@ constexpr std::string_view kCached = "/mnt/btrfs.cached";
 constexpr std::string_view kNfs = "/mnt/nfs";
 constexpr std::string_view kSubvolume = "subvol";
 constexpr std::string_view kMedia = "media";
-// The names dcfs.mountpoints names, each bound over its name in dcfs's view: an
+// The names mountpoints= names, each bound over its name in dcfs's view: an
 // ordinary directory where snapshots of the pool are made and deleted
 // natively, as SnapRAID 15.3 does, and a subvolume.
 constexpr std::string_view kSnapshots = ".snapraid";
@@ -247,7 +247,7 @@ absl::Status WriteAfterDropIn() {
 }
 
 // fstab as russ has it: the pool and the submount by UUID, dcfs over the
-// whole pool with dcfs.mountpoints naming SnapRAID's two names (once each:
+// whole pool with mountpoints= naming SnapRAID's two names (once each:
 // mount options are split at commas), and the four native binds over their
 // names in dcfs's view.
 absl::Status WriteFstab() {
@@ -267,16 +267,15 @@ absl::Status WriteFstab() {
           " ", Join(kPool, kMedia), " ext4 defaults 0 0\n", kPool, " ", kCached,
           " dcfs ", pool_requires,
           ",x-systemd.requires-mounts-for=/var/lib/dcfs,",
-          "dcfs.cache_db=/var/lib/dcfs/btrfs.db,dcfs.stderrthreshold=0,",
-          "dcfs.mountpoints=", kSnapshots, ",dcfs.mountpoints=", kIgnored, ",",
-          "nofail 0 0\n", Join(kPool, kSubvolume), " ",
-          Join(kCached, kSubvolume), " none bind,", pool_requires,
-          ",nofail 0 0\n", Join(kPool, kMedia), " ", Join(kCached, kMedia),
-          " none bind,", pool_requires, ",nofail 0 0\n",
-          Join(kPool, kSnapshots), " ", Join(kCached, kSnapshots),
-          " none bind,", pool_requires, ",nofail 0 0\n", Join(kPool, kIgnored),
-          " ", Join(kCached, kIgnored), " none bind,", pool_requires,
-          ",nofail 0 0\n"));
+          "cache_db=/var/lib/dcfs/btrfs.db,stderrthreshold=0,", "mountpoints=",
+          kSnapshots, ",mountpoints=", kIgnored, ",", "nofail 0 0\n",
+          Join(kPool, kSubvolume), " ", Join(kCached, kSubvolume),
+          " none bind,", pool_requires, ",nofail 0 0\n", Join(kPool, kMedia),
+          " ", Join(kCached, kMedia), " none bind,", pool_requires,
+          ",nofail 0 0\n", Join(kPool, kSnapshots), " ",
+          Join(kCached, kSnapshots), " none bind,", pool_requires,
+          ",nofail 0 0\n", Join(kPool, kIgnored), " ", Join(kCached, kIgnored),
+          " none bind,", pool_requires, ",nofail 0 0\n"));
 }
 
 // Boot 1: the pool with its files, the subvolume, the covered directory and

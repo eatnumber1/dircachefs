@@ -298,7 +298,7 @@ inode cache:
 
 After the `LOOKUP` of `..` the kernel opens the parent, reads it for an entry
 with the child's inode number, closes it, and looks that name up in it
-(`fs/exportfs/expfs.c:reconnect_one`). A name of `dcfs.mountpoints` is an empty
+(`fs/exportfs/expfs.c:reconnect_one`). A name of `mountpoints` is an empty
 directory to every program, and a handle from below it must open all the same,
 as natively below a bind. So the kernel's own requests are answered with what
 is there (`dcfs/handle_walks.h`, `formal/handle_walks.tla`):
@@ -936,7 +936,7 @@ would break the promise that `st_ino` is the backing inode number.
   directory whose device numbers differ from its parent's for one: in the
   clone, only a btrfs subvolume (or a snapshot's placeholder of a nested
   one). It is found when its parent is listed or the name is probed. The
-  name is recorded as a `refused` dentry, logged only at `dcfs.v=1` (it is
+  name is recorded as a `refused` dentry, logged only at `v=1` (it is
   the intended layout, not an error: russ, 2026-12-16, F1550), and served
   as a stub directory (below). It is never reported as absent.
 - **One instance per filesystem** (plan phase 15, decision 1, russ
@@ -952,7 +952,7 @@ would break the promise that `st_ino` is the backing inode number.
   The administrator binds over the dcfs mount: a mount over a name of dcfs
   costs dcfs no request and keeps dcfs's own mount busy
   (`test/qemu/guest/deployment_test.cc`). A name of SOURCE's root that a
-  bind is expected over can be named in `dcfs.mountpoints`: dcfs then
+  bind is expected over can be named in `mountpoints`: dcfs then
   serves it as an empty directory of its own, refuses changes in it with
   `EROFS`, and records nothing of what is below it, which an NFS client may
   still have handles of (`dcfs/mountpoints.h`, `formal/names_below.tla`;
@@ -1626,7 +1626,7 @@ mount after the crash, unseen (`known_bugs/carry_touched_row`,
 
 ### What a first find costs with a mountpoint name
 
-Without a name in `dcfs.mountpoints` a first find leaves nothing dirty. With
+Without a name in `mountpoints` a first find leaves nothing dirty. With
 one, each object that it records is marked dirty (`FirstRecordNeeds`; the
 the manual says why), so the find is paid for twice more: at the sync point
 after it, and at any start that recovers the marks. Counted in guests after a
@@ -2704,7 +2704,7 @@ Step 23.4.
   reach the daemon's thread, and other requests wait for it (row
   F1485). And a read-only view does not refuse a label set: the
   kernel makes no write check for a FUSE ioctl, and dcfs refuses nothing for
-  it, so a mount started `dcfs.ro`, one remounted read-only and a
+  it, so a mount started `ro`, one remounted read-only and a
   `mount --bind -o ro` of it all let the set through to a writable backing,
   where natively each gives `EROFS` (`trim_label_test`,
   `AMountStartedReadOnlyDoesNotRefuseALabelSet`,
@@ -2850,7 +2850,7 @@ backing filesystem (unsupported)") naming the fields, and then:
   which keeps subdirectories' `..` resolvable);
 - for any object whose ctime changed, marks its xattrs unknown.
 
-A directory a `dcfs.mountpoints` name covers changes below its mount by
+A directory a `mountpoints` name covers changes below its mount by
 design: its fresh attributes are adopted with no warning and nothing else
 marked (`Context::mountpoints`).
 
@@ -2951,7 +2951,7 @@ open that the kernel has allowed already may be on its way. A directory whose
 row never had times (the backing reported none that is a time) gets the error
 too: there is nothing to answer.
 
-A stub and a `dcfs.mountpoints` name need none of this: they are answered
+A stub and a `mountpoints` name need none of this: they are answered
 without the disk. But a snapshot's placeholder is made from its parent's
 attributes at each walk; when those cannot be read the kernel gets the instance
 it holds (`DirCacheFS::PlaceholderAttr`). A daemon that has died answers nothing
@@ -3386,7 +3386,7 @@ Stores through a passthrough mapping are the faulting task's own
 natively. dcfs asks for no writeback cache (`DirCacheFS::Init`), and no
 option turns it on: dcfs answers the `INIT` itself and never asks for
 `FUSE_WRITEBACK_CACHE`, and no libfuse option reaches the mount (there is no
-`dcfs.fuse_opt`).
+`fuse_opt`).
 
 **Run as the caller:** `mkdirat`, `mknodat`, `symlinkat`,
 `openat(O_CREAT)`, `linkat` (below), `unlinkat`, `renameat2`, the chown
@@ -3873,13 +3873,23 @@ remounts. Both are symbolic links to the one binary, so an upgrade replaces
 one file.
 
 **Option split** (decision 6; `dcfs/mount_dcfs.{h,cc}`, pure functions with
-unit tests). Options are not shared: each belongs to the layer it
-configures. `dcfs.<name>` is dcfs's own options
-(`ro`, `foreground`, `cache_db`, `context`, `mountpoints`) and the settable
+unit tests). dcfs's own options are `cache_db`, `context`, `foreground`,
+`mountpoints` and the settable
 Abseil logging flags (`kSettableFlags`: `stderrthreshold`, `minloglevel`, `v`
-and `vmodule`; dcfs defines none of its own). An unknown `dcfs.`
-option is an error that lists the known ones. Native options are refused:
-dcfs makes no underlying mount to give them to. `flags_consistency_test`
+and `vmodule`; dcfs defines none of its own). They have plain names. Up to
+0.3.0 each began with `dcfs.`, which told them from the options of the
+filesystem below, that `mount.dcfs` mounted itself in its first design; it
+makes no such mount now, so there is nothing to tell apart (russ, 2026-12-26:
+"Let's drop it", and of the old names, "No need to make the old names special
+cases. Just drop it and document it in the release notes"). `context` is the
+name that SELinux users know, and `mount(8)` treats it as it does for every
+filesystem: with SELinux off it takes the option out without a word, and with
+it on it hands the option to the helper, the label in double quotes
+(libmount's `hook_selinux.c`, 2.41; `mount_libmount_options_test` has the
+first, and the second was seen on 2026-12-26 on Debian 13 with its SELinux
+policy loaded, where the dcfs mount got the label). Any other
+option is an error that lists the known ones: a mistyped name, or a native
+option, which dcfs has no underlying mount to give to. `flags_consistency_test`
 keeps the settable flags and the manual's tables equal.
 
 For dcfs there is no underlying mount to give native options
@@ -3910,7 +3920,7 @@ resolves its mount descriptor as a regular file, which rejects `O_PATH` (see
 through that descriptor; root has `CAP_DAC_READ_SEARCH`, which is what
 `open_by_handle_at` asks for (`may_decode_fh`).
 
-**Paths** (SOURCE, MOUNTPOINT, `dcfs.cache_db`) are made
+**Paths** (SOURCE, MOUNTPOINT, `cache_db`) are made
 absolute against the working directory before the fork
 (`MakePathsAbsolute`), since the daemon has none. The mount point
 must be a directory; a file mount point is refused (decision 9, russ
@@ -4205,7 +4215,7 @@ backing filesystem would refuse them. Left off, the option would
 add nothing but a limit on who can reach the mount, and a root-only mount is a root-only mode on the
 directory (`chmod 700`), which the administrator can set where it is wanted.
 Making it an option meant every real deployment (any non-root user, nfsd) had
-to remember it. So dcfs always passes it, and a `dcfs.allow_other` or bare
+to remember it. So dcfs always passes it, and an
 `allow_other` in a dcfs line is refused with exit status 1: strictly, so that
 a stale line is noticed rather than silently meaning something different from
 what it says.
@@ -4256,7 +4266,7 @@ the type of the fstab line, `dcfs` (verified for a directory SOURCE in
 device paths only, so it never runs it for a dcfs line (the manual says passno 0
 there); dcfs installs `fsck.dcfs` by the argv[0] dispatch like its other
 helpers. It receives only the device and fsck's flags, so it finds its line (and
-the `dcfs.` options) through `findmnt --fstab` run as a child; `-o OPTIONS`
+dcfs's options) through `findmnt --fstab` run as a child; `-o OPTIONS`
 names them for a check by hand with no line (an option of the helper, not a test
 hook).
 
@@ -4299,12 +4309,12 @@ changes the underlying filesystem's options, which the administrator owns.
 `/proc/self/mountinfo`, requires its type to be `fuse.dcfs`, and calls
 `mount(2)` with `MS_REMOUNT`, the per-mount flags it already has
 (`MS_REMOUNT` resets what it is not given) and `MS_RDONLY` if the last of
-`ro`, `rw` and `dcfs.ro` asks for it, as the kernel applies them in order;
-with none of them it is read-write.
+`ro` and `rw` is `ro`, as the kernel applies them in order;
+with neither it is read-write.
 libmount merges the options of the fstab line into a remount, so native
 options turn up in it: they are ignored with a WARNING naming them, except
-`ro` and the ones that are mount(8)'s own (above). The other
-`dcfs.` options are validated and not applied: the running daemon's
+`ro` and the ones that are mount(8)'s own (above). dcfs's own
+options are validated and not applied: the running daemon's
 configuration is fixed at its start.
 
 *A read-only remount syncs* (row F1643; `formal/app_sync.tla`,
@@ -4407,7 +4417,7 @@ fork):
    cache holds metadata as sensitive as SOURCE's -- every cached name,
    attribute, xattr and symlink target, including those of directories a
    reader cannot list -- so it must not be readable by anyone but root.
-4. Open `dcfs.cache_db` (and check any existing `-wal`/`-shm`) with
+4. Open `cache_db` (and check any existing `-wal`/`-shm`) with
    `O_NOFOLLOW`, creating the database mode 0600 (SQLite gives the
    `-wal`/`-shm` files it creates the same mode). Refuse to start if the
    path is a symlink or not a regular file. Refuse if the file grants
@@ -4450,13 +4460,13 @@ fork):
    boot id (and, after a reboot, drop every `held_mounts` row).
 9. `InitRoot`: refresh the root row's handle and attributes and
    make the source descriptor the source's mount fd.
-10. The names of `dcfs.mountpoints`, checked on the backing before step 6, are
+10. The names of `mountpoints`, checked on the backing before step 6, are
     noted in the cache (`dcfs/mountpoints.h`), and the live connections
     are handed to `DirCacheFS::KeepForDeadConnections` ("The dead
     connection", under "Access times").
 11. Mount FUSE with `default_permissions` and `allow_other` (always: "Why
-    `allow_other` is always on"), plus `dcfs.context`, `fsname`,
-    `subtype=dcfs` and `ro` if `dcfs.ro`, and the backing mount's `nosuid`,
+    `allow_other` is always on"), plus `context`, `fsname`,
+    `subtype=dcfs`, `ro` if asked for, and the backing mount's `nosuid`,
     `nodev` and `noexec` ("Why the dcfs mount has the backing's flags");
     install dcfs's signal handlers (`bedrock/termination_signals.h`); run the
     session loop. `Init` requests
@@ -4581,11 +4591,11 @@ the descriptor's `/proc/self/fd/N`, once for each line that finds no logger.
 Abseil's own stderr output is silenced
 (`SetStderrThreshold(kInfinity)`) because stderr is `/dev/null` there. The
 sink takes the configured `stderrthreshold` when it is made (after the
-`dcfs.` options were applied), so the one existing knob governs both
+options were applied), so the one existing knob governs both
 destinations and `--v`'s INFO lines need it lowered, as on a terminal. Its
 socket calls go through the `syscalls` wrappers like every other syscall.
 
-A foreground dcfs (`dcfs.foreground`, for debugging and the tests) does not
+A foreground dcfs (`foreground`, for debugging and the tests) does not
 register the sink and logs to stderr only. The plan had it use `LOG_PERROR`,
 which copies each message to stderr: glibc's syslog opens and closes a socket
 for every line when there is no `/dev/log`, so a foreground run in a test
@@ -4598,7 +4608,7 @@ Under systemd, journald owns `/dev/log` and records the identity, so
 
 dcfs uses Abseil logging with Abseil's own flags and semantics
 (`docs/style.md` 1.7 has the rules for code). (The flags are
-written `--x` here, and set as `dcfs.x` options of the mount.) A line goes to
+written `--x` here, and set as options `x=...` of the mount.) A line goes to
 standard error (in a daemon: to syslog, see "Daemonization") when its level is
 at least `--stderrthreshold` (dcfs defaults it to
 WARNING, so an operator sees problems and nothing else) and is dropped
@@ -4690,14 +4700,14 @@ database. "Zero sectors" below means the backing device's read counter in
 | Test | What it proves |
 |---|---|
 | `boot_test` | The guest environment works: dcfs and helpers are present, disks mount. |
-| `mount_dcfs_test` | The `mount.dcfs` wrapper, run as mount(8) runs it, on an ext4 disk: the tree is served (the FUSE source is the spec as written, unmount stops dcfs, a SIGKILLed dcfs releases the superblock); the option split (`ro` and `dcfs.ro`, unknown `dcfs.` options mount nothing and say why, native options refused, libmount's own accepted); remount changes only the dcfs mount and ignores native options with a warning; daemonization (returns when dcfs serves, stdio on `/dev/null`, session leader, cwd `/`, syslog follows the threshold, a late failure is the exit status 32, `dcfs.foreground` stays and logs to stderr); a directory opened in place, also over the same path; relative paths; a file mounted below SOURCE served as the file it covers; non-root refused with the reason; `mount.fuse.dcfs`; `umount.fuse.dcfs` and `umount.fuse` (step 15.6b: unmounts as `umount -i`, waits for the daemon of a dcfs mount whose superblock the unmount ended (fusectl says so), which is made slow to exit with a dm-delay backing device: a mount of the same instance right after it works, a crashed daemon's mount unmounts and mounts again, one of two bind copies, `umount -r` on a busy mount and a copy in another mount namespace return at once with the daemon alive, the last copy's unmount waits, `-l` detaches without waiting, with fusectl not mounted nothing waits, a busy mount fails with umount's own status, usage errors are 1, a mount that is not dcfs's is just unmounted), and `fsck.dcfs` (step 15.5: a garbage cache is reported by `-n` and deleted by `-y`, a held database is reported and left, usage errors; a source directory has no device to check, and no backing checker runs). It runs under busybox's `mount`, which runs no `mount.<type>` helpers, so step 15.6 runs the util-linux path. |
+| `mount_dcfs_test` | The `mount.dcfs` wrapper, run as mount(8) runs it, on an ext4 disk: the tree is served (the FUSE source is the spec as written, unmount stops dcfs, a SIGKILLed dcfs releases the superblock); the option split (`ro`, unknown options mount nothing and say why, native options refused, libmount's own accepted); remount changes only the dcfs mount and ignores native options with a warning; daemonization (returns when dcfs serves, stdio on `/dev/null`, session leader, cwd `/`, syslog follows the threshold, a late failure is the exit status 32, `foreground` stays and logs to stderr); a directory opened in place, also over the same path; relative paths; a file mounted below SOURCE served as the file it covers; non-root refused with the reason; `mount.fuse.dcfs`; `umount.fuse.dcfs` and `umount.fuse` (step 15.6b: unmounts as `umount -i`, waits for the daemon of a dcfs mount whose superblock the unmount ended (fusectl says so), which is made slow to exit with a dm-delay backing device: a mount of the same instance right after it works, a crashed daemon's mount unmounts and mounts again, one of two bind copies, `umount -r` on a busy mount and a copy in another mount namespace return at once with the daemon alive, the last copy's unmount waits, `-l` detaches without waiting, with fusectl not mounted nothing waits, a busy mount fails with umount's own status, usage errors are 1, a mount that is not dcfs's is just unmounted), and `fsck.dcfs` (step 15.5: a garbage cache is reported by `-n` and deleted by `-y`, a held database is reported and left, usage errors; a source directory has no device to check, and no backing checker runs). It runs under busybox's `mount`, which runs no `mount.<type>` helpers, so step 15.6 runs the util-linux path. |
 | `crashed_daemon_test` | The umount helper with real daemons (step 26.46): for a SIGKILLed daemon it returns only once the cache database is free (the moment of a dying daemon with one lock released and the database's still held, made to last with `pidfd_getfd(2)` copies of its descriptors: deterministic, idle or loaded); a healthy unmount writes nothing without `-v`; `-v` says what it does in lines with no log prefix; it does not wait for another daemon of the same database that took it after a kill; a cache database under the mount being unmounted does not keep the mount busy. |
 | `readonly_test` | Read-only operations are served from the cache with backing inode numbers; a warm metadata pass reads zero sectors, also after a restart; a filesystem mounted below `SOURCE` after dcfs started is not seen: the directory it covers is listed, written and logged no ERROR. |
 | `subvolume_test` | A btrfs subvolume below the source is a stub directory: listed, a directory with the subvolume root's mode, owner and times, inode number 2^63 plus its tree id (`d_ino` agrees; the native filesystem's differ) and a FUSE generation from its uuid; `ENOTSUP` for everything inside (logged once per stub), `EXDEV` for renaming the stub, `EBUSY` for removing it, nothing reaching either side; the same identity after a restart and after the cache is wiped; a snapshot's placeholder of a nested subvolume is a stub too, its attributes made from its parent's at each lookup as btrfs makes them, field for field, with no backing call, and kept while it is held; handles that decode from the tree id after a restart and a wipe and are stale for a deleted, replaced, moved-out, nested or SOURCE subvolume; a write inside seen at the next stat and a deleted subvolume gone at the next stat (live attributes); subvolumes made and deleted in the host while dcfs runs (one made in a directory already listed is the out-of-band change F1545 covers). Cold and warm. |
 | `deployment_test` | An administrator's layout over dcfs: a filesystem mounted below `SOURCE` before the start, or after dcfs listed the name, is served as the covered directory; its mount bound over that name of the dcfs mount costs no request, nor does anything under it; a walk of the cached tree after the kernel's caches are dropped makes no backing call; `umount` of dcfs under the bind is `EBUSY`, and unmounting the bind and then dcfs ends with status 0 and a clean shutdown. ext4, xfs and btrfs. |
 | `kernel_facts_clone_test_<fs>`, `kernel_facts_btrfs_subvol_test` | The kernel's behaviour the clone of SOURCE and the subvolume identity rest on (`docs/plan/notes/clone-of-source-plan-2026-12-15.md`, C1 to C8 and B1 to B9), pinned on a real kernel: what a non-recursive clone shows, that a private namespace keeps host mounts out of it, that a descriptor on SOURCE keeps its mount busy and the clone alone does not, the mount flags the clone takes, `EBUSY` on removing a host mount point, a subvolume's `st_ino`, `d_ino`, handle and `GET_SUBVOL_INFO`, deletion, nesting and a snapshot's placeholder. Manual (`manual` tag), run by the kernel-facts suites of the CI job. |
 | `passthrough_test` | File contents go through passthrough: reads match, move the backing read counter, and reach the daemon as no READ request for 64 MiB; opens do not leak descriptors; all of it survives a restart. |
-| `lifecycle_test` | Option validation, a bad SOURCE, a database for another filesystem refused, `dcfs.fuse_opt` refused as unknown, clean `SIGTERM` shutdown (exit 0, unmounted, WAL checkpointed), mounting over the source, restarting against a used database. |
+| `lifecycle_test` | Option validation, a bad SOURCE, a database for another filesystem refused, `fuse_opt` refused as unknown, clean `SIGTERM` shutdown (exit 0, unmounted, WAL checkpointed), mounting over the source, restarting against a used database. |
 | `handles_test` | NFS-style handles via `name_to_handle_at`/`open_by_handle_at`: generation 0 for the root and nonzero and stable otherwise; handles survive a restart; a doctored generation, a recycled inode number and a wiped database each give `ESTALE`. |
 | `setattr_test` | chmod (file, directory, FIFO; `EOPNOTSUPP` on a symlink), chown, truncate and utimes land on the backing filesystem and are then served from the cache with zero sectors, also after a restart. |
 | `create_test` | mkdir, create, mknod, symlink and link, including error cases; the whole tree's listing agrees with the backing filesystem; zero sectors for a full metadata pass over everything created. |

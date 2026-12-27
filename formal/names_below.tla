@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE names_below ----------------------------
 (***************************************************************************)
-(* What dcfs caches while dcfs.mountpoints has names (row F3078): what is  *)
+(* What dcfs caches while mountpoints= has names (row F3078): what is      *)
 (* below such a name changes natively, with no request to dcfs, and is     *)
 (* reached all the same by an NFS client's handle, or by another link of a *)
 (* file. README.md, "The names below model".                               *)
@@ -72,7 +72,7 @@
 EXTENDS Integers, FiniteSets, TLC
 
 CONSTANTS
-    Names,         \* of dcfs.mountpoints: "A", or "A" and "B"
+    Names,         \* of mountpoints: "A", or "A" and "B"
     In,            \* f's places in A's directory; symmetric
     MaxChanges,    \* bound on changes of the backing
     MaxStarts,     \* bound on starts
@@ -125,7 +125,7 @@ VARIABLES
     kept,    \* what the kernel has of f from this run with no timeout: its
              \* attributes ("attrs"), and, with names set, names by their places
     dbs,     \* what the next power loss leaves of it
-    option,  \* the names in the administrator's dcfs.mountpoints
+    option,  \* the names in the administrator's mountpoints=
     run,     \* "up" or "down"
     clean,   \* the last run stopped in order
     rebooted, \* a power loss came since the last run

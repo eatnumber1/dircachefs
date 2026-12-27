@@ -5477,7 +5477,7 @@ TEST_F(WaiverTest, TheRefusalSaysTheThreeFormsAndThatTheThirdMeansAskingRuss) {
   for (std::string_view words :
        {"moved to //x:t[, WHY]", "subsumed by //x:t[, WHY]",
         "subject deleted: PATH[, WHY]", "russ YYYY-MM-DD: \"his words\"",
-        "asking russ first, by way of Integration",
+        "asking russ first and quoting the answer",
         "the labels one to a continuation line"}) {
     EXPECT_THAT(run.out, HasSubstr(words));
   }

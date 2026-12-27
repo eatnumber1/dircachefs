@@ -244,10 +244,10 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   auto inside = [&spec](const std::string &path) {
     return std::string(absl::StripPrefix(path, spec.root));
   };
-  std::string options = absl::StrCat("dcfs.cache_db=", inside(spec.cache_db),
-                                     spec.foreground ? ",dcfs.foreground" : "");
+  std::string options = absl::StrCat("cache_db=", inside(spec.cache_db),
+                                     spec.foreground ? ",foreground" : "");
   for (const std::string &flag : spec.flags) {
-    absl::StrAppend(&options, ",dcfs.", flag);
+    absl::StrAppend(&options, ",", flag);
   }
   for (const std::string &flag : spec.generic_flags) {
     absl::StrAppend(&options, ",", flag);

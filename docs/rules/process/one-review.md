@@ -30,5 +30,7 @@ to code gets one review: one reader reads the diff once and reports defects in
 behaviour or in tests, nothing else; the reader also checks that each behaviour
 change has a test that fails without it. A fix is read by itself. Commit
 messages, rows and wording are not reviewed." and "Docs, the plan and follow-up
-rows need no review." That the reader judges test-first, and not the gate, is
-russ's ruling of 2026-12-14 ([test first](/docs/rules/style/test-first.md)).
+rows need no review." The exception is a commit's `Weakens` and `Grows`
+lines: the reviewer judges each ([test
+weakening](/docs/rules/process/test-weakening.md)). That the reader judges
+test-first, and not the gate, is russ's ruling of 2026-12-14 ([test first](/docs/rules/style/test-first.md)).

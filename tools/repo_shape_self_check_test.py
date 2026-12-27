@@ -5754,20 +5754,20 @@ class ApprovedSettingsTest(unittest.TestCase):
 
     def test_a_dcfs_mount_option_is_a_setting(self):
         problems = self.problems({"dcfs/mount_dcfs.cc": MOUNT_PARSER},
-                                 "option dcfs.ro | russ, 2026-12-10 | why\n")
+                                 "option ro | russ, 2026-12-10 | why\n")
         self.assertEqual(1, len(problems), problems)
         self.assertIn("dcfs/mount_dcfs.cc:7: reads the setting "
-                      "`option dcfs.fuse_opt`", problems[0])
+                      "`option fuse_opt`", problems[0])
 
     def test_a_flag_a_mount_may_set_is_an_option(self):
         problems = self.problems({"dcfs/mount_dcfs.cc":
                                   'constexpr std::string_view '
                                   'kSettableFlags[] = {\n    "v", "vmodule",'
                                   '\n};\n'},
-                                 "option dcfs.v | russ, 2026-12-10 | why\n")
+                                 "option v | russ, 2026-12-10 | why\n")
         self.assertEqual(1, len(problems), problems)
         self.assertIn("dcfs/mount_dcfs.cc:2: reads the setting "
-                      "`option dcfs.vmodule`", problems[0])
+                      "`option vmodule`", problems[0])
 
     def test_every_option_of_the_parser_is_a_setting_but_mount8s_own(self):
         parser = (
@@ -5850,8 +5850,8 @@ class ApprovedSettingsTest(unittest.TestCase):
             "}\n")
         problems = self.problems({"dcfs/mount_dcfs.cc": parts})
         self.assertEqual(
-            ["dcfs/mount_dcfs.cc:2: reads the setting `option dcfs.deep`",
-             "dcfs/mount_dcfs.cc:5: reads the setting `option dcfs.near`"],
+            ["dcfs/mount_dcfs.cc:2: reads the setting `option deep`",
+             "dcfs/mount_dcfs.cc:5: reads the setting `option near`"],
             sorted(p.split(",")[0] for p in problems))
 
     def test_an_argument_read_in_a_function_the_parser_calls_is_one(self):

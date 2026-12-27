@@ -10,7 +10,7 @@
 
 namespace dcfs {
 
-// Makes MOUNTPOINT, SOURCE, and dcfs.cache_db absolute.
+// Makes MOUNTPOINT, SOURCE, and cache_db absolute.
 // `args.spec`, SOURCE as written (decision 11), is untouched.
 absl::Status MakePathsAbsolute(HelperArgs &args, HelperOptions &options);
 

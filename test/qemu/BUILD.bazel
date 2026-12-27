@@ -5005,7 +5005,7 @@ cc_library(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
-# What is below a name of dcfs.mountpoints, reached by handles that a run
+# What is below a name of mountpoints=, reached by handles that a run
 # without the name gave out, and changed natively (guest/names_below_test.cc).
 [qemu_cc_test(
     name = "names_below_test_" + fstype,
@@ -5054,7 +5054,7 @@ test_suite(
 )
 
 # SnapRAID v15.2 over two btrfs data disks that dcfs serves with
-# dcfs.mountpoints, and a parity disk, in the layout of russ's file server
+# mountpoints=, and a parity disk, in the layout of russ's file server
 # (guest/snapraid_layout_test.cc; row F1613): sync, scrub, diff and status on
 # the raw paths with snapshots, touch and fix on the dcfs paths.
 qemu_cc_test(
@@ -6811,7 +6811,7 @@ cc_library(
     SUPPORTED_FILESYSTEMS,
 )]
 
-# The handles that an NFS client got below a name before dcfs.mountpoints named
+# The handles that an NFS client got below a name before mountpoints= named
 # it, by nfsd's own threads, with and without subtree_check
 # (guest/names_below_nfs_test.cc). mem as nfs_source_test's.
 qemu_cc_test(
@@ -12554,7 +12554,7 @@ qemu_cc_test(
 
 # The dcfs mount carries the backing mount's nosuid, nodev and noexec
 # (russ, 2026-12-21), not libfuse's forced nosuid,nodev.
-# dcfs.context on a kernel with no SELinux: the securityfs states of the check.
+# context= on a kernel with no SELinux: the securityfs states of the check.
 qemu_cc_test(
     name = "context_option_test",
     size = "small",

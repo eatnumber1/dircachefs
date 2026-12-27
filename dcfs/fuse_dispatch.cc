@@ -94,7 +94,7 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
   ctx.interrupts->Begin(in.request.header.unique);
   {
     RequestScope scope(*ctx.events, ctx, request);
-    // A name dcfs.mountpoints names, whose mount is missing if this
+    // A name mountpoints= names, whose mount is missing if this
     // reaches dcfs, is its empty directory (DirCacheFS::ServeMountpoint).
     std::optional<std::string> mountpoint = fs.MountpointOf(request);
     if (!mountpoint.has_value() && ctx.mountpoints.MarksFirstRecords()) {

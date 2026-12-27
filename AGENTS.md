@@ -23,9 +23,12 @@ workers and the cloud threads.
   the test.
 - [Test weakening](docs/rules/process/test-weakening.md): An author must not
   weaken a test for speed or a pass. When a commit weakens a test, the commit
-  must carry a `Weakens` line. Integration must judge each `Weakens` line. When
-  a commit loosens a dcfs test, russ must judge the `Weakens` line. When a
-  commit deletes an unsubsumed check of a surviving subject, russ must judge the
+  must carry a `Weakens` line. A reviewer must judge each `Weakens` line. A
+  reviewer must judge each `Grows` line. An author must not judge the `Weakens`
+  line of the author. An author must not judge the `Grows` line of the author.
+  When russ judges a `Weakens` line, the `Weakens` line must quote russ. When a
+  commit loosens a dcfs test, russ must judge the `Weakens` line. When a commit
+  deletes an unsubsumed check of a surviving subject, russ must judge the
   `Weakens` line. When a commit deletes the last check of a kind, russ must
   judge the `Weakens` line. When a commit deletes product behaviour, russ must
   judge the `Weakens` line. When a commit removes a test from the history gate,
@@ -72,12 +75,11 @@ workers and the cloud threads.
   send a credential. A tool may send a credential to the service of the
   credential. Only the tool of an installed credential may read the installed
   credential.
-- [Only Integration pushes and publishes](docs/rules/process/never-push.md):
-  Only Integration may push main. Only Integration may publish. Integration must
-  push main by fast-forward. Only Integration or a cloud thread may push a
-  branch. Integration must not push a branch by force. Integration must not push
-  a tag without the approval of russ. A cloud thread must not push the branch of
-  another session. A cloud thread must not open a pull request.
+- [Who pushes and publishes](docs/rules/process/never-push.md): Only the merge
+  queue may move main. An agent must not push main by force. An agent may push a
+  branch. An agent must not push the branch of another session. An agent may
+  open a pull request. Only Integration may publish a release. Integration must
+  not push a tag without the approval of russ.
 - [Kill only your own processes](docs/rules/process/kill-only-your-own.md): An
   agent must not signal a foreign process. An agent may signal an orphan
   process. An agent must signal a process by the PID of the process.
@@ -108,19 +110,20 @@ workers and the cloud threads.
   each behaviour change has a failing test. When an author fixes a finding, the
   reviewer must read the fix alone. An author may land a document or a follow-up
   row without a review.
-- [How a range lands](docs/rules/process/landing.md): A change must be a single
-  commit on main. An author must rebase a range on main before the history gate.
-  When another range moves main, the author must repeat the history gate. A
-  session may run the history gate without a turn. Before a session runs the
-  history gate, the session must announce the range to each session. After a
-  session moves main, the session must announce the new tip to each session. A
-  session may land a range of another session. A worker must not move main.
+- [How a range is submitted](docs/rules/process/landing.md): A change must be a
+  single commit on main. An author must submit a range through the merge queue.
+  The merge queue must not submit a range that fails the presubmit check. Before
+  an agent queues a code change, a reviewer must accept the code change. An
+  agent may queue a pull request. Before an agent queues a change of the
+  presubmit check, a reviewer must accept the change of the presubmit check. An
+  author must not accept the change of the presubmit check of the author. Only
+  russ may approve a submission without the merge queue.
 - [Coauthor trailer](docs/rules/process/coauthor-trailer.md): A commit must
   carry a `Co-Authored-By` line. The `Co-Authored-By` line must name the model
   of the author.
 - [The main checkout](docs/rules/process/main-checkout-never-dirty.md): An agent
-  must not edit a file in the main checkout. An agent must land a range by
-  fast-forward.
+  must not edit a file in the main checkout. Only Integration may move the main
+  checkout. Integration must move the main checkout by fast-forward.
 
 ## How we stay fast
 

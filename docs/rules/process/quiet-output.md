@@ -35,7 +35,7 @@ shared on 2026-10-18.
   affected targets); the coverage run is CI's unless the brief asks. That is
   the loop and the report, not what lands a change: the history gate runs
   every test of the tree at the tip, with no hand-picked targets ([how a range
-  lands](/docs/rules/process/landing.md);
+  is submitted](/docs/rules/process/landing.md);
   [broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
   test-tier rows describe the tiers, not this loop
   ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).

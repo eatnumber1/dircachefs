@@ -6,7 +6,7 @@
 # Format: setting | approver and date | reason. A setting is `flag NAME` (an
 # ABSL_FLAG or a FLAGS_ global), `env NAME` (a getenv of that name), `env *
 # PATH` (in PATH, a getenv whose name is computed, environ, or getenv taken
-# by address; refused under dcfs/ for a computed getenv), `option dcfs.NAME`
+# by address; refused under dcfs/ for a computed getenv), `option NAME`
 # (a mount option) or `arg PROGRAM -X` (a helper's command-line argument).
 # A `class NAME` row is a set of settings russ permitted whole, which the
 # scan does not see (a library's own sources, linked and not scanned): no
@@ -61,24 +61,23 @@ env * sqlite3+/sqlite3.c | russ, 2026-12-10 | getenv in the os_win aSyscall tabl
 
 
 # dcfs's mount options (dcfs/mount_dcfs.cc, SplitHelperOptionsImpl and
-# kSettableFlags).
-option dcfs.ro | russ, 2026-12-10 | mounts read-only
-option dcfs.foreground | russ, 2026-12-10 | the daemon stays in the foreground
-option dcfs.cache_db | russ, 2026-12-10 | the path of the cache database
-option dcfs.allow_other | russ, 2026-12-10 | parsed only to refuse it (dcfs always allows other users)
-option dcfs.context | russ, 2026-12-21 ("Ok to context= as the one approved setting, and refusing the other three.") | the SELinux label of the dcfs mount, the kernel's `context=`, accepted only where SELinux is the active security module; the one libfuse mount option a user may still give (russ, 2026-12-21: "We should get rid of the pass-through and just have a dcfs.context=.")
+# kSettableFlags). Each was approved with the prefix `dcfs.`, which russ dropped
+# on 2026-12-26 ("Let's drop it").
+option foreground | russ, 2026-12-10 | the daemon stays in the foreground
+option cache_db | russ, 2026-12-10 | the path of the cache database
+option context | russ, 2026-12-21 ("Ok to context= as the one approved setting, and refusing the other three.") | the SELinux label of the dcfs mount, the kernel's `context=`, accepted only where SELinux is the active security module; the one libfuse mount option a user may still give (russ, 2026-12-21: "We should get rid of the pass-through and just have a dcfs.context=.")
 option nosuid | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | mount(8)'s generic flag, asked of the dcfs mount as a request that can only make it stricter than the backing mount
 option nodev | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | the same for nodev
 option noexec | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | the same for noexec
 option suid | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | accepted where the backing mount does not have nosuid, refused by name where it does: the dcfs mount is never looser than the backing
 option dev | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | the same for dev
 option exec | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | the same for exec
-option ro | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | read as dcfs.ro on a first mount, the same MS_RDONLY in the stricter direction
-option dcfs.mountpoints | russ, 2026-12-18 ("Ok to dcfs.mountpoints"; the option itself approved the same day) | names of SOURCE's root a mount is expected to cover, served empty
-option dcfs.stderrthreshold | russ, 2026-11-14 (Abseil's flags) | sets Abseil's stderrthreshold
-option dcfs.minloglevel | russ, 2026-11-14 (Abseil's flags) | sets Abseil's minloglevel
-option dcfs.v | russ, 2026-11-14 (Abseil's flags) | sets Abseil's v
-option dcfs.vmodule | russ, 2026-11-14 (Abseil's flags) | sets Abseil's vmodule
+option ro | russ, 2026-12-21 ("the mount helper may apply mount's generic flags to make our mount stricter, yes.") | mounts dcfs read-only (until 2026-12-26 dcfs had `dcfs.ro` too: russ, 2026-12-10)
+option mountpoints | russ, 2026-12-18 ("Ok to dcfs.mountpoints"; the option itself approved the same day) | names of SOURCE's root a mount is expected to cover, served empty
+option stderrthreshold | russ, 2026-11-14 (Abseil's flags) | sets Abseil's stderrthreshold
+option minloglevel | russ, 2026-11-14 (Abseil's flags) | sets Abseil's minloglevel
+option v | russ, 2026-11-14 (Abseil's flags) | sets Abseil's v
+option vmodule | russ, 2026-11-14 (Abseil's flags) | sets Abseil's vmodule
 
 # The helpers' command lines (dcfs/mount_dcfs.cc ParseHelperArgsImpl and
 # ParseUmountArgs, dcfs/fsck.cc ParseFsckArgs): what mount(8), umount(8) and
@@ -103,7 +102,7 @@ arg umount.fuse.dcfs --types | russ, 2026-12-10 | the same, long
 arg umount.fuse.dcfs -O | russ, 2026-12-10 | umount(8)'s test-opts, forwarded to umount
 arg umount.fuse.dcfs --test-opts | russ, 2026-12-10 | the same, long
 arg fsck.dcfs -V | russ, 2026-12-10 | prints the version
-arg fsck.dcfs -o | russ, 2026-12-10 | the mount options of the fstab line (dcfs.cache_db)
+arg fsck.dcfs -o | russ, 2026-12-10 | the mount options of the fstab line (cache_db)
 arg fsck.dcfs -n | russ, 2026-12-10 | fsck(8)'s report-only, also passed to the backing's fsck
 arg fsck.dcfs -a | russ, 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
 arg fsck.dcfs -p | russ, 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck

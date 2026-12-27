@@ -446,7 +446,7 @@ or a library of ours does.
 | `formal/instance.tla` | A crash's release of the daemon's locks one by one, and what the umount helper's wait for the daemon's lock file means | 571 |
 | `formal/subvol_pins.tla` | The attributes of btrfs subvolumes served as stubs, from descriptors pinned on the subvolumes' roots | 422 |
 | `formal/listing.tla` | A directory listed in parts: what a reader that goes from offset to offset gets while populations are interrupted and names change | 311 |
-| `formal/handle_walks.tla` | The kernel's own walk to what a handle below a `dcfs.mountpoints` name leads to, while native programs change what is there: every handle opens, and a program finds only what is held and at that name | 166 |
+| `formal/handle_walks.tla` | The kernel's own walk to what a handle below a `mountpoints` name leads to, while native programs change what is there: every handle opens, and a program finds only what is held and at that name | 166 |
 | `formal/kcache.tla` | The kernel's dentry, negative dentry and attribute caches between a client and dcfs: what the kernel serves with no request is what the backing holds, with dcfs's drops for six client behaviours, each red without its fix (step 12.20a) | 629 |
 | `formal/spinup.tla` | The backing disk's spindle under dcfs's protocol, counting spin-ups (step 25.28g) | 417 |
 | `formal/flight_recorder.tla` | The flight recorder's capture channel from a guest to the host | 366 |
@@ -1305,8 +1305,7 @@ or unmodelled and the planned step that would address it, if there is one.
   `fs/ext4/balloc.c:654-657` (Linux v7.3-rc7)). All three are queued.
 - Behaviour that differs from the backing today: a lookup populates its
   directory (decided against, step 22.7 queued); kernel-blocked syscalls are
-  uninterruptible; remount `ro` is ignored and `dcfs.ro` must be used
-  (`xfstests.ext4.expected_failures`, generic/294); atime of directories and
+  uninterruptible; atime of directories and
   symlinks is the cache's; mtime and ctime after a store through a shared
   mapping following the last close are late; a frozen backing holds the whole
   daemon, cached reads included; no submounts or btrfs subvolumes (boundary

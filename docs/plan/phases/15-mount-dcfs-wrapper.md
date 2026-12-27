@@ -329,6 +329,10 @@ from the filesystem's UUID would give a replaced source a new empty cache
 without a word, where a named database is refused as another filesystem's; a
 cloned filesystem has the same UUID, and NFS has none. The derived `fsid` is
 not built and not decided here.
+The `dcfs.` prefix of the option names dropped 2026-12-26 (russ: "Let's drop
+it"; of the old names: "No need to make the old names special cases. Just drop
+it and document it in the release notes"): where this plan writes
+`dcfs.NAME` the option is now `NAME`, and `dcfs.ro` is `ro`.
 **15.4 Stubs** (after Phase 14 (Identity from the backing filesystem)): stubs, ENOTSUP/EXDEV,
 non-directory boundaries. (The bind form's recorded mount points and
 reverting stale ones were dropped with the bind form, 15.9, 2026-10-10.)

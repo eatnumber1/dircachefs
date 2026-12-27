@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What a program sees through a dcfs mount of files that move below a name of
-// dcfs.mountpoints, or have a link there, and then change natively (formal/
+// mountpoints=, or have a link there, and then change natively (formal/
 // README.md, "The names below model"): what the kernel had cached of them, for
 // good, must be gone. A run with no name set gives out the handles that lead
 // below, as an NFS client got them; the next has the name set. To every program
