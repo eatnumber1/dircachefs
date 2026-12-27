@@ -186,6 +186,18 @@ cc_library(
 )
 
 cc_library(
+    name = "log_line_stubs",
+    srcs = ["proof_only/log_line_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs:sqlite",
+        "//bedrock/proof:crucible",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+cc_library(
     name = "cache_world",
     srcs = ["proof_only/cache_world.cc"],
     hdrs = ["proof_only/cache_world.h"],
@@ -196,9 +208,12 @@ cc_library(
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
+        "//dcfs:sql_statements",
         "//dcfs:sqlite",
+        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock/proof:crucible",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/random",
         "@absl//absl/status",
@@ -210,6 +225,11 @@ cc_library(
 replacement(
     name = "status_replacement",
     lib = ":status_stubs",
+)
+
+replacement(
+    name = "log_line_replacement",
+    lib = ":log_line_stubs",
 )
 
 replacement(
@@ -1499,6 +1519,124 @@ _COMMIT_IS_OK = "if (commit_status.ok()) return absl::OkStatus();"
                 ),
             ],
         }.items()
+    ]
+]
+
+_FINDS_THE_STATE = (
+    "ASSIGN_OR_RETURN(bool has_state, " +
+    "TableExists(db, \"cache_state\"));"
+)
+
+# What a start reads of an existing cache.
+[
+    snapshot_proof(
+        name = name,
+        asserts = not [one for one in defines if "DIRTY" in one],
+        defines = defines,
+        # What an NFS source is stored as is a string of one byte.
+        fill_locals = True,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:migrate.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_start_again.cc",
+        vacuity = ["refuse"] +
+                  (["accept"] if "EARLY_CALLS" not in defines else []),
+    )
+    for name, defines, plants in [
+        (
+            "start_again",
+            [],
+            [
+                (
+                    "another_version",
+                    "an-error-with-no-failure",
+                    "if (has_state) return GetSchemaVersion(db);",
+                    "if (has_state) return GetSchemaVersion(db).value_or(0) + 1;",
+                ),
+                (
+                    "another_time_of_birth",
+                    "an-error-with-no-failure",
+                    "TimeAt(row, kRootBtime)",
+                    "TimeAt(row, kRootCtime)",
+                ),
+                (
+                    "another_inode_number",
+                    "the-rows-to-try",
+                    "object.ino = row.Column<uint64_t>(0);",
+                    "object.ino = row.Column<uint64_t>(0) + 1;",
+                ),
+                (
+                    "one_row_alone",
+                    "an-error-with-no-failure",
+                    "stmt->Bind(1, kMaxRowsToTry)",
+                    "stmt->Bind(1, kMaxRowsToTry - 15)",
+                ),
+                (
+                    "a_failed_read_starts_a_cold_cache",
+                    "a-cold-cache",
+                    "ASSIGN_OR_RETURN(RootRow stored, ReadRootRow(db));",
+                    """absl::StatusOr<RootRow> read = ReadRootRow(db);
+  if (!read.ok()) return false;
+  RootRow stored = *std::move(read);""",
+                ),
+            ],
+        ),
+        (
+            "start_again_early_calls",
+            ["EARLY_CALLS"],
+            [
+                (
+                    "a_failure_is_not_found",
+                    "a-failure-told-as-not-found",
+                    _FINDS_THE_STATE,
+                    """absl::StatusOr<bool> found = TableExists(db, "cache_state");
+  if (!found.ok()) return NotFoundErrorBuilder();
+  bool has_state = *found;""",
+                ),
+            ],
+        ),
+        (
+            "start_again_dirty",
+            ["DIRTY_BEFORE"],
+            [
+                (
+                    "no_row",
+                    "a-cold-cache",
+                    "stmt->Bind(1, kMaxRowsToTry)",
+                    "stmt->Bind(1, kMaxRowsToTry - 16)",
+                ),
+            ],
+        ),
+        (
+            "start_again_dirty_early_calls",
+            [
+                "DIRTY_BEFORE",
+                "EARLY_CALLS",
+            ],
+            [],
+        ),
+        (
+            "start_again_all_dirty",
+            ["ALL_DIRTY"],
+            [
+                (
+                    "the_root_is_clean",
+                    "an-error-with-no-failure",
+                    "root->dirty = row.Column<int64_t>(kRootDirty) != 0;",
+                    "root->dirty = row.Column<int64_t>(kRootDirty) == 0;",
+                ),
+            ],
+        ),
+        (
+            "start_again_all_dirty_early_calls",
+            [
+                "ALL_DIRTY",
+                "EARLY_CALLS",
+            ],
+            [],
+        ),
     ]
 ]
 

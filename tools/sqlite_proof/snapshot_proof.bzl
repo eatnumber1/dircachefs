@@ -38,10 +38,15 @@ STUB_COPTS = [
 # 16, which is what puts their blocks at other offsets (native_half.cc).
 _FILLS = ["0", "90", "165"]
 
-# dcfs/sqlite.cc's own function, which no linker can replace (status_stubs.cc).
-_REPLACED = ("_ZN4dcfs7sqlite312_GLOBAL__N_116MakeSqliteStatusEiNSt3__" +
-             "117basic_string_viewIcNS2_11char_traitsIcEEEE=" +
-             "proof_sqlite_status")
+# What the linker does not replace: dcfs/sqlite.cc's own function
+# (status_stubs.cc), and one of absl's whose variable, which the setup has,
+# would go with it (log_line_stubs.cc).
+_REPLACED = [
+    "_ZN4dcfs7sqlite312_GLOBAL__N_116MakeSqliteStatusEiNSt3__" +
+    "117basic_string_viewIcNS2_11char_traitsIcEEEE=" +
+    "proof_sqlite_status",
+    "_ZN4absl12lts_2026081712log_internal10LogMessage5FlushEv=proof_log_flush",
+]
 
 _TOOLS = {
     "_" + tool.replace("-", "_"): attr.label(
@@ -168,7 +173,7 @@ def _proof_module_impl(ctx):
         text.proof,
         started,
         [text.setup] + dumps,
-        [_REPLACED],
+        _REPLACED,
     )
     out = ctx.actions.declare_file(ctx.label.name + ".bc")
     _llvm(ctx, "llvm_as", out, [started.path], [started])
@@ -200,7 +205,11 @@ def _snapshot_module(name):
     _proof_text(
         name = name + "_text",
         bc = ":" + name + "_bc",
-        replacements = [":status_replacement", ":log_replacement"],
+        replacements = [
+            ":status_replacement",
+            ":log_replacement",
+            ":log_line_replacement",
+        ],
         target_compatible_with = TARGETS + HOST_ONLY_COMPATIBLE,
     )
     cc_binary(
@@ -231,6 +240,9 @@ def _snapshot_module(name):
         ready = True,
     )
 
+# Every local variable of dcfs is written at its start, with a pattern.
+_FILL_LOCALS = ["-ftrivial-auto-var-init=pattern"]
+
 def _run(
         name,
         source,
@@ -238,7 +250,8 @@ def _run(
         defines = [],
         plants = [],
         sqlite = ":sqlite",
-        asserts = True):
+        asserts = True,
+        fill_locals = False):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -259,6 +272,7 @@ def _run(
         dep = ":" + name + "_lib",
         asserts = asserts,
         overrides = [":cache_world", ":heap", ":os_stubs", sqlite],
+        flags = _FILL_LOCALS if fill_locals else [],
         only_needed = True,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -290,7 +304,8 @@ def snapshot_proof(
         vacuity,
         defines = [],
         plants = [],
-        asserts = True):
+        asserts = True,
+        fill_locals = False):
     """`source` proved: NAME_proof_test, and that the proof can fail.
 
     `memory_mb` is what one run of crux takes (its .measure), for Bazel not to
@@ -302,8 +317,20 @@ def snapshot_proof(
 
     Without `asserts` dcfs's code is a release's, with NDEBUG (bitcode.bzl): for
     a function that uses absl's B-tree, as in //tools/parser_proof:proofs.bzl.
+
+    With `fill_locals` dcfs's local variables are written before their first
+    use, so that a read of one that was not is no error: for a function that
+    moves a string so short that it has its bytes in itself. libc++ moves all
+    of them, also those after its end, which crux takes for a mistake.
     """
-    _run(name, source, memory_mb, defines, asserts = asserts)
+    _run(
+        name,
+        source,
+        memory_mb,
+        defines,
+        asserts = asserts,
+        fill_locals = fill_locals,
+    )
     _verdict_test(name + "_proof_test", name, ["valid"])
     for side in vacuity:
         run = "%s_vacuity_%s" % (name, side)
@@ -313,6 +340,7 @@ def snapshot_proof(
             memory_mb,
             defines + ["VACUITY_" + side.upper()],
             asserts = asserts,
+            fill_locals = fill_locals,
         )
         _verdict_test(run + "_test", run, ["found", "vacuity-" + side])
     for plant, what, src, old, new in plants:
@@ -342,6 +370,7 @@ def snapshot_proof(
                 defines,
                 sqlite = ":" + run + "_plant_lib",
                 asserts = asserts,
+                fill_locals = fill_locals,
             )
         else:
             cc_library(
@@ -357,5 +386,6 @@ def snapshot_proof(
                 defines,
                 plants = [":" + run + "_plant_lib"],
                 asserts = asserts,
+                fill_locals = fill_locals,
             )
         _verdict_test(run + "_canary_test", run, ["found", what])

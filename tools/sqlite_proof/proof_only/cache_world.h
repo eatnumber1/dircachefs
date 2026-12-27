@@ -14,6 +14,7 @@
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/sqlite.h"
 
@@ -140,6 +141,17 @@ inline constexpr SourceIdentity kSource = {
 
 // Makes the row of cache_state one with no boot, mount or mapping of ids.
 absl::Status ForgetLastStart(Context &ctx);
+
+// What a start finds of its source, which is the setup's, but `source`.
+RootIdentity RootOf(const SourceIdentity &source);
+
+// Makes the cache one of `source`.
+absl::Status SetSource(Context &ctx, const SourceIdentity &source);
+
+// Makes these times of the root known.
+inline constexpr timespec kRootCtime = {.tv_sec = 41, .tv_nsec = 42};
+inline constexpr timespec kRootBtime = {.tv_sec = 43, .tv_nsec = 44};
+absl::Status KnowRootTimes(Context &ctx);
 
 // Whether each getter of cache_state gives in `ctx` what `last` says, and the
 // schema and the source of the setup.

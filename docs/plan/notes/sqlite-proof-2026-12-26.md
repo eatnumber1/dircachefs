@@ -41,9 +41,11 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `delete_inode`, `delete_inode_early_calls` | one system call that fails with EIO, or none, for one held inode | `DeleteInode` says what `InvalidateInode` does; the hold goes with the row; who asked is told once, after the end of the transaction, and only if the row is gone | 65 s, 13.8 GB; 134 s, 14.2 GB |
 | `last_start`, `last_start_never` | getter of `cache_state` (`dcfs/migrate.h`); one system call that fails with EIO, or none; a row that a start has written, and one with no boot, mount or mapping of ids | each of the eight gives what the row says; an error only if a call failed | 24 s, 2.3 GB; 44 s, 6.5 GB |
 | `set_clean_shutdown`, `set_boot_id`, `set_mount_id`, `set_sync_owed`, `set_source_id_map`, `forget_source_id_map`, `set_closed_mountpoints` | one system call that fails with EIO, or none, for one other value | in a transaction, the setter says OK only once its getter gives the new value; an error only if a call failed, and then all is as it was; the other getters give what they did | 32 to 59 s, 7.5 GB |
+| `start_again`, `start_again_early_calls` | one system call that fails with EIO, or none; a cache of an NFS export, at a new mount | `Migrate` reads the schema's version as it is, and of the root's row its number, handle and time of birth, and asks SOURCE about the two rows whose times are known, as they are and in order; an error only if a call failed, or SOURCE's own | 71 s, 13.7 GB; 77 s, 13.5 GB |
+| `start_again_dirty`, `start_again_all_dirty`, and each with `_early_calls` | the same, where one of the two rows is dirty, and where both are | the same, but of no dirty row; with none left, and a dirty root, it wants a cold cache | 68 to 111 s, 13.0 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last forty-nine are what the stand-ins of `tools/parser_proof` say of these
+The last fifty-five are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -80,14 +82,14 @@ file written with its attributes, its capability or its copy kept, held for
 reading, dirty as changed alone, or without a row, a delete not told, or told
 before its end, a value of the last start read or written as another, or missed,
 one that was not written taken for written, or one written though an error is
-said, and a row without its handle answered. SQLite says of a read that fails
-with EIO that the database is corrupt (`SQLITE_CORRUPT`), so the failed call
-said to be no row is broken in dcfs's code for that. A failed step taken for
-done is not found in the reads, and does no harm there: `ReadRow` asks
-`sqlite3_reset` too, which says it again. In SQLite: a comparison of keys that
-reads one byte of two, a row in conflict left as it was, a failed commit
-reported as done, and, for one nodeid of the 2^64, a read and a write one byte
-past a block of the heap.
+said, a version, a root or a row to ask about read as another, or one left out,
+and a row without its handle answered. SQLite says of a read that fails with EIO
+that the database is corrupt (`SQLITE_CORRUPT`), so the failed call said to be
+no row is broken in dcfs's code for that. A failed step taken for done is not
+found in the reads, and does no harm there: `ReadRow` asks `sqlite3_reset` too,
+which says it again. In SQLite: a comparison of keys that reads one byte of two,
+a row in conflict left as it was, a failed commit reported as done, and, for one
+nodeid of the 2^64, a read and a write one byte past a block of the heap.
 
 ## How
 
@@ -193,9 +195,20 @@ past a block of the heap.
   and number.
 - Of `cache_state` nothing is said of a missing row, of values that dcfs never
   writes, of texts of other lengths, such as the empty `closed_mountpoints` of
-  every new cache, or of a setter in no transaction, as dcfs calls none. That
-  every id of a mount comes back as it was written was tried, and had no end
-  after 7 minutes (measured), so it is proved of two.
+  every new cache, or of a setter in no transaction, as dcfs calls none, or in
+  one of `Durability::kSync`, as a start calls some. That every id of a mount
+  comes back as it was written was tried, and had no end after 7 minutes
+  (measured), so it is proved of two.
+- Of `Migrate` nothing is said of what it does once it knows whose the cache is,
+  of a schema of another version, of a root whose times are not known, that is
+  not dirty, or whose change time is SOURCE's, of what is read as the root's
+  generation, or as its change time but that it is not SOURCE's, or of the mount
+  of the last start. No call that fails makes `RowsToTry` fail here: SQLite has
+  read all its pages by then, and a break planted there was not found. The local
+  variables of dcfs are written with a pattern at their start there
+  (`fill_locals`): libc++ moves all the bytes of a string of one byte, which
+  crux takes for a mistake. So a read of a local variable that was never written
+  is no error in these six.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld` and `EndHold` are called: they
   are proved alone.
