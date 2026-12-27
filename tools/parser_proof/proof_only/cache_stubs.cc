@@ -27,11 +27,23 @@ namespace dcfs {
 
 CacheGhost g_cache;
 
+namespace {
+
+bool SameTime(const struct statx_timestamp &one,
+              const struct statx_timestamp &other) {
+  return one.tv_sec == other.tv_sec && one.tv_nsec == other.tv_nsec;
+}
+
+}  // namespace
+
 bool IsTheStatx(const struct statx &stx) {
   const struct statx &answer = g_cache.stx;
   return stx.stx_size == answer.stx_size && stx.stx_nlink == answer.stx_nlink &&
-         stx.stx_mode == answer.stx_mode &&
-         stx.stx_ctime.tv_sec == answer.stx_ctime.tv_sec;
+         stx.stx_mode == answer.stx_mode && stx.stx_uid == answer.stx_uid &&
+         stx.stx_gid == answer.stx_gid &&
+         SameTime(stx.stx_atime, answer.stx_atime) &&
+         SameTime(stx.stx_mtime, answer.stx_mtime) &&
+         SameTime(stx.stx_ctime, answer.stx_ctime);
 }
 
 namespace {
@@ -91,7 +103,8 @@ bool CanFill(const Context &, FillSnapshot snapshot, InodeId id) {
   Check(g_cache.has_snapshot && snapshot.seq == g_cache.snapshot,
         "fill-snapshot");
   Check(id == g_cache.id, "fill-inode");
-  Check(g_cache.transactions > 0, "fill-asked-outside");
+  Check(g_cache.transactions > 0 || g_cache.no_read_since_the_fill,
+        "fill-asked-outside");
   g_cache.may_record = g_cache.fill_allowed;
   return g_cache.fill_allowed;
 }
@@ -108,7 +121,7 @@ absl::Status UpdateAttr(Context &, InodeId id, const struct statx &stx) {
   Check(g_cache.may_record, "record-not-allowed");
   if (Either("update")) return AnyErrno();
   if (g_cache.times_are_times) {
-    g_cache.row = {.known = true, .recorded = true};
+    g_cache.row.known = g_cache.row.recorded = true;
   } else {
     g_cache.row.known = false;
   }
