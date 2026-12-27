@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/dcfs_mount.h"
 
+#include <sys/types.h>
+
+#include <csignal>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls_process.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -43,6 +52,17 @@ absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> StartDcfsMount(
                              .mountpoint = std::move(spec.mountpoint),
                              .root = std::move(spec.root),
                              .log_to_socket = spec.log_to_socket});
+}
+
+absl::Status StopDcfsMount(DaemonMount &mount, std::string_view mountpoint) {
+  ASSIGN_OR_RETURN(pid_t pid, mount.Running());
+  RETURN_IF_ERROR(syscalls::kill(pid, SIGTERM));
+  ASSIGN_OR_RETURN(int wait_status, mount.Reap());
+  if (wait_status != 0) {
+    return InternalErrorBuilder() << "the daemon of " << mountpoint
+                                  << " ended with wait status " << wait_status;
+  }
+  return BackingUmount2(mountpoint, 0);
 }
 
 }  // namespace dcfs

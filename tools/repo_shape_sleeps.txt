@@ -13,4 +13,3 @@ test/qemu/guest/init 1 | waits for the memory sampler's first line (up to two se
 test/qemu/guest/lib.sh 1 | quiesce_daemon polls the daemon's wakeup counter until it is quiet (no event: the kernel's FORGET queue is not observable); a polling wait loop
 test/qemu/guest/lifecycle.sh 1 | polls for the mount to appear
 test/qemu/guest/rename.sh 1 | settles after backgrounding a rename (the event is the rename blocking in its backing syscall)
-test/qemu/guest/setattr.sh 2 | lets a second pass so timestamps differ (time is the subject)

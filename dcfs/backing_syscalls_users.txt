@@ -184,6 +184,7 @@
 //test/qemu:crash_test_lib
 //test/qemu:create_test_lib
 //test/qemu:power_test_lib
+//test/qemu:setattr_test_lib
 //test/qemu:invariant_checks_on_test_bin
 //test/qemu:atime_test_btrfs_bin
 //test/qemu:atime_test_ext4_bin

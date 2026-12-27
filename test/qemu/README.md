@@ -2432,23 +2432,16 @@ ext4, xfs and btrfs.
   (only mount does), `chattr +F` checks only the feature bit, and the next
   readdir of the directory dereferences NULL in `utf8byte`. It would PASS
   when the listing works or the kernel refuses the ioctl or `+F`.
-- `setattr_test` (`guest/setattr.sh`): step 4.1's `Setattr` write-through --
+- `setattr_test` (`guest/setattr_test.cc`): `Setattr`'s write-through --
   chmod on a regular file, a directory, and a fifo (the three dispatch
   paths in `SetAttr`), plus `EOPNOTSUPP` chmod-ing a symlink
   itself; chown; truncate (shrink, grow, and EISDIR on a directory); and
   utimes (an explicit timestamp, "now", and a nanosecond-precision
-  timestamp). Every change is checked against `/src` (it actually landed
-  on the backing filesystem) and again via `/mnt` after dropping every
-  cache with vdb's sectors-read counter unchanged (served from dcfs's own
-  cache, not a fresh read), including a final whole-tree pass and a repeat
-  of the whole thing after killing and restarting the daemon against the
-  same cache database. Uses `//tools/base:testutil` (a tiny static helper, also
-  baked into the initramfs) for the handful of things busybox's applets
-  cannot do precisely enough: `truncate(2)` with no intervening `open()`
-  (busybox's `truncate -s` instead opens O_WRONLY and calls `ftruncate(2)`
-  on the resulting fd) and
-  `fchmodat(2)` with `AT_SYMLINK_NOFOLLOW` (busybox's `chmod` has no
-  `-h`/`--no-dereference`, so it can never target a symlink itself).
+  timestamp). Every change is checked against the backing filesystem and
+  again through the mount after dropping every cache, with no read request
+  to the disk (served from dcfs's own cache, not a fresh read), including a
+  final whole-tree pass and the same pass after a restart of the daemon
+  against the same cache database.
 - `create_test` (`guest/create_test.cc`): step 4.2's create-family write-through
   ops -- mkdir (plain, nested, EEXIST, ENOENT on a missing parent), create
   via a shell redirect (content, size immediately after close, and

@@ -29,7 +29,6 @@ test/qemu/guest/ram_disks.sh 97
 test/qemu/guest/ram_disks_lib.sh 47
 test/qemu/guest/ramdisk_lib.sh 63
 test/qemu/guest/rename.sh 383
-test/qemu/guest/setattr.sh 277
 test/qemu/guest/sqlite_durability.sh 658
 test/qemu/guest/sqlite_durability_lib.sh 64
 test/qemu/guest/strace_lib.sh 213

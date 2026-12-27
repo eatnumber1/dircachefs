@@ -58,10 +58,10 @@ rename cut dir dir-itself: a mutation of the directory itself at /e1 #1 after 24
 rename cut dir dir-itself: a mutation of the directory itself at /n1 #1 after 26
 rename cut dir link: a link into the directory at / #1 after 68
 
-setattr kind Trace valid 3 events 256
+setattr kind Trace valid 3 events 178
 setattr kind RevalTrace valid 1 events 2
-setattr kind LifetimeTrace valid 5 events 93
-setattr kind IdentTrace valid 5 events 146
+setattr kind LifetimeTrace valid 5 events 83
+setattr kind IdentTrace valid 5 events 136
 
 write kind Trace valid 4 events 448
 write kind RevalTrace valid 13 events 67
