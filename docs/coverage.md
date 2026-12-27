@@ -247,6 +247,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/disk_counters.cc` | `ASSIGN_OR_RETURN(FileDescriptor whole,` | every directory has a `..` |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(struct stat source_root, BackingFstat(source_fd));` | ProbeRoot read the same descriptor's attributes just before |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(FileDescriptor mark_dir, syscalls::dup(cache_dir_fd));` | dup(2) of an open descriptor fails only for a full descriptor table, at the start, where the daemon holds a few |
+| `tools/base/testutil.c` | `err(1, "testutil sql: ` | the guest helper ends the test there: a database or a `-wal` that is not there, or a full or broken `/tmp` of the guest, which is a fault of the test itself |
 | `tools/history_gate_main.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its return at the end of the directory |
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());` | fork(2) fails only for RLIMIT_NPROC or kernel memory; no test lowers either |
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor ended, syscalls::pidfd_open(pid));` | pidfd_open(2) of a child that has not been waited for fails only for a full descriptor table or kernel memory |

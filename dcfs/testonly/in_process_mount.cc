@@ -119,8 +119,8 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
                    absl::FunctionRef<void()> mounted, ServedProgress &progress,
                    BetweenJobs &jobs, TerminationFlag &dies) {
   FileDescriptor root = std::move(clones.serving);
-  ASSIGN_OR_RETURN(sqlite3::Connection db,
-                   sqlite3::ConnectionFactory{.path = cache_db}.Open());
+  sqlite3::ConnectionFactory database = {.path = cache_db, .only_user = true};
+  ASSIGN_OR_RETURN(sqlite3::Connection db, database.Open());
   MountFds mounts;
   mounts.SetNoAtime(std::move(clones.no_atime), std::move(clones.id_map));
   absl::BitGen rng = SeededBitGen();
