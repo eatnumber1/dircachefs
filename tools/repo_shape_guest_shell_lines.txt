@@ -25,7 +25,6 @@ test/qemu/guest/fault_lib.sh 132
 test/qemu/guest/fault_power.sh 546
 test/qemu/guest/fault_recover.sh 472
 test/qemu/guest/fault_selftest.sh 130
-test/qemu/guest/fault_shutdown.sh 506
 test/qemu/guest/init 254
 test/qemu/guest/kernel_bug_repro.sh 39
 test/qemu/guest/lib.sh 213

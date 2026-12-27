@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#ifndef TEST_QEMU_GUEST_FAULTY_DISKS_TEST_H_
+#define TEST_QEMU_GUEST_FAULTY_DISKS_TEST_H_
+
+// What the tests of failing disks share: dcfs over two disks that a test can
+// make fail, the backing filesystem's and the cache's.
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/strings/str_replace.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/fault_disk.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+
+// Where the two filesystems and dcfs are mounted.
+inline constexpr std::string_view kFaultySource = "/src";
+inline constexpr std::string_view kFaultyCache = "/cache";
+inline constexpr std::string_view kFaultyMount = "/mnt";
+// The daemon's log of a start that found dirty rows, as a regular expression.
+inline constexpr std::string_view kRecovered = "recovered [1-9][0-9]* dirty";
+
+// "ok", or the errno's name.
+std::string Outcome(const absl::Status &status);
+// The outcome of a stat of `path`.
+std::string Lookup(const std::string &path);
+// The names in a directory with a space between them, or the errno's name.
+std::string Names(const std::string &path);
+
+// Makes a file in the filesystem of `directory` and syncs that. If its disk
+// fails writes, this is where the filesystem finds out and gives up, so both
+// may fail.
+void CommitAJournal(std::string_view directory);
+
+// The guest's sdc has the backing filesystem and its sdd the cache's, ext4; sdb
+// is TEST_TMPDIR. The disks outlive a test, so each test has a source and a
+// cache database of its own on them. The kernel's writeback is quiet and no
+// journal commits by the clock, so the disks hold what the test had synced. The
+// target needs `dmsetup = True`, `modules = ["dm_flakey"]` and
+// //tools/base:testutil in its data.
+class FaultyDisksTest : public ::testing::Test {
+ protected:
+  explicit FaultyDisksTest(std::string_view fstype) : fstype_(fstype) {}
+
+  // Mounts both, with an empty source.
+  void SetUp() override;
+  void TearDown() override;
+
+  absl::Status MountDisks();
+  absl::Status UnmountDisks();
+
+  absl::Status Start();
+  // With the daemon gone: both disks healthy, both filesystems mounted afresh
+  // from what the disks hold, and dcfs started again.
+  absl::Status HealAndStart();
+
+  // dcfs serves what the backing filesystem has, by names and contents.
+  void ExpectServedAsBacking() const;
+
+  static std::string Served(std::string_view path);
+  std::string Backing(std::string_view path) const;
+
+  std::string_view fstype_;
+  // The test's, one word.
+  std::string name_ = absl::StrReplaceAll(
+      ::testing::UnitTest::GetInstance()->current_test_info()->name(),
+      {{"/", "_"}});
+  std::optional<QuietWriteback> writeback_;
+  std::unique_ptr<FaultDisk> absl_nullable backing_disk_;
+  std::unique_ptr<FaultDisk> absl_nullable cache_disk_;
+  bool mounted_ = false;
+  std::unique_ptr<DcfsMount> absl_nullable mount_;
+};
+
+}  // namespace dcfs
+
+#endif  // TEST_QEMU_GUEST_FAULTY_DISKS_TEST_H_

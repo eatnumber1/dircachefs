@@ -3,7 +3,7 @@
 // docs/plan/notes/fs-ioc-shutdown-2026-12-19.md) stops the backing
 // filesystem as the same ioctl on the backing mount does, with the caller's
 // flag (russ, 2026-12-11: "For filesystem shutdown on a dcfs mount, yes I want
-// it. Behave like the backing."). Then, as fault_shutdown.sh pins for a stop
+// it. Behave like the backing."). Then, as fault_shutdown_test pins for a stop
 // made on the backing mount itself (docs/design.md, "A crashed backing
 // filesystem"): dcfs keeps serving what it has cached, a create through it
 // fails, its clean shutdown makes no request to the stopped filesystem and
@@ -114,7 +114,7 @@ class ShutdownThroughDcfsTest : public ::testing::Test {
 
   // Mounts vdc at backing_, as whichever of the three it is; ext4 with
   // commit=60, so that a change no sync point made durable stays so for
-  // the case (fault_shutdown.sh's reason).
+  // the case (fault_shutdown_test's reason).
   void MountBacking() {
     for (std::string type : {"ext4", "xfs", "btrfs"}) {
       std::string data = type == "ext4" ? "commit=60" : "";

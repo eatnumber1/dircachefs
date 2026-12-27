@@ -359,6 +359,11 @@
 //test/qemu:fault_lookup_test_ext4_bin
 //test/qemu:pynfs_rpc_timeout_probes
 //test/qemu:fault_lookup_test_xfs_bin
+//test/qemu:faulty_disks_test
+//test/qemu:frozen_request
+//test/qemu:fault_shutdown_test_btrfs_bin
+//test/qemu:fault_shutdown_test_ext4_bin
+//test/qemu:fault_shutdown_test_xfs_bin
 //test/qemu:fault_write_test_btrfs_bin
 //test/qemu:fault_write_test_ext4_bin
 //test/qemu:fault_write_test_xfs_bin

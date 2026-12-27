@@ -1613,7 +1613,7 @@ AnswersAfterTheAbort AnswersAfterTheAbortOn(std::string_view release) {
 TEST_F(AbortedJournalFactsTest, WritesAfterTheAbortAreRefused) {
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
   AnswersAfterTheAbort answers = AnswersAfterTheAbortOn(uts.release);
-  // The default errors= option, and errors=remount-ro, as fault_shutdown.sh
+  // The default errors= option, and errors=remount-ro, as fault_shutdown_test
   // mounts its backing ext4. Each pass names its own files: the filesystem is
   // the same.
   std::vector<std::string> passes = {

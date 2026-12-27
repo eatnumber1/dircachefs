@@ -3,8 +3,8 @@
 #define TEST_QEMU_GUEST_FAULT_DISK_H_
 
 // A disk behind a device-mapper device that a guest test can make drop every
-// write from now on (a power cut for that disk), fail every read or fail
-// every write (guest/fault_lib.sh `fault_wrap` and `fault_mode`, in C++,
+// write from now on (a power cut for that disk), or fail every read, every
+// write or both (guest/fault_lib.sh `fault_wrap` and `fault_mode`, in C++,
 // with error_writes added). The test target
 // needs `dmsetup = True` and `modules = ["dm_flakey"]`.
 
@@ -27,6 +27,7 @@ class FaultDisk {
     kDropWrites,   // writes complete and are lost (dm-flakey drop_writes)
     kErrorReads,   // reads fail with EIO, writes reach the disk (error_reads)
     kErrorWrites,  // writes fail with EIO, reads reach the disk (error_writes)
+    kDead,         // every I/O fails (dm-error)
   };
 
   // Wraps the block device `device` (/dev/vdb) as /dev/mapper/`name`, healthy.
@@ -49,6 +50,8 @@ class FaultDisk {
   absl::Status ErrorReads() { return Switch(Mode::kErrorReads); }
   // From now on every write fails.
   absl::Status ErrorWrites() { return Switch(Mode::kErrorWrites); }
+  // From now on every I/O fails.
+  absl::Status Kill() { return Switch(Mode::kDead); }
   // Every I/O reaches the disk again; what was dropped stays lost.
   absl::Status Heal() { return Switch(Mode::kHealthy); }
 

@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "test/qemu/guest/faulty_disks_test.h"
+
+#include <fcntl.h>
+
+#include <cerrno>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/status.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
+#include "gmock/gmock.h"
+#include "test/qemu/guest/fault_disk.h"
+#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/reclaim.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+
+// xfs has no such options. ext4 is told what to do on an error, which its
+// superblock says otherwise.
+std::string_view MountOptions(std::string_view fstype) {
+  if (fstype == "ext4") {
+    return "commit=2147483,no_prefetch_block_bitmaps,errors=remount-ro";
+  }
+  if (fstype == "btrfs") return "commit=2147483";
+  return "";
+}
+
+absl::Status MountDisk(const FaultDisk &disk, std::string_view fstype,
+                       std::string_view at) {
+  RETURN_IF_ERROR(OkIfErrno(Mkdir(at), EEXIST));
+  return BackingMount(disk.Path().c_str(), at, std::string(fstype).c_str(), 0,
+                      std::string(MountOptions(fstype)).c_str());
+}
+
+}  // namespace
+
+std::string Outcome(const absl::Status &status) {
+  if (status.ok()) return "ok";
+  return ErrnoToErrorName(StatusToErrno(status));
+}
+
+std::string Lookup(const std::string &path) {
+  return Outcome(syscalls::stat(path).status());
+}
+
+std::string Names(const std::string &path) {
+  absl::StatusOr<std::vector<std::string>> names = ListDirectory(path);
+  if (!names.ok()) return Outcome(names.status());
+  return absl::StrJoin(*names, " ");
+}
+
+void CommitAJournal(std::string_view directory) {
+  absl::Status written = WriteFile(absl::StrCat(directory, "/trigger"));
+  absl::StatusOr<FileDescriptor> root =
+      BackingOpenat(DirFd::kCwd, directory, O_RDONLY | O_DIRECTORY);
+  absl::Status synced = root.ok() ? BackingSyncfs(*root) : root.status();
+  LOG(INFO) << directory << ": write " << Outcome(written) << ", syncfs "
+            << Outcome(synced);
+}
+
+void FaultyDisksTest::SetUp() {
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  writeback_.emplace(std::move(quiet));
+  ASSERT_OK_AND_ASSIGN(backing_disk_,
+                       FaultDisk::Wrap("fbacking", "/dev/dcfs-scsi/sdc"));
+  ASSERT_OK_AND_ASSIGN(cache_disk_,
+                       FaultDisk::Wrap("fcache", "/dev/dcfs-scsi/sdd"));
+  ASSERT_THAT(MountDisks(), IsOk());
+  ASSERT_THAT(Mkdir(Backing("")), IsOk());
+}
+
+void FaultyDisksTest::TearDown() {
+  EXPECT_THAT(NothingReclaimed(), IsOk());
+  if (mount_ != nullptr) EXPECT_THAT(mount_->Unmount(), IsOk());
+  if (mounted_) EXPECT_THAT(UnmountDisks(), IsOk());
+}
+
+absl::Status FaultyDisksTest::MountDisks() {
+  RETURN_IF_ERROR(MountDisk(*backing_disk_, fstype_, kFaultySource));
+  RETURN_IF_ERROR(MountDisk(*cache_disk_, "ext4", kFaultyCache));
+  mounted_ = true;
+  return absl::OkStatus();
+}
+
+absl::Status FaultyDisksTest::UnmountDisks() {
+  mounted_ = false;
+  RETURN_IF_ERROR(BackingUmount2(kFaultySource, 0));
+  return BackingUmount2(kFaultyCache, 0);
+}
+
+absl::Status FaultyDisksTest::Start() {
+  ASSIGN_OR_RETURN(
+      mount_, DcfsMount::Start(
+                  {.source = Backing(""),
+                   .mountpoint = std::string(kFaultyMount),
+                   .cache_db = absl::StrCat(kFaultyCache, "/", name_, ".db")}));
+  return absl::OkStatus();
+}
+
+absl::Status FaultyDisksTest::HealAndStart() {
+  mount_.reset();
+  RETURN_IF_ERROR(backing_disk_->Heal());
+  RETURN_IF_ERROR(cache_disk_->Heal());
+  RETURN_IF_ERROR(UnmountDisks());
+  RETURN_IF_ERROR(MountDisks());
+  return Start();
+}
+
+void FaultyDisksTest::ExpectServedAsBacking() const {
+  ASSERT_THAT(DropCaches(kFaultySource), IsOk());
+  EXPECT_THAT(CompareTrees(Backing(""), kFaultyMount), IsOk());
+}
+
+std::string FaultyDisksTest::Served(std::string_view path) {
+  return absl::StrCat(kFaultyMount, path);
+}
+
+std::string FaultyDisksTest::Backing(std::string_view path) const {
+  return absl::StrCat(kFaultySource, "/", name_, path);
+}
+
+}  // namespace dcfs
