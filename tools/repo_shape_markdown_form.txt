@@ -1,6 +1,6 @@
 # Markdown files with a bullet that is not `-` or an opening code
 # fence with no language (docs/rules/style/markdown-style.md;
-# markdown_form in tools/repo_shape.py): the list only shrinks.
+# markdown_form in //tools/repo_shape): the list only shrinks.
 # FORMAT: path count
 # shrink-only: count
 docs/conformance.md 2

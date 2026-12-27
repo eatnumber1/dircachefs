@@ -43,6 +43,7 @@ TEST_ROOT_PACKAGES = [
     "tools/parser_proof",
     "tools/mutation",
     "tools/release",
+    "tools/repo_shape",
     "tools/sbom",
     "tools/sqlite_proof",
     "tools/style",

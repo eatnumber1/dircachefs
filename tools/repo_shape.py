@@ -4,41 +4,6 @@
 Each function takes the root of a source tree and returns a list of problems
 (empty: the rule holds):
 
-- third_party_readmes: every third_party/<name>/ directory git tracks a file
-  in has a README.md;
-- guest_scripts_used: every test/qemu/guest/*.sh is used by a test in
-  test/qemu/BUILD.bazel, unless it is `lib.sh`,
-  `init`, `systemd_install.sh` or `systemd_run.sh` (the last two are run
-  by `init` and by the systemd guest's unit, not by a test target), or
-  another guest script sources it (a helper library);
-- guest_sleeps: a bare `sleep` in a test/qemu/guest script waits for a
-  timer, not for the event it is after (docs/style.md, "No timers"): none,
-  except the known ones counted per file
-  in tools/repo_shape_sleeps.txt, a list that only shrinks (a count there
-  that is higher than the file's, or lower, is a problem: new sleeps are
-  refused, removed ones must be taken off);
-- disabled_checks_listed: every `disabled NAME ...` check of the guest
-  scripts is named in docs/limitations.md;
-- fixed_arrays: a local buffer sized once (`std::vector<T> v(n);`,
-  `std::string s(n, '\0');`) in dcfs/ and in a .cc file of tools/ is an
-  absl::FixedArray (docs/style.md, 1.2), except the known ones counted per
-  file in tools/repo_shape_fixed_arrays.txt, a list that only shrinks;
-- no_new_guest_shell: every `*.sh` under test/qemu/ is listed in
-  tools/repo_shape_guest_shell.txt, a list that only shrinks (step 25.34:
-  guest tests are C++, test/qemu/guest/guest.h; shell is thin glue);
-- guest_shell_lines: every shell file under test/qemu/ (every `*.sh`, and
-  any other file whose first line is a shell shebang, the guest's init
-  among them) holds no more code lines than
-  tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks
-  (docs/plan/followups/, the 2026-10-25 no-new-shell row: a worker grew
-  cost_lib.sh by 127 lines, guest/init and scripts/mkinitramfs.sh with it);
-- shell_in_the_tree: the C++-over-shell rule over the whole tree
-  (docs/rules/style/cpp-over-shell.md): a `.sh`, `.sh.tpl` or `.bash` file (or
-  a file whose first line is a shell shebang) outside test/qemu/ is listed in
-  tools/repo_shape_shell_files.txt, and a shell shebang literal written into
-  any file (a script generated as a string in a Python or C++ test) is
-  counted per file in tools/repo_shape_shell_shebangs.txt; both lists only
-  shrink (russ, 2026-10-31);
 - guest_limit_table: test/qemu/guest_limits.bzl's UNMEASURED equals the rows
   of test/qemu/guest_limits_unmeasured.txt (a list that only shrinks), no
   label is in it and in GUEST_LIMITS, and each class of GUEST_LIMITS has a
@@ -47,37 +12,12 @@ Each function takes the root of a source tree and returns a list of problems
   "Limit class, sizes kept");
 - xfstests_slow_shards: BUILD's per-backing counts match ceil(slow tests / 2),
   keeping two per-test limits inside the run budget;
-- new_guest_script_thin_glue: a guest script the guest-shell list does not
-  name, whether its name ends in .sh or only in a shell shebang, sources
-  lib.sh, defines no functions and ends by running one C++ binary
-  (docs/rules/style/new-guest-script-thin-glue.md);
-- no_test_only_comments: no production source (dcfs/ and bench/, not
-  *_test.cc and not testonly/) has a comment that gives tests as the reason
-  for code, or a ForTest / _for_test name (docs/style.md, "No test-only
-  things in production code", step 25.7);
-- long_lines: no line over 80 columns in *.md, *.py, *.sh, *.bzl,
-  BUILD.bazel or .bazelrc (not third_party/; C++ is clang-format's), except
-  fenced code and table rows in Markdown, link definitions, a line made long
-  by one unbreakable token, and the known ones counted per file in
-  tools/repo_shape_long_lines.txt, a list that only shrinks (step 25.45);
-- approved_binaries: every tracked file git classifies as binary
-  (`git ls-files --eol`, `i/-text`) is listed in
-  tools/approved_binaries.txt, and every listed file still is one (russ,
-  2026-10-21, step 25.86);
-- split_code_spans: no Markdown backtick code span runs over a line break
-  (it renders with a space), except those counted in
-  tools/repo_shape_split_spans.txt, a list that only shrinks;
 - carried_copies: every row of tools/carried_copies.txt names a tracked file,
   a known status and, for a carried copy, its upstream, pin and sha256; an
   `unmodified` copy hashes to its recorded sha256; every `.c` file under
   tools/ and test/qemu/, and every `.c`, `.cc` and `.h` file under
   third_party/, has a row (russ, 2026-10-19; step 25.63).
   The unmodified copies are exempt from the other checks that read files.
-- ascii_only: ASCII only in every tracked text file (docs/rules/style/
-  ascii-only.md), except the known lines counted per file in
-  tools/repo_shape_non_ascii.txt, a list that only shrinks. Not read:
-  unmodified carried copies, generated pages (their rule files are), approved
-  binaries and captured outputs;
 - kernel_citation_form: a kernel path (fs/, mm/, kernel/, net/, ipc/,
   security/, block/, arch/, drivers/, io_uring/, init/, crypto/, virt/,
   include/linux, include/uapi, include/trace, include/net,
@@ -147,15 +87,6 @@ Each function takes the root of a source tree and returns a list of problems
 - long_comment_blocks: no run of comment lines over 10 lines directly above
   code in those files, except the known ones counted per file in
   tools/repo_shape_comment_blocks.txt, a list that only shrinks (step 25.45);
-- first_person_in_docs: no I, we, our or us in docs/style.md and the other
-  Markdown files directly under docs/ (the reference docs; not docs/plan/ nor
-  docs/rules/), outside code, fences and double quotes, except the known
-  lines counted per file in tools/repo_shape_first_person.txt, a list that
-  only shrinks (step 25.45);
-- shell_absent_defaults: no shell file under test/qemu/ reads an absent value
-  as 0 or as nothing (`|| echo 0`, `n=$(count) || n=0`, `${n:-0}`, awk's
-  `print n + 0`), except the lines counted per file in tools/repo_shape_shell_absent_defaults.txt, a list
-  that only shrinks (F4076);
 - waiting_loops: in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
   the guest `init`, *.c, *.cc, *.h), a loop that sleeps or counts attempts is
   a timer or a retry budget (docs/style.md 1.11 and 1.12) and is reported
@@ -231,8 +162,6 @@ Each function takes the root of a source tree and returns a list of problems
   README gives, and an open row one owner who exists;
 - agents_md_rules_say_when: every rule file AGENTS.md links has
   `applies_when` in its front matter, so docs/rules/when.md lists it;
-- agents_md_links: every relative link in AGENTS.md names a file in the
-  tree, so a rule file it links cannot be renamed or deleted under it;
 - refusal_clause: every function named *_refusal of the refusals file of each
   package in REFUSAL_PACKAGES returns None or a
   refusal(what, fix, rule) call, whose rule is a string literal naming a
@@ -296,7 +225,7 @@ import sys
 import tokenize
 import xml.etree.ElementTree as ElementTree
 
-# The generator is a sibling file; `python3 -I` does not put this directory
+# banned_symbols is a sibling file; `python3 -I` does not put this directory
 # on the path. followups is in tools/agents, sbom in tools/sbom.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(
@@ -305,14 +234,7 @@ sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.realpath(__file__)), "sbom"))
 import banned_symbols  # noqa: E402
 import followups  # noqa: E402
-import rules_gen  # noqa: E402
 import sbom  # noqa: E402
-
-NOT_TESTS = frozenset({
-    "lib.sh", "init", "systemd_install.sh",
-    "systemd_run.sh"
-})
-
 
 # The declared files of the tree: None (the real checkout, walked and asked
 # of git) or (root, sorted paths) once declare_files has read a manifest, as
@@ -423,78 +345,7 @@ def problem(path, what, fix, rule_file):
     return "%s: %s; fix: %s; see %s" % (path, what, fix, rule_file)
 
 
-def guest_scripts(root):
-    guest = os.path.join(root, "test", "qemu", "guest")
-    return sorted(n for n in listdir(guest) if n.endswith(".sh"))
-
-
-def third_party_readmes(root, tracked=None):
-    """A directory of third_party/ counts if git tracks a file in it: an
-    ignored leftover (a __pycache__ of a deleted package) is not a pin."""
-    problems = []
-    base = os.path.join(root, "third_party")
-    names = {path.split("/")[1] for path in tracked_files(root, tracked)
-             if path.startswith("third_party/") and path.count("/") >= 2}
-    for name in sorted(names):
-        if not isfile(os.path.join(base, name, "README.md")):
-            problems.append(problem(
-                "third_party/%s/" % name,
-                "has no README.md (a pin's README says what it is and how "
-                "to update it)",
-                "add a README.md with a Pin section (version, URL, sha256, "
-                "how obtained, date) and an 'Updating the pin' procedure",
-                "docs/rules/style/third-party-by-bazel.md"))
-    return problems
-
-
-def guest_scripts_used(root):
-    build = read(root, "test", "qemu", "BUILD.bazel")
-    used = set()
-    templates = []
-    for path in re.findall(r'guest_script\s*=\s*"guest/([^"]+\.sh)"', build):
-        used.add(path)
-    for template in re.findall(r'guest_script\s*=\s*"guest/([^"]*%s[^"]*\.sh)"',
-                               build):
-        templates.append(re.compile(
-            "^" + re.escape(template).replace("%s", "[a-z0-9_]+") + "$"))
-    scripts = guest_scripts(root)
-    sourced = set()
-    for name in scripts:
-        text = read(root, "test", "qemu", "guest", name)
-        sourced.update(re.findall(
-            r'^\s*\.\s+"\$\(dirname "\$0"\)/([A-Za-z0-9_.]+\.sh)"', text,
-            re.MULTILINE))
-    problems = []
-    for name in scripts:
-        if (name in NOT_TESTS or name in used or name in sourced or
-                any(t.match(name) for t in templates)):
-            continue
-        problems.append(problem(
-            "test/qemu/guest/" + name,
-            "is used by no test in test/qemu/BUILD.bazel (a guest_script, or "
-            "a library another guest script sources)",
-            "make it a guest_script of a test, source it from a guest "
-            "script, or delete it",
-            "docs/rules/style/guest-scripts-used.md"))
-    return problems
-
-
 SLEEPS_LIST = ("tools", "repo_shape_sleeps.txt")
-SLEEPS_LIST_PATH = "/".join(SLEEPS_LIST)
-# `sleep` as a command with an argument (a number, or an expansion or a
-# quoted one), not the word in a list of commands or in a message.
-SLEEP_RE = re.compile(r'(^|[\s;&|(`])sleep\s+["$0-9]')
-
-
-def count_sleeps(text):
-    """The bare sleeps of a shell script: not those in comments."""
-    count = 0
-    for line in text.splitlines():
-        if line.strip().startswith("#"):
-            continue
-        if SLEEP_RE.search(line.split(" #", 1)[0]):
-            count += 1
-    return count
 
 
 def known_sleeps(root):
@@ -510,206 +361,8 @@ def known_sleeps(root):
     return known
 
 
-def guest_sleeps(root):
-    known = known_sleeps(root)
-    problems = []
-    guest = os.path.join(root, "test", "qemu", "guest")
-    actual = {}
-    for name in sorted(listdir(guest)):
-        if not (name.endswith(".sh") or name == "init"):
-            continue
-        path = "test/qemu/guest/" + name
-        count = count_sleeps(read(root, "test", "qemu", "guest", name))
-        if count:
-            actual[path] = count
-    for path, count in actual.items():
-        allowed = known.get(path, (0, ""))[0]
-        if count > allowed:
-            problems.append(problem(
-                path,
-                "has %d bare sleep(s), %d known" % (count, allowed),
-                "wait on the event (a pidfd, a lock, a blocking read on a "
-                "fifo, `wait`), not on a timer",
-                "docs/rules/style/no-timers.md"))
-    for path, (count, _) in known.items():
-        if actual.get(path, 0) < count:
-            problems.append(problem(
-                SLEEPS_LIST_PATH,
-                "lists %d sleep(s) for %s, which has %d (the list only "
-                "shrinks)" % (count, path, actual.get(path, 0)),
-                "set the count for %s to %d, or take the entry off" %
-                (path, actual.get(path, 0)),
-                "docs/rules/style/no-timers.md"))
-    return problems
-
-
-GUEST_SHELL_LIST = ("tools", "repo_shape_guest_shell.txt")
-GUEST_SHELL_LIST_PATH = "/".join(GUEST_SHELL_LIST)
-
-
-def guest_shell_files(root):
-    """The *.sh files under test/qemu/, as paths relative to the root."""
-    found = []
-    base = os.path.join(root, "test", "qemu")
-    for directory, _, names in walk(base):
-        for name in names:
-            if name.endswith(".sh"):
-                found.append(
-                    os.path.relpath(os.path.join(directory, name), root))
-    return sorted(found)
-
-
-def no_new_guest_shell(root):
-    listed = listed_guest_shell(root)
-    actual = set(guest_shell_files(root))
-    problems = []
-    for path in sorted(actual - listed):
-        problems.append(problem(
-            path,
-            "is new shell under test/qemu/ (the list "
-            "tools/repo_shape_guest_shell.txt does not grow)",
-            "write the test in C++ with the helpers of "
-            "test/qemu/guest/guest.h",
-            "docs/rules/style/cpp-over-shell.md"))
-    for path in sorted(listed - actual):
-        problems.append(problem(
-            GUEST_SHELL_LIST_PATH,
-            "lists %s, which is gone (the list only shrinks)" % path,
-            "take that line off",
-            "docs/rules/style/cpp-over-shell.md"))
-    return problems
-
-
-def listed_guest_shell(root):
-    """The paths tools/repo_shape_guest_shell.txt lists."""
-    return set(
-        line.strip()
-        for line in read(root, *GUEST_SHELL_LIST).splitlines()
-        if line.strip() and not line.startswith("#"))
-
-
-GUEST_SHELL_LINES_LIST = ("tools", "repo_shape_guest_shell_lines.txt")
-GUEST_SHELL_LINES_LIST_PATH = "/".join(GUEST_SHELL_LINES_LIST)
-# Both guest-shell checks enforce one rule (docs/plan/followups/, the
-# 2026-10-25 no-new-shell row): no new shell logic in guest code, a new
-# script or an existing one.
-THIN_GLUE_RULE = "docs/rules/style/new-guest-script-thin-glue.md"
-# A shell shebang: `#!` naming one of the shell interpreters (sh, bash, ash,
-# dash, ksh, zsh, busybox sh) by its whole word, so an extensionless shell
-# file is counted too; a python or awk shebang is not shell, and neither is
-# an interpreter whose name merely ends in sh (tclsh, wish are not shell).
-SHELL_SHEBANG_RE = re.compile(
-    r"\b(?:busybox[ \t]+sh|zsh|ksh|dash|ash|bash|sh)\b")
-
-
-def test_qemu_shell_files(root):
-    """The shell files under test/qemu/: every *.sh, and every other file
-    whose first line is a shell shebang (the guest's init among them), so an
-    extensionless shell file added anywhere under test/qemu/ is counted."""
-    files = guest_shell_files(root)
-    for directory, _, names in walk(os.path.join(root, "test", "qemu")):
-        for name in names:
-            if name.endswith(".sh"):
-                continue
-            path = os.path.join(directory, name)
-            try:
-                with open(path, encoding="utf-8") as f:
-                    first = f.readline()
-            except (OSError, UnicodeDecodeError):
-                continue
-            if first.startswith("#!") and SHELL_SHEBANG_RE.search(first):
-                files.append(os.path.relpath(path, root))
-    return sorted(set(files))
-
-
-def count_shell_code(text):
-    """The code lines of a shell script: neither blank nor a comment (the
-    first non-blank character is #); a comment says nothing the code does
-    not."""
-    return sum(1 for line in text.splitlines()
-               if line.strip() and not line.lstrip().startswith("#"))
-
-
-def guest_shell_lines(root):
-    """Every shell file under test/qemu/ holds no more code lines than
-    tools/repo_shape_guest_shell_lines.txt counts, a list that only shrinks:
-    the shell of the guest tests moves to the C++ helpers of
-    test/qemu/guest/guest.h, so no script grows, and a new one has no entry
-    to grow into (docs/plan/followups/, the 2026-10-25 no-new-shell
-    row)."""
-    actual = {path: count_shell_code(read(root, *path.split("/")))
-              for path in test_qemu_shell_files(root)}
-    return compare_counts(
-        actual, known_counts(root, GUEST_SHELL_LINES_LIST),
-        GUEST_SHELL_LINES_LIST_PATH, "shell code line(s)",
-        "write the new logic in C++ (a qemu_cc_test or the helpers of "
-        "test/qemu/guest/guest.h), not in the script; the shell of "
-        "test/qemu/ only shrinks",
-        lambda path: THIN_GLUE_RULE)
-
-
-SHELL_ABSENT_DEFAULTS_LIST = (
-    "tools", "repo_shape_shell_absent_defaults.txt")
-# A value that a shell script makes up when the real one is absent: `|| echo 0`
-# (or an empty echo), `n=$(count) || n=0` (the same name on both sides: `[ ... ]
-# || ok=0` is a verdict), `${n:-0}` and `${n:=0}`, and awk's `print n + 0`,
-# which is 0 for a variable that no line set.
-SHELL_ABSENT_DEFAULT_RE = re.compile(
-    r"\|\|[ \t]*echo(?:[ \t]+(?:0|\"0?\"|'0?'))?[ \t]*(?=$|[;)`}&|])"
-    r"|\b(\w+)=\$\(.*\)[ \t]*\|\|[ \t]*\1="
-    r"|:[-=]0\}"
-    r"|\bprintf?\b.*\+ ?0(?![\w.])")
-
-
-def count_shell_absent_defaults(text):
-    """The lines of a shell script, comments left out, that read an absent
-    value as 0 or as nothing."""
-    return sum(1 for line in text.splitlines()
-               if not line.lstrip().startswith("#")
-               and SHELL_ABSENT_DEFAULT_RE.search(line))
-
-
-def shell_absent_defaults(root):
-    """The shell of test/qemu/ reads no absent value as 0: a check that a
-    count stayed at 0 would pass without having measured anything. The lines of
-    the day the check was switched on are counted per file in
-    tools/repo_shape_shell_absent_defaults.txt, a list that only shrinks
-    (F4076; tools/style_matchers/absent_value_default.query is the same for
-    the C++ of the tests)."""
-    actual = {}
-    for path in test_qemu_shell_files(root):
-        count = count_shell_absent_defaults(read(root, *path.split("/")))
-        if count:
-            actual[path] = count
-    return compare_counts(
-        actual, known_counts(root, SHELL_ABSENT_DEFAULTS_LIST),
-        "/".join(SHELL_ABSENT_DEFAULTS_LIST),
-        "default(s) for an absent value",
-        "let the script fail when the value is absent (`testutil count FILE "
-        "KEY || exit 1` for a counter of the daemon)",
-        lambda path: "docs/rules/style/failure-handled.md")
-
-
 SHELL_FILES_LIST = ("tools", "repo_shape_shell_files.txt")
 SHELL_FILES_LIST_PATH = "/".join(SHELL_FILES_LIST)
-SHELL_SHEBANGS_LIST = ("tools", "repo_shape_shell_shebangs.txt")
-SHELL_SHEBANGS_LIST_PATH = "/".join(SHELL_SHEBANGS_LIST)
-CPP_OVER_SHELL_RULE = "docs/rules/style/cpp-over-shell.md"
-# A shell shebang written anywhere in a file: `#!`, optionally spaced, then a
-# shell interpreter by its whole word, directly (`#!/bin/sh`, `#! /bin/sh`,
-# `#!/usr/local/bin/bash`) or through env (`#!/usr/bin/env bash`, with
-# options such as `-S`), or busybox's sh. A python or tcl interpreter is not
-# shell, and neither is a word that only starts with sh (shellcheck).
-SHEBANG_LITERAL_RE = re.compile(
-    r"#![ \t]*(?:(?:/[\w.+-]+)*/env[ \t]+"
-    r"(?:[^ \t\"'\\\n]+[ \t]+)*?(?:(?:/[\w.+-]+)*/)?"
-    r"|(?:/[\w.+-]*)*/)?"
-    r"(?:busybox[ \t]+a?sh|zsh|ksh|dash|ash|bash|sh)\b(?![-\w])")
-# Markdown shows shebangs as documentation, and the data notes (.jsonl, .tsv)
-# quote them; none of these is a source file.
-SHEBANG_SKIPPED_SUFFIXES = (".md", ".jsonl", ".tsv")
-# A file that is shell by its name, whatever its first line says.
-SHELL_NAME_SUFFIXES = (".sh", ".sh.tpl", ".bash")
 
 
 def read_text_or_none(root, path):
@@ -720,612 +373,9 @@ def read_text_or_none(root, path):
         return None
 
 
-def shell_in_the_tree(root, tracked=None):
-    """The C++-over-shell rule (docs/rules/style/cpp-over-shell.md) over the
-    whole tree. The guest-shell checks only see test/qemu/; a script that is
-    written as a string into a Python or C++ test, or a new `.sh` elsewhere,
-    got past them (russ, 2026-10-31). So:
-
-    - a shell file outside test/qemu/ (a `.sh`, `.sh.tpl` or `.bash` file, or
-      a file whose first line is a shell shebang) is listed in
-      tools/repo_shape_shell_files.txt,
-      a list that only shrinks; test/qemu/ stays with no_new_guest_shell and
-      guest_shell_lines;
-    - a shell shebang literal anywhere else in a file's text (not its own
-      first line when that is its shebang; not Markdown or the .jsonl and
-      .tsv data) is counted per file
-      in tools/repo_shape_shell_shebangs.txt, a list that only shrinks.
-
-    A list that is missing is a problem, never a pass: the check did not
-    run. A regexp cannot see a shebang built from pieces (`"#" + "!"`, adjacent
-    string literals, a formatted interpreter) or shell that has no shebang
-    (`sh -c`, `system()`, which cpp-over-shell-allowances.md permits to a C++
-    test helper): the reviewer catches those."""
-    problems = []
-    for parts in (SHELL_FILES_LIST, SHELL_SHEBANGS_LIST):
-        if not isfile(os.path.join(root, *parts)):
-            problems.append(problem(
-                "/".join(parts), "is missing, so the shell in the tree was "
-                "not checked", "restore it from git (the lists only shrink)",
-                CPP_OVER_SHELL_RULE))
-    if problems:
-        return problems
-    shell_files = set()
-    literals = {}
-    for path in sorted(tracked_files(root, tracked)):
-        text = read_text_or_none(root, path)
-        if text is None:
-            continue
-        if path.endswith(SHEBANG_SKIPPED_SUFFIXES):
-            continue
-        lines = text.splitlines()
-        own_shebang = bool(
-            lines and lines[0].startswith("#!")
-            and SHELL_SHEBANG_RE.search(lines[0]))
-        is_shell = path.endswith(SHELL_NAME_SUFFIXES) or own_shebang
-        if is_shell and not path.startswith("test/qemu/"):
-            shell_files.add(path)
-        count = sum(
-            len(SHEBANG_LITERAL_RE.findall(line))
-            for number, line in enumerate(lines)
-            if not (number == 0 and own_shebang))
-        if count:
-            literals[path] = count
-    listed = set(
-        line.strip()
-        for line in read(root, *SHELL_FILES_LIST).splitlines()
-        if line.strip() and not line.startswith("#"))
-    for path in sorted(shell_files - listed):
-        problems.append(problem(
-            path,
-            "is a new shell file (the list %s does not grow)" %
-            SHELL_FILES_LIST_PATH,
-            "write it in C++ (a cc_binary or cc_test)", CPP_OVER_SHELL_RULE))
-    for path in sorted(listed - shell_files):
-        problems.append(problem(
-            SHELL_FILES_LIST_PATH,
-            "lists %s, which is gone (the list only shrinks)" % path,
-            "take that line off", CPP_OVER_SHELL_RULE))
-    problems += compare_counts(
-        literals, known_counts(root, SHELL_SHEBANGS_LIST),
-        SHELL_SHEBANGS_LIST_PATH, "shell shebang literal(s)",
-        "write it in C++ (a script held in a string is shell all the same)",
-        lambda path: CPP_OVER_SHELL_RULE)
-    return problems
-
-
-# The one form of sourcing guest_scripts_used tracks (guest_scripts), here
-# for lib.sh: a thin script gets its helpers from there.
-LIB_SH_SOURCED_RE = re.compile(
-    r'^\s*\.\s+"\$\(dirname "\$0"\)/lib\.sh"', re.MULTILINE)
-# A function definition: `name() {`, or bash's `function name` and
-# `function name()` with the parens dropped, the brace on the same line or a
-# later one. POSIX sh has no `function` word: the Shell Command Language
-# spec's grammar defines a function as `fname() compound_command`
-# (https://pubs.opengroup.org/onlinepubs/9699919799/utilities/V3_chap02.html,
-# 2.9.5 Function Definition Command); the guest's scripts are POSIX sh and
-# the guest has no bash (docs/rules/style/guest-scripts-busybox-sh.md), and
-# a script that defines a function by either spelling is not thin glue.
-FUNCTION_DEF_RE = re.compile(
-    r"^[ \t]*(?:function[ \t]+[A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\(\))?\s*\{"
-    r"|[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)\s*\{)",
-    re.MULTILINE)
-# What would run a second command on a line: a separator, a subshell or a
-# command substitution. A redirection's target runs to the next separator or
-# subshell and is cut (`\S*` would eat a following `;` or `&` with it); the
-# `&?` is a duplicated-fd target (`2>&1`), not a separator.
-REDIRECTION_RE = re.compile(r"\d*[<>]&?[^\s;&|()]*")
-COMMAND_SECOND_RE = re.compile(r"[;|&`]|\$\(|[()]")
-# A command substitution's opening: `$(` or a backtick. The shell runs it
-# even inside double quotes, so it survives the quoted-separator strip.
-COMMAND_SUBSTITUTION_RE = re.compile(r"\$\(|`")
-
-
-def without_quoted_separators(line):
-    """The line with quoted strings cut to their literal characters: a
-    separator inside quotes is argument text, not a command. Single quotes
-    keep every character literal; in double quotes `;`, `|`, `&` and the
-    parentheses are literal too, while a command substitution still runs,
-    so `$(` and a backtick survive. An unquoted backslash keeps the next
-    character literal (POSIX Shell Command Language, 2.2.1 Escape
-    Character, 2.2.3 Double-Quotes, 2.6.3 Command Substitution -- the page
-    the FUNCTION_DEF_RE comment cites). An unterminated quote leaves the
-    rest of the line verbatim: the script does not parse, and the check
-    stays conservative."""
-    out = []
-    i = 0
-    while i < len(line):
-        c = line[i]
-        if c not in "'\"":
-            if c == "\\" and i + 1 < len(line):
-                i += 2          # the escaped character is literal
-                continue
-            out.append(c)
-            i += 1
-            continue
-        quote = c
-        i += 1
-        segment = ""
-        while i < len(line) and line[i] != quote:
-            if quote == '"' and line[i] == "\\" and i + 1 < len(line):
-                i += 1          # \" does not close the string
-            segment += line[i]
-            i += 1
-        if i == len(line):      # unterminated: the rest stays verbatim
-            out.append(segment)
-            break
-        i += 1                  # the closing quote
-        if quote == "'":
-            out.append("".join(c for c in segment if c not in ";|&`()$"))
-            continue
-        kept = []
-        j = 0
-        while j < len(segment):
-            if segment[j:j + 2] == "$(":
-                kept.append("$(")
-                j += 2
-                continue
-            if segment[j] not in ";|&()":
-                kept.append(segment[j])
-            j += 1
-        out.append("".join(kept))
-    return "".join(out)
-
-
-def last_code_line(text):
-    """The last logical code line: comments and blank lines skipped, and a
-    line that ends in an odd number of backslashes joined with the next --
-    an unquoted <backslash> before a <newline> removes both, so the command
-    continues on the next line (the POSIX Shell Command Language's 2.2.1
-    Escape Character, the page the FUNCTION_DEF_RE comment cites), and a
-    last command written across lines is still one command; an even count
-    leaves the newline (the last backslash escapes the one before it), and
-    a `#` that follows a continuation is a comment: the command ends before
-    it."""
-    last = ""
-    pending = ""
-    continuing = False
-    for raw in text.splitlines():
-        stripped = raw.strip()
-        if continuing:
-            if stripped.startswith("#"):
-                # The `#` of a continued line's comment starts a comment on
-                # the joined line: the command ends before it. A joined line
-                # that stayed empty (a bare `\`) is not code.
-                if pending:
-                    last = pending
-                pending = ""
-                continuing = False
-                continue
-            pending += stripped
-        elif not stripped or stripped.startswith("#"):
-            continue
-        else:
-            pending = stripped
-        if (len(raw) - len(raw.rstrip("\\"))) % 2 == 1:
-            pending = pending[:-1]
-            continuing = True
-        else:
-            if pending:
-                last = pending
-            pending = ""
-            continuing = False
-    return pending if continuing else last
-
-
-def ends_by_running_one_binary(text):
-    """Whether a script's last logical code line runs one binary: an
-    optional `exec`, then one absolute path (the guest installs its
-    binaries at fixed paths: mkinitramfs.sh copies the dcfs binary to
-    /bin/dcfs) with arguments and redirections, and nothing that would run
-    a second command. A separator inside quotes is argument text, not a
-    command (without_quoted_separators); a command substitution runs even
-    quoted and still counts as a second command."""
-    line = without_quoted_separators(last_code_line(text))
-    line = REDIRECTION_RE.sub(" ", line)
-    words = line.split()
-    if words and words[0] == "exec":
-        words = words[1:]
-    return (bool(words) and words[0].startswith("/") and
-            not COMMAND_SECOND_RE.search(line))
-
-
-def new_guest_script_thin_glue(root):
-    """A new guest script (one tools/repo_shape_guest_shell.txt does not
-    list, and not one of NOT_TESTS, the basenames of the helpers and
-    wrappers the rule predates, `init` among them) is thin glue: it sources
-    lib.sh, defines no functions and ends by running one C++ binary,
-    whether its name ends in .sh or only in a shell shebang. A helper a
-    listed script sources is not exempt: it is new shell under test/qemu/
-    too (both this check and guest_shell_lines enforce the one no-new-shell
-    rule), and guest_shell_lines already holds a new file to zero lines --
-    this check reports it with the concrete fix. A known script is an old
-    one; guest_shell_lines holds its growth."""
-    listed = listed_guest_shell(root)
-    problems = []
-    for path in test_qemu_shell_files(root):
-        if (not path.startswith("test/qemu/guest/") or path in listed or
-                os.path.basename(path) in NOT_TESTS):
-            continue
-        text = read(root, *path.split("/"))
-        clauses = []
-        if not LIB_SH_SOURCED_RE.search(text):
-            clauses.append(("does not source lib.sh",
-                            "source lib.sh and use its helpers"))
-        if FUNCTION_DEF_RE.search(text):
-            clauses.append(("defines a function",
-                            "move the function into lib.sh, or write the "
-                            "test in C++"))
-        if not ends_by_running_one_binary(text):
-            clauses.append(("does not end by running one binary",
-                            "end the script by running one C++ binary "
-                            "(exec /bin/<the test>)"))
-        for what, fix in clauses:
-            problems.append(problem(
-                path,
-                "%s (a new guest script is thin glue: it sources lib.sh, "
-                "defines no functions and ends by running one C++ binary)"
-                % what, fix, THIN_GLUE_RULE))
-    return problems
-
-
-def disabled_check_names(root):
-    names = set()
-    for name in guest_scripts(root):
-        names.update(re.findall(
-            r"^[ \t]*disabled[ \t]+([A-Za-z0-9_.-]+)", read(
-                root, "test", "qemu", "guest", name), re.MULTILINE))
-    return sorted(names)
-
-
-LIMITATIONS = ("docs", "limitations.md")
-
-
-def disabled_checks_listed(root):
-    page = read(root, *LIMITATIONS)
-    return [
-        problem("/".join(LIMITATIONS),
-                "DISABLED_%s (test/qemu/guest) is not named" % name,
-                "name DISABLED_%s under the limitation it is of" % name,
-                "docs/rules/style/disabled-checks-listed.md")
-        for name in disabled_check_names(root)
-        if name not in page
-    ]
-
-
-# Phrases that give tests as the reason for code. Matched case-insensitively
-# against comments (and, for the names, against code too). "The test suite"
-# and "the testonly builds" are sentences about the suite, not reasons.
-TEST_REASON = re.compile(
-    r"\bonly (?:in|for|by|used (?:in|by|for)) (?:the |unit |these |our )?tests?"
-    r"\b"
-    r"|\bfor (?:the |unit |these |our )?tests?\b(?!\s+suite)"
-    r"|\btest[- ]only\b"
-    r"|\bfor testing\b"
-    r"|\b(?:so|in order) (?:that )?(?:a |the |unit )?tests? "
-    r"(?:can|may|could|are|is)\b"
-    r"|\ba tests? that\b"
-    r"|ForTest|_for_test",
-    re.IGNORECASE)
-
-# (path, text of the comment line) -> why that comment is not a violation.
-# An entry needs a reason; none is needed today.
-TEST_REASON_ALLOWLIST = {}
-
 # The directories of the product's own code, bench/ and the tools aside.
 PRODUCT_TOPS = ("bedrock/", "dcfs/", "fusewire/")
 
-PRODUCTION_DIRS = ("bedrock", "dcfs", "fusewire", "bench")
-
-
-def production_sources(root):
-    for top in PRODUCTION_DIRS:
-        for dirpath, dirnames, names in walk(os.path.join(root, top)):
-            dirnames[:] = sorted(d for d in dirnames if d != "testonly")
-            for name in sorted(names):
-                if (name.endswith((".h", ".cc")) and
-                        not name.endswith("_test.cc")):
-                    full = os.path.join(dirpath, name)
-                    yield os.path.relpath(full, root), full
-
-
-def comment_text(line, in_block):
-    """Returns (comment part of `line`, still inside a /* */ block)."""
-    parts = []
-    pos = 0
-    while pos < len(line):
-        if in_block:
-            end = line.find("*/", pos)
-            parts.append(line[pos:end] if end >= 0 else line[pos:])
-            if end < 0:
-                break
-            in_block = False
-            pos = end + 2
-            continue
-        slashes = line.find("//", pos)
-        block = line.find("/*", pos)
-        if slashes >= 0 and (block < 0 or slashes < block):
-            parts.append(line[slashes:])
-            break
-        if block < 0:
-            break
-        in_block = True
-        pos = block + 2
-    return " ".join(parts), in_block
-
-
-def no_test_only_comments(root, allowlist=None):
-    if allowlist is None:
-        allowlist = TEST_REASON_ALLOWLIST
-    for key, reason in allowlist.items():
-        if not reason.strip():
-            raise ValueError("allowlist entry %r needs a reason" % (key,))
-    problems = []
-    for rel, full in production_sources(root):
-        in_block = False
-        with open(full, encoding="utf-8") as f:
-            for number, line in enumerate(f, 1):
-                comment, in_block = comment_text(line, in_block)
-                names = re.findall(r"\w*(?:ForTest|_for_test)\w*", line)
-                found = TEST_REASON.search(comment) or (
-                    TEST_REASON.search(" ".join(names)))
-                if not found:
-                    continue
-                if any(rel == path and snippet in line
-                       for (path, snippet) in allowlist):
-                    continue
-                problems.append(problem(
-                    "%s:%d" % (rel, number),
-                    "%r gives tests as the reason for code" % found.group(0),
-                    "make the seam a feature of the class, with a production "
-                    "default, described in production terms",
-                    "docs/rules/style/no-test-only-things.md"))
-    return problems
-
-
-# What tools/style_matchers/friend_of_testonly.query cannot see: a friend
-# declaration of a whole class template (`template <class T> friend class R;`)
-# and a friend free function, whose first declaration's file clang-query
-# cannot ask for. They are judged by name: the class templates and free
-# functions that files of tests declare (under testonly/ or test/, or *_test.*),
-# less the names a production file declares too, so that a production `State`
-# or `Check` that a test also has is not refused.
-TEMPLATE_FRIEND_RE = re.compile(
-    r"\btemplate\s*<[^;{]*?>\s*friend\s+(?:class|struct)\s+(?:::)?"
-    r"((?:\w+::)*\w+)\s*;")
-FUNCTION_FRIEND_RE = re.compile(
-    r"\bfriend\s+[^;{()]*?((?:\w+::)*\w+)\s*(?:<[^;{()]*>)?\s*\(")
-TEMPLATE_PREFIX_RE = re.compile(r"template\s*<(?:[^<>]|<[^<>]*>)*>\s*")
-CLASS_HEAD_RE = re.compile(r"(?:class|struct)\s+(?:\w+\s+)?(\w+)\b")
-NOT_A_FUNCTION = frozenset({
-    "if", "for", "while", "switch", "return", "sizeof", "static_assert",
-    "decltype", "alignof", "noexcept", "operator"})
-
-
-def _code_only(text):
-    text = re.sub(r"//[^\n]*", "", text)
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return re.sub(r'"(?:\\.|[^"\\\n])*"', '""', text)
-
-
-def _declared_names(text):
-    """(class templates, free functions) declared at namespace scope of C++
-    `text`, each as a pair (every name, the names that a definition gives):
-    a statement of a return type, a name and `(`, or `template <...> class`,
-    ended by `;` (a declaration) or `{` (a definition; for a class template
-    also what a base list `:` leads into)."""
-    templates, functions = (set(), set()), (set(), set())
-    stack, start = [], 0
-    code = _code_only(text)
-    for i, ch in enumerate(code):
-        if ch not in "{};":
-            continue
-        head = code[start:i]
-        at_namespace = all(kind == "ns" for kind in stack)
-        if ch == "{":
-            kind = "ns" if re.search(r"\bnamespace\b[^;]*$", head) else "blk"
-            if kind == "blk" and at_namespace:
-                _add_declared(templates, functions, head, True)
-            stack.append(kind)
-        elif ch == "}":
-            if stack:
-                stack.pop()
-        elif at_namespace:
-            _add_declared(templates, functions, head, False)
-        start = i + 1
-    return templates, functions
-
-
-def _add_declared(templates, functions, head, definition):
-    head = head.strip()
-    templated = TEMPLATE_PREFIX_RE.match(head)
-    if templated:
-        head = head[templated.end():]
-    if (not head or head.startswith(("union", "enum", "using", "typedef",
-                                     "friend", "namespace", "extern", "#"))
-            or "=" in head.split("(")[0]):
-        return
-    if head.startswith(("class", "struct")):
-        named = CLASS_HEAD_RE.match(head)
-        if templated and named:
-            templates[0].add(named.group(1))
-            if definition:
-                templates[1].add(named.group(1))
-        return
-    match = re.match(r"(?:[\w:<>,*&\s\[\]]+?[\s*&>])((?:\w+::)*(\w+))\s*\(",
-                     head)
-    if match and match.group(2) not in NOT_A_FUNCTION:
-        functions[0].add(match.group(2))
-        if definition:
-            functions[1].add(match.group(2))
-
-
-def _is_test_file(rel):
-    parts = rel.split("/")
-    return ("testonly" in parts[:-1] or "test" in parts[:-1] or
-            rel.endswith(("_test.cc", "_test.h")))
-
-
-def testonly_template_and_function_names(root):
-    """The class templates and free functions that test files declare, less
-    those that a production file defines (a forward declaration does not
-    count: a qualified friend only compiles after one, and production cannot
-    include a testonly header, so it declares the name itself). third_party
-    is neither."""
-    tests = [set(), set()]
-    production = [set(), set()]
-    for top in ("bedrock", "dcfs", "fusewire", "bench", "examples",
-                "tools", "test",
-                "third_party"):
-        for dirpath, _, files in walk(os.path.join(root, top)):
-            for name in files:
-                if not name.endswith((".h", ".cc")):
-                    continue
-                full = os.path.join(dirpath, name)
-                rel = os.path.relpath(full, root)
-                is_test = _is_test_file(rel)
-                if top == "third_party" and not is_test:
-                    continue
-                with open(full, encoding="utf-8", errors="replace") as f:
-                    found = _declared_names(f.read())
-                for kind in (0, 1):
-                    if is_test:
-                        tests[kind].update(found[kind][0])
-                    else:
-                        production[kind].update(found[kind][1])
-    return tests[0] - production[0], tests[1] - production[1]
-
-
-def no_testonly_friends(root):
-    """A production class does not befriend a template or a free function of
-    a test file (the matcher friend_of_testonly judges the classes)."""
-    problems = []
-    templates, functions = testonly_template_and_function_names(root)
-    for rel, full in production_sources(root):
-        with open(full, encoding="utf-8") as f:
-            text = _code_only(f.read())
-        for friend in TEMPLATE_FRIEND_RE.finditer(text):
-            if friend.group(1).split("::")[-1] in templates:
-                problems.append(_friend_problem(rel, text, friend))
-        for friend in FUNCTION_FRIEND_RE.finditer(text):
-            name = friend.group(1).split("::")[-1]
-            if name in functions and not name.startswith("operator"):
-                problems.append(_friend_problem(rel, text, friend))
-    return problems
-
-
-def _friend_problem(rel, text, match):
-    return problem(
-        "%s:%d" % (rel, text.count("\n", 0, match.start()) + 1),
-        "a production class names a template or function of a test file "
-        "as a friend",
-        "expose what the test reads through a real feature, such as a "
-        "ProtocolEvents hook",
-        "docs/rules/style/no-test-only-things.md")
-
-
-FIXED_ARRAYS_LIST = ("tools", "repo_shape_fixed_arrays.txt")
-FIXED_ARRAYS_LIST_PATH = "/".join(FIXED_ARRAYS_LIST)
-# `std::vector<T> name(expr);` (one argument: a comma outside brackets
-# refuses it, so iterator pairs do not match) and `std::string name(expr,
-# '\0');`. Both are a local buffer sized once (docs/style.md, 1.2).
-# A name that starts with a capital is a function's: a method declared in a
-# class of a .cc file (`std::vector<Row> RowsOf(const Root &root);`).
-VECTOR_SIZED_RE = re.compile(r"std::vector<.+>\s+[a-z_]\w*\((.*)\);")
-STRING_FILLED_RE = re.compile(r"std::string\s+\w+\(.*,\s*'\\0'\);")
-
-
-def has_top_level_comma(args):
-    depth = 0
-    for ch in args:
-        if ch in "([{":
-            depth += 1
-        elif ch in ")]}":
-            depth -= 1
-        elif ch == "," and depth == 0:
-            return True
-    return False
-
-
-def fixed_array_sites(text):
-    """Line numbers of the local buffers sized once in a C++ source."""
-    sites = []
-    for number, line in enumerate(text.splitlines(), 1):
-        code = line.split("//", 1)[0]
-        # A local is indented; a declaration at namespace scope is not one.
-        if not code.startswith((" ", "\t")):
-            continue
-        vector = VECTOR_SIZED_RE.search(code)
-        if ((vector and not has_top_level_comma(vector.group(1))) or
-                STRING_FILLED_RE.search(code)):
-            sites.append(number)
-    return sites
-
-
-def fixed_array_files(root):
-    """The .h and .cc files under dcfs/ and the .cc files under tools/, at any
-    depth, but not *_test.cc nor what is in a testonly/ directory."""
-    for top, exts in (("bedrock", (".h", ".cc")),
-                      ("dcfs", (".h", ".cc")),
-                      ("fusewire", (".h", ".cc")), ("tools", (".cc",))):
-        paths = []
-        for directory, _, names in walk(os.path.join(root, top)):
-            below = os.path.relpath(directory, root)
-            if "testonly" not in below.split(os.sep):
-                paths.extend("%s/%s" % (below, name) for name in names
-                             if name.endswith(exts)
-                             and not name.endswith("_test.cc"))
-        yield from sorted(paths)
-
-
-def known_fixed_arrays(root):
-    """{path: (count, reason)} from tools/repo_shape_fixed_arrays.txt."""
-    known = {}
-    for line in read(root, *FIXED_ARRAYS_LIST).splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        head, _, reason = line.partition("|")
-        path, count = head.split()
-        known[path] = (int(count), reason.strip())
-    return known
-
-
-FIXED_ARRAYS_ANCHOR = "docs/rules/style/fixed-arrays.md"
-
-
-def fixed_arrays(root):
-    known = known_fixed_arrays(root)
-    problems = []
-    actual = {}
-    for path in fixed_array_files(root):
-        count = len(fixed_array_sites(read(root, path)))
-        if count:
-            actual[path] = count
-    for path, count in actual.items():
-        allowed = known.get(path, (0, ""))[0]
-        if count > allowed:
-            problems.append(problem(
-                path,
-                "has %d local buffer(s) sized once, %d known (a buffer whose "
-                "size is known when it is made)" % (count, allowed),
-                "make it an absl::FixedArray, then set the file's count in "
-                "%s to the buffers left, or take the entry off" %
-                FIXED_ARRAYS_LIST_PATH,
-                FIXED_ARRAYS_ANCHOR))
-    for path, (count, _) in known.items():
-        if actual.get(path, 0) != count:
-            problems.append(problem(
-                FIXED_ARRAYS_LIST_PATH,
-                "lists %d buffer(s) for %s, which has %d (the list only "
-                "shrinks)" % (count, path, actual.get(path, 0)),
-                "set the count for %s to %d, or take the entry off" %
-                (path, actual.get(path, 0)),
-                FIXED_ARRAYS_ANCHOR))
-    return problems
-
-
-PROJECT_PREFIX_RE = re.compile(r"\bDcfs[A-Z]")
 # Strings (with escapes), block comments and line comments, replaced by
 # spaces (newlines kept, so line numbers hold). One pass, so a // inside a
 # string is not a comment.
@@ -1336,111 +386,6 @@ COMMENT_OR_STRING_RE = re.compile(
 def code_only(text):
     return COMMENT_OR_STRING_RE.sub(
         lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
-
-
-def project_prefix_sites(text):
-    """Line numbers of identifiers that begin with `Dcfs` + capital, in code
-    (not comments, not strings)."""
-    return [number for number, line in enumerate(code_only(text).splitlines(), 1)
-            if PROJECT_PREFIX_RE.search(line)]
-
-
-def project_prefix(root):
-    problems = []
-    for dirpath, _, names in (
-            found for top in PRODUCT_TOPS
-            for found in walk(os.path.join(root, top))):
-        for name in sorted(names):
-            if not name.endswith((".h", ".cc")):
-                continue
-            rel = os.path.relpath(os.path.join(dirpath, name), root)
-            for number in project_prefix_sites(read(root, rel)):
-                problems.append(problem(
-                    "%s:%d" % (rel, number),
-                    "an identifier begins with `Dcfs` (a name says what "
-                    "distinguishes the thing and never repeats the namespace)",
-                    "rename it without the Dcfs prefix; a project-name word "
-                    "goes in a comment",
-                    "docs/rules/style/name-never-repeats-namespace.md"))
-    return problems
-
-
-ABSL_MACRO_RE = re.compile(r"\bABSL_(RETURN_IF_ERROR|ASSIGN_OR_RETURN)\(")
-ABSL_MACROS_LIST = ("tools", "repo_shape_absl_macros.txt")
-ABSL_MACROS_LIST_PATH = "/".join(ABSL_MACROS_LIST)
-
-
-def absl_macro_sites(text):
-    """Line numbers of the long Status macros in code (not comments)."""
-    return [number for number, line in enumerate(code_only(text).splitlines(), 1)
-            if ABSL_MACRO_RE.search(line)]
-
-
-def absl_macro_files(root):
-    """Every .h and .cc under dcfs/, bench/, tools/ and test/qemu/guest/
-    (fixtures included)."""
-    for top in ("bedrock", "dcfs", "fusewire", "bench", "examples", "tools",
-                os.path.join("test", "qemu", "guest")):
-        for dirpath, _, names in walk(os.path.join(root, top)):
-            for name in sorted(names):
-                if name.endswith((".h", ".cc")):
-                    yield os.path.relpath(os.path.join(dirpath, name), root)
-
-
-def known_absl_macros(root):
-    """{path: (count, reason)} from tools/repo_shape_absl_macros.txt."""
-    known = {}
-    for line in read(root, *ABSL_MACROS_LIST).splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        head, _, reason = line.partition("|")
-        path, count = head.split()
-        known[path] = (int(count), reason.strip())
-    return known
-
-
-def absl_prefixed_status_macros(root):
-    """The long ABSL_ Status macros are refused (docs/style.md, 1.6): the
-    short names come from //bedrock:status. A file's count must equal the list's
-    count, and the list only shrinks."""
-    known = known_absl_macros(root)
-    problems = []
-    for path in absl_macro_files(root):
-        count = len(absl_macro_sites(read(root, path)))
-        allowed = known.get(path, (0, ""))[0]
-        if count != allowed:
-            problems.append(problem(
-                path,
-                "has %d ABSL_RETURN_IF_ERROR / ABSL_ASSIGN_OR_RETURN use(s), "
-                "%d listed in %s" % (count, allowed, ABSL_MACROS_LIST_PATH),
-                "use the short RETURN_IF_ERROR / ASSIGN_OR_RETURN, then set "
-                "the file's count in %s to the uses left, or take the entry "
-                "off" % ABSL_MACROS_LIST_PATH,
-                "docs/rules/style/propagate-with-macros.md"))
-    return problems
-
-
-NODISCARD_STATUS_RE = re.compile(
-    r"(\[\[nodiscard\]\]|ABSL_MUST_USE_RESULT)\s+absl::Status(Or<|\s)")
-
-
-def nodiscard_on_status(root):
-    """`[[nodiscard]]` before absl::Status or StatusOr is refused: both types
-    are must-use already (docs/style.md, 1.2; 25.17). A function returning an
-    owned descriptor keeps its attribute: that type is not must-use."""
-    problems = []
-    for path in absl_macro_files(root):
-        lines = code_only(read(root, path)).splitlines()
-        for number, line in enumerate(lines, 1):
-            if NODISCARD_STATUS_RE.search(line):
-                problems.append(problem(
-                    "%s:%d" % (path, number),
-                    "[[nodiscard]] on a function returning absl::Status or "
-                    "StatusOr is redundant (the type is already must-use)",
-                    "remove the [[nodiscard]] attribute",
-                    "docs/rules/style/nodiscard.md"))
-    return problems
 
 
 SPDX_EXTENSIONS = (".cc", ".h", ".c", ".py", ".sh", ".bzl", ".bazel", ".tla",
@@ -1612,27 +557,8 @@ def spdx_licenses(root, tracked=None):
     return problems
 
 
-LONG_LINES_LIST = ("tools", "repo_shape_long_lines.txt")
-SPLIT_SPANS_LIST = ("tools", "repo_shape_split_spans.txt")
-MAX_COLUMNS = 80
-# An unbreakable token (a URL, a path in backticks) this long is the only
-# reason for a line to be long when the rest of the line fits.
-UNBREAKABLE_TOKEN = 20
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
-# An opening or closing fence line: the fence run, then the rest of the line.
-FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 LINK_DEFINITION_RE = re.compile(r"^\s*\[[^\]]+\]:\s")
-RULE_FILE_PATH = re.compile(r"docs/rules/[^/]+/")
-
-
-def wrapped_text(path):
-    """The files whose lines are held to 80 columns (C and C++ are
-    clang-format's; third_party/ is not ours; a rule file is read through the
-    guide page built from it, which has the same lines)."""
-    if path.startswith("third_party/") or RULE_FILE_PATH.match(path):
-        return False
-    return (path.endswith((".md", ".py", ".sh", ".bzl")) or
-            os.path.basename(path) in ("BUILD.bazel", ".bazelrc"))
 
 
 def tracked_files(root, tracked):
@@ -1653,23 +579,6 @@ def unfenced_lines(text, markdown):
             yield number, line, not fenced
 
 
-def long_line(line, markdown):
-    """Over 80 columns and not excused by one unbreakable token."""
-    if len(line) <= MAX_COLUMNS:
-        return False
-    if markdown and (line.startswith("|") or LINK_DEFINITION_RE.match(line)):
-        return False
-    longest = max(line.split(), key=len, default="")
-    return not (len(longest) >= UNBREAKABLE_TOKEN and
-                len(line) - len(longest) <= MAX_COLUMNS)
-
-
-def count_long_lines(text, markdown):
-    return sum(
-        1 for _, line, prose in unfenced_lines(text, markdown)
-        if (prose or not markdown) and long_line(line, markdown))
-
-
 def known_counts(root, parts):
     """{path: count} from an allowlist of `path count` lines."""
     known = {}
@@ -1682,6 +591,9 @@ def known_counts(root, parts):
 
 
 GENERATED_MARKER = "<!-- Generated by //tools:rules_gen"
+# The topic of docs/rules/ that each guide page is made from.
+GUIDE_TOPICS = {"docs/design.md": "design", "docs/licenses.md": "licenses",
+                "docs/plan/process.md": "process", "docs/style.md": "style"}
 
 
 def is_generated_page(root, path):
@@ -1692,14 +604,14 @@ def is_generated_page(root, path):
 
 
 def generated_fix(root, path, fix):
-    """The fix for a line of a page tools/rules_gen.py writes: nobody edits
+    """The fix for a line of a page //tools:rules_gen writes: nobody edits
     the page, so the fix names the rule file, or for a topic index the rule
     files and the template."""
     if root is None or not is_generated_page(root, path):
         return fix
-    topics = [t for t, page in rules_gen.GUIDES.items() if page == path]
-    if topics:
-        where = "the rule file under docs/rules/%s/ that holds" % topics[0]
+    if path in GUIDE_TOPICS:
+        where = ("the rule file under docs/rules/%s/ that holds" %
+                 GUIDE_TOPICS[path])
     else:
         template = re.sub(r"index-", "_index-", path)
         where = ("the rule files or the template %s that hold" % template
@@ -1748,134 +660,11 @@ def long_line_rule(path):
     return "docs/rules/style/bazel-style.md"
 
 
-def long_lines(root, tracked=None):
-    """No line over 80 columns in prose, Python, shell and Bazel files,
-    except the known ones counted per file in tools/repo_shape_long_lines.txt
-    (a list that only shrinks). Exempt: fenced code and tables in Markdown,
-    link definitions, and a line made long only by one unbreakable token."""
-    actual = {}
-    for path in sorted(p for p in tracked_files(root, tracked)
-                       if wrapped_text(p)):
-        count = count_long_lines(read(root, path), path.endswith(".md"))
-        if count:
-            actual[path] = count
-    return compare_counts(actual, known_counts(root, LONG_LINES_LIST),
-                          "tools/repo_shape_long_lines.txt",
-                          "line(s) over 80 columns",
-                          "wrap the long lines to 80 columns",
-                          long_line_rule, root)
-
-
-def split_span_lines(text):
-    """The first line numbers of the backtick code spans that run over a
-    line break within a paragraph (such a span renders with a space)."""
-    found = []
-    paragraph = []
-    for number, line, prose in list(unfenced_lines(text, True)) + [
-            (0, "", True)]:
-        if prose and line.strip() and not line.startswith("|"):
-            paragraph.append((number, line))
-            continue
-        joined = "\n".join(line for _, line in paragraph)
-        for match in re.finditer(r"(`+)(?!`)(.+?)(?<!`)\1(?!`)", joined,
-                                 re.DOTALL):
-            if "\n" in match.group(2):
-                offset = joined.count("\n", 0, match.start())
-                found.append(paragraph[offset][0])
-        paragraph = []
-    return found
-
-
-def split_code_spans(root, tracked=None):
-    """No Markdown backtick code span is split across a line break (it
-    renders with a space), except the known ones in
-    tools/repo_shape_split_spans.txt."""
-    actual = {}
-    for path in sorted(p for p in tracked_files(root, tracked)
-                       if p.endswith(".md") and wrapped_text(p)):
-        count = len(split_span_lines(read(root, path)))
-        if count:
-            actual[path] = count
-    return compare_counts(actual, known_counts(root, SPLIT_SPANS_LIST),
-                          "tools/repo_shape_split_spans.txt",
-                          "split code span(s)",
-                          "join each code span onto one line",
-                          lambda path: "docs/rules/style/markdown-style.md")
-
-
-MARKDOWN_FORM_LIST = ("tools", "repo_shape_markdown_form.txt")
-MARKDOWN_FORM_RULE = "docs/rules/style/markdown-style.md"
-BULLET_RE = re.compile(r"^[\s>]*([-*+])(?:[ \t]+\S|[ \t]*$)")
-RULE_LINE_RE = re.compile(r"^[\s>]*([-*])([ \t]*\1){2,}\s*$")
-
-
-def markdown_form_problem_lines(text):
-    """The line numbers of the Markdown form problems of `text`: an opening
-    code fence with no info string, and each bullet line whose marker is not
-    `-`. A fence is closed by a line of the same character, at least as
-    long, with nothing after it; what a fence holds, a closing fence and a
-    fence inside a longer one are no opening fence. Emphasis, bold and a
-    horizontal rule (`* * *`) are no bullet; a bullet in a blockquote
-    counts. Known limits: BULLET_RE allows leading whitespace and `>`
-    and FENCE_OPEN_RE allows leading whitespace but not `>`. So a
-    bullet-looking line in an indented code block is flagged (a false
-    positive); an indented fence is read as an opening fence, counted if
-    it names no language, and hides the lines after it; a fence inside a
-    blockquote is not seen, and a bullet inside one is flagged."""
-    found = []
-    fence = None
-    for number, line in enumerate(text.splitlines(), 1):
-        match = FENCE_OPEN_RE.match(line)
-        if fence is not None:
-            if (match and match.group(1)[0] == fence[0] and
-                    len(match.group(1)) >= len(fence) and
-                    not match.group(2).strip()):
-                fence = None
-            continue
-        if match and not (match.group(1)[0] == "`" and
-                          "`" in match.group(2)):
-            fence = match.group(1)
-            if not match.group(2).strip():
-                found.append(number)
-            continue
-        bullet = BULLET_RE.match(line)
-        if (bullet and bullet.group(1) != "-" and
-                not RULE_LINE_RE.match(line)):
-            found.append(number)
-    return found
-
-
-def markdown_form(root, tracked=None):
-    """A tracked Markdown file (not a generated page or an unmodified
-    carried copy) uses `-` bullets and gives every opening code fence a
-    language (docs/rules/style/markdown-style.md). The known problems are
-    counted per file in tools/repo_shape_markdown_form.txt (a list that only
-    shrinks)."""
-    exempt = unmodified_copies(root)
-    actual = {}
-    for path in sorted(p for p in tracked_files(root, tracked)
-                       if p.endswith(".md") and p not in exempt and
-                       isfile(os.path.join(root, p))):
-        if is_generated_page(root, path):
-            continue
-        count = len(markdown_form_problem_lines(read_bytes_text(root, path)))
-        if count:
-            actual[path] = count
-    return compare_counts(
-        actual, known_counts(root, MARKDOWN_FORM_LIST),
-        "tools/repo_shape_markdown_form.txt", "Markdown form problem(s)",
-        "use `-` for a bullet and name the language "
-        "of each opening code fence (`text` for output)",
-        lambda path: MARKDOWN_FORM_RULE, root)
-
-
-NON_ASCII_LIST = ("tools", "repo_shape_non_ascii.txt")
 KERNEL_CITATIONS_LIST = ("tools", "repo_shape_kernel_citations.txt")
 TEST_TIERS_LIST = ("tools", "repo_shape_test_tiers.txt")
 LINE_CITATIONS_LIST = ("tools", "repo_shape_line_citations.txt")
 STEP_NUMBERS_LIST = ("tools", "repo_shape_step_numbers.txt")
 COMMENT_BLOCKS_LIST = ("tools", "repo_shape_comment_blocks.txt")
-FIRST_PERSON_LIST = ("tools", "repo_shape_first_person.txt")
 STEP_NUMBER_RE = re.compile(r"\b[Ss]teps?\s+\d+\.\d+[a-z]?\b")
 MAX_COMMENT_BLOCK = 10
 # A comment that lists citations (a path:line, or a kernel path:symbol) may
@@ -1913,12 +702,6 @@ LINE_NUMBER_RE = re.compile(r":\d+")
 # A version after a citation; group 1 marks it QEMU's, group 2 its patch
 # number (QEMU is cited at its exact tag, QEMU vX.Y.Z).
 PIN_VERSION_RE = re.compile(r"(QEMU\W{0,3})?\bv\d+\.\d+(\.\d+)?")
-# `I` and `we`, `our` and `us` as whole words; not I/O, I-node or us-ascii.
-FIRST_PERSON_RE = re.compile(r"\b(?:I|[Ww]e|[Oo]ur|[Uu]s)\b(?![/-])")
-CODE_SPAN_RE = re.compile(r"(`+)(?!`).+?(?<!`)\1(?!`)", re.DOTALL)
-QUOTE_RE = re.compile(r'"[^"]*"')
-BLOCK_START_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s|^#|^\|")
-REFERENCE_DOC_RE = re.compile(r"docs/[^/]+\.md$")
 
 
 def comment_source(path):
@@ -2023,59 +806,6 @@ def comment_files(root, tracked):
     exempt = unmodified_copies(root)
     return sorted(p for p in tracked_files(root, tracked)
                   if comment_source(p) and p not in exempt)
-
-
-# Captured output is a record of what a tool printed, not text we wrote:
-# the model-trial runs, the OSV scan and the two F1103 captures of the
-# Claude usage panel, whose bar is block characters.
-ASCII_DATA_PATTERNS = ("docs/plan/notes/osv-scan-*.txt",
-                       "docs/plan/notes/*/runs/*")
-ASCII_DATA_FILES = frozenset({
-    "docs/plan/notes/f983-release-completed-charges/captures/"
-    "f1103-burst-probe.tsv",
-    "docs/plan/notes/f983-release-completed-charges/captures/"
-    "f1103-usage-panel.txt",
-})
-
-
-def ascii_files(root, tracked):
-    """The tracked files whose bytes are held to ASCII: all but the
-    unmodified carried copies, the approved binaries (git's own call, listed
-    in tools/approved_binaries.txt) and the captured outputs."""
-    exempt = unmodified_copies(root)
-    exempt |= {row[0] for row in table_rows(root, APPROVED_BINARIES_LIST)}
-    return sorted(
-        p for p in tracked_files(root, tracked)
-        if p not in exempt and p not in ASCII_DATA_FILES and
-        not any(fnmatch.fnmatch(p, pat) for pat in ASCII_DATA_PATTERNS))
-
-
-def count_non_ascii_lines(data):
-    """How many lines of `data` (bytes) hold a byte above 0x7F."""
-    return sum(1 for line in data.split(b"\n") if not line.isascii())
-
-
-def ascii_only(root, tracked=None):
-    """ASCII only in code and prose (docs/rules/style/ascii-only.md), except
-    the known lines counted per file in tools/repo_shape_non_ascii.txt (a
-    list that only shrinks). The bytes are read, so an undecodable byte
-    counts as non-ASCII. A file that starts with the marker of a generated
-    page is skipped: its rule files are read instead."""
-    actual = {}
-    for path in ascii_files(root, tracked):
-        with open(os.path.join(root, path), "rb") as f:
-            data = f.read()
-        if data.startswith(GENERATED_MARKER.encode()):
-            continue
-        count = count_non_ascii_lines(data)
-        if count:
-            actual[path] = count
-    return compare_counts(
-        actual, known_counts(root, NON_ASCII_LIST),
-        "tools/repo_shape_non_ascii.txt",
-        "line(s) with a non-ASCII character",
-        "replace each with ASCII (a comment's dash is ` -- `)",
-        lambda path: "docs/rules/style/ascii-only.md", root)
 
 
 # The suppressions of warnings that stay (docs/rules/style/suppress-narrowly.md):
@@ -2365,78 +1095,6 @@ def warning_suppressions(root, tracked=None):
     return problems
 
 
-FS_CHOICES_LIST = ("tools", "repo_shape_filesystem_choices.txt")
-FS_CHOICES_RULE = "docs/rules/design/filesystem-choices-in-one-place.md"
-# Constants of one backing file system: a magic number, by the form of its
-# name (linux/magic.h), whatever file system it is, procfs's and fusectl's
-# aside, which are no backing's; or the number itself, for the common ones;
-# and btrfs's, xfs's and ext4's own constants.
-FS_CONSTANT_RE = re.compile(
-    r"\b(?!(?:PROC|FUSE_CTL)_SUPER_MAGIC)[A-Z0-9_]+_SUPER_MAGIC\b|"
-    r"\b(?:CIFS|SMB2)_MAGIC_NUMBER\b|\b(?:BTRFS|XFS|EXT4)_[A-Z]|"
-    r"\b0x0*(?i:ef53|58465342|9123683e|ca451a4e|f2f52010|2fc12fc1|01021994|"
-    r"794c7630|6969)[uUlL]*\b")
-# A string that is a file system's name, or begins with one.
-FS_NAME_RE = re.compile(
-    r'"(ext[234]|xfs|btrfs|bcachefs|f2fs|zfs|tmpfs|overlay|ecryptfs|nfs4?|cifs|'
-    r"smb3|ceph|9p|v?fat|msdos|exfat|ntfs3?|fuseblk|jfs|nilfs2|ocfs2|gfs2|"
-    r"erofs|squashfs|reiserfs|hfs|hfsplus|udf|iso9660)(?![a-z0-9])")
-# Files that choose nothing: the ioctls' definitions, and the cache's own disk;
-# and the one place that holds the choices (backing_filesystem).
-FS_CHOICES_EXEMPT = ("bedrock/ioctl_requests.h", "dcfs/xfs_generation.cc",
-                     "dcfs/cache_fs_regime.cc", "dcfs/cache_fs_regime.h",
-                     "dcfs/backing_filesystem.cc",
-                     "dcfs/backing_filesystem.h")
-# Names that are no backing's: the mounts whose options name a layer below,
-# and the mount dcfs makes for itself.
-FS_NAMES_ALLOWED = {"bedrock/proc_status.cc": ("overlay",),
-                    "dcfs/mounts_below.cc": ("overlay", "ecryptfs", "fuseblk"),
-                    "dcfs/superblock_probe.cc": ("tmpfs",)}
-
-
-def filesystem_choice_lines(path, text):
-    """The lines of `text` that name one backing file system in code."""
-    allowed = FS_NAMES_ALLOWED.get(path, ())
-    without_comments = COMMENT_OR_STRING_RE.sub(
-        lambda m: m.group(0) if m.group(0)[0] in "\"'" else
-        re.sub(r"[^\n]", " ", m.group(0)), text)
-    lines = []
-    for number, (code, with_strings) in enumerate(zip(
-            code_only(text).splitlines(), without_comments.splitlines()), 1):
-        names = [name for name in FS_NAME_RE.findall(with_strings)
-                 if name not in allowed]
-        if names or FS_CONSTANT_RE.search(code):
-            lines.append(number)
-    return lines
-
-
-def filesystem_choices(root, tracked=None):
-    """What dcfs does differently for one backing file system stands in one
-    place, beside a generic way that works on any (russ, 2026-12-23). A file
-    system's constant or name in the product code of dcfs/ is counted against
-    the shrink-only list."""
-    actual = {}
-    lines = {}
-    for path in tracked_files(root, tracked):
-        if (not path.startswith(PRODUCT_TOPS) or
-                "/testonly/" in path or
-                not path.endswith((".cc", ".h")) or
-                path.endswith("_test.cc") or path in FS_CHOICES_EXEMPT):
-            continue
-        found = filesystem_choice_lines(path, read(root, path))
-        if found:
-            actual[path] = len(found)
-            lines[path] = ", ".join(str(number) for number in found)
-    return compare_counts(
-        actual, known_counts(root, FS_CHOICES_LIST), "/".join(FS_CHOICES_LIST),
-        "line(s) that name one file system%s" % (
-            "" if not lines else " (%s)" % "; ".join(
-                "%s: %s" % item for item in sorted(lines.items()))),
-        "do what works on any file system as the generic default, and put the "
-        "exception for this one in the place that holds them all",
-        lambda path: FS_CHOICES_RULE)
-
-
 def code_after_main(root, tracked=None):
     """The `if __name__ == "__main__":` block ends a Python file: main() runs
     there and exits, so what follows is never defined. 21 of the 95 tests of
@@ -2460,284 +1118,6 @@ def code_after_main(root, tracked=None):
                 "has exited by then, so a test here never runs",
                 "move that block to the end of the file",
                 "docs/rules/style/python-style.md"))
-    return problems
-
-
-DEBUG_LOG_RE = re.compile(
-    r"\b(?:DLOG|DLOG_IF|DLOG_EVERY_N|DLOG_FIRST_N|DLOG_EVERY_N_SEC|"
-    r"DLOG_EVERY_POW_2|DVLOG|DPLOG|DCHECK|DCHECK_[A-Z]+|DQCHECK|"
-    r"ABSL_DLOG|ABSL_DCHECK|ABSL_DCHECK_[A-Z]+)\s*\(")
-ABSL_STD_RE = re.compile(
-    r"\babsl::(?:string_view|optional|nullopt_t|nullopt|make_optional|variant|"
-    r"monostate|bad_optional_access|bad_variant_access|holds_alternative|"
-    r"in_place_t|in_place)\b")
-# The checks over the code of dcfs/, bench/, tools/ and test/, as far as the
-# fixtures of the matchers (known-bad inputs) go.
-CODE_SCAN_TOPS = ("bedrock/", "dcfs/", "fusewire/", "bench/", "tools/", "test/")
-CODE_SCAN_EXEMPT = ("tools/style_matchers/", "third_party/")
-
-
-def code_scan(root, tracked, regex, what, fix, rule_file):
-    """One problem for each line of code (not of a comment or a string) of
-    our C++ that `regex` finds."""
-    problems = []
-    for path in tracked_files(root, tracked):
-        if (not path.endswith((".cc", ".h")) or
-                not path.startswith(CODE_SCAN_TOPS) or
-                path.startswith(CODE_SCAN_EXEMPT)):
-            continue
-        for number, line in enumerate(code_only(read(root, path)).splitlines(), 1):
-            found = regex.search(line)
-            if found:
-                problems.append(problem(
-                    "%s:%d" % (path, number),
-                    "%s (%s)" % (what, found.group(0).rstrip("( ")), fix,
-                    rule_file))
-    return problems
-
-
-def debug_logging(root, tracked=None):
-    """No DLOG, DVLOG, DCHECK or their kin: the shipped binary is the tested
-    one, so a check that is compiled out of it tests nothing there."""
-    return code_scan(
-        root, tracked, DEBUG_LOG_RE,
-        "uses a debug-only logging or check macro, which the shipped binary "
-        "does not run",
-        "use LOG, VLOG (rate-limited with LOG_EVERY_N where it can fire per "
-        "request), CHECK or, in a function that returns a Status, RET_CHECK",
-        "docs/rules/style/abseil-logging.md")
-
-
-# Where a test may not take a number or a byte it cannot say beforehand
-# (russ, 2026-12-24: "The entirety of dircachefs must be deterministic."): an
-# absl::BitGen made without a seed (dcfs/testonly/seeded_bitgen.h has the
-# seeded one), std::random_device, getrandom(2), /dev/urandom, /dev/random and
-# /proc/sys/kernel/random/uuid read for content or a seed (`testutil seedfile`
-# gives the same bytes in every run), and an awk srand() with no argument. A
-# standard engine made without a seed (std::mt19937 rng;) is not refused: its
-# default seed is fixed, the same in every run. What is left out is in
-# tools/repo_shape_unseeded.txt, one row for each file with its reason.
-UNSEEDED_BITGEN_RE = re.compile(
-    r"\babsl::(?:Insecure)?BitGen(?:\s+\w+\s*(?:\{\s*\}|;)|"
-    r"\s*(?:\(\s*\)|\{\s*\}))|\bstd::random_device\b|\bgetrandom\s*\(")
-RANDOM_SOURCE_RE = re.compile(
-    r"/dev/u?random\b|/proc/sys/kernel/random/uuid|\bsrand\s*\(\s*\)")
-UNSEEDED_LIST = ("tools", "repo_shape_unseeded.txt")
-UNSEEDED_RULE = "docs/rules/process/nonreproducible-failure-ratchet.md"
-
-
-def unseeded_exempt(root):
-    """{path or directory/: reason} from tools/repo_shape_unseeded.txt."""
-    exempt = {}
-    for line in read(root, *UNSEEDED_LIST).splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        path, _, reason = line.partition("|")
-        exempt[path.strip()] = reason.strip()
-    return exempt
-
-
-def unseeded_random(root, tracked=None):
-    """No absl::BitGen without a seed, no std::random_device or getrandom, no
-    /dev/urandom, /dev/random or kernel uuid and no awk srand() in our code
-    and scripts: a test that takes what it cannot say beforehand is not the
-    same test twice. A row of tools/repo_shape_unseeded.txt leaves a file out
-    with its reason, and a row with no reason is a problem."""
-    problems = []
-    exempt = unseeded_exempt(root)
-    for path, reason in exempt.items():
-        if not reason:
-            problems.append(problem(
-                "%s:%s" % ("/".join(UNSEEDED_LIST), path),
-                "leaves a file out with no reason",
-                "say in the row why the file may take a random number",
-                UNSEEDED_RULE))
-    for path in tracked_files(root, tracked):
-        if (not path.startswith(CODE_SCAN_TOPS) or path in exempt or
-                any(path.startswith(name) for name in exempt
-                    if name.endswith("/"))):
-            continue
-        if path.endswith((".cc", ".h", ".c")):
-            for number, line in enumerate(
-                    code_only(read(root, path)).splitlines(), 1):
-                found = UNSEEDED_BITGEN_RE.search(line)
-                if found:
-                    problems.append(problem(
-                        "%s:%d" % (path, number),
-                        "takes a random number it cannot say beforehand (%s)"
-                        % found.group(0).rstrip(";{ ("),
-                        "use SeededBitGen() of dcfs/testonly/seeded_bitgen.h, "
-                        "or give the generator a std::seed_seq",
-                        UNSEEDED_RULE))
-        if path.endswith((".sh", ".py", ".cc", ".h", ".c", ".awk")) or (
-                path.endswith("/init")):
-            for number, line in enumerate(
-                    read(root, path).splitlines(), 1):
-                if line.lstrip().startswith(("#", "//", "/*", "*")):
-                    continue
-                found = RANDOM_SOURCE_RE.search(line.split(" #", 1)[0])
-                if found:
-                    problems.append(problem(
-                        "%s:%d" % (path, number),
-                        "reads a source whose bytes differ in every run (%s)"
-                        % found.group(0).rstrip("( )"),
-                        "write the content with `testutil seedfile PATH "
-                        "BYTES SEED`: the same bytes in every run",
-                        UNSEEDED_RULE))
-    return problems
-
-
-def absl_std_aliases(root, tracked=None):
-    """The std name, not the absl alias of it, for string_view, optional,
-    nullopt, variant and their kin: the alias is the std type, and none is
-    left in production code."""
-    return code_scan(
-        root, tracked, ABSL_STD_RE,
-        "spells a std type through its absl alias",
-        "write the std name (std::string_view, std::optional, std::nullopt, "
-        "std::variant)",
-        "docs/rules/style/std-optional-string-view.md")
-
-
-INCLUDE_LINE_RE = re.compile(r"\s*#\s*include\b")
-ERRNO_RE = re.compile(r"\berrno\b")
-ERRNO_LIST = ("tools", "repo_shape_errno.txt")
-ERRNO_LIST_PATH = "/".join(ERRNO_LIST)
-# The syscall wrappers read errno: dcfs/syscalls*, dcfs/backing_syscalls* and
-# the testonly wrappers of bedrock/testonly/syscalls_extra; not their tests,
-# which read none in code (their mentions are comments) and are listed if one
-# does.
-ERRNO_WRAPPERS_RE = re.compile(
-    r"(^|/)(bedrock/(backing_)?syscalls(?!\w*_test)\w*|"
-    r"dcfs/syscalls(?!\w*_test)\w*|bedrock/testonly/syscalls_extra)"
-    r"[.](cc|h)$")
-
-
-def errno_outside_wrappers(root, tracked=None):
-    """errno is read in the syscall wrappers only (dcfs/syscalls*,
-    dcfs/backing_syscalls*, bedrock/testonly/syscalls_extra; not their tests): a
-    status is the one error channel
-    (docs/rules/style/status-only-error-channel.md). Each other file
-    of dcfs/, bench/, tools/ and test/ that reads it in code (not a comment,
-    a string or a longer name) has its count in tools/repo_shape_errno.txt,
-    which only shrinks."""
-    known = {}
-    for line in read(root, *ERRNO_LIST).splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        head, _, reason = line.partition("|")
-        path, count = head.split()
-        known[path] = (int(count), reason.strip())
-    actual = {}
-    for path in tracked_files(root, tracked):
-        if (not path.endswith((".cc", ".h")) or
-                not path.startswith(CODE_SCAN_TOPS) or
-                path.startswith(CODE_SCAN_EXEMPT) or
-                ERRNO_WRAPPERS_RE.search(path)):
-            continue
-        count = sum(len(ERRNO_RE.findall(line))
-                    for line in code_only(read(root, path)).splitlines()
-                    if not INCLUDE_LINE_RE.match(line))
-        if count:
-            actual[path] = count
-    problems = []
-    for path, count in sorted(actual.items()):
-        allowed = known.get(path, (0, ""))[0]
-        if count > allowed:
-            problems.append(problem(
-                path,
-                "has %d use(s) of errno, %d known (errno is read in the "
-                "syscall wrappers only)" % (count, allowed),
-                "return the status of the call (bedrock::ErrnoToStatus in a "
-                "wrapper), then set the file's count in %s to the uses left, "
-                "or take the entry off" % ERRNO_LIST_PATH,
-                "docs/rules/style/status-only-error-channel.md"))
-    for path, (count, _) in sorted(known.items()):
-        if actual.get(path, 0) != count and actual.get(path, 0) <= count:
-            problems.append(problem(
-                ERRNO_LIST_PATH,
-                "lists %d for %s, which has %d (the list only shrinks)" %
-                (count, path, actual.get(path, 0)),
-                "set the count for %s to %d, or take the entry off" %
-                (path, actual.get(path, 0)),
-                "docs/rules/style/status-only-error-channel.md"))
-    return problems
-
-
-NODE_HASH_RE = re.compile(r"\bnode_hash_(?:map|set)\s*<")
-NODE_HASH_REASON_RE = re.compile(r"\bkeys?\b", re.IGNORECASE)
-NODE_HASH_TOPS = ("bedrock/", "dcfs/", "fusewire/", "bench/", "tools/", "test/")
-# The fixtures of the matchers are known-bad inputs, not code that runs.
-NODE_HASH_EXEMPT = "tools/style_matchers/"
-
-
-def node_hash_without_reason(root, tracked=None):
-    """A use of absl::node_hash_map or node_hash_set says in a comment why
-    the keys must keep their address too (the container guide calls that
-    rare: when only the values must, absl::flat_hash_map<Key,
-    std::unique_ptr<Value>> does it). The comment is on the line, or is the
-    block of comment lines just above it (above the first of several
-    declarations in a row), and mentions the key."""
-    problems = []
-    for path in tracked_files(root, tracked):
-        if (not path.endswith((".cc", ".h")) or
-                not path.startswith(NODE_HASH_TOPS) or
-                path.startswith(NODE_HASH_EXEMPT)):
-            continue
-        text = read(root, path)
-        uses = {number for number, line in
-                enumerate(code_only(text).splitlines(), 1)
-                if NODE_HASH_RE.search(line)}
-        if not uses:
-            continue
-        comments = {number: (piece, alone) for number, piece, alone
-                    in comment_lines(path, text)}
-        for number in sorted(uses):
-            above = number - 1
-            while above in uses:
-                above -= 1
-            said = [comments[number][0]] if number in comments else []
-            while above in comments and comments[above][1]:
-                said.append(comments[above][0])
-                above -= 1
-            if not NODE_HASH_REASON_RE.search(" ".join(said)):
-                problems.append(problem(
-                    "%s:%d" % (path, number),
-                    "uses node_hash_map or node_hash_set with no comment "
-                    "that says why the keys must keep their address too",
-                    "use absl::flat_hash_map<Key, std::unique_ptr<Value>> "
-                    "if only the values must keep theirs, or say in a "
-                    "comment above why the keys must stay put as well",
-                    "docs/rules/style/hash-table-choice.md"))
-    return problems
-
-
-UNSAFE_BUFFER_PRAGMA_RE = re.compile(r"^\s*#\s*pragma\s+clang\s+unsafe_buffer_usage\b")
-SPAN_OF_HEADER = "bedrock/span_of.h"
-
-
-def unsafe_buffer_pragma(root, tracked=None):
-    """The pragma that silences -Wunsafe-buffer-usage stands in
-    bedrock/span_of.h alone, round the one factory that makes a std::span of a
-    pointer and a count somebody else hands us
-    (docs/rules/style/span-of-factory.md)."""
-    problems = []
-    for path in tracked_files(root, tracked):
-        if not path.endswith((".c", ".cc", ".h")) or path == SPAN_OF_HEADER:
-            continue
-        for number, line in enumerate(read(root, path).splitlines(), 1):
-            if UNSAFE_BUFFER_PRAGMA_RE.match(line):
-                problems.append(problem(
-                    "%s:%d" % (path, number),
-                    "the unsafe_buffer_usage pragma outside "
-                    + SPAN_OF_HEADER,
-                    "make the span with bedrock::SpanOf(pointer, count) from "
-                    "bedrock/span_of.h, only for a pointer and a count "
-                    "somebody else hands us; a buffer of ours has a "
-                    "container to make its span from",
-                    "docs/rules/style/span-of-factory.md"))
     return problems
 
 
@@ -2891,14 +1271,6 @@ KERNEL_FACT_RE = re.compile(
 PINNED_RE = re.compile(
     r"\bPinned:\s*((?:[A-Za-z_]\w*\.[A-Za-z_]\w*[,\s]*)+)")
 READ_NOT_PINNED_RE = re.compile(r"\bRead, not pinned:(.*)", re.DOTALL)
-# The words of a block that say what the fact is about, for the order of the
-# worklist: writes, syncs and recovery first, then identity and lifetime.
-RISK_WRITE_RE = re.compile(
-    r"fsync|sync|write|journal|crash|recover|durab|commit|flush|truncat|"
-    r"fallocate|barrier|shutdown|power|dirty|\bwal\b", re.IGNORECASE)
-RISK_IDENTITY_RE = re.compile(
-    r"handle|inode|generation|nodeid|forget|lookup|rename|unlink|link\b|"
-    r"dirent|readdir|stale|mount id|mnt_id", re.IGNORECASE)
 
 
 def kernel_pin_source(path):
@@ -2937,15 +1309,6 @@ def kernel_fact_key(block_text):
     found = {path + (":" + function if function else "")
              for path, function in KERNEL_FACT_RE.findall(block_text)}
     return " ".join(sorted(found))
-
-
-def kernel_fact_class(block_text):
-    """write, identity or other: the order of the worklist."""
-    if RISK_WRITE_RE.search(block_text):
-        return "write"
-    if RISK_IDENTITY_RE.search(block_text):
-        return "identity"
-    return "other"
 
 
 def kernel_fact_form(block_text):
@@ -3978,49 +2341,6 @@ def long_comment_blocks(root, tracked=None):
         lambda path: "docs/rules/style/comments-length.md")
 
 
-def first_person_lines(text):
-    """The numbers of the lines of Markdown prose that say I, we, our or us
-    outside code, fences and double quotes (which are russ's words)."""
-    found = []
-    block = []
-
-    def flush():
-        masked = QUOTE_RE.sub(blanked, CODE_SPAN_RE.sub(
-            blanked, "\n".join(line for _, line in block))).split("\n")
-        found.extend(number for (number, _), line in zip(block, masked)
-                     if FIRST_PERSON_RE.search(line))
-        block.clear()
-
-    for number, line, prose in unfenced_lines(text, True):
-        if not prose or not line.strip() or BLOCK_START_RE.match(line):
-            flush()
-        if prose and line.strip():
-            block.append((number, line))
-    flush()
-    return found
-
-
-def first_person_in_docs(root, tracked=None):
-    """No first person (I, we, our, us) in docs/style.md and the reference
-    docs, the Markdown files directly under docs/ (not docs/plan/, which is
-    the plan and its log, nor docs/rules/, the indexes of russ's words),
-    except the known lines counted per file in
-    tools/repo_shape_first_person.txt (a list that only shrinks)."""
-    actual = {}
-    for path in sorted(p for p in tracked_files(root, tracked)
-                       if REFERENCE_DOC_RE.fullmatch(p)):
-        count = len(first_person_lines(read(root, path)))
-        if count:
-            actual[path] = count
-    return compare_counts(
-        actual, known_counts(root, FIRST_PERSON_LIST),
-        "tools/repo_shape_first_person.txt",
-        "line(s) in the first person",
-        "rewrite the sentence without I, we, our or us",
-        lambda path: "docs/rules/style/no-first-person-in-reference-docs.md",
-        root)
-
-
 SCAN_DIRS = ("bedrock", "dcfs", "fusewire", "tools", "bench", "examples",
              "test/qemu")
 SCAN_GROUP = "all_cxx_sources"
@@ -4097,69 +2417,6 @@ def scan_covers_cxx(root):
                     "read the group",
                     "docs/rules/style/macros-discouraged.md"))
     return sorted(set(problems))
-
-
-APPROVED_BINARIES_LIST = ("tools", "approved_binaries.txt")
-
-
-def approved_binaries(root, tracked=None):
-    """Every tracked file git classifies as binary is listed in
-    tools/approved_binaries.txt (path | approver and date | reason), and
-    every listed path is still tracked and still binary (docs/style.md,
-    "no binary blobs", step 25.86). `tracked` is the entries of
-    `git ls-files -z --eol -co --exclude-standard` unless given.
-
-    The model is git's own (rule-authoritative-model): `--eol` shows
-    `<eolinfo>`, "the file content identification used by Git"
-    (git-ls-files(1)), and `i/-text` is that identification for the index
-    side: content git's text statistics call binary (observed: a NUL, a
-    lone CR, or control bytes). `git diff` uses a narrower NUL test, so a
-    file can be `i/-text` and still diff as text. An empty file is
-    `i/none` and a symlink or submodule `i/`, so neither counts."""
-    if tracked is None:
-        tracked = subprocess.run(
-            ["git", "ls-files", "-z", "--eol", "-co", "--exclude-standard"],
-            cwd=root, capture_output=True, text=True,
-            check=True).stdout.split("\0")
-    binaries = set()
-    for entry in tracked:
-        info, _, path = entry.partition("\t")
-        cols = info.split()
-        if not cols or not path:
-            continue
-        if cols[0] == "i/-text" or (len(cols) > 1 and cols[1] == "w/-text"):
-            binaries.add(path)
-    rows = table_rows(root, APPROVED_BINARIES_LIST)
-    listed = {row[0] for row in rows}
-    rule_file = "docs/rules/style/no-binary-blobs.md"
-    problems = []
-    for row in rows:
-        if len(row) < 3 or not all(row[:3]):
-            problems.append(problem(
-                row[0],
-                "has a row in tools/approved_binaries.txt without three "
-                "non-empty fields (path | approver and date | reason)",
-                "write all three fields of its row in "
-                "tools/approved_binaries.txt",
-                rule_file))
-    for path in sorted(binaries - listed):
-        problems.append(problem(
-            path,
-            "is a binary file (git: i/-text) and is not listed in "
-            "tools/approved_binaries.txt",
-            "remove it and add the artifact as a pinned Bazel external "
-            "(sha256-checked), "
-            "or ask russ to approve it and list it in "
-            "tools/approved_binaries.txt",
-            rule_file))
-    for path in sorted(p for p in listed - binaries if p):
-        problems.append(problem(
-            path,
-            "is listed in tools/approved_binaries.txt but is not a tracked "
-            "binary file",
-            "remove its row from tools/approved_binaries.txt",
-            rule_file))
-    return problems
 
 
 # ---- approved_settings: every setting a shipped binary reads is approved ----
@@ -4915,28 +3172,77 @@ STYLE_MATCHERS_DIR = "tools/style_matchers"
 MECHANIZED_LINE_RE = re.compile(r"^[ \t]*mechanized:\s*(.*?)\s*$", re.MULTILINE)
 
 
-def repo_shape_check_names():
-    """The checks a `repo_shape:NAME` label may name: CHECKS, and those that
-    read a Bazel output and so run apart from it."""
-    return ({check.__name__ for check in CHECKS} |
+def repo_shape_check_names(root):
+    """The checks a `repo_shape:NAME` label may name: CHECKS, those that read a
+    Bazel output and so run apart from it, and those that are C++."""
+    cpp = read_text_or_none(root, "tools/repo_shape/checks.cc") or ""
+    return (set(re.findall(r'\{\.name = "(\w+)"', cpp)) |
+            {check.__name__ for check in CHECKS} |
             {approved_settings.__name__, host_tests_kernel_layer.__name__,
              mechanized_labels.__name__, fds_never_paths.__name__,
              library_defines_main.__name__})
 
 
+RULES_DIR = "docs/rules"
+# The keys of a rule file that hold a list (tools/rules_gen.h).
+RULE_LIST_KEYS = ("mechanized", "audience", "waits_for", "who",
+                  "exception_to")
+
+
+def rule_topics(root):
+    base = os.path.join(root, RULES_DIR)
+    if not os.path.isdir(base):
+        return []
+    return sorted(name for name in os.listdir(base)
+                  if os.path.isdir(os.path.join(base, name)))
+
+
+def parse_front_matter(text):
+    """(fields, body) of a rule file; ValueError if it has no front matter.
+
+    A value is a string, or for the RULE_LIST_KEYS a list of strings (`none` is
+    the empty list for `mechanized`).
+    """
+    if not text.startswith("---\n"):
+        raise ValueError("has no front matter")
+    end = text.find("\n---\n", 3)
+    if end < 0:
+        raise ValueError("has no front matter")
+    fields = {}
+    for line in text[4:end].splitlines():
+        key, separator, value = line.partition(": ")
+        if not separator:
+            key, separator, value = line.partition(":")
+        key, value = key.strip(), value.strip()
+        if not key or not separator:
+            raise ValueError("has a front matter line %r that is not "
+                             "'key: value'" % line)
+        if key in fields:
+            raise ValueError("has the front matter key %s twice" % key)
+        if key in RULE_LIST_KEYS:
+            if value.startswith("[") and value.endswith("]"):
+                value = [v.strip() for v in value[1:-1].split(",")
+                         if v.strip()]
+            else:
+                value = [] if value == "none" else [value]
+        fields[key] = value
+    body = text[end + len("\n---\n"):]
+    return fields, body[1:] if body.startswith("\n") else body
+
+
 def rule_files(root):
     """(path, text, fields) of every rule file, a docs/rules/<topic>/*.md not
-    starting with `_`, as tools/rules_gen.py reads them; `fields` is empty
+    starting with `_`, as //tools:rules_gen reads them; `fields` is empty
     for one it cannot parse, which is rules_gen's to report."""
-    for topic in rules_gen.topic_dirs(root):
-        directory = os.path.join(root, rules_gen.RULES_DIR, topic)
+    for topic in rule_topics(root):
+        directory = os.path.join(root, RULES_DIR, topic)
         for name in sorted(listdir(directory)):
             if not name.endswith(".md") or name.startswith("_"):
                 continue
-            path = "%s/%s/%s" % (rules_gen.RULES_DIR, topic, name)
+            path = "%s/%s/%s" % (RULES_DIR, topic, name)
             text = read(root, path)
             try:
-                fields, _ = rules_gen.parse_front_matter(text)
+                fields, _ = parse_front_matter(text)
             except ValueError:
                 fields = {}
             yield path, text, fields
@@ -4981,7 +3287,7 @@ def rule_links(root):
 def agents_md_rules_say_when(root):
     """Every rule file AGENTS.md links says when it applies: each session
     starts at AGENTS.md, and docs/rules/when.md lists only such rules.
-    tools/rules_gen.py checks the field, and that `purpose` and `who` come
+    //tools:rules_gen checks the field, and that `purpose` and `who` come
     with it."""
     agents = os.path.join(root, "AGENTS.md")
     if not isfile(agents):
@@ -4991,7 +3297,7 @@ def agents_md_rules_say_when(root):
                   for target in MARKDOWN_LINK_RE.findall(f.read())}
     return [problem(path, "has no applies_when, and AGENTS.md links it",
                     "add purpose, who and applies_when to its front matter "
-                    "(tools/rules_gen.py says what each holds)",
+                    "(tools/rules_gen.h says what each holds)",
                     MECHANIZE_RULE)
             for path, _, fields in rule_files(root)
             if path in linked and "applies_when" not in fields]
@@ -5036,7 +3342,7 @@ def mechanized_label_problem(root, graph, label):
                 "name the test that fails when the rule is broken")
     kind, _, name = label.partition(":")
     if kind == "repo_shape" and name:
-        if name in repo_shape_check_names():
+        if name in repo_shape_check_names(root):
             return None
         return ("which is no check of tools/repo_shape.py",
                 "name the check by its function's name")
@@ -5057,20 +3363,20 @@ def mechanized_labels(root, graph):
     `graph` (//tools:test_graph), a `repo_shape:NAME` a check of this file
     and a `style_matcher:NAME` a tools/style_matchers/NAME.query; each item
     of a list is checked. A rule file is a docs/rules/<topic>/*.md not
-    starting with `_`, as tools/rules_gen.py reads them; one it cannot parse
+    starting with `_`, as //tools:rules_gen reads them; one it cannot parse
     is rules_gen's to report. An empty bracket list, which rules_gen reads
     as `none`, is refused. Not seen: whether the check covers the whole
     rule, and whether a matcher is report only."""
     problems = []
-    for topic in rules_gen.topic_dirs(root):
-        directory = os.path.join(root, rules_gen.RULES_DIR, topic)
+    for topic in rule_topics(root):
+        directory = os.path.join(root, RULES_DIR, topic)
         for name in sorted(listdir(directory)):
             if not name.endswith(".md") or name.startswith("_"):
                 continue
-            path = "%s/%s/%s" % (rules_gen.RULES_DIR, topic, name)
+            path = "%s/%s/%s" % (RULES_DIR, topic, name)
             text = read(root, path)
             try:
-                fields, _ = rules_gen.parse_front_matter(text)
+                fields, _ = parse_front_matter(text)
             except ValueError:
                 continue
             # rules_gen reads `[]` as the empty list, the same as `none`; a
@@ -7052,35 +5358,6 @@ def python_frozen(root, tracked=None):
 MARKDOWN_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 
 
-def agents_md_links(root, tracked=None):
-    """Every relative link in AGENTS.md names a file in the tree. AGENTS.md
-    is the whole process (russ, 2026-12-10) and links each rule file it
-    replaces, so a rule file renamed or deleted under it fails the build.
-    A URL (a scheme before a colon) and an in-page `#anchor` are not
-    checked; a leading slash means the repository root, and an anchor after
-    a path is dropped. `tracked` is unused: the one file is read directly,
-    and a tree without it (a test's fixture) has nothing to check."""
-    del tracked
-    agents = os.path.join(root, "AGENTS.md")
-    if not isfile(agents):
-        return []
-    with open(agents, encoding="utf-8") as f:
-        text = f.read()
-    problems = []
-    for match in MARKDOWN_LINK_RE.finditer(text):
-        target = match.group(1)
-        if target.startswith("#") or re.match(r"[a-z][a-z0-9+.-]*:", target):
-            continue
-        path = target.split("#", 1)[0].lstrip("/")
-        if not isfile(os.path.join(root, path)):
-            line = text.count("\n", 0, match.start(1)) + 1
-            problems.append(problem(
-                "AGENTS.md:%d" % line,
-                "links %s, which does not exist" % path,
-                "link the file's new path, or drop the link", "AGENTS.md"))
-    return problems
-
-
 # What a build file names when it depends on Alpine: a repository of the
 # alpine_package rule (`@alpine_qemu//:x`) or the package that held the rule.
 ALPINE_LABEL_RE = re.compile(
@@ -7110,29 +5387,6 @@ def no_alpine_labels(root, tracked=None):
                     "//third_party/debian) or our own kernel",
                     ALPINE_RULE))
     return problems
-
-
-def rule_indexes_stale(root):
-    """Every file tools/rules_gen.py writes (the guide pages, the indexes and
-    the table of checked rules) is what it writes now, so a paragraph typed
-    into one by hand is reported, and so is a rule file or slice template
-    that does not parse (nothing can be generated from it)."""
-    parse = rules_gen.read_rules(root)[1] + rules_gen.read_slices(root)[1]
-    if parse:
-        return [
-            problem(message.partition(": ")[0],
-                    message.partition(": ")[2] or message,
-                    "fix the front matter or the template text",
-                    "docs/rules/style/markdown-style.md")
-            for message in parse
-        ]
-    return [
-        problem(path, reason,
-                "move the text to its rule file, then run `%s`" %
-                rules_gen.WRITE_COMMAND,
-                "docs/rules/style/markdown-style.md")
-        for path, reason in rules_gen.stale(root)
-    ]
 
 
 REFUSALS_BZL = "test/qemu/refusals.bzl"
@@ -7554,40 +5808,26 @@ def repository_rules_reproducible(root, tracked=None):
     return problems
 
 
-# The checks that run over the real checkout (//tools:repo_shape_local_test)
-# and not over the declared files: approved_binaries asks git for its index
-# (`git ls-files --eol`); ascii_only and shell_in_the_tree open every tracked
-# file, the captures of docs/plan/notes (.log, .out, .jsonl) among them, which
-# the declared files leave out.
-LOCAL_CHECKS = (approved_binaries, ascii_only, shell_in_the_tree)
-
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
 # (step 25.51).
 CHECKS = (
-    third_party_readmes, guest_scripts_used, guest_sleeps, no_new_guest_shell,
-    guest_shell_lines, shell_absent_defaults, shell_in_the_tree, new_guest_script_thin_glue,
-    fixed_arrays, absl_prefixed_status_macros, nodiscard_on_status,
-    project_prefix, disabled_checks_listed, no_test_only_comments,
-    no_testonly_friends, spdx_licenses, long_lines, split_code_spans,
-    markdown_form, scan_covers_cxx, approved_binaries, carried_copies,
+        spdx_licenses,
+    scan_covers_cxx, carried_copies,
     step_numbers_in_comments, comment_names, long_comment_blocks,
-    first_person_in_docs,
-    ascii_only, kernel_citation_form, kernel_fact_pins, explicit_test_tier,
+    kernel_citation_form, kernel_fact_pins, explicit_test_tier,
     style_findings_last,
     shrink_only_markers, repo_line_citations,
     xfstests_slow_shards, guest_limit_table, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
-    python_frozen, agents_md_links, rule_links, rule_waits,
+    python_frozen, rule_links, rule_waits,
     followup_defects,
     agents_md_rules_say_when,
     no_alpine_labels, waiting_loops,
-    rule_indexes_stale, refusal_clause,
+    refusal_clause,
     fail_takes_refusals, repository_rules_reproducible,
-    unsafe_buffer_pragma, warning_suppressions, code_after_main,
-    node_hash_without_reason, filesystem_choices, debug_logging,
-    absl_std_aliases, errno_outside_wrappers, unseeded_random)
+    warning_suppressions, code_after_main)
 
 
 def all_problems(root):

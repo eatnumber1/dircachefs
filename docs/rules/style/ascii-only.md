@@ -25,5 +25,5 @@ displayed strings and `docs/plan/` included, and it has no exception
 micro signs in the design sources became "microseconds"). The tracked files
 that still hold non-ASCII text (em dashes, section signs, a set-union sign)
 are listed in `tools/repo_shape_non_ascii.txt`; F554's `ascii_only` check in
-`tools/repo_shape.py` refuses new non-ASCII text and lists the old, a list that
+`//tools/repo_shape` refuses new non-ASCII text and lists the old, a list that
 only shrinks.

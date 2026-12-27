@@ -30,7 +30,7 @@ is the contrast with the backing filesystem, not a prefix). Rule: an
 identifier in `dcfs/` production code does not begin with `Dcfs`; a
 project-name word elsewhere in a name is allowed only as a contrast with
 something that is not dcfs (`ProducedByDcfs`, the `fuse.dcfs` mount type)
-and the comment says what it contrasts with. Mechanically: `repo_shape.py`
-refuses identifiers matching `^Dcfs[A-Z]` in `dcfs/*.h` and `dcfs/*.cc`
+and the comment says what it contrasts with. Mechanically: `//tools/repo_shape`
+refuses identifiers matching `^Dcfs[A-Z]` in the product code
 (25.14; the two names it was written against, `DcfsErrnoToStatus` and
 `DcfsMountDevice`, are renamed).

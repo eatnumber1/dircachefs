@@ -1,5 +1,5 @@
 # The lines of a shell file under test/qemu/ that read an absent value as 0 or
-# as nothing (tools/repo_shape.py, shell_absent_defaults): `path count`. The
+# as nothing (//tools/repo_shape, shell_absent_defaults): `path count`. The
 # list only shrinks: let the script fail when the value is absent.
 # shrink-only: count
 test/qemu/guest/cost_lib.sh 1

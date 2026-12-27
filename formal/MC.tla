@@ -166,7 +166,7 @@ DownImage(s) ==
 (* says why it may: after every step a slot at PD_commit has the epoch as  *)
 (* its snapshot, whether the step brought it there or found it there.      *)
 (* Every configuration with the view checks it                             *)
-(* (formal/dcfs_modules_test.py). It is a property of steps and not an     *)
+(* (spec_check/subsumed_runs.h). It is a property of steps and not an      *)
 (* invariant, since the view does not tell a state with an old snapshot    *)
 (* from the same with a current one, and TLC checks an invariant only in a *)
 (* state new to the view.                                                  *)

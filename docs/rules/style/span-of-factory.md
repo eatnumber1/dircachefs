@@ -24,5 +24,5 @@ used for turning a pointer and a count into a span and nowhere else:
 pointer and a count we are given (main's argv, a buffer the kernel or libc
 filled, SQLite); a buffer of ours has a container, which makes its own
 span. `Load<T>` and `Store<T>` in the same header copy a struct in and out of
-a byte span, so that no one casts `span.data()`. `repo_shape.py`
+a byte span, so that no one casts `span.data()`. `//tools/repo_shape`
 (`unsafe_buffer_pragma`) refuses the pragma in any other C or C++ file.

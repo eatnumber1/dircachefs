@@ -33,20 +33,6 @@ load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_O
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 
-# The ten-module chain of formal/dcfs.tla.
-DCFS_TLA_FILES = [
-    "//formal:dcfs_base.tla",
-    "//formal:dcfs_ns_reads.tla",
-    "//formal:dcfs_phase1.tla",
-    "//formal:dcfs_ns_mutations.tla",
-    "//formal:dcfs_sync.tla",
-    "//formal:dcfs_interrupt.tla",
-    "//formal:dcfs_atime.tla",
-    "//formal:dcfs_borndirty.tla",
-    "//formal:dcfs_steps.tla",
-    "//formal:dcfs.tla",
-]
-
 def _validate_options(ctx, runtime, lines):
     """The options file of tools/trace_validate_main.cc (`key=value` lines).
 
@@ -385,7 +371,7 @@ _tla_trace_test = rule(
         "_trace_tla": attr.label(default = "//formal:Trace.tla", allow_single_file = True),
         "_trace_cfg": attr.label(default = "//formal:Trace.cfg", allow_single_file = True),
         "_dcfs_tla": attr.label_list(
-            default = DCFS_TLA_FILES,
+            default = ["//formal:dcfs_modules"],
             allow_files = True,
             doc = "The ten-module dcfs chain (ctx.files._dcfs_tla).",
         ),
@@ -668,7 +654,7 @@ _tla_trace_log_test = rule(
         "_trace_tla": attr.label(default = "//formal:Trace.tla", allow_single_file = True),
         "_trace_cfg": attr.label(default = "//formal:Trace.cfg", allow_single_file = True),
         "_dcfs_tla": attr.label_list(
-            default = DCFS_TLA_FILES,
+            default = ["//formal:dcfs_modules"],
             allow_files = True,
             doc = "The ten-module dcfs chain (ctx.files._dcfs_tla).",
         ),
