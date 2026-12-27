@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Takes the label `submit` off a pull request that somebody pushes to. The label
+# Takes the label `submit` off a pull request that somebody pushes to, or
+# reopens: GitHub starts nothing for a push while it is closed. The label
 # puts it into the merge queue (.mergify.yml), and Mergify would queue it again
-# by itself after the push, with commits that no reviewer has read. The presubmit
-# of the new commits takes minutes and this takes seconds, so the label is gone
-# before the queue could take them.
+# by itself after the push, with commits that no reviewer has read. The queue
+# waits while this job is pending or has failed.
 #
 # `pull_request` runs the branch's own version of this file, so a branch can
 # change it. That gives nobody more than they have: who may push a branch here
 # may also set the label. For a pull request from a fork the token can't write
-# and the job fails, but `//:presubmit` fails for a fork too, so the queue never
-# takes one. Not `pull_request_target`: since 2026-12-02 GitHub does not start it
-# in a public repository unless a policy allows it.
+# and the job fails, but .mergify.yml takes no fork. Not `pull_request_target`:
+# since 2026-12-02 GitHub does not start it in a public repository unless a
+# policy allows it.
 #
 # GitHub starts nothing while the branch conflicts with main. The queue takes no
 # such pull request, and the push that ends the conflict takes the label off.
@@ -23,7 +23,7 @@ name: Submit label
 
 on:
   pull_request:
-    types: [synchronize]
+    types: [synchronize, reopened]
 
 permissions:
   pull-requests: write
