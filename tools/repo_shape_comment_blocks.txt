@@ -23,15 +23,13 @@ dcfs/metadata_cache.h 11
 dcfs/mount_dcfs.h 1
 dcfs/sqlite.cc 1
 dcfs/sqlite.h 1
-test/qemu/BUILD.bazel 3
+test/qemu/BUILD.bazel 2
 test/qemu/crash_states.c 1
 test/qemu/guest/casefold_tune_oops.sh 1
 test/qemu/guest/crash.sh 1
 test/qemu/guest/crashed_daemon_test.cc 1
 test/qemu/guest/create.sh 1
-test/qemu/guest/fault_ace.sh 2
 test/qemu/guest/fault_freeze.sh 1
-test/qemu/guest/fault_lib.sh 1
 test/qemu/guest/fault_recover.sh 2
 test/qemu/guest/kernel_bug_repro.sh 1
 test/qemu/guest/lib.sh 2
@@ -46,7 +44,6 @@ test/qemu/guest/syscall_traces.sh 2
 test/qemu/guest/systemd_install.sh 1
 test/qemu/guest/systemd_run.sh 1
 test/qemu/guest/write.sh 1
-test/qemu/identity_oracle_test.sh 1
 test/qemu/qemu_test.bzl 2
 test/qemu/scripts/mkinitramfs.sh 1
 test/qemu/scripts/run-qemu.sh 3

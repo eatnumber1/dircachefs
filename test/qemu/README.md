@@ -432,50 +432,32 @@ compared only with each other, never with the normal gate's.
 
 ### Mixed-fault sequences
 
-`guest/fault_ace.sh`'s `mixed` kind runs one operation (of `dcfs_ace_ops`) and
-three events from {`crash`, `crash3`, `cutahead`, `cutbehind`, `fail3`,
-`lookup`, `listing`, `sync`, `handle`, `dropahead`}, then a power cut unless
-the last event was one (the kind's comment in the script says what each does):
-`crash3` kills the daemon with a create held in phase 3, `fail3` fails a
-create's phase 3 by filling the cache filesystem (and asserts the EEXIST
-reply), `dropahead` makes the backing filesystem drop writes from there on (so
-the cache-ahead state is the same on all three filesystems and no sync can
-close it), `cutahead` creates in a directory of its own (its phase 1 makes the
-cache durable ahead of the backing filesystem) and cuts, `cutbehind` syncs the
-backing filesystem and cuts.
+`guest/fault_ace_mixed_test.cc` makes one change and three events, then a power
+cut unless the last event was one. Its `Event` says what each event does: dcfs
+is killed, also with a create held in phase 3; the power is cut with the cache
+ahead of the backing filesystem or behind it; the cache's filesystem fills up
+in a create's phase 3 (which is answered with `EEXIST`); the backing
+filesystem loses its writes from there on; names are looked up, directories
+listed, a sync point run, handles taken.
 
-Two oracles judge the state, the identity oracle first. The handle of every
-object is taken (`identity_take`, with the lookups it makes) before every
-crash and cut, not only on a `handle` event, together with the backing
-filesystem's own handle of the same name. After every restart and at the end
-`identity_check` opens them all again before anything walks a tree: a handle
-must open to the same object (the same inode number and type in dcfs, and the
-backing handle still opening to the same backing object, which carries the
-generation, so a recycled inode number is not the object) or fail `ESTALE`
-(noted when the backing filesystem still has the object). Then the path
-oracle: after a restart in the middle of a sequence by metadata only (names,
-types, sizes, modes: a read through dcfs marks the row atime-dirty and would
-hide the state a handle is there to find), at the end with contents. The
-`handle-save` and `handle-stat` subcommands of `testutil` are the primitives
-(23.11's names for its `born` scenario).
+Two oracles judge the state after every restart and at the end. The first is
+of handles (`guest/held_handles.h`). Before every crash and cut the test takes
+the handle that dcfs gives each object, and the backing filesystem's own of the
+same path. After the restart, before anything walks a tree, each handle must
+open to the same object or fail with `ESTALE`, and dcfs must not open an object
+that the backing filesystem's handle finds gone. That handle has the
+generation, so a new object with the old inode number is not the object. The
+second compares what dcfs serves with the backing filesystem, in the middle of
+a sequence by metadata alone: a read through dcfs marks the row as dirty, and
+would hide the state that a handle is there to find.
 
-`fault_ace_mixed_test` (medium) runs the oracles' fixtures first
-(`mixedfixtures`: a sequence that passes untouched and is rejected when its
-handle record is tampered with, and a file removed behind the running daemon,
-the ghost, rejected by the backing handle) and then an explicit list of 22
-sequences, the first two being 23.11's (`create dropahead crash3 lookup`,
-`create dropahead fail3 lookup`). An explicit list, because busybox awk's
-`rand()` is not stable across pins; the list was drawn once from seed 2610.
-`fault_ace_mixed_long_test_<fs>` (manual; 120 sequences seeded by `DCFS_SEED`)
-is the noisy job's tail. A failing sequence is printed with its handle count;
-replay it with `dcfs_ace_sequences=op:e1:e2:e3` in the target's `cmdline`.
-
-`guest/fault_ace_mixed.expected_failures` lists the sequences that fail on code
-without 23.11's fix, strictly: a listed sequence that holds fails the test
-(remove it), so landing the fix empties the file. `identity_oracle_test` checks
-the oracle over a fake `testutil` (a different object, a ghost, a recycled
-backing inode, a wrong type, ENOENT, EIO, garbage). 11.7's own helper, when it
-lands, replaces `identity_*` here.
+`fault_ace_mixed_test_<fs>` runs the 22 sequences of `kListed`. The first two
+are of the fault that born-dirty rows fixed, and the others were drawn once.
+`fault_ace_mixed_long_test_<fs>` (manual), the noisy job's tail, draws 120 from
+the seed `DCFS_SEED`. A sequence that fails is named in the failure's trace: to
+replay it, put it in `kListed`. `held_handles_test` checks the oracle of
+handles, and `AHandleOfAFileThatIsGoneIsSeen` that it sees a file that was
+removed behind the running daemon.
 
 ### Reading a first noisy run
 
@@ -589,7 +571,7 @@ begins with the same state, as a system with fusectl mounted at boot. The
 mount is as dcfs's (row F1630): detached, in no mount table, so that no test
 sees a second fusectl (`mount_dcfs_test` relies on its own being the only one).
 A mount in a namespace of the sampler's own kept the test's filesystems busy
-for as long as the sampler lived (EBUSY at `fault_ace_fs_test_btrfs`'s
+for as long as the sampler lived (EBUSY at `fault_ace_test_btrfs`'s
 remount). `/sys/fs/fuse/connections` is an empty sysfs directory until
 something mounts fusectl on it, which is not read as "no request waiting":
 only a mount of fusectl's type is. The sampler cannot read dcfs's detached
@@ -1254,10 +1236,10 @@ gate is disabled.
 | the kill-mode cut keeps what was synced and loses the rest (11.2) | `//test/qemu:fault_power_kill_test_ext4` and its xfs and btrfs variants (`ACutLosesWhatWasNotSynced`: a file synced before the cut must survive it and a file written after must not) |
 | the cache database's crash oracle can fail (12.14) | `sqlite_durability_test`'s in-run self-checks: `oracle-refuses-a-commit-kept-after-a-lost-one` (a forged WAL that opens), `oracle-refuses-a-lost-synced-commit`, `log-apply-agrees-with-replay-log` (every epoch), `some-state-kept-a-later-frame` (the reordering reached SQLite); `sqlite_durability_lib_test` (every write of an epoch, the first included, reaches its crash states) |
 | the two disks of a power cut are of one instant (F422) | `power_cut_pairs_test`'s `TheCacheAheadOfTheSourceIsSeen` (the cache's disk at the end with the source's at the start must be reported); `disk_history_test` (a write of the trace without its log entry, an entry without its write, and an order that the log leaves open are refused) |
-| the ACE checker can fail (11.2) | `fault_ace_a_test`'s `fixtures` kind (a persistence point that was not made, and a name added behind dcfs's back, must each be reported) and `fault_power_test`'s `TheComparisonSeesAChangeBehindDcfs` (a name, a mode, a link count; for contents `guest_test`'s `CompareTreesTest`) |
+| the ACE checker can fail (11.2) | `fault_ace_test`'s `ACutLosesAChangeThatWasNotPersisted` (with no persistence point, the backing filesystem is seen to differ) and `fault_power_test`'s `TheComparisonSeesAChangeBehindDcfs` (a name, a mode, a link count; for contents `guest_test`'s `CompareTreesTest`; for lib.sh's `snapshot`, `snapshot_sh_test`) |
 | the fsstress/fsx test's checks (tree digests, fsx's A-OK line and disabled set, fsstress's successes and EIO) | `//test/qemu:stress_checks_test` (`guest/stress_checks.h` over trees differing in one byte, a mode, a name, a symlink target, an mtime, a ctime, an xattr or a file type, empty trees, and fsx and fsstress logs that are bad, short, empty, all-failed or EIO) |
 | the noisy run's knob takes effect (26.14e: sysctls, vCPUs, command-line word) | `//test/qemu:kernel_mode_test` (`guest/kernel_mode.h` over canned `/proc` trees: each mode rejects a guest of the other and every single departure), `//test/qemu:run_qemu_verdict_test` (`DCFS_NOISY` to `-smp` and `dcfs_noisy=1`), and the pair `quiet_kernel_test` / `noisy_kernel_test`, each failing under the other mode (the noisy job runs the second first) |
-| the identity oracle (26.14e: same object or ESTALE, never something gone) | `//test/qemu:identity_oracle_test` (the real `identity_check` over a fake `testutil`: a different object, another type, a ghost, a recycled backing inode, ENOENT, EIO, garbage and an empty answer are each rejected; ESTALE passes) and `fault_ace_mixed_test`'s `mixedfixtures` kind (a tampered handle record, and a file removed behind the running daemon, must be rejected by the real oracle) |
+| the oracle of handles (26.14e: same object or ESTALE, never something gone) | `//test/qemu:held_handles_test` (another object, another type, a ghost, a new object with the old inode number, ENOENT and EIO are each rejected; ESTALE passes) and `fault_ace_mixed_test`'s `AHandleOfAFileThatIsGoneIsSeen` (a file removed behind the running daemon) |
 | the noisy job's summary lists failed and flaky tests (26.14e) | `//tools:noisy_report_test` (canned build events: failures, flakes and timeouts listed, a clean run said clean, a damaged file an error, only findings' logs copied) |
 | shipped dependency golden (26.9) | `//tools:shipped_deps_test` (the real comparison over a golden with a line removed) |
 | repository shape: third_party READMEs, guest scripts used, DISABLED_ checks listed (26.13), no bare `sleep` in a guest script beyond the shrinking list (15.6b) | `//tools:repo_shape_self_check_test` (fixture trees with a missing README, an unreferenced script, an unlisted check) |
@@ -1302,8 +1284,9 @@ commit meets it, and ext4 then aborts its journal and remounts read-only
 and are lost, so after the filesystem is unmounted (its own writes dropped)
 and mounted again on a healthy table it holds exactly what had reached the
 disk. `guest/fault_dcfs_lib.sh` builds dcfs on two such disks (backing at
-`$SRC`, cache database at `/cache`): `fd_cut` drops writes on both at one
-instant (a power cut is one instant), `fd_restore` brings both back, and
+`$SRC`, cache database at `/cache`), as `guest/faulty_disks_test.h` does for the
+C++ tests. A power cut drops writes on both at one instant, since it is one
+instant. `fd_restore` brings both back, and
 `fd_freeze`/`fd_thaw` (FIFREEZE) hold the daemon inside a phase, since a
 mutation blocks in its first write to a frozen filesystem: a frozen backing
 filesystem holds a create in phase 2 with phase 1 durable in the cache, a
@@ -1502,31 +1485,18 @@ Step 11.2 added three things:
   needs no drop on the backing disk here: the journal's commit interval is made
   long (`-o commit=600` where the filesystem takes it) so the creates are still
   in its running transaction.
-- **ACE-style sequences** (`fault_ace_a_test`, `fault_ace_b_test`,
-  `fault_ace_fs_test`, `guest/fault_ace.sh`): sequences of one or two
-  operations from `create mkdir unlink rename replace link xrename chmod
-  append` on a small tree, a power cut (both disks drop writes) after them, a
-  remount, a restart, and then `served`: the tree dcfs serves equals the
-  backing filesystem's (type, size, mode, links, the md5 of every file); and,
-  for sequences with a persistence point, `durable`: the backing filesystem is
-  exactly what it was at that point. Two persistence points, because they leave
-  different states: a periodic sync point through dcfs (the clock moved past
-  the interval, then a `testutil fsync` of the directory, whose start runs
-  it; the backing filesystem durable and the dirty set cleared, the cache
-  possibly ahead by what phase 1's fsync made durable) and a syncfs of the
-  backing filesystem itself behind dcfs (the backing filesystem durable, the
-  cache's phase 3 not: recovery has the dirty entries to forget). An fsync
-  of the directory alone persists no file data, which the first run showed
-  on `append`, so an `FSYNCDIR` through dcfs, which dcfs passes through with
-  no `syncfs` since step 25.28b, is no persistence point either. No sequence cuts inside a
-  mutation (`fault_power_test` does). `dcfs_ace_kinds=` and `dcfs_ace_ops=` on
-  the kernel command line pick the kinds (`one pair persist split direct dsplit
-  fixtures`) and the operations: target a runs 182 sequences (about 67 s,
-  medium, `long`), b 90, and the xfs and btrfs variants 62 over four
-  operations; all boot the checking build whatever their tier, since
-  recovery is what they exercise. The `fixtures` kind is the checker's negative
-  fixture: a persistence point that was not made, and a name added behind
-  dcfs's back, must each be reported.
+- **ACE-style sequences** (`fault_ace_test`, `guest/fault_ace_test.cc`): every
+  sequence of one or two changes of nine (270 sequences, on ext4) or four (60
+  each, on xfs and btrfs) on a small tree, a power cut (both disks drop writes)
+  after them, a remount and a restart. Then dcfs serves the backing filesystem's
+  tree, and where the first change had a persistence point after it, the backing
+  filesystem has exactly what it had at that point. The two persistence points
+  leave different states. A sync point of dcfs makes the backing filesystem
+  durable and clears the dirty rows. A syncfs of the backing filesystem behind
+  dcfs leaves the dirty rows for the recovery. An fsync of the directory is
+  none: it persists no file data. No sequence cuts inside a change
+  (`fault_power_test` does). A test with no persistence point shows that the
+  check can fail.
 
 The small and medium ones run with the checking build of dcfs
 (`initramfs_checked`): an error path that leaves an invariant broken aborts the
@@ -1973,8 +1943,7 @@ them as steady as they can be, and are still true:
 **No clock-driven disk I/O.** The guest scripts of the tests that report I/O
 mount their filesystems with `testutil mount-long-commit DEV DIR`
 (`commit=2147483` on ext4 and btrfs, nothing on xfs, which has no such option;
-`fd_setup long` for the fault tests, and the ACE tests' backing disk; their
-cache disk keeps its own timer, `mount-no-prefetch`), `StoppedExt4Test` and
+`fd_setup long` for the fault tests), `StoppedExt4Test` and
 `fault_lookup_test` the same way (a unit test's own disk, mounted by
 `guest/init`, still has the 5 s commit). ext4 is also mounted with
 `no_prefetch_block_bitmaps`: its `ext4lazyinit` thread, started by the mount,

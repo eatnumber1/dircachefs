@@ -267,7 +267,6 @@ stripped(
         "//tools/kernel_bugs:guest_files",  # step 26.15: /kernel_bugs/
     ] +
            GUEST_IMAGE_SCRIPTS + [
-        "guest/fault_ace_mixed.expected_failures",  # step 26.14e
         "guest/syscall_budgets.txt",
         "guest/sync_point.golden",
         "guest/syscall_traces_chmod.golden",
@@ -3023,16 +3022,36 @@ qemu_cc_test(
     ],
 )
 
-# Step 26.14e: the identity oracle (guest/fault_lib.sh identity_take and
-# identity_check) over a fake testutil, one injected violation at a time.
-host_sh_test(
-    name = "identity_oracle_test",
+cc_library(
+    name = "held_handles",
+    testonly = 1,
+    srcs = ["guest/held_handles.cc"],
+    hdrs = ["guest/held_handles.h"],
+    deps = [
+        ":exported_handle",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/log",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "held_handles_test",
     size = "small",
     timeout = "short",
-    srcs = ["identity_oracle_test.sh"],
-    args = ["$(location guest/fault_lib.sh)"],
-    data = ["guest/fault_lib.sh"],
+    srcs = ["guest/held_handles_test.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":held_handles",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # `dcfs --help` and `dcfs --version` work under the installed name.
@@ -3328,129 +3347,98 @@ cc_test(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
-# Step 11.2: bounded sequences of operations with a power cut after them
-# (guest/fault_ace.sh, in the manner of ACE): served == backing after every
-# cut, and what an fsync through dcfs made durable is.
-# The persistence points through dcfs (a) and directly on the backing
-# filesystem (b), in two targets so that each fits its time limit. They boot
-# the checking build whatever their tier: recovery is what they exercise, and an
-# invariant broken on the way aborts the daemon. With RAM disks they take 67 s
-# (a) and 38 s (b) four at a time, measured 2026-10-31
-# (docs/plan/notes/f304-sizing-2026-10-31.md).
-qemu_test(
-    name = "fault_ace_a_test",
-    target_compatible_with = SHORT_OF_TSAN_COMPATIBLE,
-    cmdline = "dcfs_ace_kinds=one,pair,persist,split,fixtures",
-    checked_dcfs = True,
-    disks = [
-        ("vdb", "ext4", "128M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_ace.sh",
-    mem = 384,  # RAM disks (step 26.17): peak 177 MiB
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "medium",
-    # 182 sequences.
-)
+# guest/fault_ace_test.cc: every sequence of one or two changes, a persistence
+# point after the first or none, and a power cut (in the manner of ACE).
+[
+    qemu_cc_test(
+        name = "fault_ace_test_" + fstype,
+        size = "medium",
+        srcs = ["guest/fault_ace_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        dmsetup = True,
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        # A guest for each kind of persistence point: ext4 has 270 sequences.
+        shard_count = 3 if fstype == "ext4" else None,
+        deps = [
+            ":crash_sequence_test",
+            ":fault_disk",
+            ":faulty_disks_test",
+            ":guest",
+            "//bedrock:backing_syscalls",
+            "//bedrock:status",
+            "//bedrock/testonly:assert_ok_and_assign",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
 
-qemu_test(
-    name = "fault_ace_b_test",
-    cmdline = "dcfs_ace_kinds=direct,dsplit",
-    checked_dcfs = True,
-    disks = [
-        ("vdb", "ext4", "128M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_ace.sh",
-    mem = 384,  # RAM disks (step 26.17): peak 179 MiB
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "small",
-    # 90 sequences.
-)
-
-# The same, all kinds, on xfs and btrfs over four of the operations (62
-# sequences each). Before the RAM disks fault_ace_fs_test_xfs took 227 s under
-# --config=asan (199-247 s plain; the time was VM boots and mounts on the
-# host's disks); with them 17 to 21 s plain, four tests at a time, measured
-# 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md).
-qemu_test_matrix(
-    name = "fault_ace_fs_test",
-    checked_dcfs = True,
-    cmdline = "dcfs_ace_ops=create,unlink,rename,replace",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    fstypes = [
-        "xfs",
-        "btrfs",
-    ],
-    guest_script = "guest/fault_ace.sh",
-    asan_mem = 640,  # ASan with RAM disks: peak 384 MiB (xfs)
-    mem = 448,  # RAM disks (step 26.17): peak 194-246 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "small",
-    other_size = "small",
-)
-
-# Step 26.14e: mixed-fault sequences (guest/fault_ace.sh, kind mixed): one
-# operation and three events drawn from {daemon crash, a kill held in phase 3,
-# power loss ahead, power loss behind, a failed phase 3, lookup, listing, sync,
-# handle taken, writes dropped from here on}, judged by the path oracle and the
-# identity oracle (fault_lib.sh). It runs an explicit list of 22 sequences, 44
-# to 74 s on each filesystem four tests at a time (measured 2026-10-31,
-# docs/plan/notes/f304-sizing-2026-10-31.md); the first two are 23.11's: a
-# create whose phase 3 never completed,
-# a lookup that records its row, a power loss that loses the create while the
-# cache keeps the row), not a seeded draw: busybox awk's rand() is not stable
-# across pins, so a draw would change with the busybox pin. The list was drawn
-# once, from seed 2610, with the first two added. The oracles' negative
-# fixtures run first. The long tail, a seeded sample of 120 with the seed the
-# noisy job passes ($DCFS_SEED), is the manual fault_ace_mixed_long_test
-# targets (each sequence takes 5-8 s). Replay a sequence by naming it in
-# dcfs_ace_sequences (op:event:event:event, comma-separated).
-qemu_test_matrix(
-    name = "fault_ace_mixed_test",
-    checked_dcfs = True,
-    cmdline = "dcfs_ace_kinds=mixedfixtures,mixed dcfs_ace_sequences=create:dropahead:crash3:lookup,create:dropahead:fail3:lookup,replace:listing:crash3:listing,create:handle:lookup:crash,unlink:crash3:cutahead:crash3,unlink:cutahead:crash:cutbehind,unlink:sync:sync:lookup,create:cutahead:crash:cutbehind,unlink:listing:fail3:crash3,replace:dropahead:cutahead:crash3,unlink:dropahead:dropahead:crash3,unlink:listing:crash3:listing,rename:sync:lookup:listing,replace:sync:cutbehind:crash3,create:handle:crash3:sync,create:cutahead:crash3:listing,unlink:cutbehind:sync:listing,create:lookup:listing:sync,create:sync:crash3:dropahead,rename:dropahead:crash3:dropahead,create:crash3:dropahead:handle,unlink:cutahead:lookup:dropahead",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_ace.sh",
-    # ASan with RAM disks: peak 389 (btrfs), 433 (xfs), 515 (ext4) MiB on
-    # 2026-12-10; 704 made ext4 warn (150 MiB left).
-    asan_mem = 768,
-    mem = 448,  # RAM disks (step 26.17): peak 194-252 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    # 44 to 74 s in five runs, four tests at a time (ext4 reached 74 s once).
-    # CI's per-push sanitizer jobs run it, so 4.5 x 74 s = 334 s: over
-    # `moderate`, hence `long` (the budgets' wall allowance, 172 s, fits).
-    size = "medium",
-    other_size = "medium",
-)
-
-qemu_test_matrix(
-    name = "fault_ace_mixed_long_test",
-    checked_dcfs = True,
-    cmdline = "dcfs_ace_kinds=mixed dcfs_ace_seed=1 dcfs_ace_count=120",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_ace.sh",
-    asan_mem = 704,  # not measured (manual): the mixed test's 640 plus a step
-    mem = 512,  # RAM disks (step 26.17): not measured (manual); the mixed test's 448 plus a step for the longer run
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "large",
-    other_size = "large",
-    tags = ["manual"],
-)
+# guest/fault_ace_mixed_test.cc: sequences of a change and three crashes, cuts
+# and requests. The long one, which the noisy job runs, draws its sequences from
+# a seed (DCFS_SEED).
+[
+    qemu_cc_test(
+        name = "fault_ace_mixed_%stest_%s" % (kind, fstype),
+        size = size,
+        srcs = ["guest/fault_ace_mixed_test.cc"],
+        data = ["//tools/base:testutil"],
+        # Recovery is what it tests, so the checking build whatever the size.
+        dcfs = "//dcfs:main_static_checked",
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        dmsetup = True,
+        local_defines = [
+            "'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype,
+            "DCFS_DRAWN_SEQUENCES=%d" % drawn,
+        ],
+        modules = ["dm_flakey"],
+        tags = tags,
+        deps = [
+            ":crash_sequence_test",
+            ":fault_disk",
+            ":faulty_disks_test",
+            ":fill_filesystem",
+            ":frozen_request",
+            ":guest",
+            ":held_handles",
+            "//bedrock:backing_syscalls",
+            "//bedrock:status",
+            "//bedrock:syscalls",
+            "//bedrock/testonly:assert_ok_and_assign",
+            "//bedrock/testonly:files",
+            "@absl//absl/base:nullability",
+            "@absl//absl/log",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for kind, drawn, size, tags in [
+        ("", 0, "medium", []),
+        ("long_", 120, "large", ["manual"]),
+    ]
+    for fstype in SUPPORTED_FILESYSTEMS
+]
 
 # Step 11.6: the backing filesystem frozen (guest/fault_freeze.sh): what blocks
 # (a held mutation holds the single-threaded daemon, so every request behind it,
@@ -9229,7 +9217,6 @@ filegroup(
     testonly = True,
     srcs = [
         "cost_report_test.sh",
-        "identity_oracle_test.sh",
         "ram_disks_lib_test.sh",
         "scripts/run-qemu.sh",
     ],
@@ -9269,7 +9256,6 @@ filegroup(
     testonly = True,
     srcs = [
         "guest/cost_lib.sh",
-        "guest/fault_lib.sh",
         "guest/ram_disks_lib.sh",
         "guest/strace_lib.sh",
     ],
@@ -9288,7 +9274,6 @@ cc_test(
         ":host_library_scripts",
         ":host_tools",
         "guest/cost_lib.sh",
-        "guest/fault_lib.sh",
         "guest/ram_disks_lib.sh",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
@@ -9297,7 +9282,6 @@ cc_test(
     env = {
         "COST_LIB": "$(rootpath guest/cost_lib.sh)",
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
-        "FAULT_LIB": "$(rootpath guest/fault_lib.sh)",
         "RAM_DISKS_LIB": "$(rootpath guest/ram_disks_lib.sh)",
         "SHEBANG_CASES": "$(rootpath testdata/machine_shebang_cases.tsv)",
         "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
@@ -12947,12 +12931,35 @@ cc_library(
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
         "@absl//absl/base:nullability",
         "@absl//absl/log",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+# What the tests of sequences of changes share.
+cc_library(
+    name = "crash_sequence_test",
+    testonly = 1,
+    srcs = ["guest/crash_sequence_test.cc"],
+    hdrs = ["guest/crash_sequence_test.h"],
+    deps = [
+        ":fault_disk",
+        ":faulty_disks_test",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
     ],

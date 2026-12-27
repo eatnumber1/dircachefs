@@ -74,6 +74,17 @@ absl::StatusOr<std::string> OutcomeOfHeldChange(
     absl::AnyInvocable<absl::Status()> change,
     absl::AnyInvocable<absl::Status()> while_held);
 
+// Runs `change`, a change through the dcfs whose daemon is `daemon`, until the
+// backing filesystem, mounted at `backing`, has it and the daemon waits to
+// record it in the cache, whose filesystem is mounted at `cache` and which this
+// returns frozen. Calls `in_phase_2` while the backing filesystem's freeze
+// holds the change. Declare `held` before what this returns.
+absl::StatusOr<FrozenFilesystem> HoldBeforePhase3(
+    const std::string &backing, const std::string &cache, pid_t daemon,
+    absl::AnyInvocable<absl::Status()> change,
+    absl::AnyInvocable<absl::Status()> in_phase_2,
+    std::unique_ptr<HeldChange> absl_nullable &held);
+
 }  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_FROZEN_REQUEST_H_

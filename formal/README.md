@@ -1011,7 +1011,7 @@ every earlier write). Otherwise:
   update of D is ordered before it), and the files' data only with the
   switch **`DirFsyncPersistsFiles`** (does an fsync of the directory
   persist the files its entries name). FALSE is ext4 as step 11.2's ACE
-  tests found it: `fault_ace.sh`'s `direct` kind first used an fsync of
+  tests found it: one kind of sequence first used an fsync of
   the directory as its persistence point and lost a file's appended
   bytes;
 - an fsync of a file (`fsync`) makes durable its data, and under
