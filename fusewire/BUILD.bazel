@@ -147,11 +147,7 @@ cc_library(
                 "fuse_layout_facts.inc",
                 "fuse_layout_facts_7_45.inc",
                 "fuse_layout_facts_%s.cc" % series,
-            ] + (
-                # The vendored header is the newest kernel's, byte for byte:
-                # this fails the build where a kernel bump leaves it behind.
-                ["//third_party/linux_uapi:pin_is_newest_kernel"] if series == "latest" else []
-            ),
+            ],
             deps = [
                 ":fuse_layout_facts",
                 ":fuse_layout_header_" + series,

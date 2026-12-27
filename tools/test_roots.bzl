@@ -22,6 +22,7 @@ TEST_ROOT_PACKAGES = [
     "third_party/e2fsprogs",
     "third_party/google_styleguide",
     "third_party/linux",
+    "third_party/linux_uapi",
     "third_party/llvm",
     "third_party/ltp",
     "third_party/pynfs",
