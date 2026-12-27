@@ -18,4 +18,4 @@ runs:
       env:
         KEY: ${{ inputs.api-key }}
       run: |
-        printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${KEY:?the repository has no secret BUILDBUDDY_API_KEY (docs/ci.md, Landing)}" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" >"$HOME/.bazelrc"
+        printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${KEY:?the repository has no secret BUILDBUDDY_API_KEY (docs/ci.md, The presubmit)}" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" >"$HOME/.bazelrc"

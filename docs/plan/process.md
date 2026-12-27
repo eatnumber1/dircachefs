@@ -58,15 +58,15 @@ the main checkout. Integration must move the main checkout by fast-forward. [det
 - When a test fails on main, an agent must first fix the test. [details](/docs/rules/process/broken-main-blocks-merges.md)
 
 - A change must be a single commit on main.
-- An author must land a range through the merge queue.
-- The merge queue must not land a range that fails the landing check.
+- An author must submit a range through the merge queue.
+- The merge queue must not submit a range that fails the presubmit check.
 - Before an agent queues a code change, a reviewer must accept the code
   change.
 - An agent may queue a pull request.
-- Before an agent queues a change of the landing check, a reviewer must accept
-  the change of the landing check.
-- An author must not accept the change of the landing check of the author.
-- Only russ may approve a landing without the merge queue. [details](/docs/rules/process/landing.md)
+- Before an agent queues a change of the presubmit check, a reviewer must
+  accept the change of the presubmit check.
+- An author must not accept the change of the presubmit check of the author.
+- Only russ may approve a submission without the merge queue. [details](/docs/rules/process/landing.md)
 
 - A reviewer must read each code change once.
 - A reviewer must report each defect of behaviour or a test.

@@ -379,8 +379,6 @@ term known birth time
 term known generation
 term KVM
 term label
-term landing
-term landing check : check
 term lane
 term language
 term larger design
@@ -546,6 +544,7 @@ term POSIX shell
 term power-failure test
 term precondition
 term prefix
+term presubmit check : check
 term printed file name
 term prior art
 term private member
@@ -710,6 +709,7 @@ term style
 term style question
 term style rule
 term subject
+term submission
 term successful backing syscall
 term summary
 term support
@@ -988,6 +988,7 @@ verb start starts
 verb state states
 verb stay stays
 verb stop stops
+verb submit submits
 verb subsume subsumes
 verb survey surveys
 verb take takes

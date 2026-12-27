@@ -418,7 +418,7 @@ rules that have one are in
 
 - [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
-- [How a range lands](/docs/rules/process/landing.md)
+- [How a range is submitted](/docs/rules/process/landing.md)
 - [One review](/docs/rules/process/one-review.md)
 - [Little process](/docs/rules/process/little-process.md)
 

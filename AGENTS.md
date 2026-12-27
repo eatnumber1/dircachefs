@@ -110,14 +110,14 @@ workers and the cloud threads.
   each behaviour change has a failing test. When an author fixes a finding, the
   reviewer must read the fix alone. An author may land a document or a follow-up
   row without a review.
-- [How a range lands](docs/rules/process/landing.md): A change must be a single
-  commit on main. An author must land a range through the merge queue. The merge
-  queue must not land a range that fails the landing check. Before an agent
-  queues a code change, a reviewer must accept the code change. An agent may
-  queue a pull request. Before an agent queues a change of the landing check, a
-  reviewer must accept the change of the landing check. An author must not
-  accept the change of the landing check of the author. Only russ may approve a
-  landing without the merge queue.
+- [How a range is submitted](docs/rules/process/landing.md): A change must be a
+  single commit on main. An author must submit a range through the merge queue.
+  The merge queue must not submit a range that fails the presubmit check. Before
+  an agent queues a code change, a reviewer must accept the code change. An
+  agent may queue a pull request. Before an agent queues a change of the
+  presubmit check, a reviewer must accept the change of the presubmit check. An
+  author must not accept the change of the presubmit check of the author. Only
+  russ may approve a submission without the merge queue.
 - [Coauthor trailer](docs/rules/process/coauthor-trailer.md): A commit must
   carry a `Co-Authored-By` line. The `Co-Authored-By` line must name the model
   of the author.

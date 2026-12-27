@@ -24,7 +24,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
   [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
-- A range lands as a pull request that the merge queue tests and lands; anyone
+- A range is a pull request that the merge queue tests and submits; anyone
   queues it once a reviewer has accepted it.
   [process](/docs/rules/process/landing.md)
 - No change introduces a file that independent changes routinely all edit (russ,

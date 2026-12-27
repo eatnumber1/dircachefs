@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Main moves only over a range the history gate passed (tools/history_gate*), or
 # to a commit that a fetch found on origin/main, where GitHub's ruleset lets in
-# only what passed the same gate there (docs/ci.md, "Landing"),
+# only what passed the same gate there (docs/ci.md, "The presubmit"),
 # in a checkout that opted in: `bazel run //tools:install_hooks -- --guard-main`
 # sets `dcfs.guardMain`, which only the main checkout sets (lanes are clones
 # with configs of their own). Every other ref, and every checkout without it,

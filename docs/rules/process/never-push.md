@@ -24,16 +24,16 @@ Integration must not push a tag without the approval of russ.
 <!-- background -->
 
 **Nobody pushes `main`: the merge queue moves it** ([how a range
-lands](/docs/rules/process/landing.md)). russ approved this rule and that one
-on 2026-12-26: to "Approve these landing rules for when Mergify is on?", russ
+is submitted](/docs/rules/process/landing.md)). russ approved this rule and
+that one on 2026-12-26: to "Approve these landing rules for when Mergify is on?", russ
 chose "Approve as written", and then opened pushing, pull requests and the
 queue to every agent (below). Until then Integration pushed `main` by
 fast-forward (russ, 2026-12-22: "that's a stale rule. Main can now push and
 publish"; Main was Integration's name then).
 
 A ruleset on GitHub enforces it: it lets through only the queue, and only what
-passed the check `landing` (`docs/ci.md`, "Landing"). russ had chosen no
-ruleset on 2026-12-20, when nothing but Integration moved `main`; the queue
+passed the check `//:presubmit` (`docs/ci.md`, "The presubmit"). russ had
+chosen no ruleset on 2026-12-20, when nothing but Integration moved `main`; the queue
 needs one, which russ adds when turning the queue on. Nothing on GitHub
 checks that a reviewer accepted a pull request before it was queued, since
 every agent writes there as russ: that holds only as a rule.

@@ -24,7 +24,7 @@
 namespace dcfs {
 namespace {
 
-// The changes that ci.yml tests. landing.yml judges a pull request from a
+// The changes that ci.yml tests. presubmit.yml judges a pull request from a
 // branch of this repository.
 constexpr auto kChangeEvents =
     std::to_array<std::string_view>({"push", kForkPullRequest});

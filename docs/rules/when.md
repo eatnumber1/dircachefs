@@ -6,7 +6,8 @@
 Read the rules whose line fits what you are about to do. Only
 the rules that say when they apply are here.
 
-- A branch is ready to land: [How a range lands](/docs/rules/process/landing.md)
+- A branch is ready to submit:
+  [How a range is submitted](/docs/rules/process/landing.md)
 - A change is ready for review, or you review one:
   [One review](/docs/rules/process/one-review.md)
 - A test is red on main, or you are about to land:
