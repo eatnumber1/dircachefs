@@ -15604,6 +15604,141 @@ NAME_STEPS_SOURCES = {
     for plant, (_, _, what, _, _) in NAME_STEPS_PLANTS.items()
 ]
 
+UNLINK_STEP_STUBS = [
+    "//bedrock/proof:log_stubs",
+    ":removal_stubs",
+    ":small_table_stub",
+]
+
+UNLINK_STEP_DEPS = REMOVAL_DEPS + [
+    "//tools/kernel_proof:name_calls",
+]
+
+UNLINK_STEPS = {
+    "unlink_step_file": [],
+    "unlink_step_dir": ["RMDIR"],
+}
+
+[
+    call_proof(
+        name = name,
+        source = "proof_only/harness_unlink_step.cc",
+        src = "dir_cache_fs.cc",
+        defines = defines,
+        stubs = UNLINK_STEP_STUBS,
+        replaced = REMOVAL_STUBS,
+        deps = UNLINK_STEP_DEPS,
+        plants = [],
+    )
+    for name, defines in UNLINK_STEPS.items()
+]
+
+# As NAME_STEPS_PLANTS.
+UNLINK_STEP_PLANTS = {
+    "a_name_that_stays": (
+        ":removal_stubs",
+        "unlink_step_dir",
+        "holds",
+        "    g_removal.backing.name = false;\n",
+        "",
+    ),
+    "a_link_not_taken_off": (
+        ":removal_stubs",
+        "unlink_step_file",
+        "links",
+        "    --g_removal.backing.links;\n",
+        "",
+    ),
+    "a_change_not_told": (
+        ":removal_stubs",
+        "unlink_step_file",
+        "not-said-to-change",
+        "    g_removal.backing.changed = true;\n",
+        "",
+    ),
+    "a_last_link_that_stays": (
+        ":removal_stubs",
+        "unlink_step_file",
+        "answer",
+        "removed = !choice.fails;\n",
+        "removed = !choice.fails && g_removal.backing.links != 1;\n",
+    ),
+    "an_error_never_told": (
+        ":removal_stubs",
+        "unlink_step_file",
+        "answer",
+        "removed = !choice.fails;\n",
+        "removed = true;\n",
+    ),
+    "a_removal_told_as_none": (
+        ":removal_stubs",
+        "unlink_step_file",
+        "answer",
+        "  if (!g_removal.backing.removed) return AnyErrno();\n",
+        "  if (g_removal.backing.removed) return AnyErrno();\n",
+    ),
+    "an_error_that_removes": (
+        "//tools/kernel_proof:name_calls",
+        "unlink_step_file",
+        "holds",
+        "  Remove(tree, name);\n  return 0;\n",
+        "  Remove(tree, name);\n  return -EIO;\n",
+    ),
+    "an_error_that_is_no_errno": (
+        "//tools/kernel_proof:name_calls",
+        "unlink_step_file",
+        "no-errno",
+        "  if (object == kNothing) return -ENOENT;\n",
+        "  if (object == kNothing) return ENOENT;\n",
+    ),
+}
+
+[
+    plant_source(
+        name = "unlink_step_plant_%s_plant" % plant,
+        src = {
+            ":removal_stubs": "proof_only/removal_stubs.cc",
+            "//tools/kernel_proof:name_calls": "//tools/kernel_proof:name_calls.cc",
+        }[library],
+        substitutions = {old: new},
+    )
+    for plant, (library, _, _, old, new) in UNLINK_STEP_PLANTS.items()
+]
+
+[
+    cc_library(
+        name = "unlink_step_plant_%s_stub" % plant,
+        srcs = [":unlink_step_plant_%s_plant" % plant],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        deps = [library],
+    )
+    for plant, (library, _, _, _, _) in UNLINK_STEP_PLANTS.items()
+]
+
+[
+    call_run(
+        name = "unlink_step_plant_" + plant,
+        source = "proof_only/harness_unlink_step.cc",
+        defines = UNLINK_STEPS[proof],
+        stubs = [stub for stub in UNLINK_STEP_STUBS if stub != library] +
+                [":unlink_step_plant_%s_stub" % plant],
+        deps = UNLINK_STEP_DEPS,
+    )
+    for plant, (library, proof, _, _, _) in UNLINK_STEP_PLANTS.items()
+]
+
+[
+    verdict_test(
+        name = "unlink_step_plant_%s_canary_test" % plant,
+        run = "unlink_step_plant_" + plant,
+        args = [
+            "found",
+            what,
+        ],
+    )
+    for plant, (_, _, what, _, _) in UNLINK_STEP_PLANTS.items()
+]
+
 cc_library(
     name = "name_call_ghost",
     hdrs = ["name_call_ghost.h"],

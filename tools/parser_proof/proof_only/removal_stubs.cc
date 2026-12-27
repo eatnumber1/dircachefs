@@ -318,7 +318,8 @@ absl::Status CheckInterrupted(Context &, InterruptionPoint) {
 }
 
 // Phase 2. What the database says now is what a power cut leaves beside
-// whatever the syscall did.
+// whatever the syscall did. That this may do all that the kernel's unlinkat
+// does is proved (harness_unlink_step.cc).
 absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
                       std::string_view, int flags) {
   Check(parent == g_removal.parent, "unlink-parent");
@@ -330,12 +331,14 @@ absl::Status UnlinkAt(Context &, const Credentials &, InodeId parent,
         "unlink-attributes-cached");
   Check(!g_removal.backing.asked, "a-second-unlink");
   g_removal.backing.asked = true;
-  if (Fails("directory-not-opened")) {
+  const UnlinkChoice &choice = g_removal.unlink;
+  g_removal.failed = g_removal.failed || choice.not_opened || choice.fails;
+  if (choice.not_opened) {
     MayForget(parent);
     return AnyErrno();
   }
-  g_removal.backing.removed = !Fails("unlink");
-  if (g_removal.backing.removed || Either("changed-though-an-error")) {
+  g_removal.backing.removed = !choice.fails;
+  if (g_removal.backing.removed || choice.changes_though_it_fails) {
     g_removal.backing.changed = true;
     g_removal.backing.name = false;
     --g_removal.backing.links;

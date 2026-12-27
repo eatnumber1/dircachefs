@@ -90,6 +90,10 @@ void Prove() {
   Assume(g_removal.backing.links > 0);
   g_removal.db.child_links = Any32("cached-links");
   Assume(g_removal.db.child_links >= g_removal.backing.links);
+  g_removal.unlink = {
+      .not_opened = Either("directory-not-opened"),
+      .fails = Either("unlink"),
+      .changes_though_it_fails = Either("changed-though-an-error")};
   g_removal.db.parent.known = Either("parent-known");
   g_removal.db.child.known = Either("child-known");
   // An open file's attributes may be known; a directory's open is not kept.
