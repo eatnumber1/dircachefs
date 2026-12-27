@@ -55,7 +55,7 @@ docs/plan/phases/22-cancellation.md 1
 docs/plan/phases/23-semantics-gaps.md 9
 docs/plan/phases/25-style-convergence.md 15
 docs/plan/phases/26-bumpers.md 4
-docs/rules/design/_sections.md 27
+docs/rules/design/_sections.md 25
 docs/rules/design/behave-like-backing.md 6
 docs/rules/design/bounded-memory.md 2
 docs/rules/design/design-cancellation.md 1
