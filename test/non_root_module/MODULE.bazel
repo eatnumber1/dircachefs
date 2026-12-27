@@ -12,6 +12,15 @@ local_path_override(
     path = "../..",
 )
 
+# bedrock is in no registry, and Bazel reads an override of the root module
+# only, so the one of dircachefs's MODULE.bazel does not count here.
+bazel_dep(name = "bedrock")
+git_override(
+    module_name = "bedrock",
+    commit = "8dc8e8f5e7c1e36f2fae6524be38ef99cf49cfd9",
+    remote = "https://github.com/eatnumber1/bedrock.git",
+)
+
 # Debian packages of this module's own, from another snapshot of the suite
 # that the repository's come from. Nothing here builds them: they are here to
 # leave the repository's packages alone.

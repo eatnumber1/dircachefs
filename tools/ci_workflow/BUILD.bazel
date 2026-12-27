@@ -43,7 +43,7 @@ cc_library(
     ],
     visibility = ["//tools:__pkg__"],
     deps = [
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
@@ -67,7 +67,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":rules",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:files",
         "//tools:test_environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -125,8 +125,8 @@ cc_test(
     deps = [
         ":rules",
         ":workflow_edits",
-        "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "//tools:script_test",
         "//tools:test_environment",
         "@absl//absl/algorithm:container",

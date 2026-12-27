@@ -6,7 +6,6 @@
 # devices and the kernel's own stream stay.
 # shrink-only: no
 dcfs/main.cc | the daemon's own: the FUSE generation is what an NFS client keeps over the loss of the cache, when node ids begin anew, and random bits are its protection until the node id and the generation are the backing's own (plan phase 14); Context.rng is handed in, so every test has a fixed sequence
-bedrock/syscalls.h | the wrapper of getrandom(2), for the daemon's own key and seed
 dcfs/syscalls_test.cc | the wrapper's test: that the numbers differ is all it says
 dcfs/backing_fault_test.cc | has the wrapper's call fail, and takes no number
 dcfs/umount_helper.cc | the daemon's own: O_EXCL makes the name of the pending lock file right whatever it is, and random bits only keep two starts from meeting

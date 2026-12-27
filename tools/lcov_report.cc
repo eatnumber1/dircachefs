@@ -26,8 +26,8 @@ bool IsOurs(std::string_view record) {
     if (line == "LF:0") return false;
     if (!absl::ConsumePrefix(&line, "SF:")) continue;
     ours = std::ranges::any_of(
-        std::initializer_list<std::string_view>{
-            "bedrock/", "dcfs/", "fusewire/", "bench/", "examples/", "tools/"},
+        std::initializer_list<std::string_view>{"dcfs/", "fusewire/", "bench/",
+                                                "examples/", "tools/"},
         [line](std::string_view directory) {
           return absl::StartsWith(line, directory);
         });

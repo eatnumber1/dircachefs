@@ -24,7 +24,7 @@ TEST(ProofLibrariesTest, NoneIsBuiltNatively) {
   EXPECT_THAT(dcfs::ReadFileToString(dcfs::RequiredVariable("BUILT_NATIVELY")),
               IsOkAndHolds(::testing::IsEmpty()))
       << "libraries that a `bitcode` reads and `//...` builds; fix: give each "
-         "`tags = NOT_BUILT_NATIVELY` (//bedrock/proof:bitcode.bzl)";
+         "`tags = NOT_BUILT_NATIVELY` (@bedrock//bedrock/proof:bitcode.bzl)";
 }
 
 // The gate runs the quick tests of //tools first, and the others wait for them.
@@ -35,7 +35,7 @@ TEST(ProofLibrariesTest, NoTestWaitsForAProof) {
       dcfs::ReadFileToString(dcfs::RequiredVariable("AHEAD_OF_THE_TESTS")),
       IsOkAndHolds(::testing::IsEmpty()))
       << "verdicts without the tag `slow-build`; fix: make each with "
-         "verdict_test (//bedrock/proof:verdict_test.bzl)";
+         "verdict_test (@bedrock//bedrock/proof:verdict_test.bzl)";
 }
 
 // Against a rule with another name, of which the two lists above are empty.

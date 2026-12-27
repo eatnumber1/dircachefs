@@ -13,9 +13,9 @@ its harness over the stubs of the calls (io_stubs.cc), with the paths merged.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
-load("//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name")
-load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
+load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
+load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name")
+load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 def _defines(name_max):
@@ -28,12 +28,12 @@ def _harness(name, source, defines, overrides, deps = [], keep = None):
         hdrs = ["harness_common.h"],
         local_defines = defines,
         deps = [
-            "//bedrock/proof:crucible",
+            "@bedrock//bedrock/proof:crucible",
             ":expectations",
             ":row_shapes_lib",
             "//fusewire:fuse_wire",
             "//fusewire:linux_uapi_fuse",
-            "//bedrock:span_of",
+            "@bedrock//bedrock:span_of",
             "//tools/fuse_extract:decoder_reference_lib",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
@@ -44,7 +44,7 @@ def _harness(name, source, defines, overrides, deps = [], keep = None):
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = ["//bedrock/proof:stubs"] + overrides,
+        overrides = ["@bedrock//bedrock/proof:stubs"] + overrides,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     crux_module(name + "_module", ":" + name + "_bc")
@@ -117,7 +117,7 @@ def canary(
     cc_library(
         name = name + "_plant_lib",
         srcs = [":" + name + "_plant"],
-        deps = ["//fusewire:fuse_wire", "//bedrock:status"] + deps,
+        deps = ["//fusewire:fuse_wire", "@bedrock//bedrock:status"] + deps,
         tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -141,10 +141,10 @@ def canary(
 _DCFS_DEPS = [
     "//dcfs:as_caller",
     "//dcfs:backing",
-    "//bedrock:capability_set",
-    "//bedrock:credentials",
+    "@bedrock//bedrock:capability_set",
+    "@bedrock//bedrock:credentials",
     "//fusewire:init_choice",
-    "//bedrock:syscalls",
+    "@bedrock//bedrock:syscalls",
     "@absl//absl/status",
     "@absl//absl/status:statusor",
 ]
@@ -159,7 +159,7 @@ def call_run(
         last = [],
         not_inlined = [],
         config = None,
-        rewrite = "",
+        rewrite = [],
         base_deps = _DCFS_DEPS,
         deps = [],
         asserts = True,
@@ -180,7 +180,7 @@ def call_run(
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = ["//bedrock/proof:stubs", Label(":io_stubs")] + stubs,
+        overrides = ["@bedrock//bedrock/proof:stubs", Label(":io_stubs")] + stubs,
         only_needed = True,
         last = last,
         not_inlined = not_inlined,
@@ -218,7 +218,7 @@ def call_proof(
         last = [],
         not_inlined = [],
         config = None,
-        rewrite = "",
+        rewrite = [],
         asserts = True,
         strategy = "always-merge",
         stop_at_first = False,
@@ -293,13 +293,13 @@ def call_proof(
         data = [
             ":" + name + "_replaced.txt",
             "replaced_names.txt",
-            "//bedrock/proof:stubs_replaced_names.txt",
+            "@bedrock//bedrock/proof:stubs_replaced_names.txt",
         ],
         env = {
             "BESIDE": " ".join(replaced + ([] if entry else ["main"])),
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "WRITTEN": "$(rootpath replaced_names.txt) " +
-                       "$(rootpath //bedrock/proof:stubs_replaced_names.txt)",
+                       "$(rootpath @bedrock//bedrock/proof:stubs_replaced_names.txt)",
         },
         deps = [":replaced_names_test_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,

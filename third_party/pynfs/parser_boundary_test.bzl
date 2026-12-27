@@ -23,7 +23,7 @@ def _parser_boundary_impl(ctx):
     dependencies = ctx.attr._parser[_Dependencies].labels
     asserts.false(
         env,
-        Label("//bedrock:syscalls") in dependencies,
+        Label("@bedrock//bedrock:syscalls") in dependencies,
         "host parser fixtures must not call syscalls; " +
         "file-reader tests belong in qemu_cc_test",
     )

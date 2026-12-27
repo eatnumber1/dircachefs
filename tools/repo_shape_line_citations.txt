@@ -5,8 +5,8 @@
 # path count
 # shrink-only: count
 docs/abseil-utilities.md 20
-docs/maintainability.md 18
-docs/plan/log.md 21
+docs/maintainability.md 16
+docs/plan/log.md 20
 docs/plan/notes/24.10-integration-2026-10-26.md 1
 docs/plan/notes/25.44-survey-2026-10-24.md 25
 docs/plan/notes/25.69-survey-2026-10-24.md 17
@@ -18,7 +18,7 @@ docs/plan/notes/25.79-survey-2026-10-24.md 24
 docs/plan/notes/25.81-survey-2026-10-24.md 24
 docs/plan/notes/25.89-survey-2026-10-22.md 10
 docs/plan/notes/25.90-survey-2026-10-22.md 1
-docs/plan/notes/26.46-round2-map-2026-10-22.md 31
+docs/plan/notes/26.46-round2-map-2026-10-22.md 30
 docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md 1
 docs/plan/notes/F279-sqlite-test-survey-2026-10-29.md 6
 docs/plan/notes/F288-boringssl-survey-2026-10-29.md 3
@@ -78,7 +78,7 @@ docs/plan/phases/08-coverage-to-100.md 10
 docs/plan/phases/12-formal-model-and-trace-validation.md 10
 docs/plan/phases/22-cancellation.md 2
 docs/plan/phases/23-semantics-gaps.md 8
-docs/plan/phases/25-style-convergence.md 21
+docs/plan/phases/25-style-convergence.md 20
 docs/plan/phases/26-bumpers.md 10
 docs/rules/design/_sections.md 1
 docs/rules/style/_sections.md 2
@@ -91,9 +91,8 @@ docs/rules/style/guest-script-line-protocol.md 2
 docs/rules/style/integer-types.md 1
 docs/rules/style/no-globals.md 1
 docs/rules/style/python-modules.md 1
-docs/rules/style/signature-says-can-fail.md 1
 docs/rules/style/status-messages.md 2
-docs/rules/style/statusbuilder.md 11
+docs/rules/style/statusbuilder.md 9
 docs/rules/style/tla-conventions.md 1
 docs/testing.md 1
 formal/flight_recorder.tla 1

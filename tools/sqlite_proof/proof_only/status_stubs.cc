@@ -5,7 +5,7 @@
 // itself. The real one is an address with a tag in its low bits, which crux
 // cannot read. So no proof here says anything of a message or a payload. The
 // output stream that a message may be streamed into does nothing (as in
-// //bedrock/proof:stubs, 6, whose other stand-ins would change the SQL
+// @bedrock//bedrock/proof:stubs, 6, whose other stand-ins would change the SQL
 // that dcfs builds).
 #include <cstdint>
 #include <source_location>

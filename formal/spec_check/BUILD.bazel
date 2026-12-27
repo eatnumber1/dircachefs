@@ -19,7 +19,7 @@ cc_library(
     hdrs = ["model.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
@@ -37,7 +37,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":model",
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -75,8 +75,8 @@ cc_library(
         ":model",
         ":subsumed_runs",
         ":tlc_runs",
-        "//bedrock:subprocess",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
@@ -97,7 +97,7 @@ cc_library(
     hdrs = ["tlc_runs.h"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -127,7 +127,7 @@ cc_test(
     deps = [
         ":spec_check",
         ":tlc_runs",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -157,7 +157,7 @@ cc_test(
         ":spec_check",
         ":subsumed_runs",
         ":tlc_runs",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@googletest//:gtest_main",
     ],
@@ -185,7 +185,7 @@ cc_test(
     env = {"CHAIN": "$(rootpaths //formal:dcfs_modules)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -201,7 +201,7 @@ cc_test(
     timeout = "short",
     srcs = ["code_operators_test.cc"],
     data = [
-        "//bedrock:all_cxx_sources",
+        "@bedrock//bedrock:all_cxx_sources",
         "//dcfs:all_cxx_sources",
         "//formal:model_files",
         "//fusewire:all_cxx_sources",
@@ -210,13 +210,13 @@ cc_test(
     env = {
         "MODEL_FILES": "$(rootpaths //formal:model_files)",
         "SOURCES": "$(rootpaths //dcfs:all_cxx_sources) " +
-                   "$(rootpaths //bedrock:all_cxx_sources) " +
+                   "$(rootpaths @bedrock//bedrock:all_cxx_sources) " +
                    "$(rootpaths //fusewire:all_cxx_sources)",
         "UNNAMED": "$(rootpath //tools:model_code_ops_unnamed.txt)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",

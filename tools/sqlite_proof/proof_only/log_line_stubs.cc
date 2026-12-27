@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// What //bedrock/proof:log_stubs lacks of LOG for the code that a proof over
-// SQLite runs: a text that the compiler knows, and the end of a line. Nothing
-// is written.
+// What @bedrock//bedrock/proof:log_stubs lacks of LOG for the code that a proof
+// over SQLite runs: a text that the compiler knows, and the end of a line.
+// Nothing is written.
 #include <string_view>
 
 #include "absl/base/nullability.h"

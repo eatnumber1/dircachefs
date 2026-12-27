@@ -8,45 +8,6 @@ cc_binary(
     srcs = ["toolchain.cc"],
 )
 
-# Each public library of bedrock, so that one closed to other projects is
-# refused here, and each of their names through the namespace bedrock.
-cc_test(
-    name = "bedrock_test",
-    size = "small",
-    srcs = ["bedrock_test.cc"],
-    deps = [
-        "@dircachefs//bedrock:capability_set",
-        "@dircachefs//bedrock:clock_reading",
-        "@dircachefs//bedrock:concat",
-        "@dircachefs//bedrock:dirents",
-        "@dircachefs//bedrock:environment",
-        "@dircachefs//bedrock:escape",
-        "@dircachefs//bedrock:fork_split",
-        "@dircachefs//bedrock:msan",
-        "@dircachefs//bedrock:poll_timeout",
-        "@dircachefs//bedrock:proc_file",
-        "@dircachefs//bedrock:proc_status",
-        "@dircachefs//bedrock:ret_check",
-        "@dircachefs//bedrock:span_of",
-        "@dircachefs//bedrock:status",
-        "@dircachefs//bedrock:subprocess",
-        "@dircachefs//bedrock:syscalls",
-        "@dircachefs//bedrock:syscalls_process",
-        "@dircachefs//bedrock:termination_signals",
-        "@dircachefs//bedrock/testonly:assert_ok_and_assign",
-        "@dircachefs//bedrock/testonly:files",
-        "@dircachefs//bedrock/testonly:own_filter",
-        "@dircachefs//bedrock/testonly:process",
-        "@dircachefs//bedrock/testonly:syscalls_extra",
-        "@dircachefs//bedrock/testonly:thread_at_fsuid",
-        "@dircachefs//bedrock/testonly:wrapper_calls",
-        "@absl//absl/status",
-        "@absl//absl/time",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # A program of this module's own over the source of a kernel, with the compile
 # commands of the kernel's build.
 linux_prepared_tree_run(

@@ -12,10 +12,10 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 # The tag of a target whose output is code of the kernel.
 KERNEL_CODE = "gpl-kernel-code"
 
-# crux-llvm, which every run of a proof has among its inputs, and the tools that
-# link a module, of which it has nothing.
+# crux-llvm, which every run of a proof has among its tools, and the rule of
+# bedrock that makes the modules and the runs.
 _CRUX = "crux_llvm//"
-_TOOLS = "dcfs_llvm//"
+_RUN = "run_program"
 
 def _name(label):
     return label.removeprefix("//" + native.package_name()).removeprefix(":")
@@ -24,21 +24,17 @@ def _modules(rules):
     """The name of each module crux-llvm runs on, and what is linked in it."""
     modules = {}
     for run in rules.values():
-        srcs = [str(src) for src in run.get("srcs") or []]
-        if run["kind"] != "genrule" or not [s for s in srcs if _CRUX in s]:
+        tools = [str(tool) for tool in run.get("tools") or []]
+        if run["kind"] != _RUN or not [t for t in tools if _CRUX in t]:
             continue
 
         # crux_run's first input.
-        module = _name(srcs[0])
-        if module not in rules or rules[module]["kind"] != "genrule":
-            fail(("%s runs crux-llvm on %s, which is no genrule of this " +
+        module = _name(str(run["srcs"][0]))
+        if module not in rules or rules[module]["kind"] != _RUN:
+            fail(("%s runs crux-llvm on %s, which is no crux_module of this " +
                   "package: its licences cannot be read") %
-                 (run["name"], srcs[0]))
-        modules[module] = [
-            str(src)
-            for src in rules[module]["srcs"]
-            if _TOOLS not in str(src)
-        ]
+                 (run["name"], module))
+        modules[module] = [str(src) for src in rules[module]["srcs"]]
     return modules
 
 def linked_licences_tests(name):

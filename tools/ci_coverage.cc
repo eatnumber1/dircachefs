@@ -77,11 +77,11 @@ absl::Status JudgeReport(const std::string &base,
   std::string lcov = CutToOurCode(report);
   RETURN_IF_ERROR(
       host.WriteFile("ci-coverage/coverage.lcov", lcov, OldText::kReplaced));
-  // What runs status.cc is a plain host cc_test, metadata_cache.cc a guest's
-  // unit test, and main.cc only the end-to-end tests: hits there prove the
-  // whole path from a guest through its coverage disk to the report.
+  // What runs hidden_names.cc is a plain host cc_test, metadata_cache.cc a
+  // guest's unit test, and main.cc only the end-to-end tests: hits there prove
+  // the whole path from a guest through its coverage disk to the report.
   for (std::string_view source :
-       {"bedrock/status.cc", "dcfs/metadata_cache.cc", "dcfs/main.cc"}) {
+       {"dcfs/hidden_names.cc", "dcfs/metadata_cache.cc", "dcfs/main.cc"}) {
     ASSIGN_OR_RETURN(uint64_t run, LinesRun(lcov, source));
     host.Out(absl::StrCat("coverage: ", run, " lines of ", source, " ran\n"));
   }
