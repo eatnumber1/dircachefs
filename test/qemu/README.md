@@ -50,9 +50,9 @@ wrappers (`//test/env:qemu_system`, `//test/env:mke2fs`, ...). What's left:
 
 `//test/env:kernel` -- our own build of kernel.org's 6.18 release
 (`//third_party/linux:qemu_6_18`), pinned by its tarball's sha256 in
-`MODULE.bazel`; `guest/boot.sh` checks the release exactly. See
-`third_party/linux/README.md` for the module mechanism and the option list
-(`required_options.txt`, checked against the built `.config` by each
+`MODULE.bazel`; `//third_party/linux`'s `qemu_boot_test_*` check the release
+exactly. See `third_party/linux/README.md` for the module mechanism and the
+option list (`required_options.txt`, checked against the built `.config` by each
 kernel's `_config_test`).
 
 It is the kernel every test boots (`qemu_test`, `qemu_test_matrix` and
@@ -2348,8 +2348,10 @@ generation handling, ACL-equivalent-to-mode suppression, and
 `security.capability` stripping are all generic VFS behavior, identical on
 ext4, xfs and btrfs.
 
-- `boot_test` (`guest/boot.sh`): dcfs and fhtest are present and runnable,
-  and the scratch disk mounts.
+- `boot_test` (`guest/boot_test.cc`): the guest's busybox is the pinned one, a
+  small test disk has a real one's 4 KiB blocks, `cost_report` counts a direct
+  write to a virtio and to a SCSI disk, and `testutil`'s waits see their event
+  and the end of the process they watch.
 - `readonly_test_<fstype>` (`guest/readonly_test.cc`): names, attributes and
   link targets are the backing filesystem's, inode numbers included, and a
   second listing of the tree reads nothing from the backing disk, also after a

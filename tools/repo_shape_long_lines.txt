@@ -88,7 +88,6 @@ formal/trace.bzl 4
 test/qemu/BUILD.bazel 5
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1
-test/qemu/guest/boot.sh 6
 test/qemu/guest/cost_lib.sh 7
 test/qemu/guest/fault_dcfs_lib.sh 1
 test/qemu/guest/fault_freeze.sh 16

@@ -722,15 +722,30 @@ cc_binary(
     deps = ["@sqlite//:sqlite3"],
 )
 
-qemu_test(
+qemu_cc_test(
     name = "boot_test",
+    size = "small",
+    srcs = ["guest/boot_test.cc"],
     disks = [
         ("vdb", "ext4", "64M"),
         ("sda", "ext4", "64M"),
     ],
-    guest_script = "guest/boot.sh",
-    kernel_release = True,
-    size = "small",
+    deps = [
+        ":aligned_buffer",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 26.44: a guest boots under forced TCG (guest/tcg_boot_test.cc), the
@@ -14744,7 +14759,7 @@ memory_test(
 
 memory_test(
     name = "memory_selection_test_e2e",
-    target = ":boot_test",
+    target = ":syscall_traces_test",
     plain = 256,
     sanitized = 704,
 )
@@ -16435,9 +16450,9 @@ guest_margin_test(
     name = "guest_margin_test",
     floor_mb = 8.0,
     pins = [
-        "//test/qemu:boot_test\t256\t1\tinitramfs_checked\t" +
-        "modules_ext4_fuse_sd_mod_virtio_blk_virtio_scsi.cpio.gz\t" +
-        "scripts_boot.cpio.gz\t-",
+        "//test/qemu:syscall_traces_test\t256\t1\tinitramfs_checked\t" +
+        "modules_ext4_fuse_virtio_blk.cpio.gz\t" +
+        "scripts_syscall_traces.cpio.gz\t-",
         "//test/qemu:trace_rename_test\t256\t1\tinitramfs_traced\t" +
         "modules_ext4_fuse_virtio_blk.cpio.gz\t-\t-",
     ],

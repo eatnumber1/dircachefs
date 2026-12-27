@@ -10,9 +10,8 @@ Linux kernels (last section) serve the tests that need no KVM.
 
 A kernel is pinned to its exact release by its tarball's sha256 in
 `MODULE.bazel`; moving to a new release is a new `http_file` and its row in
-`tools/sbom/pins.json`. `guest/boot.sh` checks that the guest's `uname -r` is
-the pinned release (`dcfs_kernel_release=` on the command line,
-`test/env/kernel.bzl`).
+`tools/sbom/pins.json`. `qemu_boot_test_*` check that the guest's `uname -r` is
+the pinned release (`test/env/kernel.bzl`).
 
 ## Modules
 

@@ -13,7 +13,6 @@
 # shrink-only: count approval=russ
 
 test/qemu/cost_report_test.sh 70
-test/qemu/guest/boot.sh 214
 test/qemu/guest/cost_lib.sh 44
 test/qemu/guest/fault_dcfs_lib.sh 80
 test/qemu/guest/fault_freeze.sh 313
@@ -21,7 +20,7 @@ test/qemu/guest/fault_lib.sh 48
 test/qemu/guest/fault_recover.sh 472
 test/qemu/guest/fault_selftest.sh 130
 test/qemu/guest/init 254
-test/qemu/guest/lib.sh 212
+test/qemu/guest/lib.sh 203
 test/qemu/guest/ram_disks.sh 97
 test/qemu/guest/ram_disks_lib.sh 47
 test/qemu/guest/ramdisk_lib.sh 63
