@@ -4409,7 +4409,17 @@ outside is forgotten too, as a start with another name does
 more than 1000, are to be made unknown, nothing is, and the report advises to
 delete the cache: a forgotten name costs a read of its whole directory, so about
 as much would be read again. That also bounds the memory of the notes. A
-symlink's target cannot be made unknown, nor a value that dcfs never writes.
+symlink's target cannot be made unknown.
+
+*A row that cannot be decoded.* Where the walk met a value that dcfs never
+writes, the check decodes every row and says which cannot be. `-y` empties the
+row's attributes (`ForgetValues`) and makes unknown all that depends on them,
+its names too if it is a directory's (`ForgetSides`). Its id, generation and
+handle stay, and so do the file handles of NFS clients. If it is the generation
+or the handle that cannot be decoded, no file handle leads to the object any
+more: the row is deleted, and the object gets another at its next lookup. Of a
+subvolume's row the name is forgotten, which deletes it. Rows of what is gone
+stay until a check finds nothing damaged.
 
 *The rows it deletes.* A row's id is in the file handles of NFS clients, so `-y`
 deletes a row only if its object is certainly gone (`formal/gone_rows.tla`,
