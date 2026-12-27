@@ -1359,7 +1359,7 @@ class DaemonProcessTest : public TraceRecorderTest {
 };
 
 // A boot's daemon processes all append to one file, and a boot may use
-// several cache databases (lifecycle.sh does), each with its own root of
+// several cache databases (lifecycle_test does), each with its own root of
 // nodeid 1: each database's traces are named by it, the given name and the
 // database's path.
 TEST_F(DaemonProcessTest, TracesAreNamedByTheCacheDatabase) {

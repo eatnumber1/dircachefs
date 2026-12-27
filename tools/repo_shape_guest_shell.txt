@@ -18,7 +18,6 @@ test/qemu/guest/fault_recover.sh
 test/qemu/guest/fault_selftest.sh
 test/qemu/guest/kernel_bug_repro.sh
 test/qemu/guest/lib.sh
-test/qemu/guest/lifecycle.sh
 test/qemu/guest/ram_disks.sh
 test/qemu/guest/ram_disks_lib.sh
 test/qemu/guest/ramdisk_lib.sh

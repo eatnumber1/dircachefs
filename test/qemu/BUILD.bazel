@@ -6360,11 +6360,16 @@ _SETID_DIFF_FILESYSTEMS = SUPPORTED_FILESYSTEMS
     tests = [":setid_diff_test_" + fs + "_" + op for op in _SETID_DIFF_OPS],
 ) for fs in _SETID_DIFF_FILESYSTEMS]
 
-qemu_test(
+qemu_cc_test(
     name = "lifecycle_test",
-    disks = [("vdb", "ext4", "128M")],
-    guest_script = "guest/lifecycle.sh",
     size = "small",
+    srcs = [],
+    dcfs = True,
+    disks = [("vdb", "ext4", "128M")],
+    deps = [
+        ":lifecycle_test_lib",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The programs that mount(8), umount(8) and fsck(8) run for dcfs
@@ -9504,7 +9509,7 @@ qemu_test(
         "beta": "may pass: the fixture's other reason",
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
-    guest_script = "guest/lifecycle.sh",
+    guest_script = "guest/kernel_bug_repro.sh",
     kernel_series = "a fixture that no platform runs: it holds made-up skips",
     size = "small",
     target_compatible_with = ["@platforms//:incompatible"],
@@ -9963,7 +9968,7 @@ genrule(
 # Each run's traces end only at the cuts trace_cuts.txt lists for its suite,
 # exactly (tools/trace_validate.h, CheckCutList), and a root trace
 # (e2e:/cache/dcfs.db@1) must reach the run's final event or one of
-# root_cuts. lifecycle.sh uses no /cache/dcfs.db: it names no root.
+# root_cuts.
 # Sizes: the run of 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md).
 TRACED_GUEST_SCRIPTS = {
     "rename": dict(
@@ -9971,15 +9976,6 @@ TRACED_GUEST_SCRIPTS = {
         root = "e2e:/cache/dcfs.db@1",
         root_cuts = ["link"],
         size = "medium",
-    ),
-    # Whether the overmount database's restart finds a hold the stop left
-    # (its reader's RELEASE never read) moves run to run; both are valid
-    # (Trace.tla, TraceLateClose; row F3022).
-    "lifecycle": dict(
-        disks = ["vdb:ext4:128M"],
-        root = "",
-        root_cuts = [],
-        size = "small",
     ),
 }
 
@@ -10184,6 +10180,8 @@ _TRACED_TEST_DEPS = [
     "@googletest//:gtest",
 ]
 
+# lifecycle_test runs on ext4 alone, uses no /cache/dcfs.db and so names no
+# root.
 TRACED_GUEST_TESTS = {
     "crash": dict(
         deps = [
@@ -10201,6 +10199,19 @@ TRACED_GUEST_TESTS = {
         ],
         root = "e2e:/cache/dcfs.db@1",
         root_cuts = ["link"],
+        size = "small",
+    ),
+    # Whether the overmount database's restart finds a hold the stop left
+    # (its reader's RELEASE never read) moves run to run; both are valid
+    # (Trace.tla, TraceLateClose; row F3022).
+    "lifecycle": dict(
+        deps = [
+            ":mount_programs",
+            ":tree_listing",
+        ],
+        every_filesystem = False,
+        root = "",
+        root_cuts = [],
         size = "small",
     ),
     "power": dict(
@@ -10264,6 +10275,7 @@ TRACED_GUEST_TESTS = {
         ],
     )
     for suite, spec in TRACED_GUEST_TESTS.items()
+    if spec.get("every_filesystem", True)
     for suffix, fstype, journal, fs_tags in fs_variants(
         suite + "_test",
         SUPPORTED_FILESYSTEMS,
@@ -10275,7 +10287,8 @@ TRACED_GUEST_TESTS = {
         name = suite + "_test",
         actual = ":%s_test_ext4" % suite,
     )
-    for suite in TRACED_GUEST_TESTS
+    for suite, spec in TRACED_GUEST_TESTS.items()
+    if spec.get("every_filesystem", True)
 ]
 
 [
@@ -10848,7 +10861,7 @@ cc_test(
 ) for case, target, objects in [
     (
         "checked",
-        ":lifecycle_test",
+        ":rename_test_ext4",
         [
             "//dcfs:main_static_checked",
             "//tools/base:fhtest",

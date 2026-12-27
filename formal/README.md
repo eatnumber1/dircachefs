@@ -2071,7 +2071,7 @@ but the trace does not follow one yet).
   (`KernelDirLock` TRUE). Each validates every kind of trace: directories',
   files', nodeids' and identities'. `crash_test` and `power_test` cover crashes
   (a SIGKILLed daemon), recovery and clean shutdown.
-  `trace_lifecycle_test` runs `lifecycle.sh`; in most runs one of its starts
+  `trace_lifecycle_test` runs `lifecycle_test`; in most runs one of its starts
   after a clean stop has a late close to make (below, "a late close").
 - The guests' negative controls: each
   `//test/qemu:trace_daemon_fault_<fault>_test` runs
