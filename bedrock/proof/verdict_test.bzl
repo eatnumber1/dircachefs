@@ -51,7 +51,7 @@ _verdict_test = rule(
     },
 )
 
-def verdict_test(name, run, args, tags = []):
+def verdict_test(name, run, args):
     """Judges the output of the crux_run of `run` (verdict_main's arguments)."""
     _verdict_test(
         name = name,
@@ -59,6 +59,8 @@ def verdict_test(name, run, args, tags = []):
         timeout = "short",
         args = [args[0], "$(rootpath :%s_crux.txt)" % run] + args[1:],
         data = [":" + run + "_crux.txt"],
-        tags = tags,
+        # crux_run may take minutes: the gate runs such a test beside the guest
+        # tests, not ahead of them (tools/history_gate_main.cc).
+        tags = ["slow-build"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
