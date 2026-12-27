@@ -4941,6 +4941,24 @@ TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
   EXPECT_EQ(InoOf(Path("d/named")), attr.backing_ino);
 }
 
+// What a create reads of the object it made is recorded with its row: a
+// symlink's target, and that an unnamed file has no xattr dcfs has not seen.
+TEST_F(DirCacheFSTest, ACreateRecordsTheTargetAndTheXattrsOfWhatItMade) {
+  Start();
+  ASSERT_EQ(
+      Send(FUSE_SYMLINK, kRootInode, NameBody("link") + NameBody("t")).error,
+      0);
+  ASSERT_OK_AND_ASSIGN(LookupResult link,
+                       CachedLookup(ctx_, kRootInode, "link"));
+  EXPECT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("t"));
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_THAT(GetXattr(ctx_, tmp.id, "user.x").status(),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound))
+      << "known to be absent";
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+}
+
 // One never linked: its last release retires its row (nlink 0), and the
 // kernel's reference keeps it readable until the last FORGET.
 TEST_F(DirCacheFSTest, TmpfileNeverLinkedLeavesNoRow) {
@@ -11676,6 +11694,29 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
   // Its ACCESS is AccessFailsClosed's.
 }
 
+// A READDIRPLUS of the root is enough to know a mountpoint by; the same name
+// in another directory is no mountpoint.
+TEST_F(DirCacheFSTest, AListingKnowsAMountpointByItsNameInTheRootAlone) {
+  for (std::string_view name : {"mp", "snaps", "d", "d/mp"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  FakeSubvolume("snaps");
+  ctx_.mountpoints.names = {"mp", "snaps"};
+  Start();
+  EXPECT_THAT(List(kRootInode, true), IsOkAndHolds(UnorderedElementsAre(
+                                          ".", "..", "d", "mp", "snaps")));
+  for (std::string_view name : {"mp", "snaps"}) {
+    ASSERT_OK_AND_ASSIGN(LookupResult mp, CachedLookup(ctx_, kRootInode, name));
+    EXPECT_EQ(Mkdir(mp.id, "x").first.error, -EROFS) << name;
+  }
+
+  ASSERT_OK_AND_ASSIGN(LookupResult d, CachedLookup(ctx_, kRootInode, "d"));
+  EXPECT_THAT(List(d.id, true),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "mp")));
+  ASSERT_OK_AND_ASSIGN(LookupResult below, CachedLookup(ctx_, d.id, "mp"));
+  EXPECT_EQ(Mkdir(below.id, "x").first.error, 0);
+}
+
 // The argument an FS_IOC_SETFLAGS carries to the request's protocol event
 // (ProtocolRequest::ioctl_arg) is its input's int, and 0 for an input too
 // short to hold one (none the kernel sends: the command's size is fixed).
@@ -16936,6 +16977,8 @@ TEST_F(DirCacheFSTest, LinkOfAClosedTmpfileGivesItsNodeidAName) {
   EXPECT_EQ(Cached(kRootInode, "t"),
             std::make_pair(LookupResult::Kind::kFound, attr.backing_ino));
   EXPECT_THAT(Dirty(), Contains(tmp.id)) << "a created row is dirty";
+  ASSERT_OK_AND_ASSIGN(CachedAttr parent, GetAttr(ctx_, kRootInode));
+  EXPECT_TRUE(parent.valid) << "the link's own read of its directory";
 }
 
 // A mount the host makes below the source after the start is not seen: the
