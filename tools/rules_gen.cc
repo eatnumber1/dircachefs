@@ -101,11 +101,13 @@ std::span<const std::string> List(const RuleFile &file, std::string_view key) {
 
 bool IsStub(const RuleFile &file) { return Has(file, "source"); }
 
-bool IsChecked(const Rule &rule) {
+bool IsChecked(const RuleEntry &rule) {
   return !List(rule.file, "mechanized").empty();
 }
 
-std::string Id(const Rule &rule) { return absl::StrCat("rule-", rule.name); }
+std::string Id(const RuleEntry &rule) {
+  return absl::StrCat("rule-", rule.name);
+}
 
 std::optional<int> Number(std::string_view text) {
   int number = 0;
@@ -117,7 +119,7 @@ std::optional<int> Number(std::string_view text) {
 }
 
 // The number at `key` of a file that was found to have one there.
-int NumberAt(const Rule &rule, std::string_view key) {
+int NumberAt(const RuleEntry &rule, std::string_view key) {
   return Number(Value(rule.file, key)).value_or(0);
 }
 
@@ -227,7 +229,7 @@ void CheckOwnValues(const RuleFile &file, Problems &problems) {
   }
 }
 
-void CheckValues(const Rule &rule, Problems &problems) {
+void CheckValues(const RuleEntry &rule, Problems &problems) {
   const RuleFile &file = rule.file;
   static const absl::NoDestructor<RE2> kName("[a-z0-9-]+");
   if (!RE2::FullMatch(rule.name, *kName)) {
@@ -271,7 +273,7 @@ void CheckBody(const RuleFile &file, Problems &problems) {
   }
 }
 
-void CheckRule(const Rule &rule, Problems &problems) {
+void CheckRule(const RuleEntry &rule, Problems &problems) {
   std::vector<std::string_view> missing =
       IsStub(rule.file) ? KeysThat(rule.file, false, kStubRequired)
                         : KeysThat(rule.file, false, kRequired);
@@ -362,8 +364,9 @@ void Place(std::string_view kind, std::string_view name, int order,
 
 // Checks that the template of `topic` has the slot of the rule, and that no
 // rule in `places` is at its place there.
-void CheckSlot(const Rule &rule, const absl::btree_set<std::string_view> &slots,
-               Places &places, Problems &problems) {
+void CheckSlot(const RuleEntry &rule,
+               const absl::btree_set<std::string_view> &slots, Places &places,
+               Problems &problems) {
   std::string_view section = Value(rule.file, "section");
   if (!slots.contains(section)) {
     problems.Add("section ", section, " has no <!-- rules: ", section,
@@ -404,7 +407,7 @@ void ReadTopic(const FileTexts &files, const std::string &topic,
     if (!file.ok()) {
       problems.Add(WhatIsWrong(file.status()));
     } else {
-      Rule rule = {
+      RuleEntry rule = {
           .path = path, .topic = topic, .name = name, .file = *std::move(file)};
       CheckRule(rule, problems);
       if (problems.empty()) CheckSlot(rule, slots, places, problems);
@@ -414,22 +417,22 @@ void ReadTopic(const FileTexts &files, const std::string &topic,
   }
 }
 
-const Rule *absl_nullable FindLead(std::span<const Rule> rules,
-                                   std::string_view name) {
+const RuleEntry *absl_nullable FindLead(std::span<const RuleEntry> rules,
+                                        std::string_view name) {
   // Of two topics' rules with one name, the later one leads.
-  const Rule *lead = nullptr;
-  for (const Rule &rule : rules) {
+  const RuleEntry *lead = nullptr;
+  for (const RuleEntry &rule : rules) {
     if (rule.name == name && Has(rule.file, "index_text")) lead = &rule;
   }
   return lead;
 }
 
 // Checks that `rule`, if it is on the line of another one, is in its index.
-void CheckLead(const Rule &rule, std::span<const Rule> rules,
+void CheckLead(const RuleEntry &rule, std::span<const RuleEntry> rules,
                Problems &problems) {
   if (!Has(rule.file, "index_with")) return;
   std::string_view name = Value(rule.file, "index_with");
-  const Rule *lead = FindLead(rules, name);
+  const RuleEntry *lead = FindLead(rules, name);
   if (lead == nullptr) {
     problems.Add("index_with ", name, " is not a rule with an index_text");
   } else if (Value(lead->file, "index") != Value(rule.file, "index")) {
@@ -440,7 +443,7 @@ void CheckLead(const Rule &rule, std::span<const Rule> rules,
 }
 
 // The index keys that `rule` lacks.
-std::vector<std::string_view> MissingIndexKeys(const Rule &rule) {
+std::vector<std::string_view> MissingIndexKeys(const RuleEntry &rule) {
   static constexpr auto kKeys =
       std::to_array<std::string_view>({"index", "index_order"});
   std::vector<std::string_view> missing = KeysThat(rule.file, false, kKeys);
@@ -468,7 +471,7 @@ void CheckIndexes(const FileTexts &files, RulesRead &read) {
   std::vector<std::string> indexes = IndexNames(files);
   CheckIndexTemplates(files, indexes, read.problems);
   Places places;
-  for (const Rule &rule : read.rules) {
+  for (const RuleEntry &rule : read.rules) {
     if (IsStub(rule.file)) continue;
     std::vector<std::string_view> missing = MissingIndexKeys(rule);
     constexpr size_t kIndexKeys = 3;
@@ -491,11 +494,11 @@ void CheckIndexes(const FileTexts &files, RulesRead &read) {
 
 // ---- Making the pages ---------------------------------------------------
 
-std::string Link(std::string_view label, const Rule &rule) {
+std::string Link(std::string_view label, const RuleEntry &rule) {
   return absl::StrCat("[", label, "](/", rule.path, ")");
 }
 
-std::string TitleLink(const Rule &rule) {
+std::string TitleLink(const RuleEntry &rule) {
   return Link(EscapeBrackets(Value(rule.file, "title")), rule);
 }
 
@@ -509,7 +512,7 @@ std::string Header(std::string_view source) {
 }
 
 // The rule's text above its background, and a link to the file if it has one.
-std::string ShownText(const Rule &rule) {
+std::string ShownText(const RuleEntry &rule) {
   std::string_view body = rule.file.body;
   size_t end = body.find(kBackground);
   std::string text(body.substr(0, end));
@@ -529,13 +532,13 @@ std::string Bullet(std::string_view text) {
   return item;
 }
 
-using RuleList = std::vector<const Rule *absl_nonnull>;
+using RuleList = std::vector<const RuleEntry *absl_nonnull>;
 
 // The rules that `keep` holds for, in the order of `rules`.
-RuleList RulesThat(std::span<const Rule> rules,
-                   absl::FunctionRef<bool(const Rule &)> keep) {
+RuleList RulesThat(std::span<const RuleEntry> rules,
+                   absl::FunctionRef<bool(const RuleEntry &)> keep) {
   RuleList kept;
-  for (const Rule &rule : rules) {
+  for (const RuleEntry &rule : rules) {
     if (keep(rule)) kept.push_back(&rule);
   }
   return kept;
@@ -543,18 +546,18 @@ RuleList RulesThat(std::span<const Rule> rules,
 
 // Sorts by the number at `key`, then by name.
 void SortBy(std::string_view key, RuleList &rules) {
-  absl::c_sort(rules,
-               [key](const Rule *absl_nonnull a, const Rule *absl_nonnull b) {
-                 return std::pair(NumberAt(*a, key), a->name) <
-                        std::pair(NumberAt(*b, key), b->name);
-               });
+  absl::c_sort(rules, [key](const RuleEntry *absl_nonnull a,
+                            const RuleEntry *absl_nonnull b) {
+    return std::pair(NumberAt(*a, key), a->name) <
+           std::pair(NumberAt(*b, key), b->name);
+  });
 }
 
 // The rules of one slot, sorted: bullets make a list, blocks are paragraphs.
-std::string SlotText(std::span<const Rule *absl_nonnull const> rules) {
+std::string SlotText(std::span<const RuleEntry *absl_nonnull const> rules) {
   std::string text;
   bool after_bullet = false;
-  for (const Rule *rule : rules) {
+  for (const RuleEntry *rule : rules) {
     bool bullet = Value(rule->file, "layout") == "bullet";
     if (!text.empty()) {
       absl::StrAppend(&text, bullet && after_bullet ? "\n" : "\n\n");
@@ -567,10 +570,10 @@ std::string SlotText(std::span<const Rule *absl_nonnull const> rules) {
 }
 
 // The rules of `rules` in the slot `key` of `topic`, sorted.
-RuleList RulesOfSlot(std::span<const Rule *absl_nonnull const> rules,
+RuleList RulesOfSlot(std::span<const RuleEntry *absl_nonnull const> rules,
                      std::string_view topic, std::string_view key) {
   RuleList members;
-  for (const Rule *rule : rules) {
+  for (const RuleEntry *rule : rules) {
     if (rule->topic == topic && Value(rule->file, "section") == key) {
       members.push_back(rule);
     }
@@ -580,7 +583,7 @@ RuleList RulesOfSlot(std::span<const Rule *absl_nonnull const> rules,
 }
 
 std::string GuidePage(const FileTexts &files, std::string_view topic,
-                      std::span<const Rule *absl_nonnull const> rules) {
+                      std::span<const RuleEntry *absl_nonnull const> rules) {
   std::vector<std::string> lines;
   for (std::string_view line :
        absl::StrSplit(TextOf(files, TemplatePath(topic)), '\n')) {
@@ -636,7 +639,7 @@ std::string WrapItem(std::string_view text) {
   return wrapped;
 }
 
-std::string Entry(const Rule &rule) {
+std::string Entry(const RuleEntry &rule) {
   return WrapItem(absl::StrCat(
       TitleLink(rule),
       Value(rule.file, "strength") == "guidance" ? " (guidance)" : ""));
@@ -645,7 +648,7 @@ std::string Entry(const Rule &rule) {
 // Adds an entry for each of `rules` in `topic`, below the headings of its
 // template. Slots that follow each other below one heading have it once.
 void AddEntries(const FileTexts &files, std::string_view topic,
-                std::span<const Rule *absl_nonnull const> rules,
+                std::span<const RuleEntry *absl_nonnull const> rules,
                 std::vector<std::string> &lines) {
   std::optional<std::string_view> above;
   for (const Slot &slot : TemplateSlots(TextOf(files, TemplatePath(topic)))) {
@@ -656,12 +659,13 @@ void AddEntries(const FileTexts &files, std::string_view topic,
       lines.push_back(absl::StrCat("## ", slot.heading, "\n"));
     }
     above = slot.heading;
-    for (const Rule *rule : members) lines.push_back(Entry(*rule));
+    for (const RuleEntry *rule : members) lines.push_back(Entry(*rule));
   }
 }
 
-std::string SectionedList(const FileTexts &files,
-                          std::span<const Rule *absl_nonnull const> rules) {
+std::string SectionedList(
+    const FileTexts &files,
+    std::span<const RuleEntry *absl_nonnull const> rules) {
   std::vector<std::string> lines;
   for (const Topic &topic : kTopics) {
     AddEntries(files, topic.name, rules, lines);
@@ -671,14 +675,15 @@ std::string SectionedList(const FileTexts &files,
 
 // The rules that `audience` reads in an index, since no check enforces them.
 RuleList UncheckedRulesOf(std::string_view audience,
-                          std::span<const Rule> rules) {
-  return RulesThat(rules, [audience](const Rule &rule) {
+                          std::span<const RuleEntry> rules) {
+  return RulesThat(rules, [audience](const RuleEntry &rule) {
     return !IsChecked(rule) &&
            absl::c_linear_search(List(rule.file, "audience"), audience);
   });
 }
 
-std::string AuthorsGuide(const FileTexts &files, std::span<const Rule> rules) {
+std::string AuthorsGuide(const FileTexts &files,
+                         std::span<const RuleEntry> rules) {
   return absl::StrCat(
       Header(kAllRules),
       "# Authors' guide to the rules\n\n"
@@ -690,7 +695,7 @@ std::string AuthorsGuide(const FileTexts &files, std::span<const Rule> rules) {
 }
 
 std::string ReviewerIndex(const FileTexts &files, std::string_view audience,
-                          std::span<const Rule> rules) {
+                          std::span<const RuleEntry> rules) {
   RuleList own = UncheckedRulesOf(audience, rules);
   return absl::StrCat(
       Header(kAllRules), "# Rules for ", audience,
@@ -701,9 +706,9 @@ std::string ReviewerIndex(const FileTexts &files, std::string_view audience,
                   : SectionedList(files, own));
 }
 
-std::string CheckedTable(std::span<const Rule> rules) {
+std::string CheckedTable(std::span<const RuleEntry> rules) {
   std::vector<std::string> rows;
-  for (const Rule *rule : RulesThat(rules, IsChecked)) {
+  for (const RuleEntry *rule : RulesThat(rules, IsChecked)) {
     rows.push_back(absl::StrCat(
         "| ", TitleLink(*rule), " | `",
         absl::StrJoin(List(rule->file, "mechanized"), "`, `"), "` |"));
@@ -714,11 +719,11 @@ std::string CheckedTable(std::span<const Rule> rules) {
                       absl::StrJoin(rows, "\n"), "\n");
 }
 
-bool SaysWhen(const Rule &rule) { return Has(rule.file, "applies_when"); }
+bool SaysWhen(const RuleEntry &rule) { return Has(rule.file, "applies_when"); }
 
-std::string UseIndex(std::span<const Rule> rules) {
+std::string UseIndex(std::span<const RuleEntry> rules) {
   std::vector<std::pair<std::string_view, std::string>> items;
-  for (const Rule *rule : RulesThat(rules, SaysWhen)) {
+  for (const RuleEntry *rule : RulesThat(rules, SaysWhen)) {
     std::string_view when = Value(rule->file, "applies_when");
     when = when.substr(0, when.find_last_not_of('.') + 1);
     items.emplace_back(when, TitleLink(*rule));
@@ -738,7 +743,7 @@ std::string UseIndex(std::span<const Rule> rules) {
 // The link of a rule in a topic index. Its label is the rule's index_label,
 // else its title if `titled`, else its topic, with the section for the style
 // guide, whose sections have numbers.
-std::string IndexLink(const Rule &rule, bool titled) {
+std::string IndexLink(const RuleEntry &rule, bool titled) {
   std::string link;
   if (Has(rule.file, "index_label")) {
     link = Link(Value(rule.file, "index_label"), rule);
@@ -760,9 +765,9 @@ std::string IndexLink(const Rule &rule, bool titled) {
 
 // The line of `lead` with the links of those of its rules that no check
 // enforces, or nothing if each has a check.
-std::optional<std::string> IndexLine(const Rule &lead,
-                                     std::span<const Rule> rules) {
-  RuleList members = RulesThat(rules, [&lead](const Rule &rule) {
+std::optional<std::string> IndexLine(const RuleEntry &lead,
+                                     std::span<const RuleEntry> rules) {
+  RuleList members = RulesThat(rules, [&lead](const RuleEntry &rule) {
     return Value(rule.file, "index_with") == lead.name;
   });
   SortBy("index_order", members);
@@ -770,7 +775,7 @@ std::optional<std::string> IndexLine(const Rule &lead,
   std::string_view text = Value(lead.file, "index_text");
   bool titled = text.ends_with(':');
   std::vector<std::string> links;
-  for (const Rule *rule : members) {
+  for (const RuleEntry *rule : members) {
     if (!IsChecked(*rule)) links.push_back(IndexLink(*rule, titled));
   }
   if (links.empty()) return std::nullopt;
@@ -779,13 +784,13 @@ std::optional<std::string> IndexLine(const Rule &lead,
 }
 
 std::string IndexPage(const FileTexts &files, std::string_view index,
-                      std::span<const Rule> rules) {
-  RuleList leads = RulesThat(rules, [index](const Rule &rule) {
+                      std::span<const RuleEntry> rules) {
+  RuleList leads = RulesThat(rules, [index](const RuleEntry &rule) {
     return Has(rule.file, "index_text") && Value(rule.file, "index") == index;
   });
   SortBy("index_order", leads);
   std::vector<std::string> lines;
-  for (const Rule *lead : leads) {
+  for (const RuleEntry *lead : leads) {
     std::optional<std::string> line = IndexLine(*lead, rules);
     if (line.has_value()) lines.push_back(*std::move(line));
   }
@@ -799,9 +804,9 @@ std::string IndexPage(const FileTexts &files, std::string_view index,
 // The audiences of the rules that have a reviewer index. An author has the
 // authors' guide, and the orchestrator reads its rules in index-process.md.
 absl::btree_set<std::string_view> ReviewingAudiences(
-    std::span<const Rule> rules) {
+    std::span<const RuleEntry> rules) {
   absl::btree_set<std::string_view> audiences;
-  for (const Rule &rule : rules) {
+  for (const RuleEntry &rule : rules) {
     for (std::string_view audience : List(rule.file, "audience")) {
       audiences.insert(audience);
     }
@@ -835,8 +840,8 @@ RulesRead ReadRules(const FileTexts &files) {
   }
 
   absl::btree_set<std::string> ids;
-  for (const Rule &rule : read.rules) ids.insert(Id(rule));
-  for (const Rule &rule : read.rules) {
+  for (const RuleEntry &rule : read.rules) ids.insert(Id(rule));
+  for (const RuleEntry &rule : read.rules) {
     for (const std::string &one : List(rule.file, "exception_to")) {
       if (ids.contains(one)) continue;
       read.problems.push_back(
@@ -848,13 +853,14 @@ RulesRead ReadRules(const FileTexts &files) {
 }
 
 FileTexts RulePages(const FileTexts &files) {
-  std::vector<Rule> rules = ReadRules(files).rules;
+  std::vector<RuleEntry> rules = ReadRules(files).rules;
   FileTexts pages;
   if (rules.empty()) return pages;
 
-  RuleList all = RulesThat(rules, [](const Rule &) { return true; });
+  RuleList all = RulesThat(rules, [](const RuleEntry &) { return true; });
   for (const Topic &topic : kTopics) {
-    if (topic.page.empty() || absl::c_none_of(rules, [&](const Rule &rule) {
+    if (topic.page.empty() ||
+        absl::c_none_of(rules, [&](const RuleEntry &rule) {
           return rule.topic == topic.name;
         })) {
       continue;

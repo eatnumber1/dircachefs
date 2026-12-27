@@ -884,9 +884,8 @@ shipped_sources(
 # The checks over the tree, read from the runfiles: :all_files_manifest lists
 # every tracked file (//tools:tree_files_test holds it against `git ls-files`)
 # and the files are its data, so Bazel caches the result and a remote executor
-# runs it. The checks that ask git for its index (approved_binaries) or open
-# every tracked file, the captures of docs/plan/notes too (ascii_only,
-# shell_in_the_tree), are :repo_shape_local_test's.
+# runs it. The checks that open every tracked file are
+# //tools/repo_shape:every_file_test's.
 py_test(
     name = "repo_shape_test",
     size = "small",
@@ -909,34 +908,6 @@ py_test(
     exec_properties = remote_cpus(6, 4096),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     tags = ["cpu:6"],
-    deps = [":repo_shape_lib"],
-)
-
-# approved_binaries asks git which files are binary (`git ls-files --eol`),
-# which no declared file says; ascii_only and shell_in_the_tree open every
-# tracked file, 1195 captures that the declared files leave out
-# (docs/plan/notes). So it reads the real checkout through the real path of
-# MODULE.bazel: `external` (never cached), on this machine.
-py_test(
-    name = "repo_shape_local_test",
-    size = "small",
-    timeout = "moderate",
-    srcs = ["repo_shape_test.py"],
-    args = [
-        "anchor=$(location //:MODULE.bazel)",
-        "RepoShapeLocalTest",
-    ],
-    data = [
-        "//:MODULE.bazel",
-    ],
-    main = "repo_shape_test.py",
-    # :repo_shape_test compiles the same source into the same file.
-    precompile = "disabled",
-    tags = [
-        "external",
-        "no-remote-exec",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":repo_shape_lib"],
 )
 
@@ -1019,6 +990,7 @@ py_test(
         "//third_party/debian:trixie_xfstests.lock",
         "//third_party/debian:trixie_xfstests_build.lock",
         "//tools/sbom:debian_sources.tsv",
+        "//tools/repo_shape:checks.cc",
         "//tools/sbom:pins.json",
         "//tools/style_matchers:matchers",
     ],
@@ -1063,6 +1035,7 @@ cc_library(
     name = "rule_tree",
     srcs = ["rule_tree.cc"],
     hdrs = ["rule_tree.h"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
         ":directories",
         ":rules_gen_lib",
@@ -1422,6 +1395,7 @@ cc_library(
     srcs = ["script_test.cc"],
     hdrs = ["script_test.h"],
     visibility = [
+        "//tools/repo_shape:__pkg__",
         "//formal/spec_check:__pkg__",
         "//tools/sqlite_proof:__pkg__",
         "//third_party/llvm:__pkg__",
@@ -4128,6 +4102,7 @@ cc_test(
         "$(rootpaths //tools/parser_proof:style_findings)",
         "$(rootpaths //tools/sqlite_proof:style_findings)",
         "$(rootpaths //tools/release:style_findings)",
+        "$(rootpaths //tools/repo_shape:style_findings)",
         "$(rootpaths //tools/sbom:style_findings)",
         "$(rootpaths //tools/style:style_findings)",
         "$(rootpaths //third_party/abseil_tips:style_findings)",
@@ -4173,6 +4148,7 @@ cc_test(
         "//tools/parser_proof:style_findings",
         "//tools/sqlite_proof:style_findings",
         "//tools/release:style_findings",
+        "//tools/repo_shape:style_findings",
         "//tools/sbom:style_findings",
         "//tools/style:style_findings",
         "//third_party/abseil_tips:style_findings",
@@ -4362,6 +4338,7 @@ _CXX_SOURCES = [
     "//tools/mutation:all_cxx_sources",
     "//tools/parser_proof:all_cxx_sources",
     "//tools/release:all_cxx_sources",
+    "//tools/repo_shape:all_cxx_sources",
     "//tools/sqlite_proof:all_cxx_sources",
     "//tools/sbom:all_cxx_sources",
     "//tools/style:all_cxx_sources",
@@ -4435,6 +4412,7 @@ tree_manifest(
     name = "all_files_manifest",
     testonly = True,
     names = TREE_NAMES,
+    visibility = ["//tools/repo_shape:__pkg__"],
     srcs = [":all_files"],
 )
 
@@ -5311,6 +5289,7 @@ cc_library(
         "//tools/licence_use:__pkg__",
         "//tools/parser_proof:__pkg__",
         "//tools/release:__pkg__",
+        "//tools/repo_shape:__pkg__",
         "//tools/sbom:__pkg__",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -6786,6 +6765,9 @@ TREE_CHECKS = [
     "//tools:repo_shape_self_check_test",
     "//tools:repo_shape_test",
     "//tools:rules_gen_current_test",
+    "//tools/repo_shape:declared_files_test",
+    "//tools/repo_shape:shell_checks_test",
+    "//tools/repo_shape:text_checks_test",
     "//tools/release:bundle_test",
     "//tools/release:notices_test",
     "//tools/sbom:sbom_test",
@@ -6813,7 +6795,9 @@ test_suite(
     # Manual, as //tools/licence_use:tree_test needs Clang's libraries: `...`
     # asks for it only where it asks for that test.
     tags = ["manual"],
-    tests = TREE_CHECKS + [":repo_shape_local_test"],
+    tests = TREE_CHECKS + [
+        "//tools/repo_shape:every_file_test",
+    ],
 )
 
 genquery(
@@ -6849,7 +6833,10 @@ cc_library(
     name = "refusal",
     srcs = ["refusal.cc"],
     hdrs = ["refusal.h"],
-    visibility = ["//tools/licence_use:__pkg__"],
+    visibility = [
+        "//tools/licence_use:__pkg__",
+        "//tools/repo_shape:__pkg__",
+    ],
     deps = ["@absl//absl/strings"],
 )
 
@@ -6858,7 +6845,10 @@ cc_library(
     testonly = True,
     srcs = ["refusal_testonly.cc"],
     hdrs = ["refusal_testonly.h"],
-    visibility = ["//tools/licence_use:__pkg__"],
+    visibility = [
+        "//tools/licence_use:__pkg__",
+        "//tools/repo_shape:__pkg__",
+    ],
     deps = [
         ":refusal",
         "//bedrock:syscalls",

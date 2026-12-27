@@ -12,7 +12,7 @@
 # What it does not see: a map's operator[], which makes a 0 for a missing key,
 # and int() as the default. No C
 # file is read by clang-tidy here, so not tools/base/testutil.c (F4076). The shell of the guests is
-# tools/repo_shape.py's (shell_absent_defaults).
+# //tools/repo_shape's (shell_absent_defaults).
 let inTests isExpansionInFileMatching("_test[.]cc$|(^|/)testonly/|(^|/)test/qemu/|absent_value_default_bad[.]cc$")
 let writtenInit expr(anyOf(integerLiteral(), floatLiteral(), characterLiteral(), cxxBoolLiteral(), stringLiteral(), implicitCastExpr(), declRefExpr(), memberExpr(), callExpr(), unaryOperator(), binaryOperator(), initListExpr(), cxxConstructExpr(unless(argumentCountIs(0)))))
 let emptyValue anyOf(cxxConstructExpr(argumentCountIs(0)), implicitValueInitExpr(), initListExpr(unless(has(writtenInit))))

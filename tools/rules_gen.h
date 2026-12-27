@@ -62,7 +62,7 @@ inline constexpr std::array<std::string_view, 2> kStrengths = {"rule",
 // Files by their path from the root of the checkout.
 using FileTexts = absl::btree_map<std::string, std::string>;
 
-struct Rule {
+struct RuleEntry {
   std::string path;
   std::string topic;
   std::string name;
@@ -70,7 +70,7 @@ struct Rule {
 };
 
 struct RulesRead {
-  std::vector<Rule> rules;            // those with nothing wrong
+  std::vector<RuleEntry> rules;       // those with nothing wrong
   std::vector<std::string> problems;  // each as `PATH: what is wrong`
 };
 

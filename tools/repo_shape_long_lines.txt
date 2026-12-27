@@ -1,5 +1,5 @@
 # Files with lines over 80 columns (plan step 25.45; wrapped text:
-# *.md, *.py, *.sh, *.bzl, BUILD.bazel, .bazelrc). tools/repo_shape.py:
+# *.md, *.py, *.sh, *.bzl, BUILD.bazel, .bazelrc). //tools/repo_shape:
 # a file may have no more than its count here, and the count must equal
 # the file's (the list only shrinks). FORMAT: path count
 # shrink-only: count

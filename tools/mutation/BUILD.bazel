@@ -668,6 +668,7 @@ cc_library(
     testonly = True,
     srcs = ["test_repository.cc"],
     hdrs = ["test_repository.h"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
         "//bedrock:status",
         "//tools:process_runner",
