@@ -161,6 +161,23 @@ TEST(TextForCruxTest, OrdersOfAddressesAreAsked) {
                 HasSubstr("%d = icmp ugt i64 %x, %n"))));
 }
 
+TEST(TextForCruxTest, CopiesThatMayBeOfNothingAreAsked) {
+  constexpr std::string_view kOfEight =
+      "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 8, i1 false)";
+  EXPECT_THAT(
+      Body(absl::StrCat("  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %p, "
+                        "ptr %q, i64 %n, i1 false), !dbg !7\n"
+                        "  tail call void @llvm.memmove.p0.p0.i64(ptr %p, "
+                        "ptr @c, i64 %n, i1 false)\n",
+                        kOfEight)),
+      IsOkAndHolds(AllOf(
+          HasSubstr("  call void @proof_memcpy(ptr align 1 %p, ptr %q, "
+                    "i64 %n, i1 false), !dbg !7\n"),
+          HasSubstr("  tail call void @proof_memmove(ptr %p, ptr @c, i64 %n, "
+                    "i1 false)\n"),
+          HasSubstr(kOfEight))));
+}
+
 // The function that answers has the order that crux is asked.
 TEST(TextForCruxTest, TheAnswerToAnOrderIsLeft) {
   constexpr std::string_view kAnswer =

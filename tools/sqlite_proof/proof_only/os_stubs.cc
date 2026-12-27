@@ -7,8 +7,8 @@
 //    bytes. A read gives what was last written and a write lands whole, or the
 //    call fails and nothing is written (os_ghost.h says which call fails). An
 //    mmap is the file's own bytes, so what one writes there the other reads.
-//    No power loss: a sync does nothing, and no proof here says what a crash
-//    leaves.
+//    No power loss: a sync is only noted (AllSynced), and no proof here says
+//    what a crash leaves.
 // 2. One process, one thread. No other holds a lock, so a lock is given and
 //    one asked about is free; the pthread calls do nothing, and no thread can
 //    be started.
@@ -55,12 +55,17 @@ constexpr int64_t kCapacity = int64_t{256} * 1024;
 constexpr size_t kLongestName = 64;
 constexpr time_t kNow = 1'800'000'000;
 constexpr int kPageSize = 4096;
+// The bytes of the log's index that stand for the locks on its read marks
+// (sqlite3.c: UNIX_SHM_BASE, WAL_READ_LOCK, SQLITE_SHM_NLOCK).
+constexpr int64_t kFirstMark = 123;
+constexpr int64_t kLastMark = 127;
 
 struct File {
   bool exists = false;
   std::array<uint8_t, kLongestName> name = {};
   int64_t size = 0;
   uint8_t *absl_nullable data = nullptr;
+  bool unsynced = false;  // written while g_os.armed, and not synced since
 };
 
 struct Descriptor {
@@ -72,6 +77,8 @@ constinit std::array<File, kFiles> g_files = {
     File{.exists = true, .name = {'/'}}};
 constinit std::array<Descriptor, kDescriptors> g_descriptors;
 constinit int g_errno = 0;
+// The read mark that is locked exclusively, by its byte, or 0.
+constinit int64_t g_exclusive_mark = 0;
 
 int Error(int error) {
   g_errno = error;
@@ -89,6 +96,18 @@ bool Fails() {
 template <typename T>
 T At(const T *absl_nonnull text, size_t i) {
   return *std::next(text, static_cast<ptrdiff_t>(i));
+}
+
+// Takes or gives back `lock`, unless this call fails.
+int SetLock(const struct flock &lock) {
+  bool of_mark = lock.l_start >= kFirstMark && lock.l_start <= kLastMark;
+  if (Fails()) {
+    g_os.mark_kept_locked =
+        lock.l_type == F_UNLCK && of_mark && lock.l_start == g_exclusive_mark;
+    return -1;
+  }
+  if (of_mark) g_exclusive_mark = lock.l_type == F_WRLCK ? lock.l_start : 0;
+  return 0;
 }
 
 bool SameText(const uint8_t *absl_nonnull a, const uint8_t *absl_nonnull b) {
@@ -169,6 +188,11 @@ size_t Span(const uint8_t *absl_nonnull text, const uint8_t *absl_nonnull set,
 }
 
 }  // namespace
+
+bool AllSynced() {
+  return std::ranges::none_of(
+      g_files, [](const File &file) { return file.exists && file.unsynced; });
+}
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, as
 // the C library's functions they stand for (the `__asm__` of each).
@@ -256,6 +280,7 @@ int64_t OsPwrite(int fd, const uint8_t *absl_nonnull from, size_t size,
   std::copy(from, std::next(from, static_cast<ptrdiff_t>(size)),
             std::next(file.data, at));
   file.size = std::max(file.size, end);
+  file.unsynced = file.unsynced || g_os.armed;
   return static_cast<int64_t>(size);
 }
 
@@ -267,11 +292,16 @@ int OsTruncate(int fd, int64_t size) {
   // Past the end there are zeros already (Create).
   for (int64_t i = size; i < file.size; ++i) *std::next(file.data, i) = 0;
   file.size = size;
+  file.unsynced = file.unsynced || g_os.armed;
   return 0;
 }
 
 int OsSync(int fd) __asm__("fsync");
-int OsSync(int /*fd*/) { return Fails() ? -1 : 0; }
+int OsSync(int fd) {
+  if (Fails()) return -1;
+  FileOf(fd).unsynced = false;
+  return 0;
+}
 
 void *absl_nonnull OsMap(void *absl_nullable where, size_t size, int protection,
                          int flags, int fd, int64_t at) __asm__("mmap64");
@@ -340,14 +370,15 @@ uint8_t *absl_nonnull OsDirectory(uint8_t *absl_nonnull to, size_t /*size*/) {
 
 int OsControl(int fd, int command, ...) __asm__("fcntl64");
 int OsControl(int /*fd*/, int command, ...) {
-  if (command == F_GETLK) {
+  if (command == F_GETLK || command == F_SETLK) {
     va_list arguments;
     va_start(arguments, command);
-    va_arg(arguments, struct flock *)->l_type = F_UNLCK;
+    struct flock &lock = *va_arg(arguments, struct flock *);
     va_end(arguments);
+    if (command == F_SETLK) return SetLock(lock);
+    lock.l_type = F_UNLCK;
     return 0;
   }
-  if (command == F_SETLK) return Fails() ? -1 : 0;
   return command == F_GETFD ? FD_CLOEXEC : 0;
 }
 

@@ -16,19 +16,21 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 
 | Proof | For every | Says | Time, memory |
 |---|---|---|---|
-| `lookup` | nodeid of a parent (64 bits), name of 2 bytes | `CachedLookup` answers what the rows say: a name present, absent, or of no row | 34 s, 3.5 GB |
-| `set_negative` | name of 2 bytes that the cache lacks | `SetNegative` succeeds, the name is then absent, and the names `ab` and `zz` of the same directory are as they were | 83 s, 6.9 GB |
-| `set_negative_cached` | each of those two names | the same, of the other one | 34 s, 3.5 GB |
-| `set_negative_fails` | one system call that fails with EIO, or none | all or nothing: OK and absent, or an error and as it was; the other name is as it was | 43 s, 6.8 GB |
-| `get_attr`, `get_attr_and_handle`, `present_name` | nodeid; one system call that fails with EIO, or none | a row that is there is answered as it is; NotFound (or no name) only where there is none; any other error only if a call failed | 17 s, 3.4 GB; the last 10 s, 2.2 GB |
-| `mark_attrs_unknown` | nodeid | `MarkAttrsUnknown` says OK only of a row that is there, and NotFound only where there is none; that row's attributes are then not current; else `GetAttr` says of every row what it did | 36 s, 6.9 GB |
-| `mark_attrs_unknown_fails` | one system call that fails with EIO, or none, for one file | the same, but `GetAttr` is asked of that file and its directory alone; any other error only if a call failed | 28 s, 7.0 GB |
-| `transaction` | choice of a body that fails | `Connection::Transaction` with another one in it: OK is of all that the bodies did, but nothing of an inner one that failed; an error is of a body or of a failed call, and leaves the two rows as they were | 22 s, 3.9 GB |
+| `lookup` | nodeid of a parent (64 bits), name of 2 bytes | `CachedLookup` answers what the rows say: a name present, absent, or of no row | 34 s, 3.9 GB |
+| `set_negative` | name of 2 bytes that the cache lacks | `SetNegative` succeeds, the name is then absent, and the names `ab` and `zz` of the same directory are as they were | 86 s, 7.6 GB |
+| `set_negative_cached` | each of those two names | the same, of the other one | 34 s, 3.9 GB |
+| `set_negative_fails` | one system call that fails with EIO, or none | all or nothing: OK and absent, or an error and as it was; the other name is as it was | 46 s, 7.4 GB |
+| `get_attr`, `get_attr_and_handle`, `present_name` | nodeid; one system call that fails with EIO, or none | a row that is there is answered as it is; NotFound (or no name) only where there is none; any other error only if a call failed | 16 s, 2.3 GB; the last 11 s |
+| `mark_attrs_unknown` | nodeid | `MarkAttrsUnknown` says OK only of a row that is there, and NotFound only where there is none; that row's attributes are then not current; else `GetAttr` says of every row what it did | 36 s, 7.4 GB |
+| `mark_attrs_unknown_fails` | one system call that fails with EIO, or none, for one file | the same, but `GetAttr` is asked of that file and its directory alone; any other error only if a call failed | 28 s, 7.6 GB |
+| `transaction` | choice of a body that fails | `Connection::Transaction` with another one in it: OK is of all that the bodies did, but nothing of an inner one that failed; an error is of a body or of a failed call, and leaves the two rows as they were | 23 s, 3.8 GB |
 | `transaction_fails`, `transaction_ends` | one system call that fails with EIO, or with ENOMEM, or none | the same; and after a statement that failed so, no later one changes anything and the whole is an error | 37 s, 7.5 GB each |
-| `invalidate_inode` | nodeid | `InvalidateInode` says OK only of a row that is there and not the root's, and NotFound only where there is none; that row is then gone, and the name that led to it and those in it are unknown; every other row and name is as it was | 67 s, 14.5 GB |
-| `invalidate_inode_fails` | one system call that fails with EIO, or none, for one file | the same, of that file and its name alone; any other error only if a call failed | 77 s, 14.4 GB |
+| `invalidate_inode` | nodeid | `InvalidateInode` says OK only of a row that is there and not the root's, and NotFound only where there is none; that row is then gone, and the name that led to it and those in it are unknown; every other row and name is as it was | 72 s, 14.9 GB |
+| `invalidate_inode_fails` | one system call that fails with EIO, or none, for one file | the same, of that file and its name alone; any other error only if a call failed | 76 s, 14.7 GB |
+| `begin_mutation`, `begin_mutation_early_calls` | one system call that fails with EIO, or none, for a file and its directory | `BeginRemove`, and so `BeginMutation`, says OK only once all of it is in the files, and synced: the name unknown, the attributes of both not current, both dirty, the mutation in flight on both, and a sync point asked for; an error only if a call failed, and then no connection reads anything of it, and nothing of it is remembered | 65 s, 13.9 GB; 73 s, 14.0 GB |
+| `begin_mutation_again`, `begin_mutation_again_early_calls` | the same, for two inodes that an earlier mutation made dirty | the same, but that nothing need be synced | 62 s, 13.8 GB; 67 s, 14.0 GB |
 
-The last ten are what the stand-ins of `tools/parser_proof` say of these
+The last fourteen are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -53,14 +55,17 @@ failed call said to be no row, two columns read for others, a mark that counts a
 link too or is of another row or of none, an inner transaction kept though it
 failed, a refused one committed, another error than the body's, a failed commit
 or read taken for done, a statement after the end of its transaction, a deleted
-row kept, another one deleted, a name called absent that is not known, and a row
-without its handle answered. SQLite says of a read that fails with EIO that the
-database is corrupt (`SQLITE_CORRUPT`), so the failed call said to be no row is
-broken in dcfs's code for that. A failed step taken for done is not found in the
-reads, and does no harm there: `ReadRow` asks `sqlite3_reset` too, which says it
-again. In SQLite: a comparison of keys that reads one byte of two, a row in
-conflict left as it was, a failed commit reported as done, and, for one nodeid
-of the 2^64, a read and a write one byte past a block of the heap.
+row kept, another one deleted, a name called absent that is not known, an absent
+one forgotten, a mutation that is not synced, leaves out its body, a mark, a
+dirty row or one of its inodes, is remembered before its commit, or asks for no
+sync point, and a row without its handle answered. SQLite says of a read that
+fails with EIO that the database is corrupt (`SQLITE_CORRUPT`), so the failed
+call said to be no row is broken in dcfs's code for that. A failed step taken
+for done is not found in the reads, and does no harm there: `ReadRow` asks
+`sqlite3_reset` too, which says it again. In SQLite: a comparison of keys that
+reads one byte of two, a row in conflict left as it was, a failed commit
+reported as done, and, for one nodeid of the 2^64, a read and a write one byte
+past a block of the heap.
 
 ## How
 
@@ -72,8 +77,8 @@ of the 2^64, a read and a write one byte past a block of the heap.
    crux refuses too.
 2. The text of the module is rewritten where crux-llvm 0.12 lacks something:
    variable arguments, `SQLITE_TRANSIENT`, the order of an address and null,
-   prefetches, poison, an `exact` shift of a byte (`module_text.h`). What the
-   program does is the same.
+   prefetches, poison, an `exact` shift of a byte, a copy of no bytes from null
+   (`module_text.h`). What the program does is the same.
 3. The setup runs natively. To open a database, make dcfs's schema and prepare
    its statements is 4 million instructions, for which crux ran out of 12 GB
    after 151 s. So the module is compiled for the machine too, runs the setup
@@ -121,12 +126,37 @@ of the 2^64, a read and a write one byte past a block of the heap.
 - The calls that `mark_attrs_unknown_fails` can fail are six (measured): two
   locks taken, two writes to the log, two locks given back. No read, truncation
   or sync is among them, for the same reasons.
-- Of a transaction nothing is said of `Durability::kSync`, of more than one in
-  another, or of a failed call where a body fails too.
+- Of a transaction nothing is said of one within a `Durability::kSync` one, but
+  by `begin_mutation`, of more than one in another, or of a failed call where a
+  body fails too.
 - The calls that `invalidate_inode_fails` can fail are sixteen (measured): two
   locks taken, twelve writes to the log, two locks given back.
 - Of `InvalidateInode` nothing is said of what else is kept of an inode, such as
   its xattrs and its link target, or of a call in an open transaction.
+- A sync is only noted: `begin_mutation` says that each file was synced after
+  the last write to it, not what a crash leaves of it. After a sync that failed
+  that may be all of the phase 1, though it said an error (read: the log has its
+  frames, and only the index lacks them): that marks as unknown what is known,
+  which is safe. That `begin_mutation_again` needs no sync rests on that of the
+  earlier mutation.
+- The calls that `begin_mutation` can fail are seventeen (measured): two locks
+  taken, twelve writes to the log, its sync, two locks given back. Of
+  `begin_mutation_again` they are sixteen: four of locks, ten writes, two locks
+  given back.
+- `begin_mutation_again_early_calls` leaves out one failing call: the one that
+  gives back the lock on a read mark of the log's index, which a connection
+  takes to move the mark. SQLite ignores its failure and counts the lock as
+  held, so that no connection of the process reads any more (measured; read:
+  `walUnlockExclusive` and `unixShmLock`). Every read then says an error, none a
+  wrong answer, until dcfs starts again. Linux says no EIO for an unlock, but
+  ENOLCK if it has no memory for one small object, or what a security module
+  says (read: `fcntl_setlk` in fs/locks.c, v6.12), and SQLite takes each for the
+  same.
+- Of `BeginMutation` nothing is said of what else a dirty row holds (its reason,
+  its number, what it needs), of two inodes of which one is dirty already, of
+  one while another is in flight, or of `crossing`. The setup gives the tables
+  of what is in flight their room: one that grows takes its seed from an
+  address, which crux has no number for.
 - Of `MarkAttrsUnknown` nothing is said of what `GetAttr` does not read: the
   handle, the other columns of the row, the names and the other tables.
 - A failure is EIO with nothing done. A write of Linux may also put down a part

@@ -32,6 +32,8 @@ namespace dcfs {
 // 4. A prefetch, which reads nothing, goes, with the address it alone used: one
 //    past the object is an error to crux.
 // 5. An order between two addresses asks heap.cc, which answers for null.
+// 6. A copy of a length that is a value asks heap.cc, which makes none of no
+//    bytes: from null, as an empty std::vector's, it is an error to crux alone.
 
 // The text of an LLVM module (llvm-dis) made one that crux-llvm can run and
 // that does the same. An error names a line of a shape this does not know.
