@@ -180,9 +180,15 @@ class AtimeTest : public ::testing::Test {
 TEST_F(AtimeTest, AFilesIsTheBackingFilesAfterEachUse) {
   for (const Use &use : Uses()) ASSERT_THAT(MakeAged(use.name), IsOk());
   {
-    int flags = FS_NOATIME_FL;
+    // The file's other flags stay. Without the extents flag ext4 moves the file
+    // to block maps, and refuses to (EOPNOTSUPP) while its write is under way,
+    // when the extent is still an unwritten one (fs/ext4/migrate.c:
+    // ext4_ind_migrate, Linux v7.3).
+    int flags = 0;
     ASSERT_OK_AND_ASSIGN(FileDescriptor file,
                          BackingOpenat(DirFd::kCwd, Src("flag"), O_RDONLY));
+    ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(file, &flags), IsOk());
+    flags |= FS_NOATIME_FL;
     ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(file, &flags), IsOk());
   }
   ASSERT_THAT(Start(), IsOk());
