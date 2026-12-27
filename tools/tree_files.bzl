@@ -22,9 +22,6 @@ is removed or tracked. Commits are unaffected.
 # Every package with a BUILD.bazel file ("" is the root package).
 TREE_PACKAGES = [
     "",
-    "bedrock",
-    "bedrock/proof",
-    "bedrock/testonly",
     "bench",
     "dcfs",
     "dcfs/testonly",

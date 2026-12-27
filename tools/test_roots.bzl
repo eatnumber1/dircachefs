@@ -8,7 +8,6 @@ when a package defines tests and is not listed here.
 """
 
 TEST_ROOT_PACKAGES = [
-    "bedrock/proof",
     "dcfs",
     "dcfs/testonly",
     "examples/loopback",

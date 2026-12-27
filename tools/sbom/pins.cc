@@ -68,7 +68,9 @@ absl::StatusOr<absl::btree_map<std::string, ShippedPin>> ReadShipped(
                    .commit = Text(entry.value, "commit"),
                    .osv = Text(entry.value, "osv")};
     if (pin.name.empty()) pin.name = entry.key;
-    if (pin.version.empty() || pin.repo.empty() || pin.tag.empty() ||
+    // A module that git_override takes is pinned by a commit alone.
+    bool tagged = !pin.tag.empty() || pin.version == pin.commit;
+    if (pin.version.empty() || pin.repo.empty() || !tagged ||
         pin.commit.empty() || pin.osv.empty()) {
       return InvalidArgumentErrorBuilder()
              << "pins.json: " << entry.key << " in '" << name

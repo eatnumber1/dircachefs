@@ -147,7 +147,7 @@ cc_binary(
     name = "matcher_fixture_argv_span",
     testonly = 1,
     srcs = ["char_pointer_string_exempt.cc"],
-    deps = ["//bedrock:span_of"],
+    deps = ["@bedrock//bedrock:span_of"],
 )
 
 # The known-bad input whose main is in a header, a binary of its own so that no

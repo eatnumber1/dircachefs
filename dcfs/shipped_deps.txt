@@ -7,5 +7,6 @@
 # shrink-only: no
 +http_file+linux_uapi_fuse_h
 abseil-cpp+
+bedrock+
 gloop+
 sqlite3+

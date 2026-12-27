@@ -79,6 +79,8 @@ absl::StatusOr<std::vector<std::string>> TagProblems(
     const absl::btree_map<std::string, ShippedPin> &shipped) {
   std::vector<std::string> problems;
   for (const auto &[module, pin] : shipped) {
+    // A module that git_override pins by its commit: no tag to have moved.
+    if (pin.tag.empty()) continue;
     ASSIGN_OR_RETURN(std::string commit, TagCommit(runner, pin.repo, pin.tag));
     if (commit.empty()) {
       problems.push_back(

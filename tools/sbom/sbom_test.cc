@@ -347,7 +347,10 @@ TEST_F(PinsTest, AShippedEntryHasACommitAndAGithubPurl) {
     EXPECT_THAT(component.purl, MatchesRegex(absl::StrCat(
                                     "pkg:github/[^/@]+/[^/@]+@", commit)));
     EXPECT_THAT(component.repository, StartsWith("https://github.com/"));
-    EXPECT_NE(component.Property("dcfs:tag"), "");
+    // One that git_override pins has no tag: its commit is its version.
+    EXPECT_NE(component.Property("dcfs:tag").empty(),
+              component.version != commit)
+        << component.name;
   }
 }
 

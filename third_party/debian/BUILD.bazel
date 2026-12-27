@@ -225,7 +225,7 @@ py_test(
         target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
         deps = [
             ":debs_lock",
-            "//bedrock/testonly:assert_ok_and_assign",
+            "@bedrock//bedrock/testonly:assert_ok_and_assign",
             "//tools:script_test",
             "@absl//absl/algorithm:container",
             "@absl//absl/strings",
@@ -258,7 +258,7 @@ cc_library(
     srcs = ["debs_lock.cc"],
     hdrs = ["debs_lock.h"],
     deps = [
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -279,7 +279,7 @@ cc_test(
     env = {"LOCK_DEBS": "$(rootpath :lock_debs)"},
     deps = [
         ":debs_lock",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -314,7 +314,7 @@ cc_test(
     },
     deps = [
         ":debs_lock",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -327,9 +327,9 @@ cc_binary(
     visibility = ["//tools:__pkg__"],
     deps = [
         ":debs_lock",
-        "//bedrock:span_of",
-        "//bedrock:subprocess",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -358,8 +358,8 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock:status",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -483,7 +483,7 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":tree_links_lib",
-        "//bedrock:span_of",
+        "@bedrock//bedrock:span_of",
         "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
     ],
@@ -495,7 +495,7 @@ cc_binary(
     srcs = ["debian_exec.cc"],
     visibility = ["//visibility:public"],
     deps = [
-        "//bedrock:span_of",
+        "@bedrock//bedrock:span_of",
         "//test/qemu:null_terminated_span",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -616,7 +616,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":tree_links_lib",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -632,7 +632,7 @@ cc_library(
     srcs = ["closure_check.cc"],
     hdrs = ["closure_check.h"],
     deps = [
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -652,8 +652,8 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":closure_check",
-        "//bedrock:syscalls",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status_matchers",
@@ -676,7 +676,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":closure_check",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -765,8 +765,8 @@ cc_test(
         "TEST_TREE": "$(rootpath :trixie_test_tree)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "//tools:script_test",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -809,7 +809,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -848,7 +848,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",

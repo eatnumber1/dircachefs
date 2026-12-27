@@ -12,11 +12,6 @@
 # lines in 98 files; it shrinks from there.
 # FORMAT: path count
 # shrink-only: count
-bedrock/capability_set.h 1
-bedrock/credentials.h 1
-bedrock/proc_status.cc 1
-bedrock/proc_status.h 1
-bedrock/syscalls.h 2
 bench/dm_delay.cc 4
 dcfs/backing.cc 10
 dcfs/backing_fault_test.cc 1

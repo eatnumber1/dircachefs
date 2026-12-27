@@ -10,7 +10,7 @@
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//bedrock/proof:verdict_test.bzl", "verdict_test")
+load("@bedrock//bedrock/proof:verdict_test.bzl", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -50,7 +50,7 @@ cc_library(
     srcs = ["row_shapes_text.cc"],
     hdrs = ["row_shapes_text.h"],
     deps = [
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "//tools/fuse_extract:decoder_reference_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -73,8 +73,8 @@ cc_test(
         "//dcfs:fuse_init_policy",
         "//fusewire:fuse_wire",
         "//fusewire:linux_uapi_fuse",
-        "//bedrock:span_of",
-        "//bedrock:status",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
         "//tools/fuse_extract:decoder_reference_lib",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",
@@ -104,7 +104,7 @@ cc_library(
     srcs = ["reply_rules_text.cc"],
     hdrs = ["reply_rules_text.h"],
     deps = [
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
@@ -136,8 +136,8 @@ cc_binary(
     deps = [
         ":reply_rules_text",
         ":row_shapes_text",
-        "//bedrock:span_of",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -324,7 +324,7 @@ cc_test(
         "//tools/fuse_extract:table.txt",
     ],
     deps = [
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:files",
         "//tools/fuse_extract:served_lib",
         "//tools:test_environment",
         "@absl//absl/container:btree",
@@ -840,14 +840,14 @@ cc_library(
     name = "io_stubs",
     srcs = ["proof_only/io_stubs.cc"],
     deps = [
-        "//bedrock/proof:crucible",
+        "@bedrock//bedrock/proof:crucible",
         ":io_ghost",
-        "//bedrock:backing_syscalls",
-        "//bedrock:capability_set",
-        "//bedrock:credentials",
-        "//bedrock:span_of",
-        "//bedrock:status",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -860,9 +860,9 @@ cc_library(
     deps = [
         ":io_ghost",
         "//dcfs:as_caller",
-        "//bedrock:capability_set",
-        "//bedrock:credentials",
-        "//bedrock:status",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:status",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
     ],
@@ -1045,7 +1045,7 @@ cc_library(
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -1157,17 +1157,17 @@ cc_library(
     name = "removal_stubs",
     srcs = ["proof_only/removal_stubs.cc"],
     deps = [
-        "//bedrock/proof:crucible",
+        "@bedrock//bedrock/proof:crucible",
         ":io_ghost",
         ":removal_ghost",
         "//dcfs:backing",
         "//dcfs:context",
-        "//bedrock:credentials",
+        "@bedrock//bedrock:credentials",
         "//fusewire:fuse_request",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -1281,7 +1281,7 @@ call_proof(
     source = "proof_only/harness_remove_child.cc",
     src = "dir_cache_fs.cc",
     stubs = [
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":removal_stubs",
         ":small_table_stub",
     ],
@@ -1407,7 +1407,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["RMDIR"],
     stubs = [
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":removal_stubs",
         ":small_table_stub",
     ],
@@ -1428,7 +1428,7 @@ cc_library(
     name = "release_ghost",
     hdrs = ["release_ghost.h"],
     deps = [
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "@absl//absl/base:nullability",
     ],
 )
@@ -1442,7 +1442,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":release_ghost",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -1511,7 +1511,7 @@ call_proof(
     source = "proof_only/harness_release_record.cc",
     src = "backing.cc",
     stubs = [
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":release_stubs",
     ],
     replaced = RELEASE_STUBS,
@@ -1752,7 +1752,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":release_ghost",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -1779,7 +1779,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     stubs = [
         ":hold_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
     ],
     deps = RELEASE_DEPS + [
         "//dcfs:dir_cache_fs",
@@ -1917,15 +1917,15 @@ call_proof(
 cc_library(
     name = "text_harness",
     hdrs = ["text_harness.h"],
-    deps = ["//bedrock/proof:crucible"],
+    deps = ["@bedrock//bedrock/proof:crucible"],
 )
 
 text_proof(
     name = "escape",
     source = "proof_only/harness_escape.cc",
     defines = ["MOST_BYTES=2"],
-    lib = "//bedrock:escape",
-    src = "//bedrock:escape.cc",
+    lib = "@bedrock//bedrock:escape",
+    src = "@bedrock//bedrock:escape.cc",
     plants = [
         (
             "a_digit_too_many",
@@ -1961,8 +1961,8 @@ text_proof(
     name = "escape_long",
     source = "proof_only/harness_escape.cc",
     defines = ["LONG"],
-    lib = "//bedrock:escape",
-    src = "//bedrock:escape.cc",
+    lib = "@bedrock//bedrock:escape",
+    src = "@bedrock//bedrock:escape.cc",
 )
 
 text_proof(
@@ -1973,8 +1973,8 @@ text_proof(
         "LEAST_BYTES=0",
         "MOST_BYTES=4",
     ],
-    lib = "//bedrock:escape",
-    src = "//bedrock:escape.cc",
+    lib = "@bedrock//bedrock:escape",
+    src = "@bedrock//bedrock:escape.cc",
     plants = [
         (
             "a_bare_quote_taken",
@@ -2019,8 +2019,8 @@ text_proof(
             "LEAST_BYTES=%d" % n,
             "MOST_BYTES=%d" % n,
         ],
-        lib = "//bedrock:escape",
-        src = "//bedrock:escape.cc",
+        lib = "@bedrock//bedrock:escape",
+        src = "@bedrock//bedrock:escape.cc",
     )
     for n in [
         5,
@@ -2067,8 +2067,8 @@ cc_library(
     name = "xattr_ghost",
     hdrs = ["xattr_ghost.h"],
     deps = [
-        "//bedrock:capability_set",
-        "//bedrock:credentials",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
         "//dcfs:as_caller",
     ],
 )
@@ -2079,11 +2079,11 @@ cc_library(
     deps = [
         ":io_ghost",
         ":xattr_ghost",
-        "//bedrock:backing_syscalls",
-        "//bedrock:capability_set",
-        "//bedrock:credentials",
-        "//bedrock:span_of",
-        "//bedrock:status",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
         "//dcfs:as_caller",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
@@ -2108,7 +2108,7 @@ cc_library(
     hdrs = ["xattr_change_ghost.h"],
     deps = [
         ":xattr_ghost",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:metadata_cache",
     ],
 )
@@ -2120,9 +2120,9 @@ cc_library(
         ":io_ghost",
         ":xattr_change_ghost",
         ":xattr_ghost",
-        "//bedrock:backing_syscalls",
-        "//bedrock:status",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
@@ -2134,7 +2134,7 @@ cc_library(
     name = "exact_memory_stubs",
     srcs = ["proof_only/exact_memory_stubs.cc"],
     deps = [
-        "//bedrock:span_of",
+        "@bedrock//bedrock:span_of",
         "@absl//absl/base:nullability",
     ],
 )
@@ -2822,7 +2822,7 @@ cc_library(
     name = "durable_ghost",
     hdrs = ["durable_ghost.h"],
     deps = [
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing_filesystem",
         "//dcfs:metadata_cache",
         "@absl//absl/base:nullability",
@@ -2836,8 +2836,8 @@ cc_library(
     deps = [
         ":durable_ghost",
         ":io_ghost",
-        "//bedrock:backing_syscalls",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -2883,7 +2883,7 @@ DURABLE_STUBS = [
 
 DURABLE_DEPS = [
     ":durable_ghost",
-    "//bedrock:clock_reading",
+    "@bedrock//bedrock:clock_reading",
     "//dcfs:backing_filesystem",
     "//dcfs:context",
     "//dcfs:metadata_cache",
@@ -2900,7 +2900,7 @@ call_proof(
     src = "backing.cc",
     stubs = [
         ":durable_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
     ],
     replaced = DURABLE_STUBS,
     deps = DURABLE_DEPS,
@@ -3098,7 +3098,7 @@ call_proof(
     defines = ["ASK"],
     stubs = [
         ":durable_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
     ],
     replaced = DURABLE_STUBS,
     deps = DURABLE_DEPS,
@@ -3148,7 +3148,7 @@ call_proof(
     defines = ["COMMIT"],
     stubs = [
         ":durable_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
     ],
     replaced = DURABLE_STUBS,
     deps = DURABLE_DEPS,
@@ -3196,7 +3196,7 @@ call_proof(
     defines = ["UNHEARD"],
     stubs = [
         ":durable_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
     ],
     replaced = DURABLE_STUBS,
     deps = DURABLE_DEPS,
@@ -3218,8 +3218,8 @@ cc_library(
     deps = [
         ":durable_ghost",
         ":io_ghost",
-        "//bedrock:backing_syscalls",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:device_id",
@@ -3258,7 +3258,7 @@ call_proof(
     src = "backing.cc",
     stubs = [
         ":durable_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":first_start_stubs",
     ],
     replaced = DURABLE_STUBS + FIRST_START_STUBS,
@@ -3345,8 +3345,8 @@ cc_library(
     deps = [
         ":io_ghost",
         ":open_ghost",
-        "//bedrock:status",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:interruption_point",
@@ -3374,7 +3374,7 @@ cc_library(
         ":io_ghost",
         ":open_ghost",
         ":release_counts_ghost",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -3417,7 +3417,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":open_ghost",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
@@ -3507,7 +3507,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=false"],
     stubs = [
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -3629,7 +3629,7 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["OTHERS=true"],
     stubs = [
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -3726,7 +3726,7 @@ call_proof(
     source = "proof_only/harness_release_file.cc",
     src = "dir_cache_fs.cc",
     stubs = [
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
         ":release_file_stubs",
@@ -3949,7 +3949,7 @@ call_proof(
     defines = ["GIVES=kLess"],
     stubs = [
         ":forget_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -3983,7 +3983,7 @@ call_proof(
     defines = ["GIVES=kAll"],
     stubs = [
         ":forget_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -4117,7 +4117,7 @@ call_proof(
     defines = ["GIVES=kTooMany"],
     stubs = [
         ":forget_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -4146,7 +4146,7 @@ call_proof(
     defines = ["GIVES=kUncounted"],
     stubs = [
         ":forget_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -4178,7 +4178,7 @@ call_proof(
     defines = ["GIVES=kTheRestAgain"],
     stubs = [
         ":forget_stubs",
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
@@ -4842,8 +4842,8 @@ cc_library(
         ":io_ghost",
         ":sync_object_ghost",
         ":sync_point_ghost",
-        "//bedrock:syscalls",
-        "//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock:status",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -4870,7 +4870,7 @@ call_proof(
     source = "proof_only/harness_sync_file.cc",
     src = "sync_point.cc",
     stubs = [
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":sync_object_stubs",
         ":sync_point_stubs",
     ],
@@ -5059,7 +5059,7 @@ cc_library(
         ":id_set_ghost",
         ":io_ghost",
         ":sync_walk_ghost",
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:interruption_point",
@@ -5237,8 +5237,8 @@ cc_library(
     srcs = ["replaced_names_test.cc"],
     alwayslink = True,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "//tools:test_environment",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -5282,7 +5282,7 @@ cc_library(
     name = "names_ghost",
     hdrs = ["names_ghost.h"],
     deps = [
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//fusewire:fuse_wire",
@@ -5297,7 +5297,7 @@ cc_library(
     hdrs = ["identity_ghost.h"],
     deps = [
         ":names_ghost",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:syscalls",
     ],
 )
 
@@ -5305,13 +5305,13 @@ cc_library(
     name = "identity_stubs",
     srcs = ["proof_only/identity_stubs.cc"],
     deps = [
-        "//bedrock/proof:crucible",
+        "@bedrock//bedrock/proof:crucible",
         ":identity_ghost",
         ":io_ghost",
         ":names_ghost",
-        "//bedrock:backing_syscalls",
-        "//bedrock:status",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -5382,7 +5382,7 @@ OPEN_NODE_STUBS = [
 OPEN_NODE_DEPS = [
     ":identity_ghost",
     ":names_ghost",
-    "//bedrock:status",
+    "@bedrock//bedrock:status",
     "//dcfs:context",
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
@@ -5539,7 +5539,7 @@ OPEN_NODE_PLANTS = {
         stubs = [
             ":identity_stubs",
             ":plain_stubs",
-            "//bedrock/proof:log_stubs",
+            "@bedrock//bedrock/proof:log_stubs",
         ],
         replaced = OPEN_NODE_STUBS,
         deps = OPEN_NODE_DEPS,
@@ -5564,8 +5564,8 @@ cc_library(
     name = "plain_stubs",
     srcs = ["proof_only/plain_stubs.cc"],
     deps = [
-        "//bedrock:span_of",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:syscalls",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
@@ -5582,11 +5582,11 @@ cc_library(
     name = "parent_stubs",
     srcs = ["proof_only/parent_stubs.cc"],
     deps = [
-        "//bedrock/proof:crucible",
+        "@bedrock//bedrock/proof:crucible",
         ":io_ghost",
         ":parent_ghost",
-        "//bedrock:backing_syscalls",
-        "//bedrock:syscalls",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:syscalls",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -5786,7 +5786,7 @@ call_proof(
     source = "proof_only/harness_parent_of.cc",
     src = "backing.cc",
     stubs = [
-        "//bedrock/proof:log_stubs",
+        "@bedrock//bedrock/proof:log_stubs",
         ":parent_stubs",
         ":plain_stubs",
     ],

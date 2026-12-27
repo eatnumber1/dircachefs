@@ -42,6 +42,19 @@ def parse_module(text):
     return deps, repos
 
 
+def parse_overrides(text):
+    """Returns {module: commit} of MODULE.bazel's git_override calls. Such a
+    module is in no registry, so MODULE.bazel.lock does not name it."""
+    out = {}
+    for node in ast.parse(text).body:
+        call = node.value if isinstance(node, ast.Expr) else None
+        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and
+                call.func.id == "git_override"):
+            kwargs = {k.arg: _literal(k.value) for k in call.keywords if k.arg}
+            out[kwargs["module_name"]] = kwargs["commit"]
+    return out
+
+
 def _repo_urls(kwargs):
     urls = kwargs.get("urls") or [kwargs.get("url")]
     return [u for u in urls if u]

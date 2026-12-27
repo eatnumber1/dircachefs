@@ -140,36 +140,6 @@ dcfs/backing_fault_test.cc|__wrap_sqlite3_step|pointer_without_nullability|1
 dcfs/backing_fault_test.cc|__wrap_statx|pointer_without_nullability|2
 dcfs/backing_subvolume_fault_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/backing_subvolume_fault_test.cc|WrapGet|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingFgetxattr|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingFlistxattr|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingGetdents64|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingGetxattr|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingListxattr|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingMount|pointer_without_nullability|3
-bedrock/backing_syscalls.cc|BackingPread|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingPreadv|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingPwrite|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingPwritev|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingRead|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingReadlinkat|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingReadv|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingWrite|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|BackingWritev|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::fgetxattr|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::flistxattr|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::getdents64|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::getxattr|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::listxattr|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::pread|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::preadv|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::pwrite|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::pwritev|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::read|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::readlinkat|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::readv|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::write|pointer_without_nullability|1
-bedrock/backing_syscalls.cc|syscalls::writev|pointer_without_nullability|1
-bedrock/backing_syscalls.h|<file scope>|pointer_without_nullability|31
 dcfs/backing_syscalls_hooks_test.cc|<file scope>|pointer_without_nullability|4
 dcfs/backing_syscalls_hooks_test.cc|WrapBackingRead|pointer_without_nullability|1
 dcfs/backing_syscalls_hooks_test.cc|WrapBackingRead|status_without_builder|1
@@ -361,14 +331,6 @@ dcfs/dir_cache_fs_test.cc|__wrap_process_vm_readv|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|__wrap_statx|pointer_without_nullability|2
 dcfs/dir_cache_fs_test.cc|class FakeInterrupts final : public Interrupts {|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|void|static_new_state|6
-bedrock/errno.cc|ErrnoToErrorName|misc-include-cleaner|1
-bedrock/errno.cc|NameToErrnoTable|misc-include-cleaner|5
-bedrock/escape.cc|AppendUnescapedBytes|readability-function-cognitive-complexity|18
-dcfs/escape_test.cc|HexForMessage|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/escape_test.cc|TEST|capturing_mutating_lambda|1
-dcfs/escape_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|7
-dcfs/escape_test.cc|TEST|readability-function-cognitive-complexity|18
-dcfs/escape_test.cc|TEST|readability-isolate-declaration|1
 dcfs/fd_test.cc|OpenTmpdir|concurrency-mt-unsafe|1
 dcfs/fd_test.cc|TEST|bugprone-use-after-move|2
 dcfs/fd_test.cc|TEST|const_local_value|6
@@ -493,24 +455,12 @@ dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1
 dcfs/mounts_below.cc|UnescapeMountinfoPath|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/mounts_below.cc|UnescapeMountinfoPath|readability-math-missing-parentheses|2
 dcfs/mounts_below_test.cc|SetUp|concurrency-mt-unsafe|1
-bedrock/msan.h|KernelWrote|pointer_without_nullability|1
-bedrock/poll_timeout.cc|PollMilliseconds|syscalls_helper|1
-bedrock/poll_timeout.h|<file scope>|syscalls_helper|1
-bedrock/proc_file.cc|ReadProcFile|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
-bedrock/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/proc_status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/protocol_events.h|<file scope>|pointer_without_nullability|1
 dcfs/protocol_events.h|<file scope>|function_pointer|1
 dcfs/protocol_events.h|Scope|function_pointer|2
 dcfs/query_plan_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/remount.cc|RemountDcfs|google-runtime-int|1
-bedrock/ret_check.h|<file scope>|modernize-use-constraints|2
-bedrock/ret_check.h|RetCheckStreamable|bugprone-return-const-ref-from-parameter|1
-bedrock/ret_check.h|RetCheckStreamable|pointer_without_nullability|1
-dcfs/ret_check_test.cc|CheckFalseInStatusOrFunction|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/ret_check_test.cc|CheckOkPropagatesFailure|performance-unnecessary-copy-initialization|1
-dcfs/ret_check_test.cc|EvaluatedOnce|cppcoreguidelines-avoid-magic-numbers|1
 fusewire/session_loop.cc|SessionLoop::Drain|google-runtime-int|1
 fusewire/session_loop.h|<file scope>|pointer_without_nullability|3
 fusewire/session_loop_test.cc|<file scope>|misc-include-cleaner|1
@@ -580,16 +530,6 @@ dcfs/startup_channel_fault_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/startup_channel_fault_test.cc|__wrap_waitpid|pointer_without_nullability|1
 dcfs/startup_channel_test.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/startup_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
-bedrock/status.cc|ProducedByDcfs|status_dropped|1
-bedrock/status.cc|StatusCodeToErrno|misc-include-cleaner|1
-dcfs/status_test.cc|ExpectHelper|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/status_test.cc|TEST|misc-include-cleaner|2
-dcfs/status_test.cc|const struct {|const_local_value|1
-bedrock/subprocess.cc|InheritedEnvironment|char_pointer_string|1
-bedrock/subprocess.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
-bedrock/subprocess.cc|Signals|optional_ref_argument|1
-bedrock/subprocess.h|<file scope>|pointer_without_nullability|1
 dcfs/subprocess_test.cc|<file scope>|char_pointer_string|1
 dcfs/subprocess_test.cc|<file scope>|pointer_without_nullability|3
 dcfs/subprocess_test.cc|RunSh|const_local_value|1
@@ -599,64 +539,6 @@ dcfs/subprocess_test.cc|__wrap_poll|pointer_without_nullability|1
 dcfs/subprocess_test.cc|__wrap_read|pointer_without_nullability|1
 dcfs/subprocess_test.cc|__wrap_send|pointer_without_nullability|1
 dcfs/subprocess_test.cc|signals|pointer_without_nullability|1
-bedrock/syscalls.cc|FuseDeviceOption|syscalls_helper|1
-bedrock/syscalls.cc|capget|cppcoreguidelines-avoid-magic-numbers|1
-bedrock/syscalls.cc|capset|cppcoreguidelines-avoid-magic-numbers|1
-bedrock/syscalls.cc|chdir|const_local_value|1
-bedrock/syscalls.cc|clock_gettime|misc-include-cleaner|2
-bedrock/syscalls.cc|fchmodat|const_local_value|1
-bedrock/syscalls.cc|fgetxattr|pointer_without_nullability|1
-bedrock/syscalls.cc|flistxattr|pointer_without_nullability|1
-bedrock/syscalls.cc|getdents64|pointer_without_nullability|1
-bedrock/syscalls.cc|getgroups|pointer_without_nullability|1
-bedrock/syscalls.cc|getxattr|const_local_value|2
-bedrock/syscalls.cc|getxattr|pointer_without_nullability|1
-bedrock/syscalls.cc|listxattr|const_local_value|1
-bedrock/syscalls.cc|listxattr|pointer_without_nullability|1
-bedrock/syscalls.cc|mincore|pointer_without_nullability|2
-bedrock/syscalls.cc|mkdtemp|misc-include-cleaner|1
-bedrock/syscalls.cc|mkstemp|const_local_value|1
-bedrock/syscalls.cc|mkstemp|misc-include-cleaner|1
-bedrock/syscalls.cc|mmap|pointer_without_nullability|1
-bedrock/syscalls.cc|mount|const_local_value|1
-bedrock/syscalls.cc|mount|google-runtime-int|1
-bedrock/syscalls.cc|mount|pointer_without_nullability|3
-bedrock/syscalls.cc|msync|pointer_without_nullability|1
-bedrock/syscalls.cc|munmap|pointer_without_nullability|1
-bedrock/syscalls.cc|nanosleep|misc-include-cleaner|1
-bedrock/syscalls.cc|poll|const_local_value|1
-bedrock/syscalls.cc|poll|google-runtime-int|3
-bedrock/syscalls.cc|pread|pointer_without_nullability|1
-bedrock/syscalls.cc|preadv|pointer_without_nullability|1
-bedrock/syscalls.cc|pwrite|pointer_without_nullability|1
-bedrock/syscalls.cc|pwritev|pointer_without_nullability|1
-bedrock/syscalls.cc|quotactl|pointer_without_nullability|1
-bedrock/syscalls.cc|read|const_local_value|1
-bedrock/syscalls.cc|read|pointer_without_nullability|1
-bedrock/syscalls.cc|readlinkat|pointer_without_nullability|1
-bedrock/syscalls.cc|readv|pointer_without_nullability|1
-bedrock/syscalls.cc|realpath|const_local_value|1
-bedrock/syscalls.cc|realpath|misc-include-cleaner|1
-bedrock/syscalls.cc|removexattr|const_local_value|2
-bedrock/syscalls.cc|renameat2|misc-include-cleaner|1
-bedrock/syscalls.cc|send|const_local_value|1
-bedrock/syscalls.cc|send|pointer_without_nullability|1
-bedrock/syscalls.cc|setfsgid|modernize-use-integer-sign-comparison|1
-bedrock/syscalls.cc|setfsuid|modernize-use-integer-sign-comparison|1
-bedrock/syscalls.cc|setsid|const_local_value|1
-bedrock/syscalls.cc|setxattr|const_local_value|2
-bedrock/syscalls.cc|umount2|const_local_value|1
-bedrock/syscalls.cc|utimensat|const_local_value|1
-bedrock/syscalls.cc|write|pointer_without_nullability|1
-bedrock/syscalls.cc|writev|pointer_without_nullability|1
-bedrock/syscalls.cc|sigaction|function_pointer|1
-bedrock/syscalls.h|<file scope>|google-runtime-int|4
-bedrock/syscalls.h|<file scope>|pointer_without_nullability|25
-bedrock/syscalls.h|<file scope>|readability-identifier-naming|1
-bedrock/syscalls.h|<file scope>|syscalls_helper|1
-bedrock/syscalls.h|ioctl|google-runtime-int|1
-bedrock/syscalls_process.cc|<file scope>|modernize-deprecated-headers|1
-bedrock/syscalls_process.cc|execv|const_local_value|1
 dcfs/syscalls_process_test.cc|<file scope>|modernize-deprecated-headers|1
 dcfs/syscalls_process_test.cc|TEST|const_local_value|2
 dcfs/syscalls_process_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
@@ -668,8 +550,6 @@ dcfs/syscalls_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/syscalls_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
 dcfs/syslog_sink.cc|ConnectTo|status_without_builder|1
-bedrock/testonly/assert_ok_and_assign.h|<file scope>|bugprone-macro-parentheses|2
-bedrock/testonly/assert_ok_and_assign.h|<file scope>|misc-include-cleaner|2
 dcfs/testonly/backing_fixture.h|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/cache_vs_backing.cc|XattrNames|status_without_builder|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|concurrency-mt-unsafe|1
@@ -683,9 +563,6 @@ dcfs/testonly/fault_syscall_before_phase1.cc|WrapBeginRemove|const_local_value|1
 dcfs/testonly/fault_trace_forget_one_more.cc|<file scope>|pointer_without_nullability|4
 dcfs/testonly/fault_trace_forget_one_more.cc|WrapForget|pointer_without_nullability|1
 dcfs/testonly/fault_trace_forget_one_more.cc|WrapForgetMulti|pointer_without_nullability|1
-bedrock/testonly/files.h|ListTree|const_local_value|1
-bedrock/testonly/files.h|ListTree|misc-no-recursion|1
-bedrock/testonly/files.h|RemoveAll|const_local_value|1
 dcfs/testonly/instruction_pins.cc|Finish|status_without_builder|1
 dcfs/testonly/instruction_pins.cc|Read|status_without_builder|1
 dcfs/testonly/instruction_pins.cc|ReadCost|status_without_builder|1
@@ -770,7 +647,6 @@ dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2
 dcfs/testonly/observers.h|Add|pointer_without_nullability|1
 dcfs/testonly/observers.h|Remove|pointer_without_nullability|1
 dcfs/testonly/probe_fails_once.cc|WrapBackingNlink|status_without_builder|1
-bedrock/testonly/process.cc|BoundUnixDatagramSocket|status_without_builder|1
 dcfs/testonly/recover_dirty_fails_once.cc|WrapRecoverDirty|status_without_builder|1
 dcfs/testonly/skip_mark_attrs_unknown.cc|<file scope>|pointer_without_nullability|1
 dcfs/testonly/skip_mark_attrs_unknown.cc|__wrap_sqlite3_step|pointer_without_nullability|2
@@ -779,16 +655,6 @@ dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|const_local_value|1
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|pointer_without_nullability|1
 dcfs/testonly/status_wire_test.cc|TEST|const_local_value|1
 dcfs/testonly/status_wire_test.cc|RoundTrip|status_without_builder|1
-bedrock/testonly/syscalls_extra.cc|Bpf|pointer_without_nullability|1
-bedrock/testonly/syscalls_extra.cc|IoSubmitOne|pointer_without_nullability|1
-bedrock/testonly/syscalls_extra.cc|Madvise|pointer_without_nullability|1
-bedrock/testonly/syscalls_extra.cc|MadviseDontFork|pointer_without_nullability|1
-bedrock/testonly/syscalls_extra.cc|Mprotect|pointer_without_nullability|1
-bedrock/testonly/syscalls_extra.cc|Mremap|pointer_without_nullability|1
-bedrock/testonly/syscalls_extra.cc|RemapFilePages|pointer_without_nullability|1
-bedrock/testonly/syscalls_extra.cc|Rseq|pointer_without_nullability|1
-bedrock/testonly/syscalls_extra.cc|UnixAddress|status_without_builder|1
-bedrock/testonly/syscalls_extra.h|<file scope>|pointer_without_nullability|7
 dcfs/testonly/syscalls_extra_test.cc|SecondByteOf|pointer_without_nullability|2
 dcfs/testonly/trace_recorder.cc|Compare|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.cc|FdJson|readability-avoid-nested-conditional-operator|1
@@ -841,7 +707,6 @@ dcfs/testonly/trace_recorder_test.cc|<file scope>|pointer_without_nullability|1
 dcfs/testonly/trace_recorder_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|22
 dcfs/testonly/trace_recorder_test.cc|TEST_F|misc-include-cleaner|1
-bedrock/testonly/wrapper_calls.cc|SectionIndex|pointer_without_nullability|1
 dcfs/time_convert.cc|FromTimespec|status_without_builder|1
 dcfs/time_convert.cc|TimespecFromTime|status_without_builder|1
 dcfs/ubsan_runtime_test.cc|CallThroughDerived|pointer_without_nullability|1
@@ -1583,13 +1448,6 @@ dcfs/backing_fault_test.cc|__wrap_readlinkat|char_pointer_string|2
 dcfs/backing_fault_test.cc|__wrap_statx|char_pointer_string|1
 dcfs/backing_fault_test.cc|Id|status_without_builder|1
 dcfs/backing_fault_test.cc|RootBtime|status_without_builder|1
-bedrock/backing_syscalls.cc|BackingFlistxattr|char_pointer_string|1
-bedrock/backing_syscalls.cc|BackingListxattr|char_pointer_string|1
-bedrock/backing_syscalls.cc|BackingMount|char_pointer_string|2
-bedrock/backing_syscalls.cc|BackingReadlinkat|char_pointer_string|1
-bedrock/backing_syscalls.cc|syscalls::inotify_add_watch|status_without_builder|1
-bedrock/backing_syscalls.cc|syscalls::open|status_without_builder|1
-bedrock/backing_syscalls.h|<file scope>|char_pointer_string|5
 dcfs/backing_test.cc|TEST_F|char_pointer_string|1
 dcfs/device_id_fault_test.cc|IdOf|char_pointer_string|1
 dcfs/device_id_fault_test.cc|TEST_F|char_pointer_string|1
@@ -1618,7 +1476,6 @@ dcfs/dir_cache_fs_test.cc|__wrap_statx|char_pointer_string|1
 dcfs/dir_cache_fs_test.cc|Id|status_without_builder|1
 dcfs/dir_cache_fs_test.cc|KeepAHeldFile|status_without_builder|1
 dcfs/dir_cache_fs_test.cc|MakeConnection|status_without_builder|1
-bedrock/errno.cc|ErrnoToErrorName|char_pointer_string|1
 dcfs/fd_test.cc|OpenTmpdir|char_pointer_string|1
 dcfs/file_handle_test.cc|SetUp|char_pointer_string|1
 dcfs/fsck.cc|CheckCacheDatabase|char_pointer_string|1
@@ -1636,11 +1493,7 @@ dcfs/main.cc|MountFuse|optional_ref_argument|1
 dcfs/mount_dcfs_test.cc|TEST|char_pointer_string|1
 dcfs/mounts_below_test.cc|SetUp|char_pointer_string|1
 dcfs/mounts_below_test.cc|operator()|status_without_builder|1
-bedrock/ret_check.h|RetCheckStreamable|char_pointer_string|1
 dcfs/sqlite_test.cc|TestTmpFile|char_pointer_string|1
-dcfs/status_test.cc|TEST|char_pointer_string|1
-bedrock/syscalls.h|<file scope>|char_pointer_string|5
-bedrock/syscalls.h|<file scope>|function_pointer|2
 dcfs/syscalls_test.cc|SetUp|char_pointer_string|1
 dcfs/testonly/backing_fixture.h|SetUp|char_pointer_string|1
 dcfs/testonly/backing_fixture.h|Id|status_without_builder|1
@@ -2069,7 +1922,6 @@ dcfs/sqlite.cc|Statement::ForEachRow|failure_dropped|1
 dcfs/sqlite_files_at_test.cc|TestTmp|failure_dropped|1
 dcfs/sqlite_test.cc|RowExists|failure_dropped|1
 dcfs/startup_channel_fault_test.cc|Send|failure_dropped|1
-dcfs/syscalls_signals_test.cc|TEST|failure_dropped|10
 dcfs/syscalls_test.cc|TEST|failure_dropped|1
 dcfs/syscalls_test.cc|TEST_F|failure_dropped|4
 dcfs/syslog_sink_test.cc|SocketDir|failure_dropped|1
@@ -2077,10 +1929,8 @@ dcfs/testonly/backing_fixture.h|Unlock|failure_dropped|1
 dcfs/testonly/cost_counter.cc|CostCounter::Publish|failure_dropped|1
 dcfs/testonly/cost_counter.cc|CostCounter::Write|failure_dropped|1
 dcfs/testonly/cost_counter.cc|MakeCostCounter|failure_dropped|1
-bedrock/testonly/dm_device.h|Create|failure_dropped|1
 dcfs/testonly/fault_phase3_before_syscall.cc|WrapBeginRemove|failure_dropped|1
 dcfs/testonly/fault_rename_phase3_before_syscall.cc|WrapBeginRename|failure_dropped|2
-bedrock/testonly/files.h|RemoveAll|failure_dropped|3
 dcfs/testonly/hold_hooks.cc|Hold|failure_dropped|1
 dcfs/testonly/in_process_mount.cc|InProcessMount::~InProcessMount|failure_dropped|1
 dcfs/testonly/interruption_point_ignored.cc|WrapCheckInterrupted|failure_dropped|1
@@ -2091,8 +1941,6 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::Fail|failure_dropped|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::ReadDirtyRows|failure_dropped|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeDirtyChanges|failure_dropped|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeHeldChanges|failure_dropped|1
-bedrock/testonly/process.cc|RunCommand|failure_dropped|1
-bedrock/testonly/process.cc|UserNamespaceWithMap|failure_dropped|3
 dcfs/testonly/snapshot_after_syncfs.cc|WrapBeginSync|failure_dropped|1
 dcfs/testonly/sql_exhaustive_check_test.cc|TEST|bugprone-unused-return-value|1
 dcfs/testonly/sql_exhaustive_check_test.cc|TEST|failure_dropped|1

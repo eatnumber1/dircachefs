@@ -8,9 +8,9 @@ the source that the planted mistakes change.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("//bedrock/proof:bitcode.bzl", "bitcode")
-load("//bedrock/proof:crux.bzl", "crux_module", "crux_run")
-load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
+load("@bedrock//bedrock/proof:bitcode.bzl", "bitcode")
+load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run")
+load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 def _text_run(
@@ -36,7 +36,7 @@ def _text_run(
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = ["//bedrock/proof:stubs"] + stubs,
+        overrides = ["@bedrock//bedrock/proof:stubs"] + stubs,
         only_needed = True,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,

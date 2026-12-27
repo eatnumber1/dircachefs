@@ -13,7 +13,7 @@ cc_library(
     srcs = ["diff_coverage.cc"],
     hdrs = ["diff_coverage.h"],
     deps = [
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -34,11 +34,11 @@ cc_binary(
     visibility = ["//tools:__pkg__"],
     deps = [
         ":diff_coverage",
-        "//bedrock:environment",
-        "//bedrock:span_of",
-        "//bedrock:status",
-        "//bedrock:subprocess",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock/testonly:files",
         "//tools:process_runner",
         "//tools:unchanged_lines_lib",
         "@absl//absl/algorithm:container",
@@ -62,7 +62,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":diff_coverage",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -102,7 +102,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:command_runner",
         "//tools:process_runner",
         "//tools:script_test",

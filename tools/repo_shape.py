@@ -1174,7 +1174,7 @@ def testonly_template_and_function_names(root):
     is neither."""
     tests = [set(), set()]
     production = [set(), set()]
-    for top in ("bedrock", "dcfs", "fusewire", "bench", "examples",
+    for top in ("dcfs", "fusewire", "bench", "examples",
                 "tools", "test",
                 "third_party"):
         for dirpath, _, files in walk(os.path.join(root, top)):
@@ -1379,7 +1379,7 @@ def absl_macro_sites(text):
 def absl_macro_files(root):
     """Every .h and .cc under dcfs/, bench/, tools/ and test/qemu/guest/
     (fixtures included)."""
-    for top in ("bedrock", "dcfs", "fusewire", "bench", "examples", "tools",
+    for top in ("dcfs", "fusewire", "bench", "examples", "tools",
                 os.path.join("test", "qemu", "guest")):
         for dirpath, _, names in walk(os.path.join(root, top)):
             for name in sorted(names):
@@ -2254,22 +2254,8 @@ SUPPRESSION_ENTRIES = (
     for path, reason in (
         ("dcfs/testonly/io_counts_vfs.cc",
          "the SQLite shim is installed before main, which is the shipped one"),
-        ("bedrock/testonly/own_filter.cc",
-         "a gtest Environment is registered before gtest_main's main"),
-        ("bedrock/testonly/wrapper_calls.cc",
-         "a gtest Environment is registered before gtest_main's main"),
     )
     for action in ("push", 'ignored "-Wglobal-constructors"', "pop")
-) + tuple(
-    (path, "#pragma clang diagnostic " + action, "one declaration",
-     "the name is libc's _Exit, which -Wreserved-identifier cannot know")
-    for path in ("bedrock/syscalls_process.cc", "bedrock/syscalls_process.h")
-    for action in ("push", 'ignored "-Wreserved-identifier"', "pop")
-) + tuple(
-    ("bedrock/syscalls.h", "#pragma clang diagnostic " + action,
-     "one declaration",
-     "linux_dirent64::d_name is the kernel's flexible array member")
-    for action in ("push", 'ignored "-Wc99-extensions"', "pop")
 )
 # `#pragma` or _Pragma, of a diagnostic or making a header a system header.
 SUPPRESSION_PRAGMA_RE = re.compile(
@@ -3074,7 +3060,9 @@ def macros_without_a_size(root, paths):
     would be an unexpected or a duplicate keyword), so the test inside the
     macro is read instead. A name defined twice counts only if neither
     definition takes a size."""
-    takes, lacks = set(), set()
+    # bedrock's macro of a proof's verdict, whose file is not in this tree: it
+    # sets the size and the timeout itself.
+    takes, lacks = set(), {"verdict_test"}
     for path in paths:
         if not path.endswith(".bzl"):
             continue
@@ -4310,7 +4298,8 @@ def pass_through_sources(root):
         found = re.fullmatch(r"(.+)/_objs/([^/]+)/\*", origin)
         if (symbol == "environ" and found
                 and reason.startswith(banned_symbols.PASS_THROUGH)):
-            sources.update("%s/%s%s" % (found.group(1), found.group(2), ext)
+            package = found.group(1).removeprefix("bedrock+/")
+            sources.update("%s/%s%s" % (package, found.group(2), ext)
                            for ext in (".cc", ".c"))
     return frozenset(sources)
 
@@ -4413,10 +4402,12 @@ def shipped_sources(manifest):
     """[(display path, path to read)] of a manifest written by
     tools/shipped_sources.bzl, read from the runfiles directory the
     manifest's paths are relative to (an external repository's are under
-    `../`, shown without it)."""
+    `../`, shown without it, and bedrock's as `bedrock/...`: its code is
+    judged as ours)."""
     with open(manifest, encoding="utf-8") as f:
         paths = [line.strip() for line in f if line.strip()]
-    return [(p[3:] if p.startswith("../") else p, p) for p in paths]
+    return [(p.removeprefix("../").removeprefix("bedrock+/"), p)
+            for p in paths]
 
 
 def approved_settings(root, sources):
@@ -6462,7 +6453,7 @@ def one_copy_providers(root):
 
     def modules():
         lock = sbom.parse_lock_versions(read(root, "MODULE.bazel.lock"))
-        for name, version in lock.items():
+        for name, version in {**lock, **sbom.parse_overrides(module)}.items():
             providers["module:" + name] = version
 
     def repositories():

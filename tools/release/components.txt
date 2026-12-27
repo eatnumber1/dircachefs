@@ -15,6 +15,7 @@
 # text is a name of tools/release/BUILD.bazel's `texts`, a file of the pinned
 # archive.
 dcfs | dcfs itself | - | PolyForm-Noncommercial-1.0.0 | | dcfs/LICENSE
+bedrock | bedrock | bedrock+ | | no NOTICE file | bedrock/LICENSE
 abseil-cpp | abseil-cpp | abseil-cpp+ | | no NOTICE file | abseil-cpp/LICENSE
 gloop | gloop (headers only) | gloop+ | | no NOTICE file | gloop/LICENSE
 sqlite | SQLite | sqlite3+ | public domain | nothing owed; no licence text exists (the source carries a blessing) |
