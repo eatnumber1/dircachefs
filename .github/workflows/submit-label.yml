@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Takes the label `submit` off a pull request that somebody pushes to. The label
+# puts it into the merge queue (.mergify.yml), and Mergify would queue it again
+# by itself after the push, with commits that no reviewer has read. The presubmit
+# of the new commits takes minutes and this takes seconds, so the label is gone
+# before the queue could take them.
+#
+# `pull_request_target` runs main's version of this file, so a branch can't
+# change it. It also gives the job a token that may write, for a stranger's pull
+# request too, so the job checks out nothing, uses no action and puts nothing of
+# the branch into its script. The token may write to pull requests and do nothing
+# else. //tools/ci_workflow:ci_workflow_test holds the file to this.
+name: Submit label
+
+on:
+  pull_request_target:
+    types: [synchronize]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  take-off:
+    runs-on: ubuntu-24.04
+    # Only to end a hang.
+    timeout-minutes: 5
+    steps:
+      # 404: the pull request does not have the label.
+      - name: Take the label `submit` off
+        run: |
+          status=$(curl -sS -o response.json -w '%{http_code}' -X DELETE \
+            -H "Authorization: Bearer $TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/submit")
+          cat response.json
+          [[ $status == 200 || $status == 404 ]]
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          TOKEN: ${{ github.token }}
