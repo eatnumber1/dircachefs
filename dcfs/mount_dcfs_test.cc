@@ -183,6 +183,9 @@ TEST(ParseHelperArgsTest, ExtraPositionalIsAUsageError) {
 TEST(ParseHelperArgsTest, UnknownFlagAndMissingArgumentAreUsageErrors) {
   EXPECT_THAT(ParseHelperArgs(Strings{"s", "m", "-x"}),
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("-x")));
+  EXPECT_THAT(ParseHelperArgs(Strings{"-x", "s", "m"}),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("Unknown option -x")));
   EXPECT_THAT(ParseHelperArgs(Strings{"s", "m", "-o"}),
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("-o")));
   EXPECT_THAT(ParseHelperArgs(Strings{"s", "m", "-N"}),
@@ -624,6 +627,8 @@ TEST(ExitStatusTest, NativeMountFailureKeepsItsOwnStatus) {
                                HasSubstr("wrong fs type")));
   EXPECT_EQ(ExitStatusFor(failed), 32);
   EXPECT_EQ(ExitStatusFor(NativeMountError(1, "x")), 1);
+  // 256 is no exit status: the parent would read it as 0, a success.
+  EXPECT_EQ(ExitStatusFor(NativeMountError(256, "x")), 32);
 }
 
 TEST(StartupReportTest, ReadyRoundTrips) {
@@ -679,7 +684,7 @@ TEST(StartupReportTest, WarningsComeBeforeTheReport) {
   EXPECT_THAT(died.warnings, ElementsAre("the daemon's log is lost"));
   // A warning cut short is unintelligible, not a warning; so is one with no
   // length, or a length that is no number.
-  for (std::string_view garbled : {"W9:short", "Wshort", "Wx:short"}) {
+  for (std::string_view garbled : {"W9:short", "Wshort", "Wx:short", "Wx:R"}) {
     StartupReport cut = DecodeStartupReport(garbled);
     EXPECT_FALSE(cut.ready) << garbled;
     EXPECT_THAT(cut.message, HasSubstr("unintelligible")) << garbled;
@@ -853,9 +858,16 @@ TEST(ParseUmountArgsTest, LazyAndNamespaceChangeWhatTheHelperDoes) {
               IsOkAndHolds(AllOf(Field(&UmountArgs::target, "/data"),
                                  Field(&UmountArgs::forwarded,
                                        ElementsAre("--types", "fuse.dcfs")))));
-  EXPECT_THAT(
-      ParseUmountArgs(Strings{"--force", "/data"}),
-      IsOkAndHolds(Field(&UmountArgs::forwarded, ElementsAre("--force"))));
+  EXPECT_THAT(ParseUmountArgs(Strings{"--force", "/data"}),
+              IsOkAndHolds(AllOf(
+                  Field(&UmountArgs::verbose, false),
+                  Field(&UmountArgs::other_namespace, false),
+                  Field(&UmountArgs::forwarded, ElementsAre("--force")))));
+  // An argument in the option's own word leaves the next word alone.
+  EXPECT_THAT(ParseUmountArgs(Strings{"-tfuse.dcfs", "/data"}),
+              IsOkAndHolds(AllOf(
+                  Field(&UmountArgs::target, "/data"),
+                  Field(&UmountArgs::forwarded, ElementsAre("-tfuse.dcfs")))));
 }
 
 // -v, which util-linux passes to a umount.<type> helper under `umount -v`
