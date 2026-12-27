@@ -10617,6 +10617,7 @@ qemu_cc_test(
     deps = [
         ":daemon_costs",
         ":guest",
+        ":kernel_release",
         ":reclaim",
         "//bedrock:environment",
         "//bedrock/testonly:assert_ok_and_assign",
