@@ -6239,21 +6239,44 @@ qemu_test(
     size = "small",
 )
 
-# Step 15.1: the mount.dcfs wrapper (phase 15): capture, option split,
-# daemonization, the bind and none forms, remount, refusals.
-qemu_test(
+# The programs that mount(8), umount(8) and fsck(8) run for dcfs
+# (guest/mount_dcfs_test.cc).
+qemu_cc_test(
     name = "mount_dcfs_test",
-    # vda is a raw spare that nothing mounts, so that the script's disk stays
-    # vdb.
+    srcs = ["guest/mount_dcfs_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
     disks = [
-        ("vda", "raw", "16M"),
+        ("vda", "ext4", "64M"),
         ("vdb", "ext4", "128M"),
     ],
-    guest_script = "guest/mount_dcfs.sh",
+    mem = 256,
     size = "small",
     time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
+    deps = [
+        ":guest",
+        ":reclaim",
+        ":syslog_receiver",
+        "//bedrock:backing_syscalls",
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 15.6: mount.dcfs through util-linux's mount(8), fstab and systemd. A
@@ -9269,7 +9292,7 @@ qemu_test(
         "beta": "may pass: the fixture's other reason",
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
-    guest_script = "guest/mount_dcfs.sh",
+    guest_script = "guest/lifecycle.sh",
     kernel_series = "a fixture that no platform runs: it holds made-up skips",
     size = "small",
     target_compatible_with = ["@platforms//:incompatible"],
