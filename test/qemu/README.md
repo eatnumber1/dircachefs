@@ -1088,6 +1088,11 @@ when a call fails, naming it and its HTTP status, and 2 on a usage error or a
 bazelrc with no key. A file that is not in the invocation is an error that
 lists the files it does have.
 
+The same tool prints what the organization used of BuildBuddy, a line per day
+(cache transfer, execution minutes), as the CSV of its Usage page:
+
+    bazel run //tools:buildbuddy_log -- usage 2026-12-01 2026-12-31
+
 ## CI
 
 `.github/workflows/ci.yml` runs on pushes to main, on pull requests and,

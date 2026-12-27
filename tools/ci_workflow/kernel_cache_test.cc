@@ -52,9 +52,9 @@ constexpr std::string_view kSavingJob = R"re(  JOB:
         uses: actions/cache/restore@0000000000000000000000000000000000000000
         with:
           path: ~/.cache/bazel-kernel-cache
-          key: bazel-kernels-v1-PREFIX-${{ steps.kernelkey.outputs.hash }}
+          key: bazel-kernels-v2-PREFIX-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
-            bazel-kernels-v1-PREFIX-
+            bazel-kernels-v2-PREFIX-
       - name: Record when the kernel build starts
         id: kernelstart
         run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
@@ -291,22 +291,22 @@ TEST(KernelCacheTest, ABadRestoreIsRejected) {
       {.what = "no restore-keys",
        .text =
            Edited(good, {.old_text = "          restore-keys: |\n"
-                                     "            bazel-kernels-v1-plain-\n",
+                                     "            bazel-kernels-v2-plain-\n",
                          .new_text = ""}),
        .problem = "job fast: the kernel cache restore has no restore-keys"},
       {.what = "another prefix than the key's",
        .text =
-           Edited(good, {.old_text = "            bazel-kernels-v1-plain-\n",
-                         .new_text = "            bazel-kernels-v1-\n"}),
+           Edited(good, {.old_text = "            bazel-kernels-v2-plain-\n",
+                         .new_text = "            bazel-kernels-v2-\n"}),
        .problem = "job fast: the kernel cache restore-keys is not its key's "
                   "prefix"},
       {.what = "coverage restores the plain entries",
        .text = absl::StrReplaceAll(
-           good, {{"bazel-kernels-v1-coverage-", "bazel-kernels-v1-plain-"}}),
+           good, {{"bazel-kernels-v2-coverage-", "bazel-kernels-v2-plain-"}}),
        .problem = "kernel caches of different builds share a prefix"},
       {.what = "a prefix of coverage's that takes in the plain entries",
        .text = absl::StrReplaceAll(
-           good, {{"bazel-kernels-v1-coverage-", "bazel-kernels-v1-"}}),
+           good, {{"bazel-kernels-v2-coverage-", "bazel-kernels-v2-"}}),
        .problem = "kernel caches of different builds share a prefix"},
   });
 }

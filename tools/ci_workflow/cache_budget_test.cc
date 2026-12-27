@@ -109,9 +109,9 @@ TEST(FixedCachesTest, EveryPushRestoresEach) {
   for (const auto &[key, other] :
        std::to_array<std::pair<std::string_view, std::string_view>>({
            {"key: bazel-llvm-", "key: bazel-llvmx-"},
-           {"key: bazel-kernels-v1-", "key: bazel-kernels-v2-"},
-           {"key: bazel-analyzer-v1-", "key: bazel-analyzerx-v1-"},
-           {"key: bazel-clang-cov-v1-", "key: bazel-clang-cov-v0-"},
+           {"key: bazel-kernels-v2-", "key: bazel-kernels-v0-"},
+           {"key: bazel-analyzer-v2-", "key: bazel-analyzerx-v1-"},
+           {"key: bazel-clang-cov-v2-", "key: bazel-clang-cov-v0-"},
        })) {
     Workflow broken = ParseWorkflow(absl::StrReplaceAll(text, {{key, other}}));
     EXPECT_THAT(UntouchedCaches(broken), Not(IsEmpty())) << key;
