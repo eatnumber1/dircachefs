@@ -25,7 +25,7 @@ A fourth, `ident.tla`, covers what a nodeid and its generation stand for:
 how dcfs mints them, how a request and an NFS client's handle resolve to a
 backing object, and what happens when the backing filesystem recycles an
 inode number, at a crash, a power loss or a cache wipe, and with changes
-behind dcfs's back, for today's identity and Phase 14's: see
+behind dcfs's back, for both kinds of nodeid: see
 [The identity model](#the-identity-model).
 
 A fifth, `durability.tla`, gives the cache database's durability a clock:
@@ -4112,7 +4112,8 @@ resolves identity.
 
 The model has both identities, by a constant:
 
-- **Today** (`Target = FALSE`): a nodeid is a row id (`AUTOINCREMENT`),
+- **Counted ids** (`Target = FALSE`; every filesystem but ext4, xfs and btrfs,
+  and the only kind before phase 14): a nodeid is a row id (`AUTOINCREMENT`),
   its generation a random draw (`UpsertInode`); the row records the
   object's inode number, generation (`FS_IOC_GETVERSION`, 0 when it cannot
   be read), handle and birth time, read by one probe through one `O_PATH`
@@ -4124,12 +4125,14 @@ The model has both identities, by a constant:
   (`UpsertInode`). `LOOKUP(nodeid, ".")` is answered from the row. After an
   unclean shutdown the start probes the dirty set's rows by handle
   (`ProbeRecoveredRows`).
-- **Phase 14's target** (`Target = TRUE`, `docs/plan/phases/14-*.md`): the
-  nodeid is the backing inode number and the generation the one in the
-  backing handle; rows are keyed by inode number; a request for a nodeid
-  without a row opens the inode by number (any generation), and
-  `LOOKUP(nodeid, ".")` replies with the generation it finds, which the
-  kernel compares.
+- **Ids made from the inode number** (`Target = TRUE`, "Phase 14's identity"
+  below; ext4, xfs and btrfs): the nodeid is the backing inode number (in the
+  code 2^62 more) and the generation the one in the backing handle; rows are
+  keyed by inode number; a `LOOKUP(nodeid, ".")` for a nodeid without a row
+  opens the inode by number (any generation) and replies with the generation it
+  finds, which the kernel compares. Not in the model: a file that such a lookup
+  finds may be outside SOURCE, and then nothing is recorded of it until it has
+  a name (`docs/design.md`, "A handle without a row"; `HandleOfNoRowTest`).
 
 Either identity can sit on a **network backing** (step 14.10,
 `docs/design.md` "Backings without a filesystem UUID"; the evidence an NFS
@@ -4470,7 +4473,7 @@ run of 2026-12-19 from lane-107, the same way.
 
 | Configuration | Test (tier) | Checks | States | Time |
 |---|---|---|---|---|
-| `MC_ident.cfg` | `ident_test` (medium) | today's identity, ext4's evidence, names a, b (o1, o2), o3 recycling o1's inode number, 3 row ids, 2 handles, 1 crash; every property | 14,361 | 15 s |
+| `MC_ident.cfg` | `ident_test` (medium) | counted ids, ext4's evidence, names a, b (o1, o2), o3 recycling o1's inode number, 3 row ids, 2 handles, 1 crash; every property | 14,361 | 15 s |
 | `MC_ident_relink.cfg` | `ident_relink_test` (medium) | row F1632: as `MC_ident.cfg`, with a LINK of a removed object whose record fails after its linkat (`"relink_record_fails"` in `Unassume`), no crash; every property, and `OneObjectOneNodeid` | 9,922 | 3 s |
 | `MC_ident_oob.cfg` | `ident_oob_test` (medium) | as above with changes behind dcfs's back; every property | 69,511 | 58 s |
 | `MC_ident_power.cfg` | `ident_power_test` (medium) | a power loss and a crash, the handle's generation the only evidence; every property but `ServedWhileLive` | 389,565 | 2 min 27 s |
@@ -4488,7 +4491,7 @@ run of 2026-12-19 from lane-107, the same way.
 | `MC_ident_files_subvols.cfg` | `ident_files_subvols_test` (medium) | row F1416: o1 at a, s1 at b, o3 on o1's inode number and s3 on s1's tree id later, s5 refused; changes behind dcfs's back, a power loss that may take back a subvolume create; every property but `ServedWhileLive`, and `NodeidKindsDisjoint` | 1,074,402 | 1 min 23 s |
 | `MC_ident_subvol_rollback.cfg` | `ident_subvol_rollback_test` (medium) | row F1416: s1 made while dcfs runs, a power loss that may take its create back, s3 on its tree id later; every property, and `NodeidKindsDisjoint` | 640 | 0 s |
 | `MC_ident_target.cfg` | `ident_target_test` (medium) | Phase 14's identity, a crash, a power loss and a cache wipe; every property | 255,351 | 1 min 30 s |
-| `MC_ident_net.cfg` | `ident_net_test` (medium) | step 14.10: today's identity on an NFS client (`NfsEvidence`), a server outage answering a transient `ESTALE`, a crash, and the backing swapped between runs for one with another identity whose o4 has o1's handle bytes (refused, then cold); every property | 63,030 | 26 s |
+| `MC_ident_net.cfg` | `ident_net_test` (medium) | step 14.10: counted ids on an NFS client (`NfsEvidence`), a server outage answering a transient `ESTALE`, a crash, and the backing swapped between runs for one with another identity whose o4 has o1's handle bytes (refused, then cold); every property | 63,030 | 26 s |
 | `MC_ident_net_same_root.cfg` | `ident_net_same_root_test` (medium) | row F1628: as above with a backing whose root is equal in all the start compares (`SameIdentity`), a crash, a power loss and an outage answering `ESTALE`: the start's proof refuses it; `RightSourceNotCalledAnother` and every property but `ServedWhileLive` (with nothing to try the start goes cold on the right backing too) | 325,047 | 13 s |
 | `MC_ident_net_root_btime.cfg` | `ident_net_root_btime_test` (medium) | row F332: `limitations/ident_net_same_identity.cfg` with the birth time as evidence and a swapped backing whose root has another birth time: the start refuses it; `HandlesResolveToTheirObject`, `RootBtimeIsTheRoots` | 1,123 | 4 s |
 | `MC_ident_net_root_btime_drop.cfg` | `ident_net_root_btime_drop_test` (medium) | row F332: as above with a root probe that may omit or poison the birth time; the same, and `KnownRootBtimeKept` | 2,377 | 10 s |
@@ -4532,12 +4535,12 @@ tier, a few seconds each).
 | `known_bugs/ident_placeholder_fixed_generation` | S5a's review: generation 1 for every placeholder (`"placeholder_fixed_gen"`, as 7109adc31 had it) | `HandlesResolveToTheirObject` | look p1 up (nodeid 12, generation 1); the client takes its handle; stop, wipe, start; look p2 up (nodeid 12 again, generation 1): the handle of p1 is accepted and reaches p2 |
 | `known_bugs/ident_files_subvols_wrap` | row F1416: `MC_ident_files_subvols` with a tree id at or above 2^63 served (`"no_tree_limit"`) | `NodeidKindsDisjoint` | behind dcfs's back, s1 at b deleted and s5 made there; look b up: s5 at nodeid 1 |
 | `known_bugs/ident_subvol_otransid_rollback` | row F1416: `MC_ident_subvol_rollback` with the `otransid` as every subvolume's generation (`"otransid_generation"`, the design before russ's ruling of 2026-12-04) | `HandlesResolveToTheirObject` | s1 made at a while dcfs runs; look a up; the client takes its handle; a power loss takes s1's create back; start; s3 made on its tree id with its `otransid`: the client's handle of s1 reaches s3 |
-| `limitations/ident_wipe` | today: a cache wipe | `ServedWhileLive` | look a up; the client takes its handle; stop; wipe; start: `ESTALE` for a live object (README: handles do not survive deleting the database) |
+| `limitations/ident_wipe` | counted ids: a cache wipe | `ServedWhileLive` | look a up; the client takes its handle; stop; wipe; start: `ESTALE` for a live object (docs/limitations.md: such handles do not survive deleting the database) |
 | `limitations/ident_relink_crash` | row F1632: a crash after a LINK whose record failed, before a lookup of the name or the last FORGET gave the nodeid its row back (the removed record is in memory only) | `ServedWhileLive` | look a up; the client takes its handle; unlink a; link the nodeid to a, its record failing; crash; start: `ESTALE` for o1, which lives at a |
-| `limitations/ident_power_loss` | today: a power loss | `ServedWhileLive` | look a up (its row not yet durable); the client takes its handle; power loss; start: `ESTALE` for a live object (README: handles of objects first recorded since the last durable commit) |
+| `limitations/ident_power_loss` | counted ids: a power loss | `ServedWhileLive` | look a up (its row not yet durable); the client takes its handle; power loss; start: `ESTALE` for a live object (docs/limitations.md: such handles of objects first recorded since the last durable commit) |
 | `limitations/ident_no_generations` | no generation in the handle, no `FS_IOC_GETVERSION`, no birth time | `ReuseDetected` | look a up; unlink a; the kernel evicts it; create o3 on o1's inode number; power loss (the deletion of a's row is lost, the dirty mark is not); the start's probe reaches o3 and keeps the row for it |
-| `limitations/ident_target_out_of_band` | Phase 14 with a recycling behind dcfs's back | `NoBadInode` | look a up (inode 1, o1's generation); a unlinked behind dcfs's back; create b: o3 gets inode 1, and the reply's generation makes the kernel mark the old inode bad (`EIO`). Today's identity gives o3 a new nodeid (`MC_ident_oob.cfg`) |
-| `limitations/ident_target_uncached_nodeid` | Phase 14 with a recycling behind dcfs's back, a held nodeid whose row went | `HeldResolvesToItsObject` | look a up; a replaced behind dcfs's back by o3 on the same inode number; a request finds the row stale (`ESTALE`, the row goes); the next request opens inode 1 by number and reaches o3. Only `LOOKUP(".")` has the kernel compare generations: Phase 14 must compare the generation it handed out in this mount (or answer `ESTALE`) for every other request on a nodeid without a row |
+| `limitations/ident_target_out_of_band` | Phase 14 with a recycling behind dcfs's back | `NoBadInode` | look a up (inode 1, o1's generation); a unlinked behind dcfs's back; create b: o3 gets inode 1, and the reply's generation makes the kernel mark the old inode bad (`EIO`). Counted ids give o3 a new nodeid (`MC_ident_oob.cfg`) |
+| `limitations/ident_target_uncached_nodeid` | Phase 14 with a recycling behind dcfs's back, a held nodeid whose row went | `HeldResolvesToItsObject` | look a up; a replaced behind dcfs's back by o3 on the same inode number; a request finds the row stale (`ESTALE`, the row goes); the next request opens inode 1 by number and reaches o3. Only `LOOKUP(".")` has the kernel compare generations: dcfs answers `ESTALE` to every other request on a nodeid without a row, and on a held one whose row is another object's (`Context::held_generations`), so this cannot happen in it |
 | `known_bugs/ident_net_no_source_check` | step 14.10: a start that does not compare the backing's identity | `HandlesResolveToTheirObject` | look a up (o1, row 1); the client takes its handle; stop; the backing is swapped (o4 at a, with o1's handle bytes); start without the check: the client's handle is accepted from row 1 and decodes to o4 |
 | `known_bugs/ident_net_root_alone_proves` | row F1628: the start takes the root row's check alone for proof (the design of 2026-10-17) | `HandlesResolveToTheirObject` | look a up (o1, row 1); the client takes its handle; stop; the backing is swapped for one with an equal root (o4 at a, with o1's handle bytes); start: the client's handle decodes to o4 |
 | `known_bugs/ident_net_handle_alone_proves` | row F1628: a row's handle that opens is proof, its change time not compared (btrfs's generations are transaction numbers, `fs/btrfs/inode.c:btrfs_create_new_inode`, v6.18) | `HandlesResolveToTheirObject` | look a up; the client takes its handle; dcfs crashes, the root not known; the same swap; the start tries row 1, which opens o4, and serves the cache |
@@ -4616,11 +4619,13 @@ same depth rule). The recorder writes these traces only when made with
 `identities` (the forged-request harness's `StartTrace()` does, and so does
 the guests' recorder), on lines `DCFS-IDENT <trace> <nodeid> <json>`.
 A trace begins at the entry reply dcfs counts first; a subvolume's nodeid
-(row F1346: it has no row) is not traced.
+(row F1346: it has no row) is not traced. The first line says `"derived":true`
+for a nodeid made from the inode number (ext4, xfs, btrfs), and then the rules
+for such a nodeid below hold for it, under any configuration.
 
 | Line | From | Model step (`IdentTrace.tla`) |
 |---|---|---|
-| `reply` (`via`, `fgen`) | `LifetimeChanged` `kLookup`, `kCreated`, `kTmpfile`: an entry reply; `fgen`, the generation it carried, is the row's (read from the database: nothing writes it between `EntryFor` and the event) | `T_IdReply`: the row exists, and every reply of one incarnation carries the same generation (`NoBadInode`). Today (`Target = FALSE`) the nodeid's row never went in this trace (no nodeid is handed out twice: `AUTOINCREMENT`). Under Phase 14 (14.3, `Target = TRUE`, `trace_tests/ident_target.cfg`) the nodeid is the inode number, which comes back: after its row went and the kernel holds no inode for it, a reply may carry another generation (`ident_nodeid_reused`; today's cfg rejects the same trace, `ident_nodeid_reused_today`); while the kernel holds it, or when its row never went, it may not (`ident_nodeid_reused_while_held`, `ident_generation_changed_after_forget`); the return resets "gone", so a third generation needs another row going (`ident_nodeid_reused_twice`) |
+| `reply` (`via`, `fgen`) | `LifetimeChanged` `kLookup`, `kCreated`, `kTmpfile`: an entry reply; `fgen`, the generation it carried, is the row's (read from the database: nothing writes it between `EntryFor` and the event) | `T_IdReply`: the row exists, and every reply of one incarnation carries the same generation (`NoBadInode`). A row id's row never went in this trace (no nodeid is handed out twice: `AUTOINCREMENT`). A nodeid made from the inode number (`derived`, or `Target = TRUE`: `trace_tests/ident_target.cfg`) comes back: after its row went and the kernel holds no inode for it, a reply may carry another generation (`ident_nodeid_reused`; `ident_derived_nodeid_reused` with the mark; without either the same trace is rejected, `ident_nodeid_reused_today`); while the kernel holds it, or when its row never went, it may not (`ident_nodeid_reused_while_held`, `ident_generation_changed_after_forget`); the return resets "gone", so a third generation needs another row going (`ident_nodeid_reused_twice`) |
 | `forget` | `kForgot`, `kForgotInBatch` | `T_IdForget` |
 | `resolve` (`outcome`; `ino`, `gen`, `bt`) | `IdentityResolved`, the event added for this model: `OpenNode`'s decision (`served`, `stale_handle`, `mismatch`), and whether the inode number, generation and birth time of the object reached are the row's (`same`), another (`other`), or `unknown` (a birth time is unknown when either side's `KnownBtime` flag is false, so a known epoch is known) | `T_IdResolve`: `served` exactly when `ident.tla`'s identity check (`SameObject`, or anything with `BugSkipVerify`) says the reached object is the row's; a stale or mismatched reopen makes the row go next |
 | `refresh` (`st.bt`) | a committed `WriteAttrs` of the row (`Refresh`, `RefreshRoot`), the line recorded when the event fires, after the write's own transaction commits -- on the listing and resolve paths (RecordChild's `ReconcileAttrs`) inside the outer populate or `ResolveName` transaction, before it commits; the early line cannot hide a lost birth time, and if the outer transaction rolls back a later refresh line can at worst be falsely rejected by `T_IdRefresh`, only when the backing stops reporting a birth time it reported before: the recorder writes it on `AttrsFilled` with `recorded` (a fill's or a held fill's), on `OutOfBandChange` (ReconcileAttrs's adoption) and on `AttrsWritten` (RecordNewLink's write of the link source); a skipped write changes no row and has no line; the synthetic traces `ident_refresh_keeps_btime` and `ident_refresh_lost_btime` show the step on its own | `T_IdRefresh`: the row keeps a known birth time (`KnownBtimeKept`); the line must carry `st.bt` |

@@ -293,6 +293,17 @@ absl::Status fsconfig(const FileDescriptor &fd, unsigned int cmd,
   return absl::OkStatus();
 }
 
+absl::Status fsconfig(const FileDescriptor &fd, unsigned int cmd,
+                      std::string_view key, std::string_view value) {
+  if (::fsconfig(FdAccess::Get(fd), cmd, std::string(key).c_str(),
+                 std::string(value).c_str(), 0) == -1) {
+    return ErrnoToStatus(
+        errno, absl::StrCat("fsconfig(", FdAccess::Get(fd), ", ", cmd, ", ",
+                            EscapeBytes(key), ", ", EscapeBytes(value), ")"));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status move_mount(DirFd from_dirfd, std::string_view from_path,
                         DirFd to_dirfd, std::string_view to_path,
                         unsigned int flags) {

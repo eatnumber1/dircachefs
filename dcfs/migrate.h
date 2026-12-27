@@ -17,6 +17,7 @@
 #include "absl/time/time.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/sqlite.h"
 
 namespace dcfs {
@@ -29,13 +30,21 @@ namespace dcfs {
 // dirty.carried; v15 dirty.reason, held_inodes.written, xattrs.recorded; v16
 // dirty.needs; v17 source_identity (v18: its kind); v19 removing_only_link,
 // `kept_rows`; v20 dirty.needs's failed, dirty.untold; v21 closed_mountpoints;
-// v22 source_id_map.
-inline constexpr int kSchemaVersion = 22;
+// v22 source_id_map; v23 dirty.fuse_gen, unnamed_rows, and nodeids and
+// generations of the backing's (BackingFilesystem::handle_format).
+inline constexpr int kSchemaVersion = 23;
 
 // What makes a database of schema version `from` one of `from` + 1.
 struct SchemaStep {
   int from = 0;
   std::string_view sql;
+  // Then, on a source whose handles have a known format, every inode but the
+  // root gets the nodeid and the generation that are made of its backing inode
+  // number and its handle (kDerivedNodeidBase), and with them the rows that
+  // name it. No kernel holds a nodeid at a start; the handles that NFS clients
+  // have of v0.3.0 end (russ, 2026-12-26). A row of `dirty` whose inode has
+  // none stays as it is: it is of no object that can come back.
+  bool gives_derived_nodeids = false;
 };
 
 // The steps from the oldest schema whose caches an update keeps to this
@@ -44,12 +53,25 @@ struct SchemaStep {
 // schema that a release has made, and schema_steps_test holds what the steps
 // make of it to schema.sql.
 //
-// A step runs inside a transaction, with foreign keys on, so it cannot rebuild
-// a table that others refer to the plain way: DROP TABLE deletes the rows
-// first, and the deletion of `inodes`'s takes every name and xattr along.
-inline constexpr std::array<SchemaStep, 1> kSchemaSteps = {{
+// A step runs inside a transaction, with foreign keys on unless one has a
+// gives_derived_nodeids, so it cannot rebuild a table that others refer to the
+// plain way: DROP TABLE deletes the rows first, and the deletion of `inodes`'s
+// takes every name and xattr along.
+inline constexpr std::array<SchemaStep, 2> kSchemaSteps = {{
     {.from = 21,
      .sql = "ALTER TABLE cache_state ADD COLUMN source_id_map TEXT"},
+    {.from = 22,
+     .sql = "ALTER TABLE cache_state ADD COLUMN "
+            "unnamed_rows INTEGER NOT NULL DEFAULT 0;"
+            "ALTER TABLE dirty ADD COLUMN fuse_gen INTEGER;"
+            "CREATE TRIGGER inodes_deleted_dirty AFTER DELETE ON inodes BEGIN "
+            "UPDATE dirty SET fuse_gen = OLD.fuse_gen WHERE inode = OLD.id; "
+            "END;"
+            "CREATE TRIGGER inodes_inserted_dirty AFTER INSERT ON inodes BEGIN "
+            "DELETE FROM dirty WHERE inode = NEW.id "
+            "AND fuse_gen != NEW.fuse_gen; "
+            "END",
+     .gives_derived_nodeids = true},
 }};
 
 // Whether `steps` go one version at a time and end at `version`.
@@ -85,9 +107,12 @@ constexpr std::string_view WhatAStartDoes(int64_t version, int newest,
 
 // Brings `db`, of the schema `version`, up by the `steps` from there on, all in
 // one transaction with the version it then has: a crash leaves the old schema
-// or the new one. Writes nothing if there is none.
+// or the new one, and so does a disk with no room for it, which the error then
+// says. Writes nothing if there is none. `format` is the source's
+// (BackingFilesystem::handle_format).
 absl::Status TakeSchemaSteps(sqlite3::Connection &db, int64_t version,
-                             std::span<const SchemaStep> steps);
+                             std::span<const SchemaStep> steps,
+                             std::optional<HandleFormat> format = std::nullopt);
 
 // What a start's probe of SOURCE's root finds (ProbeRoot): the filesystem,
 // and the root's backing identity, handle and change time. A fresh cache is
@@ -132,6 +157,8 @@ struct StartFacts {
   // (cache_state has the last start's).
   std::string boot_id = {};
   uint64_t mount_id = 0;
+  // The source's (BackingFilesystem::handle_format).
+  std::optional<HandleFormat> handle_format = std::nullopt;
   // Looks for `object` on SOURCE.
   absl::FunctionRef<absl::StatusOr<ObjectNow>(const CachedObject &object)>
       look_at = NothingThere;
@@ -233,6 +260,11 @@ absl::Status SetMountId(sqlite3::Connection &db, uint64_t mount_id);
 // it and clears it).
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
+
+// cache_state.unnamed_rows: Context::unnamed_rows as the last run left it. Once
+// set it stays.
+absl::StatusOr<bool> GetUnnamedRows(sqlite3::Connection &db);
+absl::Status SetUnnamedRows(sqlite3::Connection &db);
 
 // cache_state.source_id_map, as schema.sql has it. ForgetSourceIdMap makes it
 // NULL: by which mapping the cache has its owners is not known.

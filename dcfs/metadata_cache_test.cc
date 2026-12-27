@@ -23,6 +23,7 @@
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/random/random.h"
@@ -40,6 +41,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
@@ -536,7 +538,7 @@ TEST_F(SidesTest, SidesAreForgottenWholeOrNotAtAll) {
 // mark that proves it (rule C).
 TEST_F(SidesTest, OnlyWhatIsShownToBeOutsideIsRecorded) {
   ctx_.mountpoints.names.insert("mp");
-  ctx_.mountpoints.NoteInRoot("mp", mp_);
+  ASSERT_THAT(NoteInRoot(ctx_, "mp", mp_), IsOk());
   ASSERT_THAT(ForgetSides(ctx_, {{x_, f_, d_}}), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, d_, "f", f_), IsOk());
 
@@ -4659,6 +4661,180 @@ TEST_F(MetadataCacheTest, ARecoveryThatCannotMarkTheDeadOpenRowsIsUndone) {
   EXPECT_THAT(recovered.status().ToString(), HasSubstr("refused"));
   EXPECT_THAT(CountRows(db_, "held_inodes"), IsOkAndHolds(0));
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(f.id)));
+}
+
+// What is kept by a nodeid alone, once the row went and a nodeid can come back
+// (StartClean): the row that went had one generation, the new one has that or
+// another.
+class ANodeidComesBackTest : public MetadataCacheTest {
+ protected:
+  static constexpr int kError = 5;  // EIO
+
+  void SetUp() override {
+    MetadataCacheTest::SetUp();
+    ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(31));
+    id_ = made.id;
+    old_gen_ = made.fuse_gen;
+    ASSERT_THAT(MarkSyncFailed(ctx_, id_, kError), IsOk());
+  }
+  uint32_t AnotherGen() const { return old_gen_ == 1 ? 2 : old_gen_ - 1; }
+
+  InodeId id_ = 0;
+  uint32_t old_gen_ = 0;
+};
+
+TEST_F(ANodeidComesBackTest, AnotherObjectHasNoneOfTheOldOnesFailure) {
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
+  uint64_t seen = 0;
+  EXPECT_EQ(TellWriteError(ctx_, id_, seen), 0);
+  // Its first mark is a row of its own, newer than a sync point that runs.
+  SyncSnapshot sync = BeginSync(ctx_);
+  InodeId ids[] = {id_};
+  ASSERT_THAT(MarkDirty(ctx_, ids, DirtyNeeds::kCreated), IsOk());
+  ASSERT_THAT(ClearDirty(ctx_, sync, {}), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
+  ASSERT_THAT(SyncClear(), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
+}
+
+// Nor after a restart, when only the database knows of the failure.
+TEST_F(ANodeidComesBackTest, AnotherObjectsRowDropsTheOldOnesMark) {
+  auto insert = [&](uint32_t gen) {
+    return db_.Exec(absl::StrCat(
+        "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen) VALUES (",
+        id_, ", 31, 0, ", gen, ")"));
+  };
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(insert(old_gen_), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(insert(AnotherGen()), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
+}
+
+// Its row was dropped and is read again: the program is still to be told.
+TEST_F(ANodeidComesBackTest, TheSameObjectKeepsItsFailure) {
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(StartClean(ctx_, id_, old_gen_), IsOk());
+  ASSERT_THAT(SyncClear(), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
+  uint64_t seen = 0;
+  EXPECT_EQ(TellWriteError(ctx_, id_, seen), kError);
+}
+
+// A cache that cannot be written forgets nothing.
+TEST_F(ANodeidComesBackTest, AnotherObjectsRowIsNotMadeOverAMarkThatStays) {
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  sqlite3_progress_handler(
+      db_.Get(), 1, [](void *absl_nullable) { return 1; }, nullptr);
+  absl::Status started = StartClean(ctx_, id_, AnotherGen());
+  sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
+  EXPECT_THAT(started, Not(IsOk()));
+  uint64_t seen = 0;
+  EXPECT_EQ(TellWriteError(ctx_, id_, seen), kError);
+}
+
+// A mark made while there was no row says nothing of whose it is, and stays.
+TEST_F(ANodeidComesBackTest, AMarkOfNoRowStays) {
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  ASSERT_THAT(MarkSyncFailed(ctx_, id_, kError), IsOk());
+  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
+}
+
+// So does a failure that the database has not taken yet.
+TEST_F(ANodeidComesBackTest, AFailureNotYetRecordedStays) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult other, Make(32));
+  ctx_.dirty.unrecorded_failures.insert(other.id);
+  ASSERT_THAT(StartClean(ctx_, other.id, other.fuse_gen + 1), IsOk());
+  EXPECT_TRUE(ctx_.dirty.unrecorded_failures.contains(other.id));
+  ctx_.dirty.unrecorded_failures.clear();
+}
+
+// Only a nodeid that the kernel holds can be asked for once its row went, and
+// only one made of the inode number comes back.
+TEST_F(ANodeidComesBackTest, AGenerationIsKeptForWhatTheKernelHolds) {
+  NoteHeldGeneration(ctx_, id_, old_gen_);
+  ctx_.filesystem.handle_format = HandleFormat::kExt4;
+  absl::Cleanup restore = [this] {
+    ctx_.filesystem.handle_format = std::nullopt;
+    ctx_.lookup_counts = nullptr;
+  };
+  NoteHeldGeneration(ctx_, id_, old_gen_);
+  absl::flat_hash_map<int64_t, uint64_t> counts = {{id_ + 1, 1}};
+  ctx_.lookup_counts = &counts;
+  NoteHeldGeneration(ctx_, id_, old_gen_);
+  EXPECT_TRUE(ctx_.held_generations.empty());
+  // One with no row has none to keep.
+  EXPECT_THAT(InvalidateInode(ctx_, id_ + 1),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_TRUE(ctx_.held_generations.empty());
+  counts[id_] = 1;
+  ASSERT_THAT(InvalidateInode(ctx_, id_), IsOk());
+  EXPECT_EQ(ctx_.held_generations.size(), 1U);
+  EXPECT_EQ(ctx_.held_generations[id_], old_gen_);
+}
+
+constexpr uint64_t kUnnamedIno = 31;
+constexpr mode_t kFile = S_IFREG | 0644;
+constexpr mode_t kDirectory = S_IFDIR | 0755;
+
+TEST_F(MetadataCacheTest, AHandleThatIsNoneOfTheFilesystemsMakesNoRow) {
+  ctx_.filesystem.handle_format = HandleFormat::kExt4;
+  absl::Status made = Make(kUnnamedIno).status();
+  ctx_.filesystem.handle_format = std::nullopt;
+  EXPECT_THAT(made, StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// A directory's row is made only once it is known to be below SOURCE.
+TEST_F(MetadataCacheTest, AttributesOfADirectoryAreKeptAmongUnnamedFiles) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(kUnnamedIno, kDirectory));
+  ctx_.unnamed_rows = true;
+  ASSERT_THAT(ForgetSide(ctx_, made.id), IsOk());
+  ASSERT_THAT(UpdateAttr(ctx_, made.id, Stx(kUnnamedIno, kDirectory)), IsOk());
+  EXPECT_THAT(KnownOutside(ctx_, made.id), IsOkAndHolds(true));
+}
+
+// What a handle has reached may be outside SOURCE, and with no link left no
+// name of it can show otherwise: its attributes are not kept.
+TEST_F(MetadataCacheTest, AttributesOfAnUnnamedFileWithNoLinkAreNotKept) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(kUnnamedIno));
+  struct statx stx = Stx(kUnnamedIno, kFile);
+  stx.stx_nlink = 0;
+  ctx_.unnamed_rows = true;
+  ASSERT_THAT(ForgetSide(ctx_, made.id), IsOk());
+  ASSERT_THAT(UpdateAttr(ctx_, made.id, stx), IsOk());
+  EXPECT_THAT(KnownOutside(ctx_, made.id), IsOkAndHolds(false));
+  // Where every row has had a name they are.
+  ctx_.unnamed_rows = false;
+  ctx_.mountpoints.taken_out = true;
+  ASSERT_THAT(UpdateAttr(ctx_, made.id, stx), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, made.id));
+  EXPECT_TRUE(attr.valid);
+}
+
+// A name's own directory is known again only if it is the same one; on which
+// side of the names a directory is, is asked again in either case.
+TEST_F(ANodeidComesBackTest, OnlyTheSameDirectoryIsAtAMountpointsName) {
+  ctx_.mountpoints.names.insert("mp");
+  ASSERT_THAT(NoteInRoot(ctx_, "other", id_), IsOk());
+  EXPECT_FALSE(ctx_.mountpoints.Covers(id_));
+  ASSERT_THAT(NoteInRoot(ctx_, "mp", id_), IsOk());
+  ctx_.mountpoints.outside.insert(id_);
+  ctx_.mountpoints.below.insert(id_);
+  ctx_.keeps_atime.insert(id_);
+  ctx_.owner_is_mapped[id_] = true;
+  ASSERT_THAT(StartClean(ctx_, id_, old_gen_), IsOk());
+  EXPECT_TRUE(ctx_.mountpoints.Covers(id_));
+  EXPECT_TRUE(ctx_.mountpoints.outside.empty());
+  EXPECT_TRUE(ctx_.mountpoints.below.empty());
+  EXPECT_TRUE(ctx_.keeps_atime.empty());
+  EXPECT_TRUE(ctx_.owner_is_mapped.empty());
+  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  EXPECT_FALSE(ctx_.mountpoints.Covers(id_));
 }
 
 // Whether each transaction a call begins is durable (a kSync commit).

@@ -540,7 +540,12 @@ void TraceRecorder::Write(Ino dir, const std::string &json) {
       return;
     }
   }
-  WriteLine(absl::StrCat("DCFS-TRACE ", trace_, " ", dir, " ", json, "\n"));
+  std::string name = absl::StrCat(dir);
+  if (auto it = dirs_.find(dir);
+      it != dirs_.end() && it->second.incarnation > 1) {
+    absl::StrAppend(&name, ".", it->second.incarnation);
+  }
+  WriteLine(absl::StrCat("DCFS-TRACE ", trace_, " ", name, " ", json, "\n"));
 }
 
 void TraceRecorder::WriteLine(const std::string &line) {
@@ -669,26 +674,34 @@ std::string_view TraceRecorder::Origin() {
   return "other";
 }
 
+void TraceRecorder::EndTheGone(const absl::btree_set<Ino> &present) {
+  for (auto &[dir, state] : dirs_) {
+    if (present.contains(dir)) continue;
+    state.gone = true;
+    if (state.dead) continue;
+    EndHeld(dir);
+    Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
+                            R"(,"ev":"gone"})"));
+    state.dead = true;
+  }
+}
+
 void TraceRecorder::After(Context &ctx) {
   // Nothing is looked at inside a transaction (an invalidation inside an
   // upsert, say): the state there is half-written. The next callback
   // outside one checks what the transaction did.
   if (ctx.db.InTransaction()) return;
   const std::vector<Ino> all = AllDirs(ctx);
-  const absl::btree_set<Ino> present(all.begin(), all.end());
-  for (auto &[dir, state] : dirs_) {
-    if (!state.dead && !present.contains(dir)) {
-      EndHeld(dir);
-      Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
-                              R"(,"ev":"gone"})"));
-      state.dead = true;
-    }
-  }
+  EndTheGone(absl::btree_set<Ino>(all.begin(), all.end()));
   for (Ino dir : all) {
-    if (dirs_.contains(dir)) continue;
+    int incarnation = 1;
+    if (auto it = dirs_.find(dir); it != dirs_.end()) {
+      if (!it->second.gone) continue;
+      incarnation = it->second.incarnation + 1;
+    }
     // A new directory row (or the first look at an existing one): its
     // trace begins in the state it is in now.
-    dirs_[dir] = Dir{.path = PathOf(ctx, dir)};
+    dirs_[dir] = Dir{.path = PathOf(ctx, dir), .incarnation = incarnation};
     State now = SnapshotState(ctx, dir);
     const std::string db = now.Json();
     const std::string_view origin = Origin();
@@ -2359,6 +2372,23 @@ bool TraceRecorder::IdentWritten(Ino id) const {
   return identities_enabled_ && (idents_.contains(id) || carried_.contains(id));
 }
 
+namespace {
+
+// Which object a step that hands the nodeid out is for: an inode number comes
+// back.
+std::string GenerationJson(Context &ctx, Ino id, LifetimeStep step) {
+  if (step != LifetimeStep::kLookup && step != LifetimeStep::kCreated &&
+      step != LifetimeStep::kTmpfile) {
+    return "";
+  }
+  absl::StatusOr<uint32_t> gen = GetGeneration(ctx, id);
+  if (absl::IsNotFound(gen.status())) return "";
+  CHECK_OK(gen.status());
+  return absl::StrCat(R"(,"gen":")", *gen, "\"");
+}
+
+}  // namespace
+
 void TraceRecorder::LifetimeChanged(Context &ctx, Ino id, LifetimeStep step,
                                     uint64_t arg, LifetimeFn after) {
   // Not Enter(): no directory's trace sees these, and the callback count
@@ -2403,9 +2433,10 @@ void TraceRecorder::LifetimeChanged(Context &ctx, Ino id, LifetimeStep step,
     }
   }
   LifeEvent event = LifeStepEvent(step, arg, via);
-  LifeLine(id, "LifetimeChanged", event.ev,
-           absl::StrCat(event.fields, ",\"st\":{", KeptJson(kept), ",",
-                        RowJson(ctx, id), "}"));
+  LifeLine(
+      id, "LifetimeChanged", event.ev,
+      absl::StrCat(event.fields, GenerationJson(ctx, id, step), ",\"st\":{",
+                   KeptJson(kept), ",", RowJson(ctx, id), "}"));
 }
 
 void TraceRecorder::Destroyed(Context &ctx) {
@@ -2454,6 +2485,15 @@ void TraceRecorder::IdentRunLines(Context &ctx, std::string_view cause,
   for (Ino id : ids) IdentLine(ctx, id, cause, ev);
 }
 
+namespace {
+
+// Marks a nodeid that is made of an inode number, which may come back.
+std::string_view DerivedJson(Ino id) {
+  return IsDerivedNodeid(id) ? R"("derived":true,)" : "";
+}
+
+}  // namespace
+
 void TraceRecorder::IdentStep(Context &ctx, Ino id, LifetimeStep step,
                               const Lifetime &kept) {
   const bool creates =
@@ -2471,8 +2511,7 @@ void TraceRecorder::IdentStep(Context &ctx, Ino id, LifetimeStep step,
     idents_.insert(id);
     WriteLine(absl::StrCat(
         "DCFS-IDENT ", trace_, " ", id, " {\"i\":", ++ident_line_,
-        ",\"c\":\"LifetimeChanged\",\"ev\":\"begin\","
-        "\"st\":{",
+        R"(,"c":"LifetimeChanged","ev":"begin",)", DerivedJson(id), R"("st":{)",
         creates ? R"("row":false)" : IdentRowJson(ctx, id), "}}\n"));
   }
   const std::string lk = absl::StrCat(",\"lk\":", kept.lookups);

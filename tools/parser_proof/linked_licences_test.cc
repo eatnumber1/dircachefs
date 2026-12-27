@@ -22,13 +22,18 @@ constexpr std::string_view kFiles =
     "proof/stand_in.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | "
     "test-only | ours\n"
     "proof/glue.c | GPL-2.0-only | test-only | ours\n";
-constexpr std::string_view kRepositories = R"({"decl": {
+constexpr std::string_view kRepositories =
+    R"({"decl": {
     "@@//": "PolyForm-Noncommercial-1.0.0",
     "@@//proof:glue.c": "MIT",
     "@@absl+": "Apache-2.0",
     "@@kernel": "GPL-2.0-only",
     "@@mixed//:part": "MIT",
-    "@@libcxx": "Apache-2.0 WITH LLVM-exception"}})";
+    "@@libcxx": "Apache-2.0 WITH LLVM-exception"},
+  "exempt": {
+    "@@lib//:layouts.h": "LGPL-2.1, used only as section 5 of the licence )"
+    R"(leaves unrestricted, which a test proves",
+    "@@lib//:tool": "run, not linked"}})";
 
 std::vector<std::string> Refused(const std::vector<std::string> &labels,
                                  ModuleSide side) {
@@ -75,6 +80,24 @@ TEST(LinkedLicencesTest, WhatHasNoLicenceGoesOnNoSide) {
   }
 }
 
+TEST(LinkedLicencesTest, AHeaderWhoseUseIsUnrestrictedGoesOnBothSides) {
+  for (ModuleSide side : {ModuleSide::kKernel, ModuleSide::kDcfs}) {
+    EXPECT_THAT(
+        Refused({"@@lib//:layouts.h", "@@lib//:tool", "@@lib//:other.h"}, side),
+        ElementsAre("@@lib//:tool: its repository has no licence in "
+                    "tools/licenses.json",
+                    "@@lib//:other.h: its repository has no licence in "
+                    "tools/licenses.json"));
+  }
+}
+
+TEST(LinkedLicencesTest, WithNoExemptionsNothingIsUnrestricted) {
+  absl::StatusOr<DeclaredLicences> licences =
+      ParseDeclaredLicences(kFiles, R"({"decl": {"@@absl+": "Apache-2.0"}})");
+  ASSERT_TRUE(licences.ok()) << licences.status();
+  EXPECT_THAT(licences->unrestricted, IsEmpty());
+}
+
 TEST(LinkedLicencesTest, ListsThatCannotBeReadAreErrors) {
   EXPECT_EQ(ParseDeclaredLicences("a.c | MIT\n", kRepositories).status().code(),
             absl::StatusCode::kInvalidArgument);
@@ -85,6 +108,10 @@ TEST(LinkedLicencesTest, ListsThatCannotBeReadAreErrors) {
   EXPECT_EQ(
       ParseDeclaredLicences(kFiles, R"({"decl": {"@@a": 1}})").status().code(),
       absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(ParseDeclaredLicences(kFiles, R"({"decl": {}, "exempt": {"a": 1}})")
+                .status()
+                .code(),
+            absl::StatusCode::kInvalidArgument);
 }
 
 }  // namespace

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the handle of ext4, xfs and btrfs holds, and what each does with a
-// handle whose generation is 0 or wrong (docs/plan/handles-design.md, fact
-// table 1 to 3; Linux v6.12, v6.18 and v7.3-rc7 read alike).
+// handle whose generation is 0 or wrong
+// (docs/plan/notes/node-ids-from-backing-2026-12-25.md, fact table 1 to 3;
+// Linux v6.12, v6.18 and v7.3-rc7 read alike).
 //
 // Design step 2 (the codec) builds a handle from (inode number, generation)
 // and reads one back, so the layouts must be what it assumes, and the
@@ -38,6 +39,7 @@
 
 #include <asm-generic/errno.h>
 #include <fcntl.h>
+#include <linux/btrfs_tree.h>
 #include <linux/fs.h>
 #include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
@@ -191,6 +193,19 @@ TEST_F(HandleBytesTest, TheHandleHoldsTheInodeNumberAndTheGenerationOfTheFile) {
     EXPECT_THAT(Ino(path), ::absl_testing::IsOkAndHolds(decoded.ino)) << path;
     EXPECT_THAT(Version(path), ::absl_testing::IsOkAndHolds(decoded.generation))
         << path;
+  }
+}
+
+// By its number the root directory of a whole ext4 filesystem (fs/ext4/ext4.h:
+// EXT4_ROOT_INO, which is not UAPI) or btrfs subvolume is known. (xfs says its
+// own: HandleIdentityTest.XfsSaysWhichInodeItsRootIs.)
+TEST_F(HandleBytesTest, TheRootDirectoryHasItsFilesystemsNumber) {
+  constexpr uint64_t kExt4RootIno = 2;
+  ASSERT_OK_AND_ASSIGN(uint64_t root, Ino(mount_point_));
+  if constexpr (kFstype == "ext4") {
+    EXPECT_EQ(root, kExt4RootIno);
+  } else if constexpr (kFstype == "btrfs") {
+    EXPECT_EQ(root, BTRFS_FIRST_FREE_OBJECTID);
   }
 }
 

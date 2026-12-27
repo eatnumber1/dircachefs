@@ -601,10 +601,21 @@ mount alive and has to be made again too:
 6. Re-export the directory (`sudo exportfs -r` or `sudo exportfs -a`).
 7. Flush the export cache (`sudo exportfs -f`).
 
-**If the cache database is deleted**, the clients' handles become stale. They
-fail with `ESTALE`, or `EBADF` for a file that a client holds open and could not
-recover (it logs `state recovery failed for open file ..., error = -116`). They
-never reach a different file.
+**If the cache database is deleted**, the clients' handles stay valid over ext4,
+xfs and btrfs: dcfs makes them from the inode number and the generation that the
+file has there. Over any other filesystem (NFS, tmpfs) only the cache knows
+whose a handle is, so they become stale. They fail with `ESTALE`, or `EBADF` for
+a file that a client holds open and could not recover (it logs
+`state recovery failed for open file ..., error = -116`). They never reach a
+different file.
+
+**A source inside its filesystem.** If the source is a directory of an ext4, xfs
+or btrfs filesystem and not all of it, a client that makes up a handle can reach
+a file outside the source, if it guesses the file's inode number and generation.
+An export of a directory straight from the disk has the same gap (exports(5),
+`no_subtree_check`). Make the source a filesystem of its own, or a btrfs
+subvolume, where clients are not trusted. A directory outside the source is
+never reached.
 
 ### Shutdown, crashes and restarts
 
@@ -648,9 +659,10 @@ After a shutdown that was not clean, the files written before it stay in the
 list until the machine starts again, whatever is synced, and each start that
 follows a crash looks at them again.
 
-NFS handles keep working after a crash of dcfs. After a power loss or kernel
-crash, what the cache recorded since it was last made durable is lost, and the
-handles of those objects fail with `ESTALE`. That is about one
+NFS handles keep working after a crash of dcfs, and over ext4, xfs and btrfs
+after a power loss or kernel crash too. Over another filesystem, what the cache
+recorded since it was last made durable is then lost, and the handles of those
+objects fail with `ESTALE`. That is about one
 `vm.dirty_writeback_centisecs` before the last request, and has no bound with
 the kernel's periodic writeback off. An old handle can reach a different file
 only with a probability of 2^-32.
@@ -807,10 +819,10 @@ sudo mount /data/sub
 ```
 
 Nothing is lost on the backing filesystem, and no other instance is touched. The
-first listing of each directory reads the backing disk again. NFS clients get
-`ESTALE` for the handles they hold (`EBADF` for some open files), never a
-different file; run `sudo exportfs -f` after the mount if the instance is
-exported.
+first listing of each directory reads the backing disk again. NFS clients keep
+their handles where the source is on ext4, xfs or btrfs, and get `ESTALE`
+elsewhere (see "Exporting over NFS"); run `sudo exportfs -f` after the mount if
+the instance is exported.
 
 The access times that dcfs stamped for directories and symlinks go with the
 cache: `stat` then shows the backing filesystem's own, which may be older. dcfs
@@ -867,7 +879,18 @@ Programs that use the mount have to be stopped, or the unmount fails with
 over NFS").
 
 The cache is kept: a newer version brings the database up to date at its first
-start. There are three exceptions:
+start. From 0.4.0 or older, over ext4, xfs and btrfs, that happens once and
+
+- takes a minute or two for some millions of files, with a line in the log
+  before it. A systemd mount unit may need a longer timeout
+  (`x-systemd.mount-timeout=` in fstab);
+- needs free space of twice the size of the database, where the database is.
+  With less the mount fails, says how much it needs, and leaves the cache as it
+  was;
+- ends the handles that NFS clients hold: they get `ESTALE`, so mount the export
+  again on the clients. Later updates and a deleted cache keep them.
+
+There are three exceptions:
 
 - **From before 0.3.0** the newer version starts with a cold cache, and a
   WARNING says so. It refuses to start while an earlier dcfs mount of the source

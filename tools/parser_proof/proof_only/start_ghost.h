@@ -125,6 +125,8 @@ struct StartDatabase {
   // Whether closed_mountpoints is this start's.
   bool names_recorded = false;
   IdsRecord ids = IdsRecord::kThis;
+  // cache_state.unnamed_rows.
+  bool unnamed_rows = false;
 };
 
 struct StartGhost {

@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -86,6 +87,7 @@
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -100,7 +102,9 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/time_convert.h"
+#include "dcfs/unmapped_mount.h"
 #include "dcfs/written_files.h"
+#include "dcfs/xfs_generation.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/proc_dir.h"
 
@@ -572,7 +576,6 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
 // A name as getdents64 gives it.
 struct ListedName {
   uint64_t ino = 0;
-  size_t place = 0;  // in the listing
   std::string name;
 };
 
@@ -589,11 +592,10 @@ class DirectoryToList {
 };
 
 // Appends to `names` the next names in directory `dir` (which starts at
-// offset 0), without "." and "..", as one getdents64 into `buf` returns them;
-// `names`' own first is, or will be, the listing's `first_place`-th. Whether
-// there may be more.
+// offset 0), without "." and "..", as one getdents64 into `buf` returns them.
+// Whether there may be more.
 absl::StatusOr<bool> ReadNames(Context &ctx, const DirectoryToList &dir,
-                               std::span<uint64_t> buf, size_t first_place,
+                               std::span<uint64_t> buf,
                                std::vector<ListedName> &names) {
   BackingCall(ctx, "getdents64");
   absl::StatusOr<ssize_t> got =
@@ -608,9 +610,7 @@ absl::StatusOr<bool> ReadNames(Context &ctx, const DirectoryToList &dir,
       ForEachDirent(SpanOf(reinterpret_cast<const char *>(buf.data()),
                            static_cast<size_t>(nbytes)),
                     [&](uint64_t ino, std::string_view name) {
-                      names.push_back({.ino = ino,
-                                       .place = first_place + names.size(),
-                                       .name = std::string(name)});
+                      names.push_back({.ino = ino, .name = std::string(name)});
                     }));
   return true;
 }
@@ -622,7 +622,6 @@ uint64_t HiddenLinksOf(const Context &ctx, uint64_t ino) {
 
 // What PopulateDirectory learns about one child in its I/O phase.
 struct ChildRecord {
-  size_t place = 0;  // in the listing that it was read in
   std::string name;
   FileHandle handle;
   struct statx stx{};
@@ -654,19 +653,23 @@ absl::Status RecordXattrs(Context &ctx, InodeId id, const ChildRecord &record) {
 }
 
 // Backing inode numbers at or above 2^63 are reserved: the subvolume
-// stubs' nodeids are there (kSubvolumeNodeidBase), and from Phase 14 on a
-// nodeid is the backing inode number, so an object with such a number could
-// be confused with a stub. No supported filesystem hands one out (ext4's
-// are 32-bit, xfs's below 2^56, btrfs's objectids count up from 256), so the
-// object is refused, loudly, rather than served: ENOTSUP for whatever
+// stubs' nodeids are there (kSubvolumeNodeidBase). Where a nodeid is made of
+// the backing inode number, those at or above 2^62 are (kDerivedNodeidBase),
+// with which it would reach the stubs'. No such filesystem hands one out
+// (ext4's are 32-bit, xfs's below 2^56, btrfs's objectids count up from 256),
+// so the object is refused, loudly, rather than served: ENOTSUP for whatever
 // operation reached it. `what` names the object in the status, which the
 // request's handler logs at ERROR (docs/style.md 1.7).
-absl::Status RefuseReservedIno(const struct statx &stx, std::string_view what) {
-  if (stx.stx_ino < kSubvolumeNodeidBase) return absl::OkStatus();
+absl::Status RefuseReservedIno(const BackingFilesystem &filesystem,
+                               const struct statx &stx, std::string_view what) {
+  uint64_t limit = filesystem.handle_format.has_value()
+                       ? kSubvolumeNodeidBase - kDerivedNodeidBase
+                       : kSubvolumeNodeidBase;
+  if (stx.stx_ino < limit) return absl::OkStatus();
   return ProducedErrnoToStatus(
       ENOTSUP, absl::StrCat("Backing inode number ", stx.stx_ino, " of ", what,
-                            " is at or above 2^63, the range reserved for "
-                            "boundary stubs"));
+                            " is at or above 2^", std::bit_width(limit) - 1,
+                            ", the range reserved for boundary stubs"));
 }
 
 // Whether the cache holds the target of the symlink `record` identifies. A
@@ -695,8 +698,9 @@ absl::StatusOr<bool> HoldsTargetOf(Context &ctx, const ChildRecord &record) {
 absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
                                         std::string_view name,
                                         const struct statx &stx) {
-  RETURN_IF_ERROR(RefuseReservedIno(
-      stx, absl::StrCat("the object named ", EscapeBytes(name))));
+  RETURN_IF_ERROR(
+      RefuseReservedIno(ctx.filesystem, stx,
+                        absl::StrCat("the object named ", EscapeBytes(name))));
   ChildRecord record;
   record.name = std::string(name);
   record.stx = stx;
@@ -899,7 +903,8 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   if (!S_ISDIR(probe.stx.stx_mode)) {
     return ErrnoToStatus(ENOTDIR, "The source is not a directory");
   }
-  RETURN_IF_ERROR(RefuseReservedIno(probe.stx, "the source directory"));
+  RETURN_IF_ERROR(
+      RefuseReservedIno(probe.filesystem, probe.stx, "the source directory"));
   probe.identity.backing_ino = probe.stx.stx_ino;
   ASSIGN_OR_RETURN(
       probe.identity.backing_gen,
@@ -2681,7 +2686,9 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
   if (S_ISDIR(child.stx.stx_mode)) {
     RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
   }
-  if (dir == kRootInode) ctx.mountpoints.NoteInRoot(child.name, row.id);
+  if (dir == kRootInode) {
+    RETURN_IF_ERROR(NoteInRoot(ctx, child.name, row.id));
+  }
   if (dir_ok) {
     RETURN_IF_ERROR(LinkDentry(ctx, dir, child.name, row.id));
     if (filled) RETURN_IF_ERROR(RecordNamed(ctx, row.id, child.stx));
@@ -2701,7 +2708,6 @@ namespace {
 
 // A name that ProbeChild refused, with its boundary.
 struct RefusedName {
-  size_t place = 0;  // in the listing
   std::string name;
   RefusedBoundary boundary;
 };
@@ -2749,16 +2755,14 @@ absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
                    ProbeChild(ctx, dir_fd, dir_stx, dir, name, refused,
                               [](const NameProbe &) {}));
   if (child.has_value()) {
-    child->place = listed_name.place;
     listed.children.push_back(*std::move(child));
   } else if (refused.has_value() && !refused->identity.ok()) {
     LOG(ERROR) << "leaving " << EscapeBytes(name) << " in directory " << dir
                << " unknown: " << refused->identity.status();
     listed.unidentified.push_back(name);
   } else if (refused.has_value()) {
-    listed.refused_names.push_back({.place = listed_name.place,
-                                    .name = name,
-                                    .boundary = *std::move(refused)});
+    listed.refused_names.push_back(
+        {.name = name, .boundary = *std::move(refused)});
   }
   return absl::OkStatus();
 }
@@ -2774,7 +2778,7 @@ absl::Status ProbeNames(Context &ctx, const FileDescriptor &dir_fd,
                         std::vector<ListedName> &names,
                         ListedChildren &listed) {
   std::ranges::sort(names, {}, [](const ListedName &name) {
-    return std::pair(name.ino, name.place);
+    return std::pair(name.ino, std::string_view(name.name));
   });
   for (const ListedName &name : names) {
     RETURN_IF_ERROR(ProbeName(ctx, dir_fd, dir_stx, dir, name, listed));
@@ -2799,8 +2803,8 @@ absl::StatusOr<ListedChildren> ReadChildren(Context &ctx,
     // step, between its PD_read and PD_commit interruption points.
     RETURN_IF_ERROR(
         CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
-    ASSIGN_OR_RETURN(more, ReadNames(ctx, opened, std::span<uint64_t>(buf),
-                                     listed.probed, names));
+    ASSIGN_OR_RETURN(more,
+                     ReadNames(ctx, opened, std::span<uint64_t>(buf), names));
     if (more && !ctx.filesystem.attributes_come_with_names) continue;
     RETURN_IF_ERROR(ProbeNames(ctx, opened.fd(), dir_stx, dir, names, listed));
     names.clear();
@@ -2863,10 +2867,10 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   // may still give the names before it, and its stamp goes by what was known
   // (F3164).
   LearnAtimeFlag(ctx, dir, opened.fd());
-  // The rows go in in the listing's order, which readdir keeps. In place: these
-  // are the memory of a population.
-  std::ranges::sort(listed.children, {}, &ChildRecord::place);
-  std::ranges::sort(listed.refused_names, {}, &RefusedName::place);
+  // The names go in as they were probed, by inode number, and readdir gives
+  // them in the order that they went in. A nodeid is that number, so a listing
+  // reads the rows of `inodes` in the order that the table has them: by a hash
+  // of the name it would read a page of the database for nearly every name.
   const auto &[children, refused_names, unidentified, probed] = listed;
   VLOG(1) << "populating directory " << dir << ": " << children.size()
           << " entries, " << refused_names.size() << " refused";
@@ -2878,7 +2882,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
         for (const ChildRecord &child : children) {
           each(child.name, ProbeOf(child.stx));
         }
-        for (const auto &[place, name, boundary] : refused_names) {
+        for (const auto &[name, boundary] : refused_names) {
           each(name, {.kind = NameProbe::Kind::kRefused});
         }
         // Not cached as a child, as a refused one: the trace recorder cuts
@@ -2910,7 +2914,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
           LookupResult{.kind = LookupResult::Kind::kFound, .id = id};
       seen.push_back(child.name);
     }
-    for (const auto &[place, name, boundary] : refused_names) {
+    for (const auto &[name, boundary] : refused_names) {
       // The stub's row is recorded with the refusal; one that could not be
       // recorded has none to serve (id 0: see LookupOrPopulate).
       InodeId stub = 0;
@@ -3166,7 +3170,7 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx,
                                                const FileDescriptor &fd,
                                                std::string_view what) {
   ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
-  RETURN_IF_ERROR(RefuseReservedIno(stx, what));
+  RETURN_IF_ERROR(RefuseReservedIno(ctx.filesystem, stx, what));
   // The clone holds no mount below SOURCE, and a subvolume is a stub that is
   // never entered, so ".." is on `dir`'s filesystem; `dir` is not the root,
   // so ".." is at most the root.
@@ -3202,6 +3206,96 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx,
     found.id = row.id;
     return absl::OkStatus();
   }));
+  return found;
+}
+
+absl::Status NoSuchObject(InodeId id, std::string_view why) {
+  return ErrnoToStatus(ESTALE, absl::StrCat("Nodeid ", id, " ", why));
+}
+
+// A descriptor to ask xfs about an inode through: SOURCE's root, or one on
+// another mount of the filesystem where SOURCE's is idmapped, which xfs answers
+// nothing on.
+absl::StatusOr<const FileDescriptor *> ToAskXfs(Context &ctx,
+                                                const ProcDir &proc) {
+  ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get());
+  if (!ctx.mounts.source_is_idmapped()) return source;
+  if (ctx.mounts.unmapped().has_value()) return &*ctx.mounts.unmapped();
+  ASSIGN_OR_RETURN(FileDescriptor unmapped, OpenUnmapped(proc, *source));
+  return &ctx.mounts.SetUnmapped(std::move(unmapped));
+}
+
+// Whether SOURCE, whose root has the inode number `root_ino`, is the whole
+// filesystem (of btrfs, the whole subvolume): then no file of it is outside.
+absl::StatusOr<bool> IsWholeFilesystem(Context &ctx, const ProcDir &proc,
+                                       uint64_t root_ino) {
+  if (ctx.filesystem.root_ino.has_value()) {
+    return root_ino == *ctx.filesystem.root_ino;
+  }
+  ASSIGN_OR_RETURN(const FileDescriptor *asked, ToAskXfs(ctx, proc));
+  ASSIGN_OR_RETURN(uint64_t of_filesystem, XfsRootInode(*asked));
+  return root_ino == of_filesystem;
+}
+
+// What RecordByNumber found at the number.
+struct FoundByNumber {
+  FileHandle handle;
+  struct statx stx = {};
+  uint64_t backing_gen = 0;
+  // A file that may be outside SOURCE.
+  bool unnamed = false;
+};
+
+// The object that `id` names, asked of the backing: ESTALE if there is none, or
+// if it is a directory outside SOURCE.
+absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, const ProcDir &proc,
+                                           InodeId id) {
+  RET_CHECK(ctx.filesystem.handle_format.has_value());
+  HandleFormat format = *ctx.filesystem.handle_format;
+  HandleIdentity wanted = {.ino =
+                               static_cast<uint64_t>(id) - kDerivedNodeidBase};
+  ASSIGN_OR_RETURN(AttrAndHandle root, GetAttrAndHandle(ctx, kRootInode));
+  if (wanted.ino == root.attr.backing_ino) {
+    return NoSuchObject(id, "is of SOURCE's root, which has nodeid 1");
+  }
+  ASSIGN_OR_RETURN(HandleIdentity of_root, ReadHandle(format, root.handle));
+  wanted.tree_id = of_root.tree_id;
+  // No database access below.
+  BackingCall(ctx, "open_by_handle_at, statx, openat");
+  if (format == HandleFormat::kXfs) {
+    ASSIGN_OR_RETURN(const FileDescriptor *asked, ToAskXfs(ctx, proc));
+    absl::StatusOr<uint32_t> generation = XfsGeneration(*asked, wanted.ino);
+    int error = ErrnoOf(generation.status());
+    if (error == ENOENT || error == EINVAL) {
+      return NoSuchObject(
+          id, absl::StrCat("names no object: ", generation.status()));
+    }
+    ASSIGN_OR_RETURN(wanted.generation, std::move(generation));
+  }
+  ASSIGN_OR_RETURN(FileHandle made, MakeHandle(format, wanted));
+  // ESTALE if no object has the number.
+  ASSIGN_OR_RETURN(FileDescriptor fd, made.OpenQuietly(ctx.mounts, O_PATH));
+  FoundByNumber found;
+  ASSIGN_OR_RETURN(found.stx, BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  if (found.stx.stx_nlink == 0) return NoSuchObject(id, "is removed");
+  // The handle was made without the object's generation, or with one that may
+  // have changed since.
+  ASSIGN_OR_RETURN(found.handle, FileHandle::FromFd(fd));
+  ASSIGN_OR_RETURN(found.backing_gen,
+                   GenerationOf(ctx.filesystem, fd,
+                                static_cast<mode_t>(found.stx.stx_mode)));
+  RET_CHECK_EQ(found.stx.stx_ino, wanted.ino);
+  if (S_ISDIR(found.stx.stx_mode)) {
+    // Through the clone, a parent outside its root is ENOENT.
+    // Pinned: HandleBytesTest.ADirectoryOutsideABindMountHasNoParentOnIt
+    absl::Status up = BackingOpenat(fd, "..", O_PATH | O_DIRECTORY).status();
+    if (ErrnoOf(up) == ENOENT) return NoSuchObject(id, "is outside SOURCE");
+    RETURN_IF_ERROR(up);
+    return found;
+  }
+  ASSIGN_OR_RETURN(bool whole,
+                   IsWholeFilesystem(ctx, proc, root.attr.backing_ino));
+  found.unnamed = !whole;
   return found;
 }
 
@@ -3379,6 +3473,32 @@ absl::Status LookAtSide(Context &ctx, InodeId id) {
   if (settled.ok()) return settled;
   mountpoints.unsettled.insert(id);
   return settled;
+}
+
+absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id,
+                            InterruptionPoint interruption_point) {
+  RETURN_IF_ERROR(CheckInterrupted(ctx, interruption_point));
+  FillSnapshot snapshot = BeginFill(ctx);
+  ASSIGN_OR_RETURN(FoundByNumber found, FindByNumber(ctx, proc, id));
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, found.handle, found.stx,
+                                                   found.backing_gen));
+    RET_CHECK_EQ(row.id, id);
+    // Born dirty, as ParentOf's.
+    if (row.created) RETURN_IF_ERROR(MarkDirty(ctx, {{row.id}}));
+    if (found.unnamed) {
+      RETURN_IF_ERROR(ForgetSide(ctx, id));
+      return ctx.unnamed_rows ? absl::OkStatus() : SetUnnamedRows(ctx.db);
+    }
+    if (!CanFill(ctx, snapshot, id) || MayStoreUnseen(ctx, id) ||
+        !StatxTimesAreTimes(found.stx)) {
+      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+    }
+    if (!S_ISDIR(found.stx.stx_mode)) return absl::OkStatus();
+    return EnsureDirectory(ctx, id);
+  }));
+  if (found.unnamed) ctx.unnamed_rows = true;
+  return absl::OkStatus();
 }
 
 absl::StatusOr<FoundSubvolume> FindSubvolume(
@@ -3632,8 +3752,8 @@ absl::Status CheckNamesReadable(Context &ctx, InodeId dir,
   std::vector<ListedName> names;
   for (bool more = true; more && !ctx.interrupts->Interrupted();) {
     names.clear();
-    ASSIGN_OR_RETURN(more, ReadNames(ctx, opened, std::span<uint64_t>(buf),
-                                     /*first_place=*/0, names));
+    ASSIGN_OR_RETURN(more,
+                     ReadNames(ctx, opened, std::span<uint64_t>(buf), names));
   }
   return absl::OkStatus();
 }
@@ -4433,8 +4553,8 @@ absl::StatusOr<std::vector<ListedName>> NamesNow(
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
   std::vector<ListedName> names;
   for (bool more = true; more;) {
-    ASSIGN_OR_RETURN(more, ReadNames(ctx, opened, std::span<uint64_t>(buf),
-                                     /*first_place=*/0, names));
+    ASSIGN_OR_RETURN(more,
+                     ReadNames(ctx, opened, std::span<uint64_t>(buf), names));
   }
   return names;
 }
@@ -5726,6 +5846,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   // Model: Crash (after an unclean shutdown) and Restart.
   ctx.events->RunStarting(ctx);
   ctx.source_mount_id = mount_id;
+  ASSIGN_OR_RETURN(ctx.unnamed_rows, GetUnnamedRows(ctx.db));
   ASSIGN_OR_RETURN(bool clean, GetCleanShutdown(ctx.db));
   ASSIGN_OR_RETURN(std::optional<std::string> last_boot_id, GetBootId(ctx.db));
   ASSIGN_OR_RETURN(std::optional<uint64_t> last_mount_id, GetMountId(ctx.db));
@@ -6049,7 +6170,7 @@ absl::Status NoteMountpoints(Context &ctx,
       RETURN_IF_ERROR(ForgetName(ctx, kRootInode, name));
     }
     // (0: no row.)
-    if (found.id != 0) ctx.mountpoints.NoteInRoot(name, found.id);
+    if (found.id != 0) RETURN_IF_ERROR(NoteInRoot(ctx, name, found.id));
     if (!on_backing.has_value()) continue;
     ASSIGN_OR_RETURN(
         std::optional<InodeId> id,
@@ -6062,7 +6183,7 @@ absl::Status NoteMountpoints(Context &ctx,
       RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
       id = row.id;
     }
-    ctx.mountpoints.NoteInRoot(name, *id);
+    RETURN_IF_ERROR(NoteInRoot(ctx, name, *id));
   }
   return absl::OkStatus();
 }

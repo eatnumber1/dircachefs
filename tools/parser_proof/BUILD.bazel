@@ -8332,14 +8332,14 @@ call_proof(
             "refused_delete_not_kept",
             "row-of-no-link",
             "                   << id << \": \" << retired;\n" +
-            "      refused_deletes_.insert_or_assign(id, std::move(held));\n",
+            "      NoteRefusedDelete(id, std::move(held));\n",
             "                   << id << \": \" << retired;\n",
         ),
         (
             "refused_delete_lets_the_file_go",
             "refused-without-a-descriptor",
-            "      refused_deletes_.insert_or_assign(id, std::move(held));\n",
-            "      refused_deletes_.insert_or_assign(id, std::nullopt);\n",
+            "      NoteRefusedDelete(id, std::move(held));\n",
+            "      NoteRefusedDelete(id, std::nullopt);\n",
         ),
         (
             "earlier_refusal_dropped",
@@ -8358,7 +8358,7 @@ call_proof(
             "  backing_files_.erase(backing_it);\n" +
             "  if (auto refused = refused_deletes_.find(id);\n" +
             "      refused != refused_deletes_.end()) {\n" +
-            "    refused->second.reset();\n" +
+            "    refused->second.held.reset();\n" +
             "  }\n" +
             "  ctx_.events->FileReleased",
         ),
@@ -9407,12 +9407,12 @@ call_proof(
             "written_file_let_go",
             "not-a-written-file",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a " +
             "new file or of\n",
             "  written_.Take(child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a " +
             "new file or of\n",
         ),
@@ -9420,7 +9420,7 @@ call_proof(
             "lookup_not_counted",
             "lookup",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a " +
             "new file or of\n",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
@@ -9654,29 +9654,29 @@ call_proof(
             "written_file_let_go",
             "not-a-written-file",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
             "  written_.Take(child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
         ),
         (
             "writes_ended",
             "open-for-write",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
             "  open_for_write_.erase(child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
         ),
         (
             "lookup_not_counted",
             "lookup",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -9746,7 +9746,7 @@ call_proof(
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
             "  if (auto refused = refused_deletes_.find(id);\n" +
             "      refused != refused_deletes_.end() && " +
-            "!refused->second.has_value()) {\n" +
+            "!refused->second.held.has_value()) {\n" +
             "    refused_deletes_.erase(refused);\n" +
             "  }\n" +
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
@@ -9798,13 +9798,13 @@ call_proof(
         (
             "refused_deletes_descriptor_left",
             "descriptor-left",
-            "    refused->second.reset();\n",
+            "    refused->second.held.reset();\n",
             "",
         ),
         (
             "refused_delete_forgotten",
             "refused-delete-forgotten",
-            "    refused->second.reset();\n",
+            "    refused->second.held.reset();\n",
             "    refused_deletes_.erase(refused);\n",
         ),
         (
@@ -11843,6 +11843,7 @@ START_STUBS = [
     "_ZN7bedrock13BackingSyncfsERKNS_14FileDescriptorE",
     "_ZN4dcfs13HasDoubtedRowERNS_7ContextE",
     "_ZN4dcfs14GetSourceIdMapERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs14GetUnnamedRowsERNS_7sqlite310ConnectionE",
     "_ZN4dcfs14ListHeldMountsERNS_7sqlite310ConnectionE",
     "_ZN4dcfs14MarkAtimeDirtyERNS_7ContextEl",
     "_ZN4dcfs14SetSourceIdMapERNS_7sqlite310ConnectionENSt3__117basic_st" +
@@ -14800,8 +14801,7 @@ OWNER_MAY_SHOW_OTHERWISE = (
 # The symbols that entry_stubs.cc defines, beside names_stubs.cc's.
 ENTRY_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlNSt3__18optionalIN7bedrock14FileDescriptorEEEEEJEE5eraseIl" +
-    "EEmRKl",
+    "hMapPolicyIlN4dcfs10DirCacheFS13RefusedDeleteEEEJEE5eraseIlEEmRKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hSetPolicyIlEEJEE5eraseIlEEmRKl",
     "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic_s" +
@@ -14898,9 +14898,7 @@ LINK_PLANTS = {
         (
             "lookup_not_counted",
             "lookup-not-counted",
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{\n" +
-            "                             .id = static_cast<InodeId>(" +
-            "entry.nodeid)});\n",
+            "  CountLookup(static_cast<InodeId>(entry.nodeid));\n",
             "",
         ),
         (
@@ -15349,8 +15347,7 @@ MAKE_PLANTS = {
         (
             "lookup_not_counted",
             "lookup-not-counted",
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{" +
-            ".id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a new",
             "  // The revalidation model's OpenF (formal/reval.tla), of a new",
         ),
@@ -16195,8 +16192,7 @@ call_proof(
         (
             "lookup_not_counted",
             "lookup-not-counted",
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{" +
-            ".id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, " +
             "/*shared=*/false,",
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, " +
@@ -16294,6 +16290,9 @@ cc_library(
         "//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/types:span",
@@ -16802,9 +16801,16 @@ PARENT_OF_PLANTS = [
     (
         "reserved_number_taken",
         "reserved-number",
-        "  RETURN_IF_ERROR(RefuseReservedIno(stx, what));\n",
-        "  RETURN_IF_ERROR(stx.stx_ino == 0 ? RefuseReservedIno(stx, what)\n" +
-        "                                   : absl::OkStatus());\n",
+        "  RETURN_IF_ERROR(RefuseReservedIno(ctx.filesystem, stx, what));\n",
+        "  RETURN_IF_ERROR(stx.stx_ino == 0\n" +
+        "                      ? RefuseReservedIno(ctx.filesystem, stx, what)\n" +
+        "                      : absl::OkStatus());\n",
+    ),
+    (
+        "number_past_the_derived_ids_taken",
+        "reserved-number",
+        "  uint64_t limit = filesystem.handle_format.has_value()\n",
+        "  uint64_t limit = !filesystem.handle_format.has_value()\n",
     ),
     (
         "snapshot_after_the_read",

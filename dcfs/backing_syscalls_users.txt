@@ -12,6 +12,7 @@
 //dcfs:disk_counters
 //dcfs:disk_counters_test
 //dcfs:file_handle
+//dcfs:unmapped_mount
 //dcfs:xfs_generation
 
 # the FUSE layer: the calls on /dev/fuse, and the daemon's reads of a caller's /proc entries beneath the /proc it opened at startup (both were backing's)
@@ -428,6 +429,9 @@
 //dcfs:dir_cache_fs_test_bin
 //dcfs:dir_cache_fs_wrappers_test_bin
 //test/qemu:wipe_fault_test_bin
+//test/qemu:handles_after_wipe_test_btrfs_bin
+//test/qemu:handles_after_wipe_test_ext4_bin
+//test/qemu:handles_after_wipe_test_xfs_bin
 //test/qemu:wipe_test_btrfs_bin
 //test/qemu:wipe_test_ext4_bin
 //test/qemu:wipe_test_xfs_bin
@@ -469,6 +473,7 @@
 //dcfs:syscalls_tcg_test_bin
 //dcfs:syscalls_test_bin
 //dcfs:umount_helper_test_bin
+//dcfs:unmapped_mount_test_bin
 //dcfs:written_files_test_bin
 //dcfs:fsck_test_bin
 

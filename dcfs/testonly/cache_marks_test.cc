@@ -142,7 +142,7 @@ TEST(CacheMarksTest, AFactThatNoMarkNamesIsRefused) {
   marks.facts.push_back({.id = "H98",
                          .columns = {"inodes.mode"},
                          .difference = "planted",
-                         .standing = Defect{.row = "F3128", .owner = "p"}});
+                         .standing = Defect{.row = "F3149", .owner = "p"}});
   EXPECT_THAT(Joined(MarkRefusals(marks)),
               HasSubstr("Fact H98 is named by no mark"));
 }
@@ -272,13 +272,13 @@ TEST(CacheFactsTest, AConditionThatDiffersFromItsRowIsRefused) {
 
 TEST(CacheFactsTest, AFactTurnedFromDefectToAllowedWithoutARowIsRefused) {
   CacheMarks marks = MakeCacheMarks();
-  FactOf(marks, "H1").standing = Allowed{.words = "w",
+  FactOf(marks, "H3").standing = Allowed{.words = "w",
                                          .date = "2026-12-25",
                                          .file = "f",
                                          .heading = "h",
                                          .paragraph = "p"};
   EXPECT_THAT(CheckFactList(marks, FactList()),
-              Contains(HasSubstr("H1 | allowed | inodes.id |")));
+              Contains(HasSubstr("H3 | allowed | dentries.rowid |")));
 }
 
 TEST(CacheFactsTest, ARowNoFactHasIsRefused) {

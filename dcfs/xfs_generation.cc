@@ -31,6 +31,12 @@ struct IoctlRequest<XFS_IOC_FSBULKSTAT_SINGLE> {
   using Argument = struct xfs_fsop_bulkreq *;
 };
 
+template <>
+struct IoctlRequest<XFS_IOC_BULKSTAT> {
+  static constexpr std::string_view kName = "XFS_IOC_BULKSTAT";
+  using Argument = struct xfs_bulkstat_req *;
+};
+
 }  // namespace bedrock
 
 namespace dcfs {
@@ -49,6 +55,24 @@ absl::StatusOr<uint32_t> XfsGeneration(const FileDescriptor &fd, uint64_t ino) {
   RETURN_IF_ERROR(
       BackingIoctl<XFS_IOC_FSBULKSTAT_SINGLE>(fd, &request).status());
   return record.bs_gen;
+}
+
+absl::StatusOr<uint64_t> XfsRootInode(const FileDescriptor &fd) {
+  // An xfs_bulkstat_req, whose last member is an array, with one record.
+  struct {
+    struct xfs_bulk_ireq header = {};
+    struct xfs_bulkstat root = {};
+  } request;
+  request.header.ino = XFS_BULK_IREQ_SPECIAL_ROOT;
+  request.header.flags = XFS_BULK_IREQ_SPECIAL;
+  request.header.icount = 1;
+  // (XFS_BULKSTAT_REQ_SIZE(1), whose macro lacks parentheses.)
+  static_assert(sizeof(request) ==
+                sizeof(request.header) + sizeof(struct xfs_bulkstat));
+  RETURN_IF_ERROR(BackingIoctl<XFS_IOC_BULKSTAT>(
+                      fd, reinterpret_cast<struct xfs_bulkstat_req *>(&request))
+                      .status());
+  return request.root.bs_ino;
 }
 
 }  // namespace dcfs

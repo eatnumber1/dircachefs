@@ -29,8 +29,8 @@ deleted, or after a power loss that rolls rows back, on ext4, xfs and btrfs.
   `docs/rules/licenses/lgpl-header-layouts.md` says, which
   `//tools/licence_use:tree_test` checks. `//dcfs:xfs_generation` is
   `testonly` until 14.4 needs it.
-- The codec (14.2) comes with this text. The ids, the rebuild and the cleanup
-  are not built.
+- All of it is built (14.1 to 14.5, 2026-12-27); section 11 has what differs
+  from this text.
 
 ### 2. The identity
 
@@ -244,6 +244,34 @@ NFS as SOURCE: the README says its handles end with the cache.
    the inode + generation is acceptable."). The README says so once, for tmpfs,
    NFS and the rest. A type whose format dcfs has no test for (f2fs, say) also
    keeps the row id until it has one.
+
+### 11. As built (2026-12-27)
+
+- **Generations beside an id.** A trigger notes the generation in
+  `dirty.fuse_gen` when the row goes, and another drops the dirty row when a row
+  of another generation comes. `write_errors` holds none of its own:
+  `StartClean` clears it. `mountpoints.outside` and `.below` are dropped at
+  every insert.
+- **`lookups_`** keeps no generation. `Context::held_generations` has it for the
+  held node ids whose row went, and for no other.
+- **The model** keeps both identities, as both exist. The trace says of each
+  node id which kind it is (`"derived":true`), so no configuration was flipped.
+- **The conversion** changes 10,000 rows with one statement. Measured with
+  3,150,001 objects in a database of 0.7 GB, on a machine that did little else:
+
+  | Inode numbers | Rows at once | Elapsed | Memory | Log | Written |
+  |---|---|---|---|---|---|
+  | in the order of the rows | 10,000 | 20.9 s | | | |
+  | random | 10,000 | 96.8 s | 395 MiB | 837 MiB | 2.5 GB |
+  | random | all | 69.5 s | 926 MiB | | |
+
+- **`cache_state.unnamed_rows`** is new: until a file has got its row from a
+  handle where SOURCE is inside its filesystem, no request asks whether its file
+  has a name.
+- **The root of the filesystem** is known by its number on ext4 and btrfs, and
+  asked of xfs.
+- **The mount without the mapping** for an idmapped xfs SOURCE is kept once
+  made.
 
 ## Finding from the identity model (12.5, 2026-10-08)
 

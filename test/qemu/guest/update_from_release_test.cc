@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // An update from a release (row F3100): the released program fills a cache of a
 // source in this guest, and this build starts over that cache. No row is lost,
-// the dirty ones included, every object keeps its nodeid and generation, and
-// what is served is what the source has. schema_steps_test has the steps over
-// rows of its own; here the rows are what a daemon of the release leaves, after
-// an orderly stop and after a crash.
+// the dirty ones included, every object gets the nodeid and generation that it
+// has in a cache made anew, and what is served is what the source has.
+// schema_steps_test has the steps over rows of its own; here the rows are what
+// a daemon of the release leaves, after an orderly stop and after a crash.
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <sys/stat.h>  // IWYU pragma: keep (struct stat)
@@ -36,6 +36,7 @@
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
@@ -124,27 +125,39 @@ struct Kept {
   std::vector<std::string> dirty;
 };
 
+// The nodeid that this build gives the object whose row has the id `column`.
+std::string NodeidOf(std::string_view column) {
+  return absl::StrCat("(SELECT CASE n.id WHEN 1 THEN 1 ELSE n.backing_ino + ",
+                      kDerivedNodeidBase,
+                      " END FROM inodes AS n WHERE n.id = ", column, ")");
+}
+
+// Each object by the nodeid that this build gives it, whatever it has.
 absl::StatusOr<Kept> KeptOf(const std::string &path) {
   ASSIGN_OR_RETURN(sqlite3::Connection db, Open(path));
   Kept kept;
   ASSIGN_OR_RETURN(
       kept.objects,
-      Query(db,
-            "SELECT concat_ws('|', id, fuse_gen, backing_ino, backing_gen, "
-            "handle_type, hex(handle)) FROM inodes"));
-  ASSIGN_OR_RETURN(kept.names,
-                   Query(db,
-                         "SELECT concat_ws('|', parent, hex(name), inode) "
-                         "FROM dentries WHERE state = 'present'"));
-  ASSIGN_OR_RETURN(kept.absences,
-                   Query(db,
-                         "SELECT concat_ws('|', parent, hex(name)) FROM "
-                         "dentries WHERE state = 'absent'"));
-  ASSIGN_OR_RETURN(kept.subvolumes,
-                   Query(db,
-                         "SELECT concat_ws('|', parent, hex(name), id, "
-                         "fuse_gen) FROM subvolumes"));
-  ASSIGN_OR_RETURN(kept.dirty, Query(db, "SELECT inode FROM dirty"));
+      Query(db, absl::StrCat("SELECT concat_ws('|', ", NodeidOf("i.id"),
+                             ", backing_ino, backing_gen, handle_type, "
+                             "hex(handle)) FROM inodes AS i")));
+  ASSIGN_OR_RETURN(
+      kept.names,
+      Query(db, absl::StrCat("SELECT concat_ws('|', ", NodeidOf("parent"),
+                             ", hex(name), ", NodeidOf("inode"),
+                             ") FROM dentries WHERE state = 'present'")));
+  ASSIGN_OR_RETURN(
+      kept.absences,
+      Query(db, absl::StrCat("SELECT concat_ws('|', ", NodeidOf("parent"),
+                             ", hex(name)) FROM dentries "
+                             "WHERE state = 'absent'")));
+  ASSIGN_OR_RETURN(
+      kept.subvolumes,
+      Query(db, absl::StrCat("SELECT concat_ws('|', ", NodeidOf("parent"),
+                             ", hex(name), id, fuse_gen) FROM subvolumes")));
+  ASSIGN_OR_RETURN(kept.dirty,
+                   Query(db, absl::StrCat("SELECT concat(", NodeidOf("d.inode"),
+                                          ") FROM dirty AS d")));
   RETURN_IF_ERROR(db.Close());
   return kept;
 }
@@ -373,10 +386,10 @@ TEST_P(UpdateFromReleaseTest, NothingOfTheCacheIsLost) {
   ASSERT_THAT(daemon_->Unmount(), IsOk());
   ASSERT_THAT(StartReleased(), IsOk());
   ASSERT_THAT(UseReleased(), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> handles, HandlesOf(mnt_));
   ASSERT_THAT(EndReleased(), IsOk());
 
-  // The steps alone, over a copy: every row of every table is as it was.
+  // The steps alone, over a copy, as for a source whose handles hold no inode
+  // number: every row of every table is as it was.
   // A crash leaves some of them in the write-ahead log.
   std::vector<std::string> suffixes = {""};
   if (Crashes()) suffixes.emplace_back("-wal");
@@ -411,7 +424,7 @@ TEST_P(UpdateFromReleaseTest, NothingOfTheCacheIsLost) {
 
   // A whole start over the cache itself.
   ASSERT_THAT(StartThisBuild(), IsOk());
-  EXPECT_THAT(HandlesOf(mnt_), IsOkAndHolds(handles));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> handles, HandlesOf(mnt_));
   ASSERT_OK_AND_ASSIGN(std::string native, Shown(source_));
   ASSERT_OK_AND_ASSIGN(std::string served, Shown(mnt_));
   ExpectSameAsBacking(native, served);
@@ -427,6 +440,15 @@ TEST_P(UpdateFromReleaseTest, NothingOfTheCacheIsLost) {
   }
   EXPECT_THAT(updated.subvolumes, IsSupersetOf(released.subvolumes));
   EXPECT_THAT(updated.dirty, IsSupersetOf(released.dirty));
+
+  // The release's own handles end here, and these do not with the next cache.
+  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+    RemoveAll(absl::StrCat(cache_, suffix));
+  }
+  ASSERT_THAT(StartThisBuild(), IsOk());
+  EXPECT_THAT(HandlesOf(mnt_), IsOkAndHolds(handles));
+  ASSERT_THAT(daemon_->Unmount(), IsOk());
+  daemon_.reset();
 }
 
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
