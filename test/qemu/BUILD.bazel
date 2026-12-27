@@ -9681,7 +9681,7 @@ cc_binary(
 
 # Step 26.14f: forks under continuous-mode coverage (see docs/coverage.md,
 # "Known coverage artifacts"): a function that returns in both processes
-# gives a negative count, one built on dcfs::ForkSplit does not. The copts
+# gives a negative count, one built on bedrock::ForkSplit does not. The copts
 # are the coverage config's (.bazelrc) so the fixture counts the way the
 # guests' binaries do.
 cc_binary(

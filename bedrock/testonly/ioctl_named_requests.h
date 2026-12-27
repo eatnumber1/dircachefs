@@ -16,7 +16,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // `args`, whose `fd` field is to name `named`.
 template <typename Args>
@@ -56,8 +56,12 @@ inline absl::Status ConfigureLoopDevice(const FileDescriptor &loop,
       .status();
 }
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_TESTONLY_IOCTL_NAMED_REQUESTS_H_

@@ -1,12 +1,13 @@
 // Known-good input of thin_syscall_twin.query: calls of the
-// Backing* functions of flat dcfs, of a thin dcfs::syscalls function that has
-// no backing twin, and of a function of another namespace with a twin's name.
+// Backing* functions of flat dcfs, of a thin bedrock::syscalls function that
+// has no backing twin, and of a function of another namespace with a twin's
+// name.
 #include <cstddef>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs {
+namespace bedrock {
 
 namespace syscalls {
 
@@ -30,4 +31,4 @@ absl::Status SyncThroughTheTwin(int fd) {
   return status;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

@@ -2,7 +2,7 @@
 // The wrappers of the system calls that only tests and test programs make
 // (russ, 2026-12-14: a non-production wrapper belongs in a testonly library,
 // not in bedrock/syscalls.h): the production daemon never calls them. Each
-// turns a failed call into the errno Status the way dcfs::syscalls does. The
+// turns a failed call into the errno Status the way bedrock::syscalls does. The
 // one raw call of each lives in syscalls_extra.cc, which the raw_syscall
 // matcher (tools/style_matchers) leaves out as it does the wrappers of
 // bedrock/syscalls.cc.
@@ -31,7 +31,7 @@ struct cachestat_range;
 // NOLINTNEXTLINE(readability-identifier-naming): the kernel's name.
 struct cachestat;
 
-namespace dcfs {
+namespace bedrock {
 
 // access(2): whether the calling process may reach `path` as `mode` (R_OK,
 // W_OK, X_OK or F_OK) says; the error is why not.
@@ -223,8 +223,12 @@ absl::StatusOr<FileDescriptor> AdoptInheritedDescriptor(int fd);
 // the descriptors are open.
 std::vector<int> DescriptorNumbers(std::span<const FileDescriptor> fds);
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_TESTONLY_SYSCALLS_EXTRA_H_

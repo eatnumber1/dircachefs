@@ -32,7 +32,7 @@
 #include "bedrock/fd_raw.h"
 #include "bedrock/status.h"
 
-namespace dcfs::syscalls {
+namespace bedrock::syscalls {
 
 absl::StatusOr<pid_t> fork() {
   pid_t pid = ::fork();
@@ -267,4 +267,4 @@ void _exit(int status) { ::_exit(status); }
 void _Exit(int status) { ::_Exit(status); }
 #pragma clang diagnostic pop
 
-}  // namespace dcfs::syscalls
+}  // namespace bedrock::syscalls

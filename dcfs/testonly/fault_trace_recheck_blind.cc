@@ -20,13 +20,13 @@ namespace dcfs {
 
 absl::StatusOr<FileDescriptor> RealReopenFd(
     const FileDescriptor &fd,
-    int flags) asm("__real__ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi");
+    int flags) asm("__real__ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::StatusOr<FileDescriptor> WrapReopenFd(
     const FileDescriptor &fd,
-    int flags) asm("__wrap__ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi");
+    int flags) asm("__wrap__ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi");
 // NOLINTEND(misc-use-internal-linkage)
 
 absl::StatusOr<FileDescriptor> WrapReopenFd(const FileDescriptor &fd,

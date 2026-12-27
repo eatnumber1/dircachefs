@@ -2631,7 +2631,7 @@ def errno_outside_wrappers(root, tracked=None):
                 path,
                 "has %d use(s) of errno, %d known (errno is read in the "
                 "syscall wrappers only)" % (count, allowed),
-                "return the status of the call (dcfs::ErrnoToStatus in a "
+                "return the status of the call (bedrock::ErrnoToStatus in a "
                 "wrapper), then set the file's count in %s to the uses left, "
                 "or take the entry off" % ERRNO_LIST_PATH,
                 "docs/rules/style/status-only-error-channel.md"))
@@ -2714,7 +2714,7 @@ def unsafe_buffer_pragma(root, tracked=None):
                     "%s:%d" % (path, number),
                     "the unsafe_buffer_usage pragma outside "
                     + SPAN_OF_HEADER,
-                    "make the span with dcfs::SpanOf(pointer, count) from "
+                    "make the span with bedrock::SpanOf(pointer, count) from "
                     "bedrock/span_of.h, only for a pointer and a count "
                     "somebody else hands us; a buffer of ours has a "
                     "container to make its span from",
@@ -4636,19 +4636,20 @@ def path_call_sites(display, text, wrappers):
     matches its arguments. `call` is the call as written (syscalls::open, or
     the bare name of a backing wrapper, BackingOpenat, in a header or in a
     source that includes bedrock/backing_syscalls.h,
-    BACKING_WRAPPERS_INCLUDE_RE; a `dcfs::` before it is not kept);
+    BACKING_WRAPPERS_INCLUDE_RE; its namespace is not kept);
     `function` is its function's name (function_spans), or "(file
     scope)"."""
     path_only, at, backing_path_only, backing_at = wrappers
     blank = code_only(text)
     code = without_comments(text)
     patterns = [(re.compile(
-        r"(?<![\w.:])(?<!->)(?:(?:::)?dcfs::)?(syscalls)::(\w+)"
+        r"(?<![\w.:])(?<!->)(?:(?:::)?(?:dcfs|bedrock)::)?(syscalls)::(\w+)"
         r"\s*\("), True)]
     if (display.endswith(".h") or
             BACKING_WRAPPERS_INCLUDE_RE.search(code)):
         patterns.append((re.compile(
-            r"(?<![\w.:])(?<!->)(?:(?:::)?dcfs::)?()(\w+)\s*\("), False))
+            r"(?<![\w.:])(?<!->)(?:(?:::)?(?:dcfs|bedrock)::)?()(\w+)\s*\("),
+                         False))
     spans = None
     sites = []
     for pattern, qualified in patterns:

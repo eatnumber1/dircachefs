@@ -7,7 +7,7 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // What a read of a clock gave: the time, or the errno of its failure. An
 // absl::StatusOr<absl::Time> in the two registers a call returns, as every
@@ -36,8 +36,12 @@ class [[nodiscard]] ClockReading {
 static_assert(sizeof(ClockReading) == 2 * sizeof(void *) &&
               std::is_trivially_copyable_v<ClockReading>);
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_CLOCK_READING_H_

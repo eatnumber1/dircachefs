@@ -11,7 +11,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/cord.h"
 
-namespace dcfs {
+namespace bedrock {
 
 void LogIfFailed(const absl::Status &status, std::string_view what_is_lost) {
   if (!status.ok()) LOG(WARNING) << what_is_lost << ": " << status;
@@ -132,4 +132,4 @@ int StatusToErrno(const absl::Status &status) {
   return StatusCodeToErrno(status.code());
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

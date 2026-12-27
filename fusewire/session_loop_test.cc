@@ -1932,13 +1932,13 @@ TEST(SessionLoopSignalTest, ASignalThatCannotBeReadStillEndsTheSession) {
 // names, as subprocess_test's do.
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names
 absl::Status RealSigmask(int how, const sigset_t &set) asm(
-    "__real__ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t");
+    "__real__ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t");
 absl::Status WrapSigmask(int how, const sigset_t &set) asm(
-    "__wrap__ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t");
+    "__wrap__ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t");
 absl::StatusOr<int> RealSignalfdRead(const FileDescriptor &fd) asm(
-    "__real__ZN4dcfs8syscalls13signalfd_readERKNS_14FileDescriptorE");
+    "__real__ZN7bedrock8syscalls13signalfd_readERKNS_14FileDescriptorE");
 absl::StatusOr<int> WrapSignalfdRead(const FileDescriptor &fd) asm(
-    "__wrap__ZN4dcfs8syscalls13signalfd_readERKNS_14FileDescriptorE");
+    "__wrap__ZN7bedrock8syscalls13signalfd_readERKNS_14FileDescriptorE");
 // NOLINTEND(misc-use-internal-linkage)
 
 absl::Status WrapSigmask(int how, const sigset_t &set) {
@@ -1948,7 +1948,7 @@ absl::Status WrapSigmask(int how, const sigset_t &set) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t"){
+          "_ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t"){
           WrapperScope::kScenario, ""};
   calls.Fired();
   return ErrnoToStatus(std::exchange(g_restore_mask_error, 0),
@@ -1960,7 +1960,7 @@ absl::StatusOr<int> WrapSignalfdRead(const FileDescriptor &fd) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls13signalfd_readERKNS_14FileDescriptorE"){
+          "_ZN7bedrock8syscalls13signalfd_readERKNS_14FileDescriptorE"){
           WrapperScope::kScenario, ""};
   calls.Fired();
   return ErrnoToStatus(std::exchange(g_signalfd_read_error, 0),

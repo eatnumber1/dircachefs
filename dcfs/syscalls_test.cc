@@ -410,7 +410,7 @@ TEST_F(SyscallsTest, StatxAndFstat) {
 
 // Regression test for the bug where BackingIoctl() built its failure
 // via absl::ErrnoToStatus() (no errno payload) instead of
-// dcfs::ErrnoToStatus(): without the payload, GetErrnoFromStatus() cannot
+// bedrock::ErrnoToStatus(): without the payload, GetErrnoFromStatus() cannot
 // recover ENOTTY here, and callers like ReadGeneration() that switch
 // on the errno cannot tell "unsupported" apart from a real error. TEST_TMPDIR
 // may be backed by a real disk (see test/qemu/guest/init), so this uses /tmp

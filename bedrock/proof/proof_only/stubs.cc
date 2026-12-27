@@ -23,7 +23,7 @@
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 
-namespace dcfs {
+namespace bedrock {
 namespace {
 
 constexpr size_t kOneDigit = 2;  // a digit and the byte after it
@@ -202,4 +202,4 @@ void SentryDestroy(void *absl_nonnull) {}
 
 // NOLINTEND(misc-use-internal-linkage)
 
-}  // namespace dcfs
+}  // namespace bedrock

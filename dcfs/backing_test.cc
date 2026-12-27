@@ -454,7 +454,7 @@ TEST_F(BackingTest, ReadGeneration) {
 
 // Regression test: tmpfs doesn't implement FS_IOC_GETVERSION (ENOTTY), and
 // ReadGeneration() must recognize that via the errno payload
-// dcfs::ErrnoToStatus() attaches and report "generation unknown" (0) rather
+// bedrock::ErrnoToStatus() attaches and report "generation unknown" (0) rather
 // than propagating an error. TEST_TMPDIR may be a real disk (see
 // test/qemu/guest/init), so this creates the file directly under /tmp,
 // which is always tmpfs in the QEMU guest.

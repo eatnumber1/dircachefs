@@ -43,7 +43,7 @@
 #include <string_view>
 #include <vector>
 
-namespace dcfs {
+namespace bedrock {
 
 // When a wrapper that never fired is a failure.
 enum class WrapperScope {
@@ -118,8 +118,12 @@ std::span<const WrapperCalls> LinkedWrapperCalls();
 std::vector<std::string> UnfiredWrappers(std::span<const WrapperCalls> counters,
                                          const WrapperRun &run);
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_TESTONLY_WRAPPER_CALLS_H_

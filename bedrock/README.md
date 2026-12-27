@@ -51,16 +51,11 @@ a check here names each of their users.
 ## Using it
 
 A package of this repository names the target in its `deps`, such as
-`//bedrock:status`. Write the C++ namespace as `bedrock`
-(`bedrock::ErrnoToStatus`, `bedrock::syscalls::openat`). It is another name
-for `dcfs`, in which the libraries still stand, until they move into a
-namespace of their own. So that the move changes nothing for other projects:
-
-- They use only names that a header of bedrock declares. Until then
-  `bedrock::` also reaches the names of the file system.
-- They declare nothing in the namespace, and include the header of a type
-  rather than declare the type ahead. The compiler refuses to reopen a
-  namespace by its other name.
+`//bedrock:status`. Everything is in the C++ namespace
+`bedrock` (`bedrock::ErrnoToStatus`, `bedrock::syscalls::openat`). Each
+header also has a using-directive for `namespace dcfs`, whose code writes
+the names unqualified. No other project needs it, and it goes once that code
+is converted.
 
 `//bedrock:status` also defines `ABSL_DEFINE_UNQUALIFIED_STATUS_MACROS` for
 whatever depends on it, which gives Abseil's `RETURN_IF_ERROR` and

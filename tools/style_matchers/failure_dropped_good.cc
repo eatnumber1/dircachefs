@@ -11,13 +11,13 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs {
+namespace bedrock {
 void LogIfFailed(const absl::Status &, std::string_view);
 template <typename T>
 void LogIfFailed(const absl::StatusOr<T> &result, std::string_view what) {
   LogIfFailed(result.status(), what);
 }
-}  // namespace dcfs
+}  // namespace bedrock
 
 absl::Status Fetch();
 absl::StatusOr<timespec> ClockOf(int clock);
@@ -33,32 +33,32 @@ absl::StatusOr<timespec> Returned() {
 timespec Decided() {
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
   if (!now.ok()) {
-    dcfs::LogIfFailed(now, "the coarse clock reads zero");
+    bedrock::LogIfFailed(now, "the coarse clock reads zero");
     return timespec{};
   }
   return *now;
 }
 
-void Logged() { dcfs::LogIfFailed(Fetch(), "the cache is not flushed"); }
+void Logged() { bedrock::LogIfFailed(Fetch(), "the cache is not flushed"); }
 
 // Logged, then the default: one path, with no branch of its own.
 timespec LoggedThenDefault() {
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
-  dcfs::LogIfFailed(now, "the coarse clock reads zero");
+  bedrock::LogIfFailed(now, "the coarse clock reads zero");
   return now.value_or(timespec{});
 }
 
 // The value is moved out: the variable is the same one.
 timespec LoggedThenMoved() {
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
-  dcfs::LogIfFailed(now, "the coarse clock reads zero");
+  bedrock::LogIfFailed(now, "the coarse clock reads zero");
   return std::move(now).value_or(timespec{});
 }
 
 // The log stands in a block around the one of the default.
 timespec LoggedInTheBlockAround(bool early) {
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
-  dcfs::LogIfFailed(now, "the coarse clock reads zero");
+  bedrock::LogIfFailed(now, "the coarse clock reads zero");
   if (early) {
     return now.value_or(timespec{});
   }
@@ -69,7 +69,8 @@ timespec LoggedInTheBlockAround(bool early) {
 absl::Status OkIfExpected(absl::Status status);
 timespec LoggedUnlessExpected() {
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
-  dcfs::LogIfFailed(OkIfExpected(now.status()), "the coarse clock reads zero");
+  bedrock::LogIfFailed(OkIfExpected(now.status()),
+                       "the coarse clock reads zero");
   return now.value_or(timespec{});
 }
 

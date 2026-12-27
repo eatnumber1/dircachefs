@@ -87,7 +87,7 @@ constexpr char kProbeDir[] = "/nfs-probe/grace-wait";
 
 // bash(1), EXIT STATUS: a command that cannot run exits 126 when it is found
 // but not executable and 127 when it is not found. A daemon's child that
-// fails before its program runs exits with these, as dcfs::RunProgram's do.
+// fails before its program runs exits with these, as bedrock::RunProgram's do.
 constexpr int kExitSetupFailed = 126;
 constexpr int kExitExecFailed = 127;
 

@@ -38,7 +38,7 @@
 #include "absl/base/nullability.h"
 #include "absl/container/inlined_vector.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // Whether a termination signal has come, and which signals' handlers set
 // it. Set from a signal handler, so `set_` is a lock-free atomic
@@ -108,8 +108,12 @@ class TerminationSignals {
 // place of SIGIO, which ends the process.
 int SignalIgnoredByDefault();
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_TERMINATION_SIGNALS_H_

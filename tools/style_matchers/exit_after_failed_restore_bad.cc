@@ -18,7 +18,7 @@ void FlushLogSinks(int level, int extra = 0);
 
 }  // namespace absl
 
-namespace dcfs {
+namespace bedrock {
 
 namespace syscalls {
 
@@ -71,7 +71,7 @@ struct Dtor {
 struct Printable {};
 std::ostream &operator<<(std::ostream &out, const Printable &printable);
 
-#define BAD(...)                                                  \
+#define BAD(...)                                                     \
   [[noreturn, gnu::noinline]] void ExitAfterFailedCredentialRestore( \
       const absl::Status &restored, __VA_ARGS__)
 
@@ -207,7 +207,7 @@ BAD(Tag<7>) {
 
 // A lambda.
 BAD(Tag<8>) {
-  (void)[] {};  // HIT
+  (void)[]{};  // HIT
   absl::FlushLogSinks();
   syscalls::_Exit(kMountExitFailure);
 }
@@ -269,7 +269,8 @@ void ExitIfNotRestored(const absl::Status &status) {  // HIT
 // An else.
 template <char>
 void ExitIfNotRestored(const absl::Status &status) {  // HIT
-  if (!status.ok()) ExitAfterFailedCredentialRestore(status);
+  if (!status.ok())
+    ExitAfterFailedCredentialRestore(status);
   else {
   }
 }
@@ -344,7 +345,7 @@ void NotARestore() {
 }
 
 // A function of ours that restores (it calls the wrapper and more), and one
-// of a wrapper's name outside dcfs::syscalls.
+// of a wrapper's name outside bedrock::syscalls.
 absl::Status RaiseCapFsetid();
 absl::Status capset(int sets);
 
@@ -397,4 +398,4 @@ void MoreThanOneArgument() {
   syscalls::_Exit(kMountExitFailure);
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

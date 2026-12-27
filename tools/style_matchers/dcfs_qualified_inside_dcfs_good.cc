@@ -25,3 +25,18 @@ int Value();
 }  // namespace dcfs::declared
 
 int Outside() { return dcfs::Helper(); }
+
+namespace bedrock {
+
+int Shared();
+
+// Another namespace's name, which needs its qualifier.
+int OfDcfs() { return dcfs::Helper(); }
+
+}  // namespace bedrock
+
+namespace dcfs {
+
+int OfBedrock() { return bedrock::Shared(); }
+
+}  // namespace dcfs

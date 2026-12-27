@@ -5,11 +5,11 @@
 #include "absl/time/time.h"
 #include "bedrock/status.h"
 
-namespace dcfs {
+namespace bedrock {
 
 absl::StatusOr<absl::Time> ClockReading::ToStatusOr() const {
   if (ok()) return time_;
   return ErrnoToStatus(error_number_, "clock_gettime");
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

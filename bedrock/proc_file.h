@@ -7,7 +7,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // The whole text of the procfs or sysfs file at `path`
 // (/proc/self/mountinfo, /proc/<pid>/task/<tid>/status,
@@ -19,8 +19,12 @@ absl::StatusOr<std::string> ReadProcFile(std::string_view path);
 // whole.
 absl::StatusOr<std::string> ReadMountinfo();
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_PROC_FILE_H_

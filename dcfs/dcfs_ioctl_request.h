@@ -10,15 +10,11 @@
 #include "bedrock/syscalls.h"
 #include "dcfs/dcfs_ioctl.h"
 
-namespace dcfs {
-
 // A sync point of the dcfs mount the file is on.
 template <>
-struct IoctlRequest<kDcfsIocSync> {
+struct bedrock::IoctlRequest<dcfs::kDcfsIocSync> {
   static constexpr std::string_view kName = "DCFS_IOC_SYNC";
   using Argument = void;
 };
-
-}  // namespace dcfs
 
 #endif  // DCFS_DCFS_IOCTL_REQUEST_H_

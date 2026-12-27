@@ -19,7 +19,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 namespace {
 
@@ -89,4 +89,4 @@ bool ConnectionLives(const FileDescriptor &fusectl,
          dir->st_ino == *connection.directory;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

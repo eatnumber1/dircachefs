@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Regression test for 0795d12: FuseRequest::Reply*() helpers must build
-// their failure Status via dcfs::ErrnoToStatus() (which attaches the
+// their failure Status via bedrock::ErrnoToStatus() (which attaches the
 // kErrnoTypeUrl payload GetErrnoFromStatus() needs to recover the original
 // errno), not absl::ErrnoToStatus() (which carries no payload) -- so a
 // caller that needs to know *why* sending a reply failed (e.g. a broken

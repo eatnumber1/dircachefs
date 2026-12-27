@@ -13,7 +13,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // How a child ended, from the status waitpid(2) stored: "exited with status N"
 // or "was killed by signal N", for a message.
@@ -60,8 +60,12 @@ absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside);
 // ids, "INSIDE OUTSIDE COUNT\n".
 absl::StatusOr<FileDescriptor> UserNamespaceWithMap(std::string_view map);
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_TESTONLY_PROCESS_H_

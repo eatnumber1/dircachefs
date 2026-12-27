@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace dcfs {
+namespace bedrock {
 
 // File names, symlink targets and xattr names are bytes (docs/limitations.md,
 // "File names are bytes"): any byte but NUL (and, for names, '/'). Never print
@@ -39,8 +39,12 @@ bool AppendUnescapedBytes(std::string_view escaped, std::string &out);
 // above and gets its own functions, not a mode of these. The mountinfo
 // unescape is UnescapeMountinfoPath in mounts_below.h.
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_ESCAPE_H_

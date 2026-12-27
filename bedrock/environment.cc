@@ -16,7 +16,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
 ReadEnvironment() {
@@ -33,4 +33,4 @@ ReadEnvironment() {
   return environment;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

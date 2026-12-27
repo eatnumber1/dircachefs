@@ -22,7 +22,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // A record of linux_dirent64.
 struct Dirent {
@@ -91,8 +91,12 @@ absl::Status ForEachDirentName(std::span<const char> records, Visit visit) {
       records, [&](uint64_t /*ino*/, std::string_view name) { visit(name); });
 }
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_DIRENTS_H_

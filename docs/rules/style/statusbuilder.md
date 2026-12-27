@@ -13,14 +13,14 @@ index_order: 360
 index_with: error-handling-one-page
 ---
 
-Code must build a `Status` with `dcfs::ErrnoToStatus`, a builder of
+Code must build a `Status` with `bedrock::ErrnoToStatus`, a builder of
 `bedrock/status.h` or `absl::StatusBuilder`.
 
 <!-- background -->
 
 **Build a status one of three ways (russ: StatusBuilder, not `StrCat`).**
 
-1. A failed syscall or libc call: `dcfs::ErrnoToStatus(errno, what)`,
+1. A failed syscall or libc call: `bedrock::ErrnoToStatus(errno, what)`,
    immediately after the call, never `absl::ErrnoToStatus`: only the dcfs
    wrapper attaches the `kErrnoTypeUrl` payload that `GetErrnoFromStatus`
    and `StatusToErrno` read (`status.h:15-19`). An error the kernel should

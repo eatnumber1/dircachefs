@@ -10,7 +10,7 @@
 
 #include "bedrock/capability_set.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // The capabilities the kernel takes out of a thread's effective set when its
 // fsuid leaves 0, and puts back from the permitted set when it returns:
@@ -101,8 +101,12 @@ struct Credentials {
   CapabilitySet capabilities;
 };
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_CREDENTIALS_H_

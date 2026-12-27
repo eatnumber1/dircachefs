@@ -10,7 +10,7 @@
 #include "bedrock/fd_raw.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 FileDescriptor::FileDescriptor() = default;
 
@@ -71,4 +71,4 @@ std::string ProcFdInfoPath(const FileDescriptor &fd) {
   return absl::StrFormat("/proc/self/fdinfo/%d", FdAccess::Get(fd));
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

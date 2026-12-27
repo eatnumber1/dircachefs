@@ -5,7 +5,7 @@
 // linkage of the same file is none.
 #include "absl/status/status.h"
 
-namespace dcfs {
+namespace bedrock {
 
 namespace syscalls {
 
@@ -13,16 +13,12 @@ absl::Status fsync(int fd);
 
 }  // namespace syscalls
 
-absl::Status FsyncFlat(int fd) {
-  return syscalls::fsync(fd);
-}
+absl::Status FsyncFlat(int fd) { return syscalls::fsync(fd); }
 
 // A function of a named namespace nested in dcfs: its thin call is exempt.
 namespace other_layer {
 
-absl::Status FsyncNested(int fd) {
-  return syscalls::fsync(fd);
-}
+absl::Status FsyncNested(int fd) { return syscalls::fsync(fd); }
 
 }  // namespace other_layer
 
@@ -40,4 +36,4 @@ namespace {
 
 }  // namespace
 
-}  // namespace dcfs
+}  // namespace bedrock

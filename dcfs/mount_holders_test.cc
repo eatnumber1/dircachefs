@@ -56,19 +56,19 @@ namespace dcfs {
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
 // they must be external
-absl::StatusOr<ssize_t> RealGetdents64(
-    const FileDescriptor &, void *absl_nonnull,
-    size_t) asm("__real__ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm");
+absl::StatusOr<ssize_t>
+RealGetdents64(const FileDescriptor &, void *absl_nonnull, size_t) asm(
+    "__real__ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm");
 absl::StatusOr<ssize_t>
 WrapGetdents64(const FileDescriptor &fd, void *absl_nonnull dirp, size_t count) asm(
-    "__wrap__ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm");
+    "__wrap__ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm");
 absl::StatusOr<ssize_t> WrapGetdents64(const FileDescriptor &fd,
                                        void *absl_nonnull dirp, size_t count) {
   if (TakenNow()) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm"){
+            "_ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     Getdents kind = g_getdents.kind;

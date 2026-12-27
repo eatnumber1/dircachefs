@@ -58,20 +58,20 @@ namespace dcfs {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
 // they must be external
 absl::StatusOr<FileDescriptor> RealFsopen(std::string_view, unsigned int) asm(
-    "__real__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEj");
+    "__real__ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEj");
 absl::StatusOr<FileDescriptor>
 WrapFsopen(std::string_view fsname, unsigned int flags) asm(
-    "__wrap__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEj");
+    "__wrap__ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEj");
 absl::StatusOr<FileDescriptor> WrapFsopen(std::string_view fsname,
                                           unsigned int flags) {
   if (FailsNow("fsopen")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
-            "traitsIcEEEEj"){WrapperScope::kScenario, ""};
+            "_ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch"
+            "ar_traitsIcEEEEj"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("fsopen");
   }
@@ -79,15 +79,15 @@ absl::StatusOr<FileDescriptor> WrapFsopen(std::string_view fsname,
 }
 
 absl::Status RealFsconfig(const FileDescriptor &, unsigned int) asm(
-    "__real__ZN4dcfs8syscalls8fsconfigERKNS_14FileDescriptorEj");
+    "__real__ZN7bedrock8syscalls8fsconfigERKNS_14FileDescriptorEj");
 absl::Status WrapFsconfig(const FileDescriptor &fs_fd, unsigned int cmd) asm(
-    "__wrap__ZN4dcfs8syscalls8fsconfigERKNS_14FileDescriptorEj");
+    "__wrap__ZN7bedrock8syscalls8fsconfigERKNS_14FileDescriptorEj");
 absl::Status WrapFsconfig(const FileDescriptor &fs_fd, unsigned int cmd) {
   if (FailsNow("fsconfig")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls8fsconfigERKNS_14FileDescriptorEj"){
+            "_ZN7bedrock8syscalls8fsconfigERKNS_14FileDescriptorEj"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("fsconfig");
@@ -97,10 +97,10 @@ absl::Status WrapFsconfig(const FileDescriptor &fs_fd, unsigned int cmd) {
 
 absl::StatusOr<FileDescriptor>
 RealFsmount(const FileDescriptor &, unsigned int, unsigned int) asm(
-    "__real__ZN4dcfs8syscalls7fsmountERKNS_14FileDescriptorEjj");
+    "__real__ZN7bedrock8syscalls7fsmountERKNS_14FileDescriptorEjj");
 absl::StatusOr<FileDescriptor>
 WrapFsmount(const FileDescriptor &fs_fd, unsigned int flags, unsigned int attr_flags) asm(
-    "__wrap__ZN4dcfs8syscalls7fsmountERKNS_14FileDescriptorEjj");
+    "__wrap__ZN7bedrock8syscalls7fsmountERKNS_14FileDescriptorEjj");
 absl::StatusOr<FileDescriptor> WrapFsmount(const FileDescriptor &fs_fd,
                                            unsigned int flags,
                                            unsigned int attr_flags) {
@@ -108,7 +108,7 @@ absl::StatusOr<FileDescriptor> WrapFsmount(const FileDescriptor &fs_fd,
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls7fsmountERKNS_14FileDescriptorEjj"){
+            "_ZN7bedrock8syscalls7fsmountERKNS_14FileDescriptorEjj"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("fsmount");
@@ -116,20 +116,20 @@ absl::StatusOr<FileDescriptor> WrapFsmount(const FileDescriptor &fs_fd,
   return RealFsmount(fs_fd, flags, attr_flags);
 }
 absl::StatusOr<struct stat> RealFstatat(DirFd, std::string_view, int) asm(
-    "__real__ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEi");
+    "__real__ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEEi");
 absl::StatusOr<struct stat>
 WrapFstatat(DirFd dirfd, std::string_view path, int flags) asm(
-    "__wrap__ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEi");
+    "__wrap__ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEEi");
 absl::StatusOr<struct stat> WrapFstatat(DirFd dirfd, std::string_view path,
                                         int flags) {
   if (FailsNow("fstatat")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_"
-            "viewIcNS1_11char_traitsIcEEEEi"){WrapperScope::kScenario, ""};
+            "_ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_stri"
+            "ng_viewIcNS1_11char_traitsIcEEEEi"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("fstatat");
   }

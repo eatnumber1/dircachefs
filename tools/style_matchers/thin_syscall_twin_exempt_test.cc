@@ -5,7 +5,7 @@
 // flat namespace or an anonymous one.
 #include "absl/status/status.h"
 
-namespace dcfs {
+namespace bedrock {
 
 namespace syscalls {
 
@@ -24,4 +24,4 @@ absl::Status ExemptFsyncInternal(int fd) { return syscalls::fsync(fd); }
 
 absl::Status ExemptFsyncViaInternal(int fd) { return ExemptFsyncInternal(fd); }
 
-}  // namespace dcfs
+}  // namespace bedrock

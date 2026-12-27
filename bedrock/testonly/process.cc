@@ -32,7 +32,7 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/files.h"
 
-namespace dcfs {
+namespace bedrock {
 
 std::string DescribeWaitStatus(int wait_status) {
   if (WIFEXITED(wait_status)) {
@@ -159,4 +159,4 @@ absl::StatusOr<FileDescriptor> UserNamespaceWithMap(std::string_view map) {
   return syscalls::open(absl::StrCat("/proc/", pid, "/ns/user"), O_RDONLY);
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

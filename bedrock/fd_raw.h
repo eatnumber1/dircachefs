@@ -13,7 +13,7 @@
 
 #include <utility>
 
-namespace dcfs {
+namespace bedrock {
 
 class FileDescriptor;
 
@@ -23,9 +23,9 @@ class FdKey {
   FdKey() = default;
 };
 
-// Its members are public: the holders are free functions of dcfs::syscalls and
-// a few files, which a friend declaration cannot name, so the matcher and the
-// golden are what keep others out.
+// Its members are public: the holders are free functions of bedrock::syscalls
+// and a few files, which a friend declaration cannot name, so the matcher and
+// the golden are what keep others out.
 class FdAccess {
  public:
   // A FileDescriptor that owns `fd` and closes it: for the syscall layer, and
@@ -55,8 +55,12 @@ class FdAccess {
   }
 };
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_FD_RAW_H_

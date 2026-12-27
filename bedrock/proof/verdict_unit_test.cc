@@ -9,7 +9,7 @@
 #include "bedrock/proof/verdict.h"
 #include "gtest/gtest.h"
 
-namespace dcfs {
+namespace bedrock {
 namespace {
 
 constexpr char kProof[] =
@@ -224,4 +224,4 @@ TEST(VerdictTest, AnUnknownModeIsNeverGreen) {
 }
 
 }  // namespace
-}  // namespace dcfs
+}  // namespace bedrock

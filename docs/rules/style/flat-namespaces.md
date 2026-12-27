@@ -13,16 +13,18 @@ index_order: 290
 index_text: Namespaces are flat (russ, 2026-10-07) and `dcfs` names are not qualified inside `dcfs` (russ, 2026-10-10).
 ---
 
-Code must be in `namespace dcfs`. Only the syscall wrappers and the SQLite
-wrappers may use a nested namespace.
+Code of `bedrock/` must be in `namespace bedrock`. Code outside `bedrock/` must
+be in `namespace dcfs`. Only the syscall wrappers and the SQLite wrappers may
+use a nested namespace.
 
 <!-- background -->
 
-All code is in `namespace dcfs`, flat: no nested namespaces, with two
-exceptions, `dcfs::syscalls` (its wrappers keep their libc names and so need
+All code is in `namespace dcfs`, and the code of `bedrock/` in
+`namespace bedrock`. Both are flat: no nested namespaces, with two
+exceptions, `syscalls` (its wrappers keep their libc names and so need
 the qualifier) and `dcfs::sqlite3` (the SQLite wrapper layer). Call them as
 `syscalls::open(...)` and `sqlite3::Connection`, never
-`dcfs::syscalls::open` or `dcfs::sqlite3::Connection` and never with a
+`bedrock::syscalls::open` or `dcfs::sqlite3::Connection` and never with a
 `using`. The other sub-namespaces (`cache`, `backing`, `testonly`, `events`,
 `internal`) go: name things so that a flat `dcfs::` stays unambiguous (N1,
 N2, N3, N5, N6). `backing` folded into `dcfs` as free functions (russ,
@@ -49,9 +51,9 @@ existed when the check was switched on are in the shrink-only
 `tools/style_checks_allow.txt`; each retired namespace takes its lines out.
 
 Enforced by `tools/style_matchers/top_level_namespace.query` too: a named
-namespace with no namespace around it that is not `dcfs` (also `inline`, a
-reopened `std`, and one inside an `extern` block) is a finding of
-`//tools:style_checks_test`, under the same paths. Not findings: anonymous
+namespace with no namespace around it that is neither `dcfs` nor `bedrock`
+(also `inline`, a reopened `std`, and one inside an `extern` block) is a finding
+of `//tools:style_checks_test`, under the same paths. Not findings: anonymous
 namespaces, namespace aliases (`namespace fs = std::filesystem;`) and the
 empty `namespace absl {}` that `ABSL_FLAG` expands to. Its sites are in the
 shrink-only `tools/style_checks_allow.txt` as well.

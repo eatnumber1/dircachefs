@@ -15,7 +15,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // Everything `fd` yields until its end; a failed read is an error, not the end.
 absl::StatusOr<std::string> ReadAll(const FileDescriptor &fd);
@@ -113,8 +113,12 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
                                       Capture capture,
                                       const ProgramSetting &setting = {});
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_SUBPROCESS_H_

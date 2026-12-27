@@ -16,8 +16,8 @@
 # There is no list of targets: the other half of the confinement is that
 # //dcfs/testonly:backing_adopt is testonly = True, which Bazel enforces, so
 # a shipped target cannot depend on AdoptBacking.
-let backingAccessMember namedDecl(hasAnyName("::dcfs::BackingAccess::Wrap", "::dcfs::BackingAccess::Get", "::dcfs::BackingAccess::Release"))
-let backingAccessRecord cxxRecordDecl(hasName("::dcfs::BackingAccess"))
+let backingAccessMember namedDecl(hasAnyName("::bedrock::BackingAccess::Wrap", "::bedrock::BackingAccess::Get", "::bedrock::BackingAccess::Release"))
+let backingAccessRecord cxxRecordDecl(hasName("::bedrock::BackingAccess"))
 match declRefExpr(to(backingAccessMember), unless(hasAncestor(substNonTypeTemplateParmExpr())), unless(isExpansionInFileMatching("(^|/)(bedrock/(backing_syscalls|backing_fd)[.](cc|h)|dcfs/(testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
 match memberExpr(member(backingAccessMember), unless(isExpansionInFileMatching("(^|/)(bedrock/(backing_syscalls|backing_fd)[.](cc|h)|dcfs/(testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")
 match dependentScopeDeclRefExpr(anyOf(hasDependentName("Wrap"), hasDependentName("Get"), hasDependentName("Release")), hasAncestor(nonTypeTemplateParmDecl()), unless(isExpansionInFileMatching("(^|/)(bedrock/(backing_syscalls|backing_fd)[.](cc|h)|dcfs/(testonly/backing_adopt(_test)?)[.](cc|h)|tools/style_matchers/backing_access_exempt_test[.]cc)$")), ours).bind("backing_access")

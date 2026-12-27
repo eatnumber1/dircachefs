@@ -133,26 +133,28 @@ bool Within(CapabilitySet some, uint64_t all) {
 // The wrappers of dcfs::syscalls, by their mangled names.
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
 // they must be external
-uid_t WrapFsuid() asm("__wrap__ZN4dcfs8syscalls5fsuidEv");
-gid_t WrapFsgid() asm("__wrap__ZN4dcfs8syscalls5fsgidEv");
-absl::Status WrapSetfsuid(uid_t uid) asm("__wrap__ZN4dcfs8syscalls8setfsuidEj");
-absl::Status WrapSetfsgid(gid_t gid) asm("__wrap__ZN4dcfs8syscalls8setfsgidEj");
+uid_t WrapFsuid() asm("__wrap__ZN7bedrock8syscalls5fsuidEv");
+gid_t WrapFsgid() asm("__wrap__ZN7bedrock8syscalls5fsgidEv");
+absl::Status WrapSetfsuid(uid_t uid) asm(
+    "__wrap__ZN7bedrock8syscalls8setfsuidEj");
+absl::Status WrapSetfsgid(gid_t gid) asm(
+    "__wrap__ZN7bedrock8syscalls8setfsgidEj");
 absl::Status WrapSetgroups(std::span<const gid_t> groups) asm(
-    "__wrap__ZN4dcfs8syscalls9setgroupsENSt3__"
-    "14spanIKjLm18446744073709551615EEE");
+    "__wrap__ZN7bedrock8syscalls9setgroupsENSt"
+    "3__14spanIKjLm18446744073709551615EEE");
 absl::StatusOr<int> WrapGetgroups(int size, gid_t *absl_nullable list) asm(
-    "__wrap__ZN4dcfs8syscalls9getgroupsEiPj");
-mode_t WrapUmask(mode_t mask) asm("__wrap__ZN4dcfs8syscalls5umaskEj");
+    "__wrap__ZN7bedrock8syscalls9getgroupsEiPj");
+mode_t WrapUmask(mode_t mask) asm("__wrap__ZN7bedrock8syscalls5umaskEj");
 absl::StatusOr<syscalls::CapabilitySets> WrapCapget() asm(
-    "__wrap__ZN4dcfs8syscalls6capgetEv");
+    "__wrap__ZN7bedrock8syscalls6capgetEv");
 absl::Status WrapCapset(const syscalls::CapabilitySets &sets) asm(
-    "__wrap__ZN4dcfs8syscalls6capsetERKNS0_14CapabilitySetsE");
+    "__wrap__ZN7bedrock8syscalls6capsetERKNS0_14CapabilitySetsE");
 
 uid_t WrapFsuid() {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls5fsuidEv"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock8syscalls5fsuidEv"){WrapperScope::kSuite, ""};
   calls.Fired();
   ExpectNotEnding();
   return TheRun().thread.fsuid;
@@ -162,7 +164,7 @@ gid_t WrapFsgid() {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls5fsgidEv"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock8syscalls5fsgidEv"){WrapperScope::kSuite, ""};
   calls.Fired();
   ExpectNotEnding();
   return TheRun().thread.fsgid;
@@ -172,7 +174,7 @@ absl::Status WrapSetfsuid(uid_t uid) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls8setfsuidEj"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock8syscalls8setfsuidEj"){WrapperScope::kSuite, ""};
   calls.Fired();
   RETURN_IF_ERROR(NextStep("setfsuid", EPERM));
   Thread &thread = TheRun().thread;
@@ -195,7 +197,7 @@ absl::Status WrapSetfsgid(gid_t gid) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls8setfsgidEj"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock8syscalls8setfsgidEj"){WrapperScope::kSuite, ""};
   calls.Fired();
   RETURN_IF_ERROR(NextStep("setfsgid", EPERM));
   Thread &thread = TheRun().thread;
@@ -210,8 +212,8 @@ absl::Status WrapSetgroups(std::span<const gid_t> groups) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls9setgroupsENSt3__"
-          "14spanIKjLm18446744073709551615EEE"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock8syscalls9setgroupsENSt"
+          "3__14spanIKjLm18446744073709551615EEE"){WrapperScope::kSuite, ""};
   calls.Fired();
   RETURN_IF_ERROR(NextStep("setgroups", ENOMEM));
   Thread &thread = TheRun().thread;
@@ -225,7 +227,7 @@ absl::StatusOr<int> WrapGetgroups(int size, gid_t *absl_nullable list) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls9getgroupsEiPj"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock8syscalls9getgroupsEiPj"){WrapperScope::kSuite, ""};
   calls.Fired();
   RETURN_IF_ERROR(NextStep("getgroups", EINVAL));
   const std::vector<gid_t> &groups = TheRun().thread.groups;
@@ -237,7 +239,7 @@ mode_t WrapUmask(mode_t mask) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls5umaskEj"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock8syscalls5umaskEj"){WrapperScope::kSuite, ""};
   calls.Fired();
   ExpectNotEnding();
   return std::exchange(TheRun().thread.umask, mask);
@@ -247,7 +249,7 @@ absl::StatusOr<syscalls::CapabilitySets> WrapCapget() {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls6capgetEv"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock8syscalls6capgetEv"){WrapperScope::kSuite, ""};
   calls.Fired();
   RETURN_IF_ERROR(NextStep("capget", EACCES));
   const Thread &thread = TheRun().thread;
@@ -261,7 +263,7 @@ absl::Status WrapCapset(const syscalls::CapabilitySets &sets) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls6capsetERKNS0_14CapabilitySetsE"){
+          "_ZN7bedrock8syscalls6capsetERKNS0_14CapabilitySetsE"){
           WrapperScope::kSuite, ""};
   calls.Fired();
   RETURN_IF_ERROR(NextStep("capset", EPERM));

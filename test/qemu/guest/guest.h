@@ -30,7 +30,7 @@
 namespace dcfs {
 
 // Who a function runs as: setresgid, setgroups, then setresuid, in that order.
-// It is not dcfs::Credentials, which also carries a umask this helper would
+// It is not bedrock::Credentials, which also carries a umask this helper would
 // silently ignore.
 struct Identity {
   uid_t uid;

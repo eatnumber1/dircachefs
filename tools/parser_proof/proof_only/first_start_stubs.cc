@@ -33,11 +33,19 @@ absl::StatusOr<IdentifiedSource> IdentifySource(const FileDescriptor &) {
   return IdentifiedSource{};
 }
 
+}  // namespace dcfs
+
+namespace bedrock {
+
 absl::StatusOr<struct statfs> BackingFstatfs(const FileDescriptor &) {
-  if (Either("fstatfs")) return AnyErrno();
+  if (dcfs::Either("fstatfs")) return dcfs::AnyErrno();
   struct statfs any = {};
   return any;
 }
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 // The choices are the ghost's, whatever the type, and of the others those that
 // ask the source for the least.
@@ -59,14 +67,15 @@ absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &) {
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
 // are given by `__asm__`.
-absl::StatusOr<struct utsname> AnyUname() __asm__("_ZN4dcfs8syscalls5unameEv");
+absl::StatusOr<struct utsname> AnyUname() __asm__(
+    "_ZN7bedrock8syscalls5unameEv");
 absl::StatusOr<struct utsname> AnyUname() {
   if (Either("uname")) return AnyErrno();
   struct utsname any = {};
   return any;
 }
 absl::StatusOr<uint32_t> AnyMountFlags(uint64_t) __asm__(
-    "_ZN4dcfs8syscalls18statmount_sb_flagsEm");
+    "_ZN7bedrock8syscalls18statmount_sb_flagsEm");
 absl::StatusOr<uint32_t> AnyMountFlags(uint64_t) {
   if (Either("statmount")) return AnyErrno();
   return Any32("superblock-flags");

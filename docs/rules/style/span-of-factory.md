@@ -13,7 +13,7 @@ index_order: 236
 index_with: std-optional-string-view
 ---
 
-Code must make a span of a foreign pointer with `dcfs::SpanOf`.
+Code must make a span of a foreign pointer with `bedrock::SpanOf`.
 
 <!-- background -->
 

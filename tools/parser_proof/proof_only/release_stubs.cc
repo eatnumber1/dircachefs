@@ -167,8 +167,8 @@ struct RawStatx {
   struct statx value;
 };
 RawStatx ReleaseStatx(DirFd, std::string_view, int, unsigned int) __asm__(
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEij");
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEij");
 RawStatx ReleaseStatx(DirFd fd, std::string_view, int, unsigned int) {
   CheckMayRead(fd.descriptor());
   Check(!g_release.asked, "a-second-statx");

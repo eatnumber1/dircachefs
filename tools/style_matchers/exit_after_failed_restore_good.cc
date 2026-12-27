@@ -13,7 +13,7 @@ void FlushLogSinks();
 
 }  // namespace absl
 
-namespace dcfs {
+namespace bedrock {
 
 namespace syscalls {
 
@@ -58,4 +58,4 @@ void SomethingElse(const absl::Status &status) {
   LOG(ERROR) << text.size();
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

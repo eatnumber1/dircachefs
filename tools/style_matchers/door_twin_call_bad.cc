@@ -1,16 +1,15 @@
-// Known-bad input of door_twin_call.query: the calls of a thin dcfs::syscalls
-// function made inside a function of a named namespace of a file of the
-// Backing* layer ("door" in this matcher's name; flat dcfs or a nested
-// namespace: the file, not the namespace's name, makes it one),
-// however the function is declared: inline, another return type, a
-// wrapped return line. Each is the twin whose thin name
-// thin_syscall_twin.query must list.
+// Known-bad input of door_twin_call.query: the calls of a thin
+// bedrock::syscalls function made inside a function of a named namespace of a
+// file of the Backing* layer ("door" in this matcher's name; flat dcfs or a
+// nested namespace: the file, not the namespace's name, makes it one), however
+// the function is declared: inline, another return type, a wrapped return line.
+// Each is the twin whose thin name thin_syscall_twin.query must list.
 #include <cstddef>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs {
+namespace bedrock {
 
 namespace syscalls {
 
@@ -28,10 +27,9 @@ inline absl::Status BackingFdatasync(int fd) {
   return syscalls::fdatasync(fd);  // HIT
 }
 
-absl::StatusOr<size_t>
-BackingPread(int fd, void *buf, size_t count, long offset) {
-  return
-      syscalls::pread(fd, buf, count, offset);  // HIT
+absl::StatusOr<size_t> BackingPread(int fd, void *buf, size_t count,
+                                    long offset) {
+  return syscalls::pread(fd, buf, count, offset);  // HIT
 }
 
 absl::Status Fsync(int fd) {
@@ -47,4 +45,4 @@ absl::Status Fdatasync(int fd) {
 
 }  // namespace other_layer
 
-}  // namespace dcfs
+}  // namespace bedrock

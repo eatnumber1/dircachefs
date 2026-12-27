@@ -236,20 +236,20 @@ namespace dcfs {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
 // they must be external
 absl::StatusOr<FileDescriptor> RealFsopen(std::string_view, unsigned int) asm(
-    "__real__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEj");
+    "__real__ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEj");
 absl::StatusOr<FileDescriptor>
 WrapFsopen(std::string_view fsname, unsigned int flags) asm(
-    "__wrap__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEj");
+    "__wrap__ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEj");
 absl::StatusOr<FileDescriptor> WrapFsopen(std::string_view fsname,
                                           unsigned int flags) {
   if (Fails(g_fsopen)) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
-            "traitsIcEEEEj"){WrapperScope::kScenario, ""};
+            "_ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch"
+            "ar_traitsIcEEEEj"){WrapperScope::kScenario, ""};
     calls.Fired();
     return ErrnoToStatus(errno, "fsopen (failed by the test)");
   }

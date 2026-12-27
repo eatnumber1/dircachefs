@@ -603,8 +603,8 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=dup2",
       "-Wl,--wrap=getppid",
       "-Wl,--wrap=kill",
-      "-Wl,--wrap=_ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi",
-      "-Wl,--wrap=_ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t",
+      "-Wl,--wrap=_ZN7bedrock8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi",
+      "-Wl,--wrap=_ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t",
     ],
     deps = [
       "//bedrock/testonly:wrapper_calls",
@@ -771,37 +771,37 @@ wrapped_qemu_cc_test(
       "backing_syscalls_hooks_test_fakes.h",
     ],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN4dcfs8syscalls4readERKNS_14FileDescriptorEPvm",
-      "_ZN4dcfs8syscalls4readERKNS_9BackingFdEPvm",
-      "_ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcNS2_" +
-      "11char_traitsIcEEEEij",
-      "_ZN4dcfs8syscalls9renameat2ENS_5DirFdENSt3__117basic_string_viewIcNS2_" +
-      "11char_traitsIcEEEES1_S6_j",
-      "_ZN4dcfs8syscalls15copy_file_rangeERKNS_14FileDescriptorElS3_lmj",
-      "_ZN4dcfs8syscalls5fsyncERKNS_14FileDescriptorE",
-      "_ZN4dcfs8syscalls9fdatasyncERKNS_14FileDescriptorE",
-      "_ZN4dcfs8syscalls6syncfsERKNS_14FileDescriptorE",
-      "_ZN4dcfs8syscalls9open_treeERKNS_9BackingFdENSt3__117basic_strin" +
-      "g_viewIcNS4_11char_traitsIcEEEEj",
-      "_ZN4dcfs8syscalls17inotify_add_watchERKNS_14FileDescriptorERKNS_" +
-      "9BackingFdEj",
-      "_ZN4dcfs8syscalls8getxattrERKNS_9BackingFdENSt3__117basic_string" +
-      "_viewIcNS4_11char_traitsIcEEEEPvm",
-      "_ZN4dcfs8syscalls9listxattrERKNS_9BackingFdEPvm",
-      "_ZN4dcfs8syscalls8setxattrERKNS_9BackingFdENSt3__117basic_string" +
-      "_viewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm18446744073709551615" +
-      "EEEi",
-      "_ZN4dcfs8syscalls11removexattrERKNS_9BackingFdENSt3__117basic_st" +
-      "ring_viewIcNS4_11char_traitsIcEEEE",
-      "_ZN4dcfs8syscalls8truncateERKNS_9BackingFdEl",
-      "_ZN4dcfs8syscalls4openERKNS_9BackingFdEij",
-      "_ZN4dcfs8syscalls8fchmodatERKNS_9BackingFdEj",
-      "_ZN4dcfs8syscalls9utimensatERKNS_9BackingFdEPK8timespec",
-      "_ZN4dcfs8syscalls8readlinkERKNS_14FileDescriptorERKNS_9BackingFdE",
-      "_ZN4dcfs8syscalls5ioctlILm1074849025EQaa17IoctlWithArgumentIXT_E" +
-      "Esr3stdE9is_same_vINS_12IoctlRequestIXT_EE8ArgumentERKNS_14FileD" +
-      "escriptorEEEEN4absl12lts_202608178StatusOrINS_15IoctlResultTypeI" +
-      "XT_EE4TypeEEES7_RKNS_9BackingFdE",
+      "_ZN7bedrock8syscalls4readERKNS_14FileDescriptorEPvm",
+      "_ZN7bedrock8syscalls4readERKNS_9BackingFdEPvm",
+      "_ZN7bedrock8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcN" +
+      "S2_11char_traitsIcEEEEij",
+      "_ZN7bedrock8syscalls9renameat2ENS_5DirFdENSt3__117basic_string_viewIcN" +
+      "S2_11char_traitsIcEEEES1_S6_j",
+      "_ZN7bedrock8syscalls15copy_file_rangeERKNS_14FileDescriptorElS3_lmj",
+      "_ZN7bedrock8syscalls5fsyncERKNS_14FileDescriptorE",
+      "_ZN7bedrock8syscalls9fdatasyncERKNS_14FileDescriptorE",
+      "_ZN7bedrock8syscalls6syncfsERKNS_14FileDescriptorE",
+      "_ZN7bedrock8syscalls9open_treeERKNS_9BackingFdENSt3__117basic_st" +
+      "ring_viewIcNS4_11char_traitsIcEEEEj",
+      "_ZN7bedrock8syscalls17inotify_add_watchERKNS_14FileDescriptorERK" +
+      "NS_9BackingFdEj",
+      "_ZN7bedrock8syscalls8getxattrERKNS_9BackingFdENSt3__117basic_str" +
+      "ing_viewIcNS4_11char_traitsIcEEEEPvm",
+      "_ZN7bedrock8syscalls9listxattrERKNS_9BackingFdEPvm",
+      "_ZN7bedrock8syscalls8setxattrERKNS_9BackingFdENSt3__117basic_str" +
+      "ing_viewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm18446744073709551" +
+      "615EEEi",
+      "_ZN7bedrock8syscalls11removexattrERKNS_9BackingFdENSt3__117basic" +
+      "_string_viewIcNS4_11char_traitsIcEEEE",
+      "_ZN7bedrock8syscalls8truncateERKNS_9BackingFdEl",
+      "_ZN7bedrock8syscalls4openERKNS_9BackingFdEij",
+      "_ZN7bedrock8syscalls8fchmodatERKNS_9BackingFdEj",
+      "_ZN7bedrock8syscalls9utimensatERKNS_9BackingFdEPK8timespec",
+      "_ZN7bedrock8syscalls8readlinkERKNS_14FileDescriptorERKNS_9BackingFdE",
+      "_ZN7bedrock8syscalls5ioctlILm1074849025EQaa17IoctlWithArgumentIX" +
+      "T_EEsr3stdE9is_same_vINS_12IoctlRequestIXT_EE8ArgumentERKNS_14Fi" +
+      "leDescriptorEEEEN4absl12lts_202608178StatusOrINS_15IoctlResultTy" +
+      "peIXT_EE4TypeEEES7_RKNS_9BackingFdE",
     ]],
     deps = [
       "//bedrock:backing_fd",
@@ -846,7 +846,7 @@ BACKING_FAULT_LINKOPTS = [
       "-Wl,--wrap=sqlite3_bind_int64",
       "-Wl,--wrap=sqlite3_prepare_v3",
       "-Wl,--wrap=sqlite3_step",
-      "-Wl,--wrap=_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE",
+      "-Wl,--wrap=_ZN7bedrock12BackingFstatERKNS_14FileDescriptorE",
 ]
 
 BACKING_FAULT_DEPS = [
@@ -1633,8 +1633,8 @@ wrapped_qemu_cc_test(
       "-Wl,--wrap=waitpid",
       "-Wl,--wrap=dup2",
       "-Wl,--wrap=flock",
-      "-Wl,--wrap=_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_view" +
-      "IcNS1_11char_traitsIcEEEEj",
+      "-Wl,--wrap=_ZN7bedrock8syscalls6fsopenENSt3__117basic_string_v" +
+      "iewIcNS1_11char_traitsIcEEEEj",
       "-Wl,--wrap=unlinkat",
       "-Wl,--wrap=sqlite3_step",
       "-Wl,--wrap=pread64",
@@ -1674,8 +1674,8 @@ wrapped_qemu_cc_test(
     linkopts = [
       # Fail on demand: BackingRenameat2 by its mangled name (the lock
       # file given its device's name).
-      "-Wl,--wrap=_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_" +
-      "string_viewIcNS1_11char_traitsIcEEEES0_S5_j",
+      "-Wl,--wrap=_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117bas" +
+      "ic_string_viewIcNS1_11char_traitsIcEEEES0_S5_j",
       # Fail on demand: the lock's flock.
       "-Wl,--wrap=posix_spawn",
       "-Wl,--wrap=flock",
@@ -2123,20 +2123,20 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@sqlite//:sqlite3",
 ]
 
-# dcfs::syscalls::setgroups(std::span<const gid_t>), mangled with libc++.
-# dcfs::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled.
-SETFSUID = "_ZN4dcfs8syscalls8setfsuidEj"
-SETFSGID = "_ZN4dcfs8syscalls8setfsgidEj"
-SETGROUPS = "_ZN4dcfs8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EEE"
-# dcfs::BackingGetdents64(const FileDescriptor &, void *, size_t), mangled.
-GETDENTS64 = "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm"
-# dcfs::BackingFchmodat2(DirFd, std::string_view, mode_t, int), mangled.
-FCHMODAT2 = ("_ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_" +
-             "viewIcNS1_11char_traitsIcEEEEji")
-# dcfs::BackingWriteOut(const FileDescriptor &), mangled.
-WRITE_OUT = "_ZN4dcfs15BackingWriteOutERKNS_14FileDescriptorE"
-# dcfs::BackingUnheardError(const FileDescriptor &), mangled.
-UNHEARD_ERROR = "_ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE"
+# bedrock::syscalls::setgroups(std::span<const gid_t>), mangled with libc++.
+# bedrock::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled.
+SETFSUID = "_ZN7bedrock8syscalls8setfsuidEj"
+SETFSGID = "_ZN7bedrock8syscalls8setfsgidEj"
+SETGROUPS = "_ZN7bedrock8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EEE"
+# bedrock::BackingGetdents64(const FileDescriptor &, void *, size_t), mangled.
+GETDENTS64 = "_ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm"
+# bedrock::BackingFchmodat2(DirFd, std::string_view, mode_t, int), mangled.
+FCHMODAT2 = ("_ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_stri" +
+             "ng_viewIcNS1_11char_traitsIcEEEEji")
+# bedrock::BackingWriteOut(const FileDescriptor &), mangled.
+WRITE_OUT = "_ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE"
+# bedrock::BackingUnheardError(const FileDescriptor &), mangled.
+UNHEARD_ERROR = "_ZN7bedrock19BackingUnheardErrorERKNS_14FileDescriptorE"
 
 DIR_CACHE_FS_TEST_WRAPS = [
     "-Wl,--wrap=name_to_handle_at",
@@ -2646,7 +2646,7 @@ BEGIN_SYNC = "_ZN4dcfs9BeginSyncERNS_7ContextE"
 
 BEGIN_CREATE = "_ZN4dcfs11BeginCreateERNS_7ContextElNSt3__117basic_string_viewIcNS2_11char_traitsIcEEEE"
 
-UNLINK_AT = "_ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEi"
+UNLINK_AT = "_ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsElNSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi"
 
 CHECK_INTERRUPTED = "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE"
 
@@ -2858,7 +2858,7 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = ["mount_holders_test.cc"],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm",
+      "_ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm",
     ]],
     deps = [
       "//bedrock:backing_syscalls",
@@ -2906,12 +2906,12 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = ["fusectl_test.cc"],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_" +
-      "traitsIcEEEEj",
-      "_ZN4dcfs8syscalls8fsconfigERKNS_14FileDescriptorEj",
-      "_ZN4dcfs8syscalls7fsmountERKNS_14FileDescriptorEjj",
-      "_ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
-      "char_traitsIcEEEEi",
+      "_ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch" +
+      "ar_traitsIcEEEEj",
+      "_ZN7bedrock8syscalls8fsconfigERKNS_14FileDescriptorEj",
+      "_ZN7bedrock8syscalls7fsmountERKNS_14FileDescriptorEjj",
+      "_ZN7bedrock14BackingFstatatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+      "_11char_traitsIcEEEEi",
     ]],
     deps = [
       "//bedrock/testonly:wrapper_calls",
@@ -3001,27 +3001,27 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = ["clone_source_test.cc"],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
-      "char_traitsIcEEEEij",
-      "_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE",
-      "_ZN4dcfs8syscalls7unshareEi",
-      "_ZN4dcfs8syscalls5setnsERKNS_14FileDescriptorEi",
-      "_ZN4dcfs8syscalls6fchdirERKNS_14FileDescriptorE",
-      "_ZN4dcfs8syscalls6chrootENSt3__117basic_string_viewIcNS1_11char_" +
-      "traitsIcEEEE",
-      "_ZN4dcfs8syscalls9open_treeENS_5DirFdENSt3__117basic_string_viewIcNS2" +
-      "_11char_traitsIcEEEEj",
-      "_ZN4dcfs8syscalls13mount_setattrENS_5DirFdENSt3__117basic_string_" +
-      "viewIcNS2_11char_traitsIcEEEEjRK10mount_attr",
-      "_ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcNS2_" +
-      "11char_traitsIcEEEEij",
-      "_ZN4dcfs8syscalls10readlinkatENS_5DirFdENSt3__117basic_string_viewIc" +
-      "NS2_11char_traitsIcEEEEPcm",
-      "_ZN4dcfs12BackingMountEPKcNSt3__117basic_string_viewIcNS2_11char_" +
-      "traitsIcEEEES1_mPKv",
-      "_ZN4dcfs8syscalls5mountEPKcNSt3__117basic_string_viewIcNS3_11char_" +
-      "traitsIcEEEES2_mPKv",
-      "_ZN4dcfs15BackingFstatvfsERKNS_14FileDescriptorE",
+      "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+      "_11char_traitsIcEEEEij",
+      "_ZN7bedrock12BackingFstatERKNS_14FileDescriptorE",
+      "_ZN7bedrock8syscalls7unshareEi",
+      "_ZN7bedrock8syscalls5setnsERKNS_14FileDescriptorEi",
+      "_ZN7bedrock8syscalls6fchdirERKNS_14FileDescriptorE",
+      "_ZN7bedrock8syscalls6chrootENSt3__117basic_string_viewIcNS1_11ch" +
+      "ar_traitsIcEEEE",
+      "_ZN7bedrock8syscalls9open_treeENS_5DirFdENSt3__117basic_string_viewIc" +
+      "NS2_11char_traitsIcEEEEj",
+      "_ZN7bedrock8syscalls13mount_setattrENS_5DirFdENSt3__117basic_stri" +
+      "ng_viewIcNS2_11char_traitsIcEEEEjRK10mount_attr",
+      "_ZN7bedrock8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcN" +
+      "S2_11char_traitsIcEEEEij",
+      "_ZN7bedrock8syscalls10readlinkatENS_5DirFdENSt3__117basic_string_vie" +
+      "wIcNS2_11char_traitsIcEEEEPcm",
+      "_ZN7bedrock12BackingMountEPKcNSt3__117basic_string_viewIcNS2_11ch" +
+      "ar_traitsIcEEEES1_mPKv",
+      "_ZN7bedrock8syscalls5mountEPKcNSt3__117basic_string_viewIcNS3_11ch" +
+      "ar_traitsIcEEEES2_mPKv",
+      "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
     ]],
     deps = [
       "@absl//absl/base:no_destructor",
@@ -3687,16 +3687,16 @@ wrapped_cc_test(
     timeout = "short",
     visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
     srcs = ["as_caller_test.cc"],
-    linkopts = ["-Wl,--wrap=_ZN4dcfs8syscalls" + function for function in [
-      "5fsuidEv",
-      "5fsgidEv",
-      "8setfsuidEj",
-      "8setfsgidEj",
-      "9setgroupsENSt3__14spanIKjLm18446744073709551615EEE",
-      "9getgroupsEiPj",
-      "5umaskEj",
-      "6capgetEv",
-      "6capsetERKNS0_14CapabilitySetsE",
+    linkopts = ["-Wl,--wrap=" + function for function in [
+      "_ZN7bedrock8syscalls5fsuidEv",
+      "_ZN7bedrock8syscalls5fsgidEv",
+      "_ZN7bedrock8syscalls8setfsuidEj",
+      "_ZN7bedrock8syscalls8setfsgidEj",
+      "_ZN7bedrock8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EEE",
+      "_ZN7bedrock8syscalls9getgroupsEiPj",
+      "_ZN7bedrock8syscalls5umaskEj",
+      "_ZN7bedrock8syscalls6capgetEv",
+      "_ZN7bedrock8syscalls6capsetERKNS0_14CapabilitySetsE",
     ]],
     deps = [
       ":as_caller",
@@ -3730,11 +3730,11 @@ wrapped_cc_test(
     timeout = "short",
     visibility = ["//tools:__pkg__"],  # //tools:wrap_manifest reads it
     srcs = ["write_file_test.cc"],
-    linkopts = ["-Wl,--wrap=_ZN4dcfs" + function for function in [
-      "11RunAsCallerERKNS_11CredentialsENS_13CapabilitySetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE",
-      "8syscalls5fstatERKNS_14FileDescriptorE",
-      "8syscalls6pwriteERKNS_14FileDescriptorEPKvml",
-      "8syscalls8pwritev2ERKNS_14FileDescriptorENSt3__14spanIK5iovecLm18446744073709551615EEEli",
+    linkopts = ["-Wl,--wrap=" + function for function in [
+      "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE",
+      "_ZN7bedrock8syscalls5fstatERKNS_14FileDescriptorE",
+      "_ZN7bedrock8syscalls6pwriteERKNS_14FileDescriptorEPKvml",
+      "_ZN7bedrock8syscalls8pwritev2ERKNS_14FileDescriptorENSt3__14spanIK5iovecLm18446744073709551615EEEli",
     ]],
     deps = [
       ":as_caller",
@@ -3767,15 +3767,15 @@ wrapped_qemu_cc_test(
         ("vdc", "btrfs", "320M"),
     ],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
-      "char_traitsIcEEEEij",
+      "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+      "_11char_traitsIcEEEEij",
       "_ZNK4dcfs8MountFds3GetEv",
-      "_ZN4dcfs16GetSubvolumeInfoERKNS_14FileDescriptorE",
-      "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE",
-      "_ZN4dcfs21BackingOpenByHandleAtERKNS_14FileDescriptorERK11file_" +
-      "handlei",
-      "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
-      "char_traitsIcEEEEij",
+      "_ZN4dcfs16GetSubvolumeInfoERKN7bedrock14FileDescriptorE",
+      "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
+      "_ZN7bedrock21BackingOpenByHandleAtERKNS_14FileDescriptorERK11fi" +
+      "le_handlei",
+      "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+      "_11char_traitsIcEEEEij",
     ]],
     deps = [
       "//bedrock/testonly:wrapper_calls",
@@ -3987,7 +3987,7 @@ TRACE_DAEMON_WRAPS = {
     ],
     "recheck_blind": [
         # ReopenFd(const FileDescriptor &, int).
-        "_ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi",
+        "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
     ],
     "generation_moves": [
         # LookupOrPopulate.
@@ -4121,22 +4121,22 @@ cc_binary(
         "-Wl,--wrap=pwrite64",
         "-Wl,--wrap=sendmsg",
         # BackingRenameat2, by its mangled name (see hold_hooks.cc).
-        "-Wl,--wrap=_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_" +
-        "viewIcNS1_11char_traitsIcEEEES0_S5_j",
+        "-Wl,--wrap=_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_stri" +
+        "ng_viewIcNS1_11char_traitsIcEEEES0_S5_j",
         # BackingOpenat and BackingFchmodat2, likewise (kernel_cache_test's
         # failures).
-        "-Wl,--wrap=_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_" +
-        "viewIcNS1_11char_traitsIcEEEEij",
+        "-Wl,--wrap=_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_stri" +
+        "ng_viewIcNS1_11char_traitsIcEEEEij",
         "-Wl,--wrap=" + FCHMODAT2,
         # SourceMountId and syscalls::fsopen, likewise (startup_window_test's
         # refused starts).
         "-Wl,--wrap=_ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE",
-        "-Wl,--wrap=_ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_" +
-        "11char_traitsIcEEEEj",
+        "-Wl,--wrap=_ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcN" +
+        "S1_11char_traitsIcEEEEj",
         # syscalls::move_mount, the attach of the mount, and ChooseInit,
         # likewise (startup_window_test's holds and its refused INIT).
-        "-Wl,--wrap=_ZN4dcfs8syscalls10move_mountENS_5DirFdENSt3__117basic_" +
-        "string_viewIcNS2_11char_traitsIcEEEES1_S6_j",
+        "-Wl,--wrap=_ZN7bedrock8syscalls10move_mountENS_5DirFdENSt3__117bas" +
+        "ic_string_viewIcNS2_11char_traitsIcEEEES1_S6_j",
         "-Wl,--wrap=_ZN4dcfs10ChooseInitERKNS_9InitOfferEjjNS_14Symlink" +
         "RereadsE",
     ],

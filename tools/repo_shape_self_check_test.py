@@ -7648,7 +7648,7 @@ class FdsNeverPathsTest(unittest.TestCase):
     def test_a_listed_function_is_clean(self):
         self.assertEqual([], self.problems(
             {"dcfs/a.cc": "void Start() {\n  syscalls::open(p, 0);\n"
-                          "  ::dcfs::syscalls::mkdtemp(p);\n}\n"},
+                          "  ::bedrock::syscalls::mkdtemp(p);\n}\n"},
             "dcfs/a.cc | Start | startup: opens SOURCE\n"))
 
     def test_a_path_call_after_the_mount_in_run_daemon_is_reported(self):
@@ -7682,10 +7682,12 @@ class FdsNeverPathsTest(unittest.TestCase):
 
     def test_an_at_call_from_the_current_directory_is_reported(self):
         # A header's bare calls are read (a_bare_call_in_a_header_is_a_call),
-        # with or without the dcfs:: a caller outside namespace dcfs writes.
+        # with or without the namespace that a caller outside of it writes.
         for call in ("BackingOpenat(DirFd::Cwd(), name, O_RDONLY)",
                      "BackingOpenat(DirFd::kCwd, name, O_RDONLY)",
                      "dcfs::BackingOpenat(DirFd::Cwd(), name, O_RDONLY)",
+                     "bedrock::BackingOpenat(DirFd::Cwd(), name, O_RDONLY)",
+                     "::bedrock::syscalls::openat(DirFd::Cwd(), name)",
                      "syscalls::openat(DirFd::Cwd(), name)",
                      "syscalls::symlinkat(target, DirFd::Cwd(), name)"):
             with self.subTest(call=call):

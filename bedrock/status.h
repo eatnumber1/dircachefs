@@ -19,13 +19,13 @@
     "bedrock/status.h needs the //bedrock:status define (Abseil's short macros)"
 #endif
 
-namespace dcfs {
+namespace bedrock {
 
 constexpr inline std::string_view kErrnoTypeUrl =
-    "rus.har.mn/dcfs/status/errno";
+    "rus.har.mn/bedrock/status/errno";
 
 // All syscall/libc failures in dcfs/ must be turned into a Status via this
-// function (dcfs::ErrnoToStatus), never via absl::ErrnoToStatus directly:
+// function (bedrock::ErrnoToStatus), never via absl::ErrnoToStatus directly:
 // only this wrapper attaches the kErrnoTypeUrl payload that
 // GetErrnoFromStatus()/StatusToErrno() and callers such as
 // ReadGeneration() rely on to recover the original errno.
@@ -33,7 +33,7 @@ absl::Status ErrnoToStatus(int error_number, std::string_view message);
 // The payload that marks an errno status as an answer dcfs produced itself,
 // not one it forwarded from the backing filesystem (docs/style.md 1.7).
 constexpr inline std::string_view kOriginTypeUrl =
-    "rus.har.mn/dcfs/status/origin";
+    "rus.har.mn/bedrock/status/origin";
 // ErrnoToStatus for an errno dcfs chose, because it failed or refused
 // (EAGAIN after a retry budget, a cache-disk EIO, a refusal): the request's
 // handler logs it at ERROR, where an errno forwarded from a syscall on the
@@ -136,8 +136,12 @@ void LogIfFailed(const absl::StatusOr<T> &result,
 // LogIfFailed(OkIfErrno(call, ENOENT), "what is lost").
 absl::Status OkIfErrno(const absl::Status &status, int expected);
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_STATUS_H_

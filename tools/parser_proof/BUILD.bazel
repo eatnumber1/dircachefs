@@ -951,8 +951,8 @@ call_proof(
 
 # What the writes' proofs replace beside replaced_names.txt.
 RUN_AS_CALLER = (
-    "_ZN4dcfs11RunAsCallerERKNS_11CredentialsENS_13CapabilitySetENS_" +
-    "16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"
+    "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13Capability" +
+    "SetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"
 )
 
 # What WriteFile ends with, for a buffered write.
@@ -1055,8 +1055,8 @@ cc_library(
 # The symbols that cache_stubs.cc defines.
 CACHE_STUBS = [
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
-    "11char_traitsIcEEEEij",
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcN" +
+    "S1_11char_traitsIcEEEEij",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
@@ -1214,8 +1214,8 @@ LOG_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
     "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
-    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcE" +
-    "EEE",
+    "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traits" +
+    "IcEEEE",
 ]
 
 # ... and removal_stubs.cc and small_table_stub.cc.
@@ -1241,7 +1241,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
-    "_refIKNS_14FileDescriptorEEE",
+    "_refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
     "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
     "S2_11char_traitsIcEEEE",
@@ -1257,8 +1257,8 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
-    "_ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__117basic_stri" +
-    "ng_viewIcNS5_11char_traitsIcEEEEi",
+    "_ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsElNSt3__117basi" +
+    "c_string_viewIcNS6_11char_traitsIcEEEEi",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
     "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
     "_ZNK4dcfs8Mutation4OwnsEl",
@@ -1485,12 +1485,12 @@ RELEASE_STUBS = [
     "_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKNS3" +
     "_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEESB" +
     "_EELm18446744073709551615EEE",
-    "_ZN4dcfs10ReadXattrsERNS_7ContextERKNS_14FileDescriptorE",
+    "_ZN4dcfs10ReadXattrsERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
-    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcE" +
-    "EEE",
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11cha" +
-    "r_traitsIcEEEEij",
+    "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traits" +
+    "IcEEEE",
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
+    "char_traitsIcEEEEij",
     "_ZN4dcfs12MarkAtimeRowERNS_7ContextEl",
     "_ZN4dcfs14MarkAtimeDirtyERNS_7ContextEl",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
@@ -2141,13 +2141,13 @@ cc_library(
 
 # The symbols that xattr_stubs.cc and exact_memory_stubs.cc define.
 XATTR_STUBS = [
-    "_ZN4dcfs10ProcFdPathERKNS_14FileDescriptorE",
-    ("_ZN4dcfs11RunAsCallerERKNS_11CredentialsENS_13CapabilitySetENS_16R" +
-     "ootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
-    ("_ZN4dcfs15BackingGetxattrENSt3__117basic_string_viewIcNS0_11char_t" +
-     "raitsIcEEEES4_Pvm"),
-    ("_ZN4dcfs16BackingListxattrENSt3__117basic_string_viewIcNS0_11char_" +
-     "traitsIcEEEEPcm"),
+    "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
+    ("_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13CapabilitySet" +
+     "ENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"),
+    ("_ZN7bedrock15BackingGetxattrENSt3__117basic_string_viewIcNS0_11cha" +
+     "r_traitsIcEEEES4_Pvm"),
+    ("_ZN7bedrock16BackingListxattrENSt3__117basic_string_viewIcNS0_11ch" +
+     "ar_traitsIcEEEEPcm"),
     ("_ZNSt3__111__introsortINS_17_ClassicAlgPolicyERNS_6__lessIvvEEPNS_" +
      "12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1_S" +
      "C_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
@@ -2492,21 +2492,21 @@ XATTR_CHANGE_DEPS = [
 ]
 
 XATTR_CHANGE_REPLACED = XATTR_STUBS + [
-    ("_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11c" +
-     "har_traitsIcEEEEij"),
-    ("_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
-     "char_traitsIcEEEEij"),
-    ("_ZN4dcfs15BackingSetxattrENSt3__117basic_string_viewIcNS0_11char_tra" +
-     "itsIcEEEES4_NS0_4spanIKhLm18446744073709551615EEEi"),
-    ("_ZN4dcfs16BackingFsetxattrERKNS_14FileDescriptorENSt3__117basic_stri" +
-     "ng_viewIcNS3_11char_traitsIcEEEENS3_4spanIKhLm18446744073709551615EE" +
-     "Ei"),
-    ("_ZN4dcfs18BackingRemovexattrENSt3__117basic_string_viewIcNS0_11char_" +
-     "traitsIcEEEES4_"),
-    ("_ZN4dcfs19BackingFremovexattrERKNS_14FileDescriptorENSt3__117basic_s" +
-     "tring_viewIcNS3_11char_traitsIcEEEE"),
+    ("_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+     "11char_traitsIcEEEEij"),
+    ("_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+     "_11char_traitsIcEEEEij"),
+    ("_ZN7bedrock15BackingSetxattrENSt3__117basic_string_viewIcNS0_11char_" +
+     "traitsIcEEEES4_NS0_4spanIKhLm18446744073709551615EEEi"),
+    ("_ZN7bedrock16BackingFsetxattrERKNS_14FileDescriptorENSt3__117basic_s" +
+     "tring_viewIcNS3_11char_traitsIcEEEENS3_4spanIKhLm1844674407370955161" +
+     "5EEEi"),
+    ("_ZN7bedrock18BackingRemovexattrENSt3__117basic_string_viewIcNS0_11ch" +
+     "ar_traitsIcEEEES4_"),
+    ("_ZN7bedrock19BackingFremovexattrERKNS_14FileDescriptorENSt3__117basi" +
+     "c_string_viewIcNS3_11char_traitsIcEEEE"),
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
-    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
 ]
 
 XATTR_CHANGE_NOT_INLINED = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"]
@@ -2867,16 +2867,16 @@ DURABLE_STUBS = [
     "_ZN4absl12lts_2026081714FormatDurationENS0_8DurationE",
     "_ZN4dcfs10ClearDirtyERNS_7ContextERKNS_12SyncSnapshotENSt3__14spanIKlLm184" +
     "46744073709551615EEEPl",
-    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE",
-    "_ZN4dcfs12BackingFsyncERKNS_14FileDescriptorE",
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11char_tr" +
-    "aitsIcEEEEij",
-    "_ZN4dcfs13BackingSyncfsERKNS_14FileDescriptorE",
-    "_ZN4dcfs15BackingFstatvfsERKNS_14FileDescriptorE",
+    "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE",
+    "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11char" +
+    "_traitsIcEEEEij",
+    "_ZN7bedrock13BackingSyncfsERKNS_14FileDescriptorE",
+    "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
     "_ZN4dcfs17MarkWrittenFailedERNS_7ContextE",
-    "_ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE",
-    "_ZN4dcfs20WaitFilesystemCommitERKNS_14FileDescriptorEm",
-    "_ZN4dcfs21StartFilesystemCommitERKNS_14FileDescriptorE",
+    "_ZN7bedrock19BackingUnheardErrorERKNS_14FileDescriptorE",
+    "_ZN4dcfs20WaitFilesystemCommitERKN7bedrock14FileDescriptorEm",
+    "_ZN4dcfs21StartFilesystemCommitERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs9BeginSyncERNS_7ContextE",
     "_ZNK4dcfs8MountFds3GetEv",
 ]
@@ -3235,21 +3235,21 @@ cc_library(
 
 # The symbols that first_start_stubs.cc defines.
 FIRST_START_STUBS = [
-    "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE",
+    "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10UpsertRootERNS_7ContextERKNS_10FileHandleERK5statxm",
     "_ZN4dcfs11GetSyncOwedERNS_7sqlite310ConnectionE",
     "_ZN4dcfs11SetSyncOwedERNS_7sqlite310ConnectionEb",
-    "_ZN4dcfs12AskHowToSyncElRKNS_14FileDescriptorERNS_17BackingFilesystemE",
-    "_ZN4dcfs14BackingFstatfsERKNS_14FileDescriptorE",
-    "_ZN4dcfs14IdentifySourceERKNS_14FileDescriptorE",
+    "_ZN4dcfs12AskHowToSyncElRKN7bedrock14FileDescriptorERNS_17BackingFilesystemE",
+    "_ZN7bedrock14BackingFstatfsERKNS_14FileDescriptorE",
+    "_ZN4dcfs14IdentifySourceERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs17GenericWayWarningEl",
     "_ZN4dcfs20BackingFilesystemForElNSt3__117basic_string_viewIcNS0_11char_tra" +
     "itsIcEEEE",
     "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711FunctionRe" +
     "fIFNS3_6StatusEvEEENS0_10DurabilityE",
-    "_ZN4dcfs8syscalls18statmount_sb_flagsEm",
-    "_ZN4dcfs8syscalls5unameEv",
+    "_ZN7bedrock8syscalls18statmount_sb_flagsEm",
+    "_ZN7bedrock8syscalls5unameEv",
 ]
 
 call_proof(
@@ -3468,8 +3468,8 @@ OPEN_STUBS = [
     "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17In" +
     "terruptionPointEEE",
     "_ZN4dcfs11BeginWritesERNS_7ContextElRKNS_16SideEffectXattrsE",
-    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traitsIcE" +
-    "EEE",
+    "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_traits" +
+    "IcEEEE",
     "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
     "_ZN4dcfs11FuseRequest9ReplyOpenERKNS_9OpenReplyE",
     "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
@@ -3481,10 +3481,10 @@ OPEN_STUBS = [
     "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
     "_ZN4dcfs6IsHeldERNS_7ContextEl",
-    "_ZN4dcfs6StatFdERKNS_14FileDescriptorE",
+    "_ZN4dcfs6StatFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7EndHoldERNS_7ContextEl",
-    "_ZN4dcfs7IoctlFdERKNS_14FileDescriptorEjNSt3__117basic_string_viewIcNS" +
-    "3_11char_traitsIcEEEEm",
+    "_ZN4dcfs7IoctlFdERKN7bedrock14FileDescriptorEjNSt3__117basic_string_vi" +
+    "ewIcNS4_11char_traitsIcEEEEm",
     "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
     "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
     "_ZN4dcfs8MarkHeldERNS_7ContextElNS_7sqlite310DurabilityE",
@@ -3493,9 +3493,9 @@ OPEN_STUBS = [
     "_ZN4dcfs8MutationC2EOS0_",
     "_ZN4dcfs8MutationD1Ev",
     "_ZN4dcfs8MutationD2Ev",
-    "_ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi",
-    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE",
-    "_ZN4dcfs9BackingId8RegisterERKNS_14FileDescriptorES3_",
+    "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZN4dcfs9BackingId8RegisterERKN7bedrock14FileDescriptorES4_",
     "_ZN4dcfs9BackingIdD1Ev",
     "_ZN4dcfs9EndWritesERNS_7ContextEl",
     "_ZN4dcfs9HoldInodeERNS_7ContextEl",
@@ -3712,11 +3712,11 @@ RELEASE_FILE_STUBS = [
     "FvvEEE",
     "_ZN4dcfs14EndWriteErrorsERNS_7ContextEl",
     "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
-    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKNS_14FileDescriptorE",
-    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKNS_14FileDescriptorEbbP5st" +
-    "atx",
-    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKNS_14FileDescriptorE",
-    "_ZN4dcfs18ReadReleasedXattrsERNS_7ContextElRKNS_14FileDescriptorE",
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescriptorE" +
+    "bbP5statx",
+    "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs18ReadReleasedXattrsERNS_7ContextElRKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
 ]
@@ -3925,16 +3925,16 @@ FORGET_STUBS = [
     "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
     "_ZN4dcfs11FuseRequest9ReplyNoneEv",
     "_ZN4dcfs12AdvanceGuardERNS_7ContextEl",
-    "_ZN4dcfs13LifetimeTableINS_14FileDescriptorENS_10CachedAttrEE4StepENSt" +
-    "3__17variantIJNS3_12EntryRepliedENS3_17WritableOpenBeganENS3_12RowGive" +
-    "nBackENS3_11RecordNamedENS3_12LastReleasedENS3_10HoldResultENS3_7Retir" +
-    "edENS3_6ForgotENS3_11ForgotBatchENS3_13TmpfileUndoneENS3_9DestroyedEEE" +
-    "E",
+    "_ZN4dcfs13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEE4St" +
+    "epENSt3__17variantIJNS4_12EntryRepliedENS4_17WritableOpenBeganENS4_12R" +
+    "owGivenBackENS4_11RecordNamedENS4_12LastReleasedENS4_10HoldResultENS4_" +
+    "7RetiredENS4_6ForgotENS4_11ForgotBatchENS4_13TmpfileUndoneENS4_9Destro" +
+    "yedEEEE",
     "_ZN4dcfs14EndWrittenHoldERNS_7ContextEl",
     "_ZN4dcfs15MarkUnseenStoreERNS_7ContextEl",
     "_ZN4dcfs18FillAttrsFromStatxERNS_7ContextElNS_12FillSnapshotERK5statx",
-    "_ZN4dcfs18RecordNamedRemovedERNS_7ContextEljRKNS_14FileDescriptorENS_1" +
-    "4ReinstatedHoldE",
+    "_ZN4dcfs18RecordNamedRemovedERNS_7ContextEljRKN7bedrock14FileDescripto" +
+    "rENS_14ReinstatedHoldE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs8GetXattrERNS_7ContextElNSt3__117basic_string_viewIcNS2_11char" +
     "_traitsIcEEEE",
@@ -4860,7 +4860,7 @@ SYNC_OBJECT_STUBS = [
     "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
     "_ZN4dcfs15BeginObjectSyncERKNS_7ContextE",
     "_ZN4dcfs17CheckStillRunningERNS_7ContextE",
-    "_ZN4dcfs7FsyncFdERKNS_14FileDescriptorEb",
+    "_ZN4dcfs7FsyncFdERKN7bedrock14FileDescriptorEb",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
     "_ZN4dcfs9MayBeGoneERKN4absl12lts_202608176StatusE",
 ]
@@ -5346,29 +5346,29 @@ OPEN_NODE_STUBS = [
     "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Unty" +
     "pedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
     "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
-    "_ZN4dcfs10FileHandle12FromDirEntryERKNS_14FileDescriptorENSt3__117" +
-    "basic_string_viewIcNS4_11char_traitsIcEEEE",
-    "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE",
+    "_ZN4dcfs10FileHandle12FromDirEntryERKN7bedrock14FileDescriptorENSt" +
+    "3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
+    "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10KnownBtimeERK5statx",
-    "_ZN4dcfs10ProcFdPathERKNS_14FileDescriptorE",
+    "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
     "_ZN4dcfs11BtimeOrZeroENSt3__18optionalIN4absl12lts_202608174TimeEE" +
     "E",
     "_ZN4dcfs11BtimeOrZeroERKNS_10CachedAttrE",
-    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_trait" +
-    "sIcEEEE",
+    "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_tr" +
+    "aitsIcEEEE",
     "_ZN4dcfs11PresentNameERNS_7ContextEl",
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
-    "1char_traitsIcEEEEij",
-    "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
-    "11char_traitsIcEEEEij",
-    "_ZN4dcfs14ReadGenerationERKNS_14FileDescriptorEj",
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS" +
+    "1_11char_traitsIcEEEEij",
+    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcN" +
+    "S1_11char_traitsIcEEEEij",
+    "_ZN4dcfs14ReadGenerationERKN7bedrock14FileDescriptorEj",
     "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Ca" +
     "chedAttrERK5statx",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
     "_ZN4dcfs16GetAttrAndHandleERNS_7ContextEl",
     "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
-    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
     "_ZNK4absl12lts_2026081718container_internal12raw_hash_setINS1_17Fl" +
     "atHashSetPolicyIlEEJEE19EmplaceDecomposableclIlJRKlEEENSt3__14pair" +
@@ -5623,25 +5623,25 @@ PARENT_OF_STUBS = [
     "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Unty" +
     "pedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
     "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
-    "_ZN4dcfs10FileHandle12FromDirEntryERKNS_14FileDescriptorENSt3__117" +
-    "basic_string_viewIcNS4_11char_traitsIcEEEE",
-    "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorE",
+    "_ZN4dcfs10FileHandle12FromDirEntryERKN7bedrock14FileDescriptorENSt" +
+    "3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
+    "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs10KnownBtimeERK5statx",
     "_ZN4dcfs11BtimeOrZeroENSt3__18optionalIN4absl12lts_202608174TimeEE" +
     "E",
     "_ZN4dcfs11BtimeOrZeroERKNS_10CachedAttrE",
-    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_trait" +
-    "sIcEEEE",
+    "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_tr" +
+    "aitsIcEEEE",
     "_ZN4dcfs11PresentNameERNS_7ContextEl",
     "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4" +
     "BornE",
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
-    "1char_traitsIcEEEEij",
-    "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
-    "11char_traitsIcEEEEij",
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS" +
+    "1_11char_traitsIcEEEEij",
+    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcN" +
+    "S1_11char_traitsIcEEEEij",
     "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
     "_ZN4dcfs14MayStoreUnseenERKNS_7ContextEl",
-    "_ZN4dcfs14ReadGenerationERKNS_14FileDescriptorEj",
+    "_ZN4dcfs14ReadGenerationERKN7bedrock14FileDescriptorEj",
     "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Ca" +
     "chedAttrERK5statx",
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
@@ -5654,7 +5654,7 @@ PARENT_OF_STUBS = [
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Fu" +
     "nctionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
-    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
     "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551" +
     "615EEENS_10DirtyNeedsE",

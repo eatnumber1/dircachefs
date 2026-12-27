@@ -12,3 +12,9 @@ inline int Helper(int value) {  // HIT
 }
 
 }  // namespace dcfs::syscalls
+
+namespace bedrock::syscalls {
+
+int RunProgram(const char *program);  // HIT
+
+}  // namespace bedrock::syscalls

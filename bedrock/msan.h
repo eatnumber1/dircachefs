@@ -8,7 +8,7 @@
 #include <sanitizer/msan_interface.h>
 #endif
 
-namespace dcfs {
+namespace bedrock {
 
 // Says to MemorySanitizer that the kernel wrote [`start`, `start` + `size`):
 // the bytes it wrote and no more, so that a byte the kernel left alone still
@@ -22,8 +22,12 @@ inline void KernelWrote([[maybe_unused]] const void *start,
 #endif
 }
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_MSAN_H_

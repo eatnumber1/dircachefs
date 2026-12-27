@@ -141,29 +141,33 @@ absl::StatusOr<const FileDescriptor *absl_nonnull> MountFds::Get() const {
   return g_durable.root;
 }
 
+}  // namespace dcfs
+
+namespace bedrock {
+
 // syncfs(2). One that fails may have used up the error of a file's data.
 // Pinned: BtrfsAbortFactsTest.StartSyncAndStatvfsSayStoppedWaitSyncDoesNot
 // Pinned: NfsFactsTest.AnEvictedInodeTakesItsCommitErrorWithIt
 absl::Status BackingSyncfs(const FileDescriptor &fd) {
-  DurableGhost &g = g_durable;
-  CheckRoot(fd);
+  dcfs::DurableGhost &g = dcfs::g_durable;
+  dcfs::CheckRoot(fd);
   g.syncfs_asked = true;
-  World();
+  dcfs::World();
   // Of a read-only one, stopped or not, it returns before it looks
   // (fs/sync.c:sync_filesystem), but for the error of a file's data, which it
   // tells of any, once a descriptor (fs/sync.c:syncfs, s_wb_err; Linux v6.18).
   bool unheard = g.data_error;
   g.data_error = false;
   bool says = g.stopped && !g.read_only && g.syncfs_says_stopped;
-  if (says || unheard || Either("syncfs")) {
+  if (says || unheard || dcfs::Either("syncfs")) {
     g.syncfs_failed = true;
-    return Refuse();
+    return dcfs::Refuse();
   }
-  if (!Writes()) return absl::OkStatus();
+  if (!dcfs::Writes()) return absl::OkStatus();
   if (g.syncfs_leaves_commits && !g.on_its_way) {
     g.on_its_way = true;
   } else {
-    MakeDurable();
+    dcfs::MakeDurable();
   }
   return absl::OkStatus();
 }
@@ -172,14 +176,19 @@ absl::Status BackingSyncfs(const FileDescriptor &fd) {
 // is; of any other it says no more than that the filesystem has not stopped.
 // Pinned: AppendFactsTest.TheRootsFsyncKeepsTheAppendWithDioreadNolock
 absl::Status BackingFsync(const FileDescriptor &fd) {
-  CheckRoot(fd);
-  World();
-  if (g_durable.stopped || Either("fsync")) return Refuse();
-  if (Writes() && g_durable.scheme == SyncScheme::kOneCommitProvedLater) {
-    MakeDurable();
+  dcfs::CheckRoot(fd);
+  dcfs::World();
+  if (dcfs::g_durable.stopped || dcfs::Either("fsync")) return dcfs::Refuse();
+  if (dcfs::Writes() &&
+      dcfs::g_durable.scheme == dcfs::SyncScheme::kOneCommitProvedLater) {
+    dcfs::MakeDurable();
   }
   return absl::OkStatus();
 }
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 namespace {
 
@@ -203,7 +212,7 @@ struct RawStatx {
 };
 
 RawStatvfs AnyStatvfs(const FileDescriptor &) __asm__(
-    "_ZN4dcfs15BackingFstatvfsERKNS_14FileDescriptorE");
+    "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE");
 RawStatvfs AnyStatvfs(const FileDescriptor &fd) {
   CheckRoot(fd);
   World();
@@ -221,8 +230,8 @@ RawStatvfs AnyStatvfs(const FileDescriptor &fd) {
 // The root's statx: EIO of an xfs that has shut down
 // (fs/xfs/xfs_iops.c:xfs_vn_getattr, Linux v6.18).
 RawStatx RootStatx(DirFd, std::string_view, int, unsigned int) __asm__(
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEij");
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEij");
 RawStatx RootStatx(DirFd dir, std::string_view path, int flags, unsigned int) {
   bool root = g_durable.starting || dir.descriptor() == g_durable.root;
   Check(root && path.empty() && flags == AT_EMPTY_PATH, "another-descriptor");
@@ -278,13 +287,23 @@ absl::Status WaitFilesystemCommit(const FileDescriptor &fd,
   return absl::OkStatus();
 }
 
+}  // namespace dcfs
+
+namespace bedrock {
+
 // The error of a write that this descriptor has not heard of, once.
 // Pinned: DataErrorFactsTest.ADescriptorHearsOnceOfAnErrorByWaitingForNoPage
 absl::Status BackingUnheardError(const FileDescriptor &) {
-  if (!g_durable.unheard && !Either("sync-file-range")) return absl::OkStatus();
-  g_durable.unheard = false;
-  return Refuse();
+  if (!dcfs::g_durable.unheard && !dcfs::Either("sync-file-range")) {
+    return absl::OkStatus();
+  }
+  dcfs::g_durable.unheard = false;
+  return dcfs::Refuse();
 }
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 // The rows that are there now are what has to be durable: whatever a sync
 // before this has written, a change may have come after it.

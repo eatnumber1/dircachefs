@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace dcfs {
+namespace bedrock {
 
 // Judges the output of one crux-llvm run (crux.bzl: the tool's text, then
 // `exit N`). Modes:
@@ -40,6 +40,12 @@ Verdict Judge(std::string_view mode, std::string_view text,
 // text says (verdict_unit_test).
 std::string KeepScanned(std::string_view text, std::string_view what);
 
+}  // namespace bedrock
+
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
 }  // namespace dcfs
 
 #endif  // DCFS_BEDROCK_PROOF_VERDICT_H_

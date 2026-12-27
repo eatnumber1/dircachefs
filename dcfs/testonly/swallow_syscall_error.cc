@@ -23,23 +23,23 @@ namespace dcfs {
 // The wrapped function (external linkage: the linker resolves this name).
 absl::Status
 RealUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
-    "__real__ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
-    "117basic_string_viewIcNS5_11char_traitsIcEEEEi");
+    "__real__ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsEl"
+    "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::Status
 WrapUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
-    "__wrap__ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
-    "117basic_string_viewIcNS5_11char_traitsIcEEEEi");
+    "__wrap__ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsEl"
+    "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi");
 // NOLINTEND(misc-use-internal-linkage)
 absl::Status WrapUnlinkAt(Context &ctx, const Credentials &caller,
                           InodeId parent, std::string_view name, int flags) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
-          "117basic_string_viewIcNS5_11char_traitsIcEEEEi"){
+          "_ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsEl"
+          "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi"){
           WrapperScope::kScenario, ""};
   calls.Fired();
   absl::Status status = RealUnlinkAt(ctx, caller, parent, name, flags);

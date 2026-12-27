@@ -367,9 +367,13 @@ absl::StatusOr<FileDescriptor> FileHandle::OpenQuietly(const MountFds &,
   return OpenHandle(*this);
 }
 
+}  // namespace dcfs
+
+namespace bedrock {
+
 // The path of a descriptor in /proc: its number alone, as one byte.
 std::string ProcFdPath(const FileDescriptor &fd) {
-  return {static_cast<char>(NumberOf(fd))};
+  return {static_cast<char>(dcfs::NumberOf(fd))};
 }
 
 // Of a descriptor again (ReopenFd), of the root, or of a name in a directory
@@ -377,30 +381,40 @@ std::string ProcFdPath(const FileDescriptor &fd) {
 absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dir, std::string_view name,
                                              int flags, mode_t) {
   if (dir.descriptor() == nullptr) {
-    size_t lowest = g_identities.lowest;
-    Check(name.size() == 1, "openat-path");
+    size_t lowest = dcfs::g_identities.lowest;
+    dcfs::Check(name.size() == 1, "openat-path");
     bool own = static_cast<unsigned char>(name.front()) ==
-               DescriptorOf(lowest, Reaches::kByHandle);
+               dcfs::DescriptorOf(lowest, dcfs::Reaches::kByHandle);
     // Nothing is looked at behind a wrong one, where crux would find no end.
-    Check(own, "reopen-another");
-    Assume(own);
-    if (Either("reopen")) return ErrorOf(lowest);
-    g_identities.opened = true;
-    return Descriptor(DescriptorOf(lowest, Reaches::kByHandle));
+    dcfs::Check(own, "reopen-another");
+    dcfs::Assume(own);
+    if (dcfs::Either("reopen")) return dcfs::ErrorOf(lowest);
+    dcfs::g_identities.opened = true;
+    return dcfs::Descriptor(
+        dcfs::DescriptorOf(lowest, dcfs::Reaches::kByHandle));
   }
   if (name == ".") {
-    if (IsStale(kRoot) || Either("open-root")) return ErrorOf(kRoot);
-    return Descriptor(DescriptorOf(kRoot, Reaches::kByHandle));
+    if (dcfs::IsStale(dcfs::kRoot) || dcfs::Either("open-root")) {
+      return dcfs::ErrorOf(dcfs::kRoot);
+    }
+    return dcfs::Descriptor(
+        dcfs::DescriptorOf(dcfs::kRoot, dcfs::Reaches::kByHandle));
   }
-  if (Either("openat")) return AnyErrno();
+  if (dcfs::Either("openat")) return dcfs::AnyErrno();
   // What is there may be a FIFO, or a symlink: neither is opened.
-  Check((flags & O_PATH) != 0 && (flags & O_NOFOLLOW) != 0, "openat-flags");
-  size_t level = LevelNamed(name);
-  bool of_the_handle =
-      IsInItsDirectory(level, *dir.descriptor()) || Either("same-handle");
-  return Descriptor(DescriptorOf(
-      level, of_the_handle ? Reaches::kByHandle : Reaches::kByNameAlone));
+  dcfs::Check((flags & O_PATH) != 0 && (flags & O_NOFOLLOW) != 0,
+              "openat-flags");
+  size_t level = dcfs::LevelNamed(name);
+  bool of_the_handle = dcfs::IsInItsDirectory(level, *dir.descriptor()) ||
+                       dcfs::Either("same-handle");
+  return dcfs::Descriptor(
+      dcfs::DescriptorOf(level, of_the_handle ? dcfs::Reaches::kByHandle
+                                              : dcfs::Reaches::kByNameAlone));
 }
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &fd) {
   if (Either("handle-of-fd")) return AnyErrno();
@@ -442,8 +456,8 @@ struct RawStatx {
   struct statx value;
 };
 RawStatx AnyStatx(DirFd, std::string_view, int, unsigned int) __asm__(
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEij");
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEij");
 RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   Check(path.empty() && flags == AT_EMPTY_PATH, "statx-of-a-path");
   size_t level = LevelReached(*fd.descriptor());

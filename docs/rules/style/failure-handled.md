@@ -18,7 +18,7 @@ Code must handle each failure of a call. Code must not drop a failure with
 
 <!-- background -->
 
-Logged is `dcfs::LogIfFailed(call, "what is lost")`; decided on means compared
+Logged is `bedrock::LogIfFailed(call, "what is lost")`; decided on means compared
 or branched on by its code. `IgnoreError()`, a cast to void, `std::ignore =`
 and `.value_or(X)` of a `StatusOr`, and the result of a libc or syscall
 function of `tools/raw_syscalls_names.txt` that is a statement of its own or

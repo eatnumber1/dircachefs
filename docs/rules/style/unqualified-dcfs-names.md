@@ -18,6 +18,8 @@ qualify a dcfs name with `::dcfs::`.
 
 <!-- background -->
 
+The same holds for `bedrock` inside `namespace bedrock`.
+
 **Inside `namespace dcfs`, names of `dcfs` are not qualified** (russ,
 2026-10-10, on `dcfs::DcfsErrnoToStatus(...)` in `backing.cc`: "We're
 already inside the dcfs namespace, so unless ambiguous, you should not

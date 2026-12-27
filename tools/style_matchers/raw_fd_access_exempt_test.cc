@@ -3,7 +3,7 @@
 // fixture has are not reported here.
 #include <utility>
 
-namespace dcfs {
+namespace bedrock {
 
 class FdKey {};
 
@@ -66,4 +66,4 @@ int HolderCallWithFd(const FileDescriptor &fd) {
   return syscalls::call_with_fd(fd, [](int raw) { return raw; });
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

@@ -32,7 +32,7 @@
 #include "bedrock/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 absl::StatusOr<size_t> BackingRead(const FileDescriptor &fd, void *buf,
                                    size_t count) {
@@ -640,4 +640,4 @@ absl::StatusOr<IoctlResult<kRequest>> syscalls::ioctl(
 template absl::StatusOr<int> syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(
     const FileDescriptor &device, const BackingFd &backing);
 
-}  // namespace dcfs
+}  // namespace bedrock

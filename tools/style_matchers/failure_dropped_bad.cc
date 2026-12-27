@@ -13,10 +13,10 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs {
+namespace bedrock {
 template <typename T>
 void LogIfFailed(const T &, std::string_view);
-}  // namespace dcfs
+}  // namespace bedrock
 
 absl::Status Fetch();
 using Outcome = absl::Status;
@@ -35,25 +35,25 @@ timespec CoarseRealtimeByValueOr() {
 timespec AnotherIsLogged() {
   absl::StatusOr<int> count = Count();
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
-  dcfs::LogIfFailed(count, "the count is not known");
+  bedrock::LogIfFailed(count, "the count is not known");
   return now.value_or(timespec{});  // HIT
 }
 timespec AnotherIsLoggedThisOneMoved() {
   absl::StatusOr<int> count = Count();
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
-  dcfs::LogIfFailed(count, "the count is not known");
+  bedrock::LogIfFailed(count, "the count is not known");
   return std::move(now).value_or(timespec{});  // HIT
 }
 // Logged in one branch only: the value_or is reached without it.
 timespec LoggedInABranch(bool loud) {
   absl::StatusOr<timespec> now = ClockOf(CLOCK_REALTIME_COARSE);
   if (loud) {
-    dcfs::LogIfFailed(now, "the clock reads zero");
+    bedrock::LogIfFailed(now, "the clock reads zero");
   }
   return now.value_or(timespec{});  // HIT
 }
 timespec AskedTwice() {
-  dcfs::LogIfFailed(ClockOf(CLOCK_REALTIME_COARSE), "the clock reads zero");
+  bedrock::LogIfFailed(ClockOf(CLOCK_REALTIME_COARSE), "the clock reads zero");
   return ClockOf(CLOCK_REALTIME_COARSE).value_or(timespec{});  // HIT
 }
 
@@ -71,12 +71,12 @@ timespec CoarseRealtimeVoidCast() {
 }
 
 void DroppedStatus() {
-  Fetch().IgnoreError();  // HIT
-  std::ignore = Fetch();  // HIT
-  (void)Fetch();  // HIT
+  Fetch().IgnoreError();       // HIT
+  std::ignore = Fetch();       // HIT
+  (void)Fetch();               // HIT
   static_cast<void>(Count());  // HIT
-  (void)(Count());  // HIT
-  Fetched().IgnoreError();  // HIT
+  (void)(Count());             // HIT
+  Fetched().IgnoreError();     // HIT
 }
 
 void FunctionalCast() {
@@ -94,17 +94,17 @@ void DroppedInOtherPlaces(int which, int fd) {
       ::close(fd);  // HIT
   }
 done:
-  ::close(fd);  // HIT
-  (void)(::close(fd));  // HIT
-  if (which) ::close(fd);  // HIT
+  ::close(fd);                  // HIT
+  (void)(::close(fd));          // HIT
+  if (which) ::close(fd);       // HIT
   while (which--) ::close(fd);  // HIT
   goto done;
 }
 
 void Annotations() {
-  dcfs::LogIfFailed(Fetch(), "");  // HIT
+  bedrock::LogIfFailed(Fetch(), "");  // HIT
   std::string_view why = "x";
-  dcfs::LogIfFailed(Fetch(), why);  // HIT
+  bedrock::LogIfFailed(Fetch(), why);  // HIT
 }
 
 void FunctionalCastOfCall(int fd) {
@@ -114,7 +114,7 @@ void FunctionalCastOfCall(int fd) {
 // A call whose argument makes a temporary sits under a cleanup of it, a call
 // that is the body of a range-for under the loop.
 void DroppedWithTemporaries(std::string_view name, int which) {
-  ::unlink(std::string(name).c_str());  // HIT
+  ::unlink(std::string(name).c_str());             // HIT
   if (which) ::unlink(std::string(name).c_str());  // HIT
   switch (which) {
     case 1:

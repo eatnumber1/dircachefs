@@ -90,38 +90,38 @@ namespace dcfs {
 // The wrapped function (external linkage: the linker resolves this name).
 absl::Status
 RealRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
-    "__real__ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEES0_S5_j");
+    "__real__ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEES0_S5_j");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::Status
 WrapRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
-    "__wrap__ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEES0_S5_j");
+    "__wrap__ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEES0_S5_j");
 // NOLINTEND(misc-use-internal-linkage)
 
 // The wrapped functions (external linkage: the linker resolves these names).
 absl::StatusOr<FileDescriptor>
 RealOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
-    "__real__ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEij");
+    "__real__ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEEij");
 absl::Status
 RealFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
-    "__real__ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEji");
+    "__real__ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEEji");
 
 absl::StatusOr<FileDescriptor>
 RealFsopen(std::string_view fsname, unsigned int flags) asm(
-    "__real__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEj");
+    "__real__ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEj");
 absl::StatusOr<uint64_t> RealSourceMountId(const HeldSourceMount &source) asm(
     "__real__ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE");
 
 absl::Status
 RealMoveMount(DirFd from_dirfd, std::string_view from_path, DirFd to_dirfd, std::string_view to_path, unsigned int flags) asm(
-    "__real__ZN4dcfs8syscalls10move_mountENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+    "__real__ZN7bedrock8syscalls10move_mountENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS2_11char_traitsIcEEEES1_S6_j");
 absl::StatusOr<InitChoice>
 RealChooseInit(const InitOffer &offer, uint32_t max_stack_depth, uint32_t page_size, SymlinkRereads symlink_rereads) asm(
     "__real__ZN4dcfs10ChooseInitERKNS_9InitOfferEjjNS_14SymlinkRereadsE");
@@ -130,8 +130,8 @@ RealChooseInit(const InitOffer &offer, uint32_t max_stack_depth, uint32_t page_s
 // they must be external
 absl::Status
 WrapMoveMount(DirFd from_dirfd, std::string_view from_path, DirFd to_dirfd, std::string_view to_path, unsigned int flags) asm(
-    "__wrap__ZN4dcfs8syscalls10move_mountENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+    "__wrap__ZN7bedrock8syscalls10move_mountENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS2_11char_traitsIcEEEES1_S6_j");
 absl::StatusOr<InitChoice>
 WrapChooseInit(const InitOffer &offer, uint32_t max_stack_depth, uint32_t page_size, SymlinkRereads symlink_rereads) asm(
     "__wrap__ZN4dcfs10ChooseInitERKNS_9InitOfferEjjNS_14SymlinkRereadsE");
@@ -139,16 +139,16 @@ absl::StatusOr<uint64_t> WrapSourceMountId(const HeldSourceMount &source) asm(
     "__wrap__ZN4dcfs13SourceMountIdERKNS_15HeldSourceMountE");
 absl::StatusOr<FileDescriptor>
 WrapFsopen(std::string_view fsname, unsigned int flags) asm(
-    "__wrap__ZN4dcfs8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEj");
+    "__wrap__ZN7bedrock8syscalls6fsopenENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEj");
 absl::StatusOr<FileDescriptor>
 WrapOpenat(DirFd dirfd, std::string_view pathname, int flags, mode_t mode) asm(
-    "__wrap__ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEij");
+    "__wrap__ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEEij");
 absl::Status
 WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
-    "__wrap__ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEji");
+    "__wrap__ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEEji");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {

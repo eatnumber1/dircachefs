@@ -540,15 +540,15 @@ namespace dcfs {
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
 // they must be external
 absl::StatusOr<struct stat> RealFstat(const FileDescriptor &) asm(
-    "__real__ZN4dcfs12BackingFstatERKNS_14FileDescriptorE");
+    "__real__ZN7bedrock12BackingFstatERKNS_14FileDescriptorE");
 absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) asm(
-    "__wrap__ZN4dcfs12BackingFstatERKNS_14FileDescriptorE");
+    "__wrap__ZN7bedrock12BackingFstatERKNS_14FileDescriptorE");
 absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) {
   if (int error = GetFaultState().fstat_errno; error != 0) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE"){
+            "_ZN7bedrock12BackingFstatERKNS_14FileDescriptorE"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return ErrnoToStatus(error, "fstat (failed by the test)");

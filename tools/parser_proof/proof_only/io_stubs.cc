@@ -118,32 +118,40 @@ absl::StatusOr<size_t> AnyWrite(std::span<const char> bytes, off_t at) {
 
 }  // namespace
 
+}  // namespace dcfs
+
+namespace bedrock {
+
 absl::Status ErrnoToStatus(int error_number, std::string_view) {
-  return OfErrno(error_number);
+  return dcfs::OfErrno(error_number);
 }
 
 absl::StatusOr<int> GetErrnoFromStatus(const absl::Status &status) {
   if (status.ok()) return 0;
-  return status.raw_code() - kErrnoBase;
+  return status.raw_code() - dcfs::kErrnoBase;
 }
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, as
 // the symbols they override (the `__asm__` of each).
-uid_t FsUid() __asm__("_ZN4dcfs8syscalls5fsuidEv");
-gid_t FsGid() __asm__("_ZN4dcfs8syscalls5fsgidEv");
-absl::Status SetFsUid(uid_t uid) __asm__("_ZN4dcfs8syscalls8setfsuidEj");
-absl::Status SetFsGid(gid_t gid) __asm__("_ZN4dcfs8syscalls8setfsgidEj");
+uid_t FsUid() __asm__("_ZN7bedrock8syscalls5fsuidEv");
+gid_t FsGid() __asm__("_ZN7bedrock8syscalls5fsgidEv");
+absl::Status SetFsUid(uid_t uid) __asm__("_ZN7bedrock8syscalls8setfsuidEj");
+absl::Status SetFsGid(gid_t gid) __asm__("_ZN7bedrock8syscalls8setfsgidEj");
 absl::Status SetGroups(std::span<const gid_t> groups) __asm__(
-    "_ZN4dcfs8syscalls9setgroupsENSt3__"
-    "14spanIKjLm18446744073709551615EEE");
+    "_ZN7bedrock8syscalls9setgroupsENSt"
+    "3__14spanIKjLm18446744073709551615EEE");
 absl::StatusOr<int> GetGroups(int size, gid_t *absl_nullable list) __asm__(
-    "_ZN4dcfs8syscalls9getgroupsEiPj");
-mode_t SetUmask(mode_t mask) __asm__("_ZN4dcfs8syscalls5umaskEj");
+    "_ZN7bedrock8syscalls9getgroupsEiPj");
+mode_t SetUmask(mode_t mask) __asm__("_ZN7bedrock8syscalls5umaskEj");
 absl::StatusOr<syscalls::CapabilitySets> CapGet() __asm__(
-    "_ZN4dcfs8syscalls6capgetEv");
+    "_ZN7bedrock8syscalls6capgetEv");
 absl::Status CapSet(const syscalls::CapabilitySets &sets) __asm__(
-    "_ZN4dcfs8syscalls6capsetERKNS0_14CapabilitySetsE");
-[[noreturn]] void Exit(int) __asm__("_ZN4dcfs8syscalls5_ExitEi");
+    "_ZN7bedrock8syscalls6capsetERKNS0_14CapabilitySetsE");
+[[noreturn]] void Exit(int) __asm__("_ZN7bedrock8syscalls5_ExitEi");
 
 uid_t FsUid() { return g_io.fsuid; }
 gid_t FsGid() { return g_io.fsgid; }
@@ -231,22 +239,30 @@ void Exit(int) {
   __builtin_unreachable();
 }
 
+}  // namespace dcfs
+
+namespace bedrock {
+
 absl::StatusOr<size_t> BackingPwritev2(const FileDescriptor &,
                                        std::span<const struct iovec> iov,
                                        off_t offset, int flags) {
-  Check(iov.size() == 1 && flags == RWF_NOAPPEND, "write-flags");
+  dcfs::Check(iov.size() == 1 && flags == RWF_NOAPPEND, "write-flags");
   const struct iovec &all = iov.front();
-  return AnyWrite(SpanOf(static_cast<const char *>(all.iov_base), all.iov_len),
-                  offset);
+  return dcfs::AnyWrite(
+      SpanOf(static_cast<const char *>(all.iov_base), all.iov_len), offset);
 }
 
 // The descriptor may be O_APPEND's, whose bytes go to the file's end.
 absl::StatusOr<size_t> BackingPwrite(const FileDescriptor &,
                                      const void *absl_nonnull buf, size_t count,
                                      off_t offset) {
-  Check(offset == g_io.file_size, "append-at-the-end");
-  return AnyWrite(SpanOf(static_cast<const char *>(buf), count), offset);
+  dcfs::Check(offset == dcfs::g_io.file_size, "append-at-the-end");
+  return dcfs::AnyWrite(SpanOf(static_cast<const char *>(buf), count), offset);
 }
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 // absl::StatusOr<struct stat> as it lies in memory. The compiler reads the size
 // before the status, and drops it where the status is an error: harmless on the
@@ -258,7 +274,7 @@ struct RawStat {
 };
 
 RawStat AnyStat(const FileDescriptor &) __asm__(
-    "_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE");
+    "_ZN7bedrock12BackingFstatERKNS_14FileDescriptorE");
 RawStat AnyStat(const FileDescriptor &) {
   // As absl/status/status.h has it.
   constexpr auto kInlined = [](int code) {

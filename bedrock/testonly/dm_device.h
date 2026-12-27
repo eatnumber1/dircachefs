@@ -27,7 +27,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // The size of the guest's disk `disk` (vdc, say), in 512-byte sectors.
 inline absl::StatusOr<uint64_t> DiskSectors(std::string_view disk) {
@@ -185,8 +185,12 @@ class DmDevice {
   std::string path_;
 };
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_TESTONLY_DM_DEVICE_H_

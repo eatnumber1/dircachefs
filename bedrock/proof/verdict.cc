@@ -14,7 +14,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 
-namespace dcfs {
+namespace bedrock {
 namespace {
 
 // Whether every condition holds (a chain of `&&` is a branch for each).
@@ -189,4 +189,4 @@ Verdict Judge(std::string_view mode, std::string_view text,
   return verdict;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The backing filesystem's syscalls: each, BackingX, is the thin call of X's
-// name in dcfs::syscalls (BackingFsync calls syscalls::fsync). The Backing
+// name in bedrock::syscalls (BackingFsync calls syscalls::fsync). The Backing
 // prefix keeps a call that reaches the backing filesystem recognisable, and
 // stops it binding to a same-named member or helper
 // (docs/rules/style/flat-namespaces.md). A library of its own, not
@@ -31,7 +31,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 absl::StatusOr<size_t> BackingRead(const FileDescriptor &fd, void *buf,
                                    size_t count);
@@ -392,8 +392,16 @@ absl::Status fcntl(const BackingFd &fd, int flags) {
 
 }  // namespace syscalls
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+namespace syscalls {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock::syscalls;
+}  // namespace syscalls
+}  // namespace dcfs
 
 #endif  // BEDROCK_BACKING_SYSCALLS_H_

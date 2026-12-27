@@ -83,7 +83,7 @@
 extern "C" int capget(cap_user_header_t header, cap_user_data_t data);
 extern "C" int capset(cap_user_header_t header, cap_user_data_t data);
 
-namespace dcfs::syscalls {
+namespace bedrock::syscalls {
 
 absl::Status close(FileDescriptor fd) {
   // Failure of close is not recoverable... we must leak the fd.
@@ -1528,9 +1528,9 @@ absl::StatusOr<FileDescriptor> ioctl_new_descriptor(const FileDescriptor &fd,
   return FdAccess::Wrap(opened);
 }
 
-}  // namespace dcfs::syscalls
+}  // namespace bedrock::syscalls
 
-namespace dcfs {
+namespace bedrock {
 
 ClockReading FileClockNow() {
   struct timespec now{};
@@ -1555,4 +1555,4 @@ struct fuse_backing_map IoctlRequest<FUSE_DEV_IOC_BACKING_OPEN>::Prepare(
   return map;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

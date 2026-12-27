@@ -14,7 +14,7 @@
 #include "absl/strings/strip.h"
 #include "bedrock/status.h"
 
-namespace dcfs {
+namespace bedrock {
 
 std::string ErrnoToErrorName(int error_number) {
   if (error_number == 0) return "OK";
@@ -295,4 +295,4 @@ absl::StatusOr<int> ErrorNameToErrno(std::string_view error_name) {
   return it->second;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

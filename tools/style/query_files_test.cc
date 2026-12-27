@@ -342,7 +342,8 @@ TEST(AliasFixtureProblemsTest, AMatcherThatNeedsNoneHasNone) {
 
 constexpr std::string_view kTwinQuery =
     "match callExpr(callee(functionDecl(hasAnyName("
-    "\"::dcfs::syscalls::read\", \"::dcfs::syscalls::name_to_handle_at\"))))";
+    "\"::bedrock::syscalls::read\", "
+    "\"::bedrock::syscalls::name_to_handle_at\"))))";
 
 std::vector<StyleFinding> DoorCalls(
     const std::vector<std::string_view> &sources) {

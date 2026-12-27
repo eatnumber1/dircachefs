@@ -510,7 +510,7 @@ The conventions are `docs/style.md` 1.5 to 1.7. Their enforcement is mixed.
 | Convention | Mechanism today |
 |---|---|
 | Errors are built with `StatusBuilder` helpers (`InternalErrorBuilder() << ...`), not `absl::XError(StrCat(...))`; the helpers live in `bedrock/status.h` | review; step 25.1 converted 41 constructors and 5 direct builder sites at that time; no matcher or regex checks it now |
-| An errno becomes a Status through `dcfs::ErrnoToStatus` (a forwarded errno) or `ProducedErrnoToStatus` (an errno dcfs chose), never `absl::ErrnoToStatus` directly | syscalls go through wrappers (section 8), which call `ErrnoToStatus`; the direct use is not separately checked |
+| An errno becomes a Status through `bedrock::ErrnoToStatus` (a forwarded errno) or `ProducedErrnoToStatus` (an errno dcfs chose), never `absl::ErrnoToStatus` directly | syscalls go through wrappers (section 8), which call `ErrnoToStatus`; the direct use is not separately checked |
 | The short propagation macros `RETURN_IF_ERROR`, `ASSIGN_OR_RETURN` | enforced: repo_shape rule 10, empty allowlist |
 | `[[nodiscard]]` is not written on `Status` returns | enforced: repo_shape rule 11 |
 | `Status::message()` is never read; the whole Status goes into the replacement message | enforced: `status_message` matcher (exceptions: `StatusToString(const absl::Status&)` and `SerializeStatus (dcfs/testonly)`) |

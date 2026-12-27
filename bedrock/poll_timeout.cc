@@ -10,7 +10,7 @@
 #include "absl/time/time.h"
 #include "bedrock/ret_check.h"
 
-namespace dcfs::syscalls {
+namespace bedrock::syscalls {
 
 absl::StatusOr<int> PollMilliseconds(absl::Duration timeout) {
   if (timeout == absl::InfiniteDuration()) return -1;
@@ -19,4 +19,4 @@ absl::StatusOr<int> PollMilliseconds(absl::Duration timeout) {
   return static_cast<int>(absl::ToInt64Milliseconds(timeout));
 }
 
-}  // namespace dcfs::syscalls
+}  // namespace bedrock::syscalls

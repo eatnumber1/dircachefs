@@ -23,7 +23,7 @@ One thin wrapper per documented Linux syscall or libc call, named for its
 manpage in lower case (`man 2 openat`, `man 3 ...`; `syscalls::setxattr`; the
 `Backing*` twin of a wrapper that reaches the backing filesystem is the
 CamelCase `BackingSetxattr` of `backing_syscalls.h`, 1.6b),
-returning `absl::Status` or `StatusOr` through `dcfs::ErrnoToStatus`. One
+returning `absl::Status` or `StatusOr` through `bedrock::ErrnoToStatus`. One
 call, no composition (no retry loops, no decoding into containers, no
 policy). **The wrapper's return type is the one place that records
 whether a call can fail** (russ, 2026-10-10: "for the most part all

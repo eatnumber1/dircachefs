@@ -5,7 +5,7 @@
 #include "bedrock/clock_reading.h"
 
 // Two system call wrappers (syscalls.cc), apart from syscalls.h.
-namespace dcfs {
+namespace bedrock {
 
 // The time by the clock from which the kernel takes the times of files, the
 // coarse one, which moves with the tick (fs/inode.c:current_time, Linux v6.12,
@@ -23,8 +23,12 @@ ClockReading FileClockNow();
 // Pinned: FileClockFactsTest.AChangeAfterAnAskedOneInItsTickHasAFineTime
 ClockReading FineClockNow();
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_FILE_CLOCK_H_

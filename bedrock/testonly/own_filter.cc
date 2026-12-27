@@ -18,7 +18,7 @@
 #include "bedrock/syscalls.h"
 #include "gtest/gtest.h"
 
-namespace dcfs {
+namespace bedrock {
 
 std::string OwnFilterConflict(std::optional<std::string_view> env_filter,
                               std::string_view cmdline) {
@@ -70,4 +70,4 @@ class OwnFilterEnvironment : public ::testing::Environment {
 
 }  // namespace
 
-}  // namespace dcfs
+}  // namespace bedrock

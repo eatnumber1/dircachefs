@@ -5,7 +5,7 @@
 // bedrock/fd.h.
 #include <utility>
 
-namespace dcfs {
+namespace bedrock {
 
 class FileDescriptor {};
 
@@ -67,4 +67,4 @@ const FileDescriptor &ExemptGetThroughDerived(Derived &derived,
   return derived.Get(fd);
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

@@ -11,13 +11,17 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // Every variable of this process's environment (those of the program's start).
 absl::StatusOr<absl::flat_hash_map<std::string, std::string>> ReadEnvironment();
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // DCFS_BEDROCK_ENVIRONMENT_H_

@@ -12,7 +12,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/capability_set.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // What /proc says of a task's credentials: its filesystem uid,
 // supplementary groups and effective capabilities (the "Uid:", "Groups:"
@@ -84,8 +84,12 @@ struct OverflowIds {
   bool operator==(const OverflowIds &) const = default;
 };
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_PROC_STATUS_H_

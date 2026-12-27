@@ -22,7 +22,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 namespace {
 
 // The decimal numbers of a status line's value ("\t0 10 " -> {0, 10}).
@@ -161,4 +161,4 @@ absl::StatusOr<bool> InInitUserNamespace() {
   return mine.st_ino == kInitUserNamespaceInode;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

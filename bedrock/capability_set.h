@@ -4,7 +4,7 @@
 
 #include <cstdint>
 
-namespace dcfs {
+namespace bedrock {
 
 // A set of capabilities (CAP_FSETID, ...; capabilities(7)), as a thread's
 // effective, permitted or inheritable set. The kernel keeps one as a
@@ -34,8 +34,12 @@ class CapabilitySet {
   uint64_t bits_ = 0;
 };
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_CAPABILITY_SET_H_

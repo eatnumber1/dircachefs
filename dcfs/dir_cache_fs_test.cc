@@ -1321,7 +1321,7 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
 }
 }  // extern "C"
 
-// The credential switch's setgroups, dcfs::syscalls::setgroups wrapped at
+// The credential switch's setgroups, bedrock::syscalls::setgroups wrapped at
 // link time (DIR_CACHE_FS_TEST_WRAPS; the mangled name is libc++'s
 // std::span), and its setfsuid and setfsgid.
 namespace dcfs {
@@ -1355,24 +1355,25 @@ CredentialFault &Setfsgid() {
 
 }  // namespace
 
-// dcfs::syscalls::setgroups(std::span<const gid_t>), mangled (as BUILD.bazel's
-// SETGROUPS): an asm label takes a string literal, so the name is spelled out.
+// bedrock::syscalls::setgroups(std::span<const gid_t>), mangled (as
+// BUILD.bazel's SETGROUPS): an asm label takes a string literal, so the name is
+// spelled out.
 absl::Status RealSetgroups(std::span<const gid_t> groups) asm(
-    "__real__ZN4dcfs8syscalls9setgroupsENSt3__"
-    "14spanIKjLm18446744073709551615EEE");
+    "__real__ZN7bedrock8syscalls9setgroupsENSt"
+    "3__14spanIKjLm18446744073709551615EEE");
 // External linkage is the point: the linker resolves the wrapped calls to it.
 // NOLINTNEXTLINE(misc-use-internal-linkage)
 absl::Status WrapSetgroups(std::span<const gid_t> groups) asm(
-    "__wrap__ZN4dcfs8syscalls9setgroupsENSt3__"
-    "14spanIKjLm18446744073709551615EEE");
+    "__wrap__ZN7bedrock8syscalls9setgroupsENSt"
+    "3__14spanIKjLm18446744073709551615EEE");
 absl::Status WrapSetgroups(std::span<const gid_t> groups) {
   CredentialFault &fault = Setgroups();
   if (++fault.calls != fault.fail_at) return RealSetgroups(groups);
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls9setgroupsENSt3__"
-          "14spanIKjLm18446744073709551615EEE"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock8syscalls9setgroupsENSt"
+          "3__14spanIKjLm18446744073709551615EEE"){WrapperScope::kSuite, ""};
   calls.Fired();
   return ErrnoToStatus(fault.err, "setgroups");
 }
@@ -1388,20 +1389,20 @@ bool &WriteOutFails() {
 
 }  // namespace
 
-// dcfs::BackingWriteOut, mangled (as BUILD.bazel's WRITE_OUT).
+// bedrock::BackingWriteOut, mangled (as BUILD.bazel's WRITE_OUT).
 absl::Status RealWriteOut(const FileDescriptor &) asm(
-    "__real__ZN4dcfs15BackingWriteOutERKNS_14FileDescriptorE");
+    "__real__ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE");
 // External linkage is the point, as WrapSetgroups's.
 // NOLINTBEGIN(misc-use-internal-linkage)
 absl::Status WrapWriteOut(const FileDescriptor &) asm(
-    "__wrap__ZN4dcfs15BackingWriteOutERKNS_14FileDescriptorE");
+    "__wrap__ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE");
 // NOLINTEND(misc-use-internal-linkage)
 absl::Status WrapWriteOut(const FileDescriptor &fd) {
   if (!WriteOutFails()) return RealWriteOut(fd);
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs15BackingWriteOutERKNS_14FileDescriptorE"){
+          "_ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE"){
           WrapperScope::kSuite, ""};
   calls.Fired();
   return ErrnoToStatus(EIO, "sync_file_range");
@@ -1418,13 +1419,13 @@ int &UnheardErrorAtCall() {
 
 }  // namespace
 
-// dcfs::BackingUnheardError, mangled (as BUILD.bazel's UNHEARD_ERROR).
+// bedrock::BackingUnheardError, mangled (as BUILD.bazel's UNHEARD_ERROR).
 absl::Status RealUnheardError(const FileDescriptor &) asm(
-    "__real__ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE");
+    "__real__ZN7bedrock19BackingUnheardErrorERKNS_14FileDescriptorE");
 // External linkage is the point, as WrapSetgroups's.
 // NOLINTBEGIN(misc-use-internal-linkage)
 absl::Status WrapUnheardError(const FileDescriptor &) asm(
-    "__wrap__ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE");
+    "__wrap__ZN7bedrock19BackingUnheardErrorERKNS_14FileDescriptorE");
 // NOLINTEND(misc-use-internal-linkage)
 absl::Status WrapUnheardError(const FileDescriptor &fd) {
   int &call = UnheardErrorAtCall();
@@ -1434,7 +1435,7 @@ absl::Status WrapUnheardError(const FileDescriptor &fd) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs19BackingUnheardErrorERKNS_14FileDescriptorE"){
+          "_ZN7bedrock19BackingUnheardErrorERKNS_14FileDescriptorE"){
           WrapperScope::kSuite, ""};
   calls.Fired();
   return ErrnoToStatus(EIO, "sync_file_range");
@@ -1454,53 +1455,58 @@ constexpr std::string_view kRestoreWrapperReason =
     "fires only in FailedRestoreTest, which another target runs";
 #endif
 
-// dcfs::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled (as
+// bedrock::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled (as
 // BUILD.bazel's SETFSUID and SETFSGID).
-absl::Status RealSetfsuid(uid_t uid) asm("__real__ZN4dcfs8syscalls8setfsuidEj");
+absl::Status RealSetfsuid(uid_t uid) asm(
+    "__real__ZN7bedrock8syscalls8setfsuidEj");
 // External linkage is the point, as WrapSetgroups's.
 // NOLINTNEXTLINE(misc-use-internal-linkage)
-absl::Status WrapSetfsuid(uid_t uid) asm("__wrap__ZN4dcfs8syscalls8setfsuidEj");
+absl::Status WrapSetfsuid(uid_t uid) asm(
+    "__wrap__ZN7bedrock8syscalls8setfsuidEj");
 absl::Status WrapSetfsuid(uid_t uid) {
   CredentialFault &fault = Setfsuid();
   if (++fault.calls != fault.fail_at) return RealSetfsuid(uid);
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls8setfsuidEj"){kRestoreWrapperScope,
-                                          kRestoreWrapperReason};
+          "_ZN7bedrock8syscalls8setfsuidEj"){kRestoreWrapperScope,
+                                             kRestoreWrapperReason};
   calls.Fired();
   return ProducedErrnoToStatus(
       fault.err, absl::StrCat("setfsuid(", uid, ") did not take"));
 }
 
-absl::Status RealSetfsgid(gid_t gid) asm("__real__ZN4dcfs8syscalls8setfsgidEj");
+absl::Status RealSetfsgid(gid_t gid) asm(
+    "__real__ZN7bedrock8syscalls8setfsgidEj");
 // External linkage is the point, as WrapSetgroups's.
 // NOLINTNEXTLINE(misc-use-internal-linkage)
-absl::Status WrapSetfsgid(gid_t gid) asm("__wrap__ZN4dcfs8syscalls8setfsgidEj");
+absl::Status WrapSetfsgid(gid_t gid) asm(
+    "__wrap__ZN7bedrock8syscalls8setfsgidEj");
 absl::Status WrapSetfsgid(gid_t gid) {
   CredentialFault &fault = Setfsgid();
   if (++fault.calls != fault.fail_at) return RealSetfsgid(gid);
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls8setfsgidEj"){kRestoreWrapperScope,
-                                          kRestoreWrapperReason};
+          "_ZN7bedrock8syscalls8setfsgidEj"){kRestoreWrapperScope,
+                                             kRestoreWrapperReason};
   calls.Fired();
   return ProducedErrnoToStatus(
       fault.err, absl::StrCat("setfsgid(", gid, ") did not take"));
 }
 
-// dcfs::BackingFchmodat2, mangled (as BUILD.bazel's FCHMODAT2): of the backstop
-// (NoTransactionAt), and here because it reaches the kernel by syscall(2).
+// bedrock::BackingFchmodat2, mangled (as BUILD.bazel's FCHMODAT2): of the
+// backstop (NoTransactionAt), and here because it reaches the kernel by
+// syscall(2).
 // clang-format off: it moves asm() to where the compiler refuses it
 absl::Status RealFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
-    "__real__ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEji");
+    "__real__ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEEji");
 // NOLINTBEGIN(misc-use-internal-linkage): external linkage is the point, as
 // WrapSetgroups's.
 absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode, int flags) asm(
-    "__wrap__ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEEji");
+    "__wrap__ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEEji");
 // NOLINTEND(misc-use-internal-linkage)
 // clang-format on
 absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
@@ -1508,8 +1514,8 @@ absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs16BackingFchmodat2ENS_5DirFdENSt3__117basic_string_"
-          "viewIcNS1_11char_traitsIcEEEEji"){WrapperScope::kSuite, ""};
+          "_ZN7bedrock16BackingFchmodat2ENS_5DirFdENSt3__117basic_stri"
+          "ng_viewIcNS1_11char_traitsIcEEEEji"){WrapperScope::kSuite, ""};
   calls.Fired();
   NoTransactionAt("fchmodat2");
   if (int err = InjectedFault("fchmodat2"); err != 0) {
@@ -1518,16 +1524,16 @@ absl::Status WrapFchmodat2(DirFd dirfd, std::string_view path, mode_t mode,
   return RealFchmodat2(dirfd, path, mode, flags);
 }
 
-// dcfs::BackingGetdents64(const FileDescriptor &, void *, size_t), mangled (as
-// BUILD.bazel's GETDENTS64).
+// bedrock::BackingGetdents64(const FileDescriptor &, void *, size_t), mangled
+// (as BUILD.bazel's GETDENTS64).
 absl::StatusOr<ssize_t>
 RealGetdents64(const FileDescriptor &fd, void *dirp, size_t count) asm(
-    "__real__ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm");
+    "__real__ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm");
 // NOLINTBEGIN(misc-use-internal-linkage): external linkage is the point, as
 // WrapSetgroups's.
 absl::StatusOr<ssize_t>
 WrapGetdents64(const FileDescriptor &fd, void *dirp, size_t count) asm(
-    "__wrap__ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm");
+    "__wrap__ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm");
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<ssize_t> WrapGetdents64(const FileDescriptor &fd, void *dirp,
                                        size_t count) {
@@ -1546,7 +1552,7 @@ absl::StatusOr<ssize_t> WrapGetdents64(const FileDescriptor &fd, void *dirp,
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs17BackingGetdents64ERKNS_14FileDescriptorEPvm"){
+          "_ZN7bedrock17BackingGetdents64ERKNS_14FileDescriptorEPvm"){
           WrapperScope::kSuite, ""};
   calls.Fired();
   --*read;
@@ -35153,14 +35159,14 @@ constexpr std::array<std::string_view, 9> kTestOnly = {
     "dcfs::(anonymous namespace)::InstructionCounts",
     "dcfs::(anonymous namespace)::NoTransactionAt",
     "dcfs::InvariantChecker",
-    "dcfs::WrapperCalls",
+    "bedrock::WrapperCalls",
     "dcfs::CostCounter",
     "dcfs::TraceRecorder"};
 constexpr std::array<std::string_view, 1> kTrampolines = {"__wrap_"};
 constexpr std::array<std::string_view, 3> kHooks = {
     "dcfs::(anonymous namespace)::DirCacheFSTest::CaptureSink::Write(",
     "dcfs::(anonymous namespace)::NoTransactionAt(",
-    "dcfs::WrapperCalls::Fired("};
+    "bedrock::WrapperCalls::Fired("};
 
 // The CPU valgrind gives the program (it answers cpuid itself, the same on
 // every host that has AVX2), which glibc picks its string functions by: the

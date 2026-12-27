@@ -24,7 +24,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // Flags, versions and labels of a file (linux/fs.h).
 template <>
@@ -249,8 +249,12 @@ struct IoctlRequest<TCSBRK> {
   using Argument = int;
 };
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_IOCTL_REQUESTS_H_

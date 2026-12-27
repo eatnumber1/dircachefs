@@ -24,7 +24,7 @@
 //
 // On success, the macros are no-ops (control falls through).
 
-namespace dcfs {
+namespace bedrock {
 
 // Builds the kInternal StatusBuilder for a failed RET_CHECK(expr).
 inline absl::StatusBuilder RetCheckFail(
@@ -101,9 +101,13 @@ inline absl::StatusBuilder RetCheckFailStatus(
          << "RET_CHECK_OK failure: " << expr_str << " is not OK: " << status;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 // Suppresses "dangling else" warnings/ambiguity, following the same idiom
 // absl's status macros use.
@@ -119,17 +123,17 @@ namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
   DCFS_RET_CHECK_ELSE_BLOCKER_                                               \
   if (ABSL_PREDICT_TRUE(expr)) {                                             \
   } else /* NOLINT(readability-inconsistent-ifelse-braces): caller << msg */ \
-    return ::dcfs::RetCheckFail(#expr)
+    return ::bedrock::RetCheckFail(#expr)
 
 #define DCFS_RET_CHECK_OP_(unique, op, lhs, rhs)                               \
   DCFS_RET_CHECK_ELSE_BLOCKER_                                                 \
-  if (auto dcfs_rc_ops_##unique = ::dcfs::RetCheckOperands{(lhs), (rhs)};      \
+  if (auto dcfs_rc_ops_##unique = ::bedrock::RetCheckOperands{(lhs), (rhs)};   \
       ABSL_PREDICT_TRUE(                                                       \
           dcfs_rc_ops_##unique.lhs_value op dcfs_rc_ops_##unique.rhs_value)) { \
   } else /* NOLINT(readability-inconsistent-ifelse-braces): caller << msg */   \
-    return ::dcfs::RetCheckFailOp(#lhs, #op, #rhs,                             \
-                                  dcfs_rc_ops_##unique.lhs_value,              \
-                                  dcfs_rc_ops_##unique.rhs_value)
+    return ::bedrock::RetCheckFailOp(#lhs, #op, #rhs,                          \
+                                     dcfs_rc_ops_##unique.lhs_value,           \
+                                     dcfs_rc_ops_##unique.rhs_value)
 
 #define RET_CHECK_EQ(lhs, rhs) DCFS_RET_CHECK_OP_(eq, ==, lhs, rhs)
 #define RET_CHECK_NE(lhs, rhs) DCFS_RET_CHECK_OP_(ne, !=, lhs, rhs)
@@ -143,6 +147,6 @@ namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
   if (absl::Status dcfs_rc_status_ = (status_expr);                          \
       ABSL_PREDICT_TRUE(dcfs_rc_status_.ok())) {                             \
   } else /* NOLINT(readability-inconsistent-ifelse-braces): caller << msg */ \
-    return ::dcfs::RetCheckFailStatus(#status_expr, dcfs_rc_status_)
+    return ::bedrock::RetCheckFailStatus(#status_expr, dcfs_rc_status_)
 
 #endif  // BEDROCK_RET_CHECK_H_

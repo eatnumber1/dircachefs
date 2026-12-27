@@ -4,7 +4,7 @@
 #include <memory>
 #include <utility>
 
-namespace dcfs {
+namespace bedrock {
 
 class FdKey {};
 
@@ -44,4 +44,4 @@ int Pointer(std::unique_ptr<int> p) {
   return value;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

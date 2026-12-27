@@ -101,7 +101,7 @@ void ReadToEnd(int fd, std::string *output) {
 // Runs `argv` with standard input from /dev/null and returns what it wrote
 // and how it ended. A host test: it takes no dcfs library that needs the
 // kernel layer (//tools:repo_shape_test), so it does not use
-// dcfs::RunProgram. UML calls setsid(), so a child that outlived a killed
+// bedrock::RunProgram. UML calls setsid(), so a child that outlived a killed
 // test (a Bazel timeout under a local strategy) would run on: the child asks
 // for SIGKILL when this process dies (prctl(2) PR_SET_PDEATHSIG), which
 // posix_spawn cannot do, so it is a fork and an exec. A test killed between

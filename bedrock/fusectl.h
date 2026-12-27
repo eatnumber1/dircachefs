@@ -27,7 +27,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // fusectl's f_type: fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC (Linux v6.12 and
 // v7.3-rc7), which no uapi header carries.
@@ -83,8 +83,12 @@ bool ConnectionLives(const FileDescriptor &fusectl,
                      const DeadConnection &connection,
                      std::optional<uint32_t> own);
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_FUSECTL_H_

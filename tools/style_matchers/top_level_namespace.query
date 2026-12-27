@@ -1,5 +1,6 @@
-# docs/style.md 1.3: all code is in `namespace dcfs`. A named namespace
-# with no namespace around it that is not `dcfs` is a finding, also
+# docs/style.md 1.3: all code is in `namespace dcfs`, and bedrock/'s in
+# `namespace bedrock`. A named namespace with no namespace around it that
+# is neither `dcfs` nor `bedrock` is a finding, also
 # `inline namespace`, a reopened `namespace std` and a namespace inside a
 # linkage block (`extern "C++" { namespace x {`: a namespace lies only in
 # a namespace or in such a block, so no namespace around it means the top
@@ -13,4 +14,4 @@
 # `namespace absl` written by hand is a finding. Nor anything in examples/,
 # whose file systems are not dcfs. Existing findings are in
 # tools/style_checks_allow.txt, which only shrinks.
-match namespaceDecl(unless(isAnonymous()), unless(hasAncestor(namespaceDecl())), unless(hasName("::dcfs")), unless(allOf(hasName("::absl"), anyOf(isExpandedFromMacro("ABSL_FLAG_IMPL"), isExpandedFromMacro("ABSL_DECLARE_FLAG_INTERNAL")))), ours, unless(isExpansionInFileMatching("(^|/)examples/"))).bind("top_level_namespace")
+match namespaceDecl(unless(isAnonymous()), unless(hasAncestor(namespaceDecl())), unless(hasAnyName("::dcfs", "::bedrock")), unless(allOf(hasName("::absl"), anyOf(isExpandedFromMacro("ABSL_FLAG_IMPL"), isExpandedFromMacro("ABSL_DECLARE_FLAG_INTERNAL")))), ours, unless(isExpansionInFileMatching("(^|/)examples/"))).bind("top_level_namespace")

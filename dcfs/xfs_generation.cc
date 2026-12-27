@@ -23,13 +23,17 @@ using xfs_off_t = off_t;
 
 #include <xfs/xfs_fs.h>
 
-namespace dcfs {
+namespace bedrock {
 
 template <>
 struct IoctlRequest<XFS_IOC_FSBULKSTAT_SINGLE> {
   static constexpr std::string_view kName = "XFS_IOC_FSBULKSTAT_SINGLE";
   using Argument = struct xfs_fsop_bulkreq *;
 };
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 absl::StatusOr<uint32_t> XfsGeneration(const FileDescriptor &fd, uint64_t ino) {
   struct xfs_bstat record = {};

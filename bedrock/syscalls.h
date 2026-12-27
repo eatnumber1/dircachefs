@@ -37,7 +37,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // What the request `kRequest` takes: `Argument`, the type of its one argument,
 // or void for a request with none; `kName`, the request's name, which a
@@ -73,9 +73,9 @@ struct IoctlResultType<kRequest> {
 template <uint64_t kRequest>
 using IoctlResult = IoctlResultType<kRequest>::Type;
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace dcfs::syscalls {
+namespace bedrock::syscalls {
 
 absl::Status close(FileDescriptor fd);
 
@@ -705,8 +705,16 @@ absl::Status quotactl(int cmd, std::optional<std::string_view> special, int id,
 // Pinned: FuseInitFactsTest.TheKernelsOfferIsTheRecordedOne
 std::string FuseDeviceOption(const FileDescriptor &device);
 
-}  // namespace dcfs::syscalls
+}  // namespace bedrock::syscalls
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+namespace syscalls {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock::syscalls;
+}  // namespace syscalls
+}  // namespace dcfs
 
 #endif  // BEDROCK_SYSCALLS_H_

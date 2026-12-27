@@ -1179,9 +1179,9 @@ TEST(ReadAllTest, AFailedReadIsReturnedNotTakenForTheEnd) {
 // tests of third_party/pynfs wrap it: an error armed, the fifo written first.
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names
 absl::Status RealPidfdSignal(const FileDescriptor &fd, int signal) asm(
-    "__real__ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi");
+    "__real__ZN7bedrock8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi");
 absl::Status WrapPidfdSignal(const FileDescriptor &fd, int signal) asm(
-    "__wrap__ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi");
+    "__wrap__ZN7bedrock8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi");
 // NOLINTEND(misc-use-internal-linkage)
 
 absl::Status WrapPidfdSignal(const FileDescriptor &fd, int signal) {
@@ -1189,7 +1189,7 @@ absl::Status WrapPidfdSignal(const FileDescriptor &fd, int signal) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi"){
+          "_ZN7bedrock8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi"){
           WrapperScope::kScenario, ""};
   calls.Fired();
   ReleaseTheChild();
@@ -1200,9 +1200,9 @@ absl::Status WrapPidfdSignal(const FileDescriptor &fd, int signal) {
 // the armed error is reset by the test, after the run).
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names
 absl::Status RealSigmask(int how, const sigset_t &set) asm(
-    "__real__ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t");
+    "__real__ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t");
 absl::Status WrapSigmask(int how, const sigset_t &set) asm(
-    "__wrap__ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t");
+    "__wrap__ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t");
 // NOLINTEND(misc-use-internal-linkage)
 
 absl::Status WrapSigmask(int how, const sigset_t &set) {
@@ -1210,7 +1210,7 @@ absl::Status WrapSigmask(int how, const sigset_t &set) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls15pthread_sigmaskEiRK10__sigset_t"){
+          "_ZN7bedrock8syscalls15pthread_sigmaskEiRK10__sigset_t"){
           WrapperScope::kScenario, ""};
   calls.Fired();
   return ErrnoToStatus(g_sigmask_error, "pthread_sigmask");

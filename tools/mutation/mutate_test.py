@@ -1173,6 +1173,13 @@ class ChangedTest(unittest.TestCase):
         self.assertFalse(mutate.touches((1, 100), []))
 
 
+class NamespaceTest(unittest.TestCase):
+
+    def test_bedrocks_functions_are_in_a_namespace_of_their_own(self):
+        self.assertEqual("bedrock::", mutate.namespace_of("bedrock/fd.cc"))
+        self.assertEqual("dcfs::", mutate.namespace_of("dcfs/bedrock.cc"))
+
+
 class PrerequisitesTest(unittest.TestCase):
     """The AST dump needs the generated headers (libfuse_config.h) first."""
 

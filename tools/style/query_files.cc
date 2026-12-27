@@ -574,12 +574,12 @@ std::vector<std::string> AliasFixtureProblems(
 std::vector<std::string> TwinListProblems(
     std::string_view twin_query, std::span<const StyleFinding> findings) {
   constexpr std::string_view kFix =
-      "make the list of \"::dcfs::syscalls::\" names in "
+      "make the list of \"::bedrock::syscalls::\" names in "
       "tools/style_matchers/thin_syscall_twin.query name exactly the thin "
       "functions the Backing* functions call; see "
       "docs/rules/style/backing-syscalls-only-in-backing.md";
   static const absl::NoDestructor<RE2> kListed(
-      R"re("::dcfs::syscalls::(\w+)")re");
+      R"re("::bedrock::syscalls::(\w+)")re");
   static const absl::NoDestructor<RE2> kCall(R"(\bsyscalls::(\w+))");
   absl::btree_set<std::string> listed = FoundNames(twin_query, *kListed);
   absl::btree_set<std::string> called;

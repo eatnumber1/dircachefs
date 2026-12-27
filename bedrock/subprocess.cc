@@ -43,7 +43,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 
-namespace dcfs {
+namespace bedrock {
 
 absl::StatusOr<std::string> ReadAll(const FileDescriptor &fd) {
   std::string text;
@@ -495,4 +495,4 @@ absl::StatusOr<ProgramRun> RunProgram(std::string_view path,
   return run;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

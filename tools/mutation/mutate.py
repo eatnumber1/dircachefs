@@ -241,6 +241,11 @@ def parse_stream(data, main_file):
     return functions
 
 
+def namespace_of(path):
+    """The namespace of the code in `path`, as the AST dump's filter."""
+    return "bedrock::" if path.startswith("bedrock/") else "dcfs::"
+
+
 def ast_dump_command(base, source_file, name_filter="dcfs::"):
     """The clang command that prints the AST of the functions whose name
     starts with `name_filter` as JSON (production and the tests alike)."""
@@ -777,7 +782,8 @@ def mutants_of_entry(args, workspace, execroot, entry, arid, ops, skipped,
         build_prerequisites(args, workspace, entry["target"])
         commands["prepared"] = entry["target"]
     t = time.time()
-    p = subprocess.run(ast_dump_command(commands[key], compile_source),
+    p = subprocess.run(ast_dump_command(commands[key], compile_source,
+                                        namespace_of(entry["file"])),
                        cwd=execroot, capture_output=True)
     if p.returncode != 0:
         sys.stderr.write(p.stderr.decode()[-2000:])

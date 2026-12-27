@@ -11,7 +11,7 @@
 
 #include "absl/base/nullability.h"
 
-namespace dcfs {
+namespace bedrock {
 
 void CrucibleAssume(uint8_t condition, const void *absl_nonnull file,
                     int line) __asm__("crucible_assume");
@@ -23,6 +23,12 @@ int8_t CrucibleInt8(const void *absl_nonnull name) __asm__("crucible_int8_t");
 int64_t CrucibleInt64(const void *absl_nonnull name) __asm__(
     "crucible_int64_t");
 
+}  // namespace bedrock
+
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
 }  // namespace dcfs
 
 #endif  // DCFS_BEDROCK_PROOF_CRUCIBLE_H_

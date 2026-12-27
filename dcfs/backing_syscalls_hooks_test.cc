@@ -30,11 +30,15 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // Instantiated in backing_syscalls.cc, which alone has its definition.
 extern template absl::StatusOr<int> syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(
     const FileDescriptor &device, const BackingFd &backing);
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 namespace {
 
@@ -58,14 +62,14 @@ absl::Status Injected() { return absl::AbortedError("injected"); }
 }  // namespace
 
 absl::StatusOr<size_t> RealRead(const FileDescriptor &, void *, size_t) asm(
-    "__real__ZN4dcfs8syscalls4readERKNS_14FileDescriptorEPvm");
+    "__real__ZN7bedrock8syscalls4readERKNS_14FileDescriptorEPvm");
 absl::StatusOr<size_t> WrapRead(const FileDescriptor &fd, void *buf,
                                 size_t count) {
   if (g_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls4readERKNS_14FileDescriptorEPvm"){
+            "_ZN7bedrock8syscalls4readERKNS_14FileDescriptorEPvm"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
@@ -76,14 +80,14 @@ absl::StatusOr<size_t> WrapRead(const FileDescriptor &fd, void *buf,
 // The overload's own symbol, called from this object and not from
 // backing_syscalls.cc, which is why the wrap sees the call.
 absl::StatusOr<size_t> RealBackingRead(const BackingFd &, void *, size_t) asm(
-    "__real__ZN4dcfs8syscalls4readERKNS_9BackingFdEPvm");
+    "__real__ZN7bedrock8syscalls4readERKNS_9BackingFdEPvm");
 absl::StatusOr<size_t> WrapBackingRead(const BackingFd &fd, void *buf,
                                        size_t count) {
   if (g_overload_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls4readERKNS_9BackingFdEPvm"){
+            "_ZN7bedrock8syscalls4readERKNS_9BackingFdEPvm"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return absl::DataLossError("injected on the overload");
@@ -93,16 +97,16 @@ absl::StatusOr<size_t> WrapBackingRead(const BackingFd &fd, void *buf,
 
 absl::StatusOr<FileDescriptor>
 RealOpenat(DirFd, std::string_view, int, mode_t) asm(
-    "__real__ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcNS2_"
-    "11char_traitsIcEEEEij");
+    "__real__ZN7bedrock8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcN"
+    "S2_11char_traitsIcEEEEij");
 absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
                                           int flags, mode_t mode) {
   if (g_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_"
-            "viewIcNS2_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
+            "_ZN7bedrock8syscalls6openatENS_5DirFdENSt3__117basic_stri"
+            "ng_viewIcNS2_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
   }
@@ -111,8 +115,8 @@ absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
 
 absl::Status
 RealRenameat2(DirFd, std::string_view, DirFd, std::string_view, unsigned int) asm(
-    "__real__ZN4dcfs8syscalls9renameat2ENS_5DirFdENSt3__117basic_string_viewIcN"
-    "S2_11char_traitsIcEEEES1_S6_j");
+    "__real__ZN7bedrock8syscalls9renameat2ENS_5DirFdENSt3__117basic_string_view"
+    "IcNS2_11char_traitsIcEEEES1_S6_j");
 absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
                            DirFd newdirfd, std::string_view newpath,
                            unsigned int flags) {
@@ -120,9 +124,9 @@ absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls9renameat2ENS_5DirFdENSt3__117basic_string_"
-            "viewIcNS2_11char_traitsIcEEEES1_S6_j"){WrapperScope::kScenario,
-                                                    ""};
+            "_ZN7bedrock8syscalls9renameat2ENS_5DirFdENSt3__117basic_stri"
+            "ng_viewIcNS2_11char_traitsIcEEEES1_S6_j"){WrapperScope::kScenario,
+                                                       ""};
     calls.Fired();
     return Injected();
   }
@@ -131,7 +135,8 @@ absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
 
 absl::StatusOr<size_t>
 RealCopyFileRange(const FileDescriptor &, off_t, const FileDescriptor &, off_t, size_t, unsigned int) asm(
-    "__real__ZN4dcfs8syscalls15copy_file_rangeERKNS_14FileDescriptorElS3_lmj");
+    "__real__ZN7bedrock8syscalls15copy_file_rangeERKNS_14FileDescriptorElS3_"
+    "lmj");
 absl::StatusOr<size_t> WrapCopyFileRange(const FileDescriptor &fd_in,
                                          off_t off_in,
                                          const FileDescriptor &fd_out,
@@ -141,8 +146,8 @@ absl::StatusOr<size_t> WrapCopyFileRange(const FileDescriptor &fd_in,
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls15copy_file_rangeERKNS_14FileDescriptorElS"
-            "3_lmj"){WrapperScope::kScenario, ""};
+            "_ZN7bedrock8syscalls15copy_file_rangeERKNS_14FileDescriptor"
+            "ElS3_lmj"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
   }
@@ -150,13 +155,13 @@ absl::StatusOr<size_t> WrapCopyFileRange(const FileDescriptor &fd_in,
 }
 
 absl::Status RealFsync(const FileDescriptor &) asm(
-    "__real__ZN4dcfs8syscalls5fsyncERKNS_14FileDescriptorE");
+    "__real__ZN7bedrock8syscalls5fsyncERKNS_14FileDescriptorE");
 absl::Status WrapFsync(const FileDescriptor &fd) {
   if (g_sync_armed == Sync::kFsync) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls5fsyncERKNS_14FileDescriptorE"){
+            "_ZN7bedrock8syscalls5fsyncERKNS_14FileDescriptorE"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
@@ -165,13 +170,13 @@ absl::Status WrapFsync(const FileDescriptor &fd) {
 }
 
 absl::Status RealFdatasync(const FileDescriptor &) asm(
-    "__real__ZN4dcfs8syscalls9fdatasyncERKNS_14FileDescriptorE");
+    "__real__ZN7bedrock8syscalls9fdatasyncERKNS_14FileDescriptorE");
 absl::Status WrapFdatasync(const FileDescriptor &fd) {
   if (g_sync_armed == Sync::kFdatasync) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls9fdatasyncERKNS_14FileDescriptorE"){
+            "_ZN7bedrock8syscalls9fdatasyncERKNS_14FileDescriptorE"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
@@ -180,13 +185,13 @@ absl::Status WrapFdatasync(const FileDescriptor &fd) {
 }
 
 absl::Status RealSyncfs(const FileDescriptor &) asm(
-    "__real__ZN4dcfs8syscalls6syncfsERKNS_14FileDescriptorE");
+    "__real__ZN7bedrock8syscalls6syncfsERKNS_14FileDescriptorE");
 absl::Status WrapSyncfs(const FileDescriptor &fd) {
   if (g_sync_armed == Sync::kSyncfs) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs8syscalls6syncfsERKNS_14FileDescriptorE"){
+            "_ZN7bedrock8syscalls6syncfsERKNS_14FileDescriptorE"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
@@ -196,16 +201,16 @@ absl::Status WrapSyncfs(const FileDescriptor &fd) {
 
 absl::StatusOr<BackingFd>
 RealOpenTree(const BackingFd &dirfd, std::string_view path, unsigned int flags) asm(
-    "__real__ZN4dcfs8syscalls9open_treeERKNS_9BackingFdENSt3__117basic_string_"
-    "viewIcNS4_11char_traitsIcEEEEj");
+    "__real__ZN7bedrock8syscalls9open_treeERKNS_9BackingFdENSt3__117basic_stri"
+    "ng_viewIcNS4_11char_traitsIcEEEEj");
 absl::StatusOr<BackingFd> WrapOpenTree(const BackingFd &dirfd,
                                        std::string_view path,
                                        unsigned int flags) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls9open_treeERKNS_9BackingFdE"
-            "NSt3__117basic_string_viewIcNS4_11char_traitsIcEEEEj"){
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls9open_treeERKNS_9Backing"
+            "FdENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEEj"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
@@ -215,16 +220,16 @@ absl::StatusOr<BackingFd> WrapOpenTree(const BackingFd &dirfd,
 
 absl::StatusOr<int>
 RealInotifyAddWatch(const FileDescriptor &inotify, const BackingFd &target, uint32_t mask) asm(
-    "__real__ZN4dcfs8syscalls17inotify_add_watchERKNS_14FileDescriptorERKNS_9B"
-    "ackingFdEj");
+    "__real__ZN7bedrock8syscalls17inotify_add_watchERKNS_14FileDescriptorERKNS"
+    "_9BackingFdEj");
 absl::StatusOr<int> WrapInotifyAddWatch(const FileDescriptor &inotify,
                                         const BackingFd &target,
                                         uint32_t mask) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls17inotify_add_watchERKNS_14"
-            "FileDescriptorERKNS_9BackingFdEj"){WrapperScope::kScenario, ""};
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls17inotify_add_watchERKNS"
+            "_14FileDescriptorERKNS_9BackingFdEj"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
   }
@@ -233,15 +238,15 @@ absl::StatusOr<int> WrapInotifyAddWatch(const FileDescriptor &inotify,
 
 absl::StatusOr<size_t>
 RealGetxattr(const BackingFd &fd, std::string_view name, void *value, size_t size) asm(
-    "__real__ZN4dcfs8syscalls8getxattrERKNS_9BackingFdENSt3__117basic_string_v"
-    "iewIcNS4_11char_traitsIcEEEEPvm");
+    "__real__ZN7bedrock8syscalls8getxattrERKNS_9BackingFdENSt3__117basic_strin"
+    "g_viewIcNS4_11char_traitsIcEEEEPvm");
 absl::StatusOr<size_t> WrapGetxattr(const BackingFd &fd, std::string_view name,
                                     void *value, size_t size) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8getxattrERKNS_9BackingFdEN"
-            "St3__117basic_string_viewIcNS4_11char_traitsIcEEEEPvm"){
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls8getxattrERKNS_9BackingF"
+            "dENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEEPvm"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
@@ -249,16 +254,16 @@ absl::StatusOr<size_t> WrapGetxattr(const BackingFd &fd, std::string_view name,
   return RealGetxattr(fd, name, value, size);
 }
 
-absl::StatusOr<size_t> RealListxattr(
-    const BackingFd &fd, void *list,
-    size_t size) asm("__real__ZN4dcfs8syscalls9listxattrERKNS_9BackingFdEPvm");
+absl::StatusOr<size_t>
+RealListxattr(const BackingFd &fd, void *list, size_t size) asm(
+    "__real__ZN7bedrock8syscalls9listxattrERKNS_9BackingFdEPvm");
 absl::StatusOr<size_t> WrapListxattr(const BackingFd &fd, void *list,
                                      size_t size) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls9listxattrERKNS_9BackingFdE"
-            "Pvm"){WrapperScope::kScenario, ""};
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls9listxattrERKNS_9Backing"
+            "FdEPvm"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
   }
@@ -267,16 +272,16 @@ absl::StatusOr<size_t> WrapListxattr(const BackingFd &fd, void *list,
 
 absl::Status
 RealSetxattr(const BackingFd &fd, std::string_view name, std::span<const uint8_t> value, int flags) asm(
-    "__real__ZN4dcfs8syscalls8setxattrERKNS_9BackingFdENSt3__117basic_string_v"
-    "iewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm18446744073709551615EEEi");
+    "__real__ZN7bedrock8syscalls8setxattrERKNS_9BackingFdENSt3__117basic_strin"
+    "g_viewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm18446744073709551615EEEi");
 absl::Status WrapSetxattr(const BackingFd &fd, std::string_view name,
                           std::span<const uint8_t> value, int flags) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8setxattrERKNS_9BackingFdEN"
-            "St3__117basic_string_viewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm1"
-            "8446744073709551615EEEi"){WrapperScope::kScenario, ""};
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls8setxattrERKNS_9BackingF"
+            "dENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEENS4_4spanIKh"
+            "Lm18446744073709551615EEEi"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
   }
@@ -284,14 +289,14 @@ absl::Status WrapSetxattr(const BackingFd &fd, std::string_view name,
 }
 
 absl::Status RealRemovexattr(const BackingFd &fd, std::string_view name) asm(
-    "__real__ZN4dcfs8syscalls11removexattrERKNS_9BackingFdENSt3__117basic_stri"
-    "ng_viewIcNS4_11char_traitsIcEEEE");
+    "__real__ZN7bedrock8syscalls11removexattrERKNS_9BackingFdENSt3__117basic_s"
+    "tring_viewIcNS4_11char_traitsIcEEEE");
 absl::Status WrapRemovexattr(const BackingFd &fd, std::string_view name) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls11removexattrERKNS_9Backing"
-            "FdENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEE"){
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls11removexattrERKNS_9Back"
+            "ingFdENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEE"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
@@ -300,13 +305,13 @@ absl::Status WrapRemovexattr(const BackingFd &fd, std::string_view name) {
 }
 
 absl::Status RealTruncate(const BackingFd &fd, off_t length) asm(
-    "__real__ZN4dcfs8syscalls8truncateERKNS_9BackingFdEl");
+    "__real__ZN7bedrock8syscalls8truncateERKNS_9BackingFdEl");
 absl::Status WrapTruncate(const BackingFd &fd, off_t length) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8truncateERKNS_"
-            "9BackingFdEl"){WrapperScope::kScenario, ""};
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls8truncateERK"
+            "NS_9BackingFdEl"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
   }
@@ -315,14 +320,14 @@ absl::Status WrapTruncate(const BackingFd &fd, off_t length) {
 
 absl::StatusOr<BackingFd> RealOpen(
     const BackingFd &fd, int flags,
-    mode_t mode) asm("__real__ZN4dcfs8syscalls4openERKNS_9BackingFdEij");
+    mode_t mode) asm("__real__ZN7bedrock8syscalls4openERKNS_9BackingFdEij");
 absl::StatusOr<BackingFd> WrapOpen(const BackingFd &fd, int flags,
                                    mode_t mode) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls4openERKNS_9BackingFdEij"){
-            WrapperScope::kScenario, ""};
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls4openERKNS_"
+            "9BackingFdEij"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
   }
@@ -330,13 +335,13 @@ absl::StatusOr<BackingFd> WrapOpen(const BackingFd &fd, int flags,
 }
 
 absl::Status RealFchmodat(const BackingFd &fd, mode_t mode) asm(
-    "__real__ZN4dcfs8syscalls8fchmodatERKNS_9BackingFdEj");
+    "__real__ZN7bedrock8syscalls8fchmodatERKNS_9BackingFdEj");
 absl::Status WrapFchmodat(const BackingFd &fd, mode_t mode) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8fchmodatERKNS_"
-            "9BackingFdEj"){WrapperScope::kScenario, ""};
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls8fchmodatERK"
+            "NS_9BackingFdEj"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
   }
@@ -345,14 +350,14 @@ absl::Status WrapFchmodat(const BackingFd &fd, mode_t mode) {
 
 absl::Status
 RealUtimensat(const BackingFd &fd, const struct timespec times[2]) asm(
-    "__real__ZN4dcfs8syscalls9utimensatERKNS_9BackingFdEPK8timespec");
+    "__real__ZN7bedrock8syscalls9utimensatERKNS_9BackingFdEPK8timespec");
 absl::Status WrapUtimensat(const BackingFd &fd,
                            const struct timespec times[2]) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls9utimensatERKNS_9BackingFdE"
-            "PK8timespec"){WrapperScope::kScenario, ""};
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls9utimensatERKNS_9Backing"
+            "FdEPK8timespec"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();
   }
@@ -361,14 +366,16 @@ absl::Status WrapUtimensat(const BackingFd &fd,
 
 absl::StatusOr<std::string>
 RealReadlink(const FileDescriptor &fd_dir, const BackingFd &fd) asm(
-    "__real__ZN4dcfs8syscalls8readlinkERKNS_14FileDescriptorERKNS_9BackingFdE");
+    "__real__ZN7bedrock8syscalls8readlinkERKNS_14FileDescriptorERKNS_"
+    "9BackingFdE");
 absl::StatusOr<std::string> WrapReadlink(const FileDescriptor &fd_dir,
                                          const BackingFd &fd) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8readlinkERKNS_"
-            "14FileDescriptorERKNS_9BackingFdE"){WrapperScope::kScenario, ""};
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls8readlinkERK"
+            "NS_14FileDescriptorERKNS_9BackingFdE"){WrapperScope::kScenario,
+                                                    ""};
     calls.Fired();
     return Injected();
   }
@@ -377,19 +384,19 @@ absl::StatusOr<std::string> WrapReadlink(const FileDescriptor &fd_dir,
 
 absl::StatusOr<int>
 RealFuseBackingOpen(const FileDescriptor &device, const BackingFd &backing) asm(
-    "__real__ZN4dcfs8syscalls5ioctlILm1074849025EQaa17IoctlWithArgumentIXT_EEs"
-    "r3stdE9is_same_vINS_12IoctlRequestIXT_EE8ArgumentERKNS_14FileDescriptorEE"
-    "EEN4absl12lts_202608178StatusOrINS_15IoctlResultTypeIXT_EE4TypeEEES7_RKNS"
-    "_9BackingFdE");
+    "__real__ZN7bedrock8syscalls5ioctlILm1074849025EQaa17IoctlWithArgumentIXT_"
+    "EEsr3stdE9is_same_vINS_12IoctlRequestIXT_EE8ArgumentERKNS_14FileDescripto"
+    "rEEEEN4absl12lts_202608178StatusOrINS_15IoctlResultTypeIXT_EE4TypeEEES7_R"
+    "KNS_9BackingFdE");
 absl::StatusOr<int> WrapFuseBackingOpen(const FileDescriptor &device,
                                         const BackingFd &backing) {
   if (g_new_armed) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
-            "__dcfs_wrapper_calls__ZN4dcfs8syscalls5ioctlILm1074849025EQaa17Io"
-            "ctlWithArgumentIXT_EEsr3stdE9is_same_vINS_12IoctlRequestIXT_EE8Ar"
-            "gumentERKNS_14FileDescriptorEEEEN4absl12lts_202608178StatusOrINS_"
-            "15IoctlResultTypeIXT_EE4TypeEEES7_RKNS_9BackingFdE"){
+            "__dcfs_wrapper_calls__ZN7bedrock8syscalls5ioctlILm1074849025EQaa1"
+            "7IoctlWithArgumentIXT_EEsr3stdE9is_same_vINS_12IoctlRequestIXT_EE"
+            "8ArgumentERKNS_14FileDescriptorEEEEN4absl12lts_202608178StatusOrI"
+            "NS_15IoctlResultTypeIXT_EE4TypeEEES7_RKNS_9BackingFdE"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected();

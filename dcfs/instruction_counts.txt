@@ -81,7 +81,7 @@ fn/create	473823	walIndexAppend
 fn/write4k	1725514	__memset_avx2_unaligned_erms
 fn/write4k	1228500	sqlite3VdbeExec
 fn/write4k	326400	pthread_mutex_lock
-fn/write4k	321900	dcfs::ParseProcStatus(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
+fn/write4k	321900	bedrock::ParseProcStatus(std::__1::basic_string_view<char, std::__1::char_traits<char> >)
 fn/write4k	318553	free
 fn/write4k	224400	__pthread_mutex_unlock_usercnt
 fn/write4k	208000	sqlite3Malloc

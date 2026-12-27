@@ -27,14 +27,14 @@ constexpr int kUsage = 2;
 
 int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   std::span<char *absl_nonnull> args =
-      dcfs::SpanOf(argv, static_cast<size_t>(argc));
+      bedrock::SpanOf(argv, static_cast<size_t>(argc));
   if (args.size() != kWithoutWhat && args.size() != kWithWhat) {
     absl::PrintF(
         "usage: verdict_main valid|merged|empty|found|keep CRUX_OUTPUT "
         "[WHAT]\n");
     return kUsage;
   }
-  absl::StatusOr<std::string> text = dcfs::ReadFileToString(args[kFile]);
+  absl::StatusOr<std::string> text = bedrock::ReadFileToString(args[kFile]);
   if (!text.ok()) {
     absl::PrintF("%s\n", text.status().ToString());
     return kUsage;
@@ -43,12 +43,12 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
     // The lines the verdict reads, for crux_run's output of a canary that
     // prints its whole memory (crux.bzl).
     absl::PrintF("%s",
-                 dcfs::KeepScanned(*text, args.size() == kWithWhat
-                                              ? std::string_view(args[kWhat])
-                                              : ""));
+                 bedrock::KeepScanned(*text, args.size() == kWithWhat
+                                                 ? std::string_view(args[kWhat])
+                                                 : ""));
     return 0;
   }
-  dcfs::Verdict verdict = dcfs::Judge(
+  bedrock::Verdict verdict = bedrock::Judge(
       args[kMode], *text,
       args.size() == kWithWhat ? std::string_view(args[kWhat]) : "");
   absl::PrintF("%s\n", verdict.report);

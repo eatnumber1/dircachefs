@@ -15,7 +15,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 namespace {
 
 // The flag of the installation that lives, which the handler sets; null
@@ -106,4 +106,4 @@ TerminationSignals::~TerminationSignals() {
   g_flag.store(nullptr, std::memory_order_relaxed);
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

@@ -5,7 +5,7 @@
 // bedrock/fd_raw.h; the matcher names the real classes.
 #include <utility>
 
-namespace dcfs {
+namespace bedrock {
 
 class FdKey {};
 
@@ -87,4 +87,4 @@ int ThroughCallWithFd(const FileDescriptor &fd) {
   return syscalls::call_with_fd(fd, [](int raw) { return raw; });  // HIT
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

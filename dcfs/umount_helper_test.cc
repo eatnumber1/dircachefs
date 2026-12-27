@@ -87,12 +87,12 @@ namespace dcfs {
 // must be external
 absl::Status
 RealRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
-    "__real__ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEES0_S5_j");
+    "__real__ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEES0_S5_j");
 absl::Status
 WrapRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
-    "__wrap__ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS1_11char_traitsIcEEEES0_S5_j");
+    "__wrap__ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_stri"
+    "ng_viewIcNS1_11char_traitsIcEEEES0_S5_j");
 absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
                            DirFd newdirfd, std::string_view newpath,
                            unsigned int flags) {
@@ -100,8 +100,8 @@ absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_"
-            "string_viewIcNS1_11char_traitsIcEEEES0_S5_j"){
+            "_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117bas"
+            "ic_string_viewIcNS1_11char_traitsIcEEEES0_S5_j"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return ErrnoToStatus(std::exchange(g_renameat2_error, 0),

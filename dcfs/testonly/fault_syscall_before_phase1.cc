@@ -27,8 +27,8 @@ RealBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId chi
     "viewIcNS2_11char_traitsIcEEEEl");
 absl::Status
 RealUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
-    "__real__ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
-    "117basic_string_viewIcNS5_11char_traitsIcEEEEi");
+    "__real__ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsEl"
+    "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi");
 
 // The unlinkat, moved before phase 1 with its event; then phase 1.
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
@@ -59,8 +59,8 @@ absl::StatusOr<Mutation> WrapBeginRemove(Context &ctx, InodeId parent,
 // must be external
 absl::Status
 WrapUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
-    "__wrap__ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
-    "117basic_string_viewIcNS5_11char_traitsIcEEEEi");
+    "__wrap__ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsEl"
+    "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi");
 // NOLINTEND(misc-use-internal-linkage)
 absl::Status WrapUnlinkAt(Context & /*ctx*/, const Credentials & /*caller*/,
                           InodeId /*parent*/, std::string_view /*name*/,
@@ -68,8 +68,8 @@ absl::Status WrapUnlinkAt(Context & /*ctx*/, const Credentials & /*caller*/,
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
-          "117basic_string_viewIcNS5_11char_traitsIcEEEEi"){
+          "_ZN4dcfs8UnlinkAtERNS_7ContextERKN7bedrock11CredentialsEl"
+          "NSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi"){
           WrapperScope::kScenario, ""};
   calls.Fired();
   return absl::OkStatus();

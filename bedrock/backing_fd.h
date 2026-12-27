@@ -14,7 +14,7 @@
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
 
-namespace dcfs {
+namespace bedrock {
 
 class BackingAccess;
 
@@ -87,8 +87,12 @@ class BackingAccess {
   static FileDescriptor Release(BackingFd fd) { return std::move(fd.fd_); }
 };
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_BACKING_FD_H_

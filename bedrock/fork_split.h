@@ -23,7 +23,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/syscalls_process.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // Not instrumented: it is the one function that does return twice, and it has
 // no branch worth counting. `child` and `parent` are ordinary, counted
@@ -40,8 +40,12 @@ ForkSplit(Child child, Parent parent) {
   syscalls::_exit(status);
 }
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_FORK_SPLIT_H_

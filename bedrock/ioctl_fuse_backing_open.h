@@ -13,7 +13,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // FUSE_DEV_IOC_BACKING_OPEN on the FUSE device: registers `backing` as a
 // passthrough backing file and returns its backing id, or the kernel's errno
@@ -38,8 +38,12 @@ struct IoctlRequest<FUSE_DEV_IOC_BACKING_CLOSE> {
   using Argument = const uint32_t *;
 };
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_IOCTL_FUSE_BACKING_OPEN_H_

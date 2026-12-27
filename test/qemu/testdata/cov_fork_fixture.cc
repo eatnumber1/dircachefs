@@ -6,7 +6,8 @@
 //                            profile's counters, the function is entered once
 //                            and left twice, and llvm-cov derives a negative
 //                            count (printed as 4294967295, DA lines as 2^64-1)
-//   cov_fork_fixture split   the same job with dcfs::ForkSplit, which returns
+//   cov_fork_fixture split   the same job with bedrock::ForkSplit, which
+//   returns
 //                            in the child only: every count is right
 //
 //   cov_fork_fixture exec    a function that forks a child which execs (what

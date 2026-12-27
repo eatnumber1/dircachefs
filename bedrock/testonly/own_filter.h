@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace dcfs {
+namespace bedrock {
 
 // F1560: `bazel test --test_filter` reaches a guest's gtest as GTEST_FILTER in
 // its environment (`env_filter`), and gtest lets the target's own
@@ -16,8 +16,12 @@ namespace dcfs {
 std::string OwnFilterConflict(std::optional<std::string_view> env_filter,
                               std::string_view cmdline);
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_TESTONLY_OWN_FILTER_H_

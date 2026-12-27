@@ -166,19 +166,19 @@ int FixtureFile(std::string_view path) {
 // NOLINTBEGIN(misc-use-internal-linkage)
 absl::StatusOr<ProgramRun>
 WrapRunProgram(std::string_view path, std::span<const std::string> argv, Capture capture, const ProgramSetting &setting) asm(
-    "__wrap__ZN4dcfs10RunProgramENSt3__117basic_string_viewIcNS0_11char_"
-    "traitsIcEEEE"
-    "NS0_4spanIKNS0_12basic_stringIcS3_NS0_"
-    "9allocatorIcEEEELm18446744073709551615EEE"
-    "NS_7CaptureERKNS_14ProgramSettingE");
+    "__wrap__ZN7bedrock10RunProgramENSt3__117basic_string_viewIcNS0_11ch"
+    "ar_traitsIcE"
+    "EEENS0_4spanIKNS0_12basic_stringIcS3_N"
+    "S0_9allocatorIcEEEELm18446744073709551615"
+    "EEENS_7CaptureERKNS_14ProgramSettingE");
 absl::Status WrapRunCommand(const std::vector<std::string> &argv) asm(
-    "__wrap__ZN4dcfs10RunCommandERKNSt3__16vectorINS0_12basic_"
-    "stringIcNS0_"
-    "11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE");
+    "__wrap__ZN7bedrock10RunCommandERKNSt3__16vectorINS0_12bas"
+    "ic_stringIcN"
+    "S0_11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE");
 absl::StatusOr<FileDescriptor> WrapPidfdOpen(pid_t pid) asm(
-    "__wrap__ZN4dcfs8syscalls10pidfd_openEi");
+    "__wrap__ZN7bedrock8syscalls10pidfd_openEi");
 absl::Status WrapPidfdSignal(const FileDescriptor &fd, int signal) asm(
-    "__wrap__ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi");
+    "__wrap__ZN7bedrock8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi");
 // NOLINTEND(misc-use-internal-linkage)
 
 absl::StatusOr<ProgramRun> WrapRunProgram(std::string_view,
@@ -188,11 +188,11 @@ absl::StatusOr<ProgramRun> WrapRunProgram(std::string_view,
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs10RunProgramENSt3__117basic_string_viewIcNS0_11char_"
-          "traitsIcEEEE"
-          "NS0_4spanIKNS0_12basic_stringIcS3_NS0_"
-          "9allocatorIcEEEELm18446744073709551615EEE"
-          "NS_7CaptureERKNS_14ProgramSettingE"){WrapperScope::kScenario, ""};
+          "_ZN7bedrock10RunProgramENSt3__117basic_string_viewIcNS0_11ch"
+          "ar_traitsIcE"
+          "EEENS0_4spanIKNS0_12basic_stringIcS3_N"
+          "S0_9allocatorIcEEEELm18446744073709551615"
+          "EEENS_7CaptureERKNS_14ProgramSettingE"){WrapperScope::kScenario, ""};
   calls.Fired();
   const std::string &script = argv[2];
   if (absl::StrContains(script, "import xdrgen")) {
@@ -242,9 +242,9 @@ absl::Status WrapRunCommand(const std::vector<std::string> &argv) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs10RunCommandERKNSt3__16vectorINS0_12basic_"
-          "stringIcNS0_"
-          "11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE"){
+          "_ZN7bedrock10RunCommandERKNSt3__16vectorINS0_12bas"
+          "ic_stringIcN"
+          "S0_11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE"){
           WrapperScope::kScenario, ""};
   calls.Fired();
   const std::string tool = Basename(argv[0]);
@@ -275,7 +275,7 @@ absl::StatusOr<FileDescriptor> WrapPidfdOpen(pid_t pid) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls10pidfd_openEi"){WrapperScope::kScenario, ""};
+          "_ZN7bedrock8syscalls10pidfd_openEi"){WrapperScope::kScenario, ""};
   calls.Fired();
   RETURN_IF_ERROR(guest->Status(absl::StrCat("pidfd#", pid)));
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open("/dev/null", O_RDWR));
@@ -287,7 +287,7 @@ absl::Status WrapPidfdSignal(const FileDescriptor &fd, int) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi"){
+          "_ZN7bedrock8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi"){
           WrapperScope::kScenario, ""};
   calls.Fired();
   pid_t pid = guest->pidfds.at(DescriptorNumber(fd));

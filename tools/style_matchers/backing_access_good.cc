@@ -4,7 +4,7 @@
 // bedrock/backing_fd.h and bedrock/fd.h.
 #include <utility>
 
-namespace dcfs {
+namespace bedrock {
 
 class FileDescriptor {};
 
@@ -38,4 +38,4 @@ BackingFd Hand(BackingFd fd) { return fd; }
 
 BackingFd Move(BackingFd &fd) { return std::move(fd); }
 
-}  // namespace dcfs
+}  // namespace bedrock

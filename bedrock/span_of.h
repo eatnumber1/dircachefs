@@ -17,7 +17,7 @@
 
 #include "absl/base/nullability.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // A span over `size` elements at `data`. For a pointer and a count that
 // somebody else hands us (main's argv, a buffer the kernel or libc filled,
@@ -61,8 +61,12 @@ void Store(std::span<char> bytes, const T &value) {
                     bytes.begin());
 }
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_SPAN_OF_H_

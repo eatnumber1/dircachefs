@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace dcfs {
+namespace bedrock {
 
 namespace {
 
@@ -124,4 +124,4 @@ bool AppendUnescapedBytes(std::string_view escaped, std::string &out) {
   return true;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

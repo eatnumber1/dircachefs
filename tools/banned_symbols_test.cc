@@ -84,7 +84,7 @@ TEST_F(BannedSymbolsTest, TheExitLineNamesOneFunctionAndNoLongerName) {
   // The one intentional crash (dcfs/as_caller.cc).
   std::vector<std::string> functions;
   for (const AllowLine &line : deny_list_.allows) {
-    if (line.symbol != "_ZN4dcfs8syscalls5_ExitEi") continue;
+    if (line.symbol != "_ZN7bedrock8syscalls5_ExitEi") continue;
     if (line.via.has_value()) functions.push_back(*line.via);
   }
   ASSERT_THAT(functions, SizeIs(1));

@@ -48,7 +48,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 
-namespace dcfs {
+namespace bedrock {
 
 absl::Status Access(std::string_view path, int mode) {
   std::string path_str(path);
@@ -476,4 +476,4 @@ std::vector<int> DescriptorNumbers(std::span<const FileDescriptor> fds) {
   return numbers;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

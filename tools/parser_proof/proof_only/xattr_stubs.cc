@@ -141,7 +141,7 @@ void CopyBytes(std::string_view from, std::span<signed char> to) {
 
 // "/proc/self/fd/N", with no digits for crux to follow.
 std::string PathOfFd(const int &fd) __asm__(
-    "_ZN4dcfs10ProcFdPathERKNS_14FileDescriptorE");
+    "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE");
 std::string PathOfFd(const int &fd) {
   std::string path = "/";
   path.push_back(static_cast<char>(kFirstFd + fd));
@@ -160,8 +160,8 @@ void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
 // BackingListxattr, whose `list` is a char * by listxattr(2)'s own shape.
 absl::StatusOr<size_t>
 ListOfNames(std::string_view path, signed char *absl_nullable list, size_t size) __asm__(
-    "_ZN4dcfs16BackingListxattrENSt3__117basic_string_viewIcNS0_11char_"
-    "traitsIcEEEEPcm");
+    "_ZN7bedrock16BackingListxattrENSt3__117basic_string_viewIcNS0_11ch"
+    "ar_traitsIcEEEEPcm");
 absl::StatusOr<size_t> ListOfNames(std::string_view path,
                                    signed char *absl_nullable list,
                                    size_t size) {
@@ -187,33 +187,42 @@ absl::StatusOr<size_t> ListOfNames(std::string_view path,
   return length;
 }
 
+}  // namespace dcfs
+
+namespace bedrock {
+
 absl::StatusOr<size_t> BackingGetxattr(std::string_view path,
                                        std::string_view name,
                                        void *absl_nullable value, size_t size) {
-  bool fails = ThisCallFails(path);
-  g_xattr.read_as_caller = g_xattr.as_caller;
-  for (size_t i = 0; i < g_xattr.count; ++i) {
-    const StoredXattr &xattr = g_xattr.xattrs[i];
+  bool fails = dcfs::ThisCallFails(path);
+  dcfs::g_xattr.read_as_caller = dcfs::g_xattr.as_caller;
+  for (size_t i = 0; i < dcfs::g_xattr.count; ++i) {
+    const dcfs::StoredXattr &xattr = dcfs::g_xattr.xattrs[i];
     if (name != xattr.name.view()) continue;
     if (fails) {
-      g_xattr.failed = FailedCall::kValue;
-      g_xattr.failed_xattr = i;
-      return ErrnoToStatus(g_xattr.error, "");
+      dcfs::g_xattr.failed = dcfs::FailedCall::kValue;
+      dcfs::g_xattr.failed_xattr = i;
+      return ErrnoToStatus(dcfs::g_xattr.error, "");
     }
     if (xattr.gone) return ErrnoToStatus(ENODATA, "");
     size_t length = xattr.value.length;
     if (size == 0) {
-      return Sized(length,
-                   i == g_xattr.raced ? g_xattr.value_sizing : Sizing::kExact);
+      return dcfs::Sized(length, i == dcfs::g_xattr.raced
+                                     ? dcfs::g_xattr.value_sizing
+                                     : dcfs::Sizing::kExact);
     }
-    if (length > size) return DoesNotFit();
-    CopyBytes(xattr.value.view(),
-              SpanOf(static_cast<signed char *>(value), size));
+    if (length > size) return dcfs::DoesNotFit();
+    dcfs::CopyBytes(xattr.value.view(),
+                    SpanOf(static_cast<signed char *>(value), size));
     return length;
   }
-  Check(false, "value-of-no-name");
+  dcfs::Check(false, "value-of-no-name");
   return ErrnoToStatus(ENODATA, "");
 }
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 // NOLINTEND(misc-use-internal-linkage)
 

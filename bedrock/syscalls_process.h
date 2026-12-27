@@ -18,7 +18,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 
-namespace dcfs::syscalls {
+namespace bedrock::syscalls {
 
 // Process control, for the benchmark driver (bench/) and the mount.dcfs
 // wrapper, which forks the daemon (tools/banned_symbols.txt allows execv from
@@ -169,8 +169,16 @@ absl::Status sched_setscheduler(pid_t pid, int policy, int priority);
 [[noreturn]] void _Exit(int status);
 #pragma clang diagnostic pop
 
-}  // namespace dcfs::syscalls
+}  // namespace bedrock::syscalls
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+namespace syscalls {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock::syscalls;
+}  // namespace syscalls
+}  // namespace dcfs
 
 #endif  // BEDROCK_SYSCALLS_PROCESS_H_

@@ -16,3 +16,11 @@ int QualifiedSubNamespace() {
 }
 
 }  // namespace dcfs
+
+namespace bedrock {
+
+int Shared();
+
+int QualifiedInBedrock() { return bedrock::Shared(); }  // HIT
+
+}  // namespace bedrock

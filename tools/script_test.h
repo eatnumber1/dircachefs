@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the tests of the host scripts (.github/ci/*.sh, busybox) share: a
-// script is run as a subprocess through dcfs::RunProgram and what it exits
+// script is run as a subprocess through bedrock::RunProgram and what it exits
 // with and prints is what the test judges.
 #ifndef DCFS_TOOLS_SCRIPT_TEST_H_
 #define DCFS_TOOLS_SCRIPT_TEST_H_

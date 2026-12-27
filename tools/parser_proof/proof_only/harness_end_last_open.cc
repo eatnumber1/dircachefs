@@ -61,7 +61,7 @@ namespace dcfs {
 
 // The member itself, which is private.
 void EndLastOpen(DirCacheFS &fs, InodeId id, const FileDescriptor &fd, bool writes, bool xattrs, struct statx &released) __asm__(
-    "_ZN4dcfs10DirCacheFS11EndLastOpenElRKNS_14FileDescriptorEbbR5statx");
+    "_ZN4dcfs10DirCacheFS11EndLastOpenElRKN7bedrock14FileDescriptorEbbR5statx");
 
 namespace {
 

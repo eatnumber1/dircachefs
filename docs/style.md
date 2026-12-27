@@ -119,7 +119,7 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
 - A row id must be an `int64_t`. A node id, a generation or a backing inode
   number must be a `uint64_t`. A size must be a `size_t`. An offset must be an
   `off_t`. A flag or an errno must be an `int`. [details](/docs/rules/style/integer-types.md)
-- Code must make a span of a foreign pointer with `dcfs::SpanOf`. [details](/docs/rules/style/span-of-factory.md)
+- Code must make a span of a foreign pointer with `bedrock::SpanOf`. [details](/docs/rules/style/span-of-factory.md)
 - Code must hold an owned descriptor in a `FileDescriptor`. Code must pass a
   borrowed descriptor as a `const FileDescriptor &`. Only the syscall layer may
   use a raw descriptor. [details](/docs/rules/style/ownership.md)
@@ -137,8 +137,9 @@ argument of a small type must be a `std::optional`. [details](/docs/rules/style/
 
 ### 1.3 Namespaces
 
-Code must be in `namespace dcfs`. Only the syscall wrappers and the SQLite
-wrappers may use a nested namespace. [details](/docs/rules/style/flat-namespaces.md)
+Code of `bedrock/` must be in `namespace bedrock`. Code outside `bedrock/` must
+be in `namespace dcfs`. Only the syscall wrappers and the SQLite wrappers may
+use a nested namespace. [details](/docs/rules/style/flat-namespaces.md)
 
 Code must not qualify a dcfs name inside `namespace dcfs`. A macro body must
 qualify a dcfs name with `::dcfs::`. [details](/docs/rules/style/unqualified-dcfs-names.md)
@@ -188,7 +189,7 @@ not use `errno` outside a syscall wrapper. [details](/docs/rules/style/status-on
 Code must forward an error with `RETURN_IF_ERROR` or `ASSIGN_OR_RETURN`. Code
 must not use the `ABSL_` form of a status macro. [details](/docs/rules/style/propagate-with-macros.md)
 
-Code must build a `Status` with `dcfs::ErrnoToStatus`, a builder of
+Code must build a `Status` with `bedrock::ErrnoToStatus`, a builder of
 `bedrock/status.h` or `absl::StatusBuilder`. [details](/docs/rules/style/statusbuilder.md)
 
 The function that creates an error must name the failed operation. When a

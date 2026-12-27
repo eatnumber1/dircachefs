@@ -79,7 +79,8 @@ constexpr MatcherFix kMatcherFixes[] = {
             "exception)",
      .rule_file = "context-first.md"},
     {.rule = "dcfs_qualified_inside_dcfs",
-     .fix = "drop the dcfs:: qualifier inside namespace dcfs",
+     .fix = "drop the dcfs:: qualifier inside namespace dcfs, and "
+            "bedrock:: inside bedrock",
      .rule_file = "unqualified-dcfs-names.md"},
     {.rule = "door_twin_call",
      .fix = "keep the thin calls of the Backing* layer in step with "
@@ -91,7 +92,7 @@ constexpr MatcherFix kMatcherFixes[] = {
      .rule_file = "no-intentional-crashes.md"},
     {.rule = "failure_dropped",
      .fix = "handle the failure: return it, log it with what is lost "
-            "(`dcfs::LogIfFailed(call, \"what is lost\")`), or branch on "
+            "(`bedrock::LogIfFailed(call, \"what is lost\")`), or branch on "
             "ok() or its code (a variable that LogIfFailed was given may "
             "then take a default by `.value_or`)",
      .rule_file = "failure-handled.md"},
@@ -173,7 +174,7 @@ constexpr MatcherFix kMatcherFixes[] = {
             "absl::Status s = Call();",
      .rule_file = "function-shape.md"},
     {.rule = "status_without_builder",
-     .fix = "build the status with dcfs::ErrnoToStatus (a failed call) or a "
+     .fix = "build the status with bedrock::ErrnoToStatus (a failed call) or a "
             "builder of bedrock/status.h (InternalErrorBuilder() and its "
             "kin), not absl::ErrnoToStatus or an absl::...Error function",
      .rule_file = "statusbuilder.md"},
@@ -192,7 +193,8 @@ constexpr MatcherFix kMatcherFixes[] = {
      .fix = "call the Backing* twin of the thin function",
      .rule_file = "backing-syscalls-only-in-backing.md"},
     {.rule = "top_level_namespace",
-     .fix = "put the code in namespace dcfs",
+     .fix = "put the code in namespace dcfs, or in bedrock if it is "
+            "bedrock/'s",
      .rule_file = "flat-namespaces.md"},
     {.rule = "unordered_walk",
      .fix = "sort the walk, or list it with the reason its order cannot "

@@ -12,7 +12,7 @@
 #include "absl/synchronization/notification.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // A filesystem uid for a ThreadAtFsuid other than root's. chosen: any uid
 // but 0, which takes the filesystem capabilities out of the effective set.
@@ -68,8 +68,12 @@ class ThreadAtFsuid {
   std::thread thread_;
 };
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_TESTONLY_THREAD_AT_FSUID_H_

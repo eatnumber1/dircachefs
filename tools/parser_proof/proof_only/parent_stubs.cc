@@ -108,17 +108,26 @@ absl::StatusOr<FileDescriptor> FileHandle::OpenQuietly(const MountFds &,
   return AnyErrno();
 }
 
+}  // namespace dcfs
+
+namespace bedrock {
+
 absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dir, std::string_view name,
                                              int flags, mode_t) {
-  AsksTheBacking();
+  dcfs::AsksTheBacking();
   // What dcfs reads of the directory above, it reads from here on.
-  g_parent.read_after = g_parent.snapshots;
-  Check(NumberOf(*dir.descriptor()) == kAskedFd && (flags & O_DIRECTORY) != 0,
-        "openat-in-another");
-  Check(name == "..", "not-the-parent");
-  if (Either("openat")) return AnyErrno();
-  return Descriptor(kAboveFd);
+  dcfs::g_parent.read_after = dcfs::g_parent.snapshots;
+  dcfs::Check(dcfs::NumberOf(*dir.descriptor()) == dcfs::kAskedFd &&
+                  (flags & O_DIRECTORY) != 0,
+              "openat-in-another");
+  dcfs::Check(name == "..", "not-the-parent");
+  if (dcfs::Either("openat")) return dcfs::AnyErrno();
+  return dcfs::Descriptor(dcfs::kAboveFd);
 }
+
+}  // namespace bedrock
+
+namespace dcfs {
 
 absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &fd) {
   AsksTheBacking();
@@ -146,8 +155,8 @@ struct RawStatx {
   struct statx value;
 };
 RawStatx AnyStatx(DirFd, std::string_view, int, unsigned int) __asm__(
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEij");
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEij");
 RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   AsksTheBacking();
   Check(path.empty() && flags == AT_EMPTY_PATH, "statx-of-a-path");

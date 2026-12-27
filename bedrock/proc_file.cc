@@ -12,7 +12,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 absl::StatusOr<std::string> ReadProcFile(std::string_view path) {
   // procfs is not the backing filesystem, so the open and the read are
@@ -31,4 +31,4 @@ absl::StatusOr<std::string> ReadMountinfo() {
   return ReadProcFile("/proc/self/mountinfo");
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

@@ -8,7 +8,7 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // The passkey of the constructor from a number, operator* and Release
 // (fd_raw.h).
@@ -98,8 +98,12 @@ std::string ProcFdPath(const FileDescriptor &fd);
 // "/proc/self/fdinfo/<n>": the descriptor's fdinfo file.
 std::string ProcFdInfoPath(const FileDescriptor &fd);
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_FD_H_

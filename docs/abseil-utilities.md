@@ -124,7 +124,7 @@ the rule), `-` for none.
 | `auto r = F(); if (!r.ok()) return r.status(); x = *r;` | `ASSIGN_OR_RETURN(x, F());` | `status/status_macros.h` | 1.6 |
 | `absl::InternalError(absl::StrCat(...))` or any `absl::XError(...)` in production | `return InternalErrorBuilder() << "..." << x;` (dcfs helpers over `absl::StatusBuilder`, `bedrock/status.h`); `absl::StatusBuilder(absl::StatusCode::kX)` where no helper exists | `status/status_builder.h` | 1.6 |
 | `absl::Status(s.code(), s.message() + "...")` to add context (drops payloads) | `absl::StatusBuilder(s) << "while ..."` or `RETURN_IF_ERROR(expr) << "..."` (keeps the errno payload) | `status/status_builder.h` | 1.6 |
-| `absl::ErrnoToStatus(errno, what)` | `dcfs::ErrnoToStatus(errno, what)` (adds the `kErrnoTypeUrl` payload that `StatusToErrno` reads); never Abseil's | `status/status.h` | 1.6, `no` |
+| `absl::ErrnoToStatus(errno, what)` | `bedrock::ErrnoToStatus(errno, what)` (adds the `kErrnoTypeUrl` payload that `StatusToErrno` reads); never Abseil's | `status/status.h` | 1.6, `no` |
 | `status.code() == absl::StatusCode::kNotFound` | `absl::IsNotFound(status)` and the other `Is...` predicates | `status/status.h` | 1.6 |
 | a dropped status | `status.IgnoreError()` (on purpose, with a reason) | `status/status.h` | 1.2 |
 | `assert(...)`, `abort()`, `ABSL_ASSERT`, `ABSL_HARDENING_ASSERT`, `ABSL_UNREACHABLE`, `ABSL_DIE_IF_NULL` in production | `RET_CHECK(...)` (`bedrock/ret_check.h`): returns a `kInternal` `StatusBuilder`. The Abseil crash macros are crashes (russ, 2026-10-09: "no intentional crashes"; plan 25.9) | `base/macros.h`, `log/die_if_null.h` | no |
@@ -385,7 +385,7 @@ in the swaps table (the column "Rule"); cite the table row or the Tip.
    `StartsWith`/`ConsumePrefix`/`StrContains`, `SimpleAtoi`.
 5. **A hand-written hex table, escape, base64 or CRC?**
    `BytesToHexString`, `CEscape`/`CHexEscape`, `Base64Escape`,
-   `ComputeCrc32c` (but names in output go through `dcfs::EscapeBytes`).
+   `ComputeCrc32c` (but names in output go through `bedrock::EscapeBytes`).
 6. **A `std::vector<T> v(n)` that is never resized?** `FixedArray` (1.2). A
    vector that is nearly always tiny: `InlinedVector`.
 7. **`std::unordered_map`, `std::map`, `std::set`?** `flat_hash_map` /

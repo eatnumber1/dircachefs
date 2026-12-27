@@ -60,7 +60,7 @@ struct RawStatx {
   struct statx value;
 };
 RawStatx StatxOfOpen(Context &ctx, InodeId id, const int &fd) __asm__(
-    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKNS_14FileDescriptorE");
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE");
 RawStatx StatxOfOpen(Context &ctx, InodeId id, const int &fd) {
   Check(id == g_open.id, "read-inode");
   CheckIsOpen(fd);

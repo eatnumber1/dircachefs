@@ -123,7 +123,7 @@ RawFd OpenByHandle(Context &, InodeId id, int) {
   return raw;
 }
 RawFd Reopen(const int &fd,
-             int) __asm__("_ZN4dcfs8ReopenFdERKNS_14FileDescriptorEi");
+             int) __asm__("_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi");
 RawFd Reopen(const int &fd, int) {
   CheckIsOpen(fd);
   RawFd raw = NewFd("reopen");
@@ -132,7 +132,7 @@ RawFd Reopen(const int &fd, int) {
 }
 // Its argument stops owning the number (bedrock/syscalls.h).
 absl::Status CloseFd(int &fd) __asm__(
-    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
 absl::Status CloseFd(int &fd) {
   CheckIsOpen(fd);
   --g_open.kernel.open;
@@ -162,7 +162,7 @@ struct RawRegistration {
 constexpr int32_t kBackingId = 5;
 RawRegistration
 Register(const void *absl_nonnull device, const int &fd) __asm__(
-    "_ZN4dcfs9BackingId8RegisterERKNS_14FileDescriptorES3_");
+    "_ZN4dcfs9BackingId8RegisterERKN7bedrock14FileDescriptorES4_");
 RawRegistration Register(const void *absl_nonnull device, const int &fd) {
   CheckIsOpen(fd);
   // The kernel has one for an inode while that is open.
@@ -258,7 +258,7 @@ struct RawStatx {
   struct statx value;
 };
 RawStatx OpenStatx(const int &fd) __asm__(
-    "_ZN4dcfs6StatFdERKNS_14FileDescriptorE");
+    "_ZN4dcfs6StatFdERKN7bedrock14FileDescriptorE");
 RawStatx OpenStatx(const int &fd) {
   CheckIsOpen(fd);
   g_open.stx = AnyStatx();

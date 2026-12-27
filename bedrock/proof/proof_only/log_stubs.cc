@@ -9,7 +9,7 @@
 
 #include "absl/base/nullability.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, as
 // the symbols they override (the `__asm__` of each).
@@ -64,12 +64,12 @@ bool VlogIsOnAt(void *absl_nonnull, int, int) __asm__(
 bool VlogIsOnAt(void *absl_nonnull, int, int) { return false; }
 // A name (bedrock/escape.h), for a line.
 std::string EscapedName(std::string_view) __asm__(
-    "_ZN4dcfs11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_"
-    "traitsIcEEEE");
+    "_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11ch"
+    "ar_traitsIcEEEE");
 std::string EscapedName(std::string_view) { return {}; }
 // An errno's name, for a line.
 const void *absl_nonnull ErrnoText(int) __asm__("strerrorname_np");
 const void *absl_nonnull ErrnoText(int) { return ""; }
 // NOLINTEND(misc-use-internal-linkage)
 
-}  // namespace dcfs
+}  // namespace bedrock

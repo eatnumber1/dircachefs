@@ -144,17 +144,17 @@ absl::StatusOr<size_t> Write(std::string_view bytes, size_t at) {
 // they must be external
 absl::Status
 WrapRunAsCaller(const Credentials &caller, CapabilitySet required, RootCapabilities root, absl::FunctionRef<void()> body) asm(
-    "__wrap__ZN4dcfs11RunAsCallerERKNS_11CredentialsENS_13CapabilitySetENS_"
-    "16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE");
+    "__wrap__ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13Capability"
+    "SetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE");
 absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &) asm(
-    "__wrap__ZN4dcfs8syscalls5fstatERKNS_14FileDescriptorE");
-absl::StatusOr<size_t> WrapPwrite(
-    const FileDescriptor &, const void *absl_nonnull buf, size_t count,
-    off_t) asm("__wrap__ZN4dcfs8syscalls6pwriteERKNS_14FileDescriptorEPKvml");
+    "__wrap__ZN7bedrock8syscalls5fstatERKNS_14FileDescriptorE");
+absl::StatusOr<size_t>
+WrapPwrite(const FileDescriptor &, const void *absl_nonnull buf, size_t count, off_t) asm(
+    "__wrap__ZN7bedrock8syscalls6pwriteERKNS_14FileDescriptorEPKvml");
 absl::StatusOr<size_t>
 WrapPwritev2(const FileDescriptor &, std::span<const struct iovec> iov, off_t offset, int flags) asm(
-    "__wrap__ZN4dcfs8syscalls8pwritev2ERKNS_14FileDescriptorENSt3__"
-    "14spanIK5iovecLm18446744073709551615EEEli");
+    "__wrap__ZN7bedrock8syscalls8pwritev2ERKNS_14FileDescriptorENSt"
+    "3__14spanIK5iovecLm18446744073709551615EEEli");
 
 absl::Status WrapRunAsCaller(const Credentials &caller, CapabilitySet required,
                              RootCapabilities root,
@@ -162,8 +162,8 @@ absl::Status WrapRunAsCaller(const Credentials &caller, CapabilitySet required,
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs11RunAsCallerERKNS_11CredentialsENS_13CapabilitySetENS_"
-          "16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"){
+          "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13Capability"
+          "SetENS_16RootCapabilitiesEN4absl12lts_2026081711FunctionRefIFvvEEE"){
           WrapperScope::kSuite, ""};
   calls.Fired();
   OneRun &run = TheRun();
@@ -195,7 +195,7 @@ absl::StatusOr<struct stat> WrapFstat(const FileDescriptor & /*fd*/) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls5fstatERKNS_14FileDescriptorE"){
+          "_ZN7bedrock8syscalls5fstatERKNS_14FileDescriptorE"){
           WrapperScope::kSuite, ""};
   calls.Fired();
   OneRun &run = TheRun();
@@ -218,7 +218,7 @@ absl::StatusOr<size_t> WrapPwrite(const FileDescriptor & /*fd*/,
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls6pwriteERKNS_14FileDescriptorEPKvml"){
+          "_ZN7bedrock8syscalls6pwriteERKNS_14FileDescriptorEPKvml"){
           WrapperScope::kSuite, ""};
   calls.Fired();
   // The descriptor is O_APPEND's: the bytes go to the file's end, whatever the
@@ -232,9 +232,9 @@ absl::StatusOr<size_t> WrapPwritev2(const FileDescriptor & /*fd*/,
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls8pwritev2ERKNS_14FileDescriptorENSt3__"
-          "14spanIK5iovecLm18446744073709551615EEEli"){WrapperScope::kSuite,
-                                                       ""};
+          "_ZN7bedrock8syscalls8pwritev2ERKNS_14FileDescriptorENSt"
+          "3__14spanIK5iovecLm18446744073709551615EEEli"){WrapperScope::kSuite,
+                                                          ""};
   calls.Fired();
   EXPECT_EQ(iov.size(), 1u);
   EXPECT_EQ(flags, RWF_NOAPPEND);

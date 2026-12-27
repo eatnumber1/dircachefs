@@ -33,12 +33,12 @@
 // file, so the section is not empty.
 extern "C" {
 // NOLINTBEGIN(readability-identifier-naming): the linker's names
-extern const dcfs::WrapperCalls __start_dcfs_wrappers[];
-extern const dcfs::WrapperCalls __stop_dcfs_wrappers[];
+extern const bedrock::WrapperCalls __start_dcfs_wrappers[];
+extern const bedrock::WrapperCalls __stop_dcfs_wrappers[];
 // NOLINTEND(readability-identifier-naming)
 }
 
-namespace dcfs {
+namespace bedrock {
 namespace {
 
 // What gtest runs with no --gtest_filter: every test. A command line without
@@ -205,4 +205,4 @@ std::vector<std::string> UnfiredWrappers(std::span<const WrapperCalls> counters,
   return lines;
 }
 
-}  // namespace dcfs
+}  // namespace bedrock

@@ -24,3 +24,7 @@ inline namespace versioned {  // HIT
 int V1();
 }  // namespace versioned
 }  // namespace dcfs
+
+namespace bedrock::inner {  // HIT
+int Fourth();
+}  // namespace bedrock::inner

@@ -346,7 +346,7 @@ struct RawStatx {
 };
 RawStatx Phase3Statx(Context &, InodeId id, FdRef) __asm__(
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional_"
-    "refIKNS_14FileDescriptorEEE");
+    "refIKN7bedrock14FileDescriptorEEE");
 RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
   CheckMayRead();
   if (id == g_removal.child) {

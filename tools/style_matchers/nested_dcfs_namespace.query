@@ -6,4 +6,4 @@
 # spells that way and stays legal, inside `dcfs` and inside its two
 # sub-namespaces. Existing findings are in tools/style_checks_allow.txt, which
 # only shrinks.
-match namespaceDecl(unless(isAnonymous()), matchesName("^::dcfs::"), unless(hasName("::dcfs::syscalls")), unless(hasName("::dcfs::sqlite3")), ours).bind("nested_dcfs_namespace")
+match namespaceDecl(unless(isAnonymous()), matchesName("^::(dcfs|bedrock)::"), unless(hasAnyName("::dcfs::syscalls", "::bedrock::syscalls")), unless(hasName("::dcfs::sqlite3")), ours).bind("nested_dcfs_namespace")

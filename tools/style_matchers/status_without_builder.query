@@ -1,5 +1,5 @@
 # docs/style.md 1.6 (rule-statusbuilder): a status is built one of three ways:
-# dcfs::ErrnoToStatus for a failed call, a builder of bedrock/status.h
+# bedrock::ErrnoToStatus for a failed call, a builder of bedrock/status.h
 # (InternalErrorBuilder() and its kin) for another new error, and the status
 # of another call passed on. So a call of absl::ErrnoToStatus (only the dcfs
 # wrapper attaches the errno payload; bedrock/status.cc is the one place that

@@ -28,10 +28,10 @@
 #include "bedrock/fd_raw.h"
 #include "bedrock/syscalls.h"
 
-namespace dcfs {
+namespace bedrock {
 
 // Everything `fd` yields from its offset to the end of the file, or to the
-// peer's close for a socket. Not `ReadAll`: dcfs::ReadAll
+// peer's close for a socket. Not `ReadAll`: bedrock::ReadAll
 // (bedrock/subprocess.h) takes the same argument.
 inline absl::StatusOr<std::string> ReadAllFromBacking(
     const FileDescriptor &fd) {
@@ -207,8 +207,12 @@ inline absl::StatusOr<std::string> MakeTempDirectory(std::string_view parent,
   return syscalls::mkdtemp(absl::StrCat(parent, "/", prefix, "XXXXXX"));
 }
 
-}  // namespace dcfs
+}  // namespace bedrock
 
-namespace bedrock = ::dcfs;  // NOLINT(misc-unused-alias-decls): for other repos
+// Code in namespace dcfs writes these names unqualified.
+namespace dcfs {
+// NOLINTNEXTLINE(google-build-using-namespace): they moved out of dcfs.
+using namespace bedrock;
+}  // namespace dcfs
 
 #endif  // BEDROCK_TESTONLY_FILES_H_

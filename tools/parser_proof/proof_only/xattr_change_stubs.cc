@@ -110,7 +110,7 @@ RawFd MakeNumberedFd(XattrFd fd) __asm__("_ZN4dcfs10NumberedFdEm");
 RawFd MakeNumberedFd(XattrFd fd) { return RawFd(static_cast<int>(fd)); }
 
 absl::Status CloseNumbered(int *absl_nonnull fd) __asm__(
-    "_ZN4dcfs8syscalls5closeENS_14FileDescriptorE");
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
 absl::Status CloseNumbered(int *absl_nonnull fd) {
   bool &closed = g_xattr_change.closed[static_cast<size_t>(*fd)];
   Check(!closed, "closed-twice");
@@ -132,8 +132,8 @@ RawFdOr OpenTheNode(Context &, InodeId id, int flags) {
 
 RawFdOr
 OpenThePath(DirFd dir, std::string_view path, int flags, mode_t mode) __asm__(
-    "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_"
-    "11char_traitsIcEEEEij");
+    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcN"
+    "S1_11char_traitsIcEEEEij");
 RawFdOr OpenThePath(DirFd dir, std::string_view path, int flags, mode_t) {
   Check(dir.descriptor() == nullptr && IsThePath(path), "reopened-another");
   Check(flags == (O_RDONLY | O_CLOEXEC), "reopen-flags");
@@ -151,8 +151,8 @@ struct RawStatx {
   struct statx value;
 };
 RawStatx TypeOfTheObject(DirFd, std::string_view, int, unsigned int) __asm__(
-    "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11char_"
-    "traitsIcEEEEij");
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11ch"
+    "ar_traitsIcEEEEij");
 RawStatx TypeOfTheObject(DirFd dir, std::string_view path, int flags,
                          unsigned int mask) {
   const FileDescriptor *fd = dir.descriptor();
@@ -177,27 +177,31 @@ XattrFd NumberOf(const FileDescriptor &fd) {
 
 }  // namespace
 
+}  // namespace dcfs
+
+namespace bedrock {
+
 absl::Status BackingFsetxattr(const FileDescriptor &fd, std::string_view name,
                               std::span<const uint8_t> value, int flags) {
-  Check(NumberOf(fd) != kPathFd, "call-of-an-o-path");
-  return Set(NumberOf(fd), name, value, flags);
+  dcfs::Check(dcfs::NumberOf(fd) != dcfs::kPathFd, "call-of-an-o-path");
+  return dcfs::Set(dcfs::NumberOf(fd), name, value, flags);
 }
 
 absl::Status BackingFremovexattr(const FileDescriptor &fd,
                                  std::string_view name) {
-  Check(NumberOf(fd) != kPathFd, "call-of-an-o-path");
-  return Change(NumberOf(fd), /*remove=*/true, name);
+  dcfs::Check(dcfs::NumberOf(fd) != dcfs::kPathFd, "call-of-an-o-path");
+  return dcfs::Change(dcfs::NumberOf(fd), /*remove=*/true, name);
 }
 
 absl::Status BackingSetxattr(std::string_view path, std::string_view name,
                              std::span<const uint8_t> value, int flags) {
-  Check(IsThePath(path), "changed-another");
-  return Set(kPathFd, name, value, flags);
+  dcfs::Check(dcfs::IsThePath(path), "changed-another");
+  return dcfs::Set(dcfs::kPathFd, name, value, flags);
 }
 
 absl::Status BackingRemovexattr(std::string_view path, std::string_view name) {
-  Check(IsThePath(path), "changed-another");
-  return Change(kPathFd, /*remove=*/true, name);
+  dcfs::Check(dcfs::IsThePath(path), "changed-another");
+  return dcfs::Change(dcfs::kPathFd, /*remove=*/true, name);
 }
 
-}  // namespace dcfs
+}  // namespace bedrock
