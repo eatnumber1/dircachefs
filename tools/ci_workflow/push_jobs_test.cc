@@ -170,6 +170,14 @@ TEST(RunnersTest, AMatrixItCannotCountIsRejected) {
   }
 }
 
+TEST(QueueBranchTest, ItRunsNothingButThePresubmit) {
+  EXPECT_THAT(QueueBranchProblems(WorkflowOf(kCi)), IsEmpty());
+  EXPECT_THAT(QueueBranchProblems(ParseWorkflow(
+                  "jobs:\n  osv:\n    if: ${{ !cancelled() }}\n")),
+              ElementsAre("job osv runs on the merge queue's branches",
+                          "job reports runs on the merge queue's branches"));
+}
+
 TEST(ReportsTest, OneReadOnlyJobMakesEveryReport) {
   EXPECT_THAT(ReportsProblems(WorkflowOf(kCi)), IsEmpty());
 }

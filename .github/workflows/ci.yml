@@ -1760,7 +1760,9 @@ jobs:
     # restored read-only, never saved from here. The limit is 45
     # minutes for what a slow mirror costs (a run was cancelled at the former
     # 20).
-    if: ${{ github.event.schedule != '11 8 * * *' }}
+    # Not on the merge queue's branches: it waits for //:presubmit alone, and
+    # the push to main scans the same commits.
+    if: ${{ github.event.schedule != '11 8 * * *' && !startsWith(github.head_ref, 'mergify/merge-queue/') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -2769,7 +2771,7 @@ jobs:
     # 26.16, bazel-profile-*). One job, so that the tools are built once and
     # not in each producer; not in `badges`, whose token may write. An input
     # that is not there costs its own badge or table only.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !startsWith(github.head_ref, 'mergify/merge-queue/') }}
     needs:
       - presubmit
       - coverage
