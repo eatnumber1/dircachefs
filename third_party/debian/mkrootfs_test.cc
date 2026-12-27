@@ -3,6 +3,7 @@
 // $QEMU_IMG) on small tars.
 #include "third_party/debian/mkrootfs.h"
 
+#include <fcntl.h>
 #include <sys/types.h>
 
 #include <array>
@@ -21,9 +22,11 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -301,8 +304,15 @@ TEST(MkrootfsTreeTest, APathOutsideTheTreeIsRefused) {
 
 TEST(MkrootfsLinkTest, ALinkOutOfTheImageIsNotFollowed) {
   ASSERT_OK_AND_ASSIGN(std::string host, ScriptNewDirectory("host"));
-  std::string secret = absl::StrCat(host, "/secret");
-  ASSERT_THAT(ScriptWriteFile(secret, "data of the host"), IsOk());
+  // As deep as a test's directory can be: a tar has no room for that path as a
+  // link's target. A path through this process's descriptor is short.
+  constexpr size_t kDeep = 100;
+  std::string path = absl::StrCat(host, "/", std::string(kDeep, 'd'));
+  ASSERT_THAT(ScriptWriteFile(path, "data of the host"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       BackingOpenat(DirFd::kCwd, path, O_RDONLY));
+  std::string secret = absl::StrReplaceAll(
+      ProcFdPath(file), {{"self", absl::StrCat(syscalls::getpid())}});
   ASSERT_OK_AND_ASSIGN(
       std::string image,
       Image("link", {Link("./link", TarKind::kSymlink, secret),
