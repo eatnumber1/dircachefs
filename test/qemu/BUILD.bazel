@@ -12818,6 +12818,33 @@ cc_library(
     ],
 )
 
+# guest/fault_disk_test.cc: each mode of FaultDisk does what it says. sdb is
+# TEST_TMPDIR, sdc the wrapped disk, which the test writes over.
+qemu_cc_test(
+    name = "fault_disk_test",
+    size = "small",
+    srcs = ["guest/fault_disk_test.cc"],
+    disks = [
+        ("sdb", "ext4", "64M"),
+        ("sdc", "ext4", "64M"),
+    ],
+    dmsetup = True,
+    modules = ["dm_flakey"],
+    deps = [
+        ":fault_disk",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # guest/rename_crash_test.cc: the T3 crash cases of the rename tests (docs/plan/
 # notes/p6-rename-tests-design-2026-10-31.md): a power cut (dm-flakey) while
 # the daemon of //dcfs:main_static_hold is held at a point of a
