@@ -2006,6 +2006,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2129,6 +2136,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2322,6 +2336,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2409,6 +2430,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2503,6 +2531,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2608,6 +2643,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2675,6 +2717,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2756,6 +2805,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
