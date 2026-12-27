@@ -105,6 +105,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
     case BTRFS_SUPER_MAGIC:
       fs.trusted_names = TrustedNamesListedTo::kAnyone;
       fs.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
+      fs.subvolume_root_ino = BTRFS_FIRST_FREE_OBJECTID;
       fs.inode_answers_from_memory = true;
       fs.flushes_at_close = false;
       fs.sync_scheme = SyncScheme::kOneCommit;

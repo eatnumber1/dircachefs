@@ -6767,6 +6767,22 @@ clean one of a change that the disk may not have. Three rules:
 3. **A delete that the database refused is tried again** at the next removal
    and at the stop.
 
+Some rows still outlive their file ("What stays", below).
+`fsck.dcfs --with-source -y`, run while dcfs does not, deletes them (row F3220,
+`dcfs/fsck_source.cc`). By four rules no row of a file that exists goes:
+
+4. **It has read all of SOURCE with no error**, and no name led to the file.
+5. **SOURCE is a whole file system** (or btrfs subvolume), so that the file has
+   no link outside. The recorded count cannot stand in for that: by rule 2 it
+   may say 1 where the one link left is outside.
+6. **The file's handle, opened after the walk, says `ESTALE`.** Alone that is
+   not enough, as a file says it too that the disk cannot read.
+7. **The backing is synced before the delete**, or a power loss could bring the
+   file back without its row.
+
+Where another object has the file's inode number now, the file is gone, and
+rules 4 to 6 are not needed. Rule 7 is.
+
 The model has one file and two directories with a place for one name each. The
 start is any of their states, with nothing cached. A power loss leaves the
 backing in any state since the last sync point, and the database in any since
@@ -6783,24 +6799,31 @@ handle finds the file, or `ESTALE`, which decides nothing: no row goes by it.
 | `Sync` | a sync point |
 | `Stop`, `Crash`, `PowerLoss` | the ends of a run |
 | `StartTrusting`, `StartRecovering` | `StartRun`, with its sweep |
+| `Check` | `fsck.dcfs --with-source -y` (`FindGoneRows`, `MakeDurable`, `MakeUnknown`) |
 
 | Property | Says |
 |---|---|
-| `NoLiveRowGoes` | no live file's row goes by its count |
+| `NoLiveRowGoes` | no live file's row goes by its count, or by the check |
 | `CountIsABound` | the recorded count of a file with a known name is never below its links |
 | `RemovedRowsGo` | (liveness, no crash) a removed file's row goes at the latest at the next stop, unless its count is above its links (a `LINK` that failed, and no read of the file since) |
 
-**What stays**: the row of a file whose count was above its links, or whose
-removal a crash cut short: its handle says `ESTALE`, as a live file's does that
-the disk cannot read (`docs/design.md`, "Matching a row to a backing object").
+**What stays** until the check runs: the row of a file whose count was above its
+links, or whose removal a crash cut short: its handle says `ESTALE`, as a live
+file's does that the disk cannot read (`docs/design.md`, "Matching a row to a
+backing object").
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
-| `MC_gone_rows.cfg` | `gone_rows_test` (default) | four mutations, crashes and power losses; every invariant | 137,636 |
-| `MC_gone_rows_orderly.cfg` | `gone_rows_orderly_test` (default) | four mutations, no crash; every invariant and `RemovedRowsGo` | 5,747 |
+| `MC_gone_rows.cfg` | `gone_rows_test` (default) | four mutations, crashes and power losses; every invariant | 386,437 |
+| `MC_gone_rows_orderly.cfg` | `gone_rows_orderly_test` (default) | four mutations, no crash; every invariant and `RemovedRowsGo` | 12,013 |
+| `MC_gone_rows_reach_check.cfg` | `gone_rows_reach_check_test` (default) | one mutation: the check deletes a row (`CheckDeletesUnreached` is violated) | |
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
+| `known_bugs/gone_rows_check_asks_no_handle` | rule 6 left out (`BugCheckAsksNoHandle`) | `NoLiveRowGoes` | another program moves f while the check walks SOURCE, so no name leads to it; the check deletes its row |
+| `known_bugs/gone_rows_check_no_sync` | rule 7 left out (`BugCheckNoSync`) | `NoLiveRowGoes` | f's only link is removed; crash; the check deletes f's row, which a power loss keeps, and undoes the removal |
+| `known_bugs/gone_rows_check_passes_errors` | rule 4 left out (`BugCheckPassesErrors`) | `NoLiveRowGoes` | the disk cannot read f: its name leads the check to no object, and its handle says `ESTALE` |
+| `known_bugs/gone_rows_check_trusts_count` | rule 5 left out: a recorded count of at most 1 is taken for no link outside SOURCE (`BugCheckTrustsCount`) | `NoLiveRowGoes` | f has a link outside SOURCE; its link in SOURCE is removed, and phase 3 cannot read f and takes one off the count; the check cannot read f either, whose handle says `ESTALE` |
 | `known_bugs/gone_rows_count_outlives_boot` | a recorded 0 deletes the row on another boot too, as until F3078 (`BugCountOutlivesBoot`) | `NoLiveRowGoes` | f's only link is removed, which the database keeps and the power loss undoes on the backing; the next start deletes f's row |
 | `known_bugs/gone_rows_link_not_counted` | rule 1 left out (`BugLinkNotCounted`) | `NoLiveRowGoes` | f, an `O_TMPFILE` file, is linked at a; crash before phase 3; its count still says 0, and the start's sweep takes its row, though a names it |
 | `known_bugs/gone_rows_no_count_off` | rule 2 left out (`BugNoCountOff`) | `RemovedRowsGo` | f's only link is removed and phase 3 cannot read it (`EMFILE`); a sync point clears its dirty row; no stop or start finds the row |

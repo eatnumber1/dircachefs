@@ -138,6 +138,10 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_borndirty_sync_keeps_durable_test": "small",  # 507
     "known_bug_borndirty_trusts_any_row_test": "small",  # 338
     "known_bug_borndirty_two_commits_test": "small",  # 171
+    "known_bug_gone_rows_check_asks_no_handle_test": "small",
+    "known_bug_gone_rows_check_no_sync_test": "small",
+    "known_bug_gone_rows_check_passes_errors_test": "small",
+    "known_bug_gone_rows_check_trusts_count_test": "small",
     "known_bug_gone_rows_count_outlives_boot_test": "small",
     "known_bug_gone_rows_link_not_counted_test": "small",
     "known_bug_gone_rows_no_count_off_test": "small",

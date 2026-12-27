@@ -3053,8 +3053,23 @@ tlc_test(
     spec = "gone_rows.tla",
 )
 
+# fsck.dcfs --with-source does delete a row (F3220).
+tlc_test(
+    name = "gone_rows_reach_check_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_gone_rows_reach_check.cfg",
+    expect_violation = "Invariant CheckDeletesUnreached is violated",
+    spec = "gone_rows.tla",
+)
+
 # Its known bugs: each rule left out.
 GONE_ROWS_KNOWN_BUGS = {
+    "gone_rows_check_asks_no_handle": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_check_no_sync": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_check_passes_errors": "Invariant NoLiveRowGoes is violated",
+    "gone_rows_check_trusts_count": "Invariant NoLiveRowGoes is violated",
     "gone_rows_count_outlives_boot": "Invariant NoLiveRowGoes is violated",
     "gone_rows_link_not_counted": "Invariant NoLiveRowGoes is violated",
     "gone_rows_no_count_off": "Temporal properties were violated",
