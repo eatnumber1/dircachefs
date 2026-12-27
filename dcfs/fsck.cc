@@ -27,6 +27,7 @@
 #include "absl/container/fixed_array.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
+#include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -445,6 +446,40 @@ void SayNamelessRows(const SourceComparison &found, const SourceToCompare &what,
                 Count(stay, "row"), why);
 }
 
+// Deletes the cache database at `path`, whose lock the caller holds.
+absl::Status DeleteDatabase(const std::string &path) {
+  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+    absl::Status removed =
+        BackingUnlinkat(DirFd::kCwd, absl::StrCat(path, suffix), 0);
+    if (!removed.ok() && StatusToErrno(removed) != ENOENT) {
+      return absl::StatusBuilder(std::move(removed))
+             << EscapeBytes(path) << suffix;
+    }
+  }
+  return absl::OkStatus();
+}
+
+// The cache at `path` was left by a disk that failed, as `failure` says. No
+// mount of it lives (CompareWithSource). The exit status.
+int DeleteAfterStorageFailure(const std::string &path,
+                              const absl::Status &failure) {
+  std::string shown = EscapeBytes(path);
+  LOG(ERROR) << "the disk of the cache database " << shown
+             << " failed: " << failure;
+  if (absl::Status deleted = DeleteDatabase(path); !deleted.ok()) {
+    LOG(ERROR) << "a power loss may leave the cache database damaged, and it "
+                  "cannot be deleted: "
+               << deleted << "; delete it before the next mount";
+    return kFsckOperational | kFsckUncorrected;
+  }
+  absl::FPrintF(stderr,
+                "fsck.dcfs: deleted the cache database %s, which a power loss "
+                "might have left damaged: the next mount starts cold. Check "
+                "its disk\n",
+                shown);
+  return kFsckOperational | kFsckCorrected;
+}
+
 // Compares the cache with its source and says what it found. The exit status.
 int ReportAgainstSource(const SourceToCompare &what) {
   absl::StatusOr<SourceComparison> found =
@@ -465,6 +500,9 @@ int ReportAgainstSource(const SourceToCompare &what) {
                 Count(found->differences, "difference"), found->unread,
                 Count(found->left_to_the_start, "row"),
                 Count(found->nameless_rows, "row"));
+  if (!found->cache_storage.ok()) {
+    return DeleteAfterStorageFailure(what.cache_db, found->cache_storage);
+  }
   int status = kFsckOk;
   if (found->unread != 0) status |= kFsckOperational;
   if (found->repaired != 0) {
@@ -623,16 +661,11 @@ CacheReport CheckAndHold(const std::string &path, FsckMode mode,
   }
   // A cache is rebuilt, not repaired: nothing in it is the only copy of
   // anything, but the record of its earlier mounts (WhyNotDeleted).
-  for (std::string_view suffix : {"", "-wal", "-shm"}) {
-    absl::Status removed =
-        BackingUnlinkat(DirFd::kCwd, absl::StrCat(path, suffix), 0);
-    if (!removed.ok() && StatusToErrno(removed) != ENOENT) {
-      report.status = kFsckOperational;
-      report.lines.push_back(absl::StrCat("cannot delete the corrupt cache ",
-                                          "database ", shown, suffix, ": ",
-                                          removed));
-      return report;
-    }
+  if (absl::Status deleted = DeleteDatabase(path); !deleted.ok()) {
+    report.status = kFsckOperational;
+    report.lines.push_back(
+        absl::StrCat("cannot delete the corrupt cache database: ", deleted));
+    return report;
   }
   report.status = kFsckCorrected;
   report.lines.push_back(

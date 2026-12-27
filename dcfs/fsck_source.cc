@@ -837,12 +837,10 @@ absl::Status MakeDurable(const BackingFilesystem &filesystem,
 // it differs. So a forgotten name has the cache doubt that of all that its
 // names do not show to be so, as a start with another name does. A deleted row
 // takes names along too.
-absl::Status MakeUnknown(const std::string &cache_db,
+absl::Status MakeUnknown(sqlite3::Connection &db,
                          const std::deque<Repair> &repairs,
                          std::span<const InodeId> gone,
                          const absl::btree_set<std::string> &guarded) {
-  ASSIGN_OR_RETURN(sqlite3::Connection db,
-                   sqlite3::ConnectionFactory{.path = cache_db}.Open());
   MountFds mounts;
   absl::BitGen no_row_is_made{std::seed_seq{0}};
   Context ctx{.db = db, .mounts = mounts, .rng = no_row_is_made};
@@ -931,8 +929,14 @@ absl::StatusOr<SourceComparison> CompareWithSource(
   if (!gone.empty()) found.deletion = MakeDurable(ctx.filesystem, source);
   if (!found.deletion.ok()) gone = {};
   if (found.repairable == 0 && gone.empty()) return found;
-  found.repair =
-      MakeUnknown(what.cache_db, comparison.repairs(), gone, guarded);
+  absl::StatusOr<sqlite3::Connection> writer =
+      sqlite3::ConnectionFactory{.path = what.cache_db}.Open();
+  if (writer.ok()) {
+    found.repair = MakeUnknown(*writer, comparison.repairs(), gone, guarded);
+    found.cache_storage = writer->StorageFailure();
+  } else {
+    found.repair = writer.status();
+  }
   if (!found.repair.ok()) return found;
   found.repaired = found.repairable;
   found.deleted_rows = std::ssize(gone);

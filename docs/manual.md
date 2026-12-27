@@ -726,6 +726,8 @@ gives, are refused with it.
 - **Nothing else may write to the source** while `-y` runs. A file that is moved
   meanwhile, and that the disk cannot read, could be taken for gone, and an NFS
   client's handle of it would then be stale.
+- **If the cache's own disk fails** while it takes the repair, the cache is
+  deleted, as a power loss might leave it damaged (status 1 and 8).
 
 The exit status is `fsck(8)`'s: 0 no errors (rows of files that are gone are
 none, kept or deleted), 1 errors corrected (the cache was deleted, or has
