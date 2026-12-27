@@ -3647,6 +3647,18 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
+# The plain names of the tests that each file system has: the ext4 one, as
+# qemu_test_matrix names it.
+[alias(
+    name = name,
+    actual = ":%s_ext4" % name,
+) for name in [
+    "atime_test",
+    "names_random_test",
+    "names_test",
+    "passthrough_test",
+]]
+
 # File contents served by FUSE passthrough.
 [qemu_cc_test(
     name = "passthrough_test_" + suffix,
