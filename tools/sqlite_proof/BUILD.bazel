@@ -2423,6 +2423,8 @@ _RETURNS_THE_OBJECT = """    return JudgeRecord(ctx, result.id, stx);
             (plant, what, "//dcfs:metadata_cache.cc", old, new)
             for plant, what, old, new in plants
         ],
+        # On ext4 the sets of MountpointNames, absl's B-trees, are asked too.
+        asserts = "ON_EXT4" not in defines,
         # The generation of a row that is found is in a StatusOr that is moved.
         fill_locals = True,
         source = "proof_only/harness_upsert_inode.cc",
@@ -2499,6 +2501,28 @@ _RETURNS_THE_OBJECT = """    return JudgeRecord(ctx, result.id, stx);
                     "whether-it-is-made",
                     ".id = id, .fuse_gen = fuse_gen, .created = true",
                     ".id = id, .fuse_gen = fuse_gen, .created = false",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_made_on_ext4",
+            [
+                "MADE",
+                "ON_EXT4",
+            ],
+            [
+                (
+                    "another_nodeid",
+                    "which-row-it-is",
+                    "static_cast<InodeId>(kDerivedNodeidBase + ino);",
+                    "static_cast<InodeId>(kDerivedNodeidBase + ino + 1);",
+                ),
+                (
+                    "a_generation_of_its_own",
+                    "which-row-it-is",
+                    "ReadHandle(*ctx.filesystem.handle_format, handle));",
+                    "ReadHandle(*ctx.filesystem.handle_format, handle));\n" +
+                    "    ++identity.generation;",
                 ),
             ],
         ),

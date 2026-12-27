@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/migrate.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <optional>
@@ -11,6 +12,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -25,6 +28,7 @@
 #include "bedrock/status.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/schema.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
@@ -365,6 +369,197 @@ absl::StatusOr<std::string> JudgeExistingCache(sqlite3::Connection &db,
   return why;
 }
 
+// The first column of the first row that `stmt` answers, if it has one.
+template <typename T>
+absl::StatusOr<std::optional<T>> FirstValue(sqlite3::Statement &stmt) {
+  absl::StatusOr<std::optional<T>> value =
+      [&]() -> absl::StatusOr<std::optional<T>> {
+    ASSIGN_OR_RETURN(bool has_row, stmt.Step());
+    if (!has_row) return std::nullopt;
+    return stmt.Column<std::optional<T>>(0);
+  }();
+  absl::Status reset = stmt.Reset();
+  if (!reset.ok()) return reset;
+  return value;
+}
+
+// The number that `sql`, a query of one, answers.
+absl::StatusOr<int64_t> NumberIn(sqlite3::Connection &db,
+                                 std::string_view sql) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(sql));
+  ASSIGN_OR_RETURN(std::optional<int64_t> number, FirstValue<int64_t>(*stmt));
+  RET_CHECK(number.has_value()) << sql;
+  return *number;
+}
+
+// The SQL function handle_generation(handle_type, handle).
+template <HandleFormat kFormat>
+void HandleGeneration(sqlite3_context *absl_nonnull context, int argc,
+                      sqlite3_value *absl_nonnull *absl_nonnull argv) {
+  std::span<sqlite3_value *absl_nonnull> args =
+      SpanOf(argv, static_cast<size_t>(argc));
+  // (The blob before its size: https://sqlite.org/c3ref/value_blob.html.)
+  const auto *blob = static_cast<const uint8_t *>(sqlite3_value_blob(args[1]));
+  std::span<const uint8_t> bytes =
+      SpanOf(blob, static_cast<size_t>(sqlite3_value_bytes(args[1])));
+  FileHandle handle{.handle_type = sqlite3_value_int(args[0]),
+                    .bytes = {bytes.begin(), bytes.end()}};
+  absl::StatusOr<HandleIdentity> identity = ReadHandle(kFormat, handle);
+  if (identity.ok()) {
+    sqlite3_result_int64(context, int64_t{identity->generation});
+    return;
+  }
+  std::string why = absl::StrCat(identity.status());
+  sqlite3_result_error(context, why.data(), static_cast<int>(why.size()));
+}
+
+template <HandleFormat kFormat>
+absl::Status DefineHandleGenerationOf(sqlite3::Connection &db) {
+  RET_CHECK_EQ(sqlite3_create_function_v2(
+                   db.Get(), "handle_generation", /*nArg=*/2,
+                   SQLITE_UTF8 | SQLITE_DETERMINISTIC, /*pApp=*/nullptr,
+                   &HandleGeneration<kFormat>, /*xStep=*/nullptr,
+                   /*xFinal=*/nullptr, /*xDestroy=*/nullptr),
+               SQLITE_OK);
+  return absl::OkStatus();
+}
+
+absl::Status DefineHandleGeneration(sqlite3::Connection &db,
+                                    HandleFormat format) {
+  switch (format) {
+    case HandleFormat::kExt4:
+      return DefineHandleGenerationOf<HandleFormat::kExt4>(db);
+    case HandleFormat::kXfs:
+      return DefineHandleGenerationOf<HandleFormat::kXfs>(db);
+    case HandleFormat::kBtrfs:
+      return DefineHandleGenerationOf<HandleFormat::kBtrfs>(db);
+  }
+}
+
+// Whether every row refers to one that is there, which SQLite does not see to
+// while foreign keys are off.
+absl::Status CheckForeignKeys(sqlite3::Connection &db) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                   db.Prepared("PRAGMA foreign_key_check"));
+  ASSIGN_OR_RETURN(std::optional<std::string> table,
+                   FirstValue<std::string>(*stmt));
+  if (!table.has_value()) return absl::OkStatus();
+  return FailedPreconditionErrorBuilder()
+         << "Cache database " << DatabaseFile(db) << " is damaged: a row of "
+         << *table << " names a row that is not there; "
+         << DeleteDatabaseAdvice(DatabaseFile(db));
+}
+
+// Runs `convert`, a transaction, with foreign keys off, which SQLite would
+// check at each of its rows, and with a page cache of 256 MiB, both as they
+// were after it.
+// chosen: a million files take 1.1 GB of writes with it and 3.7 GB with the
+// default's 2 MB, and 43 s where they took 469 s (phase 14's design, section
+// 6).
+absl::Status ForConversion(sqlite3::Connection &db,
+                           absl::FunctionRef<absl::Status()> convert) {
+  ASSIGN_OR_RETURN(int64_t cache_size, NumberIn(db, "PRAGMA cache_size"));
+  RETURN_IF_ERROR(db.Exec("PRAGMA cache_size = -262144"));
+  // (No error inside a transaction, where it does nothing; so it is read back.)
+  RETURN_IF_ERROR(db.Exec("PRAGMA foreign_keys = OFF"));
+  ASSIGN_OR_RETURN(int64_t still_on, NumberIn(db, "PRAGMA foreign_keys"));
+  RET_CHECK_EQ(still_on, 0);
+  absl::Status status = convert();
+  status.Update(db.Exec("PRAGMA foreign_keys = ON"));
+  absl::StatusOr<int64_t> on = NumberIn(db, "PRAGMA foreign_keys");
+  status.Update(on.status());
+  if (status.ok()) RET_CHECK_EQ(*on, 1);
+  status.Update(db.Exec(absl::StrCat("PRAGMA cache_size = ", cache_size)));
+  return status;
+}
+
+bool SaysDiskFull(const absl::Status &status) {
+  absl::StatusOr<int> code = sqlite3::GetSqliteCodeFromStatus(status);
+  return code.ok() && *code == SQLITE_FULL;
+}
+
+// The refusal of `cache_db` for `status`, what is wrong with its rows.
+absl::Status DamagedDatabaseError(std::string_view cache_db,
+                                  const absl::Status &status) {
+  return FailedPreconditionErrorBuilder()
+         << "Cache database " << cache_db
+         << " is damaged, or not dcfs's: it holds a value dcfs never writes ("
+         << status << "); " << DeleteDatabaseAdvice(cache_db);
+}
+
+// Whether `status`, of a conversion, says that a row is none that dcfs wrote:
+// two rows with one inode number (SQLITE_CONSTRAINT), a row of an inode that
+// has none (SQLITE_MISMATCH: a key that would be NULL), or a handle that is not
+// one of the filesystem's (SQLITE_ERROR, from handle_generation).
+bool SaysRowsCannotBeConverted(const absl::Status &status) {
+  constexpr int kPrimaryCode = 0xff;  // https://sqlite.org/rescode.html
+  absl::StatusOr<int> code = sqlite3::GetSqliteCodeFromStatus(status);
+  return code.ok() && ((*code & kPrimaryCode) == SQLITE_CONSTRAINT ||
+                       *code == SQLITE_MISMATCH || *code == SQLITE_ERROR);
+}
+
+// How many times its size a conversion needs of free space: the write-ahead
+// log holds the whole new database, 1.3 times the old one, before the file
+// itself grows by the 0.3 (phase 14's design, section 6).
+constexpr int64_t kRoomForConversion = 2;
+
+// How many rows one statement of a conversion changes.
+// chosen: until a statement ends, SQLite keeps in memory the rows whose key it
+// changes and the pages as they were: 0.4 GiB for three million files with
+// this, and 0.9 GiB with one statement for a table.
+constexpr int64_t kRowsAtOnce = 10'000;
+
+absl::Status Renumber(sqlite3::Connection &db, const SqlRenumber &renumber) {
+  constexpr auto kBase = static_cast<int64_t>(kDerivedNodeidBase);
+  // The rows in the order of their keys. A nodeid may be the key: a row that
+  // has its new one comes after all that are to get theirs.
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * next,
+      db.Prepared(absl::StrCat(
+          "SELECT max(row) FROM (SELECT rowid AS row FROM ", renumber.table,
+          " WHERE rowid > ?1 AND rowid < ?2 "
+          "ORDER BY rowid LIMIT ?3)")));
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * update,
+      db.Prepared(absl::StrCat("UPDATE ", renumber.table, " SET ", renumber.set,
+                               " WHERE rowid > ?2 AND rowid <= ?3 AND NOT (",
+                               renumber.but, ")")));
+  int64_t done = 0;
+  while (true) {
+    RETURN_IF_ERROR(next->BindAll(done, kBase, kRowsAtOnce));
+    ASSIGN_OR_RETURN(std::optional<int64_t> last, FirstValue<int64_t>(*next));
+    if (!last.has_value()) return absl::OkStatus();
+    RETURN_IF_ERROR(update->BindAll(kBase, done, *last));
+    RETURN_IF_ERROR(update->ExecuteOnce());
+    done = *last;
+  }
+}
+
+absl::Status GiveDerivedNodeids(sqlite3::Connection &db, HandleFormat format) {
+  ASSIGN_OR_RETURN(int64_t files, NumberIn(db, kSqlCountInodes));
+  LOG(INFO)
+      << "giving " << files
+      << " cached files the nodeids that NFS clients keep if the cache is "
+         "deleted: once, a minute or so for each few million";
+  RETURN_IF_ERROR(DefineHandleGeneration(db, format));
+  for (const SqlRenumber &renumber : kSqlGiveDerivedNodeids) {
+    RETURN_IF_ERROR(Renumber(db, renumber));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status TakeStep(sqlite3::Connection &db, const SchemaStep &step,
+                      std::optional<HandleFormat> format) {
+  RETURN_IF_ERROR(db.ExecScript(step.sql))
+      << "the step from schema version " << step.from;
+  if (!step.gives_derived_nodeids || !format.has_value()) {
+    return absl::OkStatus();
+  }
+  RETURN_IF_ERROR(GiveDerivedNodeids(db, *format))
+      << "the conversion from schema version " << step.from;
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 std::string DeleteDatabaseAdvice(std::string_view cache_db) {
@@ -384,28 +579,48 @@ bool SaysDamage(const absl::Status &status) {
 absl::Status RefuseDamagedDatabase(std::string_view cache_db,
                                    const absl::Status &status) {
   if (!absl::IsInvalidArgument(status)) return status;
-  return FailedPreconditionErrorBuilder()
-         << "Cache database " << cache_db
-         << " is damaged, or not dcfs's: it holds a value dcfs never writes ("
-         << status << "); " << DeleteDatabaseAdvice(cache_db);
+  return DamagedDatabaseError(cache_db, status);
 }
 
 absl::Status TakeSchemaSteps(sqlite3::Connection &db, int64_t version,
-                             std::span<const SchemaStep> steps) {
+                             std::span<const SchemaStep> steps,
+                             std::optional<HandleFormat> format) {
   if (steps.empty() || steps.back().from < version) return absl::OkStatus();
   LOG(INFO) << "the cache database is of schema version " << version
             << ": taking it to " << steps.back().from + 1;
-  return db.Transaction([&]() -> absl::Status {
-    for (const SchemaStep &step : steps) {
-      if (step.from < version) continue;
-      RETURN_IF_ERROR(db.ExecScript(step.sql))
-          << "the step from schema version " << step.from;
-    }
-    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                     db.Prepared(kSqlSetSchemaVersion));
-    RETURN_IF_ERROR(stmt->Bind(1, steps.back().from + 1));
-    return stmt->ExecuteOnce();
-  });
+  // The steps still to take.
+  steps = steps.subspan(static_cast<size_t>(absl::c_count_if(
+      steps, [&](const SchemaStep &step) { return step.from < version; })));
+  bool converts =
+      format.has_value() && absl::c_any_of(steps, [](const SchemaStep &step) {
+        return step.gives_derived_nodeids;
+      });
+  auto take = [&] {
+    return db.Transaction([&]() -> absl::Status {
+      for (const SchemaStep &step : steps) {
+        RETURN_IF_ERROR(TakeStep(db, step, format));
+      }
+      if (converts) RETURN_IF_ERROR(CheckForeignKeys(db));
+      ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                       db.Prepared(kSqlSetSchemaVersion));
+      RETURN_IF_ERROR(stmt->Bind(1, steps.back().from + 1));
+      return stmt->ExecuteOnce();
+    });
+  };
+  if (!converts) return take();
+  ASSIGN_OR_RETURN(int64_t bytes, NumberIn(db, kSqlDatabaseBytes));
+  absl::Status taken = ForConversion(db, take);
+  if (SaysRowsCannotBeConverted(taken)) {
+    return DamagedDatabaseError(DatabaseFile(db), taken);
+  }
+  if (!SaysDiskFull(taken)) return taken;
+  constexpr int64_t kMebibyte = 1 << 20;
+  return absl::StatusBuilder(taken)
+         << "the update of the cache database " << DatabaseFile(db)
+         << " to this version of dcfs, which writes it anew, needs about "
+         << (kRoomForConversion * bytes / kMebibyte) + 1
+         << " MiB free on its filesystem; the cache is as it was, and the "
+            "dcfs that wrote it can still use it";
 }
 
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
@@ -430,7 +645,7 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
   RETURN_IF_ERROR(db.Checkpoint())
       << "the start's checkpoint of the cache database";
   if (exists && why_cold.empty()) {
-    return TakeSchemaSteps(db, version, kSchemaSteps);
+    return TakeSchemaSteps(db, version, kSchemaSteps, facts.handle_format);
   }
   return db.Transaction([&]() -> absl::Status {
     if (exists) {

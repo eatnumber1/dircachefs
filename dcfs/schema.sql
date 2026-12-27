@@ -1,18 +1,23 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v22 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v23 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
 -- dcfs/migrate.h). PRAGMA foreign_keys is already ON, set by the connection
 -- factory (dcfs/sqlite.h) before this runs.
 --
--- Identity model: the 64-bit inodes.id is the FUSE nodeid and is never
--- reused. The backing identity is (backing_ino, backing_gen), unique per
+-- Identity model: the 64-bit inodes.id is the FUSE nodeid. Where the backing's
+-- file handles are an inode number and a generation (ext4, xfs, btrfs), it is
+-- 2^62 and that number, and inodes.fuse_gen is that generation: so an object
+-- has the same pair in every cache, and the id comes back when the backing
+-- uses the number again (what is kept by id and outlives a row says of which
+-- generation it is: `dirty`). Elsewhere the id counts up and is never reused.
+-- The backing identity is (backing_ino, backing_gen), unique per
 -- row -- hard links to the same backing file share a row. Which filesystem
 -- the rows are of is not in them: a database serves one, which
 -- cache_state.source_identity names (a btrfs subvolume below SOURCE is a stub,
 -- not a filesystem of its own: see `subvolumes`). The
--- FUSE generation reported to the kernel is inodes.fuse_gen, a uniformly
+-- FUSE generation of an id that counts up is a uniformly
 -- random nonzero 32-bit value drawn for each new row, so neither a rebuilt
 -- cache nor a power loss that rolls back recent inserts (and so lets
 -- AUTOINCREMENT hand an id out again) reissues an old (id, gen) pair,
@@ -108,7 +113,7 @@ CREATE TABLE cache_state (
 -- every name of mountpoints=, so none of its attributes, xattrs and names
 -- are here (formal/README.md, "The names below model").
 -- `removing_only_link` is not used (F3078).
--- `id` is the FUSE nodeid, minted once and never reused. `fuse_gen` is the
+-- `id` is the FUSE nodeid (see the identity model above). `fuse_gen` is the
 -- FUSE generation reported to the kernel for this nodeid -- the root row
 -- (id = FUSE_ROOT_ID = 1) always reports generation 0.
 -- `btime_s` and `btime_ns` are both NULL when the backing reported no birth
@@ -405,6 +410,10 @@ CREATE TABLE dirty (
 
 CREATE TRIGGER inodes_deleted_dirty AFTER DELETE ON inodes BEGIN
   UPDATE dirty SET fuse_gen = OLD.fuse_gen WHERE inode = OLD.id;
+END;
+
+CREATE TRIGGER inodes_inserted_dirty AFTER INSERT ON inodes BEGIN
+  DELETE FROM dirty WHERE inode = NEW.id AND fuse_gen != NEW.fuse_gen;
 END;
 
 -- The regular files dcfs holds a backing descriptor for (a passthrough

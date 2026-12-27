@@ -8362,11 +8362,11 @@ qemu_cc_test(
         ":fsync_facts",
         ":guest",
         ":wipe_world",
-        "//bedrock:backing_syscalls",
-        "//bedrock:status",
-        "//bedrock:syscalls",
-        "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -8563,7 +8563,8 @@ genrule(
 
 # This build's start over a cache that the released v0.3.0 filled in the same
 # guest, after an orderly stop and after a crash: no row lost, nodeids and
-# generations as they were (row F3100; guest/update_from_release_test.cc).
+# generations as a new cache has them (row F3100;
+# guest/update_from_release_test.cc).
 qemu_cc_test(
     name = "update_from_release_test",
     size = "small",
@@ -8583,6 +8584,7 @@ qemu_cc_test(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
+        "//dcfs:handle_identity",
         "//dcfs:migrate",
         "//dcfs:sqlite",
         "@absl//absl/base:nullability",
@@ -10164,26 +10166,31 @@ TRACED_GUEST_SCRIPTS = {
 # trace_daemon_unfaulted_test, their twin, on the unfaulted daemon, whose
 # traces must all be valid. The driver runs only make initramfses (manual).
 # Trace files are named injectively (e2e:/cache/dcfs.db is
-# e2e_3a_2fcache_2fdcfs.db); d, f, g are nodeids 2, 3, 4, and f is handed
-# out once before the FORGETs.
+# e2e_3a_2fcache_2fdcfs.db); a nodeid is 2^62 and the inode number, and ext4
+# gives d, f and g the numbers 14, 15 and 16. f is handed out once before the
+# FORGETs.
+TRACED_F = "e2e_3a_2fcache_2fdcfs.db@4611686018427387919"
+
+TRACED_G = "e2e_3a_2fcache_2fdcfs.db@4611686018427387920"
+
 TRACE_DAEMON_FAULTS = {
     # A FORGET taking one lookup more: f's nodeid trace, at its FORGET of
     # 2 (the faulted count; the kernel held 1: lifetime.tla rejects it).
     "forget_one_more": dict(
-        trace = "life/e2e_3a_2fcache_2fdcfs.db@3",
+        trace = "life/" + TRACED_F,
         event = "\"ev\":\"forget\",\"n\":2,",
     ),
     # The backing's refusal of a writable open hidden: g's file trace, at the
     # writable open of the immutable file that went through (reval.tla: it
     # must be refused).
     "recheck_blind": dict(
-        trace = "reval/e2e_3a_2fcache_2fdcfs.db@4",
+        trace = "reval/" + TRACED_G,
         event = "\"ev\":\"open\",\"mode\":\"w\",\"shared\":true,\"errno\":0",
     ),
     # A generation moved by a lookup to 424242 (or 424243): f's identity
     # trace, at the entry reply carrying it (ident.tla's NoBadInode).
     "generation_moves": dict(
-        trace = "ident/e2e_3a_2fcache_2fdcfs.db@3",
+        trace = "ident/" + TRACED_F,
         event = "\"ev\":\"reply\",\"via\":\"lookup\",\"fgen\":\"42424[23]\"",
     ),
 }

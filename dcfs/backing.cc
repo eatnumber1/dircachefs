@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -655,19 +656,23 @@ absl::Status RecordXattrs(Context &ctx, InodeId id, const ChildRecord &record) {
 }
 
 // Backing inode numbers at or above 2^63 are reserved: the subvolume
-// stubs' nodeids are there (kSubvolumeNodeidBase), and from Phase 14 on a
-// nodeid is the backing inode number, so an object with such a number could
-// be confused with a stub. No supported filesystem hands one out (ext4's
-// are 32-bit, xfs's below 2^56, btrfs's objectids count up from 256), so the
-// object is refused, loudly, rather than served: ENOTSUP for whatever
+// stubs' nodeids are there (kSubvolumeNodeidBase). Where a nodeid is made of
+// the backing inode number, those at or above 2^62 are (kDerivedNodeidBase),
+// with which it would reach the stubs'. No such filesystem hands one out
+// (ext4's are 32-bit, xfs's below 2^56, btrfs's objectids count up from 256),
+// so the object is refused, loudly, rather than served: ENOTSUP for whatever
 // operation reached it. `what` names the object in the status, which the
 // request's handler logs at ERROR (docs/style.md 1.7).
-absl::Status RefuseReservedIno(const struct statx &stx, std::string_view what) {
-  if (stx.stx_ino < kSubvolumeNodeidBase) return absl::OkStatus();
+absl::Status RefuseReservedIno(const BackingFilesystem &filesystem,
+                               const struct statx &stx, std::string_view what) {
+  uint64_t limit = filesystem.handle_format.has_value()
+                       ? kSubvolumeNodeidBase - kDerivedNodeidBase
+                       : kSubvolumeNodeidBase;
+  if (stx.stx_ino < limit) return absl::OkStatus();
   return ProducedErrnoToStatus(
       ENOTSUP, absl::StrCat("Backing inode number ", stx.stx_ino, " of ", what,
-                            " is at or above 2^63, the range reserved for "
-                            "boundary stubs"));
+                            " is at or above 2^", std::bit_width(limit) - 1,
+                            ", the range reserved for boundary stubs"));
 }
 
 // Whether the cache holds the target of the symlink `record` identifies. A
@@ -696,8 +701,9 @@ absl::StatusOr<bool> HoldsTargetOf(Context &ctx, const ChildRecord &record) {
 absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
                                         std::string_view name,
                                         const struct statx &stx) {
-  RETURN_IF_ERROR(RefuseReservedIno(
-      stx, absl::StrCat("the object named ", EscapeBytes(name))));
+  RETURN_IF_ERROR(
+      RefuseReservedIno(ctx.filesystem, stx,
+                        absl::StrCat("the object named ", EscapeBytes(name))));
   ChildRecord record;
   record.name = std::string(name);
   record.stx = stx;
@@ -900,7 +906,8 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   if (!S_ISDIR(probe.stx.stx_mode)) {
     return ErrnoToStatus(ENOTDIR, "The source is not a directory");
   }
-  RETURN_IF_ERROR(RefuseReservedIno(probe.stx, "the source directory"));
+  RETURN_IF_ERROR(
+      RefuseReservedIno(probe.filesystem, probe.stx, "the source directory"));
   probe.identity.backing_ino = probe.stx.stx_ino;
   ASSIGN_OR_RETURN(
       probe.identity.backing_gen,
@@ -3223,7 +3230,7 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx,
                                                const FileDescriptor &fd,
                                                std::string_view what) {
   ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));
-  RETURN_IF_ERROR(RefuseReservedIno(stx, what));
+  RETURN_IF_ERROR(RefuseReservedIno(ctx.filesystem, stx, what));
   // The clone holds no mount below SOURCE, and a subvolume is a stub that is
   // never entered, so ".." is on `dir`'s filesystem; `dir` is not the root,
   // so ".." is at most the root.

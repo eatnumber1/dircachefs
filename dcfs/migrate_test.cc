@@ -307,6 +307,8 @@ absl::Status DowngradeToV1(sqlite3::Connection &db,
                            const SourceIdentity &device) {
   RETURN_IF_ERROR(db.ExecScript(
       "DROP TRIGGER inodes_delete_unknowns; "
+      "DROP TRIGGER inodes_deleted_dirty; "
+      "DROP TRIGGER inodes_inserted_dirty; "
       "CREATE TABLE dentries_v1 (parent INTEGER NOT NULL REFERENCES "
       "inodes (id) ON DELETE CASCADE, name BLOB NOT NULL, inode INTEGER "
       "NULL REFERENCES inodes (id) ON DELETE SET NULL, "
@@ -363,6 +365,7 @@ TEST_F(MigrateTest, AV1CacheStartsFresh) {
 TEST_F(MigrateTest, ARootThatCannotBeQueriedIsAnError) {
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   ASSERT_THAT(db_.ExecScript("DROP TRIGGER inodes_deleted_dirty;"
+                             "DROP TRIGGER inodes_inserted_dirty;"
                              "ALTER TABLE inodes DROP COLUMN fuse_gen"),
               IsOk());
   EXPECT_THAT(Migrate(db_, TestRoot()),
@@ -624,6 +627,7 @@ TEST_F(MigrateTest, CacheStateIsTypedAndMetaIsGone) {
   ASSERT_THAT(
       db_.ExecScript(
           "DROP TRIGGER inodes_deleted_dirty; "
+          "DROP TRIGGER inodes_inserted_dirty; "
           "DROP TABLE IF EXISTS dirty; "
           "DROP TRIGGER subvolumes_dropped; "
           "DROP TABLE IF EXISTS cache_state; "

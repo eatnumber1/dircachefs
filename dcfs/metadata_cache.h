@@ -23,6 +23,7 @@
 #include "absl/time/time.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/rename_plan.h"
 #include "dcfs/subvolume.h"
 
@@ -70,6 +71,10 @@ inline constexpr InodeId kRootInode = 1;
 // so the two never meet, and backing.cc refuses backing inode numbers in that
 // range (from Phase 14 on, nodeids are backing inode numbers).
 inline bool IsStub(InodeId id) { return id < 0; }
+// Whether `id` is made of an inode number (kDerivedNodeidBase).
+inline bool IsDerivedNodeid(InodeId id) {
+  return std::cmp_greater_equal(id, kDerivedNodeidBase);
+}
 inline InodeId StubId(const SubvolumeIdentity &subvolume) {
   return static_cast<InodeId>(subvolume.nodeid);
 }
@@ -1170,9 +1175,15 @@ int UntoldWriteError(const Context &ctx, InodeId id);
 // row, of generation `fuse_gen`, in the caller's transaction: what is kept by
 // nodeid alone and outlives a row must be of the same object. Drops it if the
 // row that went last under `id` had another generation: the dirty row, which
-// stood for an object that is gone, with a failure it still had to tell of.
+// stood for an object that is gone, with a failure it still had to tell of. (A
+// trigger of the insert drops a row that only the database knows of.)
 // What is only known of an object, and can be asked again, goes in either case.
 absl::Status StartClean(Context &ctx, InodeId id, uint32_t fuse_gen);
+
+// Notes that the kernel, if it holds the nodeid `id`, whose row goes, has the
+// generation `fuse_gen` of it (Context::held_generations). InvalidateInode
+// does.
+void NoteHeldGeneration(Context &ctx, InodeId id, uint32_t fuse_gen);
 // Records that `id` is at `name` in SOURCE's root, if that name is a mountpoint
 // (Context::mountpoints). Callers pass only names of the root, and an object's
 // id.

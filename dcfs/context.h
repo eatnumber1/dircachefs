@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -332,7 +333,7 @@ struct Context {
   // attributes marked unknown whenever it records fresh ones (see
   // RefreshAttrsFromFd and docs/design.md, "Attributes while a file is
   // open for writing").
-  const absl::flat_hash_set<int64_t> *open_for_write = nullptr;
+  const absl::flat_hash_set<int64_t> *absl_nullable open_for_write = nullptr;
   // The inodes that had a writable open during this run and whose last
   // FORGET has not come (DirCacheFS::written_), owned by DirCacheFS
   // likewise; null means none. The kernel may store to such a file with no
@@ -342,7 +343,7 @@ struct Context {
   // (MayStoreUnseen in backing.cc), until DirCacheFS::ReconcileWritten. It
   // adds and takes no entry; it notes what a mutation's phase 3 read of one
   // (RecordPhase3Attrs).
-  WrittenFiles *written = nullptr;
+  WrittenFiles *absl_nullable written = nullptr;
   // The inode ids that currently have an open backing file (a passthrough
   // open, read-only or not: DirCacheFS::backing_files_), owned by DirCacheFS
   // likewise; null means none. The kernel may read such a file at any
@@ -351,18 +352,29 @@ struct Context {
   // read (russ, 2026-12-19, row F1630): every record of them keeps them
   // unknown (WriteAttrs, UpdateAttr, UpsertInode), until the last release
   // takes the inode out of here and records them (FillReleasedAttrs).
-  const absl::flat_hash_set<int64_t> *open_files = nullptr;
+  const absl::flat_hash_set<int64_t> *absl_nullable open_files = nullptr;
   // The held inode ids whose held_inodes row could not be written when the
   // last writer left (DirCacheFS::ReconcileHold) or at DESTROY for a writer
   // left (DirCacheFS::KeepHolds), owned by DirCacheFS
   // likewise; null means none. Their dirty rows outlive a sync point
   // (SyncBacking keeps them, as open_for_write's), so that a hold is never
   // without either, until a later reconcile writes the row.
-  const absl::flat_hash_set<int64_t> *unmarked_holds = nullptr;
+  const absl::flat_hash_set<int64_t> *absl_nullable unmarked_holds = nullptr;
   // The objects DirCacheFS's removed records hold (RemovedIdentities),
   // owned by DirCacheFS likewise; null means none. UpsertInode notes in it
   // the nodeids it gives a row back to.
-  RemovedIdentities *removed = nullptr;
+  RemovedIdentities *absl_nullable removed = nullptr;
+  // The nodeids the kernel holds, with its count of each (DirCacheFS::
+  // lookups_), owned by DirCacheFS likewise; null means none.
+  const absl::flat_hash_map<int64_t, uint64_t> *absl_nullable lookup_counts =
+      nullptr;
+  // The generation that the kernel has of a nodeid it holds whose row went, on
+  // a source whose inode numbers make the nodeids: the row that is there next
+  // may be another object's, which a request on the nodeid does not mean
+  // (DirCacheFS::MeansAnotherObject). It goes when the kernel is told of the
+  // nodeid again, with the generation it then has, or forgets it. No entry for
+  // an object that a removed record holds, whose number is not used again.
+  absl::flat_hash_map<int64_t, uint32_t> held_generations = {};
   // Owned here (unlike the members above): per-connection state that must
   // stay in step with ctx.db's dirty table.
   DirtyState dirty = {};
@@ -460,15 +472,15 @@ struct Context {
   // The protocol events (dcfs/protocol_events.h): records nothing in
   // production; trace validation's recorder in the testonly builds. Never
   // null; not owned.
-  ProtocolEvents *events = &NoProtocolEvents();
+  ProtocolEvents *absl_nonnull events = &NoProtocolEvents();
   // Whether the request being served was interrupted (fusewire/interrupts.h):
   // SessionLoop in the daemon, never in unit tests unless they set one.
   // Never null; not owned.
-  Interrupts *interrupts = &NoInterrupts();
+  Interrupts *absl_nonnull interrupts = &NoInterrupts();
   // The kernel's FUSE caches, for the attributes it keeps after a file
   // attribute set (fusewire/kernel_cache.h): SessionLoop in the daemon, never
   // in unit tests unless they set one. Never null; not owned.
-  KernelCache *kernel_cache = &NoKernelCache();
+  KernelCache *absl_nonnull kernel_cache = &NoKernelCache();
   // The `unique` of the FUSE request being served, 0 outside one (the join
   // key of the kernel's trace: docs/plan/notes/kernel-tracing-2026-10-31.md,
   // "The join: dcfs's events carry `unique`, nodeid and names").
@@ -511,7 +523,7 @@ struct Context {
 // Installs `events` (never null; not owned) as `ctx`'s observer: its
 // Context::events, and the observer of its database's statements and
 // transactions (sqlite3::Connection::set_observer, the cost counters).
-inline void Observe(Context &ctx, ProtocolEvents *events) {
+inline void Observe(Context &ctx, ProtocolEvents *absl_nonnull events) {
   ctx.events = events;
   ctx.db.set_observer(events);
 }
