@@ -7,8 +7,10 @@
 //
 // Proved, for an xattr that is there or not, with an open descriptor of the
 // object or without, for a failure of any one call with any errno, and for
-// another request that changes the value to any other, longer, shorter or none,
-// before any one of the calls or between the last and the record:
+// another request that sets it, removes it or changes its value to any other,
+// longer or shorter, before any one of the calls or between the last and the
+// record; and for a value that grew before its read, with a failure of any one
+// call that a client's own read then makes:
 // - what is recorded is what the object has then, never what it had before the
 //   other request; without one it is recorded;
 // - the answer is a value that the object had meanwhile, whole, or that it has
@@ -20,9 +22,13 @@
 //   and is recorded nowhere, and neither is phase 3's read.
 //
 // Not covered: what a fill's guard is (metadata_cache.cc; the stub refuses one
-// that another request changed since its snapshot); two requests that change
-// the value meanwhile; the ACL that dcfs makes on NFS (nfs4_acls); values of
-// other lengths (kLong).
+// that another request changed since its snapshot); a change between the
+// snapshot and the first call (the stub of BeginFill makes it before the
+// snapshot; the fill would be refused); two requests that change the value
+// meanwhile; what is logged of a failed record, and of which (AnswerUnrecorded
+// is a stub; the real one says nothing of a NotFound); that RefreshXattr is
+// asked for no derived xattr, which is its callers' part, as it does not look;
+// the ACL that dcfs makes on NFS (nfs4_acls); values of other lengths (kLong).
 
 #include <array>
 #include <cerrno>
@@ -225,15 +231,29 @@ void ProveReads(bool open, size_t size) {
   constexpr int kMostCalls = 5;
   for (size_t length : kLengths) {
     ProveRead({.open = open, .length = length, .size = size});
+    for (int at = 0; at < kMostCalls; ++at) {
+      ProveRead({.open = open, .length = length, .failing = at, .size = size});
+      for (size_t then : kLengths) {
+        ProveRead({.open = open,
+                   .length = length,
+                   .changes_at = at,
+                   .then = then,
+                   .size = size});
+      }
+    }
   }
   for (Recording fill : {Recording::kRefused, Recording::kFailed}) {
     ProveRead({.open = open, .size = size, .fill = fill});
   }
-  for (int at = 0; at < kMostCalls; ++at) {
-    for (size_t then : kLengths) {
-      ProveRead({.open = open, .changes_at = at, .then = then, .size = size});
-    }
-    ProveRead({.open = open, .failing = at, .size = size});
+  // The value grows between its sizing and its read: only then are there calls
+  // after that read.
+  int read = open ? 1 : 2;
+  for (int at = read + 1; at < kMostCalls; ++at) {
+    ProveRead({.open = open,
+               .changes_at = read,
+               .then = kLonger,
+               .failing = at,
+               .size = size});
   }
 }
 

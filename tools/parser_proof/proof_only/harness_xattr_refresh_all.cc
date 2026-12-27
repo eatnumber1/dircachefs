@@ -19,8 +19,11 @@
 // - a client's own list is read once, as the caller, with the caller's room.
 //
 // Not covered: what a fill's guard is (metadata_cache.cc; the stub refuses one
-// that another request changed since its snapshot); two requests that change
-// the set meanwhile; more xattrs; the ACL that dcfs makes on NFS (nfs4_acls);
+// that another request changed since its snapshot); a change between the
+// snapshot and the first call (the stub of BeginFill makes it before the
+// snapshot; the fill would be refused); two requests that change the set
+// meanwhile; what is logged where the cache cannot say (WarnUncached is a
+// stub); more xattrs; the ACL that dcfs makes on NFS (nfs4_acls);
 // names and values of other lengths (kLong).
 
 #include <array>
