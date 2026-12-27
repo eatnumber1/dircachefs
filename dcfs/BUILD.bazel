@@ -938,6 +938,8 @@ exports_files(
       "fuse_init_policy.cc",
       "lifetime_table.h",
       "mounts_below.cc",
+      "nfs4_acl.cc",
+      "nfs4_acl.h",
       "sync_point.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
