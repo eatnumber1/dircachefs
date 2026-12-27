@@ -30,7 +30,8 @@
 // (KernelCreateAt); that a directory cannot be opened for the syscall
 // (NOT_OPENED); and that dcfs's own RenameAt, LinkAt, MkdirAt, MknodAt and
 // SymlinkAt (dcfs/backing.cc), in whose place the stubs are, make the right
-// syscall with the directories, names and flags that they are given.
+// syscall with the directories, names and flags that they are given, which
+// harness_name_call.cc proves.
 //
 // A run is of one CALL; of a rename, in two directories or in one
 // (ONE_DIRECTORY).
