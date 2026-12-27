@@ -141,6 +141,17 @@ bool Is(const CachedAttr &attr, const WorldRow &row, bool marked);
 // attributes are no longer current.
 void CheckRows(std::span<const WorldRow> rows, InodeId unknown);
 
+// What the dirty row of an inode says, but its number and reason: what has to
+// be made durable before it goes (DirtyNeeds), and the errno of a failed write
+// that no program has been told of.
+struct DirtySays {
+  int64_t needs = 0;
+  int64_t untold = 0;
+};
+
+// Whether the dirty row of `id` in `ctx` is `row`, or there is none if null.
+bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row);
+
 // Whether GetAttr says in `ctx` that `id` has no row.
 bool HasNoRow(Context &ctx, InodeId id);
 

@@ -32,9 +32,11 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `hold_inode`, `mark_held`, `mark_written_held`, `end_hold` | nodeid | `HoldInode`, `MarkHeld`, `MarkWrittenHeld` and `EndHold` say OK, and an inode with a row is then held, of the right kind, or no longer; `HoldInode` makes its attributes not current, and keeps a copy of those that were; nothing is held of an inode without a row; every other hold, copy and row is as it was | 60 to 124 s, 14.4 GB |
 | the same with `_fails` | one system call that fails with EIO, or none, for one inode | the same, of that inode alone; an error only if a call failed, and then it is as it was | 26 to 37 s, 7.3 GB |
 | the same with `_copied` | the same | the same, of an inode that is held already, with a copy: `MarkHeld` keeps the copy, `MarkWrittenHeld` drops it, and so does `HoldInode`, whose attributes are then not current | 36 to 67 s, 7.2 GB; `hold_inode` 13.8 GB |
+| `mark_sync_failed`, `mark_sync_failed_dirty` | one system call that fails with EIO, or none, for one inode without a dirty row, and one with | `MarkSyncFailed` says OK only once the inode has a dirty row that no sync clears, with the errno that no program was told; an error only if a call failed, and then its row is as it was, and it is remembered that the failure has to be marked; the opens are told either way | 20 s, 3.5 GB; 18 s, 3.5 GB |
+| `clear_synced`, `clear_synced_failed` | the same, for a dirty row of a change, and of a failure | `ClearSynced` says OK only once the first is gone, and never takes the second; an error only if a call failed, and then the row is as it was | 28 s, 3.7 GB; 24 s, 3.5 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last twenty-seven are what the stand-ins of `tools/parser_proof` say of these
+The last thirty-one are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -64,14 +66,16 @@ one forgotten, a mutation that is not synced, leaves out its body, a mark, a
 dirty row or one of its inodes, is remembered before its commit, or asks for no
 sync point, a hold of the other kind, one of another inode ended, one with no
 copy, with one of what is not to be kept, or with its attributes still current,
-one made in no transaction, a copy dropped or left, and a row without its handle
-answered. SQLite says of a read that fails with EIO that the database is corrupt
-(`SQLITE_CORRUPT`), so the failed call said to be no row is broken in dcfs's
-code for that. A failed step taken for done is not found in the reads, and does
-no harm there: `ReadRow` asks `sqlite3_reset` too, which says it again. In
-SQLite: a comparison of keys that reads one byte of two, a row in conflict left
-as it was, a failed commit reported as done, and, for one nodeid of the 2^64, a
-read and a write one byte past a block of the heap.
+one made in no transaction, a copy dropped or left, a failed sync not
+remembered, not told, without its errno or with another, or of another inode, a
+dirty row left after its sync, or a failed one cleared, and a row without its
+handle answered. SQLite says of a read that fails with EIO that the database is
+corrupt (`SQLITE_CORRUPT`), so the failed call said to be no row is broken in
+dcfs's code for that. A failed step taken for done is not found in the reads,
+and does no harm there: `ReadRow` asks `sqlite3_reset` too, which says it again.
+In SQLite: a comparison of keys that reads one byte of two, a row in conflict
+left as it was, a failed commit reported as done, and, for one nodeid of the
+2^64, a read and a write one byte past a block of the heap.
 
 ## How
 
@@ -149,20 +153,27 @@ read and a write one byte past a block of the heap.
   taken, twelve writes to the log, its sync, two locks given back. Of
   `begin_mutation_again` they are sixteen: four of locks, ten writes, two locks
   given back.
-- `begin_mutation_again_early_calls` and the runs with `_copied` leave out one
-  failing call: the one that gives back the lock on a read mark of the log's
-  index, which a connection takes to move the mark. SQLite ignores its failure
-  and counts the lock as held, so that no connection of the process reads any
-  more (measured; read: `walUnlockExclusive` and `unixShmLock`). Every read then
-  says an error, none a wrong answer, until dcfs starts again. Linux says no EIO
-  for an unlock, but ENOLCK if it has no memory for one small object, or what a
-  security module says (read: `fcntl_setlk` in fs/locks.c, v6.12), and SQLite
-  takes each for the same.
+- `begin_mutation_again_early_calls`, `clear_synced_failed` and the runs with
+  `_copied` leave out one failing call: the one that gives back the lock on a
+  read mark of the log's index, which a connection takes to move the mark.
+  SQLite ignores its failure and counts the lock as held, so that no connection
+  of the process reads any more (measured; read: `walUnlockExclusive` and
+  `unixShmLock`). Every read then says an error, none a wrong answer, until dcfs
+  starts again. Linux says no EIO for an unlock, but ENOLCK if it has no memory
+  for one small object, or what a security module says (read: `fcntl_setlk` in
+  fs/locks.c, v6.12), and SQLite takes each for the same.
 - Of `BeginMutation` nothing is said of what else a dirty row holds (its reason,
   its number, what it needs), of two inodes of which one is dirty already, of
   one while another is in flight, or of `crossing`. The setup gives the tables
   of what is in flight their room: one that grows takes its seed from an
   address, which crux has no number for.
+- `mark_sync_failed` and `clear_synced` do not look at the reason or the number
+  of a dirty row, or at whether it is carried. `ClearSynced` is proved of a row
+  that needs `kChanged` and of one that needs `kFailed`, not of one that needs
+  less, or `kWritten`. `ClearSynced` of an inode that was changed since the
+  fsync began, which writes nothing, is in no proof here, nor is a second
+  failure of one file. Three of the four are of dcfs's code without its asserts,
+  for those of absl's B-tree mask addresses, which crux cannot do.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld` and `EndHold` are called: they
   are proved alone.

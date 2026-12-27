@@ -1037,6 +1037,132 @@ _END = "return Execute(ctx, kSqlEndHold, id).status();"
     }.items()
 ]
 
+_REMEMBERED = "ctx.dirty.unrecorded_failures.insert(id);"
+
+_CLEARED = "RETURN_IF_ERROR(ClearCovered(ctx, std::span(&id, 1)));"
+
+_MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
+
+# The end of an object's fsync.
+[
+    snapshot_proof(
+        name = name,
+        asserts = "MARK_FAILED" not in defines and
+                  "FAILED_BEFORE" not in defines,
+        defines = defines,
+        memory_mb = 7500,
+        plants = [
+            (
+                plant,
+                what,
+                "//dcfs:metadata_cache.cc",
+                old,
+                new,
+            )
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_sync_object.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, defines, plants in [
+        (
+            "mark_sync_failed",
+            ["MARK_FAILED"],
+            [
+                (
+                    "not_remembered",
+                    "what-is-to-be-marked",
+                    _REMEMBERED,
+                    "",
+                ),
+                (
+                    "another_one_marked",
+                    "another-dirty-row",
+                    _MARK_FAILED,
+                    _MARK_FAILED.replace("id,", "id == 4 ? 1 : id,"),
+                ),
+            ],
+        ),
+        (
+            "mark_sync_failed_dirty",
+            [
+                "DIRTY_BEFORE",
+                "MARK_FAILED",
+            ],
+            [
+                (
+                    "no_errno",
+                    "its-dirty-row",
+                    "static_cast<int64_t>(++ctx.dirty.seq), untold)",
+                    "static_cast<int64_t>(++ctx.dirty.seq), untold * 0)",
+                ),
+                (
+                    "another_errno",
+                    "its-dirty-row",
+                    "static_cast<int64_t>(++ctx.dirty.seq), untold)",
+                    "static_cast<int64_t>(++ctx.dirty.seq), " +
+                    "untold != 0 ? 5 : 0)",
+                ),
+                (
+                    "the_opens_not_told",
+                    "what-the-opens-are-told",
+                    "ctx.dirty.write_errors[id].Fail(error);",
+                    "ctx.dirty.write_errors[id].Fail(error * 0);",
+                ),
+            ],
+        ),
+        (
+            "clear_synced",
+            ["DIRTY_BEFORE"],
+            [
+                (
+                    "nothing_cleared",
+                    "its-dirty-row",
+                    _CLEARED,
+                    "if (id == 5) " + _CLEARED,
+                ),
+                (
+                    "taken_for_changed",
+                    "nothing-changed-it",
+                    "if (!NoMutationSince(ctx, before.fills, id)) return",
+                    "if (id == 2 || !NoMutationSince(ctx, before.fills, id))" +
+                    " return",
+                ),
+                (
+                    "still_known",
+                    "still-known-as-durable",
+                    "for (InodeId id : ids) ctx.dirty.durable.erase(id);",
+                    "",
+                ),
+                (
+                    "an_error_of_its_own",
+                    "an-error-with-no-failure",
+                    _CLEARED,
+                    _CLEARED + " if (id == 2) return NoInode(id);",
+                ),
+            ],
+        ),
+        (
+            "clear_synced_failed",
+            [
+                "DIRTY_BEFORE",
+                "FAILED_BEFORE",
+            ],
+            [
+                (
+                    "a_failure_cleared",
+                    "its-dirty-row",
+                    "Execute(ctx, kSqlClearSynced, id)",
+                    "Execute(ctx, \"DELETE FROM dirty WHERE inode = ?\", id)",
+                ),
+            ],
+        ),
+    ]
+]
+
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([

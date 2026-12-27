@@ -69,6 +69,9 @@ bool MarksAndUndoes(Context &ctx) {
   return marked.ok() && !ctx.db.Transaction(refuse).ok();
 }
 
+// A row that the setup deletes again, so that what deletes one is prepared.
+constexpr InodeId kGoneAgain = 5;
+
 // Whether inode kHeld is held in the end, for writing, and all that makes and
 // ends a hold is prepared.
 bool Holds(Context &ctx) {
@@ -82,6 +85,15 @@ bool ReadsHolds(Context &ctx) {
          ListHeld(ctx).ok();
 }
 
+// Leaves inode kGoneAgain, which has a row that needs what no sync gives, none
+// that is dirty, and prepares what clears one and reads one.
+bool Clears(Context &ctx) {
+  absl::StatusOr<bool> cleared =
+      ClearSynced(ctx, BeginObjectSync(ctx), kGoneAgain);
+  return cleared.ok() && *cleared &&
+         ctx.db.Exec("DELETE FROM dirty WHERE inode = 5").ok();
+}
+
 bool TimesAre(const CachedAttr &attr, const WorldRow &row) {
   if (row.nlink == UINT32_MAX) {
     return !attr.times.has_value() && !attr.btime.has_value();
@@ -92,9 +104,6 @@ bool TimesAre(const CachedAttr &attr, const WorldRow &row) {
          attr.times->ctime == absl::TimeFromTimespec(row.times.ctime) &&
          *attr.btime == absl::TimeFromTimespec(row.times.btime);
 }
-
-// A row that the setup deletes again, so that what deletes one is prepared.
-constexpr InodeId kGoneAgain = 5;
 
 constexpr std::string_view kRows =
     "INSERT INTO inodes (id, backing_ino, backing_gen, handle_type, handle,"
@@ -139,6 +148,7 @@ void ProofPrefix() {
   dirty.durable.reserve(kGoneAgain);
   fills.touched.reserve(kGoneAgain);
   fills.inflight.reserve(kGoneAgain);
+  dirty.write_errors.reserve(kGoneAgain);
   // It changes nothing that is known. (Its name is not in the root: there one
   // of two unknown bytes may be it, which doubles what set_negative takes.)
   Check(BeginRemove(g_world->ctx, 2, "xx", 1).ok(), "setup: a mutation");
@@ -159,8 +169,15 @@ void ProofPrefix() {
         "setup: a row of each");
   Check(ReadsHolds(g_world->ctx) && ReadsHolds(g_reader->ctx),
         "setup: the holds");
+  Check(MarkSyncFailed(g_world->ctx, kGoneAgain, 1).ok(), "setup: a failure");
+  Check(Clears(g_world->ctx), "setup: a row cleared");
+  g_world->ctx.dirty.durable.erase(kGoneAgain);
+  g_world->ctx.dirty.write_errors.clear();
   absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);
   Check(dirty_row.ok() && *dirty_row, "setup: a dirty row");
+  Check(DirtyRowIs(g_world->ctx, kGoneAgain, nullptr) &&
+            DirtyRowIs(g_reader->ctx, kGoneAgain, nullptr),
+        "setup: no dirty row");
 }
 
 Context &World() { return g_world->ctx; }
@@ -174,6 +191,20 @@ bool Says(Context &ctx, const WorldRow &row, bool marked) {
 
 void Check(bool condition, const void *absl_nonnull what) {
   CrucibleAssert(static_cast<uint8_t>(condition), what, 0);
+}
+
+bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row) {
+  absl::StatusOr<sqlite3::Statement *> prepared =
+      ctx.db.Prepared("SELECT needs, untold FROM dirty WHERE inode = ?");
+  if (!prepared.ok() || !(*prepared)->Bind(1, id).ok()) return false;
+  sqlite3::Statement &read = **prepared;
+  absl::StatusOr<bool> found = read.Step();
+  bool is = found.ok() && *found == (row != nullptr);
+  if (is && row != nullptr) {
+    is = read.Column<int64_t>(0) == row->needs &&
+         read.Column<int64_t>(1) == row->untold;
+  }
+  return read.Reset().ok() && is;
 }
 
 bool HasNoRow(Context &ctx, InodeId id) {
