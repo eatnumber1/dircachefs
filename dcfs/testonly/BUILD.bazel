@@ -229,12 +229,32 @@ cc_library(
     deps = ["@absl//absl/strings"],
 )
 
+# The wait for a program's file to be open to writers once it has ended.
+cc_library(
+    name = "program_file",
+    testonly = True,
+    srcs = ["program_file.cc"],
+    hdrs = ["program_file.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+    ],
+)
+
 qemu_cc_test(
     name = "process_test",
     size = "small",
     srcs = ["process_test.cc"],
     deps = [
+        ":program_file",
         "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "//bedrock:status",
         "//bedrock:syscalls",

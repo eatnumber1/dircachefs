@@ -58,6 +58,7 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "bedrock/testonly/syscalls_extra.h"
+#include "dcfs/testonly/program_file.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -312,7 +313,8 @@ absl::StatusOr<std::vector<std::string>> OpenedAgain(const Where &where) {
 // reader's open still there.
 absl::StatusOr<std::vector<std::string>> RunningProgram(const Where &where) {
   constexpr std::string_view kName = "program";
-  ASSIGN_OR_RETURN(pid_t program, RunCopiedProgram(Path(where.real, kName)));
+  std::string file = Path(where.real, kName);
+  ASSIGN_OR_RETURN(pid_t program, RunCopiedProgram(file));
   absl::Cleanup end = [&] { EXPECT_THAT(EndProgram(program), IsOk()); };
   std::string path = Path(where.dir, kName);
   std::vector<std::string> steps;
@@ -326,6 +328,7 @@ absl::StatusOr<std::vector<std::string>> RunningProgram(const Where &where) {
   steps.push_back(absl::StrCat("open for writing: ",
                                Outcome(syscalls::open(path, O_RDWR).status())));
   std::move(end).Invoke();
+  RETURN_IF_ERROR(WaitUntilWritable(file));
   ASSIGN_OR_RETURN(FileDescriptor writer, syscalls::open(path, O_RDWR));
   steps.push_back(absl::StrCat(
       "write: ", Outcome(BackingPwrite(writer, "x", 1, /*offset=*/1))));
@@ -339,13 +342,16 @@ absl::StatusOr<std::vector<std::string>> RunningProgram(const Where &where) {
 enum class IoPath { kPassthrough, kDeclined };
 
 // Runs the copy of busybox at `path` as true(1), and says how it ended, or why
-// it did not start (posix_spawn(3): an error of the exec is the call's).
+// it did not start (posix_spawn(3): an error of the exec is the call's). Once
+// it has ended its file is open to writers again. `path` is not in dcfs's
+// mount.
 absl::StatusOr<std::string> Run(const std::string &path) {
   std::vector<std::string> argv = {"true"};
   absl::StatusOr<pid_t> pid = syscalls::posix_spawn(path, {}, argv, {});
   if (!pid.ok()) return Outcome(pid.status());
   int wait_status = 0;
   RETURN_IF_ERROR(syscalls::waitpid(*pid, &wait_status, 0).status());
+  RETURN_IF_ERROR(WaitUntilWritable(path));
   return DescribeWaitStatus(wait_status);
 }
 
