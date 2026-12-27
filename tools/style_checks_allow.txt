@@ -1185,7 +1185,6 @@ test/qemu/qemu_monitor.cc|ReadReply|status_without_builder|1
 test/qemu/qemu_threads.cc|QemuThreadLines|pointer_without_nullability|1
 test/qemu/qemu_threads.cc|Field|optional_ref_argument|1
 test/qemu/qemu_threads.h|<file scope>|pointer_without_nullability|1
-test/qemu/request_lib_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/request_schedule.cc|ParseCut|status_without_builder|2
 test/qemu/request_schedule.cc|ParseKeptWrite|status_without_builder|1
 test/qemu/request_schedule.cc|ParseRule|status_without_builder|1

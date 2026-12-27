@@ -264,7 +264,6 @@ stripped(
     ] +
            GUEST_IMAGE_SCRIPTS + [
         "guest/fault_ace_mixed.expected_failures",  # step 26.14e
-        "guest/request_budgets.txt",
         "guest/syscall_budgets.txt",
         "guest/sync_point.golden",
         "guest/syscall_traces_chmod.golden",
@@ -10245,44 +10244,29 @@ qemu_cc_test(
     ],
 )
 
-# Step 26.4b: FUSE requests per user-level operation (guest/request_counts.sh,
-# guest/request_lib.sh), from the checking daemon's cost counter, held to
-# guest/request_budgets.txt.
-qemu_test(
+# The FUSE requests of one operation of a user, exactly.
+qemu_cc_test(
     name = "request_counts_test",
+    size = "small",
+    srcs = ["guest/request_counts_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
     disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/request_counts.sh",
-    size = "small",
-)
-
-# Step 26.4b: self-check of the request-count gate: the real
-# guest/request_lib.sh delta over canned counter snapshots, and the budget
-# comparison (strace_lib.sh's) failing a count above its budget.
-cc_test(
-    name = "request_lib_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["request_lib_test.cc"],
-    data = [
-        "guest/request_lib.sh",
-        "guest/strace_lib.sh",
-        "//test/env:busybox",
-        "//tools/base:testutil",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "REQUEST_LIB": "$(rootpath guest/request_lib.sh)",
-        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
-        "TESTUTIL": "$(rootpath //tools/base:testutil)",
-    },
     deps = [
-        "//bedrock:syscalls",
+        ":daemon_costs",
+        ":guest",
+        ":reclaim",
+        "//bedrock:environment",
         "//bedrock/testonly:assert_ok_and_assign",
-        ":busybox_shell",
-        ":test_environment_value",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
