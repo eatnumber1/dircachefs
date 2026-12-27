@@ -221,7 +221,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Forget|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::FreshAttr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Init|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|33
+dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|30
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1

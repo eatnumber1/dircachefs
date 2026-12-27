@@ -4998,12 +4998,8 @@ absl::Status DirCacheFS::Write(FuseRequest &req, InodeId /*ino*/,
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
   // phase 1's unknown records stay.
-  if (absl::Status interrupted =
-          CheckInterrupted(ctx_, InterruptionPoint("a write's syscall"));
-      !interrupted.ok()) {
-    if (mutation.has_value()) mutation->End();
-    return interrupted;
-  }
+  RETURN_IF_ERROR(
+      CheckInterrupted(ctx_, InterruptionPoint("a write's syscall")));
 
   // Phase 2: through the write descriptor, which is there while a file without
   // passthrough is open for writing (KeepsWriteFd), or the open's own (IoFd).
@@ -6807,12 +6803,8 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, InodeId /*ino_in*/,
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
   // phase 1's unknown records stay.
-  if (absl::Status interrupted =
-          CheckInterrupted(ctx_, InterruptionPoint("a copy_file_range"));
-      !interrupted.ok()) {
-    if (mutation.has_value()) mutation->End();
-    return interrupted;
-  }
+  RETURN_IF_ERROR(
+      CheckInterrupted(ctx_, InterruptionPoint("a copy_file_range")));
   // Phase 2. Whatever the backing filesystem says is replied (EINVAL for
   // overlapping ranges of one file, ...); the kernel falls back to copying the
   // data itself for EOPNOTSUPP and EXDEV.
@@ -7031,12 +7023,8 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, InodeId id, unsigned int cmd,
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
   // phase 1's unknown records stay.
-  if (absl::Status interrupted =
-          CheckInterrupted(ctx_, InterruptionPoint("an ioctl's syscall"));
-      !interrupted.ok()) {
-    if (mutation.has_value()) mutation->End();
-    return interrupted;
-  }
+  RETURN_IF_ERROR(
+      CheckInterrupted(ctx_, InterruptionPoint("an ioctl's syscall")));
   BackingCall("IoctlFd");
   if (mutation.has_value()) ctx_.events->MutationSyscallStarting(ctx_);
   absl::StatusOr<std::string> out =
