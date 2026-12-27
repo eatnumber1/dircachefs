@@ -62,12 +62,13 @@ absl::StatusOr<Connection> OpenMemory() {
 }
 
 // The rows of `conn`'s table t.
-absl::StatusOr<int64_t> CountRows(Connection &conn) {
-  ASSIGN_OR_RETURN(Statement * stmt, conn.Prepared("SELECT COUNT(*) FROM t"));
+absl::StatusOr<int64_t> CountRows(
+    Connection &conn, std::string_view sql = "SELECT COUNT(*) FROM t") {
+  ASSIGN_OR_RETURN(Statement * stmt, conn.Prepared(sql));
   ASSIGN_OR_RETURN(bool has_row, stmt->Step());
   RET_CHECK(has_row);
   int64_t count = stmt->Column<int64_t>(0);
-  RETURN_IF_ERROR(stmt->Reset());
+  RETURN_IF_ERROR(conn.EndRow(*stmt));
   return count;
 }
 
@@ -281,6 +282,127 @@ TEST(ConnectionTest, CheckpointWithReaderIsUnavailable) {
   EXPECT_THAT(conn.Checkpoint(), StatusIs(absl::StatusCode::kUnavailable));
 
   ASSERT_THAT(reader.Exec("ROLLBACK"), IsOk());
+}
+
+// Two connections to one file: what `writer` commits while the reads of `conn`
+// share a lock is seen by them only when that is let go.
+class SharedReadsTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    std::string path = TestTmpFile(absl::StrCat(
+        testing::UnitTest::GetInstance()->current_test_info()->name(),
+        ".sqlite"));
+    ASSERT_OK_AND_ASSIGN(conn_, ConnectionFactory{.path = path}.Open());
+    ASSERT_OK_AND_ASSIGN(writer_, ConnectionFactory{.path = path}.Open());
+    ASSERT_THAT(conn_.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY)"), IsOk());
+  }
+
+  absl::Status OtherInserts() {
+    return writer_.Exec("INSERT INTO t DEFAULT VALUES");
+  }
+
+  void ExpectAWritesTransaction() {
+    EXPECT_FALSE(conn_.ReadsOpen());
+    conn_.EndReads();
+    EXPECT_TRUE(conn_.InTransaction()) << "ended as a read";
+  }
+
+  Connection conn_;
+  Connection writer_;
+};
+
+TEST_F(SharedReadsTest, ReadsSeeOneStateUntilTheyEnd) {
+  Connection::SharedReads reads(conn_);
+  EXPECT_FALSE(conn_.ReadsOpen()) << "a lock before the first read";
+  EXPECT_THAT(CountRows(conn_), IsOkAndHolds(0));
+  EXPECT_TRUE(conn_.ReadsOpen());
+  EXPECT_FALSE(conn_.InTransaction());
+  ASSERT_THAT(OtherInserts(), IsOk());
+  EXPECT_THAT(CountRows(conn_, "SELECT COUNT(id) FROM t"), IsOkAndHolds(0));
+  EXPECT_THAT(CountRows(conn_, "SELECT COUNT(id) FROM t"), IsOkAndHolds(0));
+  conn_.EndReads();
+  EXPECT_FALSE(conn_.ReadsOpen());
+  EXPECT_THAT(CountRows(conn_), IsOkAndHolds(1));
+}
+
+TEST_F(SharedReadsTest, TheStatementThatHoldsTheLockTakesItAnew) {
+  Connection::SharedReads reads(conn_);
+  EXPECT_THAT(CountRows(conn_), IsOkAndHolds(0));
+  ASSERT_THAT(OtherInserts(), IsOk());
+  EXPECT_THAT(CountRows(conn_), IsOkAndHolds(1));
+  EXPECT_TRUE(conn_.ReadsOpen());
+}
+
+TEST_F(SharedReadsTest, AReadOfNoRowHoldsNoLock) {
+  Connection::SharedReads reads(conn_);
+  ASSERT_OK_AND_ASSIGN(Statement * none, conn_.Prepared("SELECT id FROM t"));
+  EXPECT_THAT(none->Step(), IsOkAndHolds(false));
+  EXPECT_THAT(conn_.EndRow(*none), IsOk());
+  EXPECT_FALSE(conn_.ReadsOpen());
+}
+
+TEST_F(SharedReadsTest, WithoutAScopeNoReadHoldsTheLock) {
+  EXPECT_THAT(CountRows(conn_), IsOkAndHolds(0));
+  EXPECT_FALSE(conn_.ReadsOpen());
+}
+
+TEST_F(SharedReadsTest, TheScopesEndEndsThem) {
+  {
+    Connection::SharedReads reads(conn_);
+    {
+      Connection::SharedReads inner(conn_);
+      EXPECT_THAT(CountRows(conn_), IsOkAndHolds(0));
+    }
+    EXPECT_FALSE(conn_.ReadsOpen()) << "an inner one's outlived it";
+    EXPECT_THAT(CountRows(conn_), IsOkAndHolds(0));
+    EXPECT_TRUE(conn_.ReadsOpen()) << "an inner one's end ended the sharing";
+  }
+  EXPECT_FALSE(conn_.ReadsOpen());
+  ASSERT_THAT(OtherInserts(), IsOk());
+  // A reader would keep it from emptying the WAL.
+  EXPECT_THAT(writer_.Checkpoint(), IsOk());
+  EXPECT_THAT(CountRows(conn_), IsOkAndHolds(1));
+  EXPECT_FALSE(conn_.ReadsOpen());
+}
+
+// None of these runs while the reads have the lock: a commit would keep its own
+// until they end, a write after another's commit would be refused, for its view
+// is old, and a checkpoint would fail.
+TEST_F(SharedReadsTest, WhatWritesOrCheckpointsEndsThemFirst) {
+  Connection::SharedReads reads(conn_);
+  for (Durability durability : {Durability::kNormal, Durability::kSync}) {
+    ASSERT_THAT(CountRows(conn_), IsOk());
+    ASSERT_TRUE(conn_.ReadsOpen());
+    EXPECT_THAT(conn_.Transaction(
+                    [&] {
+                      ExpectAWritesTransaction();
+                      EXPECT_THAT(CountRows(conn_), IsOk());
+                      return conn_.Exec("INSERT INTO t DEFAULT VALUES");
+                    },
+                    durability),
+                IsOk());
+    EXPECT_FALSE(conn_.ReadsOpen());
+    EXPECT_FALSE(conn_.InTransaction());
+  }
+  EXPECT_THAT(CountRows(writer_), IsOkAndHolds(2));
+
+  ASSERT_THAT(CountRows(conn_), IsOk());
+  ASSERT_OK_AND_ASSIGN(Statement * insert,
+                       conn_.Prepared("INSERT INTO t DEFAULT VALUES"));
+  EXPECT_THAT(insert->Step(), IsOkAndHolds(false));
+  EXPECT_THAT(CountRows(writer_), IsOkAndHolds(3));
+
+  ASSERT_THAT(CountRows(conn_), IsOk());
+  ASSERT_THAT(conn_.ExecScript("DELETE FROM t WHERE id = 1"), IsOk());
+  EXPECT_THAT(CountRows(writer_), IsOkAndHolds(2));
+
+  ASSERT_THAT(CountRows(conn_), IsOk());
+  EXPECT_THAT(conn_.MakeDurable(), IsOk());
+  EXPECT_FALSE(conn_.ReadsOpen());
+
+  ASSERT_THAT(CountRows(conn_), IsOk());
+  EXPECT_THAT(conn_.Checkpoint(), IsOk());
+  EXPECT_FALSE(conn_.ReadsOpen());
 }
 
 TEST(ConnectionTest, CheckpointOnInMemoryDatabaseIsANoOp) {

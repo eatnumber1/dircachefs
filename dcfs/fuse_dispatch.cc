@@ -23,6 +23,7 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/sqlite.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 
@@ -93,6 +94,8 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
   // The request interruption points ask about (fusewire/interrupts.h).
   ctx.interrupts->Begin(in.request.header.unique);
   {
+    // Up to each backing call, the cache is read under one lock (F_SETLK).
+    sqlite3::Connection::SharedReads reads(ctx.db);
     RequestScope scope(*ctx.events, ctx, request);
     // A name mountpoints= names, whose mount is missing if this
     // reaches dcfs, is its empty directory (DirCacheFS::ServeMountpoint).

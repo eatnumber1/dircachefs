@@ -20986,6 +20986,8 @@ TEST_F(DirCacheFSTest, AWritableCreateWhoseRowAFillInsertedSyncsBeginWriting) {
   Start();
   NameToHandleHook() = [&] {
     EXPECT_EQ(Lookup(kRootInode, "f").first.error, 0);
+    // Its reads end with it, not at the create's next backing call.
+    sqlite3::Connection::SharedReads reads(ctx_.db);
     EXPECT_THAT(SyncWhole(ctx_), IsOk());
   };
   counter_.Reset();

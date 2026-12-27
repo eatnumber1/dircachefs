@@ -121,6 +121,7 @@ int ErrnoOf(const absl::Status &status) { return CarriedErrno(status); }
 // does in between can break it. `what` names the call for the message.
 void BackingCall(Context &ctx, std::string_view what,
                  absl::SourceLocation site = absl::SourceLocation::current()) {
+  ctx.db.EndReads();
   ctx.NoteBackingCall(what);
   ctx.events->BackingCall(ctx, what, site);
 }
@@ -657,6 +658,8 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
                    GenerationOf(ctx.filesystem, fd, stx.stx_mode));
   if (S_ISLNK(stx.stx_mode)) {
     ASSIGN_OR_RETURN(bool held, HoldsTargetOf(ctx, record));
+    // The one read of the cache in the middle of a probe's calls.
+    ctx.db.EndReads();
     if (!held) {
       ASSIGN_OR_RETURN(record.symlink_target,
                        ReadTarget(ctx, record.handle, stx.stx_size));
@@ -1692,6 +1695,7 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
   return scope.Finish([&]() -> absl::StatusOr<struct statx> {
     // A descriptor dcfs holds, so no disk access, and not noted as a request
     // reaching the backing filesystem.
+    ctx.db.EndReads();
     ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
     ASSIGN_OR_RETURN(struct statx stx,
                      BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
@@ -1775,6 +1779,7 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
     // a request reaching the backing filesystem (Context::NoteBackingCall:
     // the --v=1 line, the INFO line about the first access after an idle
     // period, which stand for disk accesses).
+    ctx.db.EndReads();
     ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
     absl::StatusOr<struct statx> stx =
         BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask);
@@ -2128,6 +2133,7 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
     Context &ctx, const FileDescriptor &fd) {
   mode_t mode = 0;
   if (ctx.filesystem.nfs4_acls) {
+    ctx.db.EndReads();  // ReadReleasedXattrs has asked the cache.
     ASSIGN_OR_RETURN(struct statx stx,
                      BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MODE));
     mode = stx.stx_mode;

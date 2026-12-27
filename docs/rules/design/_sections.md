@@ -265,6 +265,10 @@ Rules that keep the layering honest:
   statement cursor is held across a syscall. This is what makes the
   coroutine future mechanical (a transaction will never span a suspension
   point).
+- **The reads between two backing calls share a lock**
+  (`sqlite3::Connection::SharedReads`): the first that ends at a row stays
+  there, so that SQLite does not lock the database for each statement. It is
+  reset before each backing call, each write and each checkpoint.
 - **The SQLite wrapper opens connections through one factory that takes a
   VFS name,** so an io_uring `sqlite3_vfs` can be dropped in later.
 

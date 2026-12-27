@@ -490,6 +490,7 @@ class DirCacheFS : private Bookkeeping {
   void BackingCall(
       std::string_view what,
       absl::SourceLocation site = absl::SourceLocation::current()) const {
+    ctx_.db.EndReads();
     ctx_.NoteBackingCall(what);
     ctx_.events->BackingCall(ctx_, what, site);
   }

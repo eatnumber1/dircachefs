@@ -1085,6 +1085,7 @@ cc_library(
       "//fusewire:fuse_request",
       "//fusewire:fuse_wire",
       ":metadata_cache",
+      ":sqlite",
       "//bedrock:ret_check",
       "//bedrock:span_of",
       "//bedrock:status",

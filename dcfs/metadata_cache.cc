@@ -88,10 +88,12 @@ absl::StatusOr<int64_t> Execute(Context &ctx, std::string_view sql,
 // there is none. Stops after the first row: no step to find the end of a
 // result that cannot have more (it cost a statement step per lookup). A query
 // that could return several and must check uses ForEachRow (ParentOf: LIMIT
-// 2). Always leaves `stmt` reset, so no read cursor outlives the call.
+// 2). `stmt` is reset, or holds the lock of the reads that share one
+// (Connection::SharedReads).
 template <typename T>
 absl::StatusOr<std::optional<T>> ReadRow(
-    Statement &stmt, absl::FunctionRef<absl::StatusOr<T>(Statement &)> read) {
+    Context &ctx, Statement &stmt,
+    absl::FunctionRef<absl::StatusOr<T>(Statement &)> read) {
   std::optional<T> value;
   absl::StatusOr<bool> has_row = stmt.Step();
   absl::Status status = has_row.status();
@@ -103,18 +105,18 @@ absl::StatusOr<std::optional<T>> ReadRow(
   // A text read of a blob that SQLite has no memory to copy is NULL, which
   // Column makes "", and only the next step or the reset says so
   // (SQLITE_NOMEM). Update keeps the first failure.
-  status.Update(stmt.Reset());
+  status.Update(ctx.db.EndRow(stmt));
   RETURN_IF_ERROR(status);
   return value;
 }
 
 // As ReadRow, for a `fn` that keeps what it reads. Whether there was a row.
-absl::StatusOr<bool> ReadOne(Statement &stmt,
+absl::StatusOr<bool> ReadOne(Context &ctx, Statement &stmt,
                              absl::FunctionRef<absl::Status(Statement &)> fn) {
   ASSIGN_OR_RETURN(
       std::optional<std::monostate> row,
       ReadRow<std::monostate>(
-          stmt, [&](Statement &at) -> absl::StatusOr<std::monostate> {
+          ctx, stmt, [&](Statement &at) -> absl::StatusOr<std::monostate> {
             RETURN_IF_ERROR(fn(at));
             return std::monostate();
           }));
@@ -128,7 +130,7 @@ absl::StatusOr<int64_t> ReadNumber(Context &ctx, std::string_view sql,
                                    const auto &...args) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, sql, args...));
   ASSIGN_OR_RETURN(std::optional<int64_t> value,
-                   ReadRow<int64_t>(*stmt, [](Statement &row) {
+                   ReadRow<int64_t>(ctx, *stmt, [](Statement &row) {
                      return row.Column<int64_t>(0);
                    }));
   RET_CHECK(value.has_value()) << "no row: " << sql;
@@ -143,8 +145,9 @@ absl::Status NoInode(InodeId id) {
 // stale id reports NotFound rather than a foreign-key constraint failure.
 absl::Status RequireInode(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlRequireInode, id));
-  ASSIGN_OR_RETURN(
-      bool found, ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); }));
+  ASSIGN_OR_RETURN(bool found, ReadOne(ctx, *stmt, [](Statement &) {
+                     return absl::OkStatus();
+                   }));
   if (!found) return NoInode(id);
   return absl::OkStatus();
 }
@@ -238,7 +241,7 @@ absl::StatusOr<LookupResult> CachedLookup(Context &ctx, InodeId parent,
                    Query(ctx, kSqlLookup, parent, Blob(name)));
   LookupResult result;
   ASSIGN_OR_RETURN(
-      bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+      bool found, ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
         const std::string state = row.Column<std::string>(0);
         if (state == "present") {
           result = {LookupResult::Kind::kFound, row.Column<int64_t>(1)};
@@ -392,7 +395,7 @@ absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetAttr, id));
   CachedAttr attr;
   ASSIGN_OR_RETURN(bool found,
-                   ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                   ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
                      return DecodeAttr(row, 0, attr);
                    }));
   if (!found) return NoInode(id);
@@ -452,7 +455,7 @@ absl::Status ReadSubvolumeRow(Statement &row, SubvolumeRow &subvolume) {
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetSubvolume, id));
   SubvolumeRow subvolume;
-  ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
+  ASSIGN_OR_RETURN(bool found, ReadOne(ctx, *stmt, [&](Statement &row) {
                      return ReadSubvolumeRow(row, subvolume);
                    }));
   if (!found) {
@@ -644,7 +647,7 @@ absl::StatusOr<uint32_t> GetGeneration(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetGeneration, id));
   uint32_t gen = 0;
   ASSIGN_OR_RETURN(bool found,
-                   ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                   ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
                      ASSIGN_OR_RETURN(gen, row.ColumnInRange<uint32_t>(0));
                      return absl::OkStatus();
                    }));
@@ -710,7 +713,7 @@ absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
 absl::StatusOr<bool> ChildrenComplete(Context &ctx, InodeId dir) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlChildrenComplete, dir));
   bool complete = false;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+  RETURN_IF_ERROR(ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
                     ASSIGN_OR_RETURN(complete, row.ColumnInRange<bool>(0));
                     return absl::OkStatus();
                   }).status());
@@ -722,7 +725,7 @@ absl::StatusOr<ListingState> GetListingState(Context &ctx, InodeId dir,
   ASSIGN_OR_RETURN(Statement * stmt,
                    Query(ctx, kSqlGetListingState, dir, cursor));
   ListingState state;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+  RETURN_IF_ERROR(ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
                     ASSIGN_OR_RETURN(state.complete,
                                      row.ColumnInRange<bool>(0));
                     state.first_unknown = row.Column<std::optional<int64_t>>(1);
@@ -739,7 +742,7 @@ absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir) {
 absl::StatusOr<std::string> CachedReadlink(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlReadLink, id));
   std::string target;
-  ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
+  ASSIGN_OR_RETURN(bool found, ReadOne(ctx, *stmt, [&](Statement &row) {
                      target = row.Column<std::string>(0);
                      return absl::OkStatus();
                    }));
@@ -755,7 +758,7 @@ namespace {
 absl::StatusOr<std::optional<bool>> XattrsComplete(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlXattrsComplete, id));
   std::optional<bool> complete;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+  RETURN_IF_ERROR(ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
                     ASSIGN_OR_RETURN(complete, row.ColumnInRange<bool>(0));
                     return absl::OkStatus();
                   }).status());
@@ -772,9 +775,9 @@ absl::StatusOr<std::optional<std::vector<std::string>>> ListXattrs(Context &ctx,
   // A listing must not leave out a name whose presence is unknown.
   ASSIGN_OR_RETURN(Statement * unknown_stmt,
                    Query(ctx, kSqlAnyXattrUnknown, id));
-  ASSIGN_OR_RETURN(bool any_unknown, ReadOne(*unknown_stmt, [](Statement &) {
-                     return absl::OkStatus();
-                   }));
+  ASSIGN_OR_RETURN(bool any_unknown,
+                   ReadOne(ctx, *unknown_stmt,
+                           [](Statement &) { return absl::OkStatus(); }));
   if (any_unknown) return std::nullopt;
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlListPresentXattrs, id));
   std::vector<std::string> names;
@@ -790,7 +793,7 @@ absl::StatusOr<std::optional<std::string>> GetXattr(Context &ctx, InodeId id,
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetXattr, id, Blob(name)));
   std::optional<std::string> state;
   std::optional<std::string> value;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
+  RETURN_IF_ERROR(ReadOne(ctx, *stmt, [&](Statement &row) {
                     state = row.Column<std::string>(0);
                     value = row.Column<std::optional<std::string>>(1);
                     return absl::OkStatus();
@@ -820,7 +823,7 @@ absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetAttrAndHandle, id));
   AttrAndHandle result;
   ASSIGN_OR_RETURN(
-      bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+      bool found, ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
         RETURN_IF_ERROR(DecodeAttr(row, 0, result.attr));
         // The handle's columns follow the attributes'.
         constexpr int handle_type = kRowMode + kNumAttrColumns;
@@ -840,7 +843,7 @@ absl::StatusOr<FileHandle> GetHandle(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetHandle, id));
   std::optional<FileHandle> handle;
   ASSIGN_OR_RETURN(
-      bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+      bool found, ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
         if (row.ColumnIsNull(1)) return absl::OkStatus();
         FileHandle fh;
         ASSIGN_OR_RETURN(fh.handle_type, row.ColumnInRange<int>(0));
@@ -857,7 +860,7 @@ absl::StatusOr<FileHandle> GetHandle(Context &ctx, InodeId id) {
 
 absl::StatusOr<std::optional<NamedIn>> PresentName(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlPresentDentryByInode, id));
-  return ReadRow<NamedIn>(*stmt, [](Statement &row) {
+  return ReadRow<NamedIn>(ctx, *stmt, [](Statement &row) {
     return NamedIn{.parent = row.Column<int64_t>(0),
                    .name = row.Column<std::string>(1)};
   });
@@ -893,7 +896,7 @@ absl::StatusOr<std::optional<mode_t>> ModeIfNotKnownOutside(Context &ctx,
                                                             InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlModeIfNotKnownOutside, id));
   std::optional<mode_t> mode;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
+  RETURN_IF_ERROR(ReadOne(ctx, *stmt, [&](Statement &row) {
                     mode.emplace(static_cast<mode_t>(row.Column<int64_t>(0)));
                     return absl::OkStatus();
                   }).status());
@@ -902,7 +905,7 @@ absl::StatusOr<std::optional<mode_t>> ModeIfNotKnownOutside(Context &ctx,
 
 absl::StatusOr<bool> KnownOutside(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlKnownOutside, id));
-  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
+  return ReadOne(ctx, *stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
 absl::StatusOr<int64_t> CountNamesOf(Context &ctx, InodeId id) {
@@ -1260,10 +1263,11 @@ namespace {
 // again: its new generation is what tells it from the old (SetRefused).
 absl::StatusOr<InodeId> NextPlaceholderId(Context &ctx) {
   ASSIGN_OR_RETURN(Statement * last, Query(ctx, kSqlGetLastPlaceholderId));
-  ASSIGN_OR_RETURN(std::optional<std::optional<int64_t>> state,
-                   ReadRow<std::optional<int64_t>>(*last, [](Statement &row) {
-                     return row.Column<std::optional<int64_t>>(0);
-                   }));
+  ASSIGN_OR_RETURN(
+      std::optional<std::optional<int64_t>> state,
+      ReadRow<std::optional<int64_t>>(ctx, *last, [](Statement &row) {
+        return row.Column<std::optional<int64_t>>(0);
+      }));
   RET_CHECK(state.has_value()) << "the cache_state row is missing";
   std::optional<int64_t> highest = *state;
   // 2^62 placeholders before the range ends: none reaches it.
@@ -1287,7 +1291,7 @@ absl::StatusOr<InodeId> SetRefused(Context &ctx, InodeId parent,
     ASSIGN_OR_RETURN(Statement * existing,
                      Query(ctx, kSqlFindSubvolume, parent, Blob(name)));
     std::optional<SubvolumeRow> row;
-    RETURN_IF_ERROR(ReadOne(*existing, [&](Statement &r) {
+    RETURN_IF_ERROR(ReadOne(ctx, *existing, [&](Statement &r) {
                       return ReadSubvolumeRow(r, row.emplace());
                     }).status());
     uint32_t generation = 0;
@@ -1350,7 +1354,7 @@ absl::Status MarkDirComplete(Context &ctx, InodeId dir, bool complete) {
 absl::StatusOr<int64_t> DirEpoch(Context &ctx, InodeId dir) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlDirEpoch, dir));
   int64_t epoch = 0;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
+  RETURN_IF_ERROR(ReadOne(ctx, *stmt, [&](Statement &row) {
                     epoch = row.Column<int64_t>(0);
                     return absl::OkStatus();
                   }).status());
@@ -1509,7 +1513,7 @@ absl::StatusOr<AtimeTouch> TouchAtime(
   bool valid = false;
   struct timespec atime{}, mtime{}, ctime{};
   ASSIGN_OR_RETURN(bool found,
-                   ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                   ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
                      ASSIGN_OR_RETURN(valid, row.ColumnInRange<bool>(0));
                      atime = {row.Column<int64_t>(1), row.Column<int64_t>(2)};
                      mtime = {row.Column<int64_t>(3), row.Column<int64_t>(4)};
@@ -1626,7 +1630,7 @@ absl::Status RecordXattrSet(
 absl::StatusOr<bool> XattrsRecordedWhole(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlXattrsRecordedWhole, id,
                                            Blob(kCapabilityXattr)));
-  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
+  return ReadOne(ctx, *stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
 absl::Status CachedSetXattr(Context &ctx, InodeId id, std::string_view name,
@@ -1956,14 +1960,14 @@ absl::Status EndWrittenHold(Context &ctx, InodeId id) {
 
 absl::StatusOr<bool> IsHeld(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlIsHeld, id));
-  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
+  return ReadOne(ctx, *stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
 absl::StatusOr<std::optional<CachedAttr>> HeldCopy(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlHeldCopy, id));
   CachedAttr copy;
   ASSIGN_OR_RETURN(bool found,
-                   ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+                   ReadOne(ctx, *stmt, [&](Statement &row) -> absl::Status {
                      return DecodeAttr(row, 0, copy);
                    }));
   if (!found) return std::nullopt;
@@ -2388,17 +2392,17 @@ absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids,
 
 absl::StatusOr<bool> IsDirty(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlIsInodeDirty, id));
-  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
+  return ReadOne(ctx, *stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
 absl::StatusOr<bool> HasMutationMark(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlIsInodeMutationDirty, id));
-  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
+  return ReadOne(ctx, *stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
 absl::StatusOr<bool> IsCarried(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlIsCarried, id));
-  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
+  return ReadOne(ctx, *stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
 absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx) {
@@ -2534,7 +2538,7 @@ absl::StatusOr<DirtyStretch> StretchPast(Context &ctx, InodeId after,
                    Query(ctx, kSqlStretchEnd, after, most - 1));
   DirtyStretch stretch = {.after = after,
                           .last = std::numeric_limits<InodeId>::max()};
-  ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
+  ASSIGN_OR_RETURN(bool found, ReadOne(ctx, *stmt, [&](Statement &row) {
                      stretch.last = row.Column<int64_t>(0);
                      return absl::OkStatus();
                    }));
@@ -2614,7 +2618,7 @@ absl::Status ClearCoveredNew(Context &ctx, const DirtyStretch &stretch,
 absl::StatusOr<Holders> HoldersOf(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlHolders, id));
   Holders holders;
-  RETURN_IF_ERROR(ReadOne(*stmt, [&](Statement &row) {
+  RETURN_IF_ERROR(ReadOne(ctx, *stmt, [&](Statement &row) {
                     holders.known = row.Column<int64_t>(0) != 0;
                     holders.dirty_since =
                         static_cast<uint64_t>(row.Column<int64_t>(1));

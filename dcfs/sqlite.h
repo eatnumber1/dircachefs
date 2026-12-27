@@ -282,6 +282,45 @@ class Connection {
   absl::Status Transaction(absl::FunctionRef<absl::Status()> body,
                            Durability durability = Durability::kNormal);
 
+  // While one lives, the reads outside a Transaction() share the lock of the
+  // database, and its view of it, where each would take its own: SQLite has
+  // both for as long as some statement is at a row, so the first read that ends
+  // at one (EndRow) is left there. That is until EndReads(), which a
+  // Transaction(), a statement that writes and a checkpoint call, and the
+  // caller before each wait: a view that stays open keeps the WAL from starting
+  // over. When the statement left at its row is prepared again, the next read
+  // takes the lock anew. The end of one inside another ends the reads too, and
+  // the outer's go on sharing after it: requests nest in a backing call
+  // (protocol_events.h).
+  class SharedReads {
+   public:
+    explicit SharedReads(Connection &conn)
+        : conn_(conn), outer_(std::exchange(conn.share_reads_, true)) {}
+    ~SharedReads() {
+      if (conn_.ReadsOpen()) conn_.EndReads();
+      conn_.share_reads_ = outer_;
+    }
+    SharedReads(const SharedReads &) = delete;
+    SharedReads &operator=(const SharedReads &) = delete;
+    SharedReads(SharedReads &&) = delete;
+    SharedReads &operator=(SharedReads &&) = delete;
+
+   private:
+    Connection &conn_;
+    bool outer_;  // Whether one outside it lives.
+  };
+
+  // Ends the use of `stmt`, one of Prepared()'s, whose last Step() gave the
+  // only row it is asked for, or none, or failed: resets it, or leaves it at
+  // its row to hold the lock (SharedReads). A failure since that step, or its
+  // own, is the result.
+  absl::Status EndRow(Statement &stmt);
+
+  // Lets go of the lock that the reads share, if they have it.
+  void EndReads();
+  // Whether reads hold the lock now.
+  bool ReadsOpen() const { return held_read_ != nullptr; }
+
   int64_t LastInsertRowId() const;
   int64_t Changes() const;
   // The rows that this connection inserted, changed or deleted since it was
@@ -406,6 +445,10 @@ class Connection {
   // Number of Transaction() calls currently nested (0 = no transaction
   // open). Only Transaction() touches this.
   int savepoint_depth_ = 0;
+  // Whether a SharedReads lives, and the statement of statement_cache_ that is
+  // left at its row.
+  bool share_reads_ = false;
+  Statement *absl_nullable held_read_ = nullptr;
   // Whether the outermost open Transaction() was started with
   // Durability::kSync.
   bool sync_transaction_ = false;

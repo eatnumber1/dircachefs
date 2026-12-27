@@ -26,3 +26,6 @@ _ZN7bedrock12BackingFstatERKNS_14FileDescriptorE
 _ZN7bedrock13BackingPwriteERKNS_14FileDescriptorEPKvml
 _ZN7bedrock15BackingPwritev2ERKNS_14FileDescriptorENSt3__14spanIK5iovecLm18446744073709551615EEEli
 _ZN7bedrock8syscalls5_ExitEi
+
+# io_stubs.cc: the end of a request's shared reads.
+_ZN4dcfs7sqlite310Connection8EndReadsEv

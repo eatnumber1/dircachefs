@@ -224,6 +224,12 @@ void LogEnd(void *absl_nonnull) {}
 void LogFlushSinks() __asm__(
     "_ZN4absl12lts_2026081712log_internal13FlushLogSinksEv");
 void LogFlushSinks() {}
+
+// The end of the lock that a request's reads share: it writes nothing, and
+// gives no answer. A write's transaction is not ended by it (sqlite_test).
+void NoReadsEnd(void *absl_nonnull) __asm__(
+    "_ZN4dcfs7sqlite310Connection8EndReadsEv");
+void NoReadsEnd(void *absl_nonnull) {}
 // NOLINTEND(misc-use-internal-linkage)
 
 }  // namespace dcfs

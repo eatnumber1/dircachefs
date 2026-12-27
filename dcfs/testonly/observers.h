@@ -265,9 +265,7 @@ class Observers final : public ProtocolEvents {
     for (ProtocolEvents *o : observers_) o->InodeForgotten(ctx, id);
   }
   void BackingCall(Context &ctx, std::string_view what,
-                   absl::SourceLocation site) override {
-    for (ProtocolEvents *o : observers_) o->BackingCall(ctx, what, site);
-  }
+                   absl::SourceLocation site) override;
   void CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
                          const ProtocolRequest &request) override {
     for (ProtocolEvents *o : observers_) o->CheckRequestBegin(ctx, fs, request);

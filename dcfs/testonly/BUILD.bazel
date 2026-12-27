@@ -712,7 +712,9 @@ cc_library(
     hdrs = ["observers.h"],
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        "//dcfs:context",
         "//dcfs:protocol_events",
+        "//dcfs:sqlite",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/types:source_location",

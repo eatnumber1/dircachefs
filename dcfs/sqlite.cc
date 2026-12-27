@@ -379,6 +379,8 @@ Connection &Connection::operator=(Connection &&o) noexcept {
   swap(observer_, o.observer_);
   swap(statement_cache_, o.statement_cache_);
   swap(savepoint_depth_, o.savepoint_depth_);
+  swap(share_reads_, o.share_reads_);
+  swap(held_read_, o.held_read_);
   swap(sync_transaction_, o.sync_transaction_);
   swap(undo_failed_, o.undo_failed_);
   swap(durable_version_, o.durable_version_);
@@ -407,6 +409,7 @@ absl::Status Connection::Close() {
   }
   // Finalize every statement we cached before closing, so sqlite3_close
   // doesn't fail with SQLITE_BUSY because of our own outstanding statements.
+  held_read_ = nullptr;
   statement_cache_.clear();
   int rc = sqlite3_close(db_);
   if (rc != SQLITE_OK) {
@@ -422,6 +425,7 @@ absl::Status Connection::Close() {
 }
 
 absl::Status Connection::Checkpoint() {
+  EndReads();
   if (sqlite3_wal_checkpoint_v2(db_, /*zDb=*/nullptr,
                                 SQLITE_CHECKPOINT_TRUNCATE,
                                 /*pnLog=*/nullptr,
@@ -461,6 +465,7 @@ absl::Status Connection::StorageFailure() const {
 }
 
 absl::Status Connection::MakeDurable() {
+  EndReads();  // Its fsync is a wait.
   // sqlite3_db_filename is "" for an in-memory or temporary database;
   // ConnectionFactory::Open puts every other one in WAL mode.
   const char *filename = sqlite3_db_filename(db_, "main");
@@ -527,11 +532,13 @@ absl::Status Connection::Run(std::string_view sql) {
 }
 
 absl::Status Connection::Exec(std::string_view sql) {
+  EndReads();
   ASSIGN_OR_RETURN(Statement * stmt, Prepared(sql));
   return stmt->ForEachRow([](Statement &) { return absl::OkStatus(); });
 }
 
 absl::Status Connection::ExecScript(std::string_view sql) {
+  EndReads();
   char *errmsg = nullptr;
   int rc = sqlite3_exec(db_, std::string(sql).c_str(), /*callback=*/nullptr,
                         /*arg=*/nullptr, &errmsg);
@@ -563,12 +570,17 @@ absl::StatusOr<Statement *> Connection::Prepared(std::string_view sql) {
     if (savepoint_depth_ > 0) return undo_failed_;
     RETURN_IF_ERROR(Undo(/*depth=*/0));
   }
-  return Cached(sql);
+  ASSIGN_OR_RETURN(Statement * stmt, Cached(sql));
+  if (held_read_ != nullptr && sqlite3_stmt_readonly(stmt->Get()) == 0) {
+    EndReads();
+  }
+  return stmt;
 }
 
 absl::StatusOr<Statement *> Connection::Cached(std::string_view sql) {
   if (auto it = statement_cache_.find(sql); it != statement_cache_.end()) {
     Statement &stmt = *it->second;
+    if (&stmt == held_read_) held_read_ = nullptr;
     RETURN_IF_ERROR(stmt.Reset());
     RETURN_IF_ERROR(stmt.ClearBindings());
     return &stmt;
@@ -703,6 +715,23 @@ void Connection::set_observer(ProtocolEvents *observer) {
 
 bool Connection::InTransaction() const {
   return sqlite3_get_autocommit(db_) == 0;
+}
+
+absl::Status Connection::EndRow(Statement &stmt) {
+  // Anything but SQLITE_ROW is a failure since the step, which the reset
+  // reports. In a Transaction() the lock is held as it is.
+  if (share_reads_ && held_read_ == nullptr && savepoint_depth_ == 0 &&
+      sqlite3_errcode(db_) == SQLITE_ROW) {
+    held_read_ = &stmt;
+    return absl::OkStatus();
+  }
+  return stmt.Reset();
+}
+
+void Connection::EndReads() {
+  if (held_read_ == nullptr) return;
+  bedrock::LogIfFailed(std::exchange(held_read_, nullptr)->Reset(),
+                       "nothing: the read had its row");
 }
 
 // --- ConnectionFactory ----------------------------------------------------
