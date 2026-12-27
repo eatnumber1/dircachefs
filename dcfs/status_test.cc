@@ -61,8 +61,11 @@ TEST(ErrnoNameRoundTripTest, UnknownNumberRoundTrips) {
 }
 
 TEST(ErrnoNameRoundTripTest, UnknownNameFails) {
-  EXPECT_THAT(ErrorNameToErrno("NOT_A_REAL_ERRNO_NAME"),
-              StatusIs(absl::StatusCode::kNotFound));
+  for (std::string_view name :
+       {"NOT_A_REAL_ERRNO_NAME", "UNKNOWN ()", "UNKNOWN (1x)"}) {
+    EXPECT_THAT(ErrorNameToErrno(name), StatusIs(absl::StatusCode::kNotFound))
+        << name;
+  }
 }
 
 TEST(ErrnoPayloadTest, ErrnoToStatusSetsPayload) {
@@ -92,6 +95,10 @@ TEST(ProducedByDcfsTest, ErrnosOfDcfsOwnProcessAreDcfsOwn) {
     EXPECT_TRUE(ProducedByDcfs(ErrnoToStatus(err, "openat"))) << err;
   }
   EXPECT_FALSE(ProducedByDcfs(ErrnoToStatus(EEXIST, "mkdirat")));
+  // A payload that names no errno says nothing of the backing filesystem.
+  absl::Status unreadable = absl::NotFoundError("x");
+  unreadable.SetPayload(kErrnoTypeUrl, absl::Cord("NOT_AN_ERRNO_NAME"));
+  EXPECT_TRUE(ProducedByDcfs(unreadable));
 }
 
 TEST(ProducedByDcfsTest, MarkProducedByDcfsKeepsTheErrno) {

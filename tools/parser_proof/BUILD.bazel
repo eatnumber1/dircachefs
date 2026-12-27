@@ -6317,8 +6317,6 @@ call_proof(
         (
             "no_room_no_error",
             "errno",
-            "  if (size != 0 && acl.size() > size) return " +
-            "req.ReplyErrno(ERANGE);\n" +
             "  return ReplyXattr(req, size, acl.size(), acl);\n",
             "  if (size == 0) return req.ReplyXattrSize(acl.size());\n" +
             "  return req.ReplyBuf(acl);\n",
@@ -13020,10 +13018,15 @@ call_proof(
         (
             "interrupt_passed_over",
             "asked-though-interrupted",
-            "InterruptionPoint(\"a write's syscall\"));\n" +
-            "      !interrupted.ok()) {",
-            "InterruptionPoint(\"a write's syscall\"));\n" +
-            "      !interrupted.ok() && request.cache) {",
+            "  RETURN_IF_ERROR(\n" +
+            "      CheckInterrupted(ctx_, InterruptionPoint(\"a write's " +
+            "syscall\")));\n",
+            "  if (absl::Status interrupted =\n" +
+            "          CheckInterrupted(ctx_, InterruptionPoint(\"a write's " +
+            "syscall\"));\n" +
+            "      !interrupted.ok() && request.cache) {\n" +
+            "    return interrupted;\n" +
+            "  }\n",
         ),
         (
             "all_of_it_told",
@@ -13353,16 +13356,15 @@ call_proof(
         (
             "interrupt_told_as_another",
             "interrupted-but-not",
+            "  RETURN_IF_ERROR(\n" +
+            "      CheckInterrupted(ctx_, InterruptionPoint(\"a " +
+            "copy_file_range\")));\n",
+            "  if (absl::Status interrupted =\n" +
             "          CheckInterrupted(ctx_, InterruptionPoint(\"a " +
             "copy_file_range\"));\n" +
             "      !interrupted.ok()) {\n" +
-            "    if (mutation.has_value()) mutation->End();\n" +
-            "    return interrupted;\n",
-            "          CheckInterrupted(ctx_, InterruptionPoint(\"a " +
-            "copy_file_range\"));\n" +
-            "      !interrupted.ok()) {\n" +
-            "    if (mutation.has_value()) mutation->End();\n" +
-            "    return ErrnoToStatus(EIO, \"interrupted\");\n",
+            "    return ErrnoToStatus(EIO, \"interrupted\");\n" +
+            "  }\n",
         ),
         (
             "opens_errno_lost",
@@ -13852,12 +13854,15 @@ call_proof(
         (
             "interrupt_passed_over",
             "asked-though-interrupted",
+            "  RETURN_IF_ERROR(\n" +
+            "      CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "ioctl's syscall\")));\n",
+            "  if (absl::Status interrupted =\n" +
             "          CheckInterrupted(ctx_, InterruptionPoint(\"an " +
             "ioctl's syscall\"));\n" +
-            "      !interrupted.ok()) {\n",
-            "          CheckInterrupted(ctx_, InterruptionPoint(\"an " +
-            "ioctl's syscall\"));\n" +
-            "      !interrupted.ok() && arg == 0) {\n",
+            "      !interrupted.ok() && arg == 0) {\n" +
+            "    return interrupted;\n" +
+            "  }\n",
         ),
         (
             "removed_files_failure_not_told",
@@ -13890,14 +13895,15 @@ call_proof(
         (
             "interrupt_told_as_another",
             "interrupted-but-not",
-            "InterruptionPoint(\"an ioctl's syscall\"));\n" +
+            "  RETURN_IF_ERROR(\n" +
+            "      CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "ioctl's syscall\")));\n",
+            "  if (absl::Status interrupted =\n" +
+            "          CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "ioctl's syscall\"));\n" +
             "      !interrupted.ok()) {\n" +
-            "    if (mutation.has_value()) mutation->End();\n" +
-            "    return interrupted;\n",
-            "InterruptionPoint(\"an ioctl's syscall\"));\n" +
-            "      !interrupted.ok()) {\n" +
-            "    if (mutation.has_value()) mutation->End();\n" +
-            "    return ErrnoToStatus(EIO, \"interrupted\");\n",
+            "    return ErrnoToStatus(EIO, \"interrupted\");\n" +
+            "  }\n",
         ),
     ],
 )
