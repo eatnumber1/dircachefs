@@ -1,5 +1,5 @@
 # Markdown files with a backtick code span split across a line break
-# (it renders with a space; plan step 25.45). tools/repo_shape.py: the
+# (it renders with a space; plan step 25.45). //tools/repo_shape: the
 # list only shrinks. FORMAT: path count
 # shrink-only: count
 

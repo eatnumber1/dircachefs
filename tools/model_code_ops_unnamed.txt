@@ -1,5 +1,5 @@
 # The model operators named `...Code` that name no dcfs function yet
-# (formal/dcfs_modules_test.py, CodeOperatorsTest). An operator that models
+# (formal/spec_check/code_operators_test.cc). An operator that models
 # a step of the C++ names it in a comment line directly above its
 # definition: `\* Models: dcfs/FILE.cc Class::Method`. A row is deleted when
 # its operator names one; a row whose operator is gone or names one is

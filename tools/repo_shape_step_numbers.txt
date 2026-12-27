@@ -47,7 +47,7 @@ dcfs/ubsan_runtime_test.cc 1
 dcfs/umount_helper.h 1
 formal/BUILD.bazel 49
 fusewire/fuse_request_channel_test.cc 1
-test/qemu/BUILD.bazel 54
+test/qemu/BUILD.bazel 53
 test/qemu/cost_report_test.sh 1
 test/qemu/crash_states.c 1
 test/qemu/guest/boot.sh 1
@@ -99,7 +99,7 @@ tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel 1
 tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c 1
 tools/kernel_bugs/ext4_casefold_tune/BUILD.bazel 1
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c 1
-tools/mutation/BUILD.bazel 2
+tools/mutation/BUILD.bazel 1
 tools/mutation/fixture.cc 1
 tools/mutation/fixture_macros.h 1
 tools/repo_shape.py 1

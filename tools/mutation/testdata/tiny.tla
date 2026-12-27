@@ -1,5 +1,5 @@
 ------------------------------ MODULE tiny ------------------------------
-(* The fixture of tools/mutation/mutate_test.py: a counter that counts up  *)
+(* The fixture of the tests of //tools/mutation: a counter that counts up  *)
 (* to 3 and then idles. Its invariant bounds the counter; nothing checks   *)
 (* `log`, so a mutant that only changes what is logged survives, and one   *)
 (* that lets the counter pass 3 is killed.                                 *)

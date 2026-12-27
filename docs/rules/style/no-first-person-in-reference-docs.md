@@ -23,7 +23,7 @@ runs as root", "a function returns a Status"), not what "we" or "I" do or
 "our" tree has. The reference docs are the Markdown files directly under
 `docs/`; the plan, log and notes under `docs/plan/` and the indexes under
 `docs/rules/` are not. Words inside double quotes (russ's, quoted) and
-inside code are exempt. `tools/repo_shape.py` refuses a new line in the first
+inside code are exempt. `//tools/repo_shape` refuses a new line in the first
 person, except those counted in `tools/repo_shape_first_person.txt`, a list
 that only shrinks. Source: plan step 25.45 item 4, 2026-10-18 (the entry's
 words, not russ's).

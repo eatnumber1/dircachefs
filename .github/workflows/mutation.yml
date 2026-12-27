@@ -6,7 +6,7 @@
 # by the end of the week."
 #
 # Every night one group of seven runs, on both languages and the whole scope:
-# `mutate.py generate --group K/7` writes every candidate whose stable key
+# `mutate generate --group=K/7` writes every candidate whose stable key
 # hashes to K (no sample, no seed, no per-function bound, no budget), so a
 # week covers every mutant once and an edit elsewhere moves none to another
 # day. The group of a scheduled run is the UTC weekday (1 Monday ... 7 Sunday)
@@ -15,7 +15,7 @@
 #
 # Content never depends on a clock: no time budget, no seed. The 350-minute
 # limit only ends a hung or mis-sized shard, and a shard's manifest
-# (`run --manifest-out`) lets the report job name the mutants it never did and
+# (`run --manifest_out`) lets the report job name the mutants it never did and
 # turn the run red.
 #
 # Sizing, from the real scopes (2026-12-24: 2392 C++ and 7845 TLA+ candidates;
@@ -44,7 +44,7 @@
 # `mutation-group-K-survivors`), and the C++ score over the latest result of
 # each of the seven groups that exist. Survivors are findings for the
 # orchestrator to file, not failures: a run is red only on a tooling error
-# (mutate.py exits 2) or an incomplete shard. No cache is saved.
+# (mutate exits 2) or an incomplete shard. No cache is saved.
 
 name: Mutation testing
 
@@ -136,10 +136,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         # No server of this job trims the disk cache (0 is no limit). The one
-        # that lists the mutants idles while mutate.py's own works, and after
+        # that lists the mutants idles while mutate's own works, and after
         # 5 minutes it would trim to 4 GB what the three restores and the
         # kernels make larger, the kernels first. The job saves no cache, and
-        # mutate.py starts no mutant with less than DISK_FLOOR_BYTES free.
+        # mutate starts no mutant with too little disk free (run_limits.h).
         env:
           DCFS_CI_BAZELRC: "build --experimental_disk_cache_gc_max_size=0"
         run: ./.github/ci/prepare.sh
@@ -183,7 +183,7 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-2
-      # The kernels the killers boot: mutate.py builds in a scratch output
+      # The kernels the killers boot: mutate builds in a scratch output
       # base, and a build step of this job would reach neither it nor the
       # disk cache it uses, so the kernel cache (presubmit's key, restored
       # and never saved here) is hard-linked into the disk cache, where the
@@ -211,36 +211,36 @@ jobs:
       - name: Generate the C++ mutants of the group
         if: ${{ matrix.lang == 'cpp' }}
         run: >
-          python3 tools/mutation/mutate.py generate
-          --group "$GROUP/7" --out mutants.json
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate --
+          generate --group="$GROUP/7" --out=mutants.json
       - name: Generate the TLA+ mutants of the group
         if: ${{ matrix.lang == 'tla' }}
         run: >
-          python3 tools/mutation/mutate.py generate --lang tla
-          --group "$GROUP/7" --out mutants.json
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate --
+          generate --lang=tla --group="$GROUP/7" --out=mutants.json
       - name: Run C++ shard ${{ matrix.shard }} of ${{ matrix.shards }}
         if: ${{ matrix.lang == 'cpp' }}
         run: >
-          python3 tools/mutation/mutate.py run --jobs 4
-          --mutants mutants.json
-          --trim-disk-cache ~/.cache/bazel-disk-cache
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate --
+          run --jobs=4 --mutants=mutants.json
+          --trim_disk_cache="$HOME/.cache/bazel-disk-cache"
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
-          --result rotation-cpp-${{ matrix.shard }}of${{ matrix.shards }}.json
-          --manifest-out rotation-cpp-${{ matrix.shard }}of${{ matrix.shards }}.manifest.json
+          --result=rotation-cpp-${{ matrix.shard }}of${{ matrix.shards }}.json
+          --manifest_out=rotation-cpp-${{ matrix.shard }}of${{ matrix.shards }}.manifest.json
       - name: Run TLA+ shard ${{ matrix.shard }} of ${{ matrix.shards }}
         if: ${{ matrix.lang == 'tla' }}
         # The small //formal tier only: the medium and large tests are not
         # run, so a survivor here is a candidate, not a gap.
         run: >
-          python3 tools/mutation/mutate.py run --tier small
-          --trim-disk-cache ~/.cache/bazel-disk-cache
-          --mutants mutants.json
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate --
+          run --tier=small --mutants=mutants.json
+          --trim_disk_cache="$HOME/.cache/bazel-disk-cache"
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
-          --result rotation-tla-${{ matrix.shard }}of${{ matrix.shards }}.json
-          --manifest-out rotation-tla-${{ matrix.shard }}of${{ matrix.shards }}.manifest.json
+          --result=rotation-tla-${{ matrix.shard }}of${{ matrix.shards }}.json
+          --manifest_out=rotation-tla-${{ matrix.shard }}of${{ matrix.shards }}.manifest.json
       - name: Disk left after the mutants
-        # mutate.py takes each mutant's one-off entries out of the disk cache
-        # again (--trim-disk-cache; run 41298435225 died with ENOSPC, F389):
+        # mutate takes each mutant's one-off entries out of the disk cache
+        # again (--trim_disk_cache; run 41298435225 died with ENOSPC, F389):
         # this line shows that they are gone. Its scratch output base is
         # removed before this runs.
         if: ${{ always() }}
@@ -276,6 +276,24 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-v2-
+      - name: Restore the extracted LLVM toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+          restore-keys: |
+            bazel-llvm-
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: mutation-rotation-shard-*
@@ -310,11 +328,12 @@ jobs:
       - name: Merge the shards and compare
         run: |
           mkdir -p merged
-          python3 tools/mutation/mutate.py rotation --group "$GROUP/7" \
-            --shards-dir shards --groups-dir groups \
-            --previous-label "$(cat previous-label.txt 2>/dev/null || true)" \
-            --merged-out merged/group.json --survivors-out survivors.txt \
-            --badge-out report.md >>"$GITHUB_STEP_SUMMARY"
+          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate -- rotation \
+            --group="$GROUP/7" \
+            --shards_dir=shards --groups_dir=groups \
+            --previous_label="$(cat previous-label.txt 2>/dev/null || true)" \
+            --merged_out=merged/group.json --survivors_out=survivors.txt \
+            --badge_out=report.md >>"$GITHUB_STEP_SUMMARY"
       - name: The score of all groups (job summary)
         if: ${{ !cancelled() && hashFiles('report.md') != '' }}
         run: cat report.md >>"$GITHUB_STEP_SUMMARY"

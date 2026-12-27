@@ -21,5 +21,4 @@ index_with: guest-scripts-used
 218891b8): every `disabled NAME ...` check of the guest scripts is named
 as `DISABLED_NAME` in `docs/limitations.md`, so a gap
 that a user can meet is never only in a test script.
-`//tools:repo_shape_test` refuses a disabled check that the page does not
-name.
+`//tools/repo_shape` refuses a disabled check that the page does not name.

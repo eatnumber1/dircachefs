@@ -2,7 +2,6 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
 load("//formal:trace.bzl", "tla_trace_test")
 load(
     "//test/qemu:host_only.bzl",
@@ -11897,26 +11896,6 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
-)
-
-# Step 17.1: every library the xfstests runtime's programs need is in it, and
-# so is every program xfstests cannot start without (the packages are listed
-# by name in MODULE.bazel, not resolved with their dependencies).
-py_test(
-    name = "xfstests_runtime_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["xfstests_runtime_test.py"],
-    args = [
-        "$(location //test/env:xfstests_userland_resolved)",
-        "$(location //test/env:xfstests_userland)",
-    ],
-    data = [
-        "//test/env:xfstests_userland_resolved",
-        "//test/env:xfstests_userland",
-    ],
-    main = "xfstests_runtime_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # The SQLite testfixture guest's root file system image (docs/plan/notes/

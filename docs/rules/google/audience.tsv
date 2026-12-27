@@ -3,7 +3,7 @@
 # tag has been reviewed. Delete this paragraph when you have skimmed it.
 #
 # The one table of audience tags for the stubs under docs/rules/google/,
-# assigned by hand (tools/google_stubs.py reads it; a section it does
+# assigned by hand (tools/google_stubs.h reads it; a section it does
 # not list gets no audience, and repo_shape stub_audience fails).
 # Columns, separated by tabs:
 #   <guide>#<anchor>  <audience>[,<audience>...]  <strength>

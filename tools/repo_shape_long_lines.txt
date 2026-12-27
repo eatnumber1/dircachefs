@@ -1,5 +1,5 @@
 # Files with lines over 80 columns (plan step 25.45; wrapped text:
-# *.md, *.py, *.sh, *.bzl, BUILD.bazel, .bazelrc). tools/repo_shape.py:
+# *.md, *.py, *.sh, *.bzl, BUILD.bazel, .bazelrc). //tools/repo_shape:
 # a file may have no more than its count here, and the count must equal
 # the file's (the list only shrinks). FORMAT: path count
 # shrink-only: count
@@ -125,7 +125,6 @@ tools/ci_profile_testdata/expected.md 1
 tools/kernel_bugs/btrfs_failed_inode_read/README.md 2
 tools/kernel_bugs/ext4_casefold_tune/README.md 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
-tools/mutation/mutate_tla_test.py 1
 tools/mutation/README.md 8
 tools/reproducible_build.sh 1
 tools/style_checks.bzl 6

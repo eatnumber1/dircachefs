@@ -56,6 +56,7 @@ module:googletest | googletest | linked | linked by every C++ test
 module:libaio | libaio | linked | linked by the testonly xfstests programs
 module:libpfm | libpfm | linked | linked by google_benchmark
 module:re2 | re2 | linked | linked by the C++ tools
+module:pugixml | pugixml | linked | linked by the checks of the TLA+ model (formal/spec_check reads the XML of SANY and of Bazel's query with it)
 module:simdjson | simdjson | linked | linked by the tools (graph_diff reads the build graph with it)
 module:sqlite3 | sqlite | linked | linked by dcfs (the BCR amalgamation)
 module:zlib | zlib | linked | linked by the C++ tools and tests

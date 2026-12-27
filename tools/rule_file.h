@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Reads a rule file, docs/rules/<topic>/<name>.md: its front matter, then its
-// text. tools/rules_gen.py says what each key means.
+// text. tools/rules_gen.h says what each key means.
 #ifndef DCFS_TOOLS_RULE_FILE_H_
 #define DCFS_TOOLS_RULE_FILE_H_
 

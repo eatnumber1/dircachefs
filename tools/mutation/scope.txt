@@ -7,7 +7,7 @@
 #   names A B ...   the functions with these unqualified names
 #   calls REGEX     every function whose body calls a function whose name
 #                   matches REGEX (the three-phase functions and fills)
-# The operators (mutate.py) apply inside those functions only.
+# The operators (cpp_operators.h) apply inside those functions only.
 # The scope of the mutation tester: configuration, not findings.
 # shrink-only: no
 
