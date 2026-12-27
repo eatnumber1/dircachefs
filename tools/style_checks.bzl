@@ -264,7 +264,7 @@ def _build_of(name, compatible):
 # The builds style_findings knows, in the order it prefers them: the plain
 # build on x86-64, and the sanitizers'. What each setting says in each (the
 # builds are exclusive; the checks run on x86-64).
-_BUILDS = ("", "asan", "ubsan", "msan")
+_BUILDS = ("", "asan", "ubsan", "msan", "tsan")
 
 def _printed(label):
     """`label` as a select's str() names it: the main repository has no @@."""
@@ -279,6 +279,7 @@ _SETTINGS = {
     _printed(Label("//tools/build_settings:asan_build")): ("asan",),
     _printed(Label("//tools/build_settings:ubsan_build")): ("ubsan",),
     _printed(Label("//tools/build_settings:msan_build")): ("msan",),
+    _printed(Label("//tools/build_settings:tsan_build")): ("tsan",),
 }
 
 def _term_holds_in(term, build):
@@ -336,11 +337,17 @@ _SANITIZER_COPTS = {
         "-g",
         "-fno-omit-frame-pointer",
     ],
-    # The `build:msan --copt` lines (that test checks all three).
+    # The `build:msan --copt` lines (that test checks all four).
     "msan": [
         "-fsanitize=memory",
         "-fsanitize-memory-track-origins=2",
         "-DMEMORY_SANITIZER",
+        "-O1",
+        "-g",
+        "-fno-omit-frame-pointer",
+    ],
+    "tsan": [
+        "-fsanitize=thread",
         "-O1",
         "-g",
         "-fno-omit-frame-pointer",
@@ -382,17 +389,18 @@ def _shadow(r, build):
     attrs["copts"] = _SANITIZER_COPTS[build] + copts
 
     # Its sanitizer flags would meet another sanitizer's -fsanitize= (clang
-    # refuses address with memory): the checks run in the plain build.
+    # refuses address with memory or thread): the checks run in the plain build.
     cc_library(
         name = name,
         testonly = True,
         target_compatible_with = select({
             Label("//tools/build_settings:msan_build"): ["@platforms//:incompatible"],
+            Label("//tools/build_settings:tsan_build"): ["@platforms//:incompatible"],
             Label("//tools/build_settings:asan_build"): (
-                ["@platforms//:incompatible"] if build == "msan" else []
+                ["@platforms//:incompatible"] if build in ("msan", "tsan") else []
             ),
             Label("//tools/build_settings:ubsan_build"): (
-                ["@platforms//:incompatible"] if build == "msan" else []
+                ["@platforms//:incompatible"] if build in ("msan", "tsan") else []
             ),
             "//conditions:default": [],
         }),

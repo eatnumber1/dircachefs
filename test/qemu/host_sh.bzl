@@ -84,7 +84,7 @@ _host_sh_test = rule(
         "srcs": attr.label_list(mandatory = True, allow_files = True),
         "env": attr.string_dict(),
         "_launcher": attr.label(
-            default = "//test/qemu:host_sh_launcher",
+            default = "//test/qemu:host_sh_launcher_of_a_test",
             executable = True,
             cfg = "target",
         ),

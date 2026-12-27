@@ -6,10 +6,12 @@
 #include <signal.h>
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFSTOPPED here
 #include <sys/ptrace.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -40,8 +42,12 @@ absl::StatusOr<ProcessInCall> ProcessInCall::Start(const ProcSyscall &call) {
   std::ranges::copy(call.args, args.begin());
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
+    // Made as `call` is, so that `call` is the next one: ThreadSanitizer's
+    // kill(2) makes another after the signal.
+    std::array<SyscallArgument, kSyscallArguments> stop = {
+        static_cast<uint64_t>(syscalls::getpid()), uint64_t{SIGSTOP}};
     bool ok = Ptrace(PTRACE_TRACEME, 0).ok() &&
-              syscalls::kill(syscalls::getpid(), SIGSTOP).ok() &&
+              MakeSyscall(SYS_kill, stop).ok() &&
               MakeSyscall(call.number, args).ok();
     syscalls::_exit(ok ? 0 : 1);
   }

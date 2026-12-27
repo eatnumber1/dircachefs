@@ -378,7 +378,7 @@ _tla_trace_test = rule(
                   "model cannot explain must match.",
         ),
         "_validate": attr.label(
-            default = "//tools:trace_validate_tool",
+            default = "//tools:trace_validate_tool_of_a_test",
             executable = True,
             cfg = "target",
         ),
@@ -405,7 +405,7 @@ _tla_trace_test = rule(
         # What runs run-qemu.sh, under the declared sh and tools
         # (test/qemu/host_sh.bzl), not its shebang.
         "_launcher": attr.label(
-            default = "//test/qemu:host_sh_launcher",
+            default = "//test/qemu:host_sh_launcher_of_a_test",
             executable = True,
             cfg = "target",
         ),
@@ -430,7 +430,7 @@ _tla_trace_test = rule(
             allow_single_file = True,
         ),
         "_pressure_probe": attr.label(
-            default = "//test/qemu:pressure_probe",
+            default = "//test/qemu:pressure_probe_of_a_test",
             allow_single_file = True,
         ),
         "_mke2fs_conf": attr.label(
