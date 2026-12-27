@@ -35,17 +35,27 @@ the history gate, until russ, 2026-12-26: "gate -> presubmit", "land ->
 submit".) The presubmit check is `//:presubmit` on GitHub, from
 `.github/workflows/presubmit.yml`: the whole presubmit over the range, with
 its builds and tests on BuildBuddy (`docs/ci.md`, "The presubmit"). When it is
-green and the change is reviewed, a comment by anyone puts the pull request
-into the queue (russ, 2026-12-26: "anyone may"):
-
-```text
-@mergifyio queue
-```
+green and the change is reviewed, anyone puts the pull request into the queue
+(russ, 2026-12-26: "anyone may") with the label `submit`. The label is for the
+cloud threads, whose comments to a bot are not delivered as written (russ,
+2026-12-26, chose it over comments alone and over a queue that takes every
+pull request whose check passes). The comment `@mergifyio queue` does the same.
+A push takes the pull request out of the queue and the label off it
+(`.github/workflows/submit-label.yml`), so after a push a reviewer's yes is
+needed again before anyone puts the label back.
 
 The queue tests the range on top of `main` and of the ranges ahead of it, and
 submits its commits by a rebase, so their ids change. Nobody waits for a turn,
 announces a submission or runs the presubmit again because `main` moved: the
 queue does that.
+
+A pull request holds only its own commits. One that also holds the commits of
+another pull request, because it builds on them, passes the queue's test but is
+not submitted: the queue gave those commits new ids on `main`, and GitHub, which
+replays each commit of a rebase, can refuse the second copy (pull request 6,
+2026-12-26). So changes that build on each other go in one pull request, or the
+second is rebased and opened once the first is on `main`. No setting of the
+queue takes this away while it submits by a rebase.
 
 The presubmit judges the range once, not each commit (russ, 2026-12-12: "I
 want to change how the gate works. A full stack should be tests-first, not
