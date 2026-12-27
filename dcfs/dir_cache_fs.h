@@ -1845,8 +1845,19 @@ class DirCacheFS : private Bookkeeping {
   // be all that keeps the object, which the row's handle reaches until the
   // retry, and a removed record after it. The last FORGET drops the descriptor
   // (ForgetRecord). A crash loses them: the next start then probes the rows,
-  // which are dirty (dcfs/backing.cc, ProbeRecoveredRows).
-  absl::flat_hash_map<InodeId, std::optional<FileDescriptor>> refused_deletes_;
+  // which are dirty (dcfs/backing.cc, ProbeRecoveredRows). `fuse_gen` is the
+  // row's generation, -1 if it could not be read, which is no row's: with no
+  // descriptor the object's inode number, and with it the nodeid, may be
+  // another object's by the retry.
+  struct RefusedDelete {
+    std::optional<FileDescriptor> held;
+    int64_t fuse_gen = -1;
+  };
+  absl::flat_hash_map<InodeId, RefusedDelete> refused_deletes_;
+  // Notes one, of the row that is there.
+  void NoteRefusedDelete(InodeId id, std::optional<FileDescriptor> held);
+  // Whether the row of `id` is still the one whose delete was refused.
+  bool IsRowOf(InodeId id, const RefusedDelete &refused);
   // Objects one of whose names is gone, which nobody could read since
   // (Removal's kNothing), each by the descriptor held on it: whether it has a
   // name is read at the next retry (RetryRefusedDeletes). Until then the

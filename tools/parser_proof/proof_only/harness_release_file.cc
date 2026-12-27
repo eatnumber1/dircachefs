@@ -153,7 +153,8 @@ Released AnyOpen(World &world, Before &before) {
 // Whether a refused delete of the file has a descriptor of it.
 bool RefusedHolds(DirCacheFS &fs) {
   auto refused = RefusedDeletes(fs).find(kId);
-  return refused != RefusedDeletes(fs).end() && refused->second.has_value();
+  return refused != RefusedDeletes(fs).end() &&
+         refused->second.held.has_value();
 }
 
 void CheckNoNewRefusal(DirCacheFS &fs, const Released &open) {

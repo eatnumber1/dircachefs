@@ -195,11 +195,27 @@ void CountDropped(SqlDb &db, int64_t gone) {
   }
 }
 
+// The row of `table` for `id` in its column `key`, if there is one.
+std::optional<SqlRow> RowOf(SqlDb &db, std::string_view table,
+                            std::string_view key, int64_t id) {
+  for (const SqlRow &row : SqlRowsOf(db, table)) {
+    if (row.Int(key) == id) {
+      return row;
+    }
+  }
+  return std::nullopt;
+}
+
 // DeleteInode: NotFound if there is no row. Else the row goes, the names that
 // led to it become unknown, and everything that hangs off it goes: its names,
 // its directory record, symlink target, xattrs, hold, and its stub rows, each
-// of which is counted once.
+// of which is counted once. Its dirty row stays, and has its generation.
 bool RemoveInode(SqlDb &after, int64_t id) {
+  if (std::optional<SqlRow> row = RowOf(after, "inodes", "id", id)) {
+    if (std::optional<SqlRow> dirty = RowOf(after, "dirty", "inode", id)) {
+      (*dirty)["fuse_gen"] = (*row)["fuse_gen"];
+    }
+  }
   if (SqlEraseIf(after, "inodes",
                  [&](const SqlRow &row) { return row.Int("id") == id; }) == 0) {
     return false;
@@ -1345,7 +1361,7 @@ std::vector<SqlEntry> MakeEntries() {
   entries.push_back(SqlEntry{
       .name = "DeleteInode",
       .tables = {"inodes", "dentries", "subvolumes", "directories", "symlinks",
-                 "xattrs", "held_inodes", "cache_state"},
+                 "xattrs", "held_inodes", "dirty", "cache_state"},
       .statements = {kSqlDeleteInode, kSqlRequireInode},
       .arguments = "i",
       .function = [](Context &ctx, std::span<const SqlCell> args)
@@ -2820,22 +2836,13 @@ constexpr int64_t kNeedsWritten = 2;
 constexpr int64_t kNeedsChanged = 1;
 constexpr int64_t kFirstMarkedId = 2;
 
-// The row of `table` for `id` in its column `key`, if there is one.
-std::optional<SqlRow> RowOf(SqlDb &db, std::string_view table,
-                            std::string_view key, int64_t id) {
-  for (const SqlRow &row : SqlRowsOf(db, table)) {
-    if (row.Int(key) == id) {
-      return row;
-    }
-  }
-  return std::nullopt;
-}
-
 // A row of the dirty set, as the table lists its columns: inode, reason, seq,
 // carried, needs, untold.
 SqlCells NewDirtyRow(int64_t id, std::string_view reason, int64_t needs,
                      int64_t untold) {
-  return {id, std::string(reason), kFirstSeq, int64_t{0}, needs, untold};
+  // (No row of its inode has gone.)
+  return {id,       std::string(reason), kFirstSeq, int64_t{0}, needs, untold,
+          SqlCell{}};
 }
 
 // MarkAtimeRow: a row of an access time's, with the next seq, unless there is
@@ -2994,6 +3001,17 @@ SqlOutcome TheFailedWriteIsTold(const SqlDb &db,
       row["untold"] = int64_t{0};
     }
   }
+  return out;
+}
+
+// StartClean: the dirty row that an inode row of another generation left goes.
+SqlOutcome WithoutAnothersDirtyRow(const SqlDb &db,
+                                   std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  SqlEraseIf(out.after, "dirty", [&](const SqlRow &row) {
+    return row.Int("inode") == Number(args[0]) &&
+           row["fuse_gen"] != SqlCell{} && row["fuse_gen"] != args[1];
+  });
   return out;
 }
 
@@ -3262,6 +3280,19 @@ std::vector<SqlEntry> MakeMarkEntries() {
                                          "(untold ...)",
                                .reason = "a row with no untold errno is set "
                                          "to the 0 it has"}}});
+  entries.push_back(SqlEntry{
+      .name = "StartClean",
+      .group = SqlGroup::kMarks,
+      .tables = {"dirty"},
+      .statements = {kSqlDropDirtyOfAnother},
+      .arguments = "ib",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        RETURN_IF_ERROR(StartClean(ctx, Number(args[0]),
+                                   static_cast<uint32_t>(Number(args[1]))));
+        return std::vector<SqlCells>{};
+      },
+      .spec = WithoutAnothersDirtyRow});
   entries.push_back(SqlEntry{.name = "MarkWrittenHeld",
                              .group = SqlGroup::kMarks,
                              .tables = {"inodes", "held_inodes"},
@@ -4838,8 +4869,10 @@ SqlEntry MakeUpsertRootEntry(bool times) {
                         .rows_max = kRowsOfTheRootAndTwoOthers,
                         .attribute_tuples = kNoneAndADirectorys,
                         .limits = {stale}},
-      .equivalent =
-          times ? Joined({DeletedHangers(), atime_cases}) : DeletedHangers(),
+      .equivalent = Joined(
+          {DeletedHangers(),
+           Listed({"drop trigger inodes_deleted_dirty"}, kFoundByDeleteInode),
+           times ? atime_cases : std::vector<SqlEquivalent>{}}),
       .precondition = HandlesAreWhole};
 }
 

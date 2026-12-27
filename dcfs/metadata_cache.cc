@@ -2754,6 +2754,39 @@ int TellWriteError(Context &ctx, InodeId id, uint64_t &seen) {
   return told;
 }
 
+absl::Status StartClean(Context &ctx, InodeId id, uint32_t fuse_gen) {
+  // (What a rollback of the caller's transaction leaves dropped here is learnt
+  // again, or belonged to an object that is gone.)
+  ctx.keeps_atime.erase(id);
+  ctx.owner_is_mapped.erase(id);
+  MountpointNames &mountpoints = ctx.mountpoints;
+  mountpoints.outside.erase(id);
+  mountpoints.below.erase(id);
+  if (auto at = mountpoints.ids.find(id);
+      at != mountpoints.ids.end() && at->second.fuse_gen != fuse_gen) {
+    mountpoints.ids.erase(at);
+  }
+  ASSIGN_OR_RETURN(int64_t dropped,
+                   Execute(ctx, kSqlDropDirtyOfAnother, id, int64_t{fuse_gen}));
+  if (dropped == 0) return absl::OkStatus();
+  ctx.dirty.durable.erase(id);
+  ctx.dirty.write_errors.erase(id);
+  ctx.dirty.unrecorded_failures.erase(id);
+  return absl::OkStatus();
+}
+
+absl::Status NoteInRoot(Context &ctx, std::string_view name, InodeId id) {
+  if (!ctx.mountpoints.names.contains(name)) return absl::OkStatus();
+  absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id);
+  // (A stub has no row of an inode.)
+  if (!attr.ok() && !absl::IsNotFound(attr.status())) return attr.status();
+  ctx.mountpoints.ids.insert_or_assign(
+      id, MountpointNames::AtName{
+              .name = std::string(name),
+              .fuse_gen = attr.ok() ? attr->fuse_gen : uint32_t{0}});
+  return absl::OkStatus();
+}
+
 void EndWriteErrors(Context &ctx, InodeId id) {
   auto error = ctx.dirty.write_errors.find(id);
   if (error != ctx.dirty.write_errors.end() && error->second.Untold() == 0) {

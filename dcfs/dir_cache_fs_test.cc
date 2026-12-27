@@ -6009,6 +6009,25 @@ TEST_F(GoneRowsTest, ARefusedDeleteIsTriedAgainAtTheNextRemoval) {
   EXPECT_FALSE(HasRow(one));
 }
 
+// ... unless the row of its nodeid is by then another object's, which came to
+// the inode number.
+TEST_F(GoneRowsTest, ARefusedDeleteIsNotTriedOnTheRowOfAnotherGeneration) {
+  WriteFile(Path("one"));
+  WriteFile(Path("two"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId one, LookedUpAndForgotten("one"));
+  {
+    RefusedDeletes refused(db_);
+    EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
+  }
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat(
+          "UPDATE inodes SET fuse_gen = fuse_gen + 1 WHERE id = ", one)),
+      IsOk());
+  EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
+  EXPECT_TRUE(HasRow(one));
+}
+
 // ... and at the stop, however often it was refused before.
 TEST_F(GoneRowsTest, ARefusedDeleteIsTriedAgainAtTheStop) {
   WriteFile(Path("one"));
@@ -25304,8 +25323,9 @@ TEST_F(DirCacheFSTest, ADirtyRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0)"),
-              IsOk());
+  ASSERT_THAT(
+      db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0, NULL)"),
+      IsOk());
   ctx_.dirty.any = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -25318,8 +25338,9 @@ TEST_F(DirCacheFSTest, AnAtimeRowInsertedBetweenRequestsIsSeen) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'atime', 1, 0, 1, 0)"),
-              IsOk());
+  ASSERT_THAT(
+      db_.Exec("INSERT INTO dirty VALUES (1, 'atime', 1, 0, 1, 0, NULL)"),
+      IsOk());
   ctx_.dirty.atime = false;
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
@@ -26930,8 +26951,9 @@ TEST_F(DirCacheFSTest, AFailedReadOfADirtyRowIsRedoneAtTheNextRequest) {
   Start();
   checker_->RecordViolations(true);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);  // The table is read.
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0)"),
-              IsOk());
+  ASSERT_THAT(
+      db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0, NULL)"),
+      IsOk());
   {
     // The update, as the pages of the table are refused.
     PreadFailsFor() = {DbInode(), WalInode()};
@@ -41221,8 +41243,9 @@ TEST_F(DeadConnectionTest, ARowBesideAKeptFilesIsSeenWithTheFlagFalse) {
   ASSERT_FALSE(ctx_.dirty.any);
   ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(), IsEmpty());
-  ASSERT_THAT(db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0)"),
-              IsOk());
+  ASSERT_THAT(
+      db_.Exec("INSERT INTO dirty VALUES (1, 'mutation', 1, 0, 1, 0, NULL)"),
+      IsOk());
   EXPECT_EQ(Getattr(kRootInode).first.error, 0);
   EXPECT_THAT(checker_->violations(),
               Contains(HasSubstr("dirty-set: Context::dirty.any is false "

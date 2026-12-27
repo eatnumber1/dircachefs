@@ -4,6 +4,8 @@
 #ifndef TOOLS_PARSER_PROOF_MAKE_GHOST_H_
 #define TOOLS_PARSER_PROOF_MAKE_GHOST_H_
 
+#include <cstdint>
+
 namespace dcfs {
 
 struct MakeGhost {
@@ -15,6 +17,9 @@ struct MakeGhost {
   // Whether the caller of CreateChild said that the file is open for writing.
   // (An unnamed one is.)
   bool said_writable = false;
+  // The generation that the last read of the file's row gave, or -1 if it
+  // failed. Before a read it is what dcfs never notes.
+  int64_t generation = -2;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern MakeGhost g_make __asm__("proof_make_ghost");

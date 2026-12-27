@@ -208,10 +208,10 @@ ForgetList MakeForgetList() {
   list.forgettable.push_back({.table = "held_inodes",
                               .columns = Joined({"copied"}, AttrColumns()),
                               .forget = ForgetHeldCopy});
-  list.forgettable.push_back(
-      {.table = "dirty",
-       .columns = {"inode", "reason", "seq", "carried", "needs", "untold"},
-       .forget = ForgetDirtyRow});
+  list.forgettable.push_back({.table = "dirty",
+                              .columns = {"inode", "reason", "seq", "carried",
+                                          "needs", "untold", "fuse_gen"},
+                              .forget = ForgetDirtyRow});
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"clean_shutdown"},
                               .forget = ForgetCleanShutdown});
@@ -347,7 +347,8 @@ ForgetList MakeForgetList() {
                "snapshot's placeholder, whose generation is drawn, for good"});
   list.kept.push_back(
       {.table = "dirty",
-       .columns = {"inode", "reason", "seq", "carried", "needs", "untold"},
+       .columns = {"inode", "reason", "seq", "carried", "needs", "untold",
+                   "fuse_gen"},
        .predicate = "needs = 3 OR EXISTS (SELECT 1 FROM inodes "
                     "WHERE inodes.id = dirty.inode)",
        .reason = "it alone says that the disk may not have what the cache "
@@ -481,6 +482,7 @@ CacheMarks MakeCacheMarks() {
               "of the values other than 3 (failed)");
   only_here("dirty", {"needs"}, "H4", "of the value 3 (failed)");
   only_here("dirty", {"untold"}, "H5");
+  bookkeeping("dirty", {"fuse_gen"}, "whose failure the row still tells of");
   only_here("held_inodes", {"inode", "written"}, "H6");
   bookkeeping("held_inodes",
               {"copied", "mode", "nlink", "uid", "gid", "rdev", "size",
