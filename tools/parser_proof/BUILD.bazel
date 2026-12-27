@@ -9959,6 +9959,7 @@ START_STUBS = [
     "_ZN4dcfs17DoubtUnlinkedRowsERNS_7ContextE",
     "_ZN4dcfs17ForgetSourceIdMapERNS_7sqlite310ConnectionE",
     "_ZN4dcfs17ForgetUnnamedRowsERNS_7ContextE",
+    "_ZN4dcfs17ListNamesToForgetERNS_7ContextEb",
     "_ZN4dcfs17ListRowsToRecoverERNS_7ContextE",
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19ListNotShownOutsideERNS_7ContextERKN4absl12lts_202608179bt" +
@@ -10338,6 +10339,31 @@ START_PLANTS = {
     ],
     "died_changed": [
         (
+            "lost_names_not_read",
+            "lost-names-not-read",
+            "    ASSIGN_OR_RETURN(rows.names, ListNamesToForget(ctx, " +
+            "dead_open));\n",
+            "",
+        ),
+        (
+            "lost_names_not_given_back",
+            "lost-names-not-given-back",
+            "    ASSIGN_OR_RETURN(rows, ListRowsToRecover(ctx));\n" +
+            "    ASSIGN_OR_RETURN(rows.names, ListNamesToForget(ctx, " +
+            "dead_open));\n",
+            "    ASSIGN_OR_RETURN(rows.names, ListNamesToForget(ctx, " +
+            "dead_open));\n" +
+            "    ASSIGN_OR_RETURN(rows, ListRowsToRecover(ctx));\n",
+        ),
+        (
+            "lost_names_read_again",
+            "lost-names-read-too-late",
+            "    ASSIGN_OR_RETURN(recovered, RecoverDirty(ctx, dead_open));",
+            "    ASSIGN_OR_RETURN(recovered, RecoverDirty(ctx, dead_open));\n" +
+            "    ASSIGN_OR_RETURN(rows.names, ListNamesToForget(ctx, " +
+            "dead_open));",
+        ),
+        (
             "trusted_after_a_death",
             "old-attributes-served",
             "  bool trusted = clean && carries;",
@@ -10536,6 +10562,12 @@ START_PLANTS = {
     ],
     "dead_open": [
         (
+            "lost_names_of_the_dead_left_out",
+            "lost-names-not-read",
+            "ListNamesToForget(ctx, dead_open)",
+            "ListNamesToForget(ctx, false)",
+        ),
+        (
             "dead_connection_passed_over",
             "dead-open-with-a-carried-row",
             "  bool carries = same_instance && !dead_connection_lives;",
@@ -10630,6 +10662,9 @@ PROBE_STUBS = [
     "_ZN4dcfs12BackingNlinkERNS_7ContextEl",
     "_ZN4dcfs12CachedLookupERNS_7ContextElNSt3__117basic_string_viewIcNS2" +
     "_11char_traitsIcEEEE",
+    "_ZN4dcfs12ResolveNamesERNS_7ContextElNSt3__14spanIKNS2_12basic_strin" +
+    "gIcNS2_11char_traitsIcEENS2_9allocatorIcEEEELm18446744073709551615EE" +
+    "Eb",
     "_ZN7bedrock12FileClockNowEv",
     "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
     "_ZN4dcfs13IsDirCompleteERNS_7ContextEl",
@@ -10638,12 +10673,9 @@ PROBE_STUBS = [
     "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
     "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
     "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl",
-    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewI" +
-    "cNS2_11char_traitsIcEEEE",
     "_ZN4dcfs17PopulateDirectoryERNS_7ContextEl",
     "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
     "_ZN4dcfs21MarkDirectoriesFailedERNS_7ContextE",
-    "_ZN4dcfs26ListUnknownNamesInListingsERNS_7ContextE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
     "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
@@ -10845,9 +10877,15 @@ PROBE_PLANTS = {
         (
             "lost_name_not_asked",
             "name-not-read-again",
-            "  int64_t failed = RereadNames(ctx);\n  for (InodeId id : alive)",
-            "  int64_t failed = alive.empty() ? RereadNames(ctx) : 0;\n" +
-            "  for (InodeId id : alive)",
+            "  int64_t failed = RereadNames(ctx, rows.names);\n",
+            "  int64_t failed =\n" +
+            "      alive.empty() ? RereadNames(ctx, rows.names) : 0;\n",
+        ),
+        (
+            "name_of_an_incomplete_listing_asked",
+            "name-of-an-incomplete-listing",
+            "    if (listed.ok() && !*listed) continue;\n",
+            "",
         ),
     ],
     "dead_reached": [

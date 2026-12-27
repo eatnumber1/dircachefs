@@ -94,6 +94,10 @@ enum class Names : uint8_t {
 };
 inline constexpr char kName = 'm';
 
+// The one name that the recovery is said to make unknown, and its directory.
+inline constexpr InodeId kLostNameIn = 1;
+inline constexpr char kLostName = 'l';
+
 // How this start's mount of the source maps ids, and what
 // cache_state.source_id_map has of the last start's.
 enum class Ids : uint8_t {
@@ -145,6 +149,10 @@ struct StartGhost {
   // recovery has begun, whether the backing filesystem was synced, and whether
   // what may be below a name was forgotten, or need not be.
   bool recovered = false;
+  // Whether the names that it makes unknown were read, and for one that finds a
+  // connection of an earlier run alive.
+  bool lost_names_read = false;
+  bool lost_names_of_dead = false;
   bool synced = false;
   bool sides_told = false;
   bool sides_forgotten = false;

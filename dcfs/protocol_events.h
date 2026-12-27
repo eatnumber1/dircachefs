@@ -487,9 +487,9 @@ class ProtocolEvents {
   virtual void SyncBegin(Context & /*ctx*/) {}
   virtual void SyncEnd(Context & /*ctx*/, const absl::Status & /*status*/) {}
 
-  // A recovering start's re-read of the listing of `dir` (Startup's
-  // RereadRecovered), from before its first list check to its end, after
-  // the probe (RecoveryDone). Model: a readdir of `dir` arriving then and
+  // A recovering start's re-read of the listing of `dir`, or of names it lost
+  // there (Startup's RereadRecovered), from before its first step to its end,
+  // after the probe (RecoveryDone). Model: a readdir of `dir` arriving then and
   // answered (RDFrom ... its reply): the start acts as a READDIR would.
   virtual void RereadBegin(Context & /*ctx*/, Ino /*dir*/) {}
   virtual void RereadEnd(Context & /*ctx*/, const absl::Status & /*status*/) {}
