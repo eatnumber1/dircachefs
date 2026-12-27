@@ -533,8 +533,9 @@ not do. The [manual](manual.md) says how to run it.
   `chown(path, -1, -1)` keeps the setuid or setgid bit where the backing
   filesystem clears it: this one is the unsafe direction, and dcfs leaves
   it for the kernel fix (FUSE forwarding the kill bits). Without a
-  writable open, a non-owner's `chown(path, -1, -1)` of a
-  setuid or setgid file with file capabilities removes the capabilities
+  writable open, a `chown(path, -1, -1)` of a setuid or setgid file with
+  file capabilities by a caller that holds `CAP_SETFCAP`, or that dcfs cannot
+  see in `/proc`, but may not chown the file, removes the capabilities
   and then fails with `EPERM`; the backing filesystem fails it before it
   touches them. While a setgid file without group execute is open for
   writing, a `CAP_FSETID` holder's `chown(path, -1, -1)` of it clears

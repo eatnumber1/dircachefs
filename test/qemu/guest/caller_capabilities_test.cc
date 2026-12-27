@@ -223,10 +223,9 @@ class SpareMount {
 // which setattr_prepare refuses a non-owner (fs/attr.c) before it removes
 // the capability. Through the mount
 // fuse_setattr drops that mode change first (fs/fuse/dir.c), so
-// setattr_prepare removes the capability with a REMOVEXATTR, and the SETATTR
-// that follows fails with EPERM (all Linux v7.3-rc7): a price (dcfs(8),
-// "Setuid, setgid and file capabilities").
-TEST(CallerCapabilitiesTest, ANonOwnersChownStripsTheCapabilityThenFails) {
+// setattr_prepare removes the capability with a REMOVEXATTR (all Linux
+// v7.3-rc7), which dcfs puts off to the SETATTR that follows.
+TEST(CallerCapabilitiesTest, ANonOwnersChownFailsAndLeavesTheCapability) {
   for (const std::string &path :
        {Path(Native(), "capchown"), Path(kMnt, "capchown")}) {
     ASSERT_THAT(MakeFile(path, 0, 2000, 04666), IsOk());
@@ -242,8 +241,8 @@ TEST(CallerCapabilitiesTest, ANonOwnersChownStripsTheCapabilityThenFails) {
                         " ", ModeAndCapability(path));
   };
   EXPECT_EQ(chown_as_bob(Path(Native(), "capchown")), "EPERM 4666 cap");
-  EXPECT_EQ(chown_as_bob(Path(kMnt, "capchown")), "EPERM 4666 ENODATA");
-  EXPECT_EQ(ModeAndCapability(Path(Src(), "capchown")), "4666 ENODATA");
+  EXPECT_EQ(chown_as_bob(Path(kMnt, "capchown")), "EPERM 4666 cap");
+  EXPECT_EQ(ModeAndCapability(Path(Src(), "capchown")), "4666 cap");
 }
 
 // The root of a child user namespace passes the root check, but its

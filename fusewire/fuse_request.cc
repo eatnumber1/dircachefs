@@ -459,6 +459,17 @@ bool FuseRequest::CallerIsShownWithout(const ProcDir &proc_dir, int capability,
   return false;
 }
 
+bool FuseRequest::CallerIsShownWithoutAnywhere(const ProcDir &proc_dir,
+                                               int capability) const {
+  std::optional<pid_t> pid = CallerPid(header_);
+  // Caller() has logged both of these.
+  if (!pid.has_value()) return false;
+  const absl::StatusOr<ProcCredentials> &proc =
+      CallerProcCredentials(proc_dir, *pid);
+  return proc.ok() && proc->fsuid == header_.uid &&
+         !proc->cap_effective.Has(capability);
+}
+
 CapabilitySet FuseRequest::CallerModeCapabilitiesOver(const ProcDir &proc_dir,
                                                       uid_t file_uid,
                                                       gid_t file_gid) const {

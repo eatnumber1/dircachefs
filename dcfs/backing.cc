@@ -5364,6 +5364,15 @@ absl::Status ApplySize(const Credentials &caller,
                                   [&] { return BackingFtruncate(fd, size); });
 }
 
+// AttrUpdate::remove_capability. As root: any writer of the file takes the
+// capability away. Most files have none, and some filesystems no such xattr.
+absl::Status RemoveCapability(const FileDescriptor &fd,
+                              const AttrUpdate &update) {
+  if (!update.remove_capability) return absl::OkStatus();
+  absl::Status removed = RemoveXattrOPath(fd, kCapabilityXattr);
+  return OkIfErrno(OkIfErrno(removed, ENODATA), EOPNOTSUPP);
+}
+
 // The time a SETATTR carries as seconds and nanoseconds, as a timespec.
 struct timespec TimespecOf(uint64_t seconds, uint32_t nanoseconds) {
   struct timespec time = {};
@@ -5378,7 +5387,7 @@ bool SetsNothing(const AttrUpdate &update) {
   const AttrChanges &set = update.request.changes;
   return !(set.mode || set.uid || set.gid || set.size || set.atime ||
            set.mtime || set.atime_now || set.mtime_now || set.kill_suidgid ||
-           set.unnamed_bits || update.kill_priv);
+           set.unnamed_bits || update.kill_priv || update.remove_capability);
 }
 
 bool RunsAChown(const AttrUpdate &update) {
@@ -5426,6 +5435,8 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   }
 
   RETURN_IF_ERROR(ChangeMode(caller, fd, stx, update, in_own_namespace));
+  // After the bits, which a server may refuse: the capability stays with them.
+  RETURN_IF_ERROR(RemoveCapability(fd, update));
 
   if (set.atime || set.mtime || set.atime_now || set.mtime_now) {
     struct timespec times[2] = {

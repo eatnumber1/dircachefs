@@ -247,11 +247,12 @@ std::span<const std::string_view> XattrsChangedBySetattr(
   return {};
 }
 
-// ... and those it can only remove: security.capability for a chown or a
-// truncate.
+// ... and those it can only remove: security.capability for a chown, a truncate
+// or a write's removal.
 std::span<const std::string_view> XattrsRemovedBySetattr(
     const AttrUpdate &update) {
-  if (RunsAChown(update) || update.request.changes.size) {
+  if (RunsAChown(update) || update.request.changes.size ||
+      update.remove_capability) {
     return kXattrsRemovedByWrite;
   }
   return {};
@@ -2697,20 +2698,20 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // which always comes while the file is open for writing; then it is
   // taken for the second (docs/design.md, "Caller credentials").
   bool write_removal = SetsNothing(update) && open_for_write_.contains(id);
-  // Only a write's removal right after the kernel took security.capability
-  // away may come from a writer holding CAP_FSETID, whose bits stay: the
-  // SETATTR is answered as a GETATTR. docs/design.md ("Caller credentials",
-  // "Setuid and setgid on writes") says why, and what a chown(path, -1, -1)
-  // taken for it costs.
-  if (write_removal && capability_removed) {
-    ASSIGN_OR_RETURN(bool writer_keeps_bits,
-                     req.CallerHasCapFsetid(opts_.proc_dir));
-    if (writer_keeps_bits) return Getattr(req, id);
+  if (write_removal) {
+    // Only a write's removal right after the kernel's of security.capability
+    // may come from a writer holding CAP_FSETID, whose bits stay.
+    // docs/design.md ("Caller credentials", "Setuid and setgid on writes") says
+    // why, and what a chown(path, -1, -1) taken for it costs.
+    bool keeps_bits = false;
+    if (capability_removed) {
+      ASSIGN_OR_RETURN(keeps_bits, req.CallerHasCapFsetid(opts_.proc_dir));
+    }
+    // Any other is a writer's without CAP_FSETID: setuid and setgid go as its
+    // write would take them, not by a chown, which a non-owner may not make.
+    update.kill_priv = !keeps_bits;
+    update.remove_capability = true;
   }
-  // Any other write's removal is a writer's without CAP_FSETID: setuid and
-  // setgid go as its write would take them, not by a chown, which a
-  // non-owner may not make.
-  if (write_removal) update.kill_priv = true;
   // A truncate carries FATTR_KILL_SUIDGID (AttrChanges::kill_suidgid)
   // exactly when the caller lacks CAP_FSETID, the kernel's own
   // capable(CAP_FSETID) (fuse_do_setattr, fs/fuse/dir.c:2241-2243 (Linux
@@ -5946,6 +5947,18 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
 absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
                                      std::string_view name) {
   if (IsStub(id)) return RefuseStub(req, id, "removexattr");
+  // Of a caller without CAP_SETFCAP this is no removexattr(2) but the kernel's
+  // own, before a change that may yet be refused, as a non-owner's chown of a
+  // setuid file is. Answered so, the kernel sends that change, which takes the
+  // capability with it.
+  // Pinned: CapabilityRemovalFactsTest.AChangeGoesOnIfTheRemovalIsNotSupported
+  // Pinned: CapabilityRemovalFactsTest.ARemovexattrComesFromAHolderOfCapSetfcap
+  if (name == kCapabilityXattr &&
+      req.CallerIsShownWithoutAnywhere(opts_.proc_dir, CAP_SETFCAP)) {
+    RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());
+    NoteXattrRemoved(id, name);
+    return req.ReplyErrno(EOPNOTSUPP);
+  }
   if (auto it = removed_.Find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
