@@ -3707,15 +3707,8 @@ kernel sends with it:
   (`removexattr(2)`, which takes `CAP_SETFCAP`) right before. Root
   could set setuid with a chmod anyway; what it does not get is the
   native chown's removal. With no writable open it is the caller's chown,
-  but under `FUSE_HANDLE_KILLPRIV_V2` a non-owner's of a setuid or
-  setgid file with `security.capability` still has the capability
-  removed: `fuse_setattr` drops the mode change that setuid's removal makes
-  (fs/fuse/dir.c (Linux v7.3-rc7)) before `setattr_prepare`'s
-  owner check (fs/attr.c (Linux v7.3-rc7)) could refuse it, so the
-  REMOVEXATTR comes, and then the chown fails with `EPERM`, where the
-  native chown fails before the capability is touched
-  (`caller_capabilities_test`'s
-  `ANonOwnersChownStripsTheCapabilityThenFails`). A writer of a file with
+  which the backing decides, the capability with it (the next item). A
+  writer of a file with
   `security.capability` whose `CAP_FSETID` `/proc` cannot vouch for loses
   the bits where the native filesystem might keep
   them: a kernel caller with overridden credentials that keeps
@@ -3731,6 +3724,26 @@ kernel sends with it:
   that case alone; the kernel patch of
   `docs/plan/notes/kernel-patches.md` row 4 (the kernel's own decision,
   sent on that SETATTR) makes it exact.
+- The kernel asks for the removal of `security.capability` before the
+  change that it is for, and that change may yet be refused: under
+  `FUSE_HANDLE_KILLPRIV_V2` `fuse_setattr` drops the mode change that
+  setuid's removal makes (fs/fuse/dir.c (Linux v7.3-rc7)) before
+  `setattr_prepare`'s owner check (fs/attr.c (Linux v7.3-rc7)) could refuse
+  a non-owner's `chown(path, -1, -1)`, so the REMOVEXATTR comes, and only
+  the SETATTR after it gets the backing's `EPERM`. So where `/proc` shows
+  that the caller holds no `CAP_SETFCAP`, in whatever user namespace, which
+  a `removexattr(2)` of the capability takes, dcfs removes nothing and
+  answers `EOPNOTSUPP` (`DirCacheFS::Removexattr`). The kernel takes that
+  for a success (security/commoncap.c:cap_inode_killpriv (Linux v7.3-rc7))
+  and sends the SETATTR next, which takes the capability away: a chown or a
+  truncate of the backing does so itself, and for a write dcfs removes it as
+  root once the bits are cleared (`AttrUpdate::remove_capability`), so a
+  removal that an NFS server refuses leaves both. What it relies on is pinned
+  by `kernel_facts_capability_removal_test`. Of any other caller the
+  REMOVEXATTR is done when it comes: one with `CAP_SETFCAP` that is neither
+  the owner nor holds `CAP_FOWNER`, or one that `/proc` does not show, still
+  loses the file its capability by a chown that then fails with `EPERM`
+  (F1045).
 - Once a write finds an inode with nothing to remove, the kernel marks it
   `S_NOSEC` and skips the check on its later writes, until its attributes
   are refreshed from dcfs or a `security.*` xattr is set. A setuid or

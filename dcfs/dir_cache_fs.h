@@ -1115,9 +1115,9 @@ class DirCacheFS : private Bookkeeping {
   // before its reply.
   absl::Status MakeCacheDurable();
 
-  // A REMOVEXATTR of `name` from `id` succeeded: if it was
-  // security.capability and `id` is open for writing, sets its
-  // BackingFile's capability_removed.
+  // A REMOVEXATTR of `name` from `id` succeeded, or was put off to the change
+  // that it comes before: if it was security.capability and `id` is open for
+  // writing, sets its BackingFile's capability_removed.
   void NoteXattrRemoved(InodeId id, std::string_view name);
 
   // Shared phase-1/2/3 wiring for Create/Mkdir/Mknod/Symlink (see
@@ -1371,7 +1371,7 @@ class DirCacheFS : private Bookkeeping {
     std::optional<FileDescriptor> write_fd = std::nullopt;
     bool write_fd_appends = false;
     // Whether the last REMOVEXATTR of this inode while writable_refs > 0
-    // took security.capability away, and no SETATTR has come since
+    // was of security.capability and did not fail, and no SETATTR came since
     // (Removexattr sets it, Setattr consumes it): the kernel's sign that the
     // next SETATTR may be the write removal of a writer holding CAP_FSETID.
     // docs/design.md, "Caller credentials", gives the kernel's order and what

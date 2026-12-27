@@ -25254,6 +25254,72 @@ TEST_F(DirCacheFSTest,
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
+// Of a caller without CAP_SETFCAP a REMOVEXATTR of security.capability is the
+// kernel's own, before a change that may yet be refused: it removes nothing,
+// and the kernel, answered EOPNOTSUPP, sends the change. A write's removal then
+// takes the capability, and keeps the bits of a writer that has CAP_FSETID.
+TEST_F(DirCacheFSTest, TheKernelsRemovalOfTheCapabilityWaitsForItsChange) {
+  WriteFile(Path("f"), "data");
+  CHECK_OK(BackingFchmodat(DirFd::Cwd(), Path("f"), 04666, 0));
+  CHECK_OK(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  std::string capability(std::begin(kFileCapability),
+                         std::end(kFileCapability));
+  for (bool unlinked : {false, true}) {
+    SCOPED_TRACE(unlinked);
+    if (unlinked) ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+    EXPECT_EQ(Setxattr(f, "security.capability", capability).error, 0);
+    auto remove = [&] { return Removexattr(f, "security.capability"); };
+    EXPECT_EQ(AsRootWithout(CAP_SETFCAP, remove).error, -EOPNOTSUPP);
+    EXPECT_EQ(Getxattr(f, "security.capability").error, 0);
+    auto write = [&] { return SetNothing(f, 0, 0); };
+    EXPECT_EQ(AsRootWithout(CAP_SETFCAP, write).error, 0);
+    EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+    auto [kept, attr] = Getattr(f);
+    ASSERT_EQ(kept.error, 0);
+    EXPECT_EQ(attr.mode & 07777, 04666u);
+  }
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// A capability that the backing keeps, here of a file made immutable, fails the
+// write that has to take it away. An inode that dcfs doesn't know is stale to
+// the kernel's removal as to any other.
+TEST_F(DirCacheFSTest, AWriteFailsWhereTheCapabilityStays) {
+  WriteFile(Path("f"), "data");
+  CHECK_OK(
+      BackingSetxattr(Path("f"), "security.capability", kFileCapability, 0));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  auto remove_from = [&](InodeId id) {
+    return AsRootWithout(
+        CAP_SETFCAP, [&] { return Removexattr(id, "security.capability"); });
+  };
+  EXPECT_EQ(remove_from(f).error, -EOPNOTSUPP);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags), IsOk());
+  int immutable = flags | FS_IMMUTABLE_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &immutable), IsOk());
+  Reply write = SetNothing(f, 0, 0);
+  EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags), IsOk());
+  EXPECT_EQ(write.error, -EPERM);
+  EXPECT_EQ(Getxattr(f, "security.capability").error, 0);
+  EXPECT_EQ(SetNothing(f, 0, 0).error, 0);
+  EXPECT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+  EXPECT_EQ(Release(f, fh).error, 0);
+
+  constexpr InodeId kUnknown{987654};
+  EXPECT_EQ(remove_from(kUnknown).error, -ESTALE);
+}
+
 // A truncate arrives as a SETATTR of the size, never with a mode, and with
 // FATTR_KILL_SUIDGID exactly when the caller lacks CAP_FSETID in the init
 // user namespace (fuse_do_setattr's !capable(CAP_FSETID),
