@@ -21,7 +21,7 @@ TEST(WeakensInputKeysGen, ATableBecomesAnArrayOfItsKeysInOrder) {
   ASSERT_OK_AND_ASSIGN(
       std::string source,
       GenerateInputKeys("# a comment\n\nstress_ops | grows | n | with a bar\n"
-                        "  # more\ndcfs_ace_kinds | gains | why\n"));
+                        "  # more\ndcfs_pynfs_codes | gains | why\n"));
   EXPECT_EQ(source,
             "// Generated from tools/weakens_input_keys.txt by "
             "weakens_input_keys_gen: do not edit.\n"
@@ -31,7 +31,7 @@ TEST(WeakensInputKeysGen, ATableBecomesAnArrayOfItsKeysInOrder) {
             "namespace {\n\n"
             "constexpr InputKey kTable[] = {\n"
             "    {\"stress_ops\", InputDirection::kGrows},\n"
-            "    {\"dcfs_ace_kinds\", InputDirection::kGains},\n"
+            "    {\"dcfs_pynfs_codes\", InputDirection::kGains},\n"
             "};\n\n"
             "}  // namespace\n\n"
             "std::span<const InputKey> WeakensInputKeyTable() { return "
