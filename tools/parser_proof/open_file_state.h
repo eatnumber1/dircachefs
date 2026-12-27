@@ -119,6 +119,11 @@ inline auto &LookupCounts(DirCacheFS &fs) {
   return (fs.*MemberOf(LifetimesTag())).*MemberOf(LookupCountsTag());
 }
 
+struct OptionsTag {};
+constexpr auto MemberOf(OptionsTag);
+template struct Expose<OptionsTag, &DirCacheFS::opts_>;
+inline auto &OptionsOf(DirCacheFS &fs) { return fs.*MemberOf(OptionsTag()); }
+
 struct SharedFdOfTag {};
 constexpr auto MemberOf(SharedFdOfTag);
 template struct Expose<SharedFdOfTag, &DirCacheFS::SharedFdOf>;
@@ -167,9 +172,9 @@ class Kernel final : public KernelCache {
 };
 
 // One that is open, from the stub that opens the file.
-inline FileDescriptor NewDescriptor(Context &ctx) {
+inline FileDescriptor NewDescriptor(Context &ctx, int flags = O_RDONLY) {
   g_open.all_succeed = true;
-  absl::StatusOr<FileDescriptor> made = OpenNodeToServe(ctx, kId, O_RDONLY);
+  absl::StatusOr<FileDescriptor> made = OpenNodeToServe(ctx, kId, flags);
   g_open.all_succeed = false;
   return *std::move(made);
 }
@@ -222,7 +227,7 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
   bool writes = before.writable_refs > 0;
   before.removed = Either("removed");
   if (before.removed) {
-    RemovedObjects(fs).Keep(kId, {.row = {}, .fd = NewDescriptor(ctx)});
+    RemovedObjects(fs).Keep(kId, {.row = {}, .fd = NewDescriptor(ctx, O_PATH)});
   }
   before.written = !before.removed && (writes || Either("written"));
   if (before.written) Written(fs).Add(kId);

@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The opens that are left at a stop (dcfs/dir_cache_fs.cc: Destroy, as it is,
+// with EndPassthrough, EndOpensNoProgramHas, NoProgramHasOpen, HearWriteError,
+// EndLastOpen, HoldUntilForget, KeepHolds and ReconcileHold), for crux-llvm,
+// over the stubs of the descriptors, of the registration, of the metadata
+// cache, of the question whether a file is open, and of the steps of DESTROY
+// that are not about opens (open_stubs.cc, stop_stubs.cc).
+//
+// Proved, whatever fails, for a file with any number of opens, of which any
+// number may write:
+// - the opens are ended only if no program can have the file open: the mount is
+//   gone, or the kernel said that no open file of it is left; never of a file
+//   that is kept for a dead connection, nor where an answer may wait for a
+//   server;
+// - the kernel is asked only of a file whose opens were registered for
+//   passthrough, with no filesystem stacked below, after the registration has
+//   ended and after dcfs has closed the descriptors that the opens shared, so
+//   that the answer is about programs alone; of such a file it is always asked,
+//   unless the reopen of the descriptor or the open that asks failed;
+// - if no program can have the file open, its opens are ended, unless the last
+//   record or the hold's row was refused: it has no entry, no handle and no
+//   place in Context::open_files, and what the opens had is closed;
+// - otherwise every open stays counted, with its handle, the file stays in
+//   Context::open_files until the last step of DESTROY has recorded it, and its
+//   hold has its row, an open's also if the file was open for writing, or is
+//   among Context::unmarked_holds, which keeps the stop from being clean; also
+//   if it is a removed object that a link named, which gets its row back in the
+//   step before;
+// - the file's writes end once (EndWrites), with a sync point due, before
+//   anything is recorded of it and before the steps after the opens;
+// - of a file open for writing whose opens may be ended, a failed write that no
+//   program was told of is put in its row (none is put in a removed object's),
+//   also one that failed until the last program closed it;
+// - a written file whose opens are ended has a descriptor for the steps after,
+//   unless the reopen for it failed or there is no room;
+// - at the end dcfs has open the descriptors of the opens that stay, and
+//   nothing else; no written file and no lookup is left.
+//
+// Assumed, by reading dcfs: a file open for writing, or a removed object whose
+// row is back, has its hold's row; fewer than 2^30 opens. That a program's open
+// is an open file of the backing file if it was registered is the kernel's
+// (test/qemu/guest/kernel_facts_lease_test.cc).
+//
+// Not covered: other files' opens in the same tables; the end of the holds of
+// files that are written and not open (EndHoldsNothingCanStoreTo), the refused
+// deletes and the records of removed objects (ForgetEveryRecord), which are
+// stubs here; a written file that lost a name (WrittenFiles::LostAName) or has
+// a descriptor since an earlier close; another id than this one, whose hash
+// crux would have to follow; that each stub is what its function does.
+
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+#include <utility>
+
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/mounts_below.h"
+#include "dcfs/protocol_events.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/open_file_state.h"
+#include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/stop_ghost.h"
+
+namespace dcfs {
+namespace {
+
+constexpr uint64_t kHandle = 3;
+// Those of DESTROY between the opens' end and KeepHolds.
+constexpr int kStepsAfter = 3;
+
+// What the stop finds, and which files it may let go of.
+struct Stop {
+  Before before;
+  size_t max_held = 0;
+  bool own_fd = false;
+  bool has_write_fd = false;
+  // A link gave the removed object a name.
+  bool named = false;
+  // Whether nothing speaks against an end of the opens, and whether the kernel
+  // may be asked.
+  bool may_end = false;
+  bool may_ask = false;
+};
+Stop g_found;
+
+void AnyStop(World &world) {
+  DirCacheFS &fs = world.fs();
+  g_found.max_held = Written(fs).max_held();
+  g_found.before = AnyFile(world.ctx(), fs, world.device(), /*others=*/true);
+  g_found.has_write_fd =
+      SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
+
+  using Open = std::remove_reference_t<decltype(OpenFiles(fs))>::mapped_type;
+  Open open{.ino = kId, .writable = g_found.before.writable_refs > 0};
+  g_found.own_fd = Either("own-descriptor");
+  if (g_found.own_fd) {
+    g_stop.own_fd = uint32_t{1} << static_cast<unsigned>(g_open.kernel.next_fd);
+    open.own_fd = NewDescriptor(world.ctx());
+  }
+  OpenFiles(fs).emplace(kHandle, std::move(open));
+  if (Either("known-to-the-kernel")) LookupCounts(fs).emplace(kId, 1);
+
+  if (g_found.before.removed) {
+    g_found.named = Either("named");
+    RemovedObjects(fs).Find(kId)->second.named = g_found.named;
+  }
+
+  g_stop.mount_gone = Either("mount-gone");
+  if (g_stop.mount_gone) fs.NoteMountGone();
+  bool from_memory = Either("answers-from-memory");
+  world.ctx().filesystem.inode_answers_from_memory = from_memory;
+  bool dead = Either("kept-for-a-dead-connection");
+  if (dead) world.ctx().dead_held.insert(kId);
+  StackDepth depth{.at_least = static_cast<int>(Any32("depth")),
+                   .exact = Either("exact")};
+  OptionsOf(fs).backing_stack_depth = depth;
+  g_found.may_end = from_memory && !dead;
+  g_found.may_ask = g_found.may_end && !g_stop.mount_gone &&
+                    g_found.before.kernel.registered && depth.exact &&
+                    depth.at_least == 0;
+  // (It begins true: Context.)
+  world.ctx().dirty.any = false;
+  g_open.failed = g_open.reopen_failed = false;
+}
+
+void CheckEnded(DirCacheFS &fs) {
+  Check(!OpenFiles(fs).contains(kHandle), "handle-left");
+  Check(!OpenFilesHeld(fs).contains(kId) && !g_stop.found.open_files,
+        "open-files-left");
+  bool writes = g_found.before.writable_refs > 0;
+  Check(g_stop.records == (writes ? 0 : 1), "records");
+  if (!g_found.before.written) return;
+  Check(g_stop.found.hold_row || !g_found.before.held, "written-hold-lost");
+  Check(g_stop.found.written_holds || g_open.reopen_failed ||
+            g_found.max_held == 0,
+        "written-not-held");
+}
+
+void CheckKept(DirCacheFS &fs) {
+  SharedFd now = SharedFdOf(fs, kId);
+  Check(now.refs == g_found.before.refs &&
+            now.writable_refs == g_found.before.writable_refs,
+        "counts");
+  Check(OpenFiles(fs).contains(kHandle), "handle");
+  Check(OpenFilesHeld(fs).contains(kId) && g_stop.found.open_files,
+        "open-files");
+}
+
+void CheckWriteErrors() {
+  const Before &before = g_found.before;
+  Check(g_open.failed_writes_marked ==
+            (before.removed ? 0 : g_stop.failed_writes),
+        "failed-write-not-marked");
+  if (before.writable_refs == 0) return;
+  if (g_found.may_end && g_stop.mount_gone) {
+    Check(g_stop.heard == 1, "write-errors-not-heard");
+  }
+  if (g_stop.none_left) {
+    Check(g_stop.heard == 2 && g_stop.heard_of_reader == 1,
+          "write-errors-not-heard-of-the-reader");
+  }
+}
+
+void CheckTheOpens(DirCacheFS &fs) {
+  bool ended = !SharedFdOf(fs, kId).held;
+  bool none = g_found.may_end && (g_stop.mount_gone || g_stop.none_left);
+  Check(!ended || none, "ended-though-a-program-may-have-it");
+  Check(ended || !none || g_stop.found.hold_failed, "not-ended");
+  Check(!g_stop.asked || g_found.may_ask, "asked-though-no-answer-counts");
+  Check(g_stop.asked || !g_found.may_ask || g_stop.found.ask_failed,
+        "not-asked");
+  bool writes = g_found.before.writable_refs > 0;
+  Check(g_stop.found.writes_ended == (writes ? 1 : 0), "writes-end-late");
+  Check(g_stop.found.written == g_found.before.written, "written");
+  Check(g_stop.found.removed == g_found.before.removed, "removed");
+  if (ended) {
+    CheckEnded(fs);
+  } else {
+    CheckKept(fs);
+  }
+  CheckWriteErrors();
+}
+
+void Prove() {
+  World world(Any64("max-held"));
+  DirCacheFS &fs = world.fs();
+  AnyStop(world);
+
+  fs.Destroy();
+
+  SharedFd now = SharedFdOf(fs, kId);
+  Check(g_stop.steps == kStepsAfter, "steps");
+  CheckTheOpens(fs);
+  if (now.held) {
+    bool said = UnmarkedHolds(fs).contains(kId);
+    Check(g_open.held || !g_open.exists || said, "kept-without-a-row");
+    Check(g_found.before.writable_refs == 0 || !g_open.exists ||
+              g_open.held_as_open || said,
+          "writers-hold-not-an-opens");
+  }
+  bool has_write_fd = now.write_fd != SharedFd::WriteFd::kNone;
+  bool own_fd = g_found.own_fd && now.held;
+  Check(g_open.kernel.open ==
+            (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) + (own_fd ? 1 : 0),
+        "descriptors");
+  Check(!g_open.kernel.registered, "registration-left");
+  Check(g_open.exists || !g_found.before.exists, "row-lost");
+  Check(!g_open.exists || g_found.before.exists || g_found.named,
+        "row-of-nothing");
+  bool writes = g_found.before.writable_refs > 0;
+  Check(g_open.writes_ended == (writes ? 1 : 0), "writes-ended");
+  Check(!OpenForWrite(fs).contains(kId), "open-for-write");
+  Check(!writes || world.ctx().dirty.any, "no-sync-point-due");
+  Check(LookupCounts(fs).empty(), "lookups-left");
+  Check(!Written(fs).Contains(kId), "written-left");
+#ifdef VACUITY_ACCEPT
+  if (g_stop.none_left && writes && !now.held) Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  if (g_stop.asked && now.held && has_write_fd == false && writes) {
+    Check(false, "vacuity-refuse");
+  }
+#endif
+}
+
+}  // namespace
+
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}

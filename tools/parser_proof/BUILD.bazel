@@ -8451,6 +8451,342 @@ call_proof(
     ],
 )
 
+# The opens left at a stop (stop_stubs.cc).
+cc_library(
+    name = "stop_ghost",
+    hdrs = ["stop_ghost.h"],
+)
+
+cc_library(
+    name = "stop_stubs",
+    srcs = ["proof_only/stop_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":open_file_state",
+        ":open_ghost",
+        ":stop_ghost",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+call_proof(
+    name = "stop_opens",
+    source = "proof_only/harness_stop.cc",
+    src = "dir_cache_fs.cc",
+    # (WrittenFiles has a B-tree.)
+    asserts = False,
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":open_stubs",
+        ":no_sqlite_stubs",
+        ":small_table_stub",
+        ":stop_stubs",
+    ],
+    replaced = OPEN_STUBS + NO_SQLITE_STUBS + [
+        "_ZN4dcfs10DirCacheFS17ForgetEveryRecordEv",
+        "_ZN4dcfs10DirCacheFS19RetryRefusedDeletesEv",
+        "_ZN4dcfs10DirCacheFS25EndHoldsNothingCanStoreToEv",
+        "_ZN4dcfs12WarnUncachedERNS_7ContextElRKN4absl12lts_202608176StatusE" +
+        "NSt3__117basic_string_viewIcNS7_11char_traitsIcEEEE",
+        "_ZN4dcfs14NoteWriteErrorERNS_7ContextEli",
+        "_ZN4dcfs16NoOpenFileBesideERKN7bedrock14FileDescriptorE",
+        "_ZN4dcfs17FillReleasedAttrsERNS_7ContextElRKN7bedrock14FileDescript" +
+        "orEbbP5statx",
+        "_ZN4dcfs17UnheardWriteErrorERNS_7ContextERKN7bedrock14FileDescripto" +
+        "rE",
+        "_ZN4dcfs9OpenToAskERKN7bedrock14FileDescriptorE",
+        "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyENS_6ranges4les" +
+        "sEPlLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb",
+        "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyENS_6ranges4les" +
+        "sEPmLb1EEEvT1_S5_T0_NS_15iterator_traitsIS5_E15difference_typeEb",
+    ],
+    not_inlined = [
+        "_ZN4dcfs10DirCacheFS17ForgetEveryRecordEv",
+        "_ZN4dcfs10DirCacheFS19RetryRefusedDeletesEv",
+        "_ZN4dcfs10DirCacheFS25EndHoldsNothingCanStoreToEv",
+    ],
+    deps = OPEN_DEPS + [
+        ":stop_ghost",
+        "//dcfs:mounts_below",
+    ],
+    plants = [
+        (
+            "asks_without_passthrough",
+            "asked-though-no-answer-counts",
+            "  if (!file.passthrough_ended || opts_.backing_stack_depth != StackDepth{}) {\n",
+            "  if (opts_.backing_stack_depth != StackDepth{}) {\n",
+        ),
+        (
+            "asks_over_a_stack",
+            "asked-though-no-answer-counts",
+            "  if (!file.passthrough_ended || opts_.backing_stack_depth != StackDepth{}) {\n",
+            "  if (!file.passthrough_ended) {\n",
+        ),
+        (
+            "dead_connections_file_ended",
+            "ended-though-a-program-may-have-it",
+            "    if (ctx_.dead_held.contains(id)) continue;\n" +
+            "    BackingFile &file",
+            "    BackingFile &file",
+        ),
+        (
+            "answer_not_believed",
+            "ended-though-a-program-may-have-it",
+            "  return none.ok() && *none;\n",
+            "  return none.ok();\n",
+        ),
+        (
+            "registration_not_ended",
+            "asked-while-registered",
+            "    file.backing_id.reset();\n" +
+            "    file.passthrough_ended = true;\n",
+            "    file.passthrough_ended = true;\n",
+        ),
+        (
+            "write_descriptor_kept",
+            "asked-beside-its-own-open-file",
+            "  file.DropWriterState();\n" +
+            "  file.fd = *std::move(path_fd);\n",
+            "  file.fd = *std::move(path_fd);\n",
+        ),
+        (
+            "shared_descriptor_kept",
+            "asked-beside-its-own-open-file",
+            "  file.fd = *std::move(path_fd);\n" +
+            "  BackingCall(\"NoOpenFileLeft\");\n",
+            "  BackingCall(\"NoOpenFileLeft\");\n",
+        ),
+        (
+            "reader_not_heard",
+            "write-errors-not-heard-of-the-reader",
+            "  if (writes) HearWriteError(id, *reader, /*last=*/true);\n",
+            "",
+        ),
+        (
+            "gone_mounts_errors_not_heard",
+            "write-errors-not-heard",
+            "    if (writes) HearWriteError(id, file.fd, /*last=*/true);\n" +
+            "    return true;\n",
+            "    return true;\n",
+        ),
+        (
+            "failed_write_not_marked",
+            "failed-write-not-marked",
+            "  absl::Status marked = MarkSyncFailed(ctx_, id, error);\n",
+            "  absl::Status marked;\n" +
+            "  static_cast<void>(error);\n",
+        ),
+        (
+            "handles_left",
+            "handle-left",
+            "    if (!backing_files_.contains(open_files_.at(handle).ino)) {\n",
+            "    if (open_files_.at(handle).ino == 0) {\n",
+        ),
+        (
+            "written_not_held",
+            "written-not-held",
+            "    HoldUntilForget(id, file.fd);\n" +
+            "    // Closes the shared descriptor, before the stop's statx",
+            "    // Closes the shared descriptor, before the stop's statx",
+        ),
+        (
+            "kept_ones_row_not_written",
+            "kept-without-a-row",
+            "  EndHoldsNothingCanStoreTo();\n" +
+            "  RetryRefusedDeletes();\n" +
+            "  ForgetEveryRecord();\n" +
+            "  KeepHolds();\n",
+            "  EndHoldsNothingCanStoreTo();\n" +
+            "  RetryRefusedDeletes();\n" +
+            "  ForgetEveryRecord();\n",
+        ),
+        (
+            "writers_failed_mark_unsaid",
+            "writers-hold-not-an-opens",
+            "    if (writer && !marked.ok()) unmarked_holds_.insert(id);\n",
+            "",
+        ),
+        (
+            "writes_not_ended",
+            "writes-ended",
+            "      EndWriting(id, /*stored=*/true);\n" +
+            "    }\n" +
+            "  }\n" +
+            "  // The written files the kernel",
+            "    }\n" +
+            "  }\n" +
+            "  // The written files the kernel",
+        ),
+        (
+            "no_sync_point",
+            "no-sync-point-due",
+            "      EndWriting(id, /*stored=*/true);\n" +
+            "    }\n" +
+            "  }\n" +
+            "  // The written files the kernel",
+            "      EndWriting(id, /*stored=*/false);\n" +
+            "    }\n" +
+            "  }\n" +
+            "  // The written files the kernel",
+        ),
+        (
+            "ended_ones_stay_open",
+            "not-ended",
+            "    backing_files_.erase(id);\n" +
+            "  }\n" +
+            "  for (uint64_t handle",
+            "  }\n" +
+            "  for (uint64_t handle",
+        ),
+        (
+            "record_not_made",
+            "records",
+            "    EndLastOpen(id, file.fd, /*writes=*/file.writable_refs > 0,\n",
+            "    EndLastOpen(id, file.fd, /*writes=*/true,\n",
+        ),
+        (
+            "written_files_left",
+            "written-left",
+            "  EraseInOrder(pins_);\n" +
+            "  written_.Clear();\n",
+            "  EraseInOrder(pins_);\n",
+        ),
+        (
+            "lookups_left",
+            "lookups-left",
+            "  StepLifetime(lookups_, DaemonLifetimes::Destroyed{});\n",
+            "",
+        ),
+        (
+            "not_asked",
+            "not-asked",
+            "    file.passthrough_ended = true;\n",
+            "",
+        ),
+        (
+            "handles_of_the_kept_ended",
+            "handle",
+            "    if (!backing_files_.contains(open_files_.at(handle).ino)) {\n",
+            "    {\n",
+        ),
+        (
+            "kept_ones_hold_ended",
+            "open-files",
+            "    if (!NoProgramHasOpen(id, file)) continue;\n",
+            "    if (!NoProgramHasOpen(id, file)) {\n" +
+            "      open_files_held_.erase(id);\n" +
+            "      continue;\n" +
+            "    }\n",
+        ),
+        (
+            "kept_open_counted_off",
+            "counts",
+            "    if (!NoProgramHasOpen(id, file)) continue;\n",
+            "    if (!NoProgramHasOpen(id, file)) {\n" +
+            "      --file.refs;\n" +
+            "      continue;\n" +
+            "    }\n",
+        ),
+        (
+            "reader_comes_too_late",
+            "heard-before-the-reader-is-there",
+            "  absl::StatusOr<FileDescriptor> reader = OpenToAsk(*path_fd);\n" +
+            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n",
+            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n" +
+            "  absl::StatusOr<FileDescriptor> reader = OpenToAsk(*path_fd);\n",
+        ),
+        (
+            "shared_descriptor_lost",
+            "descriptors",
+            "  file.fd = *std::move(path_fd);\n" +
+            "  BackingCall(\"NoOpenFileLeft\");\n",
+            "  std::move(file.fd).Leak();\n" +
+            "  file.fd = *std::move(path_fd);\n" +
+            "  BackingCall(\"NoOpenFileLeft\");\n",
+        ),
+        (
+            "path_heard",
+            "heard-of-a-path",
+            "  if (writes) HearWriteError(id, *reader, /*last=*/true);\n",
+            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n",
+        ),
+        (
+            "written_file_let_go",
+            "written",
+            "    HoldUntilForget(id, file.fd);\n" +
+            "    // Closes the shared descriptor, before the stop's statx",
+            "    written_.Take(id);\n" +
+            "    // Closes the shared descriptor, before the stop's statx",
+        ),
+        (
+            "holds_kept_too_early",
+            "writers-hold-not-an-opens",
+            "  ForgetEveryRecord();\n" +
+            "  KeepHolds();\n",
+            "  KeepHolds();\n" +
+            "  ForgetEveryRecord();\n",
+        ),
+        (
+            "failed_mark_keeps_the_opens",
+            "not-ended",
+            "  if (writes) HearWriteError(id, *reader, /*last=*/true);\n" +
+            "  return true;\n",
+            "  if (writes) HearWriteError(id, *reader, /*last=*/true);\n" +
+            "  if (writes && !MarkSyncFailed(ctx_, id, EIO).ok()) return false;\n" +
+            "  return true;\n",
+        ),
+        (
+            "failed_mark_stops_the_question",
+            "not-asked",
+            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n" +
+            "  // What else of dcfs's own counts as an open file of it: the " +
+            "shared\n",
+            "  if (writes) HearWriteError(id, file.fd, /*last=*/true);\n" +
+            "  if (writes && !MarkSyncFailed(ctx_, id, EIO).ok()) return false;\n" +
+            "  // What else of dcfs's own counts as an open file of it: the " +
+            "shared\n",
+        ),
+        (
+            "a_step_before_the_writes_end",
+            "writes-end-late",
+            "void DirCacheFS::Destroy() {\n",
+            "void DirCacheFS::Destroy() {\n" +
+            "  EndHoldsNothingCanStoreTo();\n",
+        ),
+        (
+            "ended_though_the_record_failed",
+            "open-files-left",
+            "    if (open_files_held_.contains(id)) continue;\n" +
+            "    HoldUntilForget(id, file.fd);\n",
+            "    HoldUntilForget(id, file.fd);\n",
+        ),
+        (
+            "reader_heard_too_early",
+            "heard-of-the-reader-too-early",
+            "  BackingCall(\"NoOpenFileLeft\");\n" +
+            "  if (!SaysNoOpenFile(id, reader.ok()\n",
+            "  if (reader.ok()) HearWriteError(id, *reader, /*last=*/true);\n" +
+            "  if (!SaysNoOpenFile(id, reader.ok()\n",
+        ),
+        (
+            "written_ones_hold_ended",
+            "written-hold-lost",
+            "    HoldUntilForget(id, file.fd);\n" +
+            "    // Closes",
+            "    HoldUntilForget(id, file.fd);\n" +
+            "    EndHold(ctx_, id).IgnoreError();\n" +
+            "    // Closes",
+        ),
+    ],
+)
+
 # A create and an unnamed file (make_stubs.cc).
 cc_library(
     name = "make_ghost",
