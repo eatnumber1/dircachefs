@@ -760,8 +760,8 @@ dcfs/testonly/skip_mark_attrs_unknown.cc|__wrap_sqlite3_step|pointer_without_nul
 dcfs/testonly/skip_mark_unknown.cc|<file scope>|pointer_without_nullability|1
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|const_local_value|1
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|pointer_without_nullability|1
-dcfs/testonly/status_wire_test.cc|TEST|const_local_value|1
-dcfs/testonly/status_wire_test.cc|RoundTrip|status_without_builder|1
+test/qemu/guest/status_wire_test.cc|TEST|const_local_value|1
+test/qemu/guest/status_wire_test.cc|RoundTrip|status_without_builder|1
 bedrock/testonly/syscalls_extra.cc|Bpf|pointer_without_nullability|1
 bedrock/testonly/syscalls_extra.cc|IoSubmitOne|pointer_without_nullability|1
 bedrock/testonly/syscalls_extra.cc|Madvise|pointer_without_nullability|1

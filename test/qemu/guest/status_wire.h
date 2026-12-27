@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_TESTONLY_STATUS_WIRE_H_
-#define DCFS_TESTONLY_STATUS_WIRE_H_
+#ifndef TEST_QEMU_GUEST_STATUS_WIRE_H_
+#define TEST_QEMU_GUEST_STATUS_WIRE_H_
 
 #include <string>
 #include <string_view>
@@ -21,4 +21,4 @@ absl::StatusOr<absl::Status> ParseStatus(std::string_view bytes);
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_STATUS_WIRE_H_
+#endif  // TEST_QEMU_GUEST_STATUS_WIRE_H_

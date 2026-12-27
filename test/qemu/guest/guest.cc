@@ -60,10 +60,10 @@
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
-#include "dcfs/testonly/status_wire.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/flush_devices.h"
+#include "test/qemu/guest/status_wire.h"
 
 namespace dcfs {
 namespace {

@@ -55,13 +55,13 @@ status was an infrastructure failure in hand. Tests assert on a status with
 `status_message` matcher (`tools/style_matchers/status_message.query`) refuses
 every call of `absl::Status::message()` in `dcfs/`, `tools/` and `bench/`, with
 no allowlist except `StatusToString(const absl::Status&)` and `SerializeStatus`
-(`dcfs/testonly/status_wire`). Serializing a Status is an allowed use, but a
+(`test/qemu/guest/status_wire`). Serializing a Status is an allowed use, but a
 Status carries payloads that must survive, so there is one place that serializes
 a Status (russ, 2026-10-18: "I'd rather we have one place that knows how to
 serialize a status, and it get used everywhere."):
 `SerializeStatus`/`ParseStatus` over length-prefixed fields (code, message
 bytes, payloads), used everywhere a Status crosses a process boundary.
-`SerializeStatus` lands with 25.34 in `dcfs/testonly/status_wire`.
+`SerializeStatus` lands with 25.34 in `test/qemu/guest/status_wire`.
 Never rebuild a Status from its parts (`ErrnoToStatus` over a carried message
 doubles the strerror suffix). `status_dropped` reports
 a failure branch (`if (!s.ok()) return false;`) that never mentions the status;
