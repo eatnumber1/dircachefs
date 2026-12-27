@@ -49,6 +49,13 @@ jobs:
           ref: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+        env:
+          # The presubmit has two Bazel servers (the coverage stages' is the
+          # second), each with an output base: the contents cache lets them
+          # share what one of them unpacked. prepare.sh turns it off for
+          # the jobs that save the LLVM toolchain; this one saves nothing.
+          # `common` is for `bazel query`, which takes no `build` line.
+          DCFS_CI_BAZELRC: "common --repository_cache=~/.cache/bazel-repo-cache --repo_contents_cache=~/.cache/bazel-repo-contents;build --repo_contents_cache=~/.cache/bazel-repo-contents"
       - name: Restore the repository cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -65,6 +72,16 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
+      # Its server unpacked LLVM again, 73 s with nothing beside it. Hard
+      # links, before a Bazel runs: Bazel fetches a repository again whose
+      # files changed under a running server. Nothing to link after a miss.
+      - name: Give the coverage stages' Bazel the toolchain too
+        run: |
+          coverage="${DCFS_BAZEL_EXTERNAL%/external}-coverage/external"
+          mkdir -p "$coverage"
+          if [ -d "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" ]; then
+            cp -al "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$DCFS_BAZEL_EXTERNAL/@+llvm_distribution+dcfs_llvm.marker" "$coverage/"
+          fi
       - name: Give Bazel the BuildBuddy key
         uses: ./.github/actions/buildbuddy-key
         with:
