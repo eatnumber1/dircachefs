@@ -68,6 +68,30 @@ TEST(PresubmitTest, AJobThatMayNotRunIsRejected) {
               ElementsAre(HasSubstr("on every pull request")));
 }
 
+TEST(PresubmitTest, TheCoverageServerUnpacksNothingAgain) {
+  EXPECT_THAT(UnpacksTwice(WorkflowOf(kPresubmit)), IsEmpty());
+}
+
+TEST(PresubmitTest, ACoverageServerThatUnpacksAgainIsRejected) {
+  for (const Edit &edit :
+       {Edit{.old_text = "-coverage/external", .new_text = "-other/external"},
+        Edit{.old_text = "cp -al ", .new_text = "ls "},
+        Edit{.old_text = "- name: Give the coverage stages'",
+             .new_text =
+                 "- name: Early\n        run: bazel_gate.py bazel info\n"
+                 "      - name: Give the coverage stages'"}}) {
+    EXPECT_THAT(UnpacksTwice(PresubmitEdited(edit)),
+                ElementsAre(HasSubstr("LLVM")))
+        << edit.new_text;
+  }
+  EXPECT_THAT(UnpacksTwice(
+                  PresubmitEdited({.old_text = "build --repo_contents_cache=~/",
+                                   .new_text = "build --other=~/"})),
+              ElementsAre(HasSubstr("repo contents cache")));
+  EXPECT_THAT(UnpacksTwice(ParseWorkflow("jobs:\n")),
+              ElementsAre(HasSubstr("LLVM"), HasSubstr("contents cache")));
+}
+
 TEST(PresubmitTest, APresubmitThatIsNotWholeIsRejected) {
   for (std::string_view flag :
        {"--local", "--pull-request", "--pushed", "--before-tests"}) {

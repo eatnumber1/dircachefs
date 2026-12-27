@@ -20,6 +20,13 @@ namespace dcfs {
 // all on the runner.
 Problems PresubmitProblems(const Workflow &presubmit);
 
+// What the job `presubmit` would unpack twice. Its coverage stages have a Bazel
+// server, and so an output base, of their own beside the tests' (BothHalves in
+// tools/history_gate_main.cc). That base needs the restored LLVM toolchain too,
+// before any Bazel runs, and shares the other repositories through Bazel's repo
+// contents cache, which prepare.sh turns off.
+Problems UnpacksTwice(const Workflow &presubmit);
+
 // What in a workflow could give the BuildBuddy key away: a run of a fork's
 // code with this repository's secrets (`pull_request_target`), the key
 // anywhere but in the one input of the action that writes it to ~/.bazelrc,
