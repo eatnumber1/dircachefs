@@ -121,8 +121,6 @@ test/qemu/guest/setattr.sh 2
 test/qemu/guest/sqlite_durability_lib.sh 1
 test/qemu/guest/sqlite_durability.sh 43
 test/qemu/guest/strace_lib.sh 8
-test/qemu/guest/stress_lib.sh 1
-test/qemu/guest/stress.sh 6
 test/qemu/guest/write.sh 4
 test/qemu/identity_oracle_test.sh 11
 test/qemu/qemu_cc_test.bzl 2

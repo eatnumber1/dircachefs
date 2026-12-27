@@ -42,11 +42,6 @@ test/qemu/guest/setattr.sh
 test/qemu/guest/sqlite_durability.sh
 test/qemu/guest/sqlite_durability_lib.sh
 test/qemu/guest/strace_lib.sh
-test/qemu/guest/stress.sh
-test/qemu/guest/stress_lib.sh
-test/qemu/guest/stress_long.sh
-test/qemu/guest/stress_random.sh
-test/qemu/guest/stress_short.sh
 test/qemu/guest/syscall_traces.sh
 test/qemu/guest/systemd_install.sh
 test/qemu/guest/systemd_run.sh

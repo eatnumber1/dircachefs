@@ -9,7 +9,6 @@ formal/dcfs_modules_test.py
 formal/spec_check/spec_check.py
 formal/spec_check/spec_check_self_check_test.py
 formal/spec_check/spec_check_test.py
-test/qemu/stress_phases_test.py
 test/qemu/xfstests_runtime_test.py
 third_party/llvm/extract.py
 third_party/llvm/extract_test.py

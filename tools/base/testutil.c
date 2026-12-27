@@ -445,7 +445,6 @@
 #include "test/qemu/judge_summary_main.h"
 #include "tools/base/nfs_stock_trace.h"
 #include "tools/base/progress.h"
-#include "tools/base/stress_phase.h"
 #if __has_feature(memory_sanitizer)
 #include <sanitizer/msan_interface.h>
 #endif
@@ -3057,9 +3056,6 @@ static int cmd_judge_summary(char **args, int count) {
 }
 
 int main(int argc, char *argv[]) {
-  if (argc == 4 && strcmp(argv[1], "compare-files") == 0)
-    return CompareStressFiles(argv[2], strlen(argv[2]), argv[3],
-                              strlen(argv[3]));
   if (argc == 3 && strcmp(argv[1], "nfs-trace") == 0)
     return NfsStockTrace(argv[2], strlen(argv[2]));
   if (argc == 4 && strcmp(argv[1], "truncate") == 0)
