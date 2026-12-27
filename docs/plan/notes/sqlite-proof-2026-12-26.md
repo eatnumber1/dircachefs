@@ -39,9 +39,11 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `begin_writes_copied`, `begin_writes_copied_early_calls`, `begin_writes_again` | the same, for a file that is held already with a copy, and for an inode that is dirty from a change and held for writing | the same, but that nothing need be synced of the latter; the copy is dropped | 78 s, 7.1 GB; 81 s, 13.7 GB; 58 s, 14.2 GB |
 | `begin_writes_no_row` | the same, for an inode without a row | NotFound, or an error if a call failed; nothing is written or remembered | 24 s, 2.3 GB |
 | `delete_inode`, `delete_inode_early_calls` | one system call that fails with EIO, or none, for one held inode | `DeleteInode` says what `InvalidateInode` does; the hold goes with the row; who asked is told once, after the end of the transaction, and only if the row is gone | 65 s, 13.8 GB; 134 s, 14.2 GB |
+| `last_start`, `last_start_never` | getter of `cache_state` (`dcfs/migrate.h`); one system call that fails with EIO, or none; a row that a start has written, and one with no boot, mount or mapping of ids | each of the eight gives what the row says; an error only if a call failed | 24 s, 2.3 GB; 44 s, 6.5 GB |
+| `set_clean_shutdown`, `set_boot_id`, `set_mount_id`, `set_sync_owed`, `set_source_id_map`, `forget_source_id_map`, `set_closed_mountpoints` | one system call that fails with EIO, or none, for one other value | in a transaction, the setter says OK only once its getter gives the new value; an error only if a call failed, and then all is as it was; the other getters give what they did | 32 to 59 s, 7.5 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last forty are what the stand-ins of `tools/parser_proof` say of these
+The last forty-nine are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -76,10 +78,12 @@ remembered, not told, without its errno or with another, or of another inode, a
 dirty row left after its sync, or a failed one or one changed since cleared, a
 file written with its attributes, its capability or its copy kept, held for
 reading, dirty as changed alone, or without a row, a delete not told, or told
-before its end, and a row without its handle answered. SQLite says of a read
-that fails with EIO that the database is corrupt (`SQLITE_CORRUPT`), so the
-failed call said to be no row is broken in dcfs's code for that. A failed step
-taken for done is not found in the reads, and does no harm there: `ReadRow` asks
+before its end, a value of the last start read or written as another, or missed,
+one that was not written taken for written, or one written though an error is
+said, and a row without its handle answered. SQLite says of a read that fails
+with EIO that the database is corrupt (`SQLITE_CORRUPT`), so the failed call
+said to be no row is broken in dcfs's code for that. A failed step taken for
+done is not found in the reads, and does no harm there: `ReadRow` asks
 `sqlite3_reset` too, which says it again. In SQLite: a comparison of keys that
 reads one byte of two, a row in conflict left as it was, a failed commit
 reported as done, and, for one nodeid of the 2^64, a read and a write one byte
@@ -187,6 +191,11 @@ past a block of the heap.
   change can only remove, of the names it gives back, of an inode whose dirty
   row says that it is written or that a write failed, or of a dirty row's reason
   and number.
+- Of `cache_state` nothing is said of a missing row, of values that dcfs never
+  writes, of texts of other lengths, such as the empty `closed_mountpoints` of
+  every new cache, or of a setter in no transaction, as dcfs calls none. That
+  every id of a mount comes back as it was written was tried, and had no end
+  after 7 minutes (measured), so it is proved of two.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld` and `EndHold` are called: they
   are proved alone.

@@ -247,6 +247,7 @@ def _run(
             ":cache_world",
             ":os_ghost",
             "//dcfs:metadata_cache",
+            "//dcfs:migrate",
             "//bedrock/proof:crucible",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
