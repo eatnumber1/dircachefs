@@ -5355,6 +5355,7 @@ cc_library(
         "weakens_build.cc",
         "weakens_lists.cc",
         "weakens_skips.cc",
+        "weakens_strict.cc",
         "weakens_text.cc",
     ],
     hdrs = [
@@ -5362,6 +5363,7 @@ cc_library(
         "weakens_build.h",
         "weakens_lists.h",
         "weakens_skips.h",
+        "weakens_strict.h",
         "weakens_text.h",
     ],
     deps = [
@@ -5381,6 +5383,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/types:optional_ref",
     ],
 )
 

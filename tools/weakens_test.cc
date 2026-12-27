@@ -30,6 +30,7 @@
 #include "tools/weakens_build.h"
 #include "tools/weakens_input_keys.h"
 #include "tools/weakens_skips.h"
+#include "tools/weakens_strict.h"
 
 namespace dcfs {
 namespace {
@@ -2154,12 +2155,20 @@ TEST(Weakens, ALiteralLineIsJudgedByItsStatement) {
               IsEmpty());
   EXPECT_THAT(FindingsOfEditIn(kFile,
                                "TEST(A, B) {\n"
+                               "  EXPECT_THAT(out, Contains(\n"
+                               "      %%));\n"
+                               "}\n",
+                               "\"disk full\"", "\"disk\""),
+              SizeIs(1));
+  // An element of an exact list is exact.
+  EXPECT_THAT(FindingsOfEditIn(kFile,
+                               "TEST(A, B) {\n"
                                "  EXPECT_THAT(out, ElementsAre(\n"
                                "      %%,\n"
                                "      \"b\"));\n"
                                "}\n",
                                "\"disk full\"", "\"disk\""),
-              SizeIs(1));
+              IsEmpty());
   // Several literals of one argument, in an equality: free.
   EXPECT_THAT(FindingsOfEditIn(kFile,
                                "TEST(A, B) {\n"
@@ -7277,12 +7286,393 @@ TEST(WeakensStatements, ALoopWithNoAssertionInAHelperIsNotJudged) {
       "    +     for y in zs:\n");
 }
 
+// A text and what a commit makes of it.
+struct Rewrite {
+  std::string from;
+  std::string to;
+};
+
+// One exact value for another is no weakening wherever the value stands: the
+// first is the change of bbbf586, whose step lost its shell script.
+TEST(WeakensStrict, AnExactValueInsideAnExactOneMayChange) {
+  for (const auto &[from, to] : std::vector<Rewrite>{
+           {.from = "  EXPECT_THAT(commands,\n"
+                    "              ElementsAre(\"python3 -I gate.py run \"\n"
+                    "                          \"//t:check -- "
+                    "--base=\\\"$B\\\"\"));",
+            .to = "  EXPECT_THAT(\n"
+                  "      commands,\n"
+                  "      ElementsAre(\"run: python3 -I gate.py run \"\n"
+                  "                  \"//t:check -- --base=\\\"$B\\\"\"));"},
+           {.from = "  EXPECT_THAT(f(1), IsOkAndHolds(false));",
+            .to = "  EXPECT_THAT(f(1), IsOkAndHolds(true));"},
+           {.from = "  EXPECT_THAT(x, Pair(1, Optional(\"a\")));",
+            .to = "  EXPECT_THAT(x, Pair(2, Optional(\"b\")));"},
+           {.from = "  EXPECT_THAT(x, testing::UnorderedElementsAre(1, 2));",
+            .to = "  EXPECT_THAT(x, ::testing::UnorderedElementsAre(1, 3));"},
+           {.from = "  EXPECT_THAT(x, IsEmpty());",
+            .to = "  EXPECT_THAT(x, ElementsAre(\"a\"));"},
+           {.from = R"(  EXPECT_THAT(x, ElementsAre("a", "b"));)",
+            .to = R"(  EXPECT_THAT(x, ElementsAre("a", "c", "b"));)"},
+           {.from = R"(  EXPECT_EQ(x, absl::StrCat("a", k, "b"));)",
+            .to = R"(  EXPECT_EQ(x, absl::StrCat("c", k, "d", "e"));)"},
+           {.from = "  EXPECT_THAT(x, ElementsAre(absl::StrCat(\"a\", k)));",
+            .to = "  EXPECT_THAT(x, ElementsAre(absl::StrCat(\"b\", k)));"},
+           {.from = "  EXPECT_EQ(absl::StrCat(\"a\", k), x);",
+            .to = "  EXPECT_EQ(absl::StrCat(\"b\", k), x);"},
+           {.from = "  EXPECT_THAT(x, IsOkAndHolds(Bio{.reads = 1}));",
+            .to = "  EXPECT_THAT(x, IsOkAndHolds(Bio{.reads = 2, .n = 8}));"},
+           {.from = "  EXPECT_EQ(StatusToErrno(s), EIO);",
+            .to = "  EXPECT_EQ(StatusToErrno(s), ENOSPC);"},
+           {.from = "  EXPECT_EQ(x.error, 0);",
+            .to = "  EXPECT_EQ(x.error, -EIO);"},
+           {.from = "  EXPECT_EQ(x, kLimit);", .to = "  EXPECT_EQ(x, 64);"},
+           {.from = "  EXPECT_EQ(x.error, -EIO);",
+            .to = "  EXPECT_EQ(x.error, 0);"},
+           {.from = "  EXPECT_THAT(s, StatusIs(absl::StatusCode::kInternal));",
+            .to =
+                "  EXPECT_THAT(s, StatusIs(absl::StatusCode::kNotFound));"}}) {
+    EXPECT_EQ(CaseChange(from, to), "") << from << " to " << to;
+  }
+}
+
+// An assertion that accepts less than before is no weakening.
+TEST(WeakensStrict, AStricterAssertionIsFree) {
+  for (const auto &[from, to] : std::vector<Rewrite>{
+           {.from = "  EXPECT_THAT(s, HasSubstr(\"-y\"));",
+            .to = R"(  EXPECT_THAT(s, HasSubstr("then " "fsck -y"));)"},
+           {.from = R"(  EXPECT_THAT(s, HasSubstr("a\tb"));)",
+            .to = "  EXPECT_THAT(s, HasSubstr(R\"(xa\tb)\" \"a\\tb\"));"},
+           {.from = "  EXPECT_THAT(s, HasSubstr(\"b\"));",
+            .to = "  EXPECT_EQ(s, \"abc\");"},
+           {.from = "  EXPECT_THAT(s, HasSubstr(\"b\"));",
+            .to = "  EXPECT_THAT(s, StartsWith(\"ab\"));"},
+           {.from = "  EXPECT_THAT(s, StartsWith(\"a\"));",
+            .to = "  EXPECT_THAT(s, StartsWith(\"ab\"));"},
+           {.from = "  EXPECT_THAT(s, EndsWith(\"b\"));",
+            .to = "  EXPECT_THAT(s, EndsWith(\"ab\"));"},
+           {.from = "  EXPECT_THAT(p, ElementsAre(HasSubstr(\"b\")));",
+            .to = "  EXPECT_THAT(p, ElementsAre(\"abc\"));"},
+           {.from = "  EXPECT_THAT(s, IsOk());",
+            .to = "  EXPECT_THAT(s, IsOkAndHolds(1u));"},
+           {.from = "  EXPECT_THAT(s, Not(IsOk()));",
+            .to = "  EXPECT_THAT(s, AllOf(Not(IsOk()), StatusIs(_, Has(x))));"},
+           {.from = "  EXPECT_THAT(s, AllOf(HasSubstr(\"a\"), Has(x)));",
+            .to = "  EXPECT_THAT(s, AllOf(Has(x), HasSubstr(\"ab\")));"},
+           {.from = "  EXPECT_THAT(s, StatusIs(_, HasSubstr(\"a\")));",
+            .to = "  EXPECT_THAT(s, StatusIs(_, AllOf(HasSubstr(\"a\"), "
+                  "HasSubstr(\"b\"))));"},
+           {.from = "  EXPECT_THAT(s, StatusIs(kA));",
+            .to = "  EXPECT_THAT(s, StatusIs(kA, HasSubstr(\"b\")));"},
+           {.from = "  EXPECT_NE(x, 0);", .to = "  EXPECT_EQ(x, 124);"},
+           {.from = "  EXPECT_NE(x, \"a\");",
+            .to = "  EXPECT_EQ(x, \"b\");"}}) {
+    EXPECT_EQ(CaseChange(from, to), "") << from << " to " << to;
+  }
+}
+
+// What the text does not show to be as strict stays a finding.
+TEST(WeakensStrict, ALooserAssertionStaysAFinding) {
+  for (const auto &[from, to] : std::vector<Rewrite>{
+           // An element, a condition or a part of the text gone.
+           {.from = R"(  EXPECT_THAT(x, ElementsAre("a", "b"));)",
+            .to = "  EXPECT_THAT(x, ElementsAre(\"a\"));"},
+           {.from = "  EXPECT_THAT(x, ElementsAre(\"a\"));",
+            .to = "  EXPECT_THAT(x, IsEmpty());"},
+           {.from = "  EXPECT_THAT(x, ElementsAre(\"a\"));",
+            .to = "  EXPECT_THAT(x, ElementsAre(\"a\", _));"},
+           {.from = "  EXPECT_THAT(x, ElementsAre(\"a\"));",
+            .to = "  EXPECT_THAT(x, ElementsAre(_));"},
+           {.from = "  EXPECT_THAT(x, ElementsAre(\"abc\"));",
+            .to = "  EXPECT_THAT(x, ElementsAre(HasSubstr(\"b\")));"},
+           {.from =
+                R"(  EXPECT_THAT(s, AllOf(HasSubstr("a"), HasSubstr("b")));)",
+            .to = "  EXPECT_THAT(s, HasSubstr(\"a\"));"},
+           {.from = "  EXPECT_THAT(s, StatusIs(kA, HasSubstr(\"b\")));",
+            .to = "  EXPECT_THAT(s, StatusIs(kA));"},
+           {.from = "  EXPECT_THAT(s, StatusIs(kA));",
+            .to = "  EXPECT_THAT(s, StatusIs(_));"},
+           {.from = "  EXPECT_THAT(s, IsOkAndHolds(1));",
+            .to = "  EXPECT_THAT(s, IsOk());"},
+           {.from = "  EXPECT_EQ(x, absl::StrCat(\"a\", k));",
+            .to = "  EXPECT_EQ(x, absl::StrCat(\"a\"));"},
+           {.from = "  EXPECT_EQ(x, Bio({.reads = 1}));",
+            .to = "  EXPECT_EQ(x, Bio({.reads = 2}));"},
+           // A part of a text that is another text, or shorter.
+           {.from = "  EXPECT_THAT(s, HasSubstr(\"abc\"));",
+            .to = "  EXPECT_THAT(s, HasSubstr(\"b\"));"},
+           {.from = "  EXPECT_THAT(s, HasSubstr(\"abc\"));",
+            .to = "  EXPECT_THAT(s, HasSubstr(\"abd\"));"},
+           {.from = "  EXPECT_THAT(s, HasSubstr(\"n\"));",
+            .to = R"(  EXPECT_THAT(s, HasSubstr("\n"));)"},
+           {.from = "  EXPECT_THAT(s, StartsWith(\"b\"));",
+            .to = "  EXPECT_THAT(s, HasSubstr(\"ab\"));"},
+           {.from = "  EXPECT_THAT(s, StartsWith(\"b\"));",
+            .to = "  EXPECT_THAT(s, StartsWith(\"ab\"));"},
+           {.from = "  EXPECT_THAT(s, EndsWith(\"a\"));",
+            .to = "  EXPECT_THAT(s, EndsWith(\"ab\"));"},
+           {.from = "  EXPECT_THAT(s, HasSubstr(k));",
+            .to = "  EXPECT_THAT(s, HasSubstr(j));"},
+           // A matcher that is no conjunction.
+           {.from = "  EXPECT_THAT(x, Contains(\"a\"));",
+            .to = "  EXPECT_THAT(x, Contains(\"b\"));"},
+           {.from = "  EXPECT_THAT(x, Not(HasSubstr(\"a\")));",
+            .to = "  EXPECT_THAT(x, Not(HasSubstr(\"ab\")));"},
+           {.from = "  EXPECT_THAT(x, AnyOf(1, 2));",
+            .to = "  EXPECT_THAT(x, AnyOf(1, 2, 3));"},
+           {.from = "  EXPECT_NE(x, 0);", .to = "  EXPECT_NE(x, 1);"},
+           {.from = "  EXPECT_NE(x, 1);", .to = "  EXPECT_EQ(x, 1);"},
+           {.from = "  EXPECT_NE(x, 1);", .to = "  EXPECT_EQ(x, 01);"},
+           {.from = "  EXPECT_NE(x, k);", .to = "  EXPECT_EQ(x, 1);"},
+           // Another subject, and an unknown value.
+           {.from = "  EXPECT_THAT(x, ElementsAre(\"a\"));",
+            .to = "  EXPECT_THAT(y, ElementsAre(\"a\"));"},
+           {.from = "  EXPECT_EQ(Run(\"a\"), 1);",
+            .to = "  EXPECT_EQ(Run(\"b\"), 1);"},
+           {.from = "  EXPECT_THAT(x, ElementsAre(a));",
+            .to = "  EXPECT_THAT(x, ElementsAre(b));"},
+           {.from = "  EXPECT_THAT(x, ElementsAre(f(1)));",
+            .to = "  EXPECT_THAT(x, ElementsAre(f(2)));"},
+           {.from = "  EXPECT_THAT(x, ElementsAre(a[1]));",
+            .to = "  EXPECT_THAT(x, ElementsAre(a[2]));"},
+           // Another constant tested against the same value.
+           {.from = "  EXPECT_EQ(kSize, 64);", .to = "  EXPECT_EQ(kMax, 64);"},
+           {.from = "  EXPECT_EQ(absl::StrCat(Op::kRead), \"Read\");",
+            .to = R"(  EXPECT_EQ(absl::StrCat("Read"), "Read");)"},
+           {.from = "  EXPECT_EQ(kSize, (Bio{.reads = 1, .n = Op::kRead}));",
+            .to = "  EXPECT_EQ(kMax, (Bio{.reads = 1, .n = Op::kRead}));"},
+           // A literal pins what the product's own constant would not.
+           {.from = "  EXPECT_EQ(x, 64);",
+            .to = "  EXPECT_EQ(x, kBytesPerEntry);"},
+           {.from = "  EXPECT_EQ(x, 64);", .to = "  EXPECT_EQ(x, MAX_SIZE);"},
+           {.from = "  EXPECT_THAT(x, ElementsAre(1, 64));",
+            .to = "  EXPECT_THAT(x, ElementsAre(1, Table::kSize));"},
+           {.from = "  EXPECT_THAT(x, IsOkAndHolds(Bio{.reads = 1}));",
+            .to = "  EXPECT_THAT(x, IsOkAndHolds(Bio{.reads = kReads}));"},
+           {.from = "  EXPECT_EQ(x, absl::StrCat(\"a\", k));",
+            .to = "  EXPECT_EQ(x, absl::StrCat(kPrefix, k));"},
+           {.from = "  EXPECT_EQ(kSize, 64);",
+            .to = "  EXPECT_EQ(kSize, kPage);"},
+           // A comparison of a thing with itself.
+           {.from = "  EXPECT_EQ(kSize, 64);",
+            .to = "  EXPECT_EQ(kSize, kSize);"},
+           {.from = "  EXPECT_EQ(64, kSize);",
+            .to = "  EXPECT_EQ(kSize, kSize);"},
+           {.from = "  EXPECT_THAT(kSize, 64);",
+            .to = "  EXPECT_THAT(kSize, Eq(kSize));"},
+           {.from = "  EXPECT_THAT(kSize, Eq(64));",
+            .to = "  EXPECT_THAT(kSize, kSize);"}}) {
+    EXPECT_THAT(CaseChange(from, to), HasSubstr("changed expected value"))
+        << from << " to " << to;
+  }
+  EXPECT_THAT(CaseChange("  EXPECT_THAT(x, ElementsAre(\"a\"));",
+                         "  if (y) EXPECT_THAT(x, ElementsAre(\"b\"));"),
+              HasSubstr("changed expected value"));
+  EXPECT_THAT(CaseChange("  EXPECT_CALL(m, F(1));", "  EXPECT_CALL(m, F(2));"),
+              HasSubstr("changed expected value"));
+}
+
+// An assertion with the subject x, or another subject, and what it wants.
+struct Wanted {
+  std::string from;
+  std::string to;
+  std::string subject = "x";
+  std::string name = "EXPECT_THAT";
+};
+
+bool IsWantedAsStrict(const Wanted &wanted) {
+  return IsAsStrict(
+      {.name = wanted.name, .args = {wanted.subject, wanted.from}},
+      {.name = wanted.name, .args = {wanted.subject, wanted.to}});
+}
+
+TEST(WeakensStrict, FormsThatAreAsStrict) {
+  for (const Wanted &wanted : std::vector<Wanted>{
+           {.from = "StrCat('a', k)", .to = "StrCat('b', k)"},
+           {.from = "StrEq(\"a\")", .to = "\"b\""},
+           {.from = "Eq(['a', (1, 2)])", .to = "Eq(['b', (1, 3)])"},
+           {.from = "HasSubstr(r'a')", .to = "HasSubstr(r'\\qa')"},
+           {.from = "HasSubstr(\"a\")", .to = "EndsWith(\"ab\")"},
+           {.from = "my_ns::kA", .to = "my_ns::kB"},
+           {.from = "u8\"a\"", .to = "u8\"b\""},
+           {.from = "0", .to = "E2BIG"},
+           {.from = "Not(Eq(1))", .to = "0"}}) {
+    EXPECT_TRUE(IsWantedAsStrict(wanted)) << wanted.from << " " << wanted.to;
+  }
+}
+
+TEST(WeakensStrict, FormsThatAreNotShownToBeAsStrict) {
+  for (const Wanted &wanted : std::vector<Wanted>{
+           // Text that is no whole value, or not one that is read here.
+           {.from = "ElementsAre(1", .to = "ElementsAre(2"},
+           {.from = "f(1)(2)", .to = "f(1)(3)"},
+           {.from = "y + 'a'", .to = "y + 'b'"},
+           {.from = "a + b{1}", .to = "a + b{2}"},
+           {.from = "(1 + y)", .to = "(2 + y)"},
+           {.from = "-", .to = "1"},
+           {.from = "key", .to = "1"},
+           {.from = "1", .to = "key"},
+           {.from = R"(HasSubstr("\q"))", .to = R"(HasSubstr("a\q"))"},
+           {.from = "f(fooR\"(a)\")", .to = "f(foo_R\"(a)\")"},
+           // Another shape.
+           {.from = "Eq({1})", .to = "Eq(Bio{1})"},
+           {.from = "Eq(Bio{1})", .to = "Eq(Bio(1))"},
+           {.from = "Eq([1])", .to = "Eq((1))"},
+           {.from = "Eq([[1]])", .to = "Eq([1])"},
+           {.from = "Eq([1])", .to = "Eq([[1]])"},
+           {.from = "ElementsAre([1])", .to = "ElementsAre([f(1)])"},
+           {.from = "ElementsAre({f(1)})", .to = "ElementsAre({f(2)})"},
+           {.from = "Eq({1: 2})", .to = "Eq({f(1)})"},
+           {.from = "Eq({1: 2})", .to = "Eq({f(1): 2})"},
+           {.from = "Eq({1: 2})", .to = "Eq({1: f(2)})"},
+           // Another number of arguments, or a part that is looser.
+           {.from = "Eq(1)", .to = "Eq(1, 2)"},
+           {.from = "Eq(1, 2)", .to = "Eq(1)"},
+           {.from = "FieldsAre(1)", .to = "FieldsAre(1, 2)"},
+           {.from = "Pair(1, a)", .to = "Pair(1, b)"},
+           {.from = "StatusIs()", .to = "StatusIs(kA)"},
+           {.from = "StatusIs(kA, HasSubstr(\"a\"))",
+            .to = "StatusIs(kA, HasSubstr(\"b\"))"},
+           {.from = "HasSubstr(\"a\", 1)", .to = "HasSubstr(\"ab\", 1)"},
+           {.from = "HasSubstr(\"a\")", .to = "HasSubstr(\"ab\", 1)"},
+           {.from = "HasSubstr(\"a\")", .to = "StrCaseEq(\"ab\")"},
+           {.from = "EndsWith(\"b\")", .to = "HasSubstr(\"ab\")"},
+           {.from = "StrCaseEq(\"b\")", .to = "\"b\""},
+           {.from = "IsOk()", .to = "Holds(1)"},
+           // "Not" a value, and a value that may be the same.
+           {.from = "Not(Eq(1), 2)", .to = "0"},
+           {.from = "Not(Eq(1))", .to = "Eq(0, 2)"},
+           {.from = "Not(y + 1)", .to = "0"},
+           {.from = "Not(HasSubstr(\"a\"))", .to = "\"b\""},
+           {.from = "Not(Eq(1, 2))", .to = "0"},
+           {.from = "Not(\"a\")", .to = "\"a\""},
+           {.from = "Not(\"a\")", .to = "1"},
+           {.from = "Not(1)", .to = "1"},
+           {.from = "Not(1)", .to = "0x1"},
+           // A subject that is a value itself.
+           {.from = "y + 1", .to = "2", .subject = "'a'"},
+           {.from = "kA", .to = "kB", .subject = "R\"(a)\""},
+           {.from = "kA", .to = "kB", .subject = "StrCat(\"a\", 1)"},
+           {.from = "Eq(1, 2)", .to = "Eq(1, 3)", .subject = "kA"}}) {
+    EXPECT_FALSE(IsWantedAsStrict(wanted)) << wanted.from << " " << wanted.to;
+  }
+}
+
+// A statement that only another literal frees keeps the partner that is free
+// of it: a stricter pairing does not take it first.
+TEST(WeakensStrict, AFreeStatementIsNotTakenByAStricterPairing) {
+  EXPECT_EQ(CaseChange("  EXPECT_THAT(x, IsOk());\n  EXPECT_TRUE(x.ok() || y);",
+                       "  EXPECT_THAT(x, IsOkAndHolds(1));\n"
+                       "  EXPECT_FALSE(x.ok() || y);"),
+            "");
+}
+
+// An assertion that goes stays a finding, in a helper too, when the change
+// beside it is free.
+TEST(WeakensStrict, AFreeChangeHidesNoLostAssertion) {
+  constexpr char kBefore[] =
+      "void Check(int x) {\n  EXPECT_THAT(F(x), ElementsAre(\"a\"));\n"
+      "  EXPECT_TRUE(G(x));\n}\n";
+  std::string after = absl::StrReplaceAll(
+      kBefore, {{"\"a\"", "\"b\""}, {"  EXPECT_TRUE(G(x));\n", ""}});
+  EXPECT_THAT(StatementReport("dcfs/foo_test.cc", kBefore, after),
+              HasSubstr("EXPECT_TRUE(G(x))"));
+  EXPECT_THAT(CaseChange("  EXPECT_THAT(x, ElementsAre(\"a\"));\n"
+                         "  EXPECT_TRUE(y);",
+                         "  EXPECT_THAT(x, ElementsAre(\"b\"));"),
+              HasSubstr("EXPECT_TRUE(y)"));
+}
+
+// A statement that the end of the file cuts off is as strict as none.
+TEST(WeakensStrict, ACutStatementStaysAFinding) {
+  constexpr char kBefore[] =
+      "TEST(A, B) {\n  EXPECT_THAT(x, ElementsAre(1));\n}\n";
+  EXPECT_THAT(StatementReport("dcfs/foo_test.cc", kBefore,
+                              "TEST(A, B) {\n  EXPECT_THAT(x, ElementsAre(2)"),
+              HasSubstr("EXPECT_THAT(x, ElementsAre(1))"));
+}
+
+TEST(WeakensStrict, PythonValuesAreReadAlike) {
+  auto change = [](const std::string &from, const std::string &to) {
+    return StatementReport(kPy, absl::StrCat("def test_a(self):\n", from, "\n"),
+                           absl::StrCat("def test_a(self):\n", to, "\n"));
+  };
+  for (const auto &[from, to] : std::vector<Rewrite>{
+           {.from = "    self.assertEqual((1, [\n        \"a \"\n"
+                    "        \"b\"]), (code, out))",
+            .to = "    self.assertEqual((1, [\n        \"a \"\n"
+                  "        \"c\"]), (code, out))"},
+           {.from = R"(    self.assertEqual(jobs, {"a", "b"}))",
+            .to = R"(    self.assertEqual(jobs, {"a", "b", "c"}))"},
+           {.from = "    self.assertEqual(x, {\"a\": 1})",
+            .to = R"(    self.assertEqual(x, {"a": 2, "b": 1}))"},
+           {.from = "    self.assertEqual([dict(id=\"F1\", n=1)], found)",
+            .to = "    self.assertEqual([dict(id=\"F2\", n=1)], found)"},
+           {.from = "    self.assertEqual(x, None)",
+            .to = "    self.assertEqual(x, 3)"},
+           {.from = "    self.assertNotEqual(rc, 0)",
+            .to = "    self.assertEqual(rc, 124)"}}) {
+    EXPECT_EQ(change(from, to), "") << from << " to " << to;
+  }
+  for (const auto &[from, to] : std::vector<Rewrite>{
+           {.from = R"(    self.assertEqual(frozenset({"a", "b"}), x))",
+            .to = "    self.assertEqual(frozenset({\"a\"}), x)"},
+           {.from = "    self.assertEqual(x, 1)",
+            .to = "    self.assertEqual(x, ANY)"},
+           {.from = "    self.assertEqual(x, [NAME, 2])",
+            .to = "    self.assertEqual(x, [ANY, 2])"},
+           {.from = "    self.assertIn(\"a\", x)",
+            .to = "    self.assertIn(\"ab\", x)"},
+           {.from = "    self.assertEqual(x, sorted([1, 2]))",
+            .to = "    self.assertEqual(x, sorted([1, 3]))"},
+           {.from = "    self.assertEqual(x, [f(1)])",
+            .to = "    self.assertEqual(x, [g(1)])"}}) {
+    EXPECT_THAT(change(from, to), HasSubstr("changed expected value"))
+        << from << " to " << to;
+  }
+}
+
+// A docstring expects nothing; a string that is an argument may.
+TEST(WeakensStatements, ADocstringIsNoExpectedValue) {
+  EXPECT_EQ(StatementReport(kPy,
+                            "def helper():\n    \"\"\"The first\n"
+                            "    \"quoted\" line.\"\"\"\n    return 1\n",
+                            "def helper():\n    \"\"\"The other\n"
+                            "    \"told\" line.\"\"\"\n    return 1\n"),
+            "");
+  // One in tabs, one at the end of the file, and a string that does something.
+  EXPECT_EQ(StatementReport(kPy, "def f():\n\t'One.'\n\tuse(1)\n'Two.'",
+                            "def f():\n\t'Six.'\n\tuse(1)\n'Ten.'"),
+            "");
+  EXPECT_THAT(StatementReport(kPy, "'one'.join(x)\n", "'two'.join(x)\n"),
+              HasSubstr("changed expected value"));
+  // A docstring that goes does not stand for a value that comes.
+  EXPECT_EQ(StatementReport(kPy,
+                            "def f():\n    \"\"\"One.\"\"\"\n    use(1)\n"
+                            "WANT = (\n    1,\n)\n",
+                            "def f():\n    use(1)\n"
+                            "WANT = (\n    1,\n    \"two\",\n)\n"),
+            "");
+  // A value that goes is judged against a docstring that comes, as against any
+  // other line.
+  EXPECT_THAT(StatementReport(kPy, "WANT = (\n    1,\n    \"two\"\n)\n",
+                              "\"New.\"\nWANT = (\n    1,\n)\n"),
+              HasSubstr("changed expected value"));
+  EXPECT_THAT(StatementReport(kPy, "WANT = (\n    \"one\"\n)\n",
+                              "WANT = (\n    \"two\"\n)\n"),
+              HasSubstr("changed expected value"));
+  EXPECT_THAT(StatementReport(kPy, "WANT = \\\n    \"one\"\n",
+                              "WANT = \\\n    \"two\"\n"),
+              HasSubstr("changed expected value"));
+}
+
 constexpr char kBuild[] = "tools/BUILD.bazel";
 
 // A quote with a backslash before it, or a string over lines, that holds a
 // bracket does not hide the targets below it from the check.
 TEST(WeakensBuild, ABracketInAQuotedCommandHidesNoTargetBelow) {
-  for (std::string_view command : {R"("sed -e 's/ x=\"[^\"]*\"//' $< > $@")",
+  for (std::string_view command : {R"("""echo '(' > $@""")", "\"\n\"x\"",
+                                   R"("sed -e 's/ x=\"[^\"]*\"//' $< > $@")",
                                    "\"\"\"cat > $@ <<'E'\nf(\nit's\n\"\"\"",
                                    "\"\"\"cat <<'E'\n)]\n\"\"\" + \"b\""}) {
     std::string before = absl::StrCat(
