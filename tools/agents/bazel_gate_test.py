@@ -689,6 +689,8 @@ class SupervisorTest(unittest.TestCase):
                   "--config=ubsan", "--", "//x"]),
                 (["build", "--config", "msan", "//x"],
                  [*startup, "build", links, "--config", "msan", "//x"]),
+                (["test", "--config=tsan", "//x"],
+                 [*startup, "test", links, "--config=tsan", "//x"]),
                 (["cquery", "--config=asan", "//x"],
                  [*startup, "cquery", links, "--config=asan", "//x"])):
             with self.subTest(args=args), contextlib.chdir(top):

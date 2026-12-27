@@ -65,6 +65,13 @@ _msan_test = analysistest.make(
     config_settings = {_SANITIZER: "msan", _COVERAGE: False},
 )
 
+_tsan_test = analysistest.make(
+    _memory_impl,
+    attrs = _ATTRS,
+    extra_target_under_test_aspects = [_guest],
+    config_settings = {_SANITIZER: "tsan", _COVERAGE: False},
+)
+
 _coverage_test = analysistest.make(
     _memory_impl,
     attrs = _ATTRS,
@@ -91,6 +98,7 @@ _MEMORY_TESTS = {
     "asan": _asan_test,
     "ubsan": _ubsan_test,
     "msan": _msan_test,
+    "tsan": _tsan_test,
     "coverage": _coverage_test,
     "coverage_asan": _coverage_asan_test,
     "coverage_ubsan": _coverage_ubsan_test,
@@ -119,6 +127,7 @@ def memory_test(name, target, plain, sanitized):
         "asan": sanitized,
         "ubsan": sanitized,
         "msan": sanitized + MSAN_EXTRA_MEM,
+        "tsan": sanitized + MSAN_EXTRA_MEM,
         "coverage": plain + 256,
         "coverage_asan": sanitized + 256,
         "coverage_ubsan": sanitized + 256,

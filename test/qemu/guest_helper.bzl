@@ -12,7 +12,7 @@ load("@dircachefs//test/qemu:unsanitized.bzl", "unsanitized")
 _NO_COVERAGE = ["-coverage", "-llvm_coverage_map_format"]
 
 def guest_helper_binary(name, **kwargs):
-    """A cc_binary named `name` that --config=msan builds uninstrumented.
+    """A cc_binary named `name` that a msan or tsan build leaves uninstrumented.
 
     The program itself is `<name>_plain`; `name` is the rule that carries its
     files through the configuration transition of unsanitized.bzl.

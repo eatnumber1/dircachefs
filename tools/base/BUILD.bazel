@@ -51,6 +51,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     # Stripped, as :kernel_oops is: the image is in every guest's root tmpfs,

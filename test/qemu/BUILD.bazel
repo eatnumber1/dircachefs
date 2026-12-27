@@ -4,7 +4,13 @@ load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//formal:trace.bzl", "tla_trace_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
+load(
+    "//test/qemu:host_only.bzl",
+    "HANDLER_AT_ONCE_COMPATIBLE",
+    "HOST_ONLY_CC_COMPATIBLE",
+    "HOST_ONLY_COMPATIBLE",
+    "SHORT_OF_TSAN_COMPATIBLE",
+)
 load(":block_size_env_test.bzl", "block_size_env_test")
 load(":exec_properties_test.bzl", "exec_properties_test")
 load(":host_sh.bzl", "host_sh_test")
@@ -63,6 +69,7 @@ load(":kernel_variants.bzl", "NOT_ON")
 load(":kernel_variants_test.bzl", "kernel_variants_test_suite")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":sanitized.bzl", "sanitized")
+load(":unsanitized.bzl", "unsanitized")
 load(":ltp_lock_tests.bzl", "LTP_LOCK_PROGRAMS")
 load(":sibylfs_data.bzl", "SIBYLFS_DATA")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
@@ -280,6 +287,7 @@ stripped(
     # rule's own transition hides the build from a select() on it.
     target_compatible_with = select({
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }) if name == "initramfs_sanitized" else [],
     cmd = GUEST_LIBS_ENV + " $(location scripts/mkinitramfs.sh) $@ " +
@@ -368,6 +376,7 @@ guest_daemon_optimized_test(
         "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     target_under_test = ":guest_main_static_checked",
@@ -405,6 +414,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -655,6 +665,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -711,6 +722,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -1595,6 +1607,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2257,6 +2270,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     visibility = ["//visibility:public"],
@@ -2450,6 +2464,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2485,6 +2500,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2509,6 +2525,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2594,6 +2611,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -3330,6 +3348,7 @@ cc_test(
 # (docs/plan/notes/f304-sizing-2026-10-31.md).
 qemu_test(
     name = "fault_ace_a_test",
+    target_compatible_with = SHORT_OF_TSAN_COMPATIBLE,
     cmdline = "dcfs_ace_kinds=one,pair,persist,split,fixtures",
     checked_dcfs = True,
     disks = [
@@ -5504,6 +5523,7 @@ kernel_facts_test(
 kernel_facts_test(
     name = "kernel_facts_fuse_requests_test",
     size = "small",
+    target_compatible_with = HANDLER_AT_ONCE_COMPATIBLE,
     srcs = [
         "guest/kernel_facts_fuse_interrupt_test.cc",
         "guest/kernel_facts_fuse_requests_test.cc",
@@ -5703,6 +5723,7 @@ kernel_facts_test(
 kernel_facts_test(
     name = "kernel_facts_blocked_disk_test",
     size = "small",
+    target_compatible_with = HANDLER_AT_ONCE_COMPATIBLE,
     srcs = ["guest/kernel_facts_blocked_disk_test.cc"],
     disks = [
         ("vdb", "ext4", "32M"),
@@ -6330,6 +6351,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6365,6 +6387,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6402,6 +6425,7 @@ qemu_test(
         "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
 )
@@ -6426,6 +6450,7 @@ qemu_test(
         "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
 )
@@ -6552,6 +6577,7 @@ qemu_cc_test(
 # entry once.
 qemu_cc_test(
     name = "readdir_boundary_test",
+    target_compatible_with = SHORT_OF_TSAN_COMPATIBLE,
     size = "medium",
     srcs = ["guest/readdir_boundary_test.cc"],
     asan_mem = ASAN_BIG_DCFS_MEM,
@@ -8588,6 +8614,7 @@ cc_test(
     local_defines = select({
         "//tools/build_settings:asan_build": ["EXPECT_DEBUG=true"],
         "//tools/build_settings:msan_build": ["EXPECT_DEBUG=true"],
+        "//tools/build_settings:tsan_build": ["EXPECT_DEBUG=true"],
         "//tools/build_settings:ubsan_build": ["EXPECT_DEBUG=true"],
         "//conditions:default": ["EXPECT_DEBUG=" + default_debug],
     }),
@@ -8613,6 +8640,7 @@ cc_test(
         "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
         "//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }) if name.endswith("sanitized_test") else HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -10573,6 +10601,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -10646,6 +10675,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -10671,6 +10701,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -10906,6 +10937,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -11183,6 +11215,7 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     # (shard 5 over its class) lifts it.
     target_compatible_with = select({
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }) if shard == 5 and fstype != "xfs" else [],
     uml = shard == 1 and fstype == "ext4",
@@ -12269,6 +12302,9 @@ cc_test(
             "LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_ASAN_MEM,
         ],
         "//tools/build_settings:msan_build": [
+            "LTP_ALLOWANCE_MIB=%d" % (LTP_LOCKS_ASAN_MEM + MSAN_EXTRA_MEM),
+        ],
+        "//tools/build_settings:tsan_build": [
             "LTP_ALLOWANCE_MIB=%d" % (LTP_LOCKS_ASAN_MEM + MSAN_EXTRA_MEM),
         ],
         "//conditions:default": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_MEM],
@@ -13540,6 +13576,7 @@ qemu_cc_test(
         "//tools/build_settings:asan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
         "//tools/build_settings:ubsan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
         "//tools/build_settings:msan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
+        "//tools/build_settings:tsan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
         "//conditions:default": [],
     }),
     deps = [
@@ -14137,6 +14174,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -14275,10 +14313,28 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     visibility = ["//visibility:public"],
 )
+
+# The programs of ours that run beside a guest on the host, as its test uses
+# them: without ThreadSanitizer in its build (unsanitized.bzl). About one
+# executor of BuildBuddy in 40 randomizes addresses more than it can bear, and a
+# program with it dies there at its start.
+[
+    unsanitized(
+        name = program + "_of_a_test",
+        testonly = 1,
+        files = program,
+        visibility = ["//visibility:public"],
+    )
+    for program in [
+        "host_sh_launcher",
+        "pressure_probe",
+    ]
+]
 
 # The runner of a guest test on a User-Mode Linux kernel (qemu_cc_test's `uml`
 # attribute): the host side, a library whose main is the test's own, so that
@@ -15372,6 +15428,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,

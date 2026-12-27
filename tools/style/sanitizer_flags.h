@@ -23,10 +23,10 @@ std::vector<std::string> StyleFlagProblems(std::string_view style_checks_bzl,
 std::vector<std::string> SanitizedTransitionProblems(
     std::string_view sanitized_bzl, std::string_view bazelrc);
 
-// _MSAN_COPTS and _MSAN_LINKOPTS of `unsanitized_bzl`
-// (test/qemu/unsanitized.bzl), which its transition takes from a third-party
-// guest helper: a flag it leaves instruments the helper in a process that
-// MemorySanitizer reports false positives for.
+// _COPTS and _LINKOPTS of `unsanitized_bzl` (test/qemu/unsanitized.bzl), which
+// its transition takes from a third-party guest helper: a flag it leaves
+// instruments the helper, in which MemorySanitizer reports false positives and
+// which ThreadSanitizer does not link into when it is static.
 std::vector<std::string> UnsanitizedTransitionProblems(
     std::string_view unsanitized_bzl, std::string_view bazelrc);
 

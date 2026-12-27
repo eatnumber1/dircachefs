@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The guest of a sanitizer build says so on its kernel command line
-// (dcfs_sanitizer=asan, =ubsan or =msan), which guest/init exports as
+// (dcfs_sanitizer=asan, =ubsan, =msan or =tsan), which guest/init exports as
 // DCFS_SANITIZER for the guest's scripts (guest/strace_lib.sh's syscall
 // expectations read it). A guest that lacks the word is judged as a plain
-// build. Only built under --config=asan, --config=ubsan and --config=msan (see
-// BUILD.bazel).
+// build. Only built under a sanitizer's configuration (see BUILD.bazel).
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,6 +25,8 @@ constexpr std::string_view kBuiltWith = "dcfs_sanitizer=asan";
 constexpr std::string_view kBuiltWith = "dcfs_sanitizer=ubsan";
 #elif __has_feature(memory_sanitizer)
 constexpr std::string_view kBuiltWith = "dcfs_sanitizer=msan";
+#elif __has_feature(thread_sanitizer)
+constexpr std::string_view kBuiltWith = "dcfs_sanitizer=tsan";
 #else
 #error "built without a sanitizer (see target_compatible_with)"
 #endif

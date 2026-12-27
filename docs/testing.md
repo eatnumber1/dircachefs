@@ -949,8 +949,28 @@ ID, and file and line come from there. For the daemon that is
 sanitized daemon of `:initramfs_sanitized` (the one ASan guest the plain gate
 runs) `//test/qemu:guest_main_static_sanitized_unstripped`
 (`guest_image_symbols_test` and `guest_image_symbols_sanitized_test`).
-ThreadSanitizer and valgrind are not used. TSan would matter only once there
-are threads to race, which the single-threaded daemon does not have.
+ThreadSanitizer (`--config=tsan`) finds a data race between threads and locks
+taken in opposite orders. A report ends the process, so the test fails
+(`//dcfs:tsan_runtime_test` plants a race). No job runs it yet: the daemon has
+one thread, and has to have more before a run can find anything in it.
+
+- A forked child would have a second thread, ThreadSanitizer's own, with which
+  it can enter no user namespace; `bedrock/tsan_fork.cc` ends that thread.
+- A signal's handler runs late, so a test that needs it to run inside the call
+  it interrupts is left out (`HANDLER_AT_ONCE_COMPATIBLE`,
+  `test/qemu/host_only.bzl`).
+- A test that would need an hour's limit is left out, as are the exhaustive
+  tests of the SQL (`SHORT_OF_TSAN_COMPATIBLE`, in the same file).
+- It knows system calls through libc. It does not see what the kernel does for
+  an io_uring, neither the memory it writes nor the order that gives two
+  threads.
+- A host test on BuildBuddy may end before `main` with "encountered an
+  incompatible memory layout": some executors randomize addresses too much. Run
+  that test again with `--strategy=TestRunner=local`. A guest test does not end
+  so: its programs on the host are built without ThreadSanitizer
+  (`host_sh_launcher_of_a_test`, `test/qemu/BUILD.bazel`).
+
+Valgrind is not used.
 
 ## Coverage
 

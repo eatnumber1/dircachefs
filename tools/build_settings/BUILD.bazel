@@ -26,12 +26,18 @@ string_flag(
         "asan",
         "ubsan",
         "msan",
+        "tsan",
     ],
 )
 
 config_setting(
     name = "msan_build",
     flag_values = {":sanitizer": "msan"},
+)
+
+config_setting(
+    name = "tsan_build",
+    flag_values = {":sanitizer": "tsan"},
 )
 
 config_setting(
