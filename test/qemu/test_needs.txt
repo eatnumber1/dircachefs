@@ -257,11 +257,11 @@
 //test/qemu:cancel_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
 //test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (guest/casefold_tune_oops.sh)
-//test/qemu:copy_test_btrfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
+//test/qemu:copy_test_btrfs | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
 //test/qemu:copy_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:copy_test_ext4 | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
-//test/qemu:copy_test_ext4 | unicode | the disk is made with -O casefold -E encoding=utf8, and chattr +F through dcfs is checked (guest/copy.sh casefold-refused)
-//test/qemu:copy_test_xfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
+//test/qemu:copy_test_ext4 | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
+//test/qemu:copy_test_ext4 | unicode | the disk is made with -O casefold -E encoding=utf8, and chattr +F through dcfs is checked (guest/copy_test.cc casefold-refused)
+//test/qemu:copy_test_xfs | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
 //test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cpus_test | second_cpu | the test is that the guest reports 2 online CPUs
 //test/qemu:crash_test_btrfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict

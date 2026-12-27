@@ -347,9 +347,6 @@
  *       RLIMIT_NOFILE to fs.nr_open first), prints "READY <n>", and sleeps
  *       forever with them open, until killed: the kernel keeps every one of
  *       those dcfs inodes (no FORGET) across drop_caches (destroy.sh).
- *   testutil copyrange <src> <dst>
- *       copy_file_range(2) of all of <src> to the start of <dst> (created
- *       or truncated, mode 0644), looping until EOF; prints "copied=<n>".
  *   testutil copyrange-into <src> <dst>
  *       copy_file_range(2) of all of <src> into an existing <dst> (opened
  *       O_WRONLY without truncating), looping until EOF; prints "copied=<n>".
@@ -362,23 +359,11 @@
  *   testutil setflags <path> <hex>
  *       FS_IOC_GETFLAGS (prints the flags in hex) / FS_IOC_SETFLAGS on an
  *       O_RDONLY descriptor (chattr/lsattr without the applets).
- *   testutil fsxattr <path>
- *       FS_IOC_FSGETXATTR: prints "xflags=<hex> extsize=<n> projid=<n>".
  *   testutil getversion <path>
  *       FS_IOC_GETVERSION: prints the inode generation.
  *   testutil fsuuid <path>
  *       FS_IOC_GETFSUUID: prints the filesystem UUID as "<len> <hex>"
  *       (what dcfs identifies a backing by; step 14.10's NFS facts).
- *   testutil ioctl-unknown <path>
- *       An ioctl dcfs does not forward (FS_IOC_GET_ENCRYPTION_POLICY on a
- *       file): prints its outcome.
- *   testutil tmpfile <dir> <name> <empty|proc|excl|none>
- *       open(<dir>, O_TMPFILE|O_RDWR, 0640), writes "tmp", and prints its
- *       nlink, then links it as <dir>/<name>: "empty" with linkat(fd, "",
- *       AT_EMPTY_PATH), "proc" with linkat of /proc/self/fd/<n>
- *       (AT_SYMLINK_FOLLOW), "excl" opens with O_EXCL (never linkable) and
- *       tries "empty", "none" does not link; prints each step's outcome and
- *       the linked file's nlink and size.
  *   testutil ext4-tune-casefold <path>
  *       Switches the casefold feature on under the mounted ext4 filesystem
  *       <path> is on (EXT4_IOC_SET_TUNE_SB_PARAM, Linux 6.18+). The kernel
@@ -438,7 +423,6 @@
 #include <linux/capability.h>
 #include <linux/fiemap.h>
 #include <linux/fs.h>
-#include <linux/fscrypt.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
@@ -1645,35 +1629,6 @@ static int cmd_opath_hold_tree(const char *dir) {
   for (;;) pause();
 }
 
-static int cmd_copyrange(const char *src, const char *dst) {
-  int in = open(src, O_RDONLY), out;
-  long long total = 0;
-
-  if (in == -1) {
-    print_err(errno);
-    return 1;
-  }
-  out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-  if (out == -1) {
-    print_err(errno);
-    return 1;
-  }
-  for (;;) {
-    ssize_t n = copy_file_range(in, NULL, out, NULL, 1 << 30, 0);
-
-    if (n == -1) {
-      print_err(errno);
-      return 1;
-    }
-    if (n == 0) break;
-    total += n;
-  }
-  printf("copied=%lld\n", total);
-  close(in);
-  close(out);
-  return 0;
-}
-
 static int cmd_copyrange_into(const char *src, const char *dst) {
   int in = open(src, O_RDONLY), out;
   long long total = 0;
@@ -1770,20 +1725,6 @@ static int cmd_setflags(const char *path, const char *hex) {
   return 0;
 }
 
-static int cmd_fsxattr(const char *path) {
-  struct fsxattr fsx;
-  int fd = open(path, O_RDONLY | O_NONBLOCK);
-
-  memset(&fsx, 0, sizeof(fsx));
-  if (fd == -1 || ioctl(fd, FS_IOC_FSGETXATTR, &fsx) == -1) {
-    print_err(errno);
-    return 1;
-  }
-  printf("xflags=%x extsize=%u projid=%u\n", fsx.fsx_xflags, fsx.fsx_extsize,
-         fsx.fsx_projid);
-  return 0;
-}
-
 static int cmd_getversion(const char *path) {
   long gen = 0;
   int fd = open(path, O_RDONLY | O_NONBLOCK);
@@ -1807,69 +1748,6 @@ static int cmd_fsuuid(const char *path) {
   /* The kernel copies the whole struct, len at most sizeof(u.uuid). */
   printf("%u ", (unsigned)u.len);
   for (unsigned i = 0; i < u.len; i++) printf("%02x", u.uuid[i]);
-  printf("\n");
-  return 0;
-}
-
-/* Appends " <step>=ok" or " <step>=<errno-name>" for a call that returned
- * `ret` (-1 on failure, errno set) to the line being printed. */
-static void step(const char *name, int ret) {
-  const char *err;
-
-  if (ret != -1) {
-    printf(" %s=ok", name);
-    return;
-  }
-  err = strerrorname_np(errno);
-  printf(" %s=%s", name, err ? err : "UNKNOWN");
-}
-
-static int cmd_ioctl_unknown(const char *path) {
-  /* Zeroed: the request is declared _IOW though the kernel writes the struct,
-   * and MemorySanitizer's ioctl check reads such an argument as input. */
-  struct fscrypt_policy_v1 policy = {0};
-  int fd = open(path, O_RDONLY | O_NONBLOCK);
-
-  if (fd == -1) {
-    print_err(errno);
-    return 1;
-  }
-  printf("ioctl");
-  step("get_encryption_policy",
-       ioctl(fd, FS_IOC_GET_ENCRYPTION_POLICY, &policy));
-  printf("\n");
-  return 0;
-}
-
-static int cmd_tmpfile(const char *dir, const char *name, const char *how) {
-  char path[4096], proc[64];
-  struct stat st;
-  int excl = strcmp(how, "excl") == 0;
-  int fd = open(dir, O_TMPFILE | O_RDWR | (excl ? O_EXCL : 0), 0640);
-
-  if (fd == -1) {
-    print_err(errno);
-    return 1;
-  }
-  snprintf(path, sizeof(path), "%s/%s", dir, name);
-  snprintf(proc, sizeof(proc), "/proc/self/fd/%d", fd);
-  printf("tmpfile");
-  step("write", (int)write(fd, "tmp", 3));
-  if (fstat(fd, &st) == 0)
-    printf(" nlink=%lu mode=%o", (unsigned long)st.st_nlink,
-           (unsigned)(st.st_mode & 07777));
-  if (strcmp(how, "proc") == 0)
-    step("link", linkat(AT_FDCWD, proc, AT_FDCWD, path, AT_SYMLINK_FOLLOW));
-  else if (strcmp(how, "none") != 0)
-    step("link", linkat(fd, "", AT_FDCWD, path, AT_EMPTY_PATH));
-  if (fstat(fd, &st) == 0) printf(" nlink=%lu", (unsigned long)st.st_nlink);
-  step("relink", linkat(fd, "", AT_FDCWD, path, AT_EMPTY_PATH));
-  close(fd);
-  if (stat(path, &st) == 0)
-    printf(" linked=size:%lld,nlink:%lu,mode:%o", (long long)st.st_size,
-           (unsigned long)st.st_nlink, (unsigned)(st.st_mode & 07777));
-  else
-    step("linked", -1);
   printf("\n");
   return 0;
 }
@@ -3298,8 +3176,6 @@ int main(int argc, char *argv[]) {
     return cmd_opath_hold(argv[2]);
   if (argc == 3 && strcmp(argv[1], "opath-hold-tree") == 0)
     return cmd_opath_hold_tree(argv[2]);
-  if (argc == 4 && strcmp(argv[1], "copyrange") == 0)
-    return cmd_copyrange(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "copyrange-into") == 0)
     return cmd_copyrange_into(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "clone") == 0)
@@ -3310,14 +3186,9 @@ int main(int argc, char *argv[]) {
     return cmd_getflags(argv[2]);
   if (argc == 4 && strcmp(argv[1], "setflags") == 0)
     return cmd_setflags(argv[2], argv[3]);
-  if (argc == 3 && strcmp(argv[1], "fsxattr") == 0) return cmd_fsxattr(argv[2]);
   if (argc == 3 && strcmp(argv[1], "getversion") == 0)
     return cmd_getversion(argv[2]);
   if (argc == 3 && strcmp(argv[1], "fsuuid") == 0) return cmd_fsuuid(argv[2]);
-  if (argc == 3 && strcmp(argv[1], "ioctl-unknown") == 0)
-    return cmd_ioctl_unknown(argv[2]);
-  if (argc == 5 && strcmp(argv[1], "tmpfile") == 0)
-    return cmd_tmpfile(argv[2], argv[3], argv[4]);
   if (argc == 3 && strcmp(argv[1], "ext4-tune-casefold") == 0)
     return cmd_ext4_tune_casefold(argv[2]);
   if (argc == 3 && strcmp(argv[1], "readdir-ino") == 0)

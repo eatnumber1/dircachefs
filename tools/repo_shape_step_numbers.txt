@@ -47,14 +47,13 @@ dcfs/ubsan_runtime_test.cc 1
 dcfs/umount_helper.h 1
 formal/BUILD.bazel 49
 fusewire/fuse_request_channel_test.cc 1
-test/qemu/BUILD.bazel 79
+test/qemu/BUILD.bazel 77
 test/qemu/cost_report_test.sh 1
 test/qemu/crash_states.c 1
 test/qemu/guest/bench_write.sh 1
 test/qemu/guest/boot.sh 1
 test/qemu/guest/cancel_inventory.sh 2
 test/qemu/guest/casefold_tune_oops.sh 1
-test/qemu/guest/copy.sh 2
 test/qemu/guest/cost_lib.sh 1
 test/qemu/guest/crash.sh 2
 test/qemu/guest/create.sh 1
