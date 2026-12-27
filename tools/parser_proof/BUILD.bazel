@@ -3182,6 +3182,388 @@ call_proof(
     ],
 )
 
+cc_library(
+    name = "xattr_record_ghost",
+    hdrs = ["xattr_record_ghost.h"],
+    deps = [":xattr_ghost"],
+)
+
+cc_library(
+    name = "xattr_record_stubs",
+    srcs = ["proof_only/xattr_record_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":xattr_change_ghost",
+        ":xattr_ghost",
+        ":xattr_record_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+    alwayslink = True,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+XATTR_RECORD_NOT_INLINED = XATTR_CHANGE_NOT_INLINED + [
+    ("_ZN4dcfs12WarnUncachedERNS_7ContextElRKN4absl12lts_202608176StatusENSt" +
+     "3__117basic_string_viewIcNS7_11char_traitsIcEEEE"),
+    ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcN" +
+     "S2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
+]
+
+# (OpenNode is in both.)
+XATTR_RECORD_REPLACED = (XATTR_CHANGE_REPLACED +
+                         XATTR_RECORD_NOT_INLINED[1:] + [
+    "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
+    ("_ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBuffe" +
+     "rILNS2_10StringTypeE1EEEvNSt3__117basic_string_viewIcNS5_11char_trai" +
+     "tsIcEEEE"),
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_10WarningTagE",
+    "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE",
+    ("_ZN4absl12lts_2026081712log_internal10LogMessagelsENSt3__117basic_st" +
+     "ring_viewIcNS3_11char_traitsIcEEEE"),
+    ("_ZN4absl12lts_2026081712log_internal10LogMessagelsERKNSt3__112basic_" +
+     "stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE"),
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
+    "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
+    ("_ZN4dcfs10FillXattrsERNS_7ContextENS_12FillSnapshotElNSt3__14spanIKN" +
+     "S3_4pairINS3_12basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEE" +
+     "EESB_EELm18446744073709551615EEE"),
+    ("_ZN7bedrock11EscapeBytesENSt3__117basic_string_viewIcNS0_11char_trai" +
+     "tsIcEEEE"),
+    ("_ZN4dcfs14CachedSetXattrERNS_7ContextElNSt3__117basic_string_viewIcN" +
+     "S2_11char_traitsIcEEEES6_"),
+    ("_ZN4dcfs17CachedRemoveXattrERNS_7ContextElNSt3__117basic_string_view" +
+     "IcNS2_11char_traitsIcEEEE"),
+    "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
+    "_ZN4dcfs19XattrsRecordedWholeERNS_7ContextEl",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    ("_ZN4dcfs9FillXattrERNS_7ContextENS_12FillSnapshotElNSt3__117basic_st" +
+     "ring_viewIcNS3_11char_traitsIcEEEENS3_8optionalIS7_EE"),
+    "_ZNK4dcfs8Mutation4OwnsEl",
+])
+
+XATTR_RECORD_STUBS = [
+    ":xattr_record_stubs",
+    "//bedrock/proof:log_stubs",
+] + XATTR_CHANGE_STUBS
+
+XATTR_RECORD_DEPS = [":xattr_record_ghost"] + XATTR_CHANGE_DEPS
+
+call_proof(
+    name = "xattr_refresh",
+    source = "proof_only/harness_xattr_refresh.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kRefresh"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "no_snapshot",
+            "unrecorded",
+            "FillXattr(ctx, snapshot, id, name,",
+            "FillXattr(ctx, snapshot.seq == 0 ? snapshot : FillSnapshot(), " +
+            "id, name,",
+        ),
+        (
+            "the_snapshot_after_the_read",
+            "recorded-old",
+            "FillXattr(ctx, snapshot, id, name,",
+            "FillXattr(ctx, snapshot.seq == 0 ? snapshot : " +
+            "BeginFill(ctx), id, name,",
+        ),
+        (
+            "none_as_an_empty_one",
+            "recorded-old",
+            "std::optional<std::string_view>(*value)\n" +
+            "                                  : std::nullopt);",
+            "std::optional<std::string_view>(*value)\n" +
+            "                                  : std::string_view());",
+        ),
+        (
+            "a_failed_record_is_the_answer",
+            "error-of-no-call",
+            "  AnswerUnrecorded(ctx, id, \"xattr\", filled.status());",
+            "  RETURN_IF_ERROR(filled.status());",
+        ),
+        (
+            "a_failed_record_untold",
+            "told",
+            "  AnswerUnrecorded(ctx, id, \"xattr\", filled.status());\n",
+            "",
+        ),
+        (
+            "the_open_one_unused",
+            "call-object",
+            "if (open_fd.has_value()) return &*open_fd;",
+            "if (open_fd.has_value() && id == 0) return &*open_fd;",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_for_client",
+    source = "proof_only/harness_xattr_refresh.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kForClient"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "not_asked_again",
+            "error-of-no-call",
+            "if (ErrnoOf(value.status()) != ERANGE) return value.status();",
+            "if (!value.ok()) return value.status();",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_phase3_read",
+    source = "proof_only/harness_xattr_refresh.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kPhase3"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "recorded_at_once",
+            "recorded",
+            "  BackingCall(ctx, \"XattrOf\");\n" +
+            "  return XattrOf(ctx.filesystem, *fd, name);",
+            "  return RefreshXattr(ctx, id, name, *fd);",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_derived",
+    source = "proof_only/harness_xattr_refresh.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kDerived"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "as_the_daemon",
+            "caller",
+            "return AsCaller(caller, [&] { return GetXattrOPath(*fd, " +
+            "name, size); });",
+            "static_cast<void>(caller);\n" +
+            "  return GetXattrOPath(*fd, name, size);",
+        ),
+        (
+            "the_length_alone",
+            "answer",
+            "return AsCaller(caller, [&] { return GetXattrOPath(*fd, " +
+            "name, size); });",
+            "return AsCaller(caller, [&] { return GetXattrOPath(*fd, " +
+            "name, size * 0); });",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_refresh_all",
+    source = "proof_only/harness_xattr_refresh_all.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kRefresh"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "no_snapshot",
+            "unrecorded",
+            "FillXattrs(ctx, snapshot, id, xattrs)",
+            "FillXattrs(ctx, snapshot.seq == 0 ? snapshot : FillSnapshot(), " +
+            "id, xattrs)",
+        ),
+        (
+            "the_snapshot_after_the_read",
+            "recorded-old",
+            "FillXattrs(ctx, snapshot, id, xattrs)",
+            "FillXattrs(ctx, snapshot.seq == 0 ? snapshot : " +
+            "BeginFill(ctx), id, xattrs)",
+        ),
+        (
+            "unread_is_none",
+            "recorded-old",
+            "ASSIGN_OR_RETURN((std::vector<std::pair<std::string, " +
+            "std::string>> xattrs),\n" +
+            "                   ReadXattrs(ctx, id));",
+            "absl::StatusOr<std::vector<std::pair<std::string, " +
+            "std::string>>> read =\n      ReadXattrs(ctx, id);\n" +
+            "  std::vector<std::pair<std::string, std::string>> xattrs;\n" +
+            "  if (read.ok()) xattrs = *std::move(read);",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_released",
+    source = "proof_only/harness_xattr_refresh_all.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kReleased"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "while_a_dead_mount_may_write",
+            "read-for-nothing",
+            "  if (ctx.dead_held.contains(id)) return std::nullopt;\n" +
+            "  absl::StatusOr<bool> whole",
+            "  absl::StatusOr<bool> whole",
+        ),
+        (
+            "though_recorded_whole",
+            "read-for-nothing",
+            "  if (*whole) return std::nullopt;\n",
+            "",
+        ),
+        (
+            "though_the_cache_cannot_say",
+            "read-for-nothing",
+            "file are recorded, leaving them as they are\");\n" +
+            "    return std::nullopt;",
+            "file are recorded, leaving them as they are\");\n" +
+            "    whole = false;",
+        ),
+        (
+            "unread_is_none",
+            "set-though-unread",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::vector<std::pair<std::string, std::string>>();",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_client_list",
+    source = "proof_only/harness_xattr_refresh_all.cc",
+    src = "backing.cc",
+    defines = ["READ=Read::kList"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "as_the_daemon",
+            "list-as-another",
+            "return ListXattrsFdSized(caller, fd, size);",
+            "static_cast<void>(caller);\n" +
+            "  return ListXattrsFdSized(fd, size);",
+        ),
+        (
+            "a_byte_more_room",
+            "too-long-for-the-room",
+            "return ListXattrsFdSized(caller, fd, size);",
+            "return ListXattrsFdSized(caller, fd, size == 0 ? 0 : size " +
+            "+ 1);",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_record",
+    source = "proof_only/harness_xattr_record.cc",
+    src = "backing.cc",
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_RECORD_NOT_INLINED,
+    replaced = XATTR_RECORD_REPLACED,
+    stubs = XATTR_RECORD_STUBS,
+    deps = XATTR_RECORD_DEPS,
+    plants = [
+        (
+            "without_owning_it",
+            "recorded-where-it-may",
+            "if (!mutation.Owns(id)) {\n" +
+            "    if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.\n" +
+            "      LOG(INFO) << \"inode \" << id << \": not recording " +
+            "xattr \"",
+            "if (!mutation.Owns(id) && name.empty()) {\n" +
+            "    if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.\n" +
+            "      LOG(INFO) << \"inode \" << id << \": not recording " +
+            "xattr \"",
+        ),
+        (
+            "while_a_dead_mount_may_write",
+            "recorded-where-it-may",
+            "  if (DeadMountMayWrite(ctx, id)) return absl::OkStatus();\n" +
+            "  // Likewise a present capability",
+            "  // Likewise a present capability",
+        ),
+        (
+            "a_derived_one",
+            "recorded-where-it-may",
+            "  if (IsDerivedXattr(ctx.filesystem, name)) return " +
+            "absl::OkStatus();\n" +
+            "  if (!mutation.Owns(id)) {\n" +
+            "    if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.\n" +
+            "      LOG(INFO) << \"inode \" << id << \": not recording " +
+            "xattr \"",
+            "  if (!mutation.Owns(id)) {\n" +
+            "    if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.\n" +
+            "      LOG(INFO) << \"inode \" << id << \": not recording " +
+            "xattr \"",
+        ),
+        (
+            "any_capability",
+            "recorded-where-it-may",
+            "if (name == kCapabilityXattr &&\n" +
+            "      !MayRecordCapability(ctx, id, value.has_value(),",
+            "if (name.empty() &&\n" +
+            "      !MayRecordCapability(ctx, id, value.has_value(),",
+        ),
+        (
+            "an_absent_one_left",
+            "recorded-where-it-may",
+            "  if (value.has_value()) return CachedSetXattr(ctx, id, " +
+            "name, *value);\n" +
+            "  return CachedRemoveXattr(ctx, id, name);",
+            "  if (value.has_value()) return CachedSetXattr(ctx, id, " +
+            "name, *value);\n" +
+            "  return absl::OkStatus();",
+        ),
+        (
+            "an_absent_one_as_empty",
+            "recorded-as-read",
+            "  if (value.has_value()) return CachedSetXattr(ctx, id, " +
+            "name, *value);\n" +
+            "  return CachedRemoveXattr(ctx, id, name);",
+            "  return CachedSetXattr(ctx, id, name, value.value_or(\"\"));",
+        ),
+    ],
+)
+
 # The flags of every proof that has no `config`.
 heap_canaries()
 
