@@ -5429,6 +5429,163 @@ call_proof(
     ],
 )
 
+# What a sync point does with a directory's row (sync_turn_stubs.cc).
+cc_library(
+    name = "sync_turn_ghost",
+    hdrs = ["sync_turn_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "sync_turn_stubs",
+    srcs = ["proof_only/sync_turn_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_point_ghost",
+        ":sync_turn_ghost",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbol that sync_turn_stubs.cc defines.
+SYNC_TURN_STUBS = [
+    "_ZN4dcfs9SyncPoint8TopDirtyERNS_7ContextERKNS_8DirtyRowE",
+]
+
+SYNC_DIRECTORY_PLANTS = [
+    (
+        "one_that_is_not_due",
+        "turn-of-what-is-not-due",
+        "  if (Due(row)) {\n    ASSIGN_OR_RETURN(turn",
+        "  if (Due(row) || row.seq == 1) {\n    ASSIGN_OR_RETURN(turn",
+    ),
+    (
+        "an_old_change_forgotten",
+        "old-change-left",
+        "    directory_left_ = directory_left_ || OldChange(row);\n",
+        "",
+    ),
+    (
+        "an_earlier_one_forgotten",
+        "old-change-left",
+        "directory_left_ = directory_left_ || OldChange(row);",
+        "directory_left_ = OldChange(row);",
+    ),
+    (
+        "a_directory_tried_for_ever",
+        "tried-again",
+        "  tried_.insert(turn->id);\n",
+        "",
+    ),
+    (
+        "a_turn_passed_over",
+        "opens",
+        "  if (!turn.has_value()) {",
+        "  if (!turn.has_value() || row.needs == DirtyNeeds::kCreated) {",
+    ),
+    (
+        "a_synced_one_told_as_passed",
+        "synced-but-not-told",
+        "  tried_.insert(turn->id);\n  return Looked::kSynced;",
+        "  tried_.insert(turn->id);\n  return Looked::kPassedOne;",
+    ),
+    (
+        "a_synced_one_left",
+        "left-though-synced",
+        "  tried_.insert(turn->id);\n",
+        "  tried_.insert(turn->id);\n  directory_left_ = true;\n",
+    ),
+    (
+        "a_passed_one_not_looked_at_again",
+        "tried-though-passed",
+        "    return Pass(row);\n  }\n  RETURN_IF_ERROR(Sync(ctx, *turn)",
+        "    tried_.insert(row.id);\n    return Pass(row);\n  }\n" +
+        "  RETURN_IF_ERROR(Sync(ctx, *turn)",
+    ),
+    (
+        "the_walk_goes_past_a_synced_one",
+        "walk-goes-past",
+        "  tried_.insert(turn->id);\n",
+        "  tried_.insert(turn->id);\n  after_ = row.id;\n",
+    ),
+    (
+        "one_passed_that_the_walk_stays_at",
+        "walk-stays",
+        "    return Pass(row);\n  }\n  RETURN_IF_ERROR(Sync(ctx, *turn)",
+        "    return Looked::kPassedOne;\n  }\n" +
+        "  RETURN_IF_ERROR(Sync(ctx, *turn)",
+    ),
+    (
+        "a_statements_failure_passed_over",
+        "stops",
+        "  RETURN_IF_ERROR(Sync(ctx, *turn).status());\n",
+        "  Sync(ctx, *turn).IgnoreError();\n",
+    ),
+    (
+        "one_opened_as_anything",
+        "opened-as-no-directory",
+        "(S_ISDIR(object.mode) ? O_DIRECTORY : 0)",
+        "(S_ISREG(object.mode) ? O_DIRECTORY : 0)",
+    ),
+    (
+        "a_failed_directory_unmarked",
+        "failed-not-marked",
+        "(object.needs == DirtyNeeds::kWritten ||\n" +
+        "                       FsyncTellsOnce(ctx, object.mode))",
+        "(FsyncTellsOnce(ctx, object.mode) &&\n" +
+        "                       object.needs == DirtyNeeds::kWritten)",
+    ),
+]
+
+# One that only the turn of a directory above finds.
+SYNC_DIRECTORY_ABOVE_PLANTS = [
+    (
+        "the_row_in_place_of_the_one_above",
+        "open-inode",
+        "  RETURN_IF_ERROR(Sync(ctx, *turn).status());\n",
+        "  RETURN_IF_ERROR(Sync(ctx, row).status());\n",
+    ),
+    (
+        "the_row_taken_for_tried_for_the_one_above",
+        "one-below-taken-for-tried",
+        "  tried_.insert(turn->id);\n",
+        "  tried_.insert(row.id);\n",
+    ),
+]
+
+# By whose turn it is, if one's: the directory's own, or one's above it.
+[
+    call_proof(
+        name = "sync_directory_" + name,
+        source = "proof_only/harness_sync_directory.cc",
+        src = "sync_point.cc",
+        defines = ["ABOVE=" + above],
+        stubs = [
+            "//bedrock/proof:log_stubs",
+            ":sync_object_stubs",
+            ":sync_turn_stubs",
+        ],
+        replaced = LOG_STUBS + SYNC_OBJECT_STUBS + SYNC_TURN_STUBS,
+        deps = [
+            ":sync_object_ghost",
+            ":sync_point_ghost",
+            ":sync_turn_ghost",
+            "//dcfs:context",
+            "//dcfs:metadata_cache",
+            "//dcfs:sqlite",
+            "//dcfs:sync_point",
+            "@absl//absl/random",
+        ],
+        plants = plants,
+    )
+    for name, above, plants in [
+        ("own", "false", SYNC_DIRECTORY_PLANTS),
+        ("above", "true", SYNC_DIRECTORY_ABOVE_PLANTS),
+    ]
+]
+
 # A call through a pointer to a member function (member_call_stubs.cc).
 cc_library(
     name = "member_call_stubs",
