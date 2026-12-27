@@ -29,8 +29,8 @@ namespace dcfs {
 // dirty.carried; v15 dirty.reason, held_inodes.written, xattrs.recorded; v16
 // dirty.needs; v17 source_identity (v18: its kind); v19 removing_only_link,
 // `kept_rows`; v20 dirty.needs's failed, dirty.untold; v21 closed_mountpoints;
-// v22 source_id_map.
-inline constexpr int kSchemaVersion = 22;
+// v22 source_id_map; v23 dirty.fuse_gen.
+inline constexpr int kSchemaVersion = 23;
 
 // What makes a database of schema version `from` one of `from` + 1.
 struct SchemaStep {
@@ -47,9 +47,14 @@ struct SchemaStep {
 // A step runs inside a transaction, with foreign keys on, so it cannot rebuild
 // a table that others refer to the plain way: DROP TABLE deletes the rows
 // first, and the deletion of `inodes`'s takes every name and xattr along.
-inline constexpr std::array<SchemaStep, 1> kSchemaSteps = {{
+inline constexpr std::array<SchemaStep, 2> kSchemaSteps = {{
     {.from = 21,
      .sql = "ALTER TABLE cache_state ADD COLUMN source_id_map TEXT"},
+    {.from = 22,
+     .sql = "ALTER TABLE dirty ADD COLUMN fuse_gen INTEGER;"
+            "CREATE TRIGGER inodes_deleted_dirty AFTER DELETE ON inodes BEGIN "
+            "UPDATE dirty SET fuse_gen = OLD.fuse_gen WHERE inode = OLD.id; "
+            "END"},
 }};
 
 // Whether `steps` go one version at a time and end at `version`.

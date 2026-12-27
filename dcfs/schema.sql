@@ -383,6 +383,13 @@ CREATE TABLE xattrs (
 -- untold: the errno of that failure while no program has been told of it, which
 -- the next fsync of the file by one is told
 -- (cache::TellWriteError); else 0.
+--
+-- fuse_gen: the generation (inodes.fuse_gen) of the inode row that went last
+-- while this row was there, which the trigger below writes in the deletion's
+-- own transaction; NULL if none has. The same nodeid may come back, for the
+-- same object, whose failure is then still to be told of, or for another that
+-- the source has given the inode number: the generation tells which
+-- (cache::StartClean).
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   -- (Not an IN list: SQLite builds a table for one of more than two values
@@ -392,8 +399,13 @@ CREATE TABLE dirty (
   seq INTEGER NOT NULL,
   carried INTEGER NOT NULL DEFAULT 0 CHECK (carried IN (0, 1)),
   needs INTEGER NOT NULL DEFAULT 1 CHECK (needs BETWEEN 0 AND 3),
-  untold INTEGER NOT NULL DEFAULT 0
+  untold INTEGER NOT NULL DEFAULT 0,
+  fuse_gen INTEGER NULL
 ) STRICT;
+
+CREATE TRIGGER inodes_deleted_dirty AFTER DELETE ON inodes BEGIN
+  UPDATE dirty SET fuse_gen = OLD.fuse_gen WHERE inode = OLD.id;
+END;
 
 -- The regular files dcfs holds a backing descriptor for (a passthrough
 -- open), whose attributes are unknown on read (russ, 2026-12-19, row

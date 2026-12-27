@@ -224,7 +224,13 @@ struct MountpointNames {
   // Those of them that are subvolumes: no link crosses one, and dcfs has no
   // row below it, so they need none of the rules.
   absl::btree_set<std::string> subvolumes;
-  absl::flat_hash_map<int64_t, std::string> ids;
+  // `fuse_gen` tells the directory from a later one with its nodeid
+  // (cache::StartClean); 0 for a stub.
+  struct AtName {
+    std::string name;
+    uint32_t fuse_gen = 0;
+  };
+  absl::flat_hash_map<int64_t, AtName> ids;
   // One was taken out on this boot, by this start or one before it.
   bool taken_out = false;
   // Directories found to be below one, or outside, by asking the backing
@@ -236,13 +242,6 @@ struct MountpointNames {
   // Those of this request for which that failed: not recorded, as if below.
   absl::flat_hash_set<int64_t> unsettled;
 
-  // Records that `id` is at `name` in SOURCE's root, if that name is a
-  // mountpoint. Callers pass only names of the root, and an object's id.
-  void NoteInRoot(std::string_view name, int64_t id) {
-    if (names.contains(name)) {
-      ids.insert_or_assign(id, std::string(name));
-    }
-  }
   bool Covers(int64_t id) const { return ids.contains(id); }
   // Whether anything may be below a name.
   bool Guarded() const { return names.size() > subvolumes.size(); }

@@ -559,6 +559,10 @@ inline constexpr std::string_view kSqlForgetUntold =
 inline constexpr std::string_view kSqlFailureTold =
     "UPDATE dirty SET untold = 0 WHERE inode = ? AND untold != 0";
 
+// StartClean.
+inline constexpr std::string_view kSqlDropDirtyOfAnother =
+    "DELETE FROM dirty WHERE inode = ? AND fuse_gen != ?";
+
 // NextDirty: the dirty rows of a stretch of the table, (?1, ?2], which
 // kSqlStretchEnd bounds by a number of rows whatever they are: so a long run of
 // rows a sync point has nothing to do for holds up no request. One whose inode
@@ -981,6 +985,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlUntoldFailures,
     kSqlForgetUntold,
     kSqlFailureTold,
+    kSqlDropDirtyOfAnother,
     kSqlStretchEnd,
     kSqlDirtyChangedDirectories,
     kSqlDirtyDirectories,

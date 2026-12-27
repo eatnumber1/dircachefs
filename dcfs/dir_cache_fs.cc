@@ -1481,10 +1481,27 @@ void DirCacheFS::SettleRemoval(Removal &removal, bool recorded) {
   }
   if (removal.fate != Removal::Fate::kRetire) return;
   if (!recorded || !removal.retired) {
-    refused_deletes_.insert_or_assign(removal.id, std::move(removal.held));
+    NoteRefusedDelete(removal.id, std::move(removal.held));
     return;
   }
   RetiredInMemory(removal.id, removal.retired_row, std::move(removal.held));
+}
+
+void DirCacheFS::NoteRefusedDelete(InodeId id,
+                                   std::optional<FileDescriptor> held) {
+  RefusedDelete refused{.held = std::move(held)};
+  if (absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id); row.ok()) {
+    refused.fuse_gen = row->fuse_gen;
+  }
+  refused_deletes_.insert_or_assign(id, std::move(refused));
+}
+
+bool DirCacheFS::IsRowOf(InodeId id, const RefusedDelete &refused) {
+  // (The object it holds has its inode number still.)
+  if (refused.held.has_value()) return true;
+  absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+  // One that cannot be read is tried, and refused again.
+  return !row.ok() || row->fuse_gen == refused.fuse_gen;
 }
 
 void DirCacheFS::RetryRefusedDeletes() {
@@ -1499,14 +1516,18 @@ void DirCacheFS::RetryRefusedDeletes() {
         continue;
       }
       if (stx->stx_nlink == 0) {
-        refused_deletes_.insert_or_assign(id, std::move(unread->second));
+        NoteRefusedDelete(id, std::move(unread->second));
       }
     }
     unread_removals_.erase(unread);
   }
   for (InodeId id : SortedKeys(refused_deletes_)) {
-    if (absl::Status retired = RetireRemoved(id, refused_deletes_.at(id));
-        !retired.ok()) {
+    RefusedDelete &refused = refused_deletes_.at(id);
+    if (!IsRowOf(id, refused)) {
+      refused_deletes_.erase(id);
+      continue;
+    }
+    if (absl::Status retired = RetireRemoved(id, refused.held); !retired.ok()) {
       LOG(WARNING) << "could not delete the row of removed inode " << id
                    << " (tried again at the next removal and at the stop): "
                    << retired;
@@ -1759,7 +1780,7 @@ std::optional<std::string> DirCacheFS::MountpointOf(
   if (mountpoints.names.empty()) return std::nullopt;
   for (Ino id : {request.ino, request.newparent}) {
     if (auto it = mountpoints.ids.find(id); it != mountpoints.ids.end()) {
-      return it->second;
+      return it->second.name;
     }
   }
   // The name itself, but its LOOKUP (served as any name's, EntryFor
@@ -3096,7 +3117,9 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
   if (IsMadePlaceholder(result.id)) remaking_placeholder_ = result.id;
   // A mountpoint's name (the mount's path walk looks it up): its empty
   // directory (EntryFor).
-  if (parent == kRootInode) ctx_.mountpoints.NoteInRoot(name, result.id);
+  if (parent == kRootInode) {
+    RETURN_IF_ERROR(NoteInRoot(ctx_, name, result.id));
+  }
   absl::Cleanup remade = [&] {
     remaking_placeholder_.reset();
     remade_placeholder_.reset();
@@ -4054,7 +4077,7 @@ void DirCacheFS::ForgetRemovedFile(InodeId id) {
 void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
   if (auto refused = refused_deletes_.find(id);
       refused != refused_deletes_.end()) {
-    refused->second.reset();
+    refused->second.held.reset();
   }
   unread_removals_.erase(id);
   auto it = removed_.Find(id);
@@ -5095,7 +5118,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
     if (absl::Status retired = RetireRemoved(id, held); !retired.ok()) {
       LOG(WARNING) << "Release: could not delete the row of unlinked inode "
                    << id << ": " << retired;
-      refused_deletes_.insert_or_assign(id, std::move(held));
+      NoteRefusedDelete(id, std::move(held));
     }
   }
   // The lifetime model's Release (formal/lifetime.tla), after the
@@ -5478,7 +5501,7 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
     std::optional<InterruptionPoint> point =
         OnceListingHasEntries(entries, kRefresh);
     // Before its entry: a mountpoint's is its empty directory.
-    if (dir == kRootInode) ctx_.mountpoints.NoteInRoot(e.name, e.child);
+    if (dir == kRootInode) RETURN_IF_ERROR(NoteInRoot(ctx_, e.name, e.child));
     absl::StatusOr<EntryReply> entry = [&]() -> absl::StatusOr<EntryReply> {
       // By its name alone: its attributes are read from the backing when the
       // kernel asks for them, which it does of the mount over it instead.

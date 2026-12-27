@@ -536,7 +536,7 @@ TEST_F(SidesTest, SidesAreForgottenWholeOrNotAtAll) {
 // mark that proves it (rule C).
 TEST_F(SidesTest, OnlyWhatIsShownToBeOutsideIsRecorded) {
   ctx_.mountpoints.names.insert("mp");
-  ctx_.mountpoints.NoteInRoot("mp", mp_);
+  ASSERT_THAT(NoteInRoot(ctx_, "mp", mp_), IsOk());
   ASSERT_THAT(ForgetSides(ctx_, {{x_, f_, d_}}), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, d_, "f", f_), IsOk());
 
@@ -4566,6 +4566,82 @@ TEST_F(MetadataCacheTest, ARecoveryThatCannotMarkTheDeadOpenRowsIsUndone) {
   EXPECT_THAT(recovered.status().ToString(), HasSubstr("refused"));
   EXPECT_THAT(CountRows(db_, "held_inodes"), IsOkAndHolds(0));
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(f.id)));
+}
+
+// What is kept by a nodeid alone, once the row went and a nodeid can come back
+// (StartClean): the row that went had one generation, the new one has that or
+// another.
+class ANodeidComesBackTest : public MetadataCacheTest {
+ protected:
+  static constexpr int kError = 5;  // EIO
+
+  void SetUp() override {
+    MetadataCacheTest::SetUp();
+    ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(31));
+    id_ = made.id;
+    old_gen_ = made.fuse_gen;
+    ASSERT_THAT(MarkSyncFailed(ctx_, id_, kError), IsOk());
+  }
+  uint32_t AnotherGen() const { return old_gen_ == 1 ? 2 : old_gen_ - 1; }
+
+  InodeId id_ = 0;
+  uint32_t old_gen_ = 0;
+};
+
+TEST_F(ANodeidComesBackTest, AnotherObjectHasNoneOfTheOldOnesFailure) {
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
+  uint64_t seen = 0;
+  EXPECT_EQ(TellWriteError(ctx_, id_, seen), 0);
+  // Its first mark is a row of its own, newer than a sync point that runs.
+  SyncSnapshot sync = BeginSync(ctx_);
+  InodeId ids[] = {id_};
+  ASSERT_THAT(MarkDirty(ctx_, ids, DirtyNeeds::kCreated), IsOk());
+  ASSERT_THAT(ClearDirty(ctx_, sync, {}), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
+  ASSERT_THAT(SyncClear(), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
+}
+
+// Its row was dropped and is read again: the program is still to be told.
+TEST_F(ANodeidComesBackTest, TheSameObjectKeepsItsFailure) {
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(StartClean(ctx_, id_, old_gen_), IsOk());
+  ASSERT_THAT(SyncClear(), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
+  uint64_t seen = 0;
+  EXPECT_EQ(TellWriteError(ctx_, id_, seen), kError);
+}
+
+// A mark made while there was no row says nothing of whose it is, and stays.
+TEST_F(ANodeidComesBackTest, AMarkOfNoRowStays) {
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  ASSERT_THAT(MarkSyncFailed(ctx_, id_, kError), IsOk());
+  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
+}
+
+// A name's own directory is known again only if it is the same one; on which
+// side of the names a directory is, is asked again in either case.
+TEST_F(ANodeidComesBackTest, OnlyTheSameDirectoryIsAtAMountpointsName) {
+  ctx_.mountpoints.names.insert("mp");
+  ASSERT_THAT(NoteInRoot(ctx_, "other", id_), IsOk());
+  EXPECT_FALSE(ctx_.mountpoints.Covers(id_));
+  ASSERT_THAT(NoteInRoot(ctx_, "mp", id_), IsOk());
+  ctx_.mountpoints.outside.insert(id_);
+  ctx_.mountpoints.below.insert(id_);
+  ctx_.keeps_atime.insert(id_);
+  ctx_.owner_is_mapped[id_] = true;
+  ASSERT_THAT(StartClean(ctx_, id_, old_gen_), IsOk());
+  EXPECT_TRUE(ctx_.mountpoints.Covers(id_));
+  EXPECT_TRUE(ctx_.mountpoints.outside.empty());
+  EXPECT_TRUE(ctx_.mountpoints.below.empty());
+  EXPECT_TRUE(ctx_.keeps_atime.empty());
+  EXPECT_TRUE(ctx_.owner_is_mapped.empty());
+  ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
+  EXPECT_FALSE(ctx_.mountpoints.Covers(id_));
 }
 
 // Whether each transaction a call begins is durable (a kSync commit).
