@@ -235,6 +235,14 @@ struct BackingFilesystem {
   // Pinned: NfsFactsTest.AnEvictedInodeTakesItsCommitErrorWithIt
   bool syncfs_leaves_commits = false;
 
+  // Whether an O_EXCL create leaves the times that it answers with. Not on NFS:
+  // knfsd keeps the client's verifier in them for a while, so it may stamp them
+  // anew when the file's delegation is returned (fs/nfsd/nfs4proc.c:
+  // nfsd4_create_file, fs/nfsd/nfs4state.c:nfsd4_finalize_deleg_timestamps,
+  // Linux v7.3.9), which dcfs would take for an out-of-band change.
+  // Read, not pinned: if knfsd stopped, O_EXCL would only be missing here
+  bool exclusive_create_keeps_times = true;
+
   // Whether the type has choices of its own above (and tests on them): false
   // for a type that is served the generic way, of which the start warns
   // (GenericWayWarning).

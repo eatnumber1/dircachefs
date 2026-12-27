@@ -195,7 +195,8 @@ absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dirfd,
   Check(pathname == (unnamed ? "." : dcfs::kName), "name");
   auto given = static_cast<int>(g_calls.flags);
   Check(flags == (unnamed ? O_TMPFILE | O_RDWR | (given & O_EXCL)
-                          : given | O_CREAT | O_NOFOLLOW),
+                          : given | O_CREAT |
+                                (g_calls.exclusive ? O_EXCL : O_NOFOLLOW)),
         "flags");
   Check(mode == g_calls.mode, "mode");
   absl::Status answer = dcfs::Syscall();

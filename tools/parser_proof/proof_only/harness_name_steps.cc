@@ -30,12 +30,12 @@
 // cover either; how many links a directory has, which is not the same on each
 // file system; a link of a file made by O_TMPFILE that has no name yet; a
 // TMPFILE, which gives no name; a create that opens a file that was there,
-// which harness_make.cc does not cover either, or one with O_PATH or the sign
-// bit in its flags; that a directory cannot be opened for the syscall
-// (NOT_OPENED); and that dcfs's own RenameAt, LinkAt, MkdirAt, MknodAt,
-// SymlinkAt and CreateAt (dcfs/backing.cc), in whose place the stubs are, make
-// the right syscall with the directories, names and flags that they are given,
-// which harness_name_call.cc proves.
+// which it does on NFS alone; one with O_PATH or the sign bit in its flags;
+// that a directory cannot be opened for the syscall (NOT_OPENED); and that
+// dcfs's own RenameAt, LinkAt, MkdirAt, MknodAt, SymlinkAt and CreateAt
+// (dcfs/backing.cc), in whose place the stubs are, make the right syscall with
+// the directories, names and flags that they are given, which
+// harness_name_call.cc proves.
 //
 // A run is of one CALL; of a rename, in two directories or in one
 // (ONE_DIRECTORY).
@@ -178,7 +178,7 @@ void SetUp(const NameTree &tree, NamedKind made) {
 // (As in io_stubs.cc, AnyErrno.)
 constexpr int32_t kMaxErrno = 4095;
 
-int64_t OfTheStandIn(NameTree &tree, NamedKind made) {
+int64_t OfTheStandIn(NameTree &tree, NamedKind made, bool exclusive) {
   auto refusal = static_cast<int32_t>(Any32("refusal"));
   Assume(refusal <= 0 && refusal >= -kMaxErrno);
   switch (kCall) {
@@ -190,7 +190,8 @@ int64_t OfTheStandIn(NameTree &tree, NamedKind made) {
       return KernelMakeAt(tree, 0, made, refusal);
     case Call::kCreate:
       // (With the flag that dcfs's CreateAt adds.)
-      return KernelCreateAt(tree, 0, g_names.flags | O_NOFOLLOW, refusal);
+      return KernelCreateAt(
+          tree, 0, g_names.flags | (exclusive ? O_EXCL : O_NOFOLLOW), refusal);
   }
   __builtin_unreachable();
 }
@@ -247,10 +248,10 @@ void AnyCreateFlags() {
 
 // Whether the stand-in says that the call is done: a create's answer is then
 // the object that it opened.
-bool IsDone(int64_t answer, const NameTree &before) {
+bool IsDone(int64_t answer, const NameTree &before, bool exclusive) {
   if (kCall != Call::kCreate || answer <= 0) return answer == 0;
   // (It may open a file that was there, which is not covered.)
-  Assume(before.holds[0] == kNothing);
+  Assume(exclusive || before.holds[0] == kNothing);
   Check(answer == int64_t{kMadeObject}, "opened-another");
   return true;
 }
@@ -264,9 +265,10 @@ void Prove() {
   if (kCall == Call::kCreate) AnyCreateFlags();
   SetUp(before, made);
   NameTree after = before;
-  int64_t answer = OfTheStandIn(after, made);
+  bool exclusive = Either("exclusive");
+  int64_t answer = OfTheStandIn(after, made, exclusive);
 
-  bool done = IsDone(answer, before);
+  bool done = IsDone(answer, before, exclusive);
   Check(done || (answer < 0 && answer >= -kMaxErrno), "no-errno");
   bool made_it = kMakes && after.holds[0] == kMadeObject;
   // Where the stubs are done they assume that a name which is given held

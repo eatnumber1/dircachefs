@@ -1817,6 +1817,32 @@ TEST_F(BackingTest, CallerGetsNoFilesystemCapabilities) {
   EXPECT_THAT(MkdirAt(ctx_, root, parent, "d", 0755), IsOk());
 }
 
+// Of a file that is there, the caller's own permissions count, and of anything
+// else nothing is opened.
+TEST_F(BackingTest, OpenFileAtOpensARegularFileAsTheCaller) {
+  ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
+  constexpr mode_t kForAll = 0777;
+  constexpr uid_t kAlice = 1000;
+  constexpr uid_t kBob = 1001;
+  FileDescriptor parent = MakeParent(Path("pub"), kForAll, 0);
+  Credentials alice{
+      .uid = kAlice, .gid = kAlice, .groups = {}, .capabilities = {}};
+  Credentials bob{.uid = kBob, .gid = kBob, .groups = {}, .capabilities = {}};
+  ASSERT_THAT(CreateAt(ctx_, alice, parent, "f", O_WRONLY, 0600), IsOk());
+  ASSERT_THAT(MknodAt(ctx_, alice, parent, "p", S_IFIFO | 0666, 0), IsOk());
+  ASSERT_THAT(SymlinkAt(ctx_, alice, parent, "l", "f"), IsOk());
+  auto open = [&](const Credentials &caller, std::string_view name) {
+    return ErrnoOf(OpenFileAt(ctx_, caller, parent, name, O_WRONLY).status());
+  };
+
+  EXPECT_THAT(OpenFileAt(ctx_, alice, parent, "f", O_WRONLY), IsOk());
+  EXPECT_EQ(open(bob, "f"), EACCES);
+  EXPECT_EQ(open(alice, "p"), EEXIST);
+  EXPECT_EQ(open(alice, "l"), EEXIST);
+  EXPECT_EQ(open(alice, "none"), ENOENT);
+  ExpectRootAgain(groups);
+}
+
 TEST_F(BackingTest, CallerSupplementaryGroupsApply) {
   ASSERT_OK_AND_ASSIGN(std::vector<gid_t> groups, GetGroups());
   FileDescriptor parent = MakeParent(Path("grp"), 0770, 2000);
