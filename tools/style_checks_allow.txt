@@ -1264,7 +1264,6 @@ test/qemu/uml_time_travel_host.cc|ApplyCut|status_without_builder|1
 test/qemu/uml_time_travel_host.cc|EndWithoutCut|status_without_builder|2
 test/qemu/uml_time_travel_host.cc|PairUmlTimeTravelHostDisks|status_without_builder|3
 test/qemu/uml_time_travel_host.h|<file scope>|pointer_without_nullability|4
-test/qemu/uml_time_travel_host_main.cc|ABSL_FLAG|pointer_without_nullability|12
 test/qemu/uml_time_travel_host_main.cc|main|pointer_without_nullability|1
 test/qemu/uml_time_travel_host_main.cc|main|status_without_builder|1
 test/qemu/uml_time_travel_host_test.cc|TEST_F|status_without_builder|6
@@ -1341,7 +1340,6 @@ third_party/debian/tree_links.cc|Links|iterator_pair_algorithm|1
 third_party/debian/tree_links.cc|ReversedParts|iterator_pair_algorithm|1
 third_party/debian/tree_links_main.cc|main|pointer_without_nullability|1
 third_party/debian/tree_shape_test.cc|TEST|char_pointer_string|1
-third_party/linux/need_fragment_main.cc|ABSL_FLAG|pointer_without_nullability|6
 third_party/linux/need_fragment_main.cc|main|pointer_without_nullability|1
 third_party/linux/need_fragment_main.cc|Run|status_without_builder|1
 third_party/linux/need_fragment_test.cc|ReadPath|status_dropped|1
@@ -1357,7 +1355,6 @@ third_party/llvm/static_analyzer_test.cc|CreateASTConsumer|pointer_without_nulla
 third_party/ltp/pkg_config_stub.cc|main|pointer_without_nullability|1
 tools/analyzer_dependents.cc|AddDependents|pointer_without_nullability|2
 tools/analyzer_dependents_test.cc|operator()|status_without_builder|1
-tools/approved_settings_fixture.cc|ABSL_FLAG|pointer_without_nullability|1
 tools/atime_survey.cc|List|pointer_without_nullability|1
 tools/atime_survey_main.cc|main|pointer_without_nullability|1
 tools/banned_symbols_fixture.cc|main|concurrency-mt-unsafe|1
@@ -1442,7 +1439,6 @@ tools/fuse_extract/table_regen.cc|main|pointer_without_nullability|1
 tools/fuse_extract/table_regen.cc|Regenerate|status_without_builder|1
 tools/fuse_extract/wire_key.cc|ParseDerivedRow|status_without_builder|2
 tools/gated_files.cc|CheckGatedFilesRange|const_local_value|1
-tools/gated_files_main.cc|ABSL_FLAG|pointer_without_nullability|3
 tools/gated_files_main.cc|main|const_local_value|2
 tools/gated_files_main.cc|main|pointer_without_nullability|1
 tools/gated_files_test.cc|HistoryRunner|const_local_value|2
@@ -1475,12 +1471,10 @@ tools/graph_diff.cc|StringField|optional_ref_argument|1
 tools/graph_diff.cc|StringOf|optional_ref_argument|1
 tools/graph_diff.cc|StringsField|optional_ref_argument|1
 tools/graph_diff.cc|ValuesOf|optional_ref_argument|1
-tools/graph_diff_main.cc|ABSL_FLAG|pointer_without_nullability|2
 tools/graph_diff_main.cc|main|pointer_without_nullability|1
 tools/grows.cc|AddLostMarker|optional_ref_argument|2
 tools/grows.cc|AsksForRuss|optional_ref_argument|1
 tools/grows.cc|IsRatchet|optional_ref_argument|1
-tools/grows_main.cc|ABSL_FLAG|pointer_without_nullability|3
 tools/grows_main.cc|main|pointer_without_nullability|1
 tools/grows_main_test.cc|main|pointer_without_nullability|1
 tools/grows_main_test.cc|FakeGit|status_without_builder|1
@@ -1639,7 +1633,6 @@ test/qemu/guest/kernel_facts_test.cc|TEST|status_without_builder|1
 tools/banned_symbols_fixture.cc|main|char_pointer_string|1
 tools/banned_symbols_fixture.cc|<file scope>|function_pointer|2
 tools/gated_files_main.cc|main|char_pointer_string|1
-tools/release/bundle_main.cc|ABSL_FLAG|pointer_without_nullability|9
 tools/release/bundle_main.cc|main|pointer_without_nullability|1
 tools/release/bundle_main.cc|Run|status_without_builder|1
 tools/release/notices.cc|<file scope>|cppcoreguidelines-use-enum-class|1
@@ -1980,7 +1973,6 @@ tools/weakens_lists.cc|AddedRule|switch_exhaustive|1
 tools/weakens_lists.cc|Loosening|pointer_without_nullability|2
 tools/weakens_lists.cc|ParseLine|switch_exhaustive|1
 tools/weakens_lists.cc|ReadEntries|pointer_without_nullability|1
-tools/weakens_main.cc|ABSL_FLAG|pointer_without_nullability|3
 tools/weakens_main.cc|main|pointer_without_nullability|1
 tools/weakens_main_test.cc|main|pointer_without_nullability|1
 tools/weakens_main_test.cc|FakeGit|status_without_builder|1

@@ -405,7 +405,7 @@ def tlc_test(name, resources, workers = None, tags = [], **kwargs):
       name: the target name. Declare every tlc_test before //formal's
         tlc_runs suite: the suite lists the tests declared when it is
         evaluated, so a later one would drop out of
-        //formal/spec_check:spec_check_test.
+        //formal/spec_check:model_specs_test.
       resources: a key of TLC_CLASSES (required, so that a target cannot
         run without declaring what it needs): sets the workers, -Xmx and
         the CPUs and memory Bazel schedules the action that runs TLC by. An

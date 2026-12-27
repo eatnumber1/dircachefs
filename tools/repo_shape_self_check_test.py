@@ -21,7 +21,6 @@ import unittest
 from unittest import mock
 
 import repo_shape
-import rules_gen
 
 
 def write(root, path, text=""):
@@ -120,8 +119,6 @@ ONE_COPY_FILES = {
     "third_party/debian/trixie_python.lock": "bash_5.2.15-2_amd64.deb 00\n",
     "third_party/debian/trixie_xfstests.lock": "bash_5.2.15-2_amd64.deb 00\n",
     "third_party/debian/trixie_xfstests_build.lock": "bash_5.2.15-2_amd64.deb 00\n",
-    # third_party_readmes wants one in every third_party/ directory.
-    "third_party/debian/README.md": "# Debian\n",
     "dcfs/shipped_deps.txt": "# linked\nsqlite3+\n",
     LIBRARIES_LIST: (
         "# provider | library | universe | why\n"
@@ -205,35 +202,12 @@ def good_tree(root):
     write_guest_limits(root)
     write(root, "test/qemu/guest/lib.sh",
           'disabled() { :; }\n'
-          '# a comment about sleep 5 is not a sleep\n'
           'require_commands sleep sort\n')
     write(root, "tools/repo_shape_sleeps.txt",
           "# known\ntest/qemu/guest/legacy.sh 2 | polls a pid\n")
     write(root, "test/qemu/guest/legacy.sh", "sleep 1\n\tsleep 0.1\n")
     write(root, "tools/repo_shape_waiting_loops.txt", "# known\n")
-    write(root, "tools/repo_shape_shell_absent_defaults.txt", "# known\n")
-    write(root, "tools/repo_shape_fixed_arrays.txt",
-          "# known\ndcfs/known.cc 1 | a fixture reason\n")
-    write(root, "dcfs/known.cc",
-          "void f(int n) {\n  std::vector<int> v(n);\n}\n")
-    write(root, "tools/repo_shape_absl_macros.txt", "# known\n")
-    write(root, "tools/repo_shape_filesystem_choices.txt", "# known\n")
-    write(root, "tools/repo_shape_errno.txt", "# known\n")
-    write(root, "tools/repo_shape_unseeded.txt", "# known\n")
     write(root, "test/qemu/guest/init")
-    write(root, "tools/repo_shape_guest_shell.txt",
-          "# known\ntest/qemu/guest/lib.sh\ntest/qemu/guest/legacy.sh\n"
-          "test/qemu/guest/a.sh\ntest/qemu/guest/helper.sh\n"
-          "test/qemu/guest/shard_one.sh\ntest/qemu/wrapper_test.sh\n")
-    write(root, "tools/repo_shape_guest_shell_lines.txt",
-          "# known\n"
-          "test/qemu/guest/lib.sh 2\n"
-          "test/qemu/guest/legacy.sh 2\n"
-          "test/qemu/guest/a.sh 2\n"
-          "test/qemu/guest/helper.sh 0\n"
-          "test/qemu/guest/shard_one.sh 0\n"
-          "test/qemu/wrapper_test.sh 1\n"
-          "test/qemu/guest/init 0\n")
     write(root, "test/qemu/wrapper_test.sh", "exec true\n")
     write(root, "test/qemu/guest/a.sh",
           '. "$(dirname "$0")/helper.sh"\ndisabled kernel-bug "why" check\n')
@@ -286,28 +260,26 @@ def rule_file(name, mechanized="none", audience="[author, style-review]",
              body))
 
 
-def add_rules(root, **fields):
-    """Rule files for docs/style.md, the section template and every file the
-    generator writes from them, over a good tree."""
+def add_rules(root):
+    """A rule file, its topic's template and pages made from it, over a good
+    tree."""
     write(root, "docs/rules/style/_sections.md",
           "# Style\n\n## 1.1 A section\n\n<!-- rules: 1.1 -->\n")
-    write(root, "docs/rules/style/no-timers.md",
-          rule_file("no-timers", **fields))
+    write(root, "docs/rules/style/no-timers.md", rule_file("no-timers"))
     write(root, "docs/rules/index-style.md",
           "- Timers. [style 1.11](/docs/rules/style/no-timers.md)\n")
-    write_generated(root)
-    generated = sorted(path for path in rules_gen.generate(root)
-                       if rules_gen.REVIEWER_RE.search(path) or
-                       path == rules_gen.AUTHORS_GUIDE)
+    marker = repo_shape.GENERATED_MARKER + " from a test. -->\n\n"
+    write(root, "docs/style.md",
+          marker + "# Style\n\n## 1.1 A section\n\n**A rule.**\n")
+    pages = ("docs/rules/authors-guide.md",
+             "docs/rules/reviewer-style-review.md")
+    for page in pages:
+        write(root, page, marker +
+              "# Rules\n\n- [No timers](/docs/rules/style/no-timers.md)\n")
     write(root, "AGENTS.md",
           "# Rules\n\n| Task | Read |\n|---|---|\n"
           "| Style | [style](docs/rules/index-style.md) |\n" +
-          "".join("| Guide | [guide](%s) |\n" % path for path in generated))
-
-
-def write_generated(root):
-    for path, text in rules_gen.generate(root).items():
-        write(root, path, text)
+          "".join("| Guide | [guide](%s) |\n" % page for page in pages))
 
 
 class SlowShardsTest(unittest.TestCase):
@@ -663,570 +635,6 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.dir.cleanup()
 
 
-    def test_new_guest_shell_is_reported(self):
-        write(self.root, "test/qemu/guest/new.sh", "echo hi\n")
-        problems = repo_shape.no_new_guest_shell(self.root)
-        self.assertEqual(1, len(problems))
-        self.assertIn("test/qemu/guest/new.sh: is new shell", problems[0])
-
-    def test_new_shell_beside_the_guests_is_reported(self):
-        write(self.root, "test/qemu/scripts/new.sh", "echo hi\n")
-        self.assertEqual(1, len(repo_shape.no_new_guest_shell(self.root)))
-
-    def test_a_listed_script_that_is_gone_is_reported(self):
-        os.remove(os.path.join(self.root, "test/qemu/wrapper_test.sh"))
-        problems = repo_shape.no_new_guest_shell(self.root)
-        self.assertEqual(1, len(problems))
-        self.assertIn("wrapper_test.sh, which is gone", problems[0])
-
-    def guest_lines(self, edits):
-        for path, text in edits.items():
-            write(self.root, path, text)
-        return repo_shape.guest_shell_lines(self.root)
-
-    def test_a_grown_guest_script_is_reported(self):
-        problems = self.guest_lines({
-            "test/qemu/guest/a.sh":
-                '. "$(dirname "$0")/helper.sh"\n'
-                'disabled kernel-bug "why" check\necho grown\n'})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn(
-            "test/qemu/guest/a.sh: has 3 shell code line(s), 2 known (the "
-            "list tools/repo_shape_guest_shell_lines.txt does not grow)",
-            problems[0])
-        self.assertIn("; see docs/rules/style/new-guest-script-thin-glue.md",
-                      problems[0])
-
-    def test_a_new_guest_script_has_no_lines_to_grow_into(self):
-        problems = self.guest_lines({"test/qemu/guest/new.sh": "echo hi\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn(
-            "test/qemu/guest/new.sh: has 1 shell code line(s), 0 known",
-            problems[0])
-
-    def test_the_guest_init_is_ratcheted_with_the_scripts(self):
-        problems = self.guest_lines(
-            {"test/qemu/guest/init": "#!/bin/sh\necho hi\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn(
-            "test/qemu/guest/init: has 1 shell code line(s), 0 known",
-            problems[0])
-
-    def test_an_extensionless_shell_file_is_counted(self):
-        problems = self.guest_lines(
-            {"test/qemu/scripts/newtool": "#!/bin/sh\necho hi\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn(
-            "test/qemu/scripts/newtool: has 1 shell code line(s), 0 known",
-            problems[0])
-
-    def test_a_file_that_is_not_shell_is_not_counted(self):
-        self.assertEqual([], self.guest_lines({
-            "test/qemu/scripts/tool.py":
-                "#!/usr/bin/env python3\nprint('x')\n"}))
-
-    def test_an_interpreter_whose_name_ends_in_sh_is_not_shell(self):
-        self.assertEqual([], self.guest_lines({
-            "test/qemu/scripts/tool": "#!/usr/bin/tclsh\nputs [hi]\n",
-            "test/qemu/scripts/gui": "#!/usr/bin/wish\nbutton .b\n"}))
-
-    def test_a_busybox_sh_shebang_is_counted(self):
-        problems = self.guest_lines(
-            {"test/qemu/scripts/newtool": "#!/bin/busybox sh\necho hi\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn(
-            "test/qemu/scripts/newtool: has 1 shell code line(s), 0 known",
-            problems[0])
-
-    def test_a_shrunk_guest_script_demands_its_count_update(self):
-        problems = self.guest_lines(
-            {"test/qemu/guest/a.sh": '. "$(dirname "$0")/helper.sh"\n'})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn(
-            "tools/repo_shape_guest_shell_lines.txt: lists 2 for "
-            "test/qemu/guest/a.sh, which has 1 (the list only shrinks)",
-            problems[0])
-
-    def test_comment_and_blank_lines_are_not_shell_code(self):
-        self.assertEqual([], self.guest_lines({
-            "test/qemu/guest/a.sh":
-                '# ' + SPDX + '\n\n'
-                '. "$(dirname "$0")/helper.sh"\n\n'
-                '# why: the check is disabled\n'
-                'disabled kernel-bug "why" check\n'}))
-
-    def thin_glue(self, text):
-        write(self.root, "test/qemu/guest/new.sh", text)
-        return repo_shape.new_guest_script_thin_glue(self.root)
-
-    def test_a_new_guest_script_with_a_function_is_reported(self):
-        problems = self.thin_glue(
-            '. "$(dirname "$0")/lib.sh"\nf() {\n:\n}\nexec /bin/x\n')
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("test/qemu/guest/new.sh: defines a function",
-                      problems[0])
-        self.assertIn("fix: move the function into lib.sh, or write the "
-                      "test in C++", problems[0])
-
-    def test_a_new_guest_script_that_skips_lib_sh_is_reported(self):
-        problems = self.thin_glue("exec /bin/x\n")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("test/qemu/guest/new.sh: does not source lib.sh",
-                      problems[0])
-
-    def test_a_new_guest_script_that_ends_in_a_statement_is_reported(self):
-        problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\nexit 0\n')
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("does not end by running one binary", problems[0])
-        problems = self.thin_glue(
-            '. "$(dirname "$0")/lib.sh"\nexec /bin/x; echo done\n')
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("does not end by running one binary", problems[0])
-
-    def test_a_redirection_does_not_hide_a_second_command(self):
-        for last in ("exec /bin/x >log;echo done\n", "/bin/x >log&\n"):
-            problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\n' + last)
-            self.assertEqual(1, len(problems), problems)
-            self.assertIn("does not end by running one binary", problems[0])
-
-    def test_a_backslash_continued_last_command_is_one_binary(self):
-        for last in ("exec /bin/x \\\n  --flag\n",
-                     "exec /bin/x \\\n  --flag \\\n  --other\n"):
-            problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\n' + last)
-            self.assertEqual([], problems, problems)
-
-    def test_a_literal_trailing_backslash_does_not_continue(self):
-        # `\\` is a literal backslash (the last escapes the one before it):
-        # the newline still ends the command, and `--flag` would run as a
-        # second one.
-        problems = self.thin_glue(
-            '. "$(dirname "$0")/lib.sh"\nexec /bin/x arg\\\\\n--flag\n')
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("does not end by running one binary", problems[0])
-
-    def test_a_comment_on_a_continued_line_is_not_the_last_command(self):
-        problems = self.thin_glue(
-            '. "$(dirname "$0")/lib.sh"\nexec /bin/x \\\n# (see the README)\n')
-        self.assertEqual([], problems, problems)
-
-    def test_a_bare_continuation_line_adds_no_command(self):
-        # `\` alone joins an empty logical line: the comment on it ends it,
-        # and the script still ends by running one binary.
-        problems = self.thin_glue(
-            '. "$(dirname "$0")/lib.sh"\nexec /bin/x\n\\\n# note\n')
-        self.assertEqual([], problems, problems)
-
-    def test_a_quoted_separator_is_argument_text(self):
-        for last in ('exec /bin/x "a;b"\n', 'exec /bin/x "a|b"\n',
-                     'exec /bin/x "a&b"\n', 'exec /bin/x "f(x)"\n',
-                     "exec /bin/x 'a;b'\n", "exec /bin/x '$(a b)'\n",
-                     'exec "/bin/x" "a|b"\n'):
-            problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\n' + last)
-            self.assertEqual([], problems, problems)
-
-    def test_an_escaped_separator_is_argument_text(self):
-        for last in ('exec /bin/x a\\;b\n', 'exec /bin/x "a\\"b;c"\n'):
-            problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\n' + last)
-            self.assertEqual([], problems, problems)
-
-    def test_a_quoted_command_substitution_still_runs(self):
-        # A command substitution runs even inside double quotes: reporting
-        # it is correct, not the quoted-separator defect.
-        for last in ('exec /bin/x "$(a b)"\n', 'exec /bin/x "`a b`"\n'):
-            problems = self.thin_glue('. "$(dirname "$0")/lib.sh"\n' + last)
-            self.assertEqual(1, len(problems), problems)
-            self.assertIn("does not end by running one binary", problems[0])
-
-    def test_an_unterminated_quote_is_still_read_verbatim(self):
-        # The script does not parse; the check stays conservative and reads
-        # the rest of the line as it is.
-        problems = self.thin_glue(
-            '. "$(dirname "$0")/lib.sh"\nexec /bin/x "abc;rm\n')
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("does not end by running one binary", problems[0])
-
-    def test_a_function_brace_on_the_next_line_is_reported(self):
-        problems = self.thin_glue(
-            '. "$(dirname "$0")/lib.sh"\nf()\n{\n:\n}\nexec /bin/x\n')
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("test/qemu/guest/new.sh: defines a function",
-                      problems[0])
-
-    def test_a_function_defined_with_bashs_function_word_is_reported(self):
-        problems = self.thin_glue(
-            '. "$(dirname "$0")/lib.sh"\nfunction f {\n:\n}\nexec /bin/x\n')
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("test/qemu/guest/new.sh: defines a function",
-                      problems[0])
-
-    def test_an_extensionless_new_guest_script_is_reported(self):
-        write(self.root, "test/qemu/guest/newtool",
-              "#!/bin/sh\nf() {\n:\n}\n")
-        problems = repo_shape.new_guest_script_thin_glue(self.root)
-        self.assertEqual(3, len(problems), problems)
-        self.assertIn("test/qemu/guest/newtool: defines a function",
-                      problems[1])
-
-    def test_the_guest_init_is_not_a_new_guest_script(self):
-        write(self.root, "test/qemu/guest/init", "#!/bin/sh\nf() {\n:\n}\n")
-        self.assertEqual([], repo_shape.new_guest_script_thin_glue(self.root))
-
-    def test_a_thin_new_guest_script_is_thin_glue(self):
-        self.assertEqual([], self.thin_glue(
-            '#!/bin/sh\n# ' + SPDX + '\n'
-            '. "$(dirname "$0")/lib.sh"\nexec /bin/x "$@" >log 2>&1\n'))
-
-    def test_a_listed_script_is_not_a_new_guest_script(self):
-        write(self.root, "test/qemu/guest/a.sh",
-              '. "$(dirname "$0")/helper.sh"\n'
-              'disabled kernel-bug "why" check\ngrown() {\n:\n}\n')
-        self.assertEqual([], repo_shape.new_guest_script_thin_glue(self.root))
-
-    def test_a_new_script_beside_the_guests_is_no_guest_script(self):
-        write(self.root, "test/qemu/scripts/new.sh", "f() {\n:\n}\n")
-        self.assertEqual([], repo_shape.new_guest_script_thin_glue(self.root))
-
-    def test_missing_readme_is_reported(self):
-        os.remove(os.path.join(self.root, "third_party/pin/README.md"))
-        problems = repo_shape.third_party_readmes(
-            self.root, tracked=["third_party/pin/BUILD.bazel"])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("third_party/pin/", problems[0])
-
-    def test_a_directory_git_does_not_track_needs_no_readme(self):
-        # What a deleted package leaves in an old checkout: an ignored cache.
-        write(self.root, "third_party/gone/__pycache__/x.pyc", "")
-        self.assertEqual([], repo_shape.third_party_readmes(
-            self.root, tracked=["third_party/pin/README.md"]))
-
-    def test_long_status_macro_is_reported_and_comments_are_not(self):
-        write(self.root, "bench/new.cc",
-              "// ABSL_RETURN_IF_ERROR(x) is named in a comment only.\n"
-              "absl::Status f() {\n  ABSL_RETURN_IF_ERROR(g());\n}\n")
-        problems = repo_shape.absl_prefixed_status_macros(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("bench/new.cc: has 1", problems[0])
-
-    def test_listed_status_macro_count_must_match(self):
-        write(self.root, "tools/repo_shape_absl_macros.txt",
-              "dcfs/known.cc 2 | a fixture reason\n")
-        write(self.root, "dcfs/known.cc",
-              "void f() {\n  ABSL_ASSIGN_OR_RETURN(int x, g());\n}\n")
-        problems = repo_shape.absl_prefixed_status_macros(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/known.cc: has 1", problems[0])
-
-    def test_nodiscard_on_a_status_is_reported_and_on_a_descriptor_is_not(self):
-        write(self.root, "dcfs/nd.h",
-              "[[nodiscard]] absl::Status Close(int fd);\n"
-              "[[nodiscard]] absl::StatusOr<int> Open();\n"
-              "[[nodiscard]] FileDescriptor Own();\n")
-        problems = repo_shape.nodiscard_on_status(self.root)
-        self.assertEqual(2, len(problems), problems)
-        self.assertIn("dcfs/nd.h:1", problems[0])
-        self.assertIn("dcfs/nd.h:2", problems[1])
-
-    def test_unreferenced_script_is_reported(self):
-        write(self.root, "test/qemu/guest/orphan.sh")
-        problems = repo_shape.guest_scripts_used(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("orphan.sh", problems[0])
-
-    def test_unlisted_disabled_check_is_reported(self):
-        write(self.root, "test/qemu/guest/b.sh", "disabled other-bug why c\n")
-        write(self.root, "test/qemu/BUILD.bazel",
-              'guest_script = "guest/a.sh"\nguest_script = "guest/b.sh"\n')
-        problems = repo_shape.disabled_checks_listed(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("DISABLED_other-bug", problems[0])
-
-    def test_a_new_bare_sleep_is_reported(self):
-        write(self.root, "test/qemu/guest/a.sh",
-              '. "$(dirname "$0")/helper.sh"\ndisabled kernel-bug "why" check\n'
-              'sleep 1\n')
-        problems = repo_shape.guest_sleeps(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("a.sh: has 1 bare sleep", problems[0])
-        self.assertIn("rules/style/no-timers.md", problems[0])
-
-    def test_a_sleep_inside_a_function_named_justified_sleep_is_counted(self):
-        write(self.root, "test/qemu/guest/a.sh",
-              '. "$(dirname "$0")/helper.sh"\ndisabled kernel-bug "why" check\n'
-              'justified_sleep() {\n\tsleep "$1"\n}\n')
-        problems = repo_shape.guest_sleeps(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("a.sh: has 1 bare sleep", problems[0])
-
-    def test_more_sleeps_than_the_list_knows_are_reported(self):
-        write(self.root, "test/qemu/guest/legacy.sh",
-              "sleep 1\nsleep 2\nsleep \"$n\"\n")
-        problems = repo_shape.guest_sleeps(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("legacy.sh: has 3 bare sleep(s), 2 known", problems[0])
-
-    def test_a_removed_sleep_must_come_off_the_list(self):
-        write(self.root, "test/qemu/guest/legacy.sh", "sleep 1\n")
-        problems = repo_shape.guest_sleeps(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("set the count for test/qemu/guest/legacy.sh to 1",
-                      problems[0])
-
-    def test_sleep_as_a_word_a_comment_or_the_helper_is_not_a_sleep(self):
-        # lib.sh of the good tree has a word and a comment and reports nothing.
-        self.assertEqual([], repo_shape.guest_sleeps(self.root))
-        self.assertEqual(
-            0, repo_shape.count_sleeps(
-                'echo hi # sleep 2\nsleeping 5\n'
-                'grep "disk sleep)" f\n'))
-
-    def test_a_shell_default_for_an_absent_value_is_reported(self):
-        for line in (
-                "n=$(cat f || echo 0)",
-                "n=$(cat f) || echo '0'",
-                'text=$(cat f || echo "")',
-                '[ "${n:-0}" -gt 0 ]',
-                ': "${n:=0}"',
-                'BASE=$(testutil reclaim-counters) || BASE="0 0"',
-                '\tHANDLE=$(handle "$F") || HANDLE=""',
-                "awk '{ n = $2 } END { print n + 0 }' f",
-                "\tEND { print a + 0, b+0 }' f",
-                "\tprintf \"%d\", v + 0 }' f"):
-            with self.subTest(line):
-                self.assertEqual(
-                    1, repo_shape.count_shell_absent_defaults(line + "\n"))
-
-    def test_a_shell_line_that_invents_no_value_is_not_reported(self):
-        for line in (
-                "# n=$(cat f || echo 0)",
-                "echo 0 >/proc/sys/vm/swappiness",
-                "cat f || fail read 'no f'",
-                '[ "$a" = b ] || ok=0',
-                "n=$(count) || failed=1",
-                '[ -n "${n:-}" ]',
-                "size=${SIZE:-64}",
-                "awk '{ print n + 1 }' f",
-                "end=$((start + 01))",
-                "mode=${mode:-0755}"):
-            with self.subTest(line):
-                self.assertEqual(
-                    0, repo_shape.count_shell_absent_defaults(line + "\n"))
-
-    def test_the_known_shell_defaults_only_shrink(self):
-        write(self.root, "tools/repo_shape_shell_absent_defaults.txt",
-              "# known\ntest/qemu/guest/legacy.sh 1\n")
-        problems = repo_shape.shell_absent_defaults(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("lists 1 for test/qemu/guest/legacy.sh, which has 0",
-                      problems[0])
-        write(self.root, "test/qemu/guest/legacy.sh",
-              "a=${a:-0}\nb=${b:-0}\n")
-        problems = repo_shape.shell_absent_defaults(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("has 2 default(s) for an absent value, 1 known",
-                      problems[0])
-
-    def test_name_outside_the_limitations_page_does_not_count(self):
-        write(self.root, "README.md", "# x\n\nthe kernel-bug check\n")
-        write(self.root, "docs/limitations.md", "# Limitations\n\n- none\n")
-        self.assertEqual(1, len(repo_shape.disabled_checks_listed(self.root)))
-
-    def test_test_reasons_in_production_comments_are_reported(self):
-        write(self.root, "dcfs/c.h",
-              "int a;  // they nest only in tests\n"
-              "/* A knob\n * for tests of the command line. */\n"
-              "// test-only\n// for testing\n// ForTest\n"
-              "// so that a test can reach it\n"
-              "// IF NOT EXISTS: a test that makes a v2 database\n"
-              "void f_for_test();\n")
-        write(self.root, "bench/d.cc", "// only used by tests\n")
-        problems = repo_shape.no_test_only_comments(self.root)
-        self.assertEqual(9, len(problems), problems)
-        self.assertIn("dcfs/c.h:1:", problems[0])
-        self.assertIn("dcfs/c.h:3:", problems[1])
-        self.assertTrue(any("bench/d.cc:1:" in p for p in problems))
-
-    def test_tests_and_testonly_sources_are_not_scanned(self):
-        self.assertEqual([], repo_shape.no_test_only_comments(self.root))
-
-    def test_suite_sentences_are_not_reasons(self):
-        write(self.root, "dcfs/e.h",
-              "// Run for the test suite by CI.\n"
-              "// The testonly builds install the recorder.\n")
-        self.assertEqual([], repo_shape.no_test_only_comments(self.root))
-
-    def test_allowlist_entry_silences_one_comment(self):
-        write(self.root, "dcfs/f.h", "// only in tests\n// for testing\n")
-        allow = {("dcfs/f.h", "only in tests"): "a reason"}
-        problems = repo_shape.no_test_only_comments(self.root, allow)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/f.h:2:", problems[0])
-
-    def test_allowlist_entry_needs_a_reason(self):
-        with self.assertRaises(ValueError):
-            repo_shape.no_test_only_comments(
-                self.root, {("dcfs/f.h", "only in tests"): ""})
-
-    def test_friend_template_or_function_of_a_test_file_is_reported(self):
-        write(self.root, "dcfs/testonly/p.h",
-              "namespace dcfs {\ntemplate <typename T>\nclass Rec {};\n"
-              "int Peek(int value);\nabsl::Status Poke(int value) {\n"
-              "  return {};\n}\nclass Plain;\n}  // namespace dcfs\n")
-        write(self.root, "test/qemu/s.h",
-              "namespace dcfs {\ntemplate <class T, class U>\n"
-              "struct Spawner {};\nvoid Launch();\n}\n")
-        write(self.root, "dcfs/g.h",
-              "class G {\n"
-              "  template <typename T>\n  friend class Rec;\n"
-              "  friend int Peek(int value);\n"
-              "  friend absl::Status ::dcfs::Poke(int value);\n"
-              "  template <class T, class U> friend struct testing::Spawner;\n"
-              "  friend void Launch();\n"
-              "  friend class Plain;\n"
-              "  // template <class T> friend class Rec;\n"
-              "};\n")
-        write(self.root, "dcfs/g_test.cc",
-              "class H { friend int Peek(int value); };\n")
-        problems = repo_shape.no_testonly_friends(self.root)
-        self.assertEqual([2, 4, 5, 6, 7], sorted(
-            int(p.split(":")[1]) for p in problems), problems)
-        self.assertTrue(all(p.startswith("dcfs/g.h:") for p in problems))
-
-    def test_a_forward_declaration_does_not_exempt_a_friend(self):
-        write(self.root, "dcfs/testonly/p.h",
-              "namespace dcfs {\ntemplate <class T>\nclass Rec {};\n"
-              "int Poke(int value) { return value; }\n"
-              "template <class T> void Peek(T value) {}\n}\n")
-        write(self.root, "third_party/x/y.h",
-              "namespace dcfs {\nint Poke(int value) { return value; }\n"
-              "template <class T> class Rec {};\n}\n")
-        write(self.root, "dcfs/g.h",
-              "namespace dcfs {\n"
-              "template <class T> class Rec;\n"
-              "int Poke(int value);\n"
-              "template <class T> void Peek(T value);\n"
-              "class G {\n"
-              "  template <class T> friend class ::dcfs::Rec;\n"
-              "  friend int ::dcfs::Poke(int value);\n"
-              "  friend void Peek<>(int);\n"
-              "  friend void Peek<int>(int);\n"
-              "  template <class T> class Inner;\n"
-              "};\n}\n")
-        problems = repo_shape.no_testonly_friends(self.root)
-        self.assertEqual([6, 7, 8, 9], sorted(
-            int(p.split(":")[1]) for p in problems), problems)
-
-    def test_a_name_that_production_declares_too_is_not_refused(self):
-        write(self.root, "dcfs/testonly/p.h",
-              "namespace dcfs {\ntemplate <class T>\nclass Box {};\n"
-              "int Probe(int);\ntemplate <class T> class Rec {};\n}\n")
-        write(self.root, "dcfs/box.h",
-              "namespace dcfs {\ntemplate <class T>\nclass Box {};\n"
-              "int Probe(int value) { return value; }\n}\n")
-        write(self.root, "dcfs/g.h",
-              "class G {\n  template <class T>\n  friend class Box;\n"
-              "  friend int Probe(int value);\n"
-              "  friend bool operator==(const G &, const G &) = default;\n"
-              "  template <class T> friend class Own;\n"
-              "  friend void Other(int);\n};\n")
-        self.assertEqual([], repo_shape.no_testonly_friends(self.root))
-
-    def test_an_identifier_with_the_dcfs_prefix_is_reported(self):
-        write(self.root, "dcfs/y.h",
-              "namespace dcfs {\nint DcfsFoo();\n}  // namespace dcfs\n")
-        problems = repo_shape.project_prefix(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/y.h:2:", problems[0])
-        self.assertIn("rename it without the Dcfs prefix", problems[0])
-        self.assertIn(
-            "docs/rules/style/name-never-repeats-namespace.md", problems[0])
-
-    def test_a_dcfs_word_in_a_comment_or_a_string_is_not_reported(self):
-        write(self.root, "dcfs/z.cc",
-              "// DcfsFoo is named here in a comment\n"
-              "/* and DcfsBar\n   in a block comment */\n"
-              "const char *kType = \"fuse.dcfs\";\n"
-              "const char *kName = \"DcfsFoo\";\n")
-        self.assertEqual([], repo_shape.project_prefix(self.root))
-
-    def test_dcfs_inside_a_longer_name_is_not_reported(self):
-        write(self.root, "dcfs/aa.h",
-              "bool ProducedByDcfs(int);\nint dcfs_helper;\n")
-        self.assertEqual([], repo_shape.project_prefix(self.root))
-
-    def test_a_vector_sized_once_is_reported(self):
-        write(self.root, "dcfs/m.cc",
-              "void f(int n) {\n  std::vector<int> v(n);\n}\n")
-        problems = repo_shape.fixed_arrays(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/m.cc: has 1 local buffer", problems[0])
-        self.assertIn("absl::FixedArray", problems[0])
-
-    def test_a_string_filled_once_is_reported(self):
-        write(self.root, "tools/n.cc",
-              "void f(int n) {\n  std::string s(n, '\\0');\n}\n")
-        problems = repo_shape.fixed_arrays(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/n.cc: has 1 local buffer", problems[0])
-
-    def test_a_buffer_in_a_directory_below_is_reported(self):
-        # The four files that went to tools/base were judged no more: the scan
-        # read one level (2026-12-24).
-        for path in ("dcfs/base/m.cc", "dcfs/base/m.h", "tools/base/n.cc",
-                     "tools/a/b/n.cc"):
-            with self.subTest(path=path):
-                write(self.root, path,
-                      "void f(int n) {\n  std::vector<int> v(n);\n}\n")
-                problems = repo_shape.fixed_arrays(self.root)
-                self.assertEqual(1, len(problems), problems)
-                self.assertIn(path + ": has 1 local buffer", problems[0])
-                os.unlink(os.path.join(self.root, path))
-
-    def test_iterator_pairs_and_brace_inits_are_not_reported(self):
-        write(self.root, "dcfs/o.cc",
-              "void f(const std::vector<int>& a) {\n"
-              "  std::vector<int> v(a.begin(), a.end());\n"
-              "  std::vector<int> w{a.size()};\n"
-              "  std::vector<int> x = a;\n"
-              "  std::string s(3, 'x');\n"
-              "}\n"
-              "class Rows {\n"
-              "  std::vector<int> Of(const int& root);\n"
-              "};\n")
-        self.assertEqual([], repo_shape.fixed_arrays(self.root))
-
-    def test_a_test_or_testonly_file_is_not_scanned(self):
-        write(self.root, "dcfs/p_test.cc",
-              "void f(int n) {\n  std::vector<int> v(n);\n}\n")
-        write(self.root, "dcfs/testonly/q.cc",
-              "void f(int n) {\n  std::vector<int> v(n);\n}\n")
-        self.assertEqual([], repo_shape.fixed_arrays(self.root))
-
-    def test_an_allowlisted_count_is_accepted(self):
-        write(self.root, "dcfs/known.cc",
-              "void f(int n) {\n  std::vector<int> v(n);\n}\n"
-              "void g(int n) {\n  std::string s(n, '\\0');\n}\n")
-        write(self.root, "tools/repo_shape_fixed_arrays.txt",
-              "dcfs/known.cc 2 | a fixture reason\n")
-        self.assertEqual([], repo_shape.fixed_arrays(self.root))
-
-    def test_an_allowlisted_file_with_a_wrong_count_is_reported(self):
-        write(self.root, "tools/repo_shape_fixed_arrays.txt",
-              "dcfs/known.cc 2 | a fixture reason\n")
-        problems = repo_shape.fixed_arrays(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("the list only shrinks", problems[0])
-        write(self.root, "dcfs/known.cc",
-              "void f(int n) {\n  std::vector<int> v(n);\n"
-              "  std::vector<int> w(n);\n  std::vector<int> x(n);\n}\n")
-        write(self.root, "tools/repo_shape_fixed_arrays.txt",
-              "dcfs/known.cc 1 | a fixture reason\n")
-        problems = repo_shape.fixed_arrays(self.root)
-        self.assertEqual(2, len(problems), problems)
-        self.assertIn("dcfs/known.cc: has 3 local buffer(s) sized once, "
-                      "1 known", problems[0])
-        self.assertIn("lists 1 buffer(s) for dcfs/known.cc, which has 3",
-                      problems[1])
-
     def spdx_problems(self, files, third_party=()):
         """Runs spdx_licenses over fixture files (the keys are the tracked
         list) with the fixture licence tables."""
@@ -1382,117 +790,6 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertIn("tools/z.py: has no", problems[2])
 
 
-    def long_problems(self, files, allow=""):
-        write(self.root, "tools/repo_shape_long_lines.txt", "# known\n" + allow)
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.long_lines(self.root, tracked=sorted(files))
-
-    def test_a_long_markdown_line_is_reported(self):
-        problems = self.long_problems({"docs/a.md": "word " * 17 + "\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/a.md: has 1 line(s) over 80 columns, 0 known",
-                      problems[0])
-
-    def test_a_long_line_of_a_generated_page_names_the_rule_file_to_edit(self):
-        problems = self.long_problems({
-            "docs/style.md": "<!-- Generated by //tools:rules_gen from "
-            "docs/rules/; do not edit. -->\n\n" + "word " * 17 + "\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("fix: edit the rule file under docs/rules/style/ that "
-                      "holds the line (docs/style.md is generated), then "
-                      "run bazel run //tools:rules_gen -- --write",
-                      problems[0])
-
-    def test_a_long_line_of_another_topics_page_names_its_directory(self):
-        problems = self.long_problems({
-            "docs/design.md": "<!-- Generated by //tools:rules_gen from "
-            "docs/rules/; do not edit. -->\n\n" + "word " * 17 + "\n"})
-        self.assertIn("fix: edit the rule file under docs/rules/design/ that "
-                      "holds the line (docs/design.md is generated), then run",
-                      problems[0])
-
-    def test_a_long_line_of_a_generated_index_names_the_rule_files(self):
-        problems = self.long_problems({
-            "docs/rules/index-code.md": "<!-- Generated by //tools:rules_gen "
-            "from docs/rules/; do not edit. -->\n\n" + "word " * 17 + "\n"})
-        self.assertIn("fix: edit the rule files or the template "
-                      "docs/rules/_index-code.md that hold the line "
-                      "(docs/rules/index-code.md is generated), then run",
-                      problems[0])
-
-    def test_long_lines_in_a_fence_a_table_or_a_link_definition_pass(self):
-        long = "word " * 17
-        text = ("```\n" + long + "\n```\n| " + long + "|\n"
-                "[ref]: https://example.com/" + "a" * 90 + "\n"
-                "See https://example.com/" + "a" * 90 + "\n"
-                "Read `" + "a/" * 45 + "x.cc` now.\n")
-        self.assertEqual([], self.long_problems({"docs/a.md": text}))
-
-    def test_other_extensions_and_third_party_are_scanned_or_skipped(self):
-        long = "x = 1  # " + "word " * 17 + "\n"
-        problems = self.long_problems({
-            "tools/a.py": long, "tools/b.sh": long, "BUILD.bazel": long,
-            "tools/c.bzl": long, ".bazelrc": long, "dcfs/a.cc": long,
-            "third_party/p/README.md": long, "MODULE.bazel.lock": long})
-        self.assertEqual(5, len(problems), problems)
-
-    def test_a_count_above_the_long_lines_list_is_reported(self):
-        files = {"docs/a.md": ("word " * 17 + "\n") * 3}
-        self.assertEqual([], self.long_problems(files, "docs/a.md 3\n"))
-        problems = self.long_problems(files, "docs/a.md 2\n")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("3 line(s) over 80 columns, 2 known", problems[0])
-
-    def test_a_stale_long_lines_entry_is_reported(self):
-        files = {"docs/a.md": "short\n" * 2 + "word " * 17 + "\n"}
-        problems = self.long_problems(files, "docs/a.md 2\n")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("lists 2 for docs/a.md, which has 1", problems[0])
-        problems = self.long_problems({"docs/a.md": "short\n"},
-                                      "docs/a.md 1\n")
-        self.assertIn("lists 1 for docs/a.md, which has 0", problems[0])
-
-    def test_a_rule_file_is_read_through_the_guide_page_built_from_it(self):
-        long = "word " * 17 + "\n"
-        files = {"docs/rules/style/a.md": long, "docs/style.md": long,
-                 "docs/rules/authors-guide.md": long}
-        problems = self.long_problems(files)
-        self.assertEqual(2, len(problems), problems)
-        self.assertIn("docs/rules/authors-guide.md: has 1", problems[0])
-        self.assertIn("docs/style.md: has 1", problems[1])
-
-    def split_problems(self, files, allow=""):
-        write(self.root, "tools/repo_shape_split_spans.txt", "# known\n" + allow)
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.split_code_spans(self.root, tracked=sorted(files))
-
-    def test_a_code_span_split_across_a_line_is_reported(self):
-        problems = self.split_problems({"docs/a.md": "Use `foo\nbar` here.\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/a.md: has 1 split code span(s), 0 known",
-                      problems[0])
-
-    def test_whole_spans_and_fences_are_not_split_spans(self):
-        text = ("Use `foo` and `bar`.\n\n```\nx `y\n```\nOk `a`\n\n"
-                "``` \nz\n```\n")
-        self.assertEqual([], self.split_problems({"docs/a.md": text}))
-
-    def test_a_listed_split_span_is_accepted_and_a_stale_one_is_not(self):
-        files = {"docs/a.md": "Use `foo\nbar` here.\n"}
-        self.assertEqual([], self.split_problems(files, "docs/a.md 1\n"))
-        problems = self.split_problems({"docs/a.md": "ok\n"}, "docs/a.md 1\n")
-        self.assertEqual(1, len(problems), problems)
-
-    def test_a_split_span_in_a_rule_file_is_read_in_the_guide_page(self):
-        text = "Use `foo\nbar` here.\n"
-        files = {"docs/rules/style/a.md": text, "docs/style.md": text}
-        problems = self.split_problems(files)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/style.md: has 1 split code span(s)", problems[0])
-
-
 class ParsedOncePerFileTest(unittest.TestCase):
     """The checks that read comments and docstrings share one read of a file.
 
@@ -1532,157 +829,6 @@ class ParsedOncePerFileTest(unittest.TestCase):
         self.assertEqual(repo_shape.python_docstring_lines(text),
                          docstrings[:-1])
         self.assertEqual(repo_shape.prose_lines("b.py", text), prose[:-1])
-
-
-class MarkdownFormTest(unittest.TestCase):
-    """The Markdown form of docs/rules/style/markdown-style.md: `-` for
-    every bullet and a language on every opening code fence."""
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.root = self.dir.name
-
-    def tearDown(self):
-        self.dir.cleanup()
-
-    def form_problems(self, files, allow=""):
-        write(self.root, "tools/repo_shape_markdown_form.txt",
-              "# known\n" + allow)
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.markdown_form(self.root, tracked=sorted(files))
-
-    def test_one_star_bullet_in_a_dash_list_document_is_reported(self):
-        items = "".join("- item %d\n" % n for n in range(6))
-        problems = self.form_problems(
-            {"docs/a.md": "# T\n\n" + items + "* seventh\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/a.md: has 1 Markdown form problem(s), 0 known",
-                      problems[0])
-
-    def test_a_plus_bullet_beside_dash_bullets_is_reported(self):
-        problems = self.form_problems({"docs/a.md": "- a\n\n+ b\n"})
-        self.assertEqual(1, len(problems), problems)
-
-    def test_a_lone_marker_with_no_text_is_reported(self):
-        # A bullet with no text yet is still a bullet; a rule line is not.
-        problems = self.form_problems(
-            {"docs/a.md": "- a\n*\n", "docs/b.md": "- a\n\n* * *\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/a.md: has 1 Markdown form problem(s)",
-                      problems[0])
-
-    def test_an_indented_nested_marker_counts(self):
-        problems = self.form_problems({"docs/a.md": "- a\n  * b\n"})
-        self.assertEqual(1, len(problems), problems)
-
-    def test_every_bullet_that_is_not_a_dash_is_reported(self):
-        # The rule says "-" bullets: a document of one other marker fails,
-        # whatever its majority is.
-        problems = self.form_problems({"docs/a.md": "* a\n* b\n",
-                                       "docs/b.md": "- a\n- b\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/a.md: has 2 Markdown form problem(s), 0 known",
-                      problems[0])
-
-    def test_a_star_bullet_in_a_quote_is_reported(self):
-        problems = self.form_problems({"docs/a.md": "> * x\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("has 1 Markdown form problem(s)", problems[0])
-
-    def test_a_star_bullet_after_a_tab_is_reported(self):
-        problems = self.form_problems({"docs/a.md": "*\tx\n"})
-        self.assertEqual(1, len(problems), problems)
-
-    def test_a_plus_run_is_no_horizontal_rule(self):
-        # CommonMark's rule characters are - * _, so "+ + +" is a nested
-        # "+" bullet list.
-        problems = self.form_problems({"docs/a.md": "- a\n\n+ + +\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("has 1 Markdown form problem(s)", problems[0])
-
-    def test_a_dash_bullet_in_a_quote_and_a_quoted_rule_are_clean(self):
-        self.assertEqual([], self.form_problems(
-            {"docs/a.md": "> - x\n>\n> * * *\n\n-\tx\n"}))
-
-    def test_a_star_majority_does_not_flip_the_count(self):
-        problems = self.form_problems(
-            {"docs/a.md": "- a\n- b\n* c\n* d\n* e\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("has 3 Markdown form problem(s)", problems[0])
-        problems = self.form_problems(
-            {"docs/a.md": "- a\n- b\n- c\n* d\n* e\n* f\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("has 3 Markdown form problem(s)", problems[0])
-
-    def test_an_unmodified_carried_copy_is_exempt(self):
-        write(self.root, "tools/carried_copies.txt",
-              "third_party/p/up.md | unmodified | x | y | " + "0" * 64 + "\n")
-        self.assertEqual([], self.form_problems(
-            {"third_party/p/up.md": "* a\n\n```\nx\n```\n"}))
-
-    def test_ordered_lists_are_no_bullet_marker(self):
-        self.assertEqual([], self.form_problems(
-            {"docs/a.md": "- a\n\n1. one\n2. two\n"}))
-
-    def test_a_star_inside_a_fenced_block_is_ignored(self):
-        text = "- a\n\n```text\n* not a bullet\n+ nor this\n```\n"
-        self.assertEqual([], self.form_problems({"docs/a.md": text}))
-
-    def test_emphasis_and_rules_are_no_bullets(self):
-        text = ("- a\n\n*emphasis* opens a line\n\n**bold** too\n\n"
-                "* * *\n\n***\n\n- b\n")
-        self.assertEqual([], self.form_problems({"docs/a.md": text}))
-
-    def test_a_bare_fence_is_reported(self):
-        problems = self.form_problems(
-            {"docs/a.md": "# T\n\n```\ncode\n```\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("has 1 Markdown form problem(s)", problems[0])
-
-    def test_a_bare_tilde_fence_is_reported(self):
-        problems = self.form_problems({"docs/a.md": "~~~\ncode\n~~~\n"})
-        self.assertEqual(1, len(problems), problems)
-
-    def test_a_closing_fence_is_not_an_opening_one(self):
-        text = "```bash\nx\n```\n\n```text\ny\n```\n"
-        self.assertEqual([], self.form_problems({"docs/a.md": text}))
-
-    def test_an_info_string_names_the_language(self):
-        text = "```capture=docs/x.txt\nx\n```\n\n  ```c++\ny\n  ```\n"
-        self.assertEqual([], self.form_problems({"docs/a.md": text}))
-
-    def test_a_long_fence_holds_a_shorter_one(self):
-        text = "````text\n```\ninside\n```\n````\n"
-        self.assertEqual([], self.form_problems({"docs/a.md": text}))
-
-    def test_a_bare_fence_inside_a_long_fence_is_not_an_opening_one(self):
-        text = "````text\n```\n* x\n```\n````\n- a\n"
-        self.assertEqual([], self.form_problems({"docs/a.md": text}))
-
-    def test_a_generated_page_and_other_files_are_skipped(self):
-        files = {"docs/a.md": repo_shape.GENERATED_MARKER + " -->\n- a\n"
-                 "* b\n```\nx\n```\n",
-                 "tools/a.py": "# * x\n```\n"}
-        self.assertEqual([], self.form_problems(files))
-
-    def test_both_problems_in_one_file_are_counted(self):
-        problems = self.form_problems(
-            {"docs/a.md": "- a\n* b\n```\nx\n```\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("has 2 Markdown form problem(s)", problems[0])
-
-    def test_a_listed_problem_is_accepted_and_a_stale_one_is_not(self):
-        files = {"docs/a.md": "- a\n* b\n"}
-        self.assertEqual([], self.form_problems(files, "docs/a.md 1\n"))
-        problems = self.form_problems({"docs/a.md": "- a\n"},
-                                      "docs/a.md 1\n")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("lists 1 for docs/a.md, which has 0", problems[0])
-
-    def test_the_message_names_the_rule_file(self):
-        problems = self.form_problems({"docs/a.md": "```\nx\n```\n"})
-        self.assertIn("docs/rules/style/markdown-style.md", problems[0])
 
 
 class CommentRulesTest(unittest.TestCase):
@@ -1761,147 +907,6 @@ class CommentRulesTest(unittest.TestCase):
                       problems[0])
         problems = self.step_problems({"dcfs/a.cc": "// step 1.2\n"},
                                       "dcfs/a.cc 2\n")
-        self.assertIn("lists 2 for dcfs/a.cc, which has 1", problems[0])
-
-    def ascii_problems(self, files, allow="", approved=""):
-        write(self.root, "tools/approved_binaries.txt", "# none\n" + approved)
-        return self.problems(repo_shape.ascii_only,
-                             "repo_shape_non_ascii.txt", files, allow)
-
-    def assert_one_non_ascii_line(self, problems, path):
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn(
-            "%s: has 1 line(s) with a non-ASCII character, 0 known" % path,
-            problems[0])
-
-    def test_a_non_ascii_character_is_reported_in_every_text_file(self):
-        # Every tracked text file is read: the code files without a suffix
-        # list (MODULE.bazel, .tpl, .gitignore) as much as the prose.
-        paths = (
-            "docs/a.md", "tools/a.py", "dcfs/a.cc", "dcfs/a.h", "tools/a.sh",
-            "tools/a.bzl", "tools/BUILD.bazel", "formal/BUILD",
-            "formal/a.tla", "formal/a.cfg", "tools/a.txt", "tools/a.tsv",
-            "tools/a.toml", ".github/a.yml", "tools/a.yaml", "tools/a.json",
-            "tools/a.jsonc", "MODULE.bazel", "tools/a.sh.tpl",
-            "tools/a.service", "tools/requirements.in", ".bazelrc",
-            ".clang-tidy", ".clang-format", ".bazelversion", ".gitignore",
-            ".gitattributes", ".bazelignore", ".git-blame-ignore-revs",
-        )
-        for path in paths:
-            with self.subTest(path=path):
-                self.assert_one_non_ascii_line(
-                    self.ascii_problems({path: "An em\u2014dash.\n"}), path)
-
-    def test_pure_ascii_is_clean(self):
-        self.assertEqual([], self.ascii_problems({
-            "docs/a.md": "All ASCII prose.\n",
-            "dcfs/a.cc": "int x = 42;\n",
-            "MODULE.bazel": "module(name = 'a')\n",
-        }))
-
-    def test_our_own_file_under_third_party_is_checked(self):
-        self.assert_one_non_ascii_line(
-            self.ascii_problems({"third_party/p/BUILD.bazel": "# \u2014\n"}),
-            "third_party/p/BUILD.bazel")
-
-    def test_an_unmodified_carried_copy_is_exempt(self):
-        write(self.root, "tools/carried_copies.txt",
-              "third_party/p/up.c | unmodified | x | y | " + "0" * 64 + "\n")
-        self.assertEqual([], self.ascii_problems({
-            "third_party/p/up.c": "/* \u2014 */\n"}))
-
-    def test_a_generated_page_is_not_read_its_rule_files_are(self):
-        generated = ("<!-- Generated by //tools:rules_gen from docs/rules/ "
-                     "-->\n\u2014\n")
-        self.assertEqual([], self.ascii_problems({
-            "docs/design.md": generated}))
-
-    def test_an_approved_binary_is_not_read(self):
-        self.assertEqual([], self.ascii_problems(
-            {"tools/blob.dat": "\0\u2014\n"},
-            approved="tools/blob.dat | russ, 2026-11-06 | a test blob\n"))
-
-    def test_a_file_with_a_nul_that_is_not_approved_is_read(self):
-        self.assert_one_non_ascii_line(
-            self.ascii_problems({"tools/blob.dat": "\0\u2014\n"}),
-            "tools/blob.dat")
-
-    def test_captured_output_is_data_and_is_not_read(self):
-        self.assertEqual([], self.ascii_problems({
-            "docs/plan/notes/f983-release-completed-charges/captures/"
-            "f1103-usage-panel.txt": "\u2014\n",
-            "docs/plan/notes/f983-release-completed-charges/captures/"
-            "f1103-burst-probe.tsv": "\u2014\n",
-            "docs/plan/notes/osv-scan-2026-10-07.txt": "\u2014\n",
-            "docs/plan/notes/model-trial-2026-10-21/runs/T1a-x.txt":
-                "\u2014\n",
-        }))
-
-    def test_our_own_testdata_fixture_is_read(self):
-        # Only the captured files are data; fixtures in testdata/ are ours.
-        for path in ("tools/testdata/fixture.py",
-                     "tools/testdata/fixture.md",
-                     "tools/testdata/other.txt"):
-            with self.subTest(path=path):
-                self.assert_one_non_ascii_line(
-                    self.ascii_problems({path: "\u2014\n"}), path)
-
-    def test_a_scan_note_that_is_not_the_capture_is_read(self):
-        self.assert_one_non_ascii_line(
-            self.ascii_problems({
-                "docs/plan/notes/osv-scan-analysis.md": "\u2014\n"}),
-            "docs/plan/notes/osv-scan-analysis.md")
-
-    def test_an_undecodable_byte_counts_as_non_ASCII(self):
-        write(self.root, "tools/repo_shape_non_ascii.txt", "# known\n")
-        write(self.root, "tools/approved_binaries.txt", "# none\n")
-        os.makedirs(os.path.join(self.root, "dcfs"))
-        with open(os.path.join(self.root, "dcfs/a.cc"), "wb") as f:
-            f.write(b"// \xff\n")
-        problems = repo_shape.ascii_only(self.root, tracked=["dcfs/a.cc"])
-        self.assert_one_non_ascii_line(problems, "dcfs/a.cc")
-
-    def test_a_micro_sign_in_a_design_source_is_reported(self):
-        # docs/rules/style/ascii-only.md has no exception: not one micro
-        # sign.
-        for path in ("docs/rules/design/power-loss-recovery.md",
-                     "docs/rules/design/_sections.md"):
-            with self.subTest(path=path):
-                self.assert_one_non_ascii_line(
-                    self.ascii_problems({path: "Latency is 10 \u00b5s.\n"}),
-                    path)
-
-    def test_two_micro_signs_on_one_line_are_one_line(self):
-        self.assert_one_non_ascii_line(
-            self.ascii_problems({
-                "docs/rules/design/power-loss-recovery.md":
-                    "10 \u00b5s to 20 \u00b5s each.\n"}),
-            "docs/rules/design/power-loss-recovery.md")
-
-    def test_a_micro_sign_with_another_character_is_reported(self):
-        self.assert_one_non_ascii_line(
-            self.ascii_problems({"docs/rules/design/power-loss-recovery.md":
-                                 "10 \u00b5s \u2014 each.\n"}),
-            "docs/rules/design/power-loss-recovery.md")
-
-    def test_a_micro_sign_elsewhere_is_reported(self):
-        self.assert_one_non_ascii_line(
-            self.ascii_problems({"docs/a.md": "10 \u00b5s.\n"}),
-            "docs/a.md")
-
-    def test_a_listed_line_is_accepted(self):
-        files = {"dcfs/a.cc": "// \u2014\n// \u2014\n"}
-        self.assertEqual([], self.ascii_problems(files, "dcfs/a.cc 2\n"))
-
-    def test_a_count_above_the_list_is_reported(self):
-        problems = self.ascii_problems(
-            {"dcfs/a.cc": "// \u2014\n// \u2014\n"}, "dcfs/a.cc 1\n")
-        self.assertIn("has 2 line(s) with a non-ASCII character, 1 known",
-                      problems[0])
-
-    def test_a_stale_listed_count_is_reported(self):
-        problems = self.ascii_problems({"dcfs/a.cc": "// \u2014\n"},
-                                       "dcfs/a.cc 2\n")
         self.assertIn("lists 2 for dcfs/a.cc, which has 1", problems[0])
 
     # The kernel facts a comment block rests on (kernel_fact_pins).
@@ -2384,68 +1389,6 @@ class CommentRulesTest(unittest.TestCase):
         problems = self.block_problems({"dcfs/a.cc": "int x;\n"},
                                        "dcfs/a.cc 1\n")
         self.assertIn("lists 1 for dcfs/a.cc, which has 0", problems[0])
-
-    def person_problems(self, files, allow=""):
-        return self.problems(repo_shape.first_person_in_docs,
-                             "repo_shape_first_person.txt", files, allow)
-
-    def test_first_person_in_the_style_guide_and_reference_docs_is_reported(
-            self):
-        for word in ("I", "we", "We", "our", "Our", "us", "we'll", "I've"):
-            with self.subTest(word=word):
-                problems = self.person_problems({
-                    "docs/style.md": "Then %s add the flag.\n" % word})
-                self.assertEqual(1, len(problems), problems)
-                self.assertIn(
-                    "docs/style.md: has 1 line(s) in the first person, 0 "
-                    "known", problems[0])
-        problems = self.person_problems({
-            "docs/design.md": "A.\n\nWe do.\nOur way.\n"})
-        self.assertIn("docs/design.md: has 2 line(s)", problems[0])
-
-    def test_first_person_in_a_generated_page_names_the_rule_file_to_edit(
-            self):
-        problems = self.person_problems({
-            "docs/style.md": "<!-- Generated by //tools:rules_gen from "
-            "docs/rules/; do not edit. -->\n\nThen we add it.\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("fix: edit the rule file under docs/rules/style/ that "
-                      "holds the line (docs/style.md is generated), then "
-                      "run bazel run //tools:rules_gen -- --write",
-                      problems[0])
-
-    def test_only_the_reference_docs_are_held_to_the_first_person_rule(self):
-        self.assertEqual([], self.person_problems({
-            "README.md": "We built it.\n",
-            "docs/plan/phases/a.md": "We built it.\n",
-            "docs/rules/index-code.md": "We built it.\n",
-            "docs/notes/a.md": "We built it.\n",
-            "test/qemu/README.md": "We built it.\n",
-            "dcfs/a.cc": "// We built it.\n",
-        }))
-
-    def test_quotes_code_fences_and_other_words_are_not_first_person(self):
-        text = ("russ, 2026-10-18: \"we adopt it, and I like it\".\n"
-                "russ: \"a quote that runs\nover two lines, as we said\" ok.\n"
-                "Use `we` and `our` here.\n\n"
-                "```\nwe our us I\n```\n\n"
-                "I/O, the US, a bus, focus, trust, versus, Houston.\n"
-                "The pronoun-free sentence stands.\n")
-        self.assertEqual([], self.person_problems({"docs/style.md": text}))
-
-    def test_an_odd_quote_does_not_hide_the_next_paragraph(self):
-        problems = self.person_problems({
-            "docs/style.md": "A 5\" screw.\n\nWe fix it.\n"})
-        self.assertEqual(1, len(problems), problems)
-
-    def test_a_listed_first_person_line_is_accepted_and_a_stale_one_is_not(
-            self):
-        files = {"docs/style.md": "We do.\n"}
-        self.assertEqual([], self.person_problems(files, "docs/style.md 1\n"))
-        problems = self.person_problems({"docs/style.md": "They do.\n"},
-                                        "docs/style.md 1\n")
-        self.assertIn("lists 1 for docs/style.md, which has 0", problems[0])
-
 
 class CommentNamesTest(unittest.TestCase):
     """comment_names: a CamelCase name in a C or C++ comment names code
@@ -4399,8 +3342,6 @@ class CliFixture:
         self.addCleanup(patcher.stop)
         good_tree(self.root)
         write(self.root, "tools/repo_shape_bazel_clients.txt", "# none\n")
-        write(self.root, "tools/repo_shape_long_lines.txt", "# known\n")
-        write(self.root, "tools/repo_shape_split_spans.txt", "# known\n")
         for name in NEW_LISTS:
             write(self.root, "tools/" + name, "# known\n")
         write(self.root, "tools/repo_shape_style_uncovered.txt",
@@ -4504,35 +3445,16 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         self.assertIn("tools/w.py:4: loop sleeps (a timer); fix: ", out)
 
 
-    def test_a_new_long_line_in_a_tracked_md_file_fails(self):
-        write(self.root, "docs/a.md", "word " * 17 + "\n")
-        code, out = self.run_cli()
-        self.assertEqual((1, [
-            "docs/a.md: has 1 line(s) over 80 columns, 0 known (the list "
-            "tools/repo_shape_long_lines.txt does not grow); fix: wrap the "
-            "long lines to 80 columns; see "
-            "docs/rules/style/markdown-style.md"]),
-                         (code, out.splitlines()))
-
     def test_an_allowlist_count_above_the_actual_fails(self):
-        write(self.root, "docs/a.md", "short\n")
-        write(self.root, "tools/repo_shape_long_lines.txt",
-              "# known\ndocs/a.md 2\n")
+        write(self.root, "dcfs/a.cc", "// " + SPDX + "\n")
+        write(self.root, "tools/repo_shape_step_numbers.txt",
+              "# known\ndcfs/a.cc 2\n")
         code, out = self.run_cli()
         self.assertEqual((1, [
-            "tools/repo_shape_long_lines.txt: lists 2 for docs/a.md, which "
-            "has 0 (the list only shrinks); fix: set the count for docs/a.md "
+            "tools/repo_shape_step_numbers.txt: lists 2 for dcfs/a.cc, which "
+            "has 0 (the list only shrinks); fix: set the count for dcfs/a.cc "
             "to 0, or take the entry off; "
-            "see docs/rules/style/markdown-style.md"]),
-                         (code, out.splitlines()))
-
-    def test_a_split_backtick_span_fails(self):
-        write(self.root, "docs/a.md", "Use `foo\nbar` here.\n")
-        code, out = self.run_cli()
-        self.assertEqual((1, [
-            "docs/a.md: has 1 split code span(s), 0 known (the list "
-            "tools/repo_shape_split_spans.txt does not grow); fix: join each "
-            "code span onto one line; see docs/rules/style/markdown-style.md"]),
+            "see docs/rules/style/no-step-numbers-in-comments.md"]),
                          (code, out.splitlines()))
 
     def test_a_new_step_number_in_a_comment_fails(self):
@@ -4544,17 +3466,6 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
             "(the list tools/repo_shape_step_numbers.txt does not grow); fix: "
             "delete the step number from the comment; the commit names the "
             "step; see docs/rules/style/no-step-numbers-in-comments.md"]),
-                         (code, out.splitlines()))
-
-    def test_a_new_non_ascii_character_fails(self):
-        write(self.root, "dcfs/a.cc",
-              "// " + SPDX + "\n// An em\u2014dash.\n")
-        code, out = self.run_cli()
-        self.assertEqual((1, [
-            "dcfs/a.cc: has 1 line(s) with a non-ASCII character, 0 known "
-            "(the list tools/repo_shape_non_ascii.txt does not grow); fix: "
-            "replace each with ASCII (a comment's dash is ` -- `); "
-            "see docs/rules/style/ascii-only.md"]),
                          (code, out.splitlines()))
 
     def test_a_new_kernel_citation_by_line_fails(self):
@@ -4620,32 +3531,11 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
             "see docs/rules/style/comments-length.md"]),
                          (code, out.splitlines()))
 
-    def test_a_new_first_person_line_in_a_reference_doc_fails(self):
-        write(self.root, "docs/design.md", "We do it.\n")
-        code, out = self.run_cli()
-        self.assertEqual((1, [
-            "docs/design.md: has 1 line(s) in the first person, 0 known (the "
-            "list tools/repo_shape_first_person.txt does not grow); fix: "
-            "rewrite the sentence without I, we, our or us; "
-            "see docs/rules/style/no-first-person-in-reference-docs.md"]),
-                         (code, out.splitlines()))
-
-    def test_an_untracked_file_that_breaks_a_rule_fails(self):
-        self.init_git()
-        write(self.root, "docs/untracked.md", "word " * 17 + "\n")
-        code, out = self.run_shape()
-        self.assertEqual((1, [
-            "docs/untracked.md: has 1 line(s) over 80 columns, 0 known (the "
-            "list tools/repo_shape_long_lines.txt does not grow); fix: "
-            "wrap the long lines to 80 columns; see "
-            "docs/rules/style/markdown-style.md"]),
-                         (code, out.splitlines()))
-
     def test_an_ignored_file_is_skipped(self):
-        write(self.root, ".gitignore", "ignored.md\n*.ignored\n")
+        write(self.root, ".gitignore", "ignored.cc\ndcfs/build/\n")
         self.init_git()
-        write(self.root, "docs/ignored.md", "word " * 17 + "\n")
-        write(self.root, "docs/other.ignored", "word " * 17 + "\n")
+        write(self.root, "dcfs/ignored.cc", "void f() {}\n")
+        write(self.root, "dcfs/build/other.cc", "void f() {}\n")
         self.assertEqual((0, ""), self.run_shape())
 
     def test_an_untracked_file_without_spdx_fails(self):
@@ -4661,27 +3551,6 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
             "tools/third_party_files.txt; see "
             "docs/rules/licenses/spdx-licenses.md"]),
                          (code, out.splitlines()))
-
-    def test_an_untracked_binary_file_fails(self):
-        self.init_git()
-        with open(os.path.join(self.root, "untracked.bin"), "wb") as f:
-            f.write(b"\x00\x01\x02")
-        code, out = self.run_shape()
-        self.assertEqual((1, [
-            "untracked.bin: is a binary file (git: i/-text) and is not "
-            "listed in tools/approved_binaries.txt; fix: remove it and add "
-            "the artifact as a pinned Bazel external (sha256-checked), "
-            "or ask russ to approve "
-            "it and list it in tools/approved_binaries.txt; see "
-            "docs/rules/style/no-binary-blobs.md"]),
-                         (code, out.splitlines()))
-
-    def test_an_ignored_binary_file_is_skipped(self):
-        write(self.root, ".gitignore", "*.bin\n")
-        self.init_git()
-        with open(os.path.join(self.root, "untracked.bin"), "wb") as f:
-            f.write(b"\x00\x01\x02")
-        self.assertEqual((0, ""), self.run_shape())
 
 
 GROUP = ('filegroup(name = "all_cxx_sources", srcs = glob(%s))\n')
@@ -5314,129 +4183,9 @@ class ScanSourcesTest(unittest.TestCase):
         self.assertEqual([], repo_shape.scan_covers_cxx(self.root))
 
 
-def eol_entry(path, binary):
-    """One entry of `git ls-files -z --eol`: the index side reads `i/-text`
-    for a file git treats as binary."""
-    kind = "-text" if binary else "lf"
-    return "i/%s w/%s attr/\t%s" % (kind, kind, path)
-
-
-class ApprovedBinariesTest(unittest.TestCase):
-
-    def test_the_fixture_repo_runs_no_background_git_work(self):
-        scratch = tempfile.TemporaryDirectory()
-        self.addCleanup(scratch.cleanup)
-        repo = scratch.name
-        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
-            done = subprocess.run(["git", "config", "--get", key],
-                                  cwd=repo, capture_output=True, text=True,
-                                  check=True)
-            self.assertEqual(value, done.stdout.strip())
-
-    def setUp(self):
-        # No background maintenance or gc in the repos: they could outlive
-        # the test and race its cleanup.
-        patcher = mock.patch.dict(os.environ, {
-            "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto",
-            "GIT_CONFIG_VALUE_0": "false", "GIT_CONFIG_KEY_1": "gc.auto",
-            "GIT_CONFIG_VALUE_1": "0"})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self._dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._dir.cleanup)
-        self.root = self._dir.name
-
-    def problems(self, entries, listed=""):
-        write(self.root, "tools/approved_binaries.txt",
-              "# path | approver and date | reason\n" + listed)
-        return repo_shape.approved_binaries(self.root, tracked=entries)
-
-    def test_an_unlisted_binary_is_reported(self):
-        problems = self.problems([eol_entry("blob/x.bin", True)])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("blob/x.bin: is a binary file", problems[0])
-        self.assertIn("docs/rules/style/no-binary-blobs.md", problems[0])
-
-    def test_a_row_without_approver_or_reason_is_reported(self):
-        for row in ("blob/x.bin\n", "blob/x.bin | |  reason\n",
-                    "blob/x.bin | russ, 2026-10-21\n",
-                    "blob/x.bin | russ, 2026-10-21 | \n"):
-            with self.subTest(row=row):
-                problems = self.problems([eol_entry("blob/x.bin", True)], row)
-                self.assertEqual(1, len(problems), problems)
-                self.assertIn("blob/x.bin: ", problems[0])
-                self.assertIn("three non-empty fields", problems[0])
-                self.assertIn("docs/rules/style/no-binary-blobs.md",
-                              problems[0])
-
-    def test_an_empty_file_and_a_symlink_do_not_count(self):
-        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        write(self.root, "empty", "")
-        os.symlink("empty", os.path.join(self.root, "link"))
-        subprocess.run(["git", "add", "empty", "link"], cwd=self.root,
-                       check=True)
-        write(self.root, "tools/approved_binaries.txt", "# none\n")
-        self.assertEqual([], repo_shape.approved_binaries(self.root))
-
-    def test_a_binary_is_refused_when_the_list_is_empty(self):
-        problems = self.problems([eol_entry("blob/x.bin", True)], "")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("blob/x.bin: is a binary file", problems[0])
-
-    def test_an_empty_list_and_no_binaries_pass(self):
-        self.assertEqual([], self.problems([eol_entry("a.txt", False), ""]))
-
-    def test_a_listed_binary_passes(self):
-        self.assertEqual([], self.problems(
-            [eol_entry("blob/x.bin", True)],
-            "blob/x.bin | russ, 2026-10-21 | a fixture\n"))
-
-    def test_a_text_file_is_not_a_binary(self):
-        self.assertEqual([], self.problems([eol_entry("a.txt", False)]))
-
-    def test_a_stale_entry_for_a_missing_file_is_reported(self):
-        problems = self.problems(
-            [], "gone.bin | russ, 2026-10-21 | a fixture\n")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("gone.bin: is listed in tools/approved_binaries.txt",
-                      problems[0])
-
-    def test_a_stale_entry_for_a_text_file_is_reported(self):
-        problems = self.problems(
-            [eol_entry("now.txt", False)],
-            "now.txt | russ, 2026-10-21 | was a blob\n")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("now.txt: is listed", problems[0])
-
-    def test_git_itself_classifies_a_real_repository(self):
-        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        write(self.root, "t.txt", "text\n")
-        with open(os.path.join(self.root, "b.bin"), "wb") as f:
-            f.write(b"\x00\x01\x02")
-        subprocess.run(["git", "add", "t.txt", "b.bin"], cwd=self.root,
-                       check=True)
-        write(self.root, "tools/approved_binaries.txt", "# none\n")
-        problems = repo_shape.approved_binaries(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("b.bin: is a binary file", problems[0])
-
-
 # Every check's messages state the problem, give one fix line and name the
 # anchor of the rule they enforce (steps 25.68 and 25.68b).
 # Checks that take git's list of tracked files as a keyword.
-
-def write_one_rule(root):
-    """One style rule and every file rules_gen writes from it."""
-    write(root, "docs/rules/style/_sections.md",
-          "# Style\n\n## 1.1 A section\n\n<!-- rules: 1.1 -->\n")
-    write(root, "docs/rules/style/no-timers.md",
-          "---\nid: rule-no-timers\nkind: local\nmechanized: none\n"
-          "audience: [author, style-review]\nstrength: rule\n"
-          "section: 1.1\norder: 10\nlayout: block\n"
-          "title: No timers\n---\n\n**No timers.**\n")
-    write_generated(root)
-
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
@@ -5477,73 +4226,17 @@ MUTATIONS = {
                      "region two becomes re-lockable in the DUP and OPEN "
                      "cases); flock03 (a forked child).\n"),
     ),
-    "third_party_readmes": lambda root: write(
-        root, "third_party/bare/BUILD.bazel"),
-    "guest_scripts_used": lambda root: write(
-        root, "test/qemu/guest/orphan.sh"),
-    "guest_sleeps": lambda root: write(
-        root, "test/qemu/guest/new.sh", "sleep 1\n"),
-    "shell_absent_defaults": lambda root: write(
-        root, "test/qemu/guest/new.sh", "n=$(count) || echo 0\n"),
-    "no_new_guest_shell": lambda root: write(root, "test/qemu/new.sh"),
-    "shell_in_the_tree": lambda root: write(root, "tools/new_tool.sh"),
-    "guest_shell_lines": lambda root: write(
-        root, "test/qemu/guest/a.sh",
-        '. "$(dirname "$0")/helper.sh"\ndisabled kernel-bug "why" check\n'
-        "echo grown\n"),
-    "new_guest_script_thin_glue": lambda root: write(
-        root, "test/qemu/guest/new.sh", "f() {\n:\n}\n"),
-    "fixed_arrays": lambda root: write(
-        root, "dcfs/new.cc", "void f(int n) {\n  std::vector<int> v(n);\n}\n"),
-    "absl_prefixed_status_macros": lambda root: write(
-        root, "bench/new.cc", "void f() {\n  ABSL_RETURN_IF_ERROR(g());\n}\n"),
-    "nodiscard_on_status": lambda root: write(
-        root, "dcfs/nd.h", "[[nodiscard]] absl::Status f();\n"),
-    "project_prefix": lambda root: write(
-        root, "dcfs/y.h", "DcfsThing f();\n"),
-    "disabled_checks_listed": lambda root: write(
-        root, "test/qemu/guest/c.sh", "disabled other-bug why\n"),
-    "no_test_only_comments": lambda root: write(
-        root, "dcfs/t.h", "// only in tests\n"),
-    "no_testonly_friends": lambda root: (
-        write(root, "dcfs/testonly/t.h",
-              "namespace dcfs {\nint Peek(int);\n}\n"),
-        write(root, "dcfs/g.h", "class G { friend int Peek(int); };\n")),
     "spdx_licenses": lambda root: write(root, "dcfs/nospdx.cc"),
-    "long_lines": lambda root: write(root, "docs/long.md", "word " * 17 + "\n"),
-    "split_code_spans": lambda root: write(
-        root, "docs/split.md", "a `b\nc` d\n"),
-    "markdown_form": lambda root: write(
-        root, "docs/form.md", "```\nx\n```\n"),
     "step_numbers_in_comments": lambda root: write(
         root, "dcfs/step.cc", "// Added for step 23.2.\n"),
     "comment_names": lambda root: write(
         root, "dcfs/stale.cc", "// Asks the GoneThing.\n"),
-    "ascii_only": lambda root: write(
-        root, "dcfs/ascii.cc", "// \u2014\n"),
     "warning_suppressions": lambda root: write(
         root, "dcfs/BUILD.bazel",
         'cc_library(name = "x", copts = ["-Wno-foo"])\n'),
-    "filesystem_choices": lambda root: write(
-        root, "dcfs/chooser.cc", "bool b = type == EXT4_SUPER_MAGIC;\n"),
     "code_after_main": lambda root: write(
         root, "tools/late_test.py",
         'if __name__ == "__main__":\n    main()\n\n\nclass T:\n    pass\n'),
-    "errno_outside_wrappers": lambda root: (
-        write(root, "tools/repo_shape_errno.txt", "# known\n"),
-        write(root, "dcfs/e.cc", "int f() { return errno; }\n")),
-    "debug_logging": lambda root: write(
-        root, "dcfs/dlog.cc", "void f() { DLOG(INFO) << 1; }\n"),
-    "unseeded_random": lambda root: (
-        write(root, "tools/repo_shape_unseeded.txt", "# none\n"),
-        write(root, "dcfs/unseeded_test.cc", "absl::BitGen rng;\n")),
-    "absl_std_aliases": lambda root: write(
-        root, "dcfs/alias.cc", "absl::string_view f();\n"),
-    "node_hash_without_reason": lambda root: write(
-        root, "tools/node.cc",
-        "absl::node_hash_map<int, int> by_id;\n"),
-    "unsafe_buffer_pragma": lambda root: write(
-        root, "dcfs/pragma.cc", "#pragma clang unsafe_buffer_usage begin\n"),
     "kernel_fact_pins": lambda root: write(
         root, "dcfs/fact.cc",
         "// The kernel keeps it (fs/fuse/dir.c: fuse_do_setattr).\n"),
@@ -5561,9 +4254,6 @@ MUTATIONS = {
         root, "dcfs/cite_line.cc", "// dcfs/cite_line.cc:1\n"),
     "long_comment_blocks": lambda root: write(
         root, "dcfs/block.cc", "// c\n" * 11 + "int x;\n"),
-    "first_person_in_docs": lambda root: write(
-        root, "docs/style.md", "We do it.\n"),
-    "approved_binaries": lambda root: write(root, "blob/x.bin", "\0\1\n"),
     "rule_links": lambda root: write(
         root, "docs/rules/style/mutant.md",
         "---\nid: rule-mutant\nmechanized: none\n---\n\n[x](/gone.md)\n"),
@@ -5577,14 +4267,9 @@ MUTATIONS = {
     "followup_defects": lambda root: write(
         root, "docs/plan/followups/F3.tsv",
         "F3\t2026-11-01\tnobody\tfree text\twhat\topen\n"),
-    "agents_md_links": lambda root: write(
-        root, "AGENTS.md", "1. Gone ([gone](docs/rules/style/gone.md)).\n"),
     "no_alpine_labels": lambda root: write(
         root, "t/BUILD.bazel", 'cc_test(name = "t", data = ["@alpine_x//:x"])\n'),
     "carried_copies": lambda root: write(root, "tools/unlisted.c"),
-    "rule_indexes_stale": lambda root: (
-        write_one_rule(root),
-        write(root, "docs/style.md", "# Style\n\nBy hand.\n")),
     "waiting_loops": lambda root: write(
         root, "tools/loop.py", "while True:\n    time.sleep(1)\n"),
 
@@ -6414,13 +5099,21 @@ class MechanizedLabelsTest(unittest.TestCase):
     def test_labels_that_name_existing_checks_pass(self):
         self.assertEqual([], self.problems({
             "docs/rules/style/a.md": "//t:real_test",
-            "docs/rules/style/b.md": "repo_shape:ascii_only",
+            "docs/rules/style/b.md": "repo_shape:comment_names",
             "docs/rules/style/c.md": "style_matcher:real_matcher",
             "docs/rules/process/d.md": "none",
             "docs/rules/process/e.md":
                 "[//t:shell_test, repo_shape:host_tests_kernel_layer, "
                 "repo_shape:approved_settings, repo_shape:mechanized_labels]",
         }))
+
+    def test_a_label_may_name_a_check_that_is_cpp(self):
+        write(self.root, "tools/repo_shape/checks.cc",
+              '      {.name = "real_check", .run = RealCheck},\n')
+        problems = self.problems({"docs/rules/style/a.md":
+                                  "[repo_shape:real_check, repo_shape:gone]"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("names repo_shape:gone", problems[0])
 
     def test_a_missing_target_is_refused(self):
         problems = self.problems({"docs/rules/style/a.md": "//t:gone_test"})
@@ -6455,7 +5148,7 @@ class MechanizedLabelsTest(unittest.TestCase):
     def test_a_list_is_checked_item_by_item(self):
         problems = self.problems({"docs/rules/agents/a.md":
                                   "[//t:real_test, //t:gone_test, "
-                                  "repo_shape:ascii_only, repo_shape:gone]"})
+                                  "repo_shape:comment_names, repo_shape:gone]"})
         self.assertEqual(2, len(problems), problems)
         self.assertIn("names //t:gone_test", problems[0])
         self.assertIn("names repo_shape:gone", problems[1])
@@ -6502,201 +5195,6 @@ class MechanizedLabelsTest(unittest.TestCase):
         self.assertTrue(problems)
         self.assertEqual([], [p for p in problems
                               if " which is no test target" not in p])
-
-
-class ShellInTheTreeTest(unittest.TestCase):
-    """repo_shape.shell_in_the_tree: docs/rules/style/cpp-over-shell.md over
-    the whole tree, not only test/qemu/: a new `.sh` file, or a shell shebang
-    written into any other source file (a script generated as a string in a
-    Python or C++ test), is refused unless the lists name it; the lists only
-    shrink."""
-
-    RULE = "docs/rules/style/cpp-over-shell.md"
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.root = self.dir.name
-        self.put("tools/repo_shape_shell_files.txt",
-                 "# known\ntools/old.sh\n")
-        self.put("tools/repo_shape_shell_shebangs.txt",
-                 "# known\ntools/old_test.py 2\n")
-        self.put("tools/old.sh", "@!/bin/bash\necho hi\n")
-        self.put("tools/old_test.py",
-                 'A = "@!/bin/sh\\necho a"\nB = "@!/usr/bin/env bash\\n"\n')
-
-    def tearDown(self):
-        self.dir.cleanup()
-
-    def put(self, path, text=""):
-        """Writes a fixture file; "@!" in the text stands for a hash and a
-        bang, so this test file holds no shebang literal of its own (the
-        list of repo_shape_shell_shebangs.txt only shrinks)."""
-        write(self.root, path, text.replace("@!", "#" + "!"))
-
-    def check(self):
-        return repo_shape.shell_in_the_tree(
-            self.root, tracked=sorted(files(self.root)))
-
-    def test_the_listed_shell_and_literals_pass(self):
-        self.assertEqual([], self.check())
-
-    def test_a_new_sh_file_is_refused_and_the_message_says_write_c_plus_plus(
-            self):
-        self.put("tools/new_tool.sh", "echo hi\n")
-        problems = self.check()
-        self.assertEqual(1, len(problems))
-        self.assertIn("tools/new_tool.sh: is a new shell file", problems[0])
-        self.assertIn("write it in C++", problems[0])
-        self.assertTrue(problems[0].endswith("see " + self.RULE), problems[0])
-
-    def test_a_new_sh_file_anywhere_is_refused(self):
-        for path in ("a.sh", "docs/x.sh", "third_party/y/z.sh",
-                     "dcfs/testonly/q.sh", ".github/ci/w.sh"):
-            with self.subTest(path=path):
-                self.put(path, "echo hi\n")
-                self.assertEqual(1, len(self.check()), path)
-                os.remove(os.path.join(self.root, path))
-
-    def test_a_file_with_a_shell_shebang_and_no_extension_is_a_new_shell_file(
-            self):
-        self.put("tools/runme", "@!/usr/bin/env bash\necho hi\n")
-        problems = self.check()
-        self.assertEqual(1, len(problems))
-        self.assertIn("tools/runme: is a new shell file", problems[0])
-
-    def test_a_python_or_tcl_shebang_is_not_shell(self):
-        self.put("tools/p", "@!/usr/bin/env python3\nprint(1)\n")
-        self.put("tools/t", "@!/usr/bin/tclsh\nputs hi\n")
-        self.put("tools/w", "@!/usr/bin/wish\n")
-        self.assertEqual([], self.check())
-
-    def test_the_guest_scripts_stay_with_their_own_checks(self):
-        # test/qemu/ shell is counted by no_new_guest_shell and
-        # guest_shell_lines; this check does not report it twice.
-        self.put("test/qemu/guest/new.sh", "echo hi\n")
-        self.assertEqual([], self.check())
-
-    def test_a_shebang_written_into_a_python_string_is_refused(self):
-        self.put("tools/gen_test.py",
-                 'SCRIPT = "@!/bin/sh\\necho hi\\n"\n')
-        problems = self.check()
-        self.assertEqual(1, len(problems))
-        self.assertIn("tools/gen_test.py: has 1 shell shebang literal(s), 0 "
-                      "known", problems[0])
-        self.assertIn("write it in C++", problems[0])
-        self.assertTrue(problems[0].endswith("see " + self.RULE), problems[0])
-
-    def test_a_shebang_written_into_cc_h_bzl_and_build_files_is_refused(self):
-        texts = {
-            "dcfs/x_test.cc": 'const char* k = "@!/bin/bash\\nexit 0\\n";\n',
-            "dcfs/x.h": '#define S "@!/usr/bin/env sh\\n"\n',
-            "tools/x.bzl": 'S = "@!/bin/dash\\n"\n',
-            "tools/BUILD.bazel": 'genrule(cmd = "echo \'@!/bin/ash\' > $@")\n',
-        }
-        for path, text in texts.items():
-            with self.subTest(path=path):
-                self.put(path, text)
-                problems = self.check()
-                self.assertEqual(1, len(problems), (path, problems))
-                self.assertIn(path, problems[0])
-                os.remove(os.path.join(self.root, path))
-
-    def test_every_shell_interpreter_spelling_is_a_literal(self):
-        for literal in ("@!/bin/sh", "@!/bin/bash", "@!/usr/bin/env sh",
-                        "@!/usr/bin/env bash", "@! /bin/sh", "@!/bin/dash",
-                        "@!/usr/bin/env -S bash -e", "@!/bin/busybox sh",
-                        "@!/bin/env bash",
-                        "@!/usr/bin/env --split-string=S bash",
-                        "@!/usr/bin/env /bin/bash", "@!/usr/bin/env -i sh",
-                        "@!/usr/bin/env -u NAME bash",
-                        "@!/usr/bin/env FOO=1 sh",
-                        "@!/usr/bin/env -C dir sh", "@!/bin/busybox ash",
-                        "@!/bin//sh", "@!/usr/local/c++/bin/bash",
-                        "@!/usr/local/bin/bash", "@!/bin/zsh"):
-            with self.subTest(literal=literal):
-                self.put("tools/g_test.py", 'X = "%s\\n"\n' % literal)
-                self.assertEqual(1, len(self.check()), literal)
-                os.remove(os.path.join(self.root, "tools/g_test.py"))
-
-    def test_other_interpreters_and_words_are_not_literals(self):
-        self.put("tools/g_test.py",
-                 'X = "@!/usr/bin/env python3"\nY = "@!/usr/bin/tclsh"\n'
-                 'Z = "@!/bin/shellcheck"\nW = "@!/bin/bashful"\n')
-        self.assertEqual([], self.check())
-
-    def test_a_literal_beyond_the_listed_count_is_refused(self):
-        self.put("tools/old_test.py",
-                 'A = "@!/bin/sh\\n"\nB = "@!/bin/bash\\n"\n'
-                 'C = "@!/bin/sh\\n"\n')
-        problems = self.check()
-        self.assertEqual(1, len(problems))
-        self.assertIn("has 3 shell shebang literal(s), 2 known", problems[0])
-
-    def test_the_lists_only_shrink(self):
-        self.put("tools/old_test.py", 'A = "@!/bin/sh\\n"\n')
-        problems = self.check()
-        self.assertEqual(1, len(problems))
-        self.assertIn("lists 2 for tools/old_test.py, which has 1",
-                      problems[0])
-        os.remove(os.path.join(self.root, "tools/old.sh"))
-        problems = self.check()
-        self.assertEqual(2, len(problems))
-        self.assertTrue(any("lists tools/old.sh, which is gone" in p
-                            for p in problems), problems)
-
-    def test_a_shell_files_own_first_line_is_not_a_literal(self):
-        # old.sh starts with a shebang and is listed; its first line is the
-        # file's shebang, not a literal written into a source file. A second
-        # shebang in the same file (a heredoc that writes a script) is one.
-        self.assertEqual([], self.check())
-        self.put("tools/old.sh",
-                 "@!/bin/bash\ncat > x <<'E'\n@!/bin/sh\necho\nE\n")
-        problems = self.check()
-        self.assertEqual(1, len(problems))
-        self.assertIn("tools/old.sh: has 1 shell shebang literal(s)",
-                      problems[0])
-
-    def test_markdown_may_show_a_shebang(self):
-        self.put("docs/x.md", "```\n@!/bin/sh\n```\n")
-        self.assertEqual([], self.check())
-
-    def test_a_missing_list_gives_no_answer_not_a_pass(self):
-        os.remove(os.path.join(self.root, "tools/repo_shape_shell_files.txt"))
-        problems = self.check()
-        self.assertTrue(problems)
-        self.assertIn("repo_shape_shell_files.txt", problems[0])
-
-    def test_shell_by_name_without_a_shebang_is_a_new_shell_file(self):
-        for path in ("tools/t.sh.tpl", "tools/u.bash", "docs/v.sh"):
-            with self.subTest(path=path):
-                self.put(path, "echo hi\n")
-                problems = self.check()
-                self.assertEqual(1, len(problems), (path, problems))
-                self.assertIn(path + ": is a new shell file", problems[0])
-                os.remove(os.path.join(self.root, path))
-
-    def test_a_data_file_may_quote_a_shebang(self):
-        for path in ("docs/plan/notes/q.jsonl", "docs/plan/notes/q.tsv"):
-            self.put(path, 'x\t"@!/bin/sh"\n')
-        self.assertEqual([], self.check())
-
-    def test_a_markdown_file_is_never_shell_even_with_a_shebang_first_line(
-            self):
-        self.put("docs/x.md", "@!/bin/sh\ntext\n")
-        self.assertEqual([], self.check())
-
-    def test_a_missing_shebangs_list_gives_no_answer_not_a_pass(self):
-        os.remove(os.path.join(
-            self.root, "tools/repo_shape_shell_shebangs.txt"))
-        problems = self.check()
-        self.assertTrue(problems)
-        self.assertIn("repo_shape_shell_shebangs.txt", problems[0])
-
-    def test_a_binary_file_is_skipped_not_a_crash(self):
-        full = os.path.join(self.root, "tools/blob.bin")
-        with open(full, "wb") as f:
-            f.write(b"\xff\xfe@!/bin/sh\n\x00")
-        self.assertEqual([], self.check())
 
 
 class CarriedCopiesTest(unittest.TestCase):
@@ -6835,45 +5333,6 @@ class CarriedCopiesTest(unittest.TestCase):
                       problems[0])
 
 
-class RuleIndexesStaleTest(unittest.TestCase):
-    """A file tools/rules_gen.py writes is what it writes now: a
-    hand-written paragraph in the page is reported."""
-
-    def setUp(self):
-        self._dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._dir.cleanup)
-        self.root = self._dir.name
-        good_tree(self.root)
-        write_one_rule(self.root)
-
-    def test_a_tree_of_current_files_is_clean(self):
-        self.assertEqual([], repo_shape.rule_indexes_stale(self.root))
-
-    def test_a_hand_written_paragraph_in_a_page_is_reported(self):
-        with open(os.path.join(self.root, "docs/style.md"), "a",
-                  encoding="utf-8") as f:
-            f.write("\n**By hand.** Not in any rule file.\n")
-        problems = repo_shape.rule_indexes_stale(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/style.md: is stale", problems[0])
-        self.assertIn("bazel run //tools:rules_gen -- --write",
-                      problems[0])
-
-    def test_a_rule_file_that_does_not_parse_is_reported(self):
-        write(self.root, "docs/rules/style/bare.md", "Just text.\n")
-        problems = repo_shape.rule_indexes_stale(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/rules/style/bare.md: has no front matter",
-                      problems[0])
-        self.assertIn("fix: ", problems[0])
-
-    def test_a_missing_index_is_reported(self):
-        os.remove(os.path.join(self.root, "docs/rules/mechanized.md"))
-        problems = repo_shape.rule_indexes_stale(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/rules/mechanized.md: is missing", problems[0])
-
-
 REAL = {}  # the workspace, from the anchor= argument (as repo_shape_test)
 
 
@@ -6904,15 +5363,9 @@ class EveryCheckFailsItsMutationTest(CliFixture, unittest.TestCase):
     def tearDown(self):
         pass
 
-    def tracked(self, check):
-        """git's list of tracked files in the form `check` takes: the
-        `--eol` entries for approved_binaries, the paths for the rest."""
+    def tracked(self):
+        """git's list of tracked files."""
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
-        if check is repo_shape.approved_binaries:
-            return subprocess.run(
-                ["git", "ls-files", "-z", "--eol"], cwd=self.root,
-                capture_output=True, text=True,
-                check=True).stdout.split("\0")
         return subprocess.run(
             ["git", "ls-files"], cwd=self.root, capture_output=True,
             text=True, check=True).stdout.splitlines()
@@ -6945,7 +5398,7 @@ class EveryCheckFailsItsMutationTest(CliFixture, unittest.TestCase):
 
                     def run():
                         if takes_tracked:
-                            return check(self.root, tracked=self.tracked(check))
+                            return check(self.root, tracked=self.tracked())
                         return check(self.root)
 
                     self.assertEqual([], run())
@@ -7928,48 +6381,6 @@ def main():
     unittest.main(argv=[sys.argv[0]] + rest)
 
 
-class AgentsMdLinksTest(unittest.TestCase):
-    """agents_md_links: every relative link in AGENTS.md names a file in
-    the tree, so a renamed or deleted rule file fails the build."""
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.root = self.dir.name
-
-    def problems(self, agents, files=()):
-        write(self.root, "AGENTS.md", agents)
-        for path in files:
-            write(self.root, path, "x\n")
-        return repo_shape.agents_md_links(self.root)
-
-    def test_a_link_to_an_existing_file_passes(self):
-        self.assertEqual([], self.problems(
-            "1. Test first ([test](docs/rules/style/test-first.md)).\n",
-            ["docs/rules/style/test-first.md"]))
-
-    def test_a_link_to_a_missing_file_fails(self):
-        problems = self.problems(
-            "1. Gone ([gone](docs/rules/style/gone.md)).\n")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("AGENTS.md:1: links docs/rules/style/gone.md, which "
-                      "does not exist", problems[0])
-
-    def test_an_anchor_a_url_and_a_leading_slash_are_handled(self):
-        self.assertEqual([], self.problems(
-            "[a](/docs/a.md#part) [b](https://example.com/x) [c](#top)\n",
-            ["docs/a.md"]))
-        problems = self.problems("[a](/docs/b.md#part)\n")
-        self.assertIn("links docs/b.md", problems[0])
-
-    def test_a_tree_without_agents_md_has_nothing_to_check(self):
-        self.assertEqual([], repo_shape.agents_md_links(self.root))
-
-    def test_a_link_split_over_two_lines_is_read(self):
-        problems = self.problems("See [the\nrule](docs/missing.md).\n")
-        self.assertIn("AGENTS.md:2: links docs/missing.md", problems[0])
-
-
 class NoAlpineLabelsTest(unittest.TestCase):
     """no_alpine_labels: a build file naming an Alpine repository or package
     fails, so Alpine stays gone (F1338 S11)."""
@@ -8035,378 +6446,6 @@ class CodeAfterMainTest(unittest.TestCase):
         for text in ("class T:\n    pass\n\n\n" + self.BLOCK,
                      self.BLOCK + "# a comment\n", "x = 1\n", ""):
             self.assertEqual([], self.problems(text), text)
-
-
-class FilesystemChoicesTest(unittest.TestCase):
-    """What dcfs does differently for one backing file system stands in one
-    place (docs/rules/design/filesystem-choices-in-one-place.md)."""
-
-    LIST = "tools/repo_shape_filesystem_choices.txt"
-
-    def problems(self, text, path="dcfs/x.cc", known=""):
-        with tempfile.TemporaryDirectory() as root:
-            write(root, self.LIST, known)
-            write(root, path, text)
-            return repo_shape.filesystem_choices(root, tracked=[path])
-
-    def test_a_name_or_a_constant_of_a_file_system_is_reported(self):
-        for line in ("if (f_type == BTRFS_SUPER_MAGIC) return 1;",
-                     "case XFS_SUPER_MAGIC:",
-                     "uint64_t first = BTRFS_FIRST_FREE_OBJECTID;",
-                     "Call<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &args);",
-                     'if (type == "ext4") return 1;',
-                     'return "ext2/3/4";',
-                     "case MSDOS_SUPER_MAGIC:",
-                     "case SOME_NEW_SUPER_MAGIC:",
-                     "case CIFS_MAGIC_NUMBER:",
-                     'if (type == "vfat" || type == "cifs") return 1;',
-                     'if (type == "9p") return 1;',
-                     'if (type == "nfs4") return 1;',
-                     'if (type == "hfs") return 1;',
-                     "if (f_type == 0xEF53) return 1;",
-                     "if (f_type == 0x9123683e) return 1;"):
-            found = self.problems("// top\n" + line + "\n")
-            self.assertEqual(1, len(found), line)
-            self.assertIn("dcfs/x.cc", found[0])
-            self.assertIn("generic", found[0])
-
-    def test_what_chooses_nothing_is_right(self):
-        for line in ("// ext4 (EXT4_SUPER_MAGIC) commits every 5 s",
-                     "#include <linux/btrfs.h>",
-                     "if (f_type != PROC_SUPER_MAGIC) return;",
-                     "if (f_type != kFusectlSuperMagic) return;",
-                     'return "nfsd is not a file system";',
-                     'LOG(ERROR) << "a stopped ext4 does";',
-                     'Mount("fuse.dcfs");',
-                     "int next = 0xEF531;",
-                     'Trace("statx, BTRFS_IOC_GET_SUBVOL_INFO");'):
-            self.assertEqual([], self.problems(line + "\n"), line)
-
-    def test_tests_and_the_places_that_define_are_no_choice(self):
-        line = "int x = BTRFS_IOC_SYNC + EXT4_SUPER_MAGIC;\n"
-        for path in ("dcfs/x_test.cc", "dcfs/testonly/x.cc", "tools/x.cc",
-                     "bedrock/ioctl_requests.h", "dcfs/cache_fs_regime.cc"):
-            self.assertEqual([], self.problems(line, path), path)
-
-    def test_an_allowed_name_is_allowed_in_its_file_alone(self):
-        self.assertEqual([], self.problems('f("overlay");\n',
-                                           "dcfs/mounts_below.cc"))
-        self.assertEqual(1, len(self.problems('f("overlay");\n')))
-        self.assertEqual(1, len(self.problems('f("xfs");\n',
-                                              "dcfs/mounts_below.cc")))
-
-    def test_the_list_holds_today_and_only_shrinks(self):
-        two = "case XFS_SUPER_MAGIC:\ncase EXT4_SUPER_MAGIC:\n"
-        self.assertEqual([], self.problems(two, known="dcfs/x.cc 2\n"))
-        grown = self.problems(two, known="dcfs/x.cc 1\n")
-        self.assertEqual(1, len(grown))
-        stale = self.problems(two, known="dcfs/x.cc 3\n")
-        self.assertIn("only shrinks", stale[0])
-
-
-class NodeHashWithoutReasonTest(unittest.TestCase):
-    """A node_hash_map or node_hash_set says why the keys must stay put too
-    (docs/rules/style/hash-table-choice.md)."""
-
-    def problems(self, text, path="tools/x.cc"):
-        with tempfile.TemporaryDirectory() as root:
-            write(root, path, text)
-            return repo_shape.node_hash_without_reason(root, tracked=[path])
-
-    def test_a_use_with_no_comment_is_reported(self):
-        found = self.problems("#include \"absl/container/node_hash_map.h\"\n"
-                              "\nabsl::node_hash_map<int, int> by_id;\n")
-        self.assertEqual(1, len(found), found)
-        self.assertIn("tools/x.cc:3", found[0])
-        self.assertIn("flat_hash_map<Key, std::unique_ptr<Value>>", found[0])
-
-    def test_a_comment_that_names_only_the_values_is_reported(self):
-        self.assertEqual(1, len(self.problems(
-            "// A node map: Get returns a reference to a value.\n"
-            "absl::node_hash_set<int> ids;\n")))
-
-    def test_a_comment_above_or_on_the_line_that_names_the_keys_is_right(self):
-        self.assertEqual([], self.problems(
-            "// The keys stay put too: a view of each is held.\n"
-            "absl::node_hash_map<std::string, int> a;\n"))
-        self.assertEqual([], self.problems(
-            "absl::node_hash_map<int, int> b;  // keys are viewed\n"))
-        self.assertEqual([], self.problems(
-            "/* A key is\n   kept by address. */\n"
-            "absl::node_hash_set<int> c;\n"))
-
-    def test_one_comment_covers_the_declarations_that_follow_it(self):
-        self.assertEqual([], self.problems(
-            "// Each key is viewed by the others.\n"
-            "absl::node_hash_map<int, int> a;\n"
-            "absl::node_hash_map<int, int> b;\n"))
-        found = self.problems(
-            "// Each key is viewed by the others.\n"
-            "absl::node_hash_map<int, int> a;\n"
-            "int x;\n"
-            "absl::node_hash_map<int, int> b;\n")
-        self.assertEqual(1, len(found), found)
-        self.assertIn("tools/x.cc:4", found[0])
-
-    def test_a_comment_after_code_is_not_the_block_above(self):
-        found = self.problems(
-            "int x;  // the key\n"
-            "absl::node_hash_map<int, int> a;\n")
-        self.assertEqual(1, len(found), found)
-
-    def test_a_name_in_a_comment_a_string_or_another_tree_is_not_a_use(self):
-        self.assertEqual([], self.problems(
-            "// absl::node_hash_map<int, int> is not used\n"
-            "const char *s = \"absl::node_hash_set<int>\";\n"))
-        self.assertEqual([], self.problems(
-            "absl::node_hash_map<int, int> a;\n",
-            path="tools/style_matchers/x_bad.cc"))
-        self.assertEqual([], self.problems(
-            "absl::node_hash_map<int, int> a;\n", path="other/x.cc"))
-        self.assertEqual([], self.problems(
-            "absl::node_hash_map<int, int> a;\n", path="tools/x.py"))
-
-
-class DebugLoggingTest(unittest.TestCase):
-    """DLOG, DVLOG and DCHECK are out: the shipped binary is the tested one
-    (docs/rules/style/abseil-logging.md)."""
-
-    def problems(self, text, path="dcfs/x.cc"):
-        with tempfile.TemporaryDirectory() as root:
-            write(root, path, text)
-            return repo_shape.debug_logging(root, tracked=[path])
-
-    def test_each_debug_macro_is_reported_in_code(self):
-        for call in ("DLOG(INFO) << 1;", "DVLOG(2) << 1;",
-                     "DCHECK(x);", "DCHECK_EQ(a, b);", "DPLOG(ERROR) << 1;",
-                     "DLOG_IF(INFO, x) << 1;", "ABSL_DCHECK(x);"):
-            with self.subTest(call=call):
-                found = self.problems("void f() {\n  %s\n}\n" % call)
-                self.assertEqual(1, len(found), found)
-                self.assertIn("dcfs/x.cc:2", found[0])
-                self.assertIn("LOG", found[0])
-
-    def test_a_comment_a_string_a_longer_name_and_the_fixtures_are_not_uses(self):
-        self.assertEqual([], self.problems(
-            "// DLOG(INFO) is not used\nconst char *k = \"DCHECK(x)\";\n"
-            "void f() { MYDCHECK(x); LOG(INFO) << 1; CHECK(x); VLOG(1); }\n"))
-        self.assertEqual([], self.problems(
-            "void f() { DLOG(INFO) << 1; }\n",
-            path="tools/style_matchers/x_bad.cc"))
-        self.assertEqual([], self.problems(
-            "void f() { DLOG(INFO) << 1; }\n", path="third_party/x.cc"))
-
-
-class UnseededRandomTest(unittest.TestCase):
-    """No absl::BitGen without a seed, no std::random_device, getrandom,
-    /dev/urandom or /dev/random, kernel uuid or awk srand() in a test (russ,
-    2026-12-24: "The entirety of dircachefs must be deterministic.")."""
-
-    LIST = "tools/repo_shape_unseeded.txt"
-
-    def problems(self, text, path="dcfs/x_test.cc", rows="# none\n"):
-        with tempfile.TemporaryDirectory() as root:
-            write(root, self.LIST, rows)
-            write(root, path, text)
-            return repo_shape.unseeded_random(root, tracked=[path])
-
-    def test_a_generator_made_without_a_seed_is_reported(self):
-        for decl in ("absl::BitGen rng;", "absl::BitGen bitgen_;",
-                     "absl::BitGen rng{};", "absl::InsecureBitGen rng;",
-                     "auto g = absl::BitGen();", "std::random_device rd;",
-                     "getrandom(buf, 8, 0);"):
-            with self.subTest(decl=decl):
-                found = self.problems("void f() {\n  %s\n}\n" % decl)
-                self.assertEqual(1, len(found), found)
-                self.assertIn("dcfs/x_test.cc:2", found[0])
-                self.assertIn("seed", found[0])
-
-    def test_a_seeded_generator_and_its_kin_are_not_reported(self):
-        self.assertEqual([], self.problems(
-            "absl::BitGen a{std::seed_seq{4, 10}};\n"
-            "absl::BitGen b = SeededBitGen();\n"
-            "absl::BitGen c(std::seed_seq{1});\n"
-            "absl::BitGenRef ref = a;\n"
-            "inline absl::BitGen SeededBitGen() { return absl::BitGen(s); }\n"
-            "void f(absl::BitGen &gen, absl::BitGen *other);\n"
-            "std::mt19937 fixed_by_default;\n"
-            "// absl::BitGen rng; in a comment\n"
-            'const char *k = "absl::BitGen rng;";\n'))
-
-    def test_a_read_of_a_random_source_in_a_script_is_reported(self):
-        for line in ("dd if=/dev/urandom of=/src/x bs=1M count=4",
-                     "head -c 8 /dev/random >/tmp/x",
-                     "id=$(cat /proc/sys/kernel/random/uuid)",
-                     "awk 'BEGIN { srand(); print rand() }'"):
-            with self.subTest(line=line):
-                found = self.problems(
-                    "echo start\n%s\n" % line, path="test/qemu/guest/x.sh")
-                self.assertEqual(1, len(found), found)
-                self.assertIn("test/qemu/guest/x.sh:2", found[0])
-                self.assertIn("seedfile", found[0])
-
-    def test_awk_with_a_seed_is_not_reported(self):
-        self.assertEqual([], self.problems(
-            "awk 'BEGIN { srand(7); print rand() }'\n",
-            path="test/qemu/guest/x.sh"))
-
-    def test_a_c_or_c_plus_plus_file_that_opens_a_device_is_reported(self):
-        for path in ("dcfs/x_test.cc", "tools/base/x.c"):
-            with self.subTest(path=path):
-                found = self.problems(
-                    'int fd = open("/dev/urandom", O_RDONLY);\n', path=path)
-                self.assertEqual(1, len(found), found)
-
-    def test_a_c_file_that_calls_getrandom_is_reported(self):
-        found = self.problems("n = getrandom(buf, 8, 0);\n",
-                              path="tools/base/x.c")
-        self.assertEqual(1, len(found), found)
-
-    def test_a_comment_is_not_a_use(self):
-        self.assertEqual([], self.problems(
-            "# /dev/urandom is not read here\n", path="test/qemu/guest/x.sh"))
-        self.assertEqual([], self.problems("// reads /dev/urandom\n"))
-        self.assertEqual([], self.problems(
-            "/* reads /dev/urandom */\n * and /dev/urandom\n",
-            path="tools/base/x.c"))
-
-    def test_a_listed_file_and_a_listed_directory_are_left_out(self):
-        rows = ("# rows\ndcfs/main.cc | the daemon's own\n"
-                "tools/style_matchers/ | known-bad inputs\n")
-        for path in ("dcfs/main.cc", "tools/style_matchers/x_bad.cc"):
-            with self.subTest(path=path):
-                self.assertEqual([], self.problems(
-                    "absl::BitGen rng;\nchmod 666 /dev/urandom\n",
-                    path=path, rows=rows))
-
-    def test_an_unlisted_file_is_reported_and_a_row_needs_its_reason(self):
-        self.assertEqual(1, len(self.problems(
-            "absl::BitGen rng;\n", path="dcfs/other.cc",
-            rows="dcfs/main.cc | the daemon\n")))
-        found = self.problems("int x;\n", rows="dcfs/main.cc |\n")
-        self.assertEqual(1, len(found), found)
-        self.assertIn("no reason", found[0])
-
-
-class AbslStdAliasesTest(unittest.TestCase):
-    """absl::string_view and its kin are the std types: write the std name
-    (docs/rules/style/std-optional-string-view.md)."""
-
-    def problems(self, text, path="dcfs/x.cc"):
-        with tempfile.TemporaryDirectory() as root:
-            write(root, path, text)
-            return repo_shape.absl_std_aliases(root, tracked=[path])
-
-    def test_each_alias_is_reported_where_it_is_written(self):
-        for text in ("absl::string_view f();", "absl::optional<int> g;",
-                     "auto x = absl::nullopt;", "using V = absl::variant<int>;",
-                     "absl::bad_optional_access e;"):
-            with self.subTest(text=text):
-                found = self.problems("%s\n" % text)
-                self.assertEqual(1, len(found), found)
-                self.assertIn("dcfs/x.cc:1", found[0])
-                self.assertIn("std::", found[0])
-
-    def test_the_std_names_comments_strings_and_other_absl_names_are_clean(self):
-        self.assertEqual([], self.problems(
-            "// absl::string_view was\nconst char *k = \"absl::optional\";\n"
-            "std::string_view f(std::optional<int>);\n"
-            "absl::Span<const int> s; absl::StatusOr<int> o;\n"))
-        self.assertEqual([], self.problems(
-            "absl::string_view f();\n", path="tools/style_matchers/x_bad.cc"))
-
-
-class ErrnoOutsideWrappersTest(unittest.TestCase):
-    """errno is read in the syscall wrappers only (docs/rules/style/
-    status-only-error-channel.md); the other files that do are on a list of
-    counts that only shrinks."""
-
-    LIST = "tools/repo_shape_errno.txt"
-
-    def problems(self, files, listed=""):
-        with tempfile.TemporaryDirectory() as root:
-            write(root, self.LIST, "# known\n" + listed)
-            for path, text in files.items():
-                write(root, path, text)
-            return repo_shape.errno_outside_wrappers(
-                root, tracked=list(files) + [self.LIST])
-
-    def test_a_use_in_code_outside_a_wrapper_is_reported(self):
-        found = self.problems({"dcfs/x.cc": "int f() {\n  return errno;\n}\n"})
-        self.assertEqual(1, len(found), found)
-        self.assertIn("dcfs/x.cc: has 1 use(s) of errno, 0 known", found[0])
-        self.assertIn("ErrnoToStatus", found[0])
-
-    def test_the_wrappers_comments_strings_and_other_names_are_clean(self):
-        for path in ("bedrock/syscalls.cc", "dcfs/syscalls_flock.h",
-                     "bedrock/backing_syscalls.cc", "bedrock/testonly/syscalls_extra.cc",
-                     "bedrock/testonly/syscalls_extra.h",
-                     "tools/style_matchers/x_bad.cc"):
-            self.assertEqual([], self.problems(
-                {path: "int f() { return errno; }\n"}), path)
-        self.assertEqual([], self.problems({"dcfs/x.cc": (
-            "// errno is read there\nconst char *k = \"errno\";\n"
-            "int ioctl_errno = 0;  // and my_errno, errno_name\n"
-            "int errno_name;\n#include <asm-generic/errno.h>\n")}))
-
-    def test_the_tests_of_the_wrappers_are_not_wrappers(self):
-        for path in ("dcfs/syscalls_test.cc", "dcfs/syscalls_process_test.cc",
-                     "dcfs/backing_syscalls_hooks_test.cc"):
-            found = self.problems({path: "int f() { return errno; }\n"})
-            self.assertEqual(1, len(found), (path, found))
-
-    def test_a_listed_count_is_accepted_and_a_wrong_one_is_reported(self):
-        files = {"dcfs/x.cc": "int f() { return errno + errno; }\n"}
-        self.assertEqual([], self.problems(files, "dcfs/x.cc 2 | why\n"))
-        high = self.problems(files, "dcfs/x.cc 3 | why\n")
-        self.assertEqual(1, len(high), high)
-        self.assertIn("lists 3 for dcfs/x.cc, which has 2", high[0])
-        low = self.problems(files, "dcfs/x.cc 1 | why\n")
-        self.assertEqual(1, len(low), low)
-        self.assertIn("has 2 use(s) of errno, 1 known", low[0])
-        gone = self.problems({"dcfs/y.cc": "int g() { return 0; }\n"},
-                             "dcfs/y.cc 1 | why\n")
-        self.assertEqual(1, len(gone), gone)
-        self.assertIn("lists 1 for dcfs/y.cc, which has 0", gone[0])
-
-
-class UnsafeBufferPragmaTest(unittest.TestCase):
-    """The pragma that silences -Wunsafe-buffer-usage stands in
-    bedrock/span_of.h alone (docs/rules/style/span-of-factory.md)."""
-
-    PRAGMA = "#pragma clang unsafe_buffer_usage begin\n"
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.root = self.dir.name
-        self.addCleanup(self.dir.cleanup)
-
-    def problems(self, files):
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.unsafe_buffer_pragma(self.root,
-                                               tracked=sorted(files))
-
-    def test_the_factory_header_may_hold_it(self):
-        self.assertEqual([], self.problems({"bedrock/span_of.h": self.PRAGMA}))
-
-    def test_any_other_file_is_reported_with_its_fix(self):
-        for path in ("dcfs/a.cc", "tools/b.h", "bench/c.cc", "test/qemu/d.c"):
-            found = self.problems({path: "int x;\n" + self.PRAGMA})
-            self.assertEqual(1, len(found), path)
-            self.assertIn(path + ":2", found[0])
-            self.assertIn("SpanOf", found[0])
-            self.assertIn("docs/rules/style/span-of-factory.md", found[0])
-
-    def test_the_end_pragma_and_a_mention_in_a_comment_are_reported_once(self):
-        found = self.problems({
-            "dcfs/a.cc": "// a #pragma clang unsafe_buffer_usage begin\n"
-                         "#pragma clang unsafe_buffer_usage end\n"})
-        self.assertEqual(1, len(found))
-        self.assertIn("dcfs/a.cc:2", found[0])
-
-    def test_a_file_that_is_not_c_or_c_plus_plus_is_not_read(self):
-        self.assertEqual([], self.problems({"docs/x.md": self.PRAGMA}))
 
 
 class WarningSuppressionsTest(unittest.TestCase):

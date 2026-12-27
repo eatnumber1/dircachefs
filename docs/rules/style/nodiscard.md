@@ -29,6 +29,6 @@ checked already; the attribute on such a function says nothing and is
 removed (25.17: 38 sites). It stays, and is expected, where the type
 itself is not must-use and dropping the value is a bug: an owned
 `FileDescriptor` (a leak or a lost error), a report struct the caller
-must act on (`CheckCacheDatabase`). Mechanically: `repo_shape.py`
+must act on (`CheckCacheDatabase`). Mechanically: `//tools/repo_shape`
 refuses `[[nodiscard]]` (and `ABSL_MUST_USE_RESULT`) immediately before
 `absl::Status` or `absl::StatusOr` in our C++ (25.17).

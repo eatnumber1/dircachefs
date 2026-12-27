@@ -4777,7 +4777,7 @@ filegroup(
     name = "all_cxx_sources",
     srcs = glob(["*.cc", "*.h"]),
     visibility = [
-        "//formal:__pkg__",
+        "//formal/spec_check:__pkg__",
         "//tools:__pkg__",
         "//tools/fuse_extract:__pkg__",
     ],

@@ -52,6 +52,11 @@ TEST(CodeTextTest, AnRBeforeAnOrdinaryStringIsAName) {
   EXPECT_THAT(CodeText("R\"ab\" c"), Eq("R     c"));
 }
 
+TEST(WithoutCommentsTest, KeepsTheLiterals) {
+  EXPECT_THAT(WithoutComments("a; // }\n\"// b\" /* c\n */ 'd'"),
+              Eq("a;     \n\"// b\"     \n    'd'"));
+}
+
 TEST(CxxCommentsTest, HaveTheirFirstLine) {
   EXPECT_THAT(CommentsOf("int a;  // one\n\n/* two\n   more */ int b; // c\n"),
               ElementsAre("1 // one", "3 /* two\n   more */", "4 // c"));

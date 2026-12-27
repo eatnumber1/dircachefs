@@ -107,13 +107,6 @@ alias(
     actual = "//third_party/debian:trixie_xfstests_tree",
 )
 
-# The resolved package status of xfstests_userland, which
-# //test/qemu:xfstests_runtime_test reads.
-alias(
-    name = "xfstests_userland_resolved",
-    actual = "@trixie_xfstests//:dpkg_status",
-)
-
 # The guest kernel image (bzImage): our own build of kernel 6.18, every
 # driver built in.
 # Every guest kernel, from the one list of kernel.bzl: :kernel (the default,

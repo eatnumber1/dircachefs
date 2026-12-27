@@ -1,7 +1,7 @@
 # The shell files under test/qemu/ that exist (plan step 25.34, russ 2026-10-17:
 # no new shell; guest tests are C++, test/qemu/guest/guest.h). Shell is thin
 # glue only: the guest `init`, Bazel wrappers, a few lines that `exec` a binary.
-# tools/repo_shape.py: every *.sh under test/qemu/ must be listed here, and
+# //tools/repo_shape: every *.sh under test/qemu/ must be listed here, and
 # every listed path must exist. The list only shrinks: a script that is ported
 # or deleted comes off it in the same change; nothing new goes on it. FORMAT:
 # one path per line.
