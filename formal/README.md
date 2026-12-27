@@ -6299,8 +6299,9 @@ off between the two, the next start finds a directory noted whose handle
 answers `ESTALE`, and takes it for gone. Were it there after all (a server says
 `ESTALE` too for an inode that it cannot read), a hidden name in it would hold
 its space, and count one link too many, until the directory is listed. A
-directory that cannot be listed for another reason keeps its note; a request
-that needs it fails, and dcfs tries again at the next.
+directory that cannot be listed for another reason keeps its note, and the start
+fails, as a program could be told a link count with a hidden link in it (row
+F3212); later a request that needs it fails, and dcfs tries again at the next.
 
 After a kill something else may still be under way: the client's late `REMOVE`s.
 That ends with the machine's boot. A cache that was there before has the boot of
