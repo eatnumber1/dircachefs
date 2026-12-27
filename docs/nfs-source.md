@@ -172,6 +172,53 @@ allows, fails with `ENOENT`: the kernel refuses it before dcfs hears of it, as
 the file has no link left. Of a removed directory it is `EPERM`, where the NFS
 mount says `ESTALE`. (A removed working directory is `ESTALE` there too.)
 
+## What the names of removed files cannot hide
+
+dcfs removes a `.dcfs-removed-...` name once no program has the file. A few
+cases differ from the NFS mount or from a local filesystem:
+
+- **A file with two names.** A program opened `lib-1.so`, closed it and has it
+  mapped; `lib.so` in another directory is a second name of the same file. If
+  `lib-1.so` is removed and another file is renamed over `lib.so`, an `rmdir` of
+  the directory of `lib.so` fails with `ENOTEMPTY` until the mapping ends.
+
+- **A rename over such a name** takes two requests to the server where dcfs has
+  opened the file by it. Between them other clients of the server do not see the
+  name, though no program does so through dcfs. If dcfs is killed or the power
+  fails there, the name is missing until dcfs starts again. Where no other name
+  of the file is left and a program has it mapped, a power loss there, or a
+  server that refuses the second request, loses the name for good, and the old
+  file with its last user. The NFS mount does that too, to a file that a program
+  opened by this name.
+
+- **The times of a directory.** The server moves them when a hidden name goes,
+  which can be long after the removal: at the program's close, or, after dcfs
+  was killed, once its dead mount is gone. dcfs puts the modification time back;
+  the change time stays moved. This holds for each directory that the file was
+  removed from, and for the directory above one that was removed meanwhile. If
+  dcfs is killed just then, or the server refuses, the modification time stays
+  moved too.
+
+- **An `rmdir` for which the server refuses to move the name** to the directory
+  above fails with `ENOTEMPTY`, as on the NFS mount while a program has the
+  file.
+
+- **Space.** After dcfs was killed, a removed file takes its space until the
+  dead mount is gone.
+
+- **Names that stay.** If the server exports SOURCE with `subtree_check`, a
+  file's handle depends on its directory, so a later run does not know a name
+  that was moved to the directory above, and it stays there as an ordinary file.
+  The names also stay, as ordinary files that programs see, if the database
+  beside the cache that has their key is deleted. You can remove them once no
+  program has the files.
+
+**Do not delete the cache of an NFS source while NFS clients have dcfs's own
+mount.** An NFS file handle has up to 128 bytes, which does not fit in the node
+number and generation that FUSE hands on, so the cache can be the only place
+that has it. Without the cache, the handles that those clients hold go stale
+(`ESTALE`), and they have to mount again.
+
 ## Another export below SOURCE
 
 Where the server has a filesystem of its own
