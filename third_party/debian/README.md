@@ -88,13 +88,13 @@ in-guest runner are Python):
   `apt`'s own `Priority: required` handling); `rules_distroless` resolves
   a pure `Depends`/`Pre-Depends` graph from the packages actually named,
   which turns out not to reach a shell at all from this project's chosen
-  21. `mkrootfs.py` symlinks `/bin/sh` to the `/bin/bash` this package
+  21. `mkrootfs` symlinks `/bin/sh` to the `/bin/bash` this package
   provides (see "Image assembly" -- same reasoning as the `/etc/mtab`
   symlink: the `update-alternatives` postinst that would normally set
   `/bin/sh` up as part of installing `dash` never runs).
 - **`strace`**: diagnostic tool kept from the original script -- it is
   exactly what first found the `/etc/mtab` `rpc.mountd` segfault this
-  image's `mkrootfs.py` still works around (see below), and the same
+  image's `mkrootfs` still works around (see below), and the same
   technique may be needed again for a future nfsd/mountd issue.
 - **`util-linux`, `mount`**: `losetup`, `blkid`, `findmnt`, `fstab`
   handling, and (trixie splits it out as its own binary package,
@@ -127,7 +127,7 @@ in-guest runner are Python):
   "diagnostic tool kept" category as `strace`); no guest script calls it
   today.
 - **`mawk`**: `awk` -- in `guest/nfs.sh`'s `require_commands` (it splits
-  the `md5sum` output); `mkrootfs.py` symlinks `/usr/bin/awk` to it (see
+  the `md5sum` output); `mkrootfs` symlinks `/usr/bin/awk` to it (see
   "Image assembly" -- the `update-alternatives` postinst that would
   normally set it up never runs).
 - **`python3`**: F1131 -- the pinned pynfs suite is Python, and the
@@ -188,20 +188,19 @@ pin change shows up as a plain-text diff:
 
 ## Image assembly
 
-`BUILD.bazel`'s `:rootfs` genrule runs `scripts/mkrootfs.py` against
+`BUILD.bazel`'s `:rootfs` genrule runs `mkrootfs` against
 `@debian//:flat` -- `rules_distroless`'s own `flatten` rule, which merges
 every resolved package's `data.tar` (post-processed by its `deb_postfix`
 rule; no `mergedusr` rewriting applied -- trixie is merged-usr: its packages
 ship files under `/usr` only and base-files' links `./bin -> ./usr/bin`,
 `./sbin`, `./lib`, `./lib64` are in the tar, confirmed by `tar -tvf` on
-`@debian//:flat`) into one tar, deduplicating directory entries. `mkrootfs.py` (Phase 24; it replaced a
-shell script around `mke2fs -d <tarball>`) then:
+`@debian//:flat`) into one tar, deduplicating directory entries. `mkrootfs`
+(Phase 24; it replaced a shell script around `mke2fs -d <tarball>`) then:
 
-1. Unpacks the tar into a scratch directory, entry by entry and in order.
-   Every parent directory is resolved through the symlinks the tar itself
-   holds, lexically and inside the scratch directory (an absolute target
-   means the image's root, never the host's), so an entry cannot reach
-   outside it; a directory the tar lacks is created, as `tar -x` would
+1. Reads the tar entry by entry and in order, and writes the resulting tree
+   into a scratch directory. Every parent directory is resolved through the
+   symlinks the tar itself holds, in memory (an absolute target means the
+   image's root, never the host's), so an entry cannot reach outside it; a directory the tar lacks is created, as `tar -x` would
    (`@debian//:flat` has `./var/lib/dpkg/status` and no `./var/lib/dpkg`).
    Hard links are made as hard links (`perl`/`perl5.36.0`,
    `perlbug`/`perlthanks`).
@@ -237,7 +236,8 @@ shell script around `mke2fs -d <tarball>`) then:
    `ownership_test` also checks that `metadata_csum_seed` and `orphan_file`
    (which this machine's `/etc/mke2fs.conf` lacks) are present.
 4. Runs `debugfs -w -f` with a `set_inode_field` line for the mode, uid and
-   gid of every inode, taken from the tar (see "Ownership").
+   gid of every inode, taken from the tar (see "Ownership"), at the same fixed
+   clock, so the same inputs make the same image.
 
 ### Ownership
 
@@ -258,7 +258,7 @@ ownership, and `mke2fs -d <directory>` copies it. Until Phase 24 the image
 was made with `mke2fs -d <tarball>` (e2fsprogs 1.47.1 and later, through
 libarchive), which reads each entry's uid/gid/mode from the tar header and
 needs no privilege; Debian's mke2fs is built without libarchive, so
-`mkrootfs.py` makes the filesystem from a directory and then sets every
+`mkrootfs` makes the filesystem from a directory and then sets every
 inode's owner, group and mode with `debugfs`, which writes the image file
 directly. In `@debian//:flat` all but four entries are `root:root`
 (`/var/local` is `root:staff`; `chage`, `expiry` and `unix_chkpwd` are
@@ -268,17 +268,17 @@ of them, so every inode is set. On the pin of 2026-10-06 the new image listed
 link groups as the one `mke2fs -d <tarball>` made, and a `debugfs rdump` of
 both trees was identical.
 
-`debugfs` exits 0 after a command fails, so `mkrootfs.py` treats any output
+`debugfs` exits 0 after a command fails, so `mkrootfs` treats any output
 besides the echoed commands as an error.
 
 ### Host tools
 
-`tar` is not needed: Python reads the tar. `mke2fs` and `debugfs` are
+`tar` is not needed: `mkrootfs` reads the tar. `mke2fs` and `debugfs` are
 Debian trixie's (`//test/env:mke2fs`, `//test/env:debugfs`), run through
 `debian_tool` wrappers.
 Nothing here needs root, network access or a loop mount.
 
-The image is 768 MiB nominal (`mkrootfs.py`'s `--size`, matching the old
+The image is 768 MiB nominal (`mkrootfs`'s `--size`, matching the old
 script's headroom ratio -- about 245 MiB of actual package content,
 leaving room for `/cache/dcfs.db` and whatever `nfs_test` writes during a
 run, since `run-qemu.sh` copies this cached image into each test's own
@@ -325,7 +325,7 @@ place now:
   the bytes used (the same trust model this project's other
   `http_archive`-pinned dependencies already use).
 - `/etc/mtab`: still missing for the same underlying reason (no package's
-  postinst ever runs), so `mkrootfs.py` still symlinks it by hand -- see
+  postinst ever runs), so `mkrootfs` still symlinks it by hand -- see
   "Image assembly" above.
 
 Two of its findings do not apply any more:
@@ -333,7 +333,7 @@ Two of its findings do not apply any more:
 - The unprivileged tar-extract-to-ext4 uid-mapping dance
   (`/etc/subuid`/`/etc/subgid`, `unshare --map-user=0 --map-users=...`):
   not needed, even though this image now does end up with real
-  `root:root` ownership (see "Ownership" above) -- `mkrootfs.py` sets each inode's
+  `root:root` ownership (see "Ownership" above) -- `mkrootfs` sets each inode's
   uid/gid with `debugfs` (and, before Phase 24, `mke2fs -d <tarball>` read
   them from the tar header), with no `chown(2)` call and therefore no
   id-mapping problem to solve in the first place; the old script's unshare/subuid

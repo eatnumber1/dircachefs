@@ -63,6 +63,12 @@ target of its own, whose use
 [the LGPL's rule for headers](/docs/rules/licenses/lgpl-header-layouts.md)
 judges.
 
+A proof is not shipped, so this walk does not see it. Code of the kernel is
+linked into the proofs of `tools/kernel_proof`, with stand-ins that are under
+either licence and nothing else of dcfs; `linked_licences_tests`
+(`tools/parser_proof/linked_licences.bzl`) checks that for every proof, and that
+no proof of dcfs has code under the GPL alone.
+
 **There is no ledger.** On 2026-11-18 russ ruled "Ignore GPL and LGPL static
 linking violations for now, but keep a ledger of them. We will need to address
 them later." (that LGPL linked into a static build is a violation is his

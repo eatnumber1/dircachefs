@@ -319,7 +319,7 @@ TEST(TestsInEvents, ListsTheTestsOfRealEventsLessTheSkippedOnes) {
 }
 
 // What Bazel 9.2.0 wrote on 2026-12-19 for the form the gate really runs:
-// `bazel coverage --config=remote --keep_going --config=presubmit
+// `bazel coverage --config=remote --keep_going --test_size_filters=small,medium
 // --combined_report=lcov --skip_incompatible_explicit_targets --nobuild
 // --build_event_json_file=F -- LABELS`, with explicit labels (two tests and
 // //dcfs:asan_runtime_test, which is incompatible under coverage), cut to

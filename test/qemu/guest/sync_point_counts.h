@@ -140,6 +140,21 @@ class QueuedWork {
   absl::flat_hash_set<std::string> pending_;
 };
 
+// The items in xfs's AIL (what is in the log and not yet in its place on the
+// disk), from the trace's xfs_ail_insert, xfs_ail_move and xfs_ail_delete
+// events: the log worker's xfs_ail_push_all only wakes the thread that writes
+// them, and the last item is deleted when its write has ended
+// (fs/xfs/xfs_trans_ail.c, Linux v6.12). An item that was there before the
+// trace began is not known until it moves.
+class AilItems {
+ public:
+  void Consume(const TraceLine &event);
+  size_t Count() const { return items_.size(); }
+
+ private:
+  absl::flat_hash_set<std::string> items_;
+};
+
 // A drop of every inode frees at least one inode per file the case made:
 // `before` and `after` are the kernel's inode counts around it.
 absl::Status CheckDropFell(uint64_t before, uint64_t after, uint64_t files);

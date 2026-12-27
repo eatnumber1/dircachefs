@@ -10,7 +10,7 @@ docs/plan/audits/crash.md 4
 docs/plan/audits/review-2026-10-06-r4.md 4
 docs/plan/audits/review-2026-10-06-waves-1-2.md 9
 docs/plan/audits/review-2026-10-07-trace-validation-2.md 2
-docs/plan/audits/test-coverage.md 22
+docs/plan/audits/test-coverage.md 21
 docs/plan/audits/tristate.md 44
 docs/plan/history.md 39
 docs/plan/log.md 24

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // RunAsCaller (dcfs/as_caller.h) for the proofs of what runs in it: refused, or
-// the body once as the caller, which is what harness_run_as_caller.cc proves of
-// the function itself.
+// the body once as the caller, which is what dcfs/as_caller_test.cc proves
+// of the function itself.
 #include <linux/capability.h>
 
 #include <cstdint>

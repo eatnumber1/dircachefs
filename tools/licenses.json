@@ -4,6 +4,7 @@
     "@@//": "PolyForm-Noncommercial-1.0.0",
     "@@abseil-cpp+": "Apache-2.0",
     "@@gloop+": "Apache-2.0",
+    "@@googletest+": "BSD-3-Clause",
     "@@protobuf+": "BSD-3-Clause",
     "@@re2+": "BSD-3-Clause",
     "@@simdjson+": "Apache-2.0",
@@ -26,6 +27,12 @@
     "@@+http_file+linux_uapi_fuse_h": "BSD-2-Clause",
     "@@//third_party/linux_uapi:": "BSD-2-Clause",
     "@@//fusewire:linux_uapi_fuse": "BSD-2-Clause",
+    "@@//third_party/lkl:": "GPL-2.0-only",
+    "@@//tools/kernel_proof:": "GPL-2.0-only",
+    "@@//tools/kernel_proof:credential_calls": "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0",
+    "@@//tools/kernel_proof:credential_calls_header": "GPL-2.0-only OR PolyForm-Noncommercial-1.0.0",
+    "@@+http_archive+llvm-raw": "Apache-2.0 WITH LLVM-exception",
+    "@@+http_file+lkl_archive": "GPL-2.0-only",
     "@@gawk+": "GPL-3.0-or-later"
   },
   "exempt": {

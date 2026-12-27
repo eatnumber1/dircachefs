@@ -2004,41 +2004,19 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
   EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
 }
 
-// A start that predates the C++ gate runs its own script.
-TEST_F(FakeBazelBuildsTest, TheCiStepRunsTheScriptOfAnOldStart) {
-  Change("an old gate", [&] {
-    Run("git", {"rm", "-q", "tools/history_gate.cc"});
-    Put("tools/history_gate.sh", "echo \"legacy $*\"\n");
-  });
-  std::string start = Rev("HEAD");
-  Change("after", [&] { Append("README.md", "after\n"); });
-  std::string step = absl::StrCat(root_, "/ci_step");
-  ASSERT_THAT(ScriptWriteFile(step, CiStep()), IsOk());
-  std::string runner = absl::StrCat(root_, "/runner");
-  Run("mkdir", {runner});
-  std::string tip = Rev("HEAD");
-  Result run = Exec("bash", {"-e", step},
-                    Built({{"BEFORE", start},
-                           {"TIP", tip},
-                           {"SUBMITS", tip},
-                           {"PULL_REQUEST", "false"},
-                           {"RUNNER_TEMP", runner}}));
-  EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("legacy --local --pushed ", start,
-                                              " ", tip)));
-  EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
-}
-
 // Each submit is judged as a range of its own, by the gate of its start; one
 // that is refused fails the step and does not hide the next.
 TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
-  Change("an old gate that refuses", [&] {
-    Run("git", {"rm", "-q", "tools/history_gate.cc"});
-    Put("tools/history_gate.sh", "echo \"first gate $*\"\nexit 1\n");
+  Change("unrig", [&] {
+    Replace("tools/agents/bazel_gate.py", "out = \"rigged\" or ", "out = ");
   });
   std::string start = Rev("HEAD");
+  // It refuses the first submit's range, and passes the second's.
+  Remove({absl::StrCat(fake_, "/history_gate")});
+  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
+             absl::StrCat(fake_, "/history_gate")});
   Change("the first submit, of two commits",
-         [&] { Put("tools/history_gate.sh", "echo \"second gate $*\"\n"); });
+         [&] { Append("README.md", "one\n"); });
   Change("its other commit", [&] { Append("README.md", "first\n"); });
   std::string first = Rev("HEAD");
   Change("the second submit", [&] { Append("README.md", "second\n"); });
@@ -2053,15 +2031,20 @@ TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
                        {"TIP", tip},
                        {"SUBMITS", std::string(submits)},
                        {"PULL_REQUEST", std::string(pull_request)},
-                       {"RUNNER_TEMP", runner}}));
+                       {"RUNNER_TEMP", runner},
+                       {"FIXTURE_PASS", first},
+                       {"FAKE_NO_LAUNCHER", "1"}}));
   };
   Result run = run_step(absl::StrCat(first, " ", tip), "false");
   EXPECT_EQ(run.code, 1) << run.out;
-  EXPECT_THAT(run.out,
-              AllOf(HasSubstr(absl::StrCat("first gate --local --pushed ",
-                                           start, " ", first, "\n")),
-                    HasSubstr(absl::StrCat("second gate --local --pushed ",
-                                           first, " ", tip, "\n"))));
+  EXPECT_THAT(
+      ReadOrEmpty(cheap_),
+      AllOf(
+          HasSubstr(absl::StrCat("--local --pushed ", start, " ", first, "\n")),
+          HasSubstr(absl::StrCat("--local --pushed ", first, " ", tip, "\n"))));
+  EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.head")),
+            absl::StrCat(start, "\n", first, "\n"))
+      << "a gate was not built at the start of its submit";
   EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
   // Submits that leave out the tip, or that the lookup did not print.
   for (std::string_view submits :
@@ -2071,9 +2054,10 @@ TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
     EXPECT_THAT(lost.out, HasSubstr("the submits do not end at the tip"));
   }
   // A pull request has no lookup, and is one range.
-  EXPECT_THAT(run_step("", "true").out,
-              HasSubstr(absl::StrCat("first gate --local --pull-request ",
-                                     start, " ", tip, "\n")));
+  EXPECT_EQ(run_step("", "true").code, 1);
+  EXPECT_THAT(ReadOrEmpty(cheap_),
+              HasSubstr(absl::StrCat("--local --pull-request ", start, " ", tip,
+                                     "\n")));
 }
 
 // A refusal records nothing: the tools pass and AFTER fails, over a range no
@@ -3615,7 +3599,7 @@ TEST_F(DiffCoverageTest, ATestIncompatibleUnderCoverageIsDroppedAndNamed) {
   // The listing was made of the run's arguments, plus its own.
   EXPECT_THAT(
       Log(".listing"),
-      HasSubstr("--config=remote --keep_going --config=presubmit "
+      HasSubstr("--config=remote --keep_going --test_size_filters=small,medium "
                 "--combined_report=lcov --skip_incompatible_explicit_targets "
                 "--test_summary=short --test_output=errors "
                 "--ui_event_filters=+info,+error,+warning --nobuild "
@@ -4226,7 +4210,8 @@ TEST_F(DiffCoverageTest, ATestThatFailsUnderCoverageRefusesTheRange) {
           "under coverage at ",
           Rev("HEAD").substr(0, kShortId),
           ": //tools:widget_test (https://x.example/invocation/9); fix: "
-          "run `bazel coverage --config=presubmit //tools:widget_test` and "
+          "run `bazel coverage --test_size_filters=small,medium "
+          "//tools:widget_test` and "
           "fix the change; if the test fails under coverage on main too, "
           "that is a red test on main, and is fixed first (AGENTS.md)\n"),
       Dependents("//tools:widget_test",
@@ -4505,7 +4490,8 @@ class CoverageAnalysisTest : public HistoryGateTest {
         kCause,
         " | /w/tools/BUILD.bazel:3325:13: Analysis of target "
         "'//tools:weakens_main_test' (config: 06e15dc) failed; fix: make "
-        "`bazel coverage --config=presubmit --nobuild //...` analyse cleanly "
+        "`bazel coverage --test_size_filters=small,medium --nobuild //...` "
+        "analyse cleanly "
         "at TIP, which CI's coverage job needs too; see docs/coverage.md\n");
   }
 };
@@ -4519,7 +4505,7 @@ TEST_F(CoverageAnalysisTest, EveryRangeRunsTheAnalysisAndPasses) {
   EXPECT_EQ(Log(".analysis"),
             absl::StrCat(
                 Rev("HEAD"),
-                " --config=remote --keep_going --config=presubmit"
+                " --config=remote --keep_going --test_size_filters=small,medium"
                 " --combined_report=lcov --skip_incompatible_explicit_targets"
                 " --nobuild --ui_event_filters=+info,+error,+warning"
                 " -- //x:every_test //:presubmit //...\n"));
@@ -4565,16 +4551,17 @@ TEST_F(CoverageAnalysisTest, ARangeWithNoFileToMeasureHasItBesideTheTests) {
 // the last line of the output has no message.
 TEST_F(CoverageAnalysisTest, ARefusalWithoutALinkNamesNone) {
   ChangeDocs();
-  Refuses(absl::StrCat("history gate: REFUSED: the analysis of the tree under "
-                       "coverage fails at ",
-                       Short(),
-                       ": /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:; "
-                       "fix: make `bazel coverage --config=presubmit "
-                       "--nobuild //...` analyse cleanly at TIP, which CI's "
-                       "coverage job needs too; see docs/coverage.md\n"),
-          {{"FAKE_ANALYSIS_STATUS", "1"},
-           {"FAKE_ANALYSIS_OUT",
-            "ERROR: /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:"}});
+  Refuses(
+      absl::StrCat("history gate: REFUSED: the analysis of the tree under "
+                   "coverage fails at ",
+                   Short(),
+                   ": /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:; "
+                   "fix: make `bazel coverage --test_size_filters=small,medium "
+                   "--nobuild //...` analyse cleanly at TIP, which CI's "
+                   "coverage job needs too; see docs/coverage.md\n"),
+      {{"FAKE_ANALYSIS_STATUS", "1"},
+       {"FAKE_ANALYSIS_OUT",
+        "ERROR: /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:"}});
 }
 
 // The analysis comes before the coverage run of the changed C++ files, which
@@ -4740,7 +4727,7 @@ TEST_F(CoverageOptionsTest, AChangedOneRunsTheSetOfCi) {
   EXPECT_EQ(Log(".coverage"),
             absl::StrCat(
                 Rev("HEAD"),
-                " --config=remote --keep_going --config=presubmit"
+                " --config=remote --keep_going --test_size_filters=small,medium"
                 " --combined_report=lcov --skip_incompatible_explicit_targets"
                 " --build_tests_only --test_summary=short"
                 " --test_output=errors"
@@ -4771,19 +4758,20 @@ TEST_F(CoverageOptionsTest, AFileThatComesOrGoesIsAChange) {
 
 TEST_F(CoverageOptionsTest, ATestThatFailsThereRefusesTheRange) {
   AddOption("build:cov --copt=-O1");
-  Refuses(absl::StrCat(
-              "history gate: REFUSED: the range changes the options of the "
-              "coverage build (.bazelrc), and CI's coverage set fails at ",
-              Short(),
-              ": //x:guest_test (https://x.example/invocation/9); fix: run "
-              "`bazel coverage --config=presubmit --build_tests_only "
-              "//x:guest_test` and fix the change; if it fails under coverage "
-              "on main too, that is a red test on main, and is fixed first "
-              "(AGENTS.md)\n"),
-          {{"FAKE_COVERAGE_STATUS", "3"},
-           {"FAKE_COVERAGE_OUT",
-            "//x:guest_test   FAILED in 0.1s\nINFO: Streaming build results "
-            "to: https://x.example/invocation/9"}});
+  Refuses(
+      absl::StrCat(
+          "history gate: REFUSED: the range changes the options of the "
+          "coverage build (.bazelrc), and CI's coverage set fails at ",
+          Short(),
+          ": //x:guest_test (https://x.example/invocation/9); fix: run "
+          "`bazel coverage --test_size_filters=small,medium --build_tests_only "
+          "//x:guest_test` and fix the change; if it fails under coverage "
+          "on main too, that is a red test on main, and is fixed first "
+          "(AGENTS.md)\n"),
+      {{"FAKE_COVERAGE_STATUS", "3"},
+       {"FAKE_COVERAGE_OUT",
+        "//x:guest_test   FAILED in 0.1s\nINFO: Streaming build results "
+        "to: https://x.example/invocation/9"}});
 }
 
 TEST_F(CoverageOptionsTest, ASigtermEndsTheSetAndPutsTheCheckoutBack) {

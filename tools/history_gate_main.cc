@@ -87,13 +87,13 @@
 //     guest, only if those leave a changed line uncovered) and of bench/
 //     (judged by the host tests and the bench_ guests alone: the other guests
 //     run its helper subcommands at most), one `bazel coverage
-//     --config=presubmit` of the tests CI's coverage job would run for them
-//     (guest tests included), then the check's own run over those files. A file
-//     none of whose tests CI runs (no test, only HOST_ONLY ones, or only large
-//     ones) has no record in CI either and is left to it, with a line saying
-//     why. It costs a coverage run, and only a range that changes such a file
-//     pays it. The check is BASE's (//tools/diff_coverage:check). Not in CI's
-//     modes, see below.
+//     --test_size_filters=small,medium` of the tests CI's coverage job
+//     would run for them (guest tests included), then the check's own run over
+//     those files. A file none of whose tests CI runs (no test, only HOST_ONLY
+//     ones, or only large ones) has no record in CI either and is left to it,
+//     with a line saying why. It costs a coverage run, and only a range that
+//     changes such a file pays it. The check is BASE's
+//     (//tools/diff_coverage:check). Not in CI's modes, see below.
 //
 // Group 3, at TIP, once groups 1 and 2 passed:
 //   - every test of //tools (kToolTests; not in CI's modes), but for the few
@@ -577,9 +577,9 @@ bool ListingSucceeded(int code, const std::string &output) {
 }
 
 // The query of the tests among `set` (a query expression) that CI's coverage
-// run (bazel coverage --config=presubmit over //...) holds by size and tag:
-// not a large or enormous one (`test:presubmit --test_size_filters`), not one
-// tagged manual (which a wildcard leaves out). The listing of the build
+// run (.github/ci/coverage.sh --test_size_filters=small,medium) holds by size
+// and tag: not a large or enormous one (`--test_size_filters`), not one tagged
+// manual (which a wildcard leaves out). The listing of the build
 // events does not show these (a large test is configured and not skipped, and
 // a named manual test too); what coverage cannot run at all is what Bazel
 // skips as incompatible, which CoverageRunSet reads from the listing.
@@ -2164,11 +2164,11 @@ std::vector<std::string> Gate::CoverageArguments(
   if (!coverage_base_.empty()) argv.push_back(coverage_base_);
   argv.emplace_back("coverage");
   for (const std::string &flag : tree_flags_) argv.push_back(flag);
-  // The flags of coverage.sh --config=presubmit, then the caller's, and the
-  // tests it selects.
+  // The flags of CI's coverage.sh, then the caller's, and the tests it
+  // selects.
   for (std::string_view flag :
-       {"--keep_going", "--config=presubmit", "--combined_report=lcov",
-        "--skip_incompatible_explicit_targets"}) {
+       {"--keep_going", "--test_size_filters=small,medium",
+        "--combined_report=lcov", "--skip_incompatible_explicit_targets"}) {
     argv.emplace_back(flag);
   }
   argv.insert(argv.end(), flags.begin(), flags.end());
@@ -2216,7 +2216,7 @@ void Gate::RefuseFailedCoverage(const std::vector<std::string> &judged,
       " fail under coverage at ", Short(tip_), ": ",
       absl::StrJoin(failed, ", "),
       link.empty() ? "" : absl::StrCat(" (", link, ")"),
-      "; fix: run `bazel coverage --config=presubmit ",
+      "; fix: run `bazel coverage --test_size_filters=small,medium ",
       absl::StrJoin(tests, " "),
       "` and fix the change; if the test fails under coverage on main too, "
       "that is a red test on main, and is fixed first (AGENTS.md)"));
@@ -2568,13 +2568,13 @@ bool Gate::FilesOfTests(const std::vector<std::string> &labels,
 
 // Judges those of `files` (of tools/, or of bench/; by label) that a test of
 // CI's coverage run depends on, with those tests, and skips the others. CI's
-// coverage job (.github/ci/coverage.sh --config=presubmit) runs `bazel coverage
-// //...` over the small and medium tests (.bazelrc, `test:presubmit`), guests
-// included: the gate runs those same tests, so its report holds what CI's holds
-// for the file, and a file none of whose tests CI runs has no record there
-// either. However many the files are, Bazel is asked for the tests that depend
-// on them, for those of these that the run holds (CoverageRunSet), and for the
-// files that these depend on: once each. False once the gate ended.
+// coverage job (.github/ci/coverage.sh --test_size_filters=small,medium) runs
+// `bazel coverage //...` over the small and medium tests, guests included: the
+// gate runs those same tests, so its report holds what CI's holds for the file,
+// and a file none of whose tests CI runs has no record there either. However
+// many the files are, Bazel is asked for the tests that depend on them, for
+// those of these that the run holds (CoverageRunSet), and for the files that
+// these depend on: once each. False once the gate ended.
 bool Gate::SelectToolTests(
     const absl::btree_map<std::string, std::string> &files,
     Selection *absl_nonnull chosen) {
@@ -2966,7 +2966,8 @@ bool Gate::CoverageAnalysis() {
       "the analysis of the tree under coverage fails at ", Short(tip_),
       link.empty() ? "" : absl::StrCat(" (", link, ")"), ": ",
       absl::StrJoin(dcfs::FirstErrors(output, kErrorsShown), " | "),
-      "; fix: make `bazel coverage --config=presubmit --nobuild //...` "
+      "; fix: make `bazel coverage --test_size_filters=small,medium --nobuild "
+      "//...` "
       "analyse cleanly at TIP, which CI's coverage job needs too; see "
       "docs/coverage.md"));
   return true;
@@ -3044,7 +3045,8 @@ bool Gate::TakeCoverageSet(int code, const std::string &output) {
       "CI's coverage set fails at ",
       Short(tip_), ": ", absl::StrJoin(failed, ", "),
       link.empty() ? "" : absl::StrCat(" (", link, ")"),
-      "; fix: run `bazel coverage --config=presubmit --build_tests_only ",
+      "; fix: run `bazel coverage --test_size_filters=small,medium "
+      "--build_tests_only ",
       absl::StrJoin(failed, " "),
       "` and fix the change; if it fails under coverage on main too, that is "
       "a red test on main, and is fixed first (AGENTS.md)"));

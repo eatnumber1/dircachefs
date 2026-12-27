@@ -322,7 +322,8 @@ Problems CoverageClangProblems(const Workflow &ci) {
   }
   if (steps.test != nullptr) {
     Require(absl::StrContains(steps.test->script, "coverage_build") ||
-                absl::StrContains(steps.test->script, "--config=presubmit"),
+                absl::StrContains(steps.test->script,
+                                  "--test_size_filters=small,medium"),
             "the coverage run's options are not the build's", problems);
   }
   for (const WorkflowJob &job : ci.jobs) {

@@ -156,6 +156,18 @@ def canary(
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
+# What the harness of a function that makes system calls needs.
+_DCFS_DEPS = [
+    "//dcfs:as_caller",
+    "//dcfs:backing",
+    "//bedrock:capability_set",
+    "//bedrock:credentials",
+    "//fusewire:init_choice",
+    "//bedrock:syscalls",
+    "@absl//absl/status",
+    "@absl//absl/status:statusor",
+]
+
 def call_run(
         name,
         source,
@@ -166,32 +178,27 @@ def call_run(
         last = [],
         not_inlined = [],
         config = None,
+        rewrite = "",
+        base_deps = _DCFS_DEPS,
         deps = [],
         asserts = True,
         strategy = "always-merge",
-        stop_at_first = False):
+        stop_at_first = False,
+        entry = None):
     cc_library(
         name = name + "_lib",
         srcs = [source],
         local_defines = defines,
         deps = [
-            ":io_ghost",
-            "//dcfs:as_caller",
-            "//dcfs:backing",
-            "//bedrock:capability_set",
-            "//bedrock:credentials",
-            "//fusewire:init_choice",
-            "//bedrock:syscalls",
-            "@absl//absl/status",
-            "@absl//absl/status:statusor",
+            Label(":io_ghost"),
             "@llvm-raw//:c++_proof",
-        ] + deps,
+        ] + base_deps + deps,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
         name = name + "_bc",
         dep = ":" + name + "_lib",
-        overrides = ["//bedrock/proof:stubs", ":io_stubs"] + stubs,
+        overrides = ["//bedrock/proof:stubs", Label(":io_stubs")] + stubs,
         only_needed = True,
         last = last,
         not_inlined = not_inlined,
@@ -199,7 +206,12 @@ def call_run(
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    crux_module(name + "_module", ":" + name + "_bc", extract = False)
+    crux_module(
+        name + "_module",
+        ":" + name + "_bc",
+        extract = False,
+        rewrite = rewrite,
+    )
     crux_run(
         name + "_crux",
         ":" + name + "_module",
@@ -207,6 +219,7 @@ def call_run(
         strategy = strategy,
         config = config,
         stop_at_first = stop_at_first,
+        entry = entry,
     )
 
 def _proved_header(path):
@@ -223,10 +236,13 @@ def call_proof(
         last = [],
         not_inlined = [],
         config = None,
+        rewrite = "",
         asserts = True,
         strategy = "always-merge",
         stop_at_first = False,
-        deps = []):
+        deps = [],
+        entry = None,
+        sometimes = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
     Tests: `NAME_proof_test`; `NAME_vacuity_accept_test` and `_refuse_test`,
@@ -241,8 +257,9 @@ def call_proof(
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `last` are the ones that replace a stub of
     stubs.cc or io_stubs.cc. `not_inlined` are those of `replaced` that dcfs's
-    own file calls (bitcode.bzl). `config` is crux_run's. `deps` are what
-    `source` needs beside what every one does.
+    own file calls (bitcode.bzl). `config` is crux_run's and `rewrite`
+    crux_module's (crux.bzl). `deps` are what `source` needs beside what every
+    one does.
 
     Without `asserts` the code is a release's, with NDEBUG (bitcode.bzl): for a
     function that uses absl's B-tree, whose asserts mask pointers, which crux
@@ -251,11 +268,20 @@ def call_proof(
     `strategy` is crux_run's: split-dfs for a variant that crux cannot destroy
     unless it knows what is in it. With `stop_at_first` the canaries and the
     vacuity runs end at their first find, which must then be the one named.
+
+    `entry` is the symbol of a PROVED_TEST (proved_test.h) of `source`, a test
+    that is built here a second time; its checks are named by their text, and
+    each of `sometimes`, the text of its SOMETIMES, takes the place of the two
+    vacuity tests.
     """
     for function in not_inlined:
         # A misspelt one is ignored by clang; replaced_names checks `replaced`.
         if function not in replaced:
             fail("%s: %s is in not_inlined, not in replaced" % (name, function))
+    if entry:
+        if not sometimes:
+            fail("no `sometimes`: nothing says that the checks are reached")
+        defines = defines + ["DCFS_PROOF"]
     header = src.endswith(".h")
     as_it_is = defines
     if header:
@@ -268,9 +294,11 @@ def call_proof(
         last = last,
         not_inlined = not_inlined,
         config = config,
+        rewrite = rewrite,
         deps = deps,
         asserts = asserts,
         strategy = strategy,
+        entry = entry,
     )
     proved = "merged" if strategy == "always-merge" else "valid"
     verdict_test(name + "_proof_test", name, [proved])
@@ -285,7 +313,7 @@ def call_proof(
             "//bedrock/proof:stubs_replaced_names.txt",
         ],
         env = {
-            "BESIDE": " ".join(replaced),
+            "BESIDE": " ".join(replaced + ([] if entry else ["main"])),
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "WRITTEN": "$(rootpath replaced_names.txt) " +
                        "$(rootpath //bedrock/proof:stubs_replaced_names.txt)",
@@ -293,7 +321,29 @@ def call_proof(
         deps = [":replaced_names_test_lib"],
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    for side in ["accept", "refuse"]:
+    if entry:
+        run = name + "_vacuity"
+        call_run(
+            run,
+            source,
+            defines + ["VACUITY"],
+            stubs,
+            last = last,
+            not_inlined = not_inlined,
+            config = config,
+            rewrite = rewrite,
+            deps = deps,
+            asserts = asserts,
+            strategy = strategy,
+            entry = entry,
+        )
+        for i, condition in enumerate(sometimes):
+            verdict_test(
+                "%s_%d_test" % (run, i),
+                run,
+                ["found", "'sometimes %s'" % condition],
+            )
+    for side in ["accept", "refuse"] if not entry else []:
         run = "%s_vacuity_%s" % (name, side)
         call_run(
             run,
@@ -303,6 +353,7 @@ def call_proof(
             last = last,
             not_inlined = not_inlined,
             config = config,
+            rewrite = rewrite,
             deps = deps,
             asserts = asserts,
             strategy = strategy,
@@ -337,10 +388,12 @@ def call_proof(
             last = last,
             not_inlined = not_inlined,
             config = config,
+            rewrite = rewrite,
             deps = deps + (plant_lib if header else []),
             asserts = asserts,
             strategy = strategy,
             stop_at_first = stop_at_first,
+            entry = entry,
         )
         verdict_test(run + "_canary_test", run, ["found", what])
 
@@ -348,25 +401,30 @@ def heap_canaries(config = None):
     """That crux with `config` (crux_run's) finds an access after an allocation.
 
     A proof whose `config` has none does not load (crux_run); config = None is
-    for the flags of the proofs without one. (proof_only/harness_heap.cc)
+    for the flags of the proofs without one. (proof_only/harness_heap.cc) They
+    are the package's whose proof has the file, and what they are made of is
+    this one's.
     """
     name = heap_name(config)
+    harness = Label(":proof_only/harness_heap.cc")
     for length, define in [("", []), ("_any_length", ["ANY_LENGTH"])]:
         inside = name + "_read_inside" + length
         call_run(
             inside,
-            "proof_only/harness_heap.cc",
+            harness,
             define,
             config = config,
+            base_deps = [],
         )
         verdict_test(inside + "_proof_test", inside, ["merged"])
         for access, what in [("read", "memory"), ("write", "memory-store")]:
             outside = name + "_" + access + "_outside" + length
             call_run(
                 outside,
-                "proof_only/harness_heap.cc",
+                harness,
                 define + [access.upper() + "_OUTSIDE"],
                 keep = what,
                 config = config,
+                base_deps = [],
             )
             verdict_test(outside + "_canary_test", outside, ["found", what])

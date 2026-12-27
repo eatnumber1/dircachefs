@@ -17,8 +17,8 @@
 // none known, no directory's old change is left.
 
 // Not covered: which rows the point meets, that the calls it makes on them
-// succeeded, and what it leaves to a later point (NoteLeft, Left). Committed
-// says yes to a failed row too: that a walk of one commit meets none
+// succeeded, and what it leaves to a later point (harness_sync_left.cc).
+// Committed says yes to a failed row too: that a walk of one commit meets none
 // (DirtyKind::kAll and kWritten) is not proved here.
 #include <sys/stat.h>
 

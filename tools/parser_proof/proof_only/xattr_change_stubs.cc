@@ -124,9 +124,13 @@ RawFdOr OpenTheNode(Context &, InodeId id,
 RawFdOr OpenTheNode(Context &, InodeId id, int flags) {
   Check(id == kXattrInode, "inode");
   Check(flags == (O_PATH | O_NOFOLLOW), "node-flags");
-  CheckTheDaemons();
+  Check(!g_xattr.as_caller, "reached-as-the-caller");
   if (XattrCallFails()) return {Inlined(TheError().raw_code()), -1};
+  // (Again, once the first is closed: the harnesses' "left-open".)
+  Check(!g_xattr_change.opened[kPathFd] || g_xattr_change.closed[kPathFd],
+        "opened-twice");
   g_xattr_change.opened[kPathFd] = true;
+  g_xattr_change.closed[kPathFd] = false;
   return {Inlined(0), static_cast<int>(kPathFd)};
 }
 

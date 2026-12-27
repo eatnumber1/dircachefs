@@ -394,6 +394,7 @@ cc_test(
 # what the ids are read as).
 exports_files([
     "licenses.json",
+    "third_party_files.txt",
 ])
 
 cc_library(
@@ -1191,6 +1192,7 @@ cc_library(
     srcs = ["script_test.cc"],
     hdrs = ["script_test.h"],
     visibility = [
+        "//tools/sqlite_proof:__pkg__",
         "//third_party/llvm:__pkg__",
         "//third_party/debian:__pkg__",
         "//test/qemu:__pkg__",
@@ -2051,6 +2053,15 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+# The name that //tools:history_gate gets when the gate becomes the presubmit
+# (russ, 2026-12-26). It is here before the rename, because the check of a
+# range builds its judge at the range's base, by the name that the tip's
+# workflow says.
+alias(
+    name = "presubmit",
+    actual = ":history_gate",
 )
 
 cc_binary(
@@ -3777,8 +3788,10 @@ cc_test(
         "$(rootpaths //tools/dedup:style_findings)",
         "$(rootpaths //tools/diff_coverage:style_findings)",
         "$(rootpaths //tools/fuse_extract:style_findings)",
+        "$(rootpaths //tools/kernel_proof:style_findings)",
         "$(rootpaths //tools/licence_use:style_findings)",
         "$(rootpaths //tools/parser_proof:style_findings)",
+        "$(rootpaths //tools/sqlite_proof:style_findings)",
         "$(rootpaths //tools/release:style_findings)",
         "$(rootpaths //tools/sbom:style_findings)",
         "$(rootpaths //tools/style:style_findings)",
@@ -3818,8 +3831,10 @@ cc_test(
         "//tools/dedup:style_findings",
         "//tools/diff_coverage:style_findings",
         "//tools/fuse_extract:style_findings",
+        "//tools/kernel_proof:style_findings",
         "//tools/licence_use:style_findings",
         "//tools/parser_proof:style_findings",
+        "//tools/sqlite_proof:style_findings",
         "//tools/release:style_findings",
         "//tools/sbom:style_findings",
         "//tools/style:style_findings",
@@ -4004,10 +4019,12 @@ _CXX_SOURCES = [
     "//tools/dedup:all_cxx_sources",
     "//tools/diff_coverage:all_cxx_sources",
     "//tools/fuse_extract:all_cxx_sources",
+    "//tools/kernel_proof:all_cxx_sources",
     "//tools/licence_use:all_cxx_sources",
     "//tools/mutation:all_cxx_sources",
     "//tools/parser_proof:all_cxx_sources",
     "//tools/release:all_cxx_sources",
+    "//tools/sqlite_proof:all_cxx_sources",
     "//tools/sbom:all_cxx_sources",
     "//tools/style:all_cxx_sources",
     "//tools/warnings:all_cxx_sources",
@@ -4403,7 +4420,6 @@ cc_test(
 # fails it until its binary is added here, and an entry that has no --wrap
 # linkopts, or is no cc rule of a test's closure, fails it until it is removed.
 WRAP_BINARIES = [
-    "//dcfs:as_caller_test",
     "//dcfs:backing_fault_sweep_test_bin",
     "//dcfs:backing_fault_test_bin",
     "//dcfs:backing_subvolume_fault_test_bin",
@@ -6365,7 +6381,9 @@ TREE_CHECKS = [
     "//third_party/debian:pinned_test",
     "//tools/agents:bash_guard_test",
     "//tools/fuse_extract:reply_answers_test",
+    "//tools/kernel_proof:linked_licences_kernel_test",
     "//tools/licence_use:tree_test",
+    "//tools/parser_proof:linked_licences_of_proofs_dcfs_test",
     "//tools:approved_macros_test",
     "//tools:backing_syscalls_users_test",
     "//tools:banned_symbols_self_check_test",

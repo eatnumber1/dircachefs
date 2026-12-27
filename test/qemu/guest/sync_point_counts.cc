@@ -536,6 +536,21 @@ void QueuedWork::Consume(const TraceLine &event) {
   }
 }
 
+void AilItems::Consume(const TraceLine &event) {
+  // "dev 253:16 lip PTR old lsn 1/2 new lsn 1/3 type T flags F".
+  if (!event.name.starts_with("xfs_ail_")) return;
+  constexpr std::string_view kKey = " lip ";
+  size_t at = event.payload.find(kKey);
+  if (at == std::string_view::npos) return;
+  std::string_view rest = event.payload.substr(at + kKey.size());
+  std::string item(rest.substr(0, rest.find(' ')));
+  if (event.name == "xfs_ail_delete") {
+    items_.erase(item);
+  } else if (event.name == "xfs_ail_insert" || event.name == "xfs_ail_move") {
+    items_.insert(std::move(item));
+  }
+}
+
 absl::Status CheckDropFell(uint64_t before, uint64_t after, uint64_t files) {
   if (after > before || before - after < files) {
     return FailedPreconditionErrorBuilder()

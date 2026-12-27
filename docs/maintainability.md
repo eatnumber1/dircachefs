@@ -788,7 +788,7 @@ question is only whether they keep untested or dead code out.
 - **Coverage.** Source-based clang coverage is measured over `dcfs/`,
   `bench/` and `tools/`, merged across the QEMU guests (step 7.2,
   `.bazelrc`). CI job `coverage` runs `//tools:coverage_gate_tool` (with
-  `--config=presubmit`, so the small and medium tiers only) against the
+  `--test_size_filters=small,medium`) against the
   committed baseline `dcfs/coverage_baseline.txt` (97.27 % lines, 83.97 %
   branches today). **The gate covers `dcfs/*.cc` only:** headers, `bench/`
   and `tools/` are printed, not gated (`ScopeOf` in

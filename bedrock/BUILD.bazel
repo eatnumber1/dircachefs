@@ -22,7 +22,10 @@ exports_files([
 # The sources that are proved, copied with one break planted for each canary of
 # tools/parser_proof.
 exports_files(
-    ["escape.cc"],
+    [
+        "escape.cc",
+        "syscalls.cc",
+    ],
     visibility = ["//tools/parser_proof:__pkg__"],
 )
 
@@ -62,6 +65,7 @@ cc_library(
         "//fusewire:__pkg__",
         "//fusewire/testonly:__pkg__",
         "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
         "//tools:__pkg__",
         "//tools/base:__pkg__",
         "//tools/parser_proof:__pkg__",
@@ -151,9 +155,6 @@ cc_library(
     visibility = ["//visibility:public"],
     hdrs = ["escape.h"],
     srcs = ["escape.cc"],
-    # Optimized even in a fastbuild: the exhaustive test below calls it 33
-    # million times and the unit-test guest gives a test 60 seconds.
-    copts = ["-O2"],
 )
 
 # The passkey of FileDescriptor's raw int (fd_raw.h): only the syscall layer

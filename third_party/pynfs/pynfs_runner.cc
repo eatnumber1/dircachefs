@@ -62,7 +62,7 @@ namespace {
 // rootfs's own /cache: a directory of this boot's throwaway copy of the
 // image (uml_runner copies the image per boot), never the backing itself.
 // The runner makes each of its directories with a plain mkdir: the copy is
-// fresh, and neither the image's packages, mkrootfs.py's FIXUPS nor
+// fresh, and neither the image's packages, the paths mkrootfs adds nor
 // guest/init's install_dcfs_into make any of them.
 constexpr char kBackingDev[] = "/dev/vdb";
 constexpr char kSrc[] = "/src";

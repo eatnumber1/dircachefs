@@ -41,7 +41,7 @@
 #       specs go to the guest as dcfs_ramdisks=<device>:<fstype>:<bytes>,... on
 #       the kernel command line (the sizes read here, once). guest/init makes
 #       each disk: a sparse file in a tmpfs, formatted with the mkfs tools in
-#       the archive (scripts/mkfstools.py, appended to the initramfs) as the
+#       the archive (fstools_archive.h, appended to the initramfs) as the
 #       host formats an image, then a loop device over it, named /dev/<device>.
 #       For the tests whose subject is the failure semantics of device-mapper
 #       and the filesystem, not the host disk's latency; not with --power-cut,
