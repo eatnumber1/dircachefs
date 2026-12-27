@@ -7423,6 +7423,8 @@ cc_library(
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "//dcfs:written_files",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
         "//fusewire:kernel_cache",
         "@absl//absl/random",
         "@absl//absl/status",
@@ -8151,6 +8153,451 @@ call_proof(
             "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
             "  ReconcileHold(it->second.ino).IgnoreError();\n" +
             "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+        ),
+    ],
+)
+
+# A create and an unnamed file (make_stubs.cc).
+cc_library(
+    name = "make_ghost",
+    hdrs = ["make_ghost.h"],
+)
+
+cc_library(
+    name = "make_stubs",
+    srcs = ["proof_only/make_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":make_ghost",
+        ":open_ghost",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+# The symbols that make_stubs.cc defines.
+MAKE_STUBS = [
+    "_ZN4dcfs10DirCacheFS11CreateChildElNSt3__117basic_string_viewIcNS1_11c" +
+    "har_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusERKN7bed" +
+    "rock14FileDescriptorEEEEPKNS_11FuseRequestEb",
+    "_ZN4dcfs10DirCacheFS11RequireAttrEl",
+    "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ElRK5statxN4absl12lts_2026081712" +
+    "optional_refIS2_EE",
+    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_17InterruptionPoint" +
+    "EEE",
+    "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
+    "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
+    "_ZN4dcfs13RecordTmpfileERNS_7ContextERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs9TmpfileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
+    "escriptorEij",
+    "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
+    "_ZN4dcfs13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEE4St" +
+    "epENSt3__17variantIJNS4_12EntryRepliedENS4_17WritableOpenBeganENS4_12R" +
+    "owGivenBackENS4_11RecordNamedENS4_12LastReleasedENS4_10HoldResultENS4_" +
+    "7RetiredENS4_6ForgotENS4_11ForgotBatchENS4_13TmpfileUndoneENS4_9Destro" +
+    "yedEEEE",
+]
+
+call_proof(
+    name = "create_first",
+    source = "proof_only/harness_create.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["OTHERS=false"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":make_stubs",
+        ":open_stubs",
+        ":no_sqlite_stubs",
+        ":small_table_stub",
+    ],
+    replaced = OPEN_STUBS + MAKE_STUBS + NO_SQLITE_STUBS,
+    deps = OPEN_DEPS + [":make_ghost"],
+    plants = [
+        (
+            "failed_hold_not_undone",
+            "failed-create-counted",
+            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
+            "                       HoldRow::kMaybeWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, hold);\n",
+            "    return CreatedButNotCompleted(parent, name, hold);\n",
+        ),
+        (
+            "failed_entry_not_undone",
+            "failed-create-counted",
+            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
+            "                       HoldRow::kMaybeWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, entry.status());\n",
+            "    return CreatedButNotCompleted(parent, name, entry.status());\n",
+        ),
+        (
+            "hold_row_forgotten",
+            "hold-row-of-nothing",
+            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
+            "                       HoldRow::kMaybeWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, entry.status());\n",
+            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
+            "                       HoldRow::kNotWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, entry.status());\n",
+        ),
+        (
+            "writer_not_counted",
+            "writable-refs",
+            "  ++file.refs;\n" +
+            "  if (writable) ++file.writable_refs;\n" +
+            "  return CountedOpen{",
+            "  ++file.refs;\n" +
+            "  return CountedOpen{",
+        ),
+        (
+            "writer_not_marked",
+            "replied-before-the-mark",
+            "  if (writable) return BeginWriting(id);\n" +
+            "  // A read-only create",
+            "  if (writable) return HoldInode(ctx_, id);\n" +
+            "  // A read-only create",
+        ),
+        (
+            "not_held",
+            "replied-with-no-hold",
+            "    // of this open.\n" +
+            "    held_here = open_files_held_.insert(id).second;\n",
+            "    // of this open.\n",
+        ),
+        (
+            "write_mode_not_said",
+            "made-for-writing",
+            "                       &req, writable));\n",
+            "                       &req, false));\n",
+        ),
+        (
+            "failed_ones_hold_left",
+            "failed-creates-hold",
+            "  open_files_held_.erase(id);\n" +
+            "  if (row == HoldRow::kNotWritten) return;\n",
+            "  if (row == HoldRow::kNotWritten) return;\n",
+        ),
+        (
+            "another_handle",
+            "no-handle",
+            "  opened.fh = handle;\n" +
+            "\n" +
+            "  entry->entry_timeout",
+            "  opened.fh = next_handle_;\n" +
+            "\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "handle_of_a_reader",
+            "the-handles-file",
+            "                       .writable = writable,\n" +
+            "                       .sync_flags = open_flags & O_SYNC,\n" +
+            "                       .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "  opened.fh = handle;\n" +
+            "\n" +
+            "  entry->entry_timeout",
+            "                       .writable = false,\n" +
+            "                       .sync_flags = open_flags & O_SYNC,\n" +
+            "                       .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "  opened.fh = handle;\n" +
+            "\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "registration_not_replied",
+            "reply-registration",
+            "  OpenReply opened{.backing_id = counted->backing_id};\n",
+            "  OpenReply opened;\n",
+        ),
+        (
+            "written_file_let_go",
+            "not-a-written-file",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
+            "new file or of\n",
+            "  written_.Take(child.id);\n" +
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
+            "new file or of\n",
+        ),
+        (
+            "lookup_not_counted",
+            "lookup",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
+            "new file or of\n",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a " +
+            "new file or of\n",
+        ),
+        (
+            "shared_descriptor_lost",
+            "descriptors",
+            "  backing_files_.erase(id);\n" +
+            "  if (!held_here) return;\n",
+            "  std::move(file.fd).Leak();\n" +
+            "  backing_files_.erase(id);\n" +
+            "  if (!held_here) return;\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "create_beside_others",
+    source = "proof_only/harness_create.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["OTHERS=true"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":make_stubs",
+        ":open_stubs",
+        ":no_sqlite_stubs",
+        ":small_table_stub",
+    ],
+    replaced = OPEN_STUBS + MAKE_STUBS + NO_SQLITE_STUBS,
+    deps = OPEN_DEPS + [":make_ghost"],
+    plants = [
+        (
+            "opened_again",
+            "a-second-registration",
+            "  bool joins = backing_files_.contains(child.id);\n",
+            "  bool joins = false;\n",
+        ),
+        (
+            "not_counted",
+            "refs",
+            "  ++file.refs;\n" +
+            "  if (writable) ++file.writable_refs;\n" +
+            "  return CountedOpen{",
+            "  if (!joins) ++file.refs;\n" +
+            "  if (writable) ++file.writable_refs;\n" +
+            "  return CountedOpen{",
+        ),
+        (
+            "missing_hold_not_written",
+            "replied-with-no-hold",
+            "  return joins ? ReconcileHold(id) : HoldInode(ctx_, id);\n",
+            "  return joins ? absl::OkStatus() : HoldInode(ctx_, id);\n",
+        ),
+        (
+            "failure_ends_the_registration",
+            "failed-registration",
+            "  if (--file.refs > 0) return;\n" +
+            "  backing_files_.erase(id);\n" +
+            "  if (!held_here) return;\n",
+            "  if (--file.refs > 0) {\n" +
+            "    file.backing_id.reset();\n" +
+            "    return;\n" +
+            "  }\n" +
+            "  backing_files_.erase(id);\n" +
+            "  if (!held_here) return;\n",
+        ),
+        (
+            "failure_ends_the_others_hold",
+            "others-hold-ended",
+            "  if (--file.refs > 0) return;\n" +
+            "  backing_files_.erase(id);\n" +
+            "  if (!held_here) return;\n",
+            "  if (--file.refs > 0) {\n" +
+            "    open_files_held_.erase(id);\n" +
+            "    return;\n" +
+            "  }\n" +
+            "  backing_files_.erase(id);\n" +
+            "  if (!held_here) return;\n",
+        ),
+        (
+            "write_descriptor_left",
+            "write-descriptor",
+            "  if (writable && --file.writable_refs == 0) EndFailedWriter(id, file);\n",
+            "  if (writable && --file.writable_refs == 0) EndWriting(id, true);\n",
+        ),
+        (
+            "writes_not_ended",
+            "open-for-write",
+            "  if (writable && --file.writable_refs == 0) EndFailedWriter(id, file);\n",
+            "  if (writable && --file.writable_refs == 0) file.DropWriterState();\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "unnamed_file",
+    source = "proof_only/harness_tmpfile.cc",
+    src = "dir_cache_fs.cc",
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":make_stubs",
+        ":open_stubs",
+        ":no_sqlite_stubs",
+        ":small_table_stub",
+    ],
+    replaced = OPEN_STUBS + MAKE_STUBS + NO_SQLITE_STUBS,
+    deps = OPEN_DEPS + [":make_ghost"],
+    plants = [
+        (
+            "undo_leaves_the_writer",
+            "failed-ones-hold",
+            "    EndWriting(child.id, /*stored=*/true);\n" +
+            "    backing_files_.erase(child.id);\n",
+            "    backing_files_.erase(child.id);\n",
+        ),
+        (
+            "undo_leaves_the_open",
+            "failed-ones-open",
+            "    backing_files_.erase(child.id);\n" +
+            "    open_files_held_",
+            "    open_files_held_",
+        ),
+        (
+            "undo_leaves_the_hold",
+            "failed-ones-hold",
+            "open_files_held_.erase(child.id);\n" +
+            "    tmpfiles_.erase(child.id);\n" +
+            "    written_.Take(child.id);\n",
+            "tmpfiles_.erase(child.id);\n" +
+            "    written_.Take(child.id);\n",
+        ),
+        (
+            "undo_leaves_the_unnamed",
+            "failed-ones-unnamed-file",
+            "open_files_held_.erase(child.id);\n" +
+            "    tmpfiles_.erase(child.id);\n" +
+            "    written_.Take(child.id);\n",
+            "open_files_held_.erase(child.id);\n" +
+            "    written_.Take(child.id);\n",
+        ),
+        (
+            "undo_leaves_the_written",
+            "failed-ones-written-file",
+            "open_files_held_.erase(child.id);\n" +
+            "    tmpfiles_.erase(child.id);\n" +
+            "    written_.Take(child.id);\n",
+            "open_files_held_.erase(child.id);\n" +
+            "    tmpfiles_.erase(child.id);\n",
+        ),
+        (
+            "undo_leaves_the_row",
+            "failed-ones-row",
+            "    LogPhase3Failure(\"Tmpfile undo\", ForgetRemoved(child.id));\n",
+            "",
+        ),
+        (
+            "failed_mark_not_undone",
+            "failed-ones-open",
+            "  if (absl::Status status = BeginWriting(child.id); !status.ok()) {\n" +
+            "    undo();\n",
+            "  if (absl::Status status = BeginWriting(child.id); !status.ok()) {\n",
+        ),
+        (
+            "failed_entry_not_undone",
+            "failed-ones-open",
+            "  if (!entry.ok()) {\n" +
+            "    undo();\n",
+            "  if (!entry.ok()) {\n",
+        ),
+        (
+            "write_descriptor_lost",
+            "descriptors",
+            "  if (KeepsWriteFd(made)) made.write_fd = std::move(fd);\n" +
+            "  // Closed before",
+            "  if (KeepsWriteFd(made)) made.write_fd = std::move(fd);\n" +
+            "  std::move(fd).Leak();\n" +
+            "  // Closed before",
+        ),
+        (
+            "not_marked",
+            "replied-before-the-mark",
+            "  if (absl::Status status = BeginWriting(child.id); !status.ok()) {\n",
+            "  if (absl::Status status = HoldInode(ctx_, child.id); " +
+            "!status.ok()) {\n",
+        ),
+        (
+            "another_handle",
+            "no-handle",
+            "  opened.fh = handle;\n" +
+            "  entry->entry_timeout",
+            "  opened.fh = next_handle_;\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "handle_of_a_reader",
+            "the-handles-file",
+            "                       .writable = true,\n" +
+            "                       .sync_flags = open_flags & O_SYNC,\n" +
+            "                       .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "  opened.fh = handle;\n" +
+            "  entry->entry_timeout",
+            "                       .writable = false,\n" +
+            "                       .sync_flags = open_flags & O_SYNC,\n" +
+            "                       .write_errors_seen = SampleWriteError(ctx_, child.id)});\n" +
+            "  opened.fh = handle;\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "registration_not_replied",
+            "reply-registration",
+            "  OpenReply opened{.backing_id = IdOf(made)};\n",
+            "  OpenReply opened;\n",
+        ),
+        (
+            "not_held",
+            "replied-with-no-hold",
+            "  open_files_held_.insert(child.id);\n" +
+            "  tmpfiles_.insert(child.id);\n",
+            "  tmpfiles_.insert(child.id);\n",
+        ),
+        (
+            "not_an_unnamed_one",
+            "not-an-unnamed-file",
+            "  open_files_held_.insert(child.id);\n" +
+            "  tmpfiles_.insert(child.id);\n",
+            "  open_files_held_.insert(child.id);\n",
+        ),
+        (
+            "written_file_let_go",
+            "not-a-written-file",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
+            "  written_.Take(child.id);\n" +
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
+        ),
+        (
+            "writes_ended",
+            "open-for-write",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
+            "  open_for_write_.erase(child.id);\n" +
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
+        ),
+        (
+            "lookup_not_counted",
+            "lookup",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
         ),
     ],
 )

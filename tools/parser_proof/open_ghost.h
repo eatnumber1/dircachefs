@@ -57,6 +57,8 @@ struct OpenGhost {
   };
   Recorded recorded;
   int transactions = 0;
+  // Whether the hold's row could not be read, or a transaction failed.
+  bool reconcile_failed = false;
 
   // The answer of the last statx of a descriptor (StatFd).
   struct statx stx{};
@@ -72,6 +74,24 @@ extern OpenGhost g_open __asm__("proof_open_ghost");
 // Whether this call fails.
 bool OpenFails(const void *absl_nonnull name);
 void CheckIsOpen(int fd);
+
+// absl::StatusOr<FileDescriptor> as it lies in memory. (The destructor has it
+// returned as that is: in memory, not in registers.)
+struct RawFd {
+  uintptr_t status = 0;
+  int fd = -1;
+  RawFd() = default;
+  RawFd(const RawFd &) = default;
+  RawFd(RawFd &&) = default;
+  RawFd &operator=(const RawFd &) = default;
+  RawFd &operator=(RawFd &&) = default;
+  // NOLINTNEXTLINE(modernize-use-equals-default): it must not be trivial.
+  ~RawFd() {}
+};
+
+// A new open descriptor, or the failure of the call `name`.
+RawFd NewFd(const void *absl_nonnull name);
+
 // A statx's answer: any size, link count, mode, blocks and times.
 struct statx AnyStatx();
 

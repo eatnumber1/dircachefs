@@ -72,25 +72,6 @@ constexpr uintptr_t Inlined(int code) {
 
 }  // namespace
 
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
-// are given by `__asm__`.
-
-// absl::StatusOr<FileDescriptor> as it lies in memory. (The destructor has it
-// returned as that is: in memory, not in registers.)
-struct RawFd {
-  uintptr_t status = 0;
-  int fd = -1;
-  RawFd() = default;
-  RawFd(const RawFd &) = default;
-  RawFd(RawFd &&) = default;
-  RawFd &operator=(const RawFd &) = default;
-  RawFd &operator=(RawFd &&) = default;
-  // NOLINTNEXTLINE(modernize-use-equals-default): it must not be trivial.
-  ~RawFd() {}
-};
-
-namespace {
-
 RawFd NewFd(const void *absl_nonnull name) {
   RawFd raw;
   raw.status = Inlined(0);
@@ -104,6 +85,8 @@ RawFd NewFd(const void *absl_nonnull name) {
   return raw;
 }
 
+namespace {
+
 // A handle that answers ESTALE may show that the object is gone: its row goes
 // (ForgetIfGone, ForgetStale), and its hold's row with it.
 void MayForget() {
@@ -113,6 +96,9 @@ void MayForget() {
 }
 
 }  // namespace
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
+// are given by `__asm__`.
 
 RawFd OpenByHandle(Context &, InodeId id,
                    int) __asm__("_ZN4dcfs15OpenNodeToServeERNS_7ContextEli");
@@ -193,13 +179,17 @@ OpenTransaction(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, s
 absl::Status OpenTransaction(sqlite3::Connection &,
                              absl::FunctionRef<absl::Status()> body,
                              sqlite3::Durability) {
-  if (OpenFails("begin")) return AnyErrno();
+  if (OpenFails("begin")) {
+    g_open.reconcile_failed = true;
+    return AnyErrno();
+  }
   bool held = g_open.held;
   OpenGhost::Recorded recorded = g_open.recorded;
   ++g_open.transactions;
   absl::Status status = body();
   --g_open.transactions;
   if (status.ok() && !OpenFails("commit")) return status;
+  g_open.reconcile_failed = true;
   g_open.held = held;
   g_open.recorded = recorded;
   return status.ok() ? AnyErrno() : status;
@@ -281,7 +271,10 @@ absl::Status HoldInode(Context &, InodeId id) {
   return absl::OkStatus();
 }
 absl::StatusOr<bool> IsHeld(Context &, InodeId) {
-  if (OpenFails("is-held")) return AnyErrno();
+  if (OpenFails("is-held")) {
+    g_open.reconcile_failed = true;
+    return AnyErrno();
+  }
   return g_open.held;
 }
 absl::Status MarkHeld(Context &ctx, InodeId id, sqlite3::Durability) {

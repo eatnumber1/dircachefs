@@ -26,6 +26,8 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/written_files.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
 #include "fusewire/kernel_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
@@ -140,6 +142,24 @@ union Storage {
 
 // Concrete: crux cannot follow a table's hash of any id.
 inline constexpr InodeId kId = 7;
+// The directory of a new file.
+inline constexpr InodeId kParent = 1;
+
+// A request that names something in kParent, with nothing else of it set.
+struct RequestHeaderTag {};
+constexpr auto MemberOf(RequestHeaderTag);
+template struct Expose<RequestHeaderTag, &FuseRequest::header_>;
+class NamedRequest {
+ public:
+  NamedRequest() {
+    new (&(value().*MemberOf(RequestHeaderTag())))
+        RequestHeader{.nodeid = kParent};
+  }
+  FuseRequest &value() { return request_.value; }
+
+ private:
+  Storage<FuseRequest> request_;
+};
 
 class Kernel final : public KernelCache {
  public:
