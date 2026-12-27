@@ -1,0 +1,19 @@
+# The steps of the CI workflows whose `run` is more than one shell statement
+# (tools/ci_workflow/statements.h). FORMAT: file|job|step, no job in an action.
+# A list that only shrinks: a new step runs one statement, or a program.
+# shrink-only: lines
+.github/actions/buildbuddy-key/action.yml||Write the key into ~/.bazelrc
+.github/actions/disk-cache-restore/action.yml||Build the disk-cache trim
+.github/actions/disk-cache-restore/action.yml||Choose the artifact of a trusted run
+.github/actions/disk-cache-restore/action.yml||Put the artifact in the disk cache
+.github/actions/disk-cache-restore/action.yml||Say that none was restored
+.github/actions/disk-cache-save/action.yml||Say what was saved
+.github/actions/disk-cache-save/action.yml||Trim the Bazel disk cache
+.github/workflows/ci.yml|coverage|Diff coverage (step 25.39a)
+.github/workflows/ci.yml|history|History gate over the pushed range
+.github/workflows/mutation-drop-branch-backfill.yml|mutate|Run shard ${{ matrix.shard }} of ${{ needs.plan.outputs.shards }}
+.github/workflows/mutation-drop-branch-backfill.yml|plan|Plan the shards (the files from the build graph, every mutant)
+.github/workflows/mutation.yml|group|Choose the group
+.github/workflows/mutation.yml|report|Fetch the latest earlier result of each group
+.github/workflows/mutation.yml|report|Merge the shards and compare
+.github/workflows/presubmit.yml|presubmit|Take the label `submit` off after a push

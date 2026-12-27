@@ -89,6 +89,7 @@ jobs:
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
+        id: llvm
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -100,13 +101,11 @@ jobs:
       # Its server unpacked LLVM again, 73 s with nothing beside it. Hard
       # links, before a Bazel runs: Bazel fetches a repository again whose
       # files changed under a running server. Nothing to link after a miss.
+      - name: Make the output base of the coverage stages' Bazel
+        run: mkdir -p "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external"
       - name: Give the coverage stages' Bazel the toolchain too
-        run: |
-          coverage="${DCFS_BAZEL_EXTERNAL%/external}-coverage/external"
-          mkdir -p "$coverage"
-          if [ -d "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" ]; then
-            cp -al "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$DCFS_BAZEL_EXTERNAL/@+llvm_distribution+dcfs_llvm.marker" "$coverage/"
-          fi
+        if: ${{ steps.llvm.outputs.cache-matched-key != '' }}
+        run: cp -al "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$DCFS_BAZEL_EXTERNAL/@+llvm_distribution+dcfs_llvm.marker" "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external/"
       - name: Give Bazel the BuildBuddy key
         uses: ./.github/actions/buildbuddy-key
         with:
