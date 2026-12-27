@@ -40,9 +40,10 @@ struct FixedCache {
   int copies;
 };
 constexpr auto kFixedCaches = std::to_array<FixedCache>({
-    // 945384818 B. With the LLVM archive, which the push drops before the
-    // save, it was 3,679 MB (run of 2026-12-22).
-    {.what = "the repository cache", .megabytes = 950, .copies = 1},
+    // Not measured with every package of the tree loaded (2026-12-27): all
+    // the archives of a machine that had built everything, less LLVM's, were
+    // 2.4 GB. With what the kernels load it was 983811957 B.
+    {.what = "the repository cache", .megabytes = 2400, .copies = 1},
     // 573855290 B.
     {.what = "the extracted LLVM", .megabytes = 580, .copies = 1},
     // 342227910 B each with nine kernels: the plain key and coverage's.
@@ -143,14 +144,40 @@ Problems DropProblems(const WorkflowStep &drop, const WorkflowStep &save) {
   return problems;
 }
 
-// Whether the job of `drop` builds the program it runs, whenever it runs, and
-// before its tests: after them the runner may be too full for a build.
-bool BuildsTheDropBefore(const Workflow &workflow, const WorkflowStep &drop) {
+// The one job that saves the repository cache.
+constexpr std::string_view kRepositoryJob = "kernels";
+
+// What is wrong with the load of the tree in `load`, the step before `drop`. A
+// load that fails, as a download may, leaves no cache and fails no job: the
+// next push tries again.
+Problems LoadProblems(const WorkflowStep &load, const WorkflowStep &drop) {
+  Problems problems;
+  Require(absl::StripAsciiWhitespace(load.script) ==
+              R"(tools/bazel query --output=package 'deps(//...)' >/dev/null)",
+          "the step before the drop of the LLVM archive does not load every "
+          "package of the tree",
+          problems);
+  std::string loaded = absl::StrReplaceAll(
+      load.condition, {{" }}", absl::StrCat(" && steps.", load.id,
+                                            ".outcome == 'success' }}")}});
+  Require(!load.id.empty() && drop.condition == loaded,
+          "the drop's `if` is not the load's and its success: a failed load "
+          "would save a part of the cache under a key that cannot be replaced",
+          problems);
+  Require(absl::StrContains(load.body, "continue-on-error: true"),
+          "a failed load fails the job that the test jobs wait for", problems);
+  return problems;
+}
+
+// Whether the job of `load` builds the program of the drop, whenever the load
+// runs, and before its tests: after them the runner may be too full for a
+// build.
+bool BuildsTheDropBefore(const Workflow &workflow, const WorkflowStep &load) {
   static const absl::NoDestructor<RE2> kFillsTheRunner(
       "//tools:(ci_test_driver|reproducible_build)");
   std::string condition =
-      absl::StrReplaceAll(drop.condition, {{"!cancelled() && ", ""}});
-  for (const WorkflowStep *step : JobSteps(workflow, drop.job)) {
+      absl::StrReplaceAll(load.condition, {{"!cancelled() && ", ""}});
+  for (const WorkflowStep *step : JobSteps(workflow, load.job)) {
     if (step->uses == "./.github/actions/llvm-archive-drop") {
       return step->condition == condition;
     }
@@ -163,14 +190,15 @@ bool BuildsTheDropBefore(const Workflow &workflow, const WorkflowStep &drop) {
 Problems RepositoryKeyProblems(std::string_view text) {
   static const absl::NoDestructor<RE2> kKey(R"(\n *key: (bazel-repo-.*))");
   static const absl::NoDestructor<RE2> kVersioned(
-      R"(bazel-repo-v2-\$\{\{ hashFiles\('MODULE\.bazel\.lock'\) \}\}.*)");
+      R"(bazel-repo-v2-\$\{\{ hashFiles\('MODULE\.bazel', 'MODULE\.bazel\.lock'\) \}\}.*)");
   static const absl::NoDestructor<RE2> kRestoreKeys(
       R"(restore-keys: \|\n((?: +bazel-repo-.*\n)+))");
   static const absl::NoDestructor<RE2> kOnlyNew(R"( +bazel-repo-v2-.*\n)");
   Problems problems;
   for (const std::string &key : AllGroups(text, *kKey)) {
     Require(RE2::FullMatch(key, *kVersioned),
-            absl::StrCat("repository cache key ", key, " is not the v2 one"),
+            absl::StrCat("repository cache key ", key,
+                         " is not the v2 one of MODULE.bazel and its lock"),
             problems);
   }
   for (const std::string &keys : AllGroups(text, *kRestoreKeys)) {
@@ -282,18 +310,26 @@ Problems RepositoryCacheProblems(const Workflow &workflow, bool saves) {
   constexpr std::string_view kWithoutLlvm = "reproducible";
   Problems problems;
   bool found = false;
-  const WorkflowStep *before = nullptr;
+  // The two steps before.
+  const WorkflowStep *load = nullptr;
+  const WorkflowStep *drop = nullptr;
   for (const WorkflowStep &step : workflow.steps) {
-    if (step.name == "Save the repository cache" && before != nullptr) {
+    if (step.name == "Save the repository cache" && load != nullptr) {
       found = true;
-      Append(DropProblems(*before, step), problems);
-      Require(BuildsTheDropBefore(workflow, *before),
+      Require(step.job == kRepositoryJob,
+              absl::StrCat("job ", step.job, " saves the repository cache: ",
+                           kRepositoryJob, " alone loads all that it holds"),
+              problems);
+      Append(LoadProblems(*load, *drop), problems);
+      Append(DropProblems(*drop, step), problems);
+      Require(BuildsTheDropBefore(workflow, *load),
               absl::StrCat("job ", step.job,
                            " does not build the program of the drop before "
                            "its tests"),
               problems);
     }
-    before = &step;
+    load = drop;
+    drop = &step;
   }
   Require(found || !saves, "no save of the repository cache", problems);
   for (const WorkflowJob &job : workflow.jobs) {
@@ -307,6 +343,20 @@ Problems RepositoryCacheProblems(const Workflow &workflow, bool saves) {
             problems);
   }
   Append(RepositoryKeyProblems(workflow.text), problems);
+  return problems;
+}
+
+Problems RepositoryOptionProblems(std::string_view prepare) {
+  Problems problems;
+  for (std::string_view option :
+       {"--repository_cache=$HOME/.cache/bazel-repo-cache",
+        "--repo_contents_cache="}) {
+    Require(
+        absl::StrContains(prepare,
+                          absl::StrCat("echo \"common ", option, "\"\n")),
+        absl::StrCat("prepare.sh does not give ", option, " to every command"),
+        problems);
+  }
   return problems;
 }
 

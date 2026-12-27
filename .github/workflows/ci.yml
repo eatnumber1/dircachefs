@@ -235,9 +235,13 @@
 # `bazel coverage` with --nobuild, and builds only for a range that changes a
 # tools/ source, so a cache has no place before it (see tools/history_gate_main.cc).
 #
-# The repository cache (bazel-repo-v2-<hash of the lock>) leaves out the LLVM
+# The repository cache (bazel-repo-v2-<hash of MODULE.bazel and the lock>; the
+# lock alone does not name an archive that MODULE.bazel fetches by http_file) is
+# saved by `kernels` alone, which first loads every package of the tree: a cache
+# cannot be overwritten, and one saved with less made each job download the rest
+# (run 52156989292). It leaves out the LLVM
 # release archive (1,939 MB of the 3,679 MB of bazel-repo-, 2026-12-22; the
-# sha256 `llvm_distribution` pins in MODULE.bazel, which the step before each
+# sha256 `llvm_distribution` pins in MODULE.bazel, which the step before the
 # save reads from there and removes, //tools:drop_llvm_archive, built before the
 # tests): every job that restores the repository
 # cache restores the extracted toolchain too, so Bazel never asks for the
@@ -375,7 +379,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -423,12 +427,19 @@ jobs:
         with:
           path: ~/.cache/bazel-kernel-cache
           key: ${{ steps.kernels.outputs.cache-primary-key }}
+      - name: Load every package of the tree
+        # So that the cache saved below has every archive that the other jobs
+        # load: they find this key and save nothing.
+        id: repoload
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        run: tools/bazel query --output=package 'deps(//...)' >/dev/null
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repoload.outcome == 'success' }}
         run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
+        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repoload.outcome == 'success' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
@@ -479,12 +490,11 @@ jobs:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
           cache-only: true
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
@@ -538,9 +548,6 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
-      - name: Build the drop of the LLVM archive
-        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -584,16 +591,6 @@ jobs:
           name: test-logs-presubmit-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Leave the LLVM release archive out of the repository cache
-        id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
-      - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -662,12 +659,11 @@ jobs:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
           cache-only: true
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       # Restore only: the instrumented build's actions are its own, so the
@@ -715,9 +711,6 @@ jobs:
           key: bazel-kernels-v2-coverage-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
             bazel-kernels-v2-coverage-
-      - name: Build the drop of the LLVM archive
-        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/llvm-archive-drop
       - name: Record when the kernel build starts
         id: kernelstart
         run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
@@ -824,17 +817,6 @@ jobs:
           name: test-logs-coverage
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Leave the LLVM release archive out of the repository cache
-        id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
-      - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.repocache.outputs.cache-primary-key }}
-
       - name: Save the extracted LLVM toolchain
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -873,12 +855,11 @@ jobs:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
           cache-only: true
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -901,9 +882,6 @@ jobs:
           key: bazel-analyzer-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-analyzer-v2-
-      - name: Build the drop of the LLVM archive
-        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/llvm-archive-drop
       - name: Record when the analyzer build starts
         id: analyzerstart
         if: ${{ inputs.cold != true && steps.analyzer.outputs.cache-hit != 'true' }}
@@ -949,16 +927,6 @@ jobs:
           name: test-logs-static-analyzer
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Leave the LLVM release archive out of the repository cache
-        id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
-      - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -999,12 +967,11 @@ jobs:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
           cache-only: true
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -1072,17 +1039,13 @@ jobs:
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
-      - name: Build the drop of the LLVM archive
-        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/llvm-archive-drop
       - name: Reproducible build
         run: exec tools/bazel run //tools:reproducible_build
       - name: Upload the Bazel profile
@@ -1092,16 +1055,6 @@ jobs:
           name: bazel-profile-reproducible
           path: ci-profile
           if-no-files-found: ignore
-      - name: Leave the LLVM release archive out of the repository cache
-        id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
-      - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.repocache.outputs.cache-primary-key }}
 
   history:
     # The history gate (tools/history_gate_main.cc) over the pushed range: the
@@ -1149,7 +1102,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -1237,12 +1190,11 @@ jobs:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
           cache-only: true
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
@@ -1273,9 +1225,6 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
-      - name: Build the drop of the LLVM archive
-        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1299,16 +1248,6 @@ jobs:
           name: test-logs-full-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Leave the LLVM release archive out of the repository cache
-        id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
-      - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1359,12 +1298,11 @@ jobs:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
           cache-only: true
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file). With
@@ -1396,9 +1334,6 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
-      - name: Build the drop of the LLVM archive
-        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1429,16 +1364,6 @@ jobs:
           name: test-logs-xfstests
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Leave the LLVM release archive out of the repository cache
-        id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
-      - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.repocache.outputs.cache-primary-key }}
 
   asan:
     # Every tier under AddressSanitizer, in three shards
@@ -1477,12 +1402,11 @@ jobs:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
           cache-only: true
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
@@ -1514,9 +1438,6 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
-      - name: Build the drop of the LLVM archive
-        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1547,16 +1468,6 @@ jobs:
           name: test-logs-asan-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Leave the LLVM release archive out of the repository cache
-        id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
-      - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1603,12 +1514,11 @@ jobs:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
           cache-only: true
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
@@ -1640,9 +1550,6 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
-      - name: Build the drop of the LLVM archive
-        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1673,16 +1580,6 @@ jobs:
           name: test-logs-ubsan-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Leave the LLVM release archive out of the repository cache
-        id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
-      - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1727,12 +1624,11 @@ jobs:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
           cache-only: true
       - name: Restore the repository cache
-        id: repocache
         if: ${{ inputs.cold != true }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
@@ -1764,9 +1660,6 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
-      - name: Build the drop of the LLVM archive
-        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1797,16 +1690,6 @@ jobs:
           name: test-logs-msan-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
-      - name: Leave the LLVM release archive out of the repository cache
-        id: repodrop
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
-      - name: Save the repository cache
-        if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: ${{ steps.repocache.outputs.cache-primary-key }}
       - name: Save the extracted LLVM toolchain
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.llvmcache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1847,7 +1730,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -2012,7 +1895,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
@@ -2143,7 +2026,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -2230,7 +2113,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -2346,7 +2229,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -2445,7 +2328,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -2549,7 +2432,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -2664,7 +2547,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -2743,7 +2626,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -2834,7 +2717,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
@@ -2927,7 +2810,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
+          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
       - name: Restore the extracted LLVM toolchain
