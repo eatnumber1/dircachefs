@@ -35,22 +35,20 @@ symbol](/docs/rules/style/cite-by-symbol.md), and Main's ruling of
 2026-11-17 on row F1035: "the exact release once plus the symbol and no
 line").
 
-`tools/repo_shape.py` reports a kernel path followed by `:LINE` or a range,
+`//tools/repo_shape` reports a kernel path followed by `:LINE` or a range,
 and a path on a developer's machine into the kernel tree, with the two
 exceptions and the baseline below. A review or a report keeps `file:line`
-([cite by symbol](/docs/rules/style/cite-by-symbol.md) item 3): the files
-`KERNEL_LINE_EXEMPT` names (`docs/plan/review-fixes.md`,
-`docs/plan/audits/`, run logs, and notes named as reports, audits or, in a
-subdirectory of `docs/plan/notes/`, reviews). A line citation of a path
-QEMU's tree also has (`block/`, `net/`, `crypto/` and `include/net/` in
-QEMU v11.0.3) passes when the first version after it, on its line or the
-next and before the next kernel path or line citation, is written
-`QEMU vX.Y.Z`. The symbol and the version are not checked. The check
-skips the lines counted in `tools/repo_shape_kernel_citations.txt`, a list
-re-baselined when the check was inverted on 2026-11-16, from 219 lines
-without a line to 918 lines with one, then to 1030 with the lines main had
-added when the change was rebased onto it on 2026-11-18; it only shrinks from
-there.
+([cite by symbol](/docs/rules/style/cite-by-symbol.md) item 3):
+`docs/plan/review-fixes.md`, `docs/plan/audits/`, run logs, and notes named as
+reports, audits or, in a subdirectory of `docs/plan/notes/`, reviews. A line
+citation of a path QEMU's tree also has (`block/`, `net/`, `crypto/` and
+`include/net/` in QEMU v11.0.3) passes when the first version after it, on its
+line or the next and before the next kernel path or line citation, is written
+`QEMU vX.Y.Z`. The symbol and the version are not checked. The check skips the
+lines counted in `tools/repo_shape_kernel_citations.txt`, a list re-baselined
+when the check was inverted on 2026-11-16, from 219 lines without a line to 918
+lines with one, then to 1030 with the lines main had added when the change was
+rebased onto it on 2026-11-18; it only shrinks from there.
 
 How to apply (Brooks's reading, 2026-11-16, not russ's words): a citation
 that backs a claim about behaviour names the function and the version,
@@ -72,7 +70,7 @@ to be there", so the refusal says to keep it and add one of the forms. A
 block with neither is counted in `tools/repo_shape_kernel_pins.txt` by the
 kernel files and functions it cites (a block that moves keeps its row), a
 list that only shrinks; several blocks of one fact each carry the bare
-`Pinned: Suite.Case`. `repo_shape.py` (`kernel_fact_pins`) reads the form and
+`Pinned: Suite.Case`. `//tools/repo_shape` (`kernel_fact_pins`) reads the form and
 the list. `//tools:kernel_pins_test` reads the build graph: the case exists,
 a target that holds it reaches no label of `tools/kernel_fact_dcfs.txt`
 by any edge of `//tools:test_graph`, and such a target runs on each kernel of

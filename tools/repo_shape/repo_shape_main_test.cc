@@ -26,10 +26,13 @@ using ::testing::IsEmpty;
 absl::btree_map<std::string, std::string> EmptyLists() {
   absl::btree_map<std::string, std::string> files;
   for (std::string_view list :
-       {"absl_macros", "errno", "filesystem_choices", "first_person",
-        "fixed_arrays", "guest_shell", "guest_shell_lines", "long_lines",
-        "markdown_form", "non_ascii", "shell_absent_defaults", "shell_files",
-        "shell_shebangs", "sleeps", "split_spans", "unseeded"}) {
+       {"absl_macros",        "comment_blocks",    "errno",
+        "filesystem_choices", "first_person",      "fixed_arrays",
+        "guest_shell",        "guest_shell_lines", "kernel_citations",
+        "kernel_pins",        "line_citations",    "long_lines",
+        "markdown_form",      "non_ascii",         "shell_absent_defaults",
+        "shell_files",        "shell_shebangs",    "sleeps",
+        "split_spans",        "step_numbers",      "unseeded"}) {
     files[absl::StrCat("tools/repo_shape_", list, ".txt")] = "# none\n";
   }
   return files;

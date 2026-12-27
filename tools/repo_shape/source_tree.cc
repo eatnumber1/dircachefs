@@ -9,6 +9,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -55,6 +56,17 @@ absl::StatusOr<SourceTree> ReadSourceTree(
     files[path] = *std::move(text);
   }
   return SourceTree(std::move(files));
+}
+
+std::vector<SourceFile> FilesOf(
+    const SourceTree &tree, absl::FunctionRef<bool(std::string_view)> is_read) {
+  std::vector<SourceFile> files;
+  for (const auto &[path, text] : tree.files()) {
+    if (text.has_value() && is_read(path)) {
+      files.push_back({.path = path, .text = *text});
+    }
+  }
+  return files;
 }
 
 std::vector<std::string_view> TextLines(std::string_view text) {

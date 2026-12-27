@@ -53,6 +53,8 @@ cc_library(
     srcs = ["checks.cc"],
     hdrs = ["checks.h"],
     deps = [
+        ":citation_checks",
+        ":comment_checks",
         ":cxx_checks",
         ":shell_checks",
         ":source_tree",
@@ -63,20 +65,93 @@ cc_library(
 )
 
 cc_library(
+    name = "citation_checks",
+    testonly = True,
+    srcs = ["citation_checks.cc"],
+    hdrs = ["citation_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":citations",
+        ":comment_text",
+        ":known_counts",
+        ":source_tree",
+        "//tools:kernel_pins",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "citations",
+    testonly = True,
+    srcs = ["citations.cc"],
+    hdrs = ["citations.h"],
+    deps = [
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "comment_checks",
+    testonly = True,
+    srcs = ["comment_checks.cc"],
+    hdrs = ["comment_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":citations",
+        ":comment_text",
+        ":known_counts",
+        ":source_tree",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "comment_text",
+    testonly = True,
+    srcs = ["comment_text.cc"],
+    hdrs = ["comment_text.h"],
+    deps = [
+        ":markdown_text",
+        ":source_tree",
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
     name = "cxx_checks",
     testonly = True,
     srcs = ["cxx_checks.cc"],
     hdrs = ["cxx_checks.h"],
     deps = [
         ":carried_copies",
+        ":comment_text",
         ":known_counts",
         ":source_tree",
         "//tools:refusal",
         "//tools/style:cxx_text",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
         "@re2",
     ],
@@ -169,6 +244,7 @@ cc_library(
         "//tools:rule_tree",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -209,7 +285,6 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
-        "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
         "@re2",
     ],
@@ -224,6 +299,86 @@ cc_test(
     deps = [
         ":carried_copies",
         ":source_tree",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "citation_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["citation_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":citation_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "citations_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["citations_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":citations",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "comment_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["comment_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":comment_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "comment_text_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["comment_text_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":comment_text",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,7 +11,6 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/container/btree_set.h"
-#include "absl/functional/function_ref.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -95,21 +93,6 @@ bool IsWrapped(std::string_view path) {
          BaseName(path) == "BUILD.bazel" || BaseName(path) == ".bazelrc";
 }
 
-// The counts, by `count_in`, of the files that `is_read` says to read.
-FileCounts CountsOf(const SourceTree &tree,
-                    absl::FunctionRef<bool(std::string_view)> is_read,
-                    absl::FunctionRef<int(std::string_view)> count_in) {
-  FileCounts counts;
-  for (const auto &[path, unused] : tree.files()) {
-    if (!is_read(path)) continue;
-    std::optional<std::string_view> text = tree.Text(path);
-    if (!text.has_value()) continue;
-    int count = count_in(*text);
-    if (count > 0) counts[path] = count;
-  }
-  return counts;
-}
-
 // What a tool printed, which is not text of ours.
 bool IsCapture(std::string_view path) {
   static const absl::NoDestructor<RE2> kCapture(
@@ -122,19 +105,11 @@ bool IsCapture(std::string_view path) {
 }  // namespace
 
 std::vector<Refusal> LongLines(const SourceTree &tree) {
-  FileCounts counts = CountsOf(
-      tree,
-      [](std::string_view path) {
-        return IsWrapped(path) && !path.ends_with(".md");
-      },
-      CountLongLines);
-  counts.merge(CountsOf(
-      tree,
-      [](std::string_view path) {
-        return IsWrapped(path) && path.ends_with(".md");
-      },
-      CountLongMarkdownLines));
-  return CompareCounts(tree, counts,
+  auto count_lines = [](const SourceFile &file) {
+    return file.path.ends_with(".md") ? CountLongMarkdownLines(file.text)
+                                      : CountLongLines(file.text);
+  };
+  return CompareCounts(tree, CountsOf(FilesOf(tree, IsWrapped), count_lines),
                        {.list = "tools/repo_shape_long_lines.txt",
                         .what = "line(s) over 80 columns",
                         .fix = "wrap the long lines to 80 columns",
@@ -144,12 +119,14 @@ std::vector<Refusal> LongLines(const SourceTree &tree) {
 
 std::vector<Refusal> SplitCodeSpans(const SourceTree &tree) {
   return CompareCounts(tree,
-                       CountsOf(
-                           tree,
-                           [](std::string_view path) {
-                             return IsWrapped(path) && path.ends_with(".md");
-                           },
-                           CountSplitCodeSpans),
+                       CountsOf(FilesOf(tree,
+                                        [](std::string_view path) {
+                                          return IsWrapped(path) &&
+                                                 path.ends_with(".md");
+                                        }),
+                                [](const SourceFile &file) {
+                                  return CountSplitCodeSpans(file.text);
+                                }),
                        {.list = "tools/repo_shape_split_spans.txt",
                         .what = "split code span(s)",
                         .fix = "join each code span onto one line",
@@ -160,14 +137,15 @@ std::vector<Refusal> MarkdownForm(const SourceTree &tree) {
   absl::btree_set<std::string> exempt = UnmodifiedCopies(tree);
   return CompareCounts(
       tree,
-      CountsOf(
-          tree,
-          [&exempt](std::string_view path) {
-            return path.ends_with(".md") && !exempt.contains(path);
-          },
-          [](std::string_view text) {
-            return IsGeneratedPage(text) ? 0 : CountMarkdownFormProblems(text);
-          }),
+      CountsOf(FilesOf(tree,
+                       [&exempt](std::string_view path) {
+                         return path.ends_with(".md") && !exempt.contains(path);
+                       }),
+               [](const SourceFile &file) {
+                 return IsGeneratedPage(file.text)
+                            ? 0
+                            : CountMarkdownFormProblems(file.text);
+               }),
       {.list = "tools/repo_shape_markdown_form.txt",
        .what = "Markdown form problem(s)",
        .fix = "use `-` for a bullet and name the language of each opening "
@@ -178,13 +156,15 @@ std::vector<Refusal> MarkdownForm(const SourceTree &tree) {
 std::vector<Refusal> FirstPersonInDocs(const SourceTree &tree) {
   return CompareCounts(
       tree,
-      CountsOf(
-          tree,
-          [](std::string_view path) {
-            return absl::ConsumePrefix(&path, "docs/") &&
-                   path.ends_with(".md") && !absl::StrContains(path, '/');
-          },
-          CountFirstPersonLines),
+      CountsOf(FilesOf(tree,
+                       [](std::string_view path) {
+                         return absl::ConsumePrefix(&path, "docs/") &&
+                                path.ends_with(".md") &&
+                                !absl::StrContains(path, '/');
+                       }),
+               [](const SourceFile &file) {
+                 return CountFirstPersonLines(file.text);
+               }),
       {.list = "tools/repo_shape_first_person.txt",
        .what = "line(s) in the first person",
        .fix = "rewrite the sentence without I, we, our or us",
