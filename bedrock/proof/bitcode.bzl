@@ -21,6 +21,8 @@ callers in its own file too. It may still use there what it learned of the real
 body, such as a constant that it returns: list none that returns a plain value
 and not, as a StatusOr is, through memory. The output groups `roots` and `all`
 are the two, for replaced_names below.
+
+Without `asserts` all is compiled as a release is, with NDEBUG.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -40,6 +42,8 @@ _FLAGS = [
 
 def _transition_impl(settings, attr):
     copt = settings["//command_line_option:copt"] + _FLAGS
+    if not attr.asserts:
+        copt = copt + ["-DNDEBUG"]
     for function in attr.not_inlined:
         copt = copt + ["-mllvm", "-force-attribute=%s:noinline" % function]
     return {"//command_line_option:copt": copt}
@@ -134,6 +138,7 @@ bitcode = rule(
             providers = [CcInfo],
             cfg = _bitcode_transition,
         ),
+        "asserts": attr.bool(default = True),
         "plants": attr.label_list(
             providers = [CcInfo],
             cfg = _bitcode_transition,

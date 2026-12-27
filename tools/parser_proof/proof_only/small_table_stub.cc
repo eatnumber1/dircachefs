@@ -5,6 +5,7 @@
 // The one entry of a small table has no hash. A second entry is refused.
 
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 
 #include "absl/base/nullability.h"
@@ -40,6 +41,11 @@ void *absl_nonnull FirstInsertion(
   common.increment_size();
   return std::next(memory, static_cast<ptrdiff_t>(layout.slot_offset()));
 }
+
+// The seed of a hash table's order, which no result of a table depends on.
+uint8_t TableSeed() __asm__(
+    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv");
+uint8_t TableSeed() { return 0; }
 // NOLINTEND(misc-use-internal-linkage)
 
 }  // namespace dcfs

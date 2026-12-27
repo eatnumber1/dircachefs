@@ -166,7 +166,10 @@ def call_run(
         last = [],
         not_inlined = [],
         config = None,
-        deps = []):
+        deps = [],
+        asserts = True,
+        strategy = "always-merge",
+        stop_at_first = False):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -192,6 +195,7 @@ def call_run(
         only_needed = True,
         last = last,
         not_inlined = not_inlined,
+        asserts = asserts,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -200,9 +204,13 @@ def call_run(
         name + "_crux",
         ":" + name + "_module",
         keep = keep,
-        strategy = "always-merge",
+        strategy = strategy,
         config = config,
+        stop_at_first = stop_at_first,
     )
+
+def _proved_header(path):
+    return ["PROVED_HEADER=\\\"%s\\\"" % path]
 
 def call_proof(
         name,
@@ -215,38 +223,57 @@ def call_proof(
         last = [],
         not_inlined = [],
         config = None,
+        asserts = True,
+        strategy = "always-merge",
+        stop_at_first = False,
         deps = []):
     """A function that makes system calls, proved as it is (`source` says what).
 
     Tests: `NAME_proof_test`; `NAME_vacuity_accept_test` and `_refuse_test`,
     green only if crux finds an answer that is OK and one that is an error; and
-    for each of `plants`, a break in `src` (a file of //dcfs) that crux must
-    find: its name, what the disproved check is named, the text and what is put
-    in its place; and `NAME_replaced_names_test`: the stubs replace of dcfs's
-    code what replaced_names.txt and the engine's stubs_replaced_names.txt say,
-    and nothing else.
+    for each of `plants`, a break in `src` (a file of //dcfs; `source` includes
+    a header as PROVED_HEADER) that crux must find: its name, what the disproved
+    check is named, the text and what is put in its place; and
+    `NAME_replaced_names_test`: the stubs replace of dcfs's code what
+    replaced_names.txt and the engine's stubs_replaced_names.txt say, and
+    nothing else.
 
     `stubs` are the libraries linked over dcfs's beside io_stubs, and `replaced`
     the symbols that those define. `last` are the ones that replace a stub of
     stubs.cc or io_stubs.cc. `not_inlined` are those of `replaced` that dcfs's
     own file calls (bitcode.bzl). `config` is crux_run's. `deps` are what
     `source` needs beside what every one does.
+
+    Without `asserts` the code is a release's, with NDEBUG (bitcode.bzl): for a
+    function that uses absl's B-tree, whose asserts mask pointers, which crux
+    cannot do.
+
+    `strategy` is crux_run's: split-dfs for a variant that crux cannot destroy
+    unless it knows what is in it. With `stop_at_first` the canaries and the
+    vacuity runs end at their first find, which must then be the one named.
     """
     for function in not_inlined:
         # A misspelt one is ignored by clang; replaced_names checks `replaced`.
         if function not in replaced:
             fail("%s: %s is in not_inlined, not in replaced" % (name, function))
+    header = src.endswith(".h")
+    as_it_is = defines
+    if header:
+        as_it_is = defines + _proved_header("dcfs/" + src)
     call_run(
         name,
         source,
-        defines,
+        as_it_is,
         stubs,
         last = last,
         not_inlined = not_inlined,
         config = config,
         deps = deps,
+        asserts = asserts,
+        strategy = strategy,
     )
-    verdict_test(name + "_proof_test", name, ["merged"])
+    proved = "merged" if strategy == "always-merge" else "valid"
+    verdict_test(name + "_proof_test", name, [proved])
     replaced_names(name + "_replaced", ":" + name + "_bc")
     cc_test(
         name = name + "_replaced_names_test",
@@ -271,12 +298,15 @@ def call_proof(
         call_run(
             run,
             source,
-            defines + ["VACUITY_" + side.upper()],
+            as_it_is + ["VACUITY_" + side.upper()],
             stubs,
             last = last,
             not_inlined = not_inlined,
             config = config,
             deps = deps,
+            asserts = asserts,
+            strategy = strategy,
+            stop_at_first = stop_at_first,
         )
         verdict_test(run + "_test", run, ["found", "vacuity-" + side])
     for plant, what, old, new in plants:
@@ -286,24 +316,31 @@ def call_proof(
             src = "//dcfs:" + src,
             substitutions = {old: new},
         )
+        plant_lib = [":" + run + "_plant_lib"]
         cc_library(
             name = run + "_plant_lib",
-            srcs = [":" + run + "_plant"],
-            deps = ["//dcfs:" + src.removesuffix(".cc")],
+            srcs = [] if header else [":" + run + "_plant"],
+            textual_hdrs = [":" + run + "_plant"] if header else [],
+            deps = ["//dcfs:" + src.rsplit(".")[0]],
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
         call_run(
             run,
             source,
-            defines,
+            defines + (_proved_header(
+                native.package_name() + "/" + run + "_plant.cc",
+            ) if header else []),
             stubs,
-            [":" + run + "_plant_lib"],
+            [] if header else plant_lib,
             # As in canary.
             keep = _kept(what),
             last = last,
             not_inlined = not_inlined,
             config = config,
-            deps = deps,
+            deps = deps + (plant_lib if header else []),
+            asserts = asserts,
+            strategy = strategy,
+            stop_at_first = stop_at_first,
         )
         verdict_test(run + "_canary_test", run, ["found", what])
 

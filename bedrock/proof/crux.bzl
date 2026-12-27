@@ -132,7 +132,8 @@ def crux_run(
         limit = 900,
         keep = None,
         strategy = "split-dfs",
-        config = None):
+        config = None,
+        stop_at_first = False):
     """The output of crux-llvm on `module`, then "exit N" and the clock.
 
     With `keep` (what a canary's verdict names: "memory" for the error of a read
@@ -150,10 +151,16 @@ def crux_run(
     rule what a proof with it no longer shows. Not lax-loads-and-stores: with
     it crux finds no read outside an allocation. The package must have the
     heap_canaries (proofs.bzl) of the file, above this.
+
+    `stop_at_first` ends the run at the first goal that is disproved: a run
+    that is to find something need not find it on every path, which costs
+    seconds for each.
     """
     if config:
         _check_heap_canaries(name, config)
     flags = _FLAGS % strategy
+    if stop_at_first:
+        flags += " --fail-fast"
     if config:
         flags = flags.replace(
             "--lax-pointers",

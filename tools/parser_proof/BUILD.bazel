@@ -3320,10 +3320,7 @@ cc_library(
 
 cc_library(
     name = "open_stubs",
-    srcs = [
-        "proof_only/open_stubs.cc",
-        "proof_only/small_table_stub.cc",
-    ],
+    srcs = ["proof_only/open_stubs.cc"],
     deps = [
         ":io_ghost",
         ":open_ghost",
@@ -3364,6 +3361,17 @@ cc_library(
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "small_table_stub",
+    srcs = ["proof_only/small_table_stub.cc"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:raw_hash_set",
+        "@absl//absl/functional:function_ref",
     ],
 )
 
@@ -3491,6 +3499,7 @@ call_proof(
     stubs = [
         "//bedrock/proof:log_stubs",
         ":open_stubs",
+        ":small_table_stub",
     ],
     replaced = OPEN_STUBS,
     deps = OPEN_DEPS,
@@ -3612,6 +3621,7 @@ call_proof(
     stubs = [
         "//bedrock/proof:log_stubs",
         ":open_stubs",
+        ":small_table_stub",
     ],
     replaced = OPEN_STUBS,
     deps = OPEN_DEPS,
@@ -3708,6 +3718,7 @@ call_proof(
     stubs = [
         "//bedrock/proof:log_stubs",
         ":open_stubs",
+        ":small_table_stub",
         ":release_file_stubs",
     ],
     replaced = OPEN_STUBS + RELEASE_FILE_STUBS,
@@ -3924,6 +3935,7 @@ call_proof(
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
+        ":small_table_stub",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
@@ -3957,6 +3969,7 @@ call_proof(
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
+        ":small_table_stub",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
@@ -4090,6 +4103,7 @@ call_proof(
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
+        ":small_table_stub",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
@@ -4118,6 +4132,7 @@ call_proof(
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
+        ":small_table_stub",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
@@ -4149,6 +4164,7 @@ call_proof(
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
+        ":small_table_stub",
     ],
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
@@ -4168,6 +4184,462 @@ call_proof(
             "      ForgetRecord(id, ReinstatedHold::kNone);\n" +
             "      placeholders_",
             "      placeholders_",
+        ),
+    ],
+)
+
+# The symbols that small_table_stub.cc defines.
+SMALL_TABLE_STUB = [
+    "_ZN4absl12lts_2026081718container_internal24PrepareInsertSmallNonSooER" +
+    "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmmEEE",
+    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
+]
+
+call_proof(
+    name = "table_counted",
+    source = "proof_only/harness_lifetime_table.cc",
+    src = "lifetime_table.h",
+    asserts = False,
+    defines = ["PROVED_INPUT=ProveCounted"],
+    stubs = [":small_table_stub"],
+    replaced = SMALL_TABLE_STUB,
+    strategy = "split-dfs",
+    stop_at_first = True,
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+    ],
+    plants = [
+        (
+            "held_count_starts_at_one",
+            "holds-of-an-empty-table",
+            "  size_t held_ = 0;\n",
+            "  size_t held_ = 1;\n",
+        ),
+        (
+            "lookup_not_counted",
+            "table-afterwards",
+            "    ++lookups_[in.id];\n",
+            "    lookups_.try_emplace(in.id, 1);\n",
+        ),
+        (
+            "removed_object_written",
+            "holds-between-steps",
+            "    if (!records_.contains(in.id)) " +
+            "written_.try_emplace(in.id);\n",
+            "    written_.try_emplace(in.id);\n",
+        ),
+        (
+            "taken_while_a_hold_is_opened",
+            "refused",
+            "    if (pending_.has_value() && " +
+            "!std::holds_alternative<HoldResult>(input)) {\n",
+            "    if (pending_.has_value() && " +
+            "std::holds_alternative<Retired>(input)) {\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "table_record",
+    source = "proof_only/harness_lifetime_table.cc",
+    src = "lifetime_table.h",
+    asserts = False,
+    defines = ["PROVED_INPUT=ProveRecord"],
+    stubs = [":small_table_stub"],
+    replaced = SMALL_TABLE_STUB,
+    strategy = "split-dfs",
+    stop_at_first = True,
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+    ],
+    plants = [
+        (
+            "record_lost_as_the_hold_is_asked",
+            "each-descriptor-once",
+            "      effects.emplace_back(OpenHold{.id = in.id});\n" +
+            "      return absl::OkStatus();\n",
+            "      effects.emplace_back(OpenHold{.id = in.id});\n" +
+            "      records_.erase(in.id);\n" +
+            "      return absl::OkStatus();\n",
+        ),
+        (
+            "record_left_at_the_cap",
+            "holds-between-steps",
+            "    DropRecordOf(in.id, /*give_row_back=*/false, effects);\n" +
+            "    return absl::OkStatus();\n" +
+            "  }\n" +
+            "\n" +
+            "  absl::Status Apply(RecordNamed",
+            "    return absl::OkStatus();\n" +
+            "  }\n" +
+            "\n" +
+            "  absl::Status Apply(RecordNamed",
+        ),
+        (
+            "refused_input_kept",
+            "changed-by-a-refused-input",
+            "    if (it == records_.end()) {\n",
+            "    if (it == records_.end()) {\n" +
+            "      written_.try_emplace(in.id);\n",
+        ),
+        (
+            "name_forgotten",
+            "table-afterwards",
+            "    it->second.named = true;\n",
+            "    it->second.named = false;\n",
+        ),
+        (
+            "no_entry_for_a_relinked_file",
+            "holds-between-steps",
+            "    written_.try_emplace(in.id);\n" +
+            "    if (held_",
+            "    if (held_ == max_held_) written_.try_emplace(in.id);\n" +
+            "    if (held_",
+        ),
+    ],
+)
+
+call_proof(
+    name = "table_last_released",
+    source = "proof_only/harness_lifetime_table.cc",
+    src = "lifetime_table.h",
+    asserts = False,
+    defines = ["PROVED_INPUT=ProveLastReleased"],
+    stubs = [":small_table_stub"],
+    replaced = SMALL_TABLE_STUB,
+    strategy = "split-dfs",
+    stop_at_first = True,
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+    ],
+    plants = [
+        (
+            "cap_passed",
+            "holds-between-steps",
+            "    if (held_ < max_held_) {\n" +
+            "      pending_ = Pending{.id = in.id, .hold_for = " +
+            "HoldFor::kRelease};\n",
+            "    if (held_ <= max_held_) {\n" +
+            "      pending_ = Pending{.id = in.id, .hold_for = " +
+            "HoldFor::kRelease};\n",
+        ),
+        (
+            "held_file_asked_for_again",
+            "holds-between-steps",
+            "    if (in.row_goes || it == written_.end() || " +
+            "it->second.has_value()) {\n",
+            "    if (in.row_goes || it == written_.end()) {\n",
+        ),
+        (
+            "row_that_goes_held",
+            "table-afterwards",
+            "    if (in.row_goes || it == written_.end() || " +
+            "it->second.has_value()) {\n",
+            "    if (it == written_.end() || it->second.has_value()) {\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "table_hold_result",
+    source = "proof_only/harness_lifetime_table.cc",
+    src = "lifetime_table.h",
+    asserts = False,
+    defines = ["PROVED_INPUT=ProveHoldResult"],
+    stubs = [":small_table_stub"],
+    replaced = SMALL_TABLE_STUB,
+    strategy = "split-dfs",
+    stop_at_first = True,
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+    ],
+    plants = [
+        (
+            "not_counted",
+            "holds-between-steps",
+            "      written_[in.id] = std::move(in.fd);\n" +
+            "      ++held_;\n",
+            "      written_[in.id] = std::move(in.fd);\n",
+        ),
+        (
+            "descriptor_lost",
+            "each-descriptor-once",
+            "      written_[in.id] = std::move(in.fd);\n",
+            "      written_.try_emplace(in.id, std::move(in.fd));\n",
+        ),
+        (
+            "record_left",
+            "holds-between-steps",
+            "    if (hold_for == HoldFor::kRowBack) {\n",
+            "    if (hold_for == HoldFor::kRowBack && " +
+            "written_[in.id].has_value()) {\n",
+        ),
+        (
+            "not_the_one_asked_for",
+            "refused",
+            "    if (!pending_.has_value() || pending_->id != in.id) {\n",
+            "    if (!pending_.has_value() || (pending_->id != in.id &&\n" +
+            "                                  pending_->hold_for == " +
+            "HoldFor::kRowBack)) {\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "table_retired",
+    source = "proof_only/harness_lifetime_table.cc",
+    src = "lifetime_table.h",
+    asserts = False,
+    defines = ["PROVED_INPUT=ProveRetired"],
+    stubs = [":small_table_stub"],
+    replaced = SMALL_TABLE_STUB,
+    strategy = "split-dfs",
+    stop_at_first = True,
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+    ],
+    plants = [
+        (
+            "others_entries_let_go",
+            "another-nodeids-entries",
+            "    std::optional<Fd> fd = std::move(it->second);\n" +
+            "    written_.erase(it);\n" +
+            "    if (fd.has_value()) --held_;\n",
+            "    std::optional<Fd> fd = std::move(it->second);\n" +
+            "    written_.clear();\n" +
+            "    if (fd.has_value()) --held_;\n",
+        ),
+        (
+            "moved_out_entry_left",
+            "moved-out-and-left",
+            "    std::optional<Fd> fd = std::move(it->second);\n" +
+            "    written_.erase(it);\n" +
+            "    if (fd.has_value()) --held_;\n",
+            "    std::optional<Fd> fd = std::move(it->second);\n" +
+            "    if (fd.has_value()) --held_;\n",
+        ),
+        (
+            "entry_left",
+            "holds-between-steps",
+            "    TakeWritten(in.id, [&](std::optional<Fd> fd) {\n" +
+            "      if (fd.has_value()) effects.emplace_back(CloseFd{.fd = " +
+            "*std::move(fd)});\n" +
+            "    });\n" +
+            "    // A row",
+            "    // A row",
+        ),
+        (
+            "unknown_nodeid_kept",
+            "holds-between-steps",
+            "    if (in.held.has_value() && in.row.has_value() && " +
+            "lookups_.contains(in.id)) {\n",
+            "    if (in.held.has_value() && in.row.has_value()) {\n",
+        ),
+        (
+            "older_record_kept",
+            "each-descriptor-once",
+            "      if (records_.contains(in.id)) {\n" +
+            "        DropRecordOf(in.id, /*give_row_back=*/false, " +
+            "effects);\n" +
+            "      }\n",
+            "",
+        ),
+        (
+            "descriptor_lost",
+            "each-descriptor-once",
+            "    } else if (in.held.has_value()) {\n",
+            "    } else if (in.held.has_value() && in.row.has_value()) {\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "table_forgot",
+    source = "proof_only/harness_lifetime_table.cc",
+    src = "lifetime_table.h",
+    asserts = False,
+    defines = ["PROVED_INPUT=ProveForgot"],
+    stubs = [":small_table_stub"],
+    replaced = SMALL_TABLE_STUB,
+    strategy = "split-dfs",
+    stop_at_first = True,
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+    ],
+    plants = [
+        (
+            "others_records_let_go",
+            "another-nodeids-entries",
+            "    records_.erase(it);\n",
+            "    records_.clear();\n",
+        ),
+        (
+            "record_goes_too_early",
+            "table-afterwards",
+            "    if (!last) return false;\n",
+            "    if (!last && !records_.contains(forget.id)) return " +
+            "false;\n",
+        ),
+        (
+            "record_left",
+            "holds-between-steps",
+            "      DropRecordOf(forget.id, record->second.named, " +
+            "effects);\n",
+            "      record->second.named = false;\n",
+        ),
+        (
+            "row_not_given_back",
+            "effects",
+            "      DropRecordOf(forget.id, record->second.named, " +
+            "effects);\n",
+            "      DropRecordOf(forget.id, /*give_row_back=*/false, " +
+            "effects);\n",
+        ),
+        (
+            "held_not_counted_down",
+            "holds-between-steps",
+            "    std::optional<Fd> fd = std::move(it->second);\n" +
+            "    written_.erase(it);\n" +
+            "    if (fd.has_value()) --held_;\n",
+            "    std::optional<Fd> fd = std::move(it->second);\n" +
+            "    written_.erase(it);\n",
+        ),
+        (
+            "held_descriptor_not_given",
+            "each-descriptor-once",
+            "      reconcile.push_back(Reconciled{.id = forget.id, .held = " +
+            "std::move(fd)});\n",
+            "      reconcile.push_back(Reconciled{.id = forget.id, .held = " +
+            "fd.has_value() ? std::nullopt : std::move(fd)});\n",
+        ),
+        (
+            "another_nodeid_named",
+            "another-nodeid",
+            "    effects.emplace_back(LastLookupGone{.id = forget.id});\n",
+            "    effects.emplace_back(LastLookupGone{.id = forget.id + " +
+            "1});\n",
+        ),
+        (
+            "undercount_not_the_last",
+            "table-afterwards",
+            "      if (it != lookups_.end()) lookups_.erase(it);\n" +
+            "    } else {\n",
+            "      if (it != lookups_.end()) lookups_.erase(it);\n" +
+            "      return false;\n" +
+            "    } else {\n",
+        ),
+        (
+            "count_of_none_left",
+            "holds-between-steps",
+            "      if (last) lookups_.erase(it);\n",
+            "",
+        ),
+    ],
+)
+
+call_proof(
+    name = "table_forgot_twice_all",
+    source = "proof_only/harness_lifetime_table.cc",
+    src = "lifetime_table.h",
+    asserts = False,
+    defines = ["PROVED_INPUT=ProveForgotTwice<true>"],
+    stubs = [":small_table_stub"],
+    replaced = SMALL_TABLE_STUB,
+    strategy = "split-dfs",
+    stop_at_first = True,
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+    ],
+    plants = [
+        (
+            "reconciled_in_the_middle",
+            "effects",
+            "      if (Drop(forget, effects, reconcile)) " +
+            "dropped.push_back(forget.id);\n",
+            "      if (Drop(forget, effects, reconcile)) " +
+            "dropped.push_back(forget.id);\n" +
+            "      if (!reconcile.empty()) {\n" +
+            "        effects.emplace_back(Reconcile{.files = " +
+            "std::move(reconcile)});\n" +
+            "        reconcile.clear();\n" +
+            "      }\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "table_forgot_twice_some",
+    source = "proof_only/harness_lifetime_table.cc",
+    src = "lifetime_table.h",
+    asserts = False,
+    defines = ["PROVED_INPUT=ProveForgotTwice<false>"],
+    stubs = [":small_table_stub"],
+    replaced = SMALL_TABLE_STUB,
+    strategy = "split-dfs",
+    stop_at_first = True,
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+    ],
+    plants = [
+        (
+            "only_the_first_taken",
+            "table-afterwards",
+            "      if (Drop(forget, effects, reconcile)) " +
+            "dropped.push_back(forget.id);\n",
+            "      if (&forget == in.forgets.data() &&\n" +
+            "          Drop(forget, effects, reconcile)) {\n" +
+            "        dropped.push_back(forget.id);\n" +
+            "      }\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "table_end",
+    source = "proof_only/harness_lifetime_table.cc",
+    src = "lifetime_table.h",
+    asserts = False,
+    defines = ["PROVED_INPUT=ProveEnd"],
+    stubs = [":small_table_stub"],
+    replaced = SMALL_TABLE_STUB,
+    strategy = "split-dfs",
+    stop_at_first = True,
+    deps = [
+        "//dcfs:lifetime",
+        "//dcfs:lifetime_table",
+    ],
+    plants = [
+        (
+            "named_record_dropped_at_the_end",
+            "effects",
+            "      DropRecordOf(records_.begin()->first, " +
+            "records_.begin()->second.named,\n" +
+            "                   effects);\n",
+            "      DropRecordOf(records_.begin()->first, " +
+            "/*give_row_back=*/false, effects);\n",
+        ),
+        (
+            "lookups_left",
+            "table-afterwards",
+            "    lookups_.clear();\n",
+            "",
+        ),
+        (
+            "undone_file_left",
+            "table-afterwards",
+            "  absl::Status Apply(TmpfileUndone &in, Effects &effects) {\n" +
+            "    TakeWritten(",
+            "  absl::Status Apply(TmpfileUndone &in, Effects &effects) {\n" +
+            "    if (held_ == max_held_) return absl::OkStatus();\n" +
+            "    TakeWritten(",
         ),
     ],
 )

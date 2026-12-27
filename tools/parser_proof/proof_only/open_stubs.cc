@@ -375,11 +375,6 @@ int GuardAcquireOnce(const uint8_t *absl_nonnull guard) {
 void GuardReleaseOnce(uint8_t *absl_nonnull guard) __asm__(
     "__cxa_guard_release");
 void GuardReleaseOnce(uint8_t *absl_nonnull guard) { *guard = 1; }
-
-// The seed of a hash table's order, which no result of a table depends on.
-uint8_t TableSeed() __asm__(
-    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv");
-uint8_t TableSeed() { return 0; }
 // NOLINTEND(misc-use-internal-linkage)
 
 }  // namespace dcfs

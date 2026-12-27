@@ -141,7 +141,10 @@ cc_library(
 cc_library(
     name = "lifetime",
     hdrs = ["lifetime.h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
 )
 
 cc_library(
@@ -173,7 +176,10 @@ cc_test(
 cc_library(
     name = "lifetime_table",
     hdrs = ["lifetime_table.h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     deps = [
       ":lifetime",
       "//bedrock:status",
@@ -930,6 +936,7 @@ exports_files(
       "backing.cc",
       "dir_cache_fs.cc",
       "fuse_init_policy.cc",
+      "lifetime_table.h",
       "mounts_below.cc",
       "sync_point.cc",
     ],
