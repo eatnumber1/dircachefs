@@ -393,7 +393,6 @@ bool ParseArguments(const std::vector<std::string> &arguments,
                               {"--provides", options->provides_file}});
   if (!missing.empty()) return Fail(missing);
   std::string refusal(dcfs::ShellOptionsRefusal(!options->e2e_script.empty(),
-                                                !options->rootfs.empty(),
                                                 !options->append.empty()));
   if (!refusal.empty()) return Fail(refusal);
   return CheckTimeTravelOptions(options);

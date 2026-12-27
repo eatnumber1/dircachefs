@@ -265,7 +265,7 @@ def qemu_cc_test(
             DCFS_FORCE_CPUS, DCFS_MEM or DCFS_WALFRAMES knob set (it honours
             none; DCFS_NOISY=1 it honours as the kernel word, with the one
             CPU UML has). Refused with cpus above 1, flight_check,
-            kill_on, rootfs, env or flight_recorder
+            kill_on, env or flight_recorder
             (uml_refusal); not built under a sanitizer (but see
             uml_sanitizers) or coverage (so `cov_objects` has nothing to
             carry). `modules` are checked, not
@@ -670,7 +670,6 @@ def qemu_cc_test(
             cpus,
             flight_check,
             kill_on,
-            rootfs,
             uml_env,
             flight_recorder,
         )
@@ -684,6 +683,7 @@ def qemu_cc_test(
             asan_mem,
             disks,
             tags,
+            rootfs = rootfs,
             sanitizers = uml_sanitizers,
             guest_limits = fs.limits,
             time_travel = time_travel,

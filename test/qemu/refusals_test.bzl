@@ -693,15 +693,14 @@ def _uml_impl(ctx):
     asserts.equals(
         env,
         None,
-        uml_refusal("c", 1, None, None, None, {}, None),
+        uml_refusal("c", 1, None, None, {}, None),
     )
     for what, args in [
-        ("cpus > 1", (2, None, None, None, {}, None)),
-        ("flight_check", (1, "//x:y", None, None, {}, None)),
-        ("kill_on", (1, None, "WORD", None, {}, None)),
-        ("rootfs", (1, None, None, "//x:r", {}, None)),
-        ("env", (1, None, None, None, {"DCFS_FORCE_TCG": "1"}, None)),
-        ("flight_recorder", (1, None, None, None, {}, "off")),
+        ("cpus > 1", (2, None, None, {}, None)),
+        ("flight_check", (1, "//x:y", None, {}, None)),
+        ("kill_on", (1, None, "WORD", {}, None)),
+        ("env", (1, None, None, {"DCFS_FORCE_TCG": "1"}, None)),
+        ("flight_recorder", (1, None, None, {}, "off")),
     ]:
         asserts.equals(
             env,
