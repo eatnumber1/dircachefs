@@ -478,6 +478,11 @@ not do. The [manual](manual.md) says how to run it.
   write fails with `ENOSPC` first and ends the loop). Free space and
   everything works again; the entries changed meanwhile are re-read after
   the next restart.
+- **On a full btrfs a failed write may leave a newer time.** After a write
+  to a file, or a copy into it, fails for lack of space, dcfs can show a
+  newer modification and change time for the file than btrfs kept, until
+  dcfs next syncs or is restarted cleanly. The file's size and contents are
+  not affected.
 - **A writeback setting changed through another proc mount is not seen.**
   dcfs follows `vm.dirty_writeback_centisecs`, `vm.dirty_expire_centisecs`
   and `vm.dirtytime_expire_seconds` with an inotify watch on each file, on
