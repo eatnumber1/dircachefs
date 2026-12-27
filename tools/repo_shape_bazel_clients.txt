@@ -1,13 +1,13 @@
 # The scripts and tools that run Bazel otherwise than through the gate,
 # tools/agents/bazel_gate.py (docs/rules/process/parallelism-and-budget.md:
-# every Bazel client goes through the gate). tools/repo_shape.py,
+# every Bazel client goes through the gate). //tools/repo_shape,
 # bazel_through_the_gate.
 #
 # FORMAT, one row per file:
 #   path | reason
 # path: a file of tools/, .github/, test/ or bench/ that the check reads (not
-# a *_test file: its `bazel` is a stand-in or text under test). reason: one
-# line, why it runs Bazel outside the gate.
+# a *_test file: its `bazel` is a stand-in or text under test). reason: four
+# words or more, why it runs Bazel outside the gate.
 #
 # The list only shrinks: a row for a file that runs no Bazel outside the gate
 # is reported, and a row with no reason excuses nothing. A file goes off the

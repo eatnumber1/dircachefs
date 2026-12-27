@@ -5,15 +5,43 @@
 #include <string_view>
 
 #include "absl/strings/str_cat.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
 namespace {
 
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+
 // A shebang in the text of this file would be counted as one of ours
 // (docs/rules/style/cpp-over-shell.md).
 std::string Shebang(std::string_view program) {
   return absl::StrCat("#", "!", program);
+}
+
+TEST(SimpleCommands, SplitsAtEachSeparator) {
+  EXPECT_THAT(
+      SimpleCommands("a b;c&d|e (f)  # g; h"),
+      ElementsAre(ElementsAre("a", "b"), ElementsAre("c"), ElementsAre("d"),
+                  ElementsAre("e"), ElementsAre("f")));
+  EXPECT_THAT(SimpleCommands("# a"), IsEmpty());
+}
+
+TEST(SimpleCommands, KeepsAQuotedSeparatorInItsWord) {
+  EXPECT_THAT(
+      SimpleCommands(R"(a 'b;$(c)' "d|e" f\;g h#i)"),
+      ElementsAre(ElementsAre("a", "'b;$(c)'", R"("d|e")", R"(f\;g)", "h#i")));
+  EXPECT_THAT(SimpleCommands(R"(a 'b\' c)"),
+              ElementsAre(ElementsAre("a", R"('b\')", "c")));
+}
+
+TEST(SimpleCommands, ReadsWhatASubstitutionRuns) {
+  EXPECT_THAT(
+      SimpleCommands(R"(a "b $(c "d;" `e`) f" `g` h)"),
+      ElementsAre(ElementsAre("a", R"("b )"), ElementsAre("c", R"("d;")"),
+                  ElementsAre("e"), ElementsAre(R"( f")"), ElementsAre("g"),
+                  ElementsAre("h")));
 }
 
 TEST(IsShellShebang, IsTrueForEachShell) {
