@@ -3716,6 +3716,37 @@ alias(
     actual = "//tools/style:style_check",
 )
 
+# .clang-tidy is bedrock's but for our macros, and the rules that the lint's
+# advice names are in docs/rules here.
+cc_test(
+    name = "lint_config_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lint_config_test.cc"],
+    data = [
+        "approved_macros.txt",
+        "//:.clang-tidy",
+        "//:rule_files",
+        "@bedrock//:.clang-tidy",
+    ],
+    env = {
+        "BEDROCK_CLANG_TIDY": "$(rootpath @bedrock//:.clang-tidy)",
+        "CLANG_TIDY": "$(rootpath //:.clang-tidy)",
+        "MACROS": "$(rootpath approved_macros.txt)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//tools:approved_macros_list",
+        "@bedrock//tools/style:rule_fixes",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # docs/plan/notes/clang-tidy-inventory-2026-10-23.md has a row for every check
 # the pinned clang-tidy lists and for no other, each in the state .clang-tidy
 # gives it (the pinned clang-tidy itself lists them), and the check refuses
@@ -6197,6 +6228,7 @@ TREE_CHECKS = [
     "//tools:gpl_link_test",
     "//tools:graph_diff_graph_test",
     "//tools:kernel_pins_test",
+    "//tools:lint_config_test",
     "//tools:guest_limits_test",
     "//tools:guest_script_closure_test",
     "//tools:host_sh_structure_test",
