@@ -85,4 +85,20 @@ absl::StatusOr<std::string> OutcomeOfHeldChange(
   return held->Outcome();
 }
 
+absl::StatusOr<FrozenFilesystem> HoldBeforePhase3(
+    const std::string &backing, const std::string &cache, pid_t daemon,
+    absl::AnyInvocable<absl::Status()> change,
+    absl::AnyInvocable<absl::Status()> in_phase_2,
+    std::unique_ptr<HeldChange> absl_nullable &held) {
+  ASSIGN_OR_RETURN(FrozenFilesystem source, FrozenFilesystem::Freeze(backing));
+  ASSIGN_OR_RETURN(held, HeldChange::Start(std::move(change)));
+  RETURN_IF_ERROR(held->AwaitHeld(daemon, backing));
+  ASSIGN_OR_RETURN(FrozenFilesystem frozen, FrozenFilesystem::Freeze(cache));
+  // Now, as a freeze of a btrfs whose disk drops writes makes it read-only.
+  RETURN_IF_ERROR(in_phase_2());
+  RETURN_IF_ERROR(source.Thaw());
+  RETURN_IF_ERROR(held->AwaitHeld(daemon, cache));
+  return frozen;
+}
+
 }  // namespace dcfs

@@ -2,7 +2,7 @@
 // Step 15.5: the argument parsing, the status combination and the cache
 // database checks of fsck.dcfs. The helper as a process (findmnt, the
 // backing's fsck, fsck(8)'s statuses through systemd) is the guests'
-// (test/qemu/guest/mount_dcfs_test.cc, mount_dcfs_systemd.sh).
+// (test/qemu/guest/mount_dcfs_test.cc, mount_dcfs_systemd_test.cc).
 #include "dcfs/fsck.h"
 
 #include <fcntl.h>

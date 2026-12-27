@@ -78,8 +78,8 @@ dmesg_oom_lines() {
 # snapshot DIR [atime]: one line per entry under DIR (lost+found left out),
 # sorted: "<path> <type> <size> <mode> <links>" and, for a regular file, the
 # md5sum of its contents. What two trees must agree on to be the same tree:
-# dcfs's served one and the backing filesystem's (guest/fault_ace.sh,
-# guest/fault_freeze.sh, guest/fault_recover.sh).
+# dcfs's served one and the backing filesystem's (guest/fault_freeze.sh,
+# guest/fault_recover.sh).
 #
 # With "atime" (step 23.8), also every entry's access time to the nanosecond,
 # except a directory's or a symlink's: dcfs serves files' from the backing

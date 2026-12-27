@@ -6,7 +6,7 @@
 # accepted-outcome record), BUILD.pynfs (the Bazel overlay of the pinned
 # @pynfs tree, MODULE.bazel) and the differential runner. Nothing here is
 # compiled into a dcfs binary; the runner is guest software, laid into
-# //third_party/debian:rootfs_pynfs and exec'd by test/qemu/guest/pynfs.sh.
+# //third_party/debian:rootfs_pynfs and run by guest/init.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")

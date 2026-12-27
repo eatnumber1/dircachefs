@@ -270,7 +270,7 @@ else
       copy_deps "$ROOT/bin/$(basename "$f")"
       ;;
     *.sh) cp "$f" "$ROOT/tests/$(basename "$f")" ;;
-    */syscall_budgets.txt | */*.golden | */fault_ace_mixed.expected_failures)
+    */syscall_budgets.txt | */*.golden)
       cp "$f" "$ROOT/tests/$(basename "$f")"
       ;;
     esac

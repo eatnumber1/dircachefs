@@ -224,7 +224,7 @@ flatten(
 
 # The released Debian cloud image with the files of :nfs_userland it does not
 # have, the users rpcbind and nfs-utils run as, and the test binaries of
-# //test/qemu:deployment_systemd_test and
+# //test/qemu:deployment_systemd_test, //test/qemu:mount_dcfs_systemd_test and
 # //test/qemu:mount_libmount_options_test: their systemd guest boots it.
 # Compressed
 # qcow2; mkrootfs --base says what is added and how.
@@ -234,6 +234,7 @@ genrule(
     srcs = [
         ":nfs_userland",
         "//test/qemu:deployment_systemd",
+        "//test/qemu:mount_dcfs_systemd",
         "//test/qemu:mount_libmount_options",
         "//third_party/debian_cloud:image",
     ],
@@ -247,6 +248,7 @@ genrule(
           "--passwd-line '_rpc:x:989:65534::/run/rpcbind:/usr/sbin/nologin' " +
           "--passwd-line 'statd:x:988:65534::/var/lib/nfs:/usr/sbin/nologin' " +
           "--tree /usr/local/bin= $(location //test/qemu:deployment_systemd) " +
+          "$(location //test/qemu:mount_dcfs_systemd) " +
           "$(location //test/qemu:mount_libmount_options)",
     tools = [
         ":mkrootfs",

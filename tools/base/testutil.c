@@ -157,9 +157,6 @@
  *       type, so that no read is the helper's own and no module is asked
  *       for. The disk's counts then do not grow with how long the test ran;
  *       prints "ERR <errno-name>" on failure.
- *   testutil mount-no-prefetch <dev> <dir>
- *       the same without the commit option, for a disk whose own timer a
- *       test keeps: only ext4's no_prefetch_block_bitmaps.
  *   testutil shutdown <path> <default|logflush|nologflush>
  *       FS_IOC_SHUTDOWN (ext4's EXT4_IOC_SHUTDOWN, xfs's XFS_IOC_GOINGDOWN,
  *       btrfs's BTRFS_IOC_SHUTDOWN: one number) on the filesystem <path> is
@@ -378,13 +375,6 @@
  *       returns can be any entry in the directory, actively unsafe --
  *       EINVAL if that entry's record does not fit the request) off a
  *       plain directory.
- *   testutil handle-save <path> <file>
- *       name_to_handle_at of <path>, written to <file> ("<type> <hex>").
- *   testutil handle-stat <dir> <file>
- *       open_by_handle_at (O_PATH) of the handle in <file>, against the
- *       mount <dir> is on, then fstat: prints "OK <size> <inode> <mode in
- *       octal>" or "ERR <errno name>" of whichever failed. guest/fault_lib.sh's
- *       identity oracle (step 26.14e) reopens saved handles with it.
  *   testutil btrfs-subvol-create <path>
  *       BTRFS_IOC_SUBVOL_CREATE: creates a btrfs subvolume at <path> (whose
  *       parent directory must already exist on a btrfs filesystem). Step
@@ -1124,14 +1114,13 @@ static int cmd_syncfs(const char *path) {
  * the lazyinit thread the mount starts reads block bitmaps for as long as
  * the guest runs (fs/ext4/super.c:ext4_run_li_request); a remount cannot
  * stop it (its mode is set when it is registered), so this mounts. xfs has
- * no commit option (sysctl fs.xfs.xfssyncd_centisecs). COMMIT 0 leaves the
- * commit interval alone. Only a type in /proc/filesystems is tried: mount(2)
- * of another asks the kernel to load a module the test did not declare. */
-static int cmd_mount_quiet(const char *dev, const char *dir, int commit) {
+ * no commit option (sysctl fs.xfs.xfssyncd_centisecs). Only a type in
+ * /proc/filesystems is tried: mount(2) of another asks the kernel to load a
+ * module the test did not declare. */
+static int cmd_mount_quiet(const char *dev, const char *dir) {
   static const char *const kTypes[] = {"ext4", "btrfs", "xfs"};
   static const char *const kLong[] = {
       "commit=2147483,no_prefetch_block_bitmaps", "commit=2147483", ""};
-  static const char *const kShort[] = {"no_prefetch_block_bitmaps", "", ""};
   char registered[4096] = "";
   FILE *file = fopen("/proc/filesystems", "r");
 
@@ -1146,9 +1135,7 @@ static int cmd_mount_quiet(const char *dev, const char *dir, int commit) {
 
     snprintf(name, sizeof(name), "\t%s\n", kTypes[i]);
     if (strstr(registered, name) == NULL) continue;
-    if (syscall(SYS_mount, dev, dir, kTypes[i], 0UL,
-                commit ? kLong[i] : kShort[i]) == 0)
-      return 0;
+    if (syscall(SYS_mount, dev, dir, kTypes[i], 0UL, kLong[i]) == 0) return 0;
     if (errno != EINVAL) {
       print_err(errno);
       return 1;
@@ -2383,69 +2370,6 @@ static const char *kind_dir(char kind) {
   return kind == 'f' ? "f" : kind == 'd' ? "d" : "l";
 }
 
-static int cmd_handle_save(const char *path, const char *file) {
-  union fhbuf fh;
-  FILE *out;
-
-  if (get_handle(path, &fh) == -1) {
-    printf("ERR %s\n", strerrorname_np(errno));
-    return 1;
-  }
-  out = fopen(file, "w");
-  if (out == NULL) {
-    printf("ERR %s\n", strerrorname_np(errno));
-    return 1;
-  }
-  fprintf(out, "%d %s\n", fh.h.handle_type,
-          hexs(fh.h.f_handle, fh.h.handle_bytes));
-  fclose(out);
-  return 0;
-}
-
-static int cmd_handle_stat(const char *dir, const char *file) {
-  char hex[512];
-  union fhbuf fh;
-  struct stat st;
-  FILE *in = fopen(file, "r");
-  int mfd, fd, type;
-  size_t j;
-
-  if (in == NULL || fscanf(in, "%d %511s", &type, hex) != 2) {
-    printf("ERR bad handle file\n");
-    return 1;
-  }
-  fclose(in);
-  /* fhbuf holds 128 handle bytes. */
-  if (strlen(hex) > 2 * 128 || strlen(hex) % 2 != 0) {
-    printf("ERR bad handle file\n");
-    return 1;
-  }
-  memset(&fh, 0, sizeof(fh));
-  fh.h.handle_type = type;
-  fh.h.handle_bytes = (unsigned)strlen(hex) / 2;
-  for (j = 0; j < fh.h.handle_bytes; j++) {
-    unsigned int v;
-
-    sscanf(hex + 2 * j, "%2x", &v);
-    fh.h.f_handle[j] = (unsigned char)v;
-  }
-  mfd = open(dir, O_RDONLY | O_DIRECTORY);
-  if (mfd == -1) {
-    printf("ERR %s\n", strerrorname_np(errno));
-    return 1;
-  }
-  fd = open_by_handle_at(mfd, &fh.h, O_PATH | O_NOFOLLOW);
-  if (fd == -1 || fstat(fd, &st) == -1) {
-    printf("ERR %s\n", strerrorname_np(errno));
-  } else {
-    printf("OK %lld %llu %o\n", (long long)st.st_size,
-           (unsigned long long)st.st_ino, (unsigned)st.st_mode);
-  }
-  if (fd != -1) close(fd);
-  close(mfd);
-  return 0;
-}
-
 static int cmd_names_handles_save(const char *root, const char *file) {
   static const char kinds[] = "fdl";
   char path[8192];
@@ -3122,9 +3046,7 @@ int main(int argc, char *argv[]) {
   if (argc == 4 && strcmp(argv[1], "fsfreeze") == 0)
     return cmd_fsfreeze(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "mount-long-commit") == 0)
-    return cmd_mount_quiet(argv[2], argv[3], 1);
-  if (argc == 4 && strcmp(argv[1], "mount-no-prefetch") == 0)
-    return cmd_mount_quiet(argv[2], argv[3], 0);
+    return cmd_mount_quiet(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "shutdown") == 0)
     return cmd_shutdown(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[1], "fallocate") == 0)
@@ -3172,10 +3094,6 @@ int main(int argc, char *argv[]) {
     return cmd_names_create(argv[2]);
   if (argc >= 3 && argc <= 4 && strcmp(argv[1], "names-verify") == 0)
     return cmd_names_verify(argv[2], argc == 4);
-  if (argc == 4 && strcmp(argv[1], "handle-save") == 0)
-    return cmd_handle_save(argv[2], argv[3]);
-  if (argc == 4 && strcmp(argv[1], "handle-stat") == 0)
-    return cmd_handle_stat(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "names-handles-save") == 0)
     return cmd_names_handles_save(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "names-handles-open") == 0)

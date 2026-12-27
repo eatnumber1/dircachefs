@@ -63,6 +63,12 @@ class FaultyDisksTest : public ::testing::Test {
 
   // dcfs serves what the backing filesystem has, by names and contents.
   void ExpectServedAsBacking() const;
+  // Also by the access times of files. (dcfs stamps those of directories and
+  // symlinks in its cache alone.)
+  void ExpectServedWithTimes() const;
+
+  // A request that runs a sync point.
+  static absl::Status SyncPoint();
 
   static std::string Served(std::string_view path);
   std::string Backing(std::string_view path) const;
