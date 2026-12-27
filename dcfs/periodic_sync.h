@@ -12,6 +12,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/time/time.h"
+#include "bedrock/clock_reading.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sync_point.h"
@@ -47,8 +48,10 @@ class PeriodicSync {
   // and says whether there is more to do. A point ends with MakeCacheDurable,
   // whose failure is logged at ERROR and ends the run; another failure is
   // logged at WARNING (WarnFailedSync), as no request may fail over it.
+  // `now` is Context::now, read after the reply.
   // `as_one_begins` is called as a point begins, before its first step.
-  bool RunDueSyncPoint(absl::FunctionRef<void()> as_one_begins);
+  bool RunDueSyncPoint(ClockReading now,
+                       absl::FunctionRef<void()> as_one_begins);
   // The sync timer (docs/rules/style/no-timers.md; russ, 2026-12-23: "Yes, I
   // approve that one timer."): `set` makes OnSyncTimer be called once, that
   // long from then, in place of any time set before, and RunDueSyncPoint after

@@ -222,6 +222,21 @@
 //test/qemu:atime_test_ext4 | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
 //test/qemu:atime_test_xfs | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
 //test/qemu:atime_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:avoided_spinups_btrfs_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:avoided_spinups_btrfs_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:avoided_spinups_btrfs_test_6_12 | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:avoided_spinups_btrfs_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:avoided_spinups_btrfs_test_latest | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:avoided_spinups_btrfs_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:avoided_spinups_ext4_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:avoided_spinups_ext4_test_6_12 | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:avoided_spinups_ext4_test_latest | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:avoided_spinups_xfs_test | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:avoided_spinups_xfs_test | module_xfs | the modules bundle has xfs
+//test/qemu:avoided_spinups_xfs_test_6_12 | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:avoided_spinups_xfs_test_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:avoided_spinups_xfs_test_latest | io_counters | guest/spinup_disk.cc:136 reads a block device's stat file
+//test/qemu:avoided_spinups_xfs_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:bench_full_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:bench_full_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
 //test/qemu:bench_full_test | stable_timing | prints google/benchmark numbers, no verdict; durations mean something only on an unloaded machine with real CPUs

@@ -17,6 +17,8 @@
 // <linux/ioctl.h> and <asm/ioctl.h>, which on x86-64 and arm64 is this).
 #include <asm-generic/ioctl.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace dcfs {
@@ -31,6 +33,36 @@ inline constexpr uint32_t kDcfsIoctlType = 0xDC;
 // would give, until syncfs(2) of the dcfs mount reaches dcfs (the kernel
 // does not send it to a /dev/fuse server). No argument.
 inline constexpr uint32_t kDcfsIocSync = _IO(kDcfsIoctlType, 1);
+
+// What DCFS_IOC_STATS answers, all since dcfs started. Counts and seconds.
+struct Stats {
+  // What the source's disks did if they spin down after `spindown_seconds`.
+  struct Spindown {
+    int64_t spindown_seconds = 0;
+    int64_t spinups_without_dcfs = 0;
+    int64_t spinups_with_dcfs = 0;
+    int64_t seconds_asleep_without_dcfs = 0;
+    int64_t seconds_asleep_with_dcfs = 0;
+    int64_t left_out = 0;
+  };
+  static constexpr size_t kSpindowns = 5;
+
+  int64_t started_unix_seconds = 0;
+  int64_t answered_unix_seconds = 0;
+  int64_t metadata_requests = 0;
+  int64_t metadata_requests_from_cache = 0;
+  // 0 where dcfs cannot see the disks: `spindowns` then says nothing.
+  int64_t sees_disks = 0;
+  std::array<Spindown, kSpindowns> spindowns = {};
+};
+
+// DCFS_IOC_STATS, _IOR(0xDC, 2, a struct of 280 bytes), on any file or
+// directory of a dcfs mount that is open, by any caller: writes a Stats to
+// the argument. It asks nothing of the source's disks. Its size is in its
+// number, so a dcfs whose Stats is another refuses it (ENOTTY).
+inline constexpr uint32_t kDcfsIocStats = _IOR(kDcfsIoctlType, 2, struct Stats);
+inline constexpr size_t kStatsBytes = 280;
+static_assert(sizeof(Stats) == kStatsBytes);
 
 }  // namespace dcfs
 

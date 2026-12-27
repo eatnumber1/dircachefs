@@ -17,15 +17,26 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
+#include "bedrock/clock_reading.h"
 #include "bedrock/status.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/spinup_monitor.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/init_choice.h"
 #include "tools/parser_proof/dispatch_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+
+namespace bedrock {
+// The time itself decides nothing in the dispatcher.
+ClockReading FileClockNow() {
+  if (dcfs::g_dispatch.clock_failed == 0) return absl::UnixEpoch();
+  return ClockReading::Failed(dcfs::g_dispatch.clock_failed);
+}
+}  // namespace bedrock
 
 namespace dcfs {
 
@@ -313,6 +324,19 @@ void AppendNothing(std::string *absl_nonnull, const absl::AlphaNum &) {}
 void DirCacheFS::LookAtSides(const ProtocolRequest &) { ++g_dispatch.looks; }
 void DirCacheFS::SettleReinstated() { ++g_dispatch.settled; }
 void DirCacheFS::ReconcileUnmarked() { ++g_dispatch.reconciled; }
+
+void SpinupMonitor::Begins(ClockReading) { ++g_dispatch.spinups_begun; }
+void SpinupMonitor::Answered(const ProtocolRequest &request, bool, int errnum,
+                             ClockReading) {
+  ++g_dispatch.spinups_answered;
+  g_dispatch.spinups_request = request;
+  g_dispatch.spinups_errnum = errnum;
+}
+SpinupMonitor::Report SpinupMonitor::ReportAt(absl::Time) const {
+  Check(g_dispatch.spinups_begun == 1, "disks-not-looked-at");
+  ++g_dispatch.reports;
+  return {};
+}
 
 // NOLINTEND(readability-convert-member-functions-to-static)
 

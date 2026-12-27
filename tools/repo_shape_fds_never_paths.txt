@@ -70,3 +70,7 @@ dcfs/umount_helper.cc | LockFileToWaitFor | helper: the umount helper opens the 
 dcfs/umount_helper.cc | PathStillNames | helper: the umount helper checks that fusectl and the FUSE connection's directory still have their names
 dcfs/mount_holders.cc | NamesIn | startup: the refusal of a start over a cache of an older schema lists /proc and each /proc/PID/fd before fuse_session_mount, the daemon not yet running (F3058)
 dcfs/mount_holders.cc | LinkIsOn | startup: the same refusal's statx (AT_STATX_DONT_SYNC, mask 0) of /proc/PID/fd/N, cwd and root, whose magic links name the dead mount without a request to its daemon (F3058)
+dcfs/stats.cc | StatsOfMount | helper: dcfs stats opens MOUNTPOINT for DCFS_IOC_STATS
+
+# The start, before the first request.
+dcfs/disk_counters.cc | DiskCounters::Of | startup: finds the counters of the source's disks below /sys and holds a descriptor of each stat file; after it the daemon reads those alone (Read)

@@ -13,11 +13,17 @@
 // - the kernel gets one reply to it, with its unique, and to a FORGET none;
 // - an opcode that dcfs does not serve is answered ENOSYS and reaches no
 //   method; INIT, DESTROY and INTERRUPT, which never come here, get an error;
-// - DCFS_IOC_SYNC makes one sync point, and is told what it said;
+// - DCFS_IOC_SYNC makes one sync point, for which the disks are looked at, and
+//   is told what it said;
+// - DCFS_IOC_STATS looks at the disks, then makes one report and is answered,
+//   or gets the clock's errno, and makes no sync point;
+// - what `dcfs stats` counts by is told that each request begins, and of all
+//   but a FORGET once that it was answered, with its own fields and the errno
+//   that was sent;
 // - the invariant checks are told of its beginning and its end, once each and
 //   with its own fields; so are the protocol events of its beginning, and the
 //   interruption points of its unique, but of a FORGET these two are told
-//   nothing. DCFS_IOC_SYNC and what reaches no method are no request to any of
+//   nothing. The two ioctls and what reaches no method are no request to any of
 //   the three. The events are also told once of the errno that was sent;
 // - around the method, of all but a FORGET: what it reinstated is settled and
 //   what it left unmarked reconciled, once each and before a failure's reply,
@@ -26,12 +32,14 @@
 //
 // Not covered: which body the decoder makes of an opcode (the proofs of
 // fuse_wire.cc); that a reply's bytes are the kernel's (harness_reply.cc); the
-// lines of the log, and with --v those of a request; the note of an idle
-// filesystem, for which a request must reach the backing; a method that returns
-// OK and has not replied; the status that the protocol events are told at a
-// request's end; the order of the steps around a method, but for those two
-// before a failure's reply. The body that a method is given whole is known by
-// its address, and a name by its address and its size.
+// bytes of a Stats, the times that what it counts by is told, and whether a
+// request is counted as one that reached the backing; the lines of the log, and
+// with --v those of a request; the note of an idle filesystem, for which a
+// request must reach the backing; a method that returns OK and has not replied;
+// the status that the protocol events are told at a request's end; the order of
+// the steps around a method, but for those two before a failure's reply. The
+// body that a method is given whole is known by its address, and a name by its
+// address and its size.
 
 // include-cleaner attributes struct iovec to bits/types/struct_iovec.h.
 #include <bits/types/struct_iovec.h>
@@ -309,7 +317,7 @@ void Fill(FuseIoctlRequest &body, Expected &expected) {
           .arg = AnyLong(),
           .in = argument,
           .out_size = Any()};
-  Assume(body.cmd != kDcfsIocSync);
+  Assume(body.cmd != kDcfsIocSync && body.cmd != kDcfsIocStats);
   if (Either("no-input")) body.in = {};
   expected.call.numbers = {body.cmd, body.arg, body.flags, body.out_size};
   expected.call.texts = {std::string_view(body.in.data(), body.in.size())};
@@ -361,7 +369,7 @@ using Kinds = std::tuple<
     Kind<TmpfileRequest, Op::kTmpfile>, Kind<FuseIoctlRequest, Op::kIoctl>,
     Kind<FallocateRequest, Op::kFallocate>, Kind<LseekRequest, Op::kLseek>,
     Kind<CopyFileRangeRequest, Op::kCopyFileRange>,
-    // Those that reach no method. An ioctl of kOther is DCFS_IOC_SYNC.
+    // Those that reach no method. An ioctl of kOther is one of dcfs.
     Kind<FuseIoctlRequest, Op::kOther>, Kind<UnsupportedRequest, Op::kOther>,
     Kind<InitRequest, Op::kOther>, Kind<DestroyRequest, Op::kOther>,
     Kind<InterruptRequest, Op::kOther>>;
@@ -387,6 +395,7 @@ class Dispatched {
  public:
   Dispatched() {
     new (&(mounts_.value.*MemberOf(IdMapTag()))) SourceIdMap();
+    if (Either("no-clock")) g_dispatch.clock_failed = AnyError();
     if (Either("made-before")) g_dispatch.failed_make = AnyError();
     g_dispatch.mountpoint = Either("mountpoint");
     if (Either("idmapped")) {
@@ -456,18 +465,31 @@ int ToldAs(int error) {
   return error < 0 || error > kLastErrno ? ERANGE : error;
 }
 
+void CheckStats(const Dispatched &run) {
+  Check(g_dispatch.syncs == 0, "a-sync-for-stats");
+  CheckReply(run, ToldAs(g_dispatch.clock_failed));
+  if (g_dispatch.clock_failed != 0) return;
+  Check(g_dispatch.reports == 1, "not-one-report");
+}
+
 template <typename Body>
 void ProveNoMethod() {
   Dispatched run;
   Body &body = run.request.body.emplace<Body>();
   if constexpr (std::is_same_v<Body, FuseIoctlRequest>) {
-    body.cmd = kDcfsIocSync;
+    body.cmd = Either("stats") ? kDcfsIocStats : kDcfsIocSync;
   }
   run.Serve();
   CheckNoRequest(run);
   if constexpr (std::is_same_v<Body, FuseIoctlRequest>) {
-    Check(g_dispatch.syncs == 1, "not-one-sync");
-    CheckReply(run, ToldAs(g_dispatch.answer));
+    Check(g_dispatch.spinups_answered == 0, "told-as-a-request");
+    if (body.cmd == kDcfsIocStats) {
+      CheckStats(run);
+    } else {
+      Check(g_dispatch.syncs == 1, "not-one-sync");
+      Check(g_dispatch.spinups_begun == 1, "disks-not-looked-at");
+      CheckReply(run, ToldAs(g_dispatch.answer));
+    }
   } else if constexpr (std::is_same_v<Body, UnsupportedRequest>) {
     CheckReply(run, ENOSYS);
   } else {
@@ -501,6 +523,7 @@ void CheckForgets(const Dispatched &run, const Call &expected,
   Check(g_dispatch.calls == 1, "not-one-method");
   CheckCall(expected);
   Check(run.kernel.replies == 0, "a-reply-to-a-forget");
+  Check(g_dispatch.spinups_answered == 0, "an-answer-to-a-forget");
   Check(run.events.frames == 0 && run.points.begun == 0, "a-frame-of-a-forget");
   Check(run.events.forgotten == forgets.size(), "told-other-forgets");
   for (size_t i = 0; i < forgets.size(); ++i) {
@@ -523,6 +546,9 @@ void CheckAnswered(const Dispatched &run, Op op, const Call &expected) {
         "interrupts-of-another");
   Check(run.events.replied == 1 && run.events.sent == -run.kernel.header.error,
         "told-another-errno");
+  Check(g_dispatch.spinups_answered == 1, "not-one-answer-counted");
+  CheckTold(g_dispatch.spinups_request, run.events.told);
+  Check(g_dispatch.spinups_errnum == run.events.sent, "counted-another-errno");
   Check(g_dispatch.settled == 1, "not-settled-once");
   Check(g_dispatch.reconciled == 1, "not-reconciled-once");
   Check(run.kernel.header.error == 0 || run.kernel.settled,
@@ -553,6 +579,7 @@ void ProveMethod() {
 
   CheckTold(run.events.told, expected.told);
   Check(run.events.begun == 1 && run.events.ended == 1, "not-one-frame");
+  Check(g_dispatch.spinups_begun == 1, "disks-not-looked-at");
   if constexpr (kOp == Op::kForget) {
     std::array<ForgetOne, 1> forget = {
         {{.nodeid = run.request.header.nodeid, .nlookup = body.nlookup}}};

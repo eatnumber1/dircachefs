@@ -1483,6 +1483,45 @@ cc_library(
     for atime in ("relatime", "noatime", "lazytime")
 ]
 
+# What `dcfs stats` says of the spin-ups against the disk's own counters, with
+# dcfs and on the source's filesystem alone (guest/avoided_spinups_test.cc).
+[
+    qemu_cc_test(
+        name = "avoided_spinups_%s_test" % fstype,
+        size = "small",
+        srcs = ["guest/avoided_spinups_test.cc"],
+        args = ["--fs=" + fstype],
+        dcfs = True,
+        disks = [
+            ("vdb", "ext4", "64M"),
+            ("vdc", fstype, "64M" if fstype == "ext4" else "320M"),
+        ],
+        deps = [
+            ":guest",
+            ":spinup_actions",
+            ":spinup_disk",
+            ":spinup_ratchet_judge",
+            "//bedrock:backing_syscalls",
+            "//bedrock:status",
+            "//bedrock:syscalls",
+            "//bedrock/testonly:assert_ok_and_assign",
+            "//bedrock/testonly:files",
+            "//bedrock/testonly:process",
+            "@absl//absl/functional:function_ref",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+            "@absl//absl/time",
+            "@googletest//:gtest",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
+
 # The same scenario in a UML guest whose clock and disks run in virtual time
 # (time_travel = "ext"): nothing advances but by the guest's own events, so
 # the request counts of every window are the same bytes in every run. The

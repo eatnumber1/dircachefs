@@ -355,6 +355,7 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts, absl::Time started)
     : ctx_(ctx),
       opts_(opts),
       periodic_sync_(ctx, started),
+      spinups_(started),
       lookups_(MaxHeldFds(opts).first),
       written_(MaxHeldFds(opts).first) {
   ctx_.open_for_write = &open_for_write_;
@@ -930,6 +931,10 @@ absl::Status DirCacheFS::ReplyEntry(FuseRequest &req, EntryReply entry) {
   RET_CHECK_NE(entry.nodeid, 0u);
   // (The directory of each request that is replied with an entry.)
   entry.entry_timeout = NameTimeoutIn(req.nodeid(), entry);
+  if (entry.entry_timeout == absl::ZeroDuration() &&
+      lookups_.Counted(static_cast<InodeId>(entry.nodeid)).has_value()) {
+    spinups_.KernelHasName();
+  }
   // A nodeid given its row back in this request answers from the row from
   // this reply on (its lifetime line says so).
   SettleReinstated();
@@ -1734,7 +1739,11 @@ void DirCacheFS::SweepPins() {
 }
 
 bool DirCacheFS::RunDueSyncPoint() {
-  return periodic_sync_.RunDueSyncPoint([this] { SweepPins(); });
+  ClockReading now = ctx_.now();
+  spinups_.Begins(now);
+  bool more = periodic_sync_.RunDueSyncPoint(now, [this] { SweepPins(); });
+  if (now.ok()) spinups_.Worked(ctx_.backing_calls, now);
+  return more;
 }
 
 absl::Status DirCacheFS::SyncNow() { return periodic_sync_.SyncNow(); }
@@ -3282,6 +3291,7 @@ void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
     bad_time_warned_.erase(id);
     ctx_.keeps_atime.erase(id);
     ctx_.owner_is_mapped.erase(id);
+    spinups_.Forgot(static_cast<Ino>(id));
   }
   NoteLifetime(id, LifetimeStep::kForgot, nlookup);
   // forget/forget_multi have no error reply: fuse_reply_none is the only
@@ -3308,6 +3318,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
     bad_time_warned_.erase(id);
     ctx_.keeps_atime.erase(id);
     ctx_.owner_is_mapped.erase(id);
+    spinups_.Forgot(static_cast<Ino>(id));
   }
   for (const ForgetOne &forget : forgets) {
     NoteLifetime(static_cast<InodeId>(forget.nodeid),
