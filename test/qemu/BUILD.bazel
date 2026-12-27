@@ -4494,6 +4494,69 @@ cc_library(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# What one open directory lists while its names change between two calls
+# (guest/listing_under_change.h), on each filesystem, on an ext4 with no index
+# of its names, and through an NFS client.
+cc_library(
+    name = "listing_under_change",
+    testonly = 1,
+    srcs = ["guest/listing_under_change.cc"],
+    hdrs = ["guest/listing_under_change.h"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "kernel_facts_listing_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_listing_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        ":listing_under_change",
+        "//bedrock:backing_syscalls",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[kernel_facts_test(
+    name = "kernel_facts_listing_test_" + fstype,
+    size = "small",
+    srcs = [],
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":kernel_facts_listing_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
+kernel_facts_test(
+    name = "kernel_facts_listing_no_index_test",
+    size = "small",
+    srcs = [],
+    disks = [with_mkfs_options(("vdb", "ext4", "320M"), "-O ^dir_index")],
+    deps = [
+        ":kernel_facts_listing_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a filesystem answers to FS_IOC_SHUTDOWN and what it is after one
 # (guest/kernel_facts_shutdown_test.cc; row F1442), on each filesystem.
 cc_library(
@@ -6969,6 +7032,19 @@ qemu_cc_test(
     ],
 )
 
+# A disk of the guest and an NFS mount of it.
+cc_library(
+    name = "kernel_facts_served_disk",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_served_disk.cc"],
+    hdrs = ["guest/kernel_facts_served_disk.h"],
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":kernel_facts_nfs_stack",
+        "@absl//absl/base:no_destructor",
+    ],
+)
+
 # Whose cache a start over an NFS export may take, of two disks each exported
 # with fsid=0 (guest/nfs_source_test.cc). On btrfs the files' handles are equal
 # too. mem as the cthon04 cells above; SCSI disks, as a microvm guest has no
@@ -7365,7 +7441,29 @@ kernel_facts_test(
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
         ":kernel_facts_nfs_stack",
-        "@absl//absl/base:no_destructor",
+        ":kernel_facts_served_disk",
+    ],
+)
+
+# What an NFS client lists of a directory that changes meanwhile
+# (guest/kernel_facts_nfs_listing_test.cc).
+kernel_facts_test(
+    name = "kernel_facts_nfs_listing_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_nfs_listing_test.cc"],
+    disks = [
+        ("sda", "ext4", "128M"),
+        ("sdb", "btrfs", "128M"),
+        ("sdc", "xfs", "320M"),
+        with_mkfs_options(("sdd", "ext4", "128M"), "-O ^dir_index"),
+    ],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":kernel_facts_served_disk",
+        ":listing_under_change",
     ],
 )
 
