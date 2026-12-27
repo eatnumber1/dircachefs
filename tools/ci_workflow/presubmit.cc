@@ -183,10 +183,9 @@ Problems LabelProblems(const Workflow &label) {
   std::string code = CodeLines(label.text);
   Problems problems;
   Require(absl::StrContains(code,
-                            "\non:\n  pull_request_target:\n"
+                            "\non:\n  pull_request:\n"
                             "    types: [synchronize]\n\n"),
-          "main's version of the workflow does not run at each push, and at "
-          "nothing else",
+          "the workflow does not run at each push, and at nothing else",
           problems);
   std::vector<std::string_view> permissions =
       absl::StrSplit(code, "permissions:");

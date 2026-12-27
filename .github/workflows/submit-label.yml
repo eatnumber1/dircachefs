@@ -5,15 +5,24 @@
 # of the new commits takes minutes and this takes seconds, so the label is gone
 # before the queue could take them.
 #
-# `pull_request_target` runs main's version of this file, so a branch can't
-# change it. It also gives the job a token that may write, for a stranger's pull
-# request too, so the job checks out nothing, uses no action and puts nothing of
-# the branch into its script. The token may write to pull requests and do nothing
-# else. //tools/ci_workflow:ci_workflow_test holds the file to this.
+# `pull_request` runs the branch's own version of this file, so a branch can
+# change it. That gives nobody more than they have: who may push a branch here
+# may also set the label. For a pull request from a fork the token can't write
+# and the job fails, but `//:presubmit` fails for a fork too, so the queue never
+# takes one. Not `pull_request_target`: since 2026-12-02 GitHub does not start it
+# in a public repository unless a policy allows it.
+#
+# GitHub starts nothing while the branch conflicts with main. The queue takes no
+# such pull request, and the push that ends the conflict takes the label off.
+# Only if a change of main ends the conflict does the label stay.
+#
+# The job checks out nothing and uses no action, and its token may write to pull
+# requests and do nothing else. //tools/ci_workflow:ci_workflow_test holds the
+# file to this.
 name: Submit label
 
 on:
-  pull_request_target:
+  pull_request:
     types: [synchronize]
 
 permissions:
