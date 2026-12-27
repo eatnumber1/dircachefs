@@ -1,7 +1,7 @@
 # The Python of the repository as of the freeze: every tracked .py file
 # outside the unmodified carried copies, and every py_binary and py_library
-# target (docs/rules/style/freeze-python.md). A new .py file is a test of, or
-# a module imported by, a listed one; a port that lands removes its lines.
+# target (docs/rules/style/freeze-python.md). A port that lands removes its
+# lines. //tools/repo_shape, python_frozen.
 # shrink-only: lines
 docs/plan/notes/12.26_s1_cut_check.py
 docs/plan/notes/cache-gaps-2026-11-09.py
@@ -16,6 +16,7 @@ tools/agents/followups.py
 tools/agents/followups_test.py
 tools/agents/gate_adversary.py
 tools/agents/gate_adversary_test.py
+tools/agents/testonly/test_shards.py
 tools/banned_symbols.py
 tools/githooks_test.py
 tools/repo_shape.py

@@ -97,6 +97,7 @@ cc_library(
         ":list_checks",
         ":ltp_checks",
         ":model_checks",
+        ":python_checks",
         ":refusal_checks",
         ":repository_rule_checks",
         ":rule_checks",
@@ -362,6 +363,27 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "python_checks",
+    testonly = True,
+    srcs = ["python_checks.cc"],
+    hdrs = ["python_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":comment_text",
+        ":known_counts",
+        ":source_tree",
+        ":starlark",
+        "//tools:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@re2",
     ],
@@ -939,6 +961,23 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":model_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "python_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["python_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":python_checks",
         ":source_tree",
         "//tools:refusal_testonly",
         "@absl//absl/strings",

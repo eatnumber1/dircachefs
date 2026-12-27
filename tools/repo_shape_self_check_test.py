@@ -175,6 +175,8 @@ def good_tree(root):
     write(root, "docs/plan/orchestrator.md", "# Orchestrator\n")
     write(root, "CLAUDE.md", "# Claude\n")
     write(root, "OPENCODE.md", "# OpenCode\n")
+    write(root, "tools/repo_shape_python_files.txt", "# known\ntools/a.py\n")
+    write(root, "tools/a.py", "import lib\n")
     add_one_copy(root)
 
 
@@ -309,247 +311,6 @@ class LibraryDefinesMainTest(unittest.TestCase):
             "cc_library", {}, srcs=["//dcfs:generated.cc", "@x//:y.cc"]))
 
 
-class PythonFrozenTest(unittest.TestCase):
-    """python_frozen: the Python in the repository is frozen (russ,
-    2026-10-25, F187): a new .py file is a test of, or a module imported by,
-    a listed one, and a new py_binary or py_library fails."""
-
-    LIST = "tools/repo_shape_python_files.txt"
-    RULE = "docs/rules/style/freeze-python.md"
-    BUILD = ('py_binary(name = "a", srcs = ["a.py"])\n'
-             'py_library(name = "lib", srcs = ["lib.py"])\n')
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.root = self.dir.name
-
-    def problems(self, files, listed=("tools/a.py", "//tools:a",
-                                      "//tools:lib", "tools/lib.py")):
-        files = dict(files)
-        files.setdefault("tools/a.py", "import lib\n")
-        files.setdefault("tools/lib.py", "X = 1\n")
-        files.setdefault("tools/BUILD.bazel", self.BUILD)
-        write(self.root, self.LIST, "# known\n" + "".join(
-            line + "\n" for line in listed))
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.python_frozen(self.root, tracked=sorted(files))
-
-    def one(self, problems, *words):
-        self.assertEqual(1, len(problems), problems)
-        for word in words:
-            self.assertIn(word, problems[0])
-        self.assertIn("; fix: ", problems[0])
-        self.assertTrue(problems[0].endswith("; see " + self.RULE),
-                        problems[0])
-
-    def test_the_listed_python_is_clean(self):
-        self.assertEqual([], self.problems({}))
-
-    def test_a_new_python_file_nothing_imports_fails(self):
-        self.one(self.problems({"tools/new_tool.py": "print(1)\n"}),
-                 "tools/new_tool.py", "new Python")
-
-    def test_a_new_module_a_listed_file_imports_is_clean(self):
-        self.assertEqual([], self.problems({
-            "tools/a.py": "import lib\nimport helper\n",
-            "tools/helper.py": "Y = 2\n"}))
-
-    def test_a_module_imported_through_a_new_module_is_clean(self):
-        self.assertEqual([], self.problems({
-            "tools/a.py": "import helper\n",
-            "tools/helper.py": "import deeper\n",
-            "tools/deeper.py": "Z = 3\n"}))
-
-    def test_a_new_test_of_a_listed_module_is_clean(self):
-        self.assertEqual([], self.problems({
-            "tools/a_test.py": "import unittest\nimport a\n"}))
-
-    def test_a_new_test_of_nothing_listed_fails(self):
-        self.one(self.problems({
-            "tools/x_test.py": "import unittest\nimport x\n"}),
-            "tools/x_test.py")
-
-    def test_a_project_owned_third_party_python_file_is_counted(self):
-        self.one(self.problems({
-            "third_party/pin/gen.py": "x = 1\n"}), "third_party/pin/gen.py")
-
-    def test_an_unmodified_carried_copy_is_not_counted(self):
-        write(self.root, "tools/carried_copies.txt",
-              "third_party/pin/setup.py | unmodified | up | v1 | 00\n")
-        self.assertEqual([], self.problems({
-            "third_party/pin/setup.py": "x = 1\n"}))
-
-    def test_a_listed_tool_may_grow(self):
-        self.assertEqual([], self.problems({
-            "tools/a.py": "import lib\n" + "x = 1\n" * 500}))
-
-    def test_a_new_test_helper_under_testonly_is_clean(self):
-        self.assertEqual([], self.problems({
-            "tools/testonly/fake_a.py": "import a\n"}))
-
-    def test_a_new_py_binary_target_fails(self):
-        self.one(self.problems({
-            "tools/BUILD.bazel": self.BUILD + 'py_binary(name = "b")\n'}),
-            "//tools:b", "py_binary")
-
-    def test_a_new_py_library_target_fails(self):
-        self.one(self.problems({
-            "tools/BUILD.bazel": self.BUILD + 'py_library(name = "c")\n'}),
-            "//tools:c", "py_library")
-
-    def test_a_new_py_test_target_is_not_a_tool(self):
-        self.assertEqual([], self.problems({
-            "tools/BUILD.bazel": self.BUILD + 'py_test(name = "a_test")\n'}))
-
-    def test_a_listed_file_that_is_gone_must_leave_the_list(self):
-        self.one(self.problems({}, listed=(
-            "tools/a.py", "//tools:a", "//tools:lib", "tools/lib.py",
-            "tools/gone.py")), "tools/gone.py", "remove the line")
-
-    def test_a_listed_target_that_is_gone_must_leave_the_list(self):
-        self.one(self.problems({}, listed=(
-            "tools/a.py", "//tools:a", "//tools:lib", "tools/lib.py",
-            "//tools:gone")), "//tools:gone", "remove the line")
-
-    def test_a_tree_with_no_list_is_reported_not_passed(self):
-        write(self.root, "tools/a.py", "x = 1\n")
-        problems = repo_shape.python_frozen(
-            self.root, tracked=["tools/a.py"])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/repo_shape_python_files.txt: is missing",
-                      problems[0])
-        self.assertTrue(problems[0].endswith("; see " + self.RULE),
-                        problems[0])
-
-    def test_a_listed_line_twice_is_reported(self):
-        self.one(self.problems({}, listed=(
-            "tools/a.py", "//tools:a", "//tools:lib", "tools/lib.py",
-            "tools/lib.py")), "tools/lib.py", "twice")
-
-    def test_a_python_file_that_does_not_parse_is_reported(self):
-        # Its imports cannot be read, so its helpers would read as new.
-        self.one(self.problems({"tools/a.py": "import lib\ndef (:\n"}),
-                 "tools/a.py", "does not parse")
-
-    def test_a_build_file_that_does_not_parse_is_reported(self):
-        self.one(self.problems({"tools/BUILD.bazel": "py_binary(name =\n"}),
-                 "tools/BUILD.bazel", "does not parse")
-
-    def test_a_new_file_named_like_a_stdlib_module_is_not_imported(self):
-        # Matching by file stem let `docs/notes/json.py` through because a
-        # listed tool imports json.
-        files = {"tools/a.py": "import lib\nimport json\n"
-                               "from unittest import mock\n"
-                               "from typing import Any\n"}
-        for path in ("docs/notes/json.py", "tools/mock.py", "tools/Any.py"):
-            with self.subTest(path=path):
-                self.one(self.problems({**files, path: "x = 1\n"}), path)
-
-    def test_a_module_in_a_package_a_listed_file_imports_is_clean(self):
-        for text in ("from pkg import mod\n", "import pkg.mod\n",
-                     "from pkg.mod import thing\n"):
-            with self.subTest(text=text):
-                self.assertEqual([], self.problems({
-                    "tools/a.py": "import lib\n" + text,
-                    "tools/pkg/mod.py": "thing = 1\n"}))
-
-    def test_a_relative_import_resolves_next_to_the_importer(self):
-        self.assertEqual([], self.problems({
-            "tools/pkg/__init__.py": "from . import mod\n",
-            "tools/a.py": "import lib\nimport pkg\n",
-            "tools/pkg/mod.py": "thing = 1\n"}))
-
-    def test_a_from_import_of_a_dotted_module_allows_its_packages(self):
-        # Python runs pkg/__init__.py when it imports pkg.mod, so it is
-        # imported too.
-        self.assertEqual([], self.problems({
-            "tools/a.py": "import lib\nfrom pkg.mod import thing\n",
-            "tools/pkg/__init__.py": "X = 1\n",
-            "tools/pkg/mod.py": "thing = 1\n"}))
-
-    def test_a_relative_import_looks_only_in_its_own_directory(self):
-        # `from . import helper` is pkg/helper.py, not an unrelated
-        # tools/helper.py above it.
-        self.one(self.problems({
-            "tools/a.py": "import lib\nimport pkg\n",
-            "tools/pkg/__init__.py": "from . import helper\n",
-            "tools/helper.py": "x = 1\n"}), "tools/helper.py")
-
-    def test_a_relative_import_does_not_look_in_a_testonly_directory(self):
-        self.one(self.problems({
-            "tools/a.py": "import lib\nimport pkg\n",
-            "tools/pkg/__init__.py": "from . import helper\n",
-            "tools/pkg/testonly/helper.py": "x = 1\n"}),
-            "tools/pkg/testonly/helper.py")
-
-    def test_a_tool_does_not_import_from_a_testonly_directory(self):
-        # Only a test has testonly/ on its path: `import json` in a tool is
-        # the standard library's, not a new tools/testonly/json.py.
-        self.one(self.problems({
-            "tools/a.py": "import lib\nimport json\n",
-            "tools/testonly/json.py": "x = 1\n"}),
-            "tools/testonly/json.py")
-
-    def test_a_new_fixture_of_a_listed_test_lets_in_only_tests(self):
-        # The fixture is let in by a listed test, but it is new: what it
-        # imports besides tests could be a tool.
-        listed = ("tools/a.py", "//tools:a", "//tools:lib", "tools/lib.py",
-                  "tools/a_test.py")
-        self.one(self.problems({
-            "tools/a_test.py": "import a\nimport a_fixture\n",
-            "tools/testonly/a_fixture.py": "import newtool\n",
-            "tools/newtool.py": "x = 1\n"}, listed=listed),
-            "tools/newtool.py")
-
-    def test_a_testonly_fixture_a_new_test_imports_is_clean(self):
-        self.assertEqual([], self.problems({
-            "tools/a_test.py": "import a\nimport a_fixture\n",
-            "tools/testonly/a_fixture.py": "import tempfile\n"}))
-
-    def test_a_new_test_lets_in_only_further_tests(self):
-        # A new test that imports a listed file is allowed, but the
-        # non-test module it also imports could be a new tool.
-        self.one(self.problems({
-            "tools/x_test.py": "import a\nimport newtool\n",
-            "tools/newtool.py": "x = 1\n"}), "tools/newtool.py")
-
-    def test_a_testonly_fixture_nothing_imports_fails(self):
-        self.one(self.problems({
-            "tools/testonly/a_fixture.py": "import tempfile\n"}),
-            "tools/testonly/a_fixture.py")
-
-    def test_a_target_whose_name_is_not_first_fails(self):
-        self.one(self.problems({"tools/BUILD.bazel": self.BUILD +
-            'py_library(testonly = True, name = "d", srcs = ["d.py"])\n'}),
-            "//tools:d")
-
-    def test_a_single_quoted_target_name_fails(self):
-        self.one(self.problems({"tools/BUILD.bazel": self.BUILD +
-                                "py_binary(name = 'e')\n"}), "//tools:e")
-
-    def test_a_target_in_a_comment_is_not_a_target(self):
-        self.assertEqual([], self.problems({"tools/BUILD.bazel": self.BUILD +
-                                            '# py_binary(name = "old")\n'}))
-
-    def test_a_native_target_in_a_bzl_macro_fails(self):
-        self.one(self.problems({
-            "tools/defs.bzl": 'def tool():\n'
-                              '    native.py_binary(name = "f")\n'}),
-            "//tools:f")
-
-    def test_a_macro_with_no_literal_name_fails(self):
-        self.one(self.problems({
-            "tools/defs.bzl": "def tool(name):\n"
-                              "    native.py_library(name = name)\n"}),
-            "tools/defs.bzl", "py_library")
-
-
-# The shrink-only lists that the checks need.
-NEW_LISTS = ("repo_shape_python_files.txt",)
-
-
 class CliFixture:
     """A tree every check passes, and `python3 -I tools/repo_shape.py` run
     over it (step 25.51): the setUp of the tests of the command line."""
@@ -566,8 +327,6 @@ class CliFixture:
         patcher.start()
         self.addCleanup(patcher.stop)
         good_tree(self.root)
-        for name in NEW_LISTS:
-            write(self.root, "tools/" + name, "# known\n")
         write(self.root, "tools/repo_shape_style_uncovered.txt",
               "# known\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
@@ -584,12 +343,6 @@ class CliFixture:
         self.dir.cleanup()
 
     def init_git(self):
-        # The fixture tree's Python tools are its own list: python_frozen is
-        # tested by PythonFrozenTest, not by the trees of the other checks.
-        write(self.root, "tools/repo_shape_python_files.txt",
-              "# fixture list\n# shrink-only: lines\n" + "".join(
-            path + "\n" for path in sorted(self.files())
-            if path.endswith(".py")))
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
 
@@ -647,21 +400,6 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
     def test_a_good_tree_with_rule_files_exits_zero(self):
         add_rules(self.root)
         self.assertEqual((0, ""), self.run_cli())
-
-    def test_an_ignored_file_is_skipped(self):
-        write(self.root, ".gitignore", "ignored.cc\ndcfs/build/\n")
-        self.init_git()
-        write(self.root, "dcfs/ignored.cc", "void f() {}\n")
-        write(self.root, "dcfs/build/other.cc", "void f() {}\n")
-        self.assertEqual((0, ""), self.run_shape())
-
-    def test_an_untracked_file_is_read(self):
-        self.init_git()
-        write(self.root, "dcfs/untracked.py",
-              'if __name__ == "__main__":\n    main()\n\nx = 1\n')
-        code, out = self.run_shape()
-        self.assertEqual(1, code)
-        self.assertIn("dcfs/untracked.py:4: code after the ", out)
 
 
 class OneCopyOfEachLibraryTest(unittest.TestCase):
@@ -1014,11 +752,8 @@ class RealOneCopyTest(unittest.TestCase):
 MUTATIONS = {
     "one_copy_of_each_library": lambda root: write(
         root, ONE_COPY_LIST, "# known\n"),
-    "code_after_main": lambda root: write(
-        root, "tools/late_test.py",
-        'if __name__ == "__main__":\n    main()\n\n\nclass T:\n    pass\n'),
-    "python_frozen": lambda root: write(
-        root, "tools/agents/new_tool.py", "print(1)\n"),
+    "python_parses": lambda root: write(
+        root, "tools/a.py", "import lib\ndef (:\n"),
 }
 
 SETTINGS_HEADER = "# setting | approver and date | reason\n"
@@ -1723,7 +1458,8 @@ class MechanizedLabelsTest(unittest.TestCase):
     def test_labels_that_name_existing_checks_pass(self):
         self.assertEqual([], self.problems({
             "docs/rules/style/a.md": "//t:real_test",
-            "docs/rules/style/b.md": "repo_shape:python_frozen",
+            "docs/rules/style/b.md":
+                "repo_shape:one_copy_of_each_library",
             "docs/rules/style/c.md": "style_matcher:real_matcher",
             "docs/rules/process/d.md": "none",
             "docs/rules/process/e.md":
@@ -1772,7 +1508,7 @@ class MechanizedLabelsTest(unittest.TestCase):
     def test_a_list_is_checked_item_by_item(self):
         problems = self.problems({"docs/rules/agents/a.md":
                                   "[//t:real_test, //t:gone_test, "
-                                  "repo_shape:python_frozen, repo_shape:gone]"})
+                                  "repo_shape:mechanized_labels, repo_shape:gone]"})
         self.assertEqual(2, len(problems), problems)
         self.assertIn("names //t:gone_test", problems[0])
         self.assertIn("names repo_shape:gone", problems[1])
@@ -2349,31 +2085,6 @@ def main():
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)
-
-
-class CodeAfterMainTest(unittest.TestCase):
-    """The `if __name__ == "__main__":` block is the last of a Python file: a
-    test class after it is never run."""
-
-    BLOCK = 'if __name__ == "__main__":\n    unittest.main()\n'
-
-    def problems(self, text):
-        with tempfile.TemporaryDirectory() as root:
-            write(root, "tools/x_test.py", text)
-            return repo_shape.code_after_main(root,
-                                              tracked=["tools/x_test.py"])
-
-    def test_a_class_after_it_is_reported(self):
-        found = self.problems("import unittest\n\n" + self.BLOCK +
-                              "\n\nclass Late(unittest.TestCase):\n    pass\n")
-        self.assertEqual(1, len(found))
-        self.assertIn("tools/x_test.py:7", found[0])
-        self.assertIn("never", found[0])
-
-    def test_nothing_after_it_or_no_such_block_is_right(self):
-        for text in ("class T:\n    pass\n\n\n" + self.BLOCK,
-                     self.BLOCK + "# a comment\n", "x = 1\n", ""):
-            self.assertEqual([], self.problems(text), text)
 
 
 if __name__ == "__main__":
