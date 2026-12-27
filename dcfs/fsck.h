@@ -17,6 +17,8 @@
 //     one that could not be checked, which says nothing of it), unless an
 //     earlier mount of it still lives (dcfs/held_mounts.h); with -n (or no mode
 //     flag: there is nobody to ask) it is only reported.
+// With --with-source, a cache that is found clean is then compared with the
+// source (dcfs/fsck_source.h), which is only reported.
 // The exit status is fsck(8)'s, the backing's and the cache's combined as
 // fsck(8) combines them (bitwise or). No timer: a database a daemon holds is
 // reported, not waited for.
@@ -51,11 +53,12 @@ enum class FsckMode {
   kRepair,  // -a, -p, -y
 };
 
-// `fsck.dcfs [-apynf] [-C[FD]] [-o OPTIONS] [-V] DEVICE`.
+// `fsck.dcfs [-apynf] [--with-source] [-C[FD]] [-o OPTIONS] [-V] DEVICE`.
 struct FsckArgs {
   std::string device;
   FsckMode mode = FsckMode::kReport;
   bool version = false;  // -V alone
+  bool with_source = false;
   // `-o OPTIONS`: the dcfs options of the filesystem (what fstab's fourth
   // field says), for a check run by hand with no fstab line; fstab is not
   // consulted then.
@@ -66,7 +69,7 @@ struct FsckArgs {
 };
 
 // InvalidArgument (a usage error: kFsckUsage) for no device, more than one,
-// or -o without its argument.
+// -o without its argument, or --with-source with a repair.
 absl::StatusOr<FsckArgs> ParseFsckArgs(std::span<const std::string> args);
 
 // What CheckCacheDatabase found.

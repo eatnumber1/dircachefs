@@ -1,0 +1,541 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// fsck.dcfs --with-source (row F3220) while a read of the source or of the
+// cache fails: what it could not read it says, and takes for no difference.
+#include <fcntl.h>
+#include <linux/btrfs.h>
+#include <linux/btrfs_tree.h>
+#include <linux/capability.h>
+#include <linux/stat.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/types.h>
+
+#include <array>
+#include <bit>
+#include <cerrno>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <vector>
+
+#include "absl/base/no_destructor.h"
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
+#include "bedrock/backing_syscalls.h"
+#include "bedrock/fd.h"
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (BTRFS_IOC_*)
+#include "bedrock/span_of.h"
+#include "bedrock/syscalls.h"
+#include "bedrock/testonly/files.h"
+#include "bedrock/testonly/wrapper_calls.h"
+#include "dcfs/fsck_source.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "sqlite3.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+// While `counting`, each call of a wrapper below is counted, and the one that
+// makes `calls` reach `fail_at` (1 is the first) fails without being made.
+struct FaultState {
+  bool counting = false;
+  int calls = 0;
+  int fail_at = 0;
+  // The name of the call that failed, or its SQL text.
+  std::string failed = {};
+  // statx gives a modification time that is none.
+  bool mtime_is_no_time = false;
+  // Every subvolume but the file system's top one has an id past dcfs's range.
+  bool tree_ids_too_large = false;
+};
+
+FaultState &GetFaultState() {
+  static absl::NoDestructor<FaultState> state;
+  return *state;
+}
+
+// The first id of a subvolume that DeriveSubvolumeIdentity refuses.
+constexpr uint64_t kTreeIdTooLarge = uint64_t{1} << 62;
+// More nanoseconds than a time has.
+constexpr uint32_t kNoNanoseconds = 1'000'000'000;
+// syscall(2) passes at most this many on.
+constexpr size_t kMostArguments = 6;
+
+// As a disk that cannot be read.
+bool FailsNow(std::string_view what) {
+  FaultState &state = GetFaultState();
+  if (!state.counting || ++state.calls != state.fail_at) return false;
+  state.failed = std::string(what);
+  errno = EIO;
+  return true;
+}
+
+}  // namespace
+}  // namespace dcfs
+
+extern "C" {
+int __real_openat64(int dirfd, const void *absl_nonnull path, int flags, ...);
+decltype(__real_openat64) __wrap_openat64;
+int __wrap_openat64(int dirfd, const void *absl_nonnull path, int flags, ...) {
+  if (dcfs::FailsNow("openat64")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "openat64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  va_list args;
+  va_start(args, flags);
+  mode_t mode = va_arg(args, mode_t);
+  va_end(args);
+  return __real_openat64(dirfd, path, flags, mode);
+}
+
+int __real_open64(const void *absl_nonnull path, int flags, ...);
+decltype(__real_open64) __wrap_open64;
+int __wrap_open64(const void *absl_nonnull path, int flags, ...) {
+  // SQLite's own opens of its files are open64 too, and it goes on without
+  // some.
+  std::string_view name = static_cast<const char *>(path);
+  if (name.starts_with("/proc/") && dcfs::FailsNow(name)) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "open64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  va_list args;
+  va_start(args, flags);
+  mode_t mode = va_arg(args, mode_t);
+  va_end(args);
+  return __real_open64(path, flags, mode);
+}
+
+int __real_statx(int dirfd, const void *absl_nonnull path, int flags,
+                 unsigned int mask, struct statx *absl_nonnull stx);
+decltype(__real_statx) __wrap_statx;
+int __wrap_statx(int dirfd, const void *absl_nonnull path, int flags,
+                 unsigned int mask, struct statx *absl_nonnull stx) {
+  if (dcfs::FailsNow("statx")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "statx"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  int result = __real_statx(dirfd, path, flags, mask, stx);
+  if (result == 0 && dcfs::GetFaultState().mtime_is_no_time) {
+    stx->stx_mtime.tv_nsec = dcfs::kNoNanoseconds;
+  }
+  return result;
+}
+
+int __real_open_by_handle_at(int mount_fd,
+                             struct file_handle *absl_nonnull handle,
+                             int flags);
+decltype(__real_open_by_handle_at) __wrap_open_by_handle_at;
+int __wrap_open_by_handle_at(int mount_fd,
+                             struct file_handle *absl_nonnull handle,
+                             int flags) {
+  if (dcfs::FailsNow("open_by_handle_at")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "open_by_handle_at"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_open_by_handle_at(mount_fd, handle, flags);
+}
+
+int __real_name_to_handle_at(int dirfd, const void *absl_nonnull path,
+                             struct file_handle *absl_nonnull handle,
+                             int *absl_nonnull mount_id, int flags);
+decltype(__real_name_to_handle_at) __wrap_name_to_handle_at;
+int __wrap_name_to_handle_at(int dirfd, const void *absl_nonnull path,
+                             struct file_handle *absl_nonnull handle,
+                             int *absl_nonnull mount_id, int flags) {
+  if (dcfs::FailsNow("name_to_handle_at")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "name_to_handle_at"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_name_to_handle_at(dirfd, path, handle, mount_id, flags);
+}
+
+ssize_t __real_readlinkat(int dirfd, const void *absl_nonnull path,
+                          void *absl_nonnull buffer, size_t size);
+decltype(__real_readlinkat) __wrap_readlinkat;
+ssize_t __wrap_readlinkat(int dirfd, const void *absl_nonnull path,
+                          void *absl_nonnull buffer, size_t size) {
+  if (dcfs::FailsNow("readlinkat")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "readlinkat"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_readlinkat(dirfd, path, buffer, size);
+}
+
+ssize_t __real_listxattr(const void *absl_nonnull path,
+                         void *absl_nullable list, size_t size);
+decltype(__real_listxattr) __wrap_listxattr;
+ssize_t __wrap_listxattr(const void *absl_nonnull path,
+                         void *absl_nullable list, size_t size) {
+  if (dcfs::FailsNow("listxattr")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "listxattr"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_listxattr(path, list, size);
+}
+
+ssize_t __real_getxattr(const void *absl_nonnull path,
+                        const void *absl_nonnull name,
+                        void *absl_nullable value, size_t size);
+decltype(__real_getxattr) __wrap_getxattr;
+ssize_t __wrap_getxattr(const void *absl_nonnull path,
+                        const void *absl_nonnull name,
+                        void *absl_nullable value, size_t size) {
+  if (dcfs::FailsNow("getxattr")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "getxattr"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_getxattr(path, name, value, size);
+}
+
+int __real_open_tree(int dirfd, const void *absl_nonnull path,
+                     unsigned int flags);
+decltype(__real_open_tree) __wrap_open_tree;
+int __wrap_open_tree(int dirfd, const void *absl_nonnull path,
+                     unsigned int flags) {
+  if (dcfs::FailsNow("open_tree")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "open_tree"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_open_tree(dirfd, path, flags);
+}
+
+int __real_fsopen(const void *absl_nonnull name, unsigned int flags);
+decltype(__real_fsopen) __wrap_fsopen;
+int __wrap_fsopen(const void *absl_nonnull name, unsigned int flags) {
+  if (dcfs::FailsNow("fsopen")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fsopen"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_fsopen(name, flags);
+}
+
+int __real_ioctl(int fd, uint64_t request, ...);
+decltype(__real_ioctl) __wrap_ioctl;
+int __wrap_ioctl(int fd, uint64_t request, ...) {
+  if (dcfs::FailsNow("ioctl")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "ioctl"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  va_list args;
+  va_start(args, request);
+  void *absl_nullable arg = va_arg(args, void *);
+  va_end(args);
+  int result = __real_ioctl(fd, request, arg);
+  // Its success is not always 0: of a subvolume inside another it was above.
+  if (result >= 0 && request == BTRFS_IOC_GET_SUBVOL_INFO &&
+      dcfs::GetFaultState().tree_ids_too_large) {
+    auto &info = *static_cast<btrfs_ioctl_get_subvol_info_args *>(arg);
+    if (info.treeid != BTRFS_FS_TREE_OBJECTID) {
+      info.treeid = dcfs::kTreeIdTooLarge;
+    }
+  }
+  return result;
+}
+
+int64_t __real_syscall(int64_t number, ...);
+decltype(__real_syscall) __wrap_syscall;
+// bedrock's one use of it is getdents64(2), of three arguments.
+int64_t __wrap_syscall(int64_t number, ...) {
+  if (number == SYS_getdents64 && dcfs::FailsNow("syscall")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "syscall"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  std::array<int64_t, dcfs::kMostArguments> passed = {};
+  va_list args;
+  va_start(args, number);
+  for (int64_t &arg : passed) arg = va_arg(args, int64_t);
+  va_end(args);
+  return std::apply(
+      [&](auto... each) { return __real_syscall(number, each...); }, passed);
+}
+
+// (The text pointers as void: only their address is passed on.)
+int __real_sqlite3_prepare_v3(sqlite3 *absl_nonnull db,
+                              const void *absl_nonnull sql, int size,
+                              unsigned int flags,
+                              sqlite3_stmt *absl_nullable *absl_nonnull stmt,
+                              const void *absl_nullable *absl_nullable tail);
+decltype(__real_sqlite3_prepare_v3) __wrap_sqlite3_prepare_v3;
+int __wrap_sqlite3_prepare_v3(sqlite3 *absl_nonnull db,
+                              const void *absl_nonnull sql, int size,
+                              unsigned int flags,
+                              sqlite3_stmt *absl_nullable *absl_nonnull stmt,
+                              const void *absl_nullable *absl_nullable tail) {
+  if (dcfs::FailsNow(std::string_view(static_cast<const char *>(sql),
+                                      static_cast<size_t>(size)))) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "sqlite3_prepare_v3"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    *stmt = nullptr;
+    sqlite3_set_errmsg(db, SQLITE_IOERR_READ, "injected");
+    return SQLITE_IOERR_READ;
+  }
+  return __real_sqlite3_prepare_v3(db, sql, size, flags, stmt, tail);
+}
+
+int __real_sqlite3_step(sqlite3_stmt *absl_nonnull stmt);
+decltype(__real_sqlite3_step) __wrap_sqlite3_step;
+int __wrap_sqlite3_step(sqlite3_stmt *absl_nonnull stmt) {
+  std::string_view sql = absl::NullSafeStringView(sqlite3_sql(stmt));
+  // One with no text is SQLite's own, stepped inside another call, which takes
+  // its error from elsewhere (sqlite3.c, sqlite3_exec).
+  if (!sql.empty() && dcfs::FailsNow(sql)) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "sqlite3_step"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    sqlite3_set_errmsg(sqlite3_db_handle(stmt), SQLITE_IOERR_READ, "injected");
+    return SQLITE_IOERR_READ;
+  }
+  return __real_sqlite3_step(stmt);
+}
+}  // extern "C"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::Each;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::IsSupersetOf;
+using ::testing::Not;
+
+absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
+  btrfs_ioctl_vol_args args = {};
+  name.copy(args.name, sizeof(args.name) - 1);
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::kCwd, dir, O_RDONLY | O_DIRECTORY));
+  return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
+}
+
+// Lets a program that `path` holds open raw sockets.
+absl::Status SetCapability(std::string_view path) {
+  vfs_cap_data capability = {};
+  capability.magic_etc = VFS_CAP_REVISION_2;
+  capability.data[0].permitted = 1U << CAP_NET_RAW;
+  return BackingSetxattr(
+      path, "security.capability",
+      std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability), 0);
+}
+
+// A comparison, and the lines it said.
+struct Compared {
+  absl::StatusOr<SourceComparison> found;
+  std::vector<std::string> lines;
+};
+
+class FsckSourceFaultTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    for (const std::string &dir : {root_, src_, mnt_}) {
+      ASSERT_THAT(Mkdir(dir), IsOk());
+    }
+    ASSERT_THAT(Mkdir(src_ + "/d"), IsOk());
+    ASSERT_THAT(Mkdir(src_ + "/becomes-subvolume"), IsOk());
+    for (std::string_view name :
+         {"/changed", "/gone", "/again", "/marked", "/capable", "/d/f"}) {
+      ASSERT_THAT(WriteFile(absl::StrCat(src_, name), name), IsOk());
+    }
+    ASSERT_THAT(syscalls::symlink("changed", src_ + "/link"), IsOk());
+    ASSERT_THAT(BackingSetxattr(src_ + "/changed", "user.x", BlobOf("x"), 0),
+                IsOk());
+    ASSERT_THAT(SetCapability(src_ + "/capable"), IsOk());
+    ASSERT_THAT(MakeSubvolume(src_, "subvolume"), IsOk());
+  }
+  void TearDown() override { GetFaultState() = {}; }
+
+  absl::Status Mount() {
+    ASSIGN_OR_RETURN(
+        dcfs_, DcfsMount::Start(
+                   {.source = src_, .mountpoint = mnt_, .cache_db = cache_}));
+    return absl::OkStatus();
+  }
+
+  // Has the cache hold all of the source. A listing records what it names.
+  absl::Status CacheAll() {
+    RETURN_IF_ERROR(Mount());
+    RETURN_IF_ERROR(ListDirectory(mnt_).status());
+    RETURN_IF_ERROR(ListDirectory(mnt_ + "/d").status());
+    RETURN_IF_ERROR(ReadFileToString(mnt_ + "/capable").status());
+    return dcfs_->Unmount();
+  }
+
+  // Changes one object through dcfs, which then crashes, and others behind it.
+  absl::Status CrashAndChange() {
+    RETURN_IF_ERROR(Mount());
+    RETURN_IF_ERROR(syscalls::chmod(mnt_ + "/marked", S_IRUSR));
+    RETURN_IF_ERROR(dcfs_->Crash());
+    for (std::string_view name : {"/gone", "/again", "/marked"}) {
+      RETURN_IF_ERROR(syscalls::unlink(absl::StrCat(src_, name)));
+    }
+    for (std::string_view name : {"/again", "/marked", "/added"}) {
+      RETURN_IF_ERROR(WriteFile(absl::StrCat(src_, name), "another"));
+    }
+    RETURN_IF_ERROR(
+        BackingRemovexattr(src_ + "/capable", "security.capability"));
+    RETURN_IF_ERROR(
+        BackingSetxattr(src_ + "/changed", "user.x", BlobOf("y"), 0));
+    RETURN_IF_ERROR(syscalls::rmdir(src_ + "/becomes-subvolume"));
+    return MakeSubvolume(src_, "becomes-subvolume");
+  }
+
+  Compared Compare(int fail_at = 0) const {
+    Compared compared;
+    GetFaultState().calls = 0;
+    GetFaultState().fail_at = fail_at;
+    GetFaultState().counting = true;
+    compared.found = CompareWithSource(
+        {.source = src_, .cache_db = cache_, .mountpoints = {"d"}},
+        [&](std::string_view line) { compared.lines.emplace_back(line); });
+    GetFaultState().counting = false;
+    return compared;
+  }
+
+  std::string root_ = absl::StrCat(
+      TestTmp(), "/",
+      ::testing::UnitTest::GetInstance()->current_test_info()->name());
+  std::string src_ = root_ + "/src";
+  std::string mnt_ = root_ + "/mnt";
+  std::string cache_ = root_ + "/cache.db";
+  absl_nullable std::unique_ptr<DcfsMount> dcfs_;
+};
+
+// Each call fails once. The comparison then fails, or says of something that it
+// could not be read; and it says no difference that is not there.
+TEST_F(FsckSourceFaultTest, WhatCannotBeReadIsNoDifference) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(CrashAndChange(), IsOk());
+  Compared whole = Compare();
+  ASSERT_THAT(whole.found, IsOk());
+  ASSERT_THAT(whole.lines, Not(IsEmpty()));
+  ASSERT_THAT(whole.lines, Each(Not(HasSubstr("security.capability"))));
+  int calls = GetFaultState().calls;
+  int failed = 0;
+  int unread = 0;
+  for (int call = 1; call <= calls; ++call) {
+    SCOPED_TRACE(absl::StrCat("call ", call, " of ", calls));
+    Compared compared = Compare(call);
+    if (!compared.found.ok()) {
+      ++failed;
+      continue;
+    }
+    // Which boot the cache is of is asked twice, and the first time a failure
+    // is taken for this one (HeldMountsOfThisBoot).
+    if (absl::StrContains(GetFaultState().failed, "boot_id") &&
+        !GetFaultState().failed.starts_with("/proc/")) {
+      EXPECT_EQ(compared.lines, whole.lines);
+      continue;
+    }
+    EXPECT_GT(compared.found->unread, 0) << GetFaultState().failed;
+    ++unread;
+    std::erase_if(compared.lines, [](std::string_view line) {
+      return absl::StrContains(line, ": could not be read: ");
+    });
+    EXPECT_THAT(whole.lines, IsSupersetOf(compared.lines));
+  }
+  EXPECT_GT(failed, 0);
+  EXPECT_GT(unread, 0);
+}
+
+// Such a time is said as the source has it. dcfs never records one.
+TEST_F(FsckSourceFaultTest, ATimeThatIsNoneIsADifference) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  GetFaultState().mtime_is_no_time = true;
+  Compared compared = Compare();
+  ASSERT_THAT(compared.found, IsOk());
+  EXPECT_THAT(compared.lines, Not(IsEmpty()));
+  EXPECT_THAT(compared.lines, Each(HasSubstr(", not a time (")));
+}
+
+// dcfs has no inode number for the stub of such a subvolume.
+TEST_F(FsckSourceFaultTest, ASubvolumeWhoseIdIsTooLargeCannotBeRead) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  GetFaultState().tree_ids_too_large = true;
+  Compared compared = Compare();
+  ASSERT_THAT(compared.found, IsOk());
+  EXPECT_EQ(compared.found->unread, 1);
+  EXPECT_THAT(compared.lines,
+              ElementsAre(HasSubstr("subvolume: could not be read: ")));
+}
+
+}  // namespace
+}  // namespace dcfs

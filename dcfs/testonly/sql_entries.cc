@@ -54,6 +54,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/fsck.h"
+#include "dcfs/fsck_source.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
@@ -382,6 +383,13 @@ SqlOutcome AnyRowBelowRoot(const SqlDb &db, std::span<const SqlCell>) {
                return row.Int("id") != kRootInode;
              }) > 0;
   out.rows = {{int64_t{any}}};
+  return out;
+}
+
+SqlOutcome InodesCounted(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  out.rows = {
+      {SqlCount(out.after, "inodes", [](const SqlRow &) { return true; })}};
   return out;
 }
 
@@ -1465,6 +1473,18 @@ std::vector<SqlEntry> MakeEntries() {
       .spec = NamesCounted,
       // Only a present name has an inode, by a CHECK.
       .vary = {"dentries.state"}});
+  entries.push_back(
+      SqlEntry{.name = "CountInodes",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes"},
+               .statements = {kSqlCountInodes},
+               .arguments = "",
+               .function = [](Context &ctx, std::span<const SqlCell>)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(int64_t rows, CountInodes(ctx));
+                 return std::vector<SqlCells>{{rows}};
+               },
+               .spec = InodesCounted});
   entries.push_back(
       SqlEntry{.name = "HasRowBelowRoot",
                .group = SqlGroup::kNames,

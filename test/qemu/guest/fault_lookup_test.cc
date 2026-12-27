@@ -17,6 +17,7 @@
 #include <linux/stat.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 
 #include <algorithm>
 #include <array>
@@ -43,6 +44,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
+#include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -59,7 +61,9 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::SizeIs;
 
@@ -351,6 +355,46 @@ TEST_F(FaultLookupTest, AFileNotReadAtAStartKeepsItsHandle) {
   EXPECT_THAT(handle_of(served_known), IsOkAndHolds(served));
   EXPECT_THAT(ReadFileToString(served_known),
               IsOkAndHolds(std::string(kKnownContents)));
+}
+
+// fsck.dcfs --with-source says what it could not read, and takes none of it for
+// gone or changed.
+TEST_F(FaultLookupTest, FsckTakesWhatItCannotReadForNoDifference) {
+  ASSERT_NO_FATAL_FAILURE(MakeLayout());
+  std::string cache = absl::StrCat(TestTmp(), "/fsck.db");
+  ASSERT_OK_AND_ASSIGN(mount_,
+                       DcfsMount::Start({.source = std::string(kSrc),
+                                         .mountpoint = std::string(kMnt),
+                                         .cache_db = cache}));
+  ASSERT_THAT(ListTree(kMnt), IsOk());
+  ASSERT_THAT(mount_->Unmount(), IsOk());
+  mount_.reset();
+  ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
+  backing_mounted_ = false;
+  ASSERT_THAT(MountBacking(*disk_), IsOk());
+  backing_mounted_ = true;
+  // The root's own blocks are in memory; most of what is below it is not.
+  ASSERT_THAT(Entries(kSrc), IsOk());
+
+  std::vector<std::string> argv = {"fsck.dcfs",
+                                   "-n",
+                                   "--with-source",
+                                   "-o",
+                                   absl::StrCat("cache_db=", cache),
+                                   std::string(kSrc)};
+  ASSERT_THAT(disk_->ErrorReads(), IsOk());
+  ASSERT_OK_AND_ASSIGN(ProgramRun failing,
+                       RunProgram(kDcfsBinary, argv, Capture::kOutput));
+  ASSERT_THAT(disk_->Heal(), IsOk());
+  // fsck(8)'s operational error, and no error left uncorrected (4).
+  EXPECT_EQ(WEXITSTATUS(failing.wait_status), 8) << failing.output;
+  EXPECT_THAT(failing.output,
+              AllOf(HasSubstr(": could not be read: "),
+                    HasSubstr("with the source: 0 differences, ")));
+
+  ASSERT_OK_AND_ASSIGN(ProgramRun healed,
+                       RunProgram(kDcfsBinary, argv, Capture::kOutput));
+  EXPECT_EQ(healed.wait_status, 0) << healed.output;
 }
 
 // The file that shows which filesystem a path leads to: the one mounted there.
