@@ -25,6 +25,7 @@ namespace {
 
 constexpr int64_t kGigabyte = int64_t{1000} * 1000 * 1000;
 constexpr int64_t kMegabyte = int64_t{1000} * 1000;
+constexpr int64_t kMebibyte = int64_t{1024} * 1024;
 constexpr int64_t kGibibyte = int64_t{1024} * 1024 * 1024;
 constexpr int64_t kQuotaBytes = 10 * kGigabyte;
 // Room for the next push's first save before the oldest entries go.
@@ -57,7 +58,9 @@ constexpr auto kFixedCaches = std::to_array<FixedCache>({
 // The disk caches of xfstests, asan, ubsan and msan are gone: in runs
 // 50696102686, 50719294952, 50814093389 and 50861432183 their shards took as
 // long with a cache of their own as with another job's. presubmit's took 22
-// to 39 minutes with their own, and 76 and 106 without.
+// to 39 minutes with their own, and 76 and 106 without. What these jobs save
+// since 2026-12-27 is their tests' results alone: their builds come from
+// BuildBuddy.
 //
 // The ratio of an artifact's zip (level 1) to its files is not measured yet,
 // so it is declared as one half; zstd -3 got 0.33 (full-0 of run
@@ -65,8 +68,10 @@ constexpr auto kFixedCaches = std::to_array<FixedCache>({
 constexpr int64_t kZipDivisor = 2;
 // The most that one push may add to the artifacts, over their retention.
 // GitHub documents no storage quota for a public repository's artifacts, so
-// this is the declared bound, 5.5 GB; raising it is a decision.
-constexpr int64_t kPushArtifactBytes = 11 * kGigabyte / 2;
+// this is the declared bound, 7 GB; raising it is a decision. It was 5.5 GB
+// until 2026-12-27, when eleven legs began to save their tests' results, up to
+// 256 MiB each.
+constexpr int64_t kPushArtifactBytes = 7 * kGigabyte;
 
 double Gigabytes(int64_t bytes) {
   return static_cast<double>(bytes) / static_cast<double>(kGigabyte);
@@ -182,6 +187,8 @@ int64_t ArtifactBytes(const Workflow &ci, std::string_view prepare,
       R"((?m)^DISK_CACHE_MAX_GIB=(\d+)$)");
   static const absl::NoDestructor<RE2> kLimit(
       R"(DCFS_SAVED_DISK_CACHE_GIB: (\d+))");
+  static const absl::NoDestructor<RE2> kTestResults(
+      R"(\n          test-results-mib: (\d+)\n)");
   int default_gib = FirstNumber(prepare, *kDefault).value_or(0);
   int64_t total = 0;
   for (const WorkflowStep *save : DiskCacheSaves(ci)) {
@@ -194,7 +201,9 @@ int64_t ArtifactBytes(const Workflow &ci, std::string_view prepare,
                        ? 1
                        : MatrixLegs(block);
     int64_t gib = FirstNumber(block, *kLimit).value_or(default_gib);
-    total += legs * gib * kGibibyte / kZipDivisor;
+    std::optional<int> mib = FirstNumber(save->body, *kTestResults);
+    int64_t limit = mib.has_value() ? *mib * kMebibyte : gib * kGibibyte;
+    total += legs * limit / kZipDivisor;
   }
   return total;
 }
