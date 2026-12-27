@@ -686,7 +686,7 @@ a third of its held descriptors. `reclaim_scans` is the pages kswapd and
 direct reclaim scanned since the sampler started (`slabs_scanned`, the slab
 shrinkers' objects, also counts `drop_caches`, so only the first is judged).
 `run-qemu.sh` warns when it is nonzero; a test whose meaning depends on
-nothing being evicted (`destroy.sh`, `idle.sh`, `release_leak_test`) calls
+nothing being evicted (`destroy_test`, `idle.sh`, `release_leak_test`) calls
 `require_no_reclaim` (`guest/lib.sh`) or, in C++, `NothingReclaimed`
 (`guest/reclaim.h`), and fails, saying "fix: raise the
 target's mem; see test/qemu/README.md, "Guest memory"".
@@ -2014,7 +2014,7 @@ cannot fail from load: `mount_dcfs.sh` (the unmount helper took at least a
 second with the backing disk's writes delayed by `dm-delay` for two, under
 UML's virtual clock: a lower bound on a latency the test injected, which load
 only lengthens). The timings that other scripts print (`cancel_inventory.sh`,
-`destroy.sh`, `stress.sh`) decide nothing.
+`stress.sh`) decide nothing.
 
 ### Load starvation
 
