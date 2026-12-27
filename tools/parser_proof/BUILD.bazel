@@ -2641,6 +2641,14 @@ call_proof(
             "void DirCacheFS::HoldUntilForget(",
         ),
         (
+            "held_on_after_a_failed_statx",
+            "held-on-without-a-failed-database",
+            "        !filled.ok()) {\n" +
+            "      // The record is the step",
+            "        !filled.ok() || released.stx_mask == 0) {\n" +
+            "      // The record is the step",
+        ),
+        (
             "written_hold_not_wanted",
             "hold-lost",
             "      open_files_held_.contains(id) || written || " +
@@ -7708,6 +7716,7 @@ cc_library(
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
+        "//dcfs:written_files",
         "//fusewire:kernel_cache",
         "@absl//absl/random",
         "@absl//absl/status",
@@ -8148,6 +8157,23 @@ call_proof(
             "    held = std::move(backing_file.fd);\n",
         ),
         (
+            "one_written_file_held_at_most",
+            "written-not-held",
+            "  if (!written_.HasRoom()) {\n" +
+            "    // At cap 0",
+            "  if (written_.held() > 0) {\n" +
+            "    // At cap 0",
+        ),
+        (
+            "others_let_go_for_room",
+            "held-count",
+            "  if (!written_.HasRoom()) {\n" +
+            "    // At cap 0",
+            "  if (!written_.HasRoom()) {\n" +
+            "    written_.Clear();\n" +
+            "    // At cap 0",
+        ),
+        (
             "entry_left_at_the_last",
             "registration-left",
             "  backing_files_.erase(backing_it);\n" +
@@ -8200,6 +8226,27 @@ call_proof(
             "  if (removed_.Contains(id)) return {};\n" +
             "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
             "  absl::StatusOr<struct statx> read = ReadAttrsFromFd",
+        ),
+        (
+            "lost_name_not_noted",
+            "held-though-it-may-not",
+            "  lost_a_name_.insert(id);\n",
+            "",
+            "written_files.cc",
+        ),
+        (
+            "held_file_not_counted",
+            "held-count",
+            "  ++held_;\n",
+            "",
+            "written_files.cc",
+        ),
+        (
+            "taken_file_still_counted",
+            "held-count",
+            "  if (node.mapped().fd.has_value()) --held_;\n",
+            "",
+            "written_files.cc",
         ),
     ],
 )
