@@ -12,6 +12,7 @@
 #include "tools/repo_shape/list_checks.h"
 #include "tools/repo_shape/ltp_checks.h"
 #include "tools/repo_shape/model_checks.h"
+#include "tools/repo_shape/refusal_checks.h"
 #include "tools/repo_shape/repository_rule_checks.h"
 #include "tools/repo_shape/rule_checks.h"
 #include "tools/repo_shape/shell_checks.h"
@@ -38,6 +39,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "errno_outside_wrappers",
        .refusals = ErrnoOutsideWrappers(tree)},
       {.name = "explicit_test_tier", .refusals = ExplicitTestTier(tree)},
+      {.name = "fail_takes_refusals", .refusals = FailTakesRefusals(tree)},
       {.name = "filesystem_choices", .refusals = FilesystemChoices(tree)},
       {.name = "first_person_in_docs", .refusals = FirstPersonInDocs(tree)},
       {.name = "fixed_arrays", .refusals = FixedArrays(tree)},
@@ -63,6 +65,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
        .refusals = NodeHashWithoutReason(tree)},
       {.name = "nodiscard_on_status", .refusals = NodiscardOnStatus(tree)},
       {.name = "project_prefix", .refusals = ProjectPrefix(tree)},
+      {.name = "refusal_clause", .refusals = RefusalClause(tree)},
       {.name = "repo_line_citations", .refusals = RepoLineCitations(tree)},
       {.name = "repository_rules_reproducible",
        .refusals = RepositoryRulesReproducible(tree)},
