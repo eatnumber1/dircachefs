@@ -845,7 +845,6 @@ BACKING_FAULT_LINKOPTS = [
       "-Wl,--wrap=sqlite3_bind_int64",
       "-Wl,--wrap=sqlite3_prepare_v3",
       "-Wl,--wrap=sqlite3_step",
-      "-Wl,--wrap=_ZN7bedrock12BackingFstatERKNS_14FileDescriptorE",
 ]
 
 BACKING_FAULT_DEPS = [
