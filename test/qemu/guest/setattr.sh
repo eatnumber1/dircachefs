@@ -52,7 +52,7 @@ DAEMON_PID="" MOUNTED=0
 # The checking daemon's counters, which the wait for its FORGETs reads.
 export DCFS_COUNTERS_FILE=/tmp/counters
 
-# See readonly.sh for why every command here is
+# See lib.sh for why every command here is
 # `|| true`-guarded: this must run to completion (and dump both daemon
 # logs on any failure) whether the script is exiting via a tracked fail()
 # or via `set -e` (imposed by init's `sh -e`) aborting on something

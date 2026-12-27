@@ -2378,14 +2378,12 @@ ext4, xfs and btrfs.
 
 - `boot_test` (`guest/boot.sh`): dcfs and fhtest are present and runnable,
   and the scratch disk mounts.
-- `readonly_test` (`guest/readonly.sh`): step 3.2's read-only ops
-  (Lookup/Getattr/Readdir(plus)/Readlink/Getxattr/Listxattr/Statfs) served
-  from the cache -- inode numbers matching the backing filesystem, and
-  (checked via `/sys/block/<dev>/stat`) that a warm cache causes *zero*
-  reads from the backing block device, including after killing and
-  restarting the daemon against the same cache database. Also, with vdc
-  mounted below SOURCE after the start, the directory vdc covers is served
-  as itself (`covered-*`): dcfs reads SOURCE through a clone of its mount.
+- `readonly_test_<fstype>` (`guest/readonly_test.cc`): names, attributes and
+  link targets are the backing filesystem's, inode numbers included, and a
+  second listing of the tree reads nothing from the backing disk, also after a
+  restart with the same cache database. With vdc mounted below SOURCE after
+  the start, the directory vdc covers is served as itself: dcfs reads SOURCE
+  through a clone of its mount.
 - `deployment_test_<fstype>` (`guest/deployment_test.cc`): russ's layout
   with vdc mounted below SOURCE before or after the start, and vdc's mount
   bound over the same name in the dcfs mount, cold and then warm: dcfs

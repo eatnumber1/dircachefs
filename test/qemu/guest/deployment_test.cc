@@ -503,7 +503,7 @@ TEST(DeploymentSubmountTest, MountedBeforeStartColdThenWarm) {
 
 // vdc is mounted after dcfs listed `sub`, from a cold cache and then a warm
 // one: dcfs keeps serving the covered directory it listed. (A name never
-// looked up before the mount is readonly.sh's covered-listed.)
+// looked up before the mount is readonly_test.cc's.)
 TEST(DeploymentSubmountTest, MountedAfterStartOverACachedNameColdThenWarm) {
   ASSERT_OK_AND_ASSIGN(Layout l, NewLayout("after"));
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kMountedOverCachedName));
