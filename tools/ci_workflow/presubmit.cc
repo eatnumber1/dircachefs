@@ -10,6 +10,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "re2/re2.h"
 #include "tools/ci_workflow/workflow.h"
@@ -32,13 +33,18 @@ constexpr auto kPartialGate = std::to_array<std::string_view>(
 // tools/history_gate_main.cc) has its repositories.
 constexpr std::string_view kCoverageExternal =
     "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external";
-// The whole script of submit-label.yml. A missing label is no error.
+// The whole script of the step that takes the label `submit` off, and what the
+// step is given. A missing label is no error.
 constexpr std::string_view kTakesTheLabelOff = R"( |
-          status=$(curl -sS -o response.json -w '%{http_code}' -X DELETE \
+          status=$(curl -sS -o "$RUNNER_TEMP/response.json" -w '%{http_code}' -X DELETE \
             -H "Authorization: Bearer $TOKEN" \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/submit")
-          cat response.json
+          cat "$RUNNER_TEMP/response.json"
           [[ $status == 200 || $status == 404 ]])";
+constexpr std::string_view kLabelStepEnv =
+    "\n        env:\n"
+    "          NUMBER: ${{ github.event.pull_request.number }}\n"
+    "          TOKEN: ${{ github.token }}\n";
 
 Problems PrintingProblems(std::string_view text) {
   std::string code = CodeLines(text);
@@ -55,6 +61,32 @@ bool RefusesForks(const WorkflowStep &step) {
              absl::StrCat("${{ github.event_name == 'pull_request' && ",
                           kFromAFork, " }}") &&
          absl::StripAsciiWhitespace(step.script) == "exit 1";
+}
+
+// The two `permissions:` that presubmit.yml has: the workflow's and the job's.
+constexpr std::string_view kWorkflowMayRead =
+    "\npermissions:\n  contents: read\n\n";
+constexpr std::string_view kJobMayWrite =
+    "\n    permissions:\n      contents: read\n      pull-requests: write\n"
+    "    env:\n";
+
+// What could give the branch's code the token that may write to pull requests.
+Problems TokenProblems(const Workflow &presubmit) {
+  std::string code = CodeLines(presubmit.text);
+  std::string others = absl::StrReplaceAll(
+      code, {{kWorkflowMayRead, "\n"}, {kJobMayWrite, "\n"}});
+  std::vector<std::string_view> tokens = absl::StrSplit(code, "github.token");
+  Problems problems;
+  Require(absl::StrContains(code, kWorkflowMayRead) &&
+              absl::StrContains(code, kJobMayWrite) &&
+              !absl::StrContains(others, "permissions:"),
+          "the job's token may do more than read and write to pull requests",
+          problems);
+  Require(tokens.size() == 2 && !absl::StrContains(code, "GITHUB_TOKEN"),
+          "another step is given the token", problems);
+  Require(absl::StrContains(code, "\n          persist-credentials: false\n"),
+          "the checkout leaves the token in .git/config", problems);
+  return problems;
 }
 
 }  // namespace
@@ -177,7 +209,8 @@ Problems QueueProblems(std::string_view mergify) {
   // Mergify joins the list's entries with "and", so more of them only narrow
   // it. After a push the label is wrong until the job take-off has run, and
   // stays if the job fails. The presubmit may have passed on the same commit
-  // before, so it must not be running again.
+  // before, so it must not be running again. take-off was a job of its own
+  // until 2026-12-27; a branch from before then still has it.
   Require(absl::StrContains(code,
                             "\nmerge_protections_settings:\n"
                             "  auto_merge_conditions:\n    - label = submit\n"
@@ -223,44 +256,25 @@ Problems QueueProblems(std::string_view mergify) {
   return problems;
 }
 
-Problems LabelProblems(const Workflow &label) {
-  std::string code = CodeLines(label.text);
-  Problems problems;
-  Require(absl::StrContains(code,
-                            "\non:\n  pull_request:\n"
-                            "    types: [synchronize, reopened]\n\n"),
-          "the workflow does not run at each push and reopening, and at "
-          "nothing else",
-          problems);
-  std::vector<std::string_view> permissions =
-      absl::StrSplit(code, "permissions:");
-  Require(
-      permissions.size() == 2 &&
-          absl::StrContains(code, "\npermissions:\n  pull-requests: write\n\n"),
-      "the job has another permission than pull-requests: write", problems);
-  if (label.jobs.size() != 1 || label.steps.size() != 1 ||
-      absl::StrContains(code, "uses:")) {
-    problems.emplace_back("the workflow is not one step with one script");
-    return problems;
+Problems LabelProblems(const Workflow &presubmit) {
+  std::vector<const WorkflowStep *> steps = JobSteps(presubmit, kJob);
+  if (steps.size() < 2 || !absl::StrContains(steps[1]->script, "-X DELETE")) {
+    return {"the removal of the label submit is not the second step"};
   }
-  Require(label.jobs.front().name == "take-off",
-          "the job is not take-off, which .mergify.yml waits for", problems);
-  const WorkflowStep &step = label.steps.front();
-  Require(label.jobs.front().condition.empty() && step.condition.empty(),
-          "a condition may skip the removal", problems);
-  Require(step.script == kTakesTheLabelOff &&
-              !absl::StrContains(code, "continue-on-error"),
+  const WorkflowStep &step = *steps[1];
+  Problems problems;
+  Require(step.condition ==
+              "${{ github.event.action == 'synchronize' || "
+              "github.event.action == 'reopened' }}",
+          "the label is not taken off at each push and reopening", problems);
+  Require(step.script == kTakesTheLabelOff,
           "the script does not delete the label submit, or hides an error",
           problems);
-  std::vector<std::string_view> expressions = absl::StrSplit(code, "${{");
-  expressions.erase(expressions.begin());
-  for (std::string_view rest : expressions) {
-    std::string_view expression =
-        absl::StripAsciiWhitespace(rest.substr(0, rest.find("}}")));
-    Require(expression == "github.token" ||
-                expression == "github.event.pull_request.number",
-            absl::StrCat("the job is given ", expression), problems);
-  }
+  Require(absl::StrContains(step.body, kLabelStepEnv),
+          "the step is given something else than the pull request's number and "
+          "the token",
+          problems);
+  Append(TokenProblems(presubmit), problems);
   return problems;
 }
 

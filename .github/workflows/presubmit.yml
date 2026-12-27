@@ -37,14 +37,39 @@ jobs:
     runs-on: ubuntu-24.04
     # Only to end a hang.
     timeout-minutes: 180
+    # The second is for the step that takes the label off. No other step is given
+    # the token.
+    permissions:
+      contents: read
+      pull-requests: write
     env:
       HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
     steps:
       - name: Refuse a fork's pull request (to submit it, push its commits to a branch of this repository)
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: exit 1
+      # The label puts a pull request into the merge queue (.mergify.yml), and
+      # Mergify would queue it again by itself after a push, with commits that no
+      # reviewer has read. It waits for this job, so the label may stay on until
+      # the job has a runner. Before the checkout: what follows runs the branch's
+      # code. A re-run takes off a label that was set since. GitHub starts
+      # nothing for a push while the pull request is closed, hence `reopened`,
+      # nor while the branch conflicts with main; the push that ends the
+      # conflict starts it. 404: the pull request does not have the label.
+      - name: Take the label `submit` off after a push
+        if: ${{ github.event.action == 'synchronize' || github.event.action == 'reopened' }}
+        run: |
+          status=$(curl -sS -o "$RUNNER_TEMP/response.json" -w '%{http_code}' -X DELETE \
+            -H "Authorization: Bearer $TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/submit")
+          cat "$RUNNER_TEMP/response.json"
+          [[ $status == 200 || $status == 404 ]]
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          TOKEN: ${{ github.token }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0  # the presubmit reads the range's history
           ref: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)

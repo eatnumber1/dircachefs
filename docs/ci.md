@@ -52,9 +52,9 @@ file, and judges its commits. Main stays one line.
 
 Mergify's queue (`.mergify.yml`) submits pull requests. Somebody with write
 access puts the label `submit` on one, and it enters the queue once it has
-passed `//:presubmit`. A push or a reopening takes the label off
-(`.github/workflows/submit-label.yml`). If that run fails, run it again: until
-it passes, the label doesn't queue the pull request. If main has moved since, or
+passed `//:presubmit`. After a push or a reopening, the job's second step takes
+the label off, so put it on when the check has passed and not before. If the
+check is run again, put the label on again after it. If main has moved since, or
 others wait in the queue too, Mergify joins main, the pull requests ahead of it
 and a batch of up to seven in a draft pull request, and waits for `//:presubmit`
 there. If that fails, it splits the batch to find the one at fault. It submits

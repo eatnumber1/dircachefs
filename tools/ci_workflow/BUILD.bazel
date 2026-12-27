@@ -106,7 +106,6 @@ cc_test(
         "//:.github/workflows/mutation-drop-branch-backfill.yml",
         "//:.github/workflows/mutation.yml",
         "//:.github/workflows/presubmit.yml",
-        "//:.github/workflows/submit-label.yml",
         "//:.mergify.yml",
     ],
     env = {
@@ -115,7 +114,6 @@ cc_test(
         "CACHED_KERNELS": " ".join(CACHED_KERNELS),
         "CI_WORKFLOW": "$(rootpath //:.github/workflows/ci.yml)",
         "KEY_ACTION": "$(rootpath //:.github/actions/buildbuddy-key/action.yml)",
-        "LABEL_WORKFLOW": "$(rootpath //:.github/workflows/submit-label.yml)",
         "MERGIFY": "$(rootpath //:.mergify.yml)",
         "PREPARE": "$(rootpath //:.github/ci/prepare.sh)",
         "PRESUBMIT_WORKFLOW": "$(rootpath //:.github/workflows/presubmit.yml)",
