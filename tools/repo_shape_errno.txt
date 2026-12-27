@@ -1,7 +1,7 @@
 # The files of dcfs/, bench/, tools/ and test/ that read or set errno in code
 # outside the syscall wrappers (dcfs/syscalls*, dcfs/backing_syscalls*,
 # dcfs/testonly/syscalls_extra; not their tests). A status is the one error
-# channel (docs/rules/style/status-only-error-channel.md). tools/repo_shape.py,
+# channel (docs/rules/style/status-only-error-channel.md). //tools/repo_shape,
 # errno_outside_wrappers, refuses a new one; a count here must equal the
 # file's, and the list only shrinks. FORMAT: path count | reason
 # shrink-only: count
@@ -17,7 +17,6 @@ dcfs/startup_channel_fault_test.cc 1 | a test sets errno in a --wrap fake of a l
 dcfs/subprocess_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/syslog_sink_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/testonly/hold_hooks.cc 1 | a --wrap fake sets errno as the libc call it stands for does
-dcfs/testonly/trace_recorder_test.cc 4 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 dcfs/umount_helper_test.cc 1 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 fusewire/session_loop_test.cc 6 | a test sets errno in a --wrap fake of a libc call, or reads it after one it makes
 test/qemu/guest/cthon04_failure_test.cc 4 | a guest test reads the errno of a libc call it makes to see the kernel's answer

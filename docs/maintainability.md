@@ -392,8 +392,8 @@ function that takes the tree root and returns problems.
 `//tools:repo_shape_test` runs them on the real tree and
 `//tools:repo_shape_self_check_test` runs them on fabricated trees to show
 each one fails. Both are `small`. The rules move to the C++ of
-`tools/repo_shape/`, each with its tests beside it: the first are those of the
-text, and of the shell, rows 1 to 5 below.
+`tools/repo_shape/`, each with its tests beside it: those of the text, the
+shell and the C++ code have, rows 1 to 11 below.
 
 Eleven rules run together (`all_problems`), plus the SPDX check, which the
 test calls separately:
@@ -775,7 +775,7 @@ weight the review of risky code. The dead-code category (5) is why a
   document timeless invariants, footguns and deliberate omissions; no
   docstring that restates the function's name; length limits. Review only.
 - **Markdown style is checked in part.** `markdown_form` in
-  `tools/repo_shape.py` checks `-` for every bullet and a language on every
+  `//tools/repo_shape` checks `-` for every bullet and a language on every
   opening code fence, and `long_lines` the 80-column wrap; each counts its
   known cases per file (`tools/repo_shape_markdown_form.txt`,
   `tools/repo_shape_long_lines.txt`) and fails on new problems and on
