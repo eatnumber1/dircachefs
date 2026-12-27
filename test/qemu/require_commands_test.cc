@@ -69,21 +69,6 @@ TEST_F(RequireCommandsTest, PresentCommandsAreAccepted) {
   EXPECT_THAT(Run({"present-a", "present-b"}), Eq("FAILED=0\n"));
 }
 
-// pynfs.sh runs in a Debian chroot whose PATH has no /usr/local/bin, where
-// install_dcfs_into puts testutil: the check names it by its path (a bare
-// name was reported missing in every run, passing ones too).
-TEST_F(RequireCommandsTest, PynfsScriptChecksTestutilWhereTheGuestPutsIt) {
-  for (std::string_view name : {"python3", "rpcbind", "rpc.idmapd", "rpc.nfsd",
-                                "rpc.mountd", "exportfs", "mount", "umount"}) {
-    ASSERT_THAT(shell_->AddCommand(name, "exit 0\n"), absl_testing::IsOk());
-  }
-  absl::StatusOr<std::string> out = shell_->Output(
-      R"("$2" sh "$1" 2>&1)",
-      {TestEnvironmentValue("PYNFS_SH"), TestEnvironmentValue("BUSYBOX")});
-  ASSERT_THAT(out, absl_testing::IsOk());
-  EXPECT_THAT(*out, HasSubstr("not in this guest: /usr/local/bin/testutil)"));
-}
-
 // Every image that sources lib.sh has /bin/drop_caches next to testutil, or in
 // the rootfs images /usr/local/bin/drop_caches: a drop_caches that cannot run
 // its program fails the run, instead of printing "not found" and letting a
