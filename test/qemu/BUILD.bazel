@@ -9976,10 +9976,105 @@ cc_test(
 # and chrooted into (qemu_test's `rootfs`), as the NFS test does with its
 # Debian image. third_party/xfstests/README.md, "The runtime", has the list of
 # what is in it and what was left out.
-py_binary(
-    name = "mkxfstests_rootfs",
-    srcs = ["scripts/mkxfstests_rootfs.py"],
-    main = "scripts/mkxfstests_rootfs.py",
+cc_library(
+    name = "guest_rootfs",
+    testonly = 1,
+    srcs = ["guest_rootfs.cc"],
+    hdrs = ["guest_rootfs.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "//third_party/debian:rootfs_tree",
+        "//third_party/debian:tar_entries",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "mkguest_rootfs",
+    testonly = 1,
+    srcs = ["mkguest_rootfs_main.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guest_rootfs",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//third_party/debian:mkrootfs_lib",
+        "//third_party/debian:rootfs_tree",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "guest_rootfs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_rootfs_test.cc"],
+    data = [
+        ":mkguest_rootfs",
+        "//test/env:busybox",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "MKGUEST_ROOTFS": "$(rootpath :mkguest_rootfs)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":guest_rootfs",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//third_party/debian:rootfs_tree",
+        "//third_party/debian:tar_entries",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "install_dcfs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["install_dcfs_test.cc"],
+    data = [
+        "guest/init",
+        "//test/env:busybox",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "GUEST_INIT": "$(rootpath guest/init)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        "//bedrock:status",
+        "//tools:script_test",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The per-filesystem lists of tests that the xfstests guests read, installed in
@@ -9999,7 +10094,7 @@ filegroup(
 
 # The xfstests guest's /sbin/mount.fuse.dcfs (guest/xfstests_mount_wrapper.cc):
 # the cost cgroup, the backing's remount (row F1442), then the real helper.
-# Named helper_* so that mkxfstests_rootfs.py stages it as a src/ helper
+# Named helper_* so that mkguest_rootfs stages it as a src/ helper
 # (xfstests/src/mount_fuse_dcfs), where the guest takes it from.
 cc_binary(
     name = "helper_mount_fuse_dcfs",
@@ -10413,7 +10508,7 @@ cc_test(
     ],
 )
 
-# The image is its contents plus --margin (mkxfstests_rootfs.py, image_bytes),
+# The image is its contents plus --margin (guest_rootfs.h, ImageBytes),
 # so a larger build of the helpers (the sanitizer builds') makes a larger image.
 # The margin is the room guest/init's install_dcfs_into writes into it: dcfs
 # and the other test binaries and, under a sanitizer, the libraries of the
@@ -10448,7 +10543,8 @@ genrule(
         for name in XFSTESTS_AIO_DIO_REGRESS
     ],
     outs = ["xfstests-rootfs.ext4"],
-    cmd = "$(location :mkxfstests_rootfs) --out $@ --margin 256M " +
+    cmd = "$(location :mkguest_rootfs) --image xfstests --out $@ " +
+          "--margin 256M --debugfs $(location //test/env:debugfs) " +
           "--mke2fs $(location //test/env:mke2fs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           "--busybox $(location //test/env:busybox) " +
@@ -10468,7 +10564,8 @@ genrule(
           " --wrapper umount=$(location :xfstests_umount)" +
           " --list $(locations :xfstests_lists)",
     tools = [
-        ":mkxfstests_rootfs",
+        ":mkguest_rootfs",
+        "//test/env:debugfs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "//test/env:host_tools_root",
         "//test/env:mke2fs",
@@ -11124,9 +11221,8 @@ py_test(
 # testfixture, Tcl's library/, SQLite's test files, busybox, /etc and the mount
 # points; no mount wrappers, the guest test mounts dcfs.
 #
-# --size 256M: the contents fill 29285 of 65536 4 KiB blocks (about 120 MB,
-# 45%), per `debugfs -R stats` (Block count minus Free blocks) on the image of
-# the pinned sources, 2026-11-17, so 256M leaves 55% free.
+# --margin 140M: the contents were 120 MB on 2026-11-17, and 256 MB of image
+# left the tests room enough.
 genrule(
     name = "sqlite_rootfs",
     testonly = 1,
@@ -11137,8 +11233,8 @@ genrule(
         "@tcl//:library",
     ],
     outs = ["sqlite-rootfs.ext4"],
-    cmd = "$(location :mkxfstests_rootfs) --image sqlite --out $@ " +
-          "--size 256M " +
+    cmd = "$(location :mkguest_rootfs) --image sqlite --out $@ " +
+          "--margin 140M --debugfs $(location //test/env:debugfs) " +
           "--mke2fs $(location //test/env:mke2fs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           "--busybox $(location //test/env:busybox) " +
@@ -11146,56 +11242,43 @@ genrule(
           "--tcl-library $(locations @tcl//:library) " +
           "--tests $(locations @sqlite_src//:test_files)",
     tools = [
-        ":mkxfstests_rootfs",
+        ":mkguest_rootfs",
+        "//test/env:debugfs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "//test/env:host_tools_root",
         "//test/env:mke2fs",
     ],
 )
 
-# Self-check of the SQLite root file system image
+# What the SQLite image holds
 # (docs/plan/notes/sqlite-testfixture-design-2026-10-31.md, "The production
-# path, end to end"): host-side because it reads the ext4 image file with
-# Debian's unprivileged `debugfs -R` and needs neither root nor a kernel.
-# size = "small", timeout = "short": its seven tests ran in 0.638 s (the
-# unittest runner's own report, 2026-11-17); the image is built by
-# :sqlite_rootfs, not by the test.
-py_test(
+# path, end to end"): debugfs reads it without root.
+cc_test(
     name = "sqlite_rootfs_test",
     size = "small",
     timeout = "short",
-    srcs = [
-        "scripts/mkxfstests_rootfs.py",
-        "sqlite_rootfs_test.py",
-    ],
-    args = [
-        "$(location :sqlite_rootfs)",
-        "$(location //test/env:debugfs)",
-    ],
+    srcs = ["sqlite_rootfs_test.cc"],
     data = [
         ":sqlite_rootfs",
         "//test/env:debugfs",
     ],
-    imports = ["."],
-    main = "sqlite_rootfs_test.py",
+    env = {
+        "DEBUGFS": "$(rootpath //test/env:debugfs)",
+        "SQLITE_ROOTFS": "$(rootpath :sqlite_rootfs)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# The xfstests image's size follows its contents (image_bytes); size =
-# "small", timeout = "short": no image, a few temporary files.
-py_test(
-    name = "mkxfstests_rootfs_image_test",
-    size = "small",
-    timeout = "short",
-    srcs = [
-        "mkxfstests_rootfs_image_test.py",
-        "scripts/mkxfstests_rootfs.py",
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//third_party/debian:image_inodes",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
-    args = ["$(location guest/init)"],
-    data = ["guest/init"],
-    imports = ["."],
-    main = "mkxfstests_rootfs_image_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # ---- Guest tests in C++ ----------------------------------------------------

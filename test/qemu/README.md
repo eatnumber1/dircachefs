@@ -2961,7 +2961,7 @@ in it, what was left out and which tests that turns into "not run".
 - **Sanitizers**: the shards build and run under `--config=asan` and
   `--config=ubsan` (the guests are glibc throughout). The sanitizer builds'
   helper programs and dcfs are larger, so the image is not a constant size:
-  `mkxfstests_rootfs.py --margin` makes it the staged tree plus the room the
+  `mkguest_rootfs --margin` makes it the staged tree plus the room the
   guest writes into it (`guest/init` copies dcfs and, under a sanitizer, its
   libraries into the image), and the guest's memory is E2E_ASAN_MEM or
   larger.

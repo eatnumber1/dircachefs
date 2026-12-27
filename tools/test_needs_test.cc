@@ -139,7 +139,7 @@ constexpr std::string_view kHotPlug = "generic/650";
 constexpr std::string_view kXfstestsProgram = "/usr/local/bin/dcfs_xfstests";
 
 // The groups of a test in the suite's own script: its _begin_fstest line, as
-// mkxfstests_rootfs.py reads it to build the group list. `tests` is the
+// mkguest_rootfs reads it to build the group list. `tests` is the
 // suite's tests directory. Nothing if it has none.
 std::optional<std::vector<std::string>> GroupsOf(const fs::path &tests,
                                                  std::string_view id) {
