@@ -1177,6 +1177,75 @@
 //test/qemu:pjdfstest_rest_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rest_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_rest_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:power_cut_pairs_test_btrfs | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:power_cut_pairs_test_btrfs | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:power_cut_pairs_test_btrfs | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:power_cut_pairs_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:power_cut_pairs_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:power_cut_pairs_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_btrfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_btrfs_6_12 | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_loop | the modules bundle has loop
+//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:power_cut_pairs_test_btrfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_btrfs_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_btrfs_latest | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:power_cut_pairs_test_btrfs_latest | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:power_cut_pairs_test_btrfs_latest | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:power_cut_pairs_test_btrfs_latest | module_loop | the modules bundle has loop
+//test/qemu:power_cut_pairs_test_btrfs_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:power_cut_pairs_test_btrfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_btrfs_latest | scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_ext4 | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_ext4 | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:power_cut_pairs_test_ext4 | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:power_cut_pairs_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:power_cut_pairs_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:power_cut_pairs_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_ext4 | scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_ext4_6_12 | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_ext4_6_12 | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:power_cut_pairs_test_ext4_6_12 | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:power_cut_pairs_test_ext4_6_12 | module_loop | the modules bundle has loop
+//test/qemu:power_cut_pairs_test_ext4_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:power_cut_pairs_test_ext4_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_ext4_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_ext4_latest | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_ext4_latest | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:power_cut_pairs_test_ext4_latest | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:power_cut_pairs_test_ext4_latest | module_loop | the modules bundle has loop
+//test/qemu:power_cut_pairs_test_ext4_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:power_cut_pairs_test_ext4_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_ext4_latest | scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_xfs | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_xfs | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:power_cut_pairs_test_xfs | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:power_cut_pairs_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:power_cut_pairs_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:power_cut_pairs_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:power_cut_pairs_test_xfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_xfs_6_12 | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_xfs_6_12 | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:power_cut_pairs_test_xfs_6_12 | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:power_cut_pairs_test_xfs_6_12 | module_loop | the modules bundle has loop
+//test/qemu:power_cut_pairs_test_xfs_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:power_cut_pairs_test_xfs_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:power_cut_pairs_test_xfs_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_xfs_latest | kprobes | test/qemu/guest/tracefs.h:20 reads tracefs
+//test/qemu:power_cut_pairs_test_xfs_latest | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:power_cut_pairs_test_xfs_latest | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:power_cut_pairs_test_xfs_latest | module_loop | the modules bundle has loop
+//test/qemu:power_cut_pairs_test_xfs_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:power_cut_pairs_test_xfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:power_cut_pairs_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:power_cut_pairs_test_xfs_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:power_test_btrfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
 //test/qemu:power_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:power_test_ext4 | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
