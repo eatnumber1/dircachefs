@@ -128,6 +128,7 @@ def acl_proof(
         data = [":" + name + "_replaced.txt", "acl_replaced_names.txt"],
         env = {
             "BESIDE": " ".join(replaced),
+            "MAYBE": "",
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "WRITTEN": "$(rootpath acl_replaced_names.txt)",
         },

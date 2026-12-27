@@ -109,7 +109,9 @@ absl::StatusOr<CachedAttr> GetAttr(Context &, InodeId id) {
     return absl::Status(absl::StatusCode::kNotFound, "");
   }
   if (Either("row-unread")) {
-    return Refusal();
+    absl::Status failed = AnyDatabaseError();
+    g_data.refused = StatusToErrno(failed);
+    return failed;
   }
   return CachedAttr();
 }
@@ -239,6 +241,10 @@ absl::Status FuseRequest::ReadCallerMemory(uint64_t address,
   }
   if (Either("read")) {
     absl::Status failed = AnyErrno();
+    // process_vm_readv gives none of the errnos with that code: EINVAL, EFAULT,
+    // ENOMEM, ESRCH, EPERM and EINTR alone, or ENOSYS of a kernel without it
+    // (mm/process_vm_access.c, Linux 6.12.122, 6.18.68 and 7.3.9).
+    Assume(!absl::IsOutOfRange(failed));
     g_ioctl.read_error = CarriedErrno(failed);
     return failed;
   }

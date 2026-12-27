@@ -29,7 +29,7 @@ ForgetGhost g_forget;
 
 namespace {
 
-// An error of the database: never NotFound (release_stubs.cc says why).
+// An error of the database: never NotFound (AnyDatabaseError says why).
 absl::Status DatabaseError() { return {absl::StatusCode::kInternal, ""}; }
 absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
 

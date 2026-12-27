@@ -112,6 +112,52 @@ cc_library(
     ],
 )
 
+# An error in words (status_text_stub.cc).
+cc_library(
+    name = "status_text_stub",
+    srcs = ["proof_only/status_text_stub.cc"],
+    visibility = ["//tools/sqlite_proof:__pkg__"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/status",
+    ],
+)
+
+# The code of an errno, without a branch (errno_code.h).
+cc_library(
+    name = "errno_code",
+    hdrs = ["errno_code.h"],
+    deps = ["@absl//absl/status"],
+)
+
+cc_test(
+    name = "errno_code_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["errno_code_test.cc"],
+    deps = [
+        ":errno_code",
+        "@absl//absl/status",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "errno_code_stub",
+    srcs = ["proof_only/errno_code_stub.cc"],
+    # crux follows no vector of comparisons.
+    copts = [
+        "-fno-vectorize",
+        "-fno-slp-vectorize",
+    ],
+    visibility = ["//tools/sqlite_proof:__pkg__"],
+    deps = [
+        ":errno_code",
+        "@absl//absl/status",
+    ],
+)
+
 # The credential calls (credential_stubs.cc), over the stand-ins that
 # //tools/kernel_proof proves.
 cc_library(
@@ -122,9 +168,7 @@ cc_library(
         ":real_thread",
         "//tools/kernel_proof:credential_calls",
         "@absl//absl/base:nullability",
-        "@absl//absl/status",
         "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
     ],
 )
 
@@ -9598,8 +9642,6 @@ call_proof(
     ],
     replaced = CACHE_STUBS + LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
         "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
-        "_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringMo" +
-        "deE",
         "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Untyp" +
         "edFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
         "_ZN4dcfs12FormatTimeOfEN4absl12lts_202608174TimeE",
@@ -12632,6 +12674,7 @@ cc_library(
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:clock_reading",
         "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
     ],
@@ -13516,7 +13559,6 @@ PROBE_STUBS = [
     for name in REMOVAL_STUBS
     if "log_internal" in name or "EscapeBytes" in name
 ] + [
-    "_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringModeE",
     "_ZN4dcfs10ForgetNameERNS_7ContextElNSt3__117basic_string_viewIcNS2_1" +
     "1char_traitsIcEEEE",
     "_ZN4dcfs10ListXattrsERNS_7ContextEl",
@@ -15230,15 +15272,6 @@ cc_library(
     ],
 )
 
-cc_library(
-    name = "produced_errno_stub",
-    srcs = ["proof_only/produced_errno_stub.cc"],
-    deps = [
-        "@absl//absl/status",
-        "@bedrock//bedrock:status",
-    ],
-)
-
 # The symbols that names_stubs.cc defines, and log_stubs.cc and
 # small_table_stub.cc.
 NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
@@ -16038,7 +16071,6 @@ LINK_PLANTS = {
         name = name,
         src = "dir_cache_fs.cc",
         defines = defines,
-        last = [":produced_errno_stub"],
         not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
         plants = LINK_PLANTS.get(name, []),
         replaced = ENTRY_REPLACED,
@@ -16087,7 +16119,6 @@ MAKING_STUBS = [
     "_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcN" +
     "S1_11char_traitsIcEEEEPcm",
     "_ZN4dcfs17MarkXattrsUnknownERNS_7ContextEl",
-    "_ZN7bedrock18MarkProducedByDcfsEN4absl12lts_202608176StatusE",
     "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
     "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
     "usE",
@@ -16438,7 +16469,6 @@ MAKE_RUNS = {
         name = name + end,
         src = "dir_cache_fs.cc",
         defines = defines + end_defines,
-        last = [":produced_errno_stub"],
         not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
         plants = MAKE_PLANTS.get(
             name + end,
@@ -16488,7 +16518,6 @@ NAME_STEPS = {
         name = name,
         src = "dir_cache_fs.cc",
         defines = defines,
-        last = [":produced_errno_stub"],
         plants = [],
         replaced = MAKING_REPLACED,
         source = "proof_only/harness_name_steps.cc",
@@ -16631,7 +16660,6 @@ NAME_STEPS_SOURCES = {
     call_run(
         name = "name_steps_plant_" + plant,
         defines = NAME_STEPS[proof],
-        last = [":produced_errno_stub"],
         source = "proof_only/harness_name_steps.cc",
         stubs = [stub for stub in MAKING_OVER if stub != library] + [
             ":name_steps_plant_%s_stub" % plant,
@@ -17209,7 +17237,6 @@ TMPFILE_STUBS = [
 call_proof(
     name = "make_tmpfile",
     src = "dir_cache_fs.cc",
-    last = [":produced_errno_stub"],
     not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
     plants = [
         (
@@ -17346,6 +17373,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//tools:test_environment",
+        "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",

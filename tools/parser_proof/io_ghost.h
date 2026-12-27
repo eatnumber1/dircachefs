@@ -55,6 +55,14 @@ uint32_t Any32(const void *absl_nonnull name);
 uint32_t Any32UpTo(const void *absl_nonnull name, uint32_t most);
 uint64_t Any64(const void *absl_nonnull name);
 absl::Status AnyErrno();
+// What a statement of the database may fail with (dcfs/sqlite.cc:
+// MakeSqliteStatus): a code with no errno, or the EIO or the ENOMEM that dcfs
+// gives it. Never NotFound, which would say that there is no row. Of SQLite's
+// codes only SQLITE_NOTFOUND becomes that (Sqlite3ErrorCodeToCanonical), and no
+// statement returns it: SQLite gives it to sqlite3_file_control, xSetSystemCall
+// and sqlite3_vtab_rhs_value alone (sqlite.org/rescode.html#notfound). (An EIO
+// has UNKNOWN here for its code, as errno_stubs.cc gives it, not SQLite's.)
+absl::Status AnyDatabaseError();
 
 }  // namespace dcfs
 

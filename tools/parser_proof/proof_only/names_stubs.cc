@@ -106,7 +106,7 @@ bool Fails(const void *absl_nonnull name) {
 
 absl::Status FailedStatement() {
   if (Either("ends-the-transaction")) g_names.ended = true;
-  return AnyErrno();
+  return AnyDatabaseError();
 }
 
 void CheckMayRun() { Check(!g_names.ended, "statement-after-the-end"); }
@@ -241,7 +241,7 @@ AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability) {
   CheckMayRun();
-  if (Fails("begin")) return AnyErrno();
+  if (Fails("begin")) return AnyDatabaseError();
   NamesDatabase before = g_names.db;
   ++g_names.transactions;
   absl::Status status = body();
@@ -256,7 +256,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   if (outermost) CheckTheNamesAreTrue();
   if (Fails("commit")) {
     g_names.db = before;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   // The new object has a row from now on, which only its end may take.
   Object &made = g_names.objects[kDestination];
@@ -312,14 +312,14 @@ RawAttr AnyAttr(Context &, InodeId id) {
   // sqlite3VdbeHalt, SQLite 3.53.4).
   if (Fails("getattr")) {
     absl::Status failed =
-        g_names.transactions > 0 ? FailedStatement() : AnyErrno();
+        g_names.transactions > 0 ? FailedStatement() : AnyDatabaseError();
     raw.status = Inlined(failed);
   }
   return raw;
 }
 
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
-  if (Either("subvolume")) return AnyErrno();
+  if (Either("subvolume")) return AnyDatabaseError();
   if (Either("no-subvolume")) return NoRow();
   return SubvolumeRow{};
 }
@@ -419,7 +419,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> crossing) {
   Check(crossing.empty(), "phase-1-crosses");
   Check(g_names.transactions == 0, "phase-1-in-a-transaction");
-  if (Fails("phase-1")) return AnyErrno();
+  if (Fails("phase-1")) return AnyDatabaseError();
   RETURN_IF_ERROR(body());
   Mutation mutation(&ctx);
   for (InodeId id : ids) {

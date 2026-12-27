@@ -52,9 +52,6 @@ void *absl_nonnull LogChars(void *absl_nonnull message,
 std::string TimeText(absl::Time) __asm__(
     "_ZN4dcfs12FormatTimeOfEN4absl12lts_202608174TimeE");
 std::string TimeText(absl::Time) { return {}; }
-std::string StatusText(uintptr_t, int) __asm__(
-    "_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringModeE");
-std::string StatusText(uintptr_t, int) { return {}; }
 // The format and its arguments, each a pointer and a length, are not looked at.
 std::string
 Formatted(const void *absl_nullable, uintptr_t, const void *absl_nullable, uintptr_t) __asm__(
