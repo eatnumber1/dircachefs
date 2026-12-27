@@ -237,18 +237,23 @@ TEST(QueueTest, AQueueThatTakesAPullRequestNobodyLabelledIsRejected) {
   std::string mergify = FileOf(kMergify);
   constexpr std::string_view kLabel =
       "  auto_merge_conditions:\n    - label = submit\n"
-      "    - -check-pending = take-off\n    - -check-failure = take-off\n";
-  for (std::string_view other :
-       {"", "  auto_merge_conditions: true\n", "  auto_merge_conditions: []\n",
-        "  auto_merge_conditions:\n    - base = main\n",
-        "  auto_merge_conditions:\n    - label = submit-later\n",
-        "  auto_merge_conditions:\n    - or:\n      - label = submit\n",
-        // While the label is still to be taken off after a push, or could not
-        // be.
-        "  auto_merge_conditions:\n    - label = submit\n"
-        "    - -check-pending = take-off\n",
-        "  auto_merge_conditions:\n    - label = submit\n"
-        "    - -check-failure = take-off\n"}) {
+      "    - -check-pending = take-off\n    - -check-failure = take-off\n"
+      "    - -check-pending = //:presubmit\n";
+  for (
+      std::string_view other :
+      {"", "  auto_merge_conditions: true\n", "  auto_merge_conditions: []\n",
+       "  auto_merge_conditions:\n    - base = main\n",
+       "  auto_merge_conditions:\n    - label = submit-later\n",
+       "  auto_merge_conditions:\n    - or:\n      - label = submit\n",
+       // While the label is still to be taken off after a push, or could not
+       // be.
+       "  auto_merge_conditions:\n    - label = submit\n"
+       "    - -check-pending = take-off\n    - -check-pending = //:presubmit\n",
+       "  auto_merge_conditions:\n    - label = submit\n"
+       "    - -check-failure = take-off\n    - -check-pending = //:presubmit\n",
+       // While a commit that passed before is tested again.
+       "  auto_merge_conditions:\n    - label = submit\n"
+       "    - -check-pending = take-off\n    - -check-failure = take-off\n"}) {
     EXPECT_THAT(
         QueueProblems(Edited(mergify, {.old_text = std::string(kLabel),
                                        .new_text = std::string(other)})),
