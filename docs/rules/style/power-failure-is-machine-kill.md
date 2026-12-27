@@ -33,7 +33,7 @@ recovery underneath dcfs and of dcfs restarting over a recovered backing.
 discarding device still acknowledges the writes it drops, which real power
 loss never shows, and a second, approximate definition would test one
 behaviour two ways ([test each behaviour one
-way](/docs/rules/style/test-each-behaviour-one-way.md)).
+way](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-each-behaviour-one-way.md)).
 
 Two related rulings, russ's words, for the device-backed xfstests runner
 (planned; not built). On dcfs's cache when xfstests unmounts: "Agreed,

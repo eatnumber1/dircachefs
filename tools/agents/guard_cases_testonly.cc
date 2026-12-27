@@ -13,10 +13,10 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
 #include "tools/agents/bash_guard.h"
 #include "tools/agents/process_table.h"
 #include "tools/mutation/json_text.h"
-#include "tools/refusal.h"
 #include "tools/script_test.h"
 
 namespace dcfs {

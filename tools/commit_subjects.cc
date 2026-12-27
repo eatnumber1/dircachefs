@@ -18,8 +18,8 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
+#include "groundrules/refusal.h"
 #include "tools/command_runner.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 namespace {

@@ -13,12 +13,12 @@
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "groundrules/refusal.h"
+#include "groundrules/rule_file.h"
 #include "re2/re2.h"
-#include "tools/refusal.h"
 #include "tools/repo_shape/followup_rows.h"
 #include "tools/repo_shape/markdown_text.h"
 #include "tools/repo_shape/source_tree.h"
-#include "tools/rule_file.h"
 
 namespace dcfs {
 namespace {

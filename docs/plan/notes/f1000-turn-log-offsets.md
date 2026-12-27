@@ -40,7 +40,7 @@ of 16 to 31 on 8 cores after the pause lifted; no capture of it was kept.
 A one-off script, `measure_reads.py`, ran both readers on the real logs: in
 full, as the measure did before, then through an empty cache and a warm
 one. It is not checked in: a research note's one-off script is C++ or is
-not checked in ([Python is frozen](/docs/rules/style/freeze-python.md)), and
+not checked in ([Python is frozen](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/freeze-python.md)), and
 nothing runs it again; the readers it timed are tested in `admission_test`'s
 `TurnLogOffsetTest`. On 2026-11-16 at 04:52 PST:
 

@@ -7,8 +7,8 @@
 #include <optional>
 #include <span>
 
+#include "groundrules/refusal.h"
 #include "tools/agents/shell_command.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 

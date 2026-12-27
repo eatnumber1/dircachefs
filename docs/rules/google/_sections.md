@@ -2,7 +2,7 @@
 
 Each file in this directory is a stub for one section of Google's C++, Python
 or Shell style guide. Google's rulings are law
-([google-is-law](/docs/rules/style/google-is-law.md)), and the guides stay
+([google-is-law](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/google-is-law.md)), and the guides stay
 single-sourced in their pinned copy (`third_party/google_styleguide`, by
 Google, CC-BY-3.0; see `docs/licenses.md`), so a stub holds no text of a
 guide: its front matter, the section's title and a link. A reviewer reads a

@@ -4,6 +4,11 @@
 A module that has code of the kernel in it is under GPL-2.0-only, so the rest of
 it must be code that the GPL takes; one without must have nothing that is under
 the GPL alone (linked_licences.h says which licences go where).
+A proof is not shipped, so the walk of the shipped binary's licences
+(docs/rules/licenses/gpl-no-linking.md) does not see it. Code of the kernel is
+linked into the proofs of tools/kernel_proof, with stand-ins that are under
+either licence and nothing else of dcfs. linked_licences_tests checks that for
+every proof, and that no proof of dcfs has code under the GPL alone.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_test")

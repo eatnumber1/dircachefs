@@ -36,9 +36,9 @@
 #include "bedrock/span_of.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "groundrules/refusal.h"
 #include "tools/commit_subjects.h"
 #include "tools/process_runner.h"
-#include "tools/refusal.h"
 
 namespace {
 

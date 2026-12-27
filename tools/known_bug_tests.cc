@@ -23,8 +23,8 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/testonly/glob_match.h"
+#include "groundrules/refusal.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 

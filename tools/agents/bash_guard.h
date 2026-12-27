@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "absl/functional/function_ref.h"
+#include "groundrules/refusal.h"
 #include "tools/agents/process_table.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 

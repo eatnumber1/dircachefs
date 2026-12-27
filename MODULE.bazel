@@ -11,6 +11,16 @@ git_override(
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
+# groundrules (github.com/eatnumber1/groundrules): the rules for agents and code
+# that russ's projects share, and the programs that check them. Nothing that a
+# module which depends on this one builds needs it.
+bazel_dep(name = "groundrules", version = "0.1.0", dev_dependency = True)
+git_override(
+    module_name = "groundrules",
+    commit = "3d44b36b27106abbde37cbfad660dc2030d16328",
+    remote = "https://github.com/eatnumber1/groundrules.git",
+)
+
 bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
 bazel_dep(name = "sqlite3", version = "3.53.4", repo_name="sqlite")
 # libaio, and liburing below: linked only into the testonly xfstests programs of the

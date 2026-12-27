@@ -11,8 +11,8 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "groundrules/refusal.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 
@@ -23,8 +23,8 @@ struct NeedRow {
   std::string evidence;
 };
 
-// The rows of the file and a refusal (tools/refusal.h) for each line that is
-// not one.
+// The rows of the file and a refusal (groundrules/refusal.h) for each line that
+// is not one.
 std::vector<NeedRow> ParseNeedRows(const std::string &text,
                                    std::vector<Refusal> *problems);
 

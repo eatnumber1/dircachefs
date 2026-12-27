@@ -605,7 +605,7 @@ Short, because it is largely infrastructure.
 
 - **Everything goes through Bazel.** Each build step, tool, image and test is
   a Bazel target with declared inputs
-  [process](/docs/rules/process/bazel-kvm.md); the disk cache makes
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/bazel-kvm.md); the disk cache makes
   unchanged tests count as passed soundly. Exceptions are
   named in the tool that has them (for example, the mutation tool drives
   Bazel itself, `tools/mutation/README.md`).
@@ -711,7 +711,7 @@ weight the review of risky code. The dead-code category (5) is why a
 ## 11. Commit discipline and the design history
 
 - **Subjects start with a plan step or one of the prefixes of [commit
-  subject](/docs/rules/style/commit-subject.md).** The rule is
+  subject](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-subject.md).** The rule is
   `//tools:commit_subjects`, run by the commit-msg hook and by the history
   gate over the range, before main moves and in CI's `history` job over
   each push's range; `//tools:commit_subjects_test` is its self-check.

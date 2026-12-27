@@ -12,8 +12,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
-#include "tools/refusal_testonly.h"
 #include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {

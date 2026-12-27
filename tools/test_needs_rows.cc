@@ -17,8 +17,8 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "groundrules/refusal.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 

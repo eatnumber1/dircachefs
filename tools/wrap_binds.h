@@ -20,7 +20,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
-#include "tools/refusal.h"
+#include "groundrules/refusal.h"
 
 namespace dcfs {
 
@@ -41,7 +41,7 @@ struct WrapTarget {
 // reason` for a binary whose wrappers do not count, and
 // `generator<TAB>label<TAB> macro` for the macro that made it. A malformed
 // line, or a line of a label with no binary line, is added to `problems` as a
-// refusal (tools/refusal.h).
+// refusal (groundrules/refusal.h).
 std::vector<WrapTarget> ParseWrapManifest(std::string_view manifest,
                                           std::vector<Refusal> &problems);
 

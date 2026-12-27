@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The checks of tools/wrap_binds.h over fixture manifests and nm output. The
 // refusals' texts are pinned whole, and each cites a file of the tree (the
-// test's data; tools/refusal_testonly.h).
+// test's data; groundrules/refusal_testonly.h).
 #include "tools/wrap_binds.h"
 
 #include <string>
@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
+#include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
-#include "tools/refusal.h"
-#include "tools/refusal_testonly.h"
 
 namespace dcfs {
 namespace {

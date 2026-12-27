@@ -49,6 +49,17 @@ TEST(RuleTreeTest, ReadsTheRulesTheTemplatesAndTheGuidePages) {
                              {"docs/rules/when.md", "when"}}));
 }
 
+TEST(RuleTreeTest, ASharedRuleIsAddedByTheNameThatPagesLink) {
+  ASSERT_OK_AND_ASSIGN(std::string root, ScriptNewDirectory("shared"));
+  Write(root, "docs/rules/design/alpha.md", kRule);
+  std::string path = absl::StrCat(root, "/docs/rules/design/alpha.md");
+  FileTexts files;
+  ASSERT_THAT(AddSharedRules({path}, files), IsOk());
+  EXPECT_EQ(files, (FileTexts{{SharedRulePath(path), std::string(kRule)}}));
+  EXPECT_THAT(AddSharedRules({absl::StrCat(root, "/gone.md")}, files),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
 TEST(RuleTreeTest, WritesWhatIsStaleAndDeletesWhatNothingMakes) {
   ASSERT_OK_AND_ASSIGN(std::string root, ScriptNewDirectory("write"));
   Write(root, "docs/rules/design/_sections.md", kTemplate);

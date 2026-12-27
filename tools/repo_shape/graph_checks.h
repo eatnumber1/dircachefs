@@ -9,8 +9,8 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "groundrules/refusal.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
 #include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {

@@ -372,7 +372,7 @@ slope and crash-during-recovery targets in `dcfs/BUILD.bazel`; the same
 filters also split off `FailedRestoreTest`.
 
 **Fakes, not mocks.** The project bans mocks
-([fakes, not mocks](/docs/rules/style/fakes-not-mocks.md)). Dependencies are
+([fakes, not mocks](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/fakes-not-mocks.md)). Dependencies are
 injected and replaced by small fakes in `*_test.cc` or in `testonly/`
 directories whose targets set `testonly = 1`; test-only code never lives in
 production files, and no production comment may justify code by tests
@@ -1347,7 +1347,7 @@ or unmodelled and the planned step that would address it, if there is one.
   sees; untracked files in the workspace are not part of the sandbox's inputs.
   The check that sees untracked files is `python3 -I tools/repo_shape.py` run
   from the checkout, a direct route that [everything goes through
-  Bazel](/docs/rules/style/everything-through-bazel.md) allows only until F568
+  Bazel](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/everything-through-bazel.md) allows only until F568
   gives the check a Bazel route.
 
 ## How to check these claims yourself

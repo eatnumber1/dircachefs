@@ -8,70 +8,85 @@ the rules that say when they apply are here.
 
 - A branch is ready to submit:
   [How a range is submitted](/docs/rules/process/landing.md)
-- A change is ready for review, or you review one:
-  [One review](/docs/rules/process/one-review.md)
+- A change is ready for review, or you review one: [One
+  review](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/one-review.md)
+- A pull request is ready to merge: [Merge without
+  approval](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/merge-without-approval.md)
 - A test is red on main, or you are about to land:
   [A broken main](/docs/rules/process/broken-main-blocks-merges.md)
-- The commit-msg hook refuses your commit:
-  [No commit without its hook](/docs/rules/process/no-commit-no-verify.md)
+- The commit-msg hook refuses your commit: [No commit without its
+  hook](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-commit-no-verify.md)
 - The disk is short of space or inodes, or you want to clean a Bazel output
-  base: [Output bases](/docs/rules/process/bazel-output-bases.md)
+  base: [Output
+  bases](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/bazel-output-bases.md)
 - You add a test, or find two that cover the same behaviour: [Test each
-  behaviour one way](/docs/rules/style/test-each-behaviour-one-way.md)
+  behaviour one
+  way](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - You add or run a test of dcfs:
   [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
-- You are about to change behaviour or add a feature:
-  [Test first](/docs/rules/style/test-first.md)
-- You are about to edit a file from a shell command:
-  [No sed in place](/docs/rules/agents/no-sed-in-place.md)
+- You are about to change behaviour or add a feature: [Test
+  first](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-first.md)
+- You are about to edit a file from a shell command: [No sed in
+  place](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/no-sed-in-place.md)
 - You are about to push, open a pull request, send mail or publish anything:
   [Who pushes and publishes](/docs/rules/process/never-push.md)
-- You are about to run a Docker command:
-  [Docker is production](/docs/rules/process/docker-is-production.md)
-- You are about to stop or signal a process:
-  [Kill only your own processes](/docs/rules/process/kill-only-your-own.md)
-- You are about to use pkill or pgrep:
-  [No pkill of yourself](/docs/rules/agents/no-pkill-self.md)
-- You bring the main checkout up to date or work near it:
-  [The main checkout](/docs/rules/process/main-checkout-never-dirty.md)
-- You build, test, generate or run anything in the repository:
-  [Everything goes through Bazel](/docs/rules/style/everything-through-bazel.md)
-- You create, download or edit a file:
-  [Write in your lane](/docs/rules/process/stay-in-lane.md)
-- You delete, loosen, narrow or skip a test, or change a value it expects:
-  [Test weakening](/docs/rules/process/test-weakening.md)
+- You are about to run a Docker command: [Docker is
+  production](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/docker-is-production.md)
+- You are about to stop or signal a process: [Kill only your own
+  processes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/kill-only-your-own.md)
+- You are about to use pkill or pgrep: [No pkill of
+  yourself](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/no-pkill-self.md)
+- You bring the main checkout up to date or work near it: [The main
+  checkout](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/main-checkout-never-dirty.md)
+- You build or test, or you start a project: [Build on
+  BuildBuddy](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/build-on-buildbuddy.md)
+- You build, test, generate or run anything in the repository: [Everything goes
+  through
+  Bazel](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/everything-through-bazel.md)
+- You create, download or edit a file: [Write in your
+  lane](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/stay-in-lane.md)
+- You delete, loosen, narrow or skip a test, or change a value it expects: [Test
+  weakening](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/test-weakening.md)
 - You found a bug or are about to fix one:
-  [Test-first](/docs/rules/design/design-test-first.md)
-- You give a job or a worker a place to run:
-  [Warm lanes only](/docs/rules/process/warm-lanes-only.md)
+  [Test-first](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/design-test-first.md)
+- You give a job or a worker a place to run: [Warm lanes
+  only](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/warm-lanes-only.md)
 - You handle a key, a cookie or any other credential, or output that may hold
-  one:
-  [Keys stay on this machine](/docs/rules/process/keys-stay-on-this-machine.md)
-- You need a checkout to work in:
-  [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
+  one: [Keys stay on this
+  machine](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
+- You need a checkout to work in: [Numbered, trusted
+  lanes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/numbered-trusted-lanes.md)
 - You need a script that changes the repository, or want to change tools/agents:
-  [Repository tools](/docs/rules/process/repository-tools.md)
-- You propose or change a rule:
-  [Mechanize every rule you can](/docs/rules/style/mechanize-rules.md)
-- You run `git stash drop` or `git stash pop`:
-  [Name the stash you drop](/docs/rules/process/name-the-stash.md)
-- You run a command in a lane:
-  [Run in your lane](/docs/rules/agents/cd-into-lane.md)
-- You see a compiler or clang-tidy warning, or want to suppress one:
-  [Warnings are errors](/docs/rules/style/warnings-are-errors.md)
-- You set up a lane for a new piece of work:
-  [Lane clones](/docs/rules/process/lane-clones.md)
-- You start a Bazel server that runs guest tests:
-  [Bazel with KVM](/docs/rules/process/bazel-kvm.md)
+  [Repository
+  tools](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/repository-tools.md)
+- You propose or change a rule: [Mechanize every rule you
+  can](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/mechanize-rules.md)
+- You run Bazel: [Bazel is tools/bazel](/docs/rules/process/tools-bazel.md)
+- You run `git stash drop` or `git stash pop`: [Name the stash you
+  drop](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/name-the-stash.md)
+- You run a command in a lane: [Run in your
+  lane](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/cd-into-lane.md)
+- You see a compiler or clang-tidy warning, or want to suppress one: [Warnings
+  are
+  errors](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/warnings-are-errors.md)
+- You set up a lane for a new piece of work: [Lane
+  clones](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/lane-clones.md)
+- You start a Bazel server that runs guest tests: [Bazel with
+  KVM](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/bazel-kvm.md)
 - You touch how dcfs starts, or a call that needs a privilege:
   [Root required](/docs/rules/design/root-required.md)
-- You wait for something to finish, or write a loop that waits:
-  [No polling loops](/docs/rules/agents/no-polling-loops.md)
-- You want to add a rule, a check or a tool:
-  [Little process](/docs/rules/process/little-process.md)
-- You write a commit message:
-  [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
+- You wait for something to finish, or write a loop that waits: [No polling
+  loops](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/no-polling-loops.md)
+- You want to add a rule, a check or a tool: [Little
+  process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/little-process.md)
+- You write a build step or a test, or add a tool that one of them runs: [No
+  host
+  programs](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-host-programs.md)
+- You write a commit message: [Coauthor
+  trailer](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/coauthor-trailer.md)
 - You write a wait, a timeout, a sleep or a retry, or a design that assumes a
-  delay: [No timers](/docs/rules/style/no-timers.md)
-- Your change adds code, deletes tests or moves the coverage numbers:
-  [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md)
+  delay: [No
+  timers](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-timers.md)
+- Your change adds code, deletes tests or moves the coverage numbers: [Never
+  lower the coverage
+  baseline](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/never-lower-coverage.md)

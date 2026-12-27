@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@groundrules//groundrules:defs.bzl", "agents_page")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -7,7 +8,6 @@ tree_files()
 # the lock file (//third_party/debian:version_check_test) and the pins the
 # SBOM test reads (//tools/sbom:sbom_test).
 exports_files([
-    "AGENTS.md",  # //tools:agents_md_current_test
     "LICENSE",  # the release bundle's notices (tools/release)
     "docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",  # same
     ".bazelrc",  # //tools:downloader_config_test (25.84)
@@ -30,11 +30,6 @@ exports_files([
     "docs/limitations.md",  # //man:dcfs_8, //tools:repo_shape_test
     "docs/manual.md",  # //man:dcfs_8, //dcfs/testonly:cache_marks_test
     "docs/plan/notes/clang-tidy-inventory-2026-10-23.md",  # //tools:clang_tidy_inventory_test
-    "docs/rules/licenses/lgpl-header-layouts.md",  # //tools/licence_use:policy_test
-    "docs/rules/_agents.md",  # //tools:agents_md_current_test
-    "docs/rules/style/commit-body.md",  # //tools:commit_subjects_rules_test (F1618)
-    "docs/rules/style/commit-subject.md",  # //tools:commit_subjects_rules_test (F1618)
-    "docs/rules/words.txt",  # //tools:rule_files_test
     "MODULE.bazel",
     "MODULE.bazel.lock",
     "osv-scanner.toml",
@@ -72,13 +67,22 @@ filegroup(
     visibility = ["//tools:__subpackages__"],
 )
 
-# Every file under docs/rules/, which has no package of its own: the rule
-# files (//tools/agents:bash_guard_test) and the Google stubs
-# (//tools:google_stubs_current_test) are read from here and not from the
-# checkout. Every file, not only `.md`: the stub check reads audience.tsv.
+# Every file under docs/rules/, which has no package of its own: dcfs's own rule
+# files, the Google stubs (//tools:google_stubs_current_test) and the pages made
+# from the rules. Every file, not only `.md`: the stub check reads audience.tsv.
+filegroup(
+    name = "own_rule_files",
+    srcs = glob(["docs/rules/**"]),
+    visibility = ["//tools:__subpackages__"],
+)
+
+# Those and the shared rules, each at docs/rules/TOPIC/NAME.md in the runfiles.
 filegroup(
     name = "rule_files",
-    srcs = glob(["docs/rules/**"]),
+    srcs = [
+        ":own_rule_files",
+        "//tools:groundrules_tree",
+    ],
     visibility = ["//tools:__subpackages__"],
 )
 
@@ -94,13 +98,18 @@ filegroup(
     visibility = ["//tools:__pkg__"],
 )
 
-# The rules themselves, without the templates and the pages generated from them
-# (//tools:rule_files_test).
-filegroup(
-    name = "rules",
-    srcs = glob(
+# AGENTS.md, and the tests that it is current and that the rules are written in
+# the rule language and agree. To write it:
+#   tools/bazel build //:agents && install -m 644 bazel-bin/agents.md AGENTS.md
+agents_page(
+    name = "agents",
+    # groundrules's in MODULE.bazel.
+    commit = "3d44b36b27106abbde37cbfad660dc2030d16328",
+    page = "AGENTS.md",
+    rules = glob(
         ["docs/rules/*/*.md"],
         exclude = ["docs/rules/*/_*.md"],
     ),
-    visibility = ["//tools:__pkg__"],
+    template = "docs/rules/_agents.md",
+    words = ["docs/rules/words.txt"],
 )

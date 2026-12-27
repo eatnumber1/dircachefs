@@ -63,7 +63,7 @@ no such value: the xfs bulkstat definitions (`XFS_IOC_FSBULKSTAT_SINGLE`,
 xfslibs-dev, and dcfs includes the same file from the pinned xfsprogs archive
 (`@xfsprogs//:xfs_fs_header`), not from the sysroot, where the GPL headers
 beside it would come too
-([what may be used of it](/docs/rules/licenses/lgpl-header-layouts.md)). That
+([what may be used of it](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/licenses/lgpl-header-layouts.md)). That
 header's `xfs_fid_t` is the `XFS_IOC_PATH_TO_HANDLE` format, not the layout
 of an exported handle, and does not decode one. Such a value or
 layout may be defined once (a repo_shape check that one header alone defines

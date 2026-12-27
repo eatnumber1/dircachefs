@@ -14,9 +14,9 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/strings/str_join.h"
+#include "groundrules/refusal.h"
 #include "re2/re2.h"
 #include "tools/mutation/sha256.h"
-#include "tools/refusal.h"
 #include "tools/repo_shape/carried_copies.h"
 #include "tools/repo_shape/source_tree.h"
 
