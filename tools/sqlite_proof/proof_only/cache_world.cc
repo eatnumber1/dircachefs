@@ -148,11 +148,19 @@ bool EndsASync(Context &ctx) {
       [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
 }
 
-// Prepares what records the xattrs of a file, and what counts a link off.
+constexpr std::string_view kSqlAddStub =
+    "INSERT INTO subvolumes (id, fuse_gen, mode, nlink, uid, gid, rdev, size,"
+    " blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s,"
+    " ctime_ns, btime_s, btime_ns, parent, name) VALUES (-5, 50, 16841, 1, 51,"
+    " 52, 53, 54, 55, 56, 61, 62, 63, 64, 65, 66, 67, 68, 3,"
+    " x'612d737475622d6f662d7477656e74792d74776f2d62')";
+
+// Prepares what records the xattrs of a file, what counts a link off, and what
+// marks an access time.
 bool Records(Context &ctx) {
   return absl::c_all_of(
       std::array{kSqlPutXattr, kSqlDeleteAllXattrs, kSqlSetXattrsComplete,
-                 kSqlCountLinkOff},
+                 kSqlCountLinkOff, kSqlAddStub, kSqlMarkAtimeDirty},
       [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
 }
 
@@ -230,7 +238,9 @@ void ProofPrefix() {
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
             PresentName(behind, 1).ok() && ReadsHolds(behind) &&
             behind.db.Prepared(kSqlGetXattr).ok() &&
-            behind.db.Prepared(kSqlXattrsComplete).ok(),
+            behind.db.Prepared(kSqlXattrsComplete).ok() &&
+            behind.db.Prepared(kSqlXattrsRecordedWhole).ok() &&
+            behind.db.Prepared(kSqlGetSubvolume).ok(),
         "setup: a row");
   Check(ReadsLastStart(behind) && ReadsAStart(behind), "setup: a last start");
   Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
@@ -320,6 +330,12 @@ absl::Status SetSource(Context &ctx, const SourceIdentity &source) {
 absl::Status KnowRootTimes(Context &ctx) {
   absl::StatusOr<sqlite3::Statement *> prepared =
       ctx.db.Prepared(kSqlKnowRootTimes);
+  if (!prepared.ok()) return prepared.status();
+  return (*prepared)->ExecuteOnce();
+}
+
+absl::Status AddStub(Context &ctx) {
+  absl::StatusOr<sqlite3::Statement *> prepared = ctx.db.Prepared(kSqlAddStub);
   if (!prepared.ok()) return prepared.status();
   return (*prepared)->ExecuteOnce();
 }
