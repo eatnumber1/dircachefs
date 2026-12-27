@@ -406,6 +406,98 @@ cc_library(
     ]
 ]
 
+[
+    name_canary(
+        name = "plant_" + name,
+        flags = flags,
+        kernel = ":name_kernel_latest",
+        plant = (old, new),
+        run = run,
+    )
+    for name, run, flags, old, new in [
+        (
+            "a_create_of_a_directory",
+            "create_in_two_directories_nothing",
+            "O_DIRECTORY",
+            "  if ((flags & O_TMPFILE) != 0) return -EINVAL;\n",
+            "",
+        ),
+        (
+            "a_create_in_a_removed_directory",
+            "create_in_a_removed_directory",
+            "O_RDWR",
+            "  if (DirectoryOf(tree, name).links == 0) return -ENOENT;\n" +
+            "  bool makes",
+            "  bool makes",
+        ),
+        (
+            "an_exclusive_create_of_what_is_there",
+            "create_in_two_directories_nothing",
+            "O_EXCL",
+            "    if ((flags & O_EXCL) != 0) return -EEXIST;\n",
+            "",
+        ),
+        (
+            "a_directory_opened_by_a_create",
+            "create_in_two_directories_nothing",
+            "O_RDWR",
+            "    if (IsDirectory(object)) return -EISDIR;\n",
+            "",
+        ),
+        (
+            "a_symlink_opened_by_a_create",
+            "create_in_two_directories_nothing",
+            "O_NOFOLLOW",
+            "    if (object.kind == NamedKind::kSymlink) return -ELOOP;\n",
+            "",
+        ),
+        (
+            "a_create_that_replaces",
+            "create_in_two_directories_nothing",
+            "O_RDWR",
+            "  bool makes = tree.holds[name] == kNothing;\n",
+            "  bool makes = tree.holds[name] == kNothing;\n" +
+            "  if (!makes) Remove(tree, name);\n" +
+            "  makes = true;\n",
+        ),
+        (
+            "a_direct_open_on_ramfs",
+            "create_in_two_directories_nothing",
+            "O_DIRECT",
+            "  if ((flags & O_DIRECT) != 0 && !tree.opens_direct) " +
+            "return -EINVAL;\n",
+            "",
+        ),
+        (
+            "a_failed_direct_open_that_makes_nothing",
+            "create_in_two_directories_nothing",
+            "O_DIRECT",
+            "  if (makes) {\n",
+            "  if ((flags & O_DIRECT) != 0) return -EINVAL;\n" +
+            "  if (makes) {\n",
+        ),
+    ]
+]
+
+name_canary(
+    name = "plant_a_refused_create_that_makes",
+    flags = "O_RDWR",
+    kernel = ":name_kernel_latest",
+    plant = (
+        "  if (refusal != 0) return refusal;\n" +
+        "  if (DirectoryOf(tree, name).links == 0) return -ENOENT;\n",
+        "  if (refusal != 0) {\n" +
+        "    tree.objects[kMadeObject] = {\n" +
+        "        .kind = NamedKind::kFile, .links = 1, .names = 0};\n" +
+        "    Enter(tree, name, kMadeObject);\n" +
+        "    return refusal;\n" +
+        "  }\n" +
+        "  if (DirectoryOf(tree, name).links == 0) return -ENOENT;\n",
+    ),
+    run = "create_in_two_directories_nothing",
+    what = "as-the-stand-in-refused",
+)
+
 # The kernel's own rule broken: a file's link is counted off, but not that of
 # the one that a rename replaces.
 name_kernel(

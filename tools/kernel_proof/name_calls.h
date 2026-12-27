@@ -20,6 +20,10 @@
 // - its caller is root, on one mount that can be written, and each name is one
 //   that may be made (not "." or "..", no slash, not too long);
 // - no object is immutable, append-only or a mountpoint;
+// - an openat does not follow a symlink at the name: it has O_EXCL or
+//   O_NOFOLLOW. It finds no kWhiteout, and a kFile only that is a regular one,
+//   is not leased or run as a program, and is in no sticky directory
+//   (may_create_in_sticky). Its mode has no S_ISGID;
 // - no other thread changes the names during the call.
 // A directory further above or below the other name than the object at it is
 // not something that a NameTree can say.
@@ -72,6 +76,8 @@ struct NameTree {
   // names in it: ENOTEMPTY, or on xfs EEXIST. (xfs refuses the removal of one
   // with ENOTEMPTY too.)
   int64_t full_target_errno;
+  // Whether it opens a file with O_DIRECT.
+  bool opens_direct;
 };
 
 // `refusal` is 0, or the answer (an errno as a negative number) with which the
@@ -87,6 +93,15 @@ int64_t KernelLinkAt(NameTree &tree, size_t object, size_t to, int64_t refusal);
 // mknodat, mkdirat or symlinkat, whichever makes a `kind`.
 int64_t KernelMakeAt(NameTree &tree, size_t name, NamedKind kind,
                      int64_t refusal);
+// openat with O_CREAT and `flags`, any but O_PATH, with which it would make
+// nothing. In place of a descriptor it answers the place of the object that it
+// opened, which without O_EXCL may be one that was there.
+//
+// A `refusal` changes nothing, as on ramfs. Two things are read in the kernel's
+// source, and neither proved nor tested: it may be EMFILE or ENFILE too, and
+// where a disk's own open fails, after the file was made, the file stays.
+int64_t KernelCreateAt(NameTree &tree, size_t name, uint32_t flags,
+                       int64_t refusal);
 int64_t KernelUnlinkAt(NameTree &tree, size_t name, uint32_t flags,
                        int64_t refusal);
 
