@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Gives this runner's Bazel the BuildBuddy key: it goes into ~/.bazelrc, where
+# Gives this runner's Bazel the BuildBuddy key, and with `cache-only` makes every
+# command take builds from BuildBuddy's cache and run the rest here (.bazelrc,
+# --config=remote_cache; after prepare.sh, which writes user.bazelrc).
+# The key goes into ~/.bazelrc, where
 # .bazelrc's `--config=remote` expects it, and nowhere else (no log, no
 # argument, no environment of a later step). GitHub gives no secret to a pull
 # request from a fork, so a job that such a pull request starts must not use
@@ -10,6 +13,11 @@ inputs:
   api-key:
     description: The secret BUILDBUDDY_API_KEY.
     required: true
+  cache-only:
+    description: >-
+      `true` for a job that builds and tests on the runner and takes from
+      BuildBuddy only what a build made there.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -17,5 +25,7 @@ runs:
       shell: bash
       env:
         KEY: ${{ inputs.api-key }}
+        CACHE_ONLY: ${{ inputs.cache-only }}
       run: |
         printf '%s\n' "common:remote --remote_header=x-buildbuddy-api-key=${KEY:?the repository has no secret BUILDBUDDY_API_KEY (docs/ci.md, The presubmit)}" "common:remote --bes_header=x-buildbuddy-api-key=$KEY" >"$HOME/.bazelrc"
+        if [[ $CACHE_ONLY == true ]]; then echo "common --config=remote_cache" >>user.bazelrc; fi

@@ -18,6 +18,7 @@ cc_library(
     name = "rules",
     testonly = True,
     srcs = [
+        "build_cache.cc",
         "cache_budget.cc",
         "clang_caches.cc",
         "disk_cache.cc",
@@ -29,6 +30,7 @@ cc_library(
         "workflow.cc",
     ],
     hdrs = [
+        "build_cache.h",
         "cache_budget.h",
         "clang_caches.h",
         "disk_cache.h",
@@ -51,6 +53,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/types:span",
         "@re2",
     ],
 )
@@ -80,6 +83,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = [
+        "build_cache_test.cc",
         "cache_budget_test.cc",
         "clang_caches_test.cc",
         "disk_cache_test.cc",
