@@ -20,6 +20,10 @@ namespace dcfs {
 // How many breaches each file has, by its path.
 using FileCounts = absl::btree_map<std::string, int>;
 
+// The counts, by `count_in`, of the files that have any.
+FileCounts CountsOf(const std::vector<SourceFile> &files,
+                    absl::FunctionRef<int(const SourceFile &)> count_in);
+
 // What a check counts, for its messages.
 struct CountedBreach {
   Literal list;  // the path of the list

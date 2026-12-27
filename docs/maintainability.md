@@ -393,7 +393,7 @@ function that takes the tree root and returns problems.
 `//tools:repo_shape_self_check_test` runs them on fabricated trees to show
 each one fails. Both are `small`. The rules move to the C++ of
 `tools/repo_shape/`, each with its tests beside it: those of the text, the
-shell and the C++ code have, rows 1 to 11 below.
+shell, the C++ code and the comments have, rows 1 to 11 below.
 
 Eleven rules run together (`all_problems`), plus the SPDX check, which the
 test calls separately:
@@ -760,7 +760,7 @@ weight the review of risky code. The dead-code category (5) is why a
   native differential test (the same operation with dcfs out of the loop) backs
   a claim wherever one can be measured. The kernel source is pinned
   (`third_party/linux`), so a citation can be checked against that tag, but
-  **no check reads a cited symbol**: `tools/repo_shape.py` reports a kernel
+  **no check reads a cited symbol**: `//tools/repo_shape` reports a kernel
   line, and nothing checks that the symbol exists in the cited file at the
   cited version. Wrong line numbers were found by reviewers in steps 22.5,
   17.6 and 25.28b, and a checker is an item of step 25.39.

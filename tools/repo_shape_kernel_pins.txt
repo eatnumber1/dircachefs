@@ -8,7 +8,7 @@
 # order of the file. A block that gets a form, or is deleted with its
 # citation... the reference is kept where it helps a reader: lower the count
 # of its row. The list only shrinks: a block with a citation no row has is
-# new, whatever left in the same commit (tools/repo_shape.py,
+# new, whatever left in the same commit (//tools/repo_shape,
 # kernel_fact_pins).
 # shrink-only: bar-count
 dcfs/backing.cc|kernel/groups.c kernel/sys.c|write|1
