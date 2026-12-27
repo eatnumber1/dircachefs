@@ -4834,6 +4834,38 @@ cc_test(
     ],
 )
 
+# The libraries that a `bitcode` reads (//bedrock/proof:bitcode.bzl) and that
+# `//...` still builds as native code, for proof_libraries_test.
+genquery(
+    name = "native_proof_libraries",
+    expression = (
+        "let all = deps(set(%s)) in " +
+        "let bitcode = kind('^bitcode rule', $all) in " +
+        "let read = labels(dep, $bitcode) + labels(plants, $bitcode) in " +
+        "$read except attr(tags, '[\\[ ]manual[,\\]]', $read)"
+    ) % " ".join(TEST_ROOTS),
+    opts = ["--output=label"],
+    scope = TEST_ROOTS,
+)
+
+# No library of the proofs is built as native code, which nothing reads.
+cc_test(
+    name = "proof_libraries_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["proof_libraries_test.cc"],
+    data = [":native_proof_libraries"],
+    env = {"BUILT_NATIVELY": "$(rootpath :native_proof_libraries)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The guest tests of //tools:test_graph and what their own sources read, shared
 # by no_remote_exec_accel_test and test_needs_test.
 cc_library(
@@ -6552,6 +6584,7 @@ TREE_CHECKS = [
     "//tools:manual_tests_accounted_test",
     "//tools:no_remote_exec_accel_test",
     "//tools:no_remote_exec_budgets_test",
+    "//tools:proof_libraries_test",
     "//tools:remote_cpus_exec_properties_test",
     "//tools:repo_shape_self_check_test",
     "//tools:repo_shape_test",
