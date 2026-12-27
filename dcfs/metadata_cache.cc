@@ -2396,6 +2396,11 @@ absl::StatusOr<bool> HasMutationMark(Context &ctx, InodeId id) {
   return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
 }
 
+absl::StatusOr<bool> IsCarried(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlIsCarried, id));
+  return ReadOne(*stmt, [](Statement &) { return absl::OkStatus(); });
+}
+
 absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlSelectRowsToRecover));
   RowsToRecover rows;

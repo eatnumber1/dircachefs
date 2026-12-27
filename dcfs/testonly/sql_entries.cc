@@ -54,6 +54,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/fsck.h"
+#include "dcfs/fsck_source.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/sql_statements.h"
@@ -382,6 +383,40 @@ SqlOutcome AnyRowBelowRoot(const SqlDb &db, std::span<const SqlCell>) {
                return row.Int("id") != kRootInode;
              }) > 0;
   out.rows = {{int64_t{any}}};
+  return out;
+}
+
+SqlOutcome InodesCounted(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  out.rows = {
+      {SqlCount(out.after, "inodes", [](const SqlRow &) { return true; })}};
+  return out;
+}
+
+// ForgetValues: the row holds no attribute, as one that never had any.
+SqlOutcome WithoutItsValues(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") != Number(args[0])) continue;
+    row["attrs_valid"] = int64_t{0};
+    for (std::string_view column :
+         {"mode", "nlink", "uid", "gid", "rdev", "size", "blocks", "blksize",
+          "atime_s", "atime_ns", "mtime_s", "mtime_ns", "ctime_s", "ctime_ns",
+          "btime_s", "btime_ns"}) {
+      row[column] = SqlCell{};
+    }
+  }
+  return out;
+}
+
+SqlOutcome InodesListed(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  std::vector<std::pair<int64_t, int64_t>> by_number;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    by_number.emplace_back(row.Int("backing_ino"), row.Int("id"));
+  }
+  absl::c_sort(by_number);
+  for (const auto &[number, id] : by_number) out.rows.push_back({id});
   return out;
 }
 
@@ -1465,6 +1500,53 @@ std::vector<SqlEntry> MakeEntries() {
       .spec = NamesCounted,
       // Only a present name has an inode, by a CHECK.
       .vary = {"dentries.state"}});
+  entries.push_back(
+      SqlEntry{.name = "CountInodes",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes"},
+               .statements = {kSqlCountInodes},
+               .arguments = "",
+               .function = [](Context &ctx, std::span<const SqlCell>)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(int64_t rows, CountInodes(ctx));
+                 return std::vector<SqlCells>{{rows}};
+               },
+               .spec = InodesCounted});
+  entries.push_back(
+      SqlEntry{.name = "ForgetValues",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes"},
+               .statements = {kSqlForgetValues},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(ForgetValues(ctx, Number(args[0])));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithoutItsValues});
+  entries.push_back(
+      SqlEntry{.name = "ListInodes",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes"},
+               .statements = {kSqlListInodes},
+               .arguments = "",
+               .function = [](Context &ctx, std::span<const SqlCell>)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 std::vector<SqlCells> rows;
+                 RETURN_IF_ERROR(ListInodes(ctx, [&](InodeId id) {
+                   rows.push_back({id});
+                   return absl::OkStatus();
+                 }));
+                 return rows;
+               },
+               .spec = InodesListed,
+               .vary = {"inodes.backing_ino"},
+               .equivalent = {{.mutant = "SELECT id FROM inodes ORDER BY "
+                                         "backing_i: drop ORDER BY term "
+                                         "backing_ino",
+                               .reason = "SQLite reads the ids from the index "
+                                         "of (backing_ino, backing_gen), the "
+                                         "smallest, and so in its order"}}});
   entries.push_back(
       SqlEntry{.name = "HasRowBelowRoot",
                .group = SqlGroup::kNames,
@@ -2838,6 +2920,17 @@ SqlOutcome DirtyRowCount(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
+// IsCarried: whether the inode has a row that is carried.
+SqlOutcome HasACarriedRow(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  bool has =
+      SqlCount(out.after, "dirty", [&](const SqlRow &row) {
+        return row["inode"] == args[0] && row["carried"] == SqlCell(int64_t{1});
+      }) > 0;
+  out.rows = {{int64_t{has}}};
+  return out;
+}
+
 // HasMutationMark: whether the inode has a row that is a mutation's.
 SqlOutcome HasAMutationRow(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
@@ -3083,6 +3176,18 @@ std::vector<SqlEntry> MakeMarkEntries() {
                  return std::vector<SqlCells>{{count}};
                },
                .spec = DirtyRowCount});
+  entries.push_back(
+      SqlEntry{.name = "IsCarried",
+               .group = SqlGroup::kMarks,
+               .tables = {"dirty"},
+               .statements = {kSqlIsCarried},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(bool has, IsCarried(ctx, Number(args[0])));
+                 return std::vector<SqlCells>{{int64_t{has}}};
+               },
+               .spec = HasACarriedRow});
   entries.push_back(SqlEntry{
       .name = "HasMutationMark",
       .group = SqlGroup::kMarks,

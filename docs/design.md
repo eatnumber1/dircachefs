@@ -4393,6 +4393,85 @@ findings, so before a cache counts as corrupt the helper reads its file and its
 `-wal` whole. The database is opened read-only, so a check changes nothing, and
 a missing file is nothing to check (a check never creates one).
 
+*Against the source* (row F3220, `dcfs/fsck_source.h`). `--with-source` compares
+what the next start would serve without asking with what SOURCE has, and says
+each difference. It holds the cache's lock, refuses a cache of another source or
+schema and one an earlier mount of which still lives, and reads through a clone
+of SOURCE's mount that moves no access time, as the daemon does. It walks SOURCE
+by its names, each directory's in the order of their inode numbers, and finds
+each object's row as a fill does (`RowOfBackingObject`); it enters no other
+subvolume or filesystem. What the cache does not know is no difference: a row
+with attributes that are not valid, an unknown name or xattr, an object with no
+row, all of an object not known to be outside every name of `mountpoints`. Nor
+is what the next start makes unknown because of a dirty row (`RecoverDirty`; an
+access time's row takes only the attributes), unless it would carry the row
+(`StartRun`: a clean stop, the same boot and the same mount of the backing); nor
+what it forgets for the names of `mountpoints` that the check was given
+(`ForgetForMountpoints`: a name is new, or the start recovers), found by the
+same `ListNotShownOutside`; nor, where SOURCE's mount maps ids otherwise than at
+the last start, or may (`cache_state.source_id_map`), the attributes and the
+values of xattrs, all of which that start forgets
+(`ForgetOwnersMappedOtherwise`). It keeps the link count, so one that is too low
+is a difference even where the attributes are unknown. A cache whose last start
+was 0.3.0's does not have the names of its `mountpoints`, and is refused. Nor
+are the access time and the blocks, which change with no change of the object.
+An xattr's value is never printed. A difference is a change behind dcfs, which
+is not supported, or a bug. After a crash on the same boot and mount the rows
+that the crashed run only carried (`dirty.carried`) are compared too, as that
+start keeps them.
+
+*Its repair* (`-y`; `-a` and `-p`, a boot's, are refused) writes only "unknown",
+never what it read, so a source that changes during the walk costs a read and no
+more. The walk notes what is to be forgotten; one transaction, made durable by
+its commit, forgets it afterwards, under the lock held since before the check:
+after a crash the cache is as it was or repaired. Wrong attributes, xattrs and
+names go as a mutation's first phase makes them unknown (`MarkAttrsUnknown`,
+`MarkXattrsUnknown`, `ForgetName`). Of an object with more links than its row
+says the row is no longer known to be outside the names of `mountpoints`
+(`ForgetSide`), as `inodes.nlink` must not be too low even where the attributes
+are unknown. An object moved behind dcfs may be below such a name now, with all
+that is in it, while its row still says that it is outside; it has lost its old
+name, so whenever a name is forgotten, what the names left do not show to be
+outside is forgotten too, as a start with another name does
+(`ListNotShownOutside`, `ForgetSides`). Where more than a tenth of the rows, and
+more than 1000, are to be made unknown, nothing is, and the report advises to
+delete the cache: a forgotten name costs a read of its whole directory, so about
+as much would be read again. That also bounds the memory of the notes. A
+symlink's target cannot be made unknown.
+
+*A row that cannot be decoded.* Where the walk met a value that dcfs never
+writes, the check decodes every row and says which cannot be. `-y` empties the
+row's attributes (`ForgetValues`) and makes unknown all that depends on them,
+its names too if it is a directory's (`ForgetSides`). Its id, generation and
+handle stay, and so do the file handles of NFS clients. If it is the generation
+or the handle that cannot be decoded, no file handle leads to the object any
+more: the row is deleted, and the object gets another at its next lookup. Of a
+subvolume's row the name is forgotten, which deletes it. Rows of what is gone
+stay until a check finds nothing damaged.
+
+*The rows it deletes.* A row's id is in the file handles of NFS clients, so `-y`
+deletes a row only if its object is certainly gone (`formal/gone_rows.tla`,
+rules 4 to 7; a crash in the middle of a removal leaves such rows, which no
+start can tell from those of objects that the disk cannot read). The walk met no
+error and no damaged row, and led to no name of the object. SOURCE is a whole
+filesystem, its root being its own parent (both listed with the root's own
+number, as a filesystem may list numbers that are none), or a btrfs subvolume,
+whose root has the inode number 256: below a directory of one the object may
+have a link outside, and a recorded link count of 1 may be that one's. Its
+handle, opened after the walk, says `ESTALE`; any other error keeps the row.
+SOURCE is not read-only, and is synced after the walk, so that no power loss
+brings the object back. The deletions are in the transaction of the repairs; if
+the sync fails, only the repairs are made. Nothing asks the directories again
+whether they changed during the walk: that nothing else changes SOURCE is dcfs's
+assumption at all times (see Assumptions). One that moved an object from a
+directory not yet read to one already read would have the walk miss it, and if
+the disk could not read the object either, its row would go.
+
+*A cache whose disk fails.* A sync of the repair's transaction that fails leaves
+the write-ahead log with what may be a gap, which no later sync mends or tells
+(`sqlite3::Connection::StorageFailure`). The daemon sets such a cache aside, and
+`-y` deletes it, as it deletes a corrupt one.
+
 *Statuses* are fsck(8)'s bits, the backing's and the cache's or'ed as fsck(8)
 combines several checkers: 0 ok, 1 corrected, 4 uncorrected, 8 operational,
 16 usage.

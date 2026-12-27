@@ -113,6 +113,12 @@ struct BackingFilesystem {
   // directory on another st_dev is then a subvolume to ask.
   std::optional<uint64_t> empty_subvolume_dir_ino = std::nullopt;
 
+  // The inode number that the root directory of a subvolume has, and no other
+  // object (btrfs: BTRFS_FIRST_FREE_OBJECTID; backing_filesystem_test's
+  // TheSubvolumeRootHandleIsABtrfsHandleOfObjectid256). Generically none: a
+  // filesystem without subvolumes has one root, which is its own parent.
+  std::optional<uint64_t> subvolume_root_ino = std::nullopt;
+
   // Whether the kernel answers, from memory alone, an open for reading, a
   // write lease and a statx of an inode a descriptor pins (local ones do:
   // LeaseFactsTest.TheQuestionReadsNothingAndMovesNoAccessTime). Generically

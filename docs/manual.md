@@ -679,6 +679,8 @@ sudo fsck /data                  # the line in /etc/fstab, interactively where t
 sudo fsck /data -- -n            # report only: nothing is changed
 sudo fsck /data -- -y            # repair; a corrupt cache is deleted
 sudo fsck.dcfs -n -o cache_db=/var/lib/dcfs/data.db /srv/raw/data
+sudo fsck.dcfs -n --with-source \
+    -o cache_db=/var/lib/dcfs/data.db /srv/raw/data   # -y repairs
 ```
 
 `fsck.dcfs` finds the options in the fstab line of the source it is given; `-o`
@@ -699,10 +701,41 @@ gives them for a source with no line.
   from before 0.3.0, starts cold), and no cache at all. One of a newer version
   is reported (status 4) and never deleted.
 
-The exit status is `fsck(8)`'s: 0 no errors, 1 errors corrected (the cache was
-deleted), 4 errors left uncorrected, 8 operational error (the database is in use
-or could not be checked, no fstab line, no `cache_db`), 16 usage, 32 cancelled;
-several are added together.
+With `--with-source` the check also compares the cache with the source. It never
+changes the source. It reads every directory, and the attributes and extended
+attributes of every object, but no file's contents: about what `find -ls` reads.
+Give it the `mountpoints` of the next mount: what that mount reads again by
+itself is not compared, only counted. Access times and allocated blocks are no
+difference. Each difference is a line on the standard error. It means that
+something changed the source while no dcfs was mounted over it, or that dcfs has
+a bug, and dcfs goes on serving what its cache has. `-a` and `-p`, which a boot
+gives, are refused with it.
+
+- **`-y` has the cache forget what is wrong**, and the next mount reads it from
+  the source. The file handles that NFS clients hold stay valid. So do those of
+  a cache row with a bad value. Only a row that has lost what identifies the
+  file in such a handle is deleted, and the handle is stale. A symlink's wrong
+  target cannot be repaired (status 4). Where more than a tenth of the cache,
+  and more than 1000 things, are wrong, nothing is repaired: wipe the cache
+  ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)).
+- **`-y` deletes the cache's rows of files that are gone**, which a crash in the
+  middle of a removal can leave. It keeps them all, and says why, if a part of
+  the source could not be read, if the source is read-only or could not be
+  synced, if it is a directory and not a whole filesystem or btrfs subvolume (a
+  file may have a link outside), or if the cache is too wrong to be repaired. A
+  row whose file a program still holds open stays too.
+- **Nothing else may write to the source** while `-y` runs. A file that is moved
+  meanwhile, and that the disk cannot read, could be taken for gone, and an NFS
+  client's handle of it would then be stale.
+- **If the cache's own disk fails** while it takes the repair, the cache is
+  deleted, as a power loss might leave it damaged (status 1 and 8).
+
+The exit status is `fsck(8)`'s: 0 no errors (rows of files that are gone are
+none, kept or deleted), 1 errors corrected (the cache was deleted, or has
+forgotten what was wrong), 4 errors left uncorrected (a difference from the
+source too), 8 operational error (the database is in use or could not be
+checked, a part of the source could not be read, no fstab line, no `cache_db`),
+16 usage, 32 cancelled; several are added together.
 
 ### Wiping the cache of one instance
 

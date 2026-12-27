@@ -31,6 +31,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <sys/types.h>
 #include <sys/utsname.h>
 
 #include <array>
@@ -39,6 +40,8 @@
 #include <cstdint>
 #include <ctime>
 #include <future>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -55,6 +58,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/dirents.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -161,6 +165,31 @@ absl::Status ReadLinkOrList(const FileDescriptor &dir, std::string_view name) {
   return ListDirectory(absl::StrCat(ProcFdPath(dir), "/", name)).status();
 }
 
+// The inode numbers that a listing gives for "." and "..".
+struct DotNumbers {
+  std::optional<uint64_t> self = std::nullopt;
+  std::optional<uint64_t> parent = std::nullopt;
+};
+
+void NoteDots(const Dirent &dirent, DotNumbers &dots) {
+  if (dirent.name == ".") dots.self = dirent.ino;
+  if (dirent.name == "..") dots.parent = dirent.ino;
+}
+
+absl::StatusOr<DotNumbers> DotsOf(const FileDescriptor &dir) {
+  DotNumbers dots;
+  // chosen: more than the few names of a directory here need.
+  constexpr size_t kBufferBytes = 4096;
+  alignas(uint64_t) std::array<char, kBufferBytes> buffer = {};
+  for (ssize_t got = 1; got > 0;) {
+    ASSIGN_OR_RETURN(got, BackingGetdents64(dir, buffer.data(), buffer.size()));
+    RETURN_IF_ERROR(ForEveryDirent(
+        std::span<const char>(buffer).first(static_cast<size_t>(got)),
+        [&](const Dirent &dirent) { NoteDots(dirent, dots); }));
+  }
+  return dots;
+}
+
 class CloneFactsTest : public ::testing::Test {
  protected:
   // The test's directory on vdb holds src/, which the fixture bind-mounts on
@@ -237,6 +266,31 @@ TEST_F(CloneFactsTest, ANonRecursiveCloneShowsTheDirectoriesBelowItsMounts) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor recursive_root, OpenRoot(recursive));
   EXPECT_EQ(StatErrno(recursive_root, absl::StrCat("covered/", kOnTmpfs)), 0);
   EXPECT_EQ(StatErrno(recursive_root, "on_vdc/on_vdc"), 0);
+}
+
+// A listing's ".." is the directory's parent on its filesystem, not the
+// mount's: fs/ext4/dir.c:ext4_readdir and fs/xfs/xfs_dir2_readdir.c give the
+// one on the disk, and include/linux/fs.h:dir_emit_dotdot (btrfs) d_parent's.
+// So the root of a bind mount of a directory, and that of its clone, has a
+// ".." other than itself, and a filesystem's own root is its own parent.
+TEST_F(CloneFactsTest, OnlyAFilesystemsRootIsItsOwnParent) {
+  ASSERT_OK_AND_ASSIGN(struct stat above,
+                       BackingFstatat(DirFd::kCwd, base_, AT_SYMLINK_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor directory, OpenRoot(clone));
+  ASSERT_OK_AND_ASSIGN(DotNumbers of_directory, DotsOf(directory));
+  EXPECT_EQ(of_directory.parent, above.st_ino);
+  ASSERT_OK_AND_ASSIGN(struct stat directory_stat, BackingFstat(directory));
+  EXPECT_EQ(of_directory.self, directory_stat.st_ino);
+  EXPECT_NE(above.st_ino, directory_stat.st_ino);
+
+  // The disk is mounted there (guest/init).
+  ASSERT_OK_AND_ASSIGN(FileDescriptor whole_clone, CloneOf(TestTmp()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor whole, OpenRoot(whole_clone));
+  ASSERT_OK_AND_ASSIGN(DotNumbers of_whole, DotsOf(whole));
+  ASSERT_OK_AND_ASSIGN(struct stat whole_stat, BackingFstat(whole));
+  EXPECT_EQ(of_whole.self, whole_stat.st_ino);
+  EXPECT_EQ(of_whole.parent, whole_stat.st_ino);
 }
 
 // C2. The clone's descriptor is O_PATH (fs/namespace.c:open_detached_copy
