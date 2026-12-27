@@ -9,7 +9,7 @@
 //   r HEX              any other
 // The argument is the byte that fills new memory: what stays of it was never
 // written. The kernel puts each run elsewhere, so that what is left of an
-// address of something gone differs too.
+// address of something gone differs too. NativeMalloc says what it adds.
 
 #include <algorithm>
 #include <array>
@@ -152,8 +152,20 @@ void ProofPrefix() __asm__("proof_prefix");
 
 void *absl_nonnull NativeMalloc(size_t size) __asm__("proof_native_malloc");
 void *absl_nonnull NativeMalloc(size_t size) {
-  void *memory = std::malloc(sizeof(Block) + size);
-  auto *block = static_cast<Block *>(memory);
+  // A short string over the first bytes of an address of something gone leaves
+  // a word that may be an address in every run. If the block it seems to be of
+  // starts at the same distance from a multiple of 256 (or, for a string of two
+  // bytes, of 65536) in each, it is at one offset too, and ProofHalf takes the
+  // string for an address. The kernel moves a run by whole pages, so without
+  // more that is so by chance. Here each fill has a distance of its own.
+  constexpr size_t kApart = 256;
+  size_t distance = alignof(Block) * (g_fill % (kApart / alignof(Block)));
+  size_t whole = distance + sizeof(Block) + size;
+  void *memory =
+      std::aligned_alloc(kApart, (whole + kApart - 1) / kApart * kApart);
+  void *moved = std::next(static_cast<uint8_t *>(memory),
+                          static_cast<ptrdiff_t>(distance));
+  auto *block = static_cast<Block *>(moved);
   *block = {.next = g_blocks, .size = size};
   if (!g_written) g_blocks = block;
   std::ranges::fill(BytesOf(*block), g_fill);
