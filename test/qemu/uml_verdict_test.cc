@@ -381,10 +381,10 @@ TEST(UmlVerdictTest, TheExitLineIsMatchedAsRunQemuMatchesIt) {
 TEST(UmlVerdictTest, ANulByteInTheConsoleIsNotBinary) {
   UmlVerdict verdict;
   verdict.Feed("UML-GUEST-INIT");
-  verdict.Feed(std::string("a line before the exit line, NUL\0 in it"sv));
+  verdict.Feed("a line before the exit line, NUL\0 in it"sv);
   verdict.Feed(kMem);
   verdict.Feed("DCFS-TEST-EXIT=0");
-  verdict.Feed(std::string("a later ordinary line\0 with a NUL"sv));
+  verdict.Feed("a later ordinary line\0 with a NUL"sv);
   EXPECT_THAT(verdict.FailureReason(kExitedZero), IsEmpty());
 }
 
@@ -632,8 +632,7 @@ TEST(UmlShellVerdictTest, TheSameWordsInATestsOwnOutputPass) {
 // A NUL byte is a byte of its line, as in run-qemu.sh's greps (-a): what
 // follows one is not at a line start (//test/qemu:run_qemu_nul_test).
 TEST(UmlShellVerdictTest, TestFailedAfterANulIsNotTheFailLine) {
-  EXPECT_THAT(ShellReason(ShellPassed(std::string("x\0TEST-FAILED\n"sv))),
-              IsEmpty());
+  EXPECT_THAT(ShellReason(ShellPassed("x\0TEST-FAILED\n"sv)), IsEmpty());
 }
 
 TEST(UmlShellVerdictTest, AllTestsPassedAfterANulIsNotThePassLine) {
@@ -644,7 +643,7 @@ TEST(UmlShellVerdictTest, AllTestsPassedAfterANulIsNotThePassLine) {
 }
 
 TEST(UmlVerdictTest, OutOfMemoryAfterANulIsNotTheOomLine) {
-  EXPECT_THAT(Reason(Passed(std::string("x\0MEM-OOM: k\n"sv))), IsEmpty());
+  EXPECT_THAT(Reason(Passed("x\0MEM-OOM: k\n"sv)), IsEmpty());
 }
 
 TEST(UmlVerdictTest, AMemLineAfterANulIsNotAMemLine) {
@@ -1233,7 +1232,7 @@ TEST(UmlCutBootTest, ACutBeforeTheTestArmedItFails) {
               HasSubstr("the cut fired before the test armed it"));
   // The marker after the panic is no arming.
   UmlVerdict late = CutConsole({});
-  late.Feed(std::string(kUmlCutArmedMarker));
+  late.Feed(kUmlCutArmedMarker);
   EXPECT_THAT(CutReason(late),
               HasSubstr("the cut fired before the test armed it"));
 }

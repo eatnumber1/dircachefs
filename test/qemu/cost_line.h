@@ -115,7 +115,7 @@ std::string DaemonCountsReport(
 // counters) when no daemon wrote a counters file (`files` is how many did):
 // "TEST dcfs-cost-counters FAIL (...)", else empty. A guest whose daemons
 // all failed to write would otherwise print nothing and pass.
-std::string MissingCountersVerdict(std::string_view cmdline, size_t files);
+std::string_view MissingCountersVerdict(std::string_view cmdline, size_t files);
 
 }  // namespace dcfs
 #endif  // TEST_QEMU_COST_LINE_H_

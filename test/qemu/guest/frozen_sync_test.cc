@@ -107,7 +107,7 @@ TEST(FrozenSyncTest, ASyncAnswersAndTheCacheServesAndTheRowsGo) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor root,
-        BackingOpenat(DirFd::kCwd, std::string(kMnt), O_RDONLY | O_DIRECTORY));
+        BackingOpenat(DirFd::kCwd, kMnt, O_RDONLY | O_DIRECTORY));
     ASSERT_THAT(BackingIoctl<FIFREEZE>(backing, 0), IsOk());
     absl::Cleanup thaw = [&backing] {
       EXPECT_THAT(BackingIoctl<FITHAW>(backing, 0), IsOk());

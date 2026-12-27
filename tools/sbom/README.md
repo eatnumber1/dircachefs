@@ -22,7 +22,7 @@ dependency of abseil-cpp) and SQLite, each pinned with the upstream git commit
 of its release tag (the job checks that the tag still points at that
 commit). The binaries also contain the pinned toolchain's
 static C++ runtime (libc++, libc++abi, libunwind, compiler-rt's builtins from
-llvm-project 22.1.8), listed under `toolchain_runtime` in `pins.json`, and the
+llvm-project 23.1.8), listed under `toolchain_runtime` in `pins.json`, and the
 glibc startfiles (`Scrt1.o`, `crti.o`, `crtn.o`) that every dynamic link takes
 from the toolchain's Debian sysroot (`libc6-dev`, under `shipped_debs`, scoped
 to those files by `tools/sysroot_objects.txt`; the rest of glibc is the

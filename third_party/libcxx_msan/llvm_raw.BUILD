@@ -1,4 +1,4 @@
-# The root package of @llvm-raw (llvm-project 22.1.8 source). The overlay
+# The root package of @llvm-raw (llvm-project 23.1.8 source). The overlay
 # under utils/bazel is a separate package; nothing else is a package here.
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
@@ -40,8 +40,9 @@ cc_library(
         "libcxx/src/support/ibm/**",
         "libcxx/src/pstl/**",
     ], allow_empty = True),
+    # C++26, as libcxx/CMakeLists.txt builds it (text_encoding.cpp needs it).
     copts = _COMMON + [
-        "-std=c++23",
+        "-std=c++26",
         "-D_LIBCPP_BUILDING_LIBRARY",
         "-DLIBCXX_BUILDING_LIBCXXABI",
     ],
@@ -103,7 +104,7 @@ cc_library(
         "libcxx/src/pstl/**",
     ], allow_empty = True),
     copts = ["-w", "-fvisibility-inlines-hidden"] + [
-        "-std=c++23",
+        "-std=c++26",
         "-D_LIBCPP_BUILDING_LIBRARY",
         "-DLIBCXX_BUILDING_LIBCXXABI",
     ],

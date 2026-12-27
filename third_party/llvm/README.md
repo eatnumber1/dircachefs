@@ -19,7 +19,7 @@ One repository (`llvm.bzl`, step 7.1b), handed to `toolchains_llvm` by
   tools), laid out as `toolchains_llvm`'s `BUILD.llvm_repo` expects.
   `extract.py` leaves out what no build step uses (the static libraries of
   LLVM, clang, MLIR and flang, lldb, and the tools of flang and MLIR) and
-  every link whose target it left out: 1.9 of the archive's 11.6 GB are
+  every link whose target it left out: 2.1 of the archive's 11.6 GB are
   written. `extract_test` checks the skip list against what `toolchains_llvm`
   refers to (its tool list, the fixed sources of its BUILD template) and that
   no written link dangles.
@@ -41,11 +41,11 @@ One repository (`llvm.bzl`, step 7.1b), handed to `toolchains_llvm` by
   `--unwindlib=libunwind` is in the file only; `toolchain_hermetic_test`
   checks that clang reads this file and no other.
 - `lib/`: the shared libraries the release's binaries link besides libc:
-  libstdc++, libgcc_s, zlib, libxml2 (which `ld.lld` needs) and what libxml2
-  loads (ICU, liblzma). The binaries' RUNPATH is `$ORIGIN/../lib`, so they find
-  these before the host's. A RUNPATH covers a library's direct dependencies
-  only, so the libraries that load others (libxml2, ICU) get `$ORIGIN` as their
-  own RUNPATH, set with Debian trixie's patchelf (`patchelf_debs`, run through
+  libstdc++, libgcc_s and zlib. The binaries' RUNPATH begins with
+  `$ORIGIN/../lib`, so they find these before the host's. A RUNPATH covers a
+  library's direct dependencies only, so a library that loads another
+  (libstdc++ loads libgcc_s) gets `$ORIGIN` as its own RUNPATH, set with Debian
+  trixie's patchelf (`patchelf_debs`, run through
   its own glibc's loader) when the repository is fetched;
   the fetch fails if it finds no library to patch.
 
@@ -80,19 +80,18 @@ repository rule of the tree marked.
 
 LLVM:
 
-- LLVM 22.1.8: `LLVM-22.1.8-Linux-X64.tar.xz` from
-  `https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/`,
+- LLVM 23.1.8: `LLVM-23.1.8-Linux-X64.tar.xz` from
+  `https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/`,
   sha256
-  `df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384`
-  (1.9 GB; 12 GB unpacked). The sha256 is the one in `toolchains_llvm`
-  1.11.1's release table (`toolchain/distributions/github.jsonc`); it was
-  not computed here. Obtained 2026-10-06. The upstream commit of the release
-  tag is `ca7933e47d3a3451d81e72ac174dcb5aa28b59d1` (`pins.json`'s
+  `086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e`
+  (2.0 GB; 12 GB unpacked). The sha256 is the one in `toolchains_llvm`
+  1.15.0's release table (`toolchain/distributions/github.jsonc`), and the one
+  computed on the download (2026-12-26). The upstream commit of the release
+  tag is `8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3` (`pins.json`'s
   `toolchain_runtime`: the static C++ runtime is in every binary).
-- LLVM 22.1.8 and not the newest the module lists (23.1.2): 23.1.2's
-  `ld.lld` needs `libicui18n.so.70`, which Ubuntu 24.04 (ICU 74) does not
-  have. With the ICU shipped in `lib/` the host's ICU no longer matters, so
-  this limit is gone; moving to LLVM 23 means finding the ICU it needs.
+- The module we use (1.11.1) lists LLVM up to 23.1.2 and takes 23.1.8 all the
+  same: with a `toolchain_root` it downloads nothing and reads the version
+  only for its major number.
 - Module: `toolchains_llvm` 1.11.1 from the Bazel Central Registry.
 
 Debian: every package is a `.deb` named by URL and sha256 in `MODULE.bazel`.
@@ -101,8 +100,7 @@ snapshot named below (obtained 2026-10-07; `Packages.xz` is served over TLS by
 snapshot.debian.org, and Bazel's downloader checks each `.deb` against its
 hash). The snapshots are those of `third_party/debian`:
 `debian/20261006T082722Z` for bookworm and trixie (one timestamp for every
-package of the sysroot), `debian-security/20261006T081244Z` for the security
-update. The sysroot's two glibc packages were moved from bookworm to trixie
+package of the sysroot). The sysroot's two glibc packages were moved from bookworm to trixie
 in step 7.1c (2026-10-08); their sha256s are the `SHA256` fields of that
 snapshot's trixie `Packages.xz` (fetched with curl over TLS into a scratch
 directory), and Bazel checks each `.deb` against them.
@@ -115,17 +113,11 @@ security archive carries (`debian-security/20261210T131311Z`, `trixie-security`
 | `libc6`, `libc6-dev` 2.41-12+deb13u6 | trixie | the sysroot's glibc: headers, `libc.a` and the other static libraries, `crt1.o`, `ld-linux`. `libc6-dev` is not shipped: the shipped `//dcfs:main` links the host's glibc dynamically (F1627), and only the `testonly` static builds take this `libc.a`. Trixie's layout is the one bookworm's had (the extraction and the skip list are unchanged); its glibc has fewer unfixed OSV records than bookworm's (README.md, "Dependency vulnerability scanning") |
 | `linux-libc-dev` 6.12.107-1 | trixie | the sysroot's Linux UAPI headers (`linux/openat2.h`, `btrfs.h`, `fs.h`, `statx.h`). dcfs needs 6.8 or later (`STATX_MNT_ID_UNIQUE`); bookworm's are 6.1. UAPI headers do not depend on the libc |
 | `libstdc++6`, `libgcc-s1` 12.2.0-14+deb12u1 | bookworm | run clang, lld and the other LLVM tools (`GLIBCXX_3.4.30`) |
-| `zlib1g`, `libxml2`, `libicu72` | bookworm | run `ld.lld` (libxml2, and what it loads) and the other tools |
-| `liblzma5` 5.4.1-1+deb12u2 | bookworm-security (`debian-security/20261006T081244Z`) | loaded by libxml2; the security update the rootfs of `third_party/debian` has |
+| `zlib1g` | bookworm | runs clang, `ld.lld` and the other tools. LLVM 22's `ld.lld` also loaded libxml2, ICU and liblzma; 23's does not |
 
 `patchelf_debs` are trixie's `patchelf` 0.18.0-1.4 with `libc6`, `libstdc++6`
 and `libgcc-s1` (the pins of `trixie_host` in `MODULE.bazel.lock`); they are
-unpacked for the fetch and deleted. The tree they leave differs from the one
-Alpine's patchelf 0.18.0 made in `bin/clang-22` only (sha256
-`6b752aafc570725569d385ded912ea2cf1675384a2b1789e67a7da6fe9d2c8d8` with
-Alpine's, `4fc8a94a28e4615e31f927211e814c476b6a91290e6f216f57004fc4010ce0b1`
-with Debian's); the other 5794 entries are identical. The difference was
-accepted on 2026-12-15 (every C++ action rebuilt once).
+unpacked for the fetch and deleted.
 
 ## What is still the host's
 
@@ -136,7 +128,7 @@ on: `/usr/include`, `/usr/local/include`, `/usr/lib/gcc`, `/usr/libexec/gcc`,
 the host's `gcc`, `cc`, `c++`, `g++`, `x86_64-linux-gnu-{gcc,g++,ld}`, `ld`,
 `ld.bfd`, `ld.gold`, every file of the host's `libc6-dev` under
 `/usr/lib/x86_64-linux-gnu` (`libc.a`, `crt1.o`, ...), and the host's
-`libstdc++`, `libgcc_s`, `libxml2`, `libicu*`, `liblzma` and `libz` shared
+`libstdc++`, `libgcc_s` and `libz` shared
 objects. On a remote executor the same holds because the shared libraries of
 `lib/` are inputs of the toolchain's actions (the `runtime_libs` filegroup,
 which `llvm.bzl` gives the compile and link actions through `clang_cfg` and
@@ -156,7 +148,7 @@ toolchain reaches `runtime_libs`. What remains:
   breaks clang's `/proc/self/exe` lookup of its own directory (the loader's
   path is what it finds). A statically linked or source-built toolchain would
   remove it. The host's glibc must be 2.36 or newer:
-  the release needs 2.34, and Debian's libstdc++6 (12.2) needs 2.36. Ubuntu
+  the release needs 2.34 (23.1.8 too), and Debian's libstdc++6 (12.2) needs 2.36. Ubuntu
   24.04 (2.39) qualifies, Ubuntu 22.04 (2.35) does not. It is the one host
   input of the compiler's run; dcfs's own binaries do not link it.
 - **bash, `mktemp`, `realpath`, `rm`**: `toolchains_llvm`'s `cc_wrapper.sh`.
@@ -201,15 +193,16 @@ LLVM: change `url`, `sha256` and `strip_prefix` of `llvm_distribution` in
 `MODULE.bazel`, `llvm_version` in `toolchain.bzl` and
 `llvm_major_version`, and the `llvm-raw` source archive (below: its URL,
 sha256 and `strip_prefix`; `source_overlay_test` fails unless its tag is the
-toolchain's); the version must be one `toolchains_llvm` lists for
-Linux x86_64 (take the sha256 from its `github.jsonc`). Run `ldd` on the
-unpacked `bin/ld.lld` to see what else it needs. After a new LLVM or a new
+toolchain's); take the sha256 from the `github.jsonc` of a `toolchains_llvm`
+that lists the version. Run `objdump -p` on the
+unpacked `bin/ld.lld` to see what else it needs, and what RUNPATH it has
+(`_RELEASE_RUNPATH` of `llvm.bzl`, which the fetch checks). After a new LLVM or a new
 `toolchains_llvm`, check the skip list: `bazel test
 //third_party/llvm:extract_test` compares it with the new template (add to
 `KNOWN_NEEDED` what the new `toolchains_llvm` refers to), then build
 everything: a file the list leaves out shows up as a missing input or a
 dangling link. Change the version in
-`tools/toolchain_test.cc` and `tools/toolchain_fixtures/llvm_22.txt`, and
+`tools/toolchain_test.cc` and `tools/toolchain_fixtures/llvm_23.txt`, and
 `toolchain_runtime` in `tools/sbom/pins.json` (version, tag and the commit
 `git ls-remote` gives for the peeled tag). Then run the hermeticity build
 above, `--config=asan //dcfs/...` and `bazel build --config=ubsan //...`.
@@ -226,8 +219,7 @@ for the sysroot's packages. Then update the shipped glibc's expectation in
 ignores in `osv-scanner.toml`. Keep
 `libstdc++6`, `libgcc-s1` and the other runtime libraries at versions whose
 glibc requirement the build hosts meet (`objdump -T lib/*.so* | grep -o
-'GLIBC_[0-9.]*' | sort -uV | tail -1` in the unpacked repository). A new
-`libicu` soname changes the file names in `lib/`; nothing else names them.
+'GLIBC_[0-9.]*' | sort -uV | tail -1` in the unpacked repository).
 Then add a row for every new binary package to `tools/sbom/debian_sources.tsv`
 (its source package and versions, from the same `Packages.xz`; a fifth column
 names a release other than bookworm), or `//tools/sbom:sbom_test` fails.
@@ -243,14 +235,13 @@ Nothing in the tools is built from it yet: the only target is
 `//third_party/llvm:support`, LLVM's Support library, which
 `//third_party/llvm:support_test` links into a guest test and runs.
 
-- `llvm-raw`: `llvm-project-22.1.8.src.tar.xz` from
-  `https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/`,
+- `llvm-raw`: `llvm-project-23.1.8.src.tar.xz` from
+  `https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/`,
   sha256
-  `922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888`
-  (160 MB; the unpacked tree is 2.4 GB according to the survey). The sha256
-  is the one the survey computed on its download (2026-10-24); Bazel checked
-  this step's fetch (2026-11-02) against it. The release's `.sig` was not
-  verified. It is an asset of the same tag as `LLVM-22.1.8-Linux-X64.tar.xz`,
+  `3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433`
+  (180 MB). The sha256 is the one computed on the download (2026-12-26). The
+  release's signature was not
+  verified. It is an asset of the same tag as `LLVM-23.1.8-Linux-X64.tar.xz`,
   so `pins.json` keeps its one `llvm-project` pin
   (`toolchain_runtime`, tag and commit) and lists `llvm-raw` under
   `repository` with the same purl; `source_overlay_test` checks that the
@@ -262,7 +253,7 @@ Nothing in the tools is built from it yet: the only target is
   The overlay's own `MODULE.bazel` cannot be a dependency (it creates
   `llvm-raw` only as the root module, `extensions.bzl`), so this follows its
   README, "Usage in Downstream Projects": import LLVM, then call the
-  configuration rule. Read at `llvmorg-22.1.8`: `utils/bazel/README.md`,
+  configuration rule. Read at `llvmorg-23.1.8`: `utils/bazel/README.md`,
   `configure.bzl`, `extensions.bzl`, `MODULE.bazel`, `.bazelrc`,
   `llvm-project-overlay/llvm/BUILD.bazel` and `third-party/BUILD.bazel`.
   The overlay is used unchanged: no patch (russ, 2026-10-24: "In general I'd
@@ -277,6 +268,10 @@ Nothing in the tools is built from it yet: the only target is
   `tools/repo_shape_libraries.txt` lists each as supplying no library, and
   `source_overlay_test` reads the BUILD file of each stub and fails if one
   is not empty.
+- LLVM 23's overlay also selects on `@llvm//platforms/config:gnu` and `:musl`,
+  of the registry's module `llvm`, which it has as a development dependency
+  only. `libc_settings.bzl` makes a repository of that name with the two
+  settings and nothing else: glibc on Linux, never musl.
 - `overlay.bzl`'s `llvm_library` carries the switches that make the overlay
   take the empty branches (`llvm_enable_zlib=false`, `llvm_enable_zstd=false`,
   `pfm=disable`) in an outgoing transition. Flags in `.bazelrc` would do the
@@ -289,8 +284,8 @@ Nothing in the tools is built from it yet: the only target is
   `zstd::isAvailable()` are false. Not yet checked: that the settings reach a
   tool built in the exec configuration (tablegen), which Support does not
   need; 25.160c has to.
-- `LLVM_VERSION_STRING` of the overlay's `llvm-config.h` is `22.1.8None`, not
-  `22.1.8`: `configure.bzl` does not parse the empty `LLVM_VERSION_SUFFIX` of
+- `LLVM_VERSION_STRING` of the overlay's `llvm-config.h` is `23.1.8None`, not
+  `23.1.8`: `configure.bzl` does not parse the empty `LLVM_VERSION_SUFFIX` of
   `cmake/Modules/LLVMVersion.cmake` and joins `None`. The guest test compares
   `LLVM_VERSION_MAJOR`, `_MINOR` and `_PATCH`.
 - Everything is compiled by `@dcfs_llvm`'s clang against its libc++, like any

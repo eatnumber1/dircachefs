@@ -108,7 +108,7 @@ absl::Status SyncOpenTest::Call(const Case &c, std::string_view dir,
 absl::StatusOr<bool> SyncOpenTest::IsKept(std::string_view fs, const Case &c,
                                           bool through) {
   // No commit of the filesystem's own meanwhile.
-  std::string options = fs == "ext4" ? "commit=2147483" : MountOptions(fs);
+  std::string_view options = fs == "ext4" ? "commit=2147483" : MountOptions(fs);
   std::string name = absl::StrCat("f", ++calls_);
   std::string copied(kLength, 'c');
   RETURN_IF_ERROR(Mount(fs, options));

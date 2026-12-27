@@ -13,7 +13,7 @@
 # readability groups of step 7.5. Not enabled: cppcoreguidelines-* (not our
 # guide) except cppcoreguidelines-macro-usage (docs/style.md
 # rule-macros-discouraged) and the few named in Checks below, llvm-*, fuchsia-*
-# (except fuchsia-header-anon-namespaces), hicpp-*, altera-*, android-*,
+# (except fuchsia-header-anon-namespaces), altera-*, android-*,
 # boost-*, mpi-*, objc-*, openmp-*, zircon-*, linuxkernel-* (other projects'
 # rules), and
 # clang-analyzer-*: the path-sensitive analyzer takes minutes per test file
@@ -48,6 +48,15 @@
 #   performance-enum-size: no rule of ours; shrinking an enum's underlying type changes layout for no measured gain.
 #   modernize-use-std-format: style 1.2 formats with absl::StrFormat, StrCat and PrintF, not std::format.
 #   modernize-avoid-c-arrays: the arrays are the shapes of kernel and libfuse structures (uuid[16], name[256]) and buffers handed to syscalls; style 1.2 asks for absl::FixedArray only where the size is known when the buffer is made.
+#   bugprone-signed-bitwise: the new name of hicpp-signed-bitwise, which was never on: syscall flags, mode bits and errno values are int in the kernel interface; the syscall layer masks them.
+#   bugprone-unhandled-code-paths: the new name of hicpp-multiway-paths-covered, which was never on: -Wswitch and docs/rules/style/exhaustive-switches.md cover a switch that misses a case.
+#   readability-trivial-switch: split from hicpp-multiway-paths-covered, which was never on: a switch on an errno or enum with one or two cases reads well.
+#   portability-no-assembler: the new name of hicpp-no-assembler, which was never on: the findings are macro expansions, the tree has no assembler.
+#   bugprone-std-exception-baseclass: the new name of hicpp-exception-baseclass, which was never on: dcfs uses no exceptions.
+#   misc-explicit-constructor: the new name of google-explicit-constructor, which stays on under its own; with both, one finding is counted twice.
+#   performance-faster-string-find: the old name of performance-prefer-single-char-overloads, which is on.
+#   readability-trailing-comma: new in 23; a comma after the last entry of each list of more than one line is no rule of ours, and it asks for 1,301 of them (F4104).
+#   cert-exp45-c: the same check as bugprone-assignment-in-selection-statement, which is on.
 #   cppcoreguidelines-c-copy-assignment-signature: alias of misc-unconventional-assign-operator, enabled
 #   cppcoreguidelines-explicit-virtual-functions: alias of modernize-use-override, enabled
 #   cppcoreguidelines-macro-to-enum: alias of modernize-macro-to-enum, enabled
@@ -108,6 +117,15 @@ Checks: >
   -performance-enum-size,
   -modernize-use-std-format,
   -modernize-avoid-c-arrays,
+  -bugprone-signed-bitwise,
+  -bugprone-unhandled-code-paths,
+  -readability-trivial-switch,
+  -portability-no-assembler,
+  -bugprone-std-exception-baseclass,
+  -misc-explicit-constructor,
+  -performance-faster-string-find,
+  -readability-trailing-comma,
+  -cert-exp45-c,
   -cppcoreguidelines-c-copy-assignment-signature,
   -cppcoreguidelines-explicit-virtual-functions,
   -cppcoreguidelines-macro-to-enum,
@@ -120,10 +138,17 @@ WarningsAsErrors: '*'
 HeaderFilterRegex: '^(\./)?(bedrock|dcfs|fusewire|tools|bench|examples|test/qemu|third_party/(abseil_tips|debian|google_styleguide|linux|llvm|ltp|pynfs|sqlite_src|tcl|xfstests))/'
 CheckOptions:
   readability-function-cognitive-complexity.Threshold: 15
+  # glibc declares off_t, ssize_t and the RENAME_* flags in <stdio.h> as well,
+  # and pid_t in <time.h>. The check credits only the header that the compiler
+  # saw first, and libc++ 23's <string> includes both: a file that includes
+  # <sys/types.h> for off_t is told to include <stdio.h>, which
+  # modernize-deprecated-headers forbids in C++, and to drop <sys/types.h>.
+  # What the C++ standard names (<cstdio>, <ctime>) is still checked.
+  misc-include-cleaner.IgnoreHeaders: '/usr/include/stdio\.h;/usr/include/time\.h;sys/types\.h'
   # A failure that can happen is handled (docs/rules/style/failure-handled.md):
   # a call whose result is a failure by its type is not dropped, not even by a
   # cast to void; a Status stored in a local and never mentioned is one too.
-  # Both lists REPLACE clang-tidy's (LLVM 22.1.8, bugprone/
+  # Both lists REPLACE clang-tidy's (LLVM 23.1.8, bugprone/
   # UnusedReturnValueCheck.cpp and UnusedLocalNonTrivialVariableCheck.cpp), so
   # each keeps every default entry and adds ours (the absl entries, and for
   # the return types the two of <charconv>).

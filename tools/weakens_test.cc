@@ -3919,6 +3919,26 @@ TEST(WeakensBuild, AnEntryRemovedFromATestSuiteIsAFinding) {
   EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
 }
 
+// `t ==` starts a comparison, not an attribute: the line is still of `tests`.
+TEST(WeakensBuild, AComparisonRemovedFromATestSuiteIsAFinding) {
+  constexpr char kBefore[] =
+      "test_suite(\n"
+      "    name = 'daily',\n"
+      "    tests = [\n"
+      "        t for t in ALL if\n"
+      "        t == ':b_test' or\n"
+      "        t == ':a_test'\n"
+      "    ],\n"
+      ")\n";
+  std::vector<WeakensFinding> findings = SuiteChange(
+      kBefore,
+      absl::StrReplaceAll(kBefore, {{"        t == ':b_test' or\n", ""}}),
+      "@@ -5 +4,0 @@\n-        t == ':b_test' or\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
+}
+
 TEST(WeakensBuild, AnEntryAddedToATestSuiteIsNoFinding) {
   EXPECT_THAT(
       SuiteChange(kSuiteOne, kSuiteTwo, "@@ -4,0 +5 @@\n+        ':b_test',\n"),
@@ -4521,7 +4541,7 @@ absl::StatusOr<WeakensReport> SameTargetReport(
   runner.answers[ShowFile(false, path)] = Exit(0, after);
   for (const auto &[file, text] : files) {
     // A name ending in `^` is the file at the commit's parent.
-    if (file.ends_with("^")) {
+    if (file.ends_with('^')) {
       runner.answers[ShowFile(true, file.substr(0, file.size() - 1))] =
           Exit(0, text);
     } else {
@@ -5528,7 +5548,7 @@ CommonTable CommonLines(const Lines &a, const Lines &b) {
 // at the next line the two share; `i` and `j` are moved to it.
 std::string NextHunk(const Lines &a, const Lines &b, const CommonTable &common,
                      size_t &i, size_t &j) {
-  auto shared = [&]() { return i < a.size() && j < b.size() && a[i] == b[j]; };
+  auto shared = [&] { return i < a.size() && j < b.size() && a[i] == b[j]; };
   size_t old_at = i;
   size_t new_at = j;
   std::string removed;

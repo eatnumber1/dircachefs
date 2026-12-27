@@ -75,7 +75,7 @@ absl::StatusOr<std::vector<Delegation>> ListDelegations(
     std::string_view clients_dir) {
   std::vector<Delegation> out;
   ASSIGN_OR_RETURN(std::vector<std::string> clients,
-                   ListDirectory(std::string(clients_dir)));
+                   ListDirectory(clients_dir));
   for (const std::string &client : clients) {
     ASSIGN_OR_RETURN(
         std::string states,
@@ -93,7 +93,7 @@ absl::StatusOr<std::vector<Delegation>> ListDelegationsButRoot(
     std::string_view clients_dir, std::string_view export_dir) {
   ASSIGN_OR_RETURN(std::vector<Delegation> all, ListDelegations(clients_dir));
   ASSIGN_OR_RETURN(struct stat root,
-                   BackingFstatat(DirFd::kCwd, std::string(export_dir), 0));
+                   BackingFstatat(DirFd::kCwd, export_dir, 0));
   std::vector<Delegation> files;
   for (Delegation &d : all) {
     if (d.inode != root.st_ino) files.push_back(std::move(d));
@@ -103,8 +103,7 @@ absl::StatusOr<std::vector<Delegation>> ListDelegationsButRoot(
 
 absl::StatusOr<absl::btree_set<uint64_t>> RegularFilesHeld(
     std::string_view mount) {
-  ASSIGN_OR_RETURN(struct stat nfs,
-                   BackingFstatat(DirFd::kCwd, std::string(mount), 0));
+  ASSIGN_OR_RETURN(struct stat nfs, BackingFstatat(DirFd::kCwd, mount, 0));
   ASSIGN_OR_RETURN(std::vector<std::string> descriptors,
                    ListDirectory("/proc/self/fd"));
   absl::btree_set<uint64_t> held;

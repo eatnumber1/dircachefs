@@ -1410,7 +1410,7 @@ class FailedStatusTest : public PressureProbeTest {
     if (passed) Link("5", timed_out + ".at");
     if (dump) Link("1", timed_out + ".dump");
     if (hung) Link("1", timed_out + ".hung");
-    env_ = env_.With("KERNEL_FAIL_RE", std::string(kKernelFailRe));
+    env_ = env_.With("KERNEL_FAIL_RE", kKernelFailRe);
     if (expect_hang) env_ = env_.With("DCFS_EXPECT_HANG", "1");
     return Probe({"--failed-status", (work_ / "pressure").string()},
                  Write(log, "log"))

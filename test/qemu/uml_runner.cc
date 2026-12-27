@@ -316,8 +316,8 @@ bool CheckTimeTravelOptions(Options *options) {
   if (options->time_travel_ext && options->time_travel_host.empty()) {
     return Fail("--time-travel=ext needs --time-travel-host");
   }
-  std::string refusal = dcfs::UmlScheduleOptionsRefusal(
-      options->time_travel_ext, options->schedule);
+  std::string refusal(dcfs::UmlScheduleOptionsRefusal(options->time_travel_ext,
+                                                      options->schedule));
   if (!refusal.empty()) return Fail(refusal);
   refusal = dcfs::UmlRequestLogOptionRefusal(options->time_travel_ext,
                                              options->time_travel_request_log);
@@ -392,9 +392,9 @@ bool ParseArguments(const std::vector<std::string> &arguments,
                               {"--needs", options->needs_file},
                               {"--provides", options->provides_file}});
   if (!missing.empty()) return Fail(missing);
-  std::string refusal = dcfs::ShellOptionsRefusal(!options->e2e_script.empty(),
-                                                  !options->rootfs.empty(),
-                                                  !options->append.empty());
+  std::string refusal(dcfs::ShellOptionsRefusal(!options->e2e_script.empty(),
+                                                !options->rootfs.empty(),
+                                                !options->append.empty()));
   if (!refusal.empty()) return Fail(refusal);
   return CheckTimeTravelOptions(options);
 }
@@ -1171,7 +1171,7 @@ std::string BootsProblem(
     return unchecked;
   }
   if (options.unseeded) {
-    std::string problem = dcfs::UmlUnseededBootsProblem(logs);
+    std::string_view problem = dcfs::UmlUnseededBootsProblem(logs);
     return problem.empty() ? "" : absl::StrCat("unseeded boots: ", problem);
   }
   if (options.boot_count == 1) return "";

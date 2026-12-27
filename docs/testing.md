@@ -1150,7 +1150,7 @@ instead of CPU time. Neither is built.
 
 - **Pinned, hermetic dependencies.** Third-party code is fetched and built by
   Bazel (`MODULE.bazel`, `third_party/*/README.md` say how to update each pin);
-  the C++ toolchain (LLVM 22.1.8 and a Debian sysroot) takes nothing from the
+  the C++ toolchain (LLVM 23.1.8 and a Debian sysroot) takes nothing from the
   host but glibc's runtime (`//tools:toolchain_hermetic_test` and its
   self-check).
 - **Reproducible builds.** `bazel run //tools:reproducible_build` (CI job

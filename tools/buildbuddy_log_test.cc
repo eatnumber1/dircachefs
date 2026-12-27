@@ -355,9 +355,8 @@ TEST(ParseActionPageTest, TheNextPageToken) {
 }
 
 TEST_F(FakeCurlTest, FetchesTheFileOfTheLatestAttempt) {
-  ASSERT_THAT(
-      WriteStringToFile(directory_ + "/actions.json", std::string(kActions)),
-      absl_testing::IsOk());
+  ASSERT_THAT(WriteStringToFile(directory_ + "/actions.json", kActions),
+              absl_testing::IsOk());
   ASSERT_OK_AND_ASSIGN(std::string contents,
                        FetchTestFile(service_, "inv-1", "//test/qemu:t",
                                      "test.log", std::nullopt));

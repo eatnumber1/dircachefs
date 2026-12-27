@@ -24,7 +24,7 @@ std::string Path(std::string_view dir, std::string_view name) {
   return absl::StrCat(dir, "/", name);
 }
 
-std::string YesNo(bool b) { return b ? "yes" : "no"; }
+std::string_view YesNo(bool b) { return b ? "yes" : "no"; }
 
 absl::StatusOr<size_t> ResidentPages(std::string_view path, size_t length) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));

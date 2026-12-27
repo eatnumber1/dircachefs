@@ -168,8 +168,7 @@ TEST_F(PinsTest, ADebianPackageHasThePurlThatOsvMatches) {
                                                   : "?distro=trixie")));
   }
   // A binary package is listed under its source package's name.
-  for (std::string_view source :
-       {"glibc", "linux", "libxml2", "icu", "gcc-12", "xz-utils", "zlib"}) {
+  for (std::string_view source : {"glibc", "linux", "gcc-12", "zlib"}) {
     EXPECT_THAT(debs, Contains(Purl(StartsWith(
                           absl::StrCat("pkg:deb/debian/", source, "@")))));
   }
@@ -359,13 +358,13 @@ TEST_F(PinsTest, TheToolchainsStaticRuntimeIsShipped) {
       sboms.shipped.components,
       Contains(
           AllOf(Field("name", &SbomComponent::name, "llvm-project"),
-                Field("version", &SbomComponent::version, "22.1.8"),
-                Purl(HasSubstr("ca7933e47d3a3451d81e72ac174dcb5aa28b59d1")))));
+                Field("version", &SbomComponent::version, "23.1.8"),
+                Purl(HasSubstr("8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3")))));
   std::string module = files_.module;
   files_.module = absl::StrReplaceAll(
-      module, {{"\"LLVM-22.1.8-Linux-X64\"", "\"LLVM-22.1.9-Linux-X64\""}});
-  EXPECT_THAT(Make(), RefusesWith("llvm-project: pins.json says version 22.1.8 "
-                                  "but MODULE.bazel.lock resolved 22.1.9"));
+      module, {{"\"LLVM-23.1.8-Linux-X64\"", "\"LLVM-23.1.9-Linux-X64\""}});
+  EXPECT_THAT(Make(), RefusesWith("llvm-project: pins.json says version 23.1.8 "
+                                  "but MODULE.bazel.lock resolved 23.1.9"));
   files_.module = absl::StrReplaceAll(module, {{"strip_prefix", "strip"}});
   EXPECT_THAT(Make(), RefusesWith("MODULE.bazel has no strip_prefix"));
 }

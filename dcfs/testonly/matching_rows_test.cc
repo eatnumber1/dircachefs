@@ -492,8 +492,8 @@ class SequenceCheck {
   }
 
   // What is wrong after the upsert of `probe` that returned `id`, or "".
-  std::string WrongAfter(FreshCache &cache, const ProbedObject &probe,
-                         InodeId id) const {
+  std::string_view WrongAfter(FreshCache &cache, const ProbedObject &probe,
+                              InodeId id) const {
     absl::StatusOr<Rows> rows = cache.Rows(kObjectIno);
     if (!rows.ok() || rows->size() != 1 || rows->front().first != id) {
       return "not one row, the returned one";
@@ -525,7 +525,7 @@ class SequenceCheck {
         return absl::StrCat("UpsertInode failed after", steps, ": ",
                             upserted.status().ToString());
       }
-      std::string wrong = WrongAfter(cache, probe, upserted->id);
+      std::string_view wrong = WrongAfter(cache, probe, upserted->id);
       if (!wrong.empty()) {
         return absl::StrCat(wrong, " after", steps);
       }

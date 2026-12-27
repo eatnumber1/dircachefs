@@ -1708,7 +1708,9 @@ class PythonReader {
       scope.name = Qualified(name);
       function_scope_ = scopes_.size();
       result_.functions.insert(scope.name);
-      if (name.starts_with("test_")) result_.tests[scope.name] = name;
+      if (name.starts_with("test_")) {
+        result_.tests[scope.name] = std::move(name);
+      }
     }
     scopes_.push_back(std::move(scope));
     scopes_opened_ = true;
@@ -3038,7 +3040,7 @@ absl::StatusOr<std::vector<WeakensFinding>> CommitFindings(
 
 std::optional<std::string> GtestCase(std::string_view line) {
   line = absl::StripLeadingAsciiWhitespace(line);
-  if (line.starts_with("//") || line.starts_with("*")) return std::nullopt;
+  if (line.starts_with("//") || line.starts_with('*')) return std::nullopt;
   for (std::string_view prefix : kGtestPrefixes) {
     if (!absl::ConsumePrefix(&line, prefix)) continue;
     line = line.substr(0, line.find(')'));

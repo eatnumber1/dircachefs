@@ -1090,9 +1090,8 @@ absl::StatusOr<size_t> flistxattr(const FileDescriptor &fd, char *list,
 absl::Status fsetxattr(const FileDescriptor &fd, std::string_view name,
                        std::span<const uint8_t> value, int flags) {
   std::string name_str(name);
-  if (::fsetxattr(FdAccess::Get(fd), name_str.c_str(),
-                  reinterpret_cast<const void *>(value.data()), value.size(),
-                  flags) == -1) {
+  if (::fsetxattr(FdAccess::Get(fd), name_str.c_str(), value.data(),
+                  value.size(), flags) == -1) {
     return ErrnoToStatus(errno, "fsetxattr");
   }
   return absl::OkStatus();
@@ -1132,8 +1131,7 @@ absl::Status setxattr(std::string_view path, std::string_view name,
                       std::span<const uint8_t> value, int flags) {
   const std::string path_str(path);
   const std::string name_str(name);
-  if (::setxattr(path_str.c_str(), name_str.c_str(),
-                 reinterpret_cast<const void *>(value.data()), value.size(),
+  if (::setxattr(path_str.c_str(), name_str.c_str(), value.data(), value.size(),
                  flags) == -1) {
     return ErrnoToStatus(
         errno, absl::StrCat("setxattr(", path, ", ", EscapeBytes(name), ")"));

@@ -386,13 +386,12 @@ void UnreadReleaseTest::ExpectItCostsTheStartNothing() {
   ASSERT_THAT(BackingUmount2(spec_.mountpoint, 0), IsOk());
 
   ASSERT_NO_FATAL_FAILURE(StartDaemon());
-  ASSERT_OK_AND_ASSIGN(int64_t calls,
-                       Counter(counters_, std::string(kBackingCalls)));
+  ASSERT_OK_AND_ASSIGN(int64_t calls, Counter(counters_, kBackingCalls));
   ASSERT_NO_FATAL_FAILURE(ExpectTheStatsReadNothing({"w0"}));
   ASSERT_NO_FATAL_FAILURE(ExpectServedAsBacked());
   ASSERT_THAT(daemon_->Unmount(), IsOk());
   ASSERT_NO_FATAL_FAILURE(StartDaemon());
-  EXPECT_THAT(Counter(counters_, std::string(kBackingCalls)),
+  EXPECT_THAT(Counter(counters_, kBackingCalls),
               absl_testing::IsOkAndHolds(calls));
 }
 

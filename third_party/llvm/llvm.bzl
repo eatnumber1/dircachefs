@@ -5,8 +5,8 @@
         name = "dcfs_llvm",
         url = "https://github.com/llvm/llvm-project/releases/download/...",
         sha256 = "...",
-        strip_prefix = "LLVM-22.1.8-Linux-X64",
-        llvm_major_version = "22",
+        strip_prefix = "LLVM-23.1.8-Linux-X64",
+        llvm_major_version = "23",
         sysroot_debs = {"https://snapshot.debian.org/...deb": "<sha256>"},
         runtime_debs = {
             "https://snapshot.debian.org/...deb": [
@@ -33,8 +33,7 @@ shell Bazel itself uses:
   names the linker and the runtime libraries, so a configure script's probe
   (liburing's) sees the same headers and links the same way as the build.
 - `lib/`: the shared libraries the release's binaries link besides libc
-  (libstdc++, libgcc_s, zlib, libxml2 and what libxml2 loads: ICU and liblzma),
-  from pinned Debian packages. The binaries' RUNPATH is `$ORIGIN/../lib`, so
+  (libstdc++, libgcc_s and zlib), from pinned Debian packages. The binaries' RUNPATH is `$ORIGIN/../lib`, so
   they find these before the host's. A RUNPATH applies to direct
   dependencies only, so the libraries that load others get `$ORIGIN` as their
   own RUNPATH (patchelf, from Debian trixie, run through its glibc's loader).
@@ -66,21 +65,14 @@ _CONFIG = """\
 
 # The shared libraries the release's binaries load from lib/ ($ORIGIN/../lib
 # RUNPATHs), as inputs of the toolchain's actions: without them an executor's
-# tools load the image's copies (ICU 74, not our 72). Not `lib/*.so*`: it
-# holds libclang-cpp (80 MB). One filegroup: splitting the compile's and the
-# link's needs two labels in MODULE.bazel (gated), so a compile action also
-# gets libxml2, ICU and liblzma, about 35.6 MB (libicudata 31.3 MB) of the
-# 38 MB of unique content here.
+# tools load the image's copies. Not `lib/*.so*`: it holds libclang-cpp
+# (80 MB).
 _RUNTIME_FILEGROUP = """
 filegroup(
     name = "runtime_libs",
     srcs = glob([
         "lib/libgcc_s.so.1",
-        "lib/libicudata.so.72*",
-        "lib/libicuuc.so.72*",
-        "lib/liblzma.so.5*",
         "lib/libstdc++.so.6*",
-        "lib/libxml2.so.2*",
         "lib/libz.so.1*",
     ]),
     visibility = ["//visibility:public"],
@@ -125,7 +117,12 @@ _TOOL_FILEGROUPS = {
     "symbolizer": ["bin/llvm-symbolizer"],
 }
 
-# The binaries that get the second RUNPATH entry: the tools of
+# The RUNPATH of the release's binaries. The second directory holds libc++,
+# libunwind and the OpenMP runtime, which no tool of _TOOL_BINARIES loads, so
+# it is not kept.
+_RELEASE_RUNPATH = "$ORIGIN/../lib:$ORIGIN/../lib/x86_64-unknown-linux-gnu"
+
+# The binaries that get the RUNPATH entry of an executor: the tools of
 # _TOOL_FILEGROUPS (but clang, which actions run by its own path) and
 # the others toolchains_llvm links into its repository (its tool_paths ld
 # and cpp are ld.lld and clang-cpp).
@@ -284,10 +281,11 @@ filegroup(
             continue
         patched[str(real)] = True
         old = rctx.execute(patchelf + ["--print-rpath", real])
-        if old.return_code != 0 or old.stdout.strip() != "$ORIGIN/../lib":
-            fail("%s: RUNPATH %r is not $ORIGIN/../lib: %s" % (
+        if old.return_code != 0 or old.stdout.strip() != _RELEASE_RUNPATH:
+            fail("%s: RUNPATH %r is not %s: %s" % (
                 name,
                 old.stdout.strip(),
+                _RELEASE_RUNPATH,
                 old.stderr,
             ))
         result = rctx.execute(patchelf + ["--set-rpath", runpath, real])

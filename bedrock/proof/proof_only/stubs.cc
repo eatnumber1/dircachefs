@@ -39,8 +39,9 @@ void *absl_nonnull OneDigit(void *absl_nonnull buffer) {
 
 }  // namespace
 
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, as
-// the symbols they override (the `__asm__` of each).
+// The linker resolves these names, as the symbols they override (the `__asm__`
+// of each), and each returns the type that its symbol returns.
+// NOLINTBEGIN(misc-use-internal-linkage,modernize-use-string-view)
 void *absl_nonnull
 FastIntToBufferI32(int32_t, void *absl_nonnull buffer) __asm__(
     "_ZN4absl12lts_2026081716numbers_internal15FastIntToBufferEiPc");
@@ -200,6 +201,6 @@ void SentryInit(bool *absl_nonnull sentry, void *absl_nonnull) {
 }
 void SentryDestroy(void *absl_nonnull) {}
 
-// NOLINTEND(misc-use-internal-linkage)
+// NOLINTEND(misc-use-internal-linkage,modernize-use-string-view)
 
 }  // namespace bedrock

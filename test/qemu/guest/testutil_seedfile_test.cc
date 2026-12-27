@@ -57,7 +57,7 @@ struct Outcome {
 absl::StatusOr<Outcome> Testutil(std::vector<std::string> args) {
   args.insert(args.begin(), "testutil");
   ASSIGN_OR_RETURN(ProgramRun run,
-                   RunProgram(std::string(kTestutil), args, Capture::kOutput));
+                   RunProgram(kTestutil, args, Capture::kOutput));
   return Outcome{.exit_code = WEXITSTATUS(run.wait_status),
                  .output = run.output};
 }

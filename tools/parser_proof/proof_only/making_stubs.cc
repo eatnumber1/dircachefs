@@ -184,6 +184,7 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &, mode_t) {
 
 namespace bedrock {
 
+// NOLINTNEXTLINE(modernize-use-string-view): the type the program calls it by
 std::string ProcFdPath(const FileDescriptor &) { return "p"; }
 
 // The target, "t", or more than the symlink reported. (BackingReadlinkat and

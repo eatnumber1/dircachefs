@@ -2948,7 +2948,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
   ASSIGN_OR_RETURN(EntryReply entry, EntryAtName(result.id));
   RETURN_IF_ERROR(ReplyEntry(req, entry));
   if (remade_placeholder_.has_value()) {
-    placeholders_.insert_or_assign(result.id, *std::move(remade_placeholder_));
+    placeholders_.insert_or_assign(result.id, *remade_placeholder_);
   }
   return absl::OkStatus();
 }

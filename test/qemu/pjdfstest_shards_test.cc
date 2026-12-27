@@ -97,7 +97,7 @@ TEST_F(PjdfstestShardsTest, EveryTestFileIsInExactlyOneShard) {
 TEST_F(PjdfstestShardsTest, EveryListedFailureIsJudgedByExactlyOneShard) {
   for (std::string_view path : absl::StrSplit(
            TestEnvironmentValue("PJDFSTEST_LISTS"), ' ', absl::SkipEmpty())) {
-    ASSERT_OK_AND_ASSIGN(std::string list, ReadFileToString(std::string(path)));
+    ASSERT_OK_AND_ASSIGN(std::string list, ReadFileToString(path));
     std::vector<std::string> judged;
     for (const auto &[shard, files] : files_of_) {
       absl::c_copy(PjdfstestListed(list, files), std::back_inserter(judged));

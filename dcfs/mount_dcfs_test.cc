@@ -663,7 +663,7 @@ TEST(StartupReportTest, GarbageIsAFailureNotAReady) {
 TEST(StartupReportTest, WarningsComeBeforeTheReport) {
   std::string odd = "a\nb";
   odd.push_back('\0');
-  odd += "c";
+  odd += 'c';
   std::string bytes =
       absl::StrCat(EncodeStartupWarning("the daemon's log is lost"),
                    EncodeStartupWarning(odd),

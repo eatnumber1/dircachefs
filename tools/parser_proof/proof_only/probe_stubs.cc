@@ -149,6 +149,7 @@ void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
 // A status in words, for a line or a message: nothing decides by it.
 std::string StatusText(uintptr_t, absl::StatusToStringMode) __asm__(
     "_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringModeE");
+// NOLINTNEXTLINE(modernize-use-string-view): the type that its symbol returns
 std::string StatusText(uintptr_t, absl::StatusToStringMode) { return {}; }
 
 Raw<FileDescriptor> Duplicate(const FileDescriptor &) __asm__(

@@ -173,8 +173,8 @@ class RunQemuVerdictTest : public testing::Test {
     fs::create_directories(work_ / "bin");
     fs::create_directories(work_ / "out");
     Write("bin/qemu", kFakeQemu, true);
-    Write("reply-9", std::string(kReplyNine), false);
-    Write("reply-t", std::string(kReplyTasks), false);
+    Write("reply-9", kReplyNine, false);
+    Write("reply-t", kReplyTasks, false);
     Write("bin/qemu-img", "#!/bin/sh\n: >\"$4\"\n", true);
     for (std::string_view tool : {"mke2fs", "mkfs-xfs", "mkfs-btrfs"}) {
       Write(absl::StrCat("bin/", tool), "#!/bin/sh\nexit 0\n", true);
@@ -322,7 +322,7 @@ class RunQemuVerdictTest : public testing::Test {
                                      (work_ / "object").string()};
     mode.insert(mode.end(), more.begin(), more.end());
     Outcome outcome = RunQemu(mode, {work_ / "kernel", work_ / "initrd"});
-    env_ = without_coverage;
+    env_ = std::move(without_coverage);
     return outcome;
   }
 
