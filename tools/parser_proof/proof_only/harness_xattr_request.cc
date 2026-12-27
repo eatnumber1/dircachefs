@@ -15,7 +15,9 @@
 //   the backing filesystem has, or nothing, also where a syscall that failed
 //   changed them; no other xattr's record is touched;
 // - the syscall is made once, as the caller, with what was asked, and through
-//   the descriptor that dcfs has;
+//   the descriptor that dcfs has, and not at all once a step before it failed;
+//   for the access ACL with CAP_FSETID exactly if the caller holds it over the
+//   object's owner and group;
 // - the caller is told of a change exactly if the syscall said that there was
 //   one, and else the error of the step that failed: what phase 3 cannot read
 //   or record is no error;
@@ -26,10 +28,14 @@
 //   is refused.
 //
 // Whether a record may be made is decided in dcfs/backing.cc, which runs here
-// as it is: the planted mistakes of that are harness_xattr_record.cc's.
+// as it is: the planted mistakes of that are harness_xattr_record.cc's, but for
+// the attributes', which are xattr_remove_acl's.
 //
-// Not covered: a file open for writing (its attributes' record, and what
-// NoteXattrRemoved keeps); two failures but for the refresh; how a stub is
+// Not covered: a step that fails where another change overlaps, where a dead
+// mount may write, where the caller holds CAP_FSETID, or where the filesystem
+// stores none of what is set (or still has what is removed); a file open for
+// writing (its attributes' record, and what NoteXattrRemoved keeps) or written
+// (what NoteReleased notes); two failures but for the refresh; how a stub is
 // refused (RefuseStub); what the database does with a phase 1
 // (metadata_cache.cc: BeginXattrChange, BeginAttrChange); a commit that fails
 // but is durable; values of other lengths (kLong, kLonger); what is logged.
@@ -132,6 +138,8 @@ void AnObject(const Case &c, const ShortBytes &value) {
   g_request.may_record_capability = c.may_record_capability;
   g_request.cap_fsetid = c.cap_fsetid;
   g_request.namespaced_cap_fsetid = c.namespaced_cap_fsetid;
+  g_request.owner = Any32("owner");
+  g_request.group = Any32("group");
   // (Of a removed object the database has nothing, nor of a derived xattr.)
   if (g_request.removed) {
     g_request.db = {
@@ -197,6 +205,9 @@ void CheckAnswer(const Case &c, const absl::Status &answer) {
     return;
   }
   Check(!g_request.refused, "refused");
+  if (c.failing == Step::kInterrupted && c.object != Object::kRemoved) {
+    Check(!g_request.asked, "not-interrupted");
+  }
   Check((g_request.replies == 1) == g_request.succeeded, "answer");
   Check(g_request.replies == 0 || g_request.errnum == 0, "answer");
   Check(answer.ok() == (g_request.succeeded && c.failing != Step::kReply),
@@ -273,8 +284,10 @@ void Prove() {
   ProveRequest({.owns = false});
   ProveRequest({.may_record_capability = false});
   ProveRequest({.gone = !kRemove});
-  ProveRequest({.cap_fsetid = true});
-  ProveRequest({.namespaced_cap_fsetid = true});
+  for (Object object : {Object::kClosed, Object::kRemoved}) {
+    ProveRequest({.object = object, .cap_fsetid = true});
+    ProveRequest({.object = object, .namespaced_cap_fsetid = true});
+  }
   for (Step step :
        {Step::kRecord, Step::kRecordAttributes, Step::kRecordOther}) {
     ProveRequest({.failing = step, .ends = true});

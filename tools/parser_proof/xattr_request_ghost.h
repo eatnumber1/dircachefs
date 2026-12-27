@@ -6,6 +6,8 @@
 #ifndef TOOLS_PARSER_PROOF_XATTR_REQUEST_GHOST_H_
 #define TOOLS_PARSER_PROOF_XATTR_REQUEST_GHOST_H_
 
+#include <sys/types.h>
+
 #include <cstdint>
 #include <string_view>
 
@@ -83,11 +85,14 @@ struct XattrRequestGhost {
   bool may_record_capability = true;
   bool cap_fsetid = false;
   bool namespaced_cap_fsetid = false;
+  uid_t owner = 0;
+  gid_t group = 0;
   // What the backing filesystem has once it was changed.
   StoredXattr after;
   StoredXattr other_after;
 
-  // What happened.
+  // What happened (`failed`: the step that fails was met).
+  bool failed = false;
   KnownOf db;
   bool dirty = false;
   bool in_flight = false;

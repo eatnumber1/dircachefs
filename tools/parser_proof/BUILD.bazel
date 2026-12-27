@@ -4215,6 +4215,43 @@ call_proof(
             "  RETURN_IF_ERROR(stored->status());\n",
         ),
         (
+            "a_failed_cap_fsetid_passed_over",
+            "changed-after-a-failure",
+            "  RETURN_IF_ERROR(\n" +
+            "      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
+            "caller));\n",
+            "  SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
+            "caller).IgnoreError();\n",
+        ),
+        (
+            "a_removed_ones_cap_fsetid_not_asked",
+            "cap-fsetid",
+            "      RETURN_IF_ERROR(SetCapFsetidForAcl(req, opts_.proc_dir, " +
+            "name,\n" +
+            "                                         before.attr.st, " +
+            "caller));\n",
+            "      static_cast<void>(before);\n",
+        ),
+        (
+            "cap_fsetid_over_another",
+            "cap-fsetid-over-another",
+            "      caller.cap_fsetid_wrt_inode,\n" +
+            "      req.CallerHasNamespacedCapFsetidOver(proc, st.st_uid, " +
+            "st.st_gid)",
+            "      caller.cap_fsetid_wrt_inode,\n" +
+            "      req.CallerHasNamespacedCapFsetidOver(proc, st.st_gid, " +
+            "st.st_uid)",
+        ),
+        (
+            "a_removed_ones_row_asked",
+            "statement-of-a-removed-object",
+            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
+            "RequireAttrOrRemoved(id));\n",
+            "      ASSIGN_OR_RETURN(ReplyAttr before, " +
+            "RequireAttrOrRemoved(id));\n" +
+            "      RETURN_IF_ERROR(RequireAttr(id).status());\n",
+        ),
+        (
             "on_after_the_end",
             "statement-after-the-end",
             "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n",
@@ -4333,6 +4370,60 @@ call_proof(
             "  // drop_after_change).\n",
         ),
         (
+            "an_interruption_passed_over",
+            "changed-after-a-failure",
+            "      !interrupted.ok()) {\n" +
+            "    mutation.End();\n" +
+            "    return interrupted;\n" +
+            "  }\n" +
+            "\n" +
+            "  // Phase 2: the backing syscall, reusing this inode's shared " +
+            "backing fd\n",
+            "      !interrupted.ok()) {\n" +
+            "  }\n" +
+            "\n" +
+            "  // Phase 2: the backing syscall, reusing this inode's shared " +
+            "backing fd\n",
+        ),
+        (
+            "interrupted_late",
+            "interrupted-after-the-change",
+            "  // Model: AttrChangeSyscall.\n" +
+            "  MutationReturned(mutation, stored.status(), " +
+            "/*journaled=*/true);\n",
+            "  // Model: AttrChangeSyscall.\n" +
+            "  MutationReturned(mutation, stored.status(), " +
+            "/*journaled=*/true);\n" +
+            "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+            "InterruptionPoint(\"late\")));\n",
+        ),
+        (
+            "changed_before_phase_1",
+            "changed-though-known",
+            "  // ForgetXattr), and the attributes (setxattr(2) bumps " +
+            "ctime).\n",
+            "  // ForgetXattr), and the attributes (setxattr(2) bumps " +
+            "ctime).\n" +
+            "  absl::StatusOr<XattrReadBack> early =\n" +
+            "      SetXattr(ctx_, caller, id, name, value, flags, " +
+            "OpenFdOf(id));\n" +
+            "  RETURN_IF_ERROR(early.status());\n",
+        ),
+        (
+            "ended_before_the_syscall",
+            "changed-not-dirty",
+            "  absl::StatusOr<XattrReadBack> stored =\n",
+            "  mutation.End();\n" +
+            "  absl::StatusOr<XattrReadBack> stored =\n",
+        ),
+        (
+            "as_root",
+            "changed-as-another",
+            "  absl::StatusOr<XattrReadBack> stored =\n",
+            "  caller.uid = 0;\n" +
+            "  absl::StatusOr<XattrReadBack> stored =\n",
+        ),
+        (
             "dropped_before_phase_3",
             "drop-early",
             "  NoteXattrReadFailure(\"Setxattr\", id, name, " +
@@ -4441,7 +4532,7 @@ call_proof(
 call_proof(
     name = "xattr_remove_acl",
     source = "proof_only/harness_xattr_request.cc",
-    src = "dir_cache_fs.cc",
+    src = "backing.cc",
     defines = [
         "REMOVE",
         "NAME=Name::kAcl",
@@ -4455,9 +4546,19 @@ call_proof(
         (
             "attributes_not_recorded",
             "attributes-not-recorded",
-            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n" +
-            "    RETURN_IF_ERROR(RecordAttrs(mutation, reads, op));\n",
-            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n",
+            "    RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));\n" +
+            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {\n",
+            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {\n",
+        ),
+        (
+            "attributes_not_owned",
+            "record-not-owned",
+            "  if (!mutation.Owns(id)) {\n" +
+            "    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style " +
+            "check counts\n",
+            "  if (id == 0 && !mutation.Owns(id)) {\n" +
+            "    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style " +
+            "check counts\n",
         ),
     ],
 )
@@ -4557,6 +4658,22 @@ call_proof(
             "std::nullopt);\n",
             "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
             "std::string());\n",
+        ),
+        (
+            "not_interrupted",
+            "not-interrupted",
+            "  if (absl::Status interrupted = CheckInterrupted(\n" +
+            "          ctx_, InterruptionPoint(\"an xattr change's " +
+            "syscall\"));\n" +
+            "      !interrupted.ok()) {\n" +
+            "    mutation.End();\n" +
+            "    return interrupted;\n" +
+            "  }\n" +
+            "\n" +
+            "  // Phase 2: ENODATA (already removed, or never existed) " +
+            "passes straight\n",
+            "  // Phase 2: ENODATA (already removed, or never existed) " +
+            "passes straight\n",
         ),
         (
             "not_recorded",
