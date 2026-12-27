@@ -164,6 +164,7 @@ LEFT_OUT_FILES = [
     "*.pandoc",
     "*.patch",
     "*.pjdfstest",
+    "*.proftext",
     "*.pynfs",
     "*.query",
     "*.siphash",

@@ -2259,6 +2259,15 @@ SUPPRESSION_ENTRIES = (
     ("tools/sqlite_proof/snapshot_proof.bzl", "-w",
      "SQLite's amalgamation, compiled for the proofs",
      "the code is SQLite's, unchanged but for a planted break"),
+    ("tools/release_build.bzl", "-Wno-profile-instr-missing",
+     "the binaries built as the release is",
+     "a function the recorded workload did not have is no fault"),
+    ("tools/release_build.bzl", "-Wno-profile-instr-out-of-date",
+     "the binaries built as the release is",
+     "a function changed since the profile was recorded is no fault"),
+    ("tools/release_build.bzl", "-Wno-profile-instr-unprofiled",
+     "the binaries built as the release is",
+     "a file with no function in the profile is no fault"),
 ) + tuple(
     (path, "#pragma clang diagnostic " + action, "one declaration", reason)
     for path, reason in (

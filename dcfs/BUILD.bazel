@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_cc//cc/toolchains:fdo_profile.bzl", "fdo_profile")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
+load("//tools:release_build.bzl", "release_binary")
 load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/dedup:functions.bzl", "defined_functions_here")
@@ -107,6 +109,39 @@ cc_binary(
         "//tools/release:__pkg__",  # the release bundle ships it
     ],
     deps = MAIN_PRODUCTION_DEPS,
+)
+
+# What is installed and released: :main as tools/release_build.bzl builds it,
+# with LTO and the recorded profile.
+release_binary(
+    name = "dcfs",
+    binary = ":main",
+    visibility = [
+        "//tools:__pkg__",
+        "//tools/release:__pkg__",
+    ],
+)
+
+# The profile as clang reads it. The checked-in form is LLVM's text, which git
+# can store and compare as text.
+genrule(
+    name = "main_profdata",
+    srcs = ["main.proftext"],
+    outs = ["main.profdata"],
+    cmd = "$(execpath @dcfs_llvm//:bin/llvm-profdata) merge -o $@ $<",
+    tools = [
+        "@dcfs_llvm//:bin/llvm-profdata",
+        "@dcfs_llvm//:runtime_libs",
+    ],
+)
+
+# A target, not the file by its name: a transition's --fdo_optimize looks its
+# label up in the main module, which may be another one
+# (test/non_root_module).
+fdo_profile(
+    name = "main_fdo",
+    profile = ":main_profdata",
+    visibility = ["//visibility:public"],
 )
 
 # The protocol events (protocol_events.h): the interface every layer calls
@@ -2509,10 +2544,10 @@ wrapped_qemu_cc_test(
 # callgrind (valgrind 3.27.1, third_party/valgrind) in a UML guest with time
 # travel, so one binary gives the same counts in every run, held to
 # dcfs/instruction_counts.txt to 1%. Built `-c opt` whatever the invocation
-# (optimized.bzl), the release's code. Plain build only (valgrind does not run
-# a sanitized binary), and x86-64 only through the targets it depends on. Its
-# code is in dir_cache_fs_test.cc under DCFS_INSTRUCTION_COUNTS, so that the
-# other targets of the file need none of it.
+# (optimized.bzl), without the release's LTO and profile. Plain build only
+# (valgrind does not run a sanitized binary), and x86-64 only through the
+# targets it depends on. Its code is in dir_cache_fs_test.cc under
+# DCFS_INSTRUCTION_COUNTS, so that the other targets of the file need none of it.
 wrapped_qemu_cc_test(
     name = "instruction_counts_test",
     wrappers = "off",  # the child runs without the counting wrappers' check
@@ -4220,6 +4255,14 @@ cc_binary(
         "//tools:__pkg__",
     ],
     deps = MAIN_PRODUCTION_DEPS,
+)
+
+# The release's code as a guest can boot it (//test/qemu:release_build_test).
+release_binary(
+    name = "main_static_release",
+    testonly = True,
+    binary = ":main_static",
+    visibility = ["//test/qemu:__pkg__"],
 )
 
 # The testonly recording build of :main_static, for trace validation

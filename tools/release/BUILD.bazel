@@ -132,7 +132,7 @@ TEXTS = {
 release_bundle(
     name = "bundle",
     testonly = 1,
-    binary = "//dcfs:main",
+    binary = "//dcfs:dcfs",
     components = "components.txt",
     head = "notices_head.md",
     licenses = "//tools:licenses.json",
