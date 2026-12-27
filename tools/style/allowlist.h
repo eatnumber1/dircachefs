@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "absl/container/btree_map.h"
@@ -32,7 +33,14 @@ struct FindingKey {
   std::string function;
   std::string rule;
 
-  friend auto operator<=>(const FindingKey &, const FindingKey &) = default;
+  // Neither is defaulted: docs/coverage.md, "A defaulted operator<=>".
+  friend auto operator<=>(const FindingKey &a, const FindingKey &b) {
+    return std::tie(a.file, a.function, a.rule) <=>
+           std::tie(b.file, b.function, b.rule);
+  }
+  friend bool operator==(const FindingKey &a, const FindingKey &b) {
+    return (a <=> b) == 0;
+  }
 };
 
 struct Allowlist {
