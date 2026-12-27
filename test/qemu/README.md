@@ -2434,11 +2434,11 @@ ext4, xfs and btrfs.
 - `lifecycle_test` (`guest/lifecycle.sh`): step 3.5's daemon lifecycle and
   CLI -- usage/option validation, a missing or non-directory SOURCE, a
   cache database refused because it belongs to a different filesystem,
-  `dcfs.fuse_opt` refused as unknown, a clean SIGTERM
+  `fuse_opt` refused as unknown, a clean SIGTERM
   shutdown (exit 0, unmounted, WAL checkpointed), mounting dcfs back over
   its own SOURCE, and restarting against a previously-used cache
-  database. All of it through `mount.dcfs -o dcfs.cache_db=...,
-  dcfs.foreground` (step 15.2: the plain SOURCE command line is gone).
+  database. All of it through `mount.dcfs -o cache_db=...,
+  foreground` (step 15.2: the plain SOURCE command line is gone).
 - `mount_dcfs_test` (`guest/mount_dcfs.sh`; UML with `time_travel = "ext"`
   only, so the dm-delay waits of its unmount checks are jumps of the clock
   and a run takes seconds, not 87 s; no QEMU run, so the QEMU kernel with
@@ -2448,12 +2448,12 @@ ext4, xfs and btrfs.
   `InitRoot` is hit once with it and not without): the `mount.dcfs` wrapper
   (steps 15.1-15.2) on the ext4 image -- the tree is served (the FUSE
   mount's source is the spec as written, `umount` stops dcfs, SIGKILL
-  releases the superblock), the option split (native options such as `ro`
-  refused, `dcfs.ro`, `remount` touching only the dcfs mount, an unknown
-  `dcfs.` option mounts nothing and says why, `-f`, a file as mount point),
+  releases the superblock), the option split (native options such as `noatime`
+  refused, `ro`, `remount` touching only the dcfs mount, an unknown
+  option mounts nothing and says why, `-f`, a file as mount point),
   daemonization (stdio on `/dev/null`, own session, syslog
   through busybox's `syslogd`, a failure after the fork reported by the
-  wrapper, `dcfs.foreground`), a directory opened in place (also over the
+  wrapper, `foreground`), a directory opened in place (also over the
   same path, busy while mounted), a file mounted
   below the source refused, and a non-root caller. busybox's `mount` runs
   no helpers, so `mount -t dcfs` is a SKIP here (step 15.6 runs it with
@@ -2721,7 +2721,7 @@ step's commit message quotes; the guest's own checks, pid 1, util-linux, the
 disabled console login and the `nofail` boot, do not depend on the wrapper):
 
 - through `mount(8)`: `mount -t dcfs` reaches the helper; libmount's `rw`,
-  `nofail`, `_netdev`, `defaults` are not errors; `mount -o remount,dcfs.ro`
+  `nofail`, `_netdev`, `defaults` are not errors; `mount -o remount,ro`
   and `remount,rw` reach the wrapper by the type `fuse.dcfs`
   (`mount.fuse.dcfs`) and toggle only the dcfs mount; a native option in a
   remount is ignored with the wrapper's WARNING on mount's stderr; which
@@ -2735,7 +2735,7 @@ disabled console login and the `nofail` boot, do not depend on the wrapper):
   jobs' and the journal since a cursor must show no failure; also `/data`,
   which `local-fs.target` requires) and a reboot work;
 - the README's recipes with util-linux: `mount /data` takes its fstab line's
-  options, `mount -o remount,dcfs.ro /data` has libmount merge the line's
+  options, `mount -o remount,ro /data` has libmount merge the line's
   options into the helper's (the native `noatime` is ignored with the
   WARNING), `umount -R /data` unmounts a tree, a SIGKILLed daemon leaves a
   dead mount that `umount -l` clears before the instance mounts again,
@@ -2752,7 +2752,7 @@ disabled console login and the `nofail` boot, do not depend on the wrapper):
 - fstab: an ext4 by `UUID=` (`noatime` passed to its own mount) with a dcfs
   line over it, an xfs and a btrfs by `UUID=` each with a dcfs line (the
   kernel mounts them; the image has no xfsprogs or btrfs-progs, `run-qemu.sh`
-  made the filesystems), a dcfs line nested under the first (`dcfs.ro`), a
+  made the filesystems), a dcfs line nested under the first (`ro`), a
   dcfs line over a local directory with `_netdev` (an ordering test: network
   backings are not supported yet) and a `nofail` mount of a device that is
   not there with its dcfs line (under `mount -a -t dcfs` that line mounts
@@ -2775,7 +2775,7 @@ disabled console login and the `nofail` boot, do not depend on the wrapper):
   only), while it did run one for the ext4 device's line;
 - the journal: the daemon's syslog lines are attributed to its mount unit
   (`journalctl -u data.mount`, `_SYSTEMD_UNIT=`) at the threshold the
-  options set (`dcfs.stderrthreshold=0` shows the INFO narrative; the
+  options set (`stderrthreshold=0` shows the INFO narrative; the
   default hides it);
 - after the reboot: the fstab mounts were made by systemd at boot, the
   parent before the child; the previous boot's daemons each logged a clean

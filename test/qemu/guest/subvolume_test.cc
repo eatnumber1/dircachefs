@@ -472,7 +472,7 @@ void SubvolumeTest::RefusedInside() {
   EXPECT_EQ(root.st_mode & kModeBits, 0705U);
 
   ASSERT_OK_AND_ASSIGN(std::string log, mount_->Log());
-  // Not shown at the default level, cold or warm (dcfs.v=1 shows it).
+  // Not shown at the default level, cold or warm (v=1 shows it).
   EXPECT_EQ(LinesWith(log, "boundary sv under inode "), 0) << log;
   EXPECT_EQ(LinesWith(log, "the boundary stub sv "), 1) << log;
 }

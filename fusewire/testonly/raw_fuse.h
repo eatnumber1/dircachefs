@@ -164,7 +164,7 @@ class RawFuse {
     bool cache_symlinks = false;
     // The entries of what a lookup or a listing replies have a timeout of 0,
     // whatever dcfs_policy says: as dcfs replies of what may be below a name of
-    // dcfs.mountpoints.
+    // mountpoints=.
     bool entries_expire = false;
     // FUSE_POSIX_ACL: the kernel keeps the ACLs it reads in the inode.
     bool posix_acl = false;

@@ -35,6 +35,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::Field;
@@ -59,23 +60,22 @@ TEST(ParseHelperArgsTest, SourceMountpointAndOptions) {
 
 // A comma inside double quotes is part of the option, as libmount and the
 // kernel's SELinux parser read it (security/selinux/hooks.c,
-// selinux_sb_eat_lsm_opts): the MLS range of a dcfs.context label has one.
+// selinux_sb_eat_lsm_opts): the MLS range of a context= label has one.
 TEST(ParseHelperArgsTest, ACommaInDoubleQuotesIsPartOfTheOption) {
   EXPECT_THAT(
-      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o",
-                              R"(dcfs.context="a:s0:c1,c2",ro)"}),
+      ParseHelperArgs(
+          Strings{"/dev/sdb1", "/data", "-o", R"(context="a:s0:c1,c2",ro)"}),
       IsOkAndHolds(Field(&HelperArgs::options,
-                         ElementsAre(R"(dcfs.context="a:s0:c1,c2")", "ro"))));
+                         ElementsAre(R"(context="a:s0:c1,c2")", "ro"))));
   // Only a quote right after the `=` opens one: a quote inside a value (a
   // cache path with one) is the value's, and its commas still split. mount(8)
   // drops such an option and the rest of the line before the helper runs
   // (mount_libmount_options_test), so this is for a direct call.
   EXPECT_THAT(
-      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o",
-                              R"(dcfs.cache_db=/c/a"b,dcfs.foreground)"}),
-      IsOkAndHolds(
-          Field(&HelperArgs::options,
-                ElementsAre(R"(dcfs.cache_db=/c/a"b)", "dcfs.foreground"))));
+      ParseHelperArgs(
+          Strings{"/dev/sdb1", "/data", "-o", R"(cache_db=/c/a"b,foreground)"}),
+      IsOkAndHolds(Field(&HelperArgs::options,
+                         ElementsAre(R"(cache_db=/c/a"b)", "foreground"))));
 }
 
 // Only the first `=` of an option is its name's end: a quote after a later one
@@ -83,39 +83,37 @@ TEST(ParseHelperArgsTest, ACommaInDoubleQuotesIsPartOfTheOption) {
 TEST(ParseHelperArgsTest, TheEdgesOfTheOptionSplit) {
   EXPECT_THAT(
       ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o",
-                              R"(dcfs.cache_db=/c/a="b,dcfs.foreground)"}),
-      IsOkAndHolds(
-          Field(&HelperArgs::options,
-                ElementsAre(R"(dcfs.cache_db=/c/a="b)", "dcfs.foreground"))));
+                              R"(cache_db=/c/a="b,foreground)"}),
+      IsOkAndHolds(Field(&HelperArgs::options,
+                         ElementsAre(R"(cache_db=/c/a="b)", "foreground"))));
   EXPECT_THAT(
-      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o", "ro,dcfs.context="}),
-      IsOkAndHolds(
-          Field(&HelperArgs::options, ElementsAre("ro", "dcfs.context="))));
+      ParseHelperArgs(Strings{"/dev/sdb1", "/data", "-o", "ro,context="}),
+      IsOkAndHolds(Field(&HelperArgs::options, ElementsAre("ro", "context="))));
 }
 
 // A quote that opens a value and never closes would swallow the options after
 // it without a word: a usage error that names the option.
 TEST(ParseHelperArgsTest, AnUnterminatedQuoteIsAUsageError) {
-  absl::StatusOr<HelperArgs> parsed = ParseHelperArgs(Strings{
-      "/dev/sdb1", "/data", "-o", R"(ro,dcfs.context="a,dcfs.foreground)"});
+  absl::StatusOr<HelperArgs> parsed = ParseHelperArgs(
+      Strings{"/dev/sdb1", "/data", "-o", R"(ro,context="a,foreground)"});
   EXPECT_THAT(parsed,
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       AllOf(HasSubstr("dcfs.context"),
+                       AllOf(HasSubstr("Option context:"),
                              HasSubstr("double quote is never closed"))));
   EXPECT_EQ(ExitStatusFor(parsed.status()), 1);
 }
 
 TEST(SplitHelperOptionsTest, AQuotedContextLosesItsQuotes) {
   EXPECT_THAT(
-      SplitHelperOptions(Strings{R"(dcfs.context="a:s0:c1,c2")"}),
+      SplitHelperOptions(Strings{R"(context="a:s0:c1,c2")"}),
       IsOkAndHolds(Field(&HelperOptions::context, Optional(Eq("a:s0:c1,c2")))));
   EXPECT_THAT(
-      SplitHelperOptions(Strings{R"(dcfs.context="")"}),
+      SplitHelperOptions(Strings{R"(context="")"}),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("needs a label")));
   // Only a pair of quotes around the whole value is dropped; a quote left
   // inside is the label's, which ChooseContext refuses.
   for (std::string_view odd : {R"("a)", R"(a")", R"(")"}) {
-    EXPECT_THAT(SplitHelperOptions(Strings{absl::StrCat("dcfs.context=", odd)}),
+    EXPECT_THAT(SplitHelperOptions(Strings{absl::StrCat("context=", odd)}),
                 IsOkAndHolds(Field(&HelperOptions::context, Optional(Eq(odd)))))
         << odd;
   }
@@ -193,22 +191,18 @@ TEST(ParseHelperArgsTest, UnknownFlagAndMissingArgumentAreUsageErrors) {
 
 // --- the option split (decision 6) -----------------------------------------
 
-TEST(SplitHelperOptionsTest, PrefixedOptionsGoToDcfsTheRestStayNative) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"rw", "nofail", "dcfs.foreground"}),
+TEST(SplitHelperOptionsTest, TheOptionsThatAreNotItsOwnStayNative) {
+  EXPECT_THAT(SplitHelperOptions(Strings{"rw", "nofail", "foreground"}),
               IsOkAndHolds(AllOf(Field(&HelperOptions::native_options,
                                        ElementsAre("rw", "nofail")),
                                  Field(&HelperOptions::foreground, true))));
 }
 
-TEST(SplitHelperOptionsTest, RemountRoAndDcfsRoBothSetReadOnly) {
+TEST(SplitHelperOptionsTest, RemountRoSetsReadOnly) {
   EXPECT_THAT(SplitHelperOptions(Strings{"remount", "ro"}),
               IsOkAndHolds(AllOf(
                   Field(&HelperOptions::read_only, true),
                   Field(&HelperOptions::native_options, ElementsAre("ro")))));
-  EXPECT_THAT(
-      SplitHelperOptions(Strings{"remount", "dcfs.ro"}),
-      IsOkAndHolds(AllOf(Field(&HelperOptions::read_only, true),
-                         Field(&HelperOptions::native_options, IsEmpty()))));
 }
 
 // russ, 2026-12-21: "the mount helper may apply mount's generic flags to
@@ -217,8 +211,8 @@ TEST(SplitHelperOptionsTest, RemountRoAndDcfsRoBothSetReadOnly) {
 // libmount's and the kernel's order does); they are no option of an
 // underlying mount to refuse.
 TEST(SplitHelperOptionsTest, TheGenericFlagsAreRequests) {
-  absl::StatusOr<HelperOptions> split = SplitHelperOptions(
-      Strings{"nosuid", "dev", "noexec", "dcfs.cache_db=/c.db"});
+  absl::StatusOr<HelperOptions> split =
+      SplitHelperOptions(Strings{"nosuid", "dev", "noexec", "cache_db=/c.db"});
   ASSERT_THAT(split, absl_testing::IsOk());
   EXPECT_EQ(split->mount_flags.nosuid, FlagRequest::kStricter);
   EXPECT_EQ(split->mount_flags.nodev, FlagRequest::kLooser);
@@ -243,8 +237,8 @@ TEST(SplitHelperOptionsTest, WhatLibmountAddsForUserIsStricter) {
   EXPECT_EQ(split->mount_flags.noexec, FlagRequest::kStricter);
 }
 
-// A remount changes only dcfs.ro: the flags, like every option of the
-// underlying mount, are ignored with the warning.
+// A remount changes only ro and rw: the flags, like every option that is not
+// dcfs's own, are ignored with the warning.
 TEST(SplitHelperOptionsTest, ARemountIgnoresTheGenericFlags) {
   absl::StatusOr<HelperOptions> split =
       SplitHelperOptions(Strings{"remount", "nosuid", "exec"});
@@ -254,36 +248,53 @@ TEST(SplitHelperOptionsTest, ARemountIgnoresTheGenericFlags) {
   EXPECT_EQ(split->mount_flags.noexec, FlagRequest::kUnasked);
 }
 
-// `ro` of a first mount is dcfs.ro: the same MS_RDONLY, in the stricter
-// direction, and the other of the two cannot loosen it.
-TEST(SplitHelperOptionsTest, RoOfAFirstMountIsDcfsRo) {
-  EXPECT_THAT(
-      SplitHelperOptions(Strings{"ro"}),
-      IsOkAndHolds(AllOf(Field(&HelperOptions::read_only, true),
-                         Field(&HelperOptions::native_options, IsEmpty()))));
-  EXPECT_THAT(SplitHelperOptions(Strings{"ro", "dcfs.ro=false"}),
-              IsOkAndHolds(Field(&HelperOptions::read_only, true)));
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.ro", "rw"}),
-              IsOkAndHolds(Field(&HelperOptions::read_only, true)));
-  EXPECT_THAT(SplitHelperOptions(Strings{"rw"}),
-              IsOkAndHolds(Field(&HelperOptions::read_only, false)));
+// The last of ro and rw wins on a first mount, as the kernel applies them
+// (vfs_parse_sb_flag); ro is no option to refuse.
+TEST(SplitHelperOptionsTest, TheLastOfRoAndRwWinsOnAFirstMount) {
+  std::pair<Strings, bool> cases[] = {
+      {{}, false},          {{"ro"}, true},        {{"rw"}, false},
+      {{"rw", "ro"}, true}, {{"ro", "rw"}, false},
+  };
+  for (const auto &[options, read_only] : cases) {
+    EXPECT_THAT(SplitHelperOptions(options),
+                IsOkAndHolds(AllOf(Field(&HelperOptions::read_only, read_only),
+                                   Field(&HelperOptions::native_options,
+                                         Not(Contains("ro"))))))
+        << absl::StrJoin(options, ",");
+  }
 }
 
-TEST(SplitHelperOptionsTest, UnknownDcfsOptionNamesItself) {
-  EXPECT_THAT(
-      SplitHelperOptions(Strings{"noatime", "dcfs.bogus"}),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("dcfs.bogus")));
-  EXPECT_THAT(
-      SplitHelperOptions(Strings{"dcfs.bogus=1"}),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("dcfs.bogus")));
+TEST(SplitHelperOptionsTest, AnUnknownOptionNamesItself) {
+  for (std::string_view option : {"bogus", "bogus=1", "cache_dbs=/c.db"}) {
+    EXPECT_THAT(
+        SplitHelperOptions(Strings{std::string(option), "cache_db=/c.db"}),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 HasSubstr(absl::StrCat("Unknown option ", option, " "))));
+  }
+}
+
+// dcfs's options had a prefix, `dcfs.`, up to 0.3.0. russ, 2026-12-26: "Let's
+// drop it", and "No need to make the old names special cases."
+TEST(SplitHelperOptionsTest, ANameWithTheOldPrefixIsUnknown) {
+  for (std::string_view option :
+       {"dcfs.cache_db=/c.db", "dcfs.ro", "dcfs.foreground",
+        "dcfs.mountpoints=a", "dcfs.context=a:b:c", "dcfs.v=1"}) {
+    absl::StatusOr<HelperOptions> split =
+        SplitHelperOptions(Strings{std::string(option)});
+    EXPECT_THAT(
+        split,
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 HasSubstr(absl::StrCat("Unknown option ", option, " "))));
+    EXPECT_EQ(ExitStatusFor(split.status()), 1);
+  }
 }
 
 // How long the kernel keeps what it cached is no longer a setting (it never
 // expires), so an fstab line that still names one of the old timeouts is
 // refused as unknown, a usage error, and noticed.
 TEST(SplitHelperOptionsTest, TheRemovedTimeoutsAreUnknownOptions) {
-  constexpr std::string_view kOldLines[] = {"dcfs.attr_timeout_sec=3600",
-                                            "dcfs.entry_timeout_sec=3600"};
+  constexpr std::string_view kOldLines[] = {"attr_timeout_sec=3600",
+                                            "entry_timeout_sec=3600"};
   for (std::string_view option : kOldLines) {
     SCOPED_TRACE(option);
     absl::StatusOr<HelperOptions> split =
@@ -296,8 +307,8 @@ TEST(SplitHelperOptionsTest, TheRemovedTimeoutsAreUnknownOptions) {
 }
 
 TEST(SplitHelperOptionsTest, FlagsKeepTheirValuesInOrder) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.v=2", "dcfs.vmodule=backing=1",
-                                         "dcfs.stderrthreshold=0"}),
+  EXPECT_THAT(SplitHelperOptions(
+                  Strings{"v=2", "vmodule=backing=1", "stderrthreshold=0"}),
               IsOkAndHolds(Field(
                   &HelperOptions::flags,
                   ElementsAre(Pair("v", "2"), Pair("vmodule", "backing=1"),
@@ -308,16 +319,12 @@ TEST(SplitHelperOptionsTest, FlagsKeepTheirValuesInOrder) {
 // bits with default_permissions, so the option only lets other users reach the
 // mount). Naming it is refused, as a usage error, so stale lines are noticed.
 TEST(SplitHelperOptionsTest, AllowOtherIsRefusedAsRedundant) {
-  for (const char *option : {"dcfs.allow_other", "dcfs.allow_other=0",
-                             "dcfs.allow_other=1", "allow_other"}) {
-    SCOPED_TRACE(option);
-    absl::StatusOr<HelperOptions> split = SplitHelperOptions(Strings{option});
-    EXPECT_THAT(split, StatusIs(absl::StatusCode::kInvalidArgument,
-                                HasSubstr("always allows other users")));
-    EXPECT_THAT(split, StatusIs(absl::StatusCode::kInvalidArgument,
-                                HasSubstr("remove")));
-    EXPECT_EQ(ExitStatusFor(split.status()), 1);
-  }
+  absl::StatusOr<HelperOptions> split =
+      SplitHelperOptions(Strings{"allow_other"});
+  EXPECT_THAT(split, StatusIs(absl::StatusCode::kInvalidArgument,
+                              AllOf(HasSubstr("always allows other users"),
+                                    HasSubstr("remove"))));
+  EXPECT_EQ(ExitStatusFor(split.status()), 1);
 }
 
 // libmount puts the mount's own allow_other (it is in every dcfs mount's
@@ -325,11 +332,11 @@ TEST(SplitHelperOptionsTest, AllowOtherIsRefusedAsRedundant) {
 // it, and not a native option to warn about.
 TEST(SplitHelperOptionsTest, ARemountMayCarryAllowOther) {
   absl::StatusOr<HelperOptions> split =
-      SplitHelperOptions(Strings{"remount", "dcfs.ro", "allow_other"});
+      SplitHelperOptions(Strings{"remount", "ro", "allow_other"});
   ASSERT_THAT(split, IsOk());
   EXPECT_TRUE(split->remount);
   EXPECT_TRUE(split->read_only);
-  EXPECT_THAT(split->native_options, testing::IsEmpty());
+  EXPECT_THAT(split->native_options, ElementsAre("ro"));
   // The order does not matter.
   EXPECT_THAT(SplitHelperOptions(Strings{"allow_other", "remount"}), IsOk());
   // Anywhere else it is still refused.
@@ -338,46 +345,51 @@ TEST(SplitHelperOptionsTest, ARemountMayCarryAllowOther) {
 }
 
 TEST(SplitHelperOptionsTest, ValuedFlagWithoutValueIsAnError) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.stderrthreshold"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"stderrthreshold"}),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("dcfs.stderrthreshold")));
+                       HasSubstr("stderrthreshold")));
 }
 
 TEST(SplitHelperOptionsTest, ABooleanTakesOnlyItsFourValues) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.ro=false"}),
-              IsOkAndHolds(Field(&HelperOptions::read_only, false)));
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.ro=maybe"}),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("dcfs.ro=maybe takes 0, 1, true or false")));
+  std::pair<std::string_view, bool> cases[] = {
+      {"foreground", true},        {"foreground=1", true},
+      {"foreground=true", true},   {"foreground=0", false},
+      {"foreground=false", false},
+  };
+  for (const auto &[option, foreground] : cases) {
+    EXPECT_THAT(SplitHelperOptions(Strings{std::string(option)}),
+                IsOkAndHolds(Field(&HelperOptions::foreground, foreground)))
+        << option;
+  }
 }
 
 TEST(SplitHelperOptionsTest, CacheDbNeedsAValue) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.cache_db"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"cache_db"}),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("dcfs.cache_db needs a path")));
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.cache_db="}),
+                       HasSubstr("cache_db needs a path")));
+  EXPECT_THAT(SplitHelperOptions(Strings{"cache_db="}),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("dcfs.cache_db= needs a path")));
+                       HasSubstr("cache_db= needs a path")));
 }
 
 TEST(SplitHelperOptionsTest, ForegroundIsABooleanToo) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.foreground=maybe"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"foreground=maybe"}),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("dcfs.foreground=maybe takes 0, 1, true or "
+                       HasSubstr("foreground=maybe takes 0, 1, true or "
                                  "false")));
 }
 
 TEST(SplitHelperOptionsTest, AnEmptyOptionIsSkipped) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"", "dcfs.foreground", ""}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"", "foreground", ""}),
               IsOkAndHolds(Field(&HelperOptions::foreground, true)));
 }
 
 // russ, 2026-12-21: "We should get rid of the pass-through and just have a
-// dcfs.context=." dcfs.fuse_opt is an unknown option now, a usage error:
+// dcfs.context=." fuse_opt is an unknown option now, a usage error:
 // an fstab line that still has one is noticed, not passed to libfuse.
 TEST(SplitHelperOptionsTest, FuseOptIsAnUnknownOption) {
-  for (std::string_view option : {"dcfs.fuse_opt=max_read=65536",
-                                  "dcfs.fuse_opt=suid", "dcfs.fuse_opt="}) {
+  for (std::string_view option :
+       {"fuse_opt=max_read=65536", "fuse_opt=suid", "fuse_opt="}) {
     SCOPED_TRACE(option);
     absl::StatusOr<HelperOptions> split =
         SplitHelperOptions(Strings{std::string(option)});
@@ -385,23 +397,21 @@ TEST(SplitHelperOptionsTest, FuseOptIsAnUnknownOption) {
         split,
         StatusIs(absl::StatusCode::kInvalidArgument,
                  AllOf(HasSubstr(absl::StrCat("Unknown option ", option)),
-                       HasSubstr("dcfs.context"),
-                       Not(HasSubstr("dcfs.fuse_opt, ")))));
+                       HasSubstr("context,"), Not(HasSubstr("fuse_opt, ")))));
     EXPECT_EQ(ExitStatusFor(split.status()), 1);
   }
 }
 
-// dcfs.context=VALUE is the label of the dcfs mount, the one mount option a
+// context=VALUE is the label of the dcfs mount, the one mount option a
 // user may give (russ, 2026-12-21: "Ok to context= as the one approved
 // setting, and refusing the other three.").
 TEST(SplitHelperOptionsTest, ContextIsTheLabelOfTheMount) {
-  EXPECT_THAT(
-      SplitHelperOptions(Strings{"dcfs.context=system_u:object_r:t:s0"}),
-      IsOkAndHolds(Field(&HelperOptions::context,
-                         Optional(Eq("system_u:object_r:t:s0")))));
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.cache_db=/c.db"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"context=system_u:object_r:t:s0"}),
+              IsOkAndHolds(Field(&HelperOptions::context,
+                                 Optional(Eq("system_u:object_r:t:s0")))));
+  EXPECT_THAT(SplitHelperOptions(Strings{"cache_db=/c.db"}),
               IsOkAndHolds(Field(&HelperOptions::context, Eq(std::nullopt))));
-  for (std::string_view empty : {"dcfs.context", "dcfs.context="}) {
+  for (std::string_view empty : {"context", "context="}) {
     EXPECT_THAT(SplitHelperOptions(Strings{std::string(empty)}),
                 StatusIs(absl::StatusCode::kInvalidArgument,
                          HasSubstr(absl::StrCat(empty, " needs a label"))))
@@ -411,23 +421,23 @@ TEST(SplitHelperOptionsTest, ContextIsTheLabelOfTheMount) {
 
 // A remount cannot change the label (selinux_sb_remount: "unable to change
 // security options during remount"), and libmount merges fstab's options
-// into every remount: it is ignored with the warning, as the options of the
-// underlying mount are.
+// into every remount: it is ignored with the warning, as the native options
+// are.
 TEST(SplitHelperOptionsTest, ARemountIgnoresTheContext) {
-  absl::StatusOr<HelperOptions> split = SplitHelperOptions(
-      Strings{"remount", "dcfs.context=system_u:object_r:t"});
+  absl::StatusOr<HelperOptions> split =
+      SplitHelperOptions(Strings{"remount", "context=system_u:object_r:t"});
   ASSERT_THAT(split, absl_testing::IsOk());
   EXPECT_THAT(UnhonoredNativeOptions(*split),
-              ElementsAre("dcfs.context=system_u:object_r:t"));
+              ElementsAre("context=system_u:object_r:t"));
   absl::StatusOr<HelperOptions> first =
-      SplitHelperOptions(Strings{"dcfs.context=system_u:object_r:t"});
+      SplitHelperOptions(Strings{"context=system_u:object_r:t"});
   ASSERT_THAT(first, absl_testing::IsOk());
   EXPECT_THAT(UnhonoredNativeOptions(*first), IsEmpty());
 }
 
 TEST(SplitHelperOptionsTest, MountpointsAccumulate) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.mountpoints=.snapraid",
-                                         "dcfs.mountpoints=snapraid-ignore"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"mountpoints=.snapraid",
+                                         "mountpoints=snapraid-ignore"}),
               IsOkAndHolds(Field(&HelperOptions::mountpoints,
                                  ElementsAre(".snapraid", "snapraid-ignore"))));
 }
@@ -436,9 +446,9 @@ TEST(SplitHelperOptionsTest, MountpointsAccumulate) {
 // a name there.
 TEST(SplitHelperOptionsTest, AMountpointIsANameOfTheRoot) {
   for (std::string_view bad :
-       {"dcfs.mountpoints", "dcfs.mountpoints=",
-        "dcfs.mountpoints=/srv/raw/.snapraid", "dcfs.mountpoints=a/b",
-        "dcfs.mountpoints=.", "dcfs.mountpoints=..", "dcfs.mountpoints=a/"}) {
+       {"mountpoints", "mountpoints=", "mountpoints=/srv/raw/.snapraid",
+        "mountpoints=a/b", "mountpoints=.", "mountpoints=..",
+        "mountpoints=a/"}) {
     EXPECT_THAT(SplitHelperOptions(Strings{std::string(bad)}),
                 StatusIs(absl::StatusCode::kInvalidArgument,
                          HasSubstr("a name in SOURCE's root")))
@@ -447,21 +457,21 @@ TEST(SplitHelperOptionsTest, AMountpointIsANameOfTheRoot) {
 }
 
 TEST(SplitHelperOptionsTest, CacheDb) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.cache_db=/cache/a.db"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"cache_db=/cache/a.db"}),
               IsOkAndHolds(Field(&HelperOptions::cache_db,
                                  Optional(Eq("/cache/a.db")))));
 }
 
 // dcfs names no database itself: an fstab line that asks it to is refused as
-// a usage error that lists dcfs.cache_db.
+// a usage error that lists cache_db.
 TEST(SplitHelperOptionsTest, CacheDirIsAnUnknownOption) {
-  constexpr std::string_view kOption = "dcfs.cache_dir=/var/cache/dcfs";
+  constexpr std::string_view kOption = "cache_dir=/var/cache/dcfs";
   absl::StatusOr<HelperOptions> split =
       SplitHelperOptions(Strings{std::string(kOption)});
   EXPECT_THAT(
       split, StatusIs(absl::StatusCode::kInvalidArgument,
                       AllOf(HasSubstr(absl::StrCat("Unknown option ", kOption)),
-                            HasSubstr("dcfs.cache_db"))));
+                            HasSubstr("cache_db"))));
   EXPECT_EQ(ExitStatusFor(split.status()), 1);
 }
 
@@ -473,7 +483,7 @@ TEST(SplitHelperOptionsTest, BindRefusesNativeOptionsNamingThem) {
               StatusIs(absl::StatusCode::kInvalidArgument,
                        AllOf(HasSubstr("vers=4.2"), HasSubstr("noatime"),
                              HasSubstr("dcfs does not make"))));
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.ro"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"ro"}),
               IsOkAndHolds(Field(&HelperOptions::read_only, true)));
 }
 
@@ -485,7 +495,7 @@ TEST(SplitHelperOptionsTest, BindAcceptsWhatLibmountAdds) {
       SplitHelperOptions(Strings{"rw", "defaults", "nofail", "_netdev",
                                  "noauto", "auto", "user", "users", "owner",
                                  "group", "nouser", "x-systemd.requires=/mnt/a",
-                                 "dcfs.cache_db=/c.db"}),
+                                 "cache_db=/c.db"}),
       IsOkAndHolds(Field(&HelperOptions::cache_db, Optional(Eq("/c.db")))));
 }
 
@@ -522,26 +532,16 @@ TEST(SplitHelperOptionsTest, RemountDoesNotCountVfsReadOnlyAsNative) {
   EXPECT_THAT(UnhonoredNativeOptions(*with_noatime), ElementsAre("noatime"));
 }
 
-// A first mount's dcfs.ro is not undone by a rw after it: only a remount
-// applies the order.
-TEST(SplitHelperOptionsTest, FirstMountKeepsDcfsRoWhateverRwFollows) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.ro", "rw"}),
-              IsOkAndHolds(Field(&HelperOptions::read_only, true)));
-}
-
-// A remount's plain ro and rw are the VFS read-only flag, as dcfs.ro is
-// (both reach mount(2) as MS_RDONLY): the last of them wins, as the kernel
-// applies them in order (vfs_parse_sb_flag sets or clears SB_RDONLY).
+// The last of a remount's ro and rw wins, as the kernel applies them in order
+// (vfs_parse_sb_flag sets or clears SB_RDONLY).
 TEST(SplitHelperOptionsTest, RemountRoAndRwSetReadOnlyLastWins) {
   std::pair<Strings, bool> cases[] = {
+      {{"remount"}, false},
       {{"remount", "ro"}, true},
       {{"remount", "ro", "noatime"}, true},
       {{"remount", "rw"}, false},
       {{"remount", "ro", "rw"}, false},
       {{"remount", "rw", "ro"}, true},
-      {{"remount", "dcfs.ro", "rw"}, false},
-      {{"remount", "rw", "dcfs.ro"}, true},
-      {{"remount", "ro", "dcfs.ro=false"}, false},
   };
   for (const auto &[options, read_only] : cases) {
     EXPECT_THAT(SplitHelperOptions(options),
@@ -550,11 +550,22 @@ TEST(SplitHelperOptionsTest, RemountRoAndRwSetReadOnlyLastWins) {
   }
 }
 
+// Without an fstab line libmount gives a remount the mount's own options, of
+// which dcfs knows some; and dcfs's own from fstab are nothing to warn about.
+TEST(SplitHelperOptionsTest, ARemountWarnsOfNoOptionOfDcfs) {
+  absl::StatusOr<HelperOptions> split = SplitHelperOptions(
+      Strings{"remount", "rw", "user_id=0", "allow_other", "bogus",
+              "cache_db=/c.db", "foreground", "mountpoints=a", "v=1"});
+  ASSERT_THAT(split, IsOk());
+  EXPECT_THAT(UnhonoredNativeOptions(*split),
+              ElementsAre("user_id=0", "bogus"));
+}
+
 TEST(SplitHelperOptionsTest, RemountIsRecognizedAndNotPassedOn) {
-  EXPECT_THAT(SplitHelperOptions(Strings{"remount", "dcfs.ro", "noatime"}),
+  EXPECT_THAT(SplitHelperOptions(Strings{"remount", "ro", "noatime"}),
               IsOkAndHolds(AllOf(Field(&HelperOptions::remount, true),
                                  Field(&HelperOptions::native_options,
-                                       ElementsAre("noatime")))));
+                                       ElementsAre("ro", "noatime")))));
 }
 
 // --- exit statuses and the startup report ----------------------------------
@@ -591,8 +602,7 @@ TEST(ExitStatusTest, UsageAndPermissionRefusalsExitOne) {
   EXPECT_EQ(ExitStatusFor(MarkUsageError(absl::InvalidArgumentError("x"))), 1);
   EXPECT_EQ(ExitStatusFor(MarkUsageError(absl::PermissionDeniedError("x"))), 1);
   EXPECT_EQ(ExitStatusFor(ParseHelperArgs(Strings{"only-source"}).status()), 1);
-  EXPECT_EQ(ExitStatusFor(SplitHelperOptions(Strings{"dcfs.bogus"}).status()),
-            1);
+  EXPECT_EQ(ExitStatusFor(SplitHelperOptions(Strings{"bogus"}).status()), 1);
   EXPECT_EQ(ExitStatusFor(ApplyFlagOption("minloglevel", "soon")), 1);
 }
 
@@ -778,7 +788,7 @@ TEST(ApplyFlagOptionTest, SetsAKnownFlagAndRefusesABadValue) {
   EXPECT_EQ(flag->CurrentValue(), "2");
   EXPECT_THAT(ApplyFlagOption("minloglevel", "soon"),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("dcfs.minloglevel=soon")));
+                       HasSubstr("minloglevel=soon")));
   EXPECT_EQ(flag->CurrentValue(), "2");
 }
 

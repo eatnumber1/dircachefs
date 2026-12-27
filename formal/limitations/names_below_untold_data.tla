@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE names_below_untold_data ----------------------
 (***************************************************************************)
-(* A native program, below a name of dcfs.mountpoints, writes to a file,   *)
+(* A native program, below a name of mountpoints=, writes to a file,       *)
 (* and the write fails later. The kernel tells the program, and says no    *)
 (* more of it to a sync point's fsync (errseq_t), which clears the mark    *)
 (* that says data changed (2). If the link below then goes and the file's  *)

@@ -915,8 +915,7 @@ TEST_F(CrashedDaemonTest, FsckKeepsACorruptCacheWhileItsMountLives) {
         absl::StrCat("UPDATE inodes SET xattrs_complete = 2 WHERE id = 1; ",
                      sql)));
     std::vector<std::string> argv = {"fsck.dcfs", std::string(flag), "-o",
-                                     absl::StrCat("dcfs.cache_db=", cache),
-                                     src_};
+                                     absl::StrCat("cache_db=", cache), src_};
     return RunProgram(kDcfsBinary, argv, Capture::kOutput);
   };
   auto exits = [](int status) {
@@ -971,8 +970,7 @@ TEST_F(CrashedDaemonTest, FsckFindsNoFaultAfterARemoval) {
   for (std::string_view flag : {"-n", "-y"}) {
     SCOPED_TRACE(flag);
     std::vector<std::string> argv = {"fsck.dcfs", std::string(flag), "-o",
-                                     absl::StrCat("dcfs.cache_db=", cache),
-                                     src_};
+                                     absl::StrCat("cache_db=", cache), src_};
     ASSERT_OK_AND_ASSIGN(ProgramRun fsck,
                          RunProgram(kDcfsBinary, argv, Capture::kOutput));
     EXPECT_EQ(fsck.wait_status, W_EXITCODE(0, 0)) << fsck.output;

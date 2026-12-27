@@ -4,7 +4,7 @@
 #
 # Exercises main.cc's command-line validation, startup ordering (source
 # opened before the cache database is touched, a foreign cache database is
-# refused with an actionable message), dcfs.fuse_opt refused as unknown,
+# refused with an actionable message), fuse_opt refused as unknown,
 # clean SIGTERM shutdown (WAL checkpointed, mount gone, exit 0), mounting
 # dcfs back over its own SOURCE, and restarting against a previously-used
 # cache database.
@@ -64,16 +64,16 @@ mount_count() {
 }
 
 # run_dcfs SOURCE DB MOUNTPOINT [--flag[=value]...]: the foreground
-# form of mount.dcfs (phase 15), each flag a dcfs.<flag>
+# form of mount.dcfs (phase 15), each flag an
 # option.
 run_dcfs() {
 	rd_source=$1
 	rd_db=$2
 	rd_mnt=$3
 	shift 3
-	rd_opts="dcfs.cache_db=$rd_db,dcfs.foreground"
+	rd_opts="cache_db=$rd_db,foreground"
 	for rd_flag in "$@"; do
-		rd_opts="$rd_opts,dcfs.${rd_flag#--}"
+		rd_opts="$rd_opts,${rd_flag#--}"
 	done
 	# exec: always called in a subshell, which then is dcfs (so that
 	# $! of a backgrounded call is its pid).
@@ -232,10 +232,10 @@ fi
 # is an unknown option, a usage error (exit 1), and nothing is mounted. ------
 
 DB_FUSEOPT=/cache/fuseopt.db
-OUT=$(timeout 10 "$MOUNT_DCFS" -o "dcfs.cache_db=$DB_FUSEOPT,dcfs.foreground,dcfs.fuse_opt=suid" "$SRC" "$MNT" 2>&1)
+OUT=$(timeout 10 "$MOUNT_DCFS" -o "cache_db=$DB_FUSEOPT,foreground,fuse_opt=suid" "$SRC" "$MNT" 2>&1)
 RC=$?
 if [ "$RC" -eq 1 ] && [ "$(mount_count "$MNT")" -eq 0 ] &&
-	printf '%s\n' "$OUT" | grep -q "Unknown option dcfs.fuse_opt=suid"; then
+	printf '%s\n' "$OUT" | grep -q "Unknown option fuse_opt=suid"; then
 	pass fuse-opt-unknown-option
 else
 	fail fuse-opt-unknown-option "rc=$RC mount_count=$(mount_count "$MNT") out=$OUT"

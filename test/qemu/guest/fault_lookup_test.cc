@@ -455,7 +455,7 @@ class MountOverANameTest : public FaultLookupTest {
   // filesystem does (btrfs before Linux v6.16: kPaddingFilesPerSide): dcfs
   // learns the names in a run before this one, and the backing is then mounted
   // afresh, so that nothing has read kFar since. (That run has no name of
-  // dcfs.mountpoints: with one set each first find is marked, and a start over
+  // mountpoints: with one set each first find is marked, and a start over
   // another mount reads what is marked.)
   void ServeWithFarUnknown(std::string_view source) {
     ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
@@ -555,7 +555,7 @@ TEST_F(MountOverANameTest, OutlivesAMkdirOfItWithTheBackingsReadsFailing) {
   ExpectEachMountOutlivesAMkdir("EIO");
 }
 
-// A subvolume at a name of dcfs.mountpoints, which dcfs holds nothing of: its
+// A subvolume at a name of mountpoints=, which dcfs holds nothing of: its
 // LOOKUP reads nothing, so what is mounted on it stays.
 TEST_F(MountOverANameTest, OutlivesAMkdirOfASetNameThatIsASubvolume) {
   if (!OnBtrfs()) GTEST_SKIP() << "needs a btrfs subvolume";

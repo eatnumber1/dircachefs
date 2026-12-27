@@ -209,7 +209,7 @@ enum class AtimePolicy {
   kNever,     // noatime
 };
 
-// dcfs.mountpoints (dcfs(8), "Binding a raw directory over its name"): names
+// mountpoints= (dcfs(8), "Binding a raw directory over its name"): names
 // of SOURCE's root that a mount (an administrator's bind) is expected to
 // cover, and the nodeids dcfs found at them in this run, each with its name.
 // dcfs serves such a name as an empty directory, refuses every
@@ -452,7 +452,7 @@ struct Context {
   // from the cache (LookupOrPopulate). The default is what a
   // Context nothing has initialised has.
   size_t name_max = NAME_MAX;
-  // dcfs.mountpoints' names, and the nodeids found at them.
+  // the `mountpoints=` names, and the nodeids found at them.
   MountpointNames mountpoints = {};
   // The protocol events (dcfs/protocol_events.h): records nothing in
   // production; trace validation's recorder in the testonly builds. Never

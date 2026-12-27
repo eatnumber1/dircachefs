@@ -118,10 +118,11 @@ absl::Status AppendDefinitions(std::span<const std::string_view> table,
                                             "columns: "
                                          << absl::StrJoin(titles, " | ");
   }
+  bool is_option = titles.front() == "Option";
   for (size_t i = kHeaderRows; i < table.size(); ++i) {
     std::vector<std::string_view> cells = Cells(table[i]);
     std::string_view name = cells.front();
-    if (absl::StartsWith(name, "`--") || absl::StartsWith(name, "`dcfs.")) {
+    if (absl::StartsWith(name, "`--") || is_option) {
       name = StripAll(name, '`');
     }
     std::string term = absl::StrCat("**", name, "**");

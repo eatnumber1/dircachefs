@@ -549,7 +549,7 @@ int FsckMain(std::span<const std::string> words) {
 
   // 2. The cache database.
   if (!split->cache_db.has_value()) {
-    LOG(ERROR) << "dcfs.cache_db is not among the options, so there is no "
+    LOG(ERROR) << "cache_db is not among the options, so there is no "
                   "cache database to check";
     return CombineFsckStatus(status, kFsckOperational);
   }

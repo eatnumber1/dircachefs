@@ -23,11 +23,11 @@ namespace dcfs {
 
 absl::StatusOr<std::string> ContextMountOption(std::string_view value) {
   if (value.empty()) {
-    return absl::InvalidArgumentError("dcfs.context needs a label");
+    return absl::InvalidArgumentError("context= needs a label");
   }
   if (absl::StrContains(value, '"')) {
     return absl::InvalidArgumentError(
-        "dcfs.context has a double quote, which the kernel would strip from "
+        "context= has a double quote, which the kernel would strip from "
         "the label");
   }
   return absl::StrCat("context=\"", value, "\"");
@@ -44,9 +44,9 @@ SelinuxState SelinuxStateOf(const std::optional<std::string> &active_modules) {
 absl::Status CheckContextCanApply(SelinuxState state) {
   if (state != SelinuxState::kInactive) return absl::OkStatus();
   return absl::InvalidArgumentError(
-      "dcfs.context labels the mount for SELinux, but SELinux is not an "
+      "context= labels the mount for SELinux, but SELinux is not an "
       "active security module (/sys/kernel/security/lsm does not list it): "
-      "remove dcfs.context");
+      "remove context=");
 }
 
 absl::StatusOr<std::optional<ContextChoice>> ChooseContext(
@@ -70,7 +70,7 @@ absl::Status ExplainContextFailure(
     const std::optional<ContextChoice> &context) {
   if (!context.has_value()) return mount_failure;
   absl::StatusBuilder explained(mount_failure);
-  explained << "(the mount was made with dcfs.context, which the kernel "
+  explained << "(the mount was made with context=, which the kernel "
                "refused)";
   if (context->state == SelinuxState::kUnknown) {
     explained << " (SELinux could not be confirmed active: "

@@ -106,7 +106,7 @@ line is the submount (here an ext4 filesystem at `/mnt/btrfs/media`).
 ```text
 UUID=<pool>   /mnt/btrfs        btrfs  relatime 0 0
 UUID=<media> /mnt/btrfs/media  ext4   defaults 0 0
-/mnt/btrfs    /mnt/btrfs.cached dcfs   x-systemd.requires-mounts-for=/mnt/btrfs,x-systemd.requires-mounts-for=/var/lib/dcfs,dcfs.cache_db=/var/lib/dcfs/btrfs.db,dcfs.stderrthreshold=0,dcfs.mountpoints=.snapraid,dcfs.mountpoints=snapraid-ignore,nofail 0 0
+/mnt/btrfs    /mnt/btrfs.cached dcfs   x-systemd.requires-mounts-for=/mnt/btrfs,x-systemd.requires-mounts-for=/var/lib/dcfs,cache_db=/var/lib/dcfs/btrfs.db,stderrthreshold=0,mountpoints=.snapraid,mountpoints=snapraid-ignore,nofail 0 0
 /mnt/btrfs/subvol  /mnt/btrfs.cached/subvol  none  bind,x-systemd.requires-mounts-for=/mnt/btrfs,nofail 0 0
 /mnt/btrfs/media   /mnt/btrfs.cached/media   none  bind,x-systemd.requires-mounts-for=/mnt/btrfs,nofail 0 0
 /mnt/btrfs/.snapraid        /mnt/btrfs.cached/.snapraid        none  bind,x-systemd.requires-mounts-for=/mnt/btrfs,nofail 0 0
@@ -122,8 +122,8 @@ The pool line's `relatime` is what `TEST`'s `defaults` gives.)
   does").
 - `nofail` on every dcfs and bind line, so a failed start does not send
   the machine to emergency mode (manual "Running under systemd").
-- `dcfs.cache_db` is required and is one database per mount.
-- `dcfs.stderrthreshold=0` adds the INFO lifecycle lines to the journal;
+- `cache_db` is required and is one database per mount.
+- `stderrthreshold=0` adds the INFO lifecycle lines to the journal;
   `TEST` reads them (`journalctl -t dcfs`) to see how the last run ended.
 - Create the mount points once: `mkdir -p /mnt/btrfs /mnt/btrfs.cached`.
   The covered directory of a bind must exist inside the pool
@@ -132,7 +132,7 @@ The pool line's `relatime` is what `TEST`'s `defaults` gives.)
 - SnapRAID 15.3's `.snapraid` (an ordinary directory, where it makes and
   deletes snapshots of the pool) and `snapraid-ignore` (a subvolume it
   leaves out) are bound like the others, and the dcfs line names them in
-  `dcfs.mountpoints`, once per name (mount options are split at commas),
+  `mountpoints`, once per name (mount options are split at commas),
   so that they are outside dcfs's cache (manual "Binding a raw directory
   over its name").
 - Make `.snapraid` once before the option is first used, through dcfs
@@ -142,7 +142,7 @@ The pool line's `relatime` is what `TEST`'s `defaults` gives.)
 - systemd orders each bind after `/mnt/btrfs.cached`, its parent path's
   mount, and `x-systemd.requires-mounts-for=/mnt/btrfs` after the pool.
   Before mounting a bind, systemd checks that its mount point is empty,
-  through dcfs: it is, as dcfs serves a `dcfs.mountpoints` name, and dcfs
+  through dcfs: it is, as dcfs serves a `mountpoints` name, and dcfs
   logs one INFO line per name per run that a request
   `reached mountpoint .snapraid before anything was mounted over it`. That
   line comes at every boot: it does not mean a bind is missing.
@@ -275,7 +275,7 @@ pool itself reads some. The `find` command itself is not tested.
 
 ## 7. Seeing what woke a disk
 
-Add `dcfs.v=1` to the dcfs line's options (with `dcfs.stderrthreshold=0`,
+Add `v=1` to the dcfs line's options (with `stderrthreshold=0`,
 which `VLOG` lines need to be seen; manual "Logging"), then:
 
 ```bash
@@ -306,7 +306,7 @@ hdparm -C /dev/sdX      # "drive state is: standby" or "active/idle"
 Match the time of a spin-up with the journal. A spin-up during
 metadata-only activity is a bug (21.1 in
 `docs/plan/phases/21-real-hardware-checks.md`).
-Set `dcfs.v` back to 0 afterwards; at `dcfs.v=2` the log has every request.
+Set `v` back to 0 afterwards; at `v=2` the log has every request.
 Not tested on real hardware (`TEST` counts sectors read in the guest).
 
 ## 8. Recovery
@@ -372,7 +372,7 @@ messages mean"):
 - `Cache database X is in use by another dcfs process`: a second dcfs, or
   the old daemon still finishing. Wait, or find the daemon.
 - `Cache database X was created for filesystem A, but SOURCE is on B`: the
-  database is another filesystem's. Wrong `dcfs.cache_db`, or the pool was
+  database is another filesystem's. Wrong `cache_db`, or the pool was
   replaced. Wipe it only if the pool is the intended one.
 - A refusal that names a newer schema: the database was written by a newer
   dcfs, after a downgrade (manual "Upgrading dcfs"). Wipe it.
@@ -402,7 +402,7 @@ NFS clients holding handles get `ESTALE` (`EBADF` on a file held open);
 they never get another file. Nothing is lost on the pool. Then warm the
 cache again (step 5). Not tested.
 
-`fsck.dcfs -n -o dcfs.cache_db=/var/lib/dcfs/btrfs.db /mnt/btrfs` checks
+`fsck.dcfs -n -o cache_db=/var/lib/dcfs/btrfs.db /mnt/btrfs` checks
 the database while unmounted (manual "Checking a dcfs filesystem"; not
 tested here).
 

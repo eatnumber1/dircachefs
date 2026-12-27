@@ -1450,7 +1450,7 @@ void DirCacheFS::LookAtSides(const ProtocolRequest &request) {
     // (A rename that must know asks again.)
     LOG_EVERY_N_SEC(WARNING, 60)
         << "whether directory " << ino
-        << " is below a name of dcfs.mountpoints is not known, so nothing of "
+        << " is below a name of mountpoints= is not known, so nothing of "
            "it is cached by this request: "
         << looked;
   }
@@ -5366,7 +5366,7 @@ std::optional<FuseDirEntryPlus> DirCacheFS::EntryOfWalk(
       HeldChild(mountpoint, dirent);
   if (!child.ok()) {
     LOG_EVERY_N_SEC(WARNING, 60)
-        << "a file handle from below a name of dcfs.mountpoints may get "
+        << "a file handle from below a name of mountpoints= may get "
            "ESTALE this time: "
         << EscapeBytes(dirent.name) << ": " << child.status();
     return std::nullopt;
