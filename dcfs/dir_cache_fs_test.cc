@@ -8775,6 +8775,51 @@ TEST_F(DirCacheFSTest, CreateCarriesItsFlagsModeAndUmask) {
   EXPECT_EQ(Release(kept.id, kept.fh).error, 0);
 }
 
+// A symlink that the kernel took for an absent name: the backing is not asked
+// to follow it. A caller that asks again finds it, and so does the next one
+// after a caller that does not.
+TEST_F(DirCacheFSTest, ACreateDoesNotFollowASymlink) {
+  constexpr pid_t kKthreadd = 2;
+  struct Case {
+    std::string name;
+    bool there = true;
+    int flags = 0;
+    std::optional<pid_t> pid = std::nullopt;
+    int error = -ESTALE;
+  };
+  Case cases[] = {
+      {.name = "absent", .there = false},
+      {.name = "kept"},
+      {.name = "trunc", .flags = O_TRUNC},
+      {.name = "excl", .flags = O_EXCL | O_TRUNC, .error = -EEXIST},
+      {.name = "kernel", .flags = O_TRUNC, .pid = kKthreadd, .error = -EEXIST},
+      {.name = "unseen", .flags = O_TRUNC, .pid = 0, .error = -EEXIST}};
+  Start();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    std::string target = absl::StrCat("target_", c.name);
+    if (c.there) {
+      WriteFile(Path(target));
+      AppendToFile(Path(target), "hello");
+    }
+    ASSERT_THAT(BackingSymlinkat(target, DirFd::Cwd(), Path(c.name)), IsOk());
+    request_pid_ = c.pid;
+    EXPECT_EQ(
+        Create(kRootInode, c.name, O_RDWR | O_CREAT | c.flags).reply.error,
+        c.error);
+    request_pid_.reset();
+    if (c.there) {
+      EXPECT_EQ(ReadWholeFile(Path(target)), "hello");
+    } else {
+      EXPECT_THAT(BackingFstatat(DirFd::Cwd(), Path(target)),
+                  StatusIs(absl::StatusCode::kNotFound));
+    }
+    auto [reply, entry] = Lookup(kRootInode, c.name);
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_TRUE(S_ISLNK(entry.attr.mode));
+  }
+}
+
 // Likewise a forged MKDIR's and MKNOD's umask: each request carries its
 // caller's, under which the backing makes the new object.
 TEST_F(DirCacheFSTest, MkdirAndMknodCarryTheirUmask) {
@@ -33404,6 +33449,20 @@ TEST_F(FailedMakeTest, AnInterruptedLookAtTheNameIsAskedAgain) {
   // Nobody makes a bind(2) again.
   EXPECT_EQ(interrupted(Mknod("socket", S_IFSOCK)), -EINTR);
   ExpectFound("socket");
+}
+
+// The same of a create that met a symlink.
+TEST_F(FailedMakeTest, AnInterruptedLookAtASymlinkIsAskedAgain) {
+  Start();
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("link")), IsOk());
+  InterruptAfterFailedMake maker(Path("target"));
+  observers_->Add(&maker);
+  ctx_.interrupts = &maker.interrupts;
+  EXPECT_EQ(Ask(Creat("link"), /*uid=*/0), -ESTALE);
+  ctx_.interrupts = &NoInterrupts();
+  observers_->Remove(&maker);
+  EXPECT_EQ(LookupError("link"), -EINTR);
+  ExpectFound("link");
 }
 
 // A row without times has no stamp to put back after a set of the access time
