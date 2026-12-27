@@ -3,8 +3,8 @@
 //...
 # LLVM's source overlay, which names the stub repositories.
 @dircachefs//third_party/llvm:support
-# A program of the guests that links liburing, which needs our patch.
-@dircachefs//test/qemu:guest_bin_fsstress
+# Programs of the guests, some of which link liburing, which needs our patch.
+@dircachefs//test/qemu:xfstests_rootfs
 # The daemon: tools/style_checks.bzl reads the selects of its package.
 @dircachefs//dcfs:main
 # The daemon as it is installed: its transition names the recorded profile.
