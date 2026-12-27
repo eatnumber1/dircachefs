@@ -146,7 +146,7 @@ sections after this table describe each regime, its bounds and its blind spots.
 | Sync points, fsync | Model (sync actions; `FsyncedCacheDurable`; the durability model); Ferrite litmus programs; `no_stronger` pinned non-guarantees; `fault_power_test` `lag`/`lagclean`; `fault_freeze_test` | `formal/MClitmus.tla`, `formal/durability.tla`, `formal/known_bugs/*fsync*` |
 | Crash consistency of the cache database | `sqlite_durability_test` (dm-log-writes replays, write subsets, torn writes, forged WALs) against the model's abstraction; `fault_cache_test` | `test/qemu/guest/sqlite_durability.sh`, `test/qemu/crash_states.c` |
 | Identity (nodeids, generations, handles) | `ident.tla` and its trace validator (forged-request harness traces only); `lifetime.tla` for nodeids and FORGET; `handles_test`; NFS test; the identity oracle in the mixed-fault sequences | `formal/ident.tla`, `formal/lifetime.tla`; `test/qemu/guest/handles_test.cc`, `test/qemu/guest/{nfs,fault_ace}.sh` (the mixed sequences are `fault_ace.sh` with `dcfs_ace_kinds=mixedfixtures,mixed`) |
-| Credentials, permissions | `credentials_test` (two unprivileged users against the backing); pjdfstest; `reval.tla` for the cached mode the kernel's `default_permissions` check reads; xfstests | `test/qemu/guest/credentials.sh`; `formal/reval.tla` |
+| Credentials, permissions | `credentials_test` (two unprivileged users against the backing); pjdfstest; `reval.tla` for the cached mode the kernel's `default_permissions` check reads; xfstests | `test/qemu/guest/credentials_test.cc`; `formal/reval.tla` |
 | Cancellation | Model (`InterruptBound`, `InterruptedReplies`, `InterruptActedOn`, `GuardsBalanced`, reachability of each interruption point); forged `FUSE_INTERRUPT` tests; interrupt sweep; `cancel_test` | `formal/MC_interrupt*.cfg`; `//dcfs:dir_cache_fs_interrupt_sweep_test`; `//test/qemu:cancel_test_uml` |
 | Bounded memory | `memory_test` (bytes per inode, a second tree adds no more than half); `ReaddirWorkTest` (warm listings' SQLite steps linear in the entries); `readdir_boundary_test` (a listing across reply-buffer boundaries equals the backing's); `names_test` | `test/qemu/guest/{memory,readdir_boundary}.sh`. The slope-at-zero allocation test is planned (26.41) |
 | Cost: warm metadata touches no disk | Zero-sector assertions in most e2e tests; syscall, FUSE-request and SQL budgets; I/O budgets; slope tests | `test/qemu/guest/*budgets.txt`; `//dcfs:dir_cache_fs_slope_test` |
@@ -1299,7 +1299,7 @@ or unmodelled and the planned step that would address it, if there is one.
 - Credentials: step 17.2d (supplementary groups read from `/proc/<pid>/status`
   are wrong for credential-overriding callers such as `nfsd`, relevant to the
   NFS-export target; uid 0 without `CAP_FSETID` keeps setgid); step 17.2f
-  (`credentials.sh` is a hand-picked set; completeness is not shown); step
+  (`credentials_test` is a hand-picked set; completeness is not shown); step
   17.2g (passthrough writes carry the daemon's `CAP_SYS_RESOURCE`, so ext4's
   root-reserved blocks are open to every caller: `fs/fuse/backing.c:122`,
   `fs/ext4/balloc.c:654-657` (Linux v7.3-rc7)). All three are queued.

@@ -3661,6 +3661,7 @@ qemu_cc_test(
 ) for name in [
     "atime_test",
     "copy_test",
+    "credentials_test",
     "enospc_backing_test",
     "handles_test",
     "idle_short_test",
@@ -6486,17 +6487,38 @@ qemu_cc_test(
     ],
 )
 
-# Step 4.7: backing operations run with the FUSE caller's filesystem
-# credentials (ownership of new objects, setgid inheritance, chown/sticky/
-# truncate/utimes/xattr rules) -- see guest/credentials.sh.
-qemu_test_matrix(
-    name = "credentials_test",
+# Backing operations run with the FUSE caller's filesystem credentials.
+[qemu_cc_test(
+    name = "credentials_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/credentials_test.cc"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
     mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/credentials.sh",
-    size = "small",
-    other_size = "medium",
-)
+    tags = fs_tags,
+    deps = [
+        ":guest",
+        ":posix_acl",
+        "//bedrock:backing_syscalls",
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "credentials_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # Step 5.3: dcfs exported over real NFSv4 (rpc.nfsd/rpc.mountd/exportfs from
 # a small Debian chroot -- see //third_party/debian:rootfs and
@@ -12203,7 +12225,7 @@ cc_test(
 # Setuid, setgid and file capabilities where the answer turns on capabilities:
 # the daemon's (without every capability, in a child user namespace) and a
 # namespaced caller's, natively and through dcfs
-# (guest/caller_capabilities_test.cc; credentials.sh keeps the tables).
+# (guest/caller_capabilities_test.cc; credentials_test has the tables).
 qemu_cc_test(
     name = "caller_capabilities_test",
     size = "small",
