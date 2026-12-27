@@ -57,9 +57,13 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `fill_xattrs_refused` | the same, for a file that has changed since the set was read, or that a dead mount may write | it says that it did not fill, and all is as it was | 88 s, 14.2 GB |
 | `mark_atime_dirty`, `mark_atime_dirty_again`, `mark_atime_dirty_after_a_store` | one system call that fails with EIO, or none, for a file that is not dirty, for an inode that is, and for a file that waits for its fsync | after `MarkAtimeDirty` the first has a dirty row that is no mutation's, and those of the others are as they were; what was read of it before can no longer be recorded, and no sync point is asked for but one for access times; without OK all is as it was | 19 s, 3.8 GB; 28 s, 3.8 GB; 22 s, 3.7 GB |
 | `xattrs_recorded_whole`, `get_subvolume` | nodeid; one system call that fails with EIO, or none | `XattrsRecordedWhole` says of which file the set is known whole; `GetSubvolume` answers the row of another subvolume's root as it is, and NotFound only where there is none; any other error only if a call failed | 10 s, 2.3 GB; 27 s, 3.7 GB |
+| `cached_parent_of` | nodeid; one system call that fails with EIO, or none | `CachedParentOf` says the directory that the one name of an inode is in, the root for the root, or that none is known; NotFound only where there is no such row; any other error only if a call failed | 12 s, 2.3 GB |
+| `holders_of`, `dirty_since`, and each with `_failed` | the same; and once the root's fsync has failed | `HoldersOf` says whether a name of the inode is known, and the number of the dirty row of the directory that it is in, 0 if there is none; `DirtySince` says that of the inode's own; that of a failure stands before any other | 13 s, 3.9 GB; 11 s, 2.3 GB; 17 s, 3.7 GB; 11 s, 2.2 GB |
+| `ensure_directory` | nodeid | `EnsureDirectory` says OK only of a row that is there, which is a directory's from then on; the listing of one that was stays whole; NotFound only where there is none; the other rows are as they were | 18 s, 3.9 GB |
+| `ensure_directory_fails` | one system call that fails with EIO, or none, for one file | the same; any other error only if a call failed, and then all is as it was | 27 s, 3.9 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last seventy-nine are what the stand-ins of `tools/parser_proof` say of these
+The last eighty-six are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -99,14 +103,16 @@ one that was not written taken for written, or one written though an error is
 said, a version, a root or a row to ask about read as another, or one left out,
 a link not counted off, or off another row, or below none, a set of xattrs not
 recorded as whole, with one left out, with an old one, with a value of another,
-or of a file that changed since, an access time marked as a store or with a sync
-point asked for, or with what was read before still recorded, a stub's parent
-read as another, and a row without its handle answered. SQLite says of a read
-that fails with EIO that the database is corrupt (`SQLITE_CORRUPT`), so the
-failed call said to be no row is broken in dcfs's code for that. A failed step
-taken for done is not found in the reads, and does no harm there: `ReadRow` asks
-`sqlite3_reset` too, which says it again. In SQLite: a comparison of keys that
-reads one byte of two, a row in conflict left as it was, a failed commit
+or of a file that changed since, an access time marked as a store or a mutation,
+with a sync point asked for, or with what was read before still recorded, a
+stub's parent read as another, the holders, the parent or the dirty row of
+another inode, a failure taken for no dirty row, a listing forgotten, or one
+said to be whole that is not, and a row without its handle answered. SQLite says
+of a read that fails with EIO that the database is corrupt (`SQLITE_CORRUPT`),
+so the failed call said to be no row is broken in dcfs's code for that. A failed
+step taken for done is not found in the reads, and does no harm there: `ReadRow`
+asks `sqlite3_reset` too, which says it again. In SQLite: a comparison of keys
+that reads one byte of two, a row in conflict left as it was, a failed commit
 reported as done, and, for one nodeid of the 2^64, a read and a write one byte
 past a block of the heap.
 
@@ -188,15 +194,16 @@ past a block of the heap.
   `begin_mutation_again` they are sixteen: four of locks, ten writes, two locks
   given back.
 - `begin_mutation_again_early_calls`, `begin_writes_copied_early_calls`,
-  `clear_synced_failed` and the runs of the holds with `_copied` leave out one
-  failing call: the one that gives back the lock on a read mark of the log's
-  index, which a connection takes to move the mark. SQLite ignores its failure
-  and counts the lock as held, so that no connection of the process reads any
-  more (measured; read: `walUnlockExclusive` and `unixShmLock`). Every read then
-  says an error, none a wrong answer, until dcfs starts again. Linux says no EIO
-  for an unlock, but ENOLCK if it has no memory for one small object, or what a
-  security module says (read: `fcntl_setlk` in fs/locks.c, v6.12), and SQLite
-  takes each for the same.
+  `clear_synced_failed`, `ensure_directory_fails`,
+  `mark_atime_dirty_after_a_store` and the runs of the holds with `_copied`
+  leave out one failing call: the one that gives back the lock on a read mark of
+  the log's index, which a connection takes to move the mark. SQLite ignores its
+  failure and counts the lock as held, so that no connection of the process
+  reads any more (measured; read: `walUnlockExclusive` and `unixShmLock`). Every
+  read then says an error, none a wrong answer, until dcfs starts again. Linux
+  says no EIO for an unlock, but ENOLCK if it has no memory for one small
+  object, or what a security module says (read: `fcntl_setlk` in fs/locks.c,
+  v6.12), and SQLite takes each for the same.
 - Of `BeginMutation` nothing is said of what else a dirty row holds (its reason,
   its number, what it needs), of two inodes of which one is dirty already, of
   one while another is in flight, or of `crossing`. The setup gives the tables
@@ -260,6 +267,13 @@ past a block of the heap.
   name that is not known, but by `fill_xattrs_withheld`. Of `GetSubvolume`
   nothing is said of two rows of one stub, of which it answers the newer, or of
   one without a time of birth.
+- Of `HoldersOf` and `DirtySince` nothing is said of a dirty row that is no
+  mutation's, or of an object with names in two directories: that the least
+  number is taken is not proved. The two dirty rows of the setup have one
+  number, but with `_failed` two. Of `CachedParentOf` nothing is said of a
+  directory with two names, which it refuses. Of `EnsureDirectory` nothing is
+  said of the root's row, of the epoch of a listing, or of a call in an open
+  transaction, as it is made.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld`, `EndHold` and `EndWrittenHold`
   are called: they are proved alone.
