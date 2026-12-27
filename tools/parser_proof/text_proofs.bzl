@@ -8,7 +8,7 @@ the source that the planted mistakes change.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("//bedrock/proof:bitcode.bzl", "bitcode")
+load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load("//bedrock/proof:crux.bzl", "crux_module", "crux_run")
 load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
@@ -36,6 +36,7 @@ def _text_run(
             lib,
             "@llvm-raw//:c++_proof",
         ] + deps,
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
@@ -130,6 +131,7 @@ def text_proof(
             name = run + "_plant_lib",
             srcs = [":" + run + "_plant"],
             deps = [lib] + plant_deps,
+            tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
         _text_run(
