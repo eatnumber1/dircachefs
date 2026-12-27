@@ -82,12 +82,12 @@ constexpr std::string_view kSanitizedRc =
     "build:asan --copt -fsanitize=address\n"
     "build:asan --linkopt -fsanitize=address\n"
     "build:asan --strip=never\n"
-    "build:asan --//tools/build_settings:sanitizer=asan\n"
+    "build:asan --@bedrock//tools/build_settings:sanitizer=asan\n"
     "build:ubsan --copt -fsanitize=undefined\n"
     "build:ubsan --linkopt -fsanitize=undefined\n"
     "build:ubsan --linkopt -x\n"
     "build:ubsan --strip=never\n"
-    "build:ubsan --//tools/build_settings:sanitizer=ubsan\n";
+    "build:ubsan --@bedrock//tools/build_settings:sanitizer=ubsan\n";
 
 TEST(SanitizedTransitionProblemsTest, TheSameFlagsHaveNone) {
   EXPECT_THAT(SanitizedTransitionProblems(kSanitizedBzl, kSanitizedRc),
@@ -112,7 +112,7 @@ TEST(SanitizedTransitionProblemsTest, NamesALineItDoesNotReproduce) {
        {"build:asan --features=asan", "build:ubsan --define=x=y",
         "build:asan --per_file_copt=a@-O0", "build:asan --host_copt -g",
         "build:ubsan --strip=sometimes", "build:asan --copt=-fno-foo",
-        "build:asan --//tools/build_settings:sanitizer=ubsan"}) {
+        "build:asan --@bedrock//tools/build_settings:sanitizer=ubsan"}) {
     EXPECT_THAT(SanitizedTransitionProblems(
                     kSanitizedBzl, absl::StrCat(kSanitizedRc, line, "\n")),
                 ElementsAre(HasSubstr(line)));
@@ -138,7 +138,7 @@ constexpr std::string_view kUnsanitizedRc =
     "build:msan --copt -g\n"
     "build:msan --linkopt -fsanitize=memory\n"
     "build:msan --custom_malloc=//x:y\n"
-    "build:msan --//tools/build_settings:sanitizer=msan\n"
+    "build:msan --@bedrock//tools/build_settings:sanitizer=msan\n"
     "test:msan --test_env=MSAN_OPTIONS=a=b\n";
 
 TEST(UnsanitizedTransitionProblemsTest, TheSameFlagsHaveNone) {

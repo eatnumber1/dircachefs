@@ -58,9 +58,9 @@ cc_binary(
     name = "runner",
     srcs = ["pynfs_runner.cc"],
     features = ["-coverage"] + select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     testonly = 1,

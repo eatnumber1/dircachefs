@@ -2,7 +2,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
-load("//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":bundle.bzl", "release_bundle")
 

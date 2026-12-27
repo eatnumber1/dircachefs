@@ -6,9 +6,9 @@
 # (//tools:shipped_glibc_test, banned_symbols_test) and the release bundle,
 # which holds it, skip these builds.
 BANNED_SYMBOLS_COMPATIBLE = select({
-    "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
-    "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
-    "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
-    "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
+    "@bedrock//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+    "@bedrock//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+    "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+    "@bedrock//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
     "//conditions:default": [],
 })

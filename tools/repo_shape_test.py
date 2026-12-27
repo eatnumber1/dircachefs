@@ -7,7 +7,9 @@ content only for the kinds in tools/tree_files.bzl CONTENT_FILES), which
 repo_shape.declare_files makes the checks' tree (no git, no real checkout), so
 it runs on an executor and is served from the cache. test_graph=<//tools:
 test_graph> is the graph of every test, which host_tests_kernel_layer and
-mechanized_labels read. argv: root=. files=... test_graph=... RepoShapeTest.
+mechanized_labels read. bedrock_files=<//tools:bedrock_tree> lists bedrock's
+files, whose matchers a rule may name. argv: root=. files=... test_graph=...
+bedrock_files=... RepoShapeTest.
 
 //tools:repo_shape_local_test runs RepoShapeLocalTest, the checks that ask git
 for its index or open every tracked file (LOCAL_CHECKS), over the real
@@ -74,8 +76,11 @@ class RepoShapeTest(unittest.TestCase):
     def test_every_mechanized_label_names_a_check(self):
         graph = repo_shape.query_graph(ROOT["test_graph"])
         self.assertTrue(graph)
-        self.assertEqual(
-            [], repo_shape.mechanized_labels(ROOT["root"], graph))
+        with open(ROOT["bedrock_files"], encoding="utf-8") as f:
+            bedrock_files = set(f.read().splitlines())
+        self.assertTrue(bedrock_files)
+        self.assertEqual([], repo_shape.mechanized_labels(
+            ROOT["root"], graph, bedrock_files))
 
     def test_no_library_source_defines_main_and_names_a_flag(self):
         graph = repo_shape.query_graph(ROOT["test_graph"])
@@ -113,6 +118,8 @@ def main():
             ROOT["shipped_sources"] = arg[len("shipped_sources="):]
         elif arg.startswith("test_graph="):
             ROOT["test_graph"] = arg[len("test_graph="):]
+        elif arg.startswith("bedrock_files="):
+            ROOT["bedrock_files"] = arg[len("bedrock_files="):]
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)

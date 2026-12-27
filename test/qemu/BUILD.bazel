@@ -74,7 +74,7 @@ load(
     "XFSTESTS_VFS_HELPERS",
 )
 load("//third_party/pynfs:pynfs_test.bzl", "PYNFS_SHARDS", "pynfs_guest_tests")
-load("//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 # The memory of the guests whose module sets are big: the xfs, NFS and pynfs
@@ -282,7 +282,7 @@ stripped(
     # invocation says, which --config=msan's would meet (sanitized.bzl); the
     # rule's own transition hides the build from a select() on it.
     target_compatible_with = select({
-        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }) if name == "initramfs_sanitized" else [],
     cmd = GUEST_LIBS_ENV + " $(location scripts/mkinitramfs.sh) $@ " +
@@ -368,9 +368,9 @@ guest_daemon_optimized_test(
     size = "small",
     timeout = "short",
     target_compatible_with = select({
-        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     target_under_test = ":guest_main_static_checked",
@@ -405,9 +405,9 @@ cc_binary(
     testonly = 1,
     srcs = ["no_dcfs.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -655,9 +655,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["cost_report.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -711,9 +711,9 @@ cc_binary(
     testonly = 1,
     srcs = ["crash_states.c"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -1572,9 +1572,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/drop_caches_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2234,9 +2234,9 @@ cc_binary(
     testonly = 1,
     srcs = ["guest/sibylfs_accounts_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     visibility = ["//visibility:public"],
@@ -2424,9 +2424,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/memory_verdicts_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2449,9 +2449,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/mem_sampler_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2484,9 +2484,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/kernel_oops_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2508,9 +2508,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/quiet_kernel_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = ["-Wl,--strip-all"],
@@ -2593,9 +2593,9 @@ cc_binary(
     visibility = ["//visibility:public"],
     srcs = ["guest/flight_recorder.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -6063,9 +6063,9 @@ cc_binary(
     testonly = 1,
     srcs = ["guest/deployment_systemd.cc"],
     features = ["-coverage"] + select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6098,9 +6098,9 @@ cc_binary(
     testonly = 1,
     srcs = ["guest/mount_libmount_options_test.cc"],
     features = ["-coverage"] + select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6135,9 +6135,9 @@ qemu_test(
     size = "small",
     systemd_image = "//third_party/debian:cloud_nfs",
     target_compatible_with = select({
-        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
 )
@@ -6159,9 +6159,9 @@ qemu_test(
     size = "medium",
     systemd_image = "//third_party/debian:cloud_nfs",
     target_compatible_with = select({
-        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
 )
@@ -8037,9 +8037,9 @@ cc_test(
     # The sanitizer builds compile with -g; the others have no debug info, but
     # for the daemon of :initramfs_sanitized, which every build gives them.
     local_defines = select({
-        "//tools/build_settings:asan_build": ["EXPECT_DEBUG=true"],
-        "//tools/build_settings:msan_build": ["EXPECT_DEBUG=true"],
-        "//tools/build_settings:ubsan_build": ["EXPECT_DEBUG=true"],
+        "@bedrock//tools/build_settings:asan_build": ["EXPECT_DEBUG=true"],
+        "@bedrock//tools/build_settings:msan_build": ["EXPECT_DEBUG=true"],
+        "@bedrock//tools/build_settings:ubsan_build": ["EXPECT_DEBUG=true"],
         "//conditions:default": ["EXPECT_DEBUG=" + default_debug],
     }),
     data = [
@@ -8060,10 +8060,10 @@ cc_test(
     # The sanitized image is not built under MSan (:initramfs_sanitized), nor
     # for coverage, as for its guest, :xfstests_smoke_sanitizers_test_ext4.
     target_compatible_with = select({
-        "//tools/build_settings:coverage_asan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_asan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }) if name.endswith("sanitized_test") else HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -9898,9 +9898,9 @@ cc_binary(
     testonly = 1,
     srcs = ["guest/xfstests_mount_wrapper.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -9970,9 +9970,9 @@ cc_binary(
     testonly = True,
     srcs = ["guest/xfstests_mount_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -9995,9 +9995,9 @@ cc_binary(
     testonly = True,
     srcs = ["guest/xfstests_umount_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -10230,9 +10230,9 @@ cc_binary(
     testonly = True,
     srcs = ["guest/dcfs_xfstests_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -10507,7 +10507,7 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     # xfs one took 2664 s), busy and not hung: too slow for its class: F1490
     # (shard 5 over its class) lifts it.
     target_compatible_with = select({
-        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }) if shard == 5 and fstype != "xfs" else [],
     uml = shard == 1 and fstype == "ext4",
@@ -10527,9 +10527,9 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 xfstests_test(
     name = "xfstests_smoke_sanitizers_test_ext4",
     target_compatible_with = select({
-        "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:coverage_asan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_asan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     cmdline = _XFSTESTS_SHARD_FLAGS % 1,
@@ -11585,17 +11585,17 @@ cc_test(
     # allowance by an extra the floor check cannot see (qemu_test.bzl
     # mem_args_for).
     target_compatible_with = select({
-        "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:coverage_asan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_asan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_ubsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     defines = select({
-        "//tools/build_settings:asan_build": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_ASAN_MEM],
-        "//tools/build_settings:ubsan_build": [
+        "@bedrock//tools/build_settings:asan_build": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_ASAN_MEM],
+        "@bedrock//tools/build_settings:ubsan_build": [
             "LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_ASAN_MEM,
         ],
-        "//tools/build_settings:msan_build": [
+        "@bedrock//tools/build_settings:msan_build": [
             "LTP_ALLOWANCE_MIB=%d" % (LTP_LOCKS_ASAN_MEM + MSAN_EXTRA_MEM),
         ],
         "//conditions:default": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_MEM],
@@ -12743,9 +12743,9 @@ qemu_cc_test(
     # What dcfs/BUILD.bazel's :main_static is linked as in this build (its
     # select, here): the test asserts that the binary it reads is.
     local_defines = select({
-        "//tools/build_settings:asan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
-        "//tools/build_settings:ubsan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
-        "//tools/build_settings:msan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
+        "@bedrock//tools/build_settings:asan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
+        "@bedrock//tools/build_settings:ubsan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
+        "@bedrock//tools/build_settings:msan_build": ["DCFS_DAEMON_IS_DYNAMIC"],
         "//conditions:default": [],
     }),
     deps = [
@@ -13340,9 +13340,9 @@ cc_binary(
     testonly = 1,
     srcs = ["environment_probe.cc"],
     features = ["-coverage"] + select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     deps = [
@@ -13478,9 +13478,9 @@ cc_binary(
         "@absl//absl/time",
     ],
     features = ["-coverage"] + select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     visibility = ["//visibility:public"],
@@ -14575,9 +14575,9 @@ cc_binary(
     testonly = 1,
     srcs = ["uml_guest.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,

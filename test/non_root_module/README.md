@@ -25,5 +25,5 @@ machine's compiler. `:toolchain` compiles with the pinned one only.
 
 This repository's `--config=asan` and the like do not exist here either, as
 they are lines of its `.bazelrc`. A module copies the lines it needs, with
-`--@dircachefs//tools/build_settings:sanitizer=asan` for the setting.
+`--@bedrock//tools/build_settings:sanitizer=asan` for the setting.
 `@dircachefs//dcfs:main` builds that way.

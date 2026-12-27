@@ -152,7 +152,7 @@ std::vector<std::string> SanitizedTransitionProblems(
   std::vector<std::string> problems;
   for (std::string_view config : {"asan", "ubsan"}) {
     std::string sanitizer =
-        absl::StrCat("--//tools/build_settings:sanitizer=", config);
+        absl::StrCat("--@bedrock//tools/build_settings:sanitizer=", config);
     AppendUnreproduced(kFile, config, bazelrc, {"--strip=never", sanitizer},
                        problems);
   }
@@ -189,7 +189,7 @@ std::vector<std::string> UnsanitizedTransitionProblems(
       R"(\s*(\w+):msan\s+--(?:copt|linkopt|custom_malloc)\b.*)");
   static const absl::NoDestructor<RE2> kReproduced(
       R"(--(?:copt |linkopt |custom_malloc=).*|--strip=never|)"
-      R"(--//tools/build_settings:sanitizer=msan)");
+      R"(--@bedrock//tools/build_settings:sanitizer=msan)");
   std::vector<std::string> problems;
   for (std::string_view line : absl::StrSplit(bazelrc, '\n')) {
     std::string command;

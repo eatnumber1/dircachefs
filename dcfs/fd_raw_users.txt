@@ -1,7 +1,7 @@
 # The direct dependents of @bedrock//bedrock:fd_raw (//tools:fd_raw_users_test).
 # A new line is a deliberate, reviewed edit: bedrock/fd_raw.h is the passkey of
 # FileDescriptor's number (docs/style.md 1.2, ownership), so a dependent is a
-# holder, and tools/style_matchers/raw_fd_access.query lists the same files.
+# holder, and bedrock's tools/style_matchers/raw_fd_access.query lists them too.
 # shrink-only: lines
 
 # the syscall layer: every libc call that takes a descriptor reads its number here

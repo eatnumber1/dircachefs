@@ -45,8 +45,6 @@ WillOnce	googletest, gmock
 MixingHashState	Abseil, absl/hash
 IsAccessibleMemoryRange	LLVM compiler-rt, sanitizer_common
 TimeoutError	Python, the exception pynfs raises
-CamelCase	the naming style, not a name
-TypedefCase	clang-tidy, readability-identifier-naming's option (.clang-tidy)
 DiskCacheClient	Bazel, remote/disk/DiskCacheClient.java
 ProcessInvoker	actions/runner, Runner.Sdk/ProcessInvoker.cs
 SendSome	bedrock, bedrock/subprocess.cc

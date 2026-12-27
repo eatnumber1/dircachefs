@@ -122,8 +122,8 @@ Each function takes the root of a source tree and returns a list of problems
   stale; one listed as "C sources only" or "carried third-party code" has
   no C++ file of ours; the reason is one of those, "known-bad fixtures" or
   a sentence naming an existing followup row F123, and "known-bad
-  fixtures" only for tools/style_matchers and tools/warnings), and every
-  package with the call is in the args and data of //tools:style_checks_test
+  fixtures" only for tools/warnings), and every
+  package with the call is in the findings of //tools:style_checks_test
   and lies inside kOurPaths (the paths whose findings it judges),
   or is listed in tools/repo_shape_style_unjudged.txt with a followup row;
   a missing or unreadable test is a problem;
@@ -2163,16 +2163,6 @@ SUPPRESSION_ENTRIES = (
     (".bazelrc", "-Wno-reserved-identifier",
      "third_party/xfstests/no_leak_check.c",
      "__asan_default_options is the sanitizer's hook"),
-    ("tools/style_matchers/BUILD.bazel",
-     "-Wno-unsafe-buffer-usage-in-libc-call",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture prints with printf and its kin"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-reserved-identifier",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture declares libc's _Exit and the linker's __real_open"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-reserved-macro-identifier",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture defines _FORTIFY_SOURCE"),
     (".bazelrc", "-Wno-unsafe-buffer-usage", "our .c files",
      "a C++ check: std::span is the remedy, and C has none"),
     (".bazelrc", "-Wno-unsafe-buffer-usage-in-libc-call", "our .c files",
@@ -2184,43 +2174,6 @@ SUPPRESSION_ENTRIES = (
      "TEST() and TEST_F() expand to a global constructor"),
     (".bazelrc", "-Wno-global-constructors", "the *_main.cc files",
      "ABSL_FLAG expands to a global constructor"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-missing-prototypes",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture is a function or a global nothing declares"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-missing-variable-declarations",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture is a global nothing declares"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-global-constructors",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture holds a global with a constructor"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-exit-time-destructors",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture holds a global with a destructor"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-unused-parameter",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture holds a function that ignores its parameter"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-unused-macros",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture defines a macro it does not use"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-missing-noreturn",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture holds a function that never returns, undeclared"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-sign-conversion",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture converts a size to a signed type"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-unsafe-buffer-usage-in-container",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture builds a span from a pointer and a count"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-undefined-func-template",
-     "FIXTURE_COPTS (the fixtures of the package)",
-     "a fixture calls a template that it only declares"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-missing-prototypes",
-     "the target matcher_fixture_header_main",
-     "the main of the fixture is declared nowhere"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-misleading-indentation",
-     "the target tidy_fixtures",
-     "tidy_bad.cc holds the code readability-misleading-indentation is to "
-     "find; the compiler's own warning, an error here, would refuse it"),
     ("tools/warnings/BUILD.bazel", "-Wno-error",
      "the absent list of the external_compile tests",
      "the flags those tests require an external compile NOT to carry; none "
@@ -2239,12 +2192,6 @@ SUPPRESSION_ENTRIES = (
     (".bazelrc", "-Wno-global-constructors",
      "tools/approved_settings_fixture.cc",
      "the fixture holds an ABSL_FLAG, a global with a constructor"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-global-constructors",
-     "the target matcher_fixture_programs",
-     "ABSL_FLAG is a global with a constructor"),
-    ("tools/style_matchers/BUILD.bazel", "-Wno-global-constructors",
-     "the target matcher_fixture_header_main",
-     "ABSL_FLAG is a global with a constructor"),
     ("tools/fuse_extract/analysis_test.cc",
      '#pragma clang diagnostic ignored "-Wint-conversion"',
      "the source text of one test case (a few lines)",
@@ -3385,14 +3332,10 @@ def style_call_state(tree, declaring=frozenset()):
     return declares, bool(calls), calls == [len(tree.body) - 1]
 
 
-STYLE_ARG_RE = re.compile(r"\$\(rootpaths? (//[^:)]*)?:style_findings\)")
-
-
 def style_test_packages(root):
-    """(args, data): the packages whose `style_findings` target
-    //tools:style_checks_test names in its args and in its data, read from
-    tools/BUILD.bazel; None if the file does not parse or the test is not
-    there. The test itself reads its args (style_checks_test.cc)."""
+    """The packages whose `style_findings` target //tools:style_checks_test
+    names in its `findings`, read from tools/BUILD.bazel; None if the file
+    does not parse or the test is not there."""
     try:
         tree = ast.parse(read_bytes_text(root, "tools/BUILD.bazel"))
     except (OSError, SyntaxError, ValueError):
@@ -3407,20 +3350,14 @@ def style_test_packages(root):
         if not (isinstance(name, ast.Constant) and
                 name.value == STYLE_TEST_TARGET):
             continue
-        args, data = set(), set()
-        for item in ast.walk(keywords.get("args", ast.Constant(None))):
-            match = (STYLE_ARG_RE.fullmatch(item.value)
-                     if isinstance(item, ast.Constant) and
-                     isinstance(item.value, str) else None)
-            if match:
-                args.add(match.group(1)[2:] if match.group(1) else "tools")
-        for item in ast.walk(keywords.get("data", ast.Constant(None))):
+        packages = set()
+        for item in ast.walk(keywords.get("findings", ast.Constant(None))):
             if isinstance(item, ast.Constant) and isinstance(
                     item.value, str) and item.value.endswith(
                         ":style_findings"):
                 label = item.value[:-len(":style_findings")]
-                data.add(label[2:] if label.startswith("//") else "tools")
-        return args, data
+                packages.add(label[2:] if label.startswith("//") else "tools")
+        return packages
     return None
 
 
@@ -3444,8 +3381,7 @@ def own_cpp_files(root, path, tracked):
         not any(p.startswith(b) for b in below if b.startswith(directory)))
 
 
-STYLE_FIXTURE_PACKAGES = frozenset({
-    "tools/style_matchers/BUILD.bazel", "tools/warnings/BUILD.bazel"})
+STYLE_FIXTURE_PACKAGES = frozenset({"tools/warnings/BUILD.bazel"})
 STYLE_UNJUDGED_LIST = ("tools", "repo_shape_style_unjudged.txt")
 
 
@@ -3473,43 +3409,36 @@ def style_reason_problem(root, reason, path=None):
 
 def style_read_problems(root, tracked, with_call, ours):
     """The packages with the call are the ones //tools:style_checks_test
-    reads (its args, and its data so that the files exist), and each lies
+    reads (its `findings`), and each lies
     inside kOurPaths, the paths whose findings it judges, apart from
     the packages tools/repo_shape_style_unjudged.txt lists with a followup
     row."""
-    test = (style_test_packages(root)
-            if "tools/BUILD.bazel" in tracked else None)
-    if test is None and not with_call:
-        test = (set(), set())
-    if test is None:
+    read_packages = (style_test_packages(root)
+                     if "tools/BUILD.bazel" in tracked else None)
+    if read_packages is None and not with_call:
+        read_packages = set()
+    if read_packages is None:
         return [problem(
             "tools/BUILD.bazel",
             "cannot read //tools:%s (the file is missing or does not parse, "
             "or has no test of that name), so the packages with the call "
             "cannot be matched against it" % STYLE_TEST_TARGET,
             "restore the test", STYLE_RULE)]
-    args, data = test
     problems = []
-    for package in sorted(with_call - args):
+    for package in sorted(with_call - read_packages):
         problems.append(problem(
             "%s/BUILD.bazel" % package,
             "calls style_findings_here(), but //tools:%s does not read "
-            "its style_findings in its args, so no test reads the findings" %
+            "its style_findings, so no test reads them" %
             STYLE_TEST_TARGET,
-            "add //%s:style_findings to the data and the args of "
+            "add //%s:style_findings to the findings of "
             "//tools:%s" % (package, STYLE_TEST_TARGET), STYLE_RULE))
-    for package in sorted(with_call & args - data):
-        problems.append(problem(
-            "tools/BUILD.bazel",
-            "//tools:%s reads //%s:style_findings in its args but not in "
-            "its data" % (STYLE_TEST_TARGET, package),
-            "add it to the data", STYLE_RULE))
-    for package in sorted((args | data) - with_call):
+    for package in sorted(read_packages - with_call):
         problems.append(problem(
             "tools/BUILD.bazel",
             "//tools:%s reads //%s:style_findings, which has no call" %
             (STYLE_TEST_TARGET, package),
-            "take it off the data and args, or add the call", STYLE_RULE))
+            "take it off the findings, or add the call", STYLE_RULE))
     unjudged = {}
     if exists(os.path.join(root, *STYLE_UNJUDGED_LIST)):
         for line in read(root, *STYLE_UNJUDGED_LIST).splitlines():
@@ -3518,9 +3447,9 @@ def style_read_problems(root, tracked, with_call, ours):
                 package, _, reason = line.partition(" ")
                 unjudged[package] = reason.strip()
     out_of_scope = {}
-    if with_call & args and ours is None:
+    if with_call & read_packages and ours is None:
         ours = style_judged_paths(root)
-    for package in sorted(with_call & args):
+    for package in sorted(with_call & read_packages):
         build = "%s/BUILD.bazel" % package
         files = [f for f in own_cpp_files(root, build, tracked)
                  if not ours.match(f)]
@@ -3562,8 +3491,8 @@ def style_read_problems(root, tracked, with_call, ours):
 
 def style_judged_paths(root):
     """The paths whose findings //tools:style_checks_test judges: the header
-    filter of .clang-tidy, which //tools:style_matchers_test holds equal to
-    kOurPaths of tools/style/tidy_output.h."""
+    filter of .clang-tidy, which the build of the lint's configuration holds
+    equal to kOurPaths of bedrock's tools/style/tidy_output.h."""
     text = read(root, ".clang-tidy")
     return re.compile(re.search(r"^HeaderFilterRegex: '(.*)'$", text,
                                 re.MULTILINE).group(1))
@@ -4998,9 +4927,10 @@ def rule_waits(root):
     return problems
 
 
-def mechanized_label_problem(root, graph, label):
+def mechanized_label_problem(graph, matchers, label):
     """(what, fix) if `label` names no check, else None. A `//pkg:target` is
-    a test rule of `graph` (Bazel names every test rule class `*_test`)."""
+    a test rule of `graph` (Bazel names every test rule class `*_test`), a
+    `style_matcher:NAME` a file of `matchers`."""
     if label.startswith("//"):
         if graph.get(label, ("", {}))[0].endswith("_test"):
             return None
@@ -5014,25 +4944,26 @@ def mechanized_label_problem(root, graph, label):
                 "name the check by its function's name")
     if kind == "style_matcher" and name:
         query = "%s/%s.query" % (STYLE_MATCHERS_DIR, name)
-        if isfile(os.path.join(root, query)):
+        if query in matchers:
             return None
-        return ("which has no %s" % query,
-                "name a matcher of %s/ by its file's stem" %
+        return ("which has no %s in bedrock" % query,
+                "name a matcher of bedrock's %s/ by its file's stem" %
                 STYLE_MATCHERS_DIR)
     return ("which is neither //pkg:target, repo_shape:NAME nor "
             "style_matcher:NAME", "name the check in one of those forms")
 
 
-def mechanized_labels(root, graph):
+def mechanized_labels(root, graph, bedrock_files):
     """Every check a rule file's `mechanized:` names exists (AGENTS.md: a
     rule is a check that fails the build): a `//pkg:target` is a test of
     `graph` (//tools:test_graph), a `repo_shape:NAME` a check of this file
-    and a `style_matcher:NAME` a tools/style_matchers/NAME.query; each item
-    of a list is checked. A rule file is a docs/rules/<topic>/*.md not
-    starting with `_`, as tools/rules_gen.py reads them; one it cannot parse
-    is rules_gen's to report. An empty bracket list, which rules_gen reads
-    as `none`, is refused. Not seen: whether the check covers the whole
-    rule, and whether a matcher is report only."""
+    and a `style_matcher:NAME` a tools/style_matchers/NAME.query of
+    `bedrock_files` (//tools:bedrock_tree); each item of a list is checked.
+    A rule file is a docs/rules/<topic>/*.md not starting with `_`, as
+    tools/rules_gen.py reads them; one it cannot parse is rules_gen's
+    to report. An empty bracket list, which rules_gen reads as `none`, is
+    refused. Not seen: whether the check covers the whole rule, and whether
+    a matcher is report only."""
     problems = []
     for topic in rules_gen.topic_dirs(root):
         directory = os.path.join(root, rules_gen.RULES_DIR, topic)
@@ -5055,7 +4986,8 @@ def mechanized_labels(root, graph):
                     "name the checks, or set `mechanized: none`",
                     MECHANIZE_RULE))
             for label in fields.get("mechanized", []):
-                found = mechanized_label_problem(root, graph, label)
+                found = mechanized_label_problem(
+                    graph, bedrock_files, label)
                 if found:
                     problems.append(problem(
                         path, "mechanized: names %s, %s" % (label, found[0]),
@@ -7584,10 +7516,16 @@ def main(argv):
         "directory: run it from bazel-bin/dcfs/shipped_sources.runfiles/_main "
         "(built with --build_runfile_links)")
     parser.add_argument(
+        "--bedrock-files", metavar="LIST",
+        help="bedrock's files (bazel-bin/tools/bedrock_tree.txt), whose style "
+        "matchers a rule may name: needed with --test-graph")
+    parser.add_argument(
         "--test-graph", metavar="GRAPH",
         help="also run host_tests_kernel_layer and mechanized_labels over "
         "this graph of the tests (bazel-bin/tools/test_graph)")
     args = parser.parse_args(argv[1:])
+    if args.test_graph and not args.bedrock_files:
+        parser.error("--test-graph needs --bedrock-files")
     problems = all_problems(args.root)
     if args.shipped_sources:
         sources = shipped_sources(args.shipped_sources)
@@ -7596,7 +7534,9 @@ def main(argv):
     if args.test_graph:
         graph = query_graph(args.test_graph)
         problems += host_tests_kernel_layer(args.root, graph)
-        problems += mechanized_labels(args.root, graph)
+        with open(args.bedrock_files, encoding="utf-8") as f:
+            bedrock_files = set(f.read().splitlines())
+        problems += mechanized_labels(args.root, graph, bedrock_files)
         problems += library_defines_main(args.root, graph)
     for message in problems:
         print(message)

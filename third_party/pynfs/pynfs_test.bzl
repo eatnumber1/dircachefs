@@ -17,9 +17,9 @@ load("//test/qemu:qemu_test.bzl", "qemu_test")
 # -coverage at third_party/pynfs/BUILD.bazel, so the coverage build is still
 # fully static.)
 _COMPATIBLE = select({
-    own("//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 

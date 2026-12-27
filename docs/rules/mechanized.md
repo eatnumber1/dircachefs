@@ -47,12 +47,12 @@
 | [Enums are enum class](/docs/rules/style/enum-class.md) | `//tools:style_checks_test` |
 | [Switches over our enums are exhaustive; the rest have a default](/docs/rules/style/exhaustive-switches.md) | `style_matcher:switch_exhaustive` |
 | [Existing retry loops](/docs/rules/style/existing-retry-loops.md) | `repo_shape:waiting_loops` |
-| [A failure that can happen is handled](/docs/rules/style/failure-handled.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `style_matcher:failure_dropped` |
+| [A failure that can happen is handled](/docs/rules/style/failure-handled.md) | `//tools:style_checks_test`, `style_matcher:failure_dropped` |
 | [absl::FixedArray for a buffer sized once](/docs/rules/style/fixed-arrays.md) | `repo_shape:fixed_arrays` |
-| [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
+| [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md) | `//tools:style_checks_test`, `style_matcher:flags_outside_main`, `repo_shape:library_defines_main`, `//tools:repo_shape_test` |
 | [A cache database is locked through InstanceLock](/docs/rules/style/flock-gate.md) | `//tools:flock_users_test` |
 | [Formatting is enforced and is Google's](/docs/rules/style/formatting-enforced.md) | `//tools:format_test` |
-| [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//tools/style:allowlist_test`, `//dcfs/testonly:sql_simple_test` |
+| [Function shape, the checks](/docs/rules/style/function-shape-mechanized.md) | `style_matcher:happy_path_nested`, `style_matcher:status_uninitialized`, `//dcfs/testonly:sql_simple_test` |
 | [Every guest script is used](/docs/rules/style/guest-scripts-used.md) | `repo_shape:guest_scripts_used` |
 | [Which hash table, and no kept address of a moving element](/docs/rules/style/hash-table-choice.md) | `style_matcher:kept_element_address`, `repo_shape:node_hash_without_reason` |
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |
@@ -77,7 +77,7 @@
 | [Status is the only error channel](/docs/rules/style/status-only-error-channel.md) | `repo_shape:errno_outside_wrappers` |
 | [Build a status with StatusBuilder](/docs/rules/style/statusbuilder.md) | `style_matcher:status_without_builder` |
 | [std::string_view and std::optional](/docs/rules/style/std-optional-string-view.md) | `repo_shape:absl_std_aliases` |
-| [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
+| [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `repo_shape:style_findings_last` |
 | [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md) | `style_matcher:static_new_state` |
 | [A warning is suppressed at the narrowest scope that works](/docs/rules/style/suppress-narrowly.md) | `repo_shape:warning_suppressions` |
 | [Helpers do not live in syscalls](/docs/rules/style/syscall-helpers-not-in-syscalls.md) | `style_matcher:syscalls_helper` |

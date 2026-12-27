@@ -48,7 +48,7 @@ std::string LabelOf(const std::string &args, const std::string &needle) {
 TEST(ExpectedSkipsArgsTest, UnderAsanTheListHoldsTheAsanNamesToo) {
   std::string memory = TestEnvironmentValue("ARGS_MEMORY");
   EXPECT_EQ(LabelOf(memory, "\"--expected-skips=bytes-per-inode,second-tree\""),
-            "Label(\"//tools/build_settings:asan_build\")")
+            "Label(\"@@bedrock+//tools/build_settings:asan_build\")")
       << memory;
   EXPECT_EQ(LabelOf(memory, "\"--expected-skips=\""),
             "Label(\"//conditions:default\")")
@@ -85,7 +85,7 @@ void ExpectTwinHasTheSameSkips(const std::string &qemu,
       << qemu;
   EXPECT_EQ(SkipsFlags(uml), SkipsFlags(qemu)) << uml;
   EXPECT_EQ(LabelOf(uml, "gamma"),
-            "Label(\"//tools/build_settings:asan_build\")")
+            "Label(\"@@bedrock+//tools/build_settings:asan_build\")")
       << uml;
 }
 
