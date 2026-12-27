@@ -17,6 +17,10 @@
 
 namespace dcfs {
 
+// Which actions a trim may keep: all, or a test's alone (one with an output
+// under bazel-out/*/testlogs/), for a job that takes its builds from elsewhere.
+enum class TrimDiskCacheKeeps : uint8_t { kAll, kTestResults };
+
 // What a trim left and took.
 struct TrimDiskCacheReport {
   // The bytes on disk of the files kept.
@@ -33,9 +37,9 @@ struct TrimDiskCacheReport {
 // TrimDiskCacheOlderThan's) before all else. Nothing outside ac/ and cas/
 // is read or deleted. An error is a file it could not read, stat or delete;
 // the cache is then in no stated state, and the caller must not save it.
-absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(std::string_view directory,
-                                                  int64_t max_bytes,
-                                                  int64_t used_since = 0);
+absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(
+    std::string_view directory, int64_t max_bytes, int64_t used_since = 0,
+    TrimDiskCacheKeeps keeps = TrimDiskCacheKeeps::kAll);
 
 // Trims the disk cache at `directory` to what was used since `epoch_seconds`
 // (seconds from the epoch): Bazel's disk cache sets an entry's modification

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// trim_disk_cache [--used-since=EPOCH] DIR MAX_BYTES
+// trim_disk_cache [--test-results] [--used-since=EPOCH] DIR MAX_BYTES
 // trim_disk_cache --older-than=EPOCH DIR
 //
 // Trims the Bazel disk cache DIR to at most MAX_BYTES on disk, keeping what was
 // used since EPOCH (seconds from the epoch) before the rest and the lightest
-// actions of each, or to what was used since EPOCH alone
+// actions of each (with --test-results, the results of tests and nothing
+// else), or to what was used since EPOCH alone
 // (tools/trim_disk_cache.h). Exit status 1 is a trim that failed (the cache
 // must not be saved), 2 a usage error.
 #include <cstddef>
@@ -30,6 +31,7 @@ constexpr int kUsage = 2;
 constexpr int kArguments = 3;
 constexpr std::string_view kOlderThan = "--older-than=";
 constexpr std::string_view kUsedSince = "--used-since=";
+constexpr std::string_view kTestResults = "--test-results";
 
 // The seconds from the epoch that `argument` gives for `flag`, if it does.
 bool ParseEpoch(std::string_view argument, std::string_view flag,
@@ -71,6 +73,11 @@ int main(int argc, char **argv) {
     Print(*report, absl::StrCat("used since ", epoch));
     return 0;
   }
+  dcfs::TrimDiskCacheKeeps keeps = dcfs::TrimDiskCacheKeeps::kAll;
+  if (arguments.size() > 1 && arguments[1] == kTestResults) {
+    keeps = dcfs::TrimDiskCacheKeeps::kTestResults;
+    arguments.erase(arguments.begin());
+  }
   int64_t used_since = 0;
   bool usable = true;
   if (arguments.size() == kArguments + 1) {
@@ -81,11 +88,13 @@ int main(int argc, char **argv) {
   if (!usable || arguments.size() != kArguments || arguments[1].empty() ||
       !absl::SimpleAtoi(arguments[2], &max_bytes) || max_bytes < 0) {
     absl::FPrintF(
-        stderr, "usage: trim_disk_cache [--used-since=EPOCH] DIR MAX_BYTES\n");
+        stderr,
+        "usage: trim_disk_cache [--test-results] [--used-since=EPOCH] DIR "
+        "MAX_BYTES\n");
     return kUsage;
   }
   absl::StatusOr<dcfs::TrimDiskCacheReport> report =
-      dcfs::TrimDiskCache(arguments[1], max_bytes, used_since);
+      dcfs::TrimDiskCache(arguments[1], max_bytes, used_since, keeps);
   if (!report.ok()) {
     absl::FPrintF(stderr, "trim_disk_cache: %s\n", report.status().ToString());
     return kFailed;
