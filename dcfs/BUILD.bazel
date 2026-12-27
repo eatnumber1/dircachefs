@@ -1033,6 +1033,7 @@ exports_files(
       "mounts_below.cc",
       "nfs4_acl.cc",
       "nfs4_acl.h",
+      "periodic_sync.cc",
       "rename_plan.cc",
       "sync_point.cc",
       "time_convert.cc",
@@ -2164,6 +2165,54 @@ cc_library(
     ],
 )
 
+# When the daemon syncs the backing filesystem and the cache (F3167).
+cc_library(
+    name = "periodic_sync",
+    visibility = ["//tools/parser_proof:__pkg__"],
+    srcs = ["periodic_sync.cc"],
+    hdrs = ["periodic_sync.h"],
+    deps = [
+      ":backing",
+      ":context",
+      ":metadata_cache",
+      ":protocol_events",
+      ":sqlite",
+      ":sync_point",
+      "//bedrock:clock_reading",
+      "//bedrock:status",
+      "@absl//absl/container:flat_hash_set",
+      "@absl//absl/base:core_headers",
+      "@absl//absl/functional:any_invocable",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/time",
+    ],
+)
+
+qemu_cc_test(
+    name = "periodic_sync_test",
+    size = "small",
+    srcs = ["periodic_sync_test.cc"],
+    deps = [
+      ":context",
+      ":mount_fds",
+      ":periodic_sync",
+      ":sqlite",
+      "//bedrock:clock_reading",
+      "//dcfs/testonly:seeded_bitgen",
+      "//bedrock/testonly:assert_ok_and_assign",
+      "@absl//absl/random",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/strings",
+      "@absl//absl/time",
+      "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "dir_cache_fs",
     visibility = [
@@ -2189,7 +2238,7 @@ cc_library(
       "//bedrock:escape",
       ":backing",
       ":context",
-      ":sync_point",
+      ":periodic_sync",
       "//bedrock:credentials",
       "//bedrock:fusectl",
       ":hidden_files",

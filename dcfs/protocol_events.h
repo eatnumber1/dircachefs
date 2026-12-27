@@ -764,7 +764,7 @@ class ProtocolEvents {
   // FinishRun's checkpoint completed. Model: StopCkpt.
   virtual void Checkpointed(Context & /*ctx*/) {}
   // The cache's durable point completed: every commit so far survives a
-  // power loss (DirCacheFS::MakeCacheDurable: the periodic sync point's,
+  // power loss (MakeCacheDurable: the periodic sync point's,
   // after its reply, or an FSYNC's or FSYNCDIR's, before its reply; step
   // 25.28b). Model: CacheDurable.
   virtual void CacheMadeDurable(Context & /*ctx*/) {}
