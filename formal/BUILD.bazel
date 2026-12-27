@@ -2620,32 +2620,32 @@ tlc_test(
     ]
 ]
 
-tlc_test(
-    name = "known_bug_nfs_sync_one_syncfs_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "known_bugs/nfs_sync_one_syncfs.cfg",
-    expect_violation = "Invariant DurableIfConcluded is violated",
-    spec = "known_bugs/nfs_sync_one_syncfs.tla",
-    srcs = ["nfs_sync.tla"],
-)
-
 [
     tlc_test(
-        name = "limitation_%s_test" % limitation,
+        name = "known_bug_%s_test" % bug,
         resources = "small",
         size = "small",
         timeout = "short",
-        config = "limitations/%s.cfg" % limitation,
+        config = "known_bugs/%s.cfg" % bug,
         expect_violation = "Invariant DurableIfConcluded is violated",
-        spec = "nfs_sync.tla",
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["nfs_sync.tla"],
     )
-    for limitation in [
+    for bug in [
         "nfs_sync_fsync_alone",
-        "nfs_sync_restart",
+        "nfs_sync_one_syncfs",
     ]
 ]
+
+tlc_test(
+    name = "limitation_nfs_sync_restart_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/nfs_sync_restart.cfg",
+    expect_violation = "Invariant DurableIfConcluded is violated",
+    spec = "nfs_sync.tla",
+)
 
 # The cache filesystem's WAL (cachefs_wal.tla; README.md, "The cache
 # filesystem's WAL"): SQLite's WAL commit, checkpoint and recovery on the

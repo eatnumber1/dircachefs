@@ -124,6 +124,16 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Look(Context &ctx, int most) {
       found =
           Walk(ctx, most, DirtyKind::kOthers,
                absl::bind_front(&SyncPoint::LookAtOther, this, std::ref(ctx)));
+      if (!fsynced_.empty()) next = Part::kSyncfs;
+      break;
+    case Part::kSyncfs:
+      RETURN_IF_ERROR(SyncfsAfterFsyncs(ctx));
+      GoTo(Part::kFsyncedFiles);
+      return Looked::kSynced;
+    case Part::kFsyncedFiles:
+      found = Walk(
+          ctx, most, DirtyKind::kOthers,
+          absl::bind_front(&SyncPoint::LookAtFsynced, this, std::ref(ctx)));
       break;
     case Part::kWriteOut:
       found = Walk(
@@ -187,6 +197,14 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::Walk(Context &ctx, int most,
 absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtCommitted(
     Context &ctx, const DirtyRow &row) {
   if (Committed(ctx, row)) covered_.push_back(row.id);
+  return Pass(row);
+}
+
+absl::StatusOr<SyncPoint::Looked> SyncPoint::LookAtFsynced(
+    Context &ctx, const DirtyRow &row) {
+  if (fsynced_.contains(row.id) && Committed(ctx, row)) {
+    covered_.push_back(row.id);
+  }
   return Pass(row);
 }
 
@@ -481,6 +499,10 @@ absl::StatusOr<bool> SyncPoint::FsyncAndClear(Context &ctx,
                      return FsyncFd(fd, /*datasync=*/false);
                    }));
   if (!synced) return false;
+  if (ctx.filesystem.syncfs_leaves_commits && S_ISREG(object.mode)) {
+    fsynced_.insert(object.id);
+    return false;
+  }
   ctx.events->ObjectSynced(ctx, object.id);
   ASSIGN_OR_RETURN(bool cleared, ClearSynced(ctx, before, object.id));
   if (cleared) ++cleared_;

@@ -5231,9 +5231,9 @@ absl::Status FilesystemHasNotFailed(Context &ctx) {
 
 namespace {
 
-// SyncEveryBacking; a failed one may speak of any written file's data.
-absl::Status SyncOrMarkWritten(Context &ctx) {
-  absl::Status synced = SyncEveryBacking(ctx);
+// After a syncfs that ended with `synced`: a failed one may speak of any
+// written file's data.
+absl::Status MarkedWritten(Context &ctx, absl::Status synced) {
   if (synced.ok()) return synced;
   if (absl::Status marked = MarkWrittenFailed(ctx); !marked.ok()) {
     LOG(WARNING) << "marking the written files, one of which a failed syncfs "
@@ -5241,6 +5241,10 @@ absl::Status SyncOrMarkWritten(Context &ctx) {
                  << marked;
   }
   return synced;
+}
+
+absl::Status SyncOrMarkWritten(Context &ctx) {
+  return MarkedWritten(ctx, SyncEveryBacking(ctx));
 }
 
 // How long ago `began` was, for a log line, or why that is not known: no sync
@@ -5254,6 +5258,13 @@ std::string TimeSince(const Context &ctx, ClockReading began) {
 }
 
 }  // namespace
+
+absl::Status SyncfsAfterFsyncs(Context &ctx) {
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
+  BackingCall(ctx, "syncfs");
+  RETURN_IF_ERROR(MarkedWritten(ctx, BackingSyncfs(*fd)));
+  return CanMakeDurable(ctx, *fd);
+}
 
 absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
   // On the generic scheme a syncfs says nothing of a directory whose block

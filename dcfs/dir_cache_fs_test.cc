@@ -40458,6 +40458,74 @@ TEST_F(DirtyNeedsTest, AFileOpenForWritingMayGrow) {
   EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
 }
 
+// Row F3118: an NFS client that has let go of a file tells its fsync nothing of
+// a COMMIT that failed, only a syncfs. So on NFS a sync point makes one after
+// the fsyncs, and until it has succeeded no file's row goes.
+class SyncPointOnNfsTest : public DirtyNeedsTest {
+ protected:
+  void SetUp() override {
+    DirtyNeedsTest::SetUp();
+    MakeOldFile();
+    MakeOldFileAt(Path("g"));
+    Start();
+    ctx_.filesystem.syncfs_leaves_commits = true;
+    ASSERT_OK_AND_ASSIGN(f_, Id("f"));
+    ASSERT_OK_AND_ASSIGN(g_, Id("g"));
+    observers_->Add(&calls_);
+  }
+  void TearDown() override {
+    observers_->Remove(&calls_);
+    DirtyNeedsTest::TearDown();
+  }
+  InodeId f_ = 0;
+  InodeId g_ = 0;
+  BackingCalls calls_;
+};
+
+TEST_F(SyncPointOnNfsTest, AFilesRowWaitsForASyncfs) {
+  OpenAndRelease(f_, O_WRONLY);
+  SyncfsHook() = [&] {
+    EXPECT_THAT(NeedsOf(f_), Needs(DirtyNeeds::kWritten)) << "already gone";
+  };
+  calls_.calls.clear();
+  EXPECT_THAT(SyncDirty(ctx_), IsOk());
+  EXPECT_THAT(calls_.calls, AllOf(Contains("fsync"), Contains("syncfs")));
+  EXPECT_FALSE(SyncfsHook()) << "no syncfs";
+  EXPECT_THAT(NeedsOf(f_), IsOkAndHolds(std::nullopt));
+}
+
+TEST_F(SyncPointOnNfsTest, AFailureThatOnlyTheSyncfsHearsOfMarksTheFile) {
+  OpenAndRelease(f_, O_WRONLY);
+  SyncfsFailure() = EIO;
+  EXPECT_EQ(ErrnoOf(SyncDirty(ctx_)), EIO);
+  EXPECT_THAT(NeedsOf(f_), Needs(DirtyNeeds::kFailed));
+  // It is told once: the next one's success says nothing of it.
+  EXPECT_THAT(SyncDirty(ctx_), IsOk());
+  EXPECT_THAT(NeedsOf(f_), Needs(DirtyNeeds::kFailed));
+}
+
+// What comes between a file's fsync and the end of the syncfs is in neither, be
+// it of that file or of another.
+TEST_F(SyncPointOnNfsTest, AChangeUnderTheSyncfsKeepsItsRow) {
+  OpenAndRelease(f_, O_WRONLY);
+  SyncfsHook() = [&] {
+    OpenAndRelease(f_, O_WRONLY);
+    OpenAndRelease(g_, O_WRONLY);
+  };
+  EXPECT_THAT(SyncDirty(ctx_), IsOk());
+  EXPECT_THAT(NeedsOf(f_), Needs(DirtyNeeds::kWritten));
+  EXPECT_THAT(NeedsOf(g_), Needs(DirtyNeeds::kWritten));
+}
+
+// The server makes a directory's change durable before it answers.
+TEST_F(SyncPointOnNfsTest, DirectoriesAloneNeedNoSyncfs) {
+  InodeId d = MadeDir("d");
+  calls_.calls.clear();
+  EXPECT_THAT(SyncDirty(ctx_), IsOk());
+  EXPECT_THAT(calls_.calls, Not(Contains("syncfs")));
+  EXPECT_THAT(NeedsOf(d), IsOkAndHolds(std::nullopt));
+}
+
 // Row F3025 (known_bugs/writeback_unseen_no_bit): a mapping may store to a
 // written file until its last FORGET, so a change after a sync point has
 // cleared its row makes a row that a write may have grown, whatever changed.
@@ -41590,6 +41658,7 @@ TEST_F(SyncPointTest, NothingIsSyncedWithNoSource) {
   EXPECT_THAT(CommitAll(ctx_), Not(IsOk()));
   EXPECT_THAT(FilesystemHasNotFailed(ctx_), Not(IsOk()));
   EXPECT_THAT(SyncBacking(ctx_), Not(IsOk()));
+  EXPECT_THAT(SyncfsAfterFsyncs(ctx_), Not(IsOk()));
   ctx_.mounts = std::move(source);
 }
 

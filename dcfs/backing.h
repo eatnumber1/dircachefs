@@ -1321,6 +1321,10 @@ absl::Status SyncBacking(Context &ctx, SyncPointLog log = SyncPointLog::kInfo);
 // 0 may mean nothing, and a failure is not one object's: it went read-only by
 // itself, or has shut down (SyncScheme::kEachObjectAndAsk). With no I/O.
 absl::Status CheckStillRunning(Context &ctx);
+// On NFS, after a sync point's fsyncs: one syncfs, which hears of a COMMIT that
+// failed once the client had let go of the file. If it fails, every written
+// file is marked, as it does not say whose data it was.
+absl::Status SyncfsAfterFsyncs(Context &ctx);
 
 // SyncScheme::kOneCommit and kOneCommitProvedLater: one commit of all that has
 // changed. Its success alone clears nothing: a commit that fails under the
