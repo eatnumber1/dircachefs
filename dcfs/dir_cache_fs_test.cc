@@ -1864,6 +1864,17 @@ class DirCacheFSTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
   }
 
+  // Stops dcfs's clock an hour past the files' own, which moves in ticks: a
+  // listing may or may not come in the tick of the change before it, and by
+  // relatime an access time equal to the change's is due again. From here on
+  // the first read after a change stamps for certain, and the next does not.
+  void StopTheClockLater() {
+    // Less than kNoPeriodInATest, so that no sync point comes due.
+    constexpr absl::Duration kLater = absl::Hours(1);
+    ASSERT_OK_AND_ASSIGN(absl::Time now, ctx_.now().ToStatusOr());
+    ctx_.now = [later = now + kLater] { return ClockReading(later); };
+  }
+
   // Opens the cache database at DbPath() as db_, with the invariant checks
   // on: through its observers, and through NoTransactionAt's backstop.
   void OpenCache() {
@@ -27385,6 +27396,7 @@ class ListingPartsTest : public DirCacheFSTest {
     for (size_t i = 0; i < kNames; ++i) {
       WriteFile(Path(absl::StrCat("d/f", i)));
     }
+    StopTheClockLater();  // This listing stamps d, and none of a test's.
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_OK_AND_ASSIGN(whole_, List(d_, false));
@@ -30440,6 +30452,7 @@ TEST_F(RenameAcrossTest, TheNameOutsideIsKnownAfterwards) {
   // In.
   EXPECT_EQ(Rename(outside_.deep, "g", below_.deep, "g").error, 0);
   calls.calls.clear();
+  StopTheClockLater();
   EXPECT_EQ(Lookup(outside_.deep, "g").second.nodeid, 0U);
   EXPECT_THAT(List(outside_.deep, true), IsOkAndHolds(UnorderedElementsAre(
                                              ".", "..", "dir", "dir2", "f")));
@@ -33851,6 +33864,7 @@ class TransactionRun : public DirCacheFSTest {
   // `c` in a fresh fixture: its setup, then its measured request.
   MeasuredCount Count(const TransactionCase &c) {
     SetUp();
+    StopTheClockLater();
     count_ = {};
     c.run(*this);
     TearDown();
