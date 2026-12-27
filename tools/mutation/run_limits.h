@@ -16,19 +16,23 @@
 
 namespace dcfs {
 
-// No mutant starts with less than this free. Each leaves its objects, the
-// programs and guest images linked from them and their results in the disk
-// cache, which Bazel trims only while a server idles. A test that meets a full
-// disk fails, and fails again when it is confirmed: a false kill. chosen: more
-// than a cold build of the tree takes (9.1 GiB), far below what a runner starts
-// with (111 GB, run 51371972206).
-inline constexpr int64_t kDiskFloorBytes = int64_t{16} << 30;
+// By default no mutant starts with less than this free. Each leaves its
+// objects, the programs and guest images linked from them and their results in
+// the disk cache, which Bazel trims only while a server idles. A test that
+// meets a full disk fails, and fails again when it is confirmed: a false kill.
+// chosen: more than a cold build of the tree takes (9.1 GiB), far below what a
+// runner starts with (111 GB, run 51371972206).
+inline constexpr int kDiskFloorGib = 16;
+inline constexpr int64_t kGibBytes = int64_t{1} << 30;
+inline constexpr int64_t kDiskFloorBytes = kDiskFloorGib * kGibBytes;
 
 // What of the machine a run looks at.
 struct RunSurroundings {
   absl::FunctionRef<absl::StatusOr<absl::Time>()> clock;
   // The bytes that are free where the copy of the tree is.
   absl::FunctionRef<absl::StatusOr<int64_t>()> free_disk;
+  // No mutant starts with less than this free.
+  int disk_floor_gib = kDiskFloorGib;
   // Is told what happens, a line at a time.
   absl::FunctionRef<void(std::string_view)> log;
   // Prints what a command answers.

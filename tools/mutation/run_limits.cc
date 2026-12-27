@@ -26,11 +26,10 @@ absl::StatusOr<bool> RunLimits::EndsBefore(std::span<const int> ids) {
   // mutant whose earlier part was left out for a survivor.
   if (short_of_disk_.empty()) {
     ASSIGN_OR_RETURN(int64_t free, surroundings_.free_disk());
-    if (free >= kDiskFloorBytes) return false;
+    if (free >= surroundings_.disk_floor_gib * kGibBytes) return false;
   }
   short_of_disk_.insert(ids.begin(), ids.end());
-  constexpr int64_t kGiB = int64_t{1} << 30;
-  surroundings_.log(absl::StrCat("less than ", kDiskFloorBytes / kGiB,
+  surroundings_.log(absl::StrCat("less than ", surroundings_.disk_floor_gib,
                                  " GiB of disk free: ", short_of_disk_.size(),
                                  " mutants not run"));
   return true;
