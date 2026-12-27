@@ -80,7 +80,8 @@ struct SourceComparison {
   // Objects whose attributes were not compared, as the next start forgets them:
   // for a dirty row, for a name of mountpoints=, or all because the
   // source's mount maps ids otherwise than at the last start. Of a changed one,
-  // and for a name, nothing else was that can change either.
+  // and for a name, nothing else was that can change either. A link count that
+  // is too low is still a difference where the start keeps it.
   int64_t left_to_the_start = 0;
   // Rows whose object no name led to. With `unread` not 0, it may be behind
   // what could not be read.

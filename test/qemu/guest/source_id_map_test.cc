@@ -171,10 +171,10 @@ class SourceIdMapTest : public ::testing::Test {
   }
 
   // All that a check of the cache against SOURCE says.
-  absl::StatusOr<std::string> Check() const {
+  absl::StatusOr<std::string> Check(std::string_view mode = "-n") const {
     std::vector<std::string> argv = {"fsck.dcfs",
                                      "--with-source",
-                                     "-n",
+                                     std::string(mode),
                                      "-o",
                                      absl::StrCat("cache_db=", cache_db_),
                                      source_};
@@ -344,6 +344,25 @@ TEST_F(SourceIdMapTest, TheCheckLeavesOutWhatTheNextStartForgets) {
   } else {
     EXPECT_THAT(Check(), IsOkAndHolds(Not(mode)));
   }
+  ASSERT_THAT(UnmountSource(), IsOk());
+}
+
+// The start forgets the attributes and keeps the link count, by which a link
+// is known to be outside every mountpoint name (schema.sql).
+TEST_F(SourceIdMapTest, TheCheckFindsALinkCountThatIsTooLow) {
+  ASSERT_THAT(MountSource(kMap), IsOk());
+  ASSERT_THAT(StartDcfs(), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
+  ASSERT_THAT(StopDcfs(), IsOk());
+  ASSERT_THAT(UnmountSource(), IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, absl::StrCat(disk_, "/dir/file"),
+                            DirFd::kCwd, absl::StrCat(disk_, "/dir/again"), 0),
+              IsOk());
+  ASSERT_THAT(MountSource(kOtherMap), IsOk());
+  auto too_low = HasSubstr(": the cache has link count 1, not 2");
+  EXPECT_THAT(Check(), IsOkAndHolds(too_low));
+  EXPECT_THAT(Check("-y"), IsOkAndHolds(too_low));
+  EXPECT_THAT(Check(), IsOkAndHolds(HasSubstr(kNoDifference)));
   ASSERT_THAT(UnmountSource(), IsOk());
 }
 
