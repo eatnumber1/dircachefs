@@ -10719,6 +10719,23 @@ cc_library(
 )
 
 cc_library(
+    name = "tmpfile_stubs",
+    srcs = ["proof_only/tmpfile_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
     name = "produced_errno_stub",
     srcs = ["proof_only/produced_errno_stub.cc"],
     deps = [
@@ -11863,6 +11880,157 @@ MAKE_RUNS = {
     if not ("TARGET_CACHED" in defines and
             ("FAILS" in end_defines or "NOT_OPENED" in end_defines))
 ]
+
+# The symbols that tmpfile_stubs.cc defines.
+TMPFILE_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE22find_or_prepare_ins" +
+    "ertIlEENSt3__14pairIPNS1_13map_slot_typeIlS6_EEbEERKT_",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE5eraseENS8_8iteratorE",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hSetPolicyIlEEJEE22find_or_prepare_insertIlEENSt3__14pairIPlbEERKT_",
+    "_ZN4dcfs10DirCacheFS19RegisterBackingFileERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
+    "_ZN4dcfs12WrittenFiles4TakeEl",
+    "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
+    "_ZN4dcfs9BackingIdD1Ev",
+    "_ZN4dcfs9BackingIdD2Ev",
+    "_ZN4dcfs9EndWritesERNS_7ContextEl",
+    "_ZN4dcfs9TmpfileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
+    "escriptorEij",
+]
+
+call_proof(
+    name = "make_tmpfile",
+    source = "proof_only/harness_tmpfile_row.cc",
+    src = "dir_cache_fs.cc",
+    stubs = MAKING_OVER + [":tmpfile_stubs"],
+    replaced = MAKING_REPLACED + TMPFILE_STUBS,
+    not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+    last = [":produced_errno_stub"],
+    deps = NAMES_DEPS,
+    plants = [
+        (
+            "attributes_left_known",
+            "known-though-removed",
+            "    RETURN_IF_ERROR(MarkDirty(ctx, ids, " +
+            "DirtyNeeds::kWritten));\n" +
+            "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));\n",
+            "    RETURN_IF_ERROR(MarkDirty(ctx, ids, DirtyNeeds::kWritten));\n",
+            "backing.cc",
+        ),
+        (
+            "made_as_another",
+            "make-caller",
+            "TmpfileAt(ctx_, caller, parent_fd,",
+            "TmpfileAt(ctx_, Credentials{}, parent_fd,",
+        ),
+        (
+            "made_with_another_mode",
+            "make-mode",
+            "open_flags, request.mode));\n" +
+            "  // The file's shared descriptor",
+            "open_flags, 0));\n" +
+            "  // The file's shared descriptor",
+        ),
+        (
+            "made_without_a_flag",
+            "create-flags",
+            "open_flags, request.mode));\n" +
+            "  // The file's shared descriptor",
+            "open_flags & ~O_EXCL, request.mode));\n" +
+            "  // The file's shared descriptor",
+        ),
+        (
+            "not_known_to_have_no_name",
+            "not-a-member-yet",
+            "  tmpfiles_.insert(child.id);\n",
+            "",
+        ),
+        (
+            "not_dirty",
+            "row-not-as-written",
+            "    RETURN_IF_ERROR(MarkDirty(ctx, ids, " +
+            "DirtyNeeds::kWritten));\n",
+            "    RETURN_IF_ERROR(ids[0] == 0 ? MarkAttrsUnknown(ctx, 0)\n" +
+            "                                : absl::OkStatus());\n",
+            "backing.cc",
+        ),
+        (
+            "dirty_as_not_written",
+            "dirty-needs",
+            "MarkDirty(ctx, ids, DirtyNeeds::kWritten)",
+            "MarkDirty(ctx, ids, DirtyNeeds::kCreated)",
+            "backing.cc",
+        ),
+        (
+            "not_held",
+            "handle-early",
+            "  if (absl::Status status = BeginWriting(child.id); " +
+            "!status.ok()) {\n    undo();",
+            "  if (absl::Status status = absl::OkStatus(); " +
+            "!status.ok()) {\n    undo();",
+        ),
+        (
+            "attributes_to_keep",
+            "kept-though-written-unseen",
+            "  opened.fh = handle;\n  entry->entry_timeout",
+            "  opened.fh = handle;\n" +
+            "  entry->attr_timeout = kKernelCacheTimeout;\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "handle_not_replied",
+            "reply-handle",
+            "  opened.fh = handle;\n  entry->entry_timeout",
+            "  entry->entry_timeout",
+        ),
+        (
+            "passthrough_not_replied",
+            "reply-backing",
+            "  OpenReply opened{.backing_id = IdOf(made)};\n" +
+            "  backing_files_.emplace(child.id, std::move(made));\n" +
+            "  open_files_held_.insert(child.id);\n  tmpfiles_",
+            "  OpenReply opened;\n" +
+            "  backing_files_.emplace(child.id, std::move(made));\n" +
+            "  open_files_held_.insert(child.id);\n  tmpfiles_",
+        ),
+        (
+            "lookup_not_counted",
+            "lookup-not-counted",
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{" +
+            ".id = child.id});\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, " +
+            "/*shared=*/false,",
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, " +
+            "/*shared=*/false,",
+        ),
+        (
+            "row_left_after_a_failure",
+            "row-left",
+            "    LogPhase3Failure(\"Tmpfile undo\", " +
+            "ForgetRemoved(child.id));\n",
+            "",
+        ),
+        (
+            "row_left_when_not_held",
+            "row-left",
+            "  if (absl::Status status = BeginWriting(child.id); " +
+            "!status.ok()) {\n    undo();",
+            "  if (absl::Status status = BeginWriting(child.id); " +
+            "!status.ok()) {",
+        ),
+        (
+            "row_deleted_of_the_open_file",
+            "row-deleted-of-an-open-file",
+            "    EndWriting(child.id, /*stored=*/true);\n",
+            "    LogPhase3Failure(\"Tmpfile undo\", " +
+            "ForgetRemoved(child.id));\n" +
+            "    EndWriting(child.id, /*stored=*/true);\n",
+        ),
+    ],
+)
 
 cc_library(
     name = "replaced_names_test_lib",

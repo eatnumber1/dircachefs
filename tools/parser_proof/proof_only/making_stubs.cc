@@ -264,7 +264,7 @@ absl::StatusOr<UpsertResult> UpsertRow(Context &, const void *absl_nonnull,
                                        Born born) {
   CheckMayRun();
   // (Else its attributes are not the kernel's to keep.)
-  Check(born == Born::kHere, "made-elsewhere");
+  Check(g_names.unnamed || born == Born::kHere, "made-elsewhere");
   Check(g_names.transactions > 0 && !MadeRow().present, "upsert-early");
   Check(stx.stx_ino == static_cast<uint64_t>(kIds[kDestination]),
         "attributes-of-another");

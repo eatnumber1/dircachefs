@@ -721,7 +721,7 @@ absl::Status LookAtSide(Context &, InodeId) {
 absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
   if (g_names.makes_an_object) {
     Check(id == kIds[kOldDirectory], "open-inode");
-    Check(g_names.in_flight, "open-early");
+    Check(g_names.in_flight || g_names.unnamed, "open-early");
     Check(!g_names.asked, "open-too-late");
     RETURN_IF_ERROR(Opened(id, g_names.not_opened));
     return FileDescriptor();

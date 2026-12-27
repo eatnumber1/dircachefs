@@ -132,13 +132,12 @@ struct Names {
   // has a file of its own for its reads and writes.
   uint64_t handle = 0;
   bool passthrough = false;
-  // Whether the new object has no name, a TMPFILE's; the sets of dcfs that it
-  // is in (open_files_held_, tmpfiles_); and whether it was ever held for
-  // writes, and is no longer among the files that were written.
+  // Whether the new object has no name, a TMPFILE's; how many of dcfs's two
+  // sets of it have it (open_files_held_, tmpfiles_); and whether it was ever
+  // held for writes.
   bool unnamed = false;
-  std::array<const void *absl_nullable, 2> put_into = {};
+  uint32_t member_of = 0;
   bool ever_held = false;
-  bool written_taken = false;
   // Whether the request ends at a lookup: of a name that holds nothing or that
   // dcfs refuses, or of one that fails. In a run apart, for crux: the others
   // then have ids that it knows.
@@ -185,6 +184,9 @@ struct Names {
   uint32_t caller = 0;
   uint32_t mode = 0;
   uint32_t device = 0;
+  // Whether a TMPFILE that fails has begun to undo itself (EndWrites): what
+  // fails from there on is the deletion of the row.
+  bool undoing = false;
 };
 extern Names g_names __asm__("proof_names_ghost");
 

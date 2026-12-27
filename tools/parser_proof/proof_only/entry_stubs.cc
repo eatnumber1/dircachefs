@@ -163,7 +163,9 @@ absl::Status ReplyWithEntry(const EntryReply &entry) {
   Check(!g_names.in_flight && g_names.transactions == 0, "reply-too-early");
   Check(g_names.done, "entry-of-nothing");
   InodeId id = static_cast<InodeId>(entry.nodeid);
-  Check(id == g_names.holds[0], "entry-of-another");
+  Check(id == (g_names.unnamed ? kIds[kDestination] : g_names.holds[0]),
+        "entry-of-another");
+  Check(!g_names.unnamed || g_names.member_of == 2, "not-a-member-yet");
   const Object &object = g_names.objects[kDestination];
   Check(S_ISDIR(entry.attr.st_mode) == object.is_dir, "entry-kind");
   if (entry.attr_timeout > absl::ZeroDuration()) {
