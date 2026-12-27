@@ -211,152 +211,96 @@ file for reading or writing does spin the disk up.
 ### Remounting
 
 `mount -o remount,ro /data` makes the dcfs mount read-only, and
-`mount -o remount,rw /data` makes it read-write again; of `ro` and `rw` the
-last one named wins. As for any filesystem, mount(8) puts the options of the
-matching fstab line before the ones you give: `remount,rw` makes a mount
-writable whose line has `ro`, and a bare `remount` makes it what the line
-says. A
-remount never changes the underlying filesystem's options and does not
-restart or reconfigure the daemon, so it keeps the mount's `nosuid`,
-`nodev`, `noexec`, `noatime` and `nodiratime` as they are and ignores the
-rest.
+`mount -o remount,rw /data` makes it read-write again. mount(8) puts the options
+of the matching fstab line before the ones you give, and of `ro` and `rw` the
+last one wins: so `remount,rw` makes a mount writable whose line has `ro`, and a
+bare `remount` makes it what the line says.
 
-A remount that makes a read-write dcfs mount read-only also makes
-everything written through it durable on the backing filesystems, as a
-read-only remount of ext4, xfs or btrfs does for itself: once the
-kernel has made the mount read-only, so that no file of it can be opened
-for writing, the helper asks the daemon for a sync point (`DCFS_IOC_SYNC`,
-below), which runs `syncfs` on every backing filesystem
-and makes the cache durable. What was written before the remount
-returned is then durable. As natively, the remount is refused (`EBUSY`) while
-a program has a file of the mount open for writing, or mapped shared and
-writable, its descriptor closed or not. It costs what a sync point costs: it
-spins the backing disks up if anything is unwritten. If the sync point
-fails, the remount fails, exits non-zero with the reason, and nothing is
-known durable: over a read-only backing (`EROFS`: the administrator's
-remount of it, or an error) the mount is left read-only, as nothing could
-make it durable; on any other failure the helper puts the mount back as it
-was (the superblock read-write, the mount read-only by itself if it was),
-and if that fails too, it says which step failed and the mount stays
-read-only. When the failure was the cache's own disk, which ends dcfs's
-run, the helper says the daemon has ended: unmount the mount.
-Unlike a native btrfs, whose remount ignores a sync that fails
-(`btrfs_reconfigure`), dcfs fails the remount over btrfs too: the caller
-learns that what it relies on did not happen. A file open for writing makes
-the remount fail with `EBUSY` before anything is synced, as natively. A
-remount back to read-write, or one of a mount already read-only, syncs
-nothing. A dead mount (its daemon gone) cannot be made
-durable, so its read-only remount fails at once and changes nothing
-(`Transport endpoint is not connected`): unmount it instead. The sync needs
-the helper: a remount made by `mount(2)` itself (a program's own call, or
-`mount -i`) reaches no helper and syncs nothing below dcfs (see
-"Limitations").
+Nothing else changes: neither the underlying filesystem's options, nor the
+running daemon, nor the dcfs mount's other flags. dcfs's own options are checked
+and ignored. Native options (`noatime`, `sync`, `vers=4.2`, ...) are ignored with
+a WARNING that names them, since they may come from the fstab line; those that
+mount(8) itself reads (`rw`, `defaults`, `nofail`, `_netdev`, `noauto`, `user`,
+`x-*`, ...) are ignored without one. To change other options, unmount and mount
+again. A mount point that is not a dcfs mount is refused.
 
-- Native options in a remount (`noatime`, `vers=4.2`, ...) are ignored with a
-  WARNING that names them
-  (`a remount of dcfs changes only the dcfs mount (ro or rw);`
-  `ignoring the options noatime, vers=4.2`),
-  because mount(8) may merge the options of the matching fstab line into the
-  ones you gave. What mount(8) itself consumes (`rw`, `defaults`, `nofail`,
-  `_netdev`, `noauto`, `auto`, the `user` family and `x-*` options) is not
-  reported, and neither is `ro`, the VFS read-only flag that dcfs applies. The
-  other VFS flags (`sync`, `dirsync`, `lazytime`, `mand` and their negations)
-  are reported, as dcfs does not apply them.
-- dcfs's other options (`cache_db`, the logging flags) are
-  checked and ignored without a message: to change them, unmount and mount
-  again.
-- A mount point that is not a dcfs mount is refused with an error and left
-  alone.
+**A read-only remount makes everything durable** that was written through the
+mount, as one of ext4, xfs or btrfs does. It wakes the backing disks if anything
+is unwritten.
 
-To change the underlying filesystem's options, unmount and mount again with the
-new options. The underlying mount is the administrator's own and can be
-remounted directly (`mount -o remount,ro /srv/media`): dcfs then sees the
-filesystem go read-only and its writes fail with `EROFS`. That needs a mount
-that is not over-mounted by dcfs itself, so that it stays reachable.
+- It fails with `EBUSY` while a program has a file of the mount open for
+  writing, or mapped shared and writable, even if it has closed the descriptor.
+- If the sync fails, the remount fails with the reason, over btrfs too (a native
+  btrfs ignores that), and nothing is known to be durable. The helper puts the
+  mount back as it was. The mount stays read-only only if the backing itself is
+  read-only, or if putting it back fails, which the message says. If the cache's
+  own disk failed, the daemon has ended: unmount the mount.
+- On a dead mount (its daemon gone) it fails at once with
+  `Transport endpoint is not connected`: unmount it instead.
+- The sync is done by the helper `mount.fuse.dcfs`. A remount that runs no
+  helper (`mount -i`, or a program's own `mount(2)`) syncs nothing below dcfs
+  (see "Limitations").
+
+The underlying mount is yours, and can be remounted directly while no dcfs mount
+covers it (`mount -o remount,ro /srv/media`). dcfs then sees the filesystem go
+read-only, and its writes fail with `EROFS`.
 
 ### Making a dcfs mount durable
 
 `fsync` and `fdatasync` of a file or directory through dcfs are the backing
-filesystem's own, and `sync(2)` syncs the backing filesystems as it syncs
-every filesystem, and so does a read-only remount (above). One exception:
-changes made through a shared writable `mmap` of a file the kernel serves
-without passthrough, which `sync(2)` and `DCFS_IOC_SYNC` (below) may miss;
-`fsync` or `msync(MS_SYNC)` of the file makes them durable (see
-"Limitations", which says when that is).
+filesystem's own. `sync(2)` and a read-only remount (above) sync the backing
+filesystems too. The one exception is a file that the kernel serves without
+passthrough and a program changes through a shared `mmap`: use `fsync` or
+`msync(MS_SYNC)` of the file there (see "Limitations").
 
-**Unmounting or stopping dcfs makes nothing durable.** An unmount of dcfs says
-nothing about whether data is on the backing's disk. Its shutdown makes no
-request to the backing disk (see "Shutdown, crashes and restarts"), unlike
-the unmount of a local filesystem, which writes everything back first. What
-was written through dcfs is then in the backing filesystem, which stays
-mounted. It becomes durable as anything written to that filesystem directly
-does: when the kernel writes it back, or when the filesystem is unmounted,
-as at an orderly system shutdown. If the power fails before that, it is
-lost.
+**Unmounting or stopping dcfs makes nothing durable.** Its shutdown makes no
+request to the backing disk, unlike the unmount of a local filesystem. What was
+written through dcfs is then in the backing filesystem, which stays mounted, and
+becomes durable when the kernel writes it back or that filesystem is unmounted,
+as at an orderly system shutdown. If the power fails before that, it is lost.
 
-- With the kernel's defaults the kernel usually writes it back within a
-  minute or two. On a backing filesystem mounted `lazytime`, a file's times
-  (its last access, and its last modification when it is overwritten in
-  place) can take up to a day.
-- If the kernel's periodic writeback is turned off
-  (`vm.dirty_writeback_centisecs=0`), there is no limit. The kernel then
-  still starts writing when enough unwritten data has built up
-  (`vm.dirty_background_ratio`, 10% of the available memory by default, or
-  `vm.dirty_background_bytes`), but that says nothing about any particular
-  file.
-- To be sure, run `sync`, before or after the unmount. While the mount is
-  still there, `fsync` of the files or `DCFS_IOC_SYNC` (below) does it too.
+- With the kernel's defaults that usually takes a minute or two at most. On a
+  backing filesystem mounted `lazytime`, a file's times can take up to a day.
+- With the kernel's periodic writeback off (`vm.dirty_writeback_centisecs=0`)
+  there is no limit.
+- To be sure, run `sync`, before or after the unmount.
 
-`syncfs(2)` of a dcfs mount makes nothing durable either:
-the kernel does not pass it to dcfs (see "Limitations"). Until it does, a
-program that wants what `syncfs` of the backing would give makes the
-`DCFS_IOC_SYNC` ioctl on any file of the mount it can open, with no
-argument: `ioctl(fd, _IO(0xDC, 1))` in C (`<sys/ioctl.h>`), or
-`dcfs::kDcfsIocSync` from `dcfs/dcfs_ioctl.h` in C++:
+`syncfs(2)` of a dcfs mount makes nothing durable either: the kernel does not
+pass it on (see "Limitations"). A program that wants its effect makes the
+`DCFS_IOC_SYNC` ioctl on any file of the mount: `ioctl(fd, _IO(0xDC, 1))` in C
+(`<sys/ioctl.h>`), or `dcfs::kDcfsIocSync` from `dcfs/dcfs_ioctl.h` in C++.
 
-- dcfs runs `syncfs` of every backing filesystem it serves and makes its
-  cache durable. The ioctl returns 0 only after all of that succeeded:
-  everything written through the mount before the call is then durable on the
-  backing filesystems, as far as their own `syncfs` says so (see
-  "Limitations", "A failed ext4 journal commit"). Its record of what changed
-  since the last sync point dcfs clears only on btrfs and xfs, and there not
-  of files that were written; elsewhere one `syncfs` proves too little, and
-  the record waits for the next periodic sync point.
-- Any caller may make it: it only makes durable what is already written,
-  which `sync(2)` already lets any user do, so dcfs asks for no privilege.
-- On failure it returns the first error: the backing's own (`EIO` from a
-  disk error), `EROFS` when a backing filesystem went read-only during the
-  run (its `syncfs` would make nothing durable), or `EIO` when the cache's
-  own disk failed (dcfs then discards its cache and stops, as after any such
-  failure). `ENOTTY` from a filesystem that is not dcfs, or from an older
-  dcfs.
-- The number is `_IO(0xDC, 1)`: the type byte 0xDC is registered by no
-  driver or filesystem of Linux, so it is none of the backing filesystem's
-  ioctls dcfs forwards.
-- dcfs serves one request at a time, so while it runs the sync point every
-  other request through the mount waits for it: a program that makes the
-  ioctl again and again stalls the mount for everyone. A failed
-  sync point is logged as a periodic one is, at most once a minute while it
-  fails the same way.
+- It runs `syncfs` of the backing filesystem and makes dcfs's cache durable. It
+  returns 0 only if all of that succeeded: everything written through the mount
+  before the call is then durable, as far as the backing's own `syncfs` tells
+  (see "Limitations", "A failed ext4 journal commit").
+- Any user may make it, as any user may call `sync(2)`.
+- It fails with the backing's own error, with `EROFS` if the backing went
+  read-only during the run, with `EIO` if the cache's disk failed (dcfs then
+  discards its cache and stops), and with `ENOTTY` on a filesystem that is not
+  dcfs or from an older dcfs.
+- Every other request through the mount waits while it runs.
 
 ### Logging
 
-A daemonized dcfs has no standard input, output or error (all `/dev/null`)
-and logs to syslog under the identity `dcfs`, facility `daemon`, with its
-pid. Abseil's severities map to syslog's `info`, `warning`, `err` and
-`crit`. Under systemd the journal collects them: `journalctl -t dcfs` shows
-them.
+A daemonized dcfs (the default) logs to syslog under the identity `dcfs`,
+facility `daemon`. Under systemd, `journalctl -t dcfs` shows it. With
+`foreground` it logs to standard error only.
 
-The daemon connects to `/dev/log` as it starts, and again when the syslog
-daemon there restarts or first starts after dcfs. Lines logged while no
-syslog daemon is there are lost, and the next line that gets through is
-preceded by a warning that says how many. When there is none as dcfs starts,
-`mount.dcfs` also says so with a warning on its standard error; the mount
-still succeeds. A message is never waited for: when the syslog daemon's queue
-is full, the line is lost rather than holding up the requests dcfs serves.
+`stderrthreshold` sets the level from which a line goes to syslog, or to
+standard error with `foreground`. The default, `WARNING`, gives warnings and
+errors only. `stderrthreshold=0` adds the lifecycle lines, and `v` and `vmodule`
+need it too. At `v=2` or more dcfs logs every request, which is a lot for
+syslog.
 
-In four cases a syslog daemon that starts or restarts while dcfs runs is not
-reached, and only a remount reconnects:
+A mistake found before the daemon forks (a bad option, not root) and a start
+that fails are printed by `mount.dcfs` on its standard error, not in syslog.
+
+dcfs never waits for the syslog daemon. A line is lost when its queue is full or
+when no syslog daemon runs; the next line that gets through is preceded by a
+warning that says how many were lost. If none runs as dcfs starts, `mount.dcfs`
+warns of it, and the mount succeeds. dcfs connects again when the syslog daemon
+restarts, except in four cases, which need an unmount and a mount:
 
 - its socket is not on tmpfs (`/dev` and `/run` are, unless a container or
   chroot has them elsewhere);
@@ -364,21 +308,6 @@ reached, and only a remount reconnects:
 - `/dev/log` was a symbolic link that led nowhere when dcfs started;
 - the socket is itself a bind mount, such as a `/dev/log` given to a
   container.
-
-`stderrthreshold` is the one knob for both destinations: in a daemon it
-is the level at or above which a message goes to syslog (default `WARNING`,
-so only warnings and errors), and `stderrthreshold=0` adds the INFO
-lifecycle lines. `minloglevel` still drops everything below its level.
-`v` and `vmodule` only enable verbose lines, which are INFO lines,
-so they need `stderrthreshold=0` too to be seen; at `v=2` or more
-the volume is that of every request, which is a lot for syslog.
-
-Mistakes found before the daemon forks (a bad option, not root) and a
-failure to start after it are printed by `mount.dcfs` itself on its standard
-error, in the terminal or in the journal of whatever ran `mount`, and
-reported in its exit status; they are not repeated in syslog. With
-`foreground` there is no syslog at all: the messages go to standard
-error.
 
 ### The bind form and the native bind recipe
 
