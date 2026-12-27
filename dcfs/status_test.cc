@@ -61,8 +61,11 @@ TEST(ErrnoNameRoundTripTest, UnknownNumberRoundTrips) {
 }
 
 TEST(ErrnoNameRoundTripTest, UnknownNameFails) {
-  EXPECT_THAT(ErrorNameToErrno("NOT_A_REAL_ERRNO_NAME"),
-              StatusIs(absl::StatusCode::kNotFound));
+  for (std::string_view name :
+       {"NOT_A_REAL_ERRNO_NAME", "UNKNOWN ()", "UNKNOWN (1x)"}) {
+    EXPECT_THAT(ErrorNameToErrno(name), StatusIs(absl::StatusCode::kNotFound))
+        << name;
+  }
 }
 
 TEST(ErrnoPayloadTest, ErrnoToStatusSetsPayload) {
