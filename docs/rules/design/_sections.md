@@ -4306,21 +4306,23 @@ by its names, each directory's in the order of their inode numbers, and finds
 each object's row as a fill does (`RowOfBackingObject`); it enters no other
 subvolume or filesystem. What the cache does not know is no difference: a row
 with attributes that are not valid, an unknown name or xattr, an object with no
-row, all of an object not known to be outside every name of `mountpoints`.
-Nor is what the next start makes unknown because of a dirty row (`RecoverDirty`;
-an access time's row takes only the attributes), unless it would carry the row
+row, all of an object not known to be outside every name of `mountpoints`. Nor
+is what the next start makes unknown because of a dirty row (`RecoverDirty`; an
+access time's row takes only the attributes), unless it would carry the row
 (`StartRun`: a clean stop, the same boot and the same mount of the backing); nor
 what it forgets for the names of `mountpoints` that the check was given
 (`ForgetForMountpoints`: a name is new, or the start recovers), found by the
 same `ListNotShownOutside`; nor, where SOURCE's mount maps ids otherwise than at
 the last start, or may (`cache_state.source_id_map`), the attributes and the
 values of xattrs, all of which that start forgets
-(`ForgetOwnersMappedOtherwise`). A cache whose last start was 0.3.0's does not
-have the names of its `mountpoints`, and is refused. Nor are the access
-time and the blocks, which change with no change of the object. An xattr's value
-is never printed. A difference is a change behind dcfs, which is not supported,
-or a bug. After a crash on the same boot and mount the rows that the crashed run
-only carried (`dirty.carried`) are compared too, as that start keeps them.
+(`ForgetOwnersMappedOtherwise`). It keeps the link count, so one that is too low
+is a difference even where the attributes are unknown. A cache whose last start
+was 0.3.0's does not have the names of its `mountpoints`, and is refused. Nor
+are the access time and the blocks, which change with no change of the object.
+An xattr's value is never printed. A difference is a change behind dcfs, which
+is not supported, or a bug. After a crash on the same boot and mount the rows
+that the crashed run only carried (`dirty.carried`) are compared too, as that
+start keeps them.
 
 *Its repair* (`-y`; `-a` and `-p`, a boot's, are refused) writes only "unknown",
 never what it read, so a source that changes during the walk costs a read and no

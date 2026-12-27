@@ -710,17 +710,25 @@ absl::Status Comparison::CompareObject(InodeId id, const std::string &path,
   ASSIGN_OR_RETURN(bool keeps_the_rest, KeepsTheRest(id));
   if (!keeps_the_rest) return absl::OkStatus();
   ASSIGN_OR_RETURN(CachedAttr cached, GetAttr(ctx_, id));
+  // A directory's count is none of its names.
+  bool count_too_low =
+      !S_ISDIR(stx.stx_mode) && cached.st.st_nlink < stx.stx_nlink;
   if (cached.valid && compares_attributes) {
     std::string differ = AttributesThatDiffer(cached, stx);
     if (!differ.empty()) {
-      // A directory's count is none of its names.
-      bool count_too_low =
-          !S_ISDIR(stx.stx_mode) && cached.st.st_nlink < stx.stx_nlink;
       Differs(path, absl::StrCat("the cache has ", differ),
               Repair{.kind = count_too_low ? Repair::Kind::kSide
                                            : Repair::Kind::kAttributes,
                      .row = id});
     }
+  } else if (count_too_low) {
+    // Unknown attributes leave it (schema.sql, inodes.nlink), and with it that
+    // the object is known to be outside every name of mountpoints=, which the
+    // next record of them then does not judge again (RecordAttrs).
+    Differs(path,
+            absl::StrCat("the cache has link count ", cached.st.st_nlink,
+                         ", not ", stx.stx_nlink),
+            Repair{.kind = Repair::Kind::kSide, .row = id});
   }
   if (S_ISLNK(stx.stx_mode)) RETURN_IF_ERROR(CompareTarget(id, path, fd, stx));
   if (next_.forgotten.contains(id)) return absl::OkStatus();
