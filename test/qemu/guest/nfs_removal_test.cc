@@ -12,6 +12,7 @@
 #include <linux/fs.h>
 #include <linux/stat.h>
 #include <sys/mman.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MNT_* macros)
 #include <sys/stat.h>
 
 #include <cerrno>
@@ -162,6 +163,7 @@ class NfsRemovalTest : public Cthon04Test {
   static void ExpectOpenFilesToStay();
   static void ExpectAFileHeldByItsPathToStay();
   static void ExpectAnotherNamesDirectoryToGo();
+  void ExpectAStartAfterACrashToFindWhatIsLeft();
   void ExpectAnOpenToAskLittle();
   void MountKept();
   void UnmountKept();
@@ -630,6 +632,78 @@ void NfsRemovalTest::ExpectAnotherNamesDirectoryToGo() {
   }
 }
 
+// dcfs is killed while programs have files open on its mount, which stays,
+// dead. The next run knows the hidden name of the file that was removed before,
+// and tells no program of it (row F3215). A file that then loses the name by
+// which a program of the dead mount has it open has one link from then on,
+// whatever name keeps it for that program (row F3135).
+void NfsRemovalTest::ExpectAStartAfterACrashToFindWhatIsLeft() {
+  constexpr std::string_view kText = "text";
+  ASSERT_THAT(Mkdir(Through("left")), IsOk());
+  ASSERT_THAT(WriteFile(Through("left/removed"), kText), IsOk());
+  ASSERT_THAT(WriteFile(Through("left/linked"), kText), IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, Through("left/linked"), DirFd::kCwd,
+                            Through("other_name"), 0),
+              IsOk());
+  std::vector<FileDescriptor> programs;
+  for (std::string_view name : {"left/removed", "left/linked"}) {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::kCwd, Through(name), O_RDONLY | O_CLOEXEC));
+    programs.push_back(std::move(fd));
+  }
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("left/removed"), 0), IsOk());
+  std::string before = Stat(OnServer("left"));
+  ASSERT_THAT(mount_->Die(), IsOk());
+  ASSERT_THAT(BackingUmount2(Outside(kMnt), MNT_DETACH), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      mount_, InProcessMount::Start(Outside(kNfs), Outside(kMnt), kDatabase));
+
+  EXPECT_THAT(ListDirectory(Through("left")),
+              IsOkAndHolds(testing::ElementsAre("linked")));
+  EXPECT_THAT(ListDirectory(OnServer("left")),
+              IsOkAndHolds(testing::UnorderedElementsAre(
+                  "linked", testing::StartsWith(kHiddenPrefix))));
+  EXPECT_EQ(Stat(Through("left")), before);
+  EXPECT_THAT(Stat(Through("other_name")), testing::StartsWith("nlink=2 "));
+
+  ASSERT_OK_AND_ASSIGN(struct stat changed,
+                       BackingFstatat(DirFd::kCwd, OnServer("left")));
+  ASSERT_THAT(WaitForTheClockPast(Outside(kClock), changed.st_mtim), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("left/linked"), 0), IsOk());
+  EXPECT_THAT(ListDirectory(Through("left")), IsOkAndHolds(testing::IsEmpty()));
+  EXPECT_THAT(Stat(Through("other_name")), testing::StartsWith("nlink=1 "));
+  // All but the change time, which moves as the hidden name goes.
+  std::string after = Stat(Through("left"));
+  after.resize(after.find("ctime="));
+  EXPECT_THAT(before, testing::Not(testing::StartsWith(after)));
+  for (const FileDescriptor &fd : programs) {
+    std::string text(kText.size(), '\0');
+    EXPECT_THAT(BackingPread(fd, text.data(), text.size(), 0),
+                IsOkAndHolds(text.size()));
+    EXPECT_EQ(text, kText);
+  }
+
+  ASSERT_OK_AND_ASSIGN(changed, BackingFstatat(DirFd::kCwd, OnServer("left")));
+  ASSERT_THAT(WaitForTheClockPast(Outside(kClock), changed.st_mtim), IsOk());
+  programs.clear();
+  // The dead mount goes with its last file, which dcfs sees at a request. The
+  // name of the file that has another waits for a program's change here, as
+  // its removal would move the directory's times.
+  while (true) {
+    ASSERT_THAT(ListDirectory(Through("left")), IsOk());
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
+                         ListDirectory(OnServer("left")));
+    if (names.size() == 1) break;
+  }
+  ExpectTheServers("left", "after the dead mount went");
+  EXPECT_THAT(Stat(Through("left")), testing::StartsWith(after));
+  EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Through("left"), AT_REMOVEDIR),
+              IsOk());
+  // The kernel knows the file yet, so the hidden name moved up.
+  ExpectTheClientsWithOneName("other_name", "after its directory went");
+}
+
 // Its attributes the client keeps for as long as the test runs, so that no
 // request is made for their age.
 void NfsRemovalTest::MountKept() {
@@ -703,6 +777,7 @@ TEST_F(NfsRemovalTest, WhatIsLeftIsTheServers) {
   ExpectOpenFilesToStay();
   ExpectAFileHeldByItsPathToStay();
   ExpectAnotherNamesDirectoryToGo();
+  ExpectAStartAfterACrashToFindWhatIsLeft();
 }
 
 }  // namespace

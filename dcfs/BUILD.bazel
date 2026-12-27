@@ -3362,6 +3362,7 @@ wrapped_qemu_cc_test(
 # A cache database's earlier mounts that still live (held_mounts, F1630).
 cc_library(
     name = "held_mounts",
+    visibility = ["//dcfs/testonly:__pkg__"],
     srcs = ["held_mounts.cc"],
     hdrs = ["held_mounts.h"],
     deps = [

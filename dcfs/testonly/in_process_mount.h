@@ -23,6 +23,7 @@
 #include "absl/synchronization/mutex.h"
 #include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
+#include "bedrock/termination_signals.h"
 #include "dcfs/context.h"
 #include "dcfs/protocol_events.h"
 
@@ -236,6 +237,11 @@ class InProcessMount {
   absl::Status AdvanceClock(absl::Duration ahead);
   absl::Status RestoreClock();
 
+  // Ends the thread as a kill ends the daemon: after a request, with none of
+  // what a stop does. The mount stays, dead, for the test to unmount. No
+  // request may be in flight (Between).
+  absl::Status Die();
+
   // Unmounts, waits for the thread, and says how its loop ended.
   absl::Status Stop();
 
@@ -245,6 +251,7 @@ class InProcessMount {
 
   ServedProgress progress_;
   BetweenJobs jobs_;
+  TerminationFlag dies_;  // set by Die alone: no handler sets it
   std::string mountpoint_;
   absl::Notification up_;  // mounted, or ended without
   bool mounted_ = false;   // the thread's, read once `up_` is notified
