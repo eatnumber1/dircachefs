@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/repo_shape/checks.h"
 
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,10 +18,12 @@
 #include "tools/repo_shape/ltp_checks.h"
 #include "tools/repo_shape/model_checks.h"
 #include "tools/repo_shape/one_copy_checks.h"
+#include "tools/repo_shape/path_checks.h"
 #include "tools/repo_shape/python_checks.h"
 #include "tools/repo_shape/refusal_checks.h"
 #include "tools/repo_shape/repository_rule_checks.h"
 #include "tools/repo_shape/rule_checks.h"
+#include "tools/repo_shape/settings_checks.h"
 #include "tools/repo_shape/shell_checks.h"
 #include "tools/repo_shape/source_tree.h"
 #include "tools/repo_shape/style_call_checks.h"
@@ -34,9 +35,8 @@
 namespace dcfs {
 namespace {
 
-// The checks that are still tools/repo_shape.py's.
-constexpr std::string_view kPythonChecks[] = {
-    "approved_settings", "fds_never_paths", "python_parses"};
+// The check that is tools/repo_shape.py's.
+constexpr std::string_view kPythonCheck = "python_parses";
 
 std::vector<CheckResult> RunGraphChecks(
     const SourceTree &tree, const TestGraph &graph,
@@ -54,10 +54,10 @@ std::vector<CheckResult> RunGraphChecks(
 // The name of every check, which a run over an empty tree gives.
 absl::btree_set<std::string> CheckNames() {
   SourceTree nothing({});
-  absl::btree_set<std::string> names(std::begin(kPythonChecks),
-                                     std::end(kPythonChecks));
+  absl::btree_set<std::string> names = {std::string(kPythonCheck)};
   for (const auto &results :
        {DeclaredFileChecks(nothing), EveryFileChecks(nothing),
+        ShippedSourceChecks(nothing, nothing),
         RunGraphChecks(nothing, {}, {})}) {
     for (const CheckResult &check : results) names.emplace(check.name);
   }
@@ -147,6 +147,15 @@ std::vector<CheckResult> EveryFileChecks(const SourceTree &tree) {
 std::vector<CheckResult> TestGraphChecks(const SourceTree &tree,
                                          const TestGraph &graph) {
   return RunGraphChecks(tree, graph, CheckNames());
+}
+
+std::vector<CheckResult> ShippedSourceChecks(const SourceTree &tree,
+                                             const SourceTree &shipped) {
+  return {
+      {.name = "approved_settings",
+       .refusals = ApprovedSettings(tree, shipped)},
+      {.name = "fds_never_paths", .refusals = FdsNeverPaths(tree, shipped)},
+  };
 }
 
 }  // namespace dcfs

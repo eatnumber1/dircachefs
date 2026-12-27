@@ -15,8 +15,8 @@ load("//tools:style_checks.bzl", "style_findings_here")
 tree_files()
 
 exports_files([
-    "backing_syscalls.h",  # //tools:repo_shape_self_check_test
-    "syscalls.h",  # //tools:repo_shape_self_check_test
+    "backing_syscalls.h",  # //tools/repo_shape:shipped_sources_test
+    "syscalls.h",  # //tools/repo_shape:shipped_sources_test
 ])
 
 # The sources that are proved, copied with one break planted for each canary of

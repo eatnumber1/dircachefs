@@ -20,6 +20,11 @@
 
 namespace dcfs {
 
+// Begins the reason of an allow line for an object that names `environ` only to
+// hand it to a program that it runs.
+inline constexpr std::string_view kPassThrough =
+    "pass-through to a child's exec (russ, 2026-12-22)";
+
 // `ban SYMBOL | rule`. SYMBOL is a glob over the mangled name without a
 // version suffix, as every SYMBOL here.
 struct BanLine {

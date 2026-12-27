@@ -6,7 +6,7 @@
 // does not compile there. Not seen: whether the fix is specific, or what
 // the rule file says: that is the reviewer's. That the file exists is the
 // tool's unit test's (tools/refusal_testonly.h). Starlark:
-// test/qemu/refusals.bzl; Python: tools/repo_shape.py problem().
+// test/qemu/refusals.bzl.
 #ifndef DCFS_TOOLS_REFUSAL_H_
 #define DCFS_TOOLS_REFUSAL_H_
 

@@ -40,8 +40,6 @@ constexpr std::string_view kRuntime = "<runtime>";
 constexpr std::array<std::string_view, 6> kEnvironment = {
     "getenv",  "secure_getenv", "__secure_getenv",
     "environ", "__environ",     "_environ"};
-constexpr std::string_view kPassThrough =
-    "pass-through to a child's exec (russ, 2026-12-22)";
 
 constexpr std::string_view kFix =
     "fix: remove it from our code; a use that does not break the rule "

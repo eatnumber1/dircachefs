@@ -4,7 +4,7 @@
 `shipped_sources(name, binaries)` writes `<name>.txt`, one source file per line
 (its runfiles-relative path; external repositories are under `../`), and
 carries the files as runfiles. The approved_settings check of
-tools/repo_shape.py reads them for the settings a binary can read. The walk
+tools/repo_shape/ reads them for the settings a binary can read. The walk
 follows the edges a C++ binary is built from, `deps` and
 `implementation_deps`, the same edges as tools/first_party_objects.bzl, and
 takes each target's `srcs`, `hdrs` and `textual_hdrs` that are source files
