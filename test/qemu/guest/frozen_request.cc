@@ -7,12 +7,12 @@
 #include <sys/types.h>
 
 #include <future>
+#include <memory>
 #include <string>
 #include <utility>
 
-#include "absl/cleanup/cleanup.h"
+#include "absl/base/nullability.h"
 #include "absl/functional/any_invocable.h"
-#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -27,39 +27,62 @@
 
 namespace dcfs {
 
+absl::StatusOr<FrozenFilesystem> FrozenFilesystem::Freeze(
+    const std::string &mount_point) {
+  ASSIGN_OR_RETURN(FileDescriptor filesystem,
+                   BackingOpenat(DirFd::kCwd, mount_point, O_RDONLY));
+  RETURN_IF_ERROR(BackingIoctl<FIFREEZE>(filesystem, 0).status());
+  return FrozenFilesystem(std::move(filesystem));
+}
+
+FrozenFilesystem::~FrozenFilesystem() {
+  if (frozen_) LogIfFailed(Thaw(), "FITHAW");
+}
+
+absl::Status FrozenFilesystem::Thaw() {
+  frozen_ = false;
+  return BackingIoctl<FITHAW>(filesystem_, 0).status();
+}
+
+absl::StatusOr<std::unique_ptr<HeldChange> absl_nonnull> HeldChange::Start(
+    absl::AnyInvocable<absl::Status()> change) {
+  ASSIGN_OR_RETURN(
+      auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
+  std::unique_ptr<HeldChange> held(new HeldChange);
+  // In a process of its own, which waitheld watches.
+  held->outcome_ = std::async(
+      std::launch::async,
+      [make = std::move(change), told = std::move(ends.first)]() mutable {
+        return InChild([&]() -> absl::StatusOr<std::string> {
+          pid_t pid = syscalls::getpid();
+          RETURN_IF_ERROR(BackingWrite(told, &pid, sizeof(pid)).status());
+          absl::Status changed = make();
+          return changed.ok() ? "ok" : ErrnoToErrorName(StatusToErrno(changed));
+        });
+      });
+  RETURN_IF_ERROR(
+      BackingRead(ends.second, &held->client_, sizeof(held->client_)).status());
+  return held;
+}
+
+absl::Status HeldChange::AwaitHeld(pid_t daemon,
+                                   const std::string &frozen) const {
+  return RunCommand({"/test/data/testutil", "waitheld", absl::StrCat(daemon),
+                     frozen, absl::StrCat(client_)});
+}
+
 absl::StatusOr<std::string> OutcomeOfHeldChange(
     const std::string &frozen, pid_t daemon,
     absl::AnyInvocable<absl::Status()> change,
     absl::AnyInvocable<absl::Status()> while_held) {
-  ASSIGN_OR_RETURN(FileDescriptor filesystem,
-                   BackingOpenat(DirFd::kCwd, frozen, O_RDONLY));
-  ASSIGN_OR_RETURN(
-      auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
-  // Before `thaw`, as its end waits for the change.
-  std::future<absl::StatusOr<std::string>> outcome;
-  RETURN_IF_ERROR(BackingIoctl<FIFREEZE>(filesystem, 0).status());
-  absl::Cleanup thaw = [&filesystem] {
-    absl::Status thawed = BackingIoctl<FITHAW>(filesystem, 0).status();
-    LOG_IF(ERROR, !thawed.ok()) << "FITHAW: " << thawed;
-  };
-  // In a process of its own, which waitheld watches.
-  outcome = std::async(std::launch::async, [&] {
-    return InChild([&]() -> absl::StatusOr<std::string> {
-      pid_t pid = syscalls::getpid();
-      RETURN_IF_ERROR(BackingWrite(ends.first, &pid, sizeof(pid)).status());
-      absl::Status changed = change();
-      return changed.ok() ? "ok" : ErrnoToErrorName(StatusToErrno(changed));
-    });
-  });
-  pid_t client = 0;
-  RETURN_IF_ERROR(BackingRead(ends.second, &client, sizeof(client)).status());
-  RETURN_IF_ERROR(
-      RunCommand({"/test/data/testutil", "waitheld", absl::StrCat(daemon),
-                  frozen, absl::StrCat(client)}));
+  std::unique_ptr<HeldChange> held;
+  ASSIGN_OR_RETURN(FrozenFilesystem filesystem,
+                   FrozenFilesystem::Freeze(frozen));
+  ASSIGN_OR_RETURN(held, HeldChange::Start(std::move(change)));
+  RETURN_IF_ERROR(held->AwaitHeld(daemon, frozen));
   RETURN_IF_ERROR(while_held());
-  std::move(thaw).Cancel();
-  RETURN_IF_ERROR(BackingIoctl<FITHAW>(filesystem, 0).status());
-  return outcome.get();
+  RETURN_IF_ERROR(filesystem.Thaw());
+  return held->Outcome();
 }
 
 }  // namespace dcfs

@@ -134,7 +134,7 @@ fault_unwrap() {
 #
 # Event-based: no waits. Names are plain words (the tests' trees); the records
 # are lines of space-separated words. The primitives are testutil's handle-save
-# and handle-stat (the names 23.11's fault_power `born` scenario uses).
+# and handle-stat.
 IDENT_TMP=${IDENT_TMP:-/tmp/identity}
 
 # identity_save PATH TAG: "TYPE HEX" of PATH's handle, "-" if it has none.

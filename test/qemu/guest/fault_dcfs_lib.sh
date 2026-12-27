@@ -180,7 +180,7 @@ fd_recovered() {
 }
 
 # fd_snapshot DIR: one line per entry under DIR, "<path> <type> <size>
-# <mode>", sorted (steps 11.4, 11.5; fault_power.sh has its own copy).
+# <mode>", sorted (steps 11.4, 11.5).
 fd_snapshot() {
   (cd "$1" && find . -path ./lost+found -prune -o -print | sort |
     while read -r fs_p; do stat -c '%n %F %s %a' "$fs_p"; done)
