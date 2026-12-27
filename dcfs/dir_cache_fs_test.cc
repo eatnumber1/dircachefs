@@ -30762,21 +30762,26 @@ TEST_F(ListingPartsTest, TheParentOfALostDirectoryIsListed) {
   }
 }
 
-// An unknown name that is gone is not in the backing's listing, so it is not
-// given either.
+// A name that is gone is not in the backing's listing, so it is not given
+// either: an unknown one, or one that the cache still knows, as after a power
+// loss with a start that could not read the directory.
 TEST_F(ListingPartsTest, AGoneNameIsNotListedAfterAFailure) {
-  Build();
   constexpr size_t kGone = 3;
+  constexpr size_t kKnownGone = 4;
+  Build();
+  std::vector<std::string> left = whole_;
+  for (size_t gone : {kGone, kKnownGone}) {
+    ASSERT_THAT(
+        BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(gone))), 0),
+        IsOk());
+    std::erase(left, Name(gone));
+  }
   Lose({Name(0), Name(1), Name(kGone)});
-  ASSERT_THAT(
-      BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(kGone))), 0),
-      IsOk());
-  // (dcfs knows the directory as it is now, but not that the name is gone.)
+  // (dcfs knows the directory as it is now, but not that the names are gone.)
   ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
+  ASSERT_EQ(Cached(d_, Name(kKnownGone)).first, LookupResult::Kind::kFound);
   NameToHandleFailure() = EIO;
-  std::vector<std::string> left = whole_;
-  std::erase(left, Name(kGone));
   EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(left)));
 }
 

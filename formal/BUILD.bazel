@@ -3560,6 +3560,7 @@ tlc_test(
 # Its known bugs (a rule left out each; today's code before F3068 is two of
 # them) and the witnesses of what the rules are about.
 LISTING_VIOLATIONS = {
+    "known_bugs/listing_alone_gives_known": "Invariant NoneThatNeverWas is violated",
     "known_bugs/listing_cut_is_end": "Invariant GivenByTheEnd is violated",
     "known_bugs/listing_drops_all": "Temporal properties were violated.",
     "known_bugs/listing_ends_at_once": "Temporal properties were violated.",
