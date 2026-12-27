@@ -3609,6 +3609,52 @@ text_proof(
     ],
 )
 
+text_proof(
+    name = "mountinfo_line",
+    source = "proof_only/harness_mountinfo_line.cc",
+    last = [":exact_memory_stubs"],
+    lib = "//bedrock:mountinfo",
+    src = "//bedrock:mountinfo.cc",
+    plants = [
+        (
+            "empty_fields_passed_over",
+            "mountinfo-verdict",
+            "absl::StrSplit(line, ' ');",
+            "absl::StrSplit(line, ' ', absl::SkipEmpty());",
+        ),
+        (
+            "a_dash_among_the_first_six",
+            "mountinfo-type",
+            "std::find(fields.begin() + kFixedFields, fields.end(), \"-\");",
+            "std::find(fields.begin(), fields.end(), \"-\");",
+        ),
+        (
+            "a_short_line_taken",
+            "memory",
+            "if (fields.size() < kFixedFields) return std::nullopt;",
+            "",
+        ),
+        (
+            "a_field_more_wanted",
+            "mountinfo-verdict",
+            "if (fields.end() - separator <= kSuperblockOptions)",
+            "if (fields.end() - separator <= kSuperblockOptions + 1)",
+        ),
+        (
+            "a_fixed_field_for_the_source",
+            "mountinfo-source",
+            ".source = separator[kSource],",
+            ".source = fields[kSource],",
+        ),
+        (
+            "the_last_field_for_the_options",
+            "mountinfo-superblock-options",
+            ".superblock_options = separator[kSuperblockOptions]};",
+            ".superblock_options = fields.back()};",
+        ),
+    ],
+)
+
 # The reads of xattrs (xattr_stubs.cc).
 cc_library(
     name = "xattr_ghost",

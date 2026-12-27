@@ -24,6 +24,7 @@ exports_files([
 exports_files(
     [
         "escape.cc",
+        "mountinfo.cc",
         "syscalls.cc",
     ],
     visibility = ["//tools/parser_proof:__pkg__"],
