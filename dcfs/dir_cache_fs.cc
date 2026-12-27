@@ -1508,15 +1508,29 @@ void DirCacheFS::RetryRefusedDeletes() {
     }
     unread_removals_.erase(unread);
   }
-  for (InodeId id : SortedKeys(refused_deletes_)) {
-    if (absl::Status retired = RetireRemoved(id, refused_deletes_.at(id));
-        !retired.ok()) {
-      LOG(WARNING) << "could not delete the row of removed inode " << id
-                   << " (tried again at the next removal and at the stop): "
-                   << retired;
-      continue;
+  for (InodeId id : SortedKeys(refused_deletes_)) RetryRefusedDelete(id);
+}
+
+void DirCacheFS::RetryRefusedDelete(InodeId id) {
+  std::optional<FileDescriptor> &held = refused_deletes_.at(id);
+  if (held.has_value()) {
+    BackingCall("StatFd");
+    absl::StatusOr<struct statx> stx = StatFd(ctx_, *held);
+    if (!stx.ok()) {
+      LogPhase3Failure("the retry of a refused delete", stx.status());
+      return;
     }
-    refused_deletes_.erase(id);
+    // Linked since, behind dcfs. (A directory cannot be, and its count may not
+    // be 0 on every filesystem.)
+    if (!S_ISDIR(stx->stx_mode) && stx->stx_nlink != 0) {
+      refused_deletes_.erase(id);
+      return;
+    }
+  }
+  if (absl::Status retired = RetireRemoved(id, held); !retired.ok()) {
+    LOG(WARNING) << "could not delete the row of removed inode " << id
+                 << " (tried again at the next removal and at the stop): "
+                 << retired;
   }
 }
 
@@ -4313,7 +4327,11 @@ void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
   auto it = removed_.Find(id);
   if (it == removed_.end()) return;
   const Removed &removed = it->second;
-  if (removed.named) RecordNamedRow(id, removed, hold);
+  // Named by a link of dcfs's, or by one behind it that a resolve found (the
+  // row it gave back is not settled yet: SettleReinstated).
+  if (removed.named || removed_.identities().Reinstated(id)) {
+    RecordNamedRow(id, removed, hold);
+  }
   removed_.Erase(id);
 }
 
@@ -7159,7 +7177,10 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
     tmpfiles_.erase(child.id);
     written_.Take(child.id);
     // The file goes with its only descriptor; so does its row (review L5).
-    LogPhase3Failure("Tmpfile undo", ForgetRemoved(child.id));
+    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {
+      LogPhase3Failure("Tmpfile undo", forgotten);
+      refused_deletes_.insert_or_assign(child.id, std::nullopt);
+    }
   };
   // Phase 1 for the writes the kernel will make through the passthrough
   // fd, as in Create (O_TMPFILE always asks for write access: open(2) fails
