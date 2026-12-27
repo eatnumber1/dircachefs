@@ -40,6 +40,14 @@ absl::StatusOr<std::string> PosixAclOf(std::span<const char> nfs4,
 // than the ACL (docs/design.md, "Who gets in").
 bool ModeSaysAll(std::string_view posix, mode_t mode);
 
+// Whether `mode` is the one that a Linux server gives an object along with the
+// ACL `posix`, one of PosixAclOf's: the owner's and the others' rights, and the
+// mask for the group (fs/posix_acl.c:posix_acl_equiv_mode, Linux v6.18). Never
+// where `posix` has less than the server's list, as for one that dcfs reads
+// strictly.
+// Pinned: NfsDelegationFactsTest.AChownHasTheClientAskForTheModeOfANewAcl
+bool ModeIsOfAcl(std::string_view posix, mode_t mode);
+
 // Whether the kernel lets nobody search a directory whom the server refuses,
 // as far as a mode and an ACL say: a capability and a 17th group, which the
 // server does not know of, are not looked at. `mode` and `posix` are what the

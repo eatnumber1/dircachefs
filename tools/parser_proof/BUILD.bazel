@@ -5345,18 +5345,16 @@ call_proof(
         (
             "the_value_asked_for",
             "read-back",
-            "                               &read_back));\n" +
-            "  return read_back;",
-            "                               &read_back));\n" +
+            "shown later\");\n  }\n  return read_back;",
+            "shown later\");\n  }\n" +
             "  read_back = std::string(value);\n" +
             "  return read_back;",
         ),
         (
             "unread_is_none",
             "read-back-though-unread",
-            "                               &read_back));\n" +
-            "  return read_back;",
-            "                               &read_back));\n" +
+            "shown later\");\n  }\n  return read_back;",
+            "shown later\");\n  }\n" +
             "  if (!read_back.ok()) read_back = std::nullopt;\n" +
             "  return read_back;",
         ),
@@ -5369,9 +5367,8 @@ call_proof(
         (
             "unread_for_another_errno",
             "read-back-errno",
-            "                               &read_back));\n" +
-            "  return read_back;",
-            "                               &read_back));\n" +
+            "shown later\");\n  }\n  return read_back;",
+            "shown later\");\n  }\n" +
             "  if (!read_back.ok()) read_back = ErrnoToStatus(EIO, \"\");\n" +
             "  return read_back;",
         ),
@@ -8192,6 +8189,7 @@ call_proof(
             "  if (absl::Status marked = MarkWrittenFailed(ctx); !marke" +
             "d.ok()) {\n" +
             "    LOG(WARNING) << \"marking the",
+            "  static_cast<void>(ctx);\n" +
             "  if (absl::Status marked; !marked.ok()) {\n" +
             "    LOG(WARNING) << \"marking the",
         ),
@@ -11374,9 +11372,21 @@ call_proof(
             "a_failed_fsync_clears",
             "cleared-not-synced",
             "  if (!synced) return false;\n" +
-            "  ctx.events->ObjectSynced",
+            "  if (ctx.filesystem.syncfs_leaves_commits",
             "  if (!synced && cleared_ != 0) return false;\n" +
-            "  ctx.events->ObjectSynced",
+            "  if (ctx.filesystem.syncfs_leaves_commits",
+        ),
+        (
+            "a_file_on_nfs_cleared_at_once",
+            "cleared-before-the-syncfs",
+            "syncfs_leaves_commits && S_ISREG(object.mode)",
+            "syncfs_leaves_commits && S_ISDIR(object.mode)",
+        ),
+        (
+            "a_file_on_nfs_not_noted",
+            "synced-not-noted",
+            "    fsynced_.insert(object.id);\n",
+            "",
         ),
         (
             "nobody_asks_whether_it_stopped",

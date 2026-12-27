@@ -10,18 +10,20 @@
 // that began after the object's last change, returned 0, and after which the
 // filesystem still ran; and only if every name the object has in a directory
 // known to hold it, or in any if none is known, was durable before. A row that
-// is not due, or of a file that is being written to, is left alone.
+// is not due, or of a file that is being written to, is left alone. On NFS a
+// file's row stays after its fsync too, and is noted for the point's syncfs.
 
 // A file whose fsync fails keeps its row, which is marked, and the point tells
 // of it; so does one that cannot be opened, unless it is gone. The point goes
 // on past each, and ends only if the filesystem has stopped or a statement of
 // the database fails. A row with no inode goes with those found durable.
 
-// Not covered: that the kernel keeps what fsync(2) promises; a failed write
-// that another request is told of meanwhile, whose mark keeps the row; a change
-// in flight all the while, which is ClearSynced's to see to; stores that no
-// request tells of, through a mapping of a closed file; and that the row of an
-// object that cannot be fsynced (a symlink) is left to its directory's.
+// Not covered: the syncfs on NFS and what goes after it (dir_cache_fs_test,
+// SyncPointOnNfsTest); that the kernel keeps what fsync(2) promises; a failed
+// write that another request is told of meanwhile, whose mark keeps the row; a
+// change in flight all the while, which is ClearSynced's to see to; stores that
+// no request tells of, through a mapping of a closed file; and that the row of
+// an object that cannot be fsynced (a symlink) is left to its directory's.
 #include <sys/stat.h>
 
 #include <cstdint>
@@ -58,6 +60,9 @@ template struct Exposed<AfterTag, &SyncPoint::after_>;
 struct CoveredTag {};
 constexpr auto Of(CoveredTag);
 template struct Exposed<CoveredTag, &SyncPoint::covered_>;
+struct FsyncedTag {};
+constexpr auto Of(FsyncedTag);
+template struct Exposed<FsyncedTag, &SyncPoint::fsynced_>;
 struct DirectoryLeftTag {};
 constexpr auto Of(DirectoryLeftTag);
 template struct Exposed<DirectoryLeftTag, &SyncPoint::directory_left_>;
@@ -190,6 +195,9 @@ void Prove() {
                            // Not the first, so that no clock is read for it.
                            .first_backing_call = "an earlier call"};
 
+  bool on_nfs = Either("on-nfs");
+  ctx.value.filesystem.syncfs_leaves_commits = on_nfs;
+
   DirtyRow row = AnyRow();
   uint64_t bound = row.reason == DirtyReason::kAtime ? old.atime : old.mutation;
   bool due = row.needs != DirtyNeeds::kFailed && row.seq <= bound;
@@ -207,6 +215,10 @@ void Prove() {
   if (g_object.fsynced && !g_object.synced && !g_object.statement_failed) {
     Check(g_object.marked, "failed-not-marked");
   }
+  if (on_nfs) Check(!g_object.cleared, "cleared-before-the-syncfs");
+  bool noted = !(point.*Of(FsyncedTag())).empty();
+  Check(noted == (on_nfs && looked.ok() && g_object.synced),
+        "synced-not-noted");
   Check(point.cleared() == (g_object.cleared ? 1 : 0), "count");
   if (looked.ok()) CheckGoesOn(point, row, covered, *looked);
 #ifdef VACUITY_ACCEPT

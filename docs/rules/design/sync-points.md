@@ -88,14 +88,18 @@ alone, those of its snapshot (`BeginSync`, `ClearDirty`), and there no written
 file's: a `syncfs` does not say whose data it could not write. If it fails,
 every written file is marked failed: it may have used up the file's error.
 
-**On NFS** a `syncfs` may return 0 before the server has put a file on its
-disk (the COMMIT is under way), so a sync that dcfs promises makes two: the
-second waits for that, and is told if it failed (`formal/nfs_sync.tla`). Two
-gaps stay (row F3118): a server that restarts between them, and a program that
-changes the page again before the COMMIT, as beside its own `fsync`. A sync
-point makes the `fsync` of each file alone until that row: once the client has
-let go of the file, the failure of its COMMIT is told to no `fsync`, only to a
-`syncfs` by a descriptor from before it.
+**On NFS** a `syncfs` may return 0 before the server has put a file on its disk
+(the COMMIT is under way), so a sync that dcfs promises makes two: the second
+waits for that, and is told if it failed (`formal/nfs_sync.tla`). Two gaps
+stay: a server that restarts between them, and a program that changes the page
+again before the COMMIT, as beside its own `fsync`. A sync point has neither:
+it makes the `fsync` of each file, which waits for all of it, and then one
+`syncfs`, and only once that has returned 0 do the files' rows go. The `syncfs`
+is for a COMMIT that failed when the client had let go of the file: no `fsync`
+is told of that, only a `syncfs` by a descriptor from before it. It does not
+say whose data was lost, and it speaks of every program's files on the mount,
+so if it fails every written file is marked failed. It also writes back
+whatever else the mount has.
 
 Reads need no such rule (step 23.8; unknown on read, row F1630): the
 backing filesystem stamps a read's access time in memory and writes it

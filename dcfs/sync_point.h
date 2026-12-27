@@ -23,8 +23,9 @@ namespace dcfs {
 // an object across steps than its number. By default an fsync of each object,
 // the directories first: fsync(2) makes no name durable, so an object is synced
 // only once the directory that holds its name has been. A row goes only once
-// its fsync has returned 0. Or, of a filesystem that has one commit for all,
-// one commit (SyncScheme::kOneCommit).
+// its fsync has returned 0, and on NFS a file's only after kSyncfs too. Or, of
+// a filesystem that has one commit for all, one commit
+// (SyncScheme::kOneCommit).
 class SyncPoint {
  public:
   // Of the rows that are `old` enough. `unproved`, if there is one, is an
@@ -77,6 +78,12 @@ class SyncPoint {
     kChangedDirectories,
     kNewObjects,
     kOthers,
+    // On NFS (BackingFilesystem::syncfs_leaves_commits), if a file was fsynced:
+    // one syncfs, as the client tells an fsync nothing of a COMMIT that failed
+    // once it has let go of the file (formal/nfs_sync.tla, Point); and those
+    // files' rows.
+    kSyncfs,
+    kFsyncedFiles,
     // One commit: written files' data; the commit; the files' fsyncs; whether
     // it all succeeded (asked, or waited for); the rows that nothing has
     // changed since the commit.
@@ -103,6 +110,7 @@ class SyncPoint {
                               LookAtRow look);
   absl::StatusOr<Looked> LookAtDirectory(Context &ctx, const DirtyRow &row);
   absl::StatusOr<Looked> LookAtOther(Context &ctx, const DirtyRow &row);
+  absl::StatusOr<Looked> LookAtFsynced(Context &ctx, const DirtyRow &row);
   // One commit's.
   absl::StatusOr<Looked> LookAtCommitted(Context &ctx, const DirtyRow &row);
   // Whether a regular file of `row` needs its own fsync, and the commit does
@@ -145,7 +153,7 @@ class SyncPoint {
   absl::StatusOr<bool> Try(
       Context &ctx, const DirtyRow &object,
       absl::FunctionRef<absl::Status(const FileDescriptor &)> sync);
-  // One object's part: whether its row went.
+  // One object's part: whether its row went. A file's on NFS does not yet.
   absl::StatusOr<bool> Sync(Context &ctx, const DirtyRow &object);
   absl::StatusOr<bool> FsyncAndClear(Context &ctx, const DirtyRow &object);
   // The point goes on past what failed for one object.
@@ -169,6 +177,8 @@ class SyncPoint {
   // or for an object below it. And the written files whose row does not go
   // with the commit.
   absl::flat_hash_set<InodeId> tried_;
+  // The files fsynced whose rows wait for the syncfs.
+  absl::flat_hash_set<InodeId> fsynced_;
   const SyncPoint *absl_nullable unproved_;
   // The guards' clock when the commit returned.
   FillSnapshot committed_at_ = {};
