@@ -6,108 +6,48 @@ For whoever runs dcfs. The man page dcfs(8) is made from this page, from
 
 ## Requirements
 
-- **Root.** dcfs reopens cached objects with `open_by_handle_at(2)`
-  (`CAP_DAC_READ_SEARCH`), mounts FUSE and registers passthrough files
-  (`CAP_SYS_ADMIN`), and switches to each caller's filesystem credentials.
-  There is no unprivileged mode: `mount.dcfs` refuses to run as another user
-  and says why (see [Responsibilities](#responsibilities-of-the-administrator)),
-  and refuses to run as the root of a user namespace other than the
-  host's, whose capabilities do not count where the kernel asks for them.
-  It also refuses to run as a root without every capability in its
-  effective and permitted sets (a container's default set, or a bounding
-  set something dropped from), and names each one missing: dcfs uses
-  `CAP_FSETID`, `CAP_SYS_PTRACE` and others itself, and a backing call it
-  makes for a caller carries the caller's own capabilities, which only a
-  daemon holding them can give it (`docs/design.md`, "Caller
-  credentials").
-- **Linux 6.12 or later.** The
-  kernel facts dcfs needs, `FS_IOC_GETFSUUID` (filesystem identity) and FUSE
-  passthrough (`CONFIG_FUSE_PASSTHROUGH`), came in v6.9 and in no earlier
-  release (`include/uapi/linux/fs.h` and `fs/fuse/passthrough.c` at the Linux
-  v6.8 and v6.9 tags). The tests run on dcfs's own builds of kernel.org's 6.12
-  and 6.18, and the newest stable release for the kernel facts
-  (`KERNELS` in `test/env/kernel.bzl`; `third_party/linux/README.md`); every
-  kernel between two tested ones is assumed to work (`docs/design.md`, "Test
-  against the minimum supported kernel"). dcfs does not compare the release
-  at start: a kernel without `FUSE_CAP_HANDLE_KILLPRIV_V2` is refused (see
-  [Limitations](limitations.md)), and `dcfs/backing_filesystem.h` reads the
-  release only to know whether a stopped ext4 or xfs fails a `syncfs`. dcfs
-  declares its backing's own stack depth to the kernel, worked out at
-  startup (no setting): over ext4, xfs or btrfs it is itself at depth 1,
-  so overlayfs (Docker's overlay storage, for one) can use a directory of
-  dcfs as a layer. The kernel refuses passthrough for a backing whose depth
-  is too high (a backing on overlayfs on another overlayfs:
-  `fs/fuse/backing.c`, `fs/fuse/inode.c`, Linux v7.3-rc7), and dcfs then
-  serves that file's reads and writes itself, as it does on a kernel that
-  never grants passthrough; then nothing can stack on dcfs either
-  (`docs/design.md`, "The stack depth dcfs declares").
-  Optional: `CONFIG_CROSS_MEMORY_ATTACH` (`process_vm_readv(2)`), needed
-  only to forward `FS_IOC_SHUTDOWN` (dcfs reads the caller's flag with
-  it). Without it a privileged caller's `FS_IOC_SHUTDOWN` is answered
-  `ENOTTY` and nothing else changes (`docs/design.md`, "Stopping the
-  backing filesystem"). Yama's `ptrace_scope` 3, or another security
-  module, can refuse even root's `process_vm_readv`; a privileged caller
-  then gets `EPERM`.
-  In a container, the seccomp filter must allow `fchmodat2(2)` (Linux 6.6),
-  as Docker's current default does: with one that does not know the call,
-  every `chmod` through dcfs fails, with `ENOSYS` or `EPERM`.
-- **fusectl, which dcfs mounts for itself.** At its start dcfs mounts the
-  FUSE control filesystem detached (`fsopen`, `fsconfig`, `fsmount`: no
-  mount point, in no mount table) and holds it for its whole run; through
-  it the start tells whether the dead mount of an earlier run still has
-  its FUSE connection. Whether `/sys/fs/fuse/connections` is
-  mounted does not matter. fusectl comes with `CONFIG_FUSE_FS` (the fuse
-  module registers it) and needs `CAP_SYS_ADMIN`; if the mount fails, dcfs
-  does not start, and says which call failed and why
-  (`bedrock/fusectl.h`; `kernel_facts_fusectl_test`).
-- **A backing filesystem that supports file handles
-  (`name_to_handle_at`) and a stable filesystem identity.** ext4, xfs and
-  btrfs are all tested. ext4
-  and xfs report that identity through `FS_IOC_GETFSUUID` directly; btrfs
-  does not answer `FS_IOC_GETFSUUID` (it sets `sb->s_uuid`,
-  `fs/btrfs/disk-io.c:open_ctree`, but never `sb->s_uuid_len`, and the
-  generic ioctl returns `ENOTTY` when that is 0,
-  `fs/ioctl.c:ioctl_getfsuuid`; Linux v7.3-rc7), so dcfs falls back to
-  `BTRFS_IOC_FS_INFO`'s `fsid` field there instead -- the same UUID
-  `btrfs filesystem show`/`blkid` report, reached through a btrfs-specific
-  ioctl rather than the generic one. ZFS is not supported until OpenZFS
-  implements `FS_IOC_GETFSUUID`; dcfs refuses to start on it.
-- **A cache filesystem that keeps the cache database's crash contract**
-  (the filesystem that holds `cache_db`, not the backing pool). The
-  cache's recovery after a power loss rests on what its filesystem does
-  with the WAL SQLite keeps (`formal/cachefs_wal.tla`, `CrashSound`; "The
-  cache filesystem's WAL" in `formal/README.md`). The model holds on
-  **xfs**, on **btrfs** (copy-on-write, and NOCOW or `nodatacow` too: such
-  a file is written in place, as on xfs, and its size becomes durable only
-  after its data, `btrfs_finish_one_ordered`) and on **ext4 with a journal
-  that orders data before metadata** (`data=ordered`, the default, or
-  `data=journal`). It does not hold on **ext4 mounted `data=writeback`** or
-  **without a journal**: a size can become durable before its data, a block
-  shows what it held before, and a commit a crash had lost can come back
-  (`formal/limitations/cachefs_wal_ext4_writeback.cfg` and
-  `cachefs_wal_ext4_nojournal.cfg`). Nothing else is modelled. A **tmpfs**
-  cache cannot outlive a crash, so dcfs starts cold and says nothing. At
-  every start dcfs reads the filesystem type of the cache database
-  (`fstatfs`) and, on ext4, its data mode (the `options` file of its device
-  under `/proc/fs/ext4`, which lists the defaults too; the device's name
-  comes from `/sys/dev/block`), from the cache disk's metadata alone, never
-  the backing pool. It does not refuse to start outside the contract: it
-  logs one WARNING (see "What the log messages mean") and serves, and a
-  power loss can then leave a torn or stale cache database that dcfs
-  serves wrongly (`cache_fs_regime_test`). A cache on another
-  dcfs mount, which is FUSE, warns and runs (`ACacheOnAnotherDcfsWarnsAndRuns`).
+- **Root, with every capability.** There is no unprivileged mode. `mount.dcfs`
+  refuses to start as another user, as the root of a user namespace other than
+  the host's, and as a root that lacks a capability (a container's default set
+  lacks some); it names each one missing.
+- **Linux 6.12 or later.** The tests run on 6.12, 6.18 and the newest stable
+  release; the versions between are assumed to work. dcfs does not compare the
+  release at the start, but refuses a kernel that lacks a FUSE feature it cannot
+  do without (see [Limitations](limitations.md)).
+  - `CONFIG_FUSE_PASSTHROUGH` lets the kernel read and write a file's data on
+    the backing filesystem directly. Without it dcfs does that itself.
+  - `CONFIG_CROSS_MEMORY_ATTACH` is needed only to forward `FS_IOC_SHUTDOWN`,
+    which fails with `ENOTTY` without it, and with `EPERM` where a security
+    module refuses dcfs the call (Yama's `ptrace_scope` 3).
+  - In a container, the seccomp filter must allow `fchmodat2(2)`, as Docker's
+    current default does. Otherwise every `chmod` through dcfs fails.
+- **The FUSE control filesystem.** dcfs mounts it for itself, where no mount
+  table shows it, and does not start if that fails. The daemon does not need
+  `/sys/fs/fuse/connections`; the unmount helper does (see
+  [Limitations](limitations.md)).
+- **SOURCE on ext4, xfs or btrfs**, which the tests cover. Another filesystem
+  needs file handles (`name_to_handle_at(2)`) and a UUID that
+  `FS_IOC_GETFSUUID` reports; dcfs serves it with a warning. ZFS reports none,
+  so dcfs refuses it.
+- **The cache database on a filesystem whose crash behaviour is known to be
+  safe**: xfs, btrfs (`nodatacow` too), or ext4 with a journal and
+  `data=ordered` (the default) or `data=journal`. On ext4 with `data=writeback`
+  or without a journal, a power loss can leave a torn or stale cache that dcfs
+  then serves wrongly. No other filesystem has been examined. dcfs warns of such
+  a place at each start, and serves. A cache on a tmpfs is lost in a crash, so
+  the next start is a cold one; dcfs does not warn of it.
+
+An overlayfs, such as Docker's storage, can have a directory of dcfs as a layer
+if SOURCE is on ext4, xfs or btrfs. If SOURCE is on an overlayfs whose own layer
+is on another overlayfs, the kernel grants no passthrough, and nothing can be
+stacked on dcfs.
 
 ## Installing
 
-The daemon is `bazel-bin/dcfs/main`: glibc linked dynamically, everything
-else (libc++, Abseil, SQLite) static. It runs on a host with
-**Linux 6.12 or later** and **glibc 2.38 or later** (`kGlibcFloor` in
-`tools/shipped_glibc_test.cc`, which measures the binary's highest required
-`GLIBC_` symbol version and its dynamic dependencies: glibc's `libc.so.6`,
-`libm.so.6` and the loader, nothing else). A host with an older glibc, or
-without glibc (Alpine and other musl systems), cannot run it. The fully
-static `//dcfs:main_static` is for the test initramfs only, not for
-installing.
+The daemon is `bazel-bin/dcfs/main`. It needs **Linux 6.12 or later** and
+**glibc 2.38 or later** (`kGlibcFloor` in `tools/shipped_glibc.h`), so it does
+not run on Alpine and other musl systems. Everything but glibc is linked in.
+`//dcfs:main_static` is for the tests only.
 
 ```bash
 sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs
@@ -118,32 +58,20 @@ sudo ln -s /usr/local/bin/dcfs /sbin/fsck.dcfs     # fsck on a dcfs line runs th
 sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse    # optional: a plain `umount PATH` waits too (below)
 ```
 
-The kernel does not wait for the daemon of a plain FUSE mount, so `umount` would
-return while the daemon is still closing its cache database. The unmount helper
-makes "unmounted" mean "stopped", which `systemctl restart`,
-`umount X && mount X` and a reboot depend on: dcfs's binary installed under the
-helper's name runs `umount -i` (same flags, same messages, same exit status)
-and, for a dcfs mount whose last mount that unmount removed, then waits, with no
-timeout, until the daemon has exited: it waits for the lock the daemon holds on
-its lock file in `/run/dcfs` until the kernel tears it down. A daemon that stops
-in order lets go of its cache database before that, so the next start finds it
-free; for a killed daemon the database may still be locked for an instant after
-(see [Limitations](limitations.md)). For a mount that is not dcfs's it does
-nothing more. Like `umount(8)`, it writes nothing on success; `umount -v` makes
-it say, with the prefix `umount.fuse.dcfs:`, which mount it unmounts and that it
-waits for its daemon to exit.
+**The unmount helper** makes `umount` return only when the daemon has exited.
+`systemctl restart`, `umount X && mount X` and a reboot depend on that: without
+it `umount` returns while the daemon is still closing its cache database. The
+helper runs `umount -i`, with the same flags, messages and exit status, and then
+waits, with no timeout. With `-v` it says what it unmounts and that it waits. It
+only unmounts a mount that is not dcfs's. [Limitations](limitations.md) says when
+it cannot wait.
 
-`umount(8)` looks for `umount.<type>`, and which type it uses depends on how
-it found the mount. When the mount is looked up in `/proc/self/mountinfo`
-(`umount -c`, which systemd runs, or a path that is in `/etc/fstab`) the type is
-`fuse.dcfs` and it runs `umount.fuse.dcfs`, which only dcfs's mounts use. A
-plain `umount PATH` asks `statfs(2)`, which has no subtype, so it looks for
-`umount.fuse`, which would run for every FUSE mount on the machine, dcfs's or
-not (it behaves as `umount -i` for the others, and nothing more). That is why
-`umount.fuse` is the administrator's choice: install it for plain `umount` to
-wait; if the machine has a `umount.fuse` of its own, do not, and dcfs works
-without it (systemd's stops wait; see [Limitations](limitations.md) for what
-does not).
+Which name `umount(8)` looks for depends on how it finds the mount:
+
+- `umount.fuse.dcfs` for `umount -c`, which systemd runs. Only dcfs's mounts use
+  this name.
+- `umount.fuse` for a plain `umount PATH`, of any FUSE filesystem. So this link
+  is your choice: do not make it if the machine has an `umount.fuse` already.
 
 ## Usage
 
@@ -151,170 +79,117 @@ does not).
 mount.dcfs SOURCE MOUNTPOINT [-sfnv] [-N ns] -o OPTIONS
 ```
 
-dcfs is the `mount.dcfs` mount helper (the dcfs binary installed under that
-name: it dispatches on its own name, and run as `dcfs` it only has `--help` and
-`--version`): `mount(8)` runs it for a mount of type `dcfs`, as in
+`mount(8)` runs `mount.dcfs` for a mount of type `dcfs`, as in
 `mount -t dcfs -o cache_db=/var/lib/dcfs/media.db /srv/media /mnt/media`.
-SOURCE is the directory to cache (a directory: a file is refused), as `mount`
-would take it; MOUNTPOINT is where dcfs appears. `mount.dcfs -V` prints the
-version. `-f` checks the options and mounts nothing; `-s`, `-n` and `-v` are
-accepted and ignored; `-N` is not supported.
+SOURCE is the directory to cache; MOUNTPOINT is where dcfs appears.
+`mount.dcfs -V` prints the version. `-f` checks the options and mounts nothing;
+`-s`, `-n` and `-v` are accepted and ignored; `-N` is not supported. The same
+binary run as `dcfs` has only `--help` and `--version`.
 
-`mount.dcfs` returns once dcfs answers the kernel's first request (it is
-serving) or with the failure's message on its standard error and a non-zero
-exit status, in `mount(8)`'s terms: 1 for a usage mistake or a refusal to run
-(an unknown option, not root), and 32 for a start that failed. A daemon that
-stops serving for a failure (a refused FUSE_INIT, a failed read of `/dev/fuse`,
-a failed fsync of the cache's WAL, which discards the cache) also exits with
-32. Relative paths (SOURCE, MOUNTPOINT, `cache_db`) are resolved against
-the working directory at that moment. It must run as root: FUSE passthrough
-needs `CAP_SYS_ADMIN`, `open_by_handle_at` needs `CAP_DAC_READ_SEARCH`, and
-acting with each caller's credentials needs `setfsuid`, `setfsgid` and
-`setgroups`; so fstab's `user` option cannot work.
+`mount.dcfs` returns once dcfs is serving, or with a message on its standard
+error and an exit status as `mount(8)` has them: 1 for a usage mistake or a
+refusal to run (an unknown option, not root), and 32 for a start that failed. A
+daemon that later stops because of a failure (a failed read of `/dev/fuse`, a
+failed fsync of its cache) exits with 32 too.
 
-A daemonized dcfs (the default) logs to syslog; see [Logging](#logging). With
-`foreground` dcfs stays in the foreground and logs to standard error
-only. A comma ends an option, so the value of `vmodule` cannot contain
-one. `mount.dcfs` is also installed as `mount.fuse.dcfs`, the name
-`mount(8)` looks for when it remounts a mount of type `fuse.dcfs`.
+Relative paths (SOURCE, MOUNTPOINT, `cache_db`) start at the working directory
+of that moment. dcfs must run as root, so fstab's `user` option cannot work.
 
 To fill the cache up front, for example after the first mount or before you
 rely on the disks staying spun down, run `find /mnt/media -xdev > /dev/null`
-(`-xdev` keeps it from descending into other filesystems mounted below). One
-walk lists every directory to its end, so every listing becomes complete and
-later lookups, including of missing names, are answered without the backing.
-It spins the disks up once, and it also warms the kernel's caches.
+(`-xdev` keeps it out of other filesystems mounted below). After one such walk
+every listing is complete, and later lookups, of missing names too, are answered
+without the disks.
 
 ### Options
 
-The options below configure dcfs. Any other is an error, a mistyped one and
-one of the filesystem that holds SOURCE (`subvol=`, `noatime`, ...) alike:
-dcfs makes no underlying mount to give it to. The exceptions are
-mount(8)'s generic flags, which make the dcfs mount stricter than the backing
-mount: `nosuid`, `nodev` and `noexec` are set on
-the dcfs mount if the backing mount has them or the line asks for them, and
-`ro` makes it read-only. A `suid`, `dev` or `exec` where the backing mount has
-the opposite is refused by name: the dcfs mount is never looser than the
-backing. A remount changes only the dcfs mount's read-only state and ignores
-them.
+Any option that is neither in the table nor a logging flag (see "Flags") is an
+error, also one of the filesystem that holds SOURCE (`subvol=`, `noatime`, ...):
+dcfs makes no mount to give it to.
+The exceptions are mount(8)'s generic flags. `nosuid`, `nodev` and `noexec` are
+set on the dcfs mount if the backing mount has them or the line asks for them. A
+`suid`, `dev` or `exec` where the backing mount has the opposite is refused, so
+the dcfs mount is never looser than the backing.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `cache_db` | (required) | The SQLite cache database. Created if missing, mode 0600 (its `-wal`/`-shm` files inherit that mode too), since it holds metadata as sensitive as the source's: every cached name, attribute, xattr and symlink target, including those of directories a reader cannot list. Its directory is created mode 0700 if missing; an existing one that is group- or world-accessible logs a warning but does not stop dcfs from starting. dcfs refuses to start if the database is a symlink or not a regular file, or if it (or an existing `-wal`/`-shm`) grants more access than the source's root directory does (owner not root or that directory's owner; group or other read/write that directory does not grant); the error names both sets of permissions. A database that passes but is looser than 0600 is tightened to 0600 with a warning. Put it on an SSD, not on the backing disks, on a local filesystem: dcfs refuses to start if SQLite cannot use WAL mode there. |
-| `ro` | off | Mount dcfs read-only. `mount -o remount,ro` and `mount -o remount,rw` change it later, without touching the underlying mount. Of `ro` and `rw` the last one named wins. |
-| `foreground` | off | Stay in the foreground (debugging, tests). |
+| `cache_db` | (required) | The SQLite cache database, created with mode 0600 if missing. Put it on an SSD, not on the backing disks, and on a local filesystem: dcfs does not start if SQLite cannot use WAL mode there. It holds every cached name, attribute, xattr and symlink target, so it must not be readable by others. If its directory is missing it is created with mode 0700; if it is group- or world-accessible dcfs warns. dcfs refuses a database that is a symlink or not a regular file, and one that (or whose `-wal` or `-shm`) grants more access than SOURCE's root directory does or belongs to neither root nor that directory's owner. It sets a looser mode than 0600 to 0600, with a warning. |
+| `ro` | off | Mount dcfs read-only. The backing directory is not made read-only: remount its mount for that. Of `ro` and `rw` the last one named wins. See "Remounting" to change it later. |
+| `foreground` | off | Stay in the foreground, and log to standard error only (debugging, tests). |
 | `mountpoints` | (none) | A name of SOURCE's root (no `/`) where a mount, such as a bind of the raw directory, is expected; give the option once per name. dcfs serves it as an empty directory, refuses changes at or in it with `EROFS`, and never caches what may be below it. Each must be a directory on the backing at the start. See "Binding a raw directory over its name". |
-| `context` | (none) | The SELinux label of the dcfs mount, the kernel's `context=`; dcfs quotes it for the kernel, so a label with the commas of an MLS range works if its value is in double quotes right after the `=` (`context="system_u:object_r:t:s0:c1,c2"`; mount(8) hands such an option to the helper whole), and a quote that opens a value and is never closed is refused when the helper is run directly; mount(8) itself drops that option and the rest of the line before dcfs runs, without a word, and dcfs cannot see it. Where SELinux is off, mount(8) takes the option out before dcfs runs, as it does for every filesystem, and the mount has no label. `mount.dcfs` run directly accepts it only where SELinux is an active security module: where `/sys/kernel/security/lsm` is readable and does not list it, the mount is refused with that reason; where it cannot be read, the mount is tried, and a failure says SELinux could not be confirmed. A label cannot be changed by a remount (the kernel refuses a different one), so a remount ignores `context` with the warning below, and it takes effect only at a first mount. |
+| `context` | (none) | The SELinux label of the dcfs mount, the kernel's `context=`. Put a label that has commas in double quotes right after the `=` (`context="system_u:object_r:t:s0:c1,c2"`). Mind the closing quote: without it mount(8) drops the option and the rest of the line without a word, and dcfs cannot see it. Where SELinux is off, mount(8) removes the option before dcfs runs, and the mount has no label; `mount.dcfs` run directly refuses it there. A remount cannot change the label, and ignores it with a warning. |
 
 Up to 0.3.0 the names of dcfs's options had a prefix (`dcfs.cache_db`,
-`dcfs.ro`). It is gone: a line that still has it is refused as one with an
-unknown option.
+`dcfs.ro`). A line that still has it is refused as one with an unknown option.
 
-**`allow_other` is always on.** dcfs passes `allow_other` and
-`default_permissions` to the kernel itself. FUSE's default, that only the
-mounter reaches the mount, guards against an unprivileged daemon serving
-fabricated data to other users; dcfs runs as root and the kernel enforces the
-mode bits of every access (`default_permissions`), so the option only decides
-whether users other than root, and nfsd, can reach the mount at all, and a
-root-only mount is a root-only mode on the directory. `allow_other` in a dcfs
-line is refused with exit status 1 and a message saying so: a line that still
-names it is out of date, and the error makes you notice.
+A comma ends an option, so the value of `vmodule` cannot contain one.
 
-The FUSE mount's source, as `mount`, `df` and `findmnt` show it, is SOURCE as
-`mount.dcfs` receives it, and its type is `fuse.dcfs`. That is SOURCE as
-written (`/srv/media`, `/srv/raw/media`).
+**`allow_other` is always on**, so users other than root, and nfsd, can reach the
+mount; the kernel checks the mode bits of every access. A line that names
+`allow_other` is refused with exit status 1. For a mount that only root can
+reach, make it below a directory that only root can search.
+
+`mount`, `df` and `findmnt` show SOURCE as it was given to `mount.dcfs` as the
+mount's source, and `fuse.dcfs` as its type.
 
 ### Flags
 
-dcfs has no flags of its own; `dcfs --version` prints the version. A
-logging flag (below) is set as an option of its name, e.g.
-`stderrthreshold=0`.
+dcfs has no flags of its own; `dcfs --version` prints the version. The logging
+flags at the end of this section are given as options, e.g. `stderrthreshold=0`.
 
-How long the kernel may cache what dcfs tells it has no flag: names,
-missing names and attributes never expire. Every change goes through dcfs
-(exclusive access, see Limitations), and dcfs drops what a change makes
-stale from the kernel's caches before it replies. While a file is open for
-writing, and after that until the kernel forgets it (a shared mapping may
-outlive the open), its attributes are returned with a timeout of 0, so
-each stat asks dcfs.
+**What the kernel caches never expires**: names, missing names and attributes.
+Every change goes through dcfs, and dcfs drops what a change makes stale from
+the kernel's caches before it replies. Only a file that is open for writing, or
+was and is still known to the kernel, has each `stat` ask dcfs.
 
-When dcfs makes what it changed and cached durable has no flag: it follows
-the kernel's own writeback (`/proc/sys/vm`), so that it spins a disk up no
-sooner than the kernel would to write the same changes back by itself.
+**When changes become durable** follows the kernel's own writeback
+(`/proc/sys/vm`), so that dcfs wakes a disk no sooner than the kernel would:
 
-- **The periodic sync point.** 10 seconds after the kernel itself should have
-  written a change back (`vm.dirty_expire_centisecs` and one
-  `vm.dirty_writeback_centisecs` after it: 45 s after the change by default)
-  a timer has dcfs make sure of it: the disk is awake then, for the kernel's
-  own write. A request that comes in between, a
-  `vm.dirty_writeback_centisecs` or more after the last sync point, does the
-  same for what is old enough. With no change there is no timer. dcfs asks
-  for each filesystem's cheapest proof that the changed files, names and
-  attributes are on the disk: an `fsync` of each on xfs and on a type it does
-  not know, one commit of the whole filesystem on ext4 and btrfs, with an
-  `fsync` of each file that was written on btrfs; on ext4 that commit counts
-  only once dcfs's next change has shown that the journal still works. What is
-  proved leaves the dirty set. Then, if anything was cached since the cache
-  was last made durable, comes an fsync of the cache database's WAL, which
-  makes it durable (such an fsync that fails, an I/O error of the cache disk,
-  ends dcfs with its cache discarded; see "What the log messages mean"). An
-  entry whose only change is an access time waits for
-  `vm.dirtytime_expire_seconds` (12 hours by default) instead if the backing
-  is mounted `lazytime`, or its mount flags cannot be read. dcfs does this a
-  file or directory at a time and serves requests in between.
-- **`vm.dirty_writeback_centisecs = 0`** turns the kernel's periodic
-  writeback off, and dcfs's periodic sync point with it: a sync point then
-  runs only at a request that finds a dirty entry past its expiry (and at
-  most once an expiry; after one that failed, not
-  again until a new change), so what was only cached waits for the next
-  `fsync`, change or clean shutdown to become durable in the cache
-  database (a shutdown makes nothing durable on the backing filesystem).
-- **A change of the three** (`sysctl -w`) takes effect at dcfs's next
-  request: dcfs reads them at its start and watches each file for a write
-  (inotify), which it reads before it serves the next request. A change
-  made through another mount of proc is not seen (see Limitations).
-- An `fsync` through dcfs is no sync point and does not move the next one.
+- **The periodic sync point.** 10 seconds after the kernel should have written a
+  change back, dcfs makes sure that it is on the disk, and then makes its own
+  cache durable. That is `vm.dirty_expire_centisecs` and one
+  `vm.dirty_writeback_centisecs` after the change, plus the 10 seconds: 45
+  seconds by default. A request that comes earlier, but at least one
+  `vm.dirty_writeback_centisecs` after the last sync point, does the same for
+  the changes that are old enough. Without a change there is no timer. dcfs
+  serves requests in between.
+- **An access time alone** waits for `vm.dirtytime_expire_seconds` instead (12
+  hours by default) if the backing is mounted `lazytime`, or if dcfs cannot read
+  its mount flags.
+- **`vm.dirty_writeback_centisecs = 0`** turns the periodic sync point off, as
+  it does the kernel's writeback. A sync point then comes only with a request
+  that finds a change past its expiry, and what was only cached waits for the
+  next `fsync`, change or clean shutdown to become durable in the cache.
+- **A change of these three settings** (`sysctl -w`) takes effect at dcfs's next
+  request. One made through another mount of proc is not seen.
+- An `fsync` through dcfs is a sync point of that one file or directory. It does
+  not move the next periodic one.
 
-dcfs uses Abseil logging, so Abseil's logging flags work too, as options with
-Abseil's semantics:
+**The logging flags** are Abseil's, with its semantics:
 
-- `stderrthreshold` (default `WARNING`): Log lines at this level or above
-  go to standard error (in a daemon: to syslog). `stderrthreshold=0` (or
-  `INFO`) adds the lifecycle lines: start with the source, cache and mount
-  point, the recovery summary, each sync point with the rows it cleared and its
-  duration, shutdown clean or unclean and why, and the first backing access
-  after an idle period. `ERROR` hides warnings. (dcfs's default is `WARNING`
-  where Abseil's is `ERROR`.)
+- `stderrthreshold` (default `WARNING`): Lines at this level or above go to
+  standard error (in a daemon: to syslog). `stderrthreshold=0` (or `INFO`) adds
+  the lifecycle lines: the start, the recovery, each sync point and its
+  duration, the shutdown and why, and the first backing access after an idle
+  period. `ERROR` hides warnings.
 - `minloglevel` (default `0`): Lines below this level (0 INFO, 1 WARNING,
   2 ERROR, 3 FATAL) are dropped everywhere, whatever the threshold.
-- `v` (default `0`): Enables verbose lines up to this level: `1` is one
-  line per request that reached the backing filesystem, and why (and, on a cold
-  listing, each subvolume below SOURCE that dcfs serves as an empty stub
-  directory: see Limitations); `2` is every request with its reply; `3` adds
-  the SQL statements. Verbose lines are INFO lines: also pass
-  `stderrthreshold=0`.
-- `vmodule` (default (empty)): Per source file verbosity, e.g.
+- `v` (default `0`): Enables verbose lines up to this level: `1` is one line per
+  request that reached the backing filesystem, and why (and, on a cold listing,
+  each btrfs subvolume that dcfs serves as an empty stub: see Limitations); `2`
+  is every request with its reply; `3` adds the SQL statements. Verbose lines
+  are INFO lines: also pass `stderrthreshold=0`.
+- `vmodule` (default (empty)): Verbosity per source file, e.g.
   `vmodule=backing=2`, overriding `v` for those files.
 
-At the default level the daemon only logs warnings and errors: errors are what
-dcfs itself failed at (a request that failed inside dcfs, such as its cache
-database or running out of descriptors, a backing change it could not record, a
-refused start, a failed recovery probe; an errno answer such as `ENOENT`,
-`ESTALE` or `EINTR` is not logged); warnings are what it noticed or survived
-(out-of-band changes, recovery after an unclean shutdown, a loose cache mode).
+An error is what dcfs itself failed at; a warning is what it noticed or
+survived. An errno answer such as `ENOENT`, `ESTALE` or `EINTR` is not logged.
 
-The dcfs mount has the backing mount's `nosuid`, `nodev` and `noexec`, as
-they are when dcfs starts: set when the backing mount has them, absent when it
-has not. A backing mounted without `nosuid` and `nodev` gives a
-dcfs mount on which setuid binaries and device nodes work, as they do on the
-backing; before, dcfs always mounted `nosuid,nodev`. `nosuid` also disables
-file capabilities (the kernel does not honour a `security.capability` at
-exec on a `nosuid` mount, security/commoncap.c), so over a backing mounted
-without `nosuid` the dcfs mount honours set-id bits, device nodes and file
-capabilities, as the backing does. To make them stricter, ask for them on the
-dcfs line (`nosuid`, `nodev`, `noexec`, see Options) or mount the backing
-stricter (a later bind remount of it is not seen: stop dcfs and start it
-again).
+**The dcfs mount has the backing mount's `nosuid`, `nodev` and `noexec`**, as
+they are when dcfs starts. So over a backing mounted without them, setuid
+binaries, file capabilities and device nodes work on the dcfs mount as they do
+on the backing. To be stricter, name the flags on the dcfs line, or mount the
+backing stricter and start dcfs again: it does not see a later bind remount.
 
 ### Example
 
