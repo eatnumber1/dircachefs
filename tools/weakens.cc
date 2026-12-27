@@ -38,6 +38,9 @@
 #include "tools/weakens_lines.h"
 #include "tools/weakens_lists.h"
 #include "tools/weakens_skips.h"
+#include "tools/weakens_strict.h"
+#include "tools/weakens_text.h"
+#include "tools/weakens_waiver.h"
 
 namespace dcfs {
 namespace {
@@ -232,84 +235,6 @@ std::optional<std::string> IdentityOf(std::string_view path,
     }
   }
   return std::nullopt;
-}
-
-// Whether the quote at `text[i]` opens a C++ raw string literal: an R right
-// before it, alone or after an encoding prefix (u8, u, U or L), that is not
-// the end of a longer name.
-bool IsRawQuote(std::string_view text, size_t i) {
-  if (i == 0 || text[i - 1] != 'R') return false;
-  std::string_view before = text.substr(0, i - 1);
-  return absl::c_any_of(
-      std::initializer_list<std::string_view>{"u8", "u", "U", "L", ""},
-      [before](std::string_view prefix) {
-        if (!absl::EndsWith(before, prefix)) return false;
-        std::string_view rest = before.substr(0, before.size() - prefix.size());
-        if (rest.empty()) return true;
-        char c = rest.back();
-        return !absl::ascii_isalnum(static_cast<unsigned char>(c)) && c != '_';
-      });
-}
-
-// The delimiter of the raw string literal whose opening quote is `text[i]`
-// (R"delim(...)delim": at most 16 characters, none a space, a parenthesis or
-// a backslash; C++23 [lex.string]), or none when `text[i]` does not open one.
-std::optional<std::string_view> RawDelimiter(std::string_view text, size_t i) {
-  constexpr size_t kMaxDelimiter = 16;
-  if (text[i] != '"' || !IsRawQuote(text, i)) return std::nullopt;
-  size_t open = text.find('(', i + 1);
-  if (open == std::string_view::npos || open - i - 1 > kMaxDelimiter) {
-    return std::nullopt;
-  }
-  std::string_view delimiter = text.substr(i + 1, open - i - 1);
-  if (delimiter.find_first_of(" )\\\t\v\f\n") != std::string_view::npos) {
-    return std::nullopt;
-  }
-  return delimiter;
-}
-
-// A literal that may span lines: what closes it, and where its body starts.
-struct LongLiteral {
-  std::string closer;
-  size_t body = 0;
-};
-
-// The literal that may span lines whose opening quote is `text[i]`: a C++ raw
-// string literal (closed by )delim") or a Python triple-quoted string (closed
-// by the same three quotes), or none.
-std::optional<LongLiteral> LongLiteralAt(std::string_view text, size_t i) {
-  if (std::optional<std::string_view> delimiter = RawDelimiter(text, i)) {
-    return LongLiteral{.closer = absl::StrCat(")", *delimiter, "\""),
-                       .body = i + delimiter->size() + 2};
-  }
-  for (std::string_view quotes : {R"(""")", "'''"}) {
-    if (text.substr(i).starts_with(quotes)) {
-      return LongLiteral{.closer = std::string(quotes),
-                         .body = i + quotes.size()};
-    }
-  }
-  return std::nullopt;
-}
-
-// The end of the string or char literal that starts at `text[i]`: the closing
-// quote (a backslash escapes the next character; a LongLiteralAt runs to its
-// closer), or the end of the text when the literal is not closed.
-size_t LiteralEnd(std::string_view text, size_t i) {
-  if (std::optional<LongLiteral> literal = LongLiteralAt(text, i)) {
-    size_t close = text.find(literal->closer, literal->body);
-    return close == std::string_view::npos ? text.size()
-                                           : close + literal->closer.size();
-  }
-  size_t j = i + 1;
-  while (j < text.size()) {
-    if (text[j] == '\\') {
-      j += 2;
-      continue;
-    }
-    if (text[j] == text[i]) break;
-    ++j;
-  }
-  return j < text.size() ? j + 1 : text.size();
 }
 
 // The end of the LongLiteralAt a line starts inside, `closer` being what
@@ -541,9 +466,7 @@ std::optional<size_t> Pair(
   return std::nullopt;
 }
 
-size_t NameEnd(std::string_view text, size_t i);
 bool IsPythonAssert(std::string_view name);
-size_t NumberEnd(std::string_view text, size_t i);
 
 // The comment syntax of a file: // in C and C++ files, # in the others.
 enum class Lang { kCpp, kHash };
@@ -639,32 +562,6 @@ std::optional<Call> ParseCall(std::string_view text, Lang lang) {
   if (!rest.starts_with('(')) return std::nullopt;
   SplitArguments(text, text.size() - rest.size(), lang, call);
   return call;
-}
-
-// Whether `arg` is only literals: one number (a minus sign before it
-// allowed), or one or several adjacent string or char literals.
-bool IsLiteralArg(std::string_view arg) {
-  arg = absl::StripAsciiWhitespace(arg);
-  if (arg.starts_with('-')) {
-    arg = absl::StripLeadingAsciiWhitespace(arg.substr(1));
-  }
-  if (arg.find_first_of("0123456789") == 0) {
-    return NumberEnd(arg, 0) == arg.size();
-  }
-  bool any = false;
-  while (!arg.empty()) {
-    constexpr size_t kMaxPrefix = 3;  // u8R at most
-    // A literal's quote, after at most an encoding or raw prefix.
-    size_t quote = arg.find_first_of("\"'");
-    if (quote > kMaxPrefix || arg.substr(0, quote).find_first_not_of(
-                                  "uU8LRbBr") != std::string_view::npos) {
-      return false;
-    }
-    arg.remove_prefix(LiteralEnd(arg, quote));
-    arg = absl::StripLeadingAsciiWhitespace(arg);
-    any = true;
-  }
-  return any;
 }
 
 // The Python assert methods of equal strength: one may become another.
@@ -2041,10 +1938,36 @@ FunctionChange Difference(const StatementList &before,
   return change;
 }
 
+// Whether the statement `to` checks as much as `from`: the text around the two
+// calls is the same and the call of `to` is as strict (IsAsStrict).
+bool IsStatementAsStrict(std::string_view from, std::string_view to,
+                         Lang lang) {
+  std::optional<Call> before = ParseCall(from, lang);
+  std::optional<Call> after = ParseCall(to, lang);
+  if (!before || !after || before->close == std::string_view::npos ||
+      after->close == std::string_view::npos ||
+      from.substr(0, before->name) != to.substr(0, after->name) ||
+      from.substr(before->close) != to.substr(after->close)) {
+    return false;
+  }
+  auto read = [](std::string_view text, const Call &call) {
+    std::vector<std::string> args;
+    args.reserve(call.args.size());
+    for (auto [begin, end] : call.args) {
+      args.emplace_back(
+          absl::StripAsciiWhitespace(text.substr(begin, end - begin)));
+    }
+    return AssertionCall{
+        .name = std::string(text.substr(call.name, call.name_end - call.name)),
+        .args = std::move(args)};
+  };
+  return IsAsStrict(read(from, *before), read(to, *after));
+}
+
 // What the change leaves unpaired: each removed statement pairs with the
-// first added one that is free of it (FreeKey), once; `lost` are the
-// removed ones that pair with none, `extra` the added ones that pair with
-// none.
+// first added one that is free of it (FreeKey), once, and each left then with
+// the first that checks as much (IsStatementAsStrict); `lost` are the removed
+// ones that pair with none, `extra` the added ones that pair with none.
 struct Unpaired {
   StatementList lost;
   StatementList extra;
@@ -2052,20 +1975,35 @@ struct Unpaired {
 
 Unpaired PairStatements(const FunctionChange &change, Lang lang) {
   absl::FixedArray<bool> used(change.added.size(), false);
+  // The statements of `removed` that pair with no unused added one.
+  auto pair_each =
+      [&](const StatementList &removed,
+          absl::FunctionRef<bool(const std::string &, const std::string &)>
+              pairs) {
+        StatementList left;
+        for (const AssertionStatement *statement : removed) {
+          size_t k = 0;
+          while (k < used.size() &&
+                 (used[k] || !pairs(statement->text, change.added[k]->text))) {
+            ++k;
+          }
+          if (k == used.size()) {
+            left.push_back(statement);
+          } else {
+            used[k] = true;
+          }
+        }
+        return left;
+      };
   Unpaired unpaired;
-  for (const AssertionStatement *removed : change.removed) {
-    std::string key = FreeKey(removed->text, lang);
-    size_t k = 0;
-    while (k < used.size() &&
-           (used[k] || FreeKey(change.added[k]->text, lang) != key)) {
-      ++k;
-    }
-    if (k == used.size()) {
-      unpaired.lost.push_back(removed);
-    } else {
-      used[k] = true;
-    }
-  }
+  unpaired.lost = pair_each(
+      change.removed, [lang](const std::string &from, const std::string &to) {
+        return FreeKey(from, lang) == FreeKey(to, lang);
+      });
+  unpaired.lost = pair_each(
+      unpaired.lost, [lang](const std::string &from, const std::string &to) {
+        return IsStatementAsStrict(from, to, lang);
+      });
   for (size_t k = 0; k < used.size(); ++k) {
     if (!used[k]) unpaired.extra.push_back(change.added[k]);
   }
@@ -2352,6 +2290,61 @@ void LeaveToStatements(const StatementVerdict &statements, Lang lang,
   }
 }
 
+// Where each string literal that starts a statement of a Python or Starlark
+// file begins and ends.
+std::vector<std::pair<size_t, size_t>> LeadingLiterals(
+    std::string_view contents) {
+  std::vector<std::pair<size_t, size_t>> literals;
+  int depth = 0;
+  bool starts = true;  // at the start of a logical line
+  for (size_t i = 0; i < contents.size();) {
+    char c = contents[i];
+    size_t end = TokenEnd(contents, i, Lang::kHash);
+    if (IsOpening(c)) ++depth;
+    if (IsClosing(c)) --depth;
+    bool quote = c == '"' || c == '\'';
+    if (starts && quote) literals.emplace_back(i, end);
+    if (c == '\n') {
+      starts = depth == 0 && !absl::EndsWith(contents.substr(0, i), "\\");
+    } else if (c != ' ' && c != '\t') {
+      starts = false;
+    }
+    i = end;
+  }
+  return literals;
+}
+
+// The lines (counted from 1) of the docstrings of a Python or Starlark file: a
+// statement that is one string literal has no effect, so it expects nothing.
+absl::flat_hash_set<int> DocstringLines(std::string_view contents) {
+  LineIndex index(contents);
+  absl::flat_hash_set<int> lines;
+  for (auto [begin, end] : LeadingLiterals(contents)) {
+    size_t rest = contents.find_first_not_of(" \t", end);
+    if (rest != std::string_view::npos && contents[rest] != '\n') continue;
+    for (int line = index.LineOf(begin); line <= index.LineOf(end - 1);
+         ++line) {
+      lines.insert(line);
+    }
+  }
+  return lines;
+}
+
+// Takes the lines of docstrings from what the line pairing reads of the hunks
+// of a Python or Starlark file.
+void LeaveOutDocstrings(const FileDiff &file, std::vector<HunkSides> &hunks) {
+  if (!IsBuildFile(file.path) && !file.path.ends_with(".py") &&
+      !file.path.ends_with(".bzl")) {
+    return;
+  }
+  absl::flat_hash_set<int> before = DocstringLines(file.old_contents);
+  for (HunkSides &sides : hunks) {
+    std::erase_if(sides.assertions, [&](const SideLine &line) {
+      return before.contains(line.line->old_line);
+    });
+  }
+}
+
 // The findings of one file's diff: the test cases it deletes (not re-added
 // with the same identity in the commit) and the expected values it changes.
 std::vector<WeakensFinding> FileFindings(
@@ -2389,6 +2382,7 @@ std::vector<WeakensFinding> FileFindings(
   StatementVerdict statements =
       StatementsOf(file, reading, DeletedIdentities(findings), moves);
   LeaveToStatements(statements, LangOf(file.path), hunks);
+  LeaveOutDocstrings(file, hunks);
   findings.insert(findings.end(), statements.findings.begin(),
                   statements.findings.end());
   std::vector<WeakensFinding> changed = ChangedValues(file, std::move(hunks));
@@ -2420,73 +2414,6 @@ std::vector<WeakensFinding> Findings(
     findings.insert(findings.end(), file_findings.begin(), file_findings.end());
   }
   return findings;
-}
-
-// Whether `c` is a suffix of a numeric literal: u/U/l/L/f/F.
-bool IsNumberSuffix(char c) {
-  return c == 'u' || c == 'U' || c == 'l' || c == 'L' || c == 'f' || c == 'F';
-}
-
-// Whether `text[i]` starts a hex literal: the 0x or 0X.
-bool IsHexStart(std::string_view text, size_t i) {
-  return i + 1 < text.size() && text[i] == '0' &&
-         (text[i + 1] == 'x' || text[i + 1] == 'X');
-}
-
-// The end of the run of digits that starts at `text[i]`, `is_digit` saying
-// which characters are digits: a `'` between two digits is a separator
-// (1'000, 0xDEAD'BEEF), part of the run.
-size_t DigitsEnd(std::string_view text, size_t i,
-                 bool (*is_digit)(unsigned char)) {
-  auto digit_at = [&](size_t k) {
-    return k < text.size() && is_digit(static_cast<unsigned char>(text[k]));
-  };
-  auto separator_at = [&](size_t k) {
-    // Inside a run the character before a quote is a digit, so only the
-    // digit after it is checked; 0x'1, invalid in C++ and Python, reads as one
-    // number.
-    return k < text.size() && text[k] == '\'' && digit_at(k + 1);
-  };
-  while (digit_at(i) || separator_at(i)) {
-    ++i;
-  }
-  return i;
-}
-
-// The end of the decimal literal that starts at `text[i]`: the digits, and
-// the digits after a decimal point.
-size_t DecimalEnd(std::string_view text, size_t i) {
-  i = DigitsEnd(text, i, absl::ascii_isdigit);
-  if (i < text.size() && text[i] == '.') {
-    i = DigitsEnd(text, i + 1, absl::ascii_isdigit);
-  }
-  return i;
-}
-
-// The end of the numeric literal that starts at `text[i]`: hex or decimal,
-// with its digit separators, and the u/U/l/L/f/F suffixes. A name such as u8
-// is read whole by NameEnd, so a quote after it opens a char literal.
-size_t NumberEnd(std::string_view text, size_t i) {
-  size_t j = 0;
-  if (IsHexStart(text, i)) {
-    j = DigitsEnd(text, i + 2, absl::ascii_isxdigit);
-  } else {
-    j = DecimalEnd(text, i);
-  }
-  while (j < text.size() && IsNumberSuffix(text[j])) {
-    ++j;
-  }
-  return j;
-}
-
-size_t NameEnd(std::string_view text, size_t i) {
-  size_t j = i;
-  while (j < text.size() &&
-         (absl::ascii_isalnum(static_cast<unsigned char>(text[j])) ||
-          text[j] == '_')) {
-    ++j;
-  }
-  return j;
 }
 
 // Whether `name` is a Python assert method (assertEqual, assertNotEqual, ...):
@@ -3229,8 +3156,10 @@ bool WeakensCommit::Accepted() const {
 }
 
 bool WeakensReport::Accepted() const {
-  return absl::c_all_of(
-      commits, [](const WeakensCommit &commit) { return commit.Accepted(); });
+  return unusable.empty() &&
+         absl::c_all_of(commits, [](const WeakensCommit &commit) {
+           return commit.Accepted();
+         });
 }
 
 namespace {
@@ -3368,6 +3297,34 @@ bool HasLabel(const WeakensReport &report) {
   });
 }
 
+// The waivers in the messages of the commits `ids` that waive nothing by their
+// words alone. A waiver may be written on any commit of the slice, so those
+// without a finding are read too.
+absl::StatusOr<std::vector<WeakensUnusable>> UnusableOf(
+    CommandRunner &runner, const std::vector<std::string> &ids) {
+  std::vector<WeakensEntry> entries;
+  std::vector<std::string> commits;  // the commit of each entry
+  for (const std::string &id : ids) {
+    ASSIGN_OR_RETURN(std::string message,
+                     Capture(runner, {"git", "log", "-1", "--format=%B", id}));
+    std::vector<WeakensLine> lines = WeakensLinesOf(message);
+    if (lines.empty()) continue;
+    ASSIGN_OR_RETURN(std::string date,
+                     Capture(runner, {"git", "log", "-1", "--format=%as", id}));
+    for (const WeakensLine &line : lines) {
+      entries.push_back({.text = line.text, .date = date});
+      commits.push_back(id);
+    }
+  }
+  std::vector<WeakensUnusable> unusable;
+  for (const UnusableWaiver &waiver : UnusableWaivers(entries)) {
+    unusable.push_back({.commit = commits[waiver.entry],
+                        .text = entries[waiver.entry].text,
+                        .problem = waiver.problem});
+  }
+  return unusable;
+}
+
 }  // namespace
 
 absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
@@ -3428,6 +3385,7 @@ absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
   if (!report.Accepted() || HasLabel(report)) {
     RETURN_IF_ERROR(CoverByOtherCommits(runner, ids, report));
   }
+  ASSIGN_OR_RETURN(report.unusable, UnusableOf(runner, ids));
   return report;
 }
 
@@ -3631,6 +3589,13 @@ std::string FormatWeakensReport(const WeakensReport &report) {
   std::string text = absl::StrCat(
       "weakens: ", report.Accepted() ? "ACCEPTED" : "REJECTED",
       "\nslice: ", ShortId(report.first), "..", ShortId(report.last), "\n");
+  for (const WeakensUnusable &waiver : report.unusable) {
+    absl::StrAppend(&text, ShortId(waiver.commit), ": `Weakens: ", waiver.text,
+                    "` waives no test: ", waiver.problem, "\n");
+  }
+  if (!report.unusable.empty()) {
+    absl::StrAppend(&text, "fix: ", WaiverGrammar(), "\n");
+  }
   if (report.commits.empty()) {
     absl::StrAppend(&text, "no findings\n");
     return text;
@@ -3649,8 +3614,8 @@ std::string FormatWeakensReport(const WeakensReport &report) {
                       "reason; move it beside the other trailers\n");
     }
   }
-  if (!report.Accepted()) {
-    absl::StrAppend(&text, FormatNotWaived(report), kWeakensFix);
+  if (std::string not_waived = FormatNotWaived(report); !not_waived.empty()) {
+    absl::StrAppend(&text, not_waived, kWeakensFix);
   }
   return text;
 }
