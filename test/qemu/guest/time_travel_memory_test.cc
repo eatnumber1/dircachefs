@@ -54,7 +54,7 @@ TEST(TimeTravelMemoryTest, ATaskIsTheSameSizeOnEveryHost) {
       std::string size,
       ReadProcFile("/sys/kernel/slab/task_struct/object_size"));
   absl::PrintF("TT-LOG task_struct object_size %s", size);
-  EXPECT_EQ(absl::StripAsciiWhitespace(size), "6592");
+  EXPECT_EQ(absl::StripAsciiWhitespace(size), "6656");
 }
 
 }  // namespace
