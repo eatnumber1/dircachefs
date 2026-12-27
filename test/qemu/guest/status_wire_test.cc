@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "dcfs/testonly/status_wire.h"
+#include "test/qemu/guest/status_wire.h"
 
 #include <cerrno>
 #include <cstddef>
