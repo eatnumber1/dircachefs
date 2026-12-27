@@ -54,6 +54,11 @@ Mergify's app may bypass it, in the mode `exempt` (as Mergify's [page on
 rulesets](https://docs.mergify.com/merge-queue/github-rulesets/) advises). The
 required check alone would not do, since GitHub also takes a direct push of a
 commit that has passed. No deploy key and no role is on the bypass list.
+It also restricts deletions and blocks force pushes. It leaves "Require branches
+to be up to date" off, which would stop the parallel checks: the queue itself
+tests a pull request on top of what `main` will hold. `//:presubmit` is required
+from GitHub Actions alone, so that no other app can report it; GitHub offers
+that source once the check has run.
 `.mergify.yml` names `//:presubmit` twice, to enter the queue and to be
 submitted, so the queue asks for it whatever GitHub's settings say. The ruleset
 covers `main` only: other branches, `badges` among them, and release tags are
