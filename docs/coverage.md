@@ -651,6 +651,13 @@ Numbers in the report that are not counts of what ran.
   testutil.c; a caller of `testutil sync-point` under `bazel coverage` does
   (e.g. `//test/qemu:fault_freeze_test`). The same inline shape remains in
   `dcfs/umount_helper.cc` (RunUmount) and `bedrock/subprocess.cc` (RunProgram).
+- **A defaulted operator<=>** (found 2026-12-27 in `tools/style`: a branch count
+  of 12884899944 in CI run 52032925153, and the same in a run on BuildBuddy).
+  Clang 22 gives every member's "are they unequal" the same place in the source,
+  so their counts are added up: 648 calls that compared three members gave 1944
+  true and 648 - 1944 false. It is negative in every run, as soon as the
+  members are mostly equal. A defaulted operator== is counted the same way. Fix:
+  compare `std::tie` of the members, and make `==` of `<=>`.
 - **Line and branch status that depends on scheduling** (FORGET vs
   BATCH_FORGET, the session loop's read-ahead and `-EINTR` paths, the daemon's
   shutdown path): not artifacts of the tooling but of the tests, listed in

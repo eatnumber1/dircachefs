@@ -336,9 +336,11 @@ TEST_F(DiskCacheActionsTest, ABadRestoreIsRejected) {
                     R"re(echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re",
                 .new_text = "true"},
        .problem = "does not record first"},
-      {.edit = {.old_text = "bazel build //tools:trim_disk_cache",
-                .new_text = "true"},
+      {.edit = {.old_text = "//tools:trim_disk_cache", .new_text = "//x"},
        .problem = "does not record first"},
+      {.edit = {.old_text = "--remote_download_outputs=toplevel ",
+                .new_text = ""},
+       .problem = "may stay in the remote cache"},
       {.edit =
            {.old_text = R"re(echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re",
             .new_text =

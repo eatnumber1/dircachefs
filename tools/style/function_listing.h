@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "absl/container/btree_map.h"
@@ -23,8 +24,14 @@ struct FunctionExtent {
   int last = 0;
   std::string name;
 
-  friend auto operator<=>(const FunctionExtent &,
-                          const FunctionExtent &) = default;
+  // Neither is defaulted: docs/coverage.md, "A defaulted operator<=>".
+  friend auto operator<=>(const FunctionExtent &a, const FunctionExtent &b) {
+    return std::tie(a.first, a.last, a.name) <=>
+           std::tie(b.first, b.last, b.name);
+  }
+  friend bool operator==(const FunctionExtent &a, const FunctionExtent &b) {
+    return (a <=> b) == 0;
+  }
 };
 
 // The functions of each file, in order.

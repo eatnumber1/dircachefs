@@ -31,7 +31,11 @@ constexpr std::string_view kDiskCache = "bazel-disk-cache";
 // What the trim program's step does, in the restore action.
 constexpr std::string_view kRecordEpoch =
     R"re(echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re";
-constexpr std::string_view kBuildTrim = "bazel build //tools:trim_disk_cache";
+constexpr std::string_view kBuildTrim = "//tools:trim_disk_cache";
+// A job that takes builds from BuildBuddy's cache leaves what it builds there
+// without the flag (.bazelrc, --remote_download_outputs=minimal).
+constexpr std::string_view kBringTrim =
+    "bazel build --remote_download_outputs=toplevel //tools:trim_disk_cache";
 constexpr std::string_view kCopyTrim =
     R"(cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache")";
 
@@ -277,6 +281,8 @@ Problems TrimToolProblems(const WorkflowStep *absl_nullable built) {
               body.find(kRecordEpoch) < body.find(kBuildTrim),
           "the trim program's step does not record first when the run began",
           problems);
+  Require(absl::StrContains(body, kBringTrim),
+          "the trim program may stay in the remote cache", problems);
   Require(absl::StrContains(body, kCopyTrim),
           "the trim program is not copied out of bazel-bin", problems);
   Require(absl::StrContains(built->condition, "inputs.save == 'true'"),
