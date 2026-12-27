@@ -7,6 +7,7 @@
 #include <fcntl.h>
 
 #include <optional>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -17,6 +18,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "tools/parser_proof/data_ghost.h"
@@ -79,6 +81,10 @@ class World {
     // The first call was made: its time is not asked for again.
     ctx_.value.first_backing_call = "first";
     ctx_.value.filesystem.flushes_at_close = Either("flushes");
+    static constexpr std::string_view kXattrs[] = {kCapabilityXattr};
+    if (flags_change_the_xattr_) {
+      ctx_.value.filesystem.xattrs_of_flags = kXattrs;
+    }
     new (&options_.value) DirCacheFS::Options();
     options_.value.max_held_fds = 1;
     DirCacheFS &fs = *new (&fs_.value) DirCacheFS(ctx_.value, options_.value,
@@ -100,6 +106,13 @@ class World {
   // For a request that names the file and not an open of it.
   World &MayBeClosed() {
     may_be_closed_ = true;
+    return *this;
+  }
+
+  // The filesystem may change the xattr that the ghost keeps when it sets a
+  // file's flags.
+  World &FlagsChangeTheXattr() {
+    flags_change_the_xattr_ = true;
     return *this;
   }
 
@@ -208,6 +221,7 @@ class World {
   Storage<OpenFiles::value_type> other_open_;
   bool reads_or_writes_ = false;
   bool may_be_closed_ = false;
+  bool flags_change_the_xattr_ = false;
   int sync_flags_ = 0;
   bool past_the_backing_ = false;
 };

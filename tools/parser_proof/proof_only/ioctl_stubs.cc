@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The edge of dcfs for the proof of an ioctl on a file, beside data_stubs.cc:
+// the object that is not open, the calls that dcfs/backing.cc makes, the
+// caller's capabilities and memory, and the reply. Each stub is the contract of
+// the function it is linked over, any failure of it included.
+#include <asm-generic/errno.h>
+#include <linux/capability.h>
+#include <linux/fs.h>
+
+#include <array>
+#include <bit>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "bedrock/capability_set.h"
+#include "bedrock/credentials.h"
+#include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/status.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/metadata_cache.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/proc_dir.h"
+#include "tools/parser_proof/data_ghost.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/ioctl_ghost.h"
+
+namespace dcfs {
+
+IoctlGhost g_ioctl;
+
+namespace {
+
+constexpr int kMaxErrno = 4095;  // include/linux/err.h:MAX_ERRNO (Linux v6.18)
+
+int CodeOfErrno(int error) { return ErrnoToStatus(error, "").raw_code(); }
+
+// Before any call on the object.
+void CheckMayCall(const FileDescriptor &fd) {
+  Check(IsOpen(NumberOf(fd)), "descriptor-not-open");
+  Check(NumberOf(fd) == (g_data.file == nullptr ? kOwnFd : kSharedFd),
+        "another-descriptor");
+  Check(g_data.transactions == 0, "asked-in-a-transaction");
+  Check(!g_data.asked, "asked-twice");
+}
+
+void CheckIsTheRequest(uint32_t cmd, std::string_view in, size_t out_size) {
+  Check(cmd == g_ioctl.cmd && in.data() == g_ioctl.input.data() &&
+            in.size() == g_ioctl.in_size && out_size == g_ioctl.out_size,
+        "another-ioctl");
+}
+
+// The caller has the capabilities that /proc shows for it, and no others.
+void CheckHasItsCapabilities(const Credentials &caller) {
+  Check(g_ioctl.showed_all, "capabilities-not-read");
+  CapabilitySet its_own;
+  if (g_ioctl.sys_admin) its_own.Add(CAP_SYS_ADMIN);
+  Check(caller.capabilities.ToKernel() == its_own.ToKernel(),
+        "other-capabilities");
+}
+
+std::string AnyOutput() {
+  if (g_ioctl.out_size == 0) return {};
+  for (char &byte : g_ioctl.output) byte = static_cast<char>(Any32("output"));
+  return {g_ioctl.output.data(), kOutSize};
+}
+
+absl::Status AnyFailure() {
+  absl::Status failed = AnyErrno();
+  g_data.error = failed.raw_code();
+  return failed;
+}
+
+// An ioctl that changes the file: a mutation, as the caller. It may have
+// changed it though it fails.
+absl::StatusOr<std::string> AnySet(const Credentials &caller,
+                                   const FileDescriptor &fd) {
+  CheckMayCall(fd);
+  Check(caller.uid == g_data.caller, "not-as-the-caller");
+  Check(!g_data.interrupted, "asked-though-interrupted");
+  Check(g_data.removed || g_data.marked, "asked-before-phase-1");
+  Check(!g_data.row.known, "asked-with-known-attributes");
+  g_data.asked = true;
+  bool fails = Either("set");
+  if (!fails || Either("changed-though-it-failed")) {
+    ++g_data.changes;
+    bool changes_xattr =
+        g_ioctl.forwarded == Forwarded::kFlagsSet && g_ioctl.flags_change_xattr;
+    if (changes_xattr) g_data.capability = Either("xattr-after");
+  }
+  if (fails) return AnyFailure();
+  return AnyOutput();
+}
+
+}  // namespace
+
+absl::StatusOr<CachedAttr> GetAttr(Context &, InodeId id) {
+  Check(g_data.file == nullptr && id == kDataFile && !g_data.removed,
+        "another-row");
+  if (Either("no-row")) {
+    g_data.refused = CodeOfErrno(ESTALE);
+    return absl::Status(absl::StatusCode::kNotFound, "");
+  }
+  if (Either("row-unread")) {
+    return Refusal();
+  }
+  return CachedAttr();
+}
+
+// (No id here is a boundary stub's.)
+absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
+  Check(false, "asked-of-a-boundary-stub");
+  return absl::Status(absl::StatusCode::kNotFound, "");
+}
+
+absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
+                                    std::string_view in, size_t out_size) {
+  CheckMayCall(fd);
+  if (g_ioctl.cmd == FS_IOC_SETFLAGS) {
+    // What the file's flags are, before they are set.
+    Check(cmd == FS_IOC_GETFLAGS && in.empty() && out_size == sizeof(int),
+          "another-ioctl");
+    Check(!g_ioctl.compared, "asked-twice");
+    if (Either("get")) return Refusal();
+    g_ioctl.compared = true;
+    auto bytes =
+        std::bit_cast<std::array<char, sizeof(int)>>(g_ioctl.current_flags);
+    return std::string(bytes.data(), bytes.size());
+  }
+  CheckIsTheRequest(cmd, in, out_size);
+  g_data.asked = true;
+  g_ioctl.forwarded = Forwarded::kAsRoot;
+  if (Either("get")) return AnyFailure();
+  return AnyOutput();
+}
+absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
+                                    const FileDescriptor &fd, unsigned int cmd,
+                                    std::string_view in, size_t out_size) {
+  CheckIsTheRequest(cmd, in, out_size);
+  g_ioctl.forwarded = Forwarded::kAsTheCaller;
+  return AnySet(caller, fd);
+}
+absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
+                                       const FileDescriptor &fd,
+                                       std::string_view in, size_t out_size) {
+  CheckIsTheRequest(FS_IOC_SETFLAGS, in, out_size);
+  CheckHasItsCapabilities(caller);
+  Check(!g_ioctl.flags_change_xattr ||
+            g_data.row.capability == CachedCapability::kUnknown,
+        "asked-with-a-known-xattr");
+  Check(g_ioctl.compared, "casefold-not-asked");
+  int wanted = std::bit_cast<int>(g_ioctl.input);
+  Check(((wanted ^ g_ioctl.current_flags) & FS_CASEFOLD_FL) == 0,
+        "casefold-changed");
+  g_ioctl.forwarded = Forwarded::kFlagsSet;
+  return AnySet(caller, fd);
+}
+// A failure of the filesystem is an answer, with the buffer as it was left: as
+// it came, or written.
+absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
+                                              const FileDescriptor &fd,
+                                              unsigned int cmd,
+                                              std::string_view in,
+                                              size_t out_size) {
+  CheckMayCall(fd);
+  CheckIsTheRequest(cmd, in, out_size);
+  Check(caller.uid == g_data.caller, "not-as-the-caller");
+  CheckHasItsCapabilities(caller);
+  g_data.asked = true;
+  g_ioctl.forwarded = Forwarded::kOfFilesystem;
+  if (Either("switch")) return AnyFailure();
+  IoctlAnswer answer;
+  if (Either("refused")) {
+    g_ioctl.result = static_cast<int>(Any32("refusal"));
+    Assume(g_ioctl.result > 0 && g_ioctl.result <= kMaxErrno);
+    answer.result = -g_ioctl.result;
+  }
+  answer.out = AnyOutput();
+  return answer;
+}
+absl::StatusOr<int> StopFilesystemFd(const Credentials &caller,
+                                     const FileDescriptor &fd,
+                                     std::optional<uint32_t> flag) {
+  CheckMayCall(fd);
+  Check(caller.uid == g_data.caller, "not-as-the-caller");
+  CheckHasItsCapabilities(caller);
+  if (flag.has_value()) {
+    Check(g_ioctl.read && g_ioctl.read_error == 0, "flag-not-read");
+    Check(*flag == g_ioctl.flag, "another-flag");
+  }
+  g_data.asked = true;
+  g_ioctl.forwarded = Forwarded::kStop;
+  g_ioctl.flag_sent = flag.has_value();
+  if (Either("switch")) return AnyFailure();
+  if (!Either("refused")) return 0;
+  g_ioctl.result = static_cast<int>(Any32("refusal"));
+  Assume(g_ioctl.result > 0 && g_ioctl.result <= kMaxErrno);
+  return -g_ioctl.result;
+}
+
+// Of a directory. (It asks for flags alone, and answers nobody.)
+void LearnAtimeFlag(Context &, InodeId id, const FileDescriptor &fd) {
+  Check(id == kDataFile && IsOpen(NumberOf(fd)), "descriptor-not-open");
+}
+
+// NOLINTBEGIN(readability-convert-member-functions-to-static): the class is
+// dcfs's own, whose members these are.
+absl::StatusOr<Credentials> FuseRequest::CallerWithItsCapabilities(
+    const ProcDir &) const {
+  if (Either("caller")) {
+    return Refusal();
+  }
+  g_ioctl.showed_all = true;
+  Credentials caller = {
+      .uid = g_data.caller, .gid = 0, .groups = {}, .capabilities = {}};
+  if (g_ioctl.sys_admin) caller.capabilities.Add(CAP_SYS_ADMIN);
+  return caller;
+}
+
+absl::Status FuseRequest::ReadCallerMemory(uint64_t address,
+                                           std::span<char> out) const {
+  Check(g_ioctl.sys_admin, "read-for-a-caller-without-the-capability");
+  Check(address == g_ioctl.arg && out.size() == sizeof(uint32_t),
+        "another-address");
+  Check(!g_ioctl.read, "read-twice");
+  g_ioctl.read = true;
+  if (Either("no-such-page")) {
+    absl::Status failed(absl::StatusCode::kOutOfRange, "");
+    g_ioctl.read_error = failed.raw_code();
+    return failed;
+  }
+  if (Either("read")) {
+    absl::Status failed = AnyErrno();
+    g_ioctl.read_error = failed.raw_code();
+    return failed;
+  }
+  auto bytes = std::bit_cast<std::array<char, sizeof(uint32_t)>>(g_ioctl.flag);
+  absl::c_copy(bytes, out.begin());
+  return absl::OkStatus();
+}
+
+absl::Status FuseRequest::ReplyIoctl(int result, std::string_view buf) {
+  g_ioctl.reply_is_output =
+      buf == std::string_view(g_ioctl.output.data(), kOutSize);
+  return CountReply(-result, buf.size());
+}
+// NOLINTEND(readability-convert-member-functions-to-static)
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names.
+
+// What the compiler calls to compare bytes.
+int CompareBytes(const unsigned char *absl_nonnull,
+                 const unsigned char *absl_nonnull, size_t) __asm__("bcmp");
+int CompareBytes(const unsigned char *absl_nonnull a,
+                 const unsigned char *absl_nonnull b, size_t size) {
+  std::span<const unsigned char> left = SpanOf(a, size);
+  std::span<const unsigned char> right = SpanOf(b, size);
+  int different = 0;
+  for (size_t i = 0; i < size; ++i) different |= left[i] ^ right[i];
+  return different;
+}
+
+// The flag of a stop in its line of the log (LOG: as log_stubs.cc has them).
+void *absl_nonnull
+LogNumber(void *absl_nonnull message, const void *absl_nonnull) __asm__(
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIjEERS2_RKT_");
+void *absl_nonnull LogNumber(void *absl_nonnull message,
+                             const void *absl_nonnull) {
+  return message;
+}
+// NOLINTEND(misc-use-internal-linkage)
+
+}  // namespace dcfs
