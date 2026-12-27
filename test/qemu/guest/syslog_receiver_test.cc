@@ -53,8 +53,17 @@ absl::Status Send(const FileDescriptor &socket, std::string_view message) {
 
 class SyslogReceiverTest : public testing::Test {
  protected:
-  void TearDown() override { RemoveAll(path_); }
-  std::string path_ = absl::StrCat(testing::TempDir(), "/log");
+  // Not in testing::TempDir(): in the sandbox of a CI runner its path is
+  // longer than a socket's may be (sun_path holds 107 bytes).
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(dir_, MakeTempDirectory("/tmp", "syslog"));
+    path_ = absl::StrCat(dir_, "/log");
+  }
+  void TearDown() override {
+    if (!dir_.empty()) RemoveAll(dir_);
+  }
+  std::string dir_;
+  std::string path_;
 };
 
 TEST_F(SyslogReceiverTest, FinishReturnsAllThatWasSentAndEndsTheSocket) {
