@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the harnesses of the requests that change names share
-// (harness_rename.cc, harness_link.cc and harness_make.cc): dcfs with the stubs
-// under it (names_stubs.cc), and what is to be true after any such request.
+// (harness_rename.cc, harness_link.cc, harness_make.cc and
+// harness_tmpfile_row.cc): dcfs with the stubs under it (names_stubs.cc), and
+// what is to be true after any such request.
 #ifndef TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
 #define TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
 
