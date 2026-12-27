@@ -38,6 +38,7 @@
 
 #include <asm-generic/errno.h>
 #include <fcntl.h>
+#include <linux/btrfs_tree.h>
 #include <linux/fs.h>
 #include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
@@ -191,6 +192,19 @@ TEST_F(HandleBytesTest, TheHandleHoldsTheInodeNumberAndTheGenerationOfTheFile) {
     EXPECT_THAT(Ino(path), ::absl_testing::IsOkAndHolds(decoded.ino)) << path;
     EXPECT_THAT(Version(path), ::absl_testing::IsOkAndHolds(decoded.generation))
         << path;
+  }
+}
+
+// By its number the root directory of a whole ext4 filesystem (fs/ext4/ext4.h:
+// EXT4_ROOT_INO, which is not UAPI) or btrfs subvolume is known. (xfs says its
+// own: HandleIdentityTest.XfsSaysWhichInodeItsRootIs.)
+TEST_F(HandleBytesTest, TheRootDirectoryHasItsFilesystemsNumber) {
+  constexpr uint64_t kExt4RootIno = 2;
+  ASSERT_OK_AND_ASSIGN(uint64_t root, Ino(mount_point_));
+  if constexpr (kFstype == "ext4") {
+    EXPECT_EQ(root, kExt4RootIno);
+  } else if constexpr (kFstype == "btrfs") {
+    EXPECT_EQ(root, BTRFS_FIRST_FREE_OBJECTID);
   }
 }
 

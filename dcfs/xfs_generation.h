@@ -18,6 +18,11 @@ namespace dcfs {
 // Pinned: XfsBulkstatTest.AnIdmappedMountRefusesIt
 absl::StatusOr<uint32_t> XfsGeneration(const FileDescriptor &fd, uint64_t ino);
 
+// The inode number of the root directory of `fd`'s filesystem, asked in the
+// same way (XFS_IOC_BULKSTAT).
+// Pinned: HandleIdentityTest.XfsSaysWhichInodeItsRootIs
+absl::StatusOr<uint64_t> XfsRootInode(const FileDescriptor &fd);
+
 }  // namespace dcfs
 
 #endif  // DCFS_XFS_GENERATION_H_

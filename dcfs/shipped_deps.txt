@@ -6,6 +6,7 @@
 # A golden compared for equality with the linked deps.
 # shrink-only: no
 +http_archive+siphash
++http_archive+xfsprogs
 +http_file+linux_uapi_fuse_h
 abseil-cpp+
 bedrock+

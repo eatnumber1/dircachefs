@@ -3,6 +3,7 @@
 #define DCFS_MOUNTS_BELOW_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -54,6 +55,20 @@ absl::StatusOr<std::string> SuperblockOptionsIn(std::string_view mountinfo,
 
 // SuperblockOptionsIn for SOURCE's own mount.
 absl::StatusOr<std::string> SuperblockOptions(const HeldSourceMount &source);
+
+struct MountedDevice {
+  std::string fstype;
+  std::string device;
+
+  friend bool operator==(const MountedDevice &,
+                         const MountedDevice &) = default;
+};
+
+// The filesystem whose number is `number` ("major:minor"), as it was mounted:
+// the type and source fields of the first mount of it in the text of
+// /proc/self/mountinfo. nullopt if none is there.
+std::optional<MountedDevice> MountedDeviceIn(std::string_view mountinfo,
+                                             std::string_view number);
 
 // What dcfs learned of a filesystem's stack depth: the kernel's
 // s_stack_depth of its superblock, which /proc/self/mountinfo does not show

@@ -2098,7 +2098,7 @@ absl::optional_ref<const FileDescriptor> DirCacheFS::UnseenFdOf(
 }
 
 bool DirCacheFS::IsKnownOutside(InodeId id) const {
-  if (!ctx_.mountpoints.Guarded()) return true;
+  if (!ctx_.MayLackSide()) return true;
   absl::StatusOr<bool> known = KnownOutside(ctx_, id);
   return known.ok() && *known;
 }
@@ -2967,6 +2967,16 @@ absl::Status DirCacheFS::SetattrRemoved(FuseRequest &req, InodeId id,
   return req.ReplyAttr(*st, ReplyTimeoutFor(id, *fresh));
 }
 
+absl::Status DirCacheFS::RecordObjectOfHandle(InodeId id) {
+  if (!IsDerivedNodeid(id) || removed_.Contains(id) ||
+      !ctx_.filesystem.handle_format.has_value() ||
+      !absl::IsNotFound(GetAttr(ctx_, id).status())) {
+    return absl::OkStatus();
+  }
+  return RecordByNumber(ctx_, opts_.proc_dir, id,
+                        InterruptionPoint("a lookup of a handle's object"));
+}
+
 absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
                                 std::string_view name) {
   // "." and "..": an interruption point before a refresh, if one is
@@ -2977,6 +2987,7 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     return ReplyEntry(req, entry);
   }
   if (name == ".") {
+    RETURN_IF_ERROR(RecordObjectOfHandle(parent));
     ASSIGN_OR_RETURN(
         EntryReply entry,
         EntryFor(parent, InterruptionPoint("a lookup of \".\"'s refresh")));

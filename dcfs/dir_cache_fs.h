@@ -171,6 +171,12 @@ class DirCacheFS : private Bookkeeping {
                        const SetattrRequest &request);
 
   absl::Status Lookup(FuseRequest &req, InodeId parent, std::string_view name);
+  // Before the reply to a LOOKUP of ".", which the kernel sends when it has a
+  // handle and no inode for it: the one request that may name an object the
+  // cache has nothing of, as the reply's generation is compared with the
+  // handle's (fs/fuse/inode.c:fuse_get_dentry). Gives it a row.
+  // Pinned: FuseHandlesTest.TheAnswersToLookupOfDotDecideTheErrorOfTheHandle
+  absl::Status RecordObjectOfHandle(InodeId id);
   // Drop `nlookup` of the kernel's lookups of `id` (see lookups_). Inode
   // rows persist across restarts (that is what keeps NFS handles valid) and
   // are not touched; only a removed object's in-memory record (removed_)

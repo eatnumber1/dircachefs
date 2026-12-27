@@ -243,6 +243,10 @@ struct BackingFilesystem {
   // the generations are random, and the cache alone knows whose they are.
   // Pinned: HandleBytesTest.TheHandleHoldsTheInodeNumberAndTheGenerationOfTheFile
   std::optional<HandleFormat> handle_format = std::nullopt;
+  // The inode number that the root directory of a filesystem of this type has
+  // (of a btrfs subvolume). Generically not known (XfsRootInode asks xfs).
+  // Pinned: HandleBytesTest.TheRootDirectoryHasItsFilesystemsNumber
+  std::optional<uint64_t> root_ino = std::nullopt;
 
   // Whether an O_EXCL create leaves the times that it answers with. Not on NFS:
   // knfsd keeps the client's verifier in them for a while, so it may stamp them

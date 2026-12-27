@@ -127,6 +127,11 @@ absl::Status ForgetSynced(Context &ctx, const RowKey & /*key*/) {
   return SetSyncOwed(ctx.db, true);
 }
 
+absl::Status ForgetThatAllAreNamed(Context &ctx, const RowKey & /*key*/) {
+  ctx.unnamed_rows = true;
+  return SetUnnamedRows(ctx.db);
+}
+
 absl::Status ForgetClosedMountpoints(Context &ctx, const RowKey & /*key*/) {
   return Run(ctx, "UPDATE cache_state SET closed_mountpoints = ''");
 }
@@ -218,6 +223,10 @@ ForgetList MakeForgetList() {
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"sync_owed"},
                               .forget = ForgetSynced});
+  // A file's attributes are then recorded only once a name of it is known.
+  list.forgettable.push_back({.table = "cache_state",
+                              .columns = {"unnamed_rows"},
+                              .forget = ForgetThatAllAreNamed});
   // The next start syncs once, and forgets what no name leads to.
   list.forgettable.push_back({.table = "cache_state",
                               .columns = {"closed_mountpoints"},
@@ -439,6 +448,9 @@ CacheMarks MakeCacheMarks() {
               "whether these rows can be trusted; a fresh cache has none");
   bookkeeping("cache_state", {"sync_owed"},
               "a fresh cache owes one sync, so it is set again");
+  bookkeeping("cache_state", {"unnamed_rows"},
+              "whether files' rows have to be asked for their side; a fresh "
+              "cache has none that do");
   bookkeeping("cache_state", {"subvolume_rows_dropped"},
               "a counter for this run's sweep");
   bookkeeping("cache_state", {"last_placeholder_id"},

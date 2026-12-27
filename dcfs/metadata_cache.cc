@@ -934,7 +934,13 @@ DirtyNeeds FirstRecordNeeds(const Context &ctx, mode_t mode) {
 absl::StatusOr<bool> ShownOutside(Context &ctx, InodeId id,
                                   const struct statx &stx) {
   const MountpointNames &mountpoints = ctx.mountpoints;
-  if (!mountpoints.Guarded()) return true;
+  if (!mountpoints.Guarded()) {
+    // Of a file that a handle has reached, one name: SOURCE's own links are all
+    // that the cache can know of.
+    if (!ctx.unnamed_rows || S_ISDIR(stx.stx_mode)) return true;
+    ASSIGN_OR_RETURN(int64_t names, CountNamesOf(ctx, id));
+    return names > 0;
+  }
   if (mountpoints.Below(id)) return false;
   if (mountpoints.outside.contains(id)) return true;
   ASSIGN_OR_RETURN(int64_t names, CountNamesOf(ctx, id));
@@ -943,12 +949,23 @@ absl::StatusOr<bool> ShownOutside(Context &ctx, InodeId id,
 
 // After a record of `stx` for `id`, which was not known to be outside.
 absl::Status JudgeRecord(Context &ctx, InodeId id, const struct statx &stx) {
-  if (!ctx.mountpoints.MarksFirstRecords() || stx.stx_nlink == 0) {
-    return absl::OkStatus();
+  if (stx.stx_nlink == 0) {
+    return ctx.unnamed_rows ? Execute(ctx, kSqlForgetSide, id).status()
+                            : absl::OkStatus();
   }
   ASSIGN_OR_RETURN(bool outside, ShownOutside(ctx, id, stx));
   if (!outside) return Execute(ctx, kSqlForgetSide, id).status();
   return MarkDirty(ctx, {{id}}, FirstRecordNeeds(ctx, stx.stx_mode));
+}
+
+// The same of a row that was made of `stx` just now. (Where only
+// Context::unnamed_rows matters, whoever makes one by a name gives it that name
+// next, and RecordByNumber sees to its own.)
+absl::Status JudgeNewRow(Context &ctx, InodeId id, const struct statx &stx) {
+  if (!ctx.mountpoints.MarksFirstRecords() || stx.stx_nlink == 0) {
+    return absl::OkStatus();
+  }
+  return JudgeRecord(ctx, id, stx);
 }
 
 // Runs `write`, which records `stx` as the attributes of `id`, in the caller's
@@ -958,7 +975,7 @@ absl::Status JudgeRecord(Context &ctx, InodeId id, const struct statx &stx) {
 // dcfs, which keeps its attributes unknown.
 absl::Status RecordAttrs(Context &ctx, InodeId id, const struct statx &stx,
                          absl::FunctionRef<absl::Status()> write) {
-  if (!ctx.mountpoints.MarksFirstRecords()) return write();
+  if (!ctx.mountpoints.MarksFirstRecords() && !ctx.unnamed_rows) return write();
   ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
   RETURN_IF_ERROR(write());
   return known ? absl::OkStatus() : JudgeRecord(ctx, id, stx);
@@ -1110,7 +1127,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
   RETURN_IF_ERROR(BindHandle(*insert, 5, handle));
   RETURN_IF_ERROR(BindAttrs(*insert, 7, stx));
   RETURN_IF_ERROR(insert->ExecuteOnce());
-  RETURN_IF_ERROR(JudgeRecord(ctx, id, stx));
+  RETURN_IF_ERROR(JudgeNewRow(ctx, id, stx));
   // A relinked object is a written file, always (only an O_TMPFILE file,
   // born with a writable open, can get a name back: fs/namei.c:vfs_link's
   // I_LINKABLE; formal/kcache.tla, RelinkWritten): a writer of it, or a
@@ -1190,7 +1207,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
     }
     ASSIGN_OR_RETURN(result, InsertNewRow(ctx, ino, backing_gen, handle, stx));
     if (born == Born::kHere) return absl::OkStatus();
-    return JudgeRecord(ctx, result.id, stx);
+    return JudgeNewRow(ctx, result.id, stx);
   }));
   return result;
 }
@@ -1258,7 +1275,7 @@ absl::Status LinkDentry(Context &ctx, InodeId parent, std::string_view name,
 }
 
 absl::Status RecordNamed(Context &ctx, InodeId id, const struct statx &stx) {
-  if (!ctx.mountpoints.Guarded()) return absl::OkStatus();
+  if (!ctx.MayLackSide()) return absl::OkStatus();
   ASSIGN_OR_RETURN(bool known, KnownOutside(ctx, id));
   return known ? absl::OkStatus() : UpdateAttr(ctx, id, stx);
 }
@@ -1600,9 +1617,10 @@ absl::Status SetXattrsComplete(Context &ctx, InodeId id, bool complete) {
 
 namespace {
 
-// Whether xattrs of `id` may be recorded: rule A for mountpoint names.
+// Whether xattrs of `id` may be recorded: rule A for mountpoint names, and the
+// same for Context::unnamed_rows.
 absl::StatusOr<bool> MayRecordXattrs(Context &ctx, InodeId id) {
-  if (!ctx.mountpoints.Guarded()) return true;
+  if (!ctx.MayLackSide()) return true;
   return KnownOutside(ctx, id);
 }
 

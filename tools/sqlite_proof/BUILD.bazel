@@ -2408,7 +2408,7 @@ _RECORDS_AN_OBJECT = """  const uint64_t ino = stx.stx_ino;
 _SAME_GENERATION = "stored_gen == backing_gen || stored_gen == 0 || " + \
                    "backing_gen == 0;"
 
-_RETURNS_THE_OBJECT = """    return JudgeRecord(ctx, result.id, stx);
+_RETURNS_THE_OBJECT = """    return JudgeNewRow(ctx, result.id, stx);
   }));
   return result;
 """
@@ -2490,7 +2490,7 @@ _RETURNS_THE_OBJECT = """    return JudgeRecord(ctx, result.id, stx);
                     "in_two_transactions",
                     "a-row-left-behind",
                     _RETURNS_THE_OBJECT,
-                    """    return JudgeRecord(ctx, result.id, stx);
+                    """    return JudgeNewRow(ctx, result.id, stx);
   }));
   RETURN_IF_ERROR(UpdateAttr(ctx, result.id, stx));
   return result;

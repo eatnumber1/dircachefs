@@ -192,6 +192,10 @@
 //dcfs:handle_identity_test | scsi | the modules bundle has virtio_scsi
 //dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
 //dcfs:syscalls_test | cachestat | SyscallsTest.Cachestat calls cachestat(2), which answers ENOSYS without it
+//dcfs:unmapped_mount_test | module_sd_mod | the modules bundle has sd_mod
+//dcfs:unmapped_mount_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//dcfs:unmapped_mount_test | module_xfs | the modules bundle has xfs
+//dcfs:unmapped_mount_test | scsi | the modules bundle has virtio_scsi
 //examples/loopback:cthon04_test_nfs3 | module_lockd | the modules bundle has lockd
 //examples/loopback:cthon04_test_nfs3 | module_nfsd | the modules bundle has nfsd
 //examples/loopback:cthon04_test_nfs3 | module_nfsv3 | the modules bundle has nfsv3

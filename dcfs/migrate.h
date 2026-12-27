@@ -30,8 +30,8 @@ namespace dcfs {
 // dirty.carried; v15 dirty.reason, held_inodes.written, xattrs.recorded; v16
 // dirty.needs; v17 source_identity (v18: its kind); v19 removing_only_link,
 // `kept_rows`; v20 dirty.needs's failed, dirty.untold; v21 closed_mountpoints;
-// v22 source_id_map; v23 dirty.fuse_gen, and nodeids and generations of the
-// backing's (BackingFilesystem::handle_format).
+// v22 source_id_map; v23 dirty.fuse_gen, unnamed_rows, and nodeids and
+// generations of the backing's (BackingFilesystem::handle_format).
 inline constexpr int kSchemaVersion = 23;
 
 // What makes a database of schema version `from` one of `from` + 1.
@@ -61,7 +61,9 @@ inline constexpr std::array<SchemaStep, 2> kSchemaSteps = {{
     {.from = 21,
      .sql = "ALTER TABLE cache_state ADD COLUMN source_id_map TEXT"},
     {.from = 22,
-     .sql = "ALTER TABLE dirty ADD COLUMN fuse_gen INTEGER;"
+     .sql = "ALTER TABLE cache_state ADD COLUMN "
+            "unnamed_rows INTEGER NOT NULL DEFAULT 0;"
+            "ALTER TABLE dirty ADD COLUMN fuse_gen INTEGER;"
             "CREATE TRIGGER inodes_deleted_dirty AFTER DELETE ON inodes BEGIN "
             "UPDATE dirty SET fuse_gen = OLD.fuse_gen WHERE inode = OLD.id; "
             "END;"
@@ -258,6 +260,11 @@ absl::Status SetMountId(sqlite3::Connection &db, uint64_t mount_id);
 // it and clears it).
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
+
+// cache_state.unnamed_rows: Context::unnamed_rows as the last run left it. Once
+// set it stays.
+absl::StatusOr<bool> GetUnnamedRows(sqlite3::Connection &db);
+absl::Status SetUnnamedRows(sqlite3::Connection &db);
 
 // cache_state.source_id_map, as schema.sql has it. ForgetSourceIdMap makes it
 // NULL: by which mapping the cache has its owners is not known.

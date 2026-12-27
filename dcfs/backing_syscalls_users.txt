@@ -12,6 +12,7 @@
 //dcfs:disk_counters
 //dcfs:disk_counters_test
 //dcfs:file_handle
+//dcfs:unmapped_mount
 //dcfs:xfs_generation
 
 # the FUSE layer: the calls on /dev/fuse, and the daemon's reads of a caller's /proc entries beneath the /proc it opened at startup (both were backing's)
@@ -484,6 +485,7 @@ bedrock+//bedrock:syscalls_signals_test_lib
 //dcfs:syscalls_tcg_test_bin
 //dcfs:syscalls_test_bin
 //dcfs:umount_helper_test_bin
+//dcfs:unmapped_mount_test_bin
 //dcfs:written_files_test_bin
 //dcfs:fsck_test_bin
 

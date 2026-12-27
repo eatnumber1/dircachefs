@@ -522,6 +522,11 @@ Raw<bool> AnyClean(sqlite3::Connection &) __asm__(
 Raw<bool> AnyClean(sqlite3::Connection &) {
   return {ReadStatus("get-clean"), g_start.db.clean};
 }
+Raw<bool> LastUnnamedRows(sqlite3::Connection &) __asm__(
+    "_ZN4dcfs14GetUnnamedRowsERNS_7sqlite310ConnectionE");
+Raw<bool> LastUnnamedRows(sqlite3::Connection &) {
+  return {ReadStatus("get-unnamed-rows"), g_start.db.unnamed_rows};
+}
 Raw<std::optional<std::string>> AnyBootId(sqlite3::Connection &) __asm__(
     "_ZN4dcfs9GetBootIdERNS_7sqlite310ConnectionE");
 Raw<std::optional<std::string>> AnyBootId(sqlite3::Connection &) {
