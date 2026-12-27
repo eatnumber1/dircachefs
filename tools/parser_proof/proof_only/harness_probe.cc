@@ -9,7 +9,9 @@
 //   another; one whose handle answers ESTALE, or could not be asked, stays;
 // - one whose object is found to be gone goes, unless its deletion fails;
 // - once the start succeeds, whatever StartRun forgot of a row was asked for
-//   again, or is known since a read after the start began;
+//   again, or is known since a read after the start began; and so was a name
+//   that it made unknown in a listing that is complete, and in no other,
+//   unless that could not be told;
 
 // - what a connection of an earlier run may have open is not read again by its
 //   handle;
@@ -25,11 +27,14 @@
 // combinations that are proved: chosen ones, not all.
 
 // Not covered: that a read records only what is current (RefreshAttrs and the
-// others); more than two rows; the root's, which is not probed; one that went
-// before its probe; rows that a listing fills besides its own; the rows of
-// dcfs.mountpoints' own names (NoteMountpoints); more than one order of the
-// rows; what each statement does, and each request to the backing filesystem;
-// and Abseil's own asserts, which these runs are built without.
+// others); more than two rows, or one name; the root's, which is not probed;
+// one that went before its probe; rows that a listing fills besides its own;
+// the rows of dcfs.mountpoints' own names (NoteMountpoints); more than one
+// order of the rows; a directory that changes while a lost name in it is
+// resolved (ResolveNames' `changed`), whose answer is not recorded though
+// RereadNamesOf counts the name as done: no request that changes one runs
+// during a start; what each statement does, and each request to the backing
+// filesystem; and Abseil's own asserts, which these runs are built without.
 
 #include <algorithm>
 #include <array>
@@ -120,7 +125,9 @@ void CheckStarted(const Context &ctx) {
     CheckRow(kShapes[i], g_probe.asked[i], g_probe.db.rows[i]);
     CheckReread(kShapes[i], g_probe.asked[i], g_probe.db.rows[i]);
   }
-  Check(!g_probe.db.lost_name || g_probe.names_unread, "name-not-read-again");
+  Check(!g_probe.db.lost_name || !g_probe.db.lost_name_listed ||
+            g_probe.names_unread,
+        "name-not-read-again");
 }
 
 void Prove() {
@@ -133,6 +140,7 @@ void Prove() {
   }
   g_probe.name = LostName::LOST_NAME;
   g_probe.db.lost_name = g_probe.name != LostName::kNone;
+  g_probe.db.lost_name_listed = g_probe.db.lost_name && Either("name-listed");
 
   Storage<sqlite3::Connection> db;
   using Mounts = std::remove_reference_t<decltype(Context::mounts)>;

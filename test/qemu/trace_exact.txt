@@ -41,7 +41,7 @@ lifecycle kind RevalTrace valid 1 events 2
 lifecycle kind LifetimeTrace valid 29 events 120
 lifecycle kind IdentTrace valid 29 events 123
 
-power kind Trace valid 5 events 300
+power kind Trace valid 5 events 299
 power kind RevalTrace valid 2 events 4
 power kind LifetimeTrace valid 12 events 104
 power kind IdentTrace valid 12 events 125
