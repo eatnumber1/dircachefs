@@ -239,6 +239,11 @@ qemu_cc_test(
     name = "xfstests_test",
     size = "enormous",
     srcs = ["xfstests_test.cc"],
+    # Up to two daemons, each with its quarantine, beside the test's programs:
+    # at 3072 MiB on 2026-12-27 the shards had a peak_used of 601 to 1430 MiB,
+    # reclaim_scans=0, and (1430 + 78 MiB kernel reservation) x 1.5 is 2262.
+    # At 1024 the nightly run lost two of them.
+    asan_mem = 2304,
     data = [
         "xfstests.excluded",
         "xfstests.expected_failures",
