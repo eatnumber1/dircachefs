@@ -105,8 +105,8 @@ llvm_library(
 )
 
 # Clang's parser, AST and CFG (clang/Analysis/CFG.h, in the overlay's
-# `analysis` library) without the Static Analyzer, for a tool under tools/
-# that walks the CFG with its own transfer functions
+# `analysis` library) without the Static Analyzer, for a tool, here or in
+# another module, that walks the CFG with its own transfer functions
 # (tools/fuse_extract/analysis.h). With static_analyzer's tag, so CI builds it
 # only in the job that builds LLVM. Unlike static_analyzer it builds for
 # `bazel coverage` too, without instrumentation (NOT_SANITIZER_COMPATIBLE,
@@ -117,7 +117,7 @@ llvm_library(
     dep = "@llvm-project//clang:analysis",
     tags = ["llvm_static_analyzer"],
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
-    visibility = ["//tools:__subpackages__"],
+    visibility = ["//visibility:public"],
 )
 
 llvm_library(
@@ -125,7 +125,7 @@ llvm_library(
     dep = "@llvm-project//clang:tooling",
     tags = ["llvm_static_analyzer"],
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
-    visibility = ["//tools:__subpackages__"],
+    visibility = ["//visibility:public"],
 )
 
 # A checker registers without a plugin, is enabled through the analyzer's

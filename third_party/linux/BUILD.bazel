@@ -27,6 +27,21 @@ exports_files([
     "required_options.txt",
 ])
 
+# The releases, for a package of another module that calls
+# linux_prepared_tree_run with the configuration of a kernel below.
+[
+    alias(
+        name = "linux_%s_tarball" % release,
+        actual = "@linux_%s_tarball//file" % release,
+        visibility = ["//visibility:public"],
+    )
+    for release in [
+        "6_12",
+        "6_18",
+        "latest",
+    ]
+]
+
 # The User-Mode Linux kernel of the general tests (README.md, "User-Mode
 # Linux"): 6.18, the current long-term series. Another release or another
 # fragment list is one more call.
