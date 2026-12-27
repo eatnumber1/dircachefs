@@ -1943,6 +1943,7 @@ cc_test(
     deps = [
         ":history_gate_lib",
         ":test_environment",
+        ":weakens",
         "//bedrock:status",
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
@@ -2076,6 +2077,7 @@ cc_binary(
         ":history_gate_lib",
         ":process_runner",
         ":unchanged_lines_lib",
+        ":weakens",
         ":weakens_lines",
         "//bedrock:backing_syscalls",
         "//bedrock:dirents",
@@ -5442,6 +5444,7 @@ cc_library(
         "weakens_skips.cc",
         "weakens_strict.cc",
         "weakens_text.cc",
+        "weakens_waiver.cc",
     ],
     hdrs = [
         "weakens.h",
@@ -5450,6 +5453,7 @@ cc_library(
         "weakens_skips.h",
         "weakens_strict.h",
         "weakens_text.h",
+        "weakens_waiver.h",
     ],
     deps = [
         ":command_runner",
@@ -5468,6 +5472,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@absl//absl/types:optional_ref",
     ],
 )

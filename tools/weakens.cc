@@ -40,6 +40,7 @@
 #include "tools/weakens_skips.h"
 #include "tools/weakens_strict.h"
 #include "tools/weakens_text.h"
+#include "tools/weakens_waiver.h"
 
 namespace dcfs {
 namespace {
@@ -3155,8 +3156,10 @@ bool WeakensCommit::Accepted() const {
 }
 
 bool WeakensReport::Accepted() const {
-  return absl::c_all_of(
-      commits, [](const WeakensCommit &commit) { return commit.Accepted(); });
+  return unusable.empty() &&
+         absl::c_all_of(commits, [](const WeakensCommit &commit) {
+           return commit.Accepted();
+         });
 }
 
 namespace {
@@ -3294,6 +3297,34 @@ bool HasLabel(const WeakensReport &report) {
   });
 }
 
+// The waivers in the messages of the commits `ids` that waive nothing by their
+// words alone. A waiver may be written on any commit of the slice, so those
+// without a finding are read too.
+absl::StatusOr<std::vector<WeakensUnusable>> UnusableOf(
+    CommandRunner &runner, const std::vector<std::string> &ids) {
+  std::vector<WeakensEntry> entries;
+  std::vector<std::string> commits;  // the commit of each entry
+  for (const std::string &id : ids) {
+    ASSIGN_OR_RETURN(std::string message,
+                     Capture(runner, {"git", "log", "-1", "--format=%B", id}));
+    std::vector<WeakensLine> lines = WeakensLinesOf(message);
+    if (lines.empty()) continue;
+    ASSIGN_OR_RETURN(std::string date,
+                     Capture(runner, {"git", "log", "-1", "--format=%as", id}));
+    for (const WeakensLine &line : lines) {
+      entries.push_back({.text = line.text, .date = date});
+      commits.push_back(id);
+    }
+  }
+  std::vector<WeakensUnusable> unusable;
+  for (const UnusableWaiver &waiver : UnusableWaivers(entries)) {
+    unusable.push_back({.commit = commits[waiver.entry],
+                        .text = entries[waiver.entry].text,
+                        .problem = waiver.problem});
+  }
+  return unusable;
+}
+
 }  // namespace
 
 absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
@@ -3354,6 +3385,7 @@ absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
   if (!report.Accepted() || HasLabel(report)) {
     RETURN_IF_ERROR(CoverByOtherCommits(runner, ids, report));
   }
+  ASSIGN_OR_RETURN(report.unusable, UnusableOf(runner, ids));
   return report;
 }
 
@@ -3557,6 +3589,13 @@ std::string FormatWeakensReport(const WeakensReport &report) {
   std::string text = absl::StrCat(
       "weakens: ", report.Accepted() ? "ACCEPTED" : "REJECTED",
       "\nslice: ", ShortId(report.first), "..", ShortId(report.last), "\n");
+  for (const WeakensUnusable &waiver : report.unusable) {
+    absl::StrAppend(&text, ShortId(waiver.commit), ": `Weakens: ", waiver.text,
+                    "` waives no test: ", waiver.problem, "\n");
+  }
+  if (!report.unusable.empty()) {
+    absl::StrAppend(&text, "fix: ", WaiverGrammar(), "\n");
+  }
   if (report.commits.empty()) {
     absl::StrAppend(&text, "no findings\n");
     return text;
@@ -3575,8 +3614,8 @@ std::string FormatWeakensReport(const WeakensReport &report) {
                       "reason; move it beside the other trailers\n");
     }
   }
-  if (!report.Accepted()) {
-    absl::StrAppend(&text, FormatNotWaived(report), kWeakensFix);
+  if (std::string not_waived = FormatNotWaived(report); !not_waived.empty()) {
+    absl::StrAppend(&text, not_waived, kWeakensFix);
   }
   return text;
 }

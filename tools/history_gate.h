@@ -23,6 +23,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "tools/weakens_waiver.h"
 
 namespace dcfs {
 
@@ -258,14 +259,6 @@ absl::StatusOr<absl::btree_set<std::string>> TestsRunInEvents(
 std::vector<std::string> LostTests(const absl::btree_set<std::string> &base,
                                    const absl::btree_set<std::string> &tip);
 
-// One `Weakens:` entry of a commit of the range: the whole of what the author
-// wrote after `Weakens:` (weakens_lines.h), and the commit's own date, in the
-// author's zone (`git log --format=%as`), as YYYY-MM-DD.
-struct WeakensEntry {
-  std::string text;
-  std::string date;
-};
-
 // What a waiver is judged against: TIP's run set, and whether a path exists at
 // BASE and at TIP.
 struct WaiverFacts {
@@ -280,20 +273,6 @@ struct WaiverFacts {
       own_sources;
 };
 
-// The shape of an entry that can waive tests: `LABEL[, LABEL...]: REASON`, the
-// labels (`//pkg:name`) separated by commas or spaces and ended by the colon
-// after the last, REASON the rest. Nothing for an entry without that shape.
-struct ParsedWeakens {
-  std::vector<std::string> labels;
-  std::string reason;
-};
-std::optional<ParsedWeakens> ParseWeakensEntry(std::string_view text);
-
-// Whether the entry `text` gives a label a reason of the three below but does
-// not begin with it (`FILE //a:t: moved to //x:t`): it can waive no test,
-// whatever the run set says.
-bool MisplacedWaiver(std::string_view text);
-
 // Why `reason` is none of the three that waive a test that stopped running, or
 // empty when it is one and holds: `moved to //x:t[, WHY]` or `subsumed by`
 // (//x:t is in TIP's run set); `subject deleted: PATH[, WHY]` (PATH exists at
@@ -303,22 +282,6 @@ bool MisplacedWaiver(std::string_view text);
 // the reviewer's.
 std::string WaiverProblem(std::string_view reason, std::string_view label,
                           std::string_view date, const WaiverFacts &facts);
-
-// An entry that is written as a waiver and can waive no test, by its words
-// alone.
-struct UnusableWaiver {
-  size_t entry = 0;  // its index
-  std::string problem;
-};
-
-// The entries whose reason is one of the three of WaiverProblem but breaks its
-// form, or gives a test file as the subject: no list of tests is needed to say
-// so. Judged only where the words are surely a waiver's (`moved to` a label,
-// `russ` and a year), since prose of a living test may begin alike; and not
-// where another entry of a sound form names every one of its labels.
-// JudgeLostTest judges all of them again, with the run set.
-std::vector<UnusableWaiver> UnusableWaivers(
-    const std::vector<WeakensEntry> &entries);
 
 // What the entries say of `label`, a test that BASE ran and TIP does not.
 struct WaiverJudgement {
@@ -332,9 +295,6 @@ struct WaiverJudgement {
 WaiverJudgement JudgeLostTest(std::string_view label,
                               const std::vector<WeakensEntry> &entries,
                               const WaiverFacts &facts);
-
-// The words of a refusal that say how to waive a test, the grammar exactly.
-std::string WaiverGrammar();
 
 // The refusal for the tests no entry waives: `FormatLostTests`, a `why:`
 // paragraph with `problems` when there are any, and the way out with the
