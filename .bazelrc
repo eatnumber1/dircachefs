@@ -532,7 +532,7 @@ build:msan --@bedrock//tools/build_settings:sanitizer=msan
 # -fsanitize-recover=memory) with exit status 77: a child that reports and then
 # leaves by _exit or a signal fails too (dcfs:msan_runtime_test).
 test:msan --test_env=MSAN_OPTIONS=halt_on_error=1:exitcode=77:print_stats=0:handle_sigill=1
-test:msan --test_env=MSAN_SYMBOLIZER_PATH=../+llvm_distribution+dcfs_llvm/bin/llvm-symbolizer
+test:msan --test_env=MSAN_SYMBOLIZER_PATH=../bedrock++toolchain+llvm_release/bin/llvm-symbolizer
 
 # ThreadSanitizer: data races and locks taken in two orders, in the tests that
 # have threads. libc++ is not instrumented, and needs no build of its own.

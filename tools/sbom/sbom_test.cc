@@ -75,6 +75,7 @@ class PinsTest : public testing::Test {
                                   {&files_.debs, "DEBS"},
                                   {&files_.sources, "SOURCES"},
                                   {&files_.bazel_launcher, "BAZEL_LAUNCHER"},
+                                  {&files_.toolchain, "TOOLCHAIN_FILES"},
                                   {&graph_, "GRAPH"}}) {
       ASSERT_OK_AND_ASSIGN(*text, ReadFileToString(RequiredVariable(variable)));
     }
@@ -158,17 +159,12 @@ TEST_F(PinsTest, ADebianPackageHasThePurlThatOsvMatches) {
   std::vector<SbomComponent> debs = Components(sboms.testonly, true);
   EXPECT_THAT(debs, SizeIs(Ge(kLeastPackages)));
   for (const SbomComponent &deb : debs) {
-    // The guests' packages and the toolchain's headers and glibc are trixie's,
-    // the toolchain's runtime libraries bookworm's.
-    bool bookworm = absl::StrContains(deb.purl, "deb12") ||
-                    absl::StrContains(deb.purl, "/zlib@1%3A1.2.13");
     // Regexp of no colon after the first, that of `pkg:`.
     EXPECT_THAT(deb.purl, AllOf(MatchesRegex("pkg:deb/debian/[^:]*"),
-                                EndsWith(bookworm ? "?distro=bookworm"
-                                                  : "?distro=trixie")));
+                                EndsWith("?distro=trixie")));
   }
   // A binary package is listed under its source package's name.
-  for (std::string_view source : {"glibc", "linux", "gcc-12", "zlib"}) {
+  for (std::string_view source : {"glibc", "linux", "gcc-14", "zlib"}) {
     EXPECT_THAT(debs, Contains(Purl(StartsWith(
                           absl::StrCat("pkg:deb/debian/", source, "@")))));
   }
@@ -262,8 +258,8 @@ TEST_F(PinsTest, ADebianPackageWithoutASourceRowIsRefused) {
 }
 
 TEST_F(PinsTest, AToolchainPackageWithoutASourceRowIsRefused) {
-  files_.module =
-      absl::StrReplaceAll(files_.module, {{"/libc6-dev_2", "/libc6-dev_99.2"}});
+  files_.toolchain = absl::StrReplaceAll(
+      files_.toolchain, {{"\nlibc6-dev_2", "\nlibc6-dev_99.2"}});
   EXPECT_THAT(Make(), RefusesWith("libc6-dev_99.2"));
 }
 
@@ -379,7 +375,7 @@ TEST_F(PinsTest, ALinkedArchiveIsShippedAtItsOwnCommit) {
 }
 
 // libc++, libc++abi, libunwind and compiler-rt's builtins are in every binary:
-// llvm-project, the release that MODULE.bazel fetches.
+// llvm-project, the release that bedrock's toolchain fetches.
 TEST_F(PinsTest, TheToolchainsStaticRuntimeIsShipped) {
   ASSERT_OK_AND_ASSIGN(SbomPair sboms, Make());
   EXPECT_THAT(
@@ -388,14 +384,13 @@ TEST_F(PinsTest, TheToolchainsStaticRuntimeIsShipped) {
           AllOf(Field("name", &SbomComponent::name, "llvm-project"),
                 Field("version", &SbomComponent::version, "23.1.8"),
                 Purl(HasSubstr("8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3")))));
-  std::string module = files_.module;
-  files_.module = absl::StrReplaceAll(
-      module, {{"\"LLVM-23.1.8-Linux-X64\"", "\"LLVM-23.1.9-Linux-X64\""}});
+  std::string toolchain = files_.toolchain;
+  files_.toolchain =
+      absl::StrReplaceAll(toolchain, {{"\nLLVM-23.1.8-", "\nLLVM-23.1.9-"}});
   EXPECT_THAT(Make(), RefusesWith("llvm-project: pins.json says version 23.1.8 "
                                   "but MODULE.bazel.lock resolved 23.1.9"));
-  files_.module = absl::StrReplaceAll(
-      module, {{"strip_prefix = \"LLVM-", "strip = \"LLVM-"}});
-  EXPECT_THAT(Make(), RefusesWith("MODULE.bazel has no strip_prefix"));
+  files_.toolchain = absl::StrReplaceAll(toolchain, {{"\nLLVM-", "\nllvm-"}});
+  EXPECT_THAT(Make(), RefusesWith("toolchain_files.txt has no LLVM release"));
 }
 
 // The binary links glibc dynamically, but a link takes the startfiles Scrt1.o,
@@ -416,12 +411,10 @@ TEST_F(PinsTest, TheStartfilesGlibcIsTheOnlyShippedDebianPackage) {
 }
 
 TEST_F(PinsTest, AShippedPackageThatTheGuestsHaveTooIsListedOnce) {
-  ASSERT_OK_AND_ASSIGN(std::vector<ModuleCall> calls,
-                       ParseModuleFile(files_.module));
   std::string line;
-  ASSERT_TRUE(
-      RE2::PartialMatch(ToolchainDebs(calls), "(?m)^(libc6-dev_.*)$", &line));
-  absl::StrAppend(&files_.debs, line, " 00\n");
+  ASSERT_TRUE(RE2::PartialMatch(ToolchainDebs(files_.toolchain),
+                                "(?m)^(libc6-dev_.*)$", &line));
+  absl::StrAppend(&files_.debs, line, "\n");
   ASSERT_OK_AND_ASSIGN(SbomPair sboms, Make());
   EXPECT_THAT(CoveredPins(sboms.shipped), Contains("deb:libc6-dev"));
   EXPECT_THAT(CoveredPins(sboms.testonly), Not(Contains("deb:libc6-dev")));
@@ -431,11 +424,10 @@ TEST_F(PinsTest, AShippedPackageTheToolchainDoesNotHaveIsRefused) {
   pins_.shipped_debs = {{"libnotthere-dev", "x"}};
   EXPECT_THAT(
       Make(),
-      Refuses(
-          "pins.json lists libnotthere-dev as a shipped Debian package but "
-          "the llvm_distribution call in MODULE.bazel has none; fix: delete "
-          "it from shipped_debs in tools/sbom/pins.json; see "
-          "tools/sbom/README.md"));
+      Refuses("pins.json lists libnotthere-dev as a shipped Debian package but "
+              "tools/sbom/toolchain_files.txt has none; fix: delete "
+              "it from shipped_debs in tools/sbom/pins.json; see "
+              "tools/sbom/README.md"));
 }
 
 TEST_F(PinsTest, WithoutAGraphEveryShippedPinIsUsed) {
@@ -584,14 +576,35 @@ TEST(SbomComponentTest, APropertyThatIsNotThereIsEmpty) {
   EXPECT_EQ(SbomComponent{}.Property("dcfs:commit"), "");
 }
 
-TEST(ToolchainDebsTest, AreThoseOfTheDistributionsCall) {
-  ASSERT_OK_AND_ASSIGN(
-      std::vector<ModuleCall> calls,
-      ParseModuleFile("other(sysroot_debs = [\"https://x/no.deb\"])\n"
-                      "llvm_distribution(\n"
-                      "    sysroot_debs = [\"https://x/y/a.deb\", \"b.deb\"],\n"
-                      ")\n"));
-  EXPECT_EQ(ToolchainDebs(calls), "a.deb\nb.deb\n");
+TEST(ToolchainDebsTest, AreTheDebianPackagesOfTheList) {
+  EXPECT_EQ(ToolchainDebs("# a.deb\na.deb 00\nLLVM-1.tar.xz 11\nb.deb 22\n"),
+            "a.deb 00\nb.deb 22\n");
+}
+
+// The list is a copy, for the readers of a source tree alone.
+TEST(ToolchainFilesTest, AreTheDownloadsOfBedrocksToolchain) {
+  ASSERT_OK_AND_ASSIGN(std::string toolchain,
+                       ReadFileToString(RequiredVariable("TOOLCHAIN")));
+  // Each is `"URL": "SHA256"`, or a list that begins with the hash, but the
+  // release, whose hash and URL are arguments of their own.
+  std::string hash;
+  ASSERT_TRUE(RE2::PartialMatch(toolchain,
+                                R"re(\n +sha256 = "([0-9a-f]{64})")re", &hash));
+  RE2 url(R"re("https://[^"]*/([^"/]+)"(?:: \[?\s*"([0-9a-f]{64})")?)re");
+  std::vector<std::string> downloads;
+  std::string_view rest = toolchain;
+  std::string own;
+  for (std::string name; RE2::FindAndConsume(&rest, url, &name, &own);) {
+    downloads.push_back(absl::StrCat(name, " ", own.empty() ? hash : own));
+  }
+  ASSERT_THAT(downloads, Not(IsEmpty()));
+  ASSERT_OK_AND_ASSIGN(std::string list,
+                       ReadFileToString(RequiredVariable("TOOLCHAIN_FILES")));
+  std::vector<std::string> listed;
+  for (std::string_view line : absl::StrSplit(list, '\n', absl::SkipEmpty())) {
+    if (!absl::StartsWith(line, "#")) listed.emplace_back(line);
+  }
+  EXPECT_EQ(listed, downloads);
 }
 
 TEST(ParseSbomTest, APartThatLacksAFieldIsRefused) {

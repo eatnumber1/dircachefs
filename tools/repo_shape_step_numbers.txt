@@ -68,8 +68,6 @@ test/qemu/scripts/mkinitramfs.sh 5
 test/qemu/scripts/run-qemu.sh 39
 test/qemu/testdata/cov_fork_fixture.cc 1
 third_party/debian_cloud/BUILD.bazel 1
-third_party/llvm/BUILD.bazel 1
-third_party/llvm/extract_test.py 1
 third_party/tlaplus/tlc.bzl 2
 tools/BUILD.bazel 11
 tools/banned_symbols_fixture.cc 1

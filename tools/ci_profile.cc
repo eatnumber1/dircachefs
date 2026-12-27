@@ -96,11 +96,12 @@ ProfilePart PartOfAction(simdjson::dom::element event) {
 std::optional<ProfilePart> PartOf(simdjson::dom::element event) {
   std::string_view category = Text(event, "cat");
   if (category == "Fetching repository") {
-    // The canonical name, as @@+llvm_distribution+dcfs_llvm.
+    // The canonical name, as @@bedrock++toolchain+llvm_release.
     std::string_view repository = Text(event, "name");
     size_t before = repository.find_last_of("@+");
     if (before != std::string_view::npos) repository.remove_prefix(before + 1);
-    return repository == "dcfs_llvm" ? ProfilePart::kLlvm : ProfilePart::kFetch;
+    return repository == "llvm_release" ? ProfilePart::kLlvm
+                                        : ProfilePart::kFetch;
   }
   if (category == "action processing") return PartOfAction(event);
   if (category == "critical path component") return ProfilePart::kCriticalPath;

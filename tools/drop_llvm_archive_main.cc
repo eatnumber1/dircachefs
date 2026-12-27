@@ -30,24 +30,23 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   std::span<char *absl_nonnull> argv_span =
       dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string> arguments(argv_span.begin() + 1, argv_span.end());
-  return dcfs::RunCiProgram(
-      [&arguments](const dcfs::CiVariables &variables, dcfs::CiHost &host) {
-        // [] gives "" for a variable that is not set.
-        dcfs::CiVariables values = variables;
-        std::string home = values["HOME"];
-        if (arguments.size() != 1 || home.empty()) {
-          host.Err("usage: HOME=DIRECTORY drop_llvm_archive WORKSPACE\n");
-          return 2;
-        }
-        absl::StatusOr<std::string> module =
-            host.ReadFile(absl::StrCat(arguments.front(), "/MODULE.bazel"));
-        absl::Status dropped =
-            module.ok()
-                ? dcfs::DropLlvmArchive(
-                      *module, absl::StrCat(home, "/.cache/bazel-repo-cache"))
-                : module.status();
-        if (dropped.ok()) return 0;
-        host.Err(absl::StrCat("drop_llvm_archive: ", dropped, "\n"));
-        return 1;
-      });
+  return dcfs::RunCiProgram([&arguments](const dcfs::CiVariables &variables,
+                                         dcfs::CiHost &host) {
+    // [] gives "" for a variable that is not set.
+    dcfs::CiVariables values = variables;
+    std::string home = values["HOME"];
+    if (arguments.size() != 1 || home.empty()) {
+      host.Err("usage: HOME=DIRECTORY drop_llvm_archive WORKSPACE\n");
+      return 2;
+    }
+    absl::StatusOr<std::string> files = host.ReadFile(
+        absl::StrCat(arguments.front(), "/tools/sbom/toolchain_files.txt"));
+    absl::Status dropped =
+        files.ok() ? dcfs::DropLlvmArchive(
+                         *files, absl::StrCat(home, "/.cache/bazel-repo-cache"))
+                   : files.status();
+    if (dropped.ok()) return 0;
+    host.Err(absl::StrCat("drop_llvm_archive: ", dropped, "\n"));
+    return 1;
+  });
 }

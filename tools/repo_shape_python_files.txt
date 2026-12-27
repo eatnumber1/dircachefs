@@ -3,10 +3,7 @@
 # target (docs/rules/style/freeze-python.md). A port that lands removes its
 # lines. //tools/repo_shape, python_frozen.
 # shrink-only: lines
-third_party/llvm/extract.py
-third_party/llvm/extract_test.py
 tools/agents/bash_guard.py
 tools/repo_shape.py
 tools/repo_shape_self_check_test.py
-//third_party/llvm:extract_lib
 //tools:repo_shape_lib

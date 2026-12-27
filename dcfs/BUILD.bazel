@@ -136,6 +136,7 @@ genrule(
     cmd = "$(execpath @dcfs_llvm//:bin/llvm-profdata) merge -o $@ $<",
     tools = [
         "@dcfs_llvm//:bin/llvm-profdata",
+        "@dcfs_llvm//:llvm-profdata",
         "@dcfs_llvm//:runtime_libs",
     ],
 )

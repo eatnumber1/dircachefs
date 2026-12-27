@@ -52,8 +52,7 @@ fi
 # libraries and the Linux UAPI headers are a pinned Debian sysroot of
 # @dcfs_llvm; the compiler is the pinned clang, and gcc and ld are never used)
 # and zlib (@dcfs_llvm ships the shared libraries the pinned LLVM binaries
-# need). What the build still takes from the host's C library is its glibc 2.36
-# or newer, at run time (ubuntu-24.04 has 2.39; third_party/llvm/README.md).
+# need, the C library included; third_party/llvm/README.md).
 HOST_PACKAGES="cpio python3 coreutils curl xz-utils git"
 export DEBIAN_FRONTEND=noninteractive
 if ! dpkg -s $HOST_PACKAGES >/dev/null 2>&1; then

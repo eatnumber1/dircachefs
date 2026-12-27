@@ -33,44 +33,26 @@ constexpr std::string_view kPinned =
 constexpr std::string_view kOther =
     "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
-// The shape of MODULE.bazel's llvm_distribution call, between two others.
-constexpr std::string_view kModule = R"(other_distribution(
-    name = "other",
-    sha256 = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-)
+// The shape of tools/sbom/toolchain_files.txt.
+constexpr std::string_view kFiles =
+    "# LLVM- and the packages\n"
+    "y_1_amd64.deb "
+    "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\n"
+    "LLVM-23.1.8-Linux-X64.tar.xz "
+    "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n";
 
-llvm_distribution(
-    name = "dcfs_llvm",
-    llvm_major_version = "22",
-    runtime_debs = {
-        "https://x/y.deb": [
-            "3333333333333333333333333333333333333333333333333333333333333333",
-            "lib",
-        ],
-    },
-    sha256 = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-    url = "https://x/LLVM-22.1.8-Linux-X64.tar.xz",
-)
-
-other_distribution(
-    name = "another",
-    sha256 = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-)
-)";
-
-TEST(LlvmArchiveHashTest, IsTheOnePinOfTheCall) {
-  EXPECT_THAT(LlvmArchiveHash(kModule), IsOkAndHolds(kPinned));
+TEST(LlvmArchiveHashTest, IsTheOneOfTheRelease) {
+  EXPECT_THAT(LlvmArchiveHash(kFiles), IsOkAndHolds(kPinned));
 }
 
 TEST(LlvmArchiveHashTest, AnyOtherShapeIsAnError) {
-  std::string pin = absl::StrCat("    sha256 = \"", kPinned, "\",\n");
+  std::string pin = absl::StrCat("LLVM-23.1.8-Linux-X64.tar.xz ", kPinned);
   for (const std::string &instead :
-       {std::string(), absl::StrCat(pin, pin),
-        std::string("    sha256 = \"dd\",\n"),
-        std::string("    sha256 = \"dd\n"),
-        absl::StrReplaceAll(pin, {{"ddd\"", "ddg\""}}),
-        absl::StrCat("    ", pin)}) {
-    EXPECT_THAT(LlvmArchiveHash(absl::StrReplaceAll(kModule, {{pin, instead}})),
+       {std::string(), absl::StrCat(pin, "\n", pin),
+        std::string("LLVM-23.1.8-Linux-X64.tar.xz dd"),
+        std::string("LLVM-23.1.8-Linux-X64.tar.xz"),
+        absl::StrReplaceAll(pin, {{"dd", "dg"}}), absl::StrCat("x", pin)}) {
+    EXPECT_THAT(LlvmArchiveHash(absl::StrReplaceAll(kFiles, {{pin, instead}})),
                 Not(IsOk()))
         << instead;
   }
@@ -80,7 +62,9 @@ class DropLlvmArchiveTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(home_, ScriptNewDirectory("home"));
-    ASSERT_THAT(ScriptWriteFile(home_ + "/MODULE.bazel", kModule), IsOk());
+    ASSERT_THAT(
+        ScriptWriteFile(home_ + "/tools/sbom/toolchain_files.txt", kFiles),
+        IsOk());
     for (std::string_view hash : {kPinned, kOther}) {
       ASSERT_THAT(ScriptWriteFile(Archive(hash) + "/file", "x"), IsOk());
     }
@@ -120,7 +104,9 @@ TEST_F(DropLlvmArchiveTest, RemovesThePinnedArchiveAndNothingElse) {
 }
 
 TEST_F(DropLlvmArchiveTest, FailsAndRemovesNothingWithoutAPin) {
-  ASSERT_THAT(ScriptWriteFile(home_ + "/MODULE.bazel", "none\n"), IsOk());
+  ASSERT_THAT(
+      ScriptWriteFile(home_ + "/tools/sbom/toolchain_files.txt", "none\n"),
+      IsOk());
   ScriptOutcome outcome = Run(home_, home_);
   EXPECT_EQ(outcome.exit_code, 1);
   EXPECT_THAT(outcome.output, HasSubstr("no one sha256"));
@@ -132,7 +118,7 @@ TEST_F(DropLlvmArchiveTest, FailsWithoutTheModuleFile) {
   ASSERT_OK_AND_ASSIGN(std::string empty, ScriptNewDirectory("empty"));
   ScriptOutcome outcome = Run(empty, home_);
   EXPECT_EQ(outcome.exit_code, 1);
-  EXPECT_THAT(outcome.output, HasSubstr("MODULE.bazel"));
+  EXPECT_THAT(outcome.output, HasSubstr("toolchain_files.txt"));
 }
 
 TEST_F(DropLlvmArchiveTest, WithoutACheckoutOrAHomeItSaysHowToRunIt) {

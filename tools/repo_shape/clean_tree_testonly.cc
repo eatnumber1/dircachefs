@@ -68,7 +68,7 @@ style_findings_here()
         "third_party/debian/trixie_python.lock",
         "third_party/debian/trixie_xfstests.lock",
         "third_party/debian/trixie_xfstests_build.lock",
-        "tools/sbom/debian_sources.tsv"}) {
+        "tools/sbom/debian_sources.tsv", "tools/sbom/toolchain_files.txt"}) {
     files[empty] = "";
   }
   files["third_party/ltp/stub.cc"] = absl::StrCat("//", kLicence.substr(1));

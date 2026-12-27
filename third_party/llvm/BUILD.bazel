@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_test")
-load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE", "NOT_SANITIZER_COMPATIBLE")
 load(":overlay.bzl", "llvm_library")
 load(":overlay_test.bzl", "no_dotd_test")
@@ -11,32 +9,11 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# See README.md. The repository is @dcfs_llvm (llvm.bzl, MODULE.bazel).
+# See README.md. The release, @dcfs_llvm, is bedrock's (MODULE.bazel).
 exports_files([
-    "extract.py",
     "libc_settings.bzl",
-    "llvm.bzl",
     "overlay.bzl",
 ])
-
-py_library(
-    name = "extract_lib",
-    srcs = ["extract.py"],
-    imports = ["."],
-)
-
-# The skip list of extract.py against what toolchains_llvm refers to, and no
-# dangling link (step 7.1b). Host-side: it needs neither root nor a kernel.
-py_test(
-    name = "extract_test",
-    size = "small",
-    srcs = ["extract_test.py"],
-    args = ["$(location @toolchains_llvm//toolchain:BUILD.llvm_repo.tpl)"],
-    data = ["@toolchains_llvm//toolchain:BUILD.llvm_repo.tpl"],
-    main = "extract_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":extract_lib"],
-)
 
 # The pinned llvm-project source is the toolchain's release, by tag, and the
 # overlay's dependency stubs are empty (README.md, "The source overlay").
@@ -47,10 +24,10 @@ cc_test(
     data = [
         "overlay.bzl",
         "support_test.cc",
-        "toolchain.bzl",
         "//:.bazelrc",
         "//:MODULE.bazel",
         "//tools/sbom:pins.json",
+        "@bedrock//third_party/llvm:toolchain.bzl",
         "@llvm_zlib//:BUILD.bazel",
         "@llvm_zstd//:BUILD.bazel",
         "@pfm//:BUILD.bazel",
@@ -64,7 +41,7 @@ cc_test(
         "PFM": "$(rootpath @pfm//:BUILD.bazel)",
         "PINS": "$(rootpath //tools/sbom:pins.json)",
         "SUPPORT_TEST": "$(rootpath support_test.cc)",
-        "TOOLCHAIN": "$(rootpath toolchain.bzl)",
+        "TOOLCHAIN": "$(rootpath @bedrock//third_party/llvm:toolchain.bzl)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [

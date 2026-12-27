@@ -10,14 +10,14 @@
 
 namespace dcfs {
 
-// The sha256 that the call of `llvm_distribution` named "dcfs_llvm" pins in
-// `module`, the text of MODULE.bazel. An error unless it pins exactly one.
-absl::StatusOr<std::string> LlvmArchiveHash(std::string_view module);
+// The sha256 of LLVM's release archive in `files`, the text of
+// tools/sbom/toolchain_files.txt. An error unless it has exactly one.
+absl::StatusOr<std::string> LlvmArchiveHash(std::string_view files);
 
 // Removes that archive from the Bazel repository cache `cache`, if it is
 // there: CI saves the cache without it (.github/workflows/ci.yml, "The
 // repository cache").
-absl::Status DropLlvmArchive(std::string_view module, std::string_view cache);
+absl::Status DropLlvmArchive(std::string_view files, std::string_view cache);
 
 }  // namespace dcfs
 

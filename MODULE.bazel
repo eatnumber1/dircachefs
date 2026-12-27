@@ -878,57 +878,14 @@ python.toolchain(
 
 use_repo(python, "python_3_12_x86_64-unknown-linux-gnu")
 
-# Step 7.1: the pinned, hermetic C/C++ toolchain (every build, host and
-# exec configurations alike): toolchains_llvm configures LLVM's own release
-# (clang, lld, libc++ linked statically, compiler-rt). Step 7.1b: the release,
-# the glibc headers and static libraries and the Linux UAPI headers it builds
-# against (a sysroot of pinned Debian packages) and the shared libraries its
-# binaries need besides libc are all one repository, @dcfs_llvm, so that the
-# host provides none of them. See third_party/llvm/README.md for the pins and
-# how to move them.
-bazel_dep(name = "toolchains_llvm", version = "1.11.1")
-
-llvm_distribution = use_repo_rule("//third_party/llvm:llvm.bzl", "llvm_distribution")
-
-llvm_distribution(
-    name = "dcfs_llvm",
-    llvm_major_version = "23",
-    # patchelf 0.18.0-1.4 of trixie and the libraries it loads (the
-    # trixie_host set's pins in MODULE.bazel.lock), run by its own loader.
-    patchelf_debs = {
-        "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb": "e9bb3497fa0def62266ef6300d07ce830ef52d52922352723417d3719ef87f0e",
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb": "3c71917b490d1a17aed43196a2787a256ecf060526cdb20216a74bedc061b150",
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libstdc++6_14.2.0-19_amd64.deb": "ab1fa05837aa7a92aae748fd07a18a35f7d18bb4a71c4724fe2bbf0e32089de0",
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/p/patchelf/patchelf_0.18.0-1.4_amd64.deb": "1d39a7973504a4a5eb4101293cca142b83055a5a0f94e1d4286ded2563289b92",
-    },
-    runtime_debs = {
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb": [
-            "3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7",
-            "lib/x86_64-linux-gnu",
-        ],
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-12/libstdc++6_12.2.0-14+deb12u1_amd64.deb": [
-            "5cd3171216d4ab0fc911cfe9c35509bf2dd8f47761c43b7f6a4296701551a24d",
-            "usr/lib/x86_64-linux-gnu",
-        ],
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/z/zlib/zlib1g_1.2.13.dfsg-1_amd64.deb": [
-            "d7dd1d1411fedf27f5e27650a6eff20ef294077b568f4c8c5e51466dc7c08ce4",
-            "lib/x86_64-linux-gnu",
-        ],
-    },
-    sha256 = "086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e",
-    strip_prefix = "LLVM-23.1.8-Linux-X64",
-    sysroot_debs = {
-        "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb": "e9bb3497fa0def62266ef6300d07ce830ef52d52922352723417d3719ef87f0e",
-        "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/g/glibc/libc6-dev_2.41-12+deb13u6_amd64.deb": "42cd121817d11f30cf61dde1c7697a7e011264f41f349aef184b221e73190dd1",
-        # trixie's: dcfs needs UAPI headers of 6.8 or later (STATX_MNT_ID_UNIQUE);
-        # bookworm's are 6.1. The UAPI headers do not depend on the libc.
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/l/linux/linux-libc-dev_6.12.107-1_all.deb": "dc68dd53c7356598d005866da0d19d7bd33af2a62971aced624cdf04492902b4",
-    },
-    url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.xz",
-)
-
-llvm = use_extension("//third_party/llvm:toolchain.bzl", "toolchain")
-use_repo(llvm, "llvm_toolchain")
+# The pinned, hermetic C/C++ toolchain of every build, host and exec
+# configurations alike, is bedrock's (its README.md, "The toolchain"): clang,
+# lld, libc++ linked statically and compiler-rt of LLVM's own release, against a
+# sysroot of pinned Debian packages. @dcfs_llvm is the release and the sysroot,
+# for the actions that run a tool of it by name. A tool is the program
+# `:bin/NAME` with what it needs, `:NAME` (third_party/llvm/README.md).
+llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")
+use_repo(llvm, "llvm_toolchain", dcfs_llvm = "llvm_release")
 
 register_toolchains("@llvm_toolchain//:all")
 
@@ -1102,31 +1059,4 @@ release_licences(
         "linux/fuse.h": "@linux_uapi_fuse_h//file:fuse.h",
         "llvm-project/LICENSE.TXT": "@llvm-raw//:LICENSE.TXT",
     },
-)
-
-# crux-llvm 0.12's prebuilt Linux tarball and the solver it runs, for the
-# proofs of tools/parser_proof (test actions only; docs/licenses.md; why these:
-# docs/plan/notes/parser-proof-third-party-2026-12-24.md).
-http_archive(
-    name = "crux_llvm",
-    build_file_content = """
-exports_files(glob(["**"]))
-filegroup(name = "all", srcs = glob(["**"]), visibility = ["//visibility:public"])
-""",
-    integrity = "sha256-UdBPoE9sLrQRJKDPoYcYl6+axns2SjhJaqq0uI935Ck=",
-    urls = [
-        "https://github.com/GaloisInc/crucible/releases/download/crux-v0.12/crux-llvm-0.12-ubuntu-24.04-X64.tar.gz",
-    ],
-)
-
-http_archive(
-    name = "z3_prebuilt",
-    build_file_content = """
-exports_files(glob(["**"]))
-filegroup(name = "all", srcs = glob(["**"]), visibility = ["//visibility:public"])
-""",
-    integrity = "sha256-hdLaG/RA/KMoiHTCoG4j+W0JvvzCG1p0if4PpARE5oU=",
-    urls = [
-        "https://github.com/Z3Prover/z3/releases/download/z3-4.15.2/z3-4.15.2-x64-glibc-2.39.zip",
-    ],
 )

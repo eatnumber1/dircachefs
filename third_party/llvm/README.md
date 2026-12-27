@@ -1,177 +1,47 @@
-# The pinned C/C++ toolchain
+# LLVM: the toolchain and the source
+
+## The toolchain
 
 Every C and C++ target, in the target and the exec configuration alike, is
-built by clang, linked by lld against a statically linked libc++ (with
-libc++abi, libunwind and compiler-rt's builtins), all from LLVM's own
-release tarball, against a glibc sysroot of pinned Debian packages.
-`toolchain.bzl` configures it with `toolchains_llvm`; `.bazelrc` sets
+built by the toolchain of the module `bedrock`: LLVM's own release (clang, lld,
+libc++, compiler-rt), against a glibc sysroot of pinned Debian packages.
+bedrock's `README.md` ("The toolchain") says what it is, and its
+`third_party/llvm/toolchain.bzl` has the pins. `.bazelrc` sets
 `BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1`, so the build never falls back to a host
-compiler. `//tools:toolchain_test` checks the compiler and its version and
-`//tools:toolchain_hermetic_test` that nothing it finds outside the
-workspace is the host's (below).
+compiler.
 
-## What `@dcfs_llvm` is
+`MODULE.bazel` takes two repositories of it: `@llvm_toolchain`, which it
+registers, and `@dcfs_llvm`, the release itself with `sysroot/`, for the actions
+that run a tool or read a file of it by name.
 
-One repository (`llvm.bzl`, step 7.1b), handed to `toolchains_llvm` by
-`toolchain.bzl` as its toolchain root and `sysroot`:
+An action that runs a tool takes two targets: `@dcfs_llvm//:bin/llvm-nm`, the
+program to run, and `@dcfs_llvm//:llvm-nm`, all that it needs. The first is a
+small static program that starts the real one with the C library of the
+release. Without the second it finds nothing to start.
 
-- LLVM's release (clang, lld, libc++, compiler-rt, llvm-ar and the other
-  tools), laid out as `toolchains_llvm`'s `BUILD.llvm_repo` expects.
-  `extract.py` leaves out what no build step uses (the static libraries of
-  LLVM, clang, MLIR and flang, lldb, and the tools of flang and MLIR) and
-  every link whose target it left out: 2.1 of the archive's 11.6 GB are
-  written. `extract_test` checks the skip list against what `toolchains_llvm`
-  refers to (its tool list, the fixed sources of its BUILD template) and that
-  no written link dangles.
-- `sysroot/`: the target's glibc headers, static libraries and `crt*.o`, and
-  the Linux UAPI headers, merged from pinned Debian packages. Debian's absolute
-  symlinks are written as relative ones, so the tree is movable. dcfs's
-  binaries are statically linked against this glibc: the host's glibc does not
-  matter to them.
-- `bin/clang.cfg` (and `clang++.cfg`, `clang-cpp.cfg`): the default
-  `--sysroot` of every clang the repository provides, and the linker
-  (`-fuse-ld=lld`), runtime (`--rtlib=compiler-rt`) and unwinder
-  (`--unwindlib=libunwind`) as link-only flags, so a configure script's probe
-  (liburing's) sees the same headers and links the same way as the build.
-  `clang++.cfg` adds `-stdlib=libc++`. The files are inputs of compile and
-  link actions (the `clang_cfg` filegroup, which `llvm.bzl` adds to the
-  `clang` filegroup of `toolchains_llvm`'s BUILD template), so sandboxed
-  actions read them like a raw `$(CC)` in a genrule does: a compile with `--copt=-v` prints
-  `Configuration file: external/+llvm_distribution+dcfs_llvm/bin/clang.cfg`.
-  `--unwindlib=libunwind` is in the file only; `toolchain_hermetic_test`
-  checks that clang reads this file and no other.
-- `lib/`: the shared libraries the release's binaries link besides libc:
-  libstdc++, libgcc_s and zlib. The binaries' RUNPATH begins with
-  `$ORIGIN/../lib`, so they find these before the host's. A RUNPATH covers a
-  library's direct dependencies only, so a library that loads another
-  (libstdc++ loads libgcc_s) gets `$ORIGIN` as its own RUNPATH, set with Debian
-  trixie's patchelf (`patchelf_debs`, run through
-  its own glibc's loader) when the repository is fetched;
-  the fetch fails if it finds no library to patch.
+No program of the machine takes part in a compile or a link, and none of its
+libraries, the C library included. Checked by:
 
-## What triggers a refetch
+- `//tools:toolchain_test`: the compiler and its version;
+- `//tools:toolchain_hermetic_test`: a link and 19 tools
+  (`tools/toolchain_probe.bzl`), run under `LD_DEBUG=libs`: each has a record,
+  and every library it loads is one of the release's `lib/`;
+- `//tools:toolchain_libs_declared_test`: each file set of the toolchain names
+  those libraries, so that an executor has them;
+- `//third_party/linux:uml_toolenv_test`: the same of a kernel's build.
 
-The repository is fetched again when any of these changes: an attribute of
-`llvm_distribution` in `MODULE.bazel` (a URL, a sha256, a package), `llvm.bzl`,
-`extract.py` (its skip list), the hermetic Python interpreter, the
-`patchelf_debs`, or the template `BUILD.llvm_repo.tpl` of
-`toolchains_llvm`. The rule watches each of them (`rctx.watch`): a path taken
-from a label is not watched by itself, and before it was, editing
-`extract.py` ran `bazel fetch` for 1.2 s without refetching, while the same
-edit now makes it refetch. A refetch unpacks the archive again:
-3.8 CPU minutes, 9.4 minutes of wall time at load 13 on a 4-core machine
-(decompressing dominates); writing all of the 12 GB took 12 to 17 minutes at
-load 20. `extract.py` has since decoded the archive's blocks on up to 4
-threads: 51 s instead of 234 s on a 4-CPU machine, with 0.4 GiB of memory
-instead of 45 MiB and no more CPU time (2026-12-26).
+Bazel's own actions, and our genrules, still run the machine's shell.
 
-A fetch is shared across output bases. The rule returns
-`repo_metadata(reproducible = True)`: what it writes depends only on its
-attributes and the files it watches (every download is pinned by sha256, and
-neither extract.py nor patchelf reads the host), so Bazel's repository
-contents cache (`<repository cache>/contents`) keeps the fetched repository
-under a key of those inputs, and another output base with the same inputs
-links it instead of extracting the release again. Only a change of an input
-above, or a Bazel upgrade, makes a lane extract again;
-`//tools/repo_shape` (`repository_rules_reproducible`) keeps every
-repository rule of the tree marked.
-
-## Pin
-
-LLVM:
-
-- LLVM 23.1.8: `LLVM-23.1.8-Linux-X64.tar.xz` from
-  `https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/`,
-  sha256
-  `086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e`
-  (2.0 GB; 12 GB unpacked). The sha256 is the one in `toolchains_llvm`
-  1.15.0's release table (`toolchain/distributions/github.jsonc`), and the one
-  computed on the download (2026-12-26). The upstream commit of the release
-  tag is `8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3` (`pins.json`'s
-  `toolchain_runtime`: the static C++ runtime is in every binary).
-- The module we use (1.11.1) lists LLVM up to 23.1.2 and takes 23.1.8 all the
-  same: with a `toolchain_root` it downloads nothing and reads the version
-  only for its major number.
-- Module: `toolchains_llvm` 1.11.1 from the Bazel Central Registry.
-
-Debian: every package is a `.deb` named by URL and sha256 in `MODULE.bazel`.
-The sha256s are the `SHA256` fields of the `Packages.xz` of the suite and
-snapshot named below (obtained 2026-10-07; `Packages.xz` is served over TLS by
-snapshot.debian.org, and Bazel's downloader checks each `.deb` against its
-hash). The snapshots are those of `third_party/debian`:
-`debian/20261006T082722Z` for bookworm and trixie (one timestamp for every
-package of the sysroot). The sysroot's two glibc packages were moved from bookworm to trixie
-in step 7.1c (2026-10-08); their sha256s are the `SHA256` fields of that
-snapshot's trixie `Packages.xz` (fetched with curl over TLS into a scratch
-directory), and Bazel checks each `.deb` against them.
-The glibc packages are 2.41-12+deb13u6 (DSA-6693-1), which trixie's
-security archive carries (`debian-security/20261210T131311Z`, `trixie-security`
-`Packages.xz`, same method) and the `debian/20261006T082722Z` snapshot does not.
-
-| Package | Suite and snapshot | Why |
-|---|---|---|
-| `libc6`, `libc6-dev` 2.41-12+deb13u6 | trixie | the sysroot's glibc: headers, `libc.a` and the other static libraries, `crt1.o`, `ld-linux`. `libc6-dev` is not shipped: the shipped `//dcfs:main` links the host's glibc dynamically (F1627), and only the `testonly` static builds take this `libc.a`. Trixie's layout is the one bookworm's had (the extraction and the skip list are unchanged); its glibc has fewer unfixed OSV records than bookworm's (README.md, "Dependency vulnerability scanning") |
-| `linux-libc-dev` 6.12.107-1 | trixie | the sysroot's Linux UAPI headers (`linux/openat2.h`, `btrfs.h`, `fs.h`, `statx.h`). dcfs needs 6.8 or later (`STATX_MNT_ID_UNIQUE`); bookworm's are 6.1. UAPI headers do not depend on the libc |
-| `libstdc++6`, `libgcc-s1` 12.2.0-14+deb12u1 | bookworm | run clang, lld and the other LLVM tools (`GLIBCXX_3.4.30`) |
-| `zlib1g` | bookworm | runs clang, `ld.lld` and the other tools. LLVM 22's `ld.lld` also loaded libxml2, ICU and liblzma; 23's does not |
-
-`patchelf_debs` are trixie's `patchelf` 0.18.0-1.4 with `libc6`, `libstdc++6`
-and `libgcc-s1` (the pins of `trixie_host` in `MODULE.bazel.lock`); they are
-unpacked for the fetch and deleted.
-
-## What is still the host's
-
-The host's kernel, Bazel, and what Bazel's own actions use. Verified by
-building `//dcfs:main_static //tools/base:testutil //tools/base:fhtest` with
-`--disk_cache=`, `--action_env=PATH=/usr/bin:/bin` and `--sandbox_block_path`
-on: `/usr/include`, `/usr/local/include`, `/usr/lib/gcc`, `/usr/libexec/gcc`,
-the host's `gcc`, `cc`, `c++`, `g++`, `x86_64-linux-gnu-{gcc,g++,ld}`, `ld`,
-`ld.bfd`, `ld.gold`, every file of the host's `libc6-dev` under
-`/usr/lib/x86_64-linux-gnu` (`libc.a`, `crt1.o`, ...), and the host's
-`libstdc++`, `libgcc_s` and `libz` shared
-objects. On a remote executor the same holds because the shared libraries of
-`lib/` are inputs of the toolchain's actions (the `runtime_libs` filegroup,
-which `llvm.bzl` gives the compile and link actions through `clang_cfg` and
-each tool's own filegroup; the tools linked into `toolchains_llvm`'s `bin/`
-also get a second RUNPATH entry, relative to the execroot, because `$ORIGIN`
-is the symlink's directory there): `//tools:toolchain_hermetic_test` runs 19
-tools (`tools/toolchain_probe.bzl`) on an executor under `LD_DEBUG=libs`,
-requires a record of each, and fails on any library that is not glibc's from
-the image's library directories or from `@dcfs_llvm`'s `lib/`;
-`//tools:toolchain_libs_declared_test` checks that each file set of the
-toolchain reaches `runtime_libs`. What remains:
-
-- **glibc's runtime** (`libc.so.6`, `libm.so.6`, `ld-linux-x86-64.so.2`),
-  which runs the LLVM binaries (their interpreter, `PT_INTERP`, is the host's
-  `/lib64/ld-linux-x86-64.so.2`) and every other program of an action. It
-  cannot be carried today: running the binaries through the sysroot's loader
-  breaks clang's `/proc/self/exe` lookup of its own directory (the loader's
-  path is what it finds). A statically linked or source-built toolchain would
-  remove it. The host's glibc must be 2.36 or newer:
-  the release needs 2.34 (23.1.8 too), and Debian's libstdc++6 (12.2) needs 2.36. Ubuntu
-  24.04 (2.39) qualifies, Ubuntu 22.04 (2.35) does not. It is the one host
-  input of the compiler's run; dcfs's own binaries do not link it.
-- **bash, `mktemp`, `realpath`, `rm`**: `toolchains_llvm`'s `cc_wrapper.sh`.
-  Bazel's genrules and `sh_test`s need a shell and coreutils anyway.
-- **The python-build-standalone interpreter** of `rules_python`: Bazel fetches
-  it, so it is pinned, but it is a binary that runs on the host's glibc. It
-  runs `extract.py`.
-- Fetching: `rules_distroless` (the Debian rootfs of `third_party/debian`)
-  runs the host's `tar` and `grep` in its repository rules; `@dcfs_llvm`
-  itself uses neither (Bazel and `extract.py` unpack the archives).
-
-The liburing patch in `third_party/` exists because of this toolchain; see
-its README.
+The liburing patch in `third_party/` exists because of this toolchain; see its
+README.
 
 ## From another module
 
-`toolchains_llvm`'s own `llvm` extension stops in every module but the root
-one, so `toolchain.bzl` has an extension that calls the repository rule under
-it. A module that depends on this one registers the toolchain in its own
+A module that depends on this one registers the toolchain in its own
 `MODULE.bazel`:
 
 ```starlark
-llvm = use_extension("@dircachefs//third_party/llvm:toolchain.bzl", "toolchain")
+llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")
 use_repo(llvm, "llvm_toolchain")
 register_toolchains("@llvm_toolchain//:all")
 ```
@@ -179,52 +49,27 @@ register_toolchains("@llvm_toolchain//:all")
 Without those lines Bazel may pick the machine's compiler: it takes the
 toolchains of the root module first and then those of its dependencies in
 order, and `rules_cc` registers what it detects on the machine.
-
-Only the root module's overrides apply, so nothing here may need a patch of
-`toolchains_llvm`. It had one: `extra_compiler_files` made each .cfg file and
-library an umbrella of the toolchain's module map, and clang warned about each
-in every compile. The files now come through the `clang` filegroup, which the
-map does not list. `//tools/warnings:umbrella_fixture` fails to compile if the
-map lists a file again.
+`test/non_root_module` is such a module.
 
 ## Updating the pins
 
-LLVM: change `url`, `sha256` and `strip_prefix` of `llvm_distribution` in
-`MODULE.bazel`, `llvm_version` in `toolchain.bzl` and
-`llvm_major_version`, and the `llvm-raw` source archive (below: its URL,
-sha256 and `strip_prefix`; `source_overlay_test` fails unless its tag is the
-toolchain's); take the sha256 from the `github.jsonc` of a `toolchains_llvm`
-that lists the version. Run `objdump -p` on the unpacked `bin/ld.lld` to see
-what else it needs, and what RUNPATH it has (`_RELEASE_RUNPATH` of `llvm.bzl`,
-which the fetch checks). After a new LLVM or a new `toolchains_llvm`, check the
-skip list: `tools/bazel test
-//third_party/llvm:extract_test` compares it with the new template (add to
-`KNOWN_NEEDED` what the new `toolchains_llvm` refers to), then build
-everything: a file the list leaves out shows up as a missing input or a
-dangling link. Change the version in
-`tools/toolchain_test.cc` and `tools/toolchain_fixtures/llvm_23.txt`, and
-`toolchain_runtime` in `tools/sbom/pins.json` (version, tag and the commit
-`git ls-remote` gives for the peeled tag). Then run the hermeticity build
-above, `--config=asan //dcfs/...` and `tools/bazel build --config=ubsan //...`.
+The toolchain moves with the commit of `bedrock` in `MODULE.bazel`. If the new
+commit has another LLVM or another package:
 
-Debian: pick a snapshot timestamp (a real run; the listing is
-`https://snapshot.debian.org/archive/debian/?year=2026&month=10`), then for
-each package look up its `Filename` and `SHA256` in
-`.../dists/<suite>/main/binary-amd64/Packages.xz` of that snapshot (the
-`debian-security` archive has its own timestamps) and put the URL and sha256
-in `MODULE.bazel`. Keep `libc6` and `libc6-dev` at one version, and use one snapshot timestamp
-for the sysroot's packages. Then update the shipped glibc's expectation in
-`tools/sbom/sbom_test.cc`, list the OSV records of the new version
-(`api.osv.dev`, ecosystem `Debian:13`, package `glibc`) and update the
-ignores in `osv-scanner.toml`. Keep
-`libstdc++6`, `libgcc-s1` and the other runtime libraries at versions whose
-glibc requirement the build hosts meet (`objdump -T lib/*.so* | grep -o
-'GLIBC_[0-9.]*' | sort -uV | tail -1` in the unpacked repository).
-Then add a row for every new binary package to `tools/sbom/debian_sources.tsv`
-(its source package and versions, from the same `Packages.xz`; a fifth column
-names a release other than bookworm), or `//tools/sbom:sbom_test` fails.
-Changing any pin refetches the whole repository (see "What triggers a
-refetch").
+- `tools/sbom/toolchain_files.txt`: the new downloads
+  (`//tools/sbom:sbom_test` prints them). A new binary package needs a row in
+  `tools/sbom/debian_sources.tsv`.
+- For another LLVM: `toolchain_runtime` in `tools/sbom/pins.json` (version, tag
+  and the commit that `git ls-remote` gives for the peeled tag), the `llvm-raw`
+  source archive below (`source_overlay_test` fails unless its tag is the
+  toolchain's), and the version in `tools/toolchain_test.cc` and
+  `tools/toolchain_fixtures/llvm_23.txt`.
+- For another glibc: the expectation in `tools/sbom/sbom_test.cc`, and the
+  ignores in `osv-scanner.toml` (`api.osv.dev`, ecosystem `Debian:13`, package
+  `glibc`).
+
+Then build everything, `--config=asan //dcfs/...` and
+`tools/bazel build --config=ubsan //...` too.
 
 ## The source overlay
 
@@ -245,7 +90,7 @@ Nothing in the tools is built from it yet: the only target is
   so `pins.json` keeps its one `llvm-project` pin
   (`toolchain_runtime`, tag and commit) and lists `llvm-raw` under
   `repository` with the same purl; `source_overlay_test` checks that the
-  source URL, `strip_prefix`, `dcfs_llvm`'s URL, `llvm_version` and
+  source URL, `strip_prefix`, the toolchain's URL and version and
   `pins.json` name one version.
 - `llvm-project`: the overlay, made by `llvm_configure` from
   `@llvm-raw//utils/bazel:configure.bzl` with `targets = ["X86"]` (the
@@ -326,11 +171,3 @@ lane's outputs of every earlier target, not Support's. The fetched source
 reading, and a `df` bracket of the fetch earlier showed about 725 MB of free
 space gone, with the same shared-filesystem caveat; a `du` of the repository
 directory is barred for workers (no command may name Bazel's directories).
-
-## Upstream issue worth filing
-
-toolchains_llvm 1.11.1's `cc_wrapper.sh` copies a response file line by line
-with `while IFS= read -r opt`, which drops a last line without a trailing
-newline (ninja's and meson's response files have none; the link then fails
-with "clang: error: no input files"). We carried a patch while QEMU was built
-from source; with a packaged QEMU nothing hits it, so it is dropped.
