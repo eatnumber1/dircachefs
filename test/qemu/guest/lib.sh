@@ -262,7 +262,7 @@ drop_caches() {
 
 # quiesce_backing: drains any backing-filesystem work the PREVIOUS mutation
 # left running in the background before a zero-backing-reads baseline is
-# taken. (Moved here from rename.sh; every zero-reads baseline uses it via
+# taken. (Every zero-reads baseline uses it via
 # drop_caches_quiesced, review L12.)
 #
 # xfs defers the on-disk half of removing an inode (freeing its extents and

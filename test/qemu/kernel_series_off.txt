@@ -34,6 +34,7 @@
 //test/qemu:power_test_traced
 //test/qemu:removed_test_traced
 //test/qemu:setattr_test_traced
+//test/qemu:rename_test_traced
 //test/qemu:lifecycle_test_traced
 //test/qemu:write_test_traced
 //test/qemu:rootfs_program_test

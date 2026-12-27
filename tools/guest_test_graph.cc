@@ -293,7 +293,7 @@ std::vector<std::string> BinariesBeside(
 
 // A _tla_trace_test has no binary of its own generator: the binaries its
 // initramfs genrule packs are its own when the genrule is its alone (it makes
-// the initramfs file), not when it is the shared initramfs_traced.
+// the initramfs file), not when it is the shared one.
 std::vector<std::string> TracedBinaries(
     const std::string &label, const GuestRule &test,
     const absl::btree_map<std::string, GuestRule> &rules) {
@@ -304,7 +304,7 @@ std::vector<std::string> TracedBinaries(
     return binaries;
   }
   // Not the binaries every traced guest carries (cost_report, ...).
-  auto base = rules.find(std::string(kTracedBaseInitramfs));
+  auto base = rules.find(std::string(kSharedInitramfs));
   for (const std::string &src : initramfs->srcs) {
     auto binary = rules.find(src);
     if (binary != rules.end() && binary->second.kind == "cc_binary" &&

@@ -1429,10 +1429,11 @@
 //test/qemu:rename_diff_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:rename_observer_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:rename_observer_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:rename_test_btrfs | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
+//test/qemu:rename_test_btrfs | io_counters | guest/rename_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:rename_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:rename_test_ext4 | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
-//test/qemu:rename_test_xfs | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
+//test/qemu:rename_test_ext4 | io_counters | guest/rename_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:rename_test_traced | io_counters | guest/rename_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:rename_test_xfs | io_counters | guest/rename_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:rename_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:scsi_disks_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:scsi_disks_test | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -1675,8 +1676,8 @@
 //test/qemu:trace_create_test_uml | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_power_test | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_power_test_uml | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
-//test/qemu:trace_rename_test | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_rename_test_uml | io_counters | guest/rename.sh:85 reads the disk's sectors read
+//test/qemu:trace_rename_test | io_counters | guest/rename_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_rename_test_uml | io_counters | guest/rename_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_setattr_test | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_setattr_test_uml | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_write_test | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict

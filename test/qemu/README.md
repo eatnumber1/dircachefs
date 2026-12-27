@@ -751,18 +751,17 @@ compression ratio (0.38), their packed sizes not having been recorded.
 
 The table is read from the guests' own `args` (guest_margin.bzl), so a new
 `qemu_test` in `test/qemu` is in it, and an e2e rule of a kind the macro does
-not read stops the package from loading. The `tla_trace_test` guests are in it
-(their image is `:initramfs_traced`). Left out: the unit guests of
-`qemu_cc_test`, which boot an initramfs of their own (the test binary and the
-tools, a different image for each test, so reading its size means building
-every unit test), the UML targets, and the sanitizer and coverage builds,
-whose images and `--mem` are other branches of the `select()` and cannot be
-built by a host test of the plain build. A guest whose `args` lack the
-`--mem` of the default build, its image or modules archive or `--cpus`, or
-whose archive is not a label of this package, stops it too. The call reads
-only the guests
-declared above it; `//tools:test_needs_test` fails for an e2e guest of
-`test/qemu` that is not in the table, wherever it is declared.
+not read stops the package from loading. Left out: the unit guests of
+`qemu_cc_test` and `tla_trace_test`, which boot an initramfs of their own (the
+test binary and the tools, a different image for each test, so reading its size
+means building every unit test), the UML targets, and the sanitizer and
+coverage builds, whose images and `--mem` are other branches of the `select()`
+and cannot be built by a host test of the plain build. A guest whose `args`
+lack the `--mem` of the default build, its image or modules archive or
+`--cpus`, or whose archive is not a label of this package, stops it too. The
+call reads only the guests declared above it; `//tools:test_needs_test` fails
+for an e2e guest of `test/qemu` that is not in the table, wherever it is
+declared.
 
 ### Sanitizer memory budget
 
@@ -1259,7 +1258,7 @@ gate is disabled.
 | the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a COST line whose disk counts are `reads=?` fails) |
 | CPU time and the disks' and the daemon's counts are reports, never a verdict | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: a large CPU count passes without a load-starved mark; the CPU line `dcfs CPU ... (reported, not held)` is printed on noisy, TCG, ASan, UBSan, coverage and load-starved runs; the disks' and the daemon's counts are printed as reports and fail nothing) |
 | the TLA+ model passes its mechanical checks (12.27a: every constant a configuration needs assigned, every action's frame complete, no orphaned property, no undefined name; what the checks cannot read is a finding) | `//formal/spec_check:spec_check_test` (the real checks over committed known-bad modules, one per failure, with the exact file, line and name each must report, the 22.5 case (a constant of an extended module) included, and known-good ones; a module SANY rejects, a configuration TLC rejects and a recursive action fail closed) |
-| `check_cold` / `quiesce_daemon` (guest helper, not a gate of its own) | a helper whose gate, `quiesce_daemon`'s wait, is exercised by `//test/qemu:release_leak_test` and the `written-forgotten` check of idle (`guest/idle.sh`): both fail if the daemon is not quiesced |
+| `quiesce_daemon` (guest helper, not a gate of its own) | a helper whose gate, `quiesce_daemon`'s wait, is exercised by `//test/qemu:release_leak_test` and the `written-forgotten` check of idle (`guest/idle.sh`): both fail if the daemon is not quiesced |
 
 A gate without a self-check is a review finding: the review checklist asks
 whether every gate in the tree has a self-check, and if not, why not.
@@ -2427,18 +2426,17 @@ ext4, xfs and btrfs.
   `readonly_test`) that a full metadata pass over everything just created
   causes *zero* reads from the backing block device, including after
   killing and restarting the daemon against the same cache database.
-- `rename_test` (`guest/rename.sh`): step 4.3's remove/rename write-through
+- `rename_test` (`guest/rename_test.cc`): the remove and rename write-through
   ops -- unlink (plain, of one hard link, and of a file still open, whose
   content stays readable and whose row, and so its handle, lives until the
   last close and is then ESTALE), rmdir (empty, ENOTEMPTY, ENOENT), and
   rename (same dir, across dirs, over an existing file whose old row is
   deleted, `RENAME_NOREPLACE` -> EEXIST, `RENAME_EXCHANGE`, a directory with
   children whose whole cached subtree moves with it, a directory over an
-  empty directory, via `//tools/base:testutil rename2`
-  since busybox `mv` falls back to copy+delete). Every result is checked on
-  `/src` and via `/mnt` after dropping every cache with zero sectors read
-  (negative entries and directory completeness are recorded, not re-read),
-  then as a whole tree, and again after a daemon restart.
+  empty directory). After each one the backing filesystem has it, and the
+  names that are gone and then the whole tree are served from the cache, with
+  no read of the disk once the kernel has dropped what it had; and again after
+  a restart of the daemon.
 - `write_test` (`guest/write_test.cc`): write-through file I/O and the
   "one backing file per inode" fix -- plain writes (create, append,
   in-place overwrite, `O_TRUNC` on an existing file via the kernel's own

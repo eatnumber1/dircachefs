@@ -205,6 +205,9 @@ TEST_F(EnospcCacheTest, ARenameWithNoRoomForPhase3IsDone) {
                 return syscalls::rename(Served("/d/keep"), Served("/d/moved"));
               }),
               IsOkAndHolds("ok"));
+  EXPECT_THAT(
+      mount_->Log(),
+      IsOkAndHolds(HasSubstr("the backing change happened, but recording it")));
   EXPECT_EQ(Names(Backing("/d")), "moved");
   EXPECT_THAT(Lookup(Served("/d/moved")), AnyOf("ok", "ENOSPC"));
   EXPECT_THAT(Lookup(Served("/d/keep")), AnyOf("ENOENT", "ENOSPC"));

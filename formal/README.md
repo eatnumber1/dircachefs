@@ -2017,7 +2017,7 @@ categories:
 
 The root traces (`e2e:/cache/dcfs.db@1`): `power_test`'s and
 `removed_test`'s reach the end of the run; `crash_test`'s ends at its first
-cross-directory rename, `rename.sh`'s and `create_test`'s at their first
+cross-directory rename, `rename_test`'s and `create_test`'s at their first
 link. `setattr_test`'s and `write_test`'s reach the end too. Following
 them further needs the model (or the projection) to have links and
 cross-directory renames (renames with flags and syscall failures it has
@@ -2057,11 +2057,9 @@ but the trace does not follow one yet).
   (invalidations, fills over valid attributes) on an in-memory cache. The harness runs requests inside
   other requests' syscalls, so it is validated without the kernel's lock
   (`KernelDirLock` FALSE).
-- `//test/qemu:trace_{crash,power,rename,create,write,setattr}_test` run
-  those guest scripts, unchanged, on the traced initramfs
-  (`//test/qemu:initramfs_traced`), and `//test/qemu:trace_removed_test`
-  runs `removed_test`'s C++ body on the traced daemon
-  (`//test/qemu:removed_test_traced`), with the kernel's lock
+- `//test/qemu:trace_{crash,power,rename,create,write,setattr,removed}_test`
+  run the C++ bodies of those guest tests on the traced daemon
+  (`//test/qemu:rename_test_traced` and its like), with the kernel's lock
   (`KernelDirLock` TRUE). Each validates every kind of trace: directories',
   files', nodeids' and identities'. `crash_test` and `power_test` cover crashes
   (a SIGKILLed daemon), recovery and clean shutdown.
