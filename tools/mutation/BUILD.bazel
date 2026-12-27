@@ -624,6 +624,66 @@ cc_binary(
     ],
 )
 
+# What the mutation workflows work out between two runs of mutate.
+cc_library(
+    name = "workflow_steps_lib",
+    testonly = True,
+    srcs = ["workflow_steps.cc"],
+    hdrs = ["workflow_steps.h"],
+    deps = [
+        "@bedrock//bedrock:status",
+        "//tools:command_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_binary(
+    name = "workflow_steps",
+    testonly = True,
+    srcs = ["workflow_steps_main.cc"],
+    deps = [
+        ":workflow_steps_lib",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
+        "//tools:process_runner",
+        "@absl//absl/base:nullability",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "workflow_steps_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["workflow_steps_test.cc"],
+    data = [":workflow_steps"],
+    env = {"WORKFLOW_STEPS": "$(rootpath :workflow_steps)"},
+    deps = [
+        ":workflow_steps_lib",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "//tools:command_runner",
+        "//tools:script_test",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The mutants of a C++ fixture, of which the pinned clang prints the AST: the
 # fixture includes nothing, so it needs no sysroot.
 filegroup(

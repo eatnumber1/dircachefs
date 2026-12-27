@@ -86,7 +86,7 @@ const WorkflowStep *absl_nullable StepNamed(const Workflow &workflow,
 Problems GroupProblems(const Workflow &rotation) {
   static const absl::NoDestructor<RE2> kCrons(R"re(\n    - cron: "([^"]+)")re");
   static const absl::NoDestructor<RE2> kInput(
-      R"re((?m)^      group:\n(?:        .*\n)*?        default: "")re");
+      R"re((?m)^      group:\n(?:        .*\n)*?        default: weekday\n)re");
   Problems problems;
   std::vector<std::string> crons = AllGroups(rotation.text, *kCrons);
   Require(crons == std::vector<std::string>{std::string(kCron)},
@@ -95,7 +95,14 @@ Problems GroupProblems(const Workflow &rotation) {
                        kCron, ")"),
           problems);
   Require(Matches(rotation.text, *kInput),
-          "workflow_dispatch has no group input, empty by default", problems);
+          "workflow_dispatch has no group input, the weekday's by default",
+          problems);
+  Require(
+      absl::StrContains(
+          rotation.text,
+          R"(        options: [weekday, "1", "2", "3", "4", "5", "6", "7"])"),
+      "the group input takes something other than weekday and 1 to 7",
+      problems);
   std::string code = CodeLines(rotation.text);
   for (std::string_view needle : kForbidden) {
     Require(!absl::StrContains(code, needle),
@@ -104,12 +111,18 @@ Problems GroupProblems(const Workflow &rotation) {
             problems);
   }
   std::string pick = CodeLines(JobBlock(rotation, "group"));
-  Require(absl::StrContains(pick, "--jq .created_at"),
+  Require(absl::StrContains(pick, ".created_at | fromdate"),
           "the group does not read the run's created_at", problems);
-  Require(absl::StrContains(pick, R"(date -u -d "$created" +%u)"),
-          "the group is not the weekday (date -u -d \"$created\" +%u) of the "
-          "run's created_at",
+  Require(absl::StrContains(pick, R"(fromdate | strftime("%u"))"),
+          "the group is not the weekday (strftime %u) of the run's created_at",
           problems);
+  constexpr std::string_view kGroup =
+      "${{ steps.weekday.outputs.group || inputs.group }}\n";
+  Require(
+      absl::StrContains(pick, absl::StrCat("      group: ", kGroup)) &&
+          absl::StrContains(
+              pick, "if: ${{ !inputs.group || inputs.group == 'weekday' }}\n"),
+      "the group is not the input's, or the weekday's without one", problems);
   return problems;
 }
 
@@ -249,28 +262,29 @@ Problems SetupProblems(const Workflow &rotation, const Workflow &ci) {
   return problems;
 }
 
-// The fetch of the earlier results fails red: it has pipefail, and no
-// command that can fail is followed by `|| continue`.
+// The fetch of the earlier results fails red when the program does, and the
+// comparison names the run that it found.
 Problems FetchProblems(const Workflow &rotation) {
-  static const absl::NoDestructor<RE2> kSwallows(
-      R"(gh .*\|\| *(?:continue|true|\{))");
-  static const absl::NoDestructor<RE2> kPiped(R"(gh api[^\n]*\|\s*jq)");
   const WorkflowStep *fetch = StepNamed(
       rotation, "report", "Fetch the latest earlier result of each group");
   if (fetch == nullptr) {
     return {"the report has no step that fetches the earlier results"};
   }
   Problems problems;
-  Require(absl::StrContains(fetch->script, "set -euo pipefail"),
-          "the fetch of the earlier results has no pipefail, so a failed "
-          "listing reads as no earlier run",
+  Require(absl::StrContains(OneLine(fetch->script),
+                            "//tools/mutation:workflow_steps -- "
+                            "earlier-groups --group=\"$GROUP\" "),
+          "the fetch of the earlier results is not `workflow_steps "
+          "earlier-groups`",
           problems);
-  Require(!Matches(fetch->script, *kSwallows),
-          "the fetch of the earlier results swallows a failure of gh with "
-          "`||`",
-          problems);
-  Require(!Matches(fetch->script, *kPiped),
-          "the listing is piped into jq, which hides its failure", problems);
+  std::string_view block = JobBlock(rotation, "report");
+  Require(!absl::StrContains(fetch->script, "||") &&
+              !absl::StrContains(block, "continue-on-error"),
+          "the fetch of the earlier results swallows a failure", problems);
+  Require(absl::StrContains(
+              block, "PREVIOUS: ${{ steps.earlier.outputs.previous_label }}") &&
+              absl::StrContains(block, "--previous_label=\"$PREVIOUS\""),
+          "the comparison does not name the run that it is with", problems);
   return problems;
 }
 

@@ -61,16 +61,24 @@ TEST_F(RotationTest, AChoiceByChanceOrByAClockIsRejected) {
 
 TEST_F(RotationTest, ABadWorkflowIsRejected) {
   std::vector<BadRotation> bad = {
-      {.edit = {.old_text = R"( -d "$created")", .new_text = ""},
-       .problem = "weekday"},
-      {.edit = {.old_text = "--jq .created_at", .new_text = "--jq .run_number"},
+      {.edit = {.old_text = ".created_at | fromdate",
+                .new_text = ".run_started_at | fromdate"},
        .problem = "created_at"},
-      {.edit = {.old_text = "+%u", .new_text = "+%j"}, .problem = "weekday"},
+      {.edit = {.old_text = "%u", .new_text = "%j"}, .problem = "weekday"},
+      {.edit = {.old_text = "if: ${{ !inputs.group || inputs",
+                .new_text = "if: ${{ inputs"},
+       .problem = "without one"},
+      {.edit = {.old_text = "      group: ${{ steps.weekday.outputs.group || "
+                            "inputs.group }}",
+                .new_text = "      group: ${{ inputs.group }}"},
+       .problem = "without one"},
+      {.edit = {.old_text = "options: [weekday, ", .new_text = "options: ["},
+       .problem = "other than weekday"},
       {.edit = {.old_text = R"(- cron: "23 3 * * *")",
                 .new_text = R"(- cron: "23 3 * * 0")"},
        .problem = "every day"},
-      {.edit = {.old_text = R"(        default: "")",
-                .new_text = R"(        default: "1")"},
+      {.edit = {.old_text = "        default: weekday",
+                .new_text = "        default: \"1\""},
        .problem = "no group input"},
       {.edit = {.old_text = "          - {lang: tla, shard: 23, shards: 23}\n",
                 .new_text = ""},
@@ -118,15 +126,21 @@ TEST_F(RotationTest, ABadWorkflowIsRejected) {
        .problem = "trim the disk cache"},
       {.edit = {.old_text = "Disk left after the mutants", .new_text = "Disk"},
        .problem = "how much disk"},
-      {.edit = {.old_text = "set -euo pipefail\n          mkdir -p groups",
-                .new_text = "mkdir -p groups"},
-       .problem = "pipefail"},
-      {.edit = {.old_text = "-D \"groups/$g\"\n",
-                .new_text = "-D \"groups/$g\" || continue\n"},
+      {.edit = {.old_text = "earlier-groups --group", .new_text = "--group"},
+       .problem = "`workflow_steps earlier-groups`"},
+      {.edit = {.old_text = "--groups_dir=groups >>\"$GITHUB_OUTPUT\"",
+                .new_text = "--groups_dir=groups >>\"$GITHUB_OUTPUT\" || true"},
        .problem = "swallows"},
-      {.edit = {.old_text = "per_page=100\")\n",
-                .new_text = "per_page=100\" | jq .\n"},
-       .problem = "piped into jq"},
+      {.edit = {.old_text = "        id: earlier\n",
+                .new_text =
+                    "        id: earlier\n        continue-on-error: true\n"},
+       .problem = "swallows"},
+      {.edit = {.old_text = "PREVIOUS: ${{ steps.earlier.outputs",
+                .new_text = "PREVIOUS: ${{ steps.other.outputs"},
+       .problem = "does not name the run"},
+      {.edit = {.old_text = "--previous_label=\"$PREVIOUS\"\n",
+                .new_text = "\n"},
+       .problem = "does not name the run"},
       {.edit = {.old_text =
                     "- name: Fetch the latest earlier result of each group",
                 .new_text = "- name: Fetch"},
@@ -162,8 +176,8 @@ TEST_F(RotationTest, ALanguageWithNoShardIsRejected) {
 }
 
 TEST_F(RotationTest, AReportThatDoesNotCompareIsRejected) {
-  EXPECT_THAT(ProblemsOf(absl::StrReplaceAll(
-                  text_, {{"mutate -- rotation", "mutate -- report"}})),
+  EXPECT_THAT(With({.old_text = "          rotation --group=",
+                    .new_text = "          report --group="}),
               Contains(HasSubstr("`mutate rotation`")));
 }
 
