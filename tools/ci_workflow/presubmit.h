@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The rules of presubmit.yml, the one check that decides whether a pull request
-// may be submitted, of who may use the BuildBuddy key, and of Mergify's queue,
-// which waits for that check.
+// may be submitted, of who may use the BuildBuddy key, of Mergify's queue,
+// which waits for that check, and of the label that lets a pull request into
+// it.
 #ifndef DCFS_TOOLS_CI_WORKFLOW_PRESUBMIT_H_
 #define DCFS_TOOLS_CI_WORKFLOW_PRESUBMIT_H_
 
@@ -30,8 +31,17 @@ Problems KeyActionProblems(std::string_view action);
 
 // What is wrong with the text of .mergify.yml: each queue must wait for the
 // check `//:presubmit` before a pull request enters and before it is submitted,
-// and submit each commit as it is, in one line.
+// and submit each commit as it is, in one line. Without a comment, only the
+// label `submit` may let one in: `autoqueue` and a `queue` action of
+// `pull_request_rules` would do it too, so neither key may be there.
 Problems QueueProblems(std::string_view mergify);
+
+// What is wrong with submit-label.yml. It must take the label `submit` off at
+// each push, or the queue takes commits that no reviewer read. Its trigger,
+// `pull_request_target`, gives a stranger's pull request a token that may
+// write, so it may run nothing but its one script, put nothing of the branch
+// into it, and have no other permission and no secret.
+Problems LabelProblems(const Workflow &label);
 
 }  // namespace dcfs
 
