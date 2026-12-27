@@ -22,6 +22,7 @@
 #include "tools/repo_shape/test_tier_checks.h"
 #include "tools/repo_shape/testonly_friends.h"
 #include "tools/repo_shape/text_checks.h"
+#include "tools/repo_shape/waiting_loop_checks.h"
 
 namespace dcfs {
 
@@ -85,6 +86,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "third_party_readmes", .refusals = ThirdPartyReadmes(tree)},
       {.name = "unsafe_buffer_pragma", .refusals = UnsafeBufferPragma(tree)},
       {.name = "unseeded_random", .refusals = UnseededRandom(tree)},
+      {.name = "waiting_loops", .refusals = WaitingLoopsExcused(tree)},
       {.name = "warning_suppressions", .refusals = WarningSuppressions(tree)},
       {.name = "xfstests_slow_shards", .refusals = XfstestsSlowShards(tree)},
   };

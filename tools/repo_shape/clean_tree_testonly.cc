@@ -34,7 +34,8 @@ absl::btree_map<std::string, std::string> CleanTree() {
                                 "split_spans",
                                 "step_numbers",
                                 "test_tiers",
-                                "unseeded"}) {
+                                "unseeded",
+                                "waiting_loops"}) {
     files[absl::StrCat("tools/repo_shape_", list, ".txt")] = kEmpty;
   }
   files["tools/carried_copies.txt"] =

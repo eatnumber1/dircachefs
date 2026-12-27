@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/container/btree_set.h"
@@ -20,6 +21,17 @@ namespace {
 int CountOf(const FileCounts &counts, std::string_view path) {
   auto it = counts.find(path);
   return it == counts.end() ? 0 : it->second;
+}
+
+// The path and the count of a line of a list, or nullopt if it has no count.
+std::optional<std::pair<std::string, int>> CountOfLine(std::string_view line) {
+  std::vector<std::string> words =
+      absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
+  int count = 0;
+  if (words.size() < 2 || !absl::SimpleAtoi(words[1], &count)) {
+    return std::nullopt;
+  }
+  return std::pair(words[0], count);
 }
 
 // Nobody edits a page that is generated.
@@ -58,6 +70,15 @@ absl::btree_set<std::string> ListedLines(const SourceTree &tree,
   return listed;
 }
 
+FileCounts ListedCounts(const SourceTree &tree, std::string_view path) {
+  FileCounts counts;
+  for (const std::string &line : ListedLines(tree, path)) {
+    std::optional<std::pair<std::string, int>> row = CountOfLine(line);
+    if (row.has_value()) counts[row->first] = row->second;
+  }
+  return counts;
+}
+
 std::vector<Refusal> CompareCounts(const SourceTree &tree,
                                    const FileCounts &actual,
                                    const CountedBreach &breach) {
@@ -76,19 +97,13 @@ std::vector<Refusal> CompareCounts(
                     breach.rule)};
   }
   std::vector<Refusal> refusals;
-  FileCounts known;
   for (const std::string &line : ListedLines(tree, list)) {
-    std::vector<std::string_view> words =
-        absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
-    int count = 0;
-    if (words.size() < 2 || !absl::SimpleAtoi(words[1], &count)) {
-      refusals.emplace_back(
-          Phrase::About(list, "has a line with no count: ", line),
-          Phrase("write the line as `PATH COUNT`"), breach.rule);
-      continue;
-    }
-    known[words[0]] = count;
+    if (CountOfLine(line).has_value()) continue;
+    refusals.emplace_back(
+        Phrase::About(list, "has a line with no count: ", line),
+        Phrase("write the line as `PATH COUNT`"), breach.rule);
   }
+  FileCounts known = ListedCounts(tree, list);
   for (const auto &[path, count] : actual) {
     int allowed = CountOf(known, path);
     if (count <= allowed) continue;

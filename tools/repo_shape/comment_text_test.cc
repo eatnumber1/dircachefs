@@ -141,5 +141,17 @@ TEST(WithoutCommentsOf, KeepsTheCodeAndTheLines) {
   EXPECT_EQ(WithoutCommentsOf("x.txt", "# a\n"), "# a\n");
 }
 
+TEST(CodeOf, LeavesOutCommentsAndWhatStringsHold) {
+  EXPECT_EQ(CodeOf("a.cc", "f(\"a\"); // b\n"), "f(   );     \n");
+  EXPECT_EQ(CodeOf("a.sh", R"(f "a \" b" 'c\' \d # e)"),
+            R"(f "      " '  '       )");
+  EXPECT_EQ(CodeOf("a.sh", "f 'a\nb"), "f ' \n ");
+  EXPECT_EQ(CodeOf("a.sh", "f \"a\\"), "f \"  ");
+  EXPECT_EQ(CodeOf("a.sh", "f \\"), "f  ");
+  EXPECT_EQ(CodeOf("a.py", "f('a', \"\"\"b\nc\"\"\")  # d\n"),
+            "f(' ', \"\"\" \n \"\"\")     \n");
+  EXPECT_EQ(CodeOf("a.py", "f('', 'a\nb)"), "f('', ' \nb)");
+}
+
 }  // namespace
 }  // namespace dcfs

@@ -24,6 +24,10 @@ using FileCounts = absl::btree_map<std::string, int>;
 FileCounts CountsOf(const std::vector<SourceFile> &files,
                     absl::FunctionRef<int(const SourceFile &)> count_in);
 
+// The counts of the list at `path`, whose lines are `PATH COUNT` and what
+// follows. A line without a count is left out.
+FileCounts ListedCounts(const SourceTree &tree, std::string_view path);
+
 // What a check counts, for its messages.
 struct CountedBreach {
   Literal list;  // the path of the list

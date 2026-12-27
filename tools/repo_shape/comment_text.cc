@@ -45,6 +45,7 @@ struct Piece {
 
 struct Pieces {
   std::vector<Piece> comments;
+  std::vector<Piece> strings;  // without their quotes
   std::vector<Piece> docstrings;
 };
 
@@ -59,36 +60,54 @@ bool BeginsItsLine(std::string_view text, size_t at) {
   return RE2::PartialMatch(text.substr(0, at), *kBefore);
 }
 
+// Where the string of shell whose quote is at `begin` has its other quote, or
+// the end of the text.
+size_t ShellStringEnd(std::string_view text, size_t begin) {
+  char quote = text[begin];
+  size_t at = begin + 1;
+  while (at < text.size() && text[at] != quote) {
+    at += text[at] == '\\' && quote == '"' ? 2 : 1;
+  }
+  return std::min(at, text.size());
+}
+
 // A `#` that begins a word outside quotes, so not `$#` or `${#x}`.
 Pieces ShellPieces(std::string_view text) {
   Pieces pieces;
-  char quote = '\0';
-  for (size_t at = 0; at < text.size(); ++at) {
+  size_t at = 0;
+  while (at < text.size()) {
     char c = text[at];
-    if (c == '\\' && quote != '\'') {
-      ++at;
-    } else if (quote != '\0') {
-      if (c == quote) quote = '\0';
+    size_t end = at + 1;
+    if (c == '\\') {
+      end = std::min(at + 2, text.size());
+      pieces.strings.push_back({.begin = at, .end = end});
     } else if (c == '\'' || c == '"') {
-      quote = c;
+      end = ShellStringEnd(text, at);
+      pieces.strings.push_back({.begin = at + 1, .end = end});
+      end = std::min(end + 1, text.size());
     } else if (c == '#' &&
                (at == 0 || absl::StrContains(" \t\n;&|(", text[at - 1]))) {
-      size_t end = LineEnd(text, at);
+      end = LineEnd(text, at);
       pieces.comments.push_back({.begin = at, .end = end});
-      at = end - 1;
     }
+    at = end;
   }
   return pieces;
+}
+
+// The quote of the string of Python that starts at `begin`: one or three.
+std::string_view PythonQuote(std::string_view text, size_t begin) {
+  constexpr size_t kThreeQuotes = 3;
+  std::string_view quote = text.substr(begin, kThreeQuotes);
+  bool triple = quote == R"(""")" || quote == "'''";
+  return triple ? quote : quote.substr(0, 1);
 }
 
 // The end of the string of Python whose quote is at `begin`. One that is not
 // closed ends with its line, or with the text if it has three quotes.
 size_t PythonStringEnd(std::string_view text, size_t begin) {
-  std::string_view from_quote = text.substr(begin);
-  bool triple =
-      from_quote.starts_with(R"(""")") || from_quote.starts_with("'''");
-  constexpr size_t kThreeQuotes = 3;
-  std::string_view quote = from_quote.substr(0, triple ? kThreeQuotes : 1);
+  std::string_view quote = PythonQuote(text, begin);
+  bool triple = quote.size() > 1;
   for (size_t at = begin + quote.size(); at < text.size(); ++at) {
     if (text[at] == '\\') {
       ++at;
@@ -114,6 +133,12 @@ Pieces PythonPieces(std::string_view text) {
       pieces.comments.push_back({.begin = at, .end = end});
     } else if (c == '"' || c == '\'') {
       end = PythonStringEnd(text, at);
+      std::string_view quote = PythonQuote(text, at);
+      std::string_view held =
+          text.substr(at + quote.size(), end - at - quote.size());
+      if (held.ends_with(quote)) held.remove_suffix(quote.size());
+      pieces.strings.push_back(
+          {.begin = at + quote.size(), .end = at + quote.size() + held.size()});
       if (depth == 0 && BeginsItsLine(text, at)) {
         pieces.docstrings.push_back({.begin = at, .end = end});
       }
@@ -240,6 +265,13 @@ std::string WithoutCommentsOf(std::string_view path, std::string_view text) {
   Language language = LanguageOf(path);
   if (language == Language::kCxx) return WithoutComments(text);
   return Blanked(text, PiecesOf(language, text).comments);
+}
+
+std::string CodeOf(std::string_view path, std::string_view text) {
+  Language language = LanguageOf(path);
+  if (language == Language::kCxx) return CodeText(text);
+  Pieces pieces = PiecesOf(language, text);
+  return Blanked(Blanked(text, pieces.comments), pieces.strings);
 }
 
 }  // namespace dcfs

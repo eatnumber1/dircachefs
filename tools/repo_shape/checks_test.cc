@@ -171,6 +171,8 @@ absl::btree_map<std::string, Fault> Faults() {
         .text = "#pragma clang unsafe_buffer_usage begin\n"}},
       {"unseeded_random",
        {.path = "dcfs/a_test.cc", .text = "absl::BitGen rng;\n"}},
+      {"waiting_loops",
+       {.path = "tools/a.cc", .text = "void f() { while (g()) sleep(1); }\n"}},
       {"warning_suppressions",
        {.path = "tools/a.bzl", .text = "x = [\"-w\"]\n"}},
       {"xfstests_slow_shards",
