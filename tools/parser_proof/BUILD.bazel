@@ -1751,18 +1751,70 @@ FILL_BEGINS = "    const FillSnapshot snapshot = BeginFill(ctx);\n"
 
 STATX_BY_FD = (
     "    BackingCall(ctx, \"statx\");\n" +
-    "    ASSIGN_OR_RETURN(struct statx stx,\n" +
-    "                     BackingStatx(fd, \"\", AT_EMPTY_PATH, kAttrMask));\n"
+    "    ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx, fd));\n"
 )
+
+cc_library(
+    name = "cleared",
+    hdrs = ["cleared.h"],
+    deps = [
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# SQLite where a proof never reaches it: a call of it fails the proof.
+cc_library(
+    name = "no_sqlite_stubs",
+    srcs = ["proof_only/no_sqlite_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+    ],
+)
+
+# The symbols that no_sqlite_stubs.cc defines.
+NO_SQLITE_STUBS = [
+    "sqlite3_bind_blob64",
+    "sqlite3_bind_int64",
+    "sqlite3_bind_null",
+    "sqlite3_bind_text64",
+    "sqlite3_changes64",
+    "sqlite3_clear_bindings",
+    "sqlite3_column_blob",
+    "sqlite3_column_bytes",
+    "sqlite3_column_int64",
+    "sqlite3_column_name",
+    "sqlite3_column_text",
+    "sqlite3_column_type",
+    "sqlite3_db_filename",
+    "sqlite3_db_handle",
+    "sqlite3_errmsg",
+    "sqlite3_errstr",
+    "sqlite3_expanded_sql",
+    "sqlite3_extended_errcode",
+    "sqlite3_file_control",
+    "sqlite3_finalize",
+    "sqlite3_free",
+    "sqlite3_get_autocommit",
+    "sqlite3_prepare_v3",
+    "sqlite3_reset",
+    "sqlite3_sql",
+    "sqlite3_step",
+]
 
 call_proof(
     name = "refresh_attrs",
     source = "proof_only/harness_refresh_attrs.cc",
     src = "backing.cc",
-    stubs = [":cache_stubs"],
-    replaced = CACHE_STUBS,
+    stubs = [
+        ":cache_stubs",
+        ":no_sqlite_stubs",
+    ],
+    replaced = CACHE_STUBS + NO_SQLITE_STUBS,
     deps = [
         ":cache_ghost",
+        ":cleared",
         "//dcfs:context",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
@@ -1786,20 +1838,20 @@ call_proof(
         (
             "stored_to_unseen",
             "known-though-stored-to-unseen",
-            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
-            "if (stx.stx_nlink == 0) {",
+            "if (may_change || stx.stx_nlink == 0) {",
+            "if ((may_change && false) || stx.stx_nlink == 0) {",
         ),
         (
             "a_dead_mounts_writer",
             "known-though-stored-to-unseen",
-            "||\n         ctx.dead_held.contains(id);",
-            ";",
+            "ctx.dead_held.contains(id) || IsSuspect(ctx, id);",
+            "IsSuspect(ctx, id);",
         ),
         (
             "removed_file",
             "known-though-removed",
-            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
-            "if (MayStoreUnseen(ctx, id)) {",
+            "if (may_change || stx.stx_nlink == 0) {",
+            "if (may_change) {",
         ),
         (
             "failed_mark_ignored",
@@ -1946,6 +1998,7 @@ REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
 ]
 
 REMOVAL_DEPS = [
+    ":cleared",
     ":removal_ghost",
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
@@ -1962,11 +2015,12 @@ call_proof(
     source = "proof_only/harness_remove_child.cc",
     src = "dir_cache_fs.cc",
     stubs = [
+        ":no_sqlite_stubs",
         "//bedrock/proof:log_stubs",
         ":removal_stubs",
         ":small_table_stub",
     ],
-    replaced = REMOVAL_STUBS,
+    replaced = REMOVAL_STUBS + NO_SQLITE_STUBS,
     deps = REMOVAL_DEPS,
     plants = [
         (
@@ -2009,7 +2063,7 @@ call_proof(
             "a_failure_told_done",
             "answer",
             "    RefreshAfterFailure(std::to_array({parent}));\n" +
-            "    return absl::StatusBuilder(std::move(unlinked));",
+            "    return answer;",
             "    RefreshAfterFailure(std::to_array({parent}));\n" +
             "    return req.ReplyErrno(0);",
         ),
@@ -2088,18 +2142,19 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["RMDIR"],
     stubs = [
+        ":no_sqlite_stubs",
         "//bedrock/proof:log_stubs",
         ":removal_stubs",
         ":small_table_stub",
     ],
-    replaced = REMOVAL_STUBS,
+    replaced = REMOVAL_STUBS + NO_SQLITE_STUBS,
     deps = REMOVAL_DEPS,
     plants = [
         (
             "not_a_directorys_flag",
             "unlink-flags",
-            "is_dir ? AT_REMOVEDIR : 0",
-            "0",
+            "return unlink(AT_REMOVEDIR);",
+            "return unlink(0);",
         ),
     ],
 )
@@ -2136,6 +2191,7 @@ cc_library(
 )
 
 RELEASE_DEPS = [
+    ":cleared",
     ":release_ghost",
     "//dcfs:context",
     "//dcfs:protocol_events",
@@ -2192,24 +2248,24 @@ call_proof(
     source = "proof_only/harness_release_record.cc",
     src = "backing.cc",
     stubs = [
+        ":no_sqlite_stubs",
         "//bedrock/proof:log_stubs",
         ":release_stubs",
     ],
-    replaced = RELEASE_STUBS,
+    replaced = RELEASE_STUBS + NO_SQLITE_STUBS,
     deps = RELEASE_DEPS,
     plants = [
         (
             "stored_to_unseen",
             "known-though-stored-to-unseen",
-            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
-            "if (stx.stx_nlink == 0) {",
+            "if (may_change || stx.stx_nlink == 0) {",
+            "if ((may_change && false) || stx.stx_nlink == 0) {",
         ),
         (
             "a_dead_mounts_writer",
             "known-though-stored-to-unseen",
-            "||\n" +
-            "         ctx.dead_held.contains(id);",
-            ";",
+            "ctx.dead_held.contains(id) || IsSuspect(ctx, id);",
+            "IsSuspect(ctx, id);",
         ),
         (
             "failed_statx_an_error",
@@ -2237,8 +2293,8 @@ call_proof(
         (
             "removed_file",
             "known-though-removed",
-            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
-            "if (MayStoreUnseen(ctx, id)) {",
+            "if (may_change || stx.stx_nlink == 0) {",
+            "if (may_change) {",
         ),
         (
             "snapshot_after_the_statx",
@@ -2459,6 +2515,7 @@ call_proof(
     source = "proof_only/harness_end_last_open.cc",
     src = "dir_cache_fs.cc",
     stubs = [
+        ":no_sqlite_stubs",
         ":hold_stubs",
         "//bedrock/proof:log_stubs",
     ],
@@ -2466,7 +2523,7 @@ call_proof(
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
     ],
-    replaced = RELEASE_STUBS + HOLD_STUBS,
+    replaced = RELEASE_STUBS + HOLD_STUBS + NO_SQLITE_STUBS,
     plants = [
         (
             "held_during_the_record",
@@ -3586,6 +3643,7 @@ cc_library(
     name = "xattr_context",
     hdrs = ["xattr_context.h"],
     deps = [
+        ":cleared",
         "//dcfs:context",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
@@ -4830,7 +4888,8 @@ XATTR_REQUEST_NOT_INLINED = [
 
 # ... and xattr_request_stubs.cc and small_table_stub.cc.
 XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
-                          XATTR_REQUEST_NOT_INLINED + XATTR_STUBS + [
+                          XATTR_REQUEST_NOT_INLINED + XATTR_STUBS +
+                          NO_SQLITE_STUBS + [
     ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
      "ashMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8ite" +
      "ratorERKl"),
@@ -4869,7 +4928,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
      "orEP5statx"),
     "_ZN4dcfs18StatxTimesAreTimesERK5statx",
     "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
-    "_ZN4dcfs6StatFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
     ("_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
      "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE"),
@@ -4895,6 +4954,7 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
 ])
 
 XATTR_REQUEST_STUBS = [
+    ":no_sqlite_stubs",
     "//bedrock/proof:log_stubs",
     ":small_table_stub",
     ":xattr_request_stubs",
@@ -5293,8 +5353,10 @@ call_proof(
             "attributes_not_recorded",
             "attributes-not-recorded",
             "    RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));\n" +
-            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {\n",
-            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {\n",
+            "    ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, id, " +
+            "stx));\n    if (may_change || stx.stx_nlink == 0) {\n",
+            "    ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, id, " +
+            "stx));\n    if (may_change || stx.stx_nlink == 0) {\n",
         ),
         (
             "attributes_not_owned",
@@ -6520,8 +6582,15 @@ acl_proof(
             "too_large_a_number",
             "let-in",
             [],
-            "!absl::SimpleAtoi(name, &id)) {",
+            "!absl::SimpleAtoi(name, &id) || id == kNoId) {",
             "(static_cast<void>(absl::SimpleAtoi(name, &id)), false)) {",
+        ),
+        (
+            "the_number_of_nobody",
+            "let-in",
+            [],
+            "!absl::SimpleAtoi(name, &id) || id == kNoId) {",
+            "!absl::SimpleAtoi(name, &id)) {",
         ),
         (
             "half_a_number",
@@ -7402,7 +7471,7 @@ OPEN_STUBS = [
     "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
     "_ZN4dcfs6IsHeldERNS_7ContextEl",
-    "_ZN4dcfs6StatFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7EndHoldERNS_7ContextEl",
     "_ZN4dcfs7IoctlFdERKN7bedrock14FileDescriptorEjNSt3__117basic_string_vi" +
     "ewIcNS4_11char_traitsIcEEEEm",
@@ -7647,12 +7716,13 @@ call_proof(
     source = "proof_only/harness_release_file.cc",
     src = "dir_cache_fs.cc",
     stubs = [
+        ":no_sqlite_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
         ":release_file_stubs",
     ],
-    replaced = OPEN_STUBS + RELEASE_FILE_STUBS,
+    replaced = OPEN_STUBS + RELEASE_FILE_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [":release_counts_ghost"],
     plants = [
         (
@@ -7737,10 +7807,8 @@ call_proof(
         (
             "hold_not_ended",
             "open-files-left",
-            "  if (last) {\n" +
-            "    EndLastOpen(",
-            "  if (last && !writes_end) {\n" +
-            "    EndLastOpen(",
+            "HasNoName(id);\n  EndLastOpen(",
+            "HasNoName(id);\n  if (!writes_end) EndLastOpen(",
         ),
         (
             "unread_file_taken_for_unlinked",
@@ -7752,8 +7820,8 @@ call_proof(
         (
             "row_of_no_link_kept",
             "row-of-no-link",
-            "    delete_row = released.stx_nlink == 0;\n",
-            "    delete_row = released.stx_nlink == 0 && !writable;\n",
+            "released.stx_nlink == 0 || has_no_name;\n",
+            "(released.stx_nlink == 0 && !writable) || has_no_name;\n",
         ),
         (
             "refused_delete_not_kept",
@@ -7802,10 +7870,13 @@ call_proof(
         (
             "others_hold_ended",
             "hold-of-an-open-file",
-            "  if (last) {\n" +
-            "    EndLastOpen(",
-            "  if (last || !writable) {\n" +
-            "    EndLastOpen(",
+            "  if (!last) {\n    // The revalidation model's",
+            "  if (!last) {\n" +
+            "    if (!writable) {\n" +
+            "      EndLastOpen(id, backing_file.fd, writes_end,\n" +
+            "                  ReleasedXattrsWanted(id), released);\n" +
+            "    }\n" +
+            "    // The revalidation model's",
         ),
         (
             "descriptor_never_closed",
@@ -7869,12 +7940,13 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kLess"],
     stubs = [
+        ":no_sqlite_stubs",
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
         "//fusewire:fuse_wire",
@@ -7903,12 +7975,13 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kAll"],
     stubs = [
+        ":no_sqlite_stubs",
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
         "//fusewire:fuse_wire",
@@ -7917,7 +7990,7 @@ call_proof(
         (
             "record_left",
             "record-left",
-            "    ForgetRecord(id, ReinstatedHold::kNone);\n" +
+            "    ForgetRemovedFile(id);\n" +
             "    placeholders_.erase(id);\n" +
             "    walks_",
             "    placeholders_.erase(id);\n" +
@@ -8037,12 +8110,13 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kTooMany"],
     stubs = [
+        ":no_sqlite_stubs",
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
         "//fusewire:fuse_wire",
@@ -8066,12 +8140,13 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kUncounted"],
     stubs = [
+        ":no_sqlite_stubs",
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
         "//fusewire:fuse_wire",
@@ -8098,12 +8173,13 @@ call_proof(
     src = "dir_cache_fs.cc",
     defines = ["GIVES=kTheRestAgain"],
     stubs = [
+        ":no_sqlite_stubs",
         ":forget_stubs",
         "//bedrock/proof:log_stubs",
         ":open_stubs",
         ":small_table_stub",
     ],
-    replaced = OPEN_STUBS + FORGET_STUBS,
+    replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
         "//fusewire:fuse_wire",
@@ -8118,7 +8194,7 @@ call_proof(
         (
             "batch_keeps_the_record",
             "record-left",
-            "      ForgetRecord(id, ReinstatedHold::kNone);\n" +
+            "      ForgetRemovedFile(id);\n" +
             "      placeholders_",
             "      placeholders_",
         ),
@@ -9986,6 +10062,7 @@ START_STUBS = [
 ]
 
 START_DEPS = [
+    ":cleared",
     ":start_ghost",
     "//dcfs:context",
     "//dcfs:metadata_cache",
@@ -10013,10 +10090,11 @@ call_proof(
     source = "proof_only/harness_late_close.cc",
     src = "backing.cc",
     stubs = [
+        ":no_sqlite_stubs",
         "//bedrock/proof:log_stubs",
         ":start_stubs",
     ],
-    replaced = START_STUBS,
+    replaced = START_STUBS + NO_SQLITE_STUBS,
     deps = START_DEPS,
     plants = [
         (
@@ -10110,8 +10188,8 @@ call_proof(
         (
             "removed_file_known",
             "known-but-not-current",
-            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
-            "if (MayStoreUnseen(ctx, id)) {",
+            "if (may_change || stx.stx_nlink == 0) {",
+            "if (may_change) {",
         ),
         (
             "failed_mark_ignored",
@@ -10569,10 +10647,11 @@ START_PLANTS = {
             "IDS=" + IDS.get(rows, "kPlain"),
         ],
         stubs = [
+            ":no_sqlite_stubs",
             "//bedrock/proof:log_stubs",
             ":start_stubs",
         ],
-        replaced = START_STUBS,
+        replaced = START_STUBS + NO_SQLITE_STUBS,
         last = [":start_text_stubs"],
         deps = START_DEPS,
         plants = START_PLANTS.get(start + "_" + rows, []),
@@ -10657,6 +10736,7 @@ PROBE_STUBS = [
 ]
 
 PROBE_DEPS = [
+    ":cleared",
     ":probe_ghost",
     "//dcfs:context",
     "//dcfs:sqlite",
@@ -10747,8 +10827,9 @@ PROBE_PLANTS = {
         (
             "always_rereads",
             "asked-though-nothing-owed",
-            "  if (recovered) {\n    ctx.rereading = true;",
-            "  if (recovered || rows.mutated.empty()) {\n    ctx.rereading = true;",
+            "!rows.accessed.empty();\n  ctx.rereading",
+            "!rows.accessed.empty() ||\n" +
+            "                   rows.mutated.empty();\n  ctx.rereading",
         ),
         (
             "directories_not_marked",
@@ -10792,8 +10873,8 @@ PROBE_PLANTS = {
         (
             "still_rereading",
             "rereading-left",
-            "    ctx.rereading = false;\n  }\n",
-            "  }\n",
+            "  ctx.rereading = false;\n  // The kernel holds",
+            "  // The kernel holds",
         ),
     ],
     "below": [
@@ -10873,10 +10954,11 @@ PROBE_PLANTS = {
             "LOST_NAME=" + lost,
         ],
         stubs = [
+            ":no_sqlite_stubs",
             "//bedrock/proof:log_stubs",
             ":probe_stubs",
         ],
-        replaced = PROBE_STUBS,
+        replaced = PROBE_STUBS + NO_SQLITE_STUBS,
         deps = PROBE_DEPS,
         plants = PROBE_PLANTS.get(name, []),
         asserts = False,
@@ -11018,7 +11100,7 @@ DATA_STUBS = [
     "EP5statx",
     "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
     "usE",
-    "_ZN4dcfs6StatFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs6StatFdERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs7FsyncFdERKN7bedrock14FileDescriptorEb",
     "_ZN4dcfs7LseekFdERKN7bedrock14FileDescriptorEli",
     "_ZN4dcfs7sqlite310Connection11MakeDurableEv",
@@ -12185,13 +12267,14 @@ cc_library(
     name = "names_harness",
     hdrs = ["proof_only/names_harness.h"],
     deps = [
-        "//bedrock/proof:crucible",
+        ":cleared",
         ":io_ghost",
         ":names_ghost",
         "//bedrock:status",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
         "@absl//absl/random",
@@ -12217,6 +12300,7 @@ cc_library(
         "//dcfs:rename_plan",
         "//dcfs:sqlite",
         "//bedrock:syscalls",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -12317,7 +12401,7 @@ cc_library(
 
 # The symbols that names_stubs.cc defines, and log_stubs.cc and
 # small_table_stub.cc.
-NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
+NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
     "rERKl",
@@ -12449,13 +12533,13 @@ RENAME_PLANTS = {
         (
             "recorded_before_the_syscall",
             "syscall-attributes-cached",
-            "  absl::Status renamed =\n      RenameAt(",
+            "  absl::Status renamed = RenameName(caller,",
             "  if (absl::StatusOr<struct statx> early =\n" +
             "          ReadPhase3Attrs(ctx_, src.id, std::nullopt);\n" +
             "      early.ok()) {\n" +
             "    RecordPhase3Attrs(ctx_, mutation, src.id, *early)" +
             ".IgnoreError();\n  }\n" +
-            "  absl::Status renamed =\n      RenameAt(",
+            "  absl::Status renamed = RenameName(caller,",
         ),
         (
             "the_new_directory_not_marked",
@@ -12593,7 +12677,7 @@ RENAME_PLANTS = {
             "a_failure_told_done",
             "answer",
             "    RefreshAfterFailure(std::to_array({parent, newparent}));\n" +
-            "    return absl::StatusBuilder(std::move(renamed));",
+            "    return answer;",
             "    RefreshAfterFailure(std::to_array({parent, newparent}));\n" +
             "    return req.ReplyErrno(0);",
         ),
@@ -12630,9 +12714,8 @@ RENAME_PLANTS = {
         (
             "other_flags",
             "rename-flags",
-            "RenameAt(ctx_, caller, parent, name, newparent, newname, " +
-            "flags);",
-            "RenameAt(ctx_, caller, parent, name, newparent, newname, 0);",
+            "names.newparent, names.newname, flags));",
+            "names.newparent, names.newname, 0));",
         ),
         (
             "objects_not_dropped",
@@ -12681,8 +12764,8 @@ RENAME_PLANTS = {
         (
             "a_file_that_may_be_written_unseen",
             "known-though-written-unseen",
-            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
-            "if (stx.stx_nlink == 0) {",
+            "if (may_change || stx.stx_nlink == 0) {",
+            "if ((may_change && false) || stx.stx_nlink == 0) {",
             "backing.cc",
         ),
         (
@@ -12761,7 +12844,17 @@ RENAME_RUNS = {
     }.items()
     for unreadable in sets
     if not (more and unreadable & 2) and
-       not (unreadable == 0 and kind + directories in RENAME_PROOFS)
+       not (unreadable == 0 and kind + directories in RENAME_PROOFS) and
+       kind + directories != "rename_onto_a_file"
+} | {
+    # With a run for each that the replaced file is in, too: 8. One run of both
+    # took over 15 minutes.
+    "rename_onto_a_file_unreadable_%d" % unreadable: [
+        "UNREADABLE=%d" % unreadable,
+        "REPLACED_HAS_A_RUN",
+    ]
+    for unreadable in range(16)
+    if unreadable & 7
 } | {
     "%s%s_%s" % (kind, directories, end): defines + more + end_defines
     for kind, (defines, _) in RENAME_KINDS.items()
@@ -12791,6 +12884,7 @@ RENAME_RUNS = {
 }
 
 NAMES_OVER = [
+    ":no_sqlite_stubs",
     "//bedrock/proof:log_stubs",
     ":names_stubs",
     ":small_table_stub",
@@ -12884,10 +12978,12 @@ LINK_PLANTS = {
             "links_of_a_written_file_not_recorded",
             "links-not-recorded",
             "    RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));\n" +
-            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
-            "    if (!MayStoreUnseen(ctx, id)) {\n" +
-            "      RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));\n    }\n" +
-            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "    ASSIGN_OR_RETURN(bool may_change, " +
+            "MayChangeUnseen(ctx, id, stx));\n",
+            "    ASSIGN_OR_RETURN(bool may_change, " +
+            "MayChangeUnseen(ctx, id, stx));\n" +
+            "    if (!may_change) {\n" +
+            "      RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));\n    }\n",
             "backing.cc",
         ),
         (
@@ -12943,8 +13039,8 @@ LINK_PLANTS = {
             "kept_though_written",
             "kept-though-written-unseen",
             "  if (KernelMayWrite(id) || removed_.Contains(id) || " +
-            "!IsKnownOutside(id)) {",
-            "  if (removed_.Contains(id) || !IsKnownOutside(id)) {",
+            "!IsKnownOutside(id) ||",
+            "  if (removed_.Contains(id) || !IsKnownOutside(id) ||",
         ),
         (
             "kept_though_no_time",
@@ -13010,9 +13106,10 @@ LINK_PLANTS = {
             "failed_but_taken_as_made",
             "named-too-early",
             "    return AnswerToFailedMake(&req, newparent, newname, " +
-            "std::move(linked), src);\n  }\n\n" +
+            "std::move(linked), src);\n  }\n" +
+            "  NamesChanged({newparent});\n\n" +
             "  // Phase 3, one transaction (row F1513): the new dentry,",
-            "  }\n\n" +
+            "  }\n  NamesChanged({newparent});\n\n" +
             "  // Phase 3, one transaction (row F1513): the new dentry,",
         ),
     ],
@@ -13737,6 +13834,7 @@ cc_library(
         "//bedrock:syscalls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
         "//fusewire:fuse_wire",
         "//fusewire:kernel_cache",
         "@absl//absl/base:nullability",
@@ -14124,16 +14222,16 @@ PARENT_OF_PLANTS = [
     (
         "told_as_current",
         "told-other-attributes",
-        "ParentRecorded(ctx, dir, parent, snapshot.seq, filled);\n",
-        "ParentRecorded(ctx, dir, parent, snapshot.seq, true);\n",
+        "snapshot.seq, parent.filled);\n",
+        "snapshot.seq, true);\n",
     ),
     (
         "a_write_after_the_transaction",
         "write-outside-a-transaction",
         "    RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));\n" +
-        "    parent = row.id;\n    return absl::OkStatus();\n  }));\n",
-        "    parent = row.id;\n    return absl::OkStatus();\n  }));\n" +
-        "  RETURN_IF_ERROR(EnsureDirectory(ctx, parent));\n",
+        "    found.id = row.id;\n    return absl::OkStatus();\n  }));\n",
+        "    found.id = row.id;\n    return absl::OkStatus();\n  }));\n" +
+        "  RETURN_IF_ERROR(EnsureDirectory(ctx, found.id));\n",
     ),
     (
         "interrupted_after_the_snapshot",
@@ -14170,16 +14268,15 @@ PARENT_OF_PLANTS = [
     (
         "root_not_known_again",
         "another-row-of-the-root",
-        "  if (root_attr.backing_ino == stx.stx_ino) return kRootInode;\n",
-        "  if (root_attr.backing_ino == 0) return kRootInode;\n",
+        "  if (root_attr.backing_ino == stx.stx_ino) {\n",
+        "  if (root_attr.backing_ino == 0) {\n",
     ),
     (
         "reserved_number_taken",
         "reserved-number",
-        "      RefuseReservedIno(stx, absl::StrCat(\"the parent of " +
-        "directory \", dir)));\n",
-        "      stx.stx_ino == 0 ? RefuseReservedIno(stx, \"\") : " +
-        "absl::OkStatus());\n",
+        "  RETURN_IF_ERROR(RefuseReservedIno(stx, what));\n",
+        "  RETURN_IF_ERROR(stx.stx_ino == 0 ? RefuseReservedIno(stx, what)\n" +
+        "                                   : absl::OkStatus());\n",
     ),
     (
         "snapshot_after_the_read",
@@ -14192,44 +14289,44 @@ PARENT_OF_PLANTS = [
         "generation_not_kept",
         "row-with-another-generation",
         "    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, " +
-        "stx, gen));\n    filled =",
+        "stx, gen));\n    ASSIGN_OR_RETURN(bool may_change",
         "    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, " +
-        "stx, gen & 1));\n    filled =",
+        "stx, gen & 1));\n    ASSIGN_OR_RETURN(bool may_change",
     ),
     (
         "overlap_passed_over",
         "known-though-overlapped",
-        "    filled = CanFill(ctx, snapshot, row.id) && " +
-        "!MayStoreUnseen(ctx, row.id) &&\n",
-        "    filled = !MayStoreUnseen(ctx, row.id) &&\n",
+        "found.filled = CanFill(ctx, snapshot, row.id) && !may_change &&\n",
+        "found.filled = (CanFill(ctx, snapshot, row.id) || true) && " +
+        "!may_change &&\n",
     ),
     (
         "unseen_stores_passed_over",
         "known-though-stored-to",
-        "    filled = CanFill(ctx, snapshot, row.id) && " +
-        "!MayStoreUnseen(ctx, row.id) &&\n",
-        "    filled = CanFill(ctx, snapshot, row.id) &&\n",
+        "found.filled = CanFill(ctx, snapshot, row.id) && !may_change &&\n",
+        "found.filled = CanFill(ctx, snapshot, row.id) && " +
+        "(!may_change || true) &&\n",
     ),
     (
         "bad_times_passed_over",
         "known-without-times",
-        "!MayStoreUnseen(ctx, row.id) &&\n             " +
-        "StatxTimesAreTimes(stx);\n    if (!filled) {",
-        "!MayStoreUnseen(ctx, row.id);\n    if (!filled) {",
+        "!may_change &&\n                   " +
+        "StatxTimesAreTimes(stx);\n    if (!found.filled) {",
+        "!may_change;\n    if (!found.filled) {",
     ),
     (
         "a_new_row_not_marked",
         "a-new-row-not-dirty",
-        "    if (row.created) {\n      const InodeId born[] = {row.id};\n",
-        "    if (row.created && row.id == 0) {\n      const InodeId " +
+        "    if (row.created) {\n      InodeId born[] = {row.id};\n",
+        "    if (row.created && row.id == 0) {\n      InodeId " +
         "born[] = {row.id};\n",
     ),
     (
         "no_row_of_a_directory",
         "committed-though-incomplete",
-        "    RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));\n    parent " +
+        "    RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));\n    found.id " +
         "= row.id;\n",
-        "    parent = row.id;\n",
+        "    found.id = row.id;\n",
     ),
 ]
 
@@ -14238,13 +14335,15 @@ call_proof(
     source = "proof_only/harness_parent_of.cc",
     src = "backing.cc",
     stubs = [
+        ":no_sqlite_stubs",
         "//bedrock/proof:log_stubs",
         ":parent_stubs",
         ":plain_stubs",
     ],
-    replaced = PARENT_OF_STUBS,
+    replaced = PARENT_OF_STUBS + NO_SQLITE_STUBS,
     deps = [
         ":parent_ghost",
+        ":cleared",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",

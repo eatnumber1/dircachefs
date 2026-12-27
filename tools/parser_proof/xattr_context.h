@@ -10,6 +10,7 @@
 #include "dcfs/context.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
+#include "tools/parser_proof/cleared.h"
 
 namespace dcfs {
 
@@ -30,7 +31,7 @@ union Storage {
 class XattrContext {
  public:
   XattrContext() {
-    new (&ctx_.value) Context{
+    new (Cleared(ctx_.value)) Context{
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
     ctx_.value.events = &events_;
     // The first call was made: its time is not asked for again.

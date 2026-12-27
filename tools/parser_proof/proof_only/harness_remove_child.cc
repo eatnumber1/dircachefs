@@ -28,6 +28,7 @@
 #include "dcfs/sqlite.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/kernel_cache.h"
+#include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/removal_ghost.h"
 
@@ -101,7 +102,7 @@ void Prove() {
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
   Kernel kernel;
-  new (&ctx.value)
+  new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.kernel_cache = &kernel;
   ctx.value.filesystem.removal_renames_held_files = g_removal.renames_held;

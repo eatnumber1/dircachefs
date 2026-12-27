@@ -104,7 +104,7 @@ constexpr bool kNotOpened = false;
 #endif
 // The objects that phase 3 cannot read, a bit for each: a run for each set, so
 // that crux knows where each read lies in their vector. For the last one a run
-// has both.
+// has both, unless it is one of two (REPLACED_HAS_A_RUN).
 #ifdef UNREADABLE
 constexpr uint32_t kUnreadable = UNREADABLE;
 #else
@@ -125,6 +125,14 @@ constexpr bool kReplaces = true;
 constexpr bool kSourceHasARun =
     kExchange ? !kSameObject
               : kReplaces && !kSameObject && !kFails && !kNotOpened;
+
+// And that a replaced file in another directory cannot, as crux may take over
+// 15 minutes for both.
+#ifdef REPLACED_HAS_A_RUN
+constexpr bool kReplacedHasARun = true;
+#else
+constexpr bool kReplacedHasARun = false;
+#endif
 
 // What the two names hold.
 constexpr InodeId kReplaced = kReplaces ? kIds[kDestination] : 0;
@@ -156,7 +164,7 @@ void AnyObjects() {
     AnyKnowledge(at);
   }
   // The last that is read into the vector, and one that is read apart.
-  replaced.unreadable = Either("unreadable");
+  if (!kReplacedHasARun) replaced.unreadable = Either("unreadable");
   if (!kSourceHasARun) source.unreadable = Either("unreadable");
 }
 

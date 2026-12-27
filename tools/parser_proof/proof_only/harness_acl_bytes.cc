@@ -53,23 +53,29 @@ enum class Kind {
   kOwner,
   kOwningGroup,
   kEveryone,
-  kUser,         // by a number that fits in 32 bits
-  kGroup,        // by a number that fits in 32 bits
+  kUser,         // by a number that fits in 32 bits and may be one's
+  kGroup,        // by a number that fits in 32 bits and may be one's
+  kNoId,         // by the number of no user and no group
   kLargeNumber,  // digits, more than fit
   kName,         // none of the above
 };
-constexpr auto kKinds =
-    std::to_array<Kind>({Kind::kForLog, Kind::kForChildren, Kind::kOwner,
-                         Kind::kOwningGroup, Kind::kEveryone, Kind::kUser,
-                         Kind::kGroup, Kind::kLargeNumber, Kind::kName});
+constexpr auto kKinds = std::to_array<Kind>(
+    {Kind::kForLog, Kind::kForChildren, Kind::kOwner, Kind::kOwningGroup,
+     Kind::kEveryone, Kind::kUser, Kind::kGroup, Kind::kNoId,
+     Kind::kLargeNumber, Kind::kName});
 
 constexpr std::string_view kOwnerName = "OWNER@";
 constexpr std::string_view kGroupName = "GROUP@";
 constexpr std::string_view kEveryoneName = "EVERYONE@";
 
 bool IsNumber(Kind kind) {
-  return kind == Kind::kUser || kind == Kind::kGroup ||
+  return kind == Kind::kUser || kind == Kind::kGroup || kind == Kind::kNoId ||
          kind == Kind::kLargeNumber;
+}
+
+Number NumberOf(Kind kind) {
+  if (kind == Kind::kLargeNumber) return Number::kTooLarge;
+  return kind == Kind::kNoId ? Number::kNoId : Number::kId;
 }
 
 // Whether an entry of `kind` may have a name of `length` bytes.
@@ -105,7 +111,7 @@ void PutName(std::span<char> name, Kind kind) {
     PutText(name, 0, kEveryoneName);
   } else if (IsNumber(kind)) {
     Assume(AllDigits(name));
-    g_number.fits[g_number.numbers++] = kind != Kind::kLargeNumber;
+    g_number.are[g_number.numbers++] = NumberOf(kind);
   } else {
     Assume(name.empty() || !AllDigits(name));
     Assume(!Is(name, kOwnerName));
