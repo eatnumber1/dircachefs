@@ -117,7 +117,7 @@ host_tools = rule(
         "tree": attr.label(mandatory = True),
         "tree_tools": attr.string_dict(mandatory = True),
         "_exec": attr.label(
-            default = "//third_party/debian:debian_exec",
+            default = "//third_party/debian:debian_exec_of_a_test",
             executable = True,
             cfg = "target",
         ),

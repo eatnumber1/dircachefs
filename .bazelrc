@@ -497,3 +497,17 @@ build:msan --//tools/build_settings:sanitizer=msan
 # leaves by _exit or a signal fails too (dcfs:msan_runtime_test).
 test:msan --test_env=MSAN_OPTIONS=halt_on_error=1:exitcode=77:print_stats=0
 test:msan --test_env=MSAN_SYMBOLIZER_PATH=../+llvm_distribution+dcfs_llvm/bin/llvm-symbolizer
+
+# ThreadSanitizer: data races and locks taken in two orders, in the tests that
+# have threads. libc++ is not instrumented, and needs no build of its own.
+build:tsan --strip=never
+build:tsan --copt -fsanitize=thread
+build:tsan --copt -O1
+build:tsan --copt -g
+build:tsan --copt -fno-omit-frame-pointer
+build:tsan --linkopt -fsanitize=thread
+build:tsan --linkopt -fsanitize-link-c++-runtime
+build:tsan --//tools/build_settings:sanitizer=tsan
+# As MSan's: a report ends the process at once, so that it also counts in a
+# child that a signal ends. guest/init has the same for the guests.
+test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1

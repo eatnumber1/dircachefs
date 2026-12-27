@@ -35,6 +35,7 @@ struct DaemonCounters {
 // Whether the daemon counts its calls on files (io.*): in the plain build only
 // (dcfs/testonly/io_counts.h).
 #if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) || \
+    __has_feature(thread_sanitizer) ||                                     \
     __has_feature(undefined_behavior_sanitizer)
 inline constexpr bool kDaemonCounts = false;
 #else

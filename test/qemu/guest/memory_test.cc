@@ -47,7 +47,8 @@ namespace {
 
 using ::absl_testing::IsOk;
 
-#if defined(ABSL_HAVE_ADDRESS_SANITIZER) || defined(ABSL_HAVE_MEMORY_SANITIZER)
+#if defined(ABSL_HAVE_ADDRESS_SANITIZER) || \
+    defined(ABSL_HAVE_MEMORY_SANITIZER) || defined(ABSL_HAVE_THREAD_SANITIZER)
 constexpr bool kSanitizedMemory = true;
 #else
 constexpr bool kSanitizedMemory = false;

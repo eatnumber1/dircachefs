@@ -420,6 +420,7 @@ def qemu_cc_test(
             own("//tools/build_settings:asan_build"): [],
             own("//tools/build_settings:ubsan_build"): [],
             own("//tools/build_settings:msan_build"): [],
+            own("//tools/build_settings:tsan_build"): [],
             "//conditions:default": ["fully_static_link"],
         }),
         **kwargs
@@ -560,7 +561,7 @@ def qemu_cc_test(
         own("//test/env:mke2fs"),
         own("//third_party/e2fsprogs:mke2fs.conf"),
         own("//test/env:mkfs_xfs"),
-        own("//test/qemu:pressure_probe"),
+        own("//test/qemu:pressure_probe_of_a_test"),
     ]
     qemu_args = [
         "--mke2fs",
@@ -662,7 +663,7 @@ def qemu_cc_test(
             ] + smp_tags + target["tags"],
             env = dict(
                 env,
-                DCFS_PRESSURE_PROBE = own_rootpath("//test/qemu:pressure_probe"),
+                DCFS_PRESSURE_PROBE = own_rootpath("//test/qemu:pressure_probe_of_a_test"),
                 **dict(block_env, **dict(hang_env, **deadlock_env))
             ),
             size = size,

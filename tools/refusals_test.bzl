@@ -73,7 +73,7 @@ def _build_impl(ctx):
     cpu = "@@platforms//cpu:x86_64"
     default = "//conditions:default"
     asan_build = "//tools/build_settings:asan_build"
-    everywhere = ["", "asan", "ubsan", "msan"]
+    everywhere = ["", "asan", "ubsan", "msan", "tsan"]
     one = _select([(cpu, "()"), (default, _INCOMPATIBLE)])
     asan = _select([(asan_build, "()"), (default, _INCOMPATIBLE)])
     empty = _select([(default, "()")])
@@ -81,10 +81,12 @@ def _build_impl(ctx):
     # The builds a select holds in; the first is where it is analysed.
     for text, builds in (
         (_select([(asan_build, _INCOMPATIBLE), (default, "()")]),
-         ["", "ubsan", "msan"]),
+         ["", "ubsan", "msan", "tsan"]),
         (one, everywhere),
         (_select([(cpu, "()"), (default, "()")]), everywhere),
         (asan, ["asan"]),
+        (_select([("//tools/build_settings:tsan_build", "()"), (default, _INCOMPATIBLE)]),
+         ["tsan"]),
         (_select([("//tools/build_settings:plain_build", "()"), (default, _INCOMPATIBLE)]),
          [""]),
     ):
