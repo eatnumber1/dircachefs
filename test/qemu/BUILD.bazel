@@ -12781,7 +12781,7 @@ kernel_facts_test(
     srcs = ["guest/kernel_facts_name_calls_test.cc"],
     disks = [
         ("vdb", "ext4", "32M"),
-        ("sda", "ext4", "32M"),
+        ("sda", "ext4", "128M"),
         ("sdb", "xfs", "320M"),
         ("sdc", "btrfs", "320M"),
     ],

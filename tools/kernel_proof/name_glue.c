@@ -6,6 +6,7 @@
 
 #include <linux/cred.h>
 #include <linux/err.h>
+#include <linux/fdtable.h>
 #include <linux/fs.h>
 #include <linux/fs_struct.h>
 #include <linux/idr.h>
@@ -22,6 +23,7 @@
 #include <linux/shrinker.h>
 #include <linux/slab.h>
 #include <linux/syscalls.h>
+#include <linux/task_work.h>
 #include <linux/user_namespace.h>
 #include <linux/version.h>
 #include <linux/vmstat.h>
@@ -240,6 +242,14 @@ int __wake_up(struct wait_queue_head *head, unsigned int mode, int count,
   return 0;
 }
 int __cond_resched(void) { return 0; }
+/* What a call leaves for later, once the caller has its answer: here the rest
+ * of the close of a file that was opened in vain (fs/file_table.c, ____fput),
+ * which changes no name. It is not done.
+ */
+int task_work_add(struct task_struct *task, struct callback_head *work,
+                  enum task_work_notify_mode mode) {
+  return 0;
+}
 
 /* The mounts, which no call here changes: their ids, and the tree of them. The
  * kernel's own keep bits in pointers. The one mount can be written.
@@ -275,6 +285,8 @@ int page_symlink(struct inode *inode, const char *target, int length) {
   return any_memory(1, 0) ? 0 : -ENOMEM;
 }
 void truncate_inode_pages_final(struct address_space *pages) {}
+void file_ra_state_init(struct file_ra_state *ahead,
+                        struct address_space *pages) {}
 void inode_wait_for_writeback(struct inode *inode) {}
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
 void inode_io_list_del(struct inode *inode) {}
@@ -364,6 +376,10 @@ void kernel_proof_boot(void) {
   /* As kernel/fork.c:fork_init, which has a number for it. */
   for (type = 0; type < UCOUNT_COUNTS; type++)
     init_user_ns.ucount_max[type] = 1024;
+  /* The caller is a process, as the boot's first thread is from
+   * fs/exec.c:begin_new_exec on.
+   */
+  current->flags &= ~PF_KTHREAD;
   vfs_caches_init_early();
   vfs_caches_init();
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
@@ -445,6 +461,9 @@ uint32_t kernel_proof_links(uint64_t object) {
 }
 uint32_t kernel_proof_mode(uint64_t object) {
   return objects[object - 1]->i_mode;
+}
+uint64_t kernel_proof_opened(int64_t descriptor) {
+  return number_of(file_inode(files_lookup_fd_raw(current->files, descriptor)));
 }
 
 /* What SYSCALL_DEFINEx (include/linux/syscalls.h) defines for each. */

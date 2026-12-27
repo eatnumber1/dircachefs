@@ -39,14 +39,15 @@ A test for each call, `..._vacuity_CALL_test`, shows that the proof reaches it.
 `plant_*_canary_test` are breaks that the proof must find, in the stand-ins and
 in the kernel.
 
-The calls on names: `renameat2`, `linkat`, `mknodat`, `mkdirat`, `symlinkat` and
-`unlinkat`, on the same releases and the kernel's own ramfs. What two names hold
-before and after, the links of each object and the answer are the stand-in's, or
-the kernel had no memory and nothing changed. `harness_name_calls.cc` says what
-is proved, `name_calls.h` the bounds, and `names.bzl` has the runs. No proof of
-dcfs uses these stand-ins yet. `//test/qemu:kernel_facts_name_calls_test` does
-the same cases on ext4, xfs and btrfs, and `RENAME_WHITEOUT` too, which ramfs
-does not have, and compares each with the stand-in.
+The calls on names: `renameat2`, `linkat`, `mknodat`, `mkdirat`, `symlinkat`,
+`openat` with `O_CREAT`, and `unlinkat`, on the same releases and the kernel's
+own ramfs. What two names hold before and after, the links of each object and
+the answer are the stand-in's, or the kernel had no memory and nothing changed.
+`harness_name_calls.cc` says what is proved, `name_calls.h` the bounds, and
+`names.bzl` has the runs. No proof of dcfs uses these stand-ins yet.
+`//test/qemu:kernel_facts_name_calls_test` does the same cases on ext4, xfs and
+btrfs, and `RENAME_WHITEOUT` too, which ramfs does not have, and compares each
+with the stand-in.
 
 ## How the kernel's code is read
 
@@ -58,10 +59,11 @@ allocator, which may refuse any allocation, and RCU, whose callbacks never run.
 
 The calls on names need more (`names.bzl`, `name_glue.c`). Where the kernel uses
 a pointer as a number, an edit of its source takes that out, and each says why
-the call does the same without. The glue has locks for one thread, and a mount
-that can be written. A pointer that is an errno (`ERR_PTR`) is a pointer into an
-array that no file defines: compared with the errnos one by one, as numbers, it
-took crux-llvm more than 15 GB.
+the call does the same without. So do those that take out branches on flags of
+`openat` that decide nothing about names: each doubled the paths. The glue has
+locks for one thread, and a mount that can be written. A pointer that is an
+errno (`ERR_PTR`) is a pointer into an array that no file defines: compared with
+the errnos one by one, as numbers, it took crux-llvm more than 15 GB.
 
 A variable that no source here defines stays without a value, and crux-llvm ends
 with an error where the kernel reads it. So nothing is taken to be 0 that is

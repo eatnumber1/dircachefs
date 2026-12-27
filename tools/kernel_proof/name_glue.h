@@ -28,6 +28,8 @@ uint64_t kernel_proof_object_in(uint64_t directory, const void *_Nonnull name);
 uint32_t kernel_proof_names_in(uint64_t object);
 uint32_t kernel_proof_links(uint64_t object);
 uint32_t kernel_proof_mode(uint64_t object);
+// The object that a descriptor is open on.
+uint64_t kernel_proof_opened(int64_t descriptor);
 
 // The calls, entered as from the system call table: every number a long.
 int64_t kernel_proof_openat(int64_t directory, const void *_Nonnull path,
