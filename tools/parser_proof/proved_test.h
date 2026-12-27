@@ -4,7 +4,11 @@
 // that the Any functions can give; gtest runs it on a fixed grid of values,
 // against whatever the test links.
 
-// Its checks are EXPECT_EQ, EXPECT_TRUE and EXPECT_FALSE alone: crux cannot
+// PROOF is one that gtest does not run: for code that calls nothing which the
+// proof has to fake, so that a run has nothing to add. gtest's build compiles
+// it all the same.
+
+// Their checks are EXPECT_EQ, EXPECT_TRUE and EXPECT_FALSE alone: crux cannot
 // follow gtest's code that prints a failure, so in the proof's build
 // (DCFS_PROOF) these three are a check of crux, named by its text, which is
 // what a planted mistake is found by. The file's ordinary TESTs are compiled
@@ -54,6 +58,10 @@ inline NoMessage Checked(bool condition, const void *absl_nonnull what) {
 #define PROVED_TEST(suite, name)                                             \
   [[gnu::used]] void suite##_##name##_Body() asm("proof_" #suite "_" #name); \
   TEST(suite, name) { ::dcfs::RunOnManyValues(suite##_##name##_Body); }      \
+  void suite##_##name##_Body()
+
+#define PROOF(suite, name)                                                   \
+  [[gnu::used]] void suite##_##name##_Body() asm("proof_" #suite "_" #name); \
   void suite##_##name##_Body()
 
 #ifdef DCFS_PROOF

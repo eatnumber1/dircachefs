@@ -1147,6 +1147,95 @@ call_proof(
     ]
 ]
 
+# absl::StrFormat, whose texts nothing decides by.
+cc_library(
+    name = "format_stub",
+    srcs = ["proof_only/format_stub.cc"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+# The proofs of dcfs/time_convert_test.cc, which gtest does not run.
+[
+    call_proof(
+        name = "time_convert_" + name,
+        source = "//dcfs:time_convert_test.cc",
+        src = "time_convert.cc",
+        stubs = [":format_stub"],
+        replaced = [
+            "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_" +
+            "21UntypedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+        ],
+        deps = [
+            ":proved_test",
+            "//dcfs:time_convert",
+            "@absl//absl/base:nullability",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/time",
+            "@googletest//:gtest",
+        ],
+        entry = "proof_TimeConvertProof_" + entry,
+        plants = plants,
+        sometimes = sometimes,
+    )
+    for name, entry, sometimes, plants in [
+        (
+            "round_trip",
+            "ATimespecRoundTripsExactlyOrIsRefused",
+            ["time.ok()", "!time.ok()"],
+            [
+                (
+                    "a_billion_taken",
+                    "'time.ok() == IsValid(in)'",
+                    "ts.tv_nsec >= kNanosPerSecond",
+                    "ts.tv_nsec > kNanosPerSecond",
+                ),
+                (
+                    "microseconds_kept",
+                    "'out->tv_nsec == in.tv_nsec'",
+                    "absl::Nanoseconds(ts.tv_nsec)",
+                    "absl::Microseconds(ts.tv_nsec / 1000)",
+                ),
+                (
+                    "seconds_cut_to_32_bits",
+                    "'out->tv_sec == in.tv_sec'",
+                    "absl::FromUnixSeconds(ts.tv_sec)",
+                    "absl::FromUnixSeconds(static_cast<int32_t>(ts.tv_sec))",
+                ),
+                # The text is formatted, as crux cannot tell the error of a
+                # literal, a pointer, from OK.
+                (
+                    "a_time_before_the_epoch_refused",
+                    "out.ok()",
+                    "  return absl::ToTimespec(time);\n",
+                    "  if (time < absl::UnixEpoch()) {\n" +
+                    "    return absl::InvalidArgumentError(" +
+                    "absl::StrFormat(\"%d\", 0));\n  }\n" +
+                    "  return absl::ToTimespec(time);\n",
+                ),
+            ],
+        ),
+        (
+            "order",
+            "TimesAreInTheOrderOfTheirTimespecs",
+            ["same", "less"],
+            [
+                (
+                    "microseconds_kept",
+                    "'*time_a == *time_b == same'",
+                    "absl::Nanoseconds(ts.tv_nsec)",
+                    "absl::Microseconds(ts.tv_nsec / 1000)",
+                ),
+                (
+                    "nanoseconds_backwards",
+                    "'*time_a < *time_b == less'",
+                    "+ absl::Nanoseconds(ts.tv_nsec)",
+                    "- absl::Nanoseconds(ts.tv_nsec)",
+                ),
+            ],
+        ),
+    ]
+]
+
 # What the writes' proofs replace beside replaced_names.txt.
 RUN_AS_CALLER = (
     "_ZN4dcfs11RunAsCallerERKN7bedrock11CredentialsENS0_13Capability" +
