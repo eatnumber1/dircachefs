@@ -751,56 +751,54 @@ TEST_F(TraceRecorderTest, FileRequestsBecomeLinesOfItsTrace) {
 
 // --- Interrupts (formal/dcfs.tla's Interrupt) -----------------------------
 
-// An interruption point's interrupt (ProtocolEvents::Interrupted) is an
-// "interrupt" line of each directory the request is the model's request of,
-// and its EINTR reply a "reply" line, not a cut: a lookup interrupted
-// before its population, and a mkdir interrupted between its phase 1 and its
-// syscall, whose line comes with its End (the model's Interrupt Ends it).
-// The mkdir's interrupt is visible from the interruption point on, an
-// "interrupt_arrives" line there (step 22.5), so that a syscall it took
-// instead of ending would be rejected (the model's InterruptArrives).
-TEST_F(TraceRecorderTest, InterruptedRequestsReplyEintr) {
+// The interrupt that an interruption point saw amid a population goes with the
+// line of the population's commit, and no line says that it arrived. The
+// request may not reply EINTR for it: such an end is unexplained, not a cut,
+// which would pass.
+TEST_F(TraceRecorderTest, AnInterruptedPopulationIsOneLine) {
   ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
-  {
+  for (int error : {0, EINTR}) {
     RequestScope request(*ctx_.events, ctx_,
                          {.op = Op::kLookup, .ino = d, .name = "x"});
     Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
                  &ProtocolEvents::LookupEnd, d, std::string_view("x"));
     ctx_.events->LookupDecided(ctx_, d, "x", LookupOutcome::kPopulate, 0);
+    FillSnapshot snapshot = BeginFill(ctx_);
+    ctx_.events->PopulateStarted(ctx_, d);
     ctx_.events->Interrupted(ctx_);
-    lookup.Finish(ErrnoToStatus(EINTR, "interrupted")).IgnoreError();
-    request.Finish(ErrnoToStatus(EINTR, "interrupted")).IgnoreError();
+    ctx_.events->PopulateRead(ctx_, d, [](auto) {});
+    ctx_.events->PopulateCommitted(ctx_, d, snapshot.seq, /*recorded=*/true);
+    absl::Status end =
+        error == 0 ? absl::OkStatus() : ErrnoToStatus(error, "interrupted");
+    lookup.Finish(end).IgnoreError();
+    request.Finish(end).IgnoreError();
   }
+  std::vector<std::string> lines = Lines(d);
+  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"cut\""))));
+  EXPECT_THAT(lines, Not(Contains(HasSubstr("interrupt_arrives"))));
+  EXPECT_THAT(lines, Contains(AllOf(HasSubstr("\"ev\":\"interrupt\""),
+                                    HasSubstr("\"recorded\":true")))
+                         .Times(2));
+  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"errno\":4"))));
+  EXPECT_THAT(lines.back(), AllOf(HasSubstr("\"ev\":\"unexplained\""),
+                                  HasSubstr("replied its interrupt")));
+}
+
+// A mutation has no interruption point in the model, so an interrupt that is
+// seen amid it is no line.
+TEST_F(TraceRecorderTest, AnInterruptAmidAMutationIsNoLine) {
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
+  StartTrace();
   {
     RequestScope request(*ctx_.events, ctx_,
                          {.op = Op::kMkdir, .ino = d, .name = "y"});
     ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, d, "y"));
     ctx_.events->Interrupted(ctx_);
     mutation.End();
-    request.Finish(ErrnoToStatus(EINTR, "interrupted")).IgnoreError();
+    request.Finish(ErrnoToStatus(EIO, "x")).IgnoreError();
   }
-  const std::vector<std::string> lines = Lines(d);
-  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"cut\""))));
-  EXPECT_THAT(lines, Not(Contains(HasSubstr("\"ev\":\"unexplained\""))));
-  constexpr std::string_view kEvKey = R"("ev":")";
-  std::vector<std::string> evs;
-  for (const std::string &line : lines) {
-    const size_t at = line.find(kEvKey);
-    size_t start = at + kEvKey.size();
-    evs.push_back(line.substr(start, line.find('"', start) - start));
-  }
-  // (ASSERT: the lines below are indexed.)
-  ASSERT_THAT(evs, ::testing::ElementsAre(
-                       "begin", "lookup", "interrupt", "reply", "phase1",
-                       "interrupt_arrives", "interrupt", "reply"));
-  // The mkdir's interrupt_arrives line is written at the interruption
-  // point, its interrupt line after its End: no mutation in flight then.
-  EXPECT_THAT(lines[5], HasSubstr("\"c\":\"Interrupted\""));
-  EXPECT_THAT(lines[6], HasSubstr("\"inflight\":0"));
-  // Each reply line carries the request's EINTR (step 12.7b).
-  EXPECT_THAT(lines[3], HasSubstr("\"ev\":\"reply\",\"p\":\"p1\",\"errno\":4"));
-  EXPECT_THAT(lines[7], HasSubstr("\"ev\":\"reply\",\"p\":\"p1\",\"errno\":4"));
+  EXPECT_THAT(Lines(d), Not(Contains(HasSubstr("\"ev\":\"interrupt"))));
 }
 
 // A reply line carries the errno its frame returned, for formal/Trace.tla's

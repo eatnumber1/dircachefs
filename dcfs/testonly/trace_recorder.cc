@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/testonly/trace_recorder.h"
 
-#include <asm-generic/errno.h>
 #include <fcntl.h>       // O_ACCMODE, O_APPEND
 #include <linux/fs.h>    // FS_IOC_*, FS_*_FL
 #include <linux/fuse.h>  // FATTR_*
@@ -369,20 +368,8 @@ void TraceRecorder::EndReading(Context &ctx, Ino dir, const Req &req,
                 "request replied OK");
     return;
   }
-  if (!req.interrupted || ErrnoOf(status) != EINTR) {
-    Cut(ctx, dir,
-        absl::StrCat("failed: a listing failed half-way: ", status.ToString()));
-    return;
-  }
-  std::vector<std::string> held = std::move(state.held);
-  EndHeld(dir);
-  Write(dir, absl::StrCat("{\"i\":", ++line_, ",\"c\":", JsonStr(cause_),
-                          R"(,"ev":"interrupt","p":"p)", req.slot, R"(","db":)",
-                          state.read_db, "}"));
-  for (const std::string &json : held) Write(dir, json);
-  // The next line carries its state (the held lines changed it).
-  state.last.clear();
-  covered_.insert(dir);
+  Cut(ctx, dir,
+      absl::StrCat("failed: a listing failed half-way: ", status.ToString()));
 }
 
 void TraceRecorder::Close(
@@ -401,12 +388,7 @@ void TraceRecorder::Close(
             absl::StrCat("failed: ", req.pending, ": ", status.ToString()));
       }
     } else if (Traced(dir) && req.arrived) {
-      // An interrupted request's EINTR is the model's (its interrupt line
-      // made the request idle); anything else is the frame's to judge.
-      const std::string why =
-          req.interrupted && ErrnoForProgram(req, ErrnoOf(status)) == EINTR
-              ? ""
-              : unmodelled_end(req);
+      const std::string why = unmodelled_end(req);
       if (why.empty() && frame.sent_errno == kNotReplied) {
         // ~FuseRequest sends ECOMM, which no model request replies.
         Unexplained(ctx, dir, "its request returned OK without replying");
@@ -415,8 +397,7 @@ void TraceRecorder::Close(
         // errno the FUSE request sent (Replied), else the frame's status
         // (a frame inside one, or no reply sent through fuse_dispatch); and a
         // lookup's answer.
-        const int err =
-            ErrnoForProgram(req, frame.sent_errno.value_or(ErrnoOf(status)));
+        const int err = frame.sent_errno.value_or(ErrnoOf(status));
         Emit(ctx, dir, &req, "reply",
              absl::StrCat(",\"errno\":", err,
                           req.answer.empty()
@@ -832,15 +813,12 @@ void TraceRecorder::RequestEnd(Context &ctx, const absl::Status &status) {
       return "out-of-band: the new name vanished before its probe";
     }
     if (ModelReplies(req, err)) return "";
+    if (req.interrupted && err == EINTR) {
+      return "unexplained: a request replied its interrupt (NeverEintr)";
+    }
     return absl::StrCat("failed: the request failed: ", status.ToString());
   });
   After(ctx);
-}
-
-// A make that was interrupted is answered ESTALE, on which the LOOKUP of the
-// kernel's repeat gets the EINTR (DirCacheFS::AskedAgain), as the program does.
-int TraceRecorder::ErrnoForProgram(const Req &req, int err) {
-  return req.interrupted && IsCreate(req.kind) && err == ESTALE ? EINTR : err;
 }
 
 // The errors the model has: a create's EEXIST from its syscall, an
@@ -1678,13 +1656,6 @@ void TraceRecorder::MutationEnded(Context &ctx, IdsFn ids) {
       continue;
     }
     Req &req = *found;
-    if (!req.syscall_seen && req.interrupted) {
-      // Interrupted between its phase 1 and its syscall: the model's
-      // Interrupt, which Ends it (Interrupted left its line to here).
-      Emit(ctx, dir, &req, "interrupt");
-      MutationLine(dir, /*begun=*/false);
-      continue;
-    }
     if (!req.syscall_seen) {
       // Before its syscall: the end of a request that failed before its
       // syscall (an OpenNode error, say), or a forbidden step. Which one,
@@ -2106,11 +2077,6 @@ void TraceRecorder::FileOpened(Context &ctx, Ino id, int flags, bool shared,
                                const absl::Status &status,
                                const SharedFd &after) {
   Enter("FileOpened");
-  // An open stopped at its interruption point (EINTR) opened nothing.
-  if (ErrnoOf(status) == EINTR) {
-    After(ctx);
-    return;
-  }
   if (files_enabled_ && !files_.contains(id) && !shared) {
     // A file's trace begins with no open of it outstanding (the model's
     // Init: no shared fd, no handle); one first seen shared is not traced.
@@ -2149,32 +2115,16 @@ void TraceRecorder::FileReleased(Context &ctx, Ino id, bool writable,
 
 void TraceRecorder::Interrupted(Context &ctx) {
   Enter("Interrupted");
-  // Every directory request the innermost FUSE request (and the frames
-  // inside it) is: the model's Interrupt of each. Not one whose model
-  // request has replied already (a READDIR's ".." or a READDIRPLUS entry's
-  // refresh, after its listing was served): the code then replies the
-  // entries built so far, a shorter listing of the model's reply.
+  // Of the innermost FUSE request (and the frames inside it), the directory
+  // requests that are at a population: only that has interruption points in the
+  // model. It records what it has, and its line is written then
+  // (PopulateCommitted). A listing with entries may stop too, but its model
+  // request has replied already, a longer one.
   for (auto &frame : std::views::reverse(frames_)) {
     for (auto &[dir, req] : frame.reqs) {
-      if (!Traced(dir) || !req.arrived || req.interrupted || req.terminal) {
-        continue;
-      }
-      req.interrupted = true;
-      if (const Dir &state = dirs_.at(dir);
-          state.reading && state.read_slot == req.slot) {
-        // Amid a population. Before a batch of probes: it commits what it
-        // has, and its line is written then (PopulateCommitted). Amid its
-        // reads: nothing follows but the reply (Close).
-      } else if (req.begun && !req.syscall_seen) {
-        // Between its phase 1 and its syscall: the interrupt is visible
-        // from here on (step 22.5: the model's InterruptArrives, after
-        // which the interruption point's only step is Interrupt, so a
-        // syscall line instead is rejected), and the act's line comes with
-        // its End (MutationEnded).
-        Emit(ctx, dir, &req, "interrupt_arrives");
-      } else {
-        Emit(ctx, dir, &req, "interrupt");
-      }
+      if (!Traced(dir)) continue;
+      const Dir &state = dirs_.at(dir);
+      if (state.reading && state.read_slot == req.slot) req.interrupted = true;
     }
     if (frame.kind == Frame::Kind::kRequest) break;
   }

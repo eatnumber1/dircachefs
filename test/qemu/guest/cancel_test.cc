@@ -43,8 +43,11 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::AllOf;
 using ::testing::ContainsRegex;
+using ::testing::HasSubstr;
 using ::testing::Lt;
+using ::testing::Not;
 using ::testing::SizeIs;
 
 constexpr std::string_view kDisk = "/dev/vdb";
@@ -85,7 +88,7 @@ class CancelTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_THAT(MountSlow(kDisk, kSource, kDelayMs, MakeTrees), IsOk());
-    // An interrupted request is no error of dcfs's: only --v=2 logs it.
+    // Only --v=2 logs each request with its reply.
     ASSERT_OK_AND_ASSIGN(
         mount_, StartDcfsMount({.source = std::string(kSource),
                                 .mountpoint = std::string(kMnt),
@@ -128,9 +131,12 @@ TEST_F(CancelTest, AnInterruptedListingStopsEarlyAndLeavesNothingWrong) {
   // ls-interrupted.
   ASSERT_OK_AND_ASSIGN(uint64_t interrupted,
                        ReadsUntil(SIGINT, {"/bin/ls", big}));
-  // checkpoint-logged.
+  // never-eintr: as on a local disk no request fails for a signal, the
+  // interrupted listing's READDIRPLUS among them. It gives the names that it
+  // has.
   EXPECT_THAT(mount_->Log(),
-              IsOkAndHolds(ContainsRegex(" -> .*Interrupted before")));
+              IsOkAndHolds(AllOf(ContainsRegex("Readdirplus.*OK"),
+                                 Not(HasSubstr("Interrupted before")))));
   // stat-after.
   EXPECT_THAT(RunCommand({"/bin/stat", absl::StrCat(kMnt, "/t/000/00/f00")}),
               IsOk());

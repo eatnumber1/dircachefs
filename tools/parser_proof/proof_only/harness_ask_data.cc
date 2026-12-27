@@ -16,8 +16,8 @@
 //   it;
 // - an fsync is told done only if one of the kind that was asked for succeeded,
 //   no earlier write's failure was told, and all that the cache has committed
-//   is on the disk; a failed one is kept for the other opens; an interrupted
-//   one is not made;
+//   is on the disk; a failed one is kept for the other opens;
+// - none looks for the request's interrupt;
 // - each errno is told as it is;
 // - what an open was told of the failures of its file's writes is kept for that
 //   open, after a failed fsync too.
@@ -114,11 +114,7 @@ void CheckSeek(int told, bool all_data) {
 }
 
 void CheckFsync(int told, bool datasync) {
-  if (g_data.interrupted) Check(told == CodeOf(EINTR), "interrupted-but-not");
-  if (g_data.synced_at < 0) {
-    Check(g_data.interrupted, "not-synced");
-    return;
-  }
+  Check(g_data.synced_at >= 0, "not-synced");
   Check(g_data.synced_data_alone == datasync, "another-fsync");
   Check(g_data.times_told == 1, "not-asked-what-to-tell");
   if (g_data.sync_error != 0) {

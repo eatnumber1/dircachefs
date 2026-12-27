@@ -82,7 +82,7 @@ docs/plan/README.md 4
 docs/plan/review-fixes.md 1
 docs/style.md 1
 docs/testing.md 1
-formal/README.md 13
+formal/README.md 12
 formal/trace.bzl 4
 test/qemu/BUILD.bazel 5
 test/qemu/cost_report_test.sh 13

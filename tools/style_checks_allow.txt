@@ -88,7 +88,7 @@ dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LogRefusedBoundary|pointer_without_nullability|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
-dcfs/backing.cc|LookupOrPopulate|readability-function-cognitive-complexity|28
+dcfs/backing.cc|LookupOrPopulate|readability-function-cognitive-complexity|22
 dcfs/backing.cc|OpenToResolve|pointer_without_nullability|1
 dcfs/backing.cc|ParentOf|const_local_value|2
 dcfs/backing.cc|ParentOf|pointer_without_nullability|1
@@ -207,7 +207,7 @@ dcfs/dir_cache_fs.cc|NoteBestEffort|pointer_without_nullability|1
 dcfs/dir_cache_fs.cc|NoteXattrRace|pointer_without_nullability|1
 dcfs/dir_cache_fs.h|<file scope>|optional_ref_argument|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
-dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|4
+dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|<file scope>|pointer_without_nullability|31
 dcfs/dir_cache_fs_test.cc|AddSession|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|AnswerFakeSubvolumeInfo|pointer_without_nullability|1
@@ -244,7 +244,6 @@ dcfs/dir_cache_fs_test.cc|LiveSession|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|LongName|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|LoopFor|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|MakeTree|const_local_value|1
-dcfs/dir_cache_fs_test.cc|MakeTree|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Measure|const_local_value|3
 dcfs/dir_cache_fs_test.cc|Measure|readability-function-cognitive-complexity|35
 dcfs/dir_cache_fs_test.cc|Measured|pointer_without_nullability|1
@@ -260,7 +259,6 @@ dcfs/dir_cache_fs_test.cc|OpenReadOnlySharedFd|const_local_value|1
 dcfs/dir_cache_fs_test.cc|OpenReadOnlySharedFd|status_dropped|1
 dcfs/dir_cache_fs_test.cc|Passthrough|static_new_state|1
 dcfs/dir_cache_fs_test.cc|PreadFailsFor|static_new_state|1
-dcfs/dir_cache_fs_test.cc|Prepare|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/dir_cache_fs_test.cc|ProcessInMemory|pointer_without_nullability|1
 dcfs/dir_cache_fs_test.cc|ReadQueued|const_local_value|1
 dcfs/dir_cache_fs_test.cc|ReadQueued|pointer_without_nullability|1
@@ -289,10 +287,10 @@ dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1
 dcfs/dir_cache_fs_test.cc|TEST|const_local_value|1
 dcfs/dir_cache_fs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-unchecked-optional-access|4
-dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|9
+dcfs/dir_cache_fs_test.cc|TEST_F|capturing_mutating_lambda|8
 dcfs/dir_cache_fs_test.cc|TEST_F|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|TEST_F|const_local_value|118
-dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|165
+dcfs/dir_cache_fs_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|164
 dcfs/dir_cache_fs_test.cc|TEST_F|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|TEST_F|misc-include-cleaner|2
 dcfs/dir_cache_fs_test.cc|TEST_F|readability-inconsistent-ifelse-braces|35
@@ -652,7 +650,7 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::After|const_local_value|4
 dcfs/testonly/trace_recorder.cc|TraceRecorder::After|readability-function-cognitive-complexity|33
 dcfs/testonly/trace_recorder.cc|TraceRecorder::AllDirs|readability-convert-member-functions-to-static|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|const_local_value|2
-dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|readability-function-cognitive-complexity|24
+dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|readability-function-cognitive-complexity|20
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Emit|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Emit|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|pointer_without_nullability|1
@@ -666,7 +664,6 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|const_local_value|4
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-avoid-nested-conditional-operator|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-function-cognitive-complexity|25
 dcfs/testonly/trace_recorder.cc|TraceRecorder::InnermostRequest|pointer_without_nullability|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::Interrupted|readability-function-cognitive-complexity|16
 dcfs/testonly/trace_recorder.cc|TraceRecorder::ItselfOrUnexplained|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|readability-convert-member-functions-to-static|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|status_dropped|1
@@ -694,7 +691,7 @@ dcfs/testonly/trace_recorder.h|<file scope>|pointer_without_nullability|8
 dcfs/testonly/trace_recorder.h|<file scope>|readability-inconsistent-declaration-parameter-name|1
 dcfs/testonly/trace_recorder_test.cc|<file scope>|pointer_without_nullability|1
 dcfs/testonly/trace_recorder_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|22
+dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|20
 dcfs/testonly/trace_recorder_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/time_convert.cc|FromTimespec|status_without_builder|1
 dcfs/time_convert.cc|TimespecFromTime|status_without_builder|1

@@ -421,9 +421,8 @@ class TraceRecorder final : public ProtocolEvents {
   // Drops `dir`'s held lines (see Dir::reading) before its trace ends.
   void EndHeld(Ino dir);
   // At the end of `req` with `status`, if its population of `dir` never
-  // reported its reads. An interrupt ended them: its line goes where the
-  // population started, before the lines held since. A failure did: the trace
-  // ends there. A request that replied OK anyway is unexplained.
+  // reported its reads. A failure ended them: the trace ends there. A request
+  // that replied OK anyway is unexplained.
   void EndReading(Context &ctx, Ino dir, const Req &req,
                   const absl::Status &status);
   // How a frame that ends with `status` ends its requests (see Close).
@@ -431,9 +430,6 @@ class TraceRecorder final : public ProtocolEvents {
                               const absl::Status &status);
   // Whether the model's `req` may reply `err` (not 0), for RequestEnd.
   static bool ModelReplies(const Req &req, int err);
-  // The errno that the program gets of a request replied with `err`, which is
-  // the one that the model replies.
-  static int ErrnoForProgram(const Req &req, int err);
   void Write(Ino dir, const std::string &json);
   // After every callback outside a transaction: begins the traces of new
   // directories, ends those of deleted ones, and gives every other

@@ -914,18 +914,19 @@ Phase1VerifiesGuards(r) == inflight = 0 /\ seq <= r.rsnap
 
 Free(p) == running \in {None, p}
 
-\* The interruption points (the Interrupt section below): the pcs whose step
-\* comes right after a CheckInterrupted in the code. D's: a lookup's probe
-\* or population (a readdir's too), between the population's probe
-\* batches, a mutation's syscall, a getattr's refresh; F's (step 22.5): its
-\* create's, setattr's and write's syscall, its getattr's held fill or
-\* refresh, or its read while F is open for writing (FG_wstat: the same
-\* interruption point, "a getattr's refresh"). Not a readdirplus's refresh
-\* of "." (RDP_stat): a listing builds its first entry whatever comes, as
-\* the kernel's getdents does.
-InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "C_sys", "U_sys", "R_sys",
-                 "A_sys", "GA_stat", "FC_sys", "FS_sys", "W_sys", "FG_stat",
-                 "FG_rstat", "FG_wstat", "EA_sys"}
+\* The interruption points: the pcs whose step comes right after a
+\* CheckInterrupted in the code. Only a population has any, between two parts
+\* of the names and between two batches of probes (PD_commit stands for both):
+\* what an interrupt ends is work that the request can do without. Nothing
+\* else is: a wait on a local disk ends for no signal (F3068). A listing that
+\* has an entry already may stop too, after the model's request has replied.
+\* (Not the code: the pcs of BugInterruptAfterSyscall and the other two, where
+\* a mutation ends with EINTR.)
+InterruptPcs == {"PD_commit"}
+\* Whether the request with slot state r is at one. A directory with no names
+\* has none: its reading is at its end.
+AtInterruptionPoint(r) ==
+    r.pc \in InterruptPcs /\ \E x \in Names : r.rdList[x] # NoObj
 \* Whether the interruption points see request r's interrupt: once it has
 \* arrived (Interrupts::Interrupted). known_bugs/interrupt_ignored
 \* overrides it.
@@ -933,7 +934,7 @@ Sees(r) == r.intr
 \* The step from slot p's pc may run: unless it is an interruption point
 \* that sees the request's interrupt, where Interrupt(p) is the only step
 \* (step 22.5).
-Proceeds(p) == ~(ps[p].pc \in InterruptPcs /\ Sees(ps[p]))
+Proceeds(p) == ~(AtInterruptionPoint(ps[p]) /\ Sees(ps[p]))
 
 At(p, label) == ps[p].pc = label /\ Free(p) /\ mode = "up" /\ Proceeds(p)
 
@@ -973,12 +974,23 @@ Then(p, r) ==
     ELSE ps' = [ps EXCEPT ![p] = r] /\ running' = p
 \* A syscall follows.
 Syscall(p, r) == ps' = [ps EXCEPT ![p] = r] /\ running' = None
+\* More than InterruptBound allows (dcfs.tla: 6, a rename's Run or a
+\* readdirplus's with two mutations beside it). More need not be told apart.
+MostCounted == 7
 \* The slot after a backing syscall step: one more since its interrupt
 \* arrived, if it has (InterruptBound counts them). Every step that is a
 \* backing syscall of the slot's goes through AfterSyscall or MutSyscall;
 \* the three that are a request's first step (S1From's syncfs, FLookupFrom's
 \* probe, FsyncFrom's fsync) come before any arrival can (InterruptArrives).
-Counted(r) == IF r.intr THEN [r EXCEPT !.nsys = @ + 1] ELSE r
+Counted(r) ==
+    IF r.intr /\ r.nsys < MostCounted THEN [r EXCEPT !.nsys = @ + 1] ELSE r
+\* Without the kernel's lock another request's mutation in flight may keep a
+\* listing from recording what its syscall answered: that syscall is not
+\* counted, for the other request is why it is made again (InterruptBound).
+RecountedAt(r, recorded) ==
+    IF /\ ~KernelDirLock /\ r.kind \in {"readdir", "readdirplus"}
+       /\ ~recorded /\ r.nsys > 0
+    THEN r.nsys - 1 ELSE r.nsys
 \* This step was a syscall.
 AfterSyscall(p, r) == ps' = [ps EXCEPT ![p] = Counted(r)] /\ UNCHANGED running
 \* This step was a mutation's syscall, which changed D to b2; every other
@@ -1142,6 +1154,7 @@ RNCommit(p) ==
                                             THEN GoneRes(n, r.snap)
                                             ELSE FoundOrNeg(n, o),
                                     !.lk = None, !.cont = None, !.snap = 0,
+                                    !.nsys = RecountedAt(r, CanFillAt(n, r.snap)),
                                     !.rdObj = NoObj])
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
 
@@ -1188,6 +1201,7 @@ PDCommit(p) ==
            cached == FoundOrNeg(n, IF new.dent[n] \in Objs THEN new.dent[n]
                                    ELSE NoObj)
            r2 == [r EXCEPT !.snap = 0, !.esnap = 0,
+                           !.nsys = RecountedAt(r, ok),
                            !.rdList = [x \in Names |-> NoObj]]
        IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
           /\ IF r.kind \in {"readdir", "readdirplus"}
@@ -1226,27 +1240,22 @@ EndedFill(r, s) ==
                   !.complete = TRUE]
 \* The names it may have probed by then: any, but not all.
 ProbedParts(r) == (SUBSET NamesRead(r)) \ {NamesRead(r)}
-\* Such an end with the request going on, whether an interrupt came or not.
-\* (With one, the request ends too: InterruptFrom.) Off unless a configuration
-\* overrides FillMayEnd (MC_fill_ends.cfg).
-FillMayEnd == FALSE
-\* For the configurations: the override of FillMayEnd.
-FillCanEnd == TRUE
-PDEnds(p) ==
-    /\ FillMayEnd /\ At(p, "PD_commit")
-    /\ LET r == ps[p]
-           l == r.rdList
-           listed == NamesRead(r)
+\* The request goes on with what there is: a readdir gives the known names, and
+\* the name that a lookup or a mutation asked for is resolved alone if it was
+\* not probed.
+PDEndsFrom(p, r) ==
+    /\ LET l == r.rdList
            ok == FillRecords(r)
            n == r.lk
            r2 == [r EXCEPT !.snap = 0, !.esnap = 0,
+                           !.nsys = RecountedAt(r, ok),
                            !.rdList = [x \in Names |-> NoObj]]
            answered(res) == [r2 EXCEPT !.pc = r.cont, !.res = res,
                                        !.lk = None, !.cont = None]
        IN \E s \in ProbedParts(r) :
             LET new == EndedFill(r, s)
                 state == IF ok THEN ReadState(new, n)
-                         ELSE IF n \in listed \ s THEN Unknown
+                         ELSE IF n \in NamesRead(r) \ s THEN Unknown
                          ELSE l[n]
                 ans == FoundOrNeg(n, IF state \in Objs THEN state ELSE NoObj)
             IN /\ IF ok THEN Commit(new, FALSE) ELSE UnchangedDB
@@ -1257,6 +1266,12 @@ PDEnds(p) ==
                   ELSE /\ IF ok THEN Serve(ans) ELSE NoServe
                        /\ Then(p, answered(ans))
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED stamp
+\* Whether an interrupt came or not (with one: dcfs_interrupt.tla). Off unless a
+\* configuration overrides FillMayEnd (MC_fill_ends.cfg).
+FillMayEnd == FALSE
+\* For the configurations: the override of FillMayEnd.
+FillCanEnd == TRUE
+PDEnds(p) == FillMayEnd /\ At(p, "PD_commit") /\ PDEndsFrom(p, ps[p])
 
 LK(p) == At(p, "LK") /\ LKFrom(p, ps[p])
 

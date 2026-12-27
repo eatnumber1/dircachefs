@@ -20,7 +20,6 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "dcfs/backing.h"
 #include "dcfs/clone_source.h"
-#include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/subvolume.h"
@@ -90,11 +89,11 @@ class BtrfsSourceTest : public BackingTest {
   }
 
   absl::StatusOr<FoundSubvolume> Find(InodeId id) {
-    return FindSubvolume(ctx_, id, InterruptionPoint("a test"));
+    return FindSubvolume(ctx_, id);
   }
   int FindErrno(InodeId id) { return StatusToErrno(Find(id).status()); }
   absl::StatusOr<InodeId> Parent(InodeId id) {
-    return SubvolumeParent(ctx_, id, InterruptionPoint("a test"));
+    return SubvolumeParent(ctx_, id);
   }
 
   std::string mount_point_;

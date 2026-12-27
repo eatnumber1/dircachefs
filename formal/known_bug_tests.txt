@@ -150,10 +150,6 @@ unmapped: interrupt_ignored
 unmapped: interrupt_leaks_guard
 unmapped: interrupt_not_replied
 unmapped: interrupt_undo
-unmapped: interruption_point_removed_create
-unmapped: interruption_point_removed_create_reduced
-unmapped: interruption_point_removed_unlink
-unmapped: interruption_point_removed_unlink_reduced
 unmapped: kcache_create_eexist
 unmapped: kcache_create_error
 unmapped: kcache_drop_before_change
@@ -172,6 +168,7 @@ unmapped: lifetime_probe_list_in_memory
 unmapped: lifetime_stub_nodeid_reused
 unmapped: lifetime_tmpfile_row_survives_crash
 unmapped: linkcreate_failed_phase3_eexist
+interrupted_listing_goes_on | //dcfs:dir_cache_fs_test InterruptedReadingTest.EachRequestGoesOnWithIt
 listing_alone_gives_known | //dcfs:dir_cache_fs_test ListingPartsTest.AGoneNameIsNotListedAfterAFailure
 listing_cut_is_end | //dcfs:dir_cache_fs_test ListingPartsTest.TheNamesBeforeAnErrorAreGivenAndThenTheError
 listing_drops_all | //dcfs:dir_cache_fs_test InterruptedPopulationTest.KeepsWhatItProbed
@@ -184,7 +181,7 @@ listing_part_is_whole | //dcfs:dir_cache_fs_test InterruptedInTurnTest.EachReque
 listing_passes_unknown | //dcfs:dir_cache_fs_test ListingPartsTest.AnInterruptedListingStopsAtTheFirstUnknownName
 listing_probes_on | //dcfs:dir_cache_fs_test ListingPartsTest.AnOpenDirectoryMeetsOneFailure
 listing_prunes_unlisted | //dcfs:dir_cache_fs_test InterruptedReadingTest.AChangeOfNamesLeavesIt
-listing_reads_none | planned: F3068
+listing_reads_none | //dcfs:dir_cache_fs_test InterruptedReadingTest.AListingInterruptedAtEachRequestComesToItsEnd
 listing_renumbers | //dcfs:metadata_cache_test MetadataCacheTest.ListDirCursorSurvivesRenameOverAndFailedRemove
 full_cache_dead_reader_ignored | planned: F3122
 full_cache_mark_early | planned: F3122

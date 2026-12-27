@@ -32,8 +32,8 @@ checks what each request replies, in SibylFS's terms (call, effect,
 return): a mutation's effect is its backing syscall and nothing else, and
 it replies that syscall's result; an answer (an entry, a negative entry, a
 listing, attributes) is one the backing filesystem gave at some instant
-between the request's arrival and its reply; `EAGAIN` and `EINTR` come only
-from a request whose syscall, if any, did not succeed. Variants
+between the request's arrival and its reply; `EAGAIN` comes only from a
+request whose syscall, if any, did not succeed, and `EINTR` from none. Variants
 that put back the historical bugs (from the audits: crash F1 and F3,
 tri-state F1 and F4; found by the model: the gaps below, once fixed) must
 produce counterexamples. `tools/bazel test //formal/...`
