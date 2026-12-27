@@ -545,12 +545,12 @@
 //test/qemu:generic_sync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:idle_long_test_uml | io_counters | guest/idle.sh:141 reads /proc/diskstats for the backing-idle and counters-live verdicts
-//test/qemu:idle_short_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/idle.sh:208 expects a cold direct read of the backing directory to move the read counter (btrfs 3649833a58b6, Linux 6.16)
-//test/qemu:idle_short_test_btrfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_long_test_uml | io_counters | guest/idle_test.cc reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/idle_test.cc expects a cold direct read of the backing directory to move the read counter (btrfs 3649833a58b6, Linux 6.16)
+//test/qemu:idle_short_test_btrfs | io_counters | guest/idle_test.cc reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:idle_short_test_ext4 | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
-//test/qemu:idle_short_test_xfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_ext4 | io_counters | guest/idle_test.cc reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_xfs | io_counters | guest/idle_test.cc reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey

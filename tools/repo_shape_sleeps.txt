@@ -14,7 +14,6 @@ test/qemu/guest/fault_freeze.sh 3 | probe polls for the process to end within PR
 test/qemu/guest/fault_power.sh 3 | `exec sleep 600` keeps the guest alive until the host cuts the power (the host's kill is the event); settles after a thaw (two sites: 23.11's held create and born-dirty create)
 test/qemu/guest/fault_recover.sh 1 | a `sleep 100000` that holds a directory busy
 test/qemu/guest/fault_shutdown.sh 1 | a settle after the injected error
-test/qemu/guest/idle.sh 1 | polls a helper's READY line; the idle window itself
 test/qemu/guest/init 1 | waits for the memory sampler's first line (up to two seconds)
 test/qemu/guest/lib.sh 1 | quiesce_daemon polls the daemon's wakeup counter until it is quiet (no event: the kernel's FORGET queue is not observable); a polling wait loop
 test/qemu/guest/lifecycle.sh 1 | polls for the mount to appear
