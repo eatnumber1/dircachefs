@@ -171,5 +171,11 @@ SELECT format('cache_state.sync_owed of row %d is %d', id, sync_owed) FROM
 cache_state WHERE sync_owed NOT IN (0, 1)
 | Fsck looks at every flag of the database, as integrity_check at every row.
 
+SELECT COUNT(*) FROM inodes
+| fsck.dcfs --with-source tells how many rows no name of the source led to.
+
+SELECT id FROM inodes ORDER BY backing_ino
+| The same run, once and only if there are such rows, finds which they are.
+
 SELECT connection FROM held_mounts ORDER BY connection
 | Startup lists the FUSE connections of this cache's runs (F1630), a few.
