@@ -3722,12 +3722,12 @@ qemu_cc_test(
     tags = fs_tags,
     deps = [
         ":daemon_costs",
+        ":error_lines",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
-        "//dcfs/testonly:error_lines",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -5173,10 +5173,10 @@ cc_library(
     srcs = ["guest/deployment_checks.cc"],
     hdrs = ["guest/deployment_checks.h"],
     deps = [
+        ":error_lines",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//dcfs/testonly:error_lines",
         "//bedrock/testonly:files",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
@@ -5218,17 +5218,17 @@ cc_library(
     deps = [
         ":daemon_costs",
         ":deployment_checks",
+        ":error_lines",
         ":guest",
         ":kernel_release",
         "//bedrock:backing_syscalls",
-        "//dcfs:dcfs_ioctl",
-        "//dcfs:dcfs_ioctl_request",
         "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:error_lines",
         "//bedrock/testonly:files",
+        "//dcfs:dcfs_ioctl",
+        "//dcfs:dcfs_ioctl_request",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -6841,6 +6841,7 @@ CTHON04_MODULES = {
 }
 
 CTHON04_TEST_DEPS = [
+    ":error_lines",
     ":guest",
     ":nfs_server",
     ":rootfs_image",
@@ -6850,7 +6851,6 @@ CTHON04_TEST_DEPS = [
     "//bedrock:syscalls",
     "//bedrock:syscalls_process",
     "//bedrock/testonly:assert_ok_and_assign",
-    "//dcfs/testonly:error_lines",
     "//bedrock/testonly:files",
     "//bedrock/testonly:process",
     "@absl//absl/base:nullability",
@@ -11755,6 +11755,49 @@ cc_test(
 # guest/ would take every guest/ file this package's labels name (guest/init,
 # the globs) into another package.
 
+# The error severity lines of a daemon's log, for the tests and the guest
+# runners that fail on any.
+cc_library(
+    name = "error_lines",
+    hdrs = ["guest/error_lines.h"],
+    visibility = ["//third_party/pynfs:__pkg__"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+# The one place that serializes an absl::Status, payloads included (a child
+# process's answer to its parent).
+cc_library(
+    name = "status_wire",
+    srcs = ["guest/status_wire.cc"],
+    hdrs = ["guest/status_wire.h"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "status_wire_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/status_wire_test.cc"],
+    deps = [
+        ":status_wire",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "guest",
     testonly = 1,
@@ -11771,15 +11814,15 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":flush_devices_lib",
+        ":status_wire",
+        "//bedrock:backing_syscalls",
         "//bedrock:escape",
         "//bedrock:ret_check",
         "//bedrock:status",
         "//bedrock:syscalls",
-        "//bedrock:backing_syscalls",
         "//bedrock:syscalls_process",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
-        "//dcfs/testonly:status_wire",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/cleanup",
@@ -15469,13 +15512,13 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "1G")],
     rootfs = ":sqlite_rootfs",
     deps = [
+        ":error_lines",
         ":guest",
         ":sqlite_verdict",
         "//bedrock:backing_syscalls",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:error_lines",
         "//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

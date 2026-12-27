@@ -25,8 +25,8 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
-#include "dcfs/testonly/error_lines.h"
 #include "gmock/gmock.h"
+#include "test/qemu/guest/error_lines.h"
 
 namespace dcfs {
 

@@ -51,11 +51,11 @@
 #include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
-#include "dcfs/testonly/error_lines.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/deployment_checks.h"
+#include "test/qemu/guest/error_lines.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_release.h"
 
