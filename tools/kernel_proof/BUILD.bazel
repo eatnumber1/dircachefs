@@ -8,6 +8,7 @@ load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load("//tools/parser_proof:linked_licences.bzl", "linked_licences_tests")
 load(":kernel_bitcode.bzl", "kernel_bitcode")
+load(":names.bzl", "name_canary", "name_kernel", "name_proofs")
 load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
 
 tree_files()
@@ -174,6 +175,255 @@ stand_in_canary(
     name = "plant_kernel_gives_no_capability_back",
     kernel = ":kernel_that_gives_no_capability_back",
     what = "as-the-stand-in",
+)
+
+cc_library(
+    name = "name_calls_header",
+    hdrs = ["name_calls.h"],
+)
+
+# The stand-ins of the calls on names, under either licence too.
+cc_library(
+    name = "name_calls",
+    srcs = ["name_calls.cc"],
+    hdrs = ["name_calls.h"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
+)
+
+cc_library(
+    name = "name_glue_header",
+    hdrs = ["name_glue.h"],
+)
+
+[
+    name_kernel(
+        name = "name_kernel_" + series,
+        patch = "//third_party/lkl:0001-linux-%s.patch" % release,
+        series = series,
+        tarball = "@linux_%s_tarball//file" % series,
+    )
+    for series, release in KERNELS.items()
+]
+
+# That every run reaches its end is shown on one release: what could keep it
+# from there is the harness's.
+[
+    name_proofs(
+        name = "name_calls_" + series,
+        kernel = ":name_kernel_" + series,
+        vacuity = series == "latest",
+    )
+    for series in KERNELS
+]
+
+[
+    name_canary(
+        name = "plant_" + name,
+        kernel = ":name_kernel_latest",
+        plant = (old, new),
+        run = run,
+        what = what,
+    )
+    for name, run, what, old, new in [
+        (
+            "a_directorys_parent_keeps_its_link",
+            "rename_in_two_directories_empty_directory",
+            "as-the-stand-in",
+            "  if (IsDirectory(tree.objects[tree.holds[name]])) " +
+            "--directory.links;\n",
+            "",
+        ),
+        (
+            "a_directorys_new_parent_has_no_link_more",
+            "make_in_two_directories_nothing",
+            "as-the-stand-in",
+            "  if (IsDirectory(tree.objects[object])) ++directory.links;\n",
+            "",
+        ),
+        (
+            "a_removed_directory_keeps_a_link",
+            "unlink_in_two_directories_nothing",
+            "as-the-stand-in",
+            "object.links = IsDirectory(object) ? 0 : object.links - 1;",
+            "object.links = object.links - 1;",
+        ),
+        (
+            "a_name_made_where_there_is_one",
+            "link_in_two_directories_file",
+            "as-the-stand-in",
+            "  if (tree.holds[name] != kNothing) return -EEXIST;\n",
+            "",
+        ),
+        (
+            "a_name_made_in_a_removed_directory",
+            "make_in_a_removed_directory",
+            "as-the-stand-in",
+            "  if (DirectoryOf(tree, name).links == 0) return -ENOENT;\n",
+            "",
+        ),
+        (
+            "a_file_replaced_by_a_directory",
+            "rename_in_two_directories_empty_directory",
+            "as-the-stand-in",
+            "  if (as_directory && !IsDirectory(object)) return -ENOTDIR;\n",
+            "",
+        ),
+        (
+            "a_directory_unlinked",
+            "unlink_in_two_directories_nothing",
+            "as-the-stand-in",
+            "  if (!as_directory && IsDirectory(object)) return -EISDIR;\n",
+            "",
+        ),
+        (
+            "a_rename_of_nothing",
+            "rename_in_two_directories_nothing",
+            "as-the-stand-in",
+            "if (source == kNothing) return -ENOENT;",
+            "if (source == kNothing) return 0;",
+        ),
+        (
+            "a_rename_into_a_removed_directory",
+            "rename_into_a_removed_directory",
+            "as-the-stand-in",
+            "if (exchange || DirectoryOf(tree, to).links == 0) return -ENOENT;",
+            "if (exchange) return -ENOENT;",
+        ),
+        (
+            "noreplace_that_replaces",
+            "rename_in_two_directories_file",
+            "as-the-stand-in",
+            "(flags & RENAME_NOREPLACE) != 0",
+            "false",
+        ),
+        (
+            "a_directory_moved_into_itself",
+            "rename_into_the_first",
+            "as-the-stand-in",
+            "  if (tree.directory[to] == source) return -EINVAL;\n",
+            "",
+        ),
+        (
+            "a_directory_above_exchanged",
+            "rename_onto_its_directory",
+            "as-the-stand-in",
+            "return exchange ? -EINVAL : -ENOTEMPTY;",
+            "return -ENOTEMPTY;",
+        ),
+        (
+            "an_unknown_flag_taken",
+            "rename_in_two_directories_nothing",
+            "as-the-stand-in",
+            "RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT;",
+            "RENAME_NOREPLACE | RENAME_EXCHANGE | RENAME_WHITEOUT | 8U;",
+        ),
+        (
+            "exchange_with_another_flag",
+            "rename_in_two_directories_file",
+            "as-the-stand-in",
+            "flags != RENAME_EXCHANGE",
+            "flags == 0",
+        ),
+        (
+            "one_of_two_names_goes",
+            "rename_in_two_directories_file",
+            "as-the-stand-in",
+            "  if (source == target) return 0;\n",
+            "",
+        ),
+        (
+            "an_exchange_that_moves",
+            "rename_in_two_directories_file",
+            "as-the-stand-in",
+            "  Enter(tree, from, target);\n",
+            "  if (target == kNothing) Enter(tree, from, target);\n",
+        ),
+        (
+            "a_whiteout_on_ramfs",
+            "rename_in_two_directories_file",
+            "as-the-stand-in",
+            "  if (whiteout && !tree.makes_whiteouts) return -EINVAL;\n",
+            "",
+        ),
+        (
+            "a_full_directory_replaced",
+            "rename_in_two_directories_empty_directory",
+            "as-the-stand-in",
+            "    if (tree.objects[target].names != 0) " +
+            "return -tree.full_target_errno;\n",
+            "",
+        ),
+        (
+            "a_directory_linked",
+            "link_in_two_directories_empty_directory",
+            "as-the-stand-in",
+            "  if (IsDirectory(tree.objects[object])) return -EPERM;\n",
+            "",
+        ),
+        (
+            "a_removed_object_linked",
+            "link_of_a_removed_object",
+            "as-the-stand-in",
+            "  if (tree.objects[object].links == 0) return -ENOENT;\n",
+            "",
+        ),
+        (
+            "a_link_not_counted",
+            "link_in_two_directories_file",
+            "as-the-stand-in",
+            "  ++tree.objects[object].links;\n",
+            "",
+        ),
+        (
+            "an_unlink_with_an_unknown_flag",
+            "unlink_in_two_directories_nothing",
+            "as-the-stand-in",
+            "  if ((flags & ~uint32_t{AT_REMOVEDIR}) != 0) return -EINVAL;\n",
+            "",
+        ),
+        (
+            "a_full_directory_removed",
+            "unlink_in_two_directories_nothing",
+            "as-the-stand-in",
+            "  if (tree.objects[object].names != 0) return -ENOTEMPTY;\n",
+            "",
+        ),
+        (
+            "a_refused_link_counted",
+            "link_in_two_directories_file",
+            "as-the-stand-in-refused",
+            "  if (refusal != 0) return refusal;\n" +
+            "  int64_t refused = MayEnter(tree, to);\n",
+            "  if (refusal != 0) {\n" +
+            "    ++tree.objects[object].links;\n" +
+            "    return refusal;\n" +
+            "  }\n" +
+            "  int64_t refused = MayEnter(tree, to);\n",
+        ),
+    ]
+]
+
+# The kernel's own rule broken: a file's link is counted off, but not that of
+# the one that a rename replaces.
+name_kernel(
+    name = "name_kernel_that_forgets_the_replaced",
+    patch = "//third_party/lkl:0001-linux-7.3.patch",
+    plant = (
+        "fs/libfs.c",
+        "/^int simple_rename\\(/,/^}/s/simple_unlink\\(new_dir, " +
+        "new_dentry\\);/;/",
+    ),
+    series = "latest",
+    tarball = "@linux_latest_tarball//file",
+)
+
+name_canary(
+    name = "plant_name_kernel_forgets_the_replaced",
+    kernel = ":name_kernel_that_forgets_the_replaced",
+    run = "rename_in_two_directories_file",
 )
 
 # No code of dcfs is linked with the kernel's.
