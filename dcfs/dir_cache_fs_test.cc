@@ -2770,7 +2770,8 @@ class DirCacheFSTest : public ::testing::Test {
     return Send(FUSE_LINK, static_cast<uint64_t>(newparent), body);
   }
 
-  Reply Setxattr(InodeId id, std::string_view name, std::string_view value) {
+  Reply Setxattr(InodeId id, std::string_view name, std::string_view value,
+                 uid_t uid = 0, gid_t gid = 0) {
     struct fuse_setxattr_in in = {};
     in.size = static_cast<uint32_t>(value.size());
     // The INIT did not ask for FUSE_SETXATTR_EXT: the old, short header.
@@ -2779,7 +2780,7 @@ class DirCacheFSTest : public ::testing::Test {
     body.append(name);
     body.push_back('\0');
     body.append(value);
-    return Send(FUSE_SETXATTR, static_cast<uint64_t>(id), body);
+    return Send(FUSE_SETXATTR, static_cast<uint64_t>(id), body, uid, gid);
   }
 
   // A GETXATTR of `name` offering a buffer of `size` bytes (0: asking for
@@ -4345,6 +4346,22 @@ TEST_F(DirCacheFSTest, AWhiteoutRenameLeavesTheWhiteoutAtTheOldName) {
   EXPECT_NE(whiteout, a);
 }
 
+// The same onto a file that has another link: the old name does not get the
+// object that the new one held, which only an exchange gives it.
+TEST_F(DirCacheFSTest, AWhiteoutRenameOntoALinkedFileLeavesNoneAtTheOldName) {
+  WriteFile(Path("a"));
+  WriteFile(Path("b"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("b"), DirFd::Cwd(), Path("c"), 0),
+      IsOk());
+  Start();
+  ASSERT_THAT(Id("a"), IsOk());
+  ASSERT_THAT(Id("b"), IsOk());
+  EXPECT_EQ(Rename2(kRootInode, "a", kRootInode, "b", RENAME_WHITEOUT).error,
+            0);
+  EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kUnknown);
+}
+
 // A rename out of or into a stub, or across one, is EXDEV
 // (DirCacheFS::Rename's RefuseStub calls; the model has no rename that meets
 // a stub): the parent or the new parent is a stub, or the source or the
@@ -4945,6 +4962,24 @@ TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
   EXPECT_EQ(InoOf(Path("d/named")), attr.backing_ino);
 }
 
+// What a create reads of the object it made is recorded with its row: a
+// symlink's target, and that an unnamed file has no xattr dcfs has not seen.
+TEST_F(DirCacheFSTest, ACreateRecordsTheTargetAndTheXattrsOfWhatItMade) {
+  Start();
+  ASSERT_EQ(
+      Send(FUSE_SYMLINK, kRootInode, NameBody("link") + NameBody("t")).error,
+      0);
+  ASSERT_OK_AND_ASSIGN(LookupResult link,
+                       CachedLookup(ctx_, kRootInode, "link"));
+  EXPECT_THAT(CachedReadlink(ctx_, link.id), IsOkAndHolds("t"));
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_THAT(GetXattr(ctx_, tmp.id, "user.x").status(),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound))
+      << "known to be absent";
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+}
+
 // One never linked: its last release retires its row (nlink 0), and the
 // kernel's reference keeps it readable until the last FORGET.
 TEST_F(DirCacheFSTest, TmpfileNeverLinkedLeavesNoRow) {
@@ -5185,19 +5220,23 @@ class MutateWhilePopulating : public ProtocolEvents {
 };
 
 // A lookup whose directory's listing cannot be recorded is answered from the
-// listing itself, caching nothing: the name is found.
+// listing itself, caching nothing: the name is found, or is not there.
 TEST_F(DirCacheFSTest, ALookupWhoseListingCannotBeRecordedIsAnsweredFromIt) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  MutateWhilePopulating mutate;
-  observers_->Add(&mutate);
-  auto [reply, entry] = Lookup(d, "f");
-  observers_->Remove(&mutate);
-  ASSERT_EQ(reply.error, 0);
-  EXPECT_NE(entry.nodeid, 0u) << "a negative entry";
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  for (auto [name, found] : {std::pair(std::string_view("f"), true),
+                             std::pair(std::string_view("none"), false)}) {
+    SCOPED_TRACE(name);
+    MutateWhilePopulating mutate;
+    observers_->Add(&mutate);
+    auto [reply, entry] = Lookup(d, name);
+    observers_->Remove(&mutate);
+    ASSERT_EQ(reply.error, 0);
+    EXPECT_EQ(entry.nodeid != 0, found) << "0: a negative entry";
+    EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  }
 }
 
 // A change of the directory that begins and ends between the probe of a name
@@ -11701,7 +11740,14 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
   EXPECT_EQ(Send(FUSE_STATFS, mp, "").error, 0);
   EXPECT_EQ(Mkdir(static_cast<InodeId>(mp), "x").first.error, -EROFS);
   auto dir = static_cast<InodeId>(mp);
-  EXPECT_THAT(List(dir, false), IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  // A listing goes on from the offset it got to, and so ends.
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    EXPECT_THAT(List(dir, plus), IsOkAndHolds(ElementsAre(".", "..")));
+    EXPECT_THAT(List(dir, plus, 1), IsOkAndHolds(ElementsAre("..")));
+    EXPECT_THAT(List(dir, plus, 2), IsOkAndHolds(IsEmpty()));
+  }
+  EXPECT_EQ(Lookup(dir, "..").second.nodeid, uint64_t{kRootInode});
   EXPECT_EQ(Unlink(dir, "x").error, -EROFS);
   Created unnamed = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(unnamed.reply.error, 0);
@@ -11718,6 +11764,42 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
   EXPECT_EQ(CopyFileRange(unnamed.id, fh, dir, fh, 1), -EROFS);
   EXPECT_EQ(Release(unnamed.id, fh).error, 0);
   // Its ACCESS is AccessFailsClosed's.
+}
+
+// A READDIRPLUS of the root is enough to know a mountpoint by; the same name
+// in another directory is no mountpoint.
+TEST_F(DirCacheFSTest, AListingKnowsAMountpointByItsNameInTheRootAlone) {
+  for (std::string_view name : {"mp", "snaps", "d", "d/mp"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  FakeSubvolume("snaps");
+  ctx_.mountpoints.names = {"mp", "snaps"};
+  Start();
+  EXPECT_THAT(List(kRootInode, true), IsOkAndHolds(UnorderedElementsAre(
+                                          ".", "..", "d", "mp", "snaps")));
+  for (std::string_view name : {"mp", "snaps"}) {
+    ASSERT_OK_AND_ASSIGN(LookupResult mp, CachedLookup(ctx_, kRootInode, name));
+    EXPECT_EQ(Mkdir(mp.id, "x").first.error, -EROFS) << name;
+  }
+
+  ASSERT_OK_AND_ASSIGN(LookupResult d, CachedLookup(ctx_, kRootInode, "d"));
+  EXPECT_THAT(List(d.id, true),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "mp")));
+  ASSERT_OK_AND_ASSIGN(LookupResult below, CachedLookup(ctx_, d.id, "mp"));
+  EXPECT_EQ(Mkdir(below.id, "x").first.error, 0);
+}
+
+// Nor does a lookup of it there.
+TEST_F(DirCacheFSTest, ALookupKnowsAMountpointByItsNameInTheRootAlone) {
+  for (std::string_view name : {"d", "d/mp"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  ctx_.mountpoints.names = {"mp"};
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  auto [lookup, entry] = Lookup(d, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(Mkdir(static_cast<InodeId>(entry.nodeid), "x").first.error, 0);
 }
 
 // The argument an FS_IOC_SETFLAGS carries to the request's protocol event
@@ -15290,6 +15372,17 @@ TEST_F(ClockTest, AReadlinkOfAForgottenTargetIsStamped) {
   EXPECT_EQ(RowAtime(s), clock_.TimeNow());
 }
 
+// A cache that cannot be read is dcfs's own failure (ELIBBAD, StatusToErrno),
+// not a target to read again.
+TEST_F(ClockTest, AReadlinkWhoseCacheCannotBeReadFails) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
+  ASSERT_THAT(db_.Exec("DROP TABLE symlinks"), IsOk());
+  EXPECT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error,
+            -StatusToErrno(absl::InternalError("SQLite's")));
+}
+
 // One without a name has no row: its target is read through the descriptor that
 // holds it, which moves the source's time by the mount's own rule.
 TEST_F(ClockTest, AReadlinkOfARemovedLinkIsTheSources) {
@@ -16289,6 +16382,12 @@ TEST_F(DirCacheFSTest, AnUnappendedWriteOfAnAppendingOpenLandsAtItsOffset) {
   ASSERT_EQ(d.error, 0);
   EXPECT_EQ(Write(direct, d_fh, data, 0, 0, 0, 0, kDirectAppending).error, 0);
   EXPECT_EQ(ReadWholeFile(Path("direct")), expected);
+  // The descriptor that one opened serves the next with the same flags.
+  BackingCalls calls;
+  observers_->Add(&calls);
+  EXPECT_EQ(Write(direct, d_fh, data, 0, 0, 0, 0, kDirectAppending).error, 0);
+  observers_->Remove(&calls);
+  EXPECT_THAT(calls.calls, Not(Contains("ReopenFd")));
 
   EXPECT_EQ(Release(write_fd, a_fh).error, 0);
   EXPECT_EQ(Release(write_fd, ro_fh).error, 0);
@@ -17160,6 +17259,8 @@ TEST_F(DirCacheFSTest, LinkOfAClosedTmpfileGivesItsNodeidAName) {
   EXPECT_EQ(Cached(kRootInode, "t"),
             std::make_pair(LookupResult::Kind::kFound, attr.backing_ino));
   EXPECT_THAT(Dirty(), Contains(tmp.id)) << "a created row is dirty";
+  ASSERT_OK_AND_ASSIGN(CachedAttr parent, GetAttr(ctx_, kRootInode));
+  EXPECT_TRUE(parent.valid) << "the link's own read of its directory";
 }
 
 // A mount the host makes below the source after the start is not seen: the
@@ -17708,6 +17809,19 @@ TEST_F(DirCacheFSTest, APinnedStubIsCheckedLiveBeforeEachReply) {
       << log.Dump();
 }
 
+// The kernel opens no directory with OPEN; one asked for all the same is
+// refused as every other request on a stub is.
+TEST_F(DirCacheFSTest, AnOpenOfAStubIsRefused) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  FakeSubvolume("mp");
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_GE(entry.nodeid, kSubvolumeNodeidBase);
+  EXPECT_EQ(Open(static_cast<InodeId>(entry.nodeid), O_RDONLY).first.error,
+            -EOPNOTSUPP);
+}
+
 // A root moved out of SOURCE behind dcfs's back still lives, so its pin
 // still answers; dcfs learns its name is gone from a listing of the
 // parent, which drops the stub's row. From then on the stub is ESTALE and
@@ -18155,6 +18269,25 @@ std::string Nfs4AclRefusing(const std::vector<int> &refused) {
   return list;
 }
 
+// One of a removed file is read through the descriptor that holds the file.
+TEST_F(DirCacheFSTest, ADerivedXattrOfARemovedFileIsTheBackings) {
+  constexpr char kMade[] = "user.made.list";
+  constexpr uint32_t kRoom = 64;
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), kMade, BlobOf("1"), 0), IsOk());
+  Start();
+  ctx_.filesystem.derived_xattrs = "user.made.";
+  ctx_.derived_xattr_names = {kMade};
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(f));
+  Reply made = Getxattr(f, kMade, kRoom);
+  EXPECT_EQ(made.error, 0);
+  EXPECT_EQ(made.payload, "1");
+}
+
 class Nfs4AclsTest : public DirCacheFSTest {
  protected:
   static constexpr char kPosixAcl[] = "system.posix_acl_access";
@@ -18182,6 +18315,18 @@ class Nfs4AclsTest : public DirCacheFSTest {
                 IsOk());
   }
 };
+
+// As getxattr(2): a buffer that the ACL just fits gets it, a smaller one
+// ERANGE.
+TEST_F(Nfs4AclsTest, AnAclThatDoesNotFitIsERANGE) {
+  MakeFile("f", kAllRead);
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  StartOnNfs();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kOneUsersBytes).payload.size(),
+            kOneUsersBytes);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kOneUsersBytes - 1).error, -ERANGE);
+}
 
 // The kernel is given the ACL when it asks for it, which no listxattr shows,
 // and the mode as it is.
@@ -18632,6 +18777,8 @@ TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {
   EXPECT_EQ(TruncateAs(kStranger, secret, 0), -EACCES);
   EXPECT_EQ(TruncateAs(kStranger, secret, FATTR_FH), 0)
       << "by the descriptor's open";
+
+  EXPECT_EQ(ListxattrAs(kStranger, program), 0) << "it has no user.* names";
 
   // Each open asks for what it is for.
   EXPECT_EQ(OpenAs(kStranger, program, O_RDONLY), -EACCES);
@@ -22242,6 +22389,21 @@ TEST_F(DirCacheFSTest, ForgetMultiTakesOffEachEntrysCount) {
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
   ASSERT_EQ(Lookup(f, ".").first.error, 0);
   Forget(f, 2);
+}
+
+// One that leaves the kernel a lookup of a removed file leaves its record too.
+TEST_F(DirCacheFSTest, ForgetMultiOfSomeLookupsKeepsTheRemovedRecord) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  auto f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  BatchForget({{f, 1}});
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  BatchForget({{f, 1}});
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
 }
 
 // A rename over an open file keeps its row until its last release (with
@@ -28982,6 +29144,64 @@ TEST_F(DirCacheFSTest, ARemovedObjectsXattrsAreReadWithTheClientsSize) {
   EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
 }
 
+// On a filesystem with no xattrs a file has none to list, whether it still has
+// a name or not.
+TEST_F(DirCacheFSTest, WhereTheBackingHasNoXattrsNoneAreListed) {
+  WriteFile(Path("f"));
+  Start();
+  ListxattrFailure() = EOPNOTSUPP;
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(ListxattrFailure(), 0) << "asked by the lookup";
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(Optional(IsEmpty())));
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ListxattrFailure() = EOPNOTSUPP;
+  EXPECT_EQ(XattrSizeIn(Listxattr(f)), 0U);
+  EXPECT_EQ(ListxattrFailure(), 0) << "asked of the removed file";
+}
+
+// An access ACL set on a file, also one with no name left, takes its setgid bit
+// only from a caller outside its group without CAP_FSETID, as a native one
+// does (fs/posix_acl.c:posix_acl_update_mode).
+TEST_F(DirCacheFSTest, AnAclSetOnARemovedFileKeepsSetgidForCapFsetid) {
+  constexpr mode_t kSetgid = 02755;
+  constexpr gid_t kOther = 1000;  // chosen: not the file's group
+  // As kSetgid's permission bits: owner, group, others.
+  std::string acl = [] {
+    std::string bytes;
+    AppendBytes(bytes,
+                posix_acl_xattr_header{.a_version = POSIX_ACL_XATTR_VERSION});
+    for (auto [tag, perm] :
+         {std::pair(ACL_USER_OBJ, 7), std::pair(ACL_GROUP_OBJ, 5),
+          std::pair(ACL_OTHER, 5)}) {
+      AppendBytes(bytes, posix_acl_xattr_entry{
+                             .e_tag = static_cast<uint16_t>(tag),
+                             .e_perm = static_cast<uint16_t>(perm),
+                             .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)});
+    }
+    return bytes;
+  }();
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), kSetgid, 0), IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  auto set_acl = [&] {
+    auto restore_groups = WithThreadGroups({kOther});
+    return Setxattr(f, "system.posix_acl_access", acl, 0, kOther).error;
+  };
+  EXPECT_EQ(set_acl(), 0);
+  EXPECT_EQ(Getattr(f).second.mode & ALLPERMS, kSetgid);
+  ThreadAtFsuid thread(0, CapFsetid::kDropped);
+  request_pid_ = thread.tid();
+  EXPECT_EQ(set_acl(), 0);
+  request_pid_.reset();
+  EXPECT_EQ(Getattr(f).second.mode & ALLPERMS, kSetgid ^ S_ISGID);
+}
+
 // A caller without CAP_SYS_ADMIN (uid 1000 from this process, whose /proc
 // vouches for none) is listed what ext4 lists it: no trusted.* names
 // (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list (Linux v7.3-rc7)). The
@@ -29678,6 +29898,46 @@ class FakeInterrupts final : public Interrupts {
   int checkpoints = 0;
 };
 
+// A change of a removed file, which has no row and so no mutation to end, can
+// be interrupted too, and has then changed nothing.
+TEST_F(DirCacheFSTest, AChangeOfARemovedFileCanBeInterrupted) {
+  WriteFile(Path("src"));
+  AppendToFile(Path("src"), "abc");
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId src, Id("src"));
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  auto f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(held, &flags), IsOk());
+  std::string set(reinterpret_cast<const char *>(&flags), sizeof(flags));
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  auto [in, in_fh] = Open(src, O_RDONLY);
+  auto [out, out_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(in.error, 0);
+  ASSERT_EQ(out.error, 0);
+
+  FakeInterrupts interrupts;
+  interrupts.at = 1;
+  ctx_.interrupts = &interrupts;
+  EXPECT_EQ(Write(f, out_fh, "hello", 0).error, -EINTR);
+  EXPECT_EQ(CopyFileRange(src, in_fh, f, out_fh, 100), -EINTR);
+  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, set, 0).error, -EINTR);
+  EXPECT_THAT(BackingFstat(held),
+              IsOkAndHolds(Field("st_size", &stat::st_size, 0)));
+
+  interrupts.at = 0;
+  EXPECT_EQ(Write(f, out_fh, "hello", 0).error, 0);
+  EXPECT_THAT(BackingFstat(held),
+              IsOkAndHolds(Field("st_size", &stat::st_size, 5)));
+  EXPECT_EQ(Release(f, out_fh).error, 0);
+  EXPECT_EQ(Release(src, in_fh).error, 0);
+  ctx_.interrupts = &NoInterrupts();
+}
+
 // A program that waits for the server's answer whether it may open a file can
 // be interrupted.
 TEST_F(DirCacheFSTest, TheServersCheckCanBeInterrupted) {
@@ -30127,7 +30387,7 @@ TEST_F(ListingPartsTest, ANameThatCannotBeRecordedKeepsNoneBeforeItBack) {
       IsOk());
   ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
-  Lose({Name(0), Name(1), Name(2), Name(kNames - 2)});
+  Lose({Name(0), Name(1), Name(2), Name(kNames - 2), Name(kNames - 1)});
   Damage(Name(1));
   Damage(Name(kNames - 2));
   ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, kDots));
@@ -41258,6 +41518,43 @@ TEST_F(SyncPointTest, AClockThatIsSetClearsNothingUnsynced) {
       EXPECT_THAT(Dirty(), ElementsAre(f));
     }
   }
+}
+
+// The close of an open that has been told leaves the failure for one that has
+// not.
+TEST_F(SyncPointTest, ADirectorysCloseLeavesItsFailureToTheOtherOpen) {
+  Start();
+  InodeId d = MadeDir("d");
+  std::array<uint64_t, 2> opens = {};
+  for (uint64_t &fh : opens) {
+    Reply reply = Opendir(d);
+    ASSERT_EQ(reply.error, 0);
+    struct fuse_open_out opened{};
+    ReadBytes(reply.payload, opened);
+    fh = opened.fh;
+  }
+  auto [told, other] = opens;
+  FsyncFailsFor() = InoOf(Path("d"));
+  EXPECT_EQ(Fsyncdir(d, /*fsync_flags=*/0, told).error, -EIO);
+  FsyncFailsFor() = 0;
+  EXPECT_EQ(Releasedir(d, told).error, 0);
+  EXPECT_EQ(Fsyncdir(d, /*fsync_flags=*/0, other).error, -EIO);
+  EXPECT_EQ(Releasedir(d, other).error, 0);
+}
+
+// What one open for writing stored drives a sync point, though a second one
+// came after it.
+TEST_F(SyncPointTest, AStoreBeforeASecondWriterDrivesASyncPoint) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  uint64_t first = Open(f, O_RDWR).second;
+  WriteFile(Path("f"), "stored through the first");
+  uint64_t second = Open(f, O_RDWR).second;
+  EXPECT_EQ(Release(f, first).error, 0);
+  EXPECT_FALSE(ctx_.dirty.any);
+  EXPECT_EQ(Release(f, second).error, 0);
+  EXPECT_TRUE(ctx_.dirty.any);
 }
 
 // With no journal a directory's blocks are written like a file's data, and an

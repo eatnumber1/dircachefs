@@ -445,6 +445,18 @@ TEST(CheckCacheDatabaseTest, AHealthyCacheIsLeftAlone) {
   }
 }
 
+// The notes on dirty entries are for a cache that has some.
+TEST(CheckCacheDatabaseTest, WithNoDirtyEntriesNoneAreNoted) {
+  for (std::string_view clean : {"0", "1"}) {
+    std::string path = MakeCache(
+        absl::StrCat("fsck_no_dirty_", clean, ".db"),
+        absl::StrCat("UPDATE cache_state SET clean_shutdown = ", clean, ";"));
+    CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
+    EXPECT_EQ(report.status, kFsckOk) << Joined(report);
+    EXPECT_THAT(Joined(report), Not(HasSubstr("dirty entries")));
+  }
+}
+
 TEST(CheckCacheDatabaseTest, NotADatabaseIsReportedThenRebuilt) {
   const std::string path = TestFile("fsck_garbage.db");
   {

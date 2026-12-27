@@ -4374,6 +4374,8 @@ wrapped_qemu_cc_test(
         ("vdc", "ext4", "32M"),
     ],
     deps = [
+        "@absl//absl/types:source_location",
+        "@absl//absl/functional:any_invocable",
         "//fusewire:proc_dir",
       ":as_caller",
       "//bedrock:span_of",
