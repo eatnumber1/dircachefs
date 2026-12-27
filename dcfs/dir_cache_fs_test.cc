@@ -29323,8 +29323,12 @@ TEST_F(NamesBelowTest, AnUpdateThatCannotSyncLeavesItsRecord) {
 // the record changes.
 TEST_F(NamesBelowTest, AStartThatCannotAskWhetherSourceIsReadOnlyFails) {
   ASSERT_THAT(SetClosedMountpoints(db_, ""), IsOk());
-  StatvfsFailure() = EIO;
-  EXPECT_EQ(StatusToErrno(TryStartAgain({}, Stop::kOrderly, "boot")), EIO);
+  // Only the start's own first question fails.
+  AtBackingCall asked("fstatvfs",
+                      [](int n) { StatvfsFailure() = n == 1 ? EIO : 0; });
+  observers_->Add(&asked);
+  EXPECT_EQ(StatusToErrno(TryStartAgain({}, Stop::kCrash, "boot")), EIO);
+  observers_->Remove(&asked);
   StatvfsFailure() = 0;
   EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds(""));
   EXPECT_THAT(TryStartAgain({}, Stop::kOrderly, "boot"), IsOk());
