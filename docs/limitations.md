@@ -804,10 +804,14 @@ not do. The [manual](manual.md) says how to run it.
   it creates or truncates a file, so the write that follows can get the fine
   one. Each is a time that the kernel could have given natively too, and the
   times never go backwards.
-- **A listing's order is not always the backing's.** A directory that dcfs
-  lists for the first time comes in the backing's order, and in the same from
-  the cache. Names that dcfs met before that listing come first, and names
-  created after it last, as POSIX allows; boundary stubs come after the rest.
+- **A listing's order is not the backing's.** A directory that dcfs lists for
+  the first time comes in the order of its files' inode numbers, and in the same
+  from the cache, which has their attributes in that order (over NFS, each batch
+  of names that the server gives is in that order by itself). Names that dcfs
+  met before that listing come first, and names created after it last, as POSIX
+  allows; boundary stubs come after the rest. A directory in a cache that an
+  older dcfs made keeps the order it had until dcfs reads it again, and its
+  first listing after a start may be slow.
 - **Reflinks fail with `EOPNOTSUPP`; most ioctls with `ENOTTY`.** The kernel
   answers `FICLONE`, `FICLONERANGE` and `FIDEDUPERANGE` itself and FUSE has no
   way to forward them (`fs/ioctl.c:do_vfs_ioctl`;

@@ -576,7 +576,6 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> XattrsOf(
 // A name as getdents64 gives it.
 struct ListedName {
   uint64_t ino = 0;
-  size_t place = 0;  // in the listing
   std::string name;
 };
 
@@ -593,11 +592,10 @@ class DirectoryToList {
 };
 
 // Appends to `names` the next names in directory `dir` (which starts at
-// offset 0), without "." and "..", as one getdents64 into `buf` returns them;
-// `names`' own first is, or will be, the listing's `first_place`-th. Whether
-// there may be more.
+// offset 0), without "." and "..", as one getdents64 into `buf` returns them.
+// Whether there may be more.
 absl::StatusOr<bool> ReadNames(Context &ctx, const DirectoryToList &dir,
-                               std::span<uint64_t> buf, size_t first_place,
+                               std::span<uint64_t> buf,
                                std::vector<ListedName> &names) {
   BackingCall(ctx, "getdents64");
   absl::StatusOr<ssize_t> got =
@@ -612,9 +610,7 @@ absl::StatusOr<bool> ReadNames(Context &ctx, const DirectoryToList &dir,
       ForEachDirent(SpanOf(reinterpret_cast<const char *>(buf.data()),
                            static_cast<size_t>(nbytes)),
                     [&](uint64_t ino, std::string_view name) {
-                      names.push_back({.ino = ino,
-                                       .place = first_place + names.size(),
-                                       .name = std::string(name)});
+                      names.push_back({.ino = ino, .name = std::string(name)});
                     }));
   return true;
 }
@@ -626,7 +622,6 @@ uint64_t HiddenLinksOf(const Context &ctx, uint64_t ino) {
 
 // What PopulateDirectory learns about one child in its I/O phase.
 struct ChildRecord {
-  size_t place = 0;  // in the listing that it was read in
   std::string name;
   FileHandle handle;
   struct statx stx{};
@@ -2713,7 +2708,6 @@ namespace {
 
 // A name that ProbeChild refused, with its boundary.
 struct RefusedName {
-  size_t place = 0;  // in the listing
   std::string name;
   RefusedBoundary boundary;
 };
@@ -2761,16 +2755,14 @@ absl::Status ProbeName(Context &ctx, const FileDescriptor &dir_fd,
                    ProbeChild(ctx, dir_fd, dir_stx, dir, name, refused,
                               [](const NameProbe &) {}));
   if (child.has_value()) {
-    child->place = listed_name.place;
     listed.children.push_back(*std::move(child));
   } else if (refused.has_value() && !refused->identity.ok()) {
     LOG(ERROR) << "leaving " << EscapeBytes(name) << " in directory " << dir
                << " unknown: " << refused->identity.status();
     listed.unidentified.push_back(name);
   } else if (refused.has_value()) {
-    listed.refused_names.push_back({.place = listed_name.place,
-                                    .name = name,
-                                    .boundary = *std::move(refused)});
+    listed.refused_names.push_back(
+        {.name = name, .boundary = *std::move(refused)});
   }
   return absl::OkStatus();
 }
@@ -2786,7 +2778,7 @@ absl::Status ProbeNames(Context &ctx, const FileDescriptor &dir_fd,
                         std::vector<ListedName> &names,
                         ListedChildren &listed) {
   std::ranges::sort(names, {}, [](const ListedName &name) {
-    return std::pair(name.ino, name.place);
+    return std::pair(name.ino, std::string_view(name.name));
   });
   for (const ListedName &name : names) {
     RETURN_IF_ERROR(ProbeName(ctx, dir_fd, dir_stx, dir, name, listed));
@@ -2811,8 +2803,8 @@ absl::StatusOr<ListedChildren> ReadChildren(Context &ctx,
     // step, between its PD_read and PD_commit interruption points.
     RETURN_IF_ERROR(
         CheckInterrupted(ctx, InterruptionPoint("a directory's names")));
-    ASSIGN_OR_RETURN(more, ReadNames(ctx, opened, std::span<uint64_t>(buf),
-                                     listed.probed, names));
+    ASSIGN_OR_RETURN(more,
+                     ReadNames(ctx, opened, std::span<uint64_t>(buf), names));
     if (more && !ctx.filesystem.attributes_come_with_names) continue;
     RETURN_IF_ERROR(ProbeNames(ctx, opened.fd(), dir_stx, dir, names, listed));
     names.clear();
@@ -2875,10 +2867,10 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   // may still give the names before it, and its stamp goes by what was known
   // (F3164).
   LearnAtimeFlag(ctx, dir, opened.fd());
-  // The rows go in in the listing's order, which readdir keeps. In place: these
-  // are the memory of a population.
-  std::ranges::sort(listed.children, {}, &ChildRecord::place);
-  std::ranges::sort(listed.refused_names, {}, &RefusedName::place);
+  // The names go in as they were probed, by inode number, and readdir gives
+  // them in the order that they went in. A nodeid is that number, so a listing
+  // reads the rows of `inodes` in the order that the table has them: by a hash
+  // of the name it would read a page of the database for nearly every name.
   const auto &[children, refused_names, unidentified, probed] = listed;
   VLOG(1) << "populating directory " << dir << ": " << children.size()
           << " entries, " << refused_names.size() << " refused";
@@ -2890,7 +2882,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
         for (const ChildRecord &child : children) {
           each(child.name, ProbeOf(child.stx));
         }
-        for (const auto &[place, name, boundary] : refused_names) {
+        for (const auto &[name, boundary] : refused_names) {
           each(name, {.kind = NameProbe::Kind::kRefused});
         }
         // Not cached as a child, as a refused one: the trace recorder cuts
@@ -2922,7 +2914,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
           LookupResult{.kind = LookupResult::Kind::kFound, .id = id};
       seen.push_back(child.name);
     }
-    for (const auto &[place, name, boundary] : refused_names) {
+    for (const auto &[name, boundary] : refused_names) {
       // The stub's row is recorded with the refusal; one that could not be
       // recorded has none to serve (id 0: see LookupOrPopulate).
       InodeId stub = 0;
@@ -3760,8 +3752,8 @@ absl::Status CheckNamesReadable(Context &ctx, InodeId dir,
   std::vector<ListedName> names;
   for (bool more = true; more && !ctx.interrupts->Interrupted();) {
     names.clear();
-    ASSIGN_OR_RETURN(more, ReadNames(ctx, opened, std::span<uint64_t>(buf),
-                                     /*first_place=*/0, names));
+    ASSIGN_OR_RETURN(more,
+                     ReadNames(ctx, opened, std::span<uint64_t>(buf), names));
   }
   return absl::OkStatus();
 }
@@ -4561,8 +4553,8 @@ absl::StatusOr<std::vector<ListedName>> NamesNow(
   absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
   std::vector<ListedName> names;
   for (bool more = true; more;) {
-    ASSIGN_OR_RETURN(more, ReadNames(ctx, opened, std::span<uint64_t>(buf),
-                                     /*first_place=*/0, names));
+    ASSIGN_OR_RETURN(more,
+                     ReadNames(ctx, opened, std::span<uint64_t>(buf), names));
   }
   return names;
 }

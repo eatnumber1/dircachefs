@@ -19006,9 +19006,10 @@ TEST_F(DirCacheFSTest, AListingProbesInTheOrderOfTheInodes) {
   EXPECT_TRUE(std::ranges::is_sorted(probed));
 }
 
-// A directory of more names than one getdents64 holds is listed in the order in
-// which the backing lists it, cold and from the cache.
-TEST_F(DirCacheFSTest, AListingKeepsTheBackingsOrder) {
+// A directory of more names than one getdents64 holds is listed in the order of
+// its inodes' numbers, in which their rows are too, cold and from the cache:
+// not in that of the directory's hash.
+TEST_F(DirCacheFSTest, AListingIsInTheOrderOfTheInodes) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   // As AListingInTurnProbesEachBatchBeforeTheNext.
   constexpr int kNames = 1200;
@@ -19017,9 +19018,15 @@ TEST_F(DirCacheFSTest, AListingKeepsTheBackingsOrder) {
   for (int i = 0; i < kNames; ++i) {
     WriteFile(Path(absl::StrCat(prefix, i)));
   }
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> backing,
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> by_number,
                        InDirectoryOrder(Path("d")));
-  ASSERT_EQ(backing.size(), size_t{kNames});
+  ASSERT_EQ(by_number.size(), size_t{kNames});
+  auto number = [this](const std::string &name) {
+    return InoOf(Path(absl::StrCat("d/", name)));
+  };
+  ASSERT_FALSE(std::ranges::is_sorted(by_number, {}, number))
+      << "the directory's own order";
+  std::ranges::sort(by_number, {}, number);
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   // Each READDIR reply is a page of this.
@@ -19035,9 +19042,9 @@ TEST_F(DirCacheFSTest, AListingKeepsTheBackingsOrder) {
   };
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> cold, List(d, false));
   ASSERT_GT(cold.size(), 2u);
-  EXPECT_TRUE(std::equal(cold.begin() + 2, cold.end(), backing.begin()))
+  EXPECT_TRUE(std::equal(cold.begin() + 2, cold.end(), by_number.begin()))
       << "after . and ..";
-  EXPECT_THAT(listing(), IsOkAndHolds(testing::ContainerEq(backing)));
+  EXPECT_THAT(listing(), IsOkAndHolds(testing::ContainerEq(by_number)));
   EXPECT_THAT(List(d, false), IsOkAndHolds(testing::ContainerEq(cold)));
 }
 
@@ -19054,9 +19061,8 @@ class RefusedNames final : public ProtocolEvents {
   std::vector<std::string> names;
 };
 
-// The boundaries of a listing keep its order among themselves, though it probes
-// them in that of their inodes.
-TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
+// The boundaries of a listing are in the order of their inodes too.
+TEST_F(DirCacheFSTest, AListingHasItsBoundariesInTheOrderOfTheInodes) {
   constexpr int kBoundaries = 30;
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   for (int i = 0; i < kBoundaries; ++i) {
@@ -19065,14 +19071,17 @@ TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
   }
   Start();
   for (int i = 0; i < kBoundaries; ++i) FakeSubvolume(absl::StrCat("d/v", i));
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> backing,
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> by_number,
                        InDirectoryOrder(Path("d")));
+  std::ranges::sort(by_number, {}, [this](const std::string &name) {
+    return InoOf(Path(absl::StrCat("d/", name)));
+  });
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   RefusedNames refused;
   observers_->Add(&refused);
   ASSERT_THAT(PopulateDirectory(ctx_, d).status(), IsOk());
   observers_->Remove(&refused);
-  EXPECT_THAT(refused.names, testing::ContainerEq(backing));
+  EXPECT_THAT(refused.names, testing::ContainerEq(by_number));
 }
 
 // The names in `dir` on the backing that dcfs gave removed files.

@@ -13,7 +13,7 @@ op/getattr 1193226
 op/create 52068372
 op/write4k 9519063
 op/fsync 216387
-op/readdir100 169440859
+op/readdir100 162520577
 op/rename 60259293
 op/unlink 44906327
 op/release 7729575
@@ -120,24 +120,24 @@ fn/fsync	4837	absl::lts_20260817::Duration::operator-=(absl::lts_20260817::Durat
 fn/fsync	4500	dcfs::(anonymous namespace)::DecodeBody(dcfs::(anonymous namespace)::ArgReader&, unsigned int)
 fn/readdir100	29705145	sqlite3VdbeExec
 fn/readdir100	11710350	sqlite3_column_int64
-fn/readdir100	8217475	_int_malloc
-fn/readdir100	5274466	sqlite3VdbeSerialGet
+fn/readdir100	8424442	_int_malloc
+fn/readdir100	5264866	sqlite3VdbeSerialGet
 fn/readdir100	5098800	sqlite3RunParser
 fn/readdir100	4217856	pthread_mutex_lock
-fn/readdir100	4150004	free
-fn/readdir100	4133642	__memcpy_avx_unaligned_erms
-fn/readdir100	3869615	sqlite3GetVarint
+fn/readdir100	4150852	free
+fn/readdir100	4121995	__memcpy_avx_unaligned_erms
 fn/readdir100	3592800	yy_reduce
 fn/readdir100	3473600	resolveExprStep
-fn/readdir100	3305441	sqlite3BtreeTableMoveto
 fn/readdir100	3296861	sqlite3Malloc
 fn/readdir100	3007200	sqlite3_column_type
 fn/readdir100	2899776	__pthread_mutex_unlock_usercnt
-fn/readdir100	2655892	malloc
-fn/readdir100	2221576	_int_free_chunk
-fn/readdir100	2208834	malloc_consolidate
+fn/readdir100	2657948	malloc
+fn/readdir100	2210893	_int_free_chunk
+fn/readdir100	2188092	malloc_consolidate
 fn/readdir100	2013033	sqlite3DbNNFreeNN
 fn/readdir100	1958600	sqlite3GetToken
+fn/readdir100	1591200	dcfs::(anonymous namespace)::DecodeAttr(dcfs::sqlite3::Statement&, int, dcfs::CachedAttr&)
+fn/readdir100	1487400	sqlite3VdbeIdxRowid
 fn/rename	7565552	sqlite3VdbeExec
 fn/rename	6782963	__memset_avx2_unaligned_erms
 fn/rename	3231198	walChecksumBytes
