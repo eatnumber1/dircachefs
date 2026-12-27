@@ -30,7 +30,11 @@ TEST(UntestedBuildTest, PresubmitsFirstShardBuildsWhatNoTestNeeds) {
   for (const Edit &edit : std::to_array<Edit>({
            {.old_text = "Build what no test needs (shard 0)",
             .new_text = "Build it"},
+           {.old_text = "List what no test needs (shard 0)",
+            .new_text = "List it"},
            {.old_text = "--skip_incompatible_explicit_targets ",
+            .new_text = ""},
+           {.old_text = " && steps.untested.outcome == 'success'",
             .new_text = ""},
            {.old_text = "if: ${{ !cancelled() && matrix.shard == 0 }}",
             .new_text = "if: ${{ matrix.shard == 0 }}"},
@@ -349,6 +353,12 @@ TEST(GuardOrderTest, TheGuardRunsAfterTheRestoresItDownloadsFor) {
                   "presubmit", {.old_text = "tools/bazel build --nobuild",
                                 .new_text = "tools/bazel info"})),
               ElementsAre(HasSubstr("the guard no longer runs")));
+  EXPECT_THAT(GuardOrderProblems(CiEditedFrom(
+                  "presubmit", {"Make an empty Android SDK", "Make it"})),
+              ElementsAre(HasSubstr("nothing makes")));
+  std::string late = WithStepAfter(job, "Make an empty Android SDK", kGuard);
+  EXPECT_THAT(GuardOrderProblems(ParseWorkflow(absl::StrCat("jobs:", late))),
+              ElementsAre(HasSubstr("nothing makes")));
   EXPECT_THAT(GuardOrderProblems(CiEditedFrom("presubmit", {kGuard, "Guard"})),
               ElementsAre("no guard step in presubmit"));
   EXPECT_THAT(GuardOrderProblems(

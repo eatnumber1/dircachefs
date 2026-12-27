@@ -128,15 +128,19 @@ TEST(RunnerDiskTest, PresubmitReportsTheDiskAtEachStage) {
 }
 
 TEST(RunnerDiskTest, TheReportsRunWhenTheTestFails) {
-  int reports = 0;
+  int disk = 0;
+  int caches = 0;
   for (const WorkflowStep &step : WorkflowOf(kCi).steps) {
-    if (!step.name.starts_with("Report disk use ")) continue;
-    ++reports;
+    bool of_disk = step.name.starts_with("Report disk use ");
+    bool of_caches = step.name.starts_with("Report the caches' sizes ");
+    if (!of_disk && !of_caches) continue;
+    (of_disk ? disk : caches) += 1;
     EXPECT_THAT(step.condition, HasSubstr("!cancelled()")) << step.job;
-    EXPECT_THAT(step.script, HasSubstr("df -h /")) << step.job;
-    EXPECT_THAT(step.script, HasSubstr("du -sh")) << step.job;
+    EXPECT_THAT(step.script, HasSubstr(of_disk ? "df -h /" : "du -sh"))
+        << step.job;
   }
-  EXPECT_GE(reports, 3);
+  EXPECT_GE(disk, 3);
+  EXPECT_EQ(caches, disk);
 }
 
 }  // namespace

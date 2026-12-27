@@ -427,18 +427,24 @@ Problems TestSizeProblems(const Workflow &ci,
 }
 
 Problems UntestedBuildProblems(const Workflow &ci) {
-  const WorkflowStep *build =
-      OnlyStep(ci, "presubmit", [](const WorkflowStep &step) {
-        return step.name == "Build what no test needs (shard 0)";
-      });
-  if (build == nullptr) {
+  auto place = [&ci](std::string_view name) {
+    return OnlyStep(ci, "presubmit", [name](const WorkflowStep &step) {
+      return step.name == name;
+    });
+  };
+  const WorkflowStep *list = place("List what no test needs (shard 0)");
+  const WorkflowStep *build = place("Build what no test needs (shard 0)");
+  if (list == nullptr || build == nullptr) {
     return {"presubmit has no step that builds what no test needs"};
   }
   Problems problems;
-  Require(absl::StrContains(build->condition, "matrix.shard == 0"),
+  Require(absl::StrContains(list->condition, "matrix.shard == 0"),
           "the untested build runs on every shard", problems);
-  Require(absl::StrContains(build->condition, "!cancelled()"),
+  Require(absl::StrContains(list->condition, "!cancelled()") &&
+              build->condition ==
+                  "${{ !cancelled() && steps.untested.outcome == 'success' }}",
           "a red test hides the untested build", problems);
+  std::string scripts = absl::StrCat(list->script, "\n", build->script);
   constexpr std::string_view kExceptWhatTestsNeed =
       "except deps(tests(//...) except attr(tags,'manual|xfstests|"
       "llvm_static_analyzer', tests(//...)))";
@@ -446,7 +452,7 @@ Problems UntestedBuildProblems(const Workflow &ci) {
            {"bazel build --keep_going", "--skip_incompatible_explicit_targets",
             "--target_pattern_file=", kExceptWhatTestsNeed,
             "style_findings"})) {
-    Require(absl::StrContains(build->script, part),
+    Require(absl::StrContains(scripts, part),
             absl::StrCat("the untested build lacks ", part), problems);
   }
   return problems;
@@ -724,11 +730,16 @@ Problems GuardOrderProblems(const Workflow &ci) {
     Require(restore != nullptr && restore->index < guard->index,
             absl::StrCat("the guard runs before `", name, "`"), problems);
   }
-  Require(absl::StrContains(guard->script, "ANDROID_HOME=") &&
-              absl::StrContains(guard->script, "bazel build --nobuild"),
-          "the guard no longer runs a bazel build --nobuild with ANDROID_HOME "
-          "set to an empty directory",
-          problems);
+  const WorkflowStep *empty = place("Make an empty Android SDK");
+  Require(empty != nullptr && empty->index < guard->index,
+          "nothing makes the guard's empty directory", problems);
+  Require(
+      absl::StrContains(guard->script,
+                        "ANDROID_HOME=\"$RUNNER_TEMP/empty-android-sdk\"") &&
+          absl::StrContains(guard->script, "bazel build --nobuild"),
+      "the guard no longer runs a bazel build --nobuild with ANDROID_HOME "
+      "set to an empty directory",
+      problems);
   return problems;
 }
 

@@ -205,12 +205,11 @@ jobs:
           key: bazel-kernels-v2-plain-mutation-backfill-restore-only
           restore-keys: |
             bazel-kernels-v2-plain-
+      # No kernel cache at all (a first night): the baseline builds them.
+      - name: Make the kernel and disk caches that are not there
+        run: mkdir -p ~/.cache/bazel-kernel-cache ~/.cache/bazel-disk-cache
       - name: Link the kernel cache into the disk cache
-        run: |
-          if [ -d ~/.cache/bazel-kernel-cache ]; then
-            mkdir -p ~/.cache/bazel-disk-cache
-            cp -alf ~/.cache/bazel-kernel-cache/. ~/.cache/bazel-disk-cache/
-          fi
+        run: cp -alf ~/.cache/bazel-kernel-cache/. ~/.cache/bazel-disk-cache/
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: backfill-plan
@@ -233,9 +232,10 @@ jobs:
             "${extra[@]}"
       - name: Disk left after the mutants
         if: ${{ always() }}
-        run: |
-          df -h /
-          du -sh ~/.cache/bazel-disk-cache
+        run: df -h /
+      - name: The disk cache's size after the mutants
+        if: ${{ always() }}
+        run: du -sh ~/.cache/bazel-disk-cache
       - name: Upload the shard's result
         # Also when the shard was cut by the limit: what it finished is in the
         # file, and the manifest tells the report what it did not. (The file
@@ -287,11 +287,12 @@ jobs:
           pattern: backfill-shard-*
           merge-multiple: true
           path: shards
+      - name: Make the directories of the merge
+        run: mkdir -p merged shards
       - name: Merge the shards
         id: merge
         continue-on-error: true
         run: |
-          mkdir -p merged shards
           tools/bazel run //tools/mutation:mutate -- \
             report --shards_dir=shards --plan_problems=plan/problems.txt \
             --plan_skipped=plan/skipped.json \
@@ -302,8 +303,6 @@ jobs:
           name: backfill-result
           path: merged/result.json
           if-no-files-found: ignore
-      - name: Red when the run is incomplete
+      - name: "Red: a shard is missing or was cut, see the job summary"
         if: ${{ steps.merge.outcome == 'failure' }}
-        run: |
-          echo "a shard is missing or was cut: see the job summary" >&2
-          exit 1
+        run: exit 1
