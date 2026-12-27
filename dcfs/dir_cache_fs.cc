@@ -2695,14 +2695,16 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, InodeId id,
   // A SETATTR that sets nothing is a chown(path, -1, -1) or the kernel's
   // privilege removal before a write (fuse_setattr drops the mode under
   // FUSE_CAP_HANDLE_KILLPRIV_V2, fs/fuse/dir.c:2340-2342 (Linux v7.3-rc7)),
-  // which always comes while the file is open for writing; then it is
-  // taken for the second (docs/design.md, "Caller credentials").
-  bool write_removal = SetsNothing(update) && open_for_write_.contains(id);
+  // which always comes while the file is open for writing; then only the
+  // caller's system call tells them apart (docs/design.md, "Caller
+  // credentials").
+  bool write_removal = SetsNothing(update) && open_for_write_.contains(id) &&
+                       !req.CallerIsShownInAChownOfNobodyNew(opts_.proc_dir);
   if (write_removal) {
     // Only a write's removal right after the kernel's of security.capability
     // may come from a writer holding CAP_FSETID, whose bits stay.
     // docs/design.md ("Caller credentials", "Setuid and setgid on writes") says
-    // why, and what a chown(path, -1, -1) taken for it costs.
+    // why.
     bool keeps_bits = false;
     if (capability_removed) {
       ASSIGN_OR_RETURN(keeps_bits, req.CallerHasCapFsetid(opts_.proc_dir));
@@ -5947,14 +5949,15 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, InodeId id, size_t size) {
 absl::Status DirCacheFS::Removexattr(FuseRequest &req, InodeId id,
                                      std::string_view name) {
   if (IsStub(id)) return RefuseStub(req, id, "removexattr");
-  // Of a caller without CAP_SETFCAP this is no removexattr(2) but the kernel's
-  // own, before a change that may yet be refused, as a non-owner's chown of a
-  // setuid file is. Answered so, the kernel sends that change, which takes the
-  // capability with it.
+  // Of a caller without CAP_SETFCAP, or in a chown, this is no removexattr(2)
+  // but the kernel's own, before a change that may yet be refused, as a
+  // non-owner's chown of a setuid file is. Answered so, the kernel sends that
+  // change, which takes the capability with it.
   // Pinned: CapabilityRemovalFactsTest.AChangeGoesOnIfTheRemovalIsNotSupported
   // Pinned: CapabilityRemovalFactsTest.ARemovexattrComesFromAHolderOfCapSetfcap
   if (name == kCapabilityXattr &&
-      req.CallerIsShownWithoutAnywhere(opts_.proc_dir, CAP_SETFCAP)) {
+      (req.CallerIsShownWithoutAnywhere(opts_.proc_dir, CAP_SETFCAP) ||
+       req.CallerIsShownInAChownOfNobodyNew(opts_.proc_dir))) {
     RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());
     NoteXattrRemoved(id, name);
     return req.ReplyErrno(EOPNOTSUPP);

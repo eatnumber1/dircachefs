@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <variant>
@@ -23,6 +24,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
+#include "bedrock/proc_status.h"
 
 // cachestat's types, from <linux/mman.h>, which syscalls_extra.cc includes
 // (not here, for the reason bedrock/syscalls.h gives).
@@ -111,8 +113,6 @@ absl::Status Rseq(void *area, uint32_t length, int flags, uint32_t signature);
 // the like succeeding) is returned as a number the caller must close.
 absl::StatusOr<int> Bpf(int command, void *attr, unsigned size);
 
-// How many registers a system call takes its arguments from, on every machine.
-inline constexpr size_t kSyscallArguments = 6;
 // What one of them holds: a value, or the number of a descriptor.
 using SyscallArgument =
     std::variant<uint64_t, std::reference_wrapper<const FileDescriptor>>;
@@ -123,23 +123,31 @@ using SyscallArgument =
 absl::StatusOr<int64_t> MakeSyscall(
     int64_t number, const std::array<SyscallArgument, kSyscallArguments> &args);
 
+#ifdef __x86_64__
+// The same as an i386 program makes it (`int $0x80`): `number` is of
+// <asm/unistd_32.h>, and the kernel takes the lower halves of `args`, so what
+// they point to is below 4 GiB. A kernel without CONFIG_IA32_EMULATION kills
+// the caller.
+absl::StatusOr<int64_t> MakeI386Syscall(
+    int64_t number, const std::array<SyscallArgument, kSyscallArguments> &args);
+#endif
+
+// ptrace(2) of the requests that take no address and no data:
+// PTRACE_TRACEME (whose `pid` is ignored) and PTRACE_SYSCALL.
+absl::Status Ptrace(int request, pid_t pid);
+
 // Writes `data` at the start of `fd`'s file with an IORING_OP_WRITE of an
 // io_uring of its own that a worker thread of the kernel does (IOSQE_ASYNC),
 // waits for it, and returns the bytes written or the write's error.
 absl::StatusOr<size_t> WriteByIoUringWorker(const FileDescriptor &fd,
                                             std::span<const std::byte> data);
 
-// perf_event_open(2) of thread `tid`: an event at each switch of it off its
-// CPU, any CPU, sampled each time into the buffer that is mapped from the
-// descriptor. The event counts from this call on.
-absl::StatusOr<FileDescriptor> PerfEventOpenContextSwitches(pid_t tid);
-
 // seccomp(2): from now on the kernel refuses this thread, and what it starts,
-// the system call `number` (SYS_*) whose first argument is `argument` with
-// `error`; nothing takes that back. `flags`: SECCOMP_FILTER_FLAG_TSYNC, the
-// process's other threads too.
-absl::Status RefuseSyscall(uint32_t number, uint32_t argument, int error,
-                           unsigned flags);
+// the system call `number` (SYS_*) whose first argument is `argument`, or
+// whatever it is for nullopt, with `error`; nothing takes that back. `flags`:
+// SECCOMP_FILTER_FLAG_TSYNC, the process's other threads too.
+absl::Status RefuseSyscall(uint32_t number, std::optional<uint32_t> argument,
+                           int error, unsigned flags);
 
 // reboot(2) of `command` (LINUX_REBOOT_CMD_*, <linux/reboot.h>; glibc's
 // RB_AUTOBOOT is the restart), which ends the machine the way the command

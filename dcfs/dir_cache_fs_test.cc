@@ -70,6 +70,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <sys/uio.h>    // RWF_NOAPPEND
@@ -156,6 +157,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
+#include "bedrock/testonly/process_in_call.h"
 #include "bedrock/testonly/thread_at_fsuid.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/backing.h"
@@ -25318,6 +25320,66 @@ TEST_F(DirCacheFSTest, AWriteFailsWhereTheCapabilityStays) {
 
   constexpr InodeId kUnknown{987654};
   EXPECT_EQ(remove_from(kUnknown).error, -ESTALE);
+}
+
+// A SETATTR that sets nothing on a file open for writing is a chown of nobody
+// new exactly where the caller waits in one: then the backing decides, as for a
+// file that isn't open. A caller that isn't shown is taken for a writer, whose
+// write is never refused.
+TEST_F(DirCacheFSTest, TheCallersSystemCallTellsAChownFromAWrite) {
+  constexpr uint64_t kSame = std::numeric_limits<uint32_t>::max();
+  constexpr uid_t kStranger = 1000;
+  WriteFile(Path("f"), "data");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(open.error, 0);
+  std::string capability(std::begin(kFileCapability),
+                         std::end(kFileCapability));
+  auto make_setuid = [&] {
+    EXPECT_EQ(Chmod(f, 04666).error, 0);
+    EXPECT_EQ(Setxattr(f, "security.capability", capability).error, 0);
+  };
+  auto mode = [&] { return Getattr(f).second.mode & ALLPERMS; };
+  auto capability_error = [&] {
+    return Getxattr(f, "security.capability").error;
+  };
+  {
+    ASSERT_OK_AND_ASSIGN(ProcessInCall chown,
+                         ProcessInCall::Start({.number = SYS_fchown,
+                                               .args = {0, kSame, kSame}}));
+    request_pid_ = chown.pid();
+    make_setuid();
+    // Of root, who could remove it by removexattr(2).
+    EXPECT_EQ(Removexattr(f, "security.capability").error, -EOPNOTSUPP);
+    EXPECT_EQ(SetNothing(f, kStranger, kStranger).error, -EPERM);
+    EXPECT_EQ(mode(), 04666u);
+    EXPECT_EQ(capability_error(), 0);
+    EXPECT_EQ(SetNothing(f, 0, 0).error, 0);
+    EXPECT_EQ(mode(), 0666u);
+    EXPECT_EQ(capability_error(), -ENODATA);
+  }
+  pid_t gone = 0;
+  {
+    ASSERT_OK_AND_ASSIGN(ProcessInCall write,
+                         ProcessInCall::Start({.number = SYS_write}));
+    gone = write.pid();
+    request_pid_ = gone;
+    make_setuid();
+    EXPECT_EQ(SetNothing(f, kStranger, kStranger).error, 0);
+    EXPECT_EQ(mode(), 0666u);
+    EXPECT_EQ(capability_error(), -ENODATA);
+  }
+  // One that is gone since, and one of another pid namespace.
+  for (pid_t hidden : {gone, 0}) {
+    request_pid_.reset();
+    make_setuid();
+    request_pid_ = hidden;
+    EXPECT_EQ(SetNothing(f, kStranger, kStranger).error, 0);
+    EXPECT_EQ(mode(), 0666u);
+  }
+  request_pid_.reset();
+  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // A truncate arrives as a SETATTR of the size, never with a mode, and with

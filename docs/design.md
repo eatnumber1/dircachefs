@@ -3629,13 +3629,8 @@ kernel sends with it:
   `2666-userns-chown*`, `6666-nofsetid-chown*`, `6666-userns-chown*`,
   `sgid2b-sgid-nofsetid-chown*` and `sgid2b-sgid-fsetid-chown*` case, a
   writable hold and file capabilities included (those callers are uid 0,
-  the owner of the file, so their native chown succeeds; the `6666-*-chown-heldwrite*`
-  and `6666-*-chown-cap*` divergence rows their names match pin a native
-  `EPERM`, a non-owner's, so a divergence there would fail as a changed
-  row), and `2666-fsetid-chown-held`, `-cap`, `-cap-held` and
-  `-cap-heldwrite*`. Of the `2666-fsetid-chown*` cases only
-  `2666-fsetid-chown-heldwrite*` stays a divergence, of F1045
-  (`setid_diff_chown.cc`'s `kChownDivergences`).
+  the owner of the file, so their native chown succeeds), and every
+  `2666-fsetid-chown*` case.
   `AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid` pins, on a
   setgid file without group execute and with no open for writing: root
   keeps setgid with `CAP_FSETID`, and loses it without, by
@@ -3675,40 +3670,21 @@ kernel sends with it:
   (above), so none of them removes anything itself. The removal always
   comes while the file is open for writing, so dcfs takes a SETATTR that
   sets nothing on a file open for writing for the write's
-  (`DirCacheFS::Setattr`). If no
+  (`DirCacheFS::Setattr`), unless the caller's system call is such a chown
+  (the next item). If no
   REMOVEXATTR of `security.capability` came right before it
   (`BackingFile::capability_removed`), the writer lacks `CAP_FSETID`
   whatever `/proc` says, and dcfs clears, as root, what that writer's own
   write clears (`FUSE_SET_ATTR_KILL_PRIV`, `SuidgidClearedByWrite`: setuid,
   and setgid with group execute or for a writer outside the group), with
-  no `/proc` read. After one, the writer may hold `CAP_FSETID`, and the
-  bits stay where `/proc` vouches for it (above); otherwise they go as for
-  a writer without it. dcfs runs no chown for it: run as the caller's
-  chown, it failed a non-owner's write with `EPERM` (clearing the bits is a
-  mode change only the owner may make; the native filesystem allows the
-  write and clears them).
+  no `/proc` read of its capabilities. After one, the writer may hold
+  `CAP_FSETID`, and the bits stay where `/proc` vouches for it (above);
+  otherwise they go as for a writer without it. dcfs runs no chown for it:
+  run as the caller's chown, it failed a non-owner's write with `EPERM`
+  (clearing the bits is a mode change only the owner may make; the native
+  filesystem allows the write and clears them).
 
-  The prices. While anyone has a setuid or setgid file open for writing, a
-  `chown(path, -1, -1)` of it is taken for a write's removal: a non-owner's
-  succeeds and clears the bits where the native filesystem refuses it with
-  `EPERM`; root's clears setgid without group execute in a group root is
-  not in, where the native filesystem keeps it (root's `CAP_FSETID`), and
-  matches it otherwise (setuid goes either way). If the file carries
-  `security.capability`, root's keeps the setuid or setgid bit where the
-  native filesystem clears it. This is the unsafe direction, and dcfs
-  leaves it for the kernel fix, FUSE forwarding the kill bits, which it
-  motivates (F1045; row 4 of `docs/plan/notes/kernel-patches.md`). The
-  chown has the kernel remove the capability first, a REMOVEXATTR
-  (`chown_common`'s `ATTR_KILL_PRIV`, fs/open.c (Linux v7.3-rc7)), so
-  dcfs cannot tell it from root's write, whose bits stay
-  (`setid_diff_chown.cc`'s
-  `sgid2b-setuid-root-capchownheld*` row, native `ok 0:2000 666`, mount
-  `ok 0:2000 4666`); the same after root removed the capability itself
-  (`removexattr(2)`, which takes `CAP_SETFCAP`) right before. Root
-  could set setuid with a chmod anyway; what it does not get is the
-  native chown's removal. With no writable open it is the caller's chown,
-  which the backing decides, the capability with it (the next item). A
-  writer of a file with
+  The prices. A writer of a file with
   `security.capability` whose `CAP_FSETID` `/proc` cannot vouch for loses
   the bits where the native filesystem might keep
   them: a kernel caller with overridden credentials that keeps
@@ -3724,6 +3700,45 @@ kernel sends with it:
   that case alone; the kernel patch of
   `docs/plan/notes/kernel-patches.md` row 4 (the kernel's own decision,
   sent on that SETATTR) makes it exact.
+- Nothing in the request tells a `chown(path, -1, -1)` of a file that is open
+  for writing from a write's removal (F1045), and they are not the same: the
+  native filesystem refuses a non-owner's chown and keeps the bits, and takes
+  setuid and the capability from root's. So dcfs asks what system call the
+  caller waits in, `/proc/TID/syscall` (`ProcDir::IsInAChownOfNobodyNew`),
+  for a SETATTR that sets nothing on a file open for writing, and for a
+  REMOVEXATTR of `security.capability` whose caller holds `CAP_SETFCAP`. A
+  chown whose owner and group are both -1 goes to the backing as the
+  caller's, as it does with no writable open; anything else is a write's
+  removal. The chown calls of x86-64 and of i386 programs make one set
+  (`fusewire/chown_calls.h`): the file does not say which ABI a number is of,
+  and a call of the other one with such a number is no write.
+
+  The file says "running" of a caller that has sent its request and not gone
+  to sleep yet. dcfs then waits for its next context switch, by a software
+  perf event (`ContextSwitches`), and looks again: the caller is on its way to
+  sleep until the reply, so this ends, and no time is in it. A kernel without
+  that event (`CONFIG_PERF_EVENTS`) is refused at the start.
+
+  Some callers' files say nothing of the request. A kernel thread, as nfsd's
+  are, and a worker of an io_uring, which shows its creator's registers for
+  life, are told by their flags (`/proc/TID/stat`) and make no chown. A caller
+  outside dcfs's pid namespace, or one that a security module hides (Yama's
+  `ptrace_scope` 3), can't be looked at. It is taken for a writer, so that no
+  write is ever refused, and its chown then pays: a non-owner's succeeds and
+  clears the bits; root's clears setgid without group execute in a group root
+  is not in; and of a file with `security.capability` root's keeps the setuid
+  or setgid bit, where the native filesystem clears it, the unsafe direction.
+
+  This rests on kernel behaviour that no documented API promises
+  ([the rule](/docs/rules/design/undocumented-kernel-behaviour.md); russ,
+  2026-12-25: "Yes, but let's keep the plans to do kernel patches to fix this
+  properly, then drop the syscall inspection in proc."). proc(5) documents the
+  file, but not that a FUSE caller waits in the call that made the request. No
+  documented API tells the two apart; a design that did without would refuse
+  writes or keep the differences above. The facts are pinned by
+  `CallerSyscallFactsTest.TheCallerOfASetattrIsShownInItsCall` and the others
+  of `test/qemu/guest/kernel_facts_caller_syscall_test.cc`. It goes when FUSE
+  forwards the kill bits (row 4 of `docs/plan/notes/kernel-patches.md`).
 - The kernel asks for the removal of `security.capability` before the
   change that it is for, and that change may yet be refused: under
   `FUSE_HANDLE_KILLPRIV_V2` `fuse_setattr` drops the mode change that
@@ -3732,18 +3747,17 @@ kernel sends with it:
   a non-owner's `chown(path, -1, -1)`, so the REMOVEXATTR comes, and only
   the SETATTR after it gets the backing's `EPERM`. So where `/proc` shows
   that the caller holds no `CAP_SETFCAP`, in whatever user namespace, which
-  a `removexattr(2)` of the capability takes, dcfs removes nothing and
+  a `removexattr(2)` of the capability takes, or that it is in a
+  `chown(path, -1, -1)` (the item before), dcfs removes nothing and
   answers `EOPNOTSUPP` (`DirCacheFS::Removexattr`). The kernel takes that
   for a success (security/commoncap.c:cap_inode_killpriv (Linux v7.3-rc7))
   and sends the SETATTR next, which takes the capability away: a chown or a
   truncate of the backing does so itself, and for a write dcfs removes it as
   root once the bits are cleared (`AttrUpdate::remove_capability`), so a
   removal that an NFS server refuses leaves both. What it relies on is pinned
-  by `kernel_facts_capability_removal_test`. Of any other caller the
-  REMOVEXATTR is done when it comes: one with `CAP_SETFCAP` that is neither
-  the owner nor holds `CAP_FOWNER`, or one that `/proc` does not show, still
-  loses the file its capability by a chown that then fails with `EPERM`
-  (F1045).
+  by `kernel_facts_capability_removal_test`. Of a caller that `/proc` does not
+  show the REMOVEXATTR is done when it comes, and its chown that then fails
+  with `EPERM` has lost the file its capability.
 - Once a write finds an inode with nothing to remove, the kernel marks it
   `S_NOSEC` and skips the check on its later writes, until its attributes
   are refreshed from dcfs or a `security.*` xattr is set. A setuid or
