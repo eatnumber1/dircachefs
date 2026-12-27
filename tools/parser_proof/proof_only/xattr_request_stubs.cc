@@ -65,7 +65,11 @@ namespace {
 
 constexpr uid_t kCaller = 1000;
 
-bool Fails(Step step) { return g_request.failing == step; }
+bool Fails(Step step) {
+  if (g_request.failing != step) return false;
+  g_request.failed = true;
+  return true;
+}
 
 absl::Status TheError() { return ErrnoToStatus(g_request.error, ""); }
 
@@ -109,6 +113,7 @@ void CheckMayRead(InodeId id, FdRef fd) {
 // Before the syscall, whichever: what a power cut then leaves in the database
 // is what it says now.
 void CheckMayChange(const Credentials &caller, std::string_view name) {
+  Check(!g_request.failed, "changed-after-a-failure");
   Check(caller.uid == kCaller, "changed-as-another");
   Check(name == g_request.name, "changed-another");
   Check(!g_request.asked, "a-second-change");
@@ -141,12 +146,12 @@ absl::Status Changes() {
 void CheckUnknown(InodeId id, FdRef open_fd) {
   Check(id == kRequestInode && !g_request.removed, "changed-another");
   Check(open_fd.has_value() == g_request.open, "descriptor");
-  Check(g_request.in_flight && g_request.dirty, "changed-not-dirty");
   const KnownOf &db = g_request.db;
   Check(g_request.derived || db.xattr == Known::kNo, "changed-though-known");
   Check(g_request.other.empty() || db.other == Known::kNo,
         "other-though-known");
   Check(db.attributes == Known::kNo, "attributes-though-known");
+  Check(g_request.in_flight && g_request.dirty, "changed-not-dirty");
 }
 
 // The number of a descriptor.
@@ -228,6 +233,8 @@ RawAttr TheRow(Context &, InodeId id) {
   std::construct_at(&raw.value.btime, absl::UnixEpoch());
   std::construct_at(&raw.value.times, StatxTimeSet{});
   raw.value.valid = g_request.db.attributes != Known::kNo;
+  raw.value.st.st_uid = g_request.owner;
+  raw.value.st.st_gid = g_request.group;
   if (Fails(Step::kNoRow)) raw.status = Inlined(absl::StatusCode::kNotFound);
   if (Fails(Step::kGetAttr)) raw.status = Inlined(kCannot);
   return raw;
@@ -256,8 +263,10 @@ RawBoolOr
 HasNamespacedCapFsetid(const FuseRequest &, const ProcDir &, uid_t, gid_t) __asm__(
     "_ZNK4dcfs11FuseRequest32CallerHasNamespacedCapFsetidOverERKNS_7ProcDirEj"
     "j");
-RawBoolOr HasNamespacedCapFsetid(const FuseRequest &, const ProcDir &, uid_t,
-                                 gid_t) {
+RawBoolOr HasNamespacedCapFsetid(const FuseRequest &, const ProcDir &,
+                                 uid_t uid, gid_t gid) {
+  Check(uid == g_request.owner && gid == g_request.group,
+        "cap-fsetid-over-another");
   bool fails = Fails(Step::kNamespacedCapFsetid);
   return {Inlined(fails ? kCannot : absl::StatusCode::kOk),
           g_request.namespaced_cap_fsetid};
@@ -428,6 +437,8 @@ absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd) {
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
   if (Fails(Step::kStatRemoved)) return TheError();
   struct statx stx = {};
+  stx.stx_uid = g_request.owner;
+  stx.stx_gid = g_request.group;
   return stx;
 }
 
