@@ -399,8 +399,10 @@ int __wrap_fsync(int fd) {
 
 int64_t __real_syscall(int64_t number, ...);
 decltype(__real_syscall) __wrap_syscall;
-// bedrock's one use of it is getdents64(2), of three arguments.
-int64_t __wrap_syscall(int64_t number, ...) {
+// bedrock's one use of it is getdents64(2), of three arguments. The C++ runtime
+// calls it too, for a gettid(2) of none, and this passes on more than it was
+// given: MemorySanitizer is not to call those uninitialized.
+[[clang::no_sanitize("memory")]] int64_t __wrap_syscall(int64_t number, ...) {
   if (number == SYS_getdents64 && dcfs::FailsNow("syscall")) {
     [[gnu::section("dcfs_wrappers"),
       gnu::used]] static constinit dcfs::WrapperCalls
