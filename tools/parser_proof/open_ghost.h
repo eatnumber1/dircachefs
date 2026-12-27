@@ -18,6 +18,8 @@ namespace dcfs {
 struct KernelHeld {
   // The open descriptors, a bit for the number of each, and the next number.
   uint32_t fds = 0;
+  // Those of them that are O_PATH ones: no open file of the inode's.
+  uint32_t path_only = 0;
   int next_fd = 0;
   // How many are open.
   int open = 0;
@@ -38,6 +40,9 @@ struct OpenGhost {
   // gone, and the row goes), and in `held_inodes`.
   bool exists = false;
   bool held = false;
+  // Whether that hold was written as an open's (MarkHeld), which a written
+  // file's (MarkWrittenHeld) is not.
+  bool held_as_open = false;
   // Whether the mark of the writes to come is in the database, and whether the
   // kernel's cached attributes were dropped after it.
   bool marked = false;
@@ -45,6 +50,9 @@ struct OpenGhost {
   bool marked_when_dropped = false;
   // Whether the mark was refused.
   bool phase_1_failed = false;
+
+  // How often a failed write was put in the row (MarkSyncFailed).
+  int failed_writes_marked = 0;
 
   // How often the writes ended (EndWrites).
   int writes_ended = 0;
