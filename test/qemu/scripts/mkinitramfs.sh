@@ -252,27 +252,12 @@ else
       ;;
     # util-linux's flock, which busybox has no applet for.
     *debian/trixie_flock_tree) copy_deps "$ROOT/usr/bin/flock" "$f" ;;
-    *tools/kernel_bugs/*)
-      # step 26.15: the standalone reproducers of kernel bugs
-      # (//tools/kernel_bugs:guest_files), installed beside their helper
-      # binaries under /kernel_bugs/<dir>/ (guest/kernel_bug_repro.sh);
-      # checked before the generic *.sh pattern below, which would put
-      # reproduce.sh in /tests.
-      dest="$ROOT/kernel_bugs/${f#*tools/kernel_bugs/}"
-      mkdir -p "$(dirname "$dest")"
-      cp "$f" "$dest"
-      copy_deps "$dest"
-      chmod +x "$dest"
-      ;;
     */guest_bin/*)
       # The helper programs of the guest (GUEST_BIN in test/qemu/BUILD.bazel).
       cp "$f" "$ROOT/bin/$(basename "$f")"
       copy_deps "$ROOT/bin/$(basename "$f")"
       ;;
     *.sh) cp "$f" "$ROOT/tests/$(basename "$f")" ;;
-    */syscall_budgets.txt | */*.golden)
-      cp "$f" "$ROOT/tests/$(basename "$f")"
-      ;;
     esac
   done
 

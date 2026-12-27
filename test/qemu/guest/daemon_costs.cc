@@ -20,6 +20,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/environment.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
@@ -30,15 +31,6 @@ namespace {
 
 constexpr std::string_view kTestutil = "/test/data/testutil";
 
-// Waits, with no timer, until every request the daemon has been sent has been
-// counted and ended (testutil barrier: a STATFS, which the kernel never
-// answers from a cache and the single-threaded checking daemon ends in
-// request order; guest/syscall_traces.sh calls the same subcommand).
-absl::Status Barrier(const DaemonCounters &daemon) {
-  return RunCommand({std::string(kTestutil), "barrier", daemon.counters,
-                     daemon.mount, "--", absl::StrCat(daemon.pid)});
-}
-
 // The daemon's costs so far, after a barrier.
 absl::StatusOr<Costs> CostCounts(const DaemonCounters &daemon) {
   RETURN_IF_ERROR(Barrier(daemon));
@@ -47,6 +39,16 @@ absl::StatusOr<Costs> CostCounts(const DaemonCounters &daemon) {
 }
 
 }  // namespace
+
+absl::StatusOr<bool> CountsAreJudged() {
+  ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
+  return kDaemonCounts && !environment.contains("DCFS_COVERAGE");
+}
+
+absl::Status Barrier(const DaemonCounters &daemon) {
+  return RunCommand({std::string(kTestutil), "barrier", daemon.counters,
+                     daemon.mount, "--", absl::StrCat(daemon.pid)});
+}
 
 absl::StatusOr<Costs> CostsIn(std::string_view text) {
   Costs counts;
@@ -130,20 +132,23 @@ absl::Status ForgetsRead(std::string_view mountpoint) {
   return absl::OkStatus();
 }
 
-absl::StatusOr<int64_t> Counter(const DaemonCounters &daemon,
-                                std::string_view name) {
-  RETURN_IF_ERROR(Barrier(daemon));
-  ASSIGN_OR_RETURN(std::string text, ReadFileToString(daemon.counters));
+absl::StatusOr<int64_t> CounterIn(std::string_view text,
+                                  std::string_view name) {
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     std::pair<std::string_view, std::string_view> kv =
         absl::StrSplit(line, ' ');
     int64_t value = 0;
-    if (kv.first == name && absl::SimpleAtoi(kv.second, &value)) {
-      return value;
-    }
+    if (kv.first == name && absl::SimpleAtoi(kv.second, &value)) return value;
   }
-  return absl::NotFoundError(
-      absl::StrCat("no ", name, " in ", daemon.counters));
+  return NotFoundErrorBuilder() << "no " << name << " among the counters";
+}
+
+absl::StatusOr<int64_t> Counter(const DaemonCounters &daemon,
+                                std::string_view name) {
+  RETURN_IF_ERROR(Barrier(daemon));
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(daemon.counters));
+  RETURN_IF_ERROR(CounterIn(text, name).status()) << "in " << daemon.counters;
+  return CounterIn(text, name);
 }
 
 absl::StatusOr<int64_t> LookupNodes(const DaemonCounters &daemon) {

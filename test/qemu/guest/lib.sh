@@ -318,18 +318,14 @@ drop_caches_quiesced() {
 	wait_ok waitcount $DCFS_COUNTERS_FILE lookup_nodes==$1 -- $DAEMON_PID
 }
 
-# --- daemon activity probes (write.sh) -----------------------------------
+# --- daemon activity probes ----------------------------------------------
 #
 # Shared so every "the kernel, not dcfs, moved the bytes" check measures the
 # same way (step 6.2: counting dcfs's FUSE wakeups, not its CPU ticks).
 
-# utime (field 14) + stime (field 15) of pid $1, in clock ticks -- see
-# proc(5).
-cpu_ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
-
 # daemon_wakeups PID: sets WAKEUPS to the voluntary context switches of the
 # (single-threaded) daemon so far -- one per FUSE request it blocks waiting
-# for (see the write-large-passthrough comment in write.sh).
+# for.
 daemon_wakeups() {
 	WAKEUPS=$(awk '/^voluntary_ctxt_switches:/ {print $2}' "/proc/$1/status")
 }
@@ -342,21 +338,6 @@ daemon_wakeups() {
 # (`|| exit 1`) instead of comparing 0 with 0.
 daemon_fd_count() { ls -l "/proc/${1:-$DAEMON_PID}/fd" |
 	grep -v -e "> ${DCFS_COUNTERS_FILE:-/-}\(.tmp\)\?$" | grep -c ' -> '; }
-
-# uptime_ms_of UPTIME: UPTIME ("SECONDS.CC", as /proc/uptime prints it) in
-# milliseconds, in 10 ms steps (busybox date has no %N).
-uptime_ms_of() {
-	_cs=${1#*.}
-	# A leading zero would make the shell read the hundredths as octal.
-	_cs=${_cs#0}
-	echo "$((${1%.*} * 1000 + ${_cs:-0} * 10))"
-}
-
-# uptime_ms: milliseconds since boot.
-uptime_ms() {
-	read -r up _ </proc/uptime
-	uptime_ms_of "$up"
-}
 
 # wait_exit PID...: blocks until each process has exited, on its pidfd
 # (testutil waitexit; a process that is gone already counts): an event, not a

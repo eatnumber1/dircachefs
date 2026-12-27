@@ -15,9 +15,12 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -119,6 +122,30 @@ TEST(DaemonCostsTest, CostsInNeedsTheBackingCallsAndTheRequests) {
   EXPECT_THAT(CostsIn("backing_calls 1\nrequest.LOOKUP x\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("request.LOOKUP x")));
+}
+
+TEST(DaemonCostsTest, ACounterThatIsAbsentIsAnError) {
+  constexpr std::string_view kText = "steps 3\nok.OPEN x\n";
+  EXPECT_THAT(CounterIn(kText, "steps"), IsOkAndHolds(3));
+  EXPECT_THAT(CounterIn(kText, "step"), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(CounterIn(kText, "ok.OPEN"),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// The kernel's command line names the build, and CountsAreJudged does not read
+// it: a function that answered false in the plain build too would leave every
+// count of every test unheld.
+TEST(DaemonCostsTest, CountsAreJudgedInThePlainBuildOnly) {
+  ASSERT_OK_AND_ASSIGN(std::string cmdline, ReadFileToString("/proc/cmdline"));
+  bool plain = true;
+  for (std::string_view word :
+       absl::StrSplit(cmdline, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
+    if (word.starts_with("dcfs_cov=") ||
+        (absl::ConsumePrefix(&word, "dcfs_sanitizer=") && !word.empty())) {
+      plain = false;
+    }
+  }
+  EXPECT_THAT(CountsAreJudged(), IsOkAndHolds(plain)) << cmdline;
 }
 
 // An absent counter is not 0, in either reading.

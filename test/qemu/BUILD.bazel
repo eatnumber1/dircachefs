@@ -94,7 +94,7 @@ tree_files()
 
 # Every shell script the guests run (guest/*.sh, installed as /tests/ by the
 # image (cost_lib.sh) or by the archive of the test that runs it, guest/init
-# as the init and the kernel-bug reproducers under /kernel_bugs/), for
+# as the init and the kernel-bug reproducers, the data of their tests), for
 # guest_syntax_test.
 GUEST_SHELL_SCRIPTS = ["guest/init"] + glob(["guest/*.sh"]) + [
     "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
@@ -119,13 +119,10 @@ filegroup(
     visibility = ["//tools:__pkg__"],
 )
 
-# What the images hold of the guest scripts: guest/init, the script every guest
-# sources and the kernel-bug reproducers. Not the tests' scripts: each test
-# gets those as an archive of its own (qemu_test.bzl, scripts_cpio).
-GUEST_IMAGE_SCRIPTS = ["guest/init"] + ["guest/" + f for f in IMAGE_SCRIPTS] + [
-    "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
-    "//tools/kernel_bugs/ext4_casefold_tune:reproduce.sh",
-]
+# What the images hold of the guest scripts: guest/init and the script every
+# guest sources. Not the tests' scripts: each test gets those as an archive of
+# its own (qemu_test.bzl, scripts_cpio).
+GUEST_IMAGE_SCRIPTS = ["guest/init"] + ["guest/" + f for f in IMAGE_SCRIPTS]
 
 # Guest memory classes (step 6.2), in MiB; the measurements behind each are in
 # README.md "Guest memory" (a test with neither mem= nor asan_mem= gets
@@ -168,7 +165,6 @@ ASAN_CANCEL_MEM = 1216
 exports_files([
     "guest/cost_lib.sh",
     "guest/init",
-    "guest/strace_lib.sh",
     "scripts/mkinitramfs.sh",
     "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",
@@ -264,18 +260,8 @@ stripped(
         "//test/env:fstools_root",
         "//test/env:flock_root",  # busybox has no flock: usr/bin/flock
         ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
-        "//tools/kernel_bugs:guest_files",  # step 26.15: /kernel_bugs/
     ] +
-           GUEST_IMAGE_SCRIPTS + [
-        "guest/syscall_budgets.txt",
-        "guest/sync_point.golden",
-        "guest/syscall_traces_chmod.golden",
-        "guest/syscall_traces_create.golden",
-        "guest/syscall_traces_fsync.golden",
-        "guest/syscall_traces_lookup.golden",
-        "guest/syscall_traces_touch.golden",
-        "guest/syscall_traces_write.golden",
-    ],
+           GUEST_IMAGE_SCRIPTS,
     outs = [name + ".cpio.gz"],
     testonly = 1,
     visibility = ["//visibility:public"],
@@ -726,15 +712,30 @@ cc_binary(
     deps = ["@sqlite//:sqlite3"],
 )
 
-qemu_test(
+qemu_cc_test(
     name = "boot_test",
+    size = "small",
+    srcs = ["guest/boot_test.cc"],
     disks = [
         ("vdb", "ext4", "64M"),
         ("sda", "ext4", "64M"),
     ],
-    guest_script = "guest/boot.sh",
-    kernel_release = True,
-    size = "small",
+    deps = [
+        ":aligned_buffer",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 26.44: a guest boots under forced TCG (guest/tcg_boot_test.cc), the
@@ -2982,7 +2983,7 @@ host_sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# The fakes of harness_waits_test: pidof, killall, tar, strace and the like,
+# The fakes of harness_waits_test: pidof, killall, tar and the like,
 # chosen by the name they are run as.
 cc_binary(
     name = "fake_tools",
@@ -2999,10 +3000,9 @@ cc_binary(
     ],
 )
 
-# What the guest's strace_op and guest/init wait on (strace's attach line, the
-# instrumented processes' exit before the profiles are read, the root
-# partition's node, the console's drain before the reboot), each run with the
-# event held back until the code is waiting for it.
+# What guest/init waits on (the instrumented processes' exit before the profiles
+# are read, the root partition's node, the console's drain before the reboot),
+# each run with the event held back until the code is waiting for it.
 cc_test(
     name = "harness_waits_test",
     size = "small",
@@ -3013,7 +3013,6 @@ cc_test(
         ":flight_recorder",
         "guest/init",
         "guest/lib.sh",
-        "guest/strace_lib.sh",
         "//tools/base:testutil",
     ],
     env = {
@@ -3021,7 +3020,6 @@ cc_test(
         "FLIGHT_RECORDER": "$(rootpath :flight_recorder)",
         "INIT": "$(rootpath guest/init)",
         "LIB": "$(rootpath guest/lib.sh)",
-        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
         "TESTUTIL": "$(rootpath //tools/base:testutil)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -5161,6 +5159,7 @@ cc_library(
     # Its users carry //tools/base:testutil as data: testutil barrier sends the
     # STATFS and waits on the counters file.
     deps = [
+        "//bedrock:environment",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:files",
@@ -5188,6 +5187,7 @@ qemu_cc_test(
         ":daemon_costs",
         ":guest",
         "//bedrock:syscalls",
+        "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
@@ -5502,7 +5502,7 @@ test_suite(
 # Two kernel facts the daemon's exact waits rest on (guest/kernel_facts_fuse_test.cc):
 # a directory opened by file handle after a restart makes the kernel look up
 # the root, which it never forgets while mounted (`lookup_nodes` stays at 1;
-# guest/crash.sh waits for that with Main's next landing); and one RELEASE
+# guest/crash_test.cc waits for that with Main's next landing); and one RELEASE
 # follows each OPEN or CREATE the daemon replied OK to, none a refused one.
 # In the default gate.
 kernel_facts_test(
@@ -6360,11 +6360,16 @@ _SETID_DIFF_FILESYSTEMS = SUPPORTED_FILESYSTEMS
     tests = [":setid_diff_test_" + fs + "_" + op for op in _SETID_DIFF_OPS],
 ) for fs in _SETID_DIFF_FILESYSTEMS]
 
-qemu_test(
+qemu_cc_test(
     name = "lifecycle_test",
-    disks = [("vdb", "ext4", "128M")],
-    guest_script = "guest/lifecycle.sh",
     size = "small",
+    srcs = [],
+    dcfs = True,
+    disks = [("vdb", "ext4", "128M")],
+    deps = [
+        ":lifecycle_test_lib",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The programs that mount(8), umount(8) and fsck(8) run for dcfs
@@ -6617,61 +6622,10 @@ qemu_test(
 )
 
 qemu_test_matrix(
-    name = "setattr_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/setattr.sh",
-    size = "small",
-    other_size = "medium",
-)
-
-qemu_test_matrix(
-    name = "create_test",
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/create.sh",
-    mem = MEM_BIG_MODULES,
-    size = "small",
-    other_size = "medium",
-)
-
-qemu_test_matrix(
     name = "rename_test",
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/rename.sh",
     mem = MEM_BIG_MODULES,
-    size = "small",
-    other_size = "medium",
-)
-
-qemu_test_matrix(
-    name = "write_test",
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/write.sh",
-    mem = 320,  # dd and the page cache: peak 153 MiB
-    # The shared sanitizer budget plus write's larger ordinary working set;
-    # README.md "Sanitizer memory budget" (not a reduced quarantine).
-    asan_mem = 768,
-    size = "small",
-    other_size = "medium",
-)
-
-qemu_test_matrix(
-    name = "crash_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/crash.sh",
-    size = "small",
-    other_size = "medium",
-)
-
-# Step 4.10: the durable dirty set -- recovery after an unclean shutdown in
-# which the backing filesystem lost the last mutations, sync points, and
-# clean-shutdown detection.
-qemu_test_matrix(
-    name = "power_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/power.sh",
     size = "small",
     other_size = "medium",
 )
@@ -7234,6 +7188,7 @@ cc_library(
     hdrs = ["guest/cut_removal.h"],
     visibility = ["//visibility:private"],
     deps = [
+        ":attached_strace",
         ":cthon04_fixture",
         ":guest",
         "//bedrock:backing_syscalls",
@@ -8114,47 +8069,83 @@ qemu_cc_test(
     SUPPORTED_FILESYSTEMS,
 )]
 
-# Step 23.7: the reproducer of a kernel bug (EXT4_IOC_SET_TUNE_SB_PARAM turns
-# casefold on without loading the encoding, then readdir of a +F directory
-# oopses), a DISABLED_ check -- see guest/casefold_tune_oops.sh. The disk is
-# made WITHOUT casefold. Kernel only; the one test whose oops run-qemu.sh
-# expects.
-qemu_test(
+# The kernel bugs that have a reproducer of their own
+# (tools/kernel_bugs/<name>/, each with a README.md) and need no dcfs. Each
+# guest runs the script that the bug report points to, on a disk that the host
+# formats, and its test skips while the kernel has the bug
+# (guest/kernel_bug.h).
+cc_library(
+    name = "kernel_bug",
+    testonly = 1,
+    srcs = ["guest/kernel_bug.cc"],
+    hdrs = ["guest/kernel_bug.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:process",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The disk is made without casefold, which the reproducer switches on.
+qemu_cc_test(
     name = "casefold_tune_oops_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/casefold_tune_oops.sh",
-    kernel_failure = "expected",
     size = "small",
+    srcs = ["guest/casefold_tune_oops_test.cc"],
+    data = [
+        "//tools/kernel_bugs/ext4_casefold_tune:casefold_helper",
+        "//tools/kernel_bugs/ext4_casefold_tune:reproduce.sh",
+    ],
+    disks = [
+        ("vda", "ext4", "64M"),
+        ("vdb", "ext4", "64M"),
+    ],
+    expected_skips = {
+        "CasefoldTuneOopsTest.ListsADirectoryMadeCaseInsensitiveOnline": (
+            "may pass: a kernel without the bug lists the directory"
+        ),
+    },
+    kernel_failure = "expected",
+    deps = [
+        ":kernel_bug",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
+    ],
 )
 
-# Step 26.15: the standalone reproducers of two kernel bugs
-# (tools/kernel_bugs/<name>/, each with a README; the bug reports' drafts are
-# docs/plan/notes/kernel-bugs-2026-10-09.md), run as DISABLED_ checks by
-# guest/kernel_bug_repro.sh, the bug named by the cmdline. Manual: they only
-# demonstrate the bugs, and each runs the same script, on the same pinned
-# kernel, that the bug report points to. Kernel only, no dcfs; expected kernel
-# failures (run-qemu.sh).
-qemu_test(
-    name = "kernel_bug_ext4_casefold_tune_test",
-    kernel_series = "it reproduces a bug of the default kernel",
-    cmdline = "dcfs_kernel_bug=ext4_casefold_tune",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/kernel_bug_repro.sh",
-    kernel_failure = "expected",
-    size = "small",
-    tags = ["manual"],
-)
-
-qemu_test(
+# Manual: it only shows that the reproducer still finds the bug, which
+# fault_recover_btrfs_unpinned_test meets through dcfs.
+qemu_cc_test(
     name = "kernel_bug_btrfs_failed_inode_read_test",
-    kernel_series = "it reproduces a bug of the default kernel",
-    cmdline = "dcfs_kernel_bug=btrfs_failed_inode_read",
-    disks = [("vdb", "btrfs", "320M")],
-    guest_script = "guest/kernel_bug_repro.sh",
-    kernel_failure = "expected",
-    modules = ["dm_flakey"],
     size = "small",
+    srcs = ["guest/btrfs_failed_inode_read_test.cc"],
+    data = [
+        "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
+        "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
+    ],
+    disks = [
+        ("vda", "ext4", "64M"),
+        ("vdb", "btrfs", "320M"),
+    ],
+    dmsetup = True,
+    expected_skips = {
+        "BtrfsFailedInodeReadTest.AFailedReadOfADirectoryIsNoWarning": (
+            "may pass: a kernel without the bug does not warn"
+        ),
+    },
+    kernel_failure = "expected",
+    kernel_series = "it reproduces a bug of the default kernel",
+    modules = ["dm_flakey"],
     tags = ["manual"],
+    deps = [
+        ":kernel_bug",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # dcfs while the kernel refuses it the clock (guest/clock_fails_test.cc).
@@ -9363,7 +9354,6 @@ filegroup(
     srcs = [
         "guest/cost_lib.sh",
         "guest/ram_disks_lib.sh",
-        "guest/strace_lib.sh",
     ],
     visibility = ["//tools:__pkg__"],  # host_sh_structure_test
 )
@@ -9381,7 +9371,6 @@ cc_test(
         ":host_tools",
         "guest/cost_lib.sh",
         "guest/ram_disks_lib.sh",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
         "testdata/machine_shebang_cases.tsv",
     ],
@@ -9390,7 +9379,6 @@ cc_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "RAM_DISKS_LIB": "$(rootpath guest/ram_disks_lib.sh)",
         "SHEBANG_CASES": "$(rootpath testdata/machine_shebang_cases.tsv)",
-        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
         "HOST_SCRIPTS": " ".join([
             "$(rootpaths :host_entry_scripts)",
             "$(rootpaths :host_library_scripts)",
@@ -9442,7 +9430,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9471,7 +9458,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9560,7 +9546,7 @@ qemu_test(
         "beta": "may pass: the fixture's other reason",
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
-    guest_script = "guest/lifecycle.sh",
+    guest_script = "guest/sqlite_durability.sh",
     kernel_series = "a fixture that no platform runs: it holds made-up skips",
     size = "small",
     target_compatible_with = ["@platforms//:incompatible"],
@@ -9609,7 +9595,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9642,7 +9627,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     # The noisy job exports this to every test; the fixture must not pass it
@@ -9681,7 +9665,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9711,7 +9694,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9763,7 +9745,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -10019,57 +10000,14 @@ genrule(
 # Each run's traces end only at the cuts trace_cuts.txt lists for its suite,
 # exactly (tools/trace_validate.h, CheckCutList), and a root trace
 # (e2e:/cache/dcfs.db@1) must reach the run's final event or one of
-# root_cuts. write.sh's and setattr.sh's last daemons record no clean
-# shutdown, and lifecycle.sh uses no /cache/dcfs.db: they name no root.
+# root_cuts.
 # Sizes: the run of 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md).
 TRACED_GUEST_SCRIPTS = {
-    "crash": dict(
-        disks = ["vdb:ext4:320M"],
-        root = "e2e:/cache/dcfs.db@1",
-        root_cuts = ["cross-directory-rename"],
-        size = "small",
-    ),
-    "power": dict(
-        disks = ["vdb:ext4:320M"],
-        root = "e2e:/cache/dcfs.db@1",
-        root_cuts = [],
-        size = "medium",
-    ),
     "rename": dict(
         disks = ["vdb:ext4:320M"],
         root = "e2e:/cache/dcfs.db@1",
         root_cuts = ["link"],
         size = "medium",
-    ),
-    "create": dict(
-        disks = ["vdb:ext4:320M"],
-        root = "e2e:/cache/dcfs.db@1",
-        root_cuts = ["link"],
-        size = "small",
-    ),
-    "write": dict(
-        disks = ["vdb:ext4:320M"],
-        root = "",
-        root_cuts = [],
-        mem = 320,  # write_test's: dd and the page cache
-        asan_mem = 768,
-        size = "small",
-    ),
-    "setattr": dict(
-        disks = ["vdb:ext4:320M"],
-        root = "",
-        root_cuts = [],
-        mem = MEM_BIG_MODULES,
-        size = "small",
-    ),
-    # Whether the overmount database's restart finds a hold the stop left
-    # (its reader's RELEASE never read) moves run to run; both are valid
-    # (Trace.tla, TraceLateClose; row F3022).
-    "lifecycle": dict(
-        disks = ["vdb:ext4:128M"],
-        root = "",
-        root_cuts = [],
-        size = "small",
     ),
 }
 
@@ -10235,6 +10173,200 @@ tla_trace_test(
     root = "e2e:/cache/dcfs.db@1",
     unit = True,
 )
+
+cc_library(
+    name = "tree_listing",
+    testonly = 1,
+    srcs = ["guest/tree_listing.cc"],
+    hdrs = ["guest/tree_listing.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The suites that are C++ tests: a library each, which runs as its own targets
+# and, with the traced daemon in the image, as trace_<suite>_test and its twin
+# on UML (as TRACED_GUEST_SCRIPTS). alwayslink, or the linker drops a test that
+# nothing refers to.
+_TRACED_TEST_DEPS = [
+    ":daemon_costs",
+    ":dcfs_mount",
+    ":guest",
+    "//bedrock:backing_syscalls",
+    "//bedrock:syscalls",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//bedrock/testonly:files",
+    "@absl//absl/base:nullability",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@googletest//:gtest",
+]
+
+# lifecycle_test runs on ext4 alone, uses no /cache/dcfs.db and so names no
+# root.
+TRACED_GUEST_TESTS = {
+    "crash": dict(
+        deps = [
+            ":exported_handle",
+            "@absl//absl/algorithm:container",
+            "@absl//absl/time",
+        ],
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = ["cross-directory-rename"],
+        size = "small",
+    ),
+    "create": dict(
+        deps = [
+            ":tree_listing",
+        ],
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = ["link"],
+        size = "small",
+    ),
+    # Whether the overmount database's restart finds a hold the stop left
+    # (its reader's RELEASE never read) moves run to run; both are valid
+    # (Trace.tla, TraceLateClose; row F3022).
+    "lifecycle": dict(
+        deps = [
+            ":mount_programs",
+            ":tree_listing",
+        ],
+        every_filesystem = False,
+        root = "",
+        root_cuts = [],
+        size = "small",
+    ),
+    "power": dict(
+        deps = [],
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = [],
+        size = "medium",
+    ),
+    "setattr": dict(
+        deps = [
+            ":shown_xattrs",
+            "//bedrock:status",
+            "@absl//absl/strings:str_format",
+            "@absl//absl/time",
+        ],
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = [],
+        size = "small",
+    ),
+    "write": dict(
+        deps = [
+            ":posix_acl",
+            ":shown_xattrs",
+            ":tree_listing",
+            "//bedrock:status",
+            "@absl//absl/time",
+        ],
+        asan_mem = 768,
+        mem = 320,  # the 64 MiB it writes and the page cache
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = [],
+        size = "small",
+    ),
+}
+
+[
+    cc_library(
+        name = suite + "_test_lib",
+        testonly = 1,
+        srcs = ["guest/%s_test.cc" % suite],
+        deps = _TRACED_TEST_DEPS + spec["deps"],
+        alwayslink = True,
+    )
+    for suite, spec in TRACED_GUEST_TESTS.items()
+]
+
+[
+    qemu_cc_test(
+        name = "%s_test_%s" % (suite, suffix),
+        size = "small" if fstype == "ext4" else "medium",
+        srcs = [],
+        data = ["//tools/base:testutil"],
+        asan_mem = spec.get("asan_mem"),
+        dcfs = True,
+        disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+        mem = spec.get("mem", MEM_BIG_MODULES),
+        tags = fs_tags,
+        deps = [
+            ":%s_test_lib" % suite,
+            "@googletest//:gtest_main",
+        ],
+    )
+    for suite, spec in TRACED_GUEST_TESTS.items()
+    if spec.get("every_filesystem", True)
+    for suffix, fstype, journal, fs_tags in fs_variants(
+        suite + "_test",
+        SUPPORTED_FILESYSTEMS,
+    )
+]
+
+[
+    alias(
+        name = suite + "_test",
+        actual = ":%s_test_ext4" % suite,
+    )
+    for suite, spec in TRACED_GUEST_TESTS.items()
+    if spec.get("every_filesystem", True)
+]
+
+[
+    qemu_cc_test(
+        name = suite + "_test_traced",
+        kernel_series = "a driver that only builds the image of a trace test",
+        size = "small",
+        srcs = [],
+        data = ["//tools/base:testutil"],
+        asan_mem = spec.get("asan_mem"),
+        dcfs = "//dcfs:main_static_traced",
+        disks = [("vdb", "ext4", "320M")],
+        mem = spec.get("mem"),
+        tags = ["manual"],
+        deps = [
+            ":%s_test_lib" % suite,
+            "@googletest//:gtest_main",
+        ],
+    )
+    for suite, spec in TRACED_GUEST_TESTS.items()
+]
+
+[
+    tla_trace_test(
+        name = "trace_%s_test%s" % (suite, "_uml" if uml else ""),
+        size = spec["size"],
+        asan_mem = spec.get("asan_mem"),
+        cut_list = "trace_cuts.txt",
+        cut_list_suite = suite,
+        daemon = True,
+        disks = ["vdb:ext4:320M"],
+        exact_list = "trace_exact.txt" if uml else None,
+        initramfs = ":%s_test_traced.cpio.gz" % suite,
+        lock = True,
+        mem = spec.get("mem"),
+        root = spec["root"],
+        root_cuts = spec["root_cuts"],
+        uml = uml,
+        unit = True,
+    )
+    for suite, spec in TRACED_GUEST_TESTS.items()
+    for uml in [
+        False,
+        True,
+    ]
+]
 
 # The per-test cost lines of an xfstests shard (XfstestsCostLine: wall time,
 # the daemon's CPU, the disks' I/O) of a dcfs run and of a native run side by
@@ -10609,66 +10741,96 @@ cc_test(
     ],
 )
 
-# Step 26.3: golden backing-syscall traces per operation, from strace on the
-# daemon (guest/syscall_traces.sh, guest/strace_lib.sh). Also run under
-# `bazel coverage` (7.2): the instrumented daemon writes its profile to /cov in
-# the guest, not to the backing tree, so the traces are unchanged (the
-# presubmit coverage run had it green).
-qemu_test(
-    name = "syscall_traces_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/syscall_traces.sh",
-    # The checking build (step 26.4b): its cost counter, which leaves the
-    # checker's own statements out, gives the statement budgets their counts.
-    size = "small",
+# The syscalls of a running daemon, as strace shows them, and their budgets.
+cc_library(
+    name = "daemon_calls",
+    testonly = 1,
+    srcs = ["guest/daemon_calls.cc"],
+    hdrs = ["guest/daemon_calls.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
 )
 
-# Step 26.3: self-check of the syscall-trace gate: the real
-# guest/strace_lib.sh reducer and golden comparison over canned strace
-# output, including a golden that differs.
 cc_test(
-    name = "strace_lib_test",
+    name = "daemon_calls_test",
     size = "small",
     timeout = "short",
-    srcs = ["strace_lib_test.cc"],
-    data = [
-        "guest/lib.sh",
-        "guest/strace_lib.sh",
-        "//test/env:busybox",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "LIB_SH": "$(rootpath guest/lib.sh)",
-        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
-    },
+    srcs = ["guest/daemon_calls_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":busybox_shell",
-        ":test_environment_value",
-        "//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
+        ":daemon_calls",
         "@googletest//:gtest_main",
     ],
 )
 
-# The comparison of a count with its budget (guest/strace_lib.sh's
-# strace_budget_compare, which run-qemu.sh holds a COST line to): a budgeted
-# count that was not measured, printed `?`, fails it.
-cc_test(
-    name = "strace_budget_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["strace_budget_test.cc"],
-    data = ["guest/strace_lib.sh"],
-    env = {"STRACE_LIB": "$(rootpath guest/strace_lib.sh)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+cc_library(
+    name = "attached_strace",
+    testonly = 1,
+    srcs = ["guest/attached_strace.cc"],
+    hdrs = ["guest/attached_strace.h"],
+    visibility = ["//visibility:private"],
     deps = [
-        ":spawn",
-        ":test_environment_value",
+        ":cthon04_fixture",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:ret_check",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+# The syscalls on the backing filesystem of one operation, in order
+# (README.md, "Syscall traces").
+qemu_cc_test(
+    name = "syscall_traces_test",
+    size = "small",
+    srcs = ["guest/syscall_traces_test.cc"],
+    data = [
+        "guest/sync_point.golden",
+        "guest/syscall_budgets.txt",
+        "guest/syscall_traces_chmod.golden",
+        "guest/syscall_traces_create.golden",
+        "guest/syscall_traces_fsync.golden",
+        "guest/syscall_traces_lookup.golden",
+        "guest/syscall_traces_touch.golden",
+        "guest/syscall_traces_write.golden",
+        "//tools/base:testutil",
+    ],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    strace = True,
+    deps = [
+        ":attached_strace",
+        ":daemon_calls",
+        ":daemon_costs",
+        ":dcfs_mount",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10761,7 +10923,7 @@ cc_test(
 ) for case, target, objects in [
     (
         "checked",
-        ":lifecycle_test",
+        ":rename_test_ext4",
         [
             "//dcfs:main_static_checked",
             "//tools/base:fhtest",
@@ -10845,7 +11007,6 @@ qemu_cc_test(
         ":guest",
         ":kernel_release",
         ":reclaim",
-        "//bedrock:environment",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
@@ -14612,9 +14773,9 @@ memory_test(
 
 memory_test(
     name = "memory_selection_test_e2e",
-    target = ":boot_test",
-    plain = 256,
-    sanitized = 704,
+    target = ":ram_disks_test",
+    plain = 384,
+    sanitized = 640,
 )
 
 memory_test(
@@ -16303,10 +16464,10 @@ guest_margin_test(
     name = "guest_margin_test",
     floor_mb = 8.0,
     pins = [
-        "//test/qemu:boot_test\t256\t1\tinitramfs_checked\t" +
-        "modules_ext4_fuse_sd_mod_virtio_blk_virtio_scsi.cpio.gz\t" +
-        "scripts_boot.cpio.gz\t-",
-        "//test/qemu:trace_power_test\t256\t1\tinitramfs_traced\t" +
+        "//test/qemu:expected_skips_fixture_test\t256\t1\t" +
+        "initramfs_checked\tmodules_ext4_fuse_virtio_blk.cpio.gz\t" +
+        "scripts_sqlite_durability.cpio.gz\t-",
+        "//test/qemu:trace_rename_test\t256\t1\tinitramfs_traced\t" +
         "modules_ext4_fuse_virtio_blk.cpio.gz\t-\t-",
     ],
 )

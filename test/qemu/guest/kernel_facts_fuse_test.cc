@@ -2,7 +2,7 @@
 // Two kernel facts the daemon's exact waits rest on. A directory opened by
 // file handle after a restart makes the kernel LOOKUP "." and ".." (the root,
 // which it never forgets while mounted): the daemon holds nodeid 1's lookup
-// until the unmount, so a wait for `lookup_nodes` 0 hangs (crash.sh, with
+// until the unmount, so a wait for `lookup_nodes` 0 hangs (crash_test.cc, with
 // Main's next landing, waits for 1). And the kernel sends one RELEASE per
 // OPEN or CREATE the daemon replied OK to, RELEASEDIR per OPENDIR, none for a
 // refused one. Linux v7.3-rc7, fs/fuse: inode.c fuse_get_parent, file.c

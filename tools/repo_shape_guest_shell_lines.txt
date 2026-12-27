@@ -13,34 +13,23 @@
 # shrink-only: count approval=russ
 
 test/qemu/cost_report_test.sh 70
-test/qemu/guest/boot.sh 214
-test/qemu/guest/casefold_tune_oops.sh 43
 test/qemu/guest/cost_lib.sh 44
-test/qemu/guest/crash.sh 207
-test/qemu/guest/create.sh 255
 test/qemu/guest/fault_dcfs_lib.sh 80
 test/qemu/guest/fault_freeze.sh 313
 test/qemu/guest/fault_lib.sh 48
 test/qemu/guest/fault_recover.sh 472
 test/qemu/guest/fault_selftest.sh 130
 test/qemu/guest/init 254
-test/qemu/guest/kernel_bug_repro.sh 39
-test/qemu/guest/lib.sh 213
-test/qemu/guest/lifecycle.sh 332
-test/qemu/guest/power.sh 156
+test/qemu/guest/lib.sh 203
 test/qemu/guest/ram_disks.sh 97
 test/qemu/guest/ram_disks_lib.sh 47
 test/qemu/guest/ramdisk_lib.sh 63
 test/qemu/guest/rename.sh 383
-test/qemu/guest/setattr.sh 277
 test/qemu/guest/sqlite_durability.sh 658
 test/qemu/guest/sqlite_durability_lib.sh 64
-test/qemu/guest/strace_lib.sh 213
-test/qemu/guest/syscall_traces.sh 188
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 30
-test/qemu/guest/write.sh 525
 test/qemu/ram_disks_lib_test.sh 46
 test/qemu/scripts/cov-lcov.sh 43
-test/qemu/scripts/mkinitramfs.sh 183
+test/qemu/scripts/mkinitramfs.sh 173
 test/qemu/scripts/run-qemu.sh 825

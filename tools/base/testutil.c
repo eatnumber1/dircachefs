@@ -179,7 +179,7 @@
  *       the fd, until killed. A shell cannot do this: every way of writing
  *       to a file from the shell closes some descriptor for it afterwards
  *       (a child's exit, a builtin's redirection being undone), and on FUSE
- *       every such close sends a FLUSH -- this is how crash.sh gets writes
+ *       every such close sends a FLUSH -- this is how a test gets writes
  *       the daemon has not been told about by any flush or release.
  *   testutil sql <db-path> <query>
  *       Opens dcfs's cache database read-only (a WAL reader: the daemon may
@@ -298,7 +298,7 @@
  *       (a key or a file that is not there is an error, exit 2, never a 0,
  *       here and in the waits: F4076): a delta of it over the
  *       test's own syscalls needs no wait, their replies being counted when
- *       they return (guest/write.sh).
+ *       they return.
  *   testutil waithandles <file> <before> [<nodes>] [-- <pid>...]
  *       Waits, as waitcount does, until the daemon has ended a RELEASE for
  *       every OPEN, CREATE and TMPFILE and a RELEASEDIR for every OPENDIR
@@ -310,7 +310,7 @@
  *       <nodes>, lookup_nodes must also equal it (the FORGETs after a
  *       drop_caches or an unlink). The pids after "--" are waitcount's:
  *       the wait ends with a failure if one ends first. Used by
- *       guest/daemon_costs.cc and guest/strace_lib.sh.
+ *       guest/daemon_costs.cc.
  *   testutil barrier <file> <dir> [-- <pid>...]
  *       Waits, as waitcount does, until the dcfs daemon of the mount <dir>
  *       has ended every request sent to it before this call, the work after
@@ -318,7 +318,7 @@
  *       <dir> (which the kernel never answers from a cache) and waits for
  *       ended.STATFS to be one more and work_left to be 0 (a sync point under
  *       way has ended). The daemon is single-threaded and
- *       counts in request order. Used by guest/syscall_traces.sh and
+ *       counts in request order. Used by
  *       test/qemu/guest/daemon_costs.cc.
  *   testutil waitheld <daemon pid> <dir> <client pid>
  *       Waits until a freeze holds the dcfs daemon: its main thread in
@@ -352,12 +352,6 @@
  *   testutil fsuuid <path>
  *       FS_IOC_GETFSUUID: prints the filesystem UUID as "<len> <hex>"
  *       (what dcfs identifies a backing by; step 14.10's NFS facts).
- *   testutil ext4-tune-casefold <path>
- *       Switches the casefold feature on under the mounted ext4 filesystem
- *       <path> is on (EXT4_IOC_SET_TUNE_SB_PARAM, Linux 6.18+). The kernel
- *       does not load the encoding then, so a directory made case-insensitive
- *       afterwards (chattr +F) oopses the next readdir: the reproducer of
- *       guest/casefold_tune_oops.sh (a kernel bug; no other test uses it).
  *   testutil readdir-ino <dir> [small-first]
  *       Lists <dir> with getdents64, printing "<name> <d_ino>" per entry,
  *       in whatever order the directory itself returns them -- which,
@@ -1715,68 +1709,6 @@ static int cmd_fsuuid(const char *path) {
   return 0;
 }
 
-/* EXT4_IOC_{GET,SET}_TUNE_SB_PARAM, copied from the kernel's
- * <linux/ext4.h> UAPI header (GPL-2.0 WITH Linux-syscall-note, as the btrfs
- * ioctl above): the sysroot's headers predate it. */
-struct ext4_tune_sb_params {
-  uint32_t set_flags;
-  uint32_t checkinterval;
-  uint16_t errors_behavior;
-  uint16_t mnt_count;
-  uint16_t max_mnt_count;
-  uint16_t raid_stride;
-  uint64_t last_check_time;
-  uint64_t reserved_blocks;
-  uint64_t blocks_count;
-  uint32_t default_mnt_opts;
-  uint32_t reserved_uid;
-  uint32_t reserved_gid;
-  uint32_t raid_stripe_width;
-  uint16_t encoding;
-  uint16_t encoding_flags;
-  uint8_t def_hash_alg;
-  uint8_t pad_1;
-  uint16_t pad_2;
-  uint32_t feature_compat;
-  uint32_t feature_incompat;
-  uint32_t feature_ro_compat;
-  uint32_t set_feature_compat_mask;
-  uint32_t set_feature_incompat_mask;
-  uint32_t set_feature_ro_compat_mask;
-  uint32_t clear_feature_compat_mask;
-  uint32_t clear_feature_incompat_mask;
-  uint32_t clear_feature_ro_compat_mask;
-  uint8_t mount_opts[64];
-  uint8_t pad[68];
-};
-#define EXT4_IOC_GET_TUNE_SB_PARAM _IOR('f', 45, struct ext4_tune_sb_params)
-#define EXT4_IOC_SET_TUNE_SB_PARAM _IOW('f', 46, struct ext4_tune_sb_params)
-#define EXT4_TUNE_FL_EDIT_FEATURES 0x00004000
-#define EXT4_FEATURE_INCOMPAT_CASEFOLD 0x20000
-
-static int cmd_ext4_tune_casefold(const char *path) {
-  struct ext4_tune_sb_params params;
-  int fd = open(path, O_RDONLY);
-
-  memset(&params, 0, sizeof(params));
-  if (fd == -1 || ioctl(fd, EXT4_IOC_GET_TUNE_SB_PARAM, &params) == -1) {
-    print_err(errno);
-    return 1;
-  }
-  params.set_flags = EXT4_TUNE_FL_EDIT_FEATURES;
-  params.set_feature_compat_mask = 0;
-  params.set_feature_incompat_mask = EXT4_FEATURE_INCOMPAT_CASEFOLD;
-  params.set_feature_ro_compat_mask = 0;
-  params.clear_feature_compat_mask = 0;
-  params.clear_feature_incompat_mask = 0;
-  params.clear_feature_ro_compat_mask = 0;
-  if (ioctl(fd, EXT4_IOC_SET_TUNE_SB_PARAM, &params) == -1) {
-    print_err(errno);
-    return 1;
-  }
-  return 0;
-}
-
 struct linux_dirent64 {
   ino64_t d_ino;
   off64_t d_off;
@@ -3080,8 +3012,6 @@ int main(int argc, char *argv[]) {
   if (argc == 3 && strcmp(argv[1], "getversion") == 0)
     return cmd_getversion(argv[2]);
   if (argc == 3 && strcmp(argv[1], "fsuuid") == 0) return cmd_fsuuid(argv[2]);
-  if (argc == 3 && strcmp(argv[1], "ext4-tune-casefold") == 0)
-    return cmd_ext4_tune_casefold(argv[2]);
   if (argc == 3 && strcmp(argv[1], "readdir-ino") == 0)
     return cmd_readdir_ino(argv[2], 0);
   if (argc == 4 && strcmp(argv[1], "readdir-ino") == 0 &&

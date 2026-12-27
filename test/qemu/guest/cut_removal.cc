@@ -7,8 +7,6 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <signal.h>
 #include <sys/inotify.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #include <array>
 #include <cstddef>
@@ -20,15 +18,13 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
-#include "bedrock/syscalls_process.h"
 #include "dcfs/file_handle.h"
+#include "test/qemu/guest/attached_strace.h"
 #include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"
 
@@ -115,42 +111,15 @@ absl::StatusOr<HeldRemoval> HeldRemoval::Start(const DcfsMount &dcfs,
           .status());
   ASSIGN_OR_RETURN(pid_t daemon, dcfs.Running());
   HeldRemoval held;
-  ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  held.said_ = std::move(ends.first);
   // Longer than the guest may live, in microseconds.
   constexpr std::string_view kHold =
       "inject=unlinkat,renameat2:delay_exit=2000000000";
-  std::vector<std::string> argv = {"/usr/bin/strace",
-                                   "-f",
-                                   "-o",
-                                   "/dev/null",
-                                   "-e",
-                                   "trace=unlinkat,renameat2",
-                                   "-e",
-                                   std::string(kHold),
-                                   "-p",
-                                   absl::StrCat(daemon)};
   ASSIGN_OR_RETURN(held.strace_,
-                   Background::Fork(
-                       [&] {
-                         LogIfFailed(syscalls::dup2(ends.second, STDERR_FILENO),
-                                     "what strace says");
-                         LogIfFailed(syscalls::execv(argv[0], argv), "strace");
-                         syscalls::_exit(kExitExecFailed);
-                       },
-                       "strace", SIGKILL));
-  ends.second = FileDescriptor();
-  // strace says that it is attached after it has stopped the daemon (strace
-  // 6.1, src/strace.c:startup_attach), which runs on with its syscalls traced.
-  std::string said;
-  while (!absl::StrContains(said, "attached")) {
-    constexpr size_t kALine = 256;
-    std::array<char, kALine> part = {};
-    ASSIGN_OR_RETURN(size_t size,
-                     BackingRead(held.said_, part.data(), part.size()));
-    RET_CHECK_NE(size, 0u) << "strace ended: " << said;
-    said.append(part.data(), size);
-  }
+                   AttachedStrace::Start(
+                       daemon,
+                       {"-f", "-o", "/dev/null", "-e",
+                        "trace=unlinkat,renameat2", "-e", std::string(kHold)},
+                       SIGKILL));
   ASSIGN_OR_RETURN(held.program_,
                    Background::Fork(
                        [&] {

@@ -229,8 +229,8 @@ std::string Basename(const std::string &label) {
 bool DefinesSwitch(const std::string &label) {
   static const absl::NoDestructor<absl::btree_set<std::string>> kDefiners(
       absl::btree_set<std::string>{
-          "//test/qemu:guest/strace_lib.sh", "//test/qemu:guest/init",
-          "//dcfs/testonly:hypervisor.h", "//test/qemu:scripts/run-qemu.sh",
+          "//test/qemu:guest/init", "//dcfs/testonly:hypervisor.h",
+          "//test/qemu:scripts/run-qemu.sh",
           // Not a definer: it reads the brand and feature leaves valgrind
           // synthesizes (the instruction-counts test), never the hypervisor's
           // leaf 0x40000000. Only this file: the same code under another name

@@ -84,28 +84,31 @@
 //third_party/debian:rootfs_tree
 
 # the C++ guest tests (step 25.34): the helpers read and write files through the mount, and the ports do the removed-object syscalls; since step 26.46 every guest test is in the universe (//test/qemu:every_test)
+//test/qemu:attached_strace
 //test/qemu:avoided_spinups_btrfs_test_bin
 //test/qemu:avoided_spinups_ext4_test_bin
 //test/qemu:avoided_spinups_xfs_test_bin
+//test/qemu:boot_test_bin
 //test/qemu:btrfs_compression_test_bin
 //test/qemu:caller_capabilities_test_bin
 //test/qemu:clock_fails_test_bin
 //test/qemu:counters_move_test_bin
 //test/qemu:dcfs_passthrough_write_requests_test_bin
 //test/qemu:dcfs_xfstests
+//test/qemu:fds_never_paths_test_bin
 //test/qemu:kernel_facts_btrfs_property_test_bin
 //test/qemu:kernel_facts_name_calls_test_bin
 //test/qemu:kernel_facts_xfs_acl_test_bin
-//test/qemu:syslog_receiver
 //test/qemu:nfs_recall_test_bin
 //test/qemu:nfsd_delegations
 //test/qemu:rename_diff_test_bin
 //test/qemu:rename_diff_test_btrfs_bin
 //test/qemu:rename_diff_test_xfs_bin
-//test/qemu:slow_backing
-//test/qemu:fds_never_paths_test_bin
 //test/qemu:shown_xattrs
 //test/qemu:shutdown_abort_test_bin
+//test/qemu:slow_backing
+//test/qemu:syscall_traces_test_bin
+//test/qemu:syslog_receiver
 # F3116: the forget harness compares the mount with the source and with a plain directory through the backing syscalls (statx, openat, getdents64, readlinkat, pread)
 //test/qemu:forget_cases_test_bin
 //test/qemu:forget_harness
@@ -181,6 +184,13 @@
 //test/qemu:kernel_facts_mapping_lib
 //test/qemu:stop_proof_lib
 //test/qemu:removed_test_lib
+//test/qemu:crash_test_lib
+//test/qemu:create_test_lib
+//test/qemu:power_test_lib
+//test/qemu:setattr_test_lib
+//test/qemu:lifecycle_test_lib
+//test/qemu:tree_listing
+//test/qemu:write_test_lib
 //test/qemu:invariant_checks_on_test_bin
 //test/qemu:atime_test_btrfs_bin
 //test/qemu:atime_test_ext4_bin

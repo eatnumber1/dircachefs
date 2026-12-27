@@ -27,7 +27,6 @@ load(
     "tla_trace_cut_list_refusal",
     "tla_trace_guest_script_refusal",
     "tla_trace_timeout_refusal",
-    "tla_trace_uml_refusal",
 )
 load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "uml_runner_args", "uml_runner_data")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
@@ -475,8 +474,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
           run's events are the same every time. The target is a UML one:
           name it `<script>_test_uml`; its first disk is vdb (a raw spare
           vda is added in front, as cancel_test's) and the guest limit is
-          that of its own label (guest_limits.bzl). Needs a guest script
-          (tla_trace_uml_refusal); the plain build only.
+          that of its own label (guest_limits.bzl). The plain build only.
       daemon: (in kwargs) whether the guest runs the traced daemon;
           defaults to true for a guest script, false for a unit guest.
       guest_script: (in kwargs) the guest/*.sh script to run; required
@@ -498,9 +496,6 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     if refusal:
         fail(refusal)
     unit = kwargs.get("unit", False)
-    refusal = tla_trace_uml_refusal(name, uml, unit)
-    if refusal:
-        fail(refusal)
 
     # A guest script runs the traced initramfs's daemon; a unit guest's
     # test binary may start one (it says so) or record itself.
@@ -526,7 +521,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
                 mem,
                 asan_mem,
                 uml_disks,
-                e2e_script = kwargs["guest_script"],
+                e2e_script = kwargs.get("guest_script"),
                 time_travel = "ext",
                 expected_skips = kwargs.get("expected_skips", {}),
             ),

@@ -437,7 +437,7 @@ void SubvolumeTest::ListedAndStatedWithItsDerivedIdentity() {
 // EBUSY, changing it ENOTSUP. Nothing reached the backing. The listing
 // that met it logged one ERROR (cold; warm, the listing came from the
 // cache), and the refusals one per subvolume in this run. These were
-// boundary.sh's and create.sh's subvolume checks.
+// checks of two shell scripts.
 void SubvolumeTest::RefusedInside() {
   EXPECT_EQ(StatusToErrno(ListDirectory(Cached("sv")).status()), ENOTSUP);
   EXPECT_EQ(StatErrno(Cached("sv/inner")), ENOTSUP);

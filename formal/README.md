@@ -1887,7 +1887,7 @@ What a trace observes and what it leaves free:
   keys, not a bijection: two names hard-linked to one file (which the
   model does not have) are two model objects with one key. It starts over
   at every restart, because a test may rearrange the backing filesystem
-  while dcfs is down (`power.sh` recreates an unlinked file to stand for a
+  while dcfs is down (`power_test` recreates an unlinked file to stand for a
   power loss that lost the unlink; the model's power loss restores the
   original object). Within a run it is checked.
 - The initial state is the model's `Init` except that the directory's
@@ -2021,12 +2021,10 @@ categories:
 | `failed` | a syscall error other than create's `EEXIST`, unlink's `ENOENT` and any of a rename's (`EREFUSED`, P6-S1), or a frame that returned an error: the model's syscalls fail only that way, and its requests always finish | none |
 | `overlapping-listings` | a listing of D during another listing's reads (the reordering of `populate_read` cannot place both) | none |
 
-The root traces (`e2e:/cache/dcfs.db@1`): `power.sh`'s and
-`removed_test`'s reach the end of the run; `crash.sh`'s ends at its first
-cross-directory rename, `rename.sh`'s and `create.sh`'s at their first
-link. `write.sh` and
-`setattr.sh` name no root: their last daemon records no clean shutdown, so
-the root's trace ends at a reply, not at the run's final event. Following
+The root traces (`e2e:/cache/dcfs.db@1`): `power_test`'s and
+`removed_test`'s reach the end of the run; `crash_test`'s ends at its first
+cross-directory rename, `rename.sh`'s and `create_test`'s at their first
+link. `setattr_test`'s and `write_test`'s reach the end too. Following
 them further needs the model (or the projection) to have links and
 cross-directory renames (renames with flags and syscall failures it has
 since P6-S1; the model checks a rename between two directories since P6-S7,
@@ -2071,9 +2069,9 @@ but the trace does not follow one yet).
   runs `removed_test`'s C++ body on the traced daemon
   (`//test/qemu:removed_test_traced`), with the kernel's lock
   (`KernelDirLock` TRUE). Each validates every kind of trace: directories',
-  files', nodeids' and identities'. `crash.sh` and `power.sh` cover crashes
+  files', nodeids' and identities'. `crash_test` and `power_test` cover crashes
   (a SIGKILLed daemon), recovery and clean shutdown.
-  `trace_lifecycle_test` runs `lifecycle.sh`; in most runs one of its starts
+  `trace_lifecycle_test` runs `lifecycle_test`; in most runs one of its starts
   after a clean stop has a late close to make (below, "a late close").
 - The guests' negative controls: each
   `//test/qemu:trace_daemon_fault_<fault>_test` runs
@@ -2258,7 +2256,7 @@ reported here rather than fitted silently.
   `RecoverDirty` marks unknown every dentry that points at a dirty
   inode, wherever it is (the inode may have been renamed or unlinked); the
   model had no child objects in the dirty set, so its recovery never
-  touched a clean D's dentries. `power.sh`'s root trace hit it (the root
+  touched a clean D's dentries. `power_test`'s root trace hit it (the root
   was clean; `a`, `b` and `f` were dirty, so the root's dentries for them
   became unknown). The model's `Recover` now may also make any of D's
   present dentries unknown (`RecoverForgetting`: those whose objects were
