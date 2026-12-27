@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "absl/status/status.h"
+#include "bedrock/fd.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/xattr_ghost.h"
 
@@ -20,6 +22,8 @@ inline constexpr InodeId kRequestInode = 7;
 // The descriptors on it: an open file's and a removed object's.
 inline constexpr int kRequestOpenFd = 11;
 inline constexpr int kRequestRemovedFd = 12;
+
+inline constexpr uid_t kRequestCaller = 1000;
 
 // The access ACL, whose set asks for the caller's CAP_FSETID.
 inline constexpr std::string_view kAccessAcl = "system.posix_acl_access";
@@ -81,6 +85,8 @@ struct XattrRequestGhost {
   bool ends = false;
   bool open = false;
   bool removed = false;
+  // A stub whose row is asked for.
+  bool stub = false;
   bool owns = true;
   bool may_record_capability = true;
   bool cap_fsetid = false;
@@ -90,8 +96,12 @@ struct XattrRequestGhost {
   // kernel's own, before a change that may yet be refused.
   bool lacks_cap_setfcap = false;
   bool in_a_chown = false;
+  uint16_t mode = 0;
   uid_t owner = 0;
   gid_t group = 0;
+  // Who asks, and whether with CAP_SYS_ADMIN.
+  uid_t caller = kRequestCaller;
+  bool admin = false;
   // What the backing filesystem has once it was changed.
   StoredXattr after;
   StoredXattr other_after;
@@ -117,6 +127,33 @@ extern XattrRequestGhost g_request __asm__("proof_xattr_request");
 // What a stop or a power cut may find at any moment: nothing in the database
 // says other than what the backing filesystem has.
 void CheckWhatIsKnownIsTrue();
+
+// A failure of the database's: no errno.
+inline constexpr absl::StatusCode kCannot = absl::StatusCode::kInternal;
+inline absl::Status Cannot() { return {kCannot, ""}; }
+
+// A status's code as it lies in memory (absl/status/status.h).
+constexpr uintptr_t Inlined(absl::StatusCode code) {
+  return (static_cast<uintptr_t>(code) << 2) + 1;
+}
+
+// absl::StatusOr<bool>, with a value also beside an error (as in
+// xattr_record_stubs.cc).
+struct RawBoolOr {
+  RawBoolOr(uintptr_t code, bool holds) : status(code), value(holds ? 1 : 0) {}
+  RawBoolOr(const RawBoolOr &) = delete;
+  RawBoolOr &operator=(const RawBoolOr &) = delete;
+  RawBoolOr(RawBoolOr &&) = delete;
+  RawBoolOr &operator=(RawBoolOr &&) = delete;
+  ~RawBoolOr() = default;
+  uintptr_t status;
+  uint64_t value;
+};
+
+// The number of a descriptor.
+inline int NumberOf(const FileDescriptor &fd) {
+  return *reinterpret_cast<const int *>(&fd);
+}
 
 }  // namespace dcfs
 

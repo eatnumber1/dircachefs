@@ -64,8 +64,6 @@ void CheckWhatIsKnownIsTrue() {
 
 namespace {
 
-constexpr uid_t kCaller = 1000;
-
 bool Fails(Step step) {
   if (g_request.failing != step) return false;
   g_request.failed = true;
@@ -73,15 +71,6 @@ bool Fails(Step step) {
 }
 
 absl::Status TheError() { return ErrnoToStatus(g_request.error, ""); }
-
-// A failure of the database's: no errno.
-constexpr absl::StatusCode kCannot = absl::StatusCode::kInternal;
-absl::Status Cannot() { return {kCannot, ""}; }
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(absl::StatusCode code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
 
 // Before each statement, of a row that a removed object does not have.
 void CheckMayRun(InodeId id) {
@@ -115,7 +104,7 @@ void CheckMayRead(InodeId id, FdRef fd) {
 // is what it says now.
 void CheckMayChange(const Credentials &caller, std::string_view name) {
   Check(!g_request.failed, "changed-after-a-failure");
-  Check(caller.uid == kCaller, "changed-as-another");
+  Check(caller.uid == g_request.caller, "changed-as-another");
   Check(name == g_request.name, "changed-another");
   Check(!g_request.asked, "a-second-change");
   Check(g_request.transactions == 0, "changed-in-a-transaction");
@@ -153,11 +142,6 @@ void CheckUnknown(InodeId id, FdRef open_fd) {
         "other-though-known");
   Check(db.attributes == Known::kNo, "attributes-though-known");
   Check(g_request.in_flight && g_request.dirty, "changed-not-dirty");
-}
-
-// The number of a descriptor.
-int NumberOf(const FileDescriptor &fd) {
-  return *reinterpret_cast<const int *>(&fd);
 }
 
 // dcfs's tables: the object's record as a removed one, and its open file, which
@@ -234,6 +218,7 @@ RawAttr TheRow(Context &, InodeId id) {
   std::construct_at(&raw.value.btime, absl::UnixEpoch());
   std::construct_at(&raw.value.times, StatxTimeSet{});
   raw.value.valid = g_request.db.attributes != Known::kNo;
+  raw.value.st.st_mode = g_request.mode;
   raw.value.st.st_uid = g_request.owner;
   raw.value.st.st_gid = g_request.group;
   if (Fails(Step::kNoRow)) raw.status = Inlined(absl::StatusCode::kNotFound);
@@ -241,18 +226,6 @@ RawAttr TheRow(Context &, InodeId id) {
   return raw;
 }
 
-// absl::StatusOr<bool>, with a value also beside an error (as in
-// xattr_record_stubs.cc).
-struct RawBoolOr {
-  RawBoolOr(uintptr_t code, bool holds) : status(code), value(holds ? 1 : 0) {}
-  RawBoolOr(const RawBoolOr &) = delete;
-  RawBoolOr &operator=(const RawBoolOr &) = delete;
-  RawBoolOr(RawBoolOr &&) = delete;
-  RawBoolOr &operator=(RawBoolOr &&) = delete;
-  ~RawBoolOr() = default;
-  uintptr_t status;
-  uint64_t value;
-};
 RawBoolOr HasCapFsetid(const FuseRequest &, const ProcDir &) __asm__(
     "_ZNK4dcfs11FuseRequest18CallerHasCapFsetidERKNS_7ProcDirE");
 RawBoolOr HasCapFsetid(const FuseRequest &, const ProcDir &) {
@@ -313,10 +286,17 @@ Found FindOpen(const void *absl_nonnull, const InodeId &id) {
 
 // NOLINTEND(misc-use-internal-linkage)
 
-// A stub is refused before its row is asked for.
-absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
-  Check(false, "row-of-a-stub");
-  return Cannot();
+// (A stub is refused a change before its row is asked for.)
+absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId id) {
+  Check(g_request.stub && IsStub(id), "row-of-a-stub");
+  if (Fails(Step::kNoRow)) {
+    return absl::Status(absl::StatusCode::kNotFound, "");
+  }
+  if (Fails(Step::kGetAttr)) return Cannot();
+  SubvolumeRow row;
+  row.attr.btime = absl::UnixEpoch();
+  row.attr.times = StatxTimeSet{};
+  return row;
 }
 
 // Phase 1: durable before it returns, or nothing of it.
@@ -438,6 +418,7 @@ absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd) {
   Check(g_request.removed && NumberOf(fd) == kRequestRemovedFd, "descriptor");
   if (Fails(Step::kStatRemoved)) return TheError();
   struct statx stx = {};
+  stx.stx_mode = g_request.mode;
   stx.stx_uid = g_request.owner;
   stx.stx_gid = g_request.group;
   return stx;
@@ -543,8 +524,12 @@ absl::Status RefreshAttrsFromFd(Context &, InodeId id, const FileDescriptor &fd,
 // class of dcfs's own.
 absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
   if (Fails(Step::kCaller)) return TheError();
-  return Credentials{
-      .uid = kCaller, .gid = kCaller, .groups = {}, .capabilities = {}};
+  Credentials caller = {.uid = g_request.caller,
+                        .gid = g_request.caller,
+                        .groups = {},
+                        .capabilities = {}};
+  if (g_request.admin) caller.capabilities.Add(CAP_SYS_ADMIN);
+  return caller;
 }
 
 // Of the capability's removal alone: /proc is not read for another's.
