@@ -48,10 +48,9 @@ dcfs/ubsan_runtime_test.cc 1
 dcfs/umount_helper.h 1
 formal/BUILD.bazel 49
 fusewire/fuse_request_channel_test.cc 1
-test/qemu/BUILD.bazel 81
+test/qemu/BUILD.bazel 80
 test/qemu/cost_report_test.sh 1
 test/qemu/crash_states.c 1
-test/qemu/guest/atime.sh 1
 test/qemu/guest/bench_write.sh 1
 test/qemu/guest/boot.sh 1
 test/qemu/guest/cancel_inventory.sh 2
@@ -83,7 +82,6 @@ test/qemu/guest/memory.sh 1
 test/qemu/guest/mount_dcfs.sh 5
 test/qemu/guest/mount_dcfs_systemd.sh 5
 test/qemu/guest/nfs.sh 4
-test/qemu/guest/passthrough.sh 4
 test/qemu/guest/power.sh 1
 test/qemu/guest/ram_disks.sh 1
 test/qemu/guest/ram_disks_lib.sh 1
@@ -117,7 +115,7 @@ third_party/llvm/extract_test.py 1
 third_party/tlaplus/tlc.bzl 2
 tools/BUILD.bazel 11
 tools/banned_symbols_fixture.cc 1
-tools/base/testutil.c 11
+tools/base/testutil.c 10
 tools/gated_files.h 1
 tools/kernel_bugs/BUILD.bazel 1
 tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel 1

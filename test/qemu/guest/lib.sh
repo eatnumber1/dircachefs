@@ -318,7 +318,7 @@ drop_caches_quiesced() {
 	wait_ok waitcount $DCFS_COUNTERS_FILE lookup_nodes==$1 -- $DAEMON_PID
 }
 
-# --- daemon activity probes (write.sh, passthrough.sh) -------------------
+# --- daemon activity probes (write.sh) -----------------------------------
 #
 # Shared so every "the kernel, not dcfs, moved the bytes" check measures the
 # same way (step 6.2: counting dcfs's FUSE wakeups, not its CPU ticks).

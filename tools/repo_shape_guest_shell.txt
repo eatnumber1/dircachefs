@@ -8,7 +8,6 @@
 # shrink-only: lines approval=russ
 
 test/qemu/cost_report_test.sh
-test/qemu/guest/atime.sh
 test/qemu/guest/bench.sh
 test/qemu/guest/bench_full.sh
 test/qemu/guest/bench_readdir.sh
@@ -49,7 +48,6 @@ test/qemu/guest/mount_dcfs.sh
 test/qemu/guest/mount_dcfs_systemd.sh
 test/qemu/guest/nfs.sh
 test/qemu/guest/nfs_backing.sh
-test/qemu/guest/passthrough.sh
 test/qemu/guest/power.sh
 test/qemu/guest/pynfs.sh
 test/qemu/guest/ram_disks.sh

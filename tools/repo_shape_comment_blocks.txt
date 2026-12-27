@@ -25,7 +25,6 @@ dcfs/sqlite.cc 1
 dcfs/sqlite.h 1
 test/qemu/BUILD.bazel 4
 test/qemu/crash_states.c 1
-test/qemu/guest/atime.sh 1
 test/qemu/guest/cache_permissions.sh 1
 test/qemu/guest/cancel.sh 1
 test/qemu/guest/cancel_inventory.sh 1
@@ -56,7 +55,6 @@ test/qemu/guest/mount_dcfs.sh 1
 test/qemu/guest/mount_dcfs_systemd.sh 1
 test/qemu/guest/nfs.sh 3
 test/qemu/guest/nfs_backing.sh 1
-test/qemu/guest/passthrough.sh 2
 test/qemu/guest/power.sh 1
 test/qemu/guest/readonly.sh 1
 test/qemu/guest/removed_test.cc 1

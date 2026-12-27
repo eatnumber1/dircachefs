@@ -169,6 +169,12 @@
 //test/qemu:stop_proof_lib
 //test/qemu:removed_test_lib
 //test/qemu:invariant_checks_on_test_bin
+//test/qemu:atime_test_btrfs_bin
+//test/qemu:atime_test_ext4_bin
+//test/qemu:atime_test_xfs_bin
+//test/qemu:passthrough_test_btrfs_bin
+//test/qemu:passthrough_test_ext4_bin
+//test/qemu:passthrough_test_xfs_bin
 //test/qemu:readdir_boundary_test_bin
 //test/qemu:release_leak_test_bin
 //test/qemu:scsi_disks_test_bin
