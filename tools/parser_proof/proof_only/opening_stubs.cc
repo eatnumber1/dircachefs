@@ -37,6 +37,8 @@ Object &Made() { return g_names.objects[kDestination]; }
 
 }  // namespace
 
+// It may do all that the kernel's openat with O_CREAT does where the name held
+// nothing (harness_name_steps.cc).
 absl::StatusOr<FileDescriptor> CreateAt(Context &, const Credentials &caller,
                                         const FileDescriptor &,
                                         std::string_view name, int flags,

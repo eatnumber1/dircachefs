@@ -47,7 +47,7 @@ the answer are the stand-in's, or the kernel had no memory and nothing changed.
 `names.bzl` has the runs. The proofs of dcfs's requests have stubs of their own
 for these calls, and `tools/parser_proof/proof_only/harness_name_steps.cc`
 proves that those may do all that the stand-ins of `renameat2`, `linkat`,
-`mknodat`, `mkdirat` and `symlinkat` do.
+`mknodat`, `mkdirat`, `symlinkat` and `openat` do.
 `//test/qemu:kernel_facts_name_calls_test` does the same cases on ext4, xfs and
 btrfs, and `RENAME_WHITEOUT` too, which ramfs does not have, and compares each
 with the stand-in.
