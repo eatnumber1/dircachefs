@@ -325,6 +325,7 @@ _SANITIZER_COPTS = {
     "asan": [
         "-fsanitize=address",
         "-DADDRESS_SANITIZER",
+        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
         "-O1",
         "-g",
         "-fno-omit-frame-pointer",
@@ -332,6 +333,8 @@ _SANITIZER_COPTS = {
     "ubsan": [
         "-fsanitize=undefined",
         "-fsanitize=vptr",
+        "-fsanitize=nullability",
+        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
         "-fno-sanitize-recover=all",
         "-O1",
         "-g",
@@ -342,6 +345,7 @@ _SANITIZER_COPTS = {
         "-fsanitize=memory",
         "-fsanitize-memory-track-origins=2",
         "-DMEMORY_SANITIZER",
+        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
         "-O1",
         "-g",
         "-fno-omit-frame-pointer",

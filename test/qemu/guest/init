@@ -364,10 +364,12 @@ if [ -f /test/run ]; then
   # yama.ptrace_scope) to unwind and symbolize leak reports; the guest
   # has neither configured, so leak detection is disabled rather than
   # have every ASan build fail on an unrelated guest limitation.
-  export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}"
+  # handle_sigill: libc++'s bounds checks trap (.bazelrc, build:asan), and
+  # the sanitizer then prints the stack of the trap.
+  export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0:handle_sigill=1}"
   # UBSan (--config=ubsan, fatal at compile time already): the stack of a
   # report, and an exit status that cannot be mistaken for the test's own.
-  export UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1}"
+  export UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1:handle_sigill=1}"
 
   [ -d /test/data ] && cd /test/data
 
@@ -425,8 +427,8 @@ COST_DISKS_BEFORE=$(cost_disk_counts)
 # ASan/UBSan build too (see dcfs/BUILD.bazel's main_static select()), and
 # needs the same leak-detection workaround for the same reason (no ptrace
 # in this guest).
-export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}"
-export UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1}"
+export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0:handle_sigill=1}"
+export UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1:handle_sigill=1}"
 
 # install_dcfs_into ROOT: dcfs, fhtest, testutil, kernel_oops, cost_report into
 # ROOT/usr/local/bin and the mount helper names (mount.dcfs,

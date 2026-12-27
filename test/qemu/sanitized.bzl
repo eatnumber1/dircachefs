@@ -25,6 +25,7 @@ SANITIZER_COPTS = {
     "asan": [
         "-fsanitize=address",
         "-DADDRESS_SANITIZER",
+        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
         "-O1",
         "-g",
         "-fno-omit-frame-pointer",
@@ -32,6 +33,8 @@ SANITIZER_COPTS = {
     "ubsan": [
         "-fsanitize=undefined",
         "-fsanitize=vptr",
+        "-fsanitize=nullability",
+        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
         "-fno-sanitize-recover=all",
         "-O1",
         "-g",
@@ -47,6 +50,7 @@ SANITIZER_LINKOPTS = {
     "ubsan": [
         "-fsanitize=undefined",
         "-fsanitize=vptr",
+        "-fsanitize=nullability",
         "-fsanitize-link-c++-runtime",
         "-fno-sanitize-recover=all",
     ],

@@ -262,6 +262,12 @@ test:presubmit --test_size_filters=small,medium
 build:asan --strip=never
 build:asan --copt -fsanitize=address
 build:asan --copt -DADDRESS_SANITIZER
+# libc++ checks the bounds of a std::span and its other containers, and traps:
+# a read past a span that stays inside its buffer is one no sanitizer reports
+# (//dcfs:sanitizer_hardening_test). In the sanitizer builds and not the
+# release: russ, 2026-12-22, "We shouldn't ship those bounds checks in the
+# release binary."
+build:asan --copt -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST
 build:asan --copt -O1
 build:asan --copt -g
 build:asan --copt -fno-omit-frame-pointer
@@ -282,12 +288,17 @@ build:ubsan --copt -fsanitize=undefined
 # shows fsanitize=alignment,array-bounds,...,vla-bound only): name it
 # (//dcfs:ubsan_runtime_test).
 build:ubsan --copt -fsanitize=vptr
+# A null where absl_nonnull says there is none; `undefined` leaves it out.
+build:ubsan --copt -fsanitize=nullability
+# See build:asan.
+build:ubsan --copt -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST
 build:ubsan --copt -fno-sanitize-recover=all
 build:ubsan --copt -O1
 build:ubsan --copt -g
 build:ubsan --copt -fno-omit-frame-pointer
 build:ubsan --linkopt -fsanitize=undefined
 build:ubsan --linkopt -fsanitize=vptr
+build:ubsan --linkopt -fsanitize=nullability
 # The vptr check lives in ubsan_standalone_cxx (see build:asan).
 build:ubsan --linkopt -fsanitize-link-c++-runtime
 build:ubsan --linkopt -fno-sanitize-recover=all
@@ -493,6 +504,8 @@ build:msan --strip=never
 build:msan --copt -fsanitize=memory
 build:msan --copt -fsanitize-memory-track-origins=2
 build:msan --copt -DMEMORY_SANITIZER
+# See build:asan.
+build:msan --copt -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST
 build:msan --copt -O1
 build:msan --copt -g
 build:msan --copt -fno-omit-frame-pointer
@@ -503,7 +516,7 @@ build:msan --//tools/build_settings:sanitizer=msan
 # A report ends the process at once (halt_on_error=1, the build has no
 # -fsanitize-recover=memory) with exit status 77: a child that reports and then
 # leaves by _exit or a signal fails too (dcfs:msan_runtime_test).
-test:msan --test_env=MSAN_OPTIONS=halt_on_error=1:exitcode=77:print_stats=0
+test:msan --test_env=MSAN_OPTIONS=halt_on_error=1:exitcode=77:print_stats=0:handle_sigill=1
 test:msan --test_env=MSAN_SYMBOLIZER_PATH=../+llvm_distribution+dcfs_llvm/bin/llvm-symbolizer
 
 # ThreadSanitizer: data races and locks taken in two orders, in the tests that

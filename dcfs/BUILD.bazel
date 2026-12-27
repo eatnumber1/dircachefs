@@ -4608,7 +4608,10 @@ qemu_cc_test(
         "//tools/build_settings:ubsan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    deps = ["@googletest//:gtest_main"],
+    deps = [
+        "@absl//absl/base:nullability",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # TSan's self-check: a guest's test fails on a data race, and a forked child has
@@ -4651,6 +4654,25 @@ qemu_cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The sanitizer builds check the bounds of a std::span: the release does not
+# (russ, 2026-12-22).
+qemu_cc_test(
+    name = "sanitizer_hardening_test",
+    size = "small",
+    srcs = ["sanitizer_hardening_test.cc"],
+    kernel_series = "it checks a sanitizer build's flags, not a kernel",
+    target_compatible_with = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "@absl//absl/base:nullability",
         "@googletest//:gtest_main",
     ],
 )
