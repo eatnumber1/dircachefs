@@ -3,8 +3,8 @@
 By foreman-20 (Erlang), at Main's request (msg 224). The question came from
 russ, 2026-11-09: "Considering each model-source caches its context, is pacing
 per-message wise? Going really slowly will just mean less cache hits." The
-script is [cache-gaps-2026-11-09.py](cache-gaps-2026-11-09.py); run it with
-`python3 -I`.
+script was `cache-gaps-2026-11-09.py` beside this note, deleted on 2026-12-27
+with the rest of the Python; commit 8fbce5727 has it.
 
 ## What the provider documents
 
