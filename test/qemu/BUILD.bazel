@@ -584,7 +584,7 @@ qemu_cc_test(
         "//bedrock:backing_syscalls",
         "//dcfs:backing_filesystem",
         "//bedrock:status",
-        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "@absl//absl/algorithm:container",

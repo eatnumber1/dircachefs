@@ -986,6 +986,40 @@ TEST(SyncTraceTest, TheCountRulesOfADirectoryAreForRightAfterOnly) {
   EXPECT_THAT(ParseSyncTrace(trace, spec, "254:16"), IsOk());
 }
 
+TEST(AilItemsTest, AnItemIsThereFromItsInsertOrMoveToItsDelete) {
+  AilItems items;
+  auto event = [&](std::string_view line) {
+    auto parsed = ParseTraceLine(line);
+    ASSERT_THAT(parsed, IsOk());
+    items.Consume(*parsed);
+  };
+  event(
+      "k-1 [000] ..... 1: xfs_ail_insert: dev 254:16 lip 00000000aa old lsn "
+      "0/0 new lsn 1/2 type XFS_LI_INODE flags IN_AIL");
+  // One that was there before the trace began.
+  event(
+      "k-1 [000] ..... 2: xfs_ail_move: dev 254:16 lip 00000000bb old lsn 1/1 "
+      "new lsn 1/2 type XFS_LI_BUF flags IN_AIL");
+  event(
+      "k-1 [000] ..... 3: xfs_ail_move: dev 254:16 lip 00000000aa old lsn 1/2 "
+      "new lsn 1/3 type XFS_LI_INODE flags IN_AIL");
+  EXPECT_EQ(items.Count(), 2);
+  // To be pushed is not to be written.
+  event(
+      "k-1 [000] ..... 4: xfs_ail_push: dev 254:16 lip 00000000aa lsn 1/3 "
+      "type XFS_LI_INODE flags IN_AIL");
+  event("k-1 [000] ..... 5: block_bio_queue: 254,16 W 8 + 8 [xfsaild/vdb]");
+  EXPECT_EQ(items.Count(), 2);
+  event(
+      "k-1 [000] ..... 6: xfs_ail_delete: dev 254:16 lip 00000000aa old lsn "
+      "1/2 new lsn 1/3 type XFS_LI_INODE flags IN_AIL");
+  EXPECT_EQ(items.Count(), 1);
+  event(
+      "k-1 [000] ..... 7: xfs_ail_delete: dev 254:16 lip 00000000bb old lsn "
+      "1/2 new lsn 1/2 type XFS_LI_BUF flags IN_AIL");
+  EXPECT_EQ(items.Count(), 0);
+}
+
 TEST(QueuedWorkTest, BtrfsWorkIsPendingFromItsQueueingToItsEnd) {
   QueuedWork work;
   auto event = [&](std::string_view line) {
