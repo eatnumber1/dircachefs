@@ -15297,6 +15297,17 @@ TEST_F(ClockTest, AReadlinkOfAForgottenTargetIsStamped) {
   EXPECT_EQ(RowAtime(s), clock_.TimeNow());
 }
 
+// A cache that cannot be read is dcfs's own failure (ELIBBAD, StatusToErrno),
+// not a target to read again.
+TEST_F(ClockTest, AReadlinkWhoseCacheCannotBeReadFails) {
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("s")), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId s, Id("s"));
+  ASSERT_THAT(db_.Exec("DROP TABLE symlinks"), IsOk());
+  EXPECT_EQ(Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error,
+            -StatusToErrno(absl::InternalError("SQLite's")));
+}
+
 // One without a name has no row: its target is read through the descriptor that
 // holds it, which moves the source's time by the mount's own rule.
 TEST_F(ClockTest, AReadlinkOfARemovedLinkIsTheSources) {
@@ -17715,6 +17726,19 @@ TEST_F(DirCacheFSTest, APinnedStubIsCheckedLiveBeforeEachReply) {
       << log.Dump();
 }
 
+// The kernel opens no directory with OPEN; one asked for all the same is
+// refused as every other request on a stub is.
+TEST_F(DirCacheFSTest, AnOpenOfAStubIsRefused) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  FakeSubvolume("mp");
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_GE(entry.nodeid, kSubvolumeNodeidBase);
+  EXPECT_EQ(Open(static_cast<InodeId>(entry.nodeid), O_RDONLY).first.error,
+            -EOPNOTSUPP);
+}
+
 // A root moved out of SOURCE behind dcfs's back still lives, so its pin
 // still answers; dcfs learns its name is gone from a listing of the
 // parent, which drops the stub's row. From then on the stub is ESTALE and
@@ -18160,6 +18184,25 @@ std::string Nfs4AclRefusing(const std::vector<int> &refused) {
   entry(NFS4_ACE_ACCESS_ALLOWED_ACE_TYPE, "GROUP@", kRead);
   entry(NFS4_ACE_ACCESS_ALLOWED_ACE_TYPE, "EVERYONE@", kRead);
   return list;
+}
+
+// One of a removed file is read through the descriptor that holds the file.
+TEST_F(DirCacheFSTest, ADerivedXattrOfARemovedFileIsTheBackings) {
+  constexpr char kMade[] = "user.made.list";
+  constexpr uint32_t kRoom = 64;
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingSetxattr(Path("f"), kMade, BlobOf("1"), 0), IsOk());
+  Start();
+  ctx_.filesystem.derived_xattrs = "user.made.";
+  ctx_.derived_xattr_names = {kMade};
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(f));
+  Reply made = Getxattr(f, kMade, kRoom);
+  EXPECT_EQ(made.error, 0);
+  EXPECT_EQ(made.payload, "1");
 }
 
 class Nfs4AclsTest : public DirCacheFSTest {
