@@ -251,6 +251,9 @@ those lines, add its row here.
 | `tools/directories.cc` | `ASSIGN_OR_RETURN(count,` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered |
 | `tools/parser_proof/table_header_gen.cc` | `(no coverage record)` | the program the `row_shapes` and `reply_rules` genrules run to write row_shapes.h and reply_rules.h from the table; it is a few lines over row_shapes_text.cc and reply_rules_text.cc, which their own tests cover, and every proof builds with its output |
 | `bedrock/proof/verdict_main.cc` | `(no coverage record)` | the main of the proof and canary tests, which the sanitizer and coverage builds skip; verdict.cc, which it calls, is covered by verdict_unit_test |
+| `tools/parser_proof/real_thread_native.cc` | `sets.ok() ? sets->effective.ToKernel() : 0` | capget(2) of the thread itself, with a version the kernel knows, does not fail; the EXPECT_THAT above fails the test if it does |
+| `tools/parser_proof/real_thread_native.cc` | `sets.ok() ? sets->permitted.ToKernel() : 0` | capget(2) of the thread itself, with a version the kernel knows, does not fail; the EXPECT_THAT above fails the test if it does |
+| `tools/parser_proof/real_thread_native.cc` | `int FirstRefusal() { return 0; }` | a PROVED_TEST asks for it only once a call was refused, and the kernel refuses root none (as_caller_test); the proof has a function of its own (proof_only/credential_stubs.cc) |
 | `tools/kernel_proof/credential_calls.cc` | `(no coverage record)` | the stand-ins of the kernel's calls: crux-llvm alone runs them, on bitcode, and proves them against the kernel's code (tools/kernel_proof/README.md) |
 | `tools/kernel_proof/kernel_glue.c` | `(no coverage record)` | compiled as a file of the kernel, for the bitcode of that proof alone |
 | `tools/kernel_proof/harness_credential_calls.cc` | `(no coverage record)` | the harness of that proof, which crux-llvm alone runs |
