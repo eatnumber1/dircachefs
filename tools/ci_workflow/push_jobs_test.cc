@@ -4,8 +4,10 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -131,6 +133,41 @@ TEST(JudgedBaseTest, CoverageJudgesEveryPushAndPullRequest) {
                                             "github.event_name == 'push'"})),
               ElementsAre(kForkPullRequest));
   EXPECT_THAT(EventsWithoutCoverage(ParseWorkflow("jobs:\n")), SizeIs(2));
+}
+
+TEST(RunnersTest, APushLeavesRunnersToTheMergeQueue) {
+  EXPECT_THAT(RunnerProblems(WorkflowOf(kCi)), IsEmpty());
+}
+
+TEST(RunnersTest, AJobThatTakesMoreIsRejected) {
+  // Each job of a push counts, with its shards unless they wait in turn.
+  EXPECT_THAT(
+      RunnerProblems(ParseWorkflow(absl::StrCat(
+          "jobs:\n  one:\n    runs-on: ubuntu-24.04\n  many:\n    strategy:\n"
+          "      matrix:\n        shard: [",
+          absl::StrJoin(std::vector<int>(kRunnersOfAPush, 0), ", "), "]\n"))),
+      ElementsAre(HasSubstr(absl::StrCat("a push holds ", kRunnersOfAPush + 1,
+                                         " runners at once"))));
+  EXPECT_THAT(
+      RunnerProblems(CiEditedFrom(
+          "msan", {.old_text = "      max-parallel: 1\n", .new_text = ""})),
+      ElementsAre(HasSubstr("msan 3")));
+}
+
+TEST(RunnersTest, AMatrixItCannotCountIsRejected) {
+  for (std::string_view matrix : std::to_array<std::string_view>({
+           "        config: [asan, ubsan]\n",
+           "        include:\n          - {shard: 0}\n",
+           "        shard: [0, 1]\n        config: [asan, ubsan]\n",
+           "        config: [asan, ubsan]\n        shard: [0, 1]\n",
+       })) {
+    EXPECT_THAT(
+        RunnerProblems(ParseWorkflow(
+            absl::StrCat("jobs:\n  many:\n    strategy:\n      matrix:\n",
+                         matrix, "    timeout-minutes: 180\n"))),
+        ElementsAre("job many has a matrix that is not one `shard: [...]`"))
+        << matrix;
+  }
 }
 
 TEST(ReportsTest, OneReadOnlyJobMakesEveryReport) {

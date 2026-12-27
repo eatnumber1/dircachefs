@@ -105,18 +105,21 @@ the plan limits (100 GB).
 
 ## The jobs of ci.yml
 
-`full`, `asan` and `ubsan` run in parallel, nine runners in all (and the three
-of `xfstests`, whose 23 shards per file system (`XFSTESTS_SHARDS`,
-`test/qemu/BUILD.bazel`) would roughly double them: `ci_test_driver` leaves the
-tag `xfstests` out of their partitions, and the shards are incompatible with
-the sanitizers; test/qemu/README.md, "xfstests (Phase 17)"), each with its own
-cache key and a time limit (180 minutes; `asan` 240), so no suite's length
-bounds the others. A shard is a deterministic partition of the suite's test
-targets (`bazel run //tools:ci_test_driver -- --shard=I/N`: the tests of
-`tools/ci_test_weights.h` by their seconds, the others by a hash of their
-label, so an added test moves few others to a shard whose cache lacks them;
-`//tools:ci_test_driver_test`), passed to Bazel as explicit targets, so the
-test-result cache applies per shard. The sanitizer shards skip the host-only
+GitHub gives the account 20 runners at a time, and the merge queue's check needs
+one of them. A push therefore holds at most 15 beside the job `kernels`
+(`kRunnersOfAPush`, `tools/ci_workflow/push_jobs.h`): `full`, `asan`, `ubsan`
+and `msan` run beside each other, but each runs one of its shards at a time.
+
+These four leave out the tag `xfstests`, whose 23 shards per file system
+(`XFSTESTS_SHARDS`, `test/qemu/BUILD.bazel`) have the job `xfstests` and are
+incompatible with the sanitizers (test/qemu/README.md, "xfstests (Phase 17)").
+Each job has its own cache key and a time limit (180 minutes; `asan` 240), so no
+suite's length bounds the others. A shard is a deterministic partition of the
+suite's test targets (`bazel run //tools:ci_test_driver -- --shard=I/N`: the
+tests of `tools/ci_test_weights.h` by their seconds, the others by a hash of
+their label, so an added test moves few others to a shard whose cache lacks
+them; `//tools:ci_test_driver_test`), passed to Bazel as explicit targets, so
+the test-result cache applies per shard. The sanitizer shards skip the host-only
 tests (`HOST_ONLY_COMPATIBLE`, `test/qemu/README.md`), which leaves 215 test
 targets (2026-10-17:
 `bazel run //tools:ci_test_driver -- --config=asan --shard=I/3 --list`), 72, 72
