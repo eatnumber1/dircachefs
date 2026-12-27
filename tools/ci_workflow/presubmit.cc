@@ -27,6 +27,10 @@ constexpr auto kPrintingFlags =
 // The flags with which the presubmit does not run every test on BuildBuddy.
 constexpr auto kPartialGate = std::to_array<std::string_view>(
     {"--local", "--pull-request", "--pushed", "--before-tests"});
+// Where the output base of the coverage stages' server (BothHalves in
+// tools/history_gate_main.cc) has its repositories.
+constexpr std::string_view kCoverageExternal =
+    "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external";
 // The whole script of submit-label.yml. A missing label is no error.
 constexpr std::string_view kTakesTheLabelOff = R"( |
           status=$(curl -sS -o response.json -w '%{http_code}' -X DELETE \
@@ -101,6 +105,29 @@ Problems PresubmitProblems(const Workflow &presubmit) {
           problems);
   Require(!absl::StrContains(job->block, "continue-on-error"),
           "the job may fail and pass", problems);
+  return problems;
+}
+
+Problems UnpacksTwice(const Workflow &presubmit) {
+  bool toolchain = false;
+  bool contents = false;
+  for (const WorkflowStep *step : JobSteps(presubmit, kJob)) {
+    if (absl::StrContains(step->script, "bazel_gate.py")) break;
+    toolchain =
+        toolchain || (absl::StrContains(step->script, kCoverageExternal) &&
+                      absl::StrContains(step->script, "cp -al "));
+    contents = contents || absl::StrContains(CodeLines(step->body),
+                                             "build --repo_contents_cache=~/");
+  }
+  Problems problems;
+  Require(toolchain,
+          "the coverage server unpacks LLVM again: no step before the first "
+          "Bazel links the restored one into its output base",
+          problems);
+  Require(contents,
+          "the coverage server unpacks each repository again: the repo "
+          "contents cache is off",
+          problems);
   return problems;
 }
 

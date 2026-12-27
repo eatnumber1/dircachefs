@@ -38,6 +38,12 @@ on BuildBuddy (`--config=remote`), so what an earlier presubmit, lane or pull
 request built is served from the cache. The tests tagged `no-remote-exec` run on
 the runner, which has KVM.
 
+Its coverage stages have a Bazel server and an output base of their own, so that
+they run beside the tests. The job links the restored LLVM toolchain into that
+base and turns Bazel's repo contents cache on, so that the second server unpacks
+nothing again: its analysis of the tree took 29 s with both and 97 without (4
+CPUs, nothing beside it, 2026-12-27).
+
 A merge queue tests pull requests together before it submits them. It may join
 them with merge commits, which the presubmit refuses, and then submit the
 commits by a rebase: the job makes that rebase first, checks that it changed no
