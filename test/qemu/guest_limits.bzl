@@ -847,7 +847,7 @@ GUEST_LIMITS = {
     "//dcfs:asan_runtime_test": ("moderate", 5, 2.1, 2.2, "2026-12-26", "asan"),
     "//dcfs:dir_cache_fs_crash_sites_attrs_fault_test": ("moderate", 45, 9.5, 30, "2026-12-26", "plain"),
     "//dcfs:dir_cache_fs_crash_sites_fault_test": ("moderate", 45, 13, 39, "2026-12-26", "plain"),
-    "//dcfs:dir_cache_fs_crash_sites_test": ("moderate", 96, 33, 111, "2026-12-26", "plain"),
+    "//dcfs:dir_cache_fs_crash_sites_test": ("long", 40, 138, 291.7, "2026-12-27", "asan"),
     "//dcfs:dir_cache_fs_slope_test": ("moderate", 222, 10, 95, "2026-12-26", "plain"),
     "//dcfs:dir_cache_fs_trace_d_test": ("long", 42, 61.95, 128.7, "2026-12-26", "coverage"),
     "//dcfs:dir_cache_fs_wrappers_test": ("short", 45, 3.9, 8, "2026-12-26", "plain"),
