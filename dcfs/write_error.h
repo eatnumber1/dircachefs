@@ -15,7 +15,7 @@ class WriteError {
  public:
   // Data could not be written, or dcfs has just been told so (errseq_set).
   void Fail(int error) {
-    if (count_ == 0 || told_) ++count_;
+    ++count_;
     told_ = false;
     error_ = error;
   }
@@ -40,8 +40,7 @@ class WriteError {
   int Untold() const { return told_ ? 0 : error_; }
 
  private:
-  // The failures there have been, those that nobody was told of between counted
-  // as one: 0 if none.
+  // The failures there have been.
   uint64_t count_ = 0;
   bool told_ = false;
   int error_ = 0;
