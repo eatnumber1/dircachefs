@@ -2454,19 +2454,13 @@ ext4, xfs and btrfs.
   below the source refused, and a non-root caller. busybox's `mount` runs
   no helpers, so `mount -t dcfs` is a SKIP here (step 15.6 runs it with
   util-linux).
-- `handles_test` (`guest/handles.sh`): step 3.4b's NFS export handles
-  (`FUSE_CAP_EXPORT_SUPPORT`, exercised with `//tools/base:fhtest`) -- a handle
-  for a file on the source device opens and
-  reads back the right content; the reported generation is 0 for the root
-  and nonzero (and stable across a restart) for everything else; a handle
-  survives a daemon restart against the same cache database; a doctored
-  generation is rejected with ESTALE; an inode number recycled behind
-  dcfs's back invalidates the old row so its handle comes back ESTALE; and
-  wiping the cache database -- the one case that does *not* survive --
-  also yields ESTALE, from a freshly reseeded generation counter. It
-  cannot show a name created behind dcfs's back become visible (the
-  exclusive-access model: write-through invalidates only changes made
-  through dcfs), and does not try. A check that fails for a reason
+- `handles_test` (`guest/handles_test.cc`): the file handles that an NFS
+  server uses. A handle opens its file, also after a restart; the root's
+  generation is 0 and every other is not; a handle with another generation,
+  of a file whose inode number was given to another behind dcfs's back, or
+  from before the cache was wiped is `ESTALE`.
+
+  A check that fails for a reason
   outside dcfs (a kernel gap) is kept and disabled googletest-style:
   `disabled` (`guest/lib.sh`) reports it as `TEST DISABLED_<name>
   DISABLED (<reason>)` and its would-be verdict ("would PASS"/"would
