@@ -16,7 +16,6 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
-#include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
@@ -34,10 +33,20 @@
 namespace dcfs {
 namespace {
 
+// For what dcfs draws at random, modulo 2^64. (absl's own generator finds its
+// state by the bits of its address, which crux cannot do.)
+constexpr uint64_t kMultiplier = 0x5851f42d4c957f2d;
+constexpr uint64_t kIncrement = 0x14057b7ef767814f;
+using Numbers =
+    std::linear_congruential_engine<uint64_t, kMultiplier, kIncrement, 0>;
+
+// The setup runs three times and must do the same each time, so the seed of
+// `rng` is the engine's own.
+// NOLINTNEXTLINE(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed)
 struct CacheWorld {
   sqlite3::Connection db;
   MountFds mounts;
-  absl::BitGen rng{std::seed_seq{1}};
+  Numbers rng;
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
 };
 
@@ -174,6 +183,14 @@ bool HasDirectories(Context &ctx, Context &reader) {
          reader.db.Prepared(kSqlDirtySeq).ok();
 }
 
+// Prepares what records an object.
+bool RecordsObjects(Context &ctx) {
+  return absl::c_all_of(
+      std::array{kSqlFindMatchingInodes, kSqlUpdateMatchingRow,
+                 kSqlUpdateMatchingHandle, kSqlInsertNewRow},
+      [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
+}
+
 // Prepares what records the root.
 bool RecordsTheRoot(Context &ctx) {
   return absl::c_all_of(
@@ -279,6 +296,7 @@ void ProofPrefix() {
   Check(EndsASync(g_world->ctx), "setup: the end of a sync");
   Check(Records(g_world->ctx), "setup: a record");
   Check(RecordsTheRoot(g_world->ctx), "setup: a record of the root");
+  Check(RecordsObjects(g_world->ctx), "setup: a record of an object");
   Check(Holds(g_world->ctx), "setup: a hold");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();

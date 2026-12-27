@@ -215,7 +215,6 @@ cc_library(
         "//bedrock/proof:crucible",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
-        "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
@@ -2393,6 +2392,139 @@ _FORGETS_THE_STALE = """    for (InodeId id : stale) {
                     "attrs_valid = 1, mode = ?, nlink = ? WHERE id = ?\"));",
                 ),
             ],
+        ),
+    ]
+]
+
+_RECORDS_AN_OBJECT = """  const uint64_t ino = stx.stx_ino;
+  UpsertResult result;
+"""
+
+_SAME_GENERATION = "stored_gen == backing_gen || stored_gen == 0 || " + \
+                   "backing_gen == 0;"
+
+_RETURNS_THE_OBJECT = """    return JudgeRecord(ctx, result.id, stx);
+  }));
+  return result;
+"""
+
+# What records an object that was found.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        # The generation of a row that is found is in a StatusOr that is moved.
+        fill_locals = True,
+        source = "proof_only/harness_upsert_inode.cc",
+        vacuity = ["refuse"] +
+                  (["accept"] if "EARLY_CALLS" not in defines else []),
+    )
+    for name, defines, plants in [
+        (
+            "upsert_inode",
+            [],
+            [
+                (
+                    "taken_for_another",
+                    "whether-it-is-made",
+                    _SAME_GENERATION,
+                    "stored_gen != backing_gen;",
+                ),
+                (
+                    "another_generation_told",
+                    "which-row-it-is",
+                    ".id = id, .fuse_gen = fuse_gen, .created = false",
+                    ".id = id, .fuse_gen = fuse_gen + 1, .created = false",
+                ),
+                (
+                    "in_two_transactions",
+                    "the-files-row",
+                    _RECORDS_AN_OBJECT,
+                    """  struct statx identity = stx;
+  identity.stx_mtime.tv_nsec = UINT32_MAX;
+  if (StatxTimesAreTimes(stx)) {
+    RETURN_IF_ERROR(
+        UpsertInode(ctx, handle, identity, backing_gen, born).status());
+  }
+""" + _RECORDS_AN_OBJECT,
+                ),
+                (
+                    "its_old_attributes",
+                    "what-it-is",
+                    "return UpdateMatchingRow(ctx, id, handle, stx);",
+                    "return handle.handle_type < 0 " +
+                    "? UpdateMatchingRow(ctx, id, handle, stx) " +
+                    ": absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_made",
+            ["MADE"],
+            [
+                (
+                    "another_kind_of_handle",
+                    "its-handle",
+                    "stmt.Bind(first, handle.handle_type)",
+                    "stmt.Bind(first, handle.handle_type + 1)",
+                ),
+                (
+                    "another_generation_told",
+                    "what-it-is",
+                    ".id = id, .fuse_gen = fuse_gen, .created = true",
+                    ".id = id, .fuse_gen = fuse_gen / 2 + 1, .created = true",
+                ),
+                (
+                    "in_two_transactions",
+                    "a-row-left-behind",
+                    _RETURNS_THE_OBJECT,
+                    """    return JudgeRecord(ctx, result.id, stx);
+  }));
+  RETURN_IF_ERROR(UpdateAttr(ctx, result.id, stx));
+  return result;
+""",
+                ),
+                (
+                    "told_as_found",
+                    "whether-it-is-made",
+                    ".id = id, .fuse_gen = fuse_gen, .created = true",
+                    ".id = id, .fuse_gen = fuse_gen, .created = false",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_reused",
+            ["REUSED"],
+            [
+                (
+                    "the_file_stays",
+                    "the-files-row-stays",
+                    """    for (InodeId id : rows.stale) {
+      RETURN_IF_ERROR(InvalidateInode(ctx, id));
+    }
+""",
+                    "",
+                ),
+                (
+                    "taken_for_the_file",
+                    "whether-it-is-made",
+                    _SAME_GENERATION,
+                    "stored_gen + 1 != backing_gen;",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_reused_early_calls",
+            [
+                "EARLY_CALLS",
+                "REUSED",
+            ],
+            [],
         ),
     ]
 ]
