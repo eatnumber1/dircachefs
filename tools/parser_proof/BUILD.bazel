@@ -8617,6 +8617,7 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "@absl//absl/base:nullability",
@@ -9474,6 +9475,419 @@ call_proof(
             "  uint64_t seen = open.write_errors_seen;\n" +
             "  int told = TellWriteError(ctx_, id, seen);\n" +
             "  RETURN_IF_ERROR(synced);\n",
+        ),
+    ],
+)
+
+# An ioctl (ioctl_stubs.cc).
+cc_library(
+    name = "ioctl_ghost",
+    hdrs = ["ioctl_ghost.h"],
+)
+
+cc_library(
+    name = "ioctl_stubs",
+    srcs = ["proof_only/ioctl_stubs.cc"],
+    deps = [
+        ":data_ghost",
+        ":io_ghost",
+        ":ioctl_ghost",
+        "//bedrock:capability_set",
+        "//bedrock:credentials",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "//fusewire:proc_dir",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+IOCTL_STUBS = [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIjEERS2_RKT_",
+    "_ZN4dcfs10FlagsSetFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorEN" +
+    "St3__117basic_string_viewIcNS7_11char_traitsIcEEEEm",
+    "_ZN4dcfs11FuseRequest10ReplyIoctlEiNSt3__117basic_string_viewIcNS1_11c" +
+    "har_traitsIcEEEE",
+    "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
+    "_ZN4dcfs14LearnAtimeFlagERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs16StopFilesystemFdERKN7bedrock11CredentialsERKNS0_14FileDescri" +
+    "ptorENSt3__18optionalIjEE",
+    "_ZN4dcfs17FilesystemIoctlFdERKN7bedrock11CredentialsERKNS0_14FileDescr" +
+    "iptorEjNSt3__117basic_string_viewIcNS7_11char_traitsIcEEEEm",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7IoctlFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorEjNSt3" +
+    "__117basic_string_viewIcNS7_11char_traitsIcEEEEm",
+    "_ZN4dcfs7IoctlFdERKN7bedrock14FileDescriptorEjNSt3__117basic_string_vi" +
+    "ewIcNS4_11char_traitsIcEEEEm",
+    "_ZNK4dcfs11FuseRequest16ReadCallerMemoryEmNSt3__14spanIcLm184467440737" +
+    "09551615EEE",
+    "_ZNK4dcfs11FuseRequest25CallerWithItsCapabilitiesERKNS_7ProcDirE",
+]
+
+call_proof(
+    name = "ioctl_that_reads",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kReads"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "compat_passed_over",
+            "forwarded-though-not-listed",
+            "  if (forwarded == nullptr ||\n" +
+            "      ((flags & FUSE_IOCTL_COMPAT) && " +
+            "!forwarded->same_in_compat)) {\n",
+            "  if (forwarded == nullptr) {\n",
+        ),
+        (
+            "removed_file_by_its_row",
+            "row-of-a-removed-file",
+            "    if (auto it = removed_.Find(id); it != " +
+            "removed_.end()) {\n" +
+            "      BackingCall(\"ReopenFd\");\n" +
+            "      ASSIGN_OR_RETURN(\n" +
+            "          opened, ReopenFd(it->second.fd, O_RDONLY | " +
+            "O_NONBLOCK | O_NOCTTY));\n",
+            "    if (auto it = removed_.Find(id); it != removed_.end() " +
+            "&& flags != 0) {\n" +
+            "      BackingCall(\"ReopenFd\");\n" +
+            "      ASSIGN_OR_RETURN(\n" +
+            "          opened, ReopenFd(it->second.fd, O_RDONLY | " +
+            "O_NONBLOCK | O_NOCTTY));\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_set_flags",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kSetsFlags"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "casefold_let_through",
+            "casefold-changed",
+            "    if (casefold) return req.ReplyErrno(EOPNOTSUPP);",
+            "    if (casefold && arg == 0) return " +
+            "req.ReplyErrno(EOPNOTSUPP);",
+        ),
+        (
+            "kernel_not_told",
+            "the-kernels-kept",
+            "  DropKernelAttrs(std::to_array({id}), \"Ioctl\");\n" +
+            "  return req.ReplyIoctl(0, *out);\n",
+            "  return req.ReplyIoctl(0, *out);\n",
+        ),
+        (
+            "kernel_told_late",
+            "dropped-after-the-reply",
+            "  DropKernelAttrs(std::to_array({id}), \"Ioctl\");\n" +
+            "  return req.ReplyIoctl(0, *out);\n",
+            "  absl::Status replied = req.ReplyIoctl(0, *out);\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Ioctl\");\n" +
+            "  return replied;\n",
+        ),
+        (
+            "no_phase_1",
+            "asked-before-phase-1",
+            "  std::optional<Mutation> mutation;\n" +
+            "  if (!removed) {\n" +
+            "    ASSIGN_OR_RETURN(\n" +
+            "        Mutation begun,\n" +
+            "        BeginAttrChange(ctx_, id, {.changed = side_effects",
+            "  std::optional<Mutation> mutation;\n" +
+            "  if (!removed && arg != 0) {\n" +
+            "    ASSIGN_OR_RETURN(\n" +
+            "        Mutation begun,\n" +
+            "        BeginAttrChange(ctx_, id, {.changed = side_effects",
+        ),
+        (
+            "interrupt_passed_over",
+            "asked-though-interrupted",
+            "          CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "ioctl's syscall\"));\n" +
+            "      !interrupted.ok()) {\n",
+            "          CheckInterrupted(ctx_, InterruptionPoint(\"an " +
+            "ioctl's syscall\"));\n" +
+            "      !interrupted.ok() && arg == 0) {\n",
+        ),
+        (
+            "removed_files_failure_not_told",
+            "the-kernels-kept",
+            "    return DropAfterChange(id, \"Ioctl\", " +
+            "std::move(status));",
+            "    return status;",
+        ),
+        (
+            "casefold_told_as_another",
+            "another-errno-of-a-refusal",
+            "    if (casefold) return req.ReplyErrno(EOPNOTSUPP);\n",
+            "    if (casefold) return req.ReplyErrno(EINVAL);\n",
+        ),
+        (
+            "flags_xattr_not_forgotten",
+            "asked-with-a-known-xattr",
+            "{.changed = side_effects, .removed = {}}",
+            "{.changed = {}, .removed = {}}",
+        ),
+        (
+            "a_capability_added",
+            "other-capabilities",
+            "                              : req.Caller(opts_.proc_dir));\n" +
+            "  // A set changes",
+            "                              : req.Caller(opts_.proc_dir));\n" +
+            "  caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
+            "  // A set changes",
+        ),
+        (
+            "interrupt_told_as_another",
+            "interrupted-but-not",
+            "InterruptionPoint(\"an ioctl's syscall\"));\n" +
+            "      !interrupted.ok()) {\n" +
+            "    if (mutation.has_value()) mutation->End();\n" +
+            "    return interrupted;\n",
+            "InterruptionPoint(\"an ioctl's syscall\"));\n" +
+            "      !interrupted.ok()) {\n" +
+            "    if (mutation.has_value()) mutation->End();\n" +
+            "    return ErrnoToStatus(EIO, \"interrupted\");\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_set_xflags",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kSetsXflags"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "set_as_root",
+            "forwarded-as-another",
+            "                 : IoctlFd(caller, fd, cmd, in, out_size);",
+            "                 : IoctlFd(fd, cmd, in, out_size);",
+        ),
+        (
+            "failure_not_told_to_the_kernel",
+            "the-kernels-kept",
+            "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a " +
+            "change (\", status, \")\"));\n",
+            "",
+        ),
+        (
+            "refreshed_in_flight",
+            "refresh-before-the-end",
+            "  mutation->End();\n" +
+            "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
+            "                 RefreshAttrsFromFd(ctx_, id, fd));\n",
+            "  NoteBestEffort(\"refresh after a failed ioctl\",\n" +
+            "                 RefreshAttrsFromFd(ctx_, id, fd));\n" +
+            "  mutation->End();\n",
+        ),
+        (
+            "another_errno_told",
+            "another-errno",
+            "  if (!out.ok()) return AfterFailedIoctl(id, fd, " +
+            "mutation, out.status());",
+            "  if (!out.ok()) {\n" +
+            "    return AfterFailedIoctl(id, fd, mutation, " +
+            "ErrnoToStatus(EIO, \"ioctl\"));\n" +
+            "  }",
+        ),
+        (
+            "attributes_read_before_the_call",
+            "attributes-old",
+            "  absl::StatusOr<std::string> out =\n" +
+            "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
+            "                 : IoctlFd(caller, fd, cmd, in, out_size);\n",
+            "  std::vector<AttrsRead> early;\n" +
+            "  if (mutation.has_value()) ReadAttrs(id, fd, " +
+            "\"Ioctl\", early);\n" +
+            "  absl::StatusOr<std::string> out =\n" +
+            "      sets_flags ? FlagsSetFd(caller, fd, in, out_size)\n" +
+            "                 : IoctlFd(caller, fd, cmd, in, out_size);\n" +
+            "  if (mutation.has_value()) {\n" +
+            "    NoteBestEffort(\"Ioctl\", ctx_.db.Transaction([&] {\n" +
+            "      return RecordAttrs(*mutation, early, \"Ioctl\");\n" +
+            "    }));\n" +
+            "  }\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_of_filesystem",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kFilesystem"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "zeros_over_the_callers",
+            "another-size",
+            "    if (answer.result != 0 &&\n" +
+            "        (in.size() < out_size || answer.out == " +
+            "in.substr(0, out_size))) {\n",
+            "    if (answer.result != 0 && arg == 0 &&\n" +
+            "        (in.size() < out_size || answer.out == " +
+            "in.substr(0, out_size))) {\n",
+        ),
+        (
+            "written_range_not_told",
+            "another-size",
+            "    if (answer.result != 0 &&\n" +
+            "        (in.size() < out_size || answer.out == " +
+            "in.substr(0, out_size))) {\n",
+            "    if (answer.result != 0) {\n",
+        ),
+        (
+            "capabilities_of_the_daemon",
+            "capabilities-not-read",
+            "                     req.CallerWithItsCapabilities(opts_.proc_dir));\n" +
+            "    BackingCall(\"IoctlFd\");\n",
+            "                     req.Caller(opts_.proc_dir));\n" +
+            "    BackingCall(\"IoctlFd\");\n",
+        ),
+        (
+            "a_capability_added",
+            "other-capabilities",
+            "    BackingCall(\"IoctlFd\");\n" +
+            "    ASSIGN_OR_RETURN(IoctlAnswer answer,\n",
+            "    caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
+            "    BackingCall(\"IoctlFd\");\n" +
+            "    ASSIGN_OR_RETURN(IoctlAnswer answer,\n",
+        ),
+        (
+            "input_told_for_the_output",
+            "other-bytes",
+            "    RETURN_IF_ERROR(req.ReplyIoctl(answer.result, answer.out));\n",
+            "    if (answer.result == 0 && in.size() == out_size) " +
+            "answer.out = in;\n" +
+            "    RETURN_IF_ERROR(req.ReplyIoctl(answer.result, answer.out));\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_that_stops",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kStops"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "flag_read_for_anyone",
+            "read-for-a-caller-without-the-capability",
+            "  if (caller.capabilities.Has(CAP_SYS_ADMIN)) {\n" +
+            "    std::array",
+            "  if (caller.uid == 0 || " +
+            "caller.capabilities.Has(CAP_SYS_ADMIN)) {\n" +
+            "    std::array",
+        ),
+        (
+            "no_way_to_read_told_as_it_is",
+            "stop-with-no-flag-read",
+            "    if (StatusToErrno(read) == ENOSYS) {",
+            "    if (StatusToErrno(read) == ENOSYS && arg == 0) {",
+        ),
+        (
+            "unread_flag_sent",
+            "flag-not-read",
+            "    if (!absl::IsOutOfRange(read)) {\n" +
+            "      RETURN_IF_ERROR(read);\n" +
+            "      sent = std::bit_cast<uint32_t>(flag);\n" +
+            "    }\n",
+            "    if (!absl::IsOutOfRange(read)) " +
+            "RETURN_IF_ERROR(read);\n" +
+            "    sent = std::bit_cast<uint32_t>(flag);\n",
+        ),
+        (
+            "unread_flag_passed_over",
+            "asked-though-not-read",
+            "    if (!absl::IsOutOfRange(read)) {\n" +
+            "      RETURN_IF_ERROR(read);\n" +
+            "      sent = std::bit_cast<uint32_t>(flag);\n" +
+            "    }\n",
+            "    if (read.ok()) sent = std::bit_cast<uint32_t>(flag);\n",
+        ),
+        (
+            "a_capability_added",
+            "other-capabilities",
+            "  BackingCall(\"StopFilesystemFd\");\n",
+            "  caller.capabilities.Add(CAP_SYS_ADMIN);\n" +
+            "  BackingCall(\"StopFilesystemFd\");\n",
+        ),
+        (
+            "read_flag_not_sent",
+            "flag-sent",
+            "      sent = std::bit_cast<uint32_t>(flag);\n",
+            "      if (arg != 0) sent = std::bit_cast<uint32_t>(flag);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "ioctl_not_listed",
+    source = "proof_only/harness_ioctl.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["KIND=kNone"],
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":data_stubs",
+        ":ioctl_stubs",
+    ],
+    replaced = DATA_STUBS + IOCTL_STUBS,
+    deps = DATA_DEPS + [":ioctl_ghost"],
+    plants = [
+        (
+            "another_errno_told",
+            "not-enotty",
+            "  if (forwarded == nullptr ||\n" +
+            "      ((flags & FUSE_IOCTL_COMPAT) && " +
+            "!forwarded->same_in_compat)) {\n" +
+            "    return req.ReplyErrno(ENOTTY);\n",
+            "  if (forwarded == nullptr ||\n" +
+            "      ((flags & FUSE_IOCTL_COMPAT) && " +
+            "!forwarded->same_in_compat)) {\n" +
+            "    return req.ReplyErrno(EINVAL);\n",
         ),
     ],
 )
