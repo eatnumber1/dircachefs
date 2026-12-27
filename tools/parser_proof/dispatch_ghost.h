@@ -49,6 +49,15 @@ struct DispatchGhost {
   int reconciled = 0;
   // The errno of the one that answered, or 0.
   int answer = 0;
+  // The errno of each read of the clock, or 0.
+  int clock_failed = 0;
+  // What `dcfs stats` counts by (SpinupMonitor) was told: how often that
+  // something begins, and of the answers the last one.
+  int spinups_begun = 0;
+  int spinups_answered = 0;
+  ProtocolRequest spinups_request;
+  int spinups_errnum = 0;
+  int reports = 0;
 };
 // The stubs' own state is named proof_, which the module keeps (crux.bzl).
 extern DispatchGhost g_dispatch __asm__("proof_dispatch_ghost");

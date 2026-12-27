@@ -16197,10 +16197,12 @@ cc_library(
     deps = [
         ":dispatch_ghost",
         ":io_ghost",
+        "//bedrock:clock_reading",
         "//bedrock:status",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
+        "//dcfs:spinup_monitor",
         "//fusewire:fuse_request",
         "//fusewire:fuse_wire",
         "//fusewire:init_choice",
@@ -16209,6 +16211,7 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
     ],
 )
 
@@ -16287,7 +16290,11 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4dcfs10DirCacheFS9FallocateERNS_11FuseRequestElRKNS_16FallocateReque" +
     "stE",
     "_ZN4dcfs10DirCacheFS9ListxattrERNS_11FuseRequestElm",
+    "_ZN4dcfs13SpinupMonitor6BeginsEN7bedrock12ClockReadingE",
+    "_ZN4dcfs13SpinupMonitor8AnsweredERKNS_15ProtocolRequestEbiN7bedrock12ClockReadingE",
+    "_ZN7bedrock12FileClockNowEv",
     "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZNK4dcfs13SpinupMonitor8ReportAtEN4absl12lts_202608174TimeE",
     "_ZNK4dcfs10DirCacheFS12MountpointOfERKNS_15ProtocolRequestE",
     "_ZNK4dcfs10DirCacheFS16IsUnnamedTmpfileEl",
 ]
@@ -16295,6 +16302,43 @@ DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
 # The planted breaks of the dispatcher, by the part that finds each.
 DISPATCH_PLANTS = {
     0: [
+        (
+            "stats_are_any_ioctl",
+            "reached-a-method",
+            "  if (r.cmd == kDcfsIocStats) {",
+            "  if (r.cmd == 0) {",
+        ),
+        (
+            "stats_without_the_disks_of_now",
+            "disks-not-looked-at",
+            "    in.fs.spinups().Begins(*now);\n",
+            "",
+        ),
+        (
+            "a_sync_begins_unseen",
+            "disks-not-looked-at",
+            "  fs.spinups().Begins(fs.context().now());\n",
+            "",
+        ),
+        (
+            "a_request_begins_unseen",
+            "disks-not-looked-at",
+            "  fs.spinups().Begins(arrived);\n",
+            "",
+        ),
+        (
+            "an_answer_not_counted",
+            "not-one-answer-counted",
+            "    fs.spinups().Answered(request, ctx.backing_calls != backing_before, errnum,\n" +
+            "                          arrived);\n",
+            "    static_cast<void>(errnum);\n",
+        ),
+        (
+            "a_failure_counted_as_answered",
+            "counted-another-errno",
+            "ctx.backing_calls != backing_before, errnum,",
+            "ctx.backing_calls != backing_before, 0,",
+        ),
         (
             "lookup_is_unlink",
             "another-method",
@@ -16441,6 +16485,13 @@ DISPATCH_PLANTS = {
         ),
     ],
     1: [
+        (
+            "a_forget_begins_unseen",
+            "disks-not-looked-at",
+            "  fs.spinups().Begins(ctx.now());\n" +
+            "  ProtocolRequest request{\n      .op = Op::kForget,",
+            "  ProtocolRequest request{\n      .op = Op::kForget,",
+        ),
         (
             "one_forgotten",
             "another-number",

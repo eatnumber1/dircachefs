@@ -100,6 +100,7 @@ STAYING_FAMILIES = {
     # asserts how many reads and writes the backing disk saw, or what the
     # page cache holds: these differ by file system
     "exact I/O or page-cache assertion": [
+        "avoided_spinups_test",
         "atime_test", "crash_test", "create_test", "idle_short_test",
         "memory_test", "names_test", "kernel_facts_passthrough_test",
         "passthrough_test", "readonly_test",

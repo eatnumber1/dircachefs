@@ -738,6 +738,63 @@ source too), 8 operational error (the database is in use or could not be
 checked, a part of the source could not be read, no fstab line, no `cache_db`),
 16 usage, 32 cancelled; several are added together.
 
+### Statistics
+
+`dcfs stats` says how much of the work the cache did since dcfs started, and how
+many spin-ups of the source's disks that avoided. Any user may run it, and it
+never wakes a disk:
+
+```console
+$ dcfs stats /data
+/data, since 2026-12-20 08:00:00 PST (149 h 00 min)
+
+Metadata requests answered from the cache: 90210 of 91034
+
+Estimated spin-ups of the source's disks:
+
+If they spin     Without       With    Avoided  Extra sleep       Times
+down after          dcfs       dcfs                          left out
+     5 min           131         22        109  61 h 12 min           2
+    10 min           102         19         83  58 h 40 min           2
+    20 min            48         14         34  44 h 05 min           1
+    30 min            37         12         25  39 h 51 min           1
+    60 min            20          9         11  30 h 02 min           0
+
+Left out: quiet times in which the disks were used, dcfs does not know when.
+```
+
+- **Read the line of your disks' own spin-down time** (`hdparm -S`, or what the
+  enclosure does). dcfs does not ask the disks for it. If they never spin down,
+  no line applies.
+- **The spin-ups are an estimate.** dcfs knows when the disks did I/O, from the
+  kernel's counters, and which of its answers would have needed them. It takes
+  them to sleep after the time of the line. See "Limitations", "Access times and
+  spin-ups", for what it cannot see.
+- **"Avoided" can be negative**, with extra sleep beside it: the disks slept
+  between two requests that would have kept them awake.
+- **The disks are those under the source's filesystem**, all of them as one. If
+  dcfs cannot find them, the report has the requests alone.
+- **The numbers start again** when dcfs does.
+- **Asking counts**: `dcfs stats` opens the mount's root, which is a request or
+  two that the cache answers. It adds no spin-up to either column.
+
+`--format=prometheus` prints the same for Prometheus, for example into the
+directory of the node exporter's textfile collector:
+
+```bash
+dcfs stats /data --format=prometheus > /var/lib/node_exporter/dcfs.prom.new &&
+  mv /var/lib/node_exporter/dcfs.prom.new /var/lib/node_exporter/dcfs.prom
+```
+
+Spin-ups avoided are `dcfs_estimated_disk_spinups_total` with
+`history="without_dcfs"` less the one with `history="with_dcfs"`, for one
+`spindown_minutes`.
+
+The command exits with 0, or with 1 and the reason on standard error. It asks
+through an ioctl on the root of the mount (`dcfs::kDcfsIocStats` in
+`dcfs/dcfs_ioctl.h`), which a program can make itself. A dcfs of another version
+may refuse it.
+
 ### Wiping the cache of one instance
 
 Unmount every dcfs mount of the source, without `-l`, and what is mounted inside

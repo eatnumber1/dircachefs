@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// dcfs's own ioctl (dcfs_ioctl.h) as a typed request of syscalls::ioctl, as
+// dcfs's own ioctls (dcfs_ioctl.h) as typed requests of syscalls::ioctl, as
 // ioctl_requests.h has the kernel's. Apart from those, so that the system-call
 // layer does not know dcfs.
 #ifndef DCFS_DCFS_IOCTL_REQUEST_H_
@@ -15,6 +15,12 @@ template <>
 struct bedrock::IoctlRequest<dcfs::kDcfsIocSync> {
   static constexpr std::string_view kName = "DCFS_IOC_SYNC";
   using Argument = void;
+};
+
+template <>
+struct bedrock::IoctlRequest<dcfs::kDcfsIocStats> {
+  static constexpr std::string_view kName = "DCFS_IOC_STATS";
+  using Argument = dcfs::Stats *;
 };
 
 #endif  // DCFS_DCFS_IOCTL_REQUEST_H_

@@ -70,6 +70,7 @@
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
+#include "dcfs/disk_counters.h"
 #include "dcfs/fsck.h"
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/held_mounts.h"
@@ -88,6 +89,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/sqlite_files_at.h"
 #include "dcfs/startup_channel.h"
+#include "dcfs/stats.h"
 #include "dcfs/superblock_probe.h"
 #include "dcfs/syscalls_timerfd.h"
 #include "dcfs/syslog_sink.h"
@@ -693,6 +695,25 @@ void AddSyncTimer(DirCacheFS &fs, SessionLoop &loop,
   }
 }
 
+// Has `fs` watch the disks under the source filesystem, of the device number
+// `device`, for the spin-ups that `dcfs stats` reports. Without them it reports
+// the requests alone.
+void WatchDisks(DirCacheFS &fs, dev_t device, const SourceIdentity &source,
+                absl::Time now) {
+  // The fsid alone, without btrfs's "/subvol=".
+  std::string identity = source.ToString();
+  absl::StatusOr<DiskCounters> disks = DiskCounters::Of(
+      device, std::string_view(identity).substr(0, identity.find('/')));
+  if (!disks.ok()) {
+    LOG(INFO) << "dcfs stats will show no spin-ups: " << disks.status();
+    return;
+  }
+  LOG(INFO) << "watching the counters of " << disks->disks()
+            << " disks for dcfs stats";
+  fs.spinups().WatchDisks(
+      [counters = *std::move(disks)] { return counters.Read(); }, now);
+}
+
 // The start's last step, once dcfs has answered FUSE_INIT: has `mount`
 // attached at `at`, by the waiting mount helper, which gets it with the word
 // that dcfs serves, or, with nobody waiting (a foreground dcfs), here. This
@@ -819,6 +840,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ctx.mountpoints.names.insert(options.mountpoints.begin(),
                                options.mountpoints.end());
   ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
+  ASSIGN_OR_RETURN(struct stat source_root, BackingFstat(source_fd));
   if (root.source.kind == SourceIdentity::Kind::kNfs) {
     return RefuseNfs(held_source, source_fd);
   }
@@ -863,6 +885,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   FileDescriptor device;
   // From the time that the start counts the rows' ages from (Startup).
   DirCacheFS fs(ctx, opts, ctx.dirty.moved_at);
+  WatchDisks(fs, source_root.st_dev, root.source, ctx.dirty.moved_at);
   fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
   // The mount's data (fusewire/fuse_mount.h): dcfs's own options, then
   // the context= option's label. What the kernel shows for the mount
@@ -1357,6 +1380,11 @@ int Main(int argc, char *argv[], std::span<const std::string> args) {
   if (IsFsckHelperName(name)) {
     absl::InitializeLog();
     return FsckMain(words);
+  }
+  // `dcfs stats`, for any user, takes no part in the daemon's setup either.
+  if (IsStatsCommand(name, words)) {
+    absl::InitializeLog();
+    return StatsMain(words.subspan(1));
   }
   // The backing create(2)-family syscalls (backing.h's MkdirAt/MknodAt/
   // CreateAt) run with the caller's umask, switched to around each one

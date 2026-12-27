@@ -32,6 +32,7 @@ Contents:
 1. [Caller credentials](#caller-credentials)
 1. [Extended attributes](#extended-attributes)
 1. [Startup and shutdown](#startup-and-shutdown)
+1. [The spin-ups dcfs avoids](#the-spin-ups-dcfs-avoids)
 1. [Test strategy](#test-strategy)
 1. [Known gaps](#known-gaps)
 1. [Future work](#future-work)
@@ -4819,6 +4820,46 @@ request itself answered with an errno such as `ENOENT`, `ESTALE` or `EINTR`. The
 functions below the handler return the status and log nothing
 (`docs/style.md` 1.7), so a failure carries one line with all the context
 the call chain added.
+
+## The spin-ups dcfs avoids
+
+`dcfs stats` (`dcfs/stats.h`; the manual, "Statistics") says how many spin-ups
+of the source's disks dcfs has avoided since it started. An answer from the
+cache is not one: the disks may have been awake, and requests that come close
+together would have woken them once.
+
+dcfs therefore keeps two histories of the same disks. With dcfs they are used
+when they do I/O. Without it they would also have been used when the cache
+answered a request that needs them. In both, disks that are not used for the
+spin-down time sleep until they are used again, and that is one spin-up
+(`dcfs/spinup_estimate.h`). The spin-ups avoided are the difference. It can be
+negative: two answers of the cache that come within the spin-down time would
+have kept the disks awake, and dcfs lets them sleep between. So the report has
+the sleep gained as well.
+
+- **The spin-down time is not asked for**, because dcfs has no settings that it
+  can do without, and a drive's own timer cannot be read everywhere. The report
+  has five times, 5 to 60 minutes, and its reader knows which is theirs.
+- **I/O is read from the kernel's counters** (`/sys/block/<disk>/stat`,
+  `dcfs/disk_counters.h`), which are in memory, so looking wakes nothing. No
+  command is sent to a drive. The counters have no times: dcfs looks at them
+  before a request or work of its own, unless it did so within the last second,
+  and after each that called the source. I/O found after a long quiet is at an
+  unknown time in it (another program's, or the kernel's writeback). Such a
+  time is left out: both histories have the disks awake in it, and the report
+  counts how many there were.
+- **Which answers would have needed the disks** (`dcfs/spinup_monitor.h`): each
+  lookup, and of each object that the kernel holds, the first listing, the first
+  reading of a symbolic link and the first of its extended attributes. The
+  kernel would have had the others in memory. A `stat`, an `open` of a
+  directory and a `statfs` never do: the kernel has the object. Nor does the
+  lookup of a file that the kernel holds, which `mountpoints=` has it repeat.
+- **Nothing that dcfs serves depends on it**, and there is no timer. The counts
+  live in memory and start again with dcfs.
+
+`guest/avoided_spinups_test.cc` holds the report to the disk's own counters: the
+same steps run through dcfs and on the source's filesystem alone, and the
+spin-ups of the two runs are the report's two histories.
 
 ## Test strategy
 

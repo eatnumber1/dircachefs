@@ -15,6 +15,9 @@
 #include "absl/functional/overload.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/time/time.h"
+#include "bedrock/clock_reading.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
@@ -23,6 +26,7 @@
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/stats.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 
@@ -89,6 +93,8 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
   request.unique = ctx.request_unique;
   uint64_t backing_before = ctx.backing_calls;
   ctx.first_backing_call = {};
+  ClockReading arrived = ctx.now();
+  fs.spinups().Begins(arrived);
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
   // The request interruption points ask about (fusewire/interrupts.h).
   ctx.interrupts->Begin(in.request.header.unique);
@@ -119,7 +125,10 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
     fs.ReconcileUnmarked();
     LogRequest(fs, request, status, ctx.backing_calls - backing_before);
     fr.ReplyFailureAndLogIfNotOk(status);
-    ctx.events->Replied(ctx, fr.replied() ? fr.errno_sent() : kNotReplied);
+    int errnum = fr.replied() ? fr.errno_sent() : kNotReplied;
+    ctx.events->Replied(ctx, errnum);
+    fs.spinups().Answered(request, ctx.backing_calls != backing_before, errnum,
+                          arrived);
   }
   ctx.interrupts->End();
   ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);
@@ -138,6 +147,7 @@ void Forget(const Incoming &in, const ForgetRequest &r) {
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
+  fs.spinups().Begins(ctx.now());
   ProtocolRequest request{
       .op = Op::kForget, .ino = in.ino(), .unique = ctx.request_unique};
   ctx.events->CheckRequestBegin(ctx, fs.bookkeeping(), request);
@@ -151,6 +161,7 @@ void ForgetMulti(const Incoming &in, const BatchForgetRequest &r) {
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
   Context &ctx = fs.context();
+  fs.spinups().Begins(ctx.now());
   ProtocolRequest request{
       .op = Op::kBatchForget,
       .ino = r.forgets.empty() ? 0 : static_cast<Ino>(r.forgets[0].nodeid),
@@ -414,6 +425,7 @@ void Lseek(const Incoming &in, const LseekRequest &r) {
 void SyncIoctl(const Incoming &in) {
   FuseRequest fr(in.sink, in.request);
   DirCacheFS &fs = in.fs;
+  fs.spinups().Begins(fs.context().now());
   absl::Status synced = fs.SyncNow();
   // The program asked and is told; the daemon carries on (unless the
   // cache's durable point failed, which ends the run as any does). SyncNow
@@ -427,9 +439,31 @@ void SyncIoctl(const Incoming &in) {
   LOG_IF(ERROR, ProducedByDcfs(replied)) << "DCFS_IOC_SYNC: " << replied;
 }
 
+// DCFS_IOC_STATS, on any node: what dcfs has counted, from memory. No request
+// frame either, and not a request that is counted.
+void StatsIoctl(const Incoming &in) {
+  FuseRequest fr(in.sink, in.request);
+  auto reply = [&]() -> absl::Status {
+    absl::StatusOr<absl::Time> now = in.fs.context().now().ToStatusOr();
+    if (!now.ok()) return fr.ReplyFailure(now.status());
+    // What the disks did since the last request is in the answer.
+    in.fs.spinups().Begins(*now);
+    Stats stats = StatsOf(in.fs.spinups().ReportAt(*now), *now);
+    return fr.ReplyIoctl(
+        0, std::string_view(reinterpret_cast<const char *>(&stats),
+                            sizeof(stats)));
+  };
+  absl::Status replied = reply();
+  LOG_IF(ERROR, ProducedByDcfs(replied)) << "DCFS_IOC_STATS: " << replied;
+}
+
 void Ioctl(const Incoming &in, const FuseIoctlRequest &r) {
   if (r.cmd == kDcfsIocSync) {
     SyncIoctl(in);
+    return;
+  }
+  if (r.cmd == kDcfsIocStats) {
+    StatsIoctl(in);
     return;
   }
   int ioctl_arg = 0;

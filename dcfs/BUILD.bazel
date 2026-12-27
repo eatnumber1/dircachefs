@@ -64,6 +64,11 @@ MAIN_DEPS = [
     ":umount_helper",
     "//bedrock:escape",
     ":fsck",
+    ":device_id",
+    ":disk_counters",
+    ":spinup_monitor",
+    ":stats",
+    "//bedrock:clock_reading",
     ":instance_lock",
     "//bedrock:status",
     "//bedrock:syscalls",
@@ -1222,6 +1227,9 @@ cc_library(
       "//fusewire:fuse_request",
       "//fusewire:fuse_wire",
       ":metadata_cache",
+      ":spinup_monitor",
+      ":stats",
+      "//bedrock:clock_reading",
       "//bedrock:ret_check",
       "//bedrock:span_of",
       "//bedrock:status",
@@ -1229,6 +1237,7 @@ cc_library(
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
+      "@absl//absl/time",
     ],
 )
 
@@ -1425,6 +1434,154 @@ qemu_cc_test(
     srcs = ["dirty_ages_test.cc"],
     deps = [
       ":dirty_ages",
+      "@absl//absl/time",
+      "@googletest//:gtest",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# DCFS_IOC_STATS's answer, and `dcfs stats`, which prints it (stats.h).
+cc_library(
+    name = "stats",
+    srcs = ["stats.cc"],
+    hdrs = ["stats.h"],
+    deps = [
+      "//bedrock:backing_syscalls",
+      ":dcfs_ioctl",
+      ":dcfs_ioctl_request",
+      ":spinup_estimate",
+      ":spinup_monitor",
+      "//bedrock:escape",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/strings:str_format",
+      "@absl//absl/time",
+    ],
+)
+
+cc_test(
+    name = "stats_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stats_test.cc"],
+    deps = [
+      ":spinup_estimate",
+      ":spinup_monitor",
+      ":stats",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/time",
+      "@googletest//:gtest",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# How many spin-ups dcfs avoids: the arithmetic (spinup_estimate.h).
+cc_library(
+    name = "spinup_estimate",
+    srcs = ["spinup_estimate.cc"],
+    hdrs = ["spinup_estimate.h"],
+    deps = [
+      "@absl//absl/strings:str_format",
+      "@absl//absl/time",
+    ],
+)
+
+cc_test(
+    name = "spinup_estimate_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["spinup_estimate_test.cc"],
+    deps = [
+      ":spinup_estimate",
+      "@absl//absl/strings",
+      "@absl//absl/time",
+      "@googletest//:gtest",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# Whether the source's disks do I/O (disk_counters.h).
+cc_library(
+    name = "disk_counters",
+    srcs = ["disk_counters.cc"],
+    hdrs = ["disk_counters.h"],
+    deps = [
+      "//bedrock:backing_syscalls",
+      "//bedrock:dirents",
+      "//bedrock:escape",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/container:fixed_array",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "disk_counters_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["disk_counters_test.cc"],
+    deps = [
+      "//bedrock:backing_syscalls",
+      ":disk_counters",
+      "//bedrock:status",
+      "//bedrock:syscalls",
+      "//bedrock/testonly:assert_ok_and_assign",
+      "//bedrock/testonly:files",
+      "@absl//absl/log:check",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/strings",
+      "@googletest//:gtest",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# What `dcfs stats` reports, kept from each request (spinup_monitor.h).
+cc_library(
+    name = "spinup_monitor",
+    visibility = ["//tools/parser_proof:__pkg__"],
+    srcs = ["spinup_monitor.cc"],
+    hdrs = ["spinup_monitor.h"],
+    deps = [
+      ":disk_counters",
+      ":protocol_events",
+      ":spinup_estimate",
+      "//bedrock:clock_reading",
+      "@absl//absl/container:flat_hash_map",
+      "@absl//absl/functional:any_invocable",
+      "@absl//absl/log",
+      "@absl//absl/status:statusor",
+      "@absl//absl/time",
+    ],
+)
+
+cc_test(
+    name = "spinup_monitor_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["spinup_monitor_test.cc"],
+    deps = [
+      ":disk_counters",
+      ":protocol_events",
+      ":spinup_estimate",
+      ":spinup_monitor",
+      "//bedrock:clock_reading",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
       "@absl//absl/time",
       "@googletest//:gtest",
       "@googletest//:gtest_main",
@@ -2270,6 +2427,7 @@ cc_library(
       ":interruption_point",
       ":protocol_events",
       ":rename_plan",
+      ":spinup_monitor",
       "//bedrock:escape",
       ":backing",
       ":context",
@@ -2321,6 +2479,10 @@ cc_library(
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
     "//bedrock/testonly:process_in_call",
+    ":disk_counters",
+    ":spinup_estimate",
+    ":stats",
+    ":spinup_monitor",
     "//bedrock:span_of",
     "//test/qemu:coarse_clock",
     "//dcfs/testonly:cache_rows",

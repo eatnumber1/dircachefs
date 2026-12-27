@@ -51,7 +51,7 @@ class PeriodicSyncTest : public ::testing::Test {
 
   void EndARequestAt(absl::Duration after) {
     now_ = kStarted + after;
-    while (sync_.RunDueSyncPoint(begins_.AsStdFunction())) {
+    while (sync_.RunDueSyncPoint(ctx_.now(), begins_.AsStdFunction())) {
     }
   }
 

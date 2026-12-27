@@ -28,6 +28,11 @@
 #               backing object through a descriptor, so a backing call
 #     proc      other /proc
 #     fuse      /dev/fuse
+#     diskstat  a read of /sys/devices/.../stat, a disk's I/O counters, by
+#               which dcfs knows whether the disks were used (dcfs/
+#               disk_counters.h): from memory, never from a disk. How many
+#               depends on the time that passes, so neither the goldens nor
+#               strace_counts have it; //dcfs:spinup_monitor_test holds when dcfs looks
 #     log       write to descriptor 2: the daemon's own log (--v=2 makes it
 #               log every SQLite statement, which strace_op counts)
 #     other     anything else: a finding, goldens never contain one
@@ -147,9 +152,8 @@ strace_reduce() {
 		}
 		# Anonymous memory (the allocator, sanitizer shadow memory) is no file.
 		if (name == "mmap" && fdpath == "") next
-		quoted = ""
-		if (match(line, /"([^"\\]|\\.)*"/))
-			quoted = substr(line, RSTART + 1, RLENGTH - 2)
+		quoted = match(line, /"([^"\\]|\\.)*"/) ? \
+			substr(line, RSTART + 1, RLENGTH - 2) : ""
 		# A descriptor of the clone shows a path from its root (see the header).
 		if (name !~ fdonly && substr(quoted, 1, 1) == "/")
 			kind = classify(quoted)
@@ -159,6 +163,7 @@ strace_reduce() {
 		else
 			kind = (fdpath == "") ? "other" : classify(fdpath)
 		if (name ~ /^(write|writev)$/ && line ~ /^[a-z_0-9]+\(2</) kind = "log"
+		if (name fdpath ~ /^pread64\/sys\/devices\/.*\/stat$/) kind = "diskstat"
 		err = ""
 		if (match(line, / = -1 E[A-Z0-9]+/)) {
 			err = substr(line, RSTART + 6, RLENGTH - 6)

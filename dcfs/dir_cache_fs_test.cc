@@ -79,6 +79,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cerrno>
 #include <climits>
 #include <cstdarg>
@@ -167,6 +168,7 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
+#include "dcfs/disk_counters.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/fuse_dispatch.h"
@@ -182,8 +184,10 @@
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/silly_renames.h"
+#include "dcfs/spinup_estimate.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/stats.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/sync_point.h"
 #include "dcfs/testonly/cache_rows.h"
@@ -11956,6 +11960,201 @@ TEST_F(DirCacheFSTest, TheSyncIoctlIsASyncPointForAnyCaller) {
       << log.Dump();
 }
 
+Stats StatsIn(const Reply &reply) {
+  // The reply's fuse_ioctl_out is before it.
+  constexpr size_t kBefore = sizeof(fuse_ioctl_out);
+  if (reply.payload.size() != kBefore + sizeof(Stats)) {
+    ADD_FAILURE() << "a payload of " << reply.payload.size() << " bytes";
+    return {};
+  }
+  return std::bit_cast<Stats>(Load<std::array<char, sizeof(Stats)>>(
+      std::span<const char>(reply.payload).subspan(kBefore)));
+}
+
+// DCFS_IOC_STATS (dcfs/dcfs_ioctl.h): what the cache answered, for any caller;
+// asking for it is not counted.
+TEST_F(DirCacheFSTest, TheStatsIoctlAnswersWhatTheCacheDid) {
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(absl::Time now, ctx_.now().ToStatusOr());
+  ctx_.now = [&now]() -> ClockReading { return now; };
+  uint64_t disk_ios = 0;
+  fs_->spinups().WatchDisks(
+      [&disk_ios]() -> absl::StatusOr<DiskIos> {
+        return DiskIos{.completed = disk_ios};
+      },
+      now);
+  auto ask = [this] {
+    return StatsIn(Ioctl(kRootInode, kDcfsIocStats, "", sizeof(Stats),
+                         FUSE_IOCTL_DIR, kNoCapsUid, kNoCapsUid));
+  };
+  Stats before = ask();
+  now += absl::Hours(1);
+  ASSERT_EQ(Lookup(kRootInode, "d").first.error, 0);
+  now += absl::Hours(1);
+  ++disk_ios;
+  ASSERT_EQ(Lookup(kRootInode, "d").first.error, 0);
+  Stats after = ask();
+  EXPECT_EQ(after.metadata_requests, before.metadata_requests + 2);
+  EXPECT_EQ(after.metadata_requests_from_cache,
+            before.metadata_requests_from_cache + 2);
+  EXPECT_EQ(after.sees_disks, 1);
+  constexpr size_t kTwentyMinutes = 2;
+  const Stats::Spindown &row = after.spindowns[kTwentyMinutes];
+  EXPECT_EQ(absl::Seconds(row.spindown_seconds),
+            kSpindownTimes[kTwentyMinutes]);
+  EXPECT_EQ(row.spinups_without_dcfs, 1);
+  EXPECT_EQ(row.spinups_with_dcfs, 1);
+  EXPECT_EQ(row.left_out, 1);
+}
+
+// `dcfs stats` over a session: a clock of the test's, and disks that do I/O
+// when `used_` says so.
+class WatchedDisksTest : public DirCacheFSTest {
+ protected:
+  void Watch() {
+    ASSERT_OK_AND_ASSIGN(now_, ctx_.now().ToStatusOr());
+    ctx_.now = [this]() -> ClockReading { return now_; };
+    fs_->spinups().WatchDisks(
+        [this]() -> absl::StatusOr<DiskIos> {
+          return DiskIos{.completed = used_() ? 1U : 0U};
+        },
+        now_);
+  }
+  // Of disks that spin down after 20 minutes.
+  Stats::Spindown Row() {
+    constexpr size_t kTwentyMinutes = 2;
+    return StatsOf(fs_->spinups().ReportAt(now_), now_)
+        .spindowns[kTwentyMinutes];
+  }
+
+  absl::Time now_;
+  absl::AnyInvocable<bool()> used_ = [] { return false; };
+};
+
+// A program that asks while a film plays past dcfs is not told of a sleep.
+TEST_F(WatchedDisksTest, TheStatsIoctlLooksAtTheDisksFirst) {
+  Start();
+  Watch();
+  now_ += absl::Hours(2);
+  used_ = [] { return true; };
+  Stats stats = StatsIn(
+      Ioctl(kRootInode, kDcfsIocStats, "", sizeof(Stats), FUSE_IOCTL_DIR));
+  for (const Stats::Spindown &row : stats.spindowns) {
+    EXPECT_EQ(row.seconds_asleep_with_dcfs, 0);
+    EXPECT_EQ(row.left_out, 1);
+  }
+}
+
+TEST_F(WatchedDisksTest, TheStatsIoctlWithoutAClockFails) {
+  Start();
+  ctx_.now = [] { return ClockReading::Failed(EINVAL); };
+  EXPECT_EQ(
+      Ioctl(kRootInode, kDcfsIocStats, "", sizeof(Stats), FUSE_IOCTL_DIR).error,
+      -EINVAL);
+}
+
+// The daemon's own work at its timer, long after the last request: what it
+// does is a use of the disks then, not at a time unknown.
+TEST_F(WatchedDisksTest, TheSyncTimersIoIsAtItsTime) {
+  ctx_.writeback = {.period = WritebackSettings::kKernelPeriod,
+                    .expiry = WritebackSettings::kKernelExpiry};
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  EndSyncPoint();
+  Watch();
+  now_ += absl::Hours(2);
+  used_ = [this, before = ctx_.backing_calls] {
+    return ctx_.backing_calls != before;
+  };
+  fs_->OnSyncTimer();
+  EndSyncPoint();
+  ASSERT_TRUE(used_()) << "the timer did nothing";
+  EXPECT_EQ(Row().spinups_with_dcfs, 1);
+  EXPECT_EQ(Row().left_out, 0);
+}
+
+// What the sync point a program asks for writes is a use at that time.
+TEST_F(WatchedDisksTest, TheSyncIoctlsIoIsAtItsTime) {
+  Start();
+  Watch();
+  now_ += absl::Hours(2);
+  used_ = [this, before = ctx_.backing_calls] {
+    return ctx_.backing_calls != before;
+  };
+  ASSERT_EQ(Ioctl(kRootInode, kDcfsIocSync, "", 0, FUSE_IOCTL_DIR).error, 0);
+  EXPECT_EQ(Row().spinups_with_dcfs, 1);
+  EXPECT_EQ(Row().left_out, 0);
+}
+
+// Letting go of an object may close the last descriptor of a removed file,
+// which frees its blocks.
+TEST_F(WatchedDisksTest, TheIoOfAForgetIsAtItsTime) {
+  for (bool batch : {false, true}) {
+    SCOPED_TRACE(batch);
+    std::string name = batch ? "b" : "a";
+    if (!batch) Start();
+    ASSERT_EQ(Mkdir(kRootInode, name).first.error, 0);
+    auto id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+    used_ = [] { return false; };
+    Watch();
+    int64_t before = Row().spinups_with_dcfs;
+    now_ += absl::Hours(2);
+    used_ = [this, id] { return LookupsHeld(fs_->bookkeeping(), id) == 0; };
+    if (batch) {
+      BatchForget({{id, LookupsHeld(fs_->bookkeeping(), id)}});
+    } else {
+      ForgetHeld(id);
+    }
+    EXPECT_EQ(Row().spinups_with_dcfs, before + 1);
+  }
+}
+
+// Once the kernel has let go of a directory, it would read its listing again.
+TEST_F(WatchedDisksTest, AListingAfterAForgetIsReadAgain) {
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
+  auto d = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  Watch();
+  ASSERT_THAT(List(d, false), IsOk());
+  int64_t expected = 0;
+  for (bool batch : {false, true}) {
+    SCOPED_TRACE(batch);
+    now_ += absl::Hours(1);
+    ASSERT_THAT(List(d, false), IsOk());
+    EXPECT_EQ(Row().spinups_without_dcfs, expected);
+    if (batch) {
+      BatchForget({{d, LookupsHeld(fs_->bookkeeping(), d)}});
+    } else {
+      ForgetHeld(d);
+    }
+    ASSERT_EQ(Lookup(kRootInode, "d").first.error, 0);
+    EXPECT_EQ(Row().spinups_without_dcfs, ++expected);
+    now_ += absl::Hours(1);
+    ASSERT_THAT(List(d, false), IsOk());
+    EXPECT_EQ(Row().spinups_without_dcfs, ++expected);
+  }
+}
+
+// With mountpoints= the kernel asks again for the name of a file that it has,
+// which without dcfs it would not.
+TEST_F(WatchedDisksTest, ANameAskedAgainForMountpointsIsNoUse) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  ASSERT_THAT(WriteStringToFile(Path("f"), "x"), IsOk());
+  ctx_.mountpoints.names.insert("mp");
+  Start();
+  auto [reply, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(reply.error, 0);
+  ASSERT_EQ(entry.entry_valid, 0U);
+  Watch();
+  now_ += absl::Hours(1);
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  EXPECT_EQ(Row().spinups_without_dcfs, 0);
+  ForgetHeld(static_cast<InodeId>(entry.nodeid));
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  EXPECT_EQ(Row().spinups_without_dcfs, 1);
+}
+
 // The cache's durable point failing under the ioctl (the WAL's fsync: an
 // I/O error of the cache disk) is answered EIO and logged at once, as a
 // periodic one's is (RunDueSyncPoint).
@@ -14899,8 +15098,10 @@ TEST_F(UnrecordableStampTest, AListingWhoseRowCannotBeReadIsServed) {
   ASSERT_EQ(Lookup(d_, "f").first.error, 0);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   checker_->RecordViolations(true);  // The corrupt row is its finding.
-  // The listing reads the row before, and the stamp begins with the clock.
+  // The listing reads the row before, and the stamp begins with the clock. (So
+  // does a request, which has made no backing call yet.)
   ctx_.now = [this]() -> ClockReading {
+    if (ctx_.first_backing_call.empty()) return clock_.TimeNow();
     EXPECT_THAT(db_.Exec(absl::StrCat(
                     "UPDATE inodes SET atime_ns = 2000000000 WHERE id = ", d_)),
                 IsOk());

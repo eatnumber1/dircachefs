@@ -714,6 +714,25 @@ not do. The [manual](manual.md) says how to run it.
   `spinup_relatime_writeback.cfg` and `spinup_noatime_open_sync.cfg`;
   [`formal/README.md`](../formal/README.md),
   "Spin-ups").
+- **The spin-ups of `dcfs stats` are an estimate.** Without dcfs some of the
+  requests that it counts would have needed no disk, or needed one that it does
+  not count:
+  - The kernel might have kept what it asked dcfs for again after it had
+    dropped it, as it keeps the source's own metadata: the spin-ups without dcfs
+    are then too many.
+  - A listing that the kernel answers from its memory may write an access time
+    without dcfs (`relatime`), and the listing of a directory that the kernel
+    never lets go, such as the root, counts once: they are then too few.
+  - I/O of the disks in a long quiet, at a time that dcfs does not know, leaves
+    that time out. This is so for each use of the disks past dcfs, and for what
+    the kernel writes back when no request follows.
+  - With `mountpoints=` the kernel asks again for a name below a mountpoint that
+    is not there, which without dcfs it would remember: they are then too many.
+  - The disks are found when dcfs starts. One that is added to the filesystem
+    later, or takes another's place, is not seen until dcfs starts again.
+  - A step of the system's clock counts as time that passed.
+  - A journal or a log on a disk of its own is not among the disks.
+  - The disks count as one, although each may sleep alone.
 - **xfs writes to the disk by itself for about a minute after the last
   write.** Not dcfs: after the last change to an xfs filesystem, its log
   worker writes two small log records (+4 block writes in all), one per
