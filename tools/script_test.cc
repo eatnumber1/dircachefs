@@ -10,13 +10,13 @@
 #include <sys/stat.h>
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -107,8 +107,17 @@ absl::Status ScriptSetModificationTime(std::string_view path, int64_t seconds,
 absl::StatusOr<std::string> ScriptReadFile(std::string_view path) {
   std::ifstream in{std::string(path), std::ios::binary};
   if (!in) return absl::NotFoundError(absl::StrCat("cannot read ", path));
-  return std::string{std::istreambuf_iterator<char>(in),
-                     std::istreambuf_iterator<char>()};
+  // In pieces and not by the character, which MemorySanitizer makes so slow
+  // that an image of 32 MiB took 18 s on a runner (2026-12-27). Not by the
+  // file's size either: a file of /proc has none.
+  constexpr size_t kPiece = size_t{1} << 20;
+  std::string contents;
+  std::string piece(kPiece, '\0');
+  while (in) {
+    in.read(piece.data(), static_cast<std::streamsize>(piece.size()));
+    contents.append(piece, 0, static_cast<size_t>(in.gcount()));
+  }
+  return contents;
 }
 
 absl::StatusOr<int64_t> ScriptDiskBytes(std::string_view path) {

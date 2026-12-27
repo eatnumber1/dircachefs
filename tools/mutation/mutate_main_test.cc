@@ -2,10 +2,12 @@
 // The program itself, $MUTATE. What its commands do is in the tests of
 // mutate_commands.
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
-#include "absl/status/status_matchers.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -21,9 +23,9 @@
 namespace dcfs {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::testing::AllOf;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 TEST(MutateMainTest, WantsACommand) {
   ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome,
@@ -46,37 +48,62 @@ TEST(MutateMainTest, TheHelpNamesTheCommandsAndTheFlags) {
                                     HasSubstr("--fail_on_survivor")));
 }
 
-// Its paths are those of the directory where `bazel run` was called, and
-// true(1) is the Bazel, so each test passes.
-TEST(MutateMainTest, RunsMutantsInACopyOfTheWorkspace) {
-  ASSERT_OK_AND_ASSIGN(TestRepository repository,
-                       TestRepository::Create("workspace"));
-  ASSERT_THAT(repository.Commit({{"dcfs/a.cc", "a"}}), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("caller"));
+struct MutantRun {
+  ScriptOutcome outcome;
+  // The file of --result.
+  std::string results;
+};
+
+// Runs one mutant of a new repository under the test's directory `name`. The
+// paths are those of the directory where `bazel run` was called, and true(1) is
+// the Bazel, so each test passes. The disk is that of the machine.
+absl::StatusOr<MutantRun> RunOneMutant(std::string_view name,
+                                       int disk_floor_gib) {
+  ASSIGN_OR_RETURN(TestRepository repository,
+                   TestRepository::Create(absl::StrCat(name, "/workspace")));
+  RETURN_IF_ERROR(repository.Commit({{"dcfs/a.cc", "a"}}).status());
+  ASSIGN_OR_RETURN(std::string directory,
+                   ScriptNewDirectory(absl::StrCat(name, "/caller")));
   std::vector<PlannedMutant> mutants = {
       TestMutant({.line = 0, .before = "a", .after = "b"})};
-  ASSERT_THAT(WriteStringToFile(absl::StrCat(directory, "/mutants.json"),
-                                MutantsJson(mutants)),
-              IsOk());
+  RETURN_IF_ERROR(WriteStringToFile(absl::StrCat(directory, "/mutants.json"),
+                                    MutantsJson(mutants)));
   std::string path = ScriptEnv("PATH");
-  ASSERT_OK_AND_ASSIGN(std::string true_program, ResolveProgram("true", path));
+  ASSIGN_OR_RETURN(std::string true_program, ResolveProgram("true", path));
   std::vector<std::pair<std::string, std::string>> environment = {
       {"BUILD_WORKSPACE_DIRECTORY", repository.path()},
       {"BUILD_WORKING_DIRECTORY", directory},
       {"PATH", path},
       {"TMPDIR", directory}};
-  ASSERT_OK_AND_ASSIGN(
+  ASSIGN_OR_RETURN(
       ScriptOutcome outcome,
       RunScript(ScriptPathFromEnv("MUTATE"),
                 {"run", "--mutants=mutants.json", "--killers=//a:b",
                  "--bazelrc=ci.bazelrc", absl::StrCat("--bazel=", true_program),
+                 absl::StrCat("--disk_floor_gib=", disk_floor_gib),
                  absl::StrCat("--result=", directory, "/results.json")},
                 {.environment = environment}));
-  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
-  EXPECT_THAT(outcome.output, HasSubstr("SURVIVOR dcfs/a.cc:0"));
-  ASSERT_OK_AND_ASSIGN(std::string results, ReadFileToString(absl::StrCat(
-                                                directory, "/results.json")));
-  EXPECT_THAT(results, HasSubstr("survived"));
+  ASSIGN_OR_RETURN(std::string results,
+                   ReadFileToString(absl::StrCat(directory, "/results.json")));
+  return MutantRun{.outcome = std::move(outcome),
+                   .results = std::move(results)};
+}
+
+TEST(MutateMainTest, RunsMutantsInACopyOfTheWorkspace) {
+  ASSERT_OK_AND_ASSIGN(MutantRun run, RunOneMutant("run", 0));
+  EXPECT_EQ(run.outcome.exit_code, 0) << run.outcome.output;
+  EXPECT_THAT(run.outcome.output, HasSubstr("SURVIVOR dcfs/a.cc:0"));
+  EXPECT_THAT(run.results, HasSubstr("survived"));
+}
+
+TEST(MutateMainTest, RunsNoMutantOnADiskWithLessFreeThanTheFloor) {
+  // More than any disk has: 2^30 GiB.
+  constexpr int kFloorGib = 1 << 30;
+  ASSERT_OK_AND_ASSIGN(MutantRun run, RunOneMutant("floor", kFloorGib));
+  EXPECT_EQ(run.outcome.exit_code, 2) << run.outcome.output;
+  EXPECT_THAT(run.outcome.output,
+              HasSubstr("less than 1073741824 GiB of disk free: 1 mutants"));
+  EXPECT_THAT(run.results, Not(HasSubstr("survived")));
 }
 
 }  // namespace
