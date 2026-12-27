@@ -14,6 +14,12 @@
 
 namespace dcfs {
 
+// The mount options dcfs runs with: in the foreground, over the cache `db`,
+// with each flag as an option. The dashes that a flag may begin with are
+// dropped.
+std::string BenchMountOptions(const std::string &db,
+                              const std::vector<std::string> &flags);
+
 class BenchDcfsProcess {
  public:
   // Forks and execs `mount.dcfs -o foreground,cache_db=db,... src
