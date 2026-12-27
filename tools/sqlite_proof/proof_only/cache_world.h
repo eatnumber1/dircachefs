@@ -226,6 +226,13 @@ struct DirtySays {
 // Whether the dirty row of `id` in `ctx` is `row`, or there is none if null.
 bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row);
 
+// The number of the dirty row of `id` in the files, which is there.
+uint64_t DirtySeqOf(InodeId id);
+
+// Whether the row of `directories` of `id` in `ctx` says `complete`, or there
+// is none if null.
+bool DirectoryRowIs(Context &ctx, InodeId id, std::optional<bool> complete);
+
 // Whether `ctx` knows a value of kChangedByWrites of `id`, or if not `has`,
 // says that it does not know whether there is one.
 bool HasCapability(Context &ctx, InodeId id, bool has);

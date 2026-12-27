@@ -403,6 +403,9 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
             (plant, what, src, old, new)
             for what, (plant, src, old, new) in plants
         ],
+        # What is told of a failed fsync is in a B-tree, whose asserts ask how
+        # addresses are aligned.
+        asserts = not name.endswith("_failed"),
         source = "proof_only/harness_get_row.cc",
         vacuity = ["accept", "refuse"],
     )
@@ -416,6 +419,83 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
                     "//dcfs:metadata_cache.cc",
                     "Query(ctx, kSqlIsHeld, id)",
                     "Query(ctx, kSqlIsHeld, id & 0xff)",
+                )),
+            ],
+        ),
+        (
+            "cached_parent_of",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "of_every_inode",
+                    "//dcfs:metadata_cache.cc",
+                    "if (!inode_exists) return NoInode(dir);",
+                    "",
+                )),
+                ("the-row", (
+                    "another_inode_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "Query(ctx, kSqlParentOf, dir)",
+                    "Query(ctx, kSqlParentOf, dir == 4 ? 2 : dir)",
+                )),
+                ("the-row", (
+                    "the_root_has_none",
+                    "//dcfs:metadata_cache.cc",
+                    "if (dir == kRootInode) return kRootInode;",
+                    "",
+                )),
+            ],
+        ),
+        (
+            "holders_of",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "its_own_row_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "Query(ctx, kSqlHolders, id)",
+                    "Query(ctx, kSqlHolders, id == 1 ? 2 : id)",
+                )),
+                ("the-row", (
+                    "one_too_many",
+                    "//dcfs:metadata_cache.cc",
+                    "static_cast<uint64_t>(row.Column<int64_t>(1));",
+                    "static_cast<uint64_t>(row.Column<int64_t>(1)) + 1;",
+                )),
+            ],
+        ),
+        (
+            "holders_of_failed",
+            [
+                ("the-row", (
+                    "a_failure_is_no_row",
+                    "//dcfs:metadata_cache.cc",
+                    "static_cast<uint64_t>(row.Column<int64_t>(1));",
+                    "row.Column<int64_t>(1) < 0 ? 0 : " +
+                    "row.Column<uint64_t>(1);",
+                )),
+            ],
+        ),
+        (
+            "dirty_since",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "another_nodeid_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "ReadNumber(ctx, kSqlDirtySince, id)",
+                    "ReadNumber(ctx, kSqlDirtySince, id & 0xff)",
+                )),
+            ],
+        ),
+        (
+            "dirty_since_failed",
+            [
+                ("the-row", (
+                    "a_failure_is_no_row",
+                    "//dcfs:metadata_cache.cc",
+                    "kSqlDirtySince, id));\n",
+                    "kSqlDirtySince, id));\n  if (seq < 0) seq = 0;\n",
                 )),
             ],
         ),
@@ -2063,6 +2143,83 @@ _MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Stat
                 "EARLY_CALLS",
             ],
             [],
+        ),
+    ]
+]
+
+_ENSURES = "return Execute(ctx, kSqlEnsureDirectory, dir).status();"
+
+_ENSURES_ALL = """  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(RequireInode(ctx, dir));
+    """ + _ENSURES + """
+  });
+"""
+
+# What makes a row that of a directory.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 7500,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_ensure_directory.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, defines, plants in [
+        (
+            "ensure_directory",
+            [],
+            [
+                (
+                    "its_listing_forgotten",
+                    "a-whole-listing",
+                    _ENSURES,
+                    "return Execute(ctx, kSqlMarkDirComplete, dir, false)" +
+                    ".status();",
+                ),
+                (
+                    "another_one_made",
+                    "the-other-rows",
+                    _ENSURES,
+                    _ENSURES.replace("dir)", "dir == 4 ? 2 : dir)"),
+                ),
+                (
+                    "of_every_inode",
+                    "an-error-with-no-failure",
+                    "RETURN_IF_ERROR(RequireInode(ctx, dir));\n    " +
+                    _ENSURES,
+                    _ENSURES,
+                ),
+                (
+                    "said_to_be_whole",
+                    "the-other-rows",
+                    _ENSURES,
+                    "return Execute(ctx, kSqlMarkDirComplete, dir, true)" +
+                    ".status();",
+                ),
+            ],
+        ),
+        (
+            "ensure_directory_fails",
+            ["A_CALL_FAILS"],
+            [
+                (
+                    "a_failure_passed_over",
+                    "the-other-rows",
+                    _ENSURES_ALL,
+                    _ENSURES_ALL.replace(
+                        "return ctx",
+                        "absl::Status passed_over = ctx",
+                    ) + "  return passed_over.ok() ? passed_over : " +
+                    "absl::OkStatus();\n",
+                ),
+            ],
         ),
     ]
 ]

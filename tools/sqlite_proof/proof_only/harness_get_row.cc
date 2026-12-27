@@ -8,6 +8,7 @@
 // an xattr that is known to be absent. An error is of a call that failed, and
 // is never NotFound, which dcfs takes to say that there is none. The connection
 // has read nothing since the last change, so that it reads the files.
+#include <cerrno>
 #include <cstdint>
 
 #include "absl/base/nullability.h"
@@ -23,6 +24,17 @@ namespace {
 
 #if defined(GET_XATTR) || defined(XATTRS_RECORDED_WHOLE)
 constexpr InodeId kKnownToHaveNone = 3;
+#endif
+
+#if defined(HOLDERS_OF) || defined(DIRTY_SINCE) || \
+    defined(HOLDERS_OF_FAILED) || defined(DIRTY_SINCE_FAILED)
+// What stands for the numbers of the two dirty rows: the root's, and that of
+// kHeld, which one mutation made and which have one number.
+struct Since {
+  uint64_t root = 0;
+  uint64_t held = 0;
+};
+constinit Since g_since;
 #endif
 
 // Read: whether the answer for `id` is what `row` says, which is null if there
@@ -79,6 +91,32 @@ absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
          read->name == row->name && Is(read->attr, *row, /*marked=*/false);
 }
 bool MayBeNotFound(const WorldRow *absl_nullable row) { return row == nullptr; }
+#elif defined(CACHED_PARENT_OF)
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
+  auto parent = CachedParentOf(BehindWorld(), id);
+  if (!parent.ok()) return parent.status();
+  if (row == nullptr) return false;
+  if (id == kRootInode) return *parent == kRootInode;
+  return row->parent == 0 ? !parent->has_value() : *parent == row->parent;
+}
+bool MayBeNotFound(const WorldRow *absl_nullable row) { return row == nullptr; }
+#elif defined(HOLDERS_OF) || defined(HOLDERS_OF_FAILED)
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
+  absl::StatusOr<Holders> holders = HoldersOf(BehindWorld(), id);
+  if (!holders.ok()) return holders.status();
+  InodeId parent = row == nullptr ? 0 : row->parent;
+  return holders->known == (parent != 0) &&
+         holders->dirty_since == (parent == kRootInode ? g_since.root : 0);
+}
+bool MayBeNotFound(const WorldRow *absl_nullable) { return false; }
+#elif defined(DIRTY_SINCE) || defined(DIRTY_SINCE_FAILED)
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable) {
+  absl::StatusOr<uint64_t> since = DirtySince(BehindWorld(), id);
+  if (!since.ok()) return since.status();
+  if (id == kRootInode) return *since == g_since.root;
+  return *since == (id == kHeld ? g_since.held : 0);
+}
+bool MayBeNotFound(const WorldRow *absl_nullable) { return false; }
 #elif defined(IS_HELD)
 absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable) {
   absl::StatusOr<bool> held = IsHeld(BehindWorld(), id);
@@ -88,23 +126,29 @@ absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable) {
 bool MayBeNotFound(const WorldRow *absl_nullable) { return false; }
 #endif
 
-// The row that is asked for. A stub's is made here, since each proof of what
-// deletes a directory would pay for it.
+// The row that is asked for, once what is asked is so. A stub's is made here,
+// since each proof of what deletes a directory would pay for it.
 const WorldRow *absl_nullable RowAsked(InodeId id) {
 #ifdef GET_SUBVOLUME
   Check(AddStub(World()).ok(), "the-stub-before");
   return id == kStub.id ? &kStub : nullptr;
 #else
+#if defined(HOLDERS_OF_FAILED) || defined(DIRTY_SINCE_FAILED)
+  Check(MarkSyncFailed(World(), kRootInode, EIO).ok(), "the-failure-before");
+  g_since = {.root = kFailedDirectory, .held = DirtySeqOf(kHeld)};
+#elif defined(HOLDERS_OF) || defined(DIRTY_SINCE)
+  g_since = {.root = DirtySeqOf(kRootInode), .held = DirtySeqOf(kHeld)};
+#endif
   return RowOf(id);
 #endif
 }
 
 // Not covered: another errno than EIO, a read that gives fewer bytes than there
 // are, more than one call that fails, memory that runs out, a row with values
-// that dcfs never writes, a second row of one stub, or one with no
-// time of birth, a set with a name that is
-// not known (but by harness_fill_xattrs.cc), and a read in an open transaction,
-// which a failed one may end.
+// that dcfs never writes, a second row of one stub, or one with no time of
+// birth, an object with two names, a dirty row that is no mutation's, a set
+// with a name that is not known (but by harness_fill_xattrs.cc), and a read in
+// an open transaction, which a failed one may end.
 void Prove() {
   InodeId id = CrucibleInt64("id");
 #ifdef PRESENT_NAME

@@ -155,6 +155,21 @@ constexpr std::string_view kSqlAddStub =
     " 52, 53, 54, 55, 56, 61, 62, 63, 64, 65, 66, 67, 68, 3,"
     " x'612d737475622d6f662d7477656e74792d74776f2d62')";
 
+constexpr std::string_view kSqlDirtySeq =
+    "SELECT seq FROM dirty WHERE inode = ?";
+constexpr std::string_view kSqlDirectoryRow =
+    "SELECT children_complete FROM directories WHERE inode = ?";
+
+// Prepares what reads the row of a directory, and in Reader() the number of a
+// dirty one, and what writes the first.
+bool HasDirectories(Context &ctx, Context &reader) {
+  return ctx.db.Prepared(kSqlEnsureDirectory).ok() &&
+         ctx.db.Prepared(kSqlMarkDirComplete).ok() &&
+         ctx.db.Prepared(kSqlDirectoryRow).ok() &&
+         reader.db.Prepared(kSqlDirectoryRow).ok() &&
+         reader.db.Prepared(kSqlDirtySeq).ok();
+}
+
 // Prepares what records the xattrs of a file, what counts a link off, and what
 // marks an access time.
 bool Records(Context &ctx) {
@@ -240,7 +255,10 @@ void ProofPrefix() {
             behind.db.Prepared(kSqlGetXattr).ok() &&
             behind.db.Prepared(kSqlXattrsComplete).ok() &&
             behind.db.Prepared(kSqlXattrsRecordedWhole).ok() &&
-            behind.db.Prepared(kSqlGetSubvolume).ok(),
+            behind.db.Prepared(kSqlGetSubvolume).ok() &&
+            behind.db.Prepared(kSqlHolders).ok() &&
+            behind.db.Prepared(kSqlDirtySince).ok() &&
+            behind.db.Prepared(kSqlParentOf).ok(),
         "setup: a row");
   Check(ReadsLastStart(behind) && ReadsAStart(behind), "setup: a last start");
   Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
@@ -275,6 +293,7 @@ void ProofPrefix() {
         "setup: a whole set");
   Check(ReadsLastStart(g_world->ctx) && ReadsLastStart(g_reader->ctx),
         "setup: the last start of each");
+  Check(HasDirectories(g_world->ctx, g_reader->ctx), "setup: directories");
   absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);
   Check(dirty_row.ok() && *dirty_row, "setup: a dirty row");
   Check(DirtyRowIs(g_world->ctx, kGoneAgain, nullptr) &&
@@ -305,6 +324,30 @@ bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row) {
   if (is && row != nullptr) {
     is = read.Column<int64_t>(0) == row->needs &&
          read.Column<int64_t>(1) == row->untold;
+  }
+  return read.Reset().ok() && is;
+}
+
+uint64_t DirtySeqOf(InodeId id) {
+  absl::StatusOr<sqlite3::Statement *> prepared =
+      Reader().db.Prepared(kSqlDirtySeq);
+  Check(prepared.ok() && (*prepared)->Bind(1, id).ok(), "ask-for-its-number");
+  absl::StatusOr<bool> found = (*prepared)->Step();
+  Check(found.ok() && *found, "its-number");
+  auto seq = (*prepared)->Column<uint64_t>(0);
+  Check((*prepared)->Reset().ok(), "asked-for-its-number");
+  return seq;
+}
+
+bool DirectoryRowIs(Context &ctx, InodeId id, std::optional<bool> complete) {
+  absl::StatusOr<sqlite3::Statement *> prepared =
+      ctx.db.Prepared(kSqlDirectoryRow);
+  if (!prepared.ok() || !(*prepared)->Bind(1, id).ok()) return false;
+  sqlite3::Statement &read = **prepared;
+  absl::StatusOr<bool> found = read.Step();
+  bool is = found.ok() && *found == complete.has_value();
+  if (is && complete.has_value()) {
+    is = (read.Column<int64_t>(0) != 0) == *complete;
   }
   return read.Reset().ok() && is;
 }
