@@ -247,6 +247,16 @@ TEST(CallerCapabilitiesTest, ANonOwnersChownFailsAndLeavesTheCapability) {
   EXPECT_EQ(ModeAndCapability(Path(Src(), "capchown")), "4666 cap");
 }
 
+// A user cannot mount: mount.dcfs refuses to start as anyone but root, and
+// says so first, before what else a user lacks (dcfs/main.cc's RequireRoot).
+TEST(CallerCapabilitiesTest, MountDcfsRefusesAUser) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
+                       SpareMount::Make("user"));
+  const MountSpec &spec = spare->spec();
+  EXPECT_THAT(InChild([&] { return StartOutcome(spec); }, Bob()),
+              IsOkAndHolds(HasSubstr("mount.dcfs must run as root")));
+}
+
 // The root of a child user namespace passes the root check, but its
 // capabilities, and those its callers' /proc entries show, count only in that
 // namespace: mount.dcfs refuses to start (dcfs/main.cc's
