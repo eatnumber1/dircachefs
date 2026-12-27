@@ -2,6 +2,8 @@
 #ifndef TOOLS_SQLITE_PROOF_PROOF_ONLY_CACHE_WORLD_H_
 #define TOOLS_SQLITE_PROOF_PROOF_ONLY_CACHE_WORLD_H_
 
+#include <linux/stat.h>
+
 #include <array>
 #include <cstdint>
 #include <ctime>
@@ -225,6 +227,9 @@ struct DirtySays {
 
 // Whether the dirty row of `id` in `ctx` is `row`, or there is none if null.
 bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row);
+
+// A statx of an object that is what `row` says, with its time of birth.
+struct statx StatxOf(const WorldRow &row);
 
 // The number of the dirty row of `id` in the files, which is there.
 uint64_t DirtySeqOf(InodeId id);

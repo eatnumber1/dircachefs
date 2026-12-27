@@ -1357,6 +1357,13 @@ _MARK_STORE_AS_A_FAILURE = """return Execute(ctx, kSqlMarkSyncFailed, id,
 
 _MARK_ATIME = "RETURN_IF_ERROR(Execute(ctx, kSqlMarkAtimeDirty, id,"
 
+_INSERTS_DIRTY = """Execute(ctx, kSqlInsertDirty, id, seq,
+                            static_cast<int64_t>(NeedsOf(ctx, id, needs)))"""
+
+# (For the inode of the proof alone: the setup inserts some.)
+_INSERTS_A_STORE = "(id == 4 ? Execute(ctx, kSqlMarkUnseenStore, id, seq) : " + \
+                   _INSERTS_DIRTY + ")"
+
 _MARK_ATIME_ALL = _MARK_ATIME + """
                           static_cast<int64_t>(++ctx.dirty.seq))"""
 
@@ -1486,6 +1493,78 @@ absl::Status HoldInode("""
                     "its-dirty-row",
                     _MARK_STORE,
                     _MARK_STORE_AS_A_FAILURE,
+                ),
+            ],
+        ),
+        (
+            "mark_dirty",
+            ["MARK_DIRTY"],
+            [
+                (
+                    "as_an_unseen_store",
+                    "its-reason",
+                    _INSERTS_DIRTY,
+                    _INSERTS_A_STORE,
+                ),
+                (
+                    "no_sync_point_asked_for",
+                    "whether-a-sync-point-is-due",
+                    "    NoteMutationRow(ctx);\n  } else if",
+                    "    ++ctx.dirty.changes;\n  } else if",
+                ),
+            ],
+        ),
+        (
+            "mark_dirty_new",
+            [
+                "MARK_DIRTY",
+                "NEW_OBJECT",
+            ],
+            [
+                (
+                    "as_a_change",
+                    "its-dirty-row",
+                    _INSERTS_DIRTY,
+                    _INSERTS_DIRTY.replace("needs)))", "needs)) | 1)"),
+                ),
+            ],
+        ),
+        (
+            "mark_dirty_new_for_writing",
+            [
+                "FOR_WRITING",
+                "MARK_DIRTY",
+            ],
+            [
+                (
+                    "as_a_change",
+                    "its-dirty-row",
+                    _INSERTS_DIRTY,
+                    _INSERTS_DIRTY.replace("needs)))", "needs)) & 1)"),
+                ),
+            ],
+        ),
+        (
+            "mark_dirty_after_a_store",
+            [
+                "MARK_DIRTY",
+                "STORE_BEFORE",
+            ],
+            [
+                (
+                    "a_need_lowered",
+                    "its-dirty-row",
+                    "Execute(ctx, kSqlInsertDirty, id, seq,",
+                    "Execute(ctx, \"INSERT INTO dirty (inode, reason, seq, " +
+                    "needs) VALUES (?, 'mutation', ?, ?) ON CONFLICT " +
+                    "(inode) DO UPDATE SET reason = 'mutation', " +
+                    "carried = 0, needs = excluded.needs\", id, seq,",
+                ),
+                (
+                    "a_store_from_then_on",
+                    "its-reason",
+                    _INSERTS_DIRTY,
+                    _INSERTS_A_STORE,
                 ),
             ],
         ),
@@ -2218,6 +2297,100 @@ _ENSURES_ALL = """  return ctx.db.Transaction([&]() -> absl::Status {
                         "absl::Status passed_over = ctx",
                     ) + "  return passed_over.ok() ? passed_over : " +
                     "absl::OkStatus();\n",
+                ),
+            ],
+        ),
+    ]
+]
+
+_RECORDS_THE_ROOT = """  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(RequireInode(ctx, kRootInode));"""
+
+_BINDS_THE_ROOT = """ctx.db.Prepared(kSqlUpdateRoot));
+    RETURN_IF_ERROR(
+        update->BindAll(static_cast<uint64_t>(stx.stx_ino), backing_gen));"""
+
+_FORGETS_THE_STALE = """    for (InodeId id : stale) {
+      RETURN_IF_ERROR(InvalidateInode(ctx, id));
+    }
+
+    if (!StatxTimesAreTimes(stx)) {"""
+
+# What records the root of an empty cache.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_upsert_root.cc",
+        vacuity = ["refuse"] +
+                  (["accept"] if "EARLY_CALLS" not in defines else []),
+    )
+    for name, defines, plants in [
+        (
+            "upsert_root",
+            [],
+            [
+                (
+                    "another_kind_of_handle",
+                    "the-roots-handle",
+                    "stmt.Bind(first, handle.handle_type)",
+                    "stmt.Bind(first, handle.handle_type + 1)",
+                ),
+                (
+                    "another_generation",
+                    "what-the-root-is",
+                    _BINDS_THE_ROOT,
+                    _BINDS_THE_ROOT.replace("backing_gen)", "backing_gen + 1)"),
+                ),
+                (
+                    "in_two_transactions",
+                    "what-the-root-is",
+                    _RECORDS_THE_ROOT,
+                    """  struct statx identity = stx;
+  identity.stx_mtime.tv_nsec = UINT32_MAX;
+  if (StatxTimesAreTimes(stx)) {
+    RETURN_IF_ERROR(UpsertRoot(ctx, handle, identity, backing_gen));
+  }
+""" + _RECORDS_THE_ROOT,
+                ),
+            ],
+        ),
+        (
+            "upsert_root_reused",
+            ["REUSED"],
+            [
+                (
+                    "the_other_stays",
+                    "another-row",
+                    _FORGETS_THE_STALE,
+                    "    if (!StatxTimesAreTimes(stx)) {",
+                ),
+            ],
+        ),
+        (
+            "upsert_root_reused_early_calls",
+            [
+                "EARLY_CALLS",
+                "REUSED",
+            ],
+            [],
+        ),
+        (
+            "upsert_root_with_no_time",
+            ["NO_TIME"],
+            [
+                (
+                    "taken_for_known",
+                    "what-the-root-is",
+                    "ctx.db.Prepared(kSqlUpdateRootIdentity));",
+                    "ctx.db.Prepared(\"UPDATE inodes SET backing_ino = ?, " +
+                    "backing_gen = ?, handle_type = ?, handle = ?, " +
+                    "attrs_valid = 1, mode = ?, nlink = ? WHERE id = ?\"));",
                 ),
             ],
         ),
