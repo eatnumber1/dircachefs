@@ -46,6 +46,8 @@ Row &MadeRow() { return g_names.db.rows[kDestination]; }
 
 }  // namespace
 
+// It may do all that the kernel's mkdirat, mknodat and symlinkat do
+// (harness_name_steps.cc).
 absl::Status MakeObject(const Credentials &caller, std::string_view name) {
   Check(caller.uid == g_names.caller, "make-caller");
   Check(name == "a", "make-name");

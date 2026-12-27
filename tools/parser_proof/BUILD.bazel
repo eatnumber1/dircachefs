@@ -15417,6 +15417,501 @@ MAKE_RUNS = {
             ("FAILS" in end_defines or "NOT_OPENED" in end_defines))
 ]
 
+# The syscalls of names_stubs.cc and making_stubs.cc against the stand-ins that
+# //tools/kernel_proof proves (harness_name_steps.cc).
+NAME_STEPS_DEPS = NAMES_DEPS + [
+    "//dcfs:context",
+    "//tools/kernel_proof:name_calls",
+]
+
+NAME_STEPS = {
+    "name_steps_rename": ["CALL=kRename"],
+    "name_steps_rename_in_one_directory": [
+        "CALL=kRename",
+        "ONE_DIRECTORY",
+    ],
+    "name_steps_link": ["CALL=kLink"],
+    "name_steps_make": ["CALL=kMake"],
+}
+
+[
+    call_proof(
+        name = name,
+        source = "proof_only/harness_name_steps.cc",
+        src = "dir_cache_fs.cc",
+        defines = defines,
+        stubs = MAKING_OVER,
+        replaced = MAKING_REPLACED,
+        last = [":produced_errno_stub"],
+        deps = NAME_STEPS_DEPS,
+        plants = [],
+    )
+    for name, defines in NAME_STEPS.items()
+]
+
+# Mistakes that are planted in a stub, or in a stand-in: the library, the proof
+# that finds the mistake, the check that does, and the texts.
+NAME_STEPS_PLANTS = {
+    "a_whiteout_forgotten": (
+        ":names_stubs",
+        "name_steps_rename",
+        "holds",
+        "(flags & RENAME_WHITEOUT) != 0 ? kUnseen : 0;",
+        "(flags & RENAME_WHITEOUT) != 0 ? 0 : 0;",
+    ),
+    "a_replaced_object_keeps_its_link": (
+        ":names_stubs",
+        "name_steps_rename",
+        "links",
+        "  if (!exchange) LoseALink();",
+        "  if (exchange) LoseALink();",
+    ),
+    "a_rename_of_one_object_refused": (
+        ":names_stubs",
+        "name_steps_rename",
+        "answer",
+        "source != 0 && ((flags",
+        "source != 0 && source != destination && ((flags",
+    ),
+    "the_new_directory_left_out": (
+        ":names_stubs",
+        "name_steps_rename",
+        "not-said-to-change",
+        "  Changes(g_names.directory[1]);\n",
+        "",
+    ),
+    "the_moved_object_left_out": (
+        ":names_stubs",
+        "name_steps_rename_in_one_directory",
+        "not-said-to-change",
+        "  Changes(kSource);\n",
+        "",
+    ),
+    "a_link_not_counted": (
+        ":names_stubs",
+        "name_steps_link",
+        "links",
+        "    ++linked.links;\n",
+        "    linked.links += 0;\n",
+    ),
+    "a_makes_directory_left_out": (
+        ":making_stubs",
+        "name_steps_make",
+        "not-said-to-change",
+        "    Changes(g_names.directory[0]);\n",
+        "",
+    ),
+    "a_made_object_with_two_links": (
+        ":making_stubs",
+        "name_steps_make",
+        "links",
+        "    Made().links = 1;\n",
+        "    Made().links = 2;\n",
+    ),
+    "an_error_that_is_no_errno": (
+        "//tools/kernel_proof:name_calls",
+        "name_steps_link",
+        "no-errno",
+        "  if (tree.holds[name] != kNothing) return -EEXIST;\n",
+        "  if (tree.holds[name] != kNothing) return EEXIST;\n",
+    ),
+    "a_link_over_a_taken_name": (
+        "//tools/kernel_proof:name_calls",
+        "name_steps_link",
+        "given-though-taken",
+        "  if (tree.holds[name] != kNothing) return -EEXIST;\n",
+        "",
+    ),
+}
+
+NAME_STEPS_SOURCES = {
+    ":names_stubs": "proof_only/names_stubs.cc",
+    ":making_stubs": "proof_only/making_stubs.cc",
+    "//tools/kernel_proof:name_calls": "//tools/kernel_proof:name_calls.cc",
+}
+
+[
+    plant_source(
+        name = "name_steps_plant_%s_plant" % plant,
+        src = NAME_STEPS_SOURCES[library],
+        substitutions = {old: new},
+    )
+    for plant, (library, _, _, old, new) in NAME_STEPS_PLANTS.items()
+]
+
+[
+    cc_library(
+        name = "name_steps_plant_%s_stub" % plant,
+        srcs = [":name_steps_plant_%s_plant" % plant],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        deps = [library],
+    )
+    for plant, (library, _, _, _, _) in NAME_STEPS_PLANTS.items()
+]
+
+[
+    call_run(
+        name = "name_steps_plant_" + plant,
+        source = "proof_only/harness_name_steps.cc",
+        defines = NAME_STEPS[proof],
+        stubs = [stub for stub in MAKING_OVER if stub != library] +
+                [":name_steps_plant_%s_stub" % plant],
+        last = [":produced_errno_stub"],
+        deps = NAME_STEPS_DEPS,
+    )
+    for plant, (library, proof, _, _, _) in NAME_STEPS_PLANTS.items()
+]
+
+[
+    verdict_test(
+        name = "name_steps_plant_%s_canary_test" % plant,
+        run = "name_steps_plant_" + plant,
+        args = [
+            "found",
+            what,
+        ],
+    )
+    for plant, (_, _, what, _, _) in NAME_STEPS_PLANTS.items()
+]
+
+cc_library(
+    name = "name_call_ghost",
+    hdrs = ["name_call_ghost.h"],
+    deps = [
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "name_call_stubs",
+    srcs = [
+        "proof_only/name_call_stubs.cc",
+        "proof_only/runtime_stubs.cc",
+    ],
+    deps = [
+        ":io_ghost",
+        ":name_call_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:capability_set",
+        "//bedrock:credentials",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:as_caller",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# What name_call_stubs.cc defines of dcfs's and bedrock's.
+NAME_CALLS_REPLACED = [
+    RUN_AS_CALLER,
+    "_ZN7bedrock13BackingLinkatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+    "11char_traitsIcEEEES0_S5_i",
+    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_" +
+    "11char_traitsIcEEEEij",
+    "_ZN7bedrock14BackingMkdiratENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+    "_11char_traitsIcEEEEj",
+    "_ZN7bedrock14BackingMknodatENS_5DirFdENSt3__117basic_string_viewIcNS1" +
+    "_11char_traitsIcEEEEjm",
+    "_ZN7bedrock15BackingUnlinkatENS_5DirFdENSt3__117basic_string_viewIcNS" +
+    "1_11char_traitsIcEEEEi",
+    "_ZN7bedrock16BackingRenameat2ENS_5DirFdENSt3__117basic_string_viewIcN" +
+    "S1_11char_traitsIcEEEES0_S5_j",
+    "_ZN7bedrock16BackingSymlinkatENSt3__117basic_string_viewIcNS0_11char_" +
+    "traitsIcEEEENS_5DirFdES4_",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+]
+
+# The calls of dcfs that change what names hold (harness_name_call.cc), and
+# the mistakes that are planted in each.
+NAME_CALLS = {
+    "rename": (
+        "kRename",
+        [
+            (
+                "opened_a_third_time",
+                "a-third-open",
+                "newparent, O_RDONLY | O_DIRECTORY));\n" +
+                "  BackingCall(ctx, \"renameat2\");\n",
+                "newparent, O_RDONLY | O_DIRECTORY));\n" +
+                "  RETURN_IF_ERROR(OpenNode(ctx, parent, O_RDONLY)" +
+                ".status());\n" +
+                "  BackingCall(ctx, \"renameat2\");\n",
+            ),
+            (
+                "directories_swapped",
+                "directory",
+                "BackingRenameat2(parent_fd, name, newparent_fd, newname, " +
+                "flags)",
+                "BackingRenameat2(newparent_fd, name, parent_fd, newname, " +
+                "flags)",
+            ),
+            (
+                "names_swapped",
+                "name",
+                "BackingRenameat2(parent_fd, name, newparent_fd, newname, " +
+                "flags)",
+                "BackingRenameat2(parent_fd, newname, newparent_fd, name, " +
+                "flags)",
+            ),
+            (
+                "flags_dropped",
+                "flags",
+                "BackingRenameat2(parent_fd, name, newparent_fd, newname, " +
+                "flags)",
+                "BackingRenameat2(parent_fd, name, newparent_fd, newname, " +
+                "flags & 0)",
+            ),
+        ],
+    ),
+    "link": (
+        "kLink",
+        [
+            (
+                "without_one_of_its_own",
+                "root-capabilities",
+                "AsCallerRaising(caller, judged, " +
+                "RootCapabilities::kTheDaemons, [&] {\n" +
+                "    return BackingLinkat(",
+                "AsCallerRaising(caller, judged, " +
+                "RootCapabilities::kTheDaemonsButCapFsetid, [&] {\n" +
+                "    return BackingLinkat(",
+            ),
+            (
+                "without_its_capabilities",
+                "capabilities",
+                "  judged.Add(CAP_FOWNER);\n" +
+                "  BackingCall(ctx, \"linkat\");",
+                "  BackingCall(ctx, \"linkat\");",
+            ),
+            (
+                "through_a_symlink",
+                "object",
+                "OpenNode(ctx, src, O_PATH | O_NOFOLLOW));\n" +
+                "  return LinkFd",
+                "OpenNode(ctx, src, O_PATH));\n" +
+                "  return LinkFd",
+            ),
+        ],
+    ),
+    "unlink": (
+        "kUnlink",
+        [
+            (
+                "as_the_daemon",
+                "as-the-daemon",
+                "  return AsCaller(caller,\n" +
+                "                  [&] { return BackingUnlinkat(parent_fd, " +
+                "name, flags); });",
+                "  static_cast<void>(caller);\n" +
+                "  return BackingUnlinkat(parent_fd, name, flags);",
+            ),
+            (
+                "tried_again",
+                "tried-again",
+                "[&] { return BackingUnlinkat(parent_fd, name, flags); }",
+                "[&] {\n" +
+                "    absl::Status first = BackingUnlinkat(parent_fd, name, " +
+                "flags);\n" +
+                "    return first.ok() ? first : " +
+                "BackingUnlinkat(parent_fd, name, flags);\n" +
+                "  }",
+            ),
+            (
+                "a_failure_told_done",
+                "answer",
+                "  return AsCaller(caller,\n" +
+                "                  [&] { return BackingUnlinkat(parent_fd, " +
+                "name, flags); });",
+                "  AsCaller(caller, [&] {\n" +
+                "    return BackingUnlinkat(parent_fd, name, flags);\n" +
+                "  }).IgnoreError();\n" +
+                "  return absl::OkStatus();",
+            ),
+            (
+                "the_directory_left_open",
+                "left-open",
+                "  return AsCaller(caller,\n" +
+                "                  [&] { return " +
+                "BackingUnlinkat(parent_fd, name, flags); });",
+                "  absl::Status done = AsCaller(\n" +
+                "      caller, [&] { return BackingUnlinkat(parent_fd, " +
+                "name, flags); });\n" +
+                "  std::move(parent_fd).Leak();\n" +
+                "  return done;",
+            ),
+            (
+                "opened_as_the_caller",
+                "opened-as-the-caller",
+                "  return AsCaller(caller,\n" +
+                "                  [&] { return " +
+                "BackingUnlinkat(parent_fd, name, flags); });",
+                "  return AsCaller(caller, [&] {\n" +
+                "    absl::Status done = BackingUnlinkat(parent_fd, " +
+                "name, flags);\n" +
+                "    return done.ok() ? OpenNode(ctx, parent, " +
+                "O_RDONLY).status() : done;\n" +
+                "  });",
+            ),
+            (
+                "another_errno",
+                "errno",
+                "  return AsCaller(caller,\n" +
+                "                  [&] { return " +
+                "BackingUnlinkat(parent_fd, name, flags); });",
+                "  absl::Status done = AsCaller(\n" +
+                "      caller, [&] { return BackingUnlinkat(parent_fd, " +
+                "name, flags); });\n" +
+                "  return done.ok() ? done : absl::InternalError(\"\");",
+            ),
+        ],
+    ),
+    "mkdir": (
+        "kMkdir",
+        [
+            (
+                "as_another",
+                "as-another",
+                "  return AsCaller(caller,\n" +
+                "                  [&] { return " +
+                "BackingMkdirat(parent_fd, name, mode); });",
+                "  Credentials other = caller;\n" +
+                "  return AsCaller(other,\n" +
+                "                  [&] { return " +
+                "BackingMkdirat(parent_fd, name, mode); });",
+            ),
+            (
+                "another_syscall",
+                "another-syscall",
+                "return BackingMkdirat(parent_fd, name, mode);",
+                "return BackingMknodat(parent_fd, name, mode, 0);",
+            ),
+            (
+                "mode_masked",
+                "mode",
+                "BackingMkdirat(parent_fd, name, mode)",
+                "BackingMkdirat(parent_fd, name, mode & 0777)",
+            ),
+        ],
+    ),
+    "mknod": (
+        "kMknod",
+        [
+            (
+                "a_device_not_made",
+                "no-syscall",
+                "  BackingCall(ctx, \"mknodat\");\n",
+                "  BackingCall(ctx, \"mknodat\");\n" +
+                "  if (rdev == 1) return absl::OkStatus();\n",
+            ),
+            (
+                "device_dropped",
+                "device",
+                "BackingMknodat(parent_fd, name, mode, rdev)",
+                "BackingMknodat(parent_fd, name, mode, rdev & 0)",
+            ),
+        ],
+    ),
+    "symlink": (
+        "kSymlink",
+        [
+            (
+                "no_target",
+                "target",
+                "BackingSymlinkat(target, parent_fd, name)",
+                "BackingSymlinkat(target.substr(target.size()), " +
+                "parent_fd, name)",
+            ),
+            (
+                "made_twice",
+                "a-second-syscall",
+                "[&] { return BackingSymlinkat(target, parent_fd, " +
+                "name); }",
+                "[&] {\n" +
+                "    absl::Status first = BackingSymlinkat(target, " +
+                "parent_fd, name);\n" +
+                "    return first.ok() ? BackingSymlinkat(target, " +
+                "parent_fd, name) : first;\n" +
+                "  }",
+            ),
+            (
+                "target_and_name_swapped",
+                "name",
+                "BackingSymlinkat(target, parent_fd, name)",
+                "BackingSymlinkat(name, parent_fd, target)",
+            ),
+        ],
+    ),
+    "create": (
+        "kCreate",
+        [
+            (
+                "another_descriptor",
+                "another-descriptor",
+                "    return BackingOpenat(parent_fd, name, flags | " +
+                "O_CREAT | O_NOFOLLOW, mode);\n",
+                "    absl::StatusOr<FileDescriptor> made =\n" +
+                "        BackingOpenat(parent_fd, name, flags | " +
+                "O_CREAT | O_NOFOLLOW, mode);\n" +
+                "    if (made.ok()) made = FileDescriptor();\n" +
+                "    return made;\n",
+            ),
+            (
+                "a_symlink_followed",
+                "flags",
+                "flags | O_CREAT | O_NOFOLLOW, mode)",
+                "flags | O_CREAT, mode)",
+            ),
+            (
+                "exclusive",
+                "flags",
+                "flags | O_CREAT | O_NOFOLLOW, mode)",
+                "flags | O_CREAT | O_NOFOLLOW | O_EXCL, mode)",
+            ),
+        ],
+    ),
+    "tmpfile": (
+        "kTmpfile",
+        [
+            (
+                "linkable_though_exclusive",
+                "flags",
+                "O_TMPFILE | O_RDWR | (flags & O_EXCL)",
+                "O_TMPFILE | O_RDWR | (flags & 0)",
+            ),
+        ],
+    ),
+}
+
+[
+    call_proof(
+        name = "name_call_" + name,
+        source = "proof_only/harness_name_call.cc",
+        src = "backing.cc",
+        defines = ["CALL=" + call],
+        not_inlined = ["_ZN4dcfs8OpenNodeERNS_7ContextEli"],
+        replaced = NAME_CALLS_REPLACED,
+        stubs = [":name_call_stubs"],
+        deps = [
+            ":name_call_ghost",
+            ":xattr_context",
+            "//bedrock:status",
+            "//dcfs:context",
+        ],
+        plants = plants,
+    )
+    for name, (call, plants) in NAME_CALLS.items()
+]
+
 # The symbols that tmpfile_stubs.cc defines.
 TMPFILE_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
