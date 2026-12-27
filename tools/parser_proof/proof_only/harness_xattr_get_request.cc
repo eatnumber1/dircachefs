@@ -18,8 +18,8 @@
 // - of the made ACL ENODATA is said where the mode says as much;
 // - where the server decides, nothing is told of a user.* xattr but to root, to
 //   one whom the attributes, being known, and the ACL surely let read, and to
-//   one whom the server lets; and it is asked for nothing else, and not at all
-//   once the caller is interrupted;
+//   one whom the server lets; and it is asked for nothing else;
+// - no request looks for its interrupt;
 // - an ACL of an object that may be below a mountpoint's name is given after
 //   the kernel's copy was dropped, also where that cannot be said;
 // - what the cache knows is not read again; what is read is read of this

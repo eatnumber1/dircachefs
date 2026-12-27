@@ -10,7 +10,7 @@ layout: bullet
 title: An error is worse than a cache miss
 index: code
 index_order: 35
-index_text: An error is worse for a caller than a cache miss: what dcfs cannot cache it serves uncached, with a warning; it fails a request only where the backing failed it, where success would let the cache later serve something wrong, or where it has no correct answer to give, such as ESTALE or EINTR (russ, 2026-11-17: "errors are more harmful to callers than non-caching."; and on FSYNC: "failing an fsync if dcfs's cache fails to become durable is the correct choice.").
+index_text: An error is worse for a caller than a cache miss: what dcfs cannot cache it serves uncached, with a warning; it fails a request only where the backing failed it, where success would let the cache later serve something wrong, or where it has no correct answer to give, such as ESTALE (russ, 2026-11-17: "errors are more harmful to callers than non-caching."; and on FSYNC: "failing an fsync if dcfs's cache fails to become durable is the correct choice.").
 ---
 
 When dcfs does not cache an answer, dcfs must return the answer instead of an
@@ -67,7 +67,4 @@ if dcfs's cache fails to become durable is the correct choice."
   kind, so it still fails an `FSYNC` or `FSYNCDIR` with `EIO`
   ([sync points](/docs/rules/design/sync-points.md)). A handle whose row
   is gone gets `ESTALE`
-  ([identity match](/docs/rules/design/identity-match.md)), and a request
-  dcfs stopped gets `EINTR`
-  ([cancellation](/docs/rules/design/design-cancellation.md)): the third
-  kind.
+  ([identity match](/docs/rules/design/identity-match.md)): the third kind.

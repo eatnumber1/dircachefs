@@ -20,7 +20,7 @@
 //   object's owner and group;
 // - the caller is told of a change exactly if the syscall said that there was
 //   one, and else the error of the step that failed: what phase 3 cannot read
-//   or record is no error;
+//   or record is no error; nothing looks for the request's interrupt;
 // - the kernel's attributes are dropped after any change, before the reply;
 // - where nothing fails and no other change overlaps, all that may be recorded
 //   is, as it was read back; where another overlaps, nothing;
@@ -178,9 +178,6 @@ void CheckError(const Case &c, const absl::Status &answer) {
     case Step::kNoRow:
       Check(error == ESTALE, "error");
       return;
-    case Step::kInterrupted:
-      Check(error == EINTR, "error");
-      return;
     case Step::kCaller:
     case Step::kStatRemoved:
     case Step::kSyscall:
@@ -233,9 +230,6 @@ void CheckAnswer(const Case &c, const absl::Status &answer) {
   if (IsTheKernelsOwn(c)) {
     CheckTheKernelsOwn(c, answer);
     return;
-  }
-  if (c.failing == Step::kInterrupted && c.object != Object::kRemoved) {
-    Check(!g_request.asked, "not-interrupted");
   }
   Check((g_request.replies == 1) == g_request.succeeded, "answer");
   Check(g_request.replies == 0 || g_request.errnum == 0, "answer");

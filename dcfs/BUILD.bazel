@@ -980,7 +980,6 @@ BACKING_FAULT_DEPS = [
       ":exit_status",
       ":handle_identity",
       "//fusewire:proc_dir",
-      ":interruption_point",
       ":metadata_cache",
       ":migrate",
       ":mount_fds",
@@ -2260,7 +2259,6 @@ qemu_cc_test(
         ":backing",
         ":context",
         ":handle_identity",
-        ":interruption_point",
         ":metadata_cache",
         ":migrate",
         ":mount_fds",
@@ -3208,10 +3206,8 @@ test_suite(
 #   swallow_syscall_error: an unlink's syscall reports an error the model
 #       does not have, which the request ignores, replying OK.
 #   interruption_point_ignored: an interruption point sees the request's
-#       interrupt, and its caller (an unlink's) carries on to its syscall
-#       (step 22.5).
-#   interruption_point_ignored_population: the same, where the caller is
-#       a readdir's population, which carries on to its reads (step 22.5).
+#       interrupt, and its caller (a readdir's population) carries on to its
+#       next read (step 22.5).
 # Mangled with libc++ (std::__1::basic_string_view): the toolchain's standard
 # library. `llvm-nm` on the object shows the names to wrap.
 BEGIN_REMOVE = "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_viewIcNS2_11char_traitsIcEEEEl"
@@ -3285,20 +3281,11 @@ DIR_CACHE_FS_FAULTS = {
     ),
     "interruption_point_ignored": dict(
         wraps = [CHECK_INTERRUPTED],
-        test = "TraceScenarioInterruptedUnlink",
-        # The unlinkat, after the interruption point saw the interrupt (its
-        # interrupt_arrives line): at an interruption point the model's
-        # interrupted request may only take Interrupt.
-        event = "\"c\":\"MutationSyscall\",\"ev\":\"syscall\"",
-    ),
-    "interruption_point_ignored_population": dict(
-        wraps = [CHECK_INTERRUPTED],
-        lib = "interruption_point_ignored",
         test = "TraceScenarioInterruptedListing",
         dir = "4611686018427387918",  # d: 2^62 and the inode number 14
-        # The population's reads, after its interrupt line made the
-        # readdir idle.
-        event = "\"c\":\"PopulateRead\",\"ev\":\"populate_read\"",
+        # The commit of the whole listing, after its interruption point saw the
+        # interrupt: the model has such a population leave the rest.
+        event = "\"c\":\"PopulateCommitted\",\"ev\":\"interrupt\"",
     ),
 }
 

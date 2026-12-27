@@ -793,7 +793,7 @@ class DirCacheFS : private Bookkeeping {
   // same getattr events, without the second read.
   absl::StatusOr<EntryReply> EntryForAttr(
       InodeId id, CachedAttr attr,
-      std::optional<InterruptionPoint> interruption_point);
+      std::optional<InterruptionPoint> interruption_point = std::nullopt);
 
   // Refreshes `id`'s cached attributes when they are not valid: from the
   // shared backing fd if `id` is open (a statx on an fd already open -- no
@@ -1004,7 +1004,17 @@ class DirCacheFS : private Bookkeeping {
     int64_t asked = 0;
     // Why it resolves no more.
     absl::Status stopped = absl::OkStatus();
+    // The directory's epoch, if an interrupt ended the reading of its names:
+    // while it stands, each name that was read has its row.
+    std::optional<int64_t> waiting_since = std::nullopt;
   };
+  // ListUntilComplete, for the listing that has `resolved`.
+  absl::Status ReadOn(InodeId dir, Resolved &resolved);
+  // The unknown names that the listing has room to resolve next, after `known`.
+  absl::StatusOr<std::vector<UnknownRow>> UnknownToList(
+      InodeId dir, const ListingState &state, const KnownRows &known,
+      const Resolved &resolved,
+      absl::FunctionRef<size_t(std::string_view)> entry_size);
   // Resolves `unknown`, the next unknown names of a listing of `dir`, in
   // order, until those that are there fill `room` bytes. Stops at one that
   // could not be read, or is there and could not be recorded, and, once the
@@ -1060,11 +1070,8 @@ class DirCacheFS : private Bookkeeping {
   // (ReadAttrsFromFd; formal/dcfs_atime.tla, HeldRead).
   // `interruption_point`, if any, is the interruption point
   // (CheckInterrupted, dcfs/interruption_point.h) before either's backing
-  // reads, for a request whose refresh is its own work (GETATTR, OPENDIR, a
-  // LOOKUP of "." or "..", READDIRPLUS's entries after the first); none
-  // (std::nullopt) for one that must not stop there (a mutation past its
-  // syscall: EntryAfterPhase2) or whose model request has replied before it
-  // (a LOOKUP's reply entry).
+  // reads, for a READDIRPLUS's entries after the first; none for all others: no
+  // request replies EINTR (docs/design.md, "Cancellation").
   absl::StatusOr<ReplyAttr> FreshAttr(
       InodeId id, ReplyAttr current,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
@@ -1273,11 +1280,10 @@ class DirCacheFS : private Bookkeeping {
 
   // After a failed phase 2 (the backing syscall) of a change of names:
   // re-resolves `names` in `parent` (LookupOrPopulate) so that the state
-  // phase 1 made unknown is known again. Errors are ignored, except an
-  // interrupt (EINTR, dcfs/interruption_point.h), which stops it and is
-  // returned: the request replies it.
-  absl::Status ReresolveAfterFailure(InodeId parent,
-                                     std::span<const std::string> names);
+  // phase 1 made unknown is known again. Errors are ignored: the request
+  // replies its own.
+  void ReresolveAfterFailure(InodeId parent,
+                             std::span<const std::string> names);
   // The same for one name: what it is found to be.
   absl::StatusOr<LookupResult> ReresolveName(InodeId parent,
                                              std::string_view name);

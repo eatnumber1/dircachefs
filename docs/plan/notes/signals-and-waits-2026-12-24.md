@@ -84,6 +84,11 @@ and its reply fails: harmless.
 
 ## What dcfs does
 
+(Superseded, 2026-12-27: no request replies `EINTR`, a deadly mark or not, so
+no status is read, and an interrupted listing replies the names it has;
+[the rule](/docs/rules/design/design-cancellation.md) has what was built. This
+part is the plan of 2026-12-24.)
+
 An INTERRUPT marks its request. A mark is deadly (the mask rule) or harmless;
 unknown (pid 0, a traced caller but for SIGKILL, an unreadable /proc, an
 INTERRUPT with no signal pending) counts as harmless. A harmless mark ends

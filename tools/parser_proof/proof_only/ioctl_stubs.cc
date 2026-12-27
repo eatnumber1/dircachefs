@@ -87,7 +87,6 @@ absl::StatusOr<std::string> AnySet(const Credentials &caller,
                                    const FileDescriptor &fd) {
   CheckMayCall(fd);
   Check(caller.uid == g_data.caller, "not-as-the-caller");
-  Check(!g_data.interrupted, "asked-though-interrupted");
   Check(g_data.removed || g_data.marked, "asked-before-phase-1");
   Check(!g_data.row.known, "asked-with-known-attributes");
   g_data.asked = true;

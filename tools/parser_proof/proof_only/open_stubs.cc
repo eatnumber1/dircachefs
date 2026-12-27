@@ -22,7 +22,6 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
-#include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
@@ -251,7 +250,8 @@ FreshOf(void *absl_nonnull, InodeId, const ReplyAttr &, std::optional<Interrupti
     "_ZN4dcfs10DirCacheFS9FreshAttrElNS_9ReplyAttrENSt3__18optionalINS_17"
     "InterruptionPointEEE");
 RawAttr FreshOf(void *absl_nonnull, InodeId, const ReplyAttr &,
-                std::optional<InterruptionPoint>) {
+                std::optional<InterruptionPoint> point) {
+  Check(!point.has_value(), "refresh-looks-for-an-interrupt");
   RawAttr raw = AnyAttr("not-read");
   if (raw.status != Inlined(0)) MayForget();
   return raw;
@@ -272,8 +272,9 @@ RawStatx OpenStatx(Context &, const int &fd) {
 }
 // NOLINTEND(misc-use-internal-linkage)
 
+// No such request looks for its interrupt: it is served to its end.
 absl::Status CheckInterrupted(Context &, InterruptionPoint) {
-  if (OpenFails("interrupted")) return ErrnoToStatus(EINTR, "");
+  Check(false, "looks-for-an-interrupt");
   return absl::OkStatus();
 }
 

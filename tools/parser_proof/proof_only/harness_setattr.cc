@@ -23,7 +23,8 @@
 //   where it is shown to;
 // - the caller is told of a change exactly if the syscall said that there was
 //   one, with the attributes read after it, and else the error of the step that
-//   failed. What phase 3 cannot read or record is no error;
+//   failed. What phase 3 cannot read or record is no error; nothing looks for
+//   the request's interrupt;
 // - the kernel may keep the attributes only if they were read after the change,
 //   and no change of them can go unseen; where it is not told them after a
 //   change, those that it has are dropped;
@@ -309,9 +310,6 @@ void CheckError(const Case &c, const absl::Status &answer) {
   switch (c.failing) {
     case Step::kNoRow:
       Check(error == ESTALE, "error");
-      return;
-    case Step::kInterrupted:
-      Check(error == EINTR, "error");
       return;
     case Step::kCaller:
     case Step::kStatRemoved:

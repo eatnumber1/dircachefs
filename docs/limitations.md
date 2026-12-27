@@ -249,33 +249,30 @@ not do. The [manual](manual.md) says how to run it.
   has to wait for a disk to spin up delays every other request, including
   ones the cache could answer. The coroutine and io_uring design that
   lifts this is future work.
-- **Interrupting a request is prompt only between backing syscalls.** A
-  signal to a process waiting on dcfs (Ctrl+C, `timeout`, even `kill -9`)
-  ends the wait with `EINTR` at dcfs's next interruption point, just
-  before its next backing syscall: within about a second while dcfs lists a
-  large uncached directory on a slow disk. A change past its backing
-  syscall takes at most a few more short backing operations (a new name's
-  probe, a refresh of attributes); a lookup may still refresh its answer's
-  attributes; a directory being read into the cache may finish its current
-  batch of up to 16 names and then records every name it has read, once for a
-  directory: 80 ms for 20,000 names, 7 s for a million, and other requests
-  wait as long. An `ls` interrupted once the directory is read gets the
-  entries it has, at least one, as a short listing (the next `getdents`
-  continues), as the kernel's own `getdents` does. A backing syscall already
-  blocked in the kernel (a disk spinning up, a hung network mount, a long
-  `fsync`) is waited out first. A change that already reached the backing
-  filesystem is completed and reported as done, never as `EINTR`. See
-  docs/design.md, "Cancellation".
+- **Interrupting a request is prompt only between backing syscalls.** A signal
+  to a process waiting on dcfs (Ctrl+C, `timeout`, even `kill -9`) ends what
+  dcfs does beyond the request itself, the reading of a directory into the
+  cache, just before the next backing syscall: within about a second on a slow
+  disk. dcfs may finish its current batch of up to 16 names and then records
+  every name it has read, once for a directory: 80 ms for 20,000 names, 7 s for
+  a million, and other requests wait as long. An interrupted listing gets the
+  entries that dcfs has, at least one, as a short listing (the next `getdents`
+  continues), as the kernel's own `getdents` does. No call fails with `EINTR`,
+  as none does on a local disk: a change, an open, a `stat` or an `fsync` is
+  finished and gives its own result, also for a killed program, which waits for
+  it. That may be long for a backing syscall blocked in the kernel (a disk
+  spinning up, a hung network mount, a long `fsync`), or a `copy_file_range`,
+  which dcfs hands to the kernel in one piece of up to 2 GB, where ext4 would
+  end it short. See docs/design.md, "Cancellation".
 - **An interrupted listing may begin again if many are.** The first listing of
-  a directory reads all its names, then looks each up. A signal amid the
-  reading ends it with `EINTR`, and the next request goes on from there. dcfs
-  keeps such places in memory, 128 MB of them together: past that it drops the
-  one that was left the longest ago, and that directory is read from its start.
-  So only programs that are interrupted at every request, each in another large
-  directory, may keep each other from the end. Nor does a program get on whose
-  signals each come before the request's first read of the names. A place is
-  also dropped when the directory is closed or is found changed behind dcfs. An
-  interrupt after the reading loses nothing.
+  a directory reads all its names, then looks each up. One that a signal ends
+  amid the reading goes on from there at the next request. dcfs keeps such
+  places in memory, 128 MB of them together: past that it drops the one that
+  was left the longest ago, and that directory is read from its start. So only
+  programs that are interrupted at every request, each in another large
+  directory, may keep each other from the end. A place is also dropped when the
+  directory is closed or is found changed behind dcfs. An interrupt after the
+  reading loses nothing.
 - **A backing filesystem that stops taking writes holds the whole daemon.**
   With the backing filesystem frozen (`fsfreeze -f`, an LVM or storage
   snapshot, a hung network mount), a change through dcfs blocks in its

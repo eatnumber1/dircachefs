@@ -8,8 +8,8 @@
 // Proved, whatever fails, for a file with a row or a removed one, passed
 // through or not:
 // - the call is made once at most, as the caller, for what the request says,
-//   and not after an interrupt; before it, phase 1 has marked the attributes
-//   and the capability unknown;
+//   whether it was interrupted or not (nothing looks); before it, phase 1 has
+//   marked the attributes and the capability unknown;
 // - at each commit, and at the end, the cache takes no attributes for current,
 //   and no capability, that were read before the call, one that failed or was
 //   cut short too;
@@ -113,7 +113,7 @@ int ToldTo(const absl::Status &answer) {
 // Before the call.
 void CheckRefusal(int told) {
   Check(told != 0, "done-but-not-asked");
-  if (!g_data.interrupted && !g_data.fds.append_only) {
+  if (!g_data.fds.append_only) {
     Check(told == g_data.refused, "another-errno-of-a-refusal");
   }
   if (kChange == Change::kCopy && g_data.fds.append_only) {
@@ -124,9 +124,6 @@ void CheckRefusal(int told) {
 
 // `sync_flags`: those of the opens.
 void CheckAnswer(int told, int sync_flags) {
-  if (g_data.interrupted) {
-    Check(told == ErrnoToStatus(EINTR, "").raw_code(), "interrupted-but-not");
-  }
   if (!g_data.asked) {
     CheckRefusal(told);
     return;

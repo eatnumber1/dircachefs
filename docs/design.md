@@ -1891,9 +1891,8 @@ must not record a fact about the inode. [details](/docs/rules/design/coroutine-r
 ## Cancellation
 
 dcfs must check for an interruption at each interruption point. An interruption
-point must come before a backing syscall. When an interrupted request has no
-partial result, dcfs must answer the interrupted request with `EINTR`. After
-the backing syscall of a mutation, dcfs must not stop the mutation. [details](/docs/rules/design/design-cancellation.md)
+point must come before a backing syscall. dcfs must not answer an interrupted
+request with `EINTR`. dcfs must not stop a mutation. [details](/docs/rules/design/design-cancellation.md)
 
 ## Writable opens and file contents
 
