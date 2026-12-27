@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The open that an O_TMPFILE makes, and its undo (dcfs/dir_cache_fs.cc:
+// Tmpfile, as it is, with BeginWriting, EndWriting and ForgetRemoved), for
+// crux-llvm, over the stubs of the file's making, of the descriptors, of the
+// registration for passthrough, of the metadata cache and of the reply
+// (make_stubs.cc, open_stubs.cc).
+//
+// Proved, whatever fails, for any flags:
+// - an O_TMPFILE that is replied has one open, which may write, with its
+//   handle's entry; the reply names the file and the registration there is; it
+//   is marked as written to before the reply, and is held, with its hold's row,
+//   a written file and an unnamed one; the kernel's lookup is counted if the
+//   reply was sent;
+// - of a failed one nothing is left: no open, no handle, no registration, no
+//   descriptor, no hold, no written and no unnamed file, and no row, unless the
+//   delete of that is refused;
+// - dcfs has open the descriptor that the opens share and at most one to write
+//   with, and nothing else: none is lost and none is closed twice.
+//
+// A refused delete of the row of a failed O_TMPFILE is logged and not tried
+// again: the row, with its hold's, stays until the next start
+// (F3243).
+//
+// Assumed: the file's id is new, so dcfs has nothing of it before.
+//
+// Not covered: what else an open remembers (harness_open_file.cc says it);
+// another id than this one, whose hash crux would have to follow; that each
+// stub is what its function does.
+
+#include "absl/status/status.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/protocol_events.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/make_ghost.h"
+#include "tools/parser_proof/open_file_state.h"
+#include "tools/parser_proof/open_ghost.h"
+
+namespace dcfs {
+namespace {
+
+void CheckReplied(DirCacheFS &fs, const SharedFd &now) {
+  Check(now.held && now.refs == 1 && now.writable_refs == 1, "refs");
+  auto entry = OpenFiles(fs).find(g_open.handle);
+  Check(entry != OpenFiles(fs).end(), "no-handle");
+  if (entry != OpenFiles(fs).end()) {
+    Check(entry->second.ino == kId && entry->second.writable,
+          "the-handles-file");
+  }
+  Check(g_open.with_backing_id == g_open.kernel.registered,
+        "reply-registration");
+  Check(g_open.exists && g_open.held && OpenFilesHeld(fs).contains(kId),
+        "replied-with-no-hold");
+  Check(OpenForWrite(fs).contains(kId), "open-for-write");
+  Check(Written(fs).Contains(kId), "not-a-written-file");
+  Check(fs.IsUnnamedTmpfile(kId), "not-an-unnamed-file");
+}
+
+void CheckFailed(DirCacheFS &fs, const SharedFd &now) {
+  Check(!now.held && !g_open.kernel.registered, "failed-ones-open");
+  Check(OpenFiles(fs).empty(), "failed-ones-handle");
+  Check(!OpenFilesHeld(fs).contains(kId) && !OpenForWrite(fs).contains(kId),
+        "failed-ones-hold");
+  Check(!Written(fs).Contains(kId), "failed-ones-written-file");
+  Check(!fs.IsUnnamedTmpfile(kId), "failed-ones-unnamed-file");
+  Check(!g_open.exists || g_make.delete_refused, "failed-ones-row");
+}
+
+void Prove() {
+  World world;
+  DirCacheFS &fs = world.fs();
+
+  NamedRequest request;
+  absl::Status answer =
+      fs.Tmpfile(request.value(), kParent, {.flags = Any32("open-flags")});
+
+  SharedFd now = SharedFdOf(fs, kId);
+  bool replied = g_open.replies > 0;
+  Check(g_open.replies == 1 || !answer.ok(), "no-reply");
+  if (replied) {
+    CheckReplied(fs, now);
+  } else {
+    CheckFailed(fs, now);
+  }
+  Check(LookupCounts(fs).contains(kId) == answer.ok(), "lookup");
+  bool has_write_fd = now.write_fd != SharedFd::WriteFd::kNone;
+  Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0),
+        "descriptors");
+#ifdef VACUITY_ACCEPT
+  if (answer.ok()) Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  if (!replied && g_open.marked && g_make.deleted) {
+    Check(false, "vacuity-refuse");
+  }
+#endif
+}
+
+}  // namespace
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}

@@ -10,7 +10,8 @@
 // (Context::unmarked_holds) or not:
 // - the inode is held no more only if its hold's row says so: that is gone, or
 //   stays for a dead connection or for a written file until its last FORGET.
-//   Otherwise the inode is held on, with its rows as they were;
+//   Otherwise the inode is held on, with its rows as they were, and only if
+//   the database failed: not for a statx that fails or a mutation beside it;
 // - its attributes are current afterwards exactly if a last reader's release
 //   read them, no mutation came between, and nothing may store to it unseen;
 // - an unmarked hold that ends is unmarked no more, and a sync point is due for
@@ -144,6 +145,7 @@ void CheckRows(const End &end, const ReleasedRows &before, bool still_held) {
   const ReleasedRows &rows = g_release.rows;
   bool stays = g_release.dead || g_release.written;
   if (still_held) {
+    Check(g_release.database_failed, "held-on-without-a-failed-database");
     Check(rows.held == before.held && !rows.known, "failed-end-changed-rows");
   } else if (g_release.exists) {
     Check(rows.held == (stays && before.held), "hold-row");

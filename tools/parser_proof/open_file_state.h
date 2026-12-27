@@ -8,6 +8,7 @@
 
 #include <fcntl.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <type_traits>
@@ -24,6 +25,9 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/written_files.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
 #include "fusewire/kernel_cache.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
@@ -68,6 +72,14 @@ constexpr auto MemberOf(WrittenTag);
 template struct Expose<WrittenTag, &DirCacheFS::written_>;
 inline auto &Written(DirCacheFS &fs) { return fs.*MemberOf(WrittenTag()); }
 
+// How many written files hold a descriptor.
+struct HeldCountTag {};
+constexpr auto MemberOf(HeldCountTag);
+template struct Expose<HeldCountTag, &WrittenFiles::held_>;
+inline size_t &HeldCount(DirCacheFS &fs) {
+  return Written(fs).*MemberOf(HeldCountTag());
+}
+
 struct RemovedObjectsTag {};
 constexpr auto MemberOf(RemovedObjectsTag);
 template struct Expose<RemovedObjectsTag, &DirCacheFS::removed_>;
@@ -89,6 +101,13 @@ inline auto &RefusedDeletes(DirCacheFS &fs) {
   return fs.*MemberOf(RefusedDeletesTag());
 }
 
+struct UnreadRemovalsTag {};
+constexpr auto MemberOf(UnreadRemovalsTag);
+template struct Expose<UnreadRemovalsTag, &DirCacheFS::unread_removals_>;
+inline auto &UnreadRemovals(DirCacheFS &fs) {
+  return fs.*MemberOf(UnreadRemovalsTag());
+}
+
 // The kernel's lookups of each inode.
 struct LifetimesTag {};
 constexpr auto MemberOf(LifetimesTag);
@@ -99,6 +118,11 @@ template struct Expose<LookupCountsTag, &DaemonLifetimes::lookups_>;
 inline auto &LookupCounts(DirCacheFS &fs) {
   return (fs.*MemberOf(LifetimesTag())).*MemberOf(LookupCountsTag());
 }
+
+struct OptionsTag {};
+constexpr auto MemberOf(OptionsTag);
+template struct Expose<OptionsTag, &DirCacheFS::opts_>;
+inline auto &OptionsOf(DirCacheFS &fs) { return fs.*MemberOf(OptionsTag()); }
 
 struct SharedFdOfTag {};
 constexpr auto MemberOf(SharedFdOfTag);
@@ -123,6 +147,24 @@ union Storage {
 
 // Concrete: crux cannot follow a table's hash of any id.
 inline constexpr InodeId kId = 7;
+// The directory of a new file.
+inline constexpr InodeId kParent = 1;
+
+// A request that names something in kParent, with nothing else of it set.
+struct RequestHeaderTag {};
+constexpr auto MemberOf(RequestHeaderTag);
+template struct Expose<RequestHeaderTag, &FuseRequest::header_>;
+class NamedRequest {
+ public:
+  NamedRequest() {
+    new (&(value().*MemberOf(RequestHeaderTag())))
+        RequestHeader{.nodeid = kParent};
+  }
+  FuseRequest &value() { return request_.value; }
+
+ private:
+  Storage<FuseRequest> request_;
+};
 
 class Kernel final : public KernelCache {
  public:
@@ -130,9 +172,9 @@ class Kernel final : public KernelCache {
 };
 
 // One that is open, from the stub that opens the file.
-inline FileDescriptor NewDescriptor(Context &ctx) {
+inline FileDescriptor NewDescriptor(Context &ctx, int flags = O_RDONLY) {
   g_open.all_succeed = true;
-  absl::StatusOr<FileDescriptor> made = OpenNodeToServe(ctx, kId, O_RDONLY);
+  absl::StatusOr<FileDescriptor> made = OpenNodeToServe(ctx, kId, flags);
   g_open.all_succeed = false;
   return *std::move(made);
 }
@@ -185,7 +227,7 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
   bool writes = before.writable_refs > 0;
   before.removed = Either("removed");
   if (before.removed) {
-    RemovedObjects(fs).Keep(kId, {.row = {}, .fd = NewDescriptor(ctx)});
+    RemovedObjects(fs).Keep(kId, {.row = {}, .fd = NewDescriptor(ctx, O_PATH)});
   }
   before.written = !before.removed && (writes || Either("written"));
   if (before.written) Written(fs).Add(kId);
@@ -202,10 +244,11 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
   return before;
 }
 
-// The DirCacheFS, whose end is no part of a proof.
+// The DirCacheFS, whose end is no part of a proof. At most `max_held` written
+// files may hold a descriptor.
 class World {
  public:
-  World() {
+  explicit World(size_t max_held = 1) {
     g_open.id = kId;
     new (&ctx_.value) Context{
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
@@ -215,7 +258,7 @@ class World {
     ctx().filesystem.flushes_at_close = Either("flushes");
     ctx().filesystem.has_inode_flags = Either("flags");
     new (&options_.value) DirCacheFS::Options();
-    options_.value.max_held_fds = 1;
+    options_.value.max_held_fds = max_held;
     new (&fs_.value) DirCacheFS(ctx(), options_.value, absl::UnixEpoch());
     fs().set_device(device_);
   }

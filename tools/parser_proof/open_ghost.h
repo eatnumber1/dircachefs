@@ -18,6 +18,8 @@ namespace dcfs {
 struct KernelHeld {
   // The open descriptors, a bit for the number of each, and the next number.
   uint32_t fds = 0;
+  // Those of them that are O_PATH ones: no open file of the inode's.
+  uint32_t path_only = 0;
   int next_fd = 0;
   // How many are open.
   int open = 0;
@@ -38,6 +40,9 @@ struct OpenGhost {
   // gone, and the row goes), and in `held_inodes`.
   bool exists = false;
   bool held = false;
+  // Whether that hold was written as an open's (MarkHeld), which a written
+  // file's (MarkWrittenHeld) is not.
+  bool held_as_open = false;
   // Whether the mark of the writes to come is in the database, and whether the
   // kernel's cached attributes were dropped after it.
   bool marked = false;
@@ -45,6 +50,9 @@ struct OpenGhost {
   bool marked_when_dropped = false;
   // Whether the mark was refused.
   bool phase_1_failed = false;
+
+  // How often a failed write was put in the row (MarkSyncFailed).
+  int failed_writes_marked = 0;
 
   // How often the writes ended (EndWrites).
   int writes_ended = 0;
@@ -57,6 +65,8 @@ struct OpenGhost {
   };
   Recorded recorded;
   int transactions = 0;
+  // Whether the hold's row could not be read, or a transaction failed.
+  bool reconcile_failed = false;
 
   // The answer of the last statx of a descriptor (StatFd).
   struct statx stx{};
@@ -72,6 +82,24 @@ extern OpenGhost g_open __asm__("proof_open_ghost");
 // Whether this call fails.
 bool OpenFails(const void *absl_nonnull name);
 void CheckIsOpen(int fd);
+
+// absl::StatusOr<FileDescriptor> as it lies in memory. (The destructor has it
+// returned as that is: in memory, not in registers.)
+struct RawFd {
+  uintptr_t status = 0;
+  int fd = -1;
+  RawFd() = default;
+  RawFd(const RawFd &) = default;
+  RawFd(RawFd &&) = default;
+  RawFd &operator=(const RawFd &) = default;
+  RawFd &operator=(RawFd &&) = default;
+  // NOLINTNEXTLINE(modernize-use-equals-default): it must not be trivial.
+  ~RawFd() {}
+};
+
+// A new open descriptor, or the failure of the call `name`.
+RawFd NewFd(const void *absl_nonnull name);
+
 // A statx's answer: any size, link count, mode, blocks and times.
 struct statx AnyStatx();
 
