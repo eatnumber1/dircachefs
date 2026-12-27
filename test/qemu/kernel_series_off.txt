@@ -30,6 +30,9 @@
 //test/qemu:pjdfstest_rename_native_test_*
 //test/qemu:pjdfstest_rest_native_test_*
 //test/qemu:pjdfstest_rest2_native_test_*
+//test/qemu:crash_test_traced
+//test/qemu:create_test_traced
+//test/qemu:power_test_traced
 //test/qemu:removed_test_traced
 //test/qemu:rootfs_program_test
 //test/qemu:sibylfs_full_*

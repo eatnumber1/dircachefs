@@ -369,11 +369,11 @@ run number.
 What the noisy run does not bring to every test: dcfs's sync points follow
 the kernel's writeback settings (row F1062), so a test whose verdict rests on
 no sync point of dcfs's own pins the quiet kernel's two settings for its run
-(`testutil quiet-writeback`, which `fd_setup` and `power.sh`'s
-`start_daemon` call, and the `QuietWriteback` of `guest/guest.h`). That
+(`testutil quiet-writeback`, which `fd_setup` calls, and the
+`QuietWriteback` of `guest/guest.h`). That
 quiets the kernel's flusher too, where the old `--sync_interval_sec` silenced
 dcfs alone, so the noisy run's periodic writeback does not reach those tests:
-the fault tests (`fault_*`, `enospc_*`), `power.sh`, `release_leak_test`,
+the fault tests (`fault_*`, `enospc_*`), `power_test`, `release_leak_test`,
 `write.sh`, `sqlite_durability.sh`, `syscall_traces.sh`, `poison_cache_test`,
 `fault_lookup_test` and the two deployment tests that pin.
 
@@ -2338,9 +2338,9 @@ unchanged (`<name>` is a plain `alias` to `<name>_ext4`), and
 duplicated: `guest/lib.sh`'s `backing_fstype` detects which filesystem
 `vdb` actually is (from the `statfs(2)` magic number -- `stat -f -c %T`
 is useless for this, since it prints "ext2/ext3" for ext4's magic
-regardless of actual ext2/3/4 version), and the handful of scripts that
-have a genuine filesystem-specific branch (`guest/create.sh`'s
-btrfs-subvolume-boundary check) use it. See README.md's "tested on" line and docs/conformance.md
+regardless of actual ext2/3/4 version), and the few scripts that have a
+genuine filesystem-specific branch use it. See README.md's "tested on" line
+and docs/conformance.md
 for what step 5.2 found: one real dcfs bug (btrfs does not support
 `FS_IOC_GETFSUUID` at all; fixed with a `BTRFS_IOC_FS_INFO` fallback) and
 otherwise no behavioral differences across the three filesystems --
@@ -2449,7 +2449,7 @@ ext4, xfs and btrfs.
   on the resulting fd) and
   `fchmodat(2)` with `AT_SYMLINK_NOFOLLOW` (busybox's `chmod` has no
   `-h`/`--no-dereference`, so it can never target a symlink itself).
-- `create_test` (`guest/create.sh`): step 4.2's create-family write-through
+- `create_test` (`guest/create_test.cc`): step 4.2's create-family write-through
   ops -- mkdir (plain, nested, EEXIST, ENOENT on a missing parent), create
   via a shell redirect (content, size immediately after close, and
   O_EXCL/noclobber -> EEXIST without touching the existing file), mknod (a

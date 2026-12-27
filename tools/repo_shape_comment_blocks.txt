@@ -26,15 +26,12 @@ dcfs/sqlite.h 1
 test/qemu/BUILD.bazel 2
 test/qemu/crash_states.c 1
 test/qemu/guest/casefold_tune_oops.sh 1
-test/qemu/guest/crash.sh 1
 test/qemu/guest/crashed_daemon_test.cc 1
-test/qemu/guest/create.sh 1
 test/qemu/guest/fault_freeze.sh 1
 test/qemu/guest/fault_recover.sh 2
 test/qemu/guest/kernel_bug_repro.sh 1
 test/qemu/guest/lib.sh 2
 test/qemu/guest/lifecycle.sh 1
-test/qemu/guest/power.sh 1
 test/qemu/guest/removed_test.cc 1
 test/qemu/guest/rename.sh 1
 test/qemu/guest/setattr.sh 1
