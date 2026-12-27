@@ -268,6 +268,7 @@ unmapped: rename_drops_dst_early
 unmapped: rename_e_not_dirty
 unmapped: rename_end_keeps_e
 unmapped: rename_end_releases_e
+rename_ignores_failed_phase1 | //test/qemu:rename_diff_test RenameDiffFullCacheTest.ARenameThatCannotBeRecordedIsNotMade
 unmapped: rename_keeps_e_attrs
 unmapped: rename_keeps_src_known
 unmapped: rename_no_retry_progress
@@ -275,6 +276,7 @@ unmapped: rename_phase1_not_durable
 unmapped: rename_phase3_before_syscall
 unmapped: rename_recover_keeps_e
 unmapped: rename_reply_eagain
+rename_reply_enospc_after_success | //test/qemu:enospc_cache_test
 unmapped: rename_reply_ok_after_failure
 unmapped: rename_stale_source
 unmapped: rename_stale_source_nolock_small

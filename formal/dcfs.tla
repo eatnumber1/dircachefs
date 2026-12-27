@@ -593,6 +593,8 @@ ReplyWitnessed(r, v) ==
               \* Interrupted before its syscall (step 22.5).
               \/ v.e = "EINTR" /\ r.eff = None
       [] v.e \in {"EAGAIN", "EINTR"} -> r.eff # "ok" /\ v.a = {}
+      \* A rename whose phase 1 a full cache refused made no syscall (R1Failed).
+      [] v.e = "ENOSPC" -> r.kind = "rename" /\ r.eff = None /\ v.a = {}
       [] r.eff # None ->
            /\ v.a = {}
            /\ \/ v.e = r.eff
@@ -882,7 +884,8 @@ RenameObservedAtomic ==
 \* From a rename's failed syscall to its reply, what other requests see of
 \* its two names is the backing's (which the failure left as they were),
 \* and the reply is the syscall's error (EINTR if the re-resolve after it
-\* is interrupted).
+\* is interrupted). A rename whose syscall succeeded replies success,
+\* whatever the cache could record of it.
 RenameErrorAtomic ==
     [][Serving =>
          \A p \in Procs :
@@ -891,7 +894,10 @@ RenameErrorAtomic ==
                      Observed(dbCur', bCur').names[x] = bCur'.names[x]
            /\ (ps[p].kind = "rename" /\ ps[p].eff \notin {None, "ok"}
                /\ ps'[p].pc = "idle")
-                => ps'[p].rep.e \in {ps[p].eff, "EINTR"}]_vars
+                => ps'[p].rep.e \in {ps[p].eff, "EINTR"}
+           /\ (ps[p].kind = "rename" /\ ps[p].eff = "ok"
+               /\ ps'[p].pc = "idle")
+                => ps'[p].rep.e = "ok"]_vars
 
 \* Whatever a power loss leaves of the two disks, what dcfs serves of D's
 \* names once recovery has run is exactly what the backing was left with:

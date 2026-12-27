@@ -712,7 +712,7 @@ Errnos (R5). "VFS" means `fs/namei.c` answers from dcfs's served state;
 |---|---|---|---|---|
 | EACCES | no write or search permission | VFS (`default_permissions`), backing | served modes | partial: pjd |
 | EBUSY | `.`/`..` final, mountpoint | VFS `:6310`, `:6204` | none needed | partial: pjd; mountpoint uncovered |
-| EDQUOT | quota on backing | backing | passthrough | uncovered |
+| EDQUOT | quota on backing | backing | passthrough | covered on ext4 (`rename_diff_test`, F330) |
 | EEXIST | NOREPLACE; non-empty dir (some fs) | VFS `:4132`; backing | passthrough | covered (`rename.sh:368`) |
 | EFAULT | a path outside the caller's address space | kernel, copying the path in, before FUSE | none: dcfs never sees the call | partial: pjd; nothing of dcfs's to test |
 | EINVAL | ancestor; bad flags; WHITEOUT | VFS `:4119`, `:6288`; dcfs `:1354` | WHITEOUT refused | partial; WHITEOUT an open divergence (Q2) |
@@ -723,7 +723,7 @@ Errnos (R5). "VFS" means `fs/namei.c` answers from dcfs's served state;
 | ENAMETOOLONG | component or path | VFS, dcfs, backing | design.md:150-166 | partial: pjd |
 | ENOENT | missing old; EXCHANGE missing new | dcfs `:1383`, `:1403`; VFS | cached resolve | partial |
 | ENOMEM | kernel memory | kernel | none | impractical; explain, no test |
-| ENOSPC | backing full; the cache DB full | backing; dcfs's phase 1 write | passthrough; the DB case **(unverified: which errno)** | uncovered |
+| ENOSPC | backing full; the cache DB full | backing; dcfs's phase 1 write | passthrough; the DB case ENOSPC, and no rename | covered (`rename_diff_test`, F330) |
 | ENOTDIR | directory over file; trailing slash | VFS `:3738`, `:6334-6348` | served types | partial: pjd |
 | ENOTEMPTY | over a non-empty dir | backing; VFS `:4128` | passthrough | partial: pjd |
 | EPERM | sticky; immutable | VFS `:3732`, backing | served modes | partial: pjd, `backing_test.cc:1525` |

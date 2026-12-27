@@ -11790,7 +11790,12 @@ qemu_cc_test(
         # testutil: waitcount waits on the daemon's counters file.
         data = ["//tools/base:testutil"],
         dcfs = True,
-        disks = [("vdb", fstype, "320M")],
+        # ext4 with quotas: RenameDiffQuotaTest's.
+        disks = [
+            ("vdb", fstype, "320M") + (
+                ("-O quota -E quotatype=usrquota",) if fstype == "ext4" else ()
+            ),
+        ],
         deps = [
             ":coarse_clock",
             ":daemon_costs",

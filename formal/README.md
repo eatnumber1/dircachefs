@@ -641,7 +641,12 @@ on the detail:
   positively gone or names another handle; an object with no present name
   is ESTALE, as the backing says, and its row stays; `dir_cache_fs_test`'s
   `EstaleWith*` tests and `fault_recover_test` check it).
-- Failed cache writes are not modelled: every `Commit` succeeds. A create
+- Failed cache writes are not modelled but where this item says so: every
+  `Commit` succeeds. A rename's phase 1 may fail (row F330:
+  `RenamePhase1Failed`, gated by `Phase1CanFail`, on in the rename
+  configurations of one directory): nothing is marked, no syscall is made
+  and it replies `ENOSPC`; an unlink's, which has the same shape, has no
+  such step. A create
   whose syscall succeeded but whose new row cannot be recorded replies
   `EEXIST` (`CreatedButNotCompleted`, step 11.4), which the model's create
   of a name in D never does after a successful syscall; trace validation
@@ -726,6 +731,7 @@ prints. A request's first step runs inside `Arrive`.
 | `UnlinkFailed` | As for create | | `ReresolveAfterFailure` |
 | `RenameResolveDst` | After resolving the source: `ENOENT`, or resolve the destination. A rename arrives with flags `fl` (`RenameFlags`: `"none"`, or in the rename configurations also `"noreplace"`, `"exchange"` and `"whiteout"`) | | `DirCacheFS::Rename` |
 | `RenamePhase1` | A `RENAME_EXCHANGE` whose destination resolved absent replies `ENOENT`. Else both names and D's attributes unknown, D dirty (`RenameMarks`); an exchange keeps the destination (`dst`). Without the kernel's lock only, where `Phase1Verifies` fails, it waits (`R_wait`), as in `UnlinkPhase1` (`BugRenameStaleSource`: never) | Phase 1 | `BeginRename`, `DirCacheFS::Rename` |
+| `RenamePhase1Failed` | With `Phase1CanFail` (row F330: the cache database's disk is full): phase 1's durable transaction fails; nothing is marked, no renameat2 is made, and the reply is `ENOSPC` | Phase 1 | `BeginRename`'s error in `DirCacheFS::Rename` |
 | `RenameSyscall` | renameat2 on what the names hold now (`RenamedNames`): `ENOENT` if the source is gone, or the destination for an exchange; `EEXIST` if the destination exists for `RENAME_NOREPLACE`; with `RenameCanRefuse`, `"EREFUSED"` (every other error, changing nothing). P6-S7: `ENOTDIR` or `EISDIR` if the destination exists and is not of the source's type (not for an exchange); the kernel answers those itself before FUSE (`vfs_rename`'s `may_delete_dentry`), here the backing does after phase 1, which is more than the code does. A rename across D and E changes E's attributes too | Phase 2 | `RenameAt` |
 | `RenamePhase3` | If `Owns(D)`: destination -> the resolved (and verified) source, source name absent (an exchange: the resolved destination; a whiteout: left unknown, `WhiteoutEntry`); `End`. P6-S7: each name on its own directory's guard (`R3Owns`: E's name on `OwnsE`), and `End` of E's guard too for a rename across D and E (`EndMutationOf`) | Phase 3 | `Rename`'s phase-3 transaction |
 | `RenamePhase3Failed` | With `Phase3CanFail`: phase 3's transaction fails; nothing is recorded, `End`, and the reply is 0 | Phase 3 | `LogPhase3Failure` in `DirCacheFS::Rename` |
@@ -768,7 +774,7 @@ prints. A request's first step runs inside `Arrive`.
 | `RefusedOnlyForAnOverlap`, `NotRefusedUnderTheLock` | action properties | An unlink's or rename's phase 1 does not verify (`Refused`: it waits to resolve again, or replies `EAGAIN` in the known bugs) only where a change of D's entries overlapped its resolve; with the kernel's lock, never |
 | `UnlinkNeverRefused`, `RenameNeverRefused` | action properties (P6-S1) | No unlink, no rename replies `EAGAIN`, with the kernel's lock or without it (`docs/design.md`, "waiting or ... retrying without bound"). On the reply step: the VIEW forgets an idle slot's reply |
 | `RenameObservedAtomic` | action property (P6-S1) | At a rename's syscall, what other requests see of D's names (`Observed`) changes exactly as the backing's renameat2 changes them (`RenamedNames`: the swap for an exchange, a new object at the source name for a whiteout; nothing on failure); at any other step of an in-flight rename, its two names change only at another request's syscall. No partial rename is ever visible |
-| `RenameErrorAtomic` | action property (P6-S1) | From a rename's failed syscall to its reply, what other requests see of its two names is the backing's, and the reply is the syscall's error (`EINTR` if its re-resolve is interrupted) |
+| `RenameErrorAtomic` | action property (P6-S1) | From a rename's failed syscall to its reply, what other requests see of its two names is the backing's, and the reply is the syscall's error (`EINTR` if its re-resolve is interrupted); a rename whose syscall succeeded replies success, whatever phase 3 could record (row F330) |
 | `RenameCrashAtomic` | invariant (P6-S1) | `CrashRefines` with equality on the names: whatever a power loss leaves, what dcfs serves of D's names after recovery is exactly what the backing was left with |
 | `DotDotFollows` | invariant (P6-S7) | The `..` of a moved directory: for every directory object the backing names, the cache holds at most one present row of it, and that row is in the directory (D or E) the backing has it in; while serving, and after any recovery of any state a crash may leave. It follows from `CacheNeverWrong` and `CrashSafe`; stated for what it says (`known_bugs/rename_recover_keeps_e` breaks it) |
 | `RenameReplies` | temporal (P6-S1; `MC_rename_liveness.cfg`) | `\A p \in Procs : ps[p].kind = "rename" ~> ps[p].pc = "idle"`: every rename replies, under `RequestFairness` (`MaxMutations` bounds the renames that can make it wait) |
@@ -793,10 +799,12 @@ action property cannot see).
 
 The errno classes are the errnos the model's requests reply: `ok` (a
 negative entry is a successful reply, as `ReplyNegativeEntry` makes it),
-`ENOENT`, `EEXIST`, `EAGAIN`, `EINTR` and `EREFUSED`. `EREFUSED` (P6-S1)
-is every other error of a rename's syscall (`ENOTEMPTY`, `EACCES`,
-`EXDEV`, ...), which changes nothing and which the model does not tell
-apart (`RenameCanRefuse`). Every other errno (`ENOTEMPTY`, `EACCES`,
+`ENOENT`, `EEXIST`, `EAGAIN`, `EINTR`, `EREFUSED` and `ENOSPC`.
+`EREFUSED` (P6-S1) is every other error of a rename's syscall
+(`ENOTEMPTY`, `EACCES`, `EXDEV`, a full backing filesystem's `ENOSPC` or
+`EDQUOT`, ...), which changes nothing and which the model does not tell
+apart (`RenameCanRefuse`). `ENOSPC` is a rename whose phase 1 a full cache
+database refused (`Phase1CanFail`). Every other errno (`ENOTEMPTY`, `EACCES`,
 `EIO`, ...) of another request is one the model never replies: the
 model's other syscalls fail only with create's `EEXIST`, unlink's
 `ENOENT` and a rename's `ENOENT` or `EEXIST` (`RENAME_NOREPLACE`), and a
@@ -1473,6 +1481,8 @@ FALSE in the real configurations.
 | `rename_stale_source_observed` | `rename_stale_source` again, in `MC_rename_nolock.cfg`'s bounds, checked for `RenameObservedAtomic` alone (P6-S1's mutation run: the property's second conjunct had no cell of its own; `known_bug_rename_stale_source_observed_test`) | `RenameObservedAtomic` | phase 3 of a rename links the source another rename moved: the rename's name changes in a step that is no syscall, though its syscall step, and so the first conjunct, was right |
 | `rename_reply_ok_after_failure` | `reply_after_failed_syscall` (`FailedReply <- FailedReplyOK`) in `MC_rename_nolock.cfg`'s bounds, checked for `RenameErrorAtomic` alone (P6-S1's mutation run: the second conjunct had no cell of its own; `known_bug_rename_reply_ok_after_failure_test`) | `RenameErrorAtomic` | a rename with `RENAME_NOREPLACE` over an existing name: its renameat2 fails with `EEXIST`, it re-resolves and replies success |
 | `phase1_reads_every_guard_event_eagain` | the same bug with the refusal as the model had it before P6-S1 (`Phase1Refusal <- ReplyEagain`; P6-S1's mutation run: `Refused`'s EAGAIN disjunct had no cell; `known_bug_phase1_reads_every_guard_event_eagain_test`), with the kernel lock | `NotRefusedUnderTheLock` | as above, but the unlink's phase 1 replies `EAGAIN` instead of waiting |
+| `rename_ignores_failed_phase1` | not historical (row F330): with the cache database full, a rename whose phase 1 could not be recorded is made all the same (`Phase1Failure <- Phase1FailureIgnored`); without the kernel lock | `CacheNeverWrong` | a rename of `a` to `b`: phase 1 fails, the renameat2 moves `a`, and the cache still knows both names as they were |
+| `rename_reply_enospc_after_success` | not historical (row F330): with the cache database full at phase 3, a rename that happened replies `ENOSPC` (`R3FailedReply <- R3FailedReplyFull`); without the kernel lock | `RenameErrorAtomic` | a rename of `a` to `b` whose renameat2 succeeded and whose phase 3 failed replies an error |
 | `rename_reply_eagain` | the model before P6-S1: a rename whose phase 1 does not verify replies `EAGAIN` (`Phase1Refusal <- ReplyEagain`); without the kernel lock | `RenameNeverRefused` | two renames of `a` and `b` overlap; the second one's phase 1 does not verify and replies `EAGAIN` |
 | `unlink_reply_eagain` | the model before P6-S1, for an unlink (Main's ruling Q3; `Phase1Refusal <- ReplyEagain`), in `MC_nolock_small.cfg`'s bounds | `UnlinkNeverRefused` | a create or another unlink changes D's entries while an unlink resolves its name; the unlink's phase 1 replies `EAGAIN` |
 | `rename_no_retry_progress` | not historical (P6-S1): a rename that waits resolves again but keeps the snapshot it took at its arrival (`RetrySnapshot <- StaleRetrySnapshot`), in `MC_rename_liveness.cfg`'s bounds | `RenameReplies` (temporal) | two renames overlap; the one whose phase 1 did not verify resolves again forever, its stale snapshot never verifying |

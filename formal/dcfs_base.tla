@@ -311,11 +311,13 @@ NoRes == [k |-> "none", name |-> None, o |-> NoObj, s |-> {}, v |-> 0]
 (* requests reply: "ok" (a negative entry is a successful reply),          *)
 (* "ENOENT", "EEXIST", "EAGAIN", "EINTR" and "EREFUSED", a rename's        *)
 (* syscall's every other error (RenameCanRefuse: ENOTEMPTY, EACCES, EXDEV, *)
-(* ...), which the model does not tell apart. Every other errno of every   *)
+(* a full backing's ENOSPC, ...), which the model does not tell apart; and *)
+(* "ENOSPC", a rename whose phase 1 a full cache database refused          *)
+(* (Phase1CanFail). Every other errno of every                             *)
 (* other request is one the model never replies; a trace with one is cut   *)
 (* there (README, "Trace validation").                                     *)
 Errnos == {"ok", "ENOENT", "EEXIST", "EAGAIN", "EINTR", "EREFUSED",
-           "ENOTDIR", "EISDIR", "EIO"}
+           "ENOTDIR", "EISDIR", "EIO", "ENOSPC"}
 Rep(e, a) == [e |-> e, a |-> a, k |-> None]
 NoRep == Rep(None, {})
 
