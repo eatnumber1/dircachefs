@@ -94,11 +94,13 @@ constexpr std::string_view kMountinfo =
     "33 22 253:3 / /mntro ro,relatime - ext4 /dev/vde rw\n"
     "34 22 0:5 / /broken rw\n"
     "35 22 253:4 / /emerg rw,relatime - ext4 /dev/vdf "
-    "rw,errors=remount-ro,emergency_ro\n";
+    "rw,errors=remount-ro,emergency_ro\n"
+    "36 22 0:44 / /nameless rw,relatime - overlay  ro,lowerdir=/base\n";
 
 TEST(ForcedReadOnlyInTest, AReadOnlySuperblockUnderAReadWriteMountIsForced) {
   EXPECT_TRUE(ForcedReadOnlyIn(kMountinfo, 30));
   EXPECT_TRUE(ForcedReadOnlyIn(kMountinfo, 35));  // ext4's emergency_ro.
+  EXPECT_TRUE(ForcedReadOnlyIn(kMountinfo, 36));  // Mounted from "".
 }
 
 TEST(ForcedReadOnlyInTest, AnythingElseIsNot) {
@@ -148,6 +150,17 @@ TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
 TEST_F(MountsBelowTest, SuperblockOptionsAreThoseOfTheDescriptorsMount) {
   ASSERT_THAT(BackingMount("tmpfs", Path("mnt"), "tmpfs", 0, "size=64k"),
               IsOk());
+  mounted_ = true;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::kCwd, Path("mnt"), O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(SuperblockOptions(HeldSourceMount(std::move(fd))),
+              IsOkAndHolds(HasSubstr("size=64k")));
+}
+
+// The kernel takes "" as a mount's source, and writes the empty field.
+TEST_F(MountsBelowTest, SuperblockOptionsOfAMountFromAnEmptySource) {
+  ASSERT_THAT(BackingMount("", Path("mnt"), "tmpfs", 0, "size=64k"), IsOk());
   mounted_ = true;
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
@@ -263,6 +276,15 @@ TEST(StackDepthInTest, AnOverlayIsOneAboveItsDeepestLayer) {
   EXPECT_EQ(StackDepthIn(kStackMountinfo, kOverlayOne, std::ref(mounts)),
             Exact(1));
   EXPECT_THAT(mounts.asked(), ElementsAre("/base", "/one_upper"));
+}
+
+TEST(StackDepthInTest, AnOverlayFromAnEmptySourceIsOneAboveItsLayer) {
+  FakeMounts mounts = StackMounts();
+  EXPECT_EQ(StackDepthIn(absl::StrCat(kStackMountinfo,
+                                      "80 22 0:80 / /nameless rw - overlay  "
+                                      "rw,lowerdir=/base\n"),
+                         kTestOverlay, std::ref(mounts)),
+            Exact(1));
 }
 
 TEST(StackDepthInTest, AnOverlayOverAnOverlayIsAtDepthTwo) {

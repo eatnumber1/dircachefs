@@ -237,6 +237,10 @@ TEST(SpinupRatchetDiscardTest, ADiscardOptionIsNamed) {
   EXPECT_THAT(DiscardOptionInEffect(
                   MountinfoOf("btrfs", "rw,discard=async,space_cache"), "/src"),
               IsOkAndHolds("discard=async"));
+  // A mount from "": an empty field where the source stands.
+  EXPECT_THAT(DiscardOptionInEffect("30 24 254:32 / /src rw - ext4  rw,discard",
+                                    "/src"),
+              IsOkAndHolds("discard"));
 }
 
 TEST(SpinupRatchetDiscardTest, OnlyTheMountAtThePathIsLookedAt) {
