@@ -5,11 +5,8 @@
 // nothing wrong, and with space again, after a restart, everything is served
 // as the backing filesystem has it.
 #include <fcntl.h>
-#include <linux/fs.h>    // FIFREEZE, FITHAW
-#include <sys/socket.h>  // IWYU pragma: keep (AF_UNIX)
 
 #include <cerrno>
-#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,7 +15,6 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
-#include "absl/cleanup/cleanup.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -28,7 +24,6 @@
 #include "absl/strings/str_join.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (FIFREEZE's)
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -38,6 +33,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/fill_filesystem.h"
+#include "test/qemu/guest/frozen_request.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 
@@ -83,8 +79,6 @@ class EnospcCacheTest : public ::testing::Test {
     ASSERT_THAT(Mkdir(source_), IsOk());
     ASSERT_THAT(Mkdir(Backing("/d")), IsOk());
     ASSERT_THAT(WriteFile(Backing("/d/keep"), "keep\n"), IsOk());
-    ASSERT_OK_AND_ASSIGN(backing_,
-                         BackingOpenat(DirFd::kCwd, source_, O_RDONLY));
     ASSERT_THAT(Start(), IsOk());
     ASSERT_THAT(ListTree(kMnt).status(), IsOk());
   }
@@ -134,29 +128,8 @@ class EnospcCacheTest : public ::testing::Test {
   // finds no space. The outcome of `change`.
   absl::StatusOr<std::string> WithPhase3OutOfSpace(
       absl::AnyInvocable<absl::Status()> change) {
-    ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(
-                                    AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
-    // Before `thaw`, as its end waits for the change.
-    std::future<absl::StatusOr<std::string>> outcome;
-    RETURN_IF_ERROR(BackingIoctl<FIFREEZE>(backing_, 0).status());
-    std::optional thaw = absl::MakeCleanup(
-        [this] { EXPECT_THAT(BackingIoctl<FITHAW>(backing_, 0), IsOk()); });
-    // In a process of its own, which waitheld watches.
-    outcome = std::async(std::launch::async, [&] {
-      return InChild([&]() -> absl::StatusOr<std::string> {
-        pid_t pid = syscalls::getpid();
-        RETURN_IF_ERROR(BackingWrite(ends.first, &pid, sizeof(pid)).status());
-        return Outcome(change());
-      });
-    });
-    pid_t client = 0;
-    RETURN_IF_ERROR(BackingRead(ends.second, &client, sizeof(client)).status());
-    RETURN_IF_ERROR(
-        RunCommand({std::string(kTestutil), "waitheld",
-                    absl::StrCat(daemon_.pid), source_, absl::StrCat(client)}));
-    RETURN_IF_ERROR(FillCache());
-    thaw.reset();
-    return outcome.get();
+    return OutcomeOfHeldChange(source_, daemon_.pid, std::move(change),
+                               [] { return FillCache(); });
   }
 
   static std::string Served(std::string_view path) {
@@ -173,7 +146,6 @@ class EnospcCacheTest : public ::testing::Test {
   DaemonCounters daemon_ = {.counters = absl::StrCat("/tmp/", name_),
                             .mount = std::string(kMnt)};
   std::optional<QuietWriteback> writeback_;
-  FileDescriptor backing_;
   std::unique_ptr<DcfsMount> absl_nullable mount_;
 };
 

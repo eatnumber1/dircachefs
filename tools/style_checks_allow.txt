@@ -1696,7 +1696,6 @@ test/qemu/fake_tools.cc|Strace|raw_syscall|4
 test/qemu/fake_tools.cc|Tar|raw_syscall|1
 test/qemu/fake_tools.cc|WaitForLine|raw_syscall|3
 test/qemu/fault_cell_test.cc|<file scope>|raw_syscall|1
-test/qemu/fault_cell_test.cc|MustFail|raw_syscall|1
 test/qemu/fault_cell_test.cc|Run|raw_syscall|2
 test/qemu/fault_cell_test.cc|SetUp|raw_syscall|4
 test/qemu/fault_cell_test.cc|TEST|raw_syscall|1

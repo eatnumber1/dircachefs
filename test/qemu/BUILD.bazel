@@ -3461,32 +3461,25 @@ qemu_test(
     size = "small",  # 45 s four at a time (f304-sizing-2026-10-31.md)
 )
 
-# Step 11.5: an instant crash of the backing filesystem (FS_IOC_SHUTDOWN, in
-# each flavour the filesystem has; on btrfs without it, the disk turned into
-# dm-error) under a running dcfs, then a remount and a restart. vdb is 320M
-# for mkfs.xfs (qemu_test_matrix).
-qemu_test_matrix(
-    name = "fault_shutdown_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
+cc_library(
+    name = "frozen_request",
+    testonly = 1,
+    srcs = ["guest/frozen_request.cc"],
+    hdrs = ["guest/frozen_request.h"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:process",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
-    guest_script = "guest/fault_shutdown.sh",
-    expected_skips_by_fstype = {
-        "xfs": {
-            "phase2": (
-                "a shut-down xfs refuses FITHAW (EIO) and stays frozen: " +
-                "the create held by the freeze never returns; ext4 and " +
-                "btrfs run their own phase2-* checks"
-            ),
-        },
-    },
-    asan_mem = 704,  # ASan with RAM disks: peak 409 MiB (xfs; ext4 and btrfs not run); step 11.4c: 299-312 on host disks
-    mem = 448,  # RAM disks (step 26.17): peak 188-251 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "small",
-    other_size = "medium",
 )
 
 cc_library(
@@ -3558,6 +3551,7 @@ qemu_cc_test(
     deps = [
         ":daemon_costs",
         ":fill_filesystem",
+        ":frozen_request",
         ":guest",
         ":reclaim",
         "//bedrock:backing_syscalls",
@@ -3567,7 +3561,6 @@ qemu_cc_test(
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "@absl//absl/base:nullability",
-        "@absl//absl/cleanup",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -11574,9 +11567,7 @@ cc_test(
 )
 
 # The cells of guest/fault_recover.sh fail by name when a command does not
-# return (guest/lib.sh `cell`), and guest/fault_shutdown.sh's must_fail
-# refuses a command that did not run or died by a signal, run by the guest's
-# own busybox.
+# return (guest/lib.sh `cell`), run by the guest's own busybox.
 cc_test(
     name = "fault_cell_test",
     size = "small",
@@ -11584,7 +11575,6 @@ cc_test(
     srcs = ["fault_cell_test.cc"],
     data = [
         "guest/fault_recover.sh",
-        "guest/fault_shutdown.sh",
         "guest/lib.sh",
         _BUSYBOX,
     ],
@@ -11592,7 +11582,6 @@ cc_test(
         "FAULT_CELL_BUSYBOX": "$(location %s)" % _BUSYBOX,
         "FAULT_CELL_LIB": "$(location guest/lib.sh)",
         "FAULT_CELL_SCRIPT": "$(location guest/fault_recover.sh)",
-        "FAULT_SHUTDOWN_SCRIPT": "$(location guest/fault_shutdown.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
@@ -12724,9 +12713,36 @@ qemu_cc_test(
     for fstype in SUPPORTED_FILESYSTEMS
 ]
 
+# What the tests of failing disks share: dcfs over two FaultDisks. Of the
+# guest's disks sdb is TEST_TMPDIR, sdc the backing filesystem's and sdd the
+# cache's.
+cc_library(
+    name = "faulty_disks_test",
+    testonly = 1,
+    srcs = ["guest/faulty_disks_test.cc"],
+    hdrs = ["guest/faulty_disks_test.h"],
+    deps = [
+        ":fault_disk",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
 # guest/fault_write_test.cc: failed writes of the backing filesystem's disk and
-# of the cache's. sdb is TEST_TMPDIR, sdc the backing filesystem and sdd the
-# cache's, each of the two behind a FaultDisk.
+# of the cache's.
 [
     qemu_cc_test(
         name = "fault_write_test_" + fstype,
@@ -12745,15 +12761,61 @@ qemu_cc_test(
         modules = ["dm_flakey"],
         deps = [
             ":fault_disk",
+            ":faulty_disks_test",
             ":guest",
-            ":reclaim",
             "//bedrock:backing_syscalls",
+            "//bedrock:syscalls",
+            "//bedrock/testonly:assert_ok_and_assign",
+            "//bedrock/testonly:files",
+            "//bedrock/testonly:process",
+            "@absl//absl/log",
+            "@absl//absl/status:status_matchers",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
+
+# guest/fault_shutdown_test.cc: an instant crash of the backing filesystem
+# (FS_IOC_SHUTDOWN; on a btrfs without it a dead disk) under a running dcfs,
+# then a remount and a restart.
+[
+    qemu_cc_test(
+        name = "fault_shutdown_test_" + fstype,
+        size = "small",
+        srcs = ["guest/fault_shutdown_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        dmsetup = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        expected_skips = {
+            "FaultShutdownTest.ACreateThatWaitsInPhase2IsLost": (
+                "a shut-down xfs refuses FITHAW (EIO) and stays frozen: " +
+                "the create held by the freeze never returns"
+            ),
+        } if fstype == "xfs" else {},
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        deps = [
+            ":fault_disk",
+            ":faulty_disks_test",
+            ":frozen_request",
+            ":guest",
+            ":kernel_release",
+            "//bedrock:backing_syscalls",
+            "//bedrock:mountinfo",
+            "//bedrock:proc_file",
             "//bedrock:status",
             "//bedrock:syscalls",
             "//bedrock/testonly:assert_ok_and_assign",
             "//bedrock/testonly:files",
             "//bedrock/testonly:process",
-            "@absl//absl/base:nullability",
+            "@absl//absl/algorithm:container",
             "@absl//absl/log",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",

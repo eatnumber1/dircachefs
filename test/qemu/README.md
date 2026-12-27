@@ -1547,25 +1547,20 @@ build logs a check that could not run because the cache's storage failed at
 WARNING, not as a violation: it decides nothing, and the daemon's requests get
 the EIO too.
 
-`fault_shutdown_test` (step 11.5, `qemu_test_matrix`: ext4 small, xfs and
-btrfs medium) crashes the backing filesystem itself, under a running dcfs:
-`testutil shutdown <path> <default|logflush|nologflush>` is
-`FS_IOC_SHUTDOWN`, xfstests' `godown` (the filesystem fails every operation
-until it is unmounted and mounted again; `default` freezes first,
-`logflush` commits the journal, `nologflush` nothing). btrfs has the ioctl
-only from Linux 6.19, behind `CONFIG_BTRFS_EXPERIMENTAL`; there the test
-turns the disk into dm-error and makes btrfs abort its transaction (a
-direct create and a `syncfs`). ext4 is mounted `commit=60` so that "not yet
-durable" holds for the whole run. A shut-down xfs refuses `FITHAW` (EIO)
-and stays frozen, so its variant skips the create held in phase 2 by a
-freeze.
+`fault_shutdown_test` (C++, `guest/fault_shutdown_test.cc`, a target for each
+backing filesystem) crashes the backing filesystem itself, under a running
+dcfs, by `FS_IOC_SHUTDOWN`, xfstests' `godown` (the filesystem fails every
+operation until it is unmounted and mounted again; `default` freezes first,
+`logflush` commits the journal, `nologflush` nothing). btrfs has the ioctl for
+every build only from Linux 7.1; before it the test turns the disk into
+dm-error and makes btrfs abort its transaction (a direct create and a
+`syncfs`). No journal commits by the clock, so that "not yet durable" holds
+for the whole run. A shut-down xfs refuses `FITHAW` (EIO) and stays frozen, so
+its target skips the create held in phase 2 by a freeze.
 
 | Test | What it injects | What must hold |
 |---|---|---|
-| `fault_shutdown_test` | per flavour: unsynced completed mutations (create and data, mkdir, rename, setxattr) and a create held in phase 1 when the backing filesystem crashes; a create held in phase 2; a crash while idle, then a start without a remount; a daemon crash and a restart (which re-reads the directory) before the crash; a crash with dirty rows, then a start without a remount; the backing disk's writes failing until the filesystem goes read-only by itself (btrfs's transaction abort, ext4's `emergency_ro`, which ext4 on 6.12 to 6.14 does not mark: it stops as after a shutdown; xfs shuts down), with sync points every second | the held create, new mutations and reads of contents fail; nothing is served that was not served before; the clean shutdown keeps the dirty set (each restart recovers rows); a start without a remount (refused on xfs, whose open of `--source` fails, and over a filesystem that went read-only by itself) serves nothing new, and a create through it fails; no sync point over a filesystem that went read-only clears the dirty set (the bug step 11.5's review found: btrfs's second sync point did, and the lost directory was served after the remount), nor any over a shut-down or stopped ext4 (step 24.4: on 6.12, whose ext4 answers `syncfs` with success once stopped, the sync points cleared it, and files and names the backing filesystem had lost were served after the remount); after the remount everything served matches the backing filesystem, `nologflush` lost the unsynced create and `default`/`logflush` kept it, and the change the restart after a daemon crash re-read is not served once the crash lost it (12.6's dirty rows kept until a sync point; the pre-12.6 code failed this) |
-
-`fault_shutdown_test` boots the checking build in all three variants (ext4
-small, xfs and btrfs medium) on RAM disks (below), 448 MiB.
+| `fault_shutdown_test` | per flavour: unsynced completed mutations (create and data, mkdir, rename, setxattr) and a create held in phase 1 when the backing filesystem crashes; a create held in phase 2; a crash while idle, then a start without a remount; a daemon crash and a restart (which re-reads the directory) before the crash; a crash with dirty rows, then a start without a remount; the backing disk's writes failing until the filesystem goes read-only by itself (btrfs's transaction abort, ext4's `emergency_ro`, which ext4 on 6.12 to 6.14 does not mark: it stops as after a shutdown; xfs shuts down), with two sync points then | the held create, new mutations and reads of contents fail; nothing is served that was not served before; the clean shutdown keeps the dirty set (each restart recovers rows); a start without a remount (refused on xfs, whose open of `--source` fails, and over a filesystem that went read-only by itself) serves nothing new, and a create through it fails; no sync point over a filesystem that went read-only clears the dirty set (the bug step 11.5's review found: btrfs's second sync point did, and the lost directory was served after the remount), nor any over a shut-down or stopped ext4 (step 24.4: on 6.12, whose ext4 answers `syncfs` with success once stopped, the sync points cleared it, and files and names the backing filesystem had lost were served after the remount); after the remount everything served matches the backing filesystem, `nologflush` lost the unsynced create and `default`/`logflush` kept it, and the change the restart after a daemon crash re-read is not served once the crash lost it (12.6's dirty rows kept until a sync point; the pre-12.6 code failed this) |
 
 Out of space (step 11.4): `fd_fill DIR` (`guest/fault_dcfs_lib.sh`) takes
 every free block of the filesystem DIR is on (fallocate, then blocks

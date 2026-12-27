@@ -930,7 +930,7 @@ StopStates(flag) == IF flag = "default" THEN {bCur} ELSE BCrash
 \* The stop, at any moment the daemon serves and no request is between two
 \* of its syscalls. The code serves one request at a time, so the stop
 \* lands between two whole requests; the model lets it land inside one as
-\* well (a stop made on the backing mount itself, fault_shutdown.sh's).
+\* well (a stop made on the backing mount itself, fault_shutdown_test's).
 \* A stop counts against MaxCrashes (it is a crash of the backing
 \* filesystem), which keeps the behaviours finite.
 BackingStop(flag) ==
@@ -945,7 +945,7 @@ BackingStop(flag) ==
 \* the stop left, and runs again. F's cached attributes may be behind it now
 \* as after a power loss (FBehind). A start over a backing filesystem still
 \* stopped is Restart as ever (ext4's start succeeds and serves nothing new;
-\* fault_shutdown.sh).
+\* fault_shutdown_test).
 Remount ==
     /\ mode = "down" /\ Stopped
     /\ bCur' = StopState /\ bSeq' = <<StopState>> /\ bStop' = NoStop

@@ -47,6 +47,8 @@ std::string Table(std::string_view device, uint64_t sectors,
     case FaultDisk::Mode::kErrorWrites:
       return absl::StrCat("0 ", sectors, " flakey ", device,
                           " 0 0 1 1 error_writes");
+    case FaultDisk::Mode::kDead:
+      return absl::StrCat("0 ", sectors, " error");
     case FaultDisk::Mode::kHealthy:
       break;
   }
