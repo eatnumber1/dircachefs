@@ -3,8 +3,5 @@
 # that one macro makes in a package, or `run_shell in FILE` for each call.
 # A list that only shrinks: a new command is one statement, or a program.
 # shrink-only: lines
-//third_party/linux|qemu_kernel
-//third_party/linux|uml_kernel
 //third_party/lkl:arch_lkl
-//tools/fuse_extract|linux_prepared_tree_run
 //tools:cc_toolchain_probe

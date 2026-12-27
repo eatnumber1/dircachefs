@@ -691,8 +691,8 @@ cc_binary(
         ":read_functions_lib",
         ":survey_lib",
         ":table_lib",
-        # No library of dcfs that makes system calls: a change of one would run
-        # the analysis of each kernel again (extract_main.cc, ReadFile).
+        # No library of dcfs that makes system calls: a change of one would
+        # link this again (extract_main.cc, ReadFile).
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "//third_party/llvm:clang_analysis",
@@ -734,25 +734,21 @@ KERNELS = [
 [
     linux_prepared_tree_run(
         name = "rows_" + short,
-        cmd = (
-            '"$$exec_root/$(location :fuse_extract_asserted)" ' +
-            "--kernel=%s " % label +
-            "--synchronous=%s " % synchronous +
-            '--root="$$src" ' +
-            '--excluded="$$exec_root/$(location excluded_%s.txt)" ' % short +
-            '--read="$$exec_root/$(location user_memory_read.txt)" ' +
-            '--rules="$$exec_root/$(location reply_rules_read.txt)" ' +
-            '--compile-log="$$work/compile.log" ' +
-            '>"$$exec_root/$(location rows_%s.txt)" ' % short +
-            '2>"$$exec_root/$(location rows_%s.stats)" || {\n' % short +
-            '  cat "$$exec_root/$(location rows_%s.stats)" >&2; exit 1; }' % short
-        ),
+        command = [
+            "{root}/$(execpath :fuse_extract_asserted)",
+            "--kernel=" + label,
+            "--synchronous=" + synchronous,
+            "--root={src}",
+            "--excluded={root}/$(execpath excluded_%s.txt)" % short,
+            "--read={root}/$(execpath user_memory_read.txt)",
+            "--rules={root}/$(execpath reply_rules_read.txt)",
+            "--compile-log={work}/compile.log",
+            "--stats={root}/$(execpath rows_%s.stats)" % short,
+        ],
         compile_files = ["fs/fuse/"],
         config = "//third_party/linux:" + config,
-        outs = [
-            "rows_%s.txt" % short,
-            "rows_%s.stats" % short,
-        ],
+        out = "rows_%s.txt" % short,
+        outs = ["rows_%s.stats" % short],
         srcs = [
             "excluded_%s.txt" % short,
             "reply_rules_read.txt",

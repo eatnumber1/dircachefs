@@ -31,6 +31,14 @@ tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c | ours | - | - | -
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c | ours | - | - | -
 tools/base/testutil.c | ours | - | - | -
 tools/base/waitexit.c | ours | - | - | -
+third_party/linux/config_fragments.cc | ours | - | - | -
+third_party/linux/config_fragments.h | ours | - | - | -
+third_party/linux/config_fragments_test.cc | ours | - | - | -
+third_party/linux/fake_merge_config_main.cc | ours | - | - | -
+third_party/linux/kernel_action_main.cc | ours | - | - | -
+third_party/linux/kernel_tree.cc | ours | - | - | -
+third_party/linux/kernel_tree.h | ours | - | - | -
+third_party/linux/kernel_tree_test.cc | ours | - | - | -
 third_party/linux/need_fragment.cc | ours | - | - | -
 third_party/linux/need_fragment.h | ours | - | - | -
 third_party/linux/need_fragment_main.cc | ours | - | - | -

@@ -60,41 +60,21 @@ _OBJTOOL_NEEDS = [
 # package ships (qemu/eu_search.c): objtool is linked with this object.
 _EU_SEARCH = "qemu/eu_search.c"
 
-# The libelf, zlib and zstd of the trixie tree that objtool and resolve_btfids
-# link statically, in two directories of links of their own: the tree's
-# usr/include also holds glibc's headers, which must not come before the
-# sysroot's (CPATH is searched first).
-#
-# 6.12's vdso Makefile runs checkundef.sh by name (`sh script`): the executor's
-# /bin/sh, which the genrule's shell and make's already are (linux.bzl, the
-# top docstring), goes on the PATH as `sh` and nothing else of its directory.
-_SETUP = (
-    'clang -c -o "$$work/eu_search.o" $(location %s)\n' % _EU_SEARCH +
-    'host="$$exec_root/$(execpath %s:trixie_host_tree)"\n' % _TRIXIE +
-    'mkdir "$$work/hostinc" "$$work/hostlib"\n' +
-    'for h in libelf.h gelf.h nlist.h zlib.h zconf.h zstd.h zstd_errors.h ' +
-    'zdict.h elfutils; do\n' +
-    '  ln -s "$$host/usr/include/$$h" "$$work/hostinc/$$h"\n' +
-    'done\n' +
-    'for l in libelf.a libz.a libzstd.a; do\n' +
-    '  ln -s "$$host/usr/lib/x86_64-linux-gnu/$$l" "$$work/hostlib/$$l"\n' +
-    'done\n' +
-    'mkdir "$$work/shell"\n' +
-    'ln -s /bin/sh "$$work/shell/sh"\n' +
-    'export PATH="$$PATH:$$work/shell"'
-)
-
 # Make's arguments of every `make` of an x86-64 kernel built by LLVM=1: clang
 # compiles and ld.lld links, and the kernel's own host programs (fixdep,
 # kconfig, objtool) are linked statically so that they need no libc of the
 # host; CPATH and LIBRARY_PATH are where they find libelf and its libraries.
 # SHELL is bash as the kernel's Makefiles ask; CONFIG_SHELL is sh.
-_LLVM_TOOLCHAIN = (
-    'LLVM=1 HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
-    'CONFIG_SHELL=/bin/sh HOSTLDFLAGS="-static -lz -lzstd ' +
-    '$$work/eu_search.o" ' +
-    'CPATH="$$work/hostinc" LIBRARY_PATH="$$work/hostlib" '
-)
+_LLVM_TOOLCHAIN = [
+    "LLVM=1",
+    "HOSTCC=clang",
+    "MAKE={tools}/make",
+    "SHELL=/bin/bash",
+    "CONFIG_SHELL=/bin/sh",
+    "HOSTLDFLAGS=-static -lz -lzstd {work}/eu_search.o",
+    "CPATH={work}/hostinc",
+    "LIBRARY_PATH={work}/hostlib",
+]
 
 def qemu_kernel(
         name,
@@ -151,8 +131,8 @@ def qemu_kernel(
         outputs = {"bzImage": "arch/x86/boot/bzImage"},
         toolchain = _LLVM_TOOLCHAIN,
         extra_tools = _LLVM_BINUTILS + _OBJTOOL_NEEDS,
-        setup = _SETUP,
-        setup_srcs = [_EU_SEARCH],
+        library_tree = _TRIXIE + ":trixie_host_tree",
+        eu_search = _EU_SEARCH,
         extra_used = _EXTRA_USED,
         patches = [],
         visibility = visibility,
