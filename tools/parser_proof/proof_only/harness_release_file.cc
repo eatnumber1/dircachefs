@@ -26,31 +26,39 @@
 // - the file's row is deleted only at the last release, only if that read that
 //   the file has no link, and then always, unless the delete is refused, which
 //   is kept for another try, with the file's descriptor;
+// - a delete that was refused before is tried no more once the row is deleted,
+//   and is otherwise kept, as is the descriptor of a removal that nobody could
+//   read;
 // - if the row is deleted and the kernel still knows the inode, a removed
 //   object's record has the descriptor to answer from; if it is not, a file
 //   that was written has a descriptor until the last FORGET, unless the reopen
-//   for it failed;
+//   for it failed, a name of it went where that renames a held file
+//   (WrittenFiles::LoseName), or there is no room, for any cap and any number
+//   of other files that have one: then it has none;
+// - the count of the files that have one is right afterwards;
 // - EndWriteErrors comes once, at the last release, and for a removed object no
 //   failed write is noted after it; the reply is 0.
 //
 // Assumed, by reading dcfs: a file open for writing, or a removed object whose
 // row is back, has its hold's row; fewer than 2^30 opens.
 //
-// Not covered: Context::unmarked_holds after the release; a file whose name
-// went where that renames a held file (WrittenFiles::LoseName), or for whose
-// descriptor there is no room; other files' opens in the same tables; the opens
-// that a dead connection leaves (EndOpensNoProgramHas); an unlinked file whose
-// row could not be read, which stays; another id than this one, whose hash crux
-// would have to follow; that each stub is what its function does.
+// Not covered: Context::unmarked_holds after the release; other files' opens in
+// the same tables (of the written ones that have a descriptor only the count is
+// there); the opens that a dead connection leaves (EndOpensNoProgramHas); an
+// unlinked file whose row could not be read, which stays; another id than this
+// one, whose hash crux would have to follow; that each stub is what its
+// function does.
 
 #include <linux/stat.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <type_traits>
 #include <utility>
 
 #include "absl/status/status.h"
+#include "bedrock/fd.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/protocol_events.h"
 #include "fusewire/fuse_request.h"
@@ -71,7 +79,35 @@ struct Released {
   bool known = false;
   // The first of the writers there are found the file so.
   std::optional<struct statx> before_writes;
+  // A name of the file went where that renames a held file.
+  bool lost_a_name = false;
+  // The file has a descriptor since an earlier close.
+  bool holds = false;
+  // How many other files have one, and the most files that may.
+  size_t others_hold = 0;
+  size_t max_held = 0;
+  // An earlier delete of its row was refused, and has a descriptor.
+  bool refused = false;
+  bool refused_holds = false;
+  // A name of it went, and nobody could read it since.
+  bool unread_removal = false;
 };
+
+// What earlier removals left of the file.
+void AnyEarlierRemoval(World &world, Released &open) {
+  DirCacheFS &fs = world.fs();
+  open.refused = Either("refused-before");
+  if (open.refused) {
+    std::optional<FileDescriptor> object;
+    open.refused_holds = Either("refused-held");
+    if (open.refused_holds) object = NewDescriptor(world.ctx());
+    RefusedDeletes(fs).emplace(kId, std::move(object));
+  }
+  open.unread_removal = Either("unread-removal");
+  if (open.unread_removal) {
+    UnreadRemovals(fs).emplace(kId, NewDescriptor(world.ctx()));
+  }
+}
 
 // The open that is released, one of those there are.
 Released AnyOpen(World &world, Before &before) {
@@ -91,9 +127,18 @@ Released AnyOpen(World &world, Before &before) {
     open.before_writes = AnyStatx();
     BackingFiles(fs).find(kId)->second.before_writes = open.before_writes;
   }
-  if (before.written && Either("held-since-a-close")) {
+  open.max_held = Written(fs).max_held();
+  open.others_hold = Any64("others-hold");
+  Assume(open.others_hold <= open.max_held);
+  HeldCount(fs) = open.others_hold;
+  open.lost_a_name = Either("lost-a-name");
+  open.holds = before.written && !open.lost_a_name &&
+               open.others_hold < open.max_held && Either("held-since-a-close");
+  if (open.lost_a_name) Written(fs).LoseName(kId);
+  if (open.holds) {
     Check(Written(fs).Hold(kId, NewDescriptor(world.ctx())).ok(), "no-room");
   }
+  AnyEarlierRemoval(world, open);
   open.known = Either("known-to-the-kernel");
   if (open.known) {
     LookupCounts(fs).emplace(kId, 1);
@@ -104,20 +149,25 @@ Released AnyOpen(World &world, Before &before) {
   return open;
 }
 
-void CheckOneLeft(DirCacheFS &fs, const Before &before) {
-  Check(g_open.kernel.registered == before.kernel.registered,
-        "registration-of-the-others");
-  Check(OpenFilesHeld(fs).contains(kId), "open-files-of-the-others");
-  Check(g_open.exists == before.exists && RefusedDeletes(fs).empty(),
-        "row-of-an-open-file");
-  Check(g_open.held || !before.held, "hold-of-an-open-file");
-  Check(g_counts.records == 0 && g_counts.errors_ended == 0, "not-the-last");
-}
-
 // Whether a refused delete of the file has a descriptor of it.
 bool RefusedHolds(DirCacheFS &fs) {
   auto refused = RefusedDeletes(fs).find(kId);
   return refused != RefusedDeletes(fs).end() && refused->second.has_value();
+}
+
+void CheckNoNewRefusal(DirCacheFS &fs, const Released &open) {
+  Check(RefusedDeletes(fs).contains(kId) == open.refused, "row-of-no-link");
+  Check(RefusedHolds(fs) == open.refused_holds, "earlier-refusal");
+}
+
+void CheckOneLeft(DirCacheFS &fs, const Before &before, const Released &open) {
+  Check(g_open.kernel.registered == before.kernel.registered,
+        "registration-of-the-others");
+  Check(OpenFilesHeld(fs).contains(kId), "open-files-of-the-others");
+  Check(g_open.exists == before.exists, "row-of-an-open-file");
+  CheckNoNewRefusal(fs, open);
+  Check(g_open.held || !before.held, "hold-of-an-open-file");
+  Check(g_counts.records == 0 && g_counts.errors_ended == 0, "not-the-last");
 }
 
 void CheckLast(DirCacheFS &fs, const Before &before, const Released &open) {
@@ -126,20 +176,27 @@ void CheckLast(DirCacheFS &fs, const Before &before, const Released &open) {
   Check(g_counts.records == (open.writable ? 0 : 1), "records");
   Check(g_counts.errors_ended == 1, "write-errors-left");
   bool goes = before.exists && g_counts.unlinked && !g_counts.row_unread;
-  bool to_be_tried_again = RefusedDeletes(fs).contains(kId);
-  Check(goes == (g_counts.deleted || to_be_tried_again), "row-of-no-link");
-  Check(!g_counts.deleted || !to_be_tried_again, "deleted-yet-refused");
-  Check(to_be_tried_again == RefusedHolds(fs), "refused-without-a-descriptor");
+  Check(goes || !g_counts.deleted, "row-of-a-link");
   if (g_counts.deleted) {
+    Check(!RefusedDeletes(fs).contains(kId), "deleted-yet-refused");
     Check(RemovedObjects(fs).Contains(kId) || !open.known,
           "removed-without-a-descriptor");
     Check(!Written(fs).Contains(kId), "deleted-yet-written");
     return;
   }
   Check(g_open.exists == before.exists, "row-lost");
-  if (to_be_tried_again || !before.written) return;
+  if (goes) {
+    Check(RefusedDeletes(fs).contains(kId), "row-of-no-link");
+    Check(RefusedHolds(fs), "refused-without-a-descriptor");
+    return;
+  }
+  CheckNoNewRefusal(fs, open);
+  if (!before.written) return;
   Check(g_open.held || !before.held, "written-hold-lost");
-  Check(Written(fs).Holds(kId) || g_open.reopen_failed, "written-not-held");
+  bool may_hold = !open.lost_a_name && open.others_hold < open.max_held;
+  Check(Written(fs).Holds(kId) || !may_hold || g_open.reopen_failed,
+        "written-not-held");
+  Check(!Written(fs).Holds(kId) || may_hold, "held-though-it-may-not");
 }
 
 bool SameTime(const struct statx_timestamp &a,
@@ -163,7 +220,7 @@ void CheckWritesEnd(const Context &ctx, const Before &before,
 }
 
 void Prove() {
-  World world;
+  World world(Any64("max-held"));
   DirCacheFS &fs = world.fs();
   Before before = AnyFile(world.ctx(), fs, world.device(), /*others=*/true);
   bool had_write_fd = SharedFdOf(fs, kId).write_fd != SharedFd::WriteFd::kNone;
@@ -189,10 +246,15 @@ void Prove() {
   Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) +
                                   (RemovedObjects(fs).Contains(kId) ? 1 : 0) +
                                   (Written(fs).Holds(kId) ? 1 : 0) +
-                                  (RefusedHolds(fs) ? 1 : 0),
+                                  (RefusedHolds(fs) ? 1 : 0) +
+                                  (open.unread_removal ? 1 : 0),
         "descriptors");
+  Check(UnreadRemovals(fs).contains(kId) == open.unread_removal,
+        "unread-removal");
+  Check(HeldCount(fs) == open.others_hold + (Written(fs).Holds(kId) ? 1 : 0),
+        "held-count");
   if (now.refs > 0) {
-    CheckOneLeft(fs, before);
+    CheckOneLeft(fs, before, open);
   } else {
     CheckLast(fs, before, open);
   }

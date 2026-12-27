@@ -5,6 +5,7 @@
 // it is linked over: any answer that it may give, failures included, and its
 // change of the ghost (open_ghost.h).
 
+#include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
 
@@ -72,25 +73,6 @@ constexpr uintptr_t Inlined(int code) {
 
 }  // namespace
 
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
-// are given by `__asm__`.
-
-// absl::StatusOr<FileDescriptor> as it lies in memory. (The destructor has it
-// returned as that is: in memory, not in registers.)
-struct RawFd {
-  uintptr_t status = 0;
-  int fd = -1;
-  RawFd() = default;
-  RawFd(const RawFd &) = default;
-  RawFd(RawFd &&) = default;
-  RawFd &operator=(const RawFd &) = default;
-  RawFd &operator=(RawFd &&) = default;
-  // NOLINTNEXTLINE(modernize-use-equals-default): it must not be trivial.
-  ~RawFd() {}
-};
-
-namespace {
-
 RawFd NewFd(const void *absl_nonnull name) {
   RawFd raw;
   raw.status = Inlined(0);
@@ -104,6 +86,8 @@ RawFd NewFd(const void *absl_nonnull name) {
   return raw;
 }
 
+namespace {
+
 // A handle that answers ESTALE may show that the object is gone: its row goes
 // (ForgetIfGone, ForgetStale), and its hold's row with it.
 void MayForget() {
@@ -114,21 +98,36 @@ void MayForget() {
 
 }  // namespace
 
+namespace {
+
+// `flags` are what `raw` was opened with.
+RawFd OpenedWith(const RawFd &raw, int flags) {
+  if (raw.fd >= 0 && (flags & O_PATH) != 0) {
+    g_open.kernel.path_only |= uint32_t{1} << static_cast<unsigned>(raw.fd);
+  }
+  return raw;
+}
+
+}  // namespace
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
+// are given by `__asm__`.
+
 RawFd OpenByHandle(Context &, InodeId id,
                    int) __asm__("_ZN4dcfs15OpenNodeToServeERNS_7ContextEli");
-RawFd OpenByHandle(Context &, InodeId id, int) {
+RawFd OpenByHandle(Context &, InodeId id, int flags) {
   Check(id == g_open.id, "open-inode");
   RawFd raw = NewFd("open-by-handle");
   if (raw.fd < 0) MayForget();
-  return raw;
+  return OpenedWith(raw, flags);
 }
 RawFd Reopen(const int &fd,
              int) __asm__("_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi");
-RawFd Reopen(const int &fd, int) {
+RawFd Reopen(const int &fd, int flags) {
   CheckIsOpen(fd);
   RawFd raw = NewFd("reopen");
   if (raw.fd < 0) g_open.reopen_failed = true;
-  return raw;
+  return OpenedWith(raw, flags);
 }
 // Its argument stops owning the number (bedrock/syscalls.h).
 absl::Status CloseFd(int &fd) __asm__(
@@ -137,6 +136,7 @@ absl::Status CloseFd(int &fd) {
   CheckIsOpen(fd);
   --g_open.kernel.open;
   g_open.kernel.fds &= ~(uint32_t{1} << static_cast<unsigned>(fd));
+  g_open.kernel.path_only &= g_open.kernel.fds;
   fd = -1;
   if (OpenFails("close")) return AnyErrno();
   return absl::OkStatus();
@@ -193,13 +193,17 @@ OpenTransaction(sqlite3::Connection &, absl::FunctionRef<absl::Status()> body, s
 absl::Status OpenTransaction(sqlite3::Connection &,
                              absl::FunctionRef<absl::Status()> body,
                              sqlite3::Durability) {
-  if (OpenFails("begin")) return AnyErrno();
+  if (OpenFails("begin")) {
+    g_open.reconcile_failed = true;
+    return AnyErrno();
+  }
   bool held = g_open.held;
   OpenGhost::Recorded recorded = g_open.recorded;
   ++g_open.transactions;
   absl::Status status = body();
   --g_open.transactions;
   if (status.ok() && !OpenFails("commit")) return status;
+  g_open.reconcile_failed = true;
   g_open.held = held;
   g_open.recorded = recorded;
   return status.ok() ? AnyErrno() : status;
@@ -281,11 +285,16 @@ absl::Status HoldInode(Context &, InodeId id) {
   return absl::OkStatus();
 }
 absl::StatusOr<bool> IsHeld(Context &, InodeId) {
-  if (OpenFails("is-held")) return AnyErrno();
+  if (OpenFails("is-held")) {
+    g_open.reconcile_failed = true;
+    return AnyErrno();
+  }
   return g_open.held;
 }
 absl::Status MarkHeld(Context &ctx, InodeId id, sqlite3::Durability) {
-  return HoldInode(ctx, id);
+  absl::Status held = HoldInode(ctx, id);
+  g_open.held_as_open = held.ok() && g_open.exists;
+  return held;
 }
 absl::Status MarkWrittenHeld(Context &ctx, InodeId id) {
   return HoldInode(ctx, id);
@@ -340,8 +349,8 @@ absl::Status FuseRequest::ReplyErrno(int errnum) {
 // NOLINTEND(readability-convert-member-functions-to-static)
 
 uint64_t SampleWriteError(const Context &, InodeId) { return 0; }
-// Sync state is no part of this.
 absl::Status MarkSyncFailed(Context &, InodeId, int) {
+  ++g_open.failed_writes_marked;
   if (OpenFails("mark-sync-failed")) return AnyErrno();
   return absl::OkStatus();
 }
