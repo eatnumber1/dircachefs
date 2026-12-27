@@ -34,6 +34,7 @@
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status.h"
@@ -47,6 +48,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
+#include "absl/types/source_location.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/clock_reading.h"
 #include "bedrock/credentials.h"
@@ -877,6 +879,52 @@ TEST_F(BackingTest, ReconcileNamesOnlyTheTimeThatIsNoTime) {
                                "adopted";
 }
 
+// A statx that a mutation overtook is no out-of-band change, though it
+// disagrees with the attributes read before it: it is not adopted.
+TEST_F(BackingTest, ReconcileAdoptsNothingAMutationOvertook) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  ASSERT_OK_AND_ASSIGN(CachedAttr cached, GetAttr(ctx_, file));
+  FillSnapshot snapshot = BeginFill(ctx_);
+  struct statx fresh = StatPath(Path("file"));
+  ++fresh.stx_size;
+  ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, file));
+  mutation.End();
+  ASSERT_THAT(ReconcileAttrs(ctx_, snapshot, file, cached, fresh), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, file),
+              IsOkAndHolds(Field(&CachedAttr::valid, false)));
+}
+
+// Runs `change` once, right before the first probe of a name.
+class ChangeAtTheFirstProbe final : public ProtocolEvents {
+ public:
+  explicit ChangeAtTheFirstProbe(absl::AnyInvocable<void() &&> change)
+      : change_(std::move(change)) {}
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*site*/) override {
+    if (change_ && what == "ProbeChild") {
+      std::exchange(change_, nullptr)();
+    }
+  }
+
+ private:
+  absl::AnyInvocable<void() &&> change_;
+};
+
+// Nor are the xattrs that a lookup read of a file while one of them changed.
+TEST_F(BackingTest, ALookupRecordsNoXattrsAMutationOvertook) {
+  ASSERT_TRUE(xattrs_supported_);
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  std::string names[] = {"file"};
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, names), IsOk());
+  ChangeAtTheFirstProbe change(
+      [&] { EXPECT_THAT(BeginXattrChange(ctx_, file, "user.test"), IsOk()); });
+  ctx_.events = &change;
+  EXPECT_THAT(LookupOrPopulate(ctx_, kRootInode, "file"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  ctx_.events = &NoProtocolEvents();
+  EXPECT_THAT(ListXattrs(ctx_, file), IsOkAndHolds(std::nullopt));
+}
+
 // Birth-time design note T3 (C1c): the listing's compare of a child row
 // (RecordChild) is BtimesAgree, so a row whose birth time is unknown still
 // gets an out-of-band mtime change reconciled: the negative dentry inside is
@@ -919,6 +967,21 @@ TEST_F(BackingTest, RecordNewLinkLeavesASourceAnotherMutationOwns) {
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
   other.End();
   link.End();
+}
+
+// The same of a create's: the name in a parent that another mutation has
+// begun to change since stays as that one left it.
+TEST_F(BackingTest, RecordNewChildLeavesAParentAnotherMutationOwns) {
+  ASSERT_OK_AND_ASSIGN(Mutation create, BeginCreate(ctx_, kRootInode, "new"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor parent,
+                       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY));
+  Credentials root{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+  ASSERT_THAT(MkdirAt(ctx_, root, parent, "new", kDirMode), IsOk());
+  ASSERT_OK_AND_ASSIGN(Mutation other, BeginCreate(ctx_, kRootInode, "new"));
+  ASSERT_FALSE(create.Owns(kRootInode));
+  EXPECT_THAT(RecordNewChild(ctx_, create, kRootInode, parent, "new"), IsOk());
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "new"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
 
 // --- Durability: sync points and recovery (step 4.10) -----------------------
@@ -1268,6 +1331,28 @@ TEST_F(BackingTest, FinishRunMarksACleanShutdown) {
         .Times(0);
     log.StartCapturingLogs();
     ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+  }
+}
+
+// A run that died may have been told of a failed write and not have marked it,
+// so what it wrote needs as much as a failed file; after a clean stop, no more
+// than before.
+TEST_F(BackingTest, AWrittenFileOfARunThatDiedNeedsWhatAFailedOneDoes) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  InodeId ids[] = {file};
+  for (bool died : {false, true}) {
+    ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+    ASSERT_THAT(MarkDirty(ctx_, ids, DirtyNeeds::kWritten), IsOk());
+    if (!died) {
+      ASSERT_THAT(FinishRun(ctx_), IsOk());
+    }
+    ASSERT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+    ASSERT_OK_AND_ASSIGN(sqlite3::Statement * row,
+                         db_.Prepared("SELECT needs FROM dirty"));
+    ASSERT_THAT(row->Step(), IsOkAndHolds(true));
+    EXPECT_EQ(static_cast<DirtyNeeds>(row->Column<int64_t>(0)),
+              died ? DirtyNeeds::kFailed : DirtyNeeds::kWritten);
+    ASSERT_THAT(row->Step(), IsOkAndHolds(false));
   }
 }
 
