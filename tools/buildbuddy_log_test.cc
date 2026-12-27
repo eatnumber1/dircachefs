@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -29,6 +30,7 @@ namespace {
 
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -102,6 +104,15 @@ TEST(CurlConfigTest, CarriesTheUrlTheKeyAndTheBody) {
                           "header = \"x-buildbuddy-api-key: ", kKey, "\"")));
   EXPECT_THAT(config,
               HasSubstr("data-raw = \"{\\\"uri\\\":\\\"bytestream://x\\\"}\""));
+}
+
+TEST(CurlConfigTest, WithoutABodyItIsAGet) {
+  ASSERT_OK_AND_ASSIGN(std::string config,
+                       CurlConfig("https://x/", kKey, std::nullopt));
+  EXPECT_THAT(config, HasSubstr(absl::StrCat(
+                          "header = \"x-buildbuddy-api-key: ", kKey, "\"")));
+  EXPECT_THAT(config, Not(HasSubstr("data-raw")));
+  EXPECT_THAT(config, Not(HasSubstr("Content-Type")));
 }
 
 TEST(CurlConfigTest, AKeyThatNeedsQuotingIsRefusedWithoutBeingShown) {
@@ -462,6 +473,36 @@ TEST_F(FakeCurlTest, PagesWithoutEndStopAtTheBound) {
   EXPECT_THAT(
       FetchTestFile(service_, "inv", "//t:t", "test.log", std::nullopt),
       StatusIs(absl::StatusCode::kResourceExhausted, HasSubstr("100 pages")));
+}
+
+TEST_F(FakeCurlTest, TheUsageOfTheDaysIsTheDownloadsCsv) {
+  ASSERT_THAT(WriteStringToFile(directory_ + "/usage.csv", "Period,Bytes\n"),
+              absl_testing::IsOk());
+  EXPECT_THAT(FetchUsage(service_, "2026-12-01", "2026-12-31"),
+              IsOkAndHolds("Period,Bytes\n"));
+  EXPECT_THAT(Record(), HasSubstr("url = \"https://app.buildbuddy.io/usage/"
+                                  "download?start=2026-12-01&end=2026-12-31"));
+  EXPECT_THAT(Record(), Not(HasSubstr("data-raw")));
+}
+
+TEST_F(FakeCurlTest, AFailedDownloadSaysTheStatusButNotTheKey) {
+  service_.usage = "https://app.buildbuddy.io/Fail";
+  EXPECT_THAT(FetchUsage(service_, "2026-12-01", "2026-12-31"),
+              StatusIs(absl::StatusCode::kInternal,
+                       AllOf(HasSubstr("usage"), HasSubstr("HTTP status 403"),
+                             Not(HasSubstr(std::string(kKey))))));
+}
+
+TEST_F(FakeCurlTest, ADayThatIsNoDayOrAnEndBeforeTheStartCallsNothing) {
+  using Days = std::pair<std::string_view, std::string_view>;
+  for (auto [start, end] :
+       {Days("2026-12-01&x=1", "2026-12-31"), Days("2026-12-01", "today"),
+        Days("2026-12-31", "2026-12-01")}) {
+    EXPECT_THAT(FetchUsage(service_, start, end),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << start << " " << end;
+  }
+  EXPECT_EQ(Record(), "");  // curl never started
 }
 
 }  // namespace

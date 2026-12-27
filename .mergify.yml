@@ -38,6 +38,12 @@ queue_rules:
     # The most pull requests of a batch. It starts with fewer if no more come
     # within 30 seconds of the first (batch_max_wait_time's default).
     batch_size: 4
+    # How long a batch's check may take, the wait for a runner included.
+    # Mergify's default is what recent checks took, about 30 minutes: while a
+    # full CI run held the runners it threw a good pull request out (#52,
+    # 2026-12-27). The job has a limit of its own (presubmit.yml), so this only
+    # ends a check that never comes.
+    checks_timeout: 6 hours
     # No fork: the queue tests a pull request on a branch of this repository,
     # where the fork's code could read the secret BUILDBUDDY_API_KEY.
     # `//:presubmit` fails for a fork, but a fork can change that in its own

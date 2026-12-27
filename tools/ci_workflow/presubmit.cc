@@ -11,6 +11,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "re2/re2.h"
 #include "tools/ci_workflow/workflow.h"
 
 namespace dcfs {
@@ -194,6 +195,11 @@ Problems QueueProblems(std::string_view mergify) {
     std::string text = absl::StrCat(queue, "\n");
     Require(absl::StrContains(text, "\n    merge_method: rebase\n"),
             absl::StrCat("the queue ", name, " lacks merge_method: rebase"),
+            problems);
+    Require(RE2::PartialMatch(text, R"(\n    checks_timeout: [0-9]+ hours\n)"),
+            absl::StrCat("the queue ", name,
+                         " lacks a checks_timeout in hours: Mergify's own "
+                         "counts the wait for a runner"),
             problems);
     // The first list lets a pull request in, the second lets it be submitted.
     // Without the second only GitHub's settings would ask for the check before

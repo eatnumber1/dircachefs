@@ -219,6 +219,20 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
   EXPECT_THAT(QueueProblems("queue_rules:\n"), ElementsAre("no queue"));
 }
 
+// Mergify's own limit is the time that the last checks ran, and it counts the
+// wait for a runner.
+TEST(QueueTest, AQueueWithoutALimitOfItsOwnIsRejected) {
+  std::string mergify = FileOf(kMergify);
+  constexpr std::string_view kLimit = "    checks_timeout: 6 hours\n";
+  for (std::string_view other : {"", "    checks_timeout: auto\n"}) {
+    EXPECT_THAT(
+        QueueProblems(Edited(mergify, {.old_text = std::string(kLimit),
+                                       .new_text = std::string(other)})),
+        ElementsAre(HasSubstr("checks_timeout")))
+        << other;
+  }
+}
+
 TEST(QueueTest, AQueueThatTakesAPullRequestNobodyLabelledIsRejected) {
   std::string mergify = FileOf(kMergify);
   constexpr std::string_view kLabel =

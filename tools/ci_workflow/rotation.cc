@@ -209,7 +209,7 @@ Problems SetupProblems(const Workflow &rotation, const Workflow &ci) {
   static const absl::NoDestructor<RE2> kShards(
       R"((?m)^        shard: \[([\d, ]+)\])");
   static const absl::NoDestructor<RE2> kPlainKernels(
-      R"(restore-keys: \|\n +bazel-kernels-v1-plain-\n)");
+      R"(restore-keys: \|\n +bazel-kernels-v2-plain-\n)");
   std::string_view mutate = JobBlock(rotation, "mutate");
   Problems problems;
   std::optional<std::string> listed =
