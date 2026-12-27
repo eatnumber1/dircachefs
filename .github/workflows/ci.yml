@@ -155,7 +155,7 @@
 # base, where the Test step finds it. (The guests that then booted without
 # their tools were not the retry's doing: the processwrapper sandbox links each
 # file of the Debian tree into the genrule as an absolute symlink and the image
-# script copied the links, F2002; mkxfstests_rootfs.py copies the files.)
+# script copied the links, F2002; mkguest_rootfs copies the files.)
 #
 # The static analyzer (`static-analyzer`): //third_party/llvm:static_analyzer
 # and its test, tagged `llvm_static_analyzer`, compile Clang's analyzer from

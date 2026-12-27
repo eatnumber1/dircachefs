@@ -9,7 +9,6 @@ formal/dcfs_modules_test.py
 formal/spec_check/spec_check.py
 formal/spec_check/spec_check_self_check_test.py
 formal/spec_check/spec_check_test.py
-test/qemu/scripts/mkxfstests_rootfs.py
 test/qemu/stress_phases_test.py
 test/qemu/xfstests_runtime_test.py
 third_party/llvm/extract.py
@@ -47,7 +46,6 @@ tools/rules_gen_test.py
 tools/sbom/sbom.py
 tools/testonly/pinned_guides_fixture.py
 //formal/spec_check:spec_check_lib
-//test/qemu:mkxfstests_rootfs
 //third_party/llvm:extract_lib
 //tools/agents:bash_guard_lib
 //tools/agents:bazel_gate_lib

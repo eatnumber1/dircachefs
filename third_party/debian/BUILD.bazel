@@ -59,6 +59,7 @@ cc_library(
     testonly = True,
     srcs = ["mkrootfs.cc"],
     hdrs = ["mkrootfs.h"],
+    visibility = ["//test/qemu:__pkg__"],
     deps = [
         ":rootfs_tree",
         ":tar_entries",
@@ -83,6 +84,7 @@ cc_library(
     testonly = True,
     srcs = ["rootfs_tree.cc"],
     hdrs = ["rootfs_tree.h"],
+    visibility = ["//test/qemu:__pkg__"],
     deps = [
         ":tar_entries",
         "//bedrock:backing_syscalls",
@@ -104,6 +106,7 @@ cc_library(
     testonly = True,
     srcs = ["tar_entries.cc"],
     hdrs = ["tar_entries.h"],
+    visibility = ["//test/qemu:__pkg__"],
     deps = [
         "//bedrock:status",
         "@absl//absl/algorithm:container",
@@ -121,6 +124,7 @@ cc_library(
     testonly = True,
     srcs = ["image_inodes.cc"],
     hdrs = ["image_inodes.h"],
+    visibility = ["//test/qemu:__pkg__"],
     deps = [
         "//bedrock:status",
         "//bedrock:subprocess",

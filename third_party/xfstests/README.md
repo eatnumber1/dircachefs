@@ -79,7 +79,7 @@ guest. The pinned xfstests needs bash, GNU userland, util-linux's `mount` and
 `findmnt`, perl and `xfs_io`, and about 100 MB of helper programs, which is
 far more than the busybox initramfs every other test boots (it would sit in
 the guest's tmpfs). The runtime is therefore a root file system image,
-`//test/qemu:xfstests_rootfs` (`scripts/mkxfstests_rootfs.py`), that
+`//test/qemu:xfstests_rootfs` (`mkguest_rootfs`), that
 `guest/init` mounts and chroots into, the way the NFS test runs in its Debian
 image (`qemu_test`'s `rootfs`). Every part comes through Bazel:
 
