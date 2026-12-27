@@ -82,6 +82,9 @@ struct FaultState {
   // A listing gives each name the same inode number, as that of a filesystem
   // without any does.
   bool listings_have_no_numbers = false;
+  // One step of the first statement that contains this finds the database
+  // damaged. Empty: of none.
+  std::string finds_damage = {};
 };
 
 FaultState &GetFaultState() {
@@ -470,6 +473,13 @@ int __wrap_sqlite3_step(sqlite3_stmt *absl_nonnull stmt) {
     sqlite3_set_errmsg(sqlite3_db_handle(stmt), SQLITE_IOERR_READ, "injected");
     return SQLITE_IOERR_READ;
   }
+  dcfs::FaultState &state = dcfs::GetFaultState();
+  if (state.counting && !sql.empty() && !state.finds_damage.empty() &&
+      absl::StrContains(sql, state.finds_damage)) {
+    state.finds_damage.clear();
+    sqlite3_set_errmsg(sqlite3_db_handle(stmt), SQLITE_CORRUPT, "injected");
+    return SQLITE_CORRUPT;
+  }
   return __real_sqlite3_step(stmt);
 }
 }  // extern "C"
@@ -814,6 +824,67 @@ TEST_F(FsckSourceFaultTest, ARepairIsWholeOrNone) {
 
 // What was not made durable may come back after a power loss in part, and no
 // later sync can tell. dcfs goes on with no such cache, and nor may the next.
+// The same of rows that cannot be decoded: one that is emptied, and one that is
+// deleted.
+TEST_F(FsckSourceFaultTest, ARepairOfDamagedRowsIsWholeOrNone) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  {
+    sqlite3::ConnectionFactory factory = {.path = cache_, .vfs_name = ""};
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection db, factory.Open());
+    ASSERT_THAT(
+        db.ExecScript("UPDATE inodes SET uid = -1 WHERE id = (SELECT inode "
+                      "FROM dentries WHERE name = CAST('changed' AS BLOB));"
+                      "UPDATE inodes SET fuse_gen = -1 WHERE id = (SELECT "
+                      "inode FROM dentries WHERE name = CAST('gone' AS BLOB))"),
+        IsOk());
+  }
+  // The last connection's end took the write-ahead log along.
+  ASSERT_OK_AND_ASSIGN(std::string before, ReadFileToString(cache_));
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> rows, Rows());
+  Compared whole = Compare();
+  ASSERT_THAT(whole.found, IsOk());
+  int walk = GetFaultState().calls;
+  Compared repaired = Compare(0, /*repair=*/true);
+  ASSERT_THAT(repaired.found, IsOk());
+  ASSERT_THAT(repaired.found->repair, IsOk());
+  ASSERT_EQ(repaired.found->repaired, repaired.found->differences);
+  int calls = GetFaultState().calls;
+  EXPECT_THAT(Compare().lines, IsEmpty());
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> there, Rows());
+  ASSERT_EQ(there.size() + 1, rows.size());
+  int failed = 0;
+  for (int call = walk + 1; call <= calls; ++call) {
+    SCOPED_TRACE(absl::StrCat("call ", call, " of ", calls));
+    ASSERT_THAT(WriteCache({{"", before}, {"-wal", ""}}), IsOk());
+    Compared compared = Compare(call, /*repair=*/true);
+    ASSERT_THAT(compared.found, IsOk()) << GetFaultState().failed;
+    // The caller deletes it.
+    if (!compared.found->cache_storage.ok()) continue;
+    if (compared.found->repair.ok()) {
+      EXPECT_THAT(Rows(), IsOkAndHolds(there));
+      EXPECT_THAT(Compare().lines, IsEmpty());
+    } else {
+      ++failed;
+      EXPECT_EQ(compared.found->repaired, 0);
+      EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+      EXPECT_EQ(Compare().lines, whole.lines);
+    }
+  }
+  EXPECT_GT(failed, 0);
+}
+
+// Damage that no row shows is no difference that a repair cures.
+TEST_F(FsckSourceFaultTest, DamageThatIsInNoRowIsNotRepaired) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  GetFaultState().finds_damage = "SELECT name FROM xattrs";
+  Compared compared = Compare(0, /*repair=*/true);
+  ASSERT_THAT(compared.found, IsOk());
+  EXPECT_THAT(GetFaultState().finds_damage, IsEmpty());
+  EXPECT_EQ(compared.found->differences, 1);
+  EXPECT_EQ(compared.found->repairable, 0);
+  EXPECT_EQ(compared.found->repaired, 0);
+}
+
 TEST_F(FsckSourceFaultTest, ACacheWhoseDiskFailsIsDeleted) {
   ASSERT_THAT(CacheAll(), IsOk());
   ASSERT_THAT(CrashAndChange(), IsOk());
