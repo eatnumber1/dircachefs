@@ -573,6 +573,8 @@ cc_library(
         "//dcfs:device_id",
         "//dcfs:dir_cache_fs",
         "//dcfs:fuse_dispatch",
+        "//bedrock:fusectl",
+        "//dcfs:held_mounts",
         "//dcfs:hidden_files",
         "//dcfs:hidden_name_notes",
         "//dcfs:hidden_names",

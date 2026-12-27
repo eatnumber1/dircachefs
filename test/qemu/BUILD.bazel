@@ -7353,8 +7353,10 @@ qemu_cc_test(
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
         ":failing_commit",
+        "//dcfs:context",
         "//dcfs:dcfs_ioctl",
         "//dcfs:dcfs_ioctl_request",
+        "//dcfs:sqlite",
         "//dcfs/testonly:in_process_mount",
     ],
 )

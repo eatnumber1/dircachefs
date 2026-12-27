@@ -486,10 +486,11 @@ bool IsNoSuchXattr(const absl::Status &status) {
   return ErrnoOf(status) == ENODATA || IsXattrUnsupported(status);
 }
 
+constexpr char kNfs4Acl[] = "system.nfs4_acl";
+
 // The server's ACL of `fd`'s object as system.nfs4_acl has it, in one call if
 // it fits the usual room: empty where the server has none.
 absl::StatusOr<std::string> Nfs4AclOf(const FileDescriptor &fd) {
-  constexpr char kNfs4Acl[] = "system.nfs4_acl";
   // chosen: room for some fifty ACEs.
   constexpr size_t kUsualBytes = 2048;
   absl::StatusOr<XattrBytes> acl = GetXattrOPath(fd, kNfs4Acl, kUsualBytes);
@@ -2546,6 +2547,36 @@ auto RemoveXattrOps(const Credentials &caller, std::string_view name) {
 
 }  // namespace
 
+namespace {
+
+// After a set of a file's NFSv4 ACL, which may change its mode: has the NFS
+// client ask for that. With a delegation it does so for a chown alone
+// (fs/nfs/nfs4proc.c:nfs4_bitmap_copy_adjust, nfs4_do_setattr, Linux v6.18),
+// which takes setuid, setgid and a capability of the server's own, and would
+// undo another client's chown. So none is made on a file with one of the two
+// bits, nor where the mode shown is the ACL's, as it is on a Linux server
+// without a delegation. With one, nobody else changes the file meanwhile.
+// Pinned: NfsDelegationFactsTest.AChownHasTheClientAskForTheModeOfANewAcl
+absl::Status AskForModeAfterAcl(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
+  BackingCall(ctx, "statx, getxattr, fchownat");
+  ASSIGN_OR_RETURN(
+      struct statx stx,
+      BackingStatx(fd, "", AT_EMPTY_PATH, STATX_TYPE | STATX_MODE | STATX_UID));
+  if (!S_ISREG(stx.stx_mode) || (stx.stx_mode & (S_ISUID | S_ISGID)) != 0 ||
+      IsUnmappedId(stx.stx_uid)) {
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(std::string acl, AclOf(fd, stx.stx_mode));
+  if (ModeSaysAll(acl, stx.stx_mode) || ModeIsOfAcl(acl, stx.stx_mode)) {
+    return absl::OkStatus();
+  }
+  return BackingFchownat(fd, "", stx.stx_uid, static_cast<gid_t>(-1),
+                         AT_EMPTY_PATH);
+}
+
+}  // namespace
+
 absl::StatusOr<XattrReadBack> SetXattr(
     Context &ctx, const Credentials &caller, InodeId id, std::string_view name,
     std::string_view value, int flags,
@@ -2555,6 +2586,10 @@ absl::StatusOr<XattrReadBack> SetXattr(
       SetXattrOps(caller, name, BlobOf(value), flags);
   RETURN_IF_ERROR(ApplyXattrOp(ctx, id, open_fd, name, apply_real, apply_opath,
                                &read_back));
+  if (ctx.filesystem.nfs4_acls && name == kNfs4Acl) {
+    LogIfFailed(AskForModeAfterAcl(ctx, id),
+                "the mode that a new ACL gave a file may be shown later");
+  }
   return read_back;
 }
 
@@ -5196,9 +5231,9 @@ absl::Status FilesystemHasNotFailed(Context &ctx) {
 
 namespace {
 
-// SyncEveryBacking; a failed one may speak of any written file's data.
-absl::Status SyncOrMarkWritten(Context &ctx) {
-  absl::Status synced = SyncEveryBacking(ctx);
+// After a syncfs that ended with `synced`: a failed one may speak of any
+// written file's data.
+absl::Status MarkedWritten(Context &ctx, absl::Status synced) {
   if (synced.ok()) return synced;
   if (absl::Status marked = MarkWrittenFailed(ctx); !marked.ok()) {
     LOG(WARNING) << "marking the written files, one of which a failed syncfs "
@@ -5206,6 +5241,10 @@ absl::Status SyncOrMarkWritten(Context &ctx) {
                  << marked;
   }
   return synced;
+}
+
+absl::Status SyncOrMarkWritten(Context &ctx) {
+  return MarkedWritten(ctx, SyncEveryBacking(ctx));
 }
 
 // How long ago `began` was, for a log line, or why that is not known: no sync
@@ -5219,6 +5258,13 @@ std::string TimeSince(const Context &ctx, ClockReading began) {
 }
 
 }  // namespace
+
+absl::Status SyncfsAfterFsyncs(Context &ctx) {
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
+  BackingCall(ctx, "syncfs");
+  RETURN_IF_ERROR(MarkedWritten(ctx, BackingSyncfs(*fd)));
+  return CanMakeDurable(ctx, *fd);
+}
 
 absl::Status SyncBacking(Context &ctx, SyncPointLog log) {
   // On the generic scheme a syncfs says nothing of a directory whose block

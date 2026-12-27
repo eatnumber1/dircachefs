@@ -190,6 +190,7 @@ cc_library(
     visibility = [
         "//bedrock/testonly:__pkg__",
         "//dcfs:__pkg__",
+        "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
     ],
     srcs = ["fusectl.cc"],

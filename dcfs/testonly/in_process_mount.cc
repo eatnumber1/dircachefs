@@ -7,6 +7,7 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +26,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/file_clock.h"
+#include "bedrock/fusectl.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
@@ -34,6 +36,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fuse_dispatch.h"
+#include "dcfs/held_mounts.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -113,7 +116,7 @@ absl::Status NoteAnEarlierBoot(const std::string &path) {
 absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
                    const std::string &mountpoint, const std::string &cache_db,
                    absl::FunctionRef<void()> mounted, ServedProgress &progress,
-                   BetweenJobs &jobs) {
+                   BetweenJobs &jobs, TerminationFlag &dies) {
   FileDescriptor root = std::move(clones.serving);
   ASSIGN_OR_RETURN(sqlite3::Connection db,
                    sqlite3::ConnectionFactory{.path = cache_db}.Open());
@@ -142,8 +145,12 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
                      HiddenFiles::Open(std::move(notes), kBootId,
                                        std::move(mount_stats), NewKey));
   }
+  ASSIGN_OR_RETURN(FileDescriptor fusectl, MountFusectl());
+  ASSIGN_OR_RETURN(std::vector<DeadConnection> dead_connections,
+                   LiveDeadConnections(db, fusectl));
   RETURN_IF_ERROR(Startup(ctx, std::move(root), kBootId,
-                          /*mount_id=*/1));
+                          /*mount_id=*/1,
+                          /*dead_connection_lives=*/!dead_connections.empty()));
   std::vector<std::string> options = {std::string(kDefaultPermissions),
                                       std::string(kAllowOther)};
   // As a daemon has, whose limit of descriptors main.cc raises: by default a
@@ -158,6 +165,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
                  .backing_stack_depth = {},
                  .proc_dir = proc},
                 ctx.dirty.moved_at);
+  fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
   ASSIGN_OR_RETURN(device,
                    BackingOpenat(DirFd::kCwd, kFuseDevice, O_RDWR | O_CLOEXEC));
   std::string data = FuseMountData(options, syscalls::FuseDeviceOption(device),
@@ -169,20 +177,31 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   ASSIGN_OR_RETURN(
       struct statx mounted_at,
       BackingStatx(DirFd::kCwd, mountpoint, AT_STATX_DONT_SYNC, STATX_TYPE));
-  fs.NoteOwnConnection(mounted_at.stx_dev_minor);
+  uint32_t connection = mounted_at.stx_dev_minor;
+  RETURN_IF_ERROR(db.Transaction([&] { return AddHeldMount(db, connection); },
+                                 sqlite3::Durability::kSync));
+  fs.NoteOwnConnection(connection);
   mounted();
-  TerminationFlag termination;  // no handler sets it
   fs.set_device(device);
   DeviceMessageSource messages(device);
   DeviceReplySink replies(device);
   FuseDispatch dispatch(fs);
-  SessionLoop loop(messages, ctx.request_unique, replies, dispatch,
-                   termination);
+  SessionLoop loop(messages, ctx.request_unique, replies, dispatch, dies);
+  loop.AddOnReadable(fs.DeadConnectionEvents(),
+                     [&fs] { fs.OnDeadConnectionEvents(); });
+  loop.SetEndCheck([&fs] {
+    fs.CheckDeadConnections();
+    return fs.CacheFailure();
+  });
   ctx.interrupts = &loop;
   ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();
   ctx.interrupts = &NoInterrupts();
   ctx.kernel_cache = &NoKernelCache();
+  if (dies.IsSet()) {
+    Observe(ctx, &NoProtocolEvents());
+    return served;
+  }
   // As the daemon stops (main.cc). The device ends only with its superblock:
   // no test aborts the connection.
   if (loop.DeviceGone()) fs.NoteMountGone();
@@ -192,7 +211,7 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   // Not an error of the test's: a RELEASE that the unmount dropped leaves its
   // file held where the answer whether a program has it may wait for a server
   // (DirCacheFS::EndOpensNoProgramHas).
-  LogIfFailed(FinishRun(ctx, std::nullopt),
+  LogIfFailed(FinishRun(ctx, connection),
               "the next start will recover the dirty set");
   return db.Close();
 }
@@ -224,7 +243,7 @@ absl::StatusOr<std::unique_ptr<InProcessMount>> InProcessMount::Start(
           raw->mounted_ = true;
           raw->up_.Notify();
         },
-        raw->progress_, raw->jobs_);
+        raw->progress_, raw->jobs_, raw->dies_);
     if (!raw->mounted_) raw->up_.Notify();
   });
   mount->up_.WaitForNotification();
@@ -257,6 +276,15 @@ absl::Status InProcessMount::RestoreClock() {
     ctx.now = FileClockNow;
     return absl::OkStatus();
   });
+}
+
+absl::Status InProcessMount::Die() {
+  RETURN_IF_ERROR(Between([this](Context &, const Bookkeeping &) {
+    dies_.Set();
+    return absl::OkStatus();
+  }));
+  thread_.join();
+  return served_;
 }
 
 absl::Status InProcessMount::Stop() {

@@ -124,13 +124,22 @@ with a file's `user.*` xattrs. Some differences are left:
   server alone is refused what the group may do, though the NFS mount lets
   them; and one who is in a group on this machine alone gets nothing by it, and
   is refused where the group may do less than everybody else (0604).
-- After a set of `system.nfs4_acl`, `stat` may go on showing the mode from
-  before it if the file had been open for writing: the NFS client does not ask
-  for it, and dcfs keeps what it was told until the file changes again. If that
-  mode gives the group nothing (0600), somebody whom the new ACL lets in is
-  refused until then. A `chmod` by the owner to a mode that gives the group
-  what the ACL gives (0640) ends it; a `chmod` to the mode that `stat` shows
-  takes the new right away on the server. Nobody gets in whom the ACL refuses.
+- After a set of `system.nfs4_acl` on a setuid or setgid file, or on one whose
+  owner shows as `nobody`, `stat` may go on showing the mode from before it if
+  the file had been open for writing: the NFS client does not ask for it, and
+  dcfs keeps what it was told until the file changes again. If that mode gives
+  the group nothing (0600), somebody whom the new ACL lets in is refused until
+  then. A `chmod` by the owner to a mode that gives the group what the ACL gives
+  (0640) ends it; a `chmod` to the mode that `stat` shows takes the new right
+  away on the server. Nobody gets in whom the ACL refuses.
+- For any other file dcfs has the client ask where the mode shown is not the one
+  that the ACL makes: the rights of the owner and of the others, and for the
+  group all that the ACL gives to any group or named user. It does so by a
+  `chown` to the owner that the file has. If the file has a capability
+  (`setcap(8)`) on the server, which the NFS mount does not show, that takes it
+  away. On a Linux server this comes only after a program has had the file open
+  for writing; one that makes the mode in another way may see it at each such
+  set.
 - A write to a setuid or setgid file whose owner shows as `nobody` and whose
   group as `nogroup` fails with `EPERM`: dcfs cannot take the bits from it
   without naming one of them to the server.
@@ -153,6 +162,17 @@ not everybody may read; then dcfs's log says so.
 not seen until the file is opened again: the server moves it when it sends the
 pages, and no request tells dcfs. (A local filesystem moves it at the `mmap`.)
 
+**`O_DIRECT` together with `O_APPEND`** fails with `EINVAL` at the open, as on
+the NFS mount. But a program that has a file open with `O_APPEND` can turn on
+`O_DIRECT` by `fcntl(2)` through dcfs, where the NFS mount refuses it with
+`EINVAL`: the kernel does not ask dcfs. What it writes then is appended as it
+should be.
+
+**What other programs have waiting on the same NFS mount** is written out at a
+sync point of dcfs that has a file in it: only a `syncfs(2)` of the whole mount
+hears of every write that the server lost. Requests to dcfs that wait for that
+sync point wait for the others' data too.
+
 **A removed file that a program has open** stays readable and writable until its
 last close, as on the NFS mount. The client keeps such a file under a `.nfs`
 name, which programs see and which counts as a link; dcfs keeps it under a name
@@ -171,6 +191,53 @@ mount. A `linkat(2)` of such a descriptor back to a name, which the NFS mount
 allows, fails with `ENOENT`: the kernel refuses it before dcfs hears of it, as
 the file has no link left. Of a removed directory it is `EPERM`, where the NFS
 mount says `ESTALE`. (A removed working directory is `ESTALE` there too.)
+
+## What the names of removed files cannot hide
+
+dcfs removes a `.dcfs-removed-...` name once no program has the file. A few
+cases differ from the NFS mount or from a local filesystem:
+
+- **A file with two names.** A program opened `lib-1.so`, closed it and has it
+  mapped; `lib.so` in another directory is a second name of the same file. If
+  `lib-1.so` is removed and another file is renamed over `lib.so`, an `rmdir` of
+  the directory of `lib.so` fails with `ENOTEMPTY` until the mapping ends.
+
+- **A rename over such a name** takes two requests to the server where dcfs has
+  opened the file by it. Between them other clients of the server do not see the
+  name, though no program does so through dcfs. If dcfs is killed or the power
+  fails there, the name is missing until dcfs starts again. Where no other name
+  of the file is left and a program has it mapped, a power loss there, or a
+  server that refuses the second request, loses the name for good, and the old
+  file with its last user. The NFS mount does that too, to a file that a program
+  opened by this name.
+
+- **The times of a directory.** The server moves them when a hidden name goes,
+  which can be long after the removal: at the program's close, or, after dcfs
+  was killed, once its dead mount is gone. dcfs puts the modification time back;
+  the change time stays moved. This holds for each directory that the file was
+  removed from, and for the directory above one that was removed meanwhile. If
+  dcfs is killed just then, or the server refuses, the modification time stays
+  moved too.
+
+- **An `rmdir` for which the server refuses to move the name** to the directory
+  above fails with `ENOTEMPTY`, as on the NFS mount while a program has the
+  file.
+
+- **Space.** After dcfs was killed, a removed file takes its space until the
+  dead mount is gone.
+
+- **Names that stay.** If the server exports SOURCE with `subtree_check`, a
+  file's handle depends on its directory, so a later run does not know a name
+  that was moved to the directory above, and it stays there as an ordinary file.
+  The names also stay, as ordinary files that programs see, if the database
+  beside the cache that has their key is deleted. You can remove them once no
+  program has the files.
+
+**Do not delete the cache of an NFS source while NFS clients have dcfs's own
+mount.** An NFS file handle has up to 128 bytes, which does not fit in the node
+number and generation that FUSE hands on, so the cache can be the only place
+that has it. Without the cache, the handles that those clients hold go stale
+(`ESTALE`), and they have to mount again.
 
 ## Another export below SOURCE
 

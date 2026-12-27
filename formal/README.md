@@ -5285,9 +5285,9 @@ answers and the inode's eviction come at any moment.
 | Configuration | The calls | Expected |
 |---|---|---|
 | `MC_nfs_sync_start.cfg` | two `syncfs` (`SyncEveryBacking`: a fresh start, a new mountpoint, `DCFS_IOC_SYNC` and the read-only remount) | passes |
-| `MC_nfs_sync_point.cfg` | an `fsync` of the file, then a `syncfs` by a descriptor from before the change; the server restarts at any moment. A sync point as row F3118 is to make it | passes |
+| `MC_nfs_sync_point.cfg` | an `fsync` of the file, then a `syncfs` by a descriptor from before the change; the server restarts at any moment. A sync point (`SyncPoint`, `kSyncfs`) | passes |
 | `known_bugs/nfs_sync_one_syncfs` | one `syncfs`, as on a disk | violated: the WRITE under way, both passes, its answer, a return of 0 |
-| `limitations/nfs_sync_fsync_alone.cfg` | the `fsync` alone, as a sync point is until row F3118: the inode went, and with it the failure of its COMMIT | violated |
+| `known_bugs/nfs_sync_fsync_alone` | the `fsync` alone, as a sync point was before row F3118 | violated: the inode went, and with it the failure of its COMMIT |
 | `limitations/nfs_sync_restart.cfg` | two `syncfs` over a server that restarts between them: the client has to write the page again, and neither call waits for that | violated |
 
 An `fsync` writes and waits again whenever a COMMIT finds that the server has
@@ -5307,7 +5307,7 @@ it again if a mapping has stored to it since.
 ```sh
 tools/bazel test //formal:nfs_sync_start_test //formal:nfs_sync_point_test \
            //formal:known_bug_nfs_sync_one_syncfs_test \
-           //formal:limitation_nfs_sync_fsync_alone_test \
+           //formal:known_bug_nfs_sync_fsync_alone_test \
            //formal:limitation_nfs_sync_restart_test
 ```
 
