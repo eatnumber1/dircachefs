@@ -4,10 +4,11 @@
 What the tests establish, and what they do not, is in
 [testing.md](testing.md); what CI runs is in [ci.md](ci.md).
 
-Every test, unit tests included, runs as root inside a QEMU guest booted
-from the project's own minimal kernel. There is no host-side test
-execution: dcfs needs root, `open_by_handle_at`, `FS_IOC_GETFSUUID` and
-FUSE passthrough, none of which a development host can be assumed to have.
+Every test of dcfs, unit tests included, runs as root inside a QEMU guest booted
+from the project's own minimal kernel: dcfs needs root, `open_by_handle_at`,
+`FS_IOC_GETFSUUID` and FUSE passthrough, none of which a development host can be
+assumed to have. Only tests that need neither root nor a kernel run on the host,
+such as those of the tools, the formatting check and the TLA+ models.
 Guests boot in about a second with KVM (QEMU `microvm`, direct kernel
 boot), so `bazel test //...` is dominated by compilation, not booting.
 `test/qemu/README.md` has the full details.
