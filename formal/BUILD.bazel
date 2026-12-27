@@ -3082,7 +3082,7 @@ tlc_test(
     name = "names_below_test",
     resources = "default",
     size = "medium",
-    timeout = "long",
+    timeout = "eternal",  # 562 s on a runner of CI
     config = "MC_names_below.cfg",
     spec = "names_below.tla",
 )
@@ -3100,7 +3100,7 @@ tlc_test(
     name = "names_below_counts_test",
     resources = "default",
     size = "medium",
-    timeout = "long",
+    timeout = "eternal",  # 519 s on a runner of CI
     config = "MC_names_below_counts.cfg",
     spec = "names_below.tla",
 )
@@ -3288,11 +3288,14 @@ SUBVOL_PINS_KNOWN_BUGS = {
         # Those of 6 to 8 minutes could run out of "long" on a loaded
         # executor, as one of 10 did (2026-12-26).
         # On a runner of CI "_note_replace" took 803 s, "_replace_apart" 747 s,
-        # and "_path_replace" was stopped at 900 s (run 51998646401).
+        # and "_path_replace" was stopped at 900 s (run 51998646401); "_twice"
+        # took 579 s and "_restore_refused" 568 s (2026-12-26).
         timeout = "eternal" if variant in [
             "_note_replace",
             "_path_replace",
             "_replace_apart",
+            "_restore_refused",
+            "_twice",
         ] else "long",
         config = "MC_nfs_removal%s.cfg" % variant,
         spec = "nfs_removal.tla",
@@ -3512,7 +3515,7 @@ tlc_test(
     name = "listing_test",
     resources = "default",
     size = "medium",
-    timeout = "moderate",
+    timeout = "long",  # 175 s on a runner of CI
     config = "MC_listing.cfg",
     spec = "listing.tla",
 )
