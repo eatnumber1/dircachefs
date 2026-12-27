@@ -38,6 +38,7 @@
 #include "tools/weakens_lines.h"
 #include "tools/weakens_lists.h"
 #include "tools/weakens_skips.h"
+#include "tools/weakens_text.h"
 
 namespace dcfs {
 namespace {
@@ -232,84 +233,6 @@ std::optional<std::string> IdentityOf(std::string_view path,
     }
   }
   return std::nullopt;
-}
-
-// Whether the quote at `text[i]` opens a C++ raw string literal: an R right
-// before it, alone or after an encoding prefix (u8, u, U or L), that is not
-// the end of a longer name.
-bool IsRawQuote(std::string_view text, size_t i) {
-  if (i == 0 || text[i - 1] != 'R') return false;
-  std::string_view before = text.substr(0, i - 1);
-  return absl::c_any_of(
-      std::initializer_list<std::string_view>{"u8", "u", "U", "L", ""},
-      [before](std::string_view prefix) {
-        if (!absl::EndsWith(before, prefix)) return false;
-        std::string_view rest = before.substr(0, before.size() - prefix.size());
-        if (rest.empty()) return true;
-        char c = rest.back();
-        return !absl::ascii_isalnum(static_cast<unsigned char>(c)) && c != '_';
-      });
-}
-
-// The delimiter of the raw string literal whose opening quote is `text[i]`
-// (R"delim(...)delim": at most 16 characters, none a space, a parenthesis or
-// a backslash; C++23 [lex.string]), or none when `text[i]` does not open one.
-std::optional<std::string_view> RawDelimiter(std::string_view text, size_t i) {
-  constexpr size_t kMaxDelimiter = 16;
-  if (text[i] != '"' || !IsRawQuote(text, i)) return std::nullopt;
-  size_t open = text.find('(', i + 1);
-  if (open == std::string_view::npos || open - i - 1 > kMaxDelimiter) {
-    return std::nullopt;
-  }
-  std::string_view delimiter = text.substr(i + 1, open - i - 1);
-  if (delimiter.find_first_of(" )\\\t\v\f\n") != std::string_view::npos) {
-    return std::nullopt;
-  }
-  return delimiter;
-}
-
-// A literal that may span lines: what closes it, and where its body starts.
-struct LongLiteral {
-  std::string closer;
-  size_t body = 0;
-};
-
-// The literal that may span lines whose opening quote is `text[i]`: a C++ raw
-// string literal (closed by )delim") or a Python triple-quoted string (closed
-// by the same three quotes), or none.
-std::optional<LongLiteral> LongLiteralAt(std::string_view text, size_t i) {
-  if (std::optional<std::string_view> delimiter = RawDelimiter(text, i)) {
-    return LongLiteral{.closer = absl::StrCat(")", *delimiter, "\""),
-                       .body = i + delimiter->size() + 2};
-  }
-  for (std::string_view quotes : {R"(""")", "'''"}) {
-    if (text.substr(i).starts_with(quotes)) {
-      return LongLiteral{.closer = std::string(quotes),
-                         .body = i + quotes.size()};
-    }
-  }
-  return std::nullopt;
-}
-
-// The end of the string or char literal that starts at `text[i]`: the closing
-// quote (a backslash escapes the next character; a LongLiteralAt runs to its
-// closer), or the end of the text when the literal is not closed.
-size_t LiteralEnd(std::string_view text, size_t i) {
-  if (std::optional<LongLiteral> literal = LongLiteralAt(text, i)) {
-    size_t close = text.find(literal->closer, literal->body);
-    return close == std::string_view::npos ? text.size()
-                                           : close + literal->closer.size();
-  }
-  size_t j = i + 1;
-  while (j < text.size()) {
-    if (text[j] == '\\') {
-      j += 2;
-      continue;
-    }
-    if (text[j] == text[i]) break;
-    ++j;
-  }
-  return j < text.size() ? j + 1 : text.size();
 }
 
 // The end of the LongLiteralAt a line starts inside, `closer` being what
@@ -541,9 +464,7 @@ std::optional<size_t> Pair(
   return std::nullopt;
 }
 
-size_t NameEnd(std::string_view text, size_t i);
 bool IsPythonAssert(std::string_view name);
-size_t NumberEnd(std::string_view text, size_t i);
 
 // The comment syntax of a file: // in C and C++ files, # in the others.
 enum class Lang { kCpp, kHash };
@@ -639,32 +560,6 @@ std::optional<Call> ParseCall(std::string_view text, Lang lang) {
   if (!rest.starts_with('(')) return std::nullopt;
   SplitArguments(text, text.size() - rest.size(), lang, call);
   return call;
-}
-
-// Whether `arg` is only literals: one number (a minus sign before it
-// allowed), or one or several adjacent string or char literals.
-bool IsLiteralArg(std::string_view arg) {
-  arg = absl::StripAsciiWhitespace(arg);
-  if (arg.starts_with('-')) {
-    arg = absl::StripLeadingAsciiWhitespace(arg.substr(1));
-  }
-  if (arg.find_first_of("0123456789") == 0) {
-    return NumberEnd(arg, 0) == arg.size();
-  }
-  bool any = false;
-  while (!arg.empty()) {
-    constexpr size_t kMaxPrefix = 3;  // u8R at most
-    // A literal's quote, after at most an encoding or raw prefix.
-    size_t quote = arg.find_first_of("\"'");
-    if (quote > kMaxPrefix || arg.substr(0, quote).find_first_not_of(
-                                  "uU8LRbBr") != std::string_view::npos) {
-      return false;
-    }
-    arg.remove_prefix(LiteralEnd(arg, quote));
-    arg = absl::StripLeadingAsciiWhitespace(arg);
-    any = true;
-  }
-  return any;
 }
 
 // The Python assert methods of equal strength: one may become another.
@@ -2420,73 +2315,6 @@ std::vector<WeakensFinding> Findings(
     findings.insert(findings.end(), file_findings.begin(), file_findings.end());
   }
   return findings;
-}
-
-// Whether `c` is a suffix of a numeric literal: u/U/l/L/f/F.
-bool IsNumberSuffix(char c) {
-  return c == 'u' || c == 'U' || c == 'l' || c == 'L' || c == 'f' || c == 'F';
-}
-
-// Whether `text[i]` starts a hex literal: the 0x or 0X.
-bool IsHexStart(std::string_view text, size_t i) {
-  return i + 1 < text.size() && text[i] == '0' &&
-         (text[i + 1] == 'x' || text[i + 1] == 'X');
-}
-
-// The end of the run of digits that starts at `text[i]`, `is_digit` saying
-// which characters are digits: a `'` between two digits is a separator
-// (1'000, 0xDEAD'BEEF), part of the run.
-size_t DigitsEnd(std::string_view text, size_t i,
-                 bool (*is_digit)(unsigned char)) {
-  auto digit_at = [&](size_t k) {
-    return k < text.size() && is_digit(static_cast<unsigned char>(text[k]));
-  };
-  auto separator_at = [&](size_t k) {
-    // Inside a run the character before a quote is a digit, so only the
-    // digit after it is checked; 0x'1, invalid in C++ and Python, reads as one
-    // number.
-    return k < text.size() && text[k] == '\'' && digit_at(k + 1);
-  };
-  while (digit_at(i) || separator_at(i)) {
-    ++i;
-  }
-  return i;
-}
-
-// The end of the decimal literal that starts at `text[i]`: the digits, and
-// the digits after a decimal point.
-size_t DecimalEnd(std::string_view text, size_t i) {
-  i = DigitsEnd(text, i, absl::ascii_isdigit);
-  if (i < text.size() && text[i] == '.') {
-    i = DigitsEnd(text, i + 1, absl::ascii_isdigit);
-  }
-  return i;
-}
-
-// The end of the numeric literal that starts at `text[i]`: hex or decimal,
-// with its digit separators, and the u/U/l/L/f/F suffixes. A name such as u8
-// is read whole by NameEnd, so a quote after it opens a char literal.
-size_t NumberEnd(std::string_view text, size_t i) {
-  size_t j = 0;
-  if (IsHexStart(text, i)) {
-    j = DigitsEnd(text, i + 2, absl::ascii_isxdigit);
-  } else {
-    j = DecimalEnd(text, i);
-  }
-  while (j < text.size() && IsNumberSuffix(text[j])) {
-    ++j;
-  }
-  return j;
-}
-
-size_t NameEnd(std::string_view text, size_t i) {
-  size_t j = i;
-  while (j < text.size() &&
-         (absl::ascii_isalnum(static_cast<unsigned char>(text[j])) ||
-          text[j] == '_')) {
-    ++j;
-  }
-  return j;
 }
 
 // Whether `name` is a Python assert method (assertEqual, assertNotEqual, ...):

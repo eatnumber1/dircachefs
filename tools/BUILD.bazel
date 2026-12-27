@@ -5355,12 +5355,14 @@ cc_library(
         "weakens_build.cc",
         "weakens_lists.cc",
         "weakens_skips.cc",
+        "weakens_text.cc",
     ],
     hdrs = [
         "weakens.h",
         "weakens_build.h",
         "weakens_lists.h",
         "weakens_skips.h",
+        "weakens_text.h",
     ],
     deps = [
         ":command_runner",

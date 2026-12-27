@@ -1991,8 +1991,6 @@ tools/unchanged_lines_main.cc|main|pointer_without_nullability|1
 tools/unchanged_lines_main.cc|Git|status_without_builder|1
 tools/unchanged_lines_main.cc|Run|status_without_builder|2
 tools/weakens.cc|<file scope>|pointer_without_nullability|4
-tools/weakens.cc|DigitsEnd|pointer_without_nullability|1
-tools/weakens.cc|DigitsEnd|function_pointer|1
 tools/weakens.cc|JoinTexts|pointer_without_nullability|1
 tools/weakens.cc|StatementFinding|pointer_without_nullability|1
 tools/weakens_build.cc|AliasesOf|pointer_without_nullability|1
