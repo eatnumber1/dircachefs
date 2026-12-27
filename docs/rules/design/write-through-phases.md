@@ -265,7 +265,10 @@ copy of the row go into an in-memory record (`removed_`) that answers the
 kernel's reads (attributes with `nlink` 0, xattrs, a symlink's target,
 `statfs`) until the last `FORGET` closes it. The descriptor keeps the
 backing object alive exactly as the kernel's reference would on a local
-filesystem.
+filesystem. If the cache refuses the delete of the row, the descriptor
+waits with the delete (`refused_deletes_`) for the next removal or the stop:
+until then the row's handle reaches the object because the descriptor keeps
+it.
 
 Nothing about such an object is in the database, so nothing about it
 survives a crash or a restart (the kernel of a new mount holds no

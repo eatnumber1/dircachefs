@@ -1178,6 +1178,25 @@ cc_library(
     ],
 )
 
+# absl's first insertion into a table, as crux can follow it.
+cc_library(
+    name = "small_table_stub",
+    srcs = ["proof_only/small_table_stub.cc"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:raw_hash_set",
+        "@absl//absl/functional:function_ref",
+    ],
+)
+
+# The symbols that small_table_stub.cc defines.
+SMALL_TABLE_STUB = [
+    "_ZN4absl12lts_2026081718container_internal24PrepareInsertSmallNonSooER" +
+    "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmmEEE",
+    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
+]
+
 # The symbols that log_stubs.cc defines.
 LOG_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessage13WithVerbosityEi",
@@ -1199,8 +1218,8 @@ LOG_STUBS = [
     "EEE",
 ]
 
-# ... and removal_stubs.cc.
-REMOVAL_STUBS = LOG_STUBS + [
+# ... and removal_stubs.cc and small_table_stub.cc.
+REMOVAL_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
     "rERKl",
@@ -1264,6 +1283,7 @@ call_proof(
     stubs = [
         "//bedrock/proof:log_stubs",
         ":removal_stubs",
+        ":small_table_stub",
     ],
     replaced = REMOVAL_STUBS,
     deps = REMOVAL_DEPS,
@@ -1389,6 +1409,7 @@ call_proof(
     stubs = [
         "//bedrock/proof:log_stubs",
         ":removal_stubs",
+        ":small_table_stub",
     ],
     replaced = REMOVAL_STUBS,
     deps = REMOVAL_DEPS,
@@ -3365,17 +3386,6 @@ cc_library(
 )
 
 cc_library(
-    name = "small_table_stub",
-    srcs = ["proof_only/small_table_stub.cc"],
-    deps = [
-        ":io_ghost",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:raw_hash_set",
-        "@absl//absl/functional:function_ref",
-    ],
-)
-
-cc_library(
     name = "forget_ghost",
     hdrs = ["forget_ghost.h"],
 )
@@ -3828,8 +3838,14 @@ call_proof(
             "refused_delete_not_kept",
             "row-of-no-link",
             "                   << id << \": \" << retired;\n" +
-            "      refused_deletes_.insert(id);\n",
+            "      refused_deletes_.insert_or_assign(id, std::move(held));\n",
             "                   << id << \": \" << retired;\n",
+        ),
+        (
+            "refused_delete_lets_the_file_go",
+            "refused-without-a-descriptor",
+            "      refused_deletes_.insert_or_assign(id, std::move(held));\n",
+            "      refused_deletes_.insert_or_assign(id, std::nullopt);\n",
         ),
         (
             "removed_object_not_held",
@@ -4187,13 +4203,6 @@ call_proof(
         ),
     ],
 )
-
-# The symbols that small_table_stub.cc defines.
-SMALL_TABLE_STUB = [
-    "_ZN4absl12lts_2026081718container_internal24PrepareInsertSmallNonSooER" +
-    "NS1_12CommonFieldsERKNS1_15PolicyFunctionsENS0_11FunctionRefIFmmEEE",
-    "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
-]
 
 call_proof(
     name = "table_counted",

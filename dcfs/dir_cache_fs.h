@@ -672,7 +672,9 @@ class DirCacheFS : private Bookkeeping {
   // open on it: deletes its row (DeleteRemovedRow). If the kernel still
   // holds its nodeid and `held` is a descriptor on it, the object becomes a
   // removed_ record, kept until the kernel's last FORGET (RetiredInMemory).
-  absl::Status RetireRemoved(InodeId id, std::optional<FileDescriptor> held);
+  // `held` is moved from only if the row is gone: a refused delete is tried
+  // again with it (refused_deletes_).
+  absl::Status RetireRemoved(InodeId id, std::optional<FileDescriptor> &held);
 
   // An O_PATH descriptor on `id` to hold across its removal, if the kernel
   // holds its nodeid (otherwise nothing will ask about it afterwards);
@@ -1713,9 +1715,12 @@ class DirCacheFS : private Bookkeeping {
   absl::flat_hash_set<InodeId> tmpfiles_;
 
   // Removed objects whose row's delete the database refused
-  // (RetryRefusedDeletes). A crash loses them: the next start then probes the
-  // rows, which are dirty (dcfs/backing.cc, ProbeRecoveredRows).
-  absl::flat_hash_set<InodeId> refused_deletes_;
+  // (RetryRefusedDeletes), each with the descriptor held on it, if any: it may
+  // be all that keeps the object, which the row's handle reaches until the
+  // retry, and a removed record after it. The last FORGET drops the descriptor
+  // (ForgetRecord). A crash loses them: the next start then probes the rows,
+  // which are dirty (dcfs/backing.cc, ProbeRecoveredRows).
+  absl::flat_hash_map<InodeId, std::optional<FileDescriptor>> refused_deletes_;
 
   // See design.md "mmap after close" (held-fd workaround).
   //

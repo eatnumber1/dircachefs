@@ -25,7 +25,7 @@
 //   twice;
 // - the file's row is deleted only at the last release, only if that read that
 //   the file has no link, and then always, unless the delete is refused, which
-//   is kept for another try;
+//   is kept for another try, with the file's descriptor;
 // - if the row is deleted and the kernel still knows the inode, a removed
 //   object's record has the descriptor to answer from; if it is not, a file
 //   that was written has a descriptor until the last FORGET, unless the reopen
@@ -36,13 +36,12 @@
 // Assumed, by reading dcfs: a file open for writing, or a removed object whose
 // row is back, has its hold's row; fewer than 2^30 opens.
 //
-// Not covered: a delete that the cache refuses (F3230); Context::unmarked_holds
-// after the release; a file whose name went where that renames a held file
-// (WrittenFiles::LoseName), or for whose descriptor there is no room; other
-// files' opens in the same tables; the opens that a dead connection leaves
-// (EndOpensNoProgramHas); an unlinked file whose row could not be read, which
-// stays; another id than this one, whose hash crux would have to follow; that
-// each stub is what its function does.
+// Not covered: Context::unmarked_holds after the release; a file whose name
+// went where that renames a held file (WrittenFiles::LoseName), or for whose
+// descriptor there is no room; other files' opens in the same tables; the opens
+// that a dead connection leaves (EndOpensNoProgramHas); an unlinked file whose
+// row could not be read, which stays; another id than this one, whose hash crux
+// would have to follow; that each stub is what its function does.
 
 #include <linux/stat.h>
 
@@ -115,6 +114,12 @@ void CheckOneLeft(DirCacheFS &fs, const Before &before) {
   Check(g_counts.records == 0 && g_counts.errors_ended == 0, "not-the-last");
 }
 
+// Whether a refused delete of the file has a descriptor of it.
+bool RefusedHolds(DirCacheFS &fs) {
+  auto refused = RefusedDeletes(fs).find(kId);
+  return refused != RefusedDeletes(fs).end() && refused->second.has_value();
+}
+
 void CheckLast(DirCacheFS &fs, const Before &before, const Released &open) {
   Check(!g_open.kernel.registered, "registration-left");
   Check(!OpenFilesHeld(fs).contains(kId) || g_open.failed, "open-files-left");
@@ -124,6 +129,7 @@ void CheckLast(DirCacheFS &fs, const Before &before, const Released &open) {
   bool to_be_tried_again = RefusedDeletes(fs).contains(kId);
   Check(goes == (g_counts.deleted || to_be_tried_again), "row-of-no-link");
   Check(!g_counts.deleted || !to_be_tried_again, "deleted-yet-refused");
+  Check(to_be_tried_again == RefusedHolds(fs), "refused-without-a-descriptor");
   if (g_counts.deleted) {
     Check(RemovedObjects(fs).Contains(kId) || !open.known,
           "removed-without-a-descriptor");
@@ -182,7 +188,8 @@ void Prove() {
         "open-for-write");
   Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0) +
                                   (RemovedObjects(fs).Contains(kId) ? 1 : 0) +
-                                  (Written(fs).Holds(kId) ? 1 : 0),
+                                  (Written(fs).Holds(kId) ? 1 : 0) +
+                                  (RefusedHolds(fs) ? 1 : 0),
         "descriptors");
   if (now.refs > 0) {
     CheckOneLeft(fs, before);

@@ -5558,6 +5558,40 @@ class GoneRowsTest : public EstaleParentTest {
     return id;
   }
   bool HasRow(InodeId id) { return GetAttr(ctx_, id).ok(); }
+  // A stat of `id`, whose file `ino` was removed, is answered as natively.
+  void ExpectReached(InodeId id, ino_t ino) {
+    auto [reply, attr] = Getattr(id);
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_EQ(attr.ino, ino);
+    EXPECT_EQ(attr.nlink, 0U);
+  }
+  // Removes `name`, open or not, and "more", with every delete refused, then
+  // `other`.
+  void RemoveWithRefusedDeletes(std::string_view name, std::string_view other,
+                                bool opened) {
+    auto [lookup, entry] = Lookup(kRootInode, name);
+    ASSERT_EQ(lookup.error, 0);
+    auto id = static_cast<InodeId>(entry.nodeid);
+    uint64_t fh = opened ? Open(id, O_RDONLY).second : 0;
+    {
+      RefusedDeletes refused(db_);
+      EXPECT_EQ(Unlink(kRootInode, name).error, 0);
+      if (opened) EXPECT_EQ(Release(id, fh).error, 0);
+      ASSERT_TRUE(HasRow(id));
+      ExpectReached(id, entry.attr.ino);
+      // Refused again.
+      ASSERT_NO_FATAL_FAILURE(WriteFile(Path("more")));
+      ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+      EXPECT_EQ(Unlink(kRootInode, "more").error, 0);
+      ASSERT_TRUE(HasRow(id));
+      ExpectReached(id, entry.attr.ino);
+    }
+    EXPECT_EQ(Unlink(kRootInode, other).error, 0);
+    EXPECT_FALSE(HasRow(id));
+    ExpectReached(id, entry.attr.ino);
+    Forget(id, 1);
+    EXPECT_EQ(Getattr(id).first.error, -ESTALE);
+  }
   absl::StatusOr<uint32_t> LinksRecorded(InodeId id) {
     ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx_, id));
     return static_cast<uint32_t>(attr.st.st_nlink);
@@ -5653,6 +5687,43 @@ TEST_F(GoneRowsTest, ARefusedDeleteOfALastReleaseIsTriedAgain) {
     EXPECT_EQ(Release(one, fh).error, 0);
   }
   ASSERT_TRUE(HasRow(one));
+  EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
+  EXPECT_FALSE(HasRow(one));
+}
+
+// A program that holds a removed file by an O_PATH descriptor stats it as
+// natively, whether the delete of its row was refused, refused again, or made
+// at a retry (row F3230): the only descriptor that reaches the file is kept.
+TEST_F(GoneRowsTest, ARefusedDeleteKeepsWhatReachesTheFile) {
+  for (std::string_view name : {"one", "two", "three", "four"}) {
+    WriteFile(Path(name));
+  }
+  Start();
+  {
+    SCOPED_TRACE("at its last release");
+    RemoveWithRefusedDeletes("one", "two", /*opened=*/true);
+  }
+  SCOPED_TRACE("at its removal");
+  RemoveWithRefusedDeletes("three", "four", /*opened=*/false);
+}
+
+// Once the kernel has forgotten it, nothing keeps the file's space, and the
+// next removal still deletes the row.
+TEST_F(GoneRowsTest, AForgetLetsGoOfAFileWhoseDeleteWasRefused) {
+  WriteFile(Path("one"));
+  WriteFile(Path("two"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "one");
+  ASSERT_EQ(lookup.error, 0);
+  auto one = static_cast<InodeId>(entry.nodeid);
+  {
+    RefusedDeletes refused(db_);
+    EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
+    EXPECT_THAT(OpenNode(ctx_, one, O_PATH | O_NOFOLLOW), IsOk());
+    Forget(one, 1);
+    EXPECT_THAT(OpenNode(ctx_, one, O_PATH | O_NOFOLLOW).status(), Not(IsOk()));
+    ASSERT_TRUE(HasRow(one));
+  }
   EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
   EXPECT_FALSE(HasRow(one));
 }
@@ -20424,8 +20495,9 @@ void FailCommitsFromTheNextStatx() {
 
 // Row F1513 (review T1): an unlink whose phase 3 reached its last step (the
 // removed file's row deleted) and whose COMMIT then fails records nothing:
-// the row stays, so no removed record stands for it and the descriptor held
-// across the unlink is closed (SettleRemoval runs only after a commit).
+// the row stays, so no removed record stands for it, and the descriptor held
+// across the unlink waits for the retry of the delete (refused_deletes_), or
+// the last FORGET.
 TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3CommitFailsKeepsNoRecord) {
   WriteFile(Path("f"));
   Start();
@@ -20443,6 +20515,8 @@ TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3CommitFailsKeepsNoRecord) {
       << capture.Dump();
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
+  EXPECT_EQ(OpenFdCount(), fds + 1) << "the held descriptor waits";
+  Forget(f, 1);
   EXPECT_EQ(OpenFdCount(), fds) << "the held descriptor is still open";
 }
 
@@ -20665,6 +20739,8 @@ TEST_F(DirCacheFSTest, ARenameOverAFileWhosePhase3CommitFailsKeepsNoRecord) {
       << capture.Dump();
   EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
+  EXPECT_EQ(OpenFdCount(), fds + 1) << "the held descriptor waits";
+  Forget(f, 1);
   EXPECT_EQ(OpenFdCount(), fds) << "the held descriptor is still open";
 }
 

@@ -959,7 +959,7 @@ std::optional<FileDescriptor> DirCacheFS::HoldForRemoval(InodeId id) {
 }
 
 absl::Status DirCacheFS::RetireRemoved(InodeId id,
-                                       std::optional<FileDescriptor> held) {
+                                       std::optional<FileDescriptor> &held) {
   RET_CHECK(!HasOpenFiles(id))
       << "retiring inode " << id << " with an open file";
   Removal removal{.id = id};
@@ -1123,7 +1123,7 @@ void DirCacheFS::SettleRemoval(Removal &removal, bool recorded) {
   RetryRefusedDeletes();
   if (removal.fate != Removal::Fate::kRetire) return;
   if (!recorded || !removal.retired) {
-    refused_deletes_.insert(removal.id);
+    refused_deletes_.insert_or_assign(removal.id, std::move(removal.held));
     return;
   }
   RetiredInMemory(removal.id, removal.retired_row, std::move(removal.held));
@@ -1131,7 +1131,7 @@ void DirCacheFS::SettleRemoval(Removal &removal, bool recorded) {
 
 void DirCacheFS::RetryRefusedDeletes() {
   for (InodeId id : SortedKeys(refused_deletes_)) {
-    if (absl::Status retired = RetireRemoved(id, /*held=*/std::nullopt);
+    if (absl::Status retired = RetireRemoved(id, refused_deletes_.at(id));
         !retired.ok()) {
       LOG(WARNING) << "could not delete the row of removed inode " << id
                    << " (tried again at the next removal and at the stop): "
@@ -3751,6 +3751,10 @@ void DirCacheFS::ForgetEveryRecord() {
 }
 
 void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
+  if (auto refused = refused_deletes_.find(id);
+      refused != refused_deletes_.end()) {
+    refused->second.reset();
+  }
   auto it = removed_.Find(id);
   if (it == removed_.end()) return;
   const Removed &removed = it->second;
@@ -4793,11 +4797,10 @@ absl::Status DirCacheFS::Release(FuseRequest &req, InodeId /*ino*/,
   backing_files_.erase(backing_it);
   ctx_.events->FileReleased(ctx_, id, writable, SharedFdOf(id));
   if (delete_row) {
-    if (absl::Status retired = RetireRemoved(id, std::move(held));
-        !retired.ok()) {
+    if (absl::Status retired = RetireRemoved(id, held); !retired.ok()) {
       LOG(WARNING) << "Release: could not delete the row of unlinked inode "
                    << id << ": " << retired;
-      refused_deletes_.insert(id);
+      refused_deletes_.insert_or_assign(id, std::move(held));
     }
   }
   // The lifetime model's Release (formal/lifetime.tla), after the
