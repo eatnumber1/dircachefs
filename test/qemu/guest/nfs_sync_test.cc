@@ -17,9 +17,11 @@
 #include "absl/base/nullability.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/dm_device.h"
 #include "dcfs/dcfs_ioctl.h"
@@ -50,7 +52,10 @@ class NfsSyncTest : public Cthon04Test {
 TEST_F(NfsSyncTest, ASyncThatDcfsPromisesHearsOfARefusedCommit) {
   constexpr std::string_view kDisk = "/dev/dcfs-scsi/sdb";
   std::string linear = absl::StrCat(kDisk, " 0");
-  ASSERT_OK_AND_ASSIGN(uint64_t sectors, DiskSectors("sdb"));
+  // The kernel's own names of the disks differ from boot to boot.
+  ASSERT_OK_AND_ASSIGN(std::string node, syscalls::readlink(kDisk));
+  ASSERT_OK_AND_ASSIGN(uint64_t sectors,
+                       DiskSectors(absl::StripPrefix(node, "/dev/")));
   ASSERT_OK_AND_ASSIGN(DmDevice disk,
                        DmDevice::Create("commits", sectors, "linear", linear));
   ServedDisk server{
