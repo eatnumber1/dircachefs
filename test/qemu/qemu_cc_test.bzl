@@ -50,6 +50,7 @@ load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
     "//test/qemu:refusals.bzl",
     "block_size_refusal",
+    "cc_kernel_failure_refusal",
     "cpus_refusal",
     "device_refusal",
     "expect_hang_refusal",
@@ -123,6 +124,7 @@ def qemu_cc_test(
         flight_recorder = None,
         kill_on = None,
         power_cut = [],
+        kernel_failure = None,
         expect_hang = False,
         expect_dump = "",
         expect_bound = "",
@@ -215,6 +217,9 @@ def qemu_cc_test(
             gtest EXPECT failure is not a TEST line, so the checks before
             the marker must be ASSERTs); the flight_check still runs on what
             the channel kept.
+        kernel_failure: "expected" for a test that reproduces a kernel bug
+            (guest/kernel_bug.h), as qemu_test has it: an oops is tolerated
+            if the guest says "would FAIL (kernel: ...)". Not with uml.
         expect_hang: the guest hangs on purpose (DCFS_EXPECT_HANG for
             pressure_probe --failed-status; set env TIMEOUT, over 20 s, to
             its limit): the run passes if the time limit passed (run-qemu.sh's
@@ -616,6 +621,11 @@ def qemu_cc_test(
         fail(refusal)
     if power_cut:
         kill_args = ["--power-cut", ",".join(power_cut)]
+    refusal = cc_kernel_failure_refusal(name, kernel_failure, uml)
+    if refusal:
+        fail(refusal)
+    if kernel_failure:
+        kill_args = kill_args + ["--expect-kernel-failure", "unit"]
     if expect_hang:
         refusal = expect_hang_refusal(name, kill_on, env)
         if refusal:

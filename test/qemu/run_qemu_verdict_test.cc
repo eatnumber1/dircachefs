@@ -196,6 +196,21 @@ TEST_F(RunQemuExpectedFailureTest, AReportedOopsLeavesTheVerdictToTheChecks) {
   EXPECT_FALSE(failed.passed) << failed.output;
 }
 
+// A test program has no script to name.
+TEST_F(RunQemuExpectedFailureTest, AUnitTestSaysUnit) {
+  constexpr std::string_view kExit = "DCFS-TEST-EXIT=0\n";
+  std::vector<std::string> options = {"--expect-kernel-failure", "unit"};
+  Outcome reported =
+      Run({.options = options,
+           .unit = true,
+           .console = absl::StrCat(kOopsReported, kOops, kMemLine, kExit)});
+  EXPECT_TRUE(reported.passed) << reported.output;
+  Outcome unreported = Run({.options = options,
+                            .unit = true,
+                            .console = absl::StrCat(kOops, kMemLine, kExit)});
+  EXPECT_FALSE(unreported.passed) << unreported.output;
+}
+
 TEST_F(RunQemuExpectedFailureTest, AnOopsTheGuestDidNotReportFails) {
   Outcome outcome = Expecting(kOops);
   EXPECT_FALSE(outcome.passed) << outcome.output;
@@ -233,6 +248,7 @@ TEST_F(RunQemuExpectedFailureTest, ItNamesTheTestsOwnScript) {
   ExpectRefused({.options = {"--expect-kernel-failure", "other.sh"}}, kWhy);
   ExpectRefused(
       {.options = {"--expect-kernel-failure", "test.sh"}, .unit = true}, kWhy);
+  ExpectRefused({.options = {"--expect-kernel-failure", "unit"}}, kWhy);
 }
 
 // --kill-on MARKER: a real power cut. The host kills QEMU when the marker is on

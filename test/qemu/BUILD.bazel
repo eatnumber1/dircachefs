@@ -94,7 +94,7 @@ tree_files()
 
 # Every shell script the guests run (guest/*.sh, installed as /tests/ by the
 # image (cost_lib.sh) or by the archive of the test that runs it, guest/init
-# as the init and the kernel-bug reproducers under /kernel_bugs/), for
+# as the init and the kernel-bug reproducers, the data of their tests), for
 # guest_syntax_test.
 GUEST_SHELL_SCRIPTS = ["guest/init"] + glob(["guest/*.sh"]) + [
     "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
@@ -119,13 +119,10 @@ filegroup(
     visibility = ["//tools:__pkg__"],
 )
 
-# What the images hold of the guest scripts: guest/init, the script every guest
-# sources and the kernel-bug reproducers. Not the tests' scripts: each test
-# gets those as an archive of its own (qemu_test.bzl, scripts_cpio).
-GUEST_IMAGE_SCRIPTS = ["guest/init"] + ["guest/" + f for f in IMAGE_SCRIPTS] + [
-    "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
-    "//tools/kernel_bugs/ext4_casefold_tune:reproduce.sh",
-]
+# What the images hold of the guest scripts: guest/init and the script every
+# guest sources. Not the tests' scripts: each test gets those as an archive of
+# its own (qemu_test.bzl, scripts_cpio).
+GUEST_IMAGE_SCRIPTS = ["guest/init"] + ["guest/" + f for f in IMAGE_SCRIPTS]
 
 # Guest memory classes (step 6.2), in MiB; the measurements behind each are in
 # README.md "Guest memory" (a test with neither mem= nor asan_mem= gets
@@ -264,7 +261,6 @@ stripped(
         "//test/env:fstools_root",
         "//test/env:flock_root",  # busybox has no flock: usr/bin/flock
         ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
-        "//tools/kernel_bugs:guest_files",  # step 26.15: /kernel_bugs/
     ] +
            GUEST_IMAGE_SCRIPTS + [
         "guest/syscall_budgets.txt",
@@ -8068,47 +8064,83 @@ qemu_cc_test(
     SUPPORTED_FILESYSTEMS,
 )]
 
-# Step 23.7: the reproducer of a kernel bug (EXT4_IOC_SET_TUNE_SB_PARAM turns
-# casefold on without loading the encoding, then readdir of a +F directory
-# oopses), a DISABLED_ check -- see guest/casefold_tune_oops.sh. The disk is
-# made WITHOUT casefold. Kernel only; the one test whose oops run-qemu.sh
-# expects.
-qemu_test(
+# The kernel bugs that have a reproducer of their own
+# (tools/kernel_bugs/<name>/, each with a README.md) and need no dcfs. Each
+# guest runs the script that the bug report points to, on a disk that the host
+# formats, and its test skips while the kernel has the bug
+# (guest/kernel_bug.h).
+cc_library(
+    name = "kernel_bug",
+    testonly = 1,
+    srcs = ["guest/kernel_bug.cc"],
+    hdrs = ["guest/kernel_bug.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:process",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The disk is made without casefold, which the reproducer switches on.
+qemu_cc_test(
     name = "casefold_tune_oops_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/casefold_tune_oops.sh",
-    kernel_failure = "expected",
     size = "small",
+    srcs = ["guest/casefold_tune_oops_test.cc"],
+    data = [
+        "//tools/kernel_bugs/ext4_casefold_tune:casefold_helper",
+        "//tools/kernel_bugs/ext4_casefold_tune:reproduce.sh",
+    ],
+    disks = [
+        ("vda", "ext4", "64M"),
+        ("vdb", "ext4", "64M"),
+    ],
+    expected_skips = {
+        "CasefoldTuneOopsTest.ListsADirectoryMadeCaseInsensitiveOnline": (
+            "may pass: a kernel without the bug lists the directory"
+        ),
+    },
+    kernel_failure = "expected",
+    deps = [
+        ":kernel_bug",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
+    ],
 )
 
-# Step 26.15: the standalone reproducers of two kernel bugs
-# (tools/kernel_bugs/<name>/, each with a README; the bug reports' drafts are
-# docs/plan/notes/kernel-bugs-2026-10-09.md), run as DISABLED_ checks by
-# guest/kernel_bug_repro.sh, the bug named by the cmdline. Manual: they only
-# demonstrate the bugs, and each runs the same script, on the same pinned
-# kernel, that the bug report points to. Kernel only, no dcfs; expected kernel
-# failures (run-qemu.sh).
-qemu_test(
-    name = "kernel_bug_ext4_casefold_tune_test",
-    kernel_series = "it reproduces a bug of the default kernel",
-    cmdline = "dcfs_kernel_bug=ext4_casefold_tune",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/kernel_bug_repro.sh",
-    kernel_failure = "expected",
-    size = "small",
-    tags = ["manual"],
-)
-
-qemu_test(
+# Manual: it only shows that the reproducer still finds the bug, which
+# fault_recover_btrfs_unpinned_test meets through dcfs.
+qemu_cc_test(
     name = "kernel_bug_btrfs_failed_inode_read_test",
-    kernel_series = "it reproduces a bug of the default kernel",
-    cmdline = "dcfs_kernel_bug=btrfs_failed_inode_read",
-    disks = [("vdb", "btrfs", "320M")],
-    guest_script = "guest/kernel_bug_repro.sh",
-    kernel_failure = "expected",
-    modules = ["dm_flakey"],
     size = "small",
+    srcs = ["guest/btrfs_failed_inode_read_test.cc"],
+    data = [
+        "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
+        "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
+    ],
+    disks = [
+        ("vda", "ext4", "64M"),
+        ("vdb", "btrfs", "320M"),
+    ],
+    dmsetup = True,
+    expected_skips = {
+        "BtrfsFailedInodeReadTest.AFailedReadOfADirectoryIsNoWarning": (
+            "may pass: a kernel without the bug does not warn"
+        ),
+    },
+    kernel_failure = "expected",
+    kernel_series = "it reproduces a bug of the default kernel",
+    modules = ["dm_flakey"],
     tags = ["manual"],
+    deps = [
+        ":kernel_bug",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # dcfs while the kernel refuses it the clock (guest/clock_fails_test.cc).
@@ -9514,7 +9546,7 @@ qemu_test(
         "beta": "may pass: the fixture's other reason",
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
-    guest_script = "guest/kernel_bug_repro.sh",
+    guest_script = "guest/sqlite_durability.sh",
     kernel_series = "a fixture that no platform runs: it holds made-up skips",
     size = "small",
     target_compatible_with = ["@platforms//:incompatible"],

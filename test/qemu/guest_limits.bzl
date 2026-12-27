@@ -890,7 +890,6 @@ GUEST_LIMITS = {
     "//test/qemu:forget_harness_row_by_row_test": ("moderate", 505, 40, 105, "2026-12-26", "plain"),
     "//test/qemu:forget_harness_test": ("long", 834, 23, 288, "2026-12-26", "plain"),
     "//test/qemu:kernel_bug_btrfs_failed_inode_read_test": ("moderate", 11, 2.5, 3.3, "2026-12-26", "asan"),
-    "//test/qemu:kernel_bug_ext4_casefold_tune_test": ("moderate", 11, 2, 2.4, "2026-12-26", "msan"),
     "//test/qemu:kernel_facts_reclaim_test": ("moderate", 24, 3.15, 24.5, "2026-12-27", "tsan"),
     "//test/qemu:kernel_facts_reclaim_test_6_12": ("short", 8, 1.65, 5.2, "2026-12-26", "asan"),
     "//test/qemu:kernel_facts_reclaim_test_latest": ("short", 8, 1.15, 4, "2026-12-26", "plain"),

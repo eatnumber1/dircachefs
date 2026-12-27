@@ -22,6 +22,7 @@ load(
     "fs_families_refusal",
     "fs_variants_refusal",
     "fs_family_of",
+    "cc_kernel_failure_refusal",
     "expect_hang_refusal",
     "power_cut_refusal",
     "expected_skips_refusal",
@@ -1108,6 +1109,25 @@ def _power_cut_impl(ctx):
     asserts.equals(env, refused, power_cut_refusal("c", ["A"], None, True))
     return unittest.end(env)
 
+def _cc_kernel_failure_impl(ctx):
+    env = unittest.begin(ctx)
+    see = "; see test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: kernel_failure\""
+    asserts.equals(env, None, cc_kernel_failure_refusal("c", None, True))
+    asserts.equals(env, None, cc_kernel_failure_refusal("c", "expected", False))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): kernel_failure must be None or \"expected\"; fix: " +
+        "set kernel_failure = \"expected\", or drop it" + see,
+        cc_kernel_failure_refusal("c", "maybe", False),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): kernel_failure excludes uml; fix: drop " +
+        "kernel_failure or uml" + see,
+        cc_kernel_failure_refusal("c", "expected", True),
+    )
+    return unittest.end(env)
+
 def _expect_hang_impl(ctx):
     env = unittest.begin(ctx)
     refused = (
@@ -1530,6 +1550,7 @@ _time_travel_ext_test = unittest.make(_time_travel_ext_impl)
 _shard_test = unittest.make(_shard_impl)
 _host_sh_env_test = unittest.make(_host_sh_env_impl)
 _kernel_test = unittest.make(_kernel_impl)
+_cc_kernel_failure_test = unittest.make(_cc_kernel_failure_impl)
 _expect_hang_test = unittest.make(_expect_hang_impl)
 _power_cut_test = unittest.make(_power_cut_impl)
 _qemu_test_targets_test = unittest.make(_qemu_test_targets_impl)
@@ -1594,6 +1615,7 @@ _TESTS = {
     "shard": _shard_test,
     "host_sh_env": _host_sh_env_test,
     "kernel": _kernel_test,
+    "cc_kernel_failure": _cc_kernel_failure_test,
     "expect_hang": _expect_hang_test,
     "power_cut": _power_cut_test,
     "time_travel": _time_travel_test,
