@@ -937,6 +937,7 @@ exports_files(
       "dir_cache_fs.cc",
       "fuse_init_policy.cc",
       "lifetime_table.h",
+      "mount_holders.cc",
       "mounts_below.cc",
       "nfs4_acl.cc",
       "nfs4_acl.h",
@@ -2859,6 +2860,8 @@ qemu_cc_test(
 # The programs that keep a dead dcfs mount alive, found in /proc (F3058).
 cc_library(
     name = "mount_holders",
+    # //tools/parser_proof: the proof of MapsLineIsOn.
+    visibility = ["//tools/parser_proof:__pkg__"],
     srcs = ["mount_holders.cc"],
     hdrs = ["mount_holders.h"],
     deps = [

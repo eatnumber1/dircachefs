@@ -2381,6 +2381,56 @@ text_proof(
     ],
 )
 
+text_proof(
+    name = "maps_line",
+    source = "proof_only/harness_maps_line.cc",
+    defines = ["MOST_BYTES=4"],
+    last = [":exact_memory_stubs"],
+    deps = ["//bedrock/proof:crucible"],
+    lib = "//dcfs:mount_holders",
+    src = "//dcfs:mount_holders.cc",
+    plants = [
+        (
+            "a_field_past_the_last",
+            "memory",
+            "if (fields.size() <= kDeviceField) return false;",
+            "if (fields.size() < kDeviceField) return false;",
+        ),
+        (
+            "a_short_line_taken",
+            "maps-short",
+            "if (fields.size() <= kDeviceField) return false;",
+            "if (fields.size() <= kDeviceField) return connection == 0;",
+        ),
+        (
+            "a_decimal_minor",
+            "maps-device",
+            "absl::SimpleHexAtoi(device[1], &minor)",
+            "absl::SimpleAtoi(device[1], &minor)",
+        ),
+        (
+            "any_major",
+            "maps-device",
+            "&minor) && major == 0 &&",
+            "&minor) &&",
+        ),
+        (
+            "a_third_number",
+            "maps-device",
+            "device.size() == 2 &&",
+            "device.size() >= 2 &&",
+        ),
+        # Only a line with a field after the device finds it, and only the
+        # devices of the kernel's lengths have one.
+        (
+            "the_last_field",
+            "maps-device",
+            "absl::StrSplit(fields[kDeviceField], ':')",
+            "absl::StrSplit(fields.back(), ':')",
+        ),
+    ],
+)
+
 # The reads of xattrs (xattr_stubs.cc).
 cc_library(
     name = "xattr_ghost",
