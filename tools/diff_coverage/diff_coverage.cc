@@ -39,8 +39,9 @@ constexpr std::string_view kSection = "Exempt changed lines";
 constexpr std::string_view kNoRecord = "(no coverage record)";
 constexpr std::string_view kKernelBugs = "tools/kernel_bugs/";
 // What only proofs use: no program runs it.
-constexpr std::array<std::string_view, 2> kProofOnly = {
-    "bedrock/proof/proof_only/", "tools/parser_proof/proof_only/"};
+constexpr std::array<std::string_view, 3> kProofOnly = {
+    "bedrock/proof/proof_only/", "tools/parser_proof/proof_only/",
+    "tools/sqlite_proof/proof_only/"};
 
 // The first `count` of the comma-separated numbers `fields` of a line. A branch
 // of a block that never ran has the count "-", which is 0.
