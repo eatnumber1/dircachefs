@@ -52,23 +52,26 @@ commits by a rebase: the job makes that rebase first, checks that it changed no
 file, and judges its commits. Main stays one line.
 
 Mergify's queue (`.mergify.yml`) submits pull requests. Somebody with write
-access puts the label `submit` on one, or comments `@mergifyio queue`, and it
-enters the queue once it has passed `//:presubmit`. A push or a reopening takes
-the label off (`.github/workflows/submit-label.yml`). If that run fails, run it
-again: until it passes, the label doesn't queue the pull request. If main has
-moved since, or others wait in the queue too, Mergify joins main, the pull
-requests ahead of it and a batch of up to four in a draft pull request, and
-waits for `//:presubmit` there. If that fails, it splits the batch to find the
-one at fault. It submits the commits by a rebase: each keeps its message, but
-its id changes.
+access puts the label `submit` on one, and it enters the queue once it has
+passed `//:presubmit`. A push or a reopening takes the label off
+(`.github/workflows/submit-label.yml`). If that run fails, run it again: until
+it passes, the label doesn't queue the pull request. If main has moved since, or
+others wait in the queue too, Mergify joins main, the pull requests ahead of it
+and a batch of up to seven in a draft pull request, and waits for `//:presubmit`
+there. If that fails, it splits the batch to find the one at fault. It submits
+the commits by a rebase: each keeps its message, but its id changes.
 
-A queue request covers only the commits pushed before it. If Mergify holds one
-at "Waiting to learn when the head commit was pushed" for minutes, comment
-`@mergifyio dequeue` and queue it again; this happened to the first pull request
-that it saw. A pull request that somebody dequeued needs the comment
-`@mergifyio queue`: Mergify's [page on
-dequeuing](https://docs.mergify.com/commands/dequeue/) says that it never comes
-back on its own.
+An agent uses the label and no comment to Mergify. How a pull request that left
+the queue comes back depends on why it left (its check `Mergify Merge Queue`
+says it):
+
+- Somebody took `submit` off: set it again. Pull request 49 came back that way
+  on 2026-12-27, though it still had Mergify's label `dequeued`.
+- Its checks failed or timed out: the label alone does not bring it back (pull
+  request 52, 2026-12-27). Mergify takes it again [once it is
+  updated](https://docs.mergify.com/merge-queue/lifecycle/). So rebase it on
+  `main`, with the fix if it needs one, and push. When `//:presubmit` has
+  passed, set `submit` again.
 
 A ruleset on `main` keeps everyone else out: it restricts updates, and only
 Mergify's app may bypass it, in the mode `exempt` (as Mergify's [page on
