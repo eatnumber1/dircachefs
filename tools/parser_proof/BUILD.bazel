@@ -15709,6 +15709,8 @@ OPENING_STUBS = [
     "_ZN4dcfs10DirCacheFS13ReconcileHoldEl",
     "_ZN4dcfs10DirCacheFS16CountCreatedOpenElib",
     "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE",
+    "_ZN4dcfs10OpenFileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
+    "escriptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEEi",
     "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
     "_ZN4dcfs8CreateAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileDe" +
@@ -15903,10 +15905,8 @@ MAKE_PLANTS = {
         (
             "writes_not_foretold",
             "dirty-needs",
-            "            .status();\n" +
             "      },\n" +
             "      &req, writable);",
-            "            .status();\n" +
             "      },\n" +
             "      &req, false);",
         ),
@@ -15914,9 +15914,9 @@ MAKE_PLANTS = {
             "another_flag",
             "create-flags",
             "open_flags, request.mode)\n" +
-            "            .status();",
-            "open_flags | O_EXCL, request.mode)\n" +
-            "            .status();",
+            "                .status();",
+            "open_flags | O_TRUNC, request.mode)\n" +
+            "                .status();",
         ),
         (
             "not_opened_but_another_error",
@@ -15977,6 +15977,14 @@ MAKE_PLANTS = {
             ".id = child.id});\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a new",
             "  // The revalidation model's OpenF (formal/reval.tla), of a new",
+        ),
+    ],
+    "make_open_file_that_fails": [
+        (
+            "opened_for_a_program",
+            "open-what-is-there",
+            "        if (req.CallerIsShownAProgram(opts_.proc_dir)) {\n",
+            "        if (!req.CallerIsShownAProgram(opts_.proc_dir)) {\n",
         ),
     ],
     "make_node_that_fails": [
@@ -16647,24 +16655,30 @@ NAME_CALLS = {
                 "another_descriptor",
                 "another-descriptor",
                 "    return BackingOpenat(parent_fd, name, flags | " +
-                "O_CREAT | O_NOFOLLOW, mode);\n",
+                "O_CREAT | no_other, mode);\n",
                 "    absl::StatusOr<FileDescriptor> made =\n" +
                 "        BackingOpenat(parent_fd, name, flags | " +
-                "O_CREAT | O_NOFOLLOW, mode);\n" +
+                "O_CREAT | no_other, mode);\n" +
                 "    if (made.ok()) made = FileDescriptor();\n" +
                 "    return made;\n",
             ),
             (
                 "a_symlink_followed",
                 "flags",
-                "flags | O_CREAT | O_NOFOLLOW, mode)",
-                "flags | O_CREAT, mode)",
+                "times ? O_EXCL : O_NOFOLLOW;",
+                "times ? O_EXCL : 0;",
+            ),
+            (
+                "what_is_there_opened",
+                "flags",
+                "times ? O_EXCL : O_NOFOLLOW;",
+                "times ? 0 : O_NOFOLLOW;",
             ),
             (
                 "exclusive",
                 "flags",
-                "flags | O_CREAT | O_NOFOLLOW, mode)",
-                "flags | O_CREAT | O_NOFOLLOW | O_EXCL, mode)",
+                "times ? O_EXCL : O_NOFOLLOW;",
+                "times ? O_EXCL : O_NOFOLLOW | O_EXCL;",
             ),
         ],
     ),

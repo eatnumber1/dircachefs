@@ -6449,9 +6449,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   std::string_view name = request.name;
   int open_flags = static_cast<int>(request.flags);
 
-  // Phase 2 here also creates the new file, with the caller's exact flags
-  // (so O_TRUNC/O_EXCL/the requested access mode all apply as the caller
-  // asked -- this is how e.g. `echo x > newfile` and O_EXCL work). That fd
+  // Phase 2 here also creates the new file, with the caller's flags. That fd
   // is used only to create/truncate the file; it is not kept -- once
   // RecordNewChild (below) has probed the result, a fresh shared backing
   // descriptor for the inode is opened via MakeBackingFile, exactly like
@@ -6477,15 +6475,25 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   absl::StatusOr<NewChild> made = CreateChild(
       parent, name,
       [&](const FileDescriptor &parent_fd) -> absl::Status {
-        return CreateAt(ctx_, caller, parent_fd, name, open_flags, request.mode)
-            .status();
+        absl::Status status =
+            CreateAt(ctx_, caller, parent_fd, name, open_flags, request.mode)
+                .status();
+        bool may_be_there = (open_flags & O_EXCL) == 0;
+        if (!may_be_there || StatusToErrno(status) != EEXIST) return status;
+        if (req.CallerIsShownAProgram(opts_.proc_dir)) {
+          return ErrnoToStatus(ELOOP, "The name to create is there");
+        }
+        return OpenFileAt(ctx_, caller, parent_fd, name, open_flags).status();
       },
       &req, writable);
-  // ELOOP: the kernel took the name for absent, and it is a symlink. A caller
-  // that asks again (AskedAgain) is to find it, and follows it itself; another
-  // is told that the name is there.
+  // ELOOP: the kernel took the name for absent, and something is there. A
+  // caller that asks again (AskedAgain) is to find and open it itself: dcfs
+  // would follow a symlink in its own namespace, and wait for the other end of
+  // a FIFO. Another caller gets a regular file that is there (OpenFileAt), and
+  // of anything else is told that the name is there. (So is one that was shown
+  // a program at first and no longer is.)
   if (StatusToErrno(made.status()) == ELOOP) {
-    return ErrnoToStatus(EEXIST, "The name to create is a symlink");
+    return ErrnoToStatus(EEXIST, "The name to create is there");
   }
   if (failed_make_.has_value() && StatusToErrno(failed_make_->error) == ELOOP) {
     failed_make_.reset();
@@ -6494,9 +6502,9 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   // The kernel sends CREATE only for a name it just found absent
   // (fs/namei.c:lookup_open, fs/fuse/dir.c:fuse_atomic_open; Linux
   // v7.3-rc7), so in-band the object is new. One dcfs has open is an
-  // out-of-band change (unsupported; row F3013): a hard link made behind
-  // dcfs (CreateAt does not force O_EXCL). Survived as such changes are:
-  // one warning, then the create joins the open as OpenInode's shared path
+  // out-of-band change (unsupported; row F3013): a hard link put
+  // behind dcfs in the place of what CreateAt made. Survived as such changes
+  // are: one warning, then the create joins the open as OpenInode's shared path
   // does, leaving the other opens intact; refs and writable_refs go on
   // counting the opens the kernel holds (the checker's open-count).
   bool joins = backing_files_.contains(child.id);

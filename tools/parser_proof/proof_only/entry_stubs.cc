@@ -191,7 +191,8 @@ absl::Status FuseRequest::ReplyEntry(const EntryReply &entry) {
 }
 
 bool FuseRequest::CallerIsShownAProgram(const ProcDir &) const {
-  Check(g_names.asked && !g_names.in_flight, "ask-early");
+  Check(g_names.asked && (!g_names.in_flight || g_names.opens_what_it_makes),
+        "ask-early");
   return g_names.by_a_program;
 }
 // NOLINTEND(readability-convert-member-functions-to-static)

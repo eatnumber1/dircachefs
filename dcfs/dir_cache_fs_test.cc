@@ -1998,6 +1998,26 @@ class FailsAStatement {
   absl::flat_hash_set<std::pair<sqlite3_stmt *absl_nonnull, int>> seen_;
 };
 
+// Puts a link to `file` in the place of `name` when a create has made it.
+class ReplaceByLink : public ProtocolEvents {
+ public:
+  ReplaceByLink(std::string file, std::string name,
+                absl::FunctionRef<void()> then)
+      : file_(std::move(file)), name_(std::move(name)), then_(then) {}
+  void MutationSyscall(Context &, const absl::Status &status) override {
+    ASSERT_THAT(status, IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), name_, 0), IsOk());
+    EXPECT_THAT(BackingLinkat(DirFd::Cwd(), file_, DirFd::Cwd(), name_, 0),
+                IsOk());
+    then_();
+  }
+
+ private:
+  std::string file_;
+  std::string name_;
+  absl::FunctionRef<void()> then_;
+};
+
 class DirCacheFSTest : public ::testing::Test {
  protected:
   // A session of the harness: SessionLoop over a stand-in for /dev/fuse,
@@ -2455,6 +2475,19 @@ class DirCacheFSTest : public ::testing::Test {
     created.id = static_cast<InodeId>(entry.nodeid);
     created.fh = open.fh;
     created.backing_id = open.backing_id;
+    return created;
+  }
+
+  // A Create of `name` in the root, which something behind dcfs replaces,
+  // once it is made and before dcfs looks at it, by a link to the file
+  // `linked`; then `then`.
+  Created CreateReplacedByLink(
+      std::string_view name, std::string_view linked, int flags,
+      absl::FunctionRef<void()> then = [] {}) {
+    ReplaceByLink replace(Path(linked), Path(name), then);
+    observers_->Add(&replace);
+    Created created = Create(kRootInode, name, flags);
+    observers_->Remove(&replace);
     return created;
   }
 
@@ -8783,7 +8816,7 @@ TEST_F(AtimeTest, ALastWriterWhoseRowCannotBeWrittenStaysHeld) {
   EXPECT_EQ(Release(f, next_fh).error, 0);
 }
 
-// A read-only CREATE of a name a hard link made behind dcfs's back (an
+// A read-only CREATE whose name becomes a hard link behind dcfs's back (an
 // out-of-band change, unsupported; row F3013) joins the hold of the file's
 // open as an OPEN joining it does: its held_inodes row written, or, while
 // that write is refused, the create fails after its record (EEXIST, as
@@ -8791,9 +8824,6 @@ TEST_F(AtimeTest, ALastWriterWhoseRowCannotBeWrittenStaysHeld) {
 // reader's open as it was.
 TEST_F(AtimeTest, AnOutOfBandLinksReadOnlyCreateJoinsTheHold) {
   MakeOldFile();
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
   Start();
   checker_->RecordViolations(true);
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -8803,12 +8833,13 @@ TEST_F(AtimeTest, AnOutOfBandLinksReadOnlyCreateJoinsTheHold) {
   ASSERT_EQ(ro.error, 0);
   ASSERT_NO_FATAL_FAILURE(LoseTheHeldRowOf(f));
   ASSERT_EQ(Release(f, rw_fh).error, 0);
-  EXPECT_EQ(Create(kRootInode, "g", O_RDONLY | O_CREAT).reply.error, -EEXIST);
+  EXPECT_EQ(CreateReplacedByLink("g", "f", O_RDONLY | O_CREAT).reply.error,
+            -EEXIST);
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
   EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 0));
   EXPECT_TRUE(ctx_.open_files->contains(f)) << "the reader's hold";
 
-  Created joined = Create(kRootInode, "g", O_RDONLY | O_CREAT);
+  Created joined = CreateReplacedByLink("h", "f", O_RDONLY | O_CREAT);
   ASSERT_EQ(joined.reply.error, 0);
   EXPECT_THAT(HeldRow(f), IsHeldRow(false));
   EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(2, 0));
@@ -8857,14 +8888,12 @@ TEST_F(DirCacheFSTest, CreateCarriesItsFlagsModeAndUmask) {
 
   EXPECT_EQ(Create(kRootInode, "excl", O_RDWR | O_CREAT | O_EXCL).reply.error,
             -EEXIST);
-  Created truncated = Create(kRootInode, "trunc", O_RDWR | O_CREAT | O_TRUNC);
-  ASSERT_EQ(truncated.reply.error, 0);
-  EXPECT_EQ(FileSize(Path("trunc")).value_or(-1), 0);
-  EXPECT_EQ(Release(truncated.id, truncated.fh).error, 0);
-  Created kept = Create(kRootInode, "keep", O_RDWR | O_CREAT);
-  ASSERT_EQ(kept.reply.error, 0);
+  // The kernel asks again, and empties an open file itself.
+  EXPECT_EQ(Create(kRootInode, "trunc", O_RDWR | O_CREAT | O_TRUNC).reply.error,
+            -ESTALE);
+  EXPECT_EQ(FileSize(Path("trunc")).value_or(-1), 5);
+  EXPECT_EQ(Create(kRootInode, "keep", O_RDWR | O_CREAT).reply.error, -ESTALE);
   EXPECT_EQ(FileSize(Path("keep")).value_or(-1), 5);
-  EXPECT_EQ(Release(kept.id, kept.fh).error, 0);
 }
 
 // A symlink that the kernel took for an absent name: the backing is not asked
@@ -8912,6 +8941,199 @@ TEST_F(DirCacheFSTest, ACreateDoesNotFollowASymlink) {
   }
 }
 
+// On a source where a create of dcfs's own is not exclusive, as on NFS, it
+// opens a file that is there, but follows no symlink.
+TEST_F(DirCacheFSTest, ACreateWithoutExclusionOpensTheFileButNoSymlink) {
+  WriteFile(Path("target"));
+  AppendToFile(Path("target"), "hello");
+  Start();
+  ctx_.filesystem.exclusive_create_keeps_times = false;
+  ASSERT_THAT(BackingSymlinkat("target", DirFd::Cwd(), Path("link")), IsOk());
+  EXPECT_EQ(Create(kRootInode, "link", O_RDWR | O_CREAT | O_TRUNC).reply.error,
+            -ESTALE);
+  EXPECT_EQ(ReadWholeFile(Path("target")), "hello");
+  WriteFile(Path("file"));
+  AppendToFile(Path("file"), "hello");
+  Created made = Create(kRootInode, "file", O_RDWR | O_CREAT);
+  ASSERT_EQ(made.reply.error, 0);
+  EXPECT_EQ(ReadWholeFile(Path("file")), "hello");
+  EXPECT_EQ(Lookup(kRootInode, "file").second.nodeid,
+            static_cast<uint64_t>(made.id));
+  EXPECT_EQ(Release(made.id, made.fh).error, 0);
+}
+
+// Of a FIFO made at the name behind dcfs, a CREATE does not wait for the other
+// end: the program opens it, on the walk that ESTALE asks for.
+TEST_F(DirCacheFSTest, ACreateDoesNotWaitForAFifo) {
+  Start();
+  for (int access : {O_RDONLY, O_WRONLY, O_RDWR}) {
+    SCOPED_TRACE(access);
+    std::string name = absl::StrCat("fifo_", access);
+    ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Path(name), S_IFIFO | 0644, 0),
+                IsOk());
+    EXPECT_EQ(Create(kRootInode, name, access | O_CREAT).reply.error, -ESTALE);
+    auto [reply, entry] = Lookup(kRootInode, name);
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_TRUE(S_ISFIFO(entry.attr.mode));
+  }
+  // Nor for a caller that dcfs is shown no program of.
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Path("unseen"), S_IFIFO | 0644, 0),
+              IsOk());
+  request_pid_ = 0;
+  EXPECT_EQ(Create(kRootInode, "unseen", O_WRONLY | O_CREAT).reply.error,
+            -EEXIST);
+  request_pid_.reset();
+}
+
+// A regular file made at the name behind dcfs, and a caller that would not ask
+// again: it gets the file, as on the backing, unless it asked for a new one.
+TEST_F(DirCacheFSTest, ACreateByNoProgramOpensTheFileThatIsThere) {
+  constexpr pid_t kKthreadd = 2;
+  struct Case {
+    std::string name;
+    int flags = 0;
+    pid_t pid = 0;
+    int error = 0;
+    std::string left = "hello";
+  };
+  Case cases[] = {{.name = "kept"},
+                  {.name = "kernel", .pid = kKthreadd},
+                  {.name = "nofollow", .flags = O_NOFOLLOW},
+                  {.name = "trunc", .flags = O_TRUNC, .left = ""},
+                  {.name = "excl", .flags = O_EXCL, .error = -EEXIST}};
+  Start();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    WriteFile(Path(c.name));
+    AppendToFile(Path(c.name), "hello");
+    request_pid_ = c.pid;
+    Created made = Create(kRootInode, c.name, O_RDWR | O_CREAT | c.flags);
+    request_pid_.reset();
+    ASSERT_EQ(made.reply.error, c.error);
+    EXPECT_EQ(ReadWholeFile(Path(c.name)), c.left);
+    if (c.error != 0) continue;
+    EXPECT_EQ(Lookup(kRootInode, c.name).second.nodeid,
+              static_cast<uint64_t>(made.id));
+    EXPECT_EQ(Release(made.id, made.fh).error, 0);
+  }
+}
+
+// The kernel may refuse to create over a file in a directory with the sticky
+// bit, unless it is the caller's or the directory owner's
+// (may_create_in_sticky). Such a one is not emptied before that, whether or not
+// the kernel would refuse.
+TEST_F(DirCacheFSTest, ACreateInAStickyDirectoryEmptiesNoFileOfAnother) {
+  constexpr uid_t kDirectoryOwner = 1000;
+  constexpr uid_t kOther = 1001;
+  constexpr mode_t kForAll = 0777;
+  struct Case {
+    std::string name;
+    uid_t owner = 0;
+    int flags = O_TRUNC;
+    int error = 0;
+    std::string left = "hello";
+    mode_t directory = S_ISVTX | kForAll;
+  };
+  Case cases[] = {
+      {.name = "other", .owner = kOther, .error = -EEXIST},
+      {.name = "kept", .owner = kOther, .flags = 0},
+      {.name = "directory_owner", .owner = kDirectoryOwner, .left = ""},
+      {.name = "caller", .left = ""},
+      {.name = "not_sticky",
+       .owner = kOther,
+       .left = "",
+       .directory = kForAll}};
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("d"), kDirectoryOwner, 0, 0),
+              IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    std::string file = Path(absl::StrCat("d/", c.name));
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("d"), c.directory, 0),
+                IsOk());
+    WriteFile(file);
+    AppendToFile(file, "hello");
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), file, c.owner, 0, 0), IsOk());
+    request_pid_ = 0;
+    Created made = Create(d, c.name, O_RDWR | O_CREAT | c.flags);
+    request_pid_.reset();
+    ASSERT_EQ(made.reply.error, c.error);
+    EXPECT_EQ(ReadWholeFile(file), c.left);
+    if (c.error != 0) continue;
+    EXPECT_EQ(Release(made.id, made.fh).error, 0);
+  }
+}
+
+// Fails the statx after the first `let_through`.
+struct FailAStatx {
+  int let_through = 0;
+  void operator()() {
+    if (let_through == 0) {
+      StatxFailure() = EIO;
+      return;
+    }
+    --let_through;
+    StatxHook() = *this;
+  }
+};
+
+// Nor is it emptied when a statx on the way fails, whichever: the create fails.
+TEST_F(DirCacheFSTest, ACreateThatCannotReadWhatIsThereEmptiesNothing) {
+  constexpr uid_t kOther = 1001;
+  constexpr mode_t kSticky = S_ISVTX | 0777;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("d"), kSticky, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  // Until a create has fewer calls of statx than are let through.
+  bool failed = true;
+  int failures = 0;
+  for (int let_through = 0; failed; ++let_through) {
+    SCOPED_TRACE(let_through);
+    std::string name = absl::StrCat("f", let_through);
+    std::string file = Path(absl::StrCat("d/", name));
+    WriteFile(file);
+    AppendToFile(file, "hello");
+    ASSERT_THAT(BackingFchownat(DirFd::Cwd(), file, kOther, 0, 0), IsOk());
+    StatxHook() = FailAStatx{.let_through = let_through};
+    request_pid_ = 0;
+    int error = Create(d, name, O_RDWR | O_CREAT | O_TRUNC).reply.error;
+    request_pid_.reset();
+    failed = !std::exchange(StatxHook(), {});
+    if (failed) ++failures;
+    EXPECT_NE(error, 0);
+    if (!failed) EXPECT_EQ(error, -EEXIST);
+    EXPECT_EQ(ReadWholeFile(file), "hello");
+  }
+  // What is there, and its directory (OpenFileAt).
+  EXPECT_GE(failures, 2);
+}
+
+// A hard link made at the name behind dcfs, to a file that dcfs has open: the
+// kernel looks again and sends an OPEN, which joins the other.
+TEST_F(DirCacheFSTest, ACreateOfALinkThatIsThereAsksForAnOpen) {
+  WriteFile(Path("f"));
+  AppendToFile(Path("f"), "hello");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [reader, reader_fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(reader.error, 0);
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  EXPECT_EQ(Create(kRootInode, "g", O_WRONLY | O_CREAT | O_TRUNC).reply.error,
+            -ESTALE);
+  EXPECT_EQ(ReadWholeFile(Path("f")), "hello");
+  EXPECT_EQ(Lookup(kRootInode, "g").second.nodeid, static_cast<uint64_t>(f));
+  auto [writer, writer_fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(writer.error, 0);
+  EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(2, 1));
+  EXPECT_EQ(Release(f, writer_fh).error, 0);
+  EXPECT_EQ(Release(f, reader_fh).error, 0);
+}
+
 // Likewise a forged MKDIR's and MKNOD's umask: each request carries its
 // caller's, under which the backing makes the new object.
 TEST_F(DirCacheFSTest, MkdirAndMknodCarryTheirUmask) {
@@ -8946,18 +9168,12 @@ TEST_F(DirCacheFSTest, MkdirAndMknodCarryTheirUmask) {
 
 // O_APPEND of a forged CREATE reaches the backing: on an append-only file
 // (whose shared descriptor is read-only, the backing refusing it O_RDWR), a
-// name a hard link made behind dcfs's back (row F3013) is created and joins
+// create whose name becomes a link to it behind dcfs's back (row F3013) joins
 // the open with O_APPEND (and its write lands at the end), and without it
-// the backing refuses the create (EPERM).
+// fails after its record (EEXIST), the backing refusing the reopen.
 TEST_F(DirCacheFSTest, CreateCarriesItsAppendFlag) {
   WriteFile(Path("f"));
   AppendToFile(Path("f"), "0123");
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("h"), 0),
-      IsOk());
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
                        BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
@@ -8967,14 +9183,20 @@ TEST_F(DirCacheFSTest, CreateCarriesItsAppendFlag) {
   absl::Cleanup restore = [&] {
     CHECK_OK(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags));
   };
+  // The kernel refuses a link of an append-only file (fs/namei.c:vfs_link,
+  // Linux v7.3-rc7).
+  auto create = [&](std::string_view name, int open_flags) {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+    return CreateReplacedByLink(name, "f", open_flags | O_CREAT, [&] {
+      EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
+    });
+  };
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [ro, ro_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
-  // The name is there, so the kernel is told to ask again (AskedAgain).
-  EXPECT_EQ(Create(kRootInode, "h", O_WRONLY | O_CREAT).reply.error, -ESTALE);
-  EXPECT_EQ(Create(kRootInode, "h", O_WRONLY | O_CREAT).reply.error, -EPERM);
-  Created joined = Create(kRootInode, "g", O_WRONLY | O_CREAT | O_APPEND);
+  EXPECT_EQ(create("h", O_WRONLY).reply.error, -EEXIST);
+  Created joined = create("g", O_WRONLY | O_APPEND);
   ASSERT_EQ(joined.reply.error, 0);
   // The kernel sends an append's offset: the file's size.
   EXPECT_EQ(Write(f, joined.fh, "XY", 4, 0, 0, 0, O_WRONLY | O_APPEND).error,
@@ -28588,16 +28810,13 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateJoinsTheOpenFile) {
   Passthrough().enabled = true;
   auto [reader, reader_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(reader.error, 0);
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
   ASSERT_EQ(Passthrough().asked, 1);
   int registered = Passthrough().next_id - 1;
 
   Created created;
   {
     WarningCapture capture;
-    created = Create(kRootInode, "g", O_RDWR | O_CREAT);
+    created = CreateReplacedByLink("g", "f", O_RDWR | O_CREAT);
     EXPECT_THAT(capture.lines,
                 Contains(HasSubstr(absl::StrCat(
                              "inode ", f,
@@ -28632,11 +28851,6 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateJoinsTheOpenFile) {
 // counted nothing, and the other open goes on.
 TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateWritesAnAppendOnlyOpenFile) {
   WriteFile(Path("f"));
-  // Before the flag: the kernel refuses a link of an append-only file
-  // (fs/namei.c:vfs_link, Linux v7.3-rc7).
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
                        BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
@@ -28647,19 +28861,26 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksCreateWritesAnAppendOnlyOpenFile) {
   absl::Cleanup unflag = [&] {
     EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
   };
+  // The kernel refuses a link of an append-only file (fs/namei.c:vfs_link,
+  // Linux v7.3-rc7).
+  auto create = [&](std::string_view name, int open_flags) {
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
+    return CreateReplacedByLink(name, "f", open_flags | O_CREAT, [&] {
+      EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
+    });
+  };
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   auto [reader, reader_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(reader.error, 0);
 
   WriteReopenFailure() = EMFILE;
-  EXPECT_EQ(Create(kRootInode, "g", O_WRONLY | O_APPEND | O_CREAT).reply.error,
-            -EEXIST);
+  EXPECT_EQ(create("g", O_WRONLY | O_APPEND).reply.error, -EEXIST);
   EXPECT_EQ(WriteReopenFailure(), 0) << "the reopen was tried";
   EXPECT_THAT(Book()->SharedFileOf(f), SharedFileCounting(1, 0));
   EXPECT_FALSE(ctx_.open_for_write->contains(f));
 
-  Created created = Create(kRootInode, "g", O_WRONLY | O_APPEND | O_CREAT);
+  Created created = create("h", O_WRONLY | O_APPEND);
   ASSERT_EQ(created.reply.error, 0);
   EXPECT_EQ(Write(f, created.fh, "x", 0).error, 0);
   EXPECT_EQ(Release(f, created.fh).error, 0);
@@ -28680,9 +28901,6 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksFailedCreateLeavesTheOpenFile) {
   auto [reader, reader_fh] = Open(f, O_RDONLY);
   ASSERT_EQ(reader.error, 0);
   ASSERT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
   int registered = Passthrough().next_id - 1;
   // BeginWriting is the only writer of an unknown xattr row here.
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
@@ -28690,7 +28908,8 @@ TEST_F(DirCacheFSTest, AnOutOfBandLinksFailedCreateLeavesTheOpenFile) {
                        "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
               IsOk());
 
-  EXPECT_EQ(Create(kRootInode, "g", O_RDWR | O_CREAT).reply.error, -EEXIST);
+  EXPECT_EQ(CreateReplacedByLink("g", "f", O_RDWR | O_CREAT).reply.error,
+            -EEXIST);
   ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
   EXPECT_EQ(Passthrough().asked, 1) << "no registration of its own";
   EXPECT_THAT(Passthrough().closed, IsEmpty());
@@ -33951,7 +34170,7 @@ TEST_F(RenameAcrossTest, ADirectoryWhoseSideIsUnknownIsAskedForAgain) {
 TEST_F(RenameAcrossTest, ARenameWhoseCacheFailsIsReadFromTheBacking) {
   auto make = [&](const Side &side, std::string_view name) {
     Created made = Create(side.deep, name, O_WRONLY);
-    ASSERT_THAT(made.reply.error, testing::AnyOf(0, -EEXIST));
+    ASSERT_THAT(made.reply.error, testing::AnyOf(0, -EEXIST, -ESTALE));
     if (made.reply.error == 0) {
       EXPECT_EQ(Release(made.id, made.fh).error, 0);
       Forget(made.id, 1);
@@ -39583,23 +39802,20 @@ TEST_F(DeadConnectionTest, AKeptFileThisRunWroteKeepsItsWrittenHoldAtTheGoing) {
 
 // A kept file keeps its held_inodes row whatever this run's opens do
 // (ReconcileHoldRow's `wanted`; formal/dcfs_atime.tla, LastHold), a failed
-// read-only CREATE of it included, which only a link made behind dcfs lets
-// the kernel send (an out-of-band change, unsupported but survived: row
-// F3013; here the reply cannot be built, its row corrupted as the hold is
-// written): the undo (GiveBackFailedOpen) ends this run's hold, and the row
-// stays, an open's with no copy, which the connection's late close needs.
+// read-only CREATE of it included, which only a link put behind dcfs in the
+// place of what it made reaches (an out-of-band change, unsupported but
+// survived: row F3013; here the reply cannot be built, its row corrupted as the
+// hold is written): the undo (GiveBackFailedOpen) ends this run's hold, and the
+// row stays, an open's with no copy, which the connection's late close needs.
 TEST_F(DeadConnectionTest, AFailedCreateOfAKeptFileLeavesItsRow) {
   MakeOldFile();
   ASSERT_OK_AND_ASSIGN(InodeId f, KeepAHeldFile());
   checker_->RecordViolations(true);  // The corrupt row, a finding.
-  ASSERT_THAT(
-      BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
-      IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER corrupt AFTER INSERT ON "
                        "held_inodes BEGIN UPDATE inodes SET atime_ns = "
                        "2000000000 WHERE id = NEW.inode; END"),
               IsOk());
-  Created c = Create(kRootInode, "g", O_RDONLY);
+  Created c = CreateReplacedByLink("g", "f", O_RDONLY);
   ASSERT_THAT(db_.Exec("DROP TRIGGER corrupt"), IsOk());
   RepairRows();
   EXPECT_EQ(c.reply.error, -EEXIST);

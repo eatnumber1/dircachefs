@@ -3893,8 +3893,35 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         std::string_view name, int flags,
                                         mode_t mode) {
   BackingCall(ctx, "openat O_CREAT");
+  int no_other =
+      ctx.filesystem.exclusive_create_keeps_times ? O_EXCL : O_NOFOLLOW;
   return AsCaller(caller, [&] {
-    return BackingOpenat(parent_fd, name, flags | O_CREAT | O_NOFOLLOW, mode);
+    return BackingOpenat(parent_fd, name, flags | O_CREAT | no_other, mode);
+  });
+}
+
+absl::StatusOr<FileDescriptor> OpenFileAt(Context &ctx,
+                                          const Credentials &caller,
+                                          const FileDescriptor &parent_fd,
+                                          std::string_view name, int flags) {
+  BackingCall(ctx, "openat, statx");
+  return AsCaller(caller, [&]() -> absl::StatusOr<FileDescriptor> {
+    ASSIGN_OR_RETURN(FileDescriptor there,
+                     BackingOpenat(parent_fd, name, O_PATH | O_NOFOLLOW));
+    ASSIGN_OR_RETURN(struct statx stx, BackingStatx(there, "", AT_EMPTY_PATH,
+                                                    STATX_TYPE | STATX_UID));
+    if (!S_ISREG(stx.stx_mode)) {
+      return ErrnoToStatus(EEXIST, "The name to create is not a regular file");
+    }
+    if ((flags & O_TRUNC) != 0 && stx.stx_uid != caller.uid) {
+      ASSIGN_OR_RETURN(
+          struct statx parent,
+          BackingStatx(parent_fd, "", AT_EMPTY_PATH, STATX_MODE | STATX_UID));
+      if ((parent.stx_mode & S_ISVTX) != 0 && stx.stx_uid != parent.stx_uid) {
+        return ErrnoToStatus(EEXIST, "The name to create may be protected");
+      }
+    }
+    return ReopenFd(there, flags & ~(O_CREAT | O_NOFOLLOW));
   });
 }
 

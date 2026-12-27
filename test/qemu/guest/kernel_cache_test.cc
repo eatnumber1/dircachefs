@@ -31,6 +31,7 @@
 #include <sys/stat.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <ctime>
 #include <memory>
 #include <string>
@@ -311,6 +312,62 @@ TEST(KernelCacheTest, ACreateOfANameThatIsASymlinkFollowsIt) {
       EXPECT_EQ(made.stx_size, 0u);
     }
   }
+  EXPECT_THAT(served.mount->Unmount(), IsOk());
+}
+
+// The same of a regular file: the program gets it, emptied if it asked so.
+TEST(KernelCacheTest, ACreateOfANameThatIsAFileOpensIt) {
+  ASSERT_OK_AND_ASSIGN(Served served, Serve("file", [](const std::string &) {
+                         return absl::OkStatus();
+                       }));
+  struct Case {
+    std::string name;
+    int flags = 0;
+    uint64_t size = 0;
+  };
+  for (const Case &c : {Case{.name = "/kept", .size = 4},
+                        Case{.name = "/emptied", .flags = O_TRUNC}}) {
+    SCOPED_TRACE(c.name);
+    std::string through_dcfs = absl::StrCat(served.mnt, c.name);
+    std::string behind = absl::StrCat(served.source, c.name);
+    ASSERT_THAT(Statx(through_dcfs, STATX_INO),
+                StatusIs(absl::StatusCode::kNotFound));
+    ASSERT_THAT(WriteFile(behind, "data"), IsOk());
+
+    EXPECT_THAT(BackingOpenat(DirFd::kCwd, through_dcfs,
+                              O_CREAT | O_WRONLY | c.flags, kFileMode),
+                IsOk());
+
+    for (const std::string &path : {through_dcfs, behind}) {
+      ASSERT_OK_AND_ASSIGN(struct statx opened, Statx(path, STATX_SIZE));
+      EXPECT_EQ(opened.stx_size, c.size);
+    }
+  }
+  EXPECT_THAT(served.mount->Unmount(), IsOk());
+}
+
+// The same of a FIFO: the program opens it, and dcfs, which serves the others
+// too, does not wait for its other end.
+TEST(KernelCacheTest, ACreateOfANameThatIsAFifoOpensIt) {
+  ASSERT_OK_AND_ASSIGN(Served served, Serve("fifo", [](const std::string &) {
+                         return absl::OkStatus();
+                       }));
+  std::string fifo = absl::StrCat(served.mnt, "/fifo");
+  ASSERT_THAT(Statx(fifo, STATX_INO), StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_THAT(BackingMknodat(DirFd::kCwd, absl::StrCat(served.source, "/fifo"),
+                             S_IFIFO | kFileMode, 0),
+              IsOk());
+
+  // Does not wait itself (fs/pipe.c:fifo_open, Linux v7.3-rc7).
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor reader,
+      BackingOpenat(DirFd::kCwd, fifo, O_CREAT | O_RDONLY | O_NONBLOCK,
+                    kFileMode));
+
+  ASSERT_OK_AND_ASSIGN(struct statx opened,
+                       BackingStatx(reader, "", AT_EMPTY_PATH, STATX_TYPE));
+  EXPECT_TRUE(S_ISFIFO(opened.stx_mode));
+  ASSERT_THAT(reader.Close(), IsOk());
   EXPECT_THAT(served.mount->Unmount(), IsOk());
 }
 
