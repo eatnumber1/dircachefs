@@ -5,7 +5,6 @@
 // new run serves is what the backing filesystem has.
 #include <bits/time.h>
 #include <fcntl.h>
-#include <sys/stat.h>
 
 #include <array>
 #include <cerrno>
@@ -150,24 +149,6 @@ class FaultPowerTest : public FaultyDisksTest {
                 IsOkAndHolds(ContainsRegex(std::string(kRecovered))));
   }
 
-  // By names, contents and the access times of the files. dcfs stamps those of
-  // directories and symlinks in its cache alone.
-  void ExpectServedWithTimes() const {
-    ASSERT_THAT(DropCaches(kFaultySource), IsOk());
-    ASSERT_OK_AND_ASSIGN(std::vector<std::string> paths, ListTree(Backing("")));
-    for (std::string_view path : paths) {
-      ASSERT_OK_AND_ASSIGN(struct stat backing, syscalls::stat(path));
-      if (!S_ISREG(backing.st_mode)) continue;
-      std::string served =
-          Served(absl::StripPrefix(path, std::string(Backing(""))));
-      ASSERT_OK_AND_ASSIGN(struct stat through_dcfs, syscalls::stat(served));
-      EXPECT_EQ(through_dcfs.st_atim.tv_sec, backing.st_atim.tv_sec) << served;
-      EXPECT_EQ(through_dcfs.st_atim.tv_nsec, backing.st_atim.tv_nsec)
-          << served;
-    }
-    ExpectServedAsBacking();
-  }
-
   // The number that `sql` counts in the cache, read from a copy of it: the
   // daemon may be held in the middle of a change.
   absl::StatusOr<int64_t> CountInCache(std::string_view sql) const {
@@ -213,28 +194,15 @@ class FaultPowerTest : public FaultyDisksTest {
       std::string_view path, bool lost,
       std::unique_ptr<HeldChange> absl_nullable &held) {
     ASSIGN_OR_RETURN(pid_t daemon, mount_->Running());
-    std::string cache(kFaultyCache);
-    std::string source(kFaultySource);
-    ASSIGN_OR_RETURN(FrozenFilesystem backing,
-                     FrozenFilesystem::Freeze(source));
-    ASSIGN_OR_RETURN(held, HeldChange::Start([created = Served(path)] {
-                       return WriteFile(created);
-                     }));
-    RETURN_IF_ERROR(held->AwaitHeld(daemon, source));
-    ASSIGN_OR_RETURN(FrozenFilesystem frozen, FrozenFilesystem::Freeze(cache));
-    // Now, as a freeze of a btrfs whose disk drops writes makes it read-only.
-    if (lost) RETURN_IF_ERROR(LoseBackingWrites());
-    RETURN_IF_ERROR(backing.Thaw());
-    RETURN_IF_ERROR(held->AwaitHeld(daemon, cache));
+    ASSIGN_OR_RETURN(
+        FrozenFilesystem frozen,
+        HoldBeforePhase3(
+            std::string(kFaultySource), std::string(kFaultyCache), daemon,
+            [created = Served(path)] { return WriteFile(created); },
+            [&] { return lost ? LoseBackingWrites() : absl::OkStatus(); },
+            held));
     EXPECT_EQ(Lookup(Backing(path)), "ok");
     return frozen;
-  }
-
-  // A request that runs a sync point.
-  static absl::Status SyncPoint() {
-    return RunCommand({"/test/data/testutil", "sync-point",
-                       std::string(kFaultyMount), "--", "/bin/stat", "-f",
-                       std::string(kFaultyMount)});
   }
 
   bool after_the_cut_ = TheRealCut().second_boot;

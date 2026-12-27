@@ -10,7 +10,6 @@
 #   fd_start LOG [flags]  start dcfs, as lib.sh's start_daemon
 #   fd_crash              SIGKILL the daemon, lazy-unmount $MNT: no sync
 #                         point, no clean-shutdown mark
-#   fd_cut                a power cut: both disks drop every write from now on
 #   fd_restore            umount both filesystems (their writes still dropped
 #                         or failing), switch both disks healthy, mount them
 #                         again (the journals replay): what came back is what
@@ -20,17 +19,9 @@
 #                         first write to a frozen filesystem)
 #   fd_blocked PID DIR CLIENT  waits until PID (its main thread) sleeps
 #                         uninterruptibly on DIR's filesystem: a freeze holds it
-#   fd_drain PID MNT      waits until the daemon has closed what was deleted
 #   fd_recovered LOG      the number the recovery WARNING of the daemon's log
 #                         names ("recovered N dirty"), 0 if there is none; "?",
 #                         which no numeric check accepts, if LOG is unreadable
-#
-# Why a cut is "drop writes from now on" on both disks at once: a power cut
-# is one instant; what reached each disk before it stays and nothing after
-# does, and the page caches and the daemon are gone. Dropping writes keeps
-# the daemon and the guest's page caches alive, which is why fd_restore
-# unmounts first (the unmount's own writes are dropped too) and the next
-# mount reads only what the disks hold.
 
 FD_BACK=fbacking
 FD_CACHE=fcache
@@ -113,10 +104,6 @@ fd_crash() {
   MOUNTED=0
 }
 
-fd_cut() {
-	fault_mode "$FD_BACK" drop-writes && fault_mode "$FD_CACHE" drop-writes
-}
-
 # fd_umount_disks: both filesystems, however they are doing; the daemon must
 # be gone (it holds the backing filesystem's descriptors).
 fd_umount_disks() {
@@ -147,21 +134,6 @@ fd_blocked() {
 	echo "held: $fb_where"
 }
 
-# fd_drain PID MNT: waits until the daemon PID has let go of what was deleted
-# through its mount MNT. It closes a deleted file's last descriptor at the
-# file's FORGET, which on btrfs and ext4 waits for the thaw of a frozen backing
-# (evict_inode starts a transaction), and a request sent after the freeze waits
-# behind it, not in its own syscall. A close takes the descriptor away before it
-# is done, so one more request follows: the daemon has one thread, and answers
-# it after the close.
-# Not where the daemon rightly holds a deleted file, one a
-# program has open: that wait would not end.
-fd_drain() {
-	while stat -f "$2" >/dev/null &&
-		stat -L -c %h "/proc/$1/fd/"* 2>/dev/null | grep -qx 0; do :; done
-	stat -f "$2" >/dev/null
-}
-
 # fd_fd PID: the descriptor PID's current syscall names (its first argument,
 # which /proc/PID/syscall prints in hex or decimal).
 fd_fd() { echo $(($(cut -d' ' -f2 "/proc/$1/syscall" 2>/dev/null))); }
@@ -177,49 +149,4 @@ fd_recovered() {
   [ -r "$1" ] || { echo "?"; return 1; }
   # A readable log without the line is a daemon that recovered nothing.
   { echo 0; sed -n 's/.*recovered \([0-9]*\) dirty.*/\1/p' "$1"; } | tail -1
-}
-
-# fd_snapshot DIR: one line per entry under DIR, "<path> <type> <size>
-# <mode>", sorted (steps 11.4, 11.5).
-fd_snapshot() {
-  (cd "$1" && find . -path ./lost+found -prune -o -print | sort |
-    while read -r fs_p; do stat -c '%n %F %s %a' "$fs_p"; done)
-}
-
-# fd_same_as_backing: success if what the daemon serves at $MNT is what the
-# backing filesystem holds at $SRC, entry by entry (the diff, served "<" and
-# backing ">", in /tmp/snap.diff if not).
-fd_same_as_backing() {
-  drop_caches
-  fd_snapshot "$SRC" >/tmp/backing.snap
-  fd_snapshot "$MNT" >/tmp/served.snap 2>&1
-  command diff /tmp/served.snap /tmp/backing.snap >/tmp/snap.diff 2>&1
-}
-
-# fd_fill DIR: takes every free block of the filesystem DIR is on, with
-# files in DIR (an existing directory): fallocate, then blocks appended
-# until ENOSPC; as root, so ext4's reserved blocks go too (step 11.4).
-fd_fill() {
-  # Made first: a new file could fail for want of an inode later (xfs).
-  touch "$1/tail"
-  fl_n=0
-  fl_bs=$(stat -f -c %S "$1")
-  fl_len=$(($(stat -f -c %f "$1") * fl_bs))
-  while [ "$fl_len" -ge "$fl_bs" ] && [ "$fl_n" -lt 64 ]; do
-    touch "$1/f$fl_n" 2>/dev/null || break
-    if "$TESTUTIL" fallocate "$1/f$fl_n" 0 0 "$fl_len" >/dev/null; then
-      fl_n=$((fl_n + 1))
-    else
-      fl_len=$((fl_len / 2))
-    fi
-  done
-  # What fallocate could not take, a block at a time.
-  fl_n=0
-  while [ "$fl_n" -lt 4096 ] &&
-    dd if=/dev/zero of="$1/tail" bs="$fl_bs" count=1 seek="$fl_n" \
-      conv=notrunc 2>/dev/null; do
-    fl_n=$((fl_n + 1))
-  done
-  sync
-  echo "fd_fill: filled: $(stat -f -c '%f free blocks of %b, %d free inodes' "$1")"
 }

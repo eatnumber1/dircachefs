@@ -2,6 +2,7 @@
 #include "test/qemu/guest/faulty_disks_test.h"
 
 #include <fcntl.h>
+#include <sys/stat.h>
 
 #include <cerrno>
 #include <string>
@@ -16,13 +17,16 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
+#include "gtest/gtest.h"
 #include "test/qemu/guest/fault_disk.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
@@ -127,6 +131,26 @@ absl::Status FaultyDisksTest::HealAndStart() {
 void FaultyDisksTest::ExpectServedAsBacking() const {
   ASSERT_THAT(DropCaches(kFaultySource), IsOk());
   EXPECT_THAT(CompareTrees(Backing(""), kFaultyMount), IsOk());
+}
+
+void FaultyDisksTest::ExpectServedWithTimes() const {
+  ASSERT_THAT(DropCaches(kFaultySource), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> paths, ListTree(Backing("")));
+  for (std::string_view path : paths) {
+    ASSERT_OK_AND_ASSIGN(struct stat backing, syscalls::stat(path));
+    if (!S_ISREG(backing.st_mode)) continue;
+    std::string served = Served(absl::StripPrefix(path, Backing("")));
+    ASSERT_OK_AND_ASSIGN(struct stat through_dcfs, syscalls::stat(served));
+    EXPECT_EQ(through_dcfs.st_atim.tv_sec, backing.st_atim.tv_sec) << served;
+    EXPECT_EQ(through_dcfs.st_atim.tv_nsec, backing.st_atim.tv_nsec) << served;
+  }
+  ExpectServedAsBacking();
+}
+
+absl::Status FaultyDisksTest::SyncPoint() {
+  return RunCommand({"/test/data/testutil", "sync-point",
+                     std::string(kFaultyMount), "--", "/bin/stat", "-f",
+                     std::string(kFaultyMount)});
 }
 
 std::string FaultyDisksTest::Served(std::string_view path) {
