@@ -7,6 +7,8 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -184,6 +186,15 @@ TEST(ProofHalfTest, RefusesAModuleThatIsNone) {
   EXPECT_THAT(half(kOpen, kModule), refuses("an open bracket"));
   EXPECT_THAT(half(kModule, kOpen), refuses("an open bracket"));
   EXPECT_THAT(half("define void @f() {\n", ""), refuses("no end of"));
+}
+
+TEST(ProofHalfTest, TheSetupMayHaveGlobalsOfItsOwn) {
+  std::vector<std::string> runs = TwoRuns();
+  ASSERT_OK_AND_ASSIGN(std::string half, ProofHalf(kModule, kModule, runs, {}));
+  EXPECT_THAT(
+      ProofHalf(kModule, absl::StrCat(kModule, "@setup = constant i32 1\n"),
+                runs, {}),
+      IsOkAndHolds(half));
 }
 
 TEST(ProofHalfTest, RefusesWhatDoesNotFit) {

@@ -234,8 +234,7 @@ int Handover(const Environment &environment,
                   " ", absl::StrJoin(argv.begin() + 1, argv.end(), " "), "\n"))
       .IgnoreError();
   // The arguments end with BASE and TIP.
-  if (argv.size() > 2 &&
-      argv[argv.size() - 2] == Get(environment, "FIXTURE_PASS")) {
+  if (argv[argv.size() - 2] == Get(environment, "FIXTURE_PASS")) {
     return 0;
   }
   absl::FPrintF(stderr, "history gate: REFUSED: judged by the gate of %s\n",

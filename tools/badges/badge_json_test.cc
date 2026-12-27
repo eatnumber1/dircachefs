@@ -25,6 +25,7 @@ using ::absl_testing::StatusIs;
 using ::testing::FieldsAre;
 using ::testing::HasSubstr;
 using ::testing::Not;
+using ::testing::StartsWith;
 
 std::string DataPath(std::string_view name) {
   return absl::StrCat(ScriptPathFromEnv("TESTDATA"), "/", name);
@@ -101,6 +102,12 @@ TEST_F(BadgeProgramTest, TheFileIsWrittenAndNothingOnBadInput) {
                    "--baseline", baseline, "--out", bad}),
               FieldsAre(2, HasSubstr("no 'coverage_gate.sh: ")));
   EXPECT_THAT(ScriptReadFile(bad), Not(IsOk()));
+}
+
+TEST_F(BadgeProgramTest, WithoutAFileTheBadgeIsPrinted) {
+  EXPECT_THAT(Run({"coverage", "--input", DataPath("coverage_gate.txt"),
+                   "--baseline", DataPath("coverage_baseline.txt")}),
+              FieldsAre(0, StartsWith("{\"schemaVersion\":1,")));
 }
 
 TEST_F(BadgeProgramTest, WrongArgumentsAreErrors) {

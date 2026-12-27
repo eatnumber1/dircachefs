@@ -971,6 +971,23 @@ TEST_F(FsckSourceTest, ASubvolumeBelowAMountpointIsNotCompared) {
   ExpectNoDifference(",mountpoints=d");
 }
 
+// A start with a new name that is a subvolume's forgets nothing: an object with
+// a name that the cache does not know has none in there.
+TEST_F(FsckSourceTest, AMountpointThatIsASubvolumeHasTheStartForgetNothing) {
+  ASSERT_OK_AND_ASSIGN(bool on_btrfs, IsOn(src_, BTRFS_SUPER_MAGIC));
+  if (!on_btrfs) return;  // No other filesystem has any.
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(MakeSubvolume(src_, "sub"), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  // Its other name is in d.
+  ASSERT_THAT(syscalls::stat(mnt_ + "/a"), IsOk());
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(BackingTruncate(src_ + "/a", 1), IsOk());
+  ExpectOneDifference("a", "the cache has size 2, not 1, mtime ",
+                      ",mountpoints=sub");
+  ExpectNoDifference(",mountpoints=d");
+}
+
 TEST_F(FsckSourceTest, SubvolumesThatDiffer) {
   ASSERT_OK_AND_ASSIGN(bool on_btrfs, IsOn(src_, BTRFS_SUPER_MAGIC));
   if (!on_btrfs) return;  // No other filesystem has any.
