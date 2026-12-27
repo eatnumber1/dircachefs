@@ -7699,6 +7699,10 @@ _SIBYLFS_DEPS = [":sibylfs_dcfs_lib"]
 
 _SIBYLFS_MEM = 320
 
+# The full shards hold as much without dcfs, once the 1,300 scripts have filled
+# the test's own quarantine: at 2048 MiB on 2026-12-27 the 16 native ones had a
+# peak_used of 629 to 631 MiB, reclaim_scans=0, and (631 + 59 MiB kernel
+# reservation) x 1.5 is 1035. At the default 640 the nightly run lost them all.
 _SIBYLFS_ASAN_MEM = 1152
 
 # A test's data: the suite and what is known of the file system.
@@ -7831,6 +7835,7 @@ qemu_cc_test(
         "%d/16" % shard,
         "native",
     ],
+    asan_mem = _SIBYLFS_ASAN_MEM,
     data = _SIBYLFS_DATA["ext4"],
     disks = [("vdb", "ext4", "512M")],
     kernel_series = _SIBYLFS_NATIVE,
