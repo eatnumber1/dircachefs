@@ -16307,6 +16307,12 @@ TEST_F(DirCacheFSTest, AnUnappendedWriteOfAnAppendingOpenLandsAtItsOffset) {
   ASSERT_EQ(d.error, 0);
   EXPECT_EQ(Write(direct, d_fh, data, 0, 0, 0, 0, kDirectAppending).error, 0);
   EXPECT_EQ(ReadWholeFile(Path("direct")), expected);
+  // The descriptor that one opened serves the next with the same flags.
+  BackingCalls calls;
+  observers_->Add(&calls);
+  EXPECT_EQ(Write(direct, d_fh, data, 0, 0, 0, 0, kDirectAppending).error, 0);
+  observers_->Remove(&calls);
+  EXPECT_THAT(calls.calls, Not(Contains("ReopenFd")));
 
   EXPECT_EQ(Release(write_fd, a_fh).error, 0);
   EXPECT_EQ(Release(write_fd, ro_fh).error, 0);
