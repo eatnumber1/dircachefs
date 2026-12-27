@@ -39,7 +39,6 @@ enum class Kind {
   kCount,     // `SHARD N`: a lowered N or a removed line
   kWord,      // the first word is the entry: an added entry
   kRegex,     // the raw line is the entry (a regex): an added or changed line
-  kTab,       // the text before the TAB is the entry: an added entry
   kBaseline,  // the text before the bar is the entry: an added entry
   kNotRun,    // the first word is the entry: an added entry or a new reason
   kNeeds,     // `LABEL | NEED | EVIDENCE`: an added or removed row
@@ -69,7 +68,6 @@ Kind KindOfGuestFile(std::string_view name) {
   if (name == "xfstests.skipped_reasons") return Kind::kRegex;
   if (name == "sync_point.golden") return Kind::kGolden;
   if (name.ends_with(".expected")) return Kind::kExpected;
-  if (name == "fault_ace_mixed.expected_failures") return Kind::kTab;
   if (name.ends_with(".notrun")) return Kind::kNotRun;
   return EndsWithAny(name, kWordSuffixes) ? Kind::kWord : Kind::kNone;
 }
@@ -225,8 +223,6 @@ std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
     case Kind::kRegex:
     case Kind::kGolden:
       return Entry{.key = std::string(text)};
-    case Kind::kTab:
-      return Entry{.key = std::string(text.substr(0, text.find('\t')))};
     case Kind::kBaseline: {
       std::vector<std::string_view> words = absl::StrSplit(
           text.substr(0, text.find(" | ")), ' ', absl::SkipEmpty());

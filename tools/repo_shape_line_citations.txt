@@ -40,7 +40,7 @@ docs/plan/notes/foreman-cpp-design-2026-10-27.md 1
 docs/plan/notes/foreman-port-2026-10-31.md 5
 docs/plan/notes/foreman-prompts-2026-10-23/26.46-fix-round.md 1
 docs/plan/notes/fuse-features-survey-2026-10-18.md 15
-docs/plan/notes/gemini-sweep-2026-10-17.md 36
+docs/plan/notes/gemini-sweep-2026-10-17.md 35
 docs/plan/notes/guard-parity-design-2026-11-01.md 3
 docs/plan/notes/guard-parity-research-2026-11-01.md 54
 docs/plan/notes/harness-survey-2026-10-22.md 17
@@ -56,7 +56,7 @@ docs/plan/notes/model-selection-2026-11-01.md 5
 docs/plan/notes/model-trial-2026-10-21/t1-scores.md 7
 docs/plan/notes/msan-libstdcxx-and-llvm-abi-2026-11-02.md 6
 docs/plan/notes/opencode-pending-2026-10-21.md 2
-docs/plan/notes/p6-rename-tests-design-2026-10-31.md 92
+docs/plan/notes/p6-rename-tests-design-2026-10-31.md 91
 docs/plan/notes/p6-s1-evidence-2026-11-01.md 4
 docs/plan/notes/p6-s7-evidence-2026-11-02.md 6
 docs/plan/notes/perf-spike-2026-10-24.md 1
@@ -78,7 +78,7 @@ docs/plan/phases/08-coverage-to-100.md 10
 docs/plan/phases/12-formal-model-and-trace-validation.md 10
 docs/plan/phases/22-cancellation.md 2
 docs/plan/phases/23-semantics-gaps.md 8
-docs/plan/phases/25-style-convergence.md 21
+docs/plan/phases/25-style-convergence.md 19
 docs/plan/phases/26-bumpers.md 10
 docs/rules/design/_sections.md 1
 docs/rules/style/_sections.md 2

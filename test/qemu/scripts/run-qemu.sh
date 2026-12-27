@@ -943,7 +943,7 @@ SMP="${DCFS_FORCE_CPUS:-${CPUS_OVERRIDE:-$SMP}}"
 # GTEST_* variables, which the kernel hands to init and so to the guest's gtest.
 NOISY_APPEND=$("$PRESSURE_PROBE" --shard "unit=$UNIT")
 # DCFS_SEED=<n> (bazel test --test_env=DCFS_SEED=n): the seed of a seeded guest
-# test (the mixed sample of guest/fault_ace.sh), as dcfs_seed=<n> on the kernel
+# test (the drawn sample of guest/fault_ace_mixed_test.cc), as dcfs_seed=<n> on the kernel
 # command line; unset, the test uses the seed its target names. The scheduled
 # noisy job passes the run number, so each week draws a new sample.
 case "${DCFS_SEED:-}" in

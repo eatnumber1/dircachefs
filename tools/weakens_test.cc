@@ -2936,8 +2936,8 @@ TEST(WeakensLists, ARemovedExpectedFailureIsNoFinding) {
 
 TEST(WeakensLists, EveryListKindReadsAnAddedEntry) {
   for (std::string_view file :
-       {"fault_ace_mixed.expected_failures", "pjdfstest.ext4.backing_failures",
-        "pjdfstest.xfs.expected_failures", "sibylfs.btrfs.backing_divergences",
+       {"pjdfstest.ext4.backing_failures", "pjdfstest.xfs.expected_failures",
+        "sibylfs.btrfs.backing_divergences",
         "sibylfs.ext4.expected_divergences", "xfstests.excluded",
         "xfstests.xfs.excluded", "xfstests.slow", "xfstests.btrfs.slow",
         "xfstests.xfs.notrun", "xfstests.slow.ext4.notrun",
@@ -2950,12 +2950,7 @@ TEST(WeakensLists, EveryListKindReadsAnAddedEntry) {
 }
 
 TEST(WeakensLists, AnEntryIsTheFirstWordExceptWhereTheLineIsTheEntry) {
-  // pjdfstest's and sibylfs's lines are one word; fault_ace_mixed's entry is
-  // the sequence before the TAB; a skipped-reasons line is one regex.
-  EXPECT_THAT(
-      Loosened("test/qemu/guest/fault_ace_mixed.expected_failures",
-               "unlink a b c\twhy\n", "unlink a b c\twhy\nrename a b c\tr\n"),
-      ElementsAre("rename a b c"));
+  // A skipped-reasons line is one regex.
   EXPECT_THAT(Loosened("test/qemu/guest/xfstests.skipped_reasons",
                        "needs a block device\n",
                        "needs a block device\nno such [a-z]+ here\n"),
@@ -5205,25 +5200,23 @@ TEST(WeakensInputs, OneFreeKeyAndOneThatShrankStillMakeTheFinding) {
 
 TEST(WeakensInputs, AListThatGainsAnElementIsNoFindingAndOneThatLosesIsOne) {
   for (bool comprehension : {false, true}) {
-    EXPECT_EQ(
-        CmdlineFindingText(comprehension, "dcfs_ace_count=20 ",
-                           "dcfs_ace_sequences=a:b,c:d", "dcfs_ace_count=20 ",
-                           "dcfs_ace_sequences=c:d,e:f,a:b"),
-        "")
+    EXPECT_EQ(CmdlineFindingText(comprehension, "stress_ops=20 ",
+                                 "dcfs_pynfs_codes=a:b,c:d", "stress_ops=20 ",
+                                 "dcfs_pynfs_codes=c:d,e:f,a:b"),
+              "")
         << comprehension;
   }
-  EXPECT_EQ(CmdlineFindingText(
-                false, "dcfs_ace_count=20 ", "dcfs_ace_sequences=a:b,c:d",
-                "dcfs_ace_count=20 ", "dcfs_ace_sequences=a:b,e:f"),
-            Printed(false, "dcfs_ace_sequences=a:b,c:d",
-                    "dcfs_ace_sequences=a:b,e:f"));
   EXPECT_EQ(
-      CmdlineFindingText(false, "dcfs_ace_count=20 ", "dcfs_ace_kinds=one,pair",
-                         "dcfs_ace_count=20 ", "dcfs_ace_kinds=one,pair,split"),
+      CmdlineFindingText(false, "stress_ops=20 ", "dcfs_pynfs_codes=a:b,c:d",
+                         "stress_ops=20 ", "dcfs_pynfs_codes=a:b,e:f"),
+      Printed(false, "dcfs_pynfs_codes=a:b,c:d", "dcfs_pynfs_codes=a:b,e:f"));
+  EXPECT_EQ(
+      CmdlineFindingText(false, "stress_ops=20 ", "dcfs_pynfs_codes=one,pair",
+                         "stress_ops=20 ", "dcfs_pynfs_codes=one,pair,split"),
       "");
-  EXPECT_THAT(CmdlineFindingText(false, "dcfs_ace_count=20 ",
-                                 "dcfs_ace_kinds=one,pair,split",
-                                 "dcfs_ace_count=20 ", "dcfs_ace_kinds=one"),
+  EXPECT_THAT(CmdlineFindingText(false, "stress_ops=20 ",
+                                 "dcfs_pynfs_codes=one,pair,split",
+                                 "stress_ops=20 ", "dcfs_pynfs_codes=one"),
               Not(IsEmpty()));
 }
 
@@ -5361,55 +5354,54 @@ TEST(WeakensInputs, ALineThatIsNoPlainCmdlineKeepsItsFinding) {
 // The check does not parse the guests' readers, so the words are read in
 // order and a list element is a plain name: `=` in it could make a word.
 TEST(WeakensInputs, AnElementThatHoldsAnEqualsSignIsAFinding) {
-  EXPECT_EQ(
-      CmdlineFindingText(false, "dcfs_ace_seed=1 ",
-                         "dcfs_ace_kinds=mixed dcfs_ace_count=120",
-                         "dcfs_ace_seed=1 ",
-                         "dcfs_ace_kinds=mixed dcfs_ace_count=120,"
-                         "dcfs_ace_count=1"),
-      Printed(false, "dcfs_ace_kinds=mixed dcfs_ace_count=120",
-              "dcfs_ace_kinds=mixed dcfs_ace_count=120,dcfs_ace_count=1"));
-  EXPECT_EQ(
-      CmdlineFindingText(false, "dcfs_ace_seed=1 ",
-                         "dcfs_ace_kinds=mixed,a=b dcfs_ace_count=20",
-                         "dcfs_ace_seed=1 ",
-                         "dcfs_ace_kinds=mixed,a=b,one dcfs_ace_count=20"),
-      Printed(false, "dcfs_ace_kinds=mixed,a=b dcfs_ace_count=20",
-              "dcfs_ace_kinds=mixed,a=b,one dcfs_ace_count=20"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_seed=1 ",
+                               "dcfs_pynfs_codes=mixed stress_ops=120",
+                               "stress_seed=1 ",
+                               "dcfs_pynfs_codes=mixed stress_ops=120,"
+                               "stress_ops=1"),
+            Printed(false, "dcfs_pynfs_codes=mixed stress_ops=120",
+                    "dcfs_pynfs_codes=mixed stress_ops=120,stress_ops=1"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_seed=1 ",
+                               "dcfs_pynfs_codes=mixed,a=b stress_ops=20",
+                               "stress_seed=1 ",
+                               "dcfs_pynfs_codes=mixed,a=b,one stress_ops=20"),
+            Printed(false, "dcfs_pynfs_codes=mixed,a=b stress_ops=20",
+                    "dcfs_pynfs_codes=mixed,a=b,one stress_ops=20"));
 }
 
 TEST(WeakensInputs, AReorderOfTheWordsIsAFinding) {
-  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ",
-                               "dcfs_ace_kinds=mixed dcfs_ace_count=20",
-                               "dcfs_ace_seed=1 ",
-                               "dcfs_ace_count=20 dcfs_ace_kinds=mixed"),
-            Printed(false, "dcfs_ace_kinds=mixed dcfs_ace_count=20",
-                    "dcfs_ace_count=20 dcfs_ace_kinds=mixed"));
+  EXPECT_EQ(CmdlineFindingText(
+                false, "stress_seed=1 ", "dcfs_pynfs_codes=mixed stress_ops=20",
+                "stress_seed=1 ", "stress_ops=20 dcfs_pynfs_codes=mixed"),
+            Printed(false, "dcfs_pynfs_codes=mixed stress_ops=20",
+                    "stress_ops=20 dcfs_pynfs_codes=mixed"));
 }
 
-// An empty list means every case to the consumers of the three keys, so an
+// An empty list means every case to the consumers of the key, so an
 // empty list or element is no list that gains.
 TEST(WeakensInputs, AnEmptyListOrElementIsAFinding) {
-  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_pynfs_codes=",
-                               "dcfs_ace_seed=1 ", "dcfs_pynfs_codes=,LOCK1"),
+  EXPECT_EQ(CmdlineFindingText(false, "stress_seed=1 ", "dcfs_pynfs_codes=",
+                               "stress_seed=1 ", "dcfs_pynfs_codes=,LOCK1"),
             Printed(false, "dcfs_pynfs_codes=", "dcfs_pynfs_codes=,LOCK1"));
-  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_pynfs_codes=",
-                               "dcfs_ace_seed=1 ", "dcfs_pynfs_codes=LOCK1"),
+  EXPECT_EQ(CmdlineFindingText(false, "stress_seed=1 ", "dcfs_pynfs_codes=",
+                               "stress_seed=1 ", "dcfs_pynfs_codes=LOCK1"),
             Printed(false, "dcfs_pynfs_codes=", "dcfs_pynfs_codes=LOCK1"));
-  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_kinds=one,",
-                               "dcfs_ace_seed=1 ", "dcfs_ace_kinds=one,,pair"),
-            Printed(false, "dcfs_ace_kinds=one,", "dcfs_ace_kinds=one,,pair"));
-  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_kinds=one",
-                               "dcfs_ace_seed=1 ", "dcfs_ace_kinds=one,pair,"),
-            Printed(false, "dcfs_ace_kinds=one", "dcfs_ace_kinds=one,pair,"));
+  EXPECT_EQ(
+      CmdlineFindingText(false, "stress_seed=1 ", "dcfs_pynfs_codes=one,",
+                         "stress_seed=1 ", "dcfs_pynfs_codes=one,,pair"),
+      Printed(false, "dcfs_pynfs_codes=one,", "dcfs_pynfs_codes=one,,pair"));
+  EXPECT_EQ(
+      CmdlineFindingText(false, "stress_seed=1 ", "dcfs_pynfs_codes=one",
+                         "stress_seed=1 ", "dcfs_pynfs_codes=one,pair,"),
+      Printed(false, "dcfs_pynfs_codes=one", "dcfs_pynfs_codes=one,pair,"));
 }
 
 TEST(WeakensInputs, AListKeyAddedToACmdlineIsAFinding) {
-  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_count=20",
-                               "dcfs_ace_seed=1 ",
-                               "dcfs_ace_count=20 dcfs_pynfs_codes=LOCK1"),
-            Printed(false, "dcfs_ace_count=20",
-                    "dcfs_ace_count=20 dcfs_pynfs_codes=LOCK1"));
+  EXPECT_EQ(
+      CmdlineFindingText(false, "stress_seed=1 ", "stress_ops=20",
+                         "stress_seed=1 ",
+                         "stress_ops=20 dcfs_pynfs_codes=LOCK1"),
+      Printed(false, "stress_ops=20", "stress_ops=20 dcfs_pynfs_codes=LOCK1"));
 }
 
 // fsstress reads -n with atoi into an int and fsx's getnum reads a leading
@@ -5443,12 +5435,12 @@ TEST(WeakensInputs, AGrownValueOutsideAnIntOrWithALeadingZeroIsAFinding) {
 // The characters of an element, and a word that has a value on one side only.
 TEST(WeakensInputs, AnElementOfThePlainCharactersIsFreeAndAnyOtherIsNot) {
   EXPECT_EQ(
-      CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_kinds=a_b-c.d:E9",
-                         "dcfs_ace_seed=1 ", "dcfs_ace_kinds=a_b-c.d:E9,one"),
+      CmdlineFindingText(false, "stress_seed=1 ", "dcfs_pynfs_codes=a_b-c.d:E9",
+                         "stress_seed=1 ", "dcfs_pynfs_codes=a_b-c.d:E9,one"),
       "");
-  EXPECT_EQ(CmdlineFindingText(false, "dcfs_ace_seed=1 ", "dcfs_ace_kinds=a/b",
-                               "dcfs_ace_seed=1 ", "dcfs_ace_kinds=a/b,one"),
-            Printed(false, "dcfs_ace_kinds=a/b", "dcfs_ace_kinds=a/b,one"));
+  EXPECT_EQ(CmdlineFindingText(false, "stress_seed=1 ", "dcfs_pynfs_codes=a/b",
+                               "stress_seed=1 ", "dcfs_pynfs_codes=a/b,one"),
+            Printed(false, "dcfs_pynfs_codes=a/b", "dcfs_pynfs_codes=a/b,one"));
 }
 
 TEST(WeakensInputs, AWordThatGainsOrLosesItsValueIsAFinding) {
@@ -5468,24 +5460,10 @@ TEST(WeakensInputs, AWordThatGainsOrLosesItsValueIsAFinding) {
 
 TEST(WeakensInputs, TheTableInForceNamesTheInputsItClaims) {
   InputKeys keys = InputKeysOf(WeakensInputKeyTable());
-  EXPECT_EQ(keys.size(), 6);
+  EXPECT_EQ(keys.size(), 3);
   EXPECT_EQ(keys.at("stress_ops"), InputDirection::kGrows);
   EXPECT_EQ(keys.at("stress_fsx_ops"), InputDirection::kGrows);
-  EXPECT_EQ(keys.at("dcfs_ace_count"), InputDirection::kGrows);
-  EXPECT_EQ(keys.at("dcfs_ace_kinds"), InputDirection::kGains);
-  EXPECT_EQ(keys.at("dcfs_ace_sequences"), InputDirection::kGains);
   EXPECT_EQ(keys.at("dcfs_pynfs_codes"), InputDirection::kGains);
-}
-
-TEST(WeakensInputs, TheAceCountGrowsFreelyAndShrinksAsAFinding) {
-  EXPECT_EQ(
-      CmdlineFindingText(false, "dcfs_ace_kinds=mixed ", "dcfs_ace_count=20",
-                         "dcfs_ace_kinds=mixed ", "dcfs_ace_count=120"),
-      "");
-  EXPECT_EQ(
-      CmdlineFindingText(true, "dcfs_ace_kinds=mixed ", "dcfs_ace_count=120",
-                         "dcfs_ace_kinds=mixed ", "dcfs_ace_count=20"),
-      Printed(true, "dcfs_ace_count=120", "dcfs_ace_count=20"));
 }
 
 TEST(WeakensInputs, ThePynfsCodesGainFreelyAndLoseAsAFinding) {
