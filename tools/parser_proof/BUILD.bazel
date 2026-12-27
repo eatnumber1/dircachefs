@@ -899,6 +899,21 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "proved_test_native_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["proved_test_native_test.cc"],
+    deps = [
+        ":proved_test",
+        ":proved_test_native",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "real_thread",
     hdrs = ["real_thread.h"],

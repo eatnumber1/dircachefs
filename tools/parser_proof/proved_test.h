@@ -40,6 +40,7 @@ void Check(bool condition, const void *absl_nonnull what);
 void Sometimes(bool condition, const void *absl_nonnull what);
 void RunOnManyValues(absl::FunctionRef<void()> body);
 
+#ifdef DCFS_PROOF
 // What EXPECT_EQ gives in the proof's build: it takes a message, and drops it.
 struct NoMessage {
   template <typename T>
@@ -51,6 +52,7 @@ inline NoMessage Checked(bool condition, const void *absl_nonnull what) {
   Check(condition, what);
   return {};
 }
+#endif
 
 }  // namespace dcfs
 
