@@ -53,10 +53,9 @@ std::string_view XfsOptionsRefusal(const UmlDisk &disk,
 std::optional<std::string> UmlUbdWord(bool time_travel_ext, char letter,
                                       std::string_view image);
 
-// "" when the options of a shell test are consistent: --rootfs and --append
-// are for a test with a script (--e2e), else why not.
-std::string_view ShellOptionsRefusal(bool has_script, bool has_rootfs,
-                                     bool has_append);
+// "" when the options of a shell test are consistent: --append is for a test
+// with a script (--e2e), else why not.
+std::string_view ShellOptionsRefusal(bool has_script, bool has_append);
 
 // The words a shell test adds to the guest's kernel command line, in
 // run-qemu.sh's order: dcfs_test=<script> (when there is a script),
