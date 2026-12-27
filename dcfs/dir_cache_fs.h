@@ -34,6 +34,7 @@
 #include "bedrock/fusectl.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/dead_connections.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_walks.h"
 #include "dcfs/interruption_point.h"
@@ -135,21 +136,18 @@ class DirCacheFS : private Bookkeeping {
   // there is none.
   absl::Status CacheFailure() const;
 
-  // Row F1630, option 1: the FUSE connections of earlier runs of this cache
-  // that the start found alive (main.cc's LiveDeadConnections), each a
-  // directory in `fusectl` (dcfs's own fusectl mount, which must outlive
-  // this DirCacheFS; ConnectionLives), for which the start kept the files
-  // open when those runs ended (Context::dead_held); CheckDeadConnections
-  // lets them go once every connection has. Called once, before dcfs
-  // serves; watches for the goings if it can (DeadConnectionEvents). With
-  // no file kept (none was open, or the machine rebooted: StartRun) nothing
-  // is tracked, and the connections' held_mounts rows go now.
+  // Row F1630: the FUSE connections of earlier runs of this cache that the
+  // start found alive (DeadConnections), and with them the hidden names of
+  // those runs. The session loop polls DeadConnectionEvents beside /dev/fuse,
+  // and its end checks (main.cc) call CheckDeadConnections.
   void KeepForDeadConnections(std::vector<DeadConnection> connections,
                               const FileDescriptor &fusectl);
-  // This run's own connection's number, once mounted (main.cc): a tracked
-  // dead connection that shows it has gone (ConnectionLives), and its
-  // held_mounts row is this run's own.
   void NoteOwnConnection(uint32_t number);
+  const FileDescriptor &DeadConnectionEvents() const {
+    return dead_connections_.Events();
+  }
+  void OnDeadConnectionEvents() { dead_connections_.OnEvents(); }
+  void CheckDeadConnections();
   // Before Destroy, once this mount's superblock is proven gone
   // (dcfs/superblock_probe.h): no file is open and nothing is mapped through
   // it, whatever RELEASE never came (EndOpensNoProgramHas).
@@ -165,24 +163,6 @@ class DirCacheFS : private Bookkeeping {
   // open one from then on, or finds none and fails with EIO.
   // Pinned: FusePassthroughFactsTest.AnOpenGoesOnAfterItsRegistrationEnds
   void EndPassthrough();
-  // Readable when an entry of the fusectl mount went (IN_DELETE, which
-  // Linux sends from 6.17 on and 6.12 does not: kernel_facts_fusectl_test):
-  // SessionLoop polls it beside /dev/fuse and calls OnDeadConnectionEvents;
-  // the loop's end check then calls CheckDeadConnections. Invalid when no
-  // connection is tracked or the watch could not be made.
-  const FileDescriptor &DeadConnectionEvents() const { return dead_events_; }
-  // Takes the queued events: they only wake the loop.
-  void OnDeadConnectionEvents();
-  // At each of the session loop's end checks (main.cc), while a connection
-  // is tracked: drops each that is gone (ConnectionLives: one fstatat each
-  // in the fusectl mount, no backing I/O, at each end check, which the loop
-  // makes twice a request, after its wait and after the request:
-  // session_loop.cc; its held_mounts row too, unless the number is now this
-  // run's), and once none is left, DeadGone (formal/dcfs_steps.tla): each
-  // inode kept for them is let go, its guard advanced, and, unless this run
-  // holds it now (its own last release records then), its late close
-  // (LateClose). No timer: a going is noticed at the next wake-up.
-  void CheckDeadConnections();
 
   absl::Status Getattr(FuseRequest &req, InodeId id);
   // The request's handle (SetattrRequest::fh) is not read: a SETATTR is by
@@ -1731,17 +1711,8 @@ class DirCacheFS : private Bookkeeping {
   // A writer's whose row DESTROY could not write too (KeepHolds), which
   // keeps the stop from being clean (FinishRun).
   absl::flat_hash_set<int64_t> unmarked_holds_;
-  // Row F1630: the dead connections still tracked (KeepForDeadConnections),
-  // the fusectl mount they are looked up in (null until then), and the
-  // inotify descriptor that wakes the loop when one may have gone.
-  std::vector<DeadConnection> dead_connections_;
-  std::optional<uint32_t> own_connection_;
   bool mount_gone_ = false;  // NoteMountGone
-  const FileDescriptor *absl_nullable connections_dir_ = nullptr;
-  FileDescriptor dead_events_;
-  // The kept inodes whose late close at the going has failed and been
-  // logged: a failure again is not (each end check tries it again).
-  absl::flat_hash_set<int64_t> late_close_warned_;
+  DeadConnections dead_connections_;
   PeriodicSync periodic_sync_;
   SpinupMonitor spinups_;
   // When a request last reached the backing filesystem; InfinitePast before
