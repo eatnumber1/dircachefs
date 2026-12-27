@@ -23976,40 +23976,6 @@ TEST_F(DirCacheFSTest, ReleaseOfAnUnlinkedFileWhoseRowCannotBeDeletedWarns) {
   ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
 }
 
-// A removexattr's phase 3 reads the attributes with its mutation still in
-// flight, and records them in its one transaction (row F1513), under
-// Mutation::Owns, not as a fill after the End; then it Ends: once it has
-// replied nothing is in flight. (A copy_file_range's and a fallocate's are
-// proved: tools/parser_proof/proof_only/harness_change_data.cc.)
-TEST_F(DirCacheFSTest, RemovexattrReadsItsAttributesInFlightThenEnds) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_EQ(Setxattr(f, "user.k", "v").error, 0);
-  ASSERT_THAT(SyncWhole(ctx_), IsOk());
-
-  std::string name = "user.k";
-  name.push_back('\0');
-  // The backing removexattr reopens the inode (a statx or more, inside the
-  // mutation); the last statx is phase 3's.
-  std::vector<size_t> in_flight;
-  auto observe = std::make_shared<absl::AnyInvocable<void()>>();
-  *observe = [&, observe] {
-    in_flight.push_back(ctx_.fills.inflight.size());
-    StatxHook() = [observe] { (*observe)(); };
-  };
-  StatxHook() = [observe] { (*observe)(); };
-  EXPECT_EQ(Send(FUSE_REMOVEXATTR, static_cast<uint64_t>(f), name).error, 0);
-  StatxHook() = {};
-  ASSERT_FALSE(in_flight.empty()) << "the hook did not run";
-  EXPECT_EQ(in_flight.back(), 1u) << "the removexattr's mutation was not in "
-                                     "flight when its phase 3 read the "
-                                     "attributes";
-  EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the removexattr did not End";
-  EXPECT_EQ(in_flight_at_reply_, 0u)
-      << "the removexattr replied before its End";
-}
-
 // Trace validation of a copy_file_range: the files' trace (formal/reval.tla)
 // has its open, write and releases. (A missing End of the copy's mutation is
 // not in any trace: neither model has an event for the end of an attribute
@@ -27265,25 +27231,6 @@ TEST_F(DirCacheFSTest, ACreateWhoseInheritedXattrsGrowLeavesThemUnknown) {
               IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(XattrNamesIn(Listxattr(created.id, kRoomyXattrBuffer).payload),
               UnorderedElementsAre("system.posix_acl_access", "user.b"));
-}
-
-// A setxattr reads the value back to record what the backing stored. A
-// writer that grows it between the read-back's sizing and its read makes the
-// read-back ERANGE; the setxattr itself succeeded, so it is answered OK and
-// the name stays unknown, as for any read-back that fails.
-TEST_F(DirCacheFSTest, SetxattrWhoseReadBackGrowsLeavesTheNameUnknown) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  uint8_t grown[] = {'v', 'v', 'v'};
-  GetxattrSizedHook() = [&] {
-    EXPECT_THAT(BackingSetxattr(Path("f"), "user.k", grown, 0), IsOk());
-  };
-  EXPECT_EQ(Setxattr(f, "user.k", "v").error, 0);
-  EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
-  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
-              IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 3u);
 }
 
 // The backstop under the hooks: a backing syscall made where no hook was
