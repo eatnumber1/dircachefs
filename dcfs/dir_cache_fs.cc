@@ -7093,7 +7093,10 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, InodeId parent,
     tmpfiles_.erase(child.id);
     written_.Take(child.id);
     // The file goes with its only descriptor; so does its row (review L5).
-    LogPhase3Failure("Tmpfile undo", ForgetRemoved(child.id));
+    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {
+      LogPhase3Failure("Tmpfile undo", forgotten);
+      refused_deletes_.insert_or_assign(child.id, std::nullopt);
+    }
   };
   // Phase 1 for the writes the kernel will make through the passthrough
   // fd, as in Create (O_TMPFILE always asks for write access: open(2) fails
