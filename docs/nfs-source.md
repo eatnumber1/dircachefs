@@ -103,6 +103,15 @@ with a file's `user.*` xattrs. Some differences are left:
   file and directory what its own mode and ACL give them on the server: read a
   file of mode 0644, write one of 0666, create files in a directory of 0777. A
   mode of 0600 or 0700 on the object itself closes it.
+- The server is asked about the walk too where the mode and the ACL here do not
+  say what they say there: in a directory whose ACL refuses somebody whom its
+  mode lets in while the mode gives the group nothing, and one whose owner or
+  group shows as `nobody` or `nogroup`, unless everybody may search it. Each
+  step through such a directory is a request to dcfs. One who is refused may
+  read "Cannot allocate memory" there instead of "Permission denied". A
+  directory that becomes such a one while dcfs runs does not close the names in
+  it that the kernel remembers already, until it forgets them. Writing 2 to
+  `/proc/sys/vm/drop_caches` has it forget those that nobody uses.
 - `getfacl` shows the ACL on dcfs, where the NFS mount says "not supported",
   and `cp -a` and `rsync -A` from dcfs carry it along. Setting a POSIX ACL
   fails with `EOPNOTSUPP`, as on the NFS mount; `system.nfs4_acl` can be set.

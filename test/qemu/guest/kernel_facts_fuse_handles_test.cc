@@ -471,6 +471,12 @@ TEST_F(SearchedFuseHandlesTest, TheServersModeAndAclDecideWhoSearches) {
   fuse_->SetAccess(kDir, 0, 0, kGroupSearches, SearchedBy(kOwner));
   EXPECT_EQ(look(stranger), 0);
   EXPECT_EQ(look({.uid = kGroup, .gid = kGroup, .groups = {}}), EACCES);
+  // Of a mode that gives the group nothing it asks for no ACL: the same one
+  // gets in as one of the others.
+  constexpr mode_t kOthersSearch = 0701;
+  ASSERT_THAT(fuse_->Serve(DropDentriesAndInodes), IsOk());
+  fuse_->SetAccess(kDir, 0, 0, kOthersSearch, SearchedBy(kOwner));
+  EXPECT_EQ(look({.uid = kGroup, .gid = kGroup, .groups = {}}), 0);
 }
 
 // The walk leaves its name in the dentries; with an entry timeout of 0 each

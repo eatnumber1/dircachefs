@@ -811,6 +811,16 @@ class DirCacheFS : private Bookkeeping {
   // (ServerSurelyLetsRead).
   absl::Status AskToRead(FuseRequest &req, InodeId id, const CachedAttr &attr);
 
+  // Whether the kernel, by the mode and the ACL that dcfs gives it of `dir`,
+  // lets nobody walk through it whom the server refuses
+  // (KernelSearchesAsServer): false too where the cache cannot say.
+  bool KernelSearchesRightly(InodeId dir);
+
+  // Whether the server refuses `req`'s caller, a LOOKUP's, the walk to `name`
+  // in `dir`, where the kernel may not know it: then `req` is replied.
+  absl::StatusOr<bool> RefusesTheWalk(FuseRequest &req, InodeId dir,
+                                      std::string_view name);
+
   // Getxattr of the ACL that the kernel checks by, of an object whose mode the
   // kernel was told as `mode`: ENODATA if that says as much (ModeSaysAll).
   absl::Status ReplyAcl(FuseRequest &req, InodeId id, size_t size, mode_t mode);
@@ -937,10 +947,14 @@ class DirCacheFS : private Bookkeeping {
   bool IsKnownOutside(InodeId id) const;
   // How long the kernel may keep the name of `entry` in directory `dir`: its
   // own timeout, but 0 for one that may be below a mountpoint name, or go
-  // there.
-  absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry) const;
+  // there, and for each in a directory where the kernel may let in one whom
+  // the server refuses (KernelSearchesRightly).
+  absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry);
+  // The same, of a `dir` of which KernelSearchesRightly is known.
+  absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry,
+                               bool searched_rightly) const;
   // The same for "there is no such name".
-  absl::Duration NegativeTimeoutIn(InodeId dir) const;
+  absl::Duration NegativeTimeoutIn(InodeId dir);
   // Of the entry `name`, or of its absence: none for a name of the form of the
   // NFS client's own.
   absl::Duration EntryTimeoutFor(std::string_view name) const;

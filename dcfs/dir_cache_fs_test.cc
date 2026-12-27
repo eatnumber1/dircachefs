@@ -18256,6 +18256,99 @@ class AskedAsTheCallerTest : public DirCacheFSTest {
   }
 };
 
+// Where the kernel may let in one whom the server refuses it keeps no name, and
+// each LOOKUP asks the server whether its caller may search (row F3093).
+TEST_F(AskedAsTheCallerTest, AWalkIsAskedAboutWhereTheKernelMayBeWrong) {
+  constexpr uid_t kNobody = 65534;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("closed"), 0700), IsOk());
+  WriteFile(Path("closed/f"));
+  Start();
+  ctx_.filesystem.nfs4_acls = true;
+  ctx_.filesystem.checks_the_requester = true;
+  auto look_up_as = [&](uid_t uid, InodeId dir, std::string_view name) {
+    std::string body(name);
+    body.push_back('\0');
+    return Send(FUSE_LOOKUP, static_cast<uint64_t>(dir), body, uid, uid).error;
+  };
+  // The list says what the mode does, which the kernel checks itself.
+  ASSERT_OK_AND_ASSIGN(InodeId closed, Id("closed"));
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), 0);
+  auto [kept, f] = Lookup(closed, "f");
+  ASSERT_EQ(kept.error, 0);
+  EXPECT_GT(f.entry_valid, 0u);
+  EXPECT_GT(Lookup(closed, "none").second.entry_valid, 0u);
+  Forget(static_cast<InodeId>(f.nodeid), 1);
+
+  // Of an owner whom the client cannot map, known after the chmod.
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("closed"), kNobody, 0, 0),
+              IsOk());
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  EXPECT_EQ(look_up_as(kStranger, closed, "f"), -EACCES);
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), -EACCES);
+  auto [found, asked] = Lookup(closed, "f");
+  ASSERT_EQ(found.error, 0);
+  EXPECT_EQ(asked.entry_valid, 0u);
+  EXPECT_EQ(asked.entry_valid_nsec, 0u);
+  auto [missed, none] = Lookup(closed, "none");
+  ASSERT_EQ(missed.error, 0);
+  EXPECT_EQ(none.nodeid, 0u);
+  EXPECT_EQ(none.entry_valid, 0u);
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(closed));
+  EXPECT_EQ(entries["f"].entry_valid, 0u);
+  // The kernel holds the name now, and any error but this one and EINTR has it
+  // detach what is mounted there.
+  EXPECT_EQ(look_up_as(kStranger, closed, "f"), -ENOMEM);
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), -EACCES);
+
+  // The server lets the owner in, whoever it is.
+  EXPECT_EQ(look_up_as(kNobody, closed, "f"), 0);
+  EXPECT_EQ(look_up_as(kNobody, closed, "none"), 0);
+
+  // An error of the question detaches them no more than a refusal does, but
+  // for an interrupted one, at which the kernel keeps them.
+  OpenByHandleFailures() = {EINTR};
+  EXPECT_EQ(look_up_as(kStranger, closed, "f"), -EINTR);
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(look_up_as(kStranger, closed, "f"), -ENOMEM);
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), -EIO);
+
+  // With an ACL that cannot be read the kernel may be wrong too.
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("closed"), 0, 0, 0), IsOk());
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  EXPECT_GT(Lookup(closed, "none").second.entry_valid, 0u);
+  FakeNfs4Acl() = "no list";
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  EXPECT_EQ(Lookup(closed, "none").second.entry_valid, 0u);
+  // As with attributes that are not known.
+  FakeNfs4Acl().reset();
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  EXPECT_GT(Lookup(closed, "none").second.entry_valid, 0u);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, closed), IsOk());
+  EXPECT_EQ(Lookup(closed, "none").second.entry_valid, 0u);
+
+  // One that is removed is asked about by its descriptor, and what the kernel
+  // holds of its names is not known.
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("removed"), 0700), IsOk());
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  InodeId removed =
+      static_cast<InodeId>(Lookup(kRootInode, "removed").second.nodeid);
+  ASSERT_EQ(
+      Send(FUSE_RMDIR, static_cast<uint64_t>(kRootInode), NameBody("removed"))
+          .error,
+      0);
+  EXPECT_EQ(look_up_as(kStranger, removed, "none"), -ENOMEM);
+
+  // Of a directory that is gone the walk says so.
+  FakeNfs4Acl() = "no list";
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("closed/f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("closed"), AT_REMOVEDIR),
+              IsOk());
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), -ESTALE);
+}
+
 // The kernel let the caller through, by what the server does not know of; the
 // file is dcfs's to open, and in the cache.
 TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {

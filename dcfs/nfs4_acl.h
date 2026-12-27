@@ -40,6 +40,18 @@ absl::StatusOr<std::string> PosixAclOf(std::span<const char> nfs4,
 // than the ACL (docs/design.md, "Who gets in").
 bool ModeSaysAll(std::string_view posix, mode_t mode);
 
+// Whether the kernel lets nobody search a directory whom the server refuses,
+// as far as a mode and an ACL say: a capability and a 17th group, which the
+// server does not know of, are not looked at. `mode` and `posix` are what the
+// kernel has. Not where it takes somebody else for the owner or the group than
+// the server does (IsUnmappedId), nor where the mode, by which alone it judges
+// the owner, and everybody if the group has nothing
+// (fs/namei.c:acl_permission_check, Linux v6.12 and v6.18), lets in one whom
+// the list refuses.
+// Pinned: SearchedFuseHandlesTest.TheServersModeAndAclDecideWhoSearches
+bool KernelSearchesAsServer(uid_t owner, gid_t group, mode_t mode,
+                            std::string_view posix);
+
 // Whether `id`, of a user or a group, is what an NFS client shows for one that
 // it cannot map (user@domain names, idmapd(8)): nobody and nogroup, or -2.
 bool IsUnmappedId(uint32_t id);

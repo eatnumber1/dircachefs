@@ -324,6 +324,7 @@ class NfsAclTest : public Cthon04Test {
   // The cases, each with files of its own. One test runs them, as the fixture
   // is one guest's.
   void WhoGetsInNativelyGetsInAndNobodyElse();
+  void AWalkGoesByTheServersList();
   void AChangeOfTheListIsSeenAtOnce();
   void TheServerDecidesForTheUser();
   void ACachedListingIsTheServersAnswer();
@@ -421,6 +422,91 @@ void NfsAclTest::WhoGetsInNativelyGetsInAndNobodyElse() {
   // From the cache too, once the kernel's are gone.
   ASSERT_THAT(DropCaches(Outside(kSrc)), IsOk());
   ExpectTheSame("one_more_reader", " again");
+}
+
+// The walk through a directory where the kernel may take somebody for another
+// than the server does is the server's to refuse, and one who is refused takes
+// nothing away that is mounted there (row F3093).
+void NfsAclTest::AWalkGoesByTheServersList() {
+  // What the client shows for a group that it cannot map, and here is the
+  // server's own. Of one whom this machine alone has in it the server says no.
+  constexpr gid_t kUnmappedGroup = 65534;
+  ASSERT_THAT(Mkdir(OnServer("unmapped")), IsOk());
+  // Of this one the kernel asks no ACL, as its group has nothing. A server over
+  // ext4 goes by the mode alone then too, so the one refused gets in natively.
+  ASSERT_THAT(Mkdir(OnServer("groupless")), IsOk());
+  // Of this one's list the entry of 65534 takes nothing from the one beside it.
+  ASSERT_THAT(Mkdir(OnServer("listed")), IsOk());
+  for (std::string_view dir : {"unmapped", "groupless", "listed"}) {
+    ASSERT_THAT(Mkdir(OnServer(absl::StrCat(dir, "/on"))), IsOk());
+    ASSERT_THAT(MakeFile(absl::StrCat(dir, "/f"), 0644), IsOk());
+  }
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, OnServer("unmapped"), kOwner,
+                              kUnmappedGroup, 0),
+              IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::kCwd, OnServer("unmapped"), 0750, 0),
+              IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, OnServer("groupless"), kOwner,
+                              kOwningGroup, 0),
+              IsOk());
+  ASSERT_THAT(SetList(OnServer("groupless"),
+                      {Entry(ACL_USER_OBJ, kAll), Entry(ACL_USER, 0, kListed),
+                       Entry(ACL_GROUP_OBJ, 0), Entry(ACL_MASK, 0),
+                       Entry(ACL_OTHER, kRX)}),
+              IsOk());
+  ASSERT_THAT(
+      BackingFchownat(DirFd::kCwd, OnServer("listed"), kOwner, kOwningGroup, 0),
+      IsOk());
+  ASSERT_THAT(
+      SetList(OnServer("listed"),
+              {Entry(ACL_USER_OBJ, kAll), Entry(ACL_USER, kAll, kListed),
+               Entry(ACL_USER, kR, kUnmappedGroup), Entry(ACL_GROUP_OBJ, 0),
+               Entry(ACL_MASK, kAll), Entry(ACL_OTHER, 0)}),
+      IsOk());
+  ASSERT_THAT(Mkdir("/over"), IsOk());
+  ASSERT_THAT(WriteFile("/over/mounted", "m"), IsOk());
+  MountDcfs();
+
+  auto walk = [](const Identity &who, const std::string &path) {
+    return Told(InChild(
+        [&]() -> absl::StatusOr<std::string> {
+          return Outcome(BackingFstatat(DirFd::kCwd, path).status());
+        },
+        who));
+  };
+  // The refused one first, before the kernel has the names.
+  Identity refused = {
+      .uid = kMemberHere, .gid = kNoGroup, .groups = {kUnmappedGroup}};
+  EXPECT_EQ(walk(refused, Natively("unmapped/f")), "EACCES");
+  EXPECT_EQ(walk(refused, Through("unmapped/f")), "EACCES");
+  std::vector<Asker> askers = Askers();
+  // (Of kOwningGroup the server does not know kMemberHere, so the two differ
+  // about "groupless": the kernel refuses it as a member.)
+  std::erase_if(
+      askers, [](const Asker &asker) { return asker.who.uid == kMemberHere; });
+  askers.push_back({.name = "refused", .who = refused});
+  auto ask_all = [&](std::string_view when) {
+    for (std::string_view name :
+         {"unmapped/f", "unmapped/on", "unmapped/none", "groupless/f",
+          "groupless/on", "groupless/none", "listed/f", "listed/none"}) {
+      for (const Asker &asker : askers) {
+        std::string native = walk(asker.who, Natively(name));
+        std::string through = walk(asker.who, Through(name));
+        LOG(INFO) << "FACT " << name << when << " " << asker.name << ": "
+                  << native << " and through dcfs " << through;
+        // Of a name that the kernel holds it is ENOMEM, which leaves the
+        // mounts alone.
+        if (native == "EACCES" && through == "ENOMEM") through = native;
+        EXPECT_EQ(through, native) << asker.name << " with " << name << when;
+      }
+    }
+  };
+  ask_all("");
+  std::string on = Through("unmapped/on");
+  ASSERT_THAT(BackingMount("/over", on, nullptr, MS_BIND, nullptr), IsOk());
+  ask_all(" under a mount");
+  EXPECT_THAT(ReadFileToString(absl::StrCat(on, "/mounted")), IsOk());
+  EXPECT_THAT(BackingUmount2(on, 0), IsOk());
 }
 
 void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
@@ -759,6 +845,10 @@ TEST_F(NfsAclTest, ThroughDcfsAsNatively) {
   {
     SCOPED_TRACE("WhoGetsInNativelyGetsInAndNobodyElse");
     WhoGetsInNativelyGetsInAndNobodyElse();
+  }
+  {
+    SCOPED_TRACE("AWalkGoesByTheServersList");
+    AWalkGoesByTheServersList();
   }
   {
     SCOPED_TRACE("TheServerDecidesForTheUser");

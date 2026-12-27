@@ -734,7 +734,8 @@ server an `OPEN` then anyway, and so is a `link(2)`.
 
 What the kernel says yes to without a request to dcfs stays the kernel's
 answer: `stat`, `access(2)`, `chdir(2)`, the open of a device or a FIFO, and
-the walk along a path. The walk gives contents away: dcfs asks the server about
+the walk along a path, but for the directories below ("A walk that the server
+is asked about"). The walk gives contents away: dcfs asks the server about
 the object, by its handle, and not about the directories that lead to it. The
 owner's home directory of mode 0700 with a file of mode 0644 in it is closed to
 the root of a container whose ids the kernel maps over the owner's
@@ -756,16 +757,56 @@ refuses, or keep out somebody named. So where `BackingFilesystem::nfs4_acls` is
 true, dcfs answers the kernel's question for `system.posix_acl_access` with the
 POSIX ACL that it makes of the server's `system.nfs4_acl` (`dcfs/nfs4_acl.h`),
 and records it, an empty value for none. A file's is read when the kernel first
-asks (no row: not asked for yet), so a listing pays nothing for it, but with
-its xattrs if it has a `user.*` one (`AskToRead`). A directory's is read with
-its name: walks through it ask the server nothing else, and would wake its
-disk. What the POSIX ACL cannot say, or dcfs cannot know, is refused: the test
+asks (no row: not asked for yet), so a listing pays nothing for it, but with its
+xattrs if it has a `user.*` one (`AskToRead`). A directory's is read with its
+name: walks through it ask the server nothing else, and would wake its disk.
+What the POSIX ACL cannot say, or dcfs cannot know, is refused. (An entry of the
+id 4294967295, for which the kernel would refuse the whole ACL with `EINVAL`, is
+taken for one of a name: it may be about anybody. To give the kernel no ACL of
+such a list would refuse those who are named beside it.) The test
 `NobodyGetsInWhomTheServerRefuses` tries every ACL of up to four entries with
 every mode and everybody who may ask. Of the ACLs that a Linux server makes of
 its own POSIX ones nothing is lost (`nfs_acl_test`). An ACL that cannot be read
 is an error of the kernel's question, and of nothing beside it. A `chmod`, a
 `chown`, a removal of the setuid bit and a set of `system.nfs4_acl` forget the
 recorded one.
+
+**A walk that the server is asked about.** Of two kinds of directory the
+kernel's own check is not the server's, even as far as a mode and an ACL go
+(`KernelSearchesAsServer`):
+
+- The mode gives the group nothing. The kernel then asks for no ACL
+  (`fs/namei.c:acl_permission_check`) and lets in by the mode one whom the list
+  names and refuses. (A Linux server over a POSIX ACL does the same; one that
+  decides by the NFSv4 list itself does not.)
+- The client cannot map the owner or the group and shows `nobody`: the kernel
+  takes the owner or a member for somebody else, or somebody else for them.
+
+There the kernel is told to keep no name, present or absent (a timeout of 0:
+`NameTimeoutIn`, `NegativeTimeoutIn`), so each step of a walk brings a LOOKUP,
+and dcfs asks the server as the caller whether it may search the directory
+(`RefusesTheWalk`). Where everybody may search it does not matter who is who,
+and nothing is asked. A directory whose attributes or ACL the cache does not
+know counts as one of these: that costs requests, never a wrong answer.
+
+One who is refused gets `EACCES`, but `ENOMEM` ("Cannot allocate memory") for a
+name that the kernel holds, or of which dcfs cannot tell, and so does everybody
+where the question fails: at any other error of
+a LOOKUP but `EINTR` the kernel drops the name and detaches every mount on it or
+below ("A name whose attributes cannot be read"), and a user whom the server
+refuses could take away what root mounted there. A native NFS mount asks before
+it looks at the name. A wrong error is better than a lost mount.
+`nfs_acl_test` walks with everybody, with a mount on the name and without,
+beside a native mount.
+
+Names that the kernel got before the directory became one of these, by a
+`chmod`, a `chown` or a new list, or that a rename brings into it, are left
+over: their timeout has no end, so the kernel walks them without a question
+until it drops them (memory pressure, `drop_caches`, an unmount).
+`FUSE_NOTIFY_INC_EPOCH` is no cure: every name of the mount becomes stale by
+it, and the next walk detaches the mounts on each
+(`fs/fuse/dir.c:fuse_dentry_revalidate`, Linux v6.18). Row F3210 has one that
+may be.
 
 After a set of `system.nfs4_acl` the client may show the mode from before it:
 it does not mark the mode then, and while it holds a delegation of the file it
