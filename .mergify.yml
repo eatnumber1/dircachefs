@@ -15,6 +15,7 @@ merge_queue:
   # Each check uses most of the executors for a while, so the check of a third
   # pull request would wait for them.
   max_parallel_checks: 2
+  status_comments: outcomes
 
 merge_protections_settings:
   # A pull request with this label enters the queue once queue_conditions hold.
