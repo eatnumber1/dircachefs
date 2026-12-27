@@ -732,6 +732,126 @@ snapshot_proof(
     vacuity = ["accept", "refuse"],
 )
 
+_BODY = "RETURN_IF_ERROR(body());"
+
+_COMMITTED = "RETURN_IF_ERROR(committed);"
+
+_INSERT = "return known ? raise() : InsertDirty(ctx, ids, needs);"
+
+_MARKS_BOTH = """RETURN_IF_ERROR(MarkMutated(ctx, parent));
+    return MarkMutated(ctx, child);"""
+
+_REGISTER = "RegisterMutation(ctx, ids, mutation.ids_);"
+
+snapshot_proof(
+    name = "begin_mutation",
+    memory_mb = 15000,
+    plants = [
+        (plant, what, "//dcfs:metadata_cache.cc", old, new)
+        for plant, what, old, new in [
+            (
+                "no_sync",
+                "ok-before-the-sync",
+                "known ? sqlite3::Durability::kNormal",
+                "!ids.empty() ? sqlite3::Durability::kNormal",
+            ),
+            (
+                "no_body",
+                "its-name",
+                _BODY,
+                "RETURN_IF_ERROR(ids.empty() ? body() : absl::OkStatus());",
+            ),
+            (
+                "a_row_not_marked",
+                "its-rows",
+                _MARKS_BOTH,
+                "return MarkMutated(ctx, child);",
+            ),
+            (
+                "one_not_dirty",
+                "its-dirty-rows",
+                _INSERT,
+                _INSERT.replace("ctx, ids,", "ctx, ids.first(1),"),
+            ),
+            (
+                "one_not_in_flight",
+                "not-in-flight",
+                _REGISTER,
+                _REGISTER.replace("ids,", "ids.first(1),"),
+            ),
+            (
+                "an_error_of_its_own",
+                "an-error-with-no-failure",
+                _COMMITTED,
+                _COMMITTED + "\nif (ids[0] == 3) return NoInode(3);",
+            ),
+            (
+                "in_flight_too_early",
+                "in-flight-after-an-error",
+                _COMMITTED,
+                "++ctx.fills.inflight[ids[0]];\n" + _COMMITTED,
+            ),
+            (
+                "no_sync_point_asked_for",
+                "no-sync-point-is-due",
+                "if (!kept) NoteMutationRow(ctx);",
+                "if (kept) NoteMutationRow(ctx);",
+            ),
+            (
+                "durable_too_early",
+                "durable-after-an-error",
+                _COMMITTED,
+                "ctx.dirty.durable.try_emplace(ids[0], needs);\n" + _COMMITTED,
+            ),
+        ]
+    ],
+    source = "proof_only/harness_mutation.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+snapshot_proof(
+    name = "begin_mutation_early_calls",
+    defines = ["EARLY_CALLS"],
+    memory_mb = 15000,
+    source = "proof_only/harness_mutation.cc",
+    vacuity = ["refuse"],
+)
+
+snapshot_proof(
+    name = "begin_mutation_again_early_calls",
+    defines = [
+        "DIRTY_BEFORE",
+        "EARLY_CALLS",
+    ],
+    memory_mb = 15000,
+    source = "proof_only/harness_mutation.cc",
+    vacuity = ["refuse"],
+)
+
+snapshot_proof(
+    name = "begin_mutation_again",
+    defines = ["DIRTY_BEFORE"],
+    memory_mb = 15000,
+    plants = [
+        (
+            "a_row_not_marked",
+            "its-rows",
+            "//dcfs:metadata_cache.cc",
+            _MARKS_BOTH,
+            "return MarkMutated(ctx, child);",
+        ),
+        (
+            "a_failed_commit_is_done",
+            "its-name",
+            "//dcfs:sqlite.cc",
+            "if (commit_status.ok()) return absl::OkStatus();",
+            "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
+        ),
+    ],
+    source = "proof_only/harness_mutation.cc",
+    vacuity = ["accept", "refuse", "unsynced"],
+)
+
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([

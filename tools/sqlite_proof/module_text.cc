@@ -312,6 +312,15 @@ void OrderAddresses(std::vector<std::string> &function) {
   }
 }
 
+// Step 6 of TextForCrux.
+void AskForCopies(std::vector<std::string> &function) {
+  static const absl::NoDestructor<RE2> kCopy(
+      R"(@llvm\.mem(cpy|move)\.p0\.p0\.i64(\(.*, i64 %[\w.]+, i1 false\)))");
+  for (std::string &line : function) {
+    RE2::Replace(&line, *kCopy, R"(@proof_mem\1\2)");
+  }
+}
+
 }  // namespace
 
 absl::StatusOr<size_t> ClosingBracket(std::string_view text, size_t open) {
@@ -391,6 +400,7 @@ absl::StatusOr<std::string> TextForCrux(std::string_view module) {
         RETURN_IF_ERROR(variable.Rewrite(function));
         DropPrefetches(function);
         OrderAddresses(function);
+        AskForCopies(function);
         return absl::OkStatus();
       });
 }

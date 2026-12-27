@@ -119,6 +119,16 @@ void ProofPrefix() {
         "setup: migrate");
   Check(g_world->db.ExecScript(kRows).ok(), "setup: rows");
   Check(InvalidateInode(g_world->ctx, kGoneAgain).ok(), "setup: a row less");
+  // Room for all inodes, as after a while: a table that grows takes its seed
+  // from an address, which crux has no number for.
+  DirtyState &dirty = g_world->ctx.dirty;
+  FillGuards &fills = g_world->ctx.fills;
+  dirty.durable.reserve(kGoneAgain);
+  fills.touched.reserve(kGoneAgain);
+  fills.inflight.reserve(kGoneAgain);
+  // It changes nothing that is known. (Its name is not in the root: there one
+  // of two unknown bytes may be it, which doubles what set_negative takes.)
+  Check(BeginRemove(g_world->ctx, 2, "xx", 1).ok(), "setup: a mutation");
   g_behind = Opened();
   Context &behind = g_behind->ctx;
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
@@ -133,6 +143,8 @@ void ProofPrefix() {
   }
   Check(GetAttr(g_world->ctx, 1).ok() && GetAttr(g_reader->ctx, 1).ok(),
         "setup: a row of each");
+  absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);
+  Check(dirty_row.ok() && *dirty_row, "setup: a dirty row");
 }
 
 Context &World() { return g_world->ctx; }
