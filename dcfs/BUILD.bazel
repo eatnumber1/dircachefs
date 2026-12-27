@@ -5,7 +5,7 @@ load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//tools:release_build.bzl", "release_binary")
 load("//tools:shipped_sources.bzl", "shipped_sources")
-load("//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools/dedup:functions.bzl", "defined_functions_here")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools/warnings:flags_test.bzl", "flags_test")
@@ -2760,11 +2760,11 @@ wrapped_qemu_cc_test(
     local_defines = ["DCFS_INSTRUCTION_COUNTS"],
     optimized = True,
     target_compatible_with = select({
-        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     time_travel = "ext",
@@ -4420,10 +4420,10 @@ cc_binary(
     testonly = True,
     srcs = MAIN_SRCS,
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -4454,10 +4454,10 @@ cc_binary(
     testonly = 1,
     srcs = ["main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -4493,10 +4493,10 @@ TRACE_DAEMON_WRAPS = {
         testonly = 1,
         srcs = ["main.cc"],
         features = select({
-            "//tools/build_settings:asan_build": [],
-            "//tools/build_settings:ubsan_build": [],
-            "//tools/build_settings:msan_build": [],
-            "//tools/build_settings:tsan_build": [],
+            "@bedrock//tools/build_settings:asan_build": [],
+            "@bedrock//tools/build_settings:ubsan_build": [],
+            "@bedrock//tools/build_settings:msan_build": [],
+            "@bedrock//tools/build_settings:tsan_build": [],
             "//conditions:default": ["fully_static_link"],
         }),
         linkopts = ["-Wl,--wrap=" + symbol for symbol in symbols],
@@ -4521,10 +4521,10 @@ TRACE_DAEMON_WRAPS = {
 # The libc calls whose counts dcfs/testonly/io_counts.cc keeps (IO_COUNTS in
 # its header): the linker sends each reference to its __wrap_ twin.
 IO_COUNTS_WRAPS = select({
-    "//tools/build_settings:asan_build": [],
-    "//tools/build_settings:ubsan_build": [],
-    "//tools/build_settings:msan_build": [],
-    "//tools/build_settings:tsan_build": [],
+    "@bedrock//tools/build_settings:asan_build": [],
+    "@bedrock//tools/build_settings:ubsan_build": [],
+    "@bedrock//tools/build_settings:msan_build": [],
+    "@bedrock//tools/build_settings:tsan_build": [],
     "//conditions:default": [
         "-Wl,--wrap=" + call
         for call in [
@@ -4548,10 +4548,10 @@ cc_test(
     visibility = ["//tools:__pkg__"],
     # A sanitizer's build counts nothing.
     target_compatible_with = select({
-        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     deps = [
@@ -4581,10 +4581,10 @@ cc_test(
     linkopts = IO_COUNTS_WRAPS,
     # A sanitizer's build counts nothing.
     target_compatible_with = select({
-        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
-        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "@bedrock//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     deps = [
@@ -4610,10 +4610,10 @@ cc_binary(
     srcs = ["main.cc"],
     linkopts = IO_COUNTS_WRAPS,
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -4622,10 +4622,10 @@ cc_binary(
         "//tools:__pkg__",
     ],
     deps = MAIN_DEPS + ["//dcfs/testonly:main_invariant_checker"] + select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["//dcfs/testonly:io_counts_wraps"],
     }),
 )
@@ -4638,10 +4638,10 @@ cc_binary(
     testonly = 1,
     srcs = ["main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = [
@@ -4722,7 +4722,7 @@ qemu_cc_test(
     srcs = ["asan_runtime_test.cc"],
     kernel_series = "it checks a sanitizer's runtime, not a kernel",
     target_compatible_with = select({
-        "//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = ["@googletest//:gtest_main"],
@@ -4736,7 +4736,7 @@ qemu_cc_test(
     srcs = ["ubsan_runtime_test.cc"],
     kernel_series = "it checks a sanitizer's runtime, not a kernel",
     target_compatible_with = select({
-        "//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
@@ -4753,7 +4753,7 @@ qemu_cc_test(
     srcs = ["tsan_runtime_test.cc"],
     kernel_series = "it checks a sanitizer's runtime, not a kernel",
     target_compatible_with = select({
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
@@ -4775,10 +4775,10 @@ qemu_cc_test(
     srcs = ["sanitizer_cmdline_test.cc"],
     kernel_series = "it checks a sanitizer build's command line, not a kernel",
     target_compatible_with = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
@@ -4797,9 +4797,9 @@ qemu_cc_test(
     srcs = ["sanitizer_hardening_test.cc"],
     kernel_series = "it checks a sanitizer build's flags, not a kernel",
     target_compatible_with = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
@@ -5007,7 +5007,7 @@ cc_test(
     timeout = "short",
     srcs = ["msan_runtime_test.cc"],
     target_compatible_with = select({
-        "//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [

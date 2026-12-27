@@ -51,7 +51,7 @@ TEST(ExpectedSkipsArgsTest, UnderAsanTheListHoldsTheAsanNamesToo) {
                     "\"--expected-skips=MemoryTest."
                     "AFileThatTheKernelReferencesCostsLittle,"
                     "MemoryTest.TheMemoryOfForgottenFilesIsUsedAgain\""),
-            "Label(\"//tools/build_settings:asan_build\")")
+            "Label(\"@@bedrock+//tools/build_settings:asan_build\")")
       << memory;
   EXPECT_EQ(LabelOf(memory, "\"--expected-skips=\""),
             "Label(\"//conditions:default\")")
@@ -89,7 +89,7 @@ void ExpectTwinHasTheSameSkips(const std::string &qemu,
       << qemu;
   EXPECT_EQ(SkipsFlags(uml), SkipsFlags(qemu)) << uml;
   EXPECT_EQ(LabelOf(uml, "gamma"),
-            "Label(\"//tools/build_settings:asan_build\")")
+            "Label(\"@@bedrock+//tools/build_settings:asan_build\")")
       << uml;
 }
 

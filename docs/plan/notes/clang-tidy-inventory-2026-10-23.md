@@ -385,7 +385,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `cppcoreguidelines-avoid-goto` | off | No rule of ours bans goto; the findings are in dir_cache_fs_test.cc, from gtest macro expansions. |
 | `cppcoreguidelines-avoid-magic-numbers` | enabled | |
 | `cppcoreguidelines-avoid-non-const-global-variables` | off | The findings are absl flags and the globals the --wrap fakes of tests read; a C symbol cannot take context. |
-| `cppcoreguidelines-avoid-reference-coroutine-parameters` | enabled |  |
+| `cppcoreguidelines-avoid-reference-coroutine-parameters` | off | bedrock's matcher coroutine_reference refuses the same, and lets a lifetime-bound coroutine take a reference. |
 | `cppcoreguidelines-c-copy-assignment-signature` | off | alias of misc-unconventional-assign-operator, enabled |
 | `cppcoreguidelines-explicit-constructor` | off | The same check as google-explicit-constructor, which is on. |
 | `cppcoreguidelines-explicit-virtual-functions` | off | alias of modernize-use-override, enabled |

@@ -1,7 +1,7 @@
 ---
 id: rule-flags-in-main-only
 kind: local
-mechanized: [//tools:style_checks_test, //tools:style_matchers_test, style_matcher:flags_outside_main, repo_shape:library_defines_main, //tools:repo_shape_test]
+mechanized: [//tools:style_checks_test, style_matcher:flags_outside_main, repo_shape:library_defines_main, //tools:repo_shape_test]
 audience: [author, style-review]
 strength: rule
 section: 1.2
@@ -29,7 +29,8 @@ code reads configuration through parameters and structs built in
 that tells Abseil's `--help` which files hold flags names exactly the
 main file, not a directory. Mechanically: the matcher
 `tools/style_matchers/flags_outside_main.query` (run by
-`//tools:style_checks_test`, with fixtures in `//tools:style_matchers_test`)
+`//tools:style_checks_test`, with fixtures in bedrock's
+`//tools:style_matchers_test`)
 refuses a variable of type `absl::Flag<T>` (what `ABSL_FLAG` defines and
 `ABSL_DECLARE_FLAG` declares), a use of one and a call of `absl::GetFlag`
 or `absl::SetFlag`, unless it is written in the main file of a translation

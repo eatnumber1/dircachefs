@@ -49,6 +49,7 @@ term argument name
 term authoritative model
 term awaited process : process
 term awaited work
+term awaiter
 term backing failure
 term backing filesystem
 term backing identifier
@@ -68,6 +69,7 @@ term binary file
 term blank line
 term block
 term block comment : comment
+term blocking call
 term blocks
 term boolean
 term borrowed descriptor
@@ -142,7 +144,9 @@ term container
 term contention
 term context
 term contract
+term coroutine
 term coroutine design
+term coroutine library
 term correct answer
 term correctness
 term cost
@@ -563,6 +567,7 @@ term production struct
 term program
 term progress argument
 term project
+term promise type
 term proof
 term property
 term proposal
@@ -1011,6 +1016,7 @@ state durably
 state first
 state interruptible
 state irreproducible
+state lifetime-bound
 state linked
 state nested
 state new

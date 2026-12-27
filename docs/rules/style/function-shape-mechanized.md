@@ -1,7 +1,7 @@
 ---
 id: rule-function-shape-mechanized
 kind: local
-mechanized: [style_matcher:happy_path_nested, style_matcher:status_uninitialized, //tools/style:allowlist_test, //dcfs/testonly:sql_simple_test]
+mechanized: [style_matcher:happy_path_nested, style_matcher:status_uninitialized, //dcfs/testonly:sql_simple_test]
 audience: [author, style-review]
 strength: rule
 section: 1.6a

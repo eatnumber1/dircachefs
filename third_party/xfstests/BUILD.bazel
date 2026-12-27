@@ -25,7 +25,7 @@ cc_library(
         "@xfsprogs//:xfs_fs_compat_header",
         "@xfsprogs//:xfs_fs_header",
     ] + select({
-        "//tools/build_settings:asan_build": [":no_leak_check"],
+        "@bedrock//tools/build_settings:asan_build": [":no_leak_check"],
         "//conditions:default": [],
     }),
 )

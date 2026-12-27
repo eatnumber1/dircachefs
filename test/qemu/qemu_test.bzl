@@ -92,7 +92,7 @@ GUEST_TEST_EXEC_PROPERTIES = {"termination-grace-period": "20s"}
 # dcfs's resident set grows several times over, and so does the benchmark
 # and test binaries'. mem= is the plain build's allowance and asan_mem= the
 # --config=asan and --config=ubsan builds' (picked by select() on
-# //tools/build_settings:asan_build and :ubsan_build; the UBSan runtime is a smaller
+# @bedrock//tools/build_settings:asan_build and :ubsan_build; the UBSan runtime is a smaller
 # version of the same, so it shares ASan's number).
 #
 # The ASan initramfs has a floor of its own (step 26.37): the kernel unpacks
@@ -249,23 +249,23 @@ def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 256):
     sanitizer_args = ["--mem", str(asan_mem)]
     sanitizer_cov_args = ["--mem", str(asan_mem + cov_extra)]
     return select({
-        own("//tools/build_settings:coverage_build"): ["--mem", str(mem + plain_cov_extra)],
-        own("//tools/build_settings:coverage_asan_build"): sanitizer_cov_args,
-        own("//tools/build_settings:coverage_ubsan_build"): sanitizer_cov_args,
-        own("//tools/build_settings:asan_build"): sanitizer_args,
-        own("//tools/build_settings:ubsan_build"): sanitizer_args,
-        own("//tools/build_settings:msan_build"): ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
-        own("//tools/build_settings:tsan_build"): ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
+        own("@bedrock//tools/build_settings:coverage_build"): ["--mem", str(mem + plain_cov_extra)],
+        own("@bedrock//tools/build_settings:coverage_asan_build"): sanitizer_cov_args,
+        own("@bedrock//tools/build_settings:coverage_ubsan_build"): sanitizer_cov_args,
+        own("@bedrock//tools/build_settings:asan_build"): sanitizer_args,
+        own("@bedrock//tools/build_settings:ubsan_build"): sanitizer_args,
+        own("@bedrock//tools/build_settings:msan_build"): ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
+        own("@bedrock//tools/build_settings:tsan_build"): ["--mem", str(asan_mem + MSAN_EXTRA_MEM)],
         "//conditions:default": ["--mem", str(mem)],
     })
 
 def sanitizer_args():
     """run-qemu.sh --cmdline dcfs_sanitizer=<asan|ubsan> (a select()); guest/init exports it as DCFS_SANITIZER."""
     return select({
-        own("//tools/build_settings:asan_build"): ["--cmdline", "dcfs_sanitizer=asan"],
-        own("//tools/build_settings:ubsan_build"): ["--cmdline", "dcfs_sanitizer=ubsan"],
-        own("//tools/build_settings:msan_build"): ["--cmdline", "dcfs_sanitizer=msan"],
-        own("//tools/build_settings:tsan_build"): ["--cmdline", "dcfs_sanitizer=tsan"],
+        own("@bedrock//tools/build_settings:asan_build"): ["--cmdline", "dcfs_sanitizer=asan"],
+        own("@bedrock//tools/build_settings:ubsan_build"): ["--cmdline", "dcfs_sanitizer=ubsan"],
+        own("@bedrock//tools/build_settings:msan_build"): ["--cmdline", "dcfs_sanitizer=msan"],
+        own("@bedrock//tools/build_settings:tsan_build"): ["--cmdline", "dcfs_sanitizer=tsan"],
         "//conditions:default": [],
     })
 
@@ -275,13 +275,13 @@ def expected_skips_select(
         expected_skips_msan = {}):
     """run-qemu.sh --expected-skips=, with a sanitizer build's skips added."""
     return select({
-        own("//tools/build_settings:asan_build"): expected_skips_args(
+        own("@bedrock//tools/build_settings:asan_build"): expected_skips_args(
             dict(expected_skips, **expected_skips_asan),
         ),
-        own("//tools/build_settings:msan_build"): expected_skips_args(
+        own("@bedrock//tools/build_settings:msan_build"): expected_skips_args(
             dict(expected_skips, **expected_skips_msan),
         ),
-        own("//tools/build_settings:tsan_build"): expected_skips_args(
+        own("@bedrock//tools/build_settings:tsan_build"): expected_skips_args(
             dict(expected_skips, **expected_skips_msan),
         ),
         "//conditions:default": expected_skips_args(expected_skips),
@@ -362,19 +362,19 @@ def uml_runner_args(
     rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
     plain_append = ["--append", "'" + cmdline + "'"] if cmdline else []
     append_args = select({
-        own("//tools/build_settings:asan_build"): [
+        own("@bedrock//tools/build_settings:asan_build"): [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=asan'",
         ],
-        own("//tools/build_settings:ubsan_build"): [
+        own("@bedrock//tools/build_settings:ubsan_build"): [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=ubsan'",
         ],
-        own("//tools/build_settings:msan_build"): [
+        own("@bedrock//tools/build_settings:msan_build"): [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=msan'",
         ],
-        own("//tools/build_settings:tsan_build"): [
+        own("@bedrock//tools/build_settings:tsan_build"): [
             "--append",
             "'" + cmdline + " dcfs_sanitizer=tsan'",
         ],
@@ -391,14 +391,14 @@ def uml_runner_args(
     ] + select({
         # Host side: the runner's own arguments: the rows differ by build and
         # the host's select() names it. The most specific condition wins.
-        own("//tools/build_settings:coverage_asan_build"): ["coverage-asan"],
-        own("//tools/build_settings:coverage_ubsan_build"): ["coverage-ubsan"],
-        own("//tools/build_settings:asan_build"): ["asan"],
-        own("//tools/build_settings:ubsan_build"): ["ubsan"],
-        own("//tools/build_settings:msan_build"): ["msan"],
-        own("//tools/build_settings:tsan_build"): ["tsan"],
+        own("@bedrock//tools/build_settings:coverage_asan_build"): ["coverage-asan"],
+        own("@bedrock//tools/build_settings:coverage_ubsan_build"): ["coverage-ubsan"],
+        own("@bedrock//tools/build_settings:asan_build"): ["asan"],
+        own("@bedrock//tools/build_settings:ubsan_build"): ["ubsan"],
+        own("@bedrock//tools/build_settings:msan_build"): ["msan"],
+        own("@bedrock//tools/build_settings:tsan_build"): ["tsan"],
         COVERAGE_BUILD: ["coverage"],
-        own("//tools/build_settings:plain_build"): ["plain"],
+        own("@bedrock//tools/build_settings:plain_build"): ["plain"],
         # Any other configuration has no rows: the run fails, naming it.
         "//conditions:default": ["unlisted"],
     }) if expect else []

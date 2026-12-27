@@ -174,6 +174,12 @@ author must add the syscall wrapper. [details](/docs/rules/style/no-raw-syscalls
 `dcfs::syscalls` must not contain a syscall helper. A test-only syscall helper
 must be in `dcfs/testonly/`. [details](/docs/rules/style/syscall-helpers-not-in-syscalls.md)
 
+A coroutine must not make a blocking call. [details](/docs/rules/style/no-blocking-in-coroutines.md)
+
+Only a coroutine library may define a promise type or an awaiter. [details](/docs/rules/style/one-coroutine-library.md)
+
+When a coroutine takes a reference, the return type must be lifetime-bound. [details](/docs/rules/style/references-in-coroutines.md)
+
 ### 1.6 Errors
 
 When a second call fails, code must return the first failure. Code must build

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools/dedup:functions.bzl", "defined_functions")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -63,10 +63,10 @@ cc_binary(
         "dcfs_bench.cc",
     ],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,

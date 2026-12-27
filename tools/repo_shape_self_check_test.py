@@ -189,8 +189,7 @@ def good_tree(root):
           '         expression = "%s")\n' % repo_shape.TREE_INPUT_NAMES +
           'py_test(\n    name = "style_checks_test",\n'
           '    size = "small",\n    timeout = "short",\n'
-          '    args = ["$(rootpaths //test/qemu:style_findings)"],\n'
-          '    data = ["//test/qemu:style_findings"],\n)\n'
+          '    findings = ["//test/qemu:style_findings"],\n)\n'
           'py_test(\n    name = "approved_macros_test",\n'
           '    size = "small",\n    timeout = "short",\n'
           '    data = [":all_cxx_sources"],\n)\n'
@@ -2581,7 +2580,7 @@ class StyleFindingsLastTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.root = self.dir.name
 
-    def problems(self, files, listed="", ours=None):
+    def problems(self, files, listed=""):
         write(self.root, "tools/repo_shape_style_uncovered.txt",
               "# known\n" + listed)
         write(self.root, "docs/plan/followups/F1.tsv", "F1\tx\n")
@@ -2597,8 +2596,7 @@ class StyleFindingsLastTest(unittest.TestCase):
         for path, text in files.items():
             write(self.root, path, text)
         return repo_shape.style_findings_last(
-            self.root, tracked=sorted(files),
-            ours=ours or self.OURS)
+            self.root, tracked=sorted(files))
 
     def test_the_call_after_the_targets_is_accepted(self):
         self.assertEqual([], self.problems({
@@ -2708,19 +2706,16 @@ class StyleFindingsLastTest(unittest.TestCase):
             "w/sub/d.cc": "int d;\n"}, self.C_ONLY))
 
     @staticmethod
-    def style_test_build(data, args=None):
+    def style_test_build(packages):
         """tools/BUILD.bazel with //tools:style_checks_test over the
-        packages `data` lists in its data and `args` (default: the same) in
-        its args, and the call itself."""
-        args = data if args is None else args
+        findings of `packages`, and the call itself."""
         return (
-            'py_test(\n    name = "style_checks_test",\n    args = [\n' +
-            "".join('        "$(rootpaths %s:style_findings)",\n' % p
-                    for p in args) + '    ],\n    data = [\n' +
-            "".join('        "%s:style_findings",\n' % p for p in data) +
+            'style_checks_test(\n    name = "style_checks_test",\n'
+            '    findings = [\n' +
+            "".join('        "%s:style_findings",\n' % p for p in packages) +
             '    ],\n)\nstyle_findings_here()\n')
 
-    def test_a_package_with_the_call_must_be_in_the_test_data_and_args(self):
+    def test_a_package_with_the_call_must_be_in_the_test_findings(self):
         files = {"tools/BUILD.bazel": self.style_test_build(["//dcfs", ""]),
                  "dcfs/BUILD.bazel": self.CC + self.CALL}
         self.assertEqual([], self.problems(files))
@@ -2735,19 +2730,6 @@ class StyleFindingsLastTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("reads //dcfs:style_findings, which has no call",
                       problems[0])
-
-    def test_the_test_reads_args_so_data_alone_does_not_count(self):
-        files = {"tools/BUILD.bazel": self.style_test_build(["//dcfs", ""], [""]),
-                 "dcfs/BUILD.bazel": self.CC + self.CALL}
-        problems = self.problems(files)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/BUILD.bazel: calls style_findings_here(), but",
-                      problems[0])
-        files["tools/BUILD.bazel"] = self.style_test_build([""], ["//dcfs", ""])
-        problems = self.problems(files)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("reads //dcfs:style_findings in its args but not in "
-                      "its data", problems[0])
 
     def test_a_missing_unparsable_or_testless_tools_build_is_a_problem(self):
         for tools_build in (None, "py_test(name = \n",
@@ -2772,9 +2754,8 @@ class StyleFindingsLastTest(unittest.TestCase):
                 self.assertIn("cannot read //tools:style_checks_test",
                               problems[-1])
 
-    def test_known_bad_fixtures_are_accepted_for_two_packages_only(self):
-        for path, ok in (("tools/style_matchers/BUILD.bazel", True),
-                         ("tools/warnings/BUILD.bazel", True),
+    def test_known_bad_fixtures_are_accepted_for_one_package_only(self):
+        for path, ok in (("tools/warnings/BUILD.bazel", True),
                          ("w/BUILD.bazel", False)):
             with self.subTest(path=path):
                 problems = self.problems({path: self.CC},
@@ -2809,63 +2790,10 @@ class StyleFindingsLastTest(unittest.TestCase):
             "w/BUILD.bazel carried third-party code\n")
         self.assertIn("w/a.cc is C++ of ours", problems[0])
 
-    def unjudged(self, files, listed=""):
-        files = dict(files)
-        files["tools/BUILD.bazel"] = self.style_test_build(["//test/qemu", ""])
-        files.setdefault("test/qemu/BUILD.bazel", self.CC + self.CALL)
-        write(self.root, "tools/repo_shape_style_unjudged.txt",
-              "# known\n" + listed)
-        return self.problems(files)
-
-    # The scope these fixtures judge by, not the live kOurPaths, so
-    # that widening the live one changes no fixture.
-    OURS = re.compile(r"^(dcfs|tools|bench|test/qemu/guest)/")
-
-    def test_a_covered_package_with_files_outside_ours_is_reported(self):
-        problems = self.unjudged({"test/qemu/x.cc": "int x;\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("test/qemu/BUILD.bazel: calls style_findings_here() "
-                      "and is read by //tools:style_checks_test, but "
-                      "kOurPaths drops the findings of 1 file(s), "
-                      "test/qemu/x.cc", problems[0])
-        self.assertEqual([], self.unjudged(
-            {"test/qemu/guest/x.cc": "int x;\n"}))
-
-    def test_a_stale_unjudged_line_is_reported_when_no_package_has_a_call(self):
-        write(self.root, "tools/repo_shape_style_unjudged.txt",
-              "# known\ntest/qemu gap (F1)\n")
-        write(self.root, "tools/repo_shape_style_uncovered.txt", "# known\n")
-        write(self.root, "docs/plan/followups/F1.tsv", "F1\tx\n")
-        write(self.root, "test/qemu/BUILD.bazel", 'filegroup(name = "f")\n')
-        problems = repo_shape.style_findings_last(
-            self.root, tracked=["test/qemu/BUILD.bazel"], ours=self.OURS)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("lists test/qemu, which has no C++ file outside "
-                      "kOurPaths", problems[0])
-
     def test_a_comment_after_the_call_is_still_the_last_statement(self):
         self.assertEqual([], self.problems({
             "dcfs/BUILD.bazel": self.CC + self.CALL + "# the end\n\n"
                                 "# of the file\n"}))
-
-    def test_an_unjudged_package_needs_a_row_and_must_not_be_stale(self):
-        files = {"test/qemu/x.cc": "int x;\n"}
-        self.assertEqual([], self.unjudged(files, "test/qemu gap (F1)\n"))
-        for reason in ("carried third-party code (F1)",
-                       "C sources only (F1)", "known-bad fixtures (F1)"):
-            problems = self.unjudged(files, "test/qemu %s\n" % reason)
-            self.assertIn("is a form of the uncovered list", problems[0])
-        problems = self.unjudged(files, "test/qemu carried third-party "
-                                        "code (F9999)\n")
-        self.assertIn("is a form of the uncovered list", problems[0])
-        problems = self.unjudged(files, "test/qemu a gap\n")
-        self.assertIn("names no followup row", problems[0])
-        problems = self.unjudged(files, "test/qemu gap (F9)\n")
-        self.assertIn("names F9, which is no file of", problems[0])
-        problems = self.unjudged({"test/qemu/guest/x.cc": ""},
-                                 "test/qemu gap (F1)\n")
-        self.assertIn("has no C++ file outside kOurPaths",
-                      problems[0])
 
 
 class PythonFrozenTest(unittest.TestCase):
@@ -3414,10 +3342,12 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         write(self.root, KERNEL_LIST, KERNEL_HEADER)
         write(self.root, "graph.xml", '<?xml version="1.1"?><query>%s'
               "</query>\n" % "".join(rules))
+        write(self.root, "bedrock_files.txt", "bedrock/a.cc\n")
         self.init_git()
         done = subprocess.run(
             [sys.executable, "-I", repo_shape.__file__, self.root,
-             "--test-graph", os.path.join(self.root, "graph.xml")],
+             "--test-graph", os.path.join(self.root, "graph.xml"),
+             "--bedrock-files", os.path.join(self.root, "bedrock_files.txt")],
             capture_output=True, text=True, check=False)
         return done.returncode, done.stdout
 
@@ -3491,8 +3421,7 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
               'sh_test(name = "a", size = "small")\n'
               'py_test(name = "style_checks_test", size = "small",\n'
               '        timeout = "short",\n'
-              '        args = ["$(rootpaths //test/qemu:style_findings)"],\n'
-              '        data = ["//test/qemu:style_findings"])\n'
+              '        findings = ["//test/qemu:style_findings"])\n'
               'py_test(name = "approved_macros_test", size = "small",\n'
               '        timeout = "short", data = [":all_cxx_sources"])\n'
               'filegroup(name = "all_cxx_sources", '
@@ -5085,7 +5014,8 @@ class MechanizedLabelsTest(unittest.TestCase):
         self._dir = tempfile.TemporaryDirectory()
         self.addCleanup(self._dir.cleanup)
         self.root = self._dir.name
-        write(self.root, "tools/style_matchers/real_matcher.query", "m\n")
+
+    BEDROCK_FILES = {"tools/style_matchers/real_matcher.query"}
 
     # The tests the fixture graph holds, and a library that is not a test.
     GRAPH = [
@@ -5100,7 +5030,8 @@ class MechanizedLabelsTest(unittest.TestCase):
         write(self.root, "graph.xml", '<?xml version="1.1"?><query>%s'
               "</query>\n" % "".join(self.GRAPH))
         graph = repo_shape.query_graph(os.path.join(self.root, "graph.xml"))
-        return repo_shape.mechanized_labels(self.root, graph)
+        return repo_shape.mechanized_labels(
+            self.root, graph, self.BEDROCK_FILES)
 
     def test_labels_that_name_existing_checks_pass(self):
         self.assertEqual([], self.problems({
@@ -5197,7 +5128,10 @@ class MechanizedLabelsTest(unittest.TestCase):
         # The real rule files and style matchers, read against a graph that
         # holds none of their targets: every `//` label is refused, and only
         # those, so the real tree's other labels name real checks.
-        problems = repo_shape.mechanized_labels(REAL["root"], {})
+        with open(REAL["bedrock_files"], encoding="utf-8") as f:
+            bedrock_files = set(f.read().splitlines())
+        problems = repo_shape.mechanized_labels(
+            REAL["root"], {}, bedrock_files)
         self.assertTrue(problems)
         self.assertEqual([], [p for p in problems
                               if " which is no test target" not in p])
@@ -6382,6 +6316,8 @@ def main():
                 os.path.abspath(arg[len("anchor="):]))
         elif arg.startswith("settings_fixture="):
             REAL["settings_fixture"] = arg[len("settings_fixture="):]
+        elif arg.startswith("bedrock_files="):
+            REAL["bedrock_files"] = arg[len("bedrock_files="):]
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)

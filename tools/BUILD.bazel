@@ -30,7 +30,8 @@ load(
     "PROBE_TOOLS",
     "TOOLCHAIN_BIN_TOOLS",
 )
-load("//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks_test.bzl", "style_checks_test")
 load("//tools:release_build_test.bzl", "release_build_test")
 load("//tools:staged_test.bzl", "staged_test")
 load("//tools:test_roots.bzl", "DAILY_TEST_ROOTS", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
@@ -56,19 +57,6 @@ tree_files()
 # (layering_check): the feature is on for the package, so that it cannot slide
 # back while other packages wait.
 package(features = ["layering_check"])
-
-# The names of the libc and syscall functions whose result is a failure,
-# read by the generated clang-tidy configuration (failure_dropped.query).
-exports_files(
-    ["raw_syscalls_names.txt"],
-    visibility = ["//tools/style_matchers:__pkg__"],
-)
-
-# The sanitizers' flags of the lint, which sanitizer_flags_test compares.
-exports_files(
-    ["style_checks.bzl"],
-    visibility = ["//tools/style:__pkg__"],
-)
 
 # The model Code operators that name no dcfs function yet, read by
 # //formal/spec_check:code_operators_test.
@@ -483,7 +471,6 @@ SHIPPED_BINARIES = [
     "//tools:unchanged_lines",
     "//tools:weakens_input_keys_gen",
     "//tools:weakens_tool",
-    "//tools/style:tidy_config_maker",
 ]
 
 # Every label the shipped binaries depend on, one per line: deps() is a
@@ -795,7 +782,7 @@ cc_test(
             "edit of dcfs/fd_raw_users.txt: only the syscall layer " +
             "and the adapters of the libc boundary read a " +
             "descriptor's number (docs/style.md 1.2), and " +
-            "tools/style_matchers/raw_fd_access.query lists their " +
+            "bedrock's tools/style_matchers/raw_fd_access.query lists their " +
             "files",
         "NEVER_ALLOWED": "//dcfs:main //dcfs:backing",
     },
@@ -858,10 +845,12 @@ py_test(
         "root=.",
         "files=$(rootpath :all_files_manifest)",
         "test_graph=$(rootpath :test_graph)",
+        "bedrock_files=$(rootpath :bedrock_tree)",
         "RepoShapeTest",
     ],
     data = [
         ":all_files_manifest",
+        ":bedrock_tree",
         ":test_graph",
     ],
     # The six processes of CHECKS_AT_A_TIME, as the executor sees them.
@@ -921,6 +910,7 @@ py_test(
     args = [
         "anchor=$(location //:tree_build)",
         "settings_fixture=$(rootpath :approved_settings_fixture_sources)",
+        "bedrock_files=$(rootpath :bedrock_tree)",
     ],
     data = [
         ":approved_settings.txt",
@@ -952,7 +942,6 @@ py_test(
         "//tools/sbom:debian_sources.tsv",
         "//tools/repo_shape:checks.cc",
         "//tools/sbom:pins.json",
-        "//tools/style_matchers:matchers",
     ],
     deps = [":repo_shape_lib"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -1806,10 +1795,10 @@ cc_binary(
     testonly = 1,
     srcs = ["rule_check_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -1936,10 +1925,10 @@ cc_binary(
     testonly = 1,
     srcs = ["agents_md_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -2688,10 +2677,10 @@ cc_binary(
     testonly = 1,
     srcs = ["ci_test_driver_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -2715,10 +2704,10 @@ cc_binary(
     testonly = 1,
     srcs = ["ci_signal_child.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -3994,102 +3983,26 @@ cc_test(
 
 # ---- Step 25.21: zero-token style checks --------------------------------
 
-# The test below, apart: as a target with sources it would be analysed for the
-# findings that it reads.
-cc_library(
-    name = "style_checks_test_lib",
-    testonly = True,
-    srcs = ["style_checks_test.cc"],
-    deps = [
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "//tools/style:query_files",
-        "//tools/style:test_arguments",
-        "//tools/style:verdict",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@googletest//:gtest",
-    ],
-    alwayslink = True,
-)
-
-# clang-tidy (//:.clang-tidy) and the matchers (//tools/style_matchers, the
-# custom checks of the same run) over the C++ of dcfs/, dcfs/testonly/, bench/
-# and tools/, with the build's own flags (style_checks.bzl runs the pinned
-# LLVM's clang-tidy as a Bazel action, cached per file). Fails on a finding that
-# tools/style_checks_allow.txt does not list, and on a listed one that is gone
-# (the list only shrinks); the sites of thin_syscall_twin have a list of their
-# own, tools/thin_syscall_twin_sites.txt, and so do those of unordered_walk,
-# tools/unordered_walk_sites.txt (a reason above each line). Report-only rules are printed, never
-# failed. The test itself only reads the outputs, so it is cheap; building them
-# is the cost, once per changed file and its headers.
-cc_test(
+# clang-tidy and the matchers over the C++ of this repository: bedrock's lint
+# (@bedrock//tools:style_checks_test.bzl), with this repository's lists. A
+# finding that tools/style_checks_allow.txt does not list fails, and so does a
+# listed one that is gone.
+style_checks_test(
     name = "style_checks_test",
     size = "small",
-    args = [
-        "$(rootpath style_checks_allow.txt)",
-        "$(rootpath thin_syscall_twin_sites.txt)",
-        "$(rootpath unordered_walk_sites.txt)",
-        "$(rootpath raw_syscalls_names.txt)",
-        "$(rootpaths //tools/style_matchers:matchers)",
-        "$(rootpath approved_macros.txt)",
-        "$(rootpath //:.clang-tidy)",
-        "$(rootpaths //dcfs:style_findings)",
-        "$(rootpaths //fusewire:style_findings)",
-        "$(rootpaths //dcfs/testonly:style_findings)",
-        "$(rootpaths //fusewire/testonly:style_findings)",
-        "$(rootpaths //test/qemu:style_findings)",
-        "$(rootpaths //bench:style_findings)",
-        "$(rootpaths //examples/loopback:style_findings)",
-        "$(rootpaths //formal/spec_check:style_findings)",
-        "$(rootpaths //tools/agents:style_findings)",
-        "$(rootpaths //tools/badges:style_findings)",
-        "$(rootpaths //tools/base:style_findings)",
-        "$(rootpaths //tools/ci_workflow:style_findings)",
-        "$(rootpaths //tools/dedup:style_findings)",
-        "$(rootpaths //tools/diff_coverage:style_findings)",
-        "$(rootpaths //tools/fuse_extract:style_findings)",
-        "$(rootpaths //tools/kernel_proof:style_findings)",
-        "$(rootpaths //tools/licence_use:style_findings)",
-        "$(rootpaths //tools/mutation:style_findings)",
-        "$(rootpaths //tools/parser_proof:style_findings)",
-        "$(rootpaths //tools/sqlite_proof:style_findings)",
-        "$(rootpaths //tools/release:style_findings)",
-        "$(rootpaths //tools/repo_shape:style_findings)",
-        "$(rootpaths //tools/sbom:style_findings)",
-        "$(rootpaths //tools/style:style_findings)",
-        "$(rootpaths //third_party/abseil_tips:style_findings)",
-        "$(rootpaths //third_party/debian:style_findings)",
-        "$(rootpaths //third_party/google_styleguide:style_findings)",
-        "$(rootpaths //third_party/libcxx_msan:style_findings)",
-        "$(rootpaths //third_party/linux:style_findings)",
-        "$(rootpaths //third_party/llvm:style_findings)",
-        "$(rootpaths //third_party/ltp:style_findings)",
-        "$(rootpaths //third_party/sqlite_src:style_findings)",
-        "$(rootpaths //third_party/tcl:style_findings)",
-        "$(rootpaths :style_findings)",
-    ],
-    data = [
-        "approved_macros.txt",
-        "raw_syscalls_names.txt",
-        "style_checks_allow.txt",
-        "thin_syscall_twin_sites.txt",
-        "unordered_walk_sites.txt",
-        "//:.clang-tidy",
-        "//tools/style_matchers:matchers",
-        "//bench:style_findings",
+    # The CI job of the same name runs it (tools/ci_test_driver.cc).
+    tags = ["clang_tidy"],
+    allowed = "style_checks_allow.txt",
+    approved_macros = "approved_macros.txt",
+    findings = [
         "//dcfs:style_findings",
         "//fusewire:style_findings",
         "//dcfs/testonly:style_findings",
         "//fusewire/testonly:style_findings",
+        "//test/qemu:style_findings",
+        "//bench:style_findings",
         "//examples/loopback:style_findings",
         "//formal/spec_check:style_findings",
-        "//test/qemu:style_findings",
         "//tools/agents:style_findings",
         "//tools/badges:style_findings",
         "//tools/base:style_findings",
@@ -4117,66 +4030,8 @@ cc_test(
         "//third_party/tcl:style_findings",
         ":style_findings",
     ],
-    # The CI job of the same name runs it (tools/ci_test_driver.cc).
-    tags = ["clang_tidy"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [":style_checks_test_lib"],
-)
-
-# The matchers against their known-bad and known-good fixtures, and
-# .clang-tidy against tidy_bad.cc and tidy_good.cc.
-cc_test(
-    name = "style_matchers_test",
-    size = "small",
-    srcs = ["style_matchers_test.cc"],
-    args = [
-        "$(rootpath approved_macros.txt)",
-        "$(rootpath raw_syscalls_names.txt)",
-        "$(rootpath //:.clang-tidy)",
-        "$(rootpaths //tools/style_matchers:matchers)",
-        "$(rootpaths //tools/style_matchers:fixture_sources)",
-        "$(rootpaths //tools/style_matchers:matcher_findings)",
-        "$(rootpaths //tools/style_matchers:tidy_findings)",
-        "$(rootpath //tools/style_matchers:query_forms)",
-        "$(rootpaths //tools/warnings:not_self_contained_findings)",
-    ],
-    data = [
-        "approved_macros.txt",
-        "raw_syscalls_names.txt",
-        "//:.clang-tidy",
-        "//:rule_files",
-        "//tools/warnings:not_self_contained_findings",
-        "//tools/style_matchers:fixture_sources",
-        "//tools/style_matchers:matcher_findings",
-        # Not read: a fixture that does not compile fails here, not first in
-        # the gate's build of //...
-        "//tools/style_matchers:matcher_fixtures",
-        "//tools/style_matchers:matchers",
-        "//tools/style_matchers:query_forms",
-        "//tools/style_matchers:tidy_findings",
-    ],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@bedrock//bedrock/testonly:files",
-        "//tools/style:fixtures",
-        "//tools/style:query_files",
-        "//tools/style:rule_fixes",
-        "//tools/style:test_arguments",
-        "//tools/style:tidy_output",
-        "//tools/style:verdict",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@re2",
-    ],
+    thin_syscall_twin_sites = "thin_syscall_twin_sites.txt",
+    unordered_walk_sites = "unordered_walk_sites.txt",
 )
 
 # `bazel run //tools:style_check -- <files or targets>`: clang-tidy and the
@@ -4187,6 +4042,37 @@ alias(
     name = "style_check",
     testonly = True,
     actual = "//tools/style:style_check",
+)
+
+# .clang-tidy is bedrock's but for our macros, and the rules that the lint's
+# advice names are in docs/rules here.
+cc_test(
+    name = "lint_config_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lint_config_test.cc"],
+    data = [
+        "approved_macros.txt",
+        "//:.clang-tidy",
+        "//:rule_files",
+        "@bedrock//:.clang-tidy",
+    ],
+    env = {
+        "BEDROCK_CLANG_TIDY": "$(rootpath @bedrock//:.clang-tidy)",
+        "CLANG_TIDY": "$(rootpath //:.clang-tidy)",
+        "MACROS": "$(rootpath approved_macros.txt)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//tools:approved_macros_list",
+        "@bedrock//tools/style:rule_fixes",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # docs/plan/notes/clang-tidy-inventory-2026-10-23.md has a row for every check
@@ -4235,27 +4121,12 @@ filegroup(
     srcs = glob(["**/*.cc", "**/*.h"]),
 )
 
-cc_library(
-    name = "approved_macros_list",
-    srcs = ["approved_macros.cc"],
-    hdrs = ["approved_macros.h"],
-    visibility = ["//tools/style:__pkg__"],
-    deps = [
-        "@bedrock//bedrock:status",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@re2",
-    ],
-)
-
 cc_binary(
     name = "approved_macros",
     testonly = True,
     srcs = ["approved_macros_main.cc"],
     deps = [
-        ":approved_macros_list",
+        "@bedrock//tools:approved_macros_list",
         "@bedrock//bedrock:environment",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
@@ -4278,6 +4149,7 @@ module_tree(
         "@bedrock//bedrock:all_cxx_sources",
         "@bedrock//bedrock/proof:all_cxx_sources",
         "@bedrock//bedrock/testonly:all_cxx_sources",
+        "@bedrock//tools:lint_files",
     ],
     visibility = ["//visibility:public"],
 )
@@ -4330,7 +4202,7 @@ cc_test(
     srcs = ["approved_macros_test.cc"],
     data = [
         "approved_macros.txt",
-        "style_checks.bzl",
+        "@bedrock//tools:style_checks.bzl",
         ":approved_macros",
         "//:.clang-tidy",
     ] + _CXX_SOURCES,
@@ -4341,12 +4213,12 @@ cc_test(
             "$(rootpaths %s)" % sources
             for sources in _CXX_SOURCES
         ]),
-        "STYLE_CHECKS_BZL": "$(rootpath style_checks.bzl)",
+        "STYLE_CHECKS_BZL": "$(rootpath @bedrock//tools:style_checks.bzl)",
         "TOOL": "$(rootpath :approved_macros)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":approved_macros_list",
+        "@bedrock//tools:approved_macros_list",
         ":script_test",
         ":test_environment",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -4412,7 +4284,6 @@ cc_test(
         "//:docs_for_totw",
         "//:rule_files",
         "//test/qemu:tree_guest",
-        "//tools/style_matchers:matchers",
     ],
     env = {
         "ALL_FILES_MANIFEST": "$(rootpath :all_files_manifest)",
@@ -4426,7 +4297,6 @@ cc_test(
         "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
         # The tree has no .proto file.
         "PROTO_FILES": "",
-        "QUERY_FILES": "$(rootpaths //tools/style_matchers:matchers)",
         "RULE_FILES": "$(rootpaths //:rule_files)",
     },
     tags = [
@@ -5656,10 +5526,10 @@ cc_binary(
     testonly = 1,
     srcs = ["weakens_input_keys_gen_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -5814,10 +5684,10 @@ cc_binary(
     testonly = 1,
     srcs = ["weakens_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6001,10 +5871,10 @@ cc_binary(
     testonly = 1,
     srcs = ["grows_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6156,10 +6026,10 @@ cc_binary(
     testonly = 1,
     srcs = ["graph_diff_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6333,11 +6203,11 @@ qemu_cc_test(
 # only when code it runs does. Not in the instrumented builds: a sanitizer's
 # report needs the symbols, and a coverage record its own sections.
 _ONLY_USED_CODE = select({
-    "//tools/build_settings:coverage_build": [],
-    "//tools/build_settings:asan_build": [],
-    "//tools/build_settings:ubsan_build": [],
-    "//tools/build_settings:msan_build": [],
-    "//tools/build_settings:tsan_build": [],
+    "@bedrock//tools/build_settings:coverage_build": [],
+    "@bedrock//tools/build_settings:asan_build": [],
+    "@bedrock//tools/build_settings:ubsan_build": [],
+    "@bedrock//tools/build_settings:msan_build": [],
+    "@bedrock//tools/build_settings:tsan_build": [],
     "//conditions:default": [
         "-Wl,--gc-sections",
         "-Wl,--strip-all",
@@ -6651,10 +6521,10 @@ cc_binary(
     testonly = 1,
     srcs = ["atime_survey_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6794,6 +6664,7 @@ TREE_CHECKS = [
     "//tools:gpl_link_test",
     "//tools:graph_diff_graph_test",
     "//tools:kernel_pins_test",
+    "//tools:lint_config_test",
     "//tools:guest_limits_test",
     "//tools:guest_script_closure_test",
     "//tools:host_sh_structure_test",
@@ -6819,7 +6690,6 @@ TREE_CHECKS = [
     "//tools:shipped_deps_test",
     "//tools:shipped_sources_test",
     "//tools:style_checks_test",
-    "//tools:style_matchers_test",
     "//tools:supported_filesystems_test",
     "//tools:test_needs_test",
     "//tools:test_scope_test",
@@ -7080,11 +6950,11 @@ cc_binary(
     # a sanitizer's report needs the symbols, and a coverage record its own
     # sections.
     linkopts = select({
-        "//tools/build_settings:coverage_build": [],
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:coverage_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": [
             "-Wl,--gc-sections",
             "-Wl,--strip-all",
@@ -7107,10 +6977,10 @@ cc_binary(
     testonly = True,
     srcs = ["stage_main.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -7132,10 +7002,10 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     srcs = ["stage_probe_test.cc"],
     features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//tools/build_settings:tsan_build": [],
+        "@bedrock//tools/build_settings:asan_build": [],
+        "@bedrock//tools/build_settings:ubsan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,

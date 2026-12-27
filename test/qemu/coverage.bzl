@@ -9,7 +9,7 @@ COVERAGE_DIR (scripts/cov-lcov.sh). In any other build these return nothing.
 
 load("//test/qemu:labels.bzl", "own", "own_rootpath")
 
-COVERAGE_BUILD = own("//tools/build_settings:coverage_build")
+COVERAGE_BUILD = own("@bedrock//tools/build_settings:coverage_build")
 
 # The binaries of the shared e2e initramfs that are our code, beside the daemon
 # (guest_filesystem.bzl).
