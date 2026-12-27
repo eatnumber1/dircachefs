@@ -1070,10 +1070,10 @@
 //test/qemu:names_below_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:names_random_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:names_random_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:names_test_btrfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
+//test/qemu:names_test_btrfs | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:names_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:names_test_ext4 | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
-//test/qemu:names_test_xfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
+//test/qemu:names_test_ext4 | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
+//test/qemu:names_test_xfs | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:names_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:nfs_acl_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_acl_test | module_nfsd | the modules bundle has nfsd

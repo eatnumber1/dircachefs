@@ -151,7 +151,7 @@ sections after this table describe each regime, its bounds and its blind spots.
 | Bounded memory | `memory_test` (bytes per inode, a second tree adds no more than half); `ReaddirWorkTest` (warm listings' SQLite steps linear in the entries); `readdir_boundary_test` (a listing across reply-buffer boundaries equals the backing's); `names_test` | `test/qemu/guest/{memory,readdir_boundary}.sh`. The slope-at-zero allocation test is planned (26.41) |
 | Cost: warm metadata touches no disk | Zero-sector assertions in most e2e tests; syscall, FUSE-request and SQL budgets; I/O budgets; slope tests | `test/qemu/guest/*budgets.txt`; `//dcfs:dir_cache_fs_slope_test` |
 | Behave like the backing | pjdfstest and SibylFS differential on three filesystems; xfstests `generic`; native differential tests in the guest suites; `kernel_facts_test` | [Differential testing](#differential-testing-and-conformance) |
-| File names are bytes | `names_test`, `names_random_test` (seeded random-byte names, compared byte for byte); the banned-symbol and raw-syscall checks | `test/qemu/guest/names*.sh`; see `docs/maintainability.md` |
+| File names are bytes | `names_test`, `names_random_test` (seeded random-byte names, compared byte for byte); the banned-symbol and raw-syscall checks | `test/qemu/guest/names*_test.cc`; see `docs/maintainability.md` |
 
 ## Test tiers and where they run
 
@@ -305,8 +305,8 @@ existing shell tests are being ported (plan M2).
 tests, `test/qemu/README.md`) boot
 `//dcfs:main_static_checked`, the testonly build that installs the runtime
 invariant checker (below); `large` and `enormous` boot the plain build that
-ships. `memory_test` and `readdir_boundary_test` boot the plain build because
-they measure what ships (`test/qemu/README.md`, "Which dcfs a guest runs").
+ships. `memory_test` boots the plain build because
+it measures what ships (`test/qemu/README.md`, "Which dcfs a guest runs").
 
 **Verdicts should be made of events, not time.** The project's rule (russ,
 2026-10-17) is that a test's verdict counts events and never depends on host

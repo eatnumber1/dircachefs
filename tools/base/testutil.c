@@ -212,7 +212,7 @@
  *       ConnectionFactory -- where this blocks any other connection's
  *       write transaction, including dcfs's own, with no write statement
  *       of its own needed), prints "READY", sleeps <hold-seconds>, then
- *       COMMITs (a no-op transaction) and exits. Used by release_leak.sh
+ *       COMMITs (a no-op transaction) and exits. Used by the guest scripts
  *       to force a real SQLITE_BUSY out of dcfs's own attribute-refresh
  *       write transaction (dcfs sets no busy timeout, step 15.6b, so a write
  *       transaction that finds the lock held fails at once with SQLITE_BUSY)
@@ -406,12 +406,6 @@
  *       returns can be any entry in the directory, actively unsafe --
  *       EINVAL if that entry's record does not fit the request) off a
  *       plain directory.
- *   testutil mkfiles <dir> <prefix> <suffix> <count>
- *       creates <count> empty files in <dir>, named <prefix>, a five-digit
- *       zero-padded index from 00000, then <suffix> (open(2) O_CREAT, mode
- *       0666 less the umask, like `: >file`). One process instead of a
- *       shell fork per file: guest/readdir_boundary.sh makes 7,500. Prints
- *       "ERR <errno name>" and stops at the first failure.
  *   testutil handle-save <path> <file>
  *       name_to_handle_at of <path>, written to <file> ("<type> <hex>").
  *   testutil handle-stat <dir> <file>
@@ -2018,29 +2012,6 @@ static int cmd_readdir_ino(const char *dir, int small_first) {
   return 0;
 }
 
-static int cmd_mkfiles(const char *dir, const char *prefix, const char *suffix,
-                       const char *count_str) {
-  long long count = number(count_str, 10);
-  char name[PATH_MAX];
-
-  for (long long i = 0; i < count; i++) {
-    int fd;
-
-    if (snprintf(name, sizeof(name), "%s/%s%05lld%s", dir, prefix, i, suffix) >=
-        (int)sizeof(name)) {
-      print_err(ENAMETOOLONG);
-      return 1;
-    }
-    fd = open(name, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd == -1) {
-      print_err(errno);
-      return 1;
-    }
-    close(fd);
-  }
-  return 0;
-}
-
 static int cmd_btrfs_subvol_create(const char *path) {
   struct btrfs_ioctl_vol_args args;
   char *path_copy_dir, *path_copy_base, *dir, *base;
@@ -2087,7 +2058,7 @@ static int cmd_btrfs_subvol_create(const char *path) {
 
 /* ------------------------------------------------------------------------
  * names-*: the Phase 9 "file names are bytes" corpus helpers (see
- * guest/names.sh, guest/names_random.sh and docs/plan/phases/09-*.md).
+ * guest/names_corpus.h and docs/plan/phases/09-*.md).
  *
  *   testutil names-create <root>          build the corpus tree under <root>
  *                                         (an existing empty directory)
@@ -3389,8 +3360,6 @@ int main(int argc, char *argv[]) {
   if (argc == 4 && strcmp(argv[1], "readdir-ino") == 0 &&
       strcmp(argv[3], "small-first") == 0)
     return cmd_readdir_ino(argv[2], 1);
-  if (argc == 6 && strcmp(argv[1], "mkfiles") == 0)
-    return cmd_mkfiles(argv[2], argv[3], argv[4], argv[5]);
   if (argc == 3 && strcmp(argv[1], "btrfs-subvol-create") == 0)
     return cmd_btrfs_subvol_create(argv[2]);
 
@@ -3463,7 +3432,6 @@ int main(int argc, char *argv[]) {
       "       testutil sync-point <mountpoint> -- <cmd> [args...]\n"
       "       testutil quiet-writeback\n"
       "       testutil readdir-ino <dir> [small-first]\n"
-      "       testutil mkfiles <dir> <prefix> <suffix> <count>\n"
       "       testutil btrfs-subvol-create <path>\n"
       "       testutil "
       "names-{create,verify,remove,dump,errs,chain-create,chain-check} <root>\n"

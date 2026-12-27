@@ -262,9 +262,7 @@ guest against the checks, and so does CI for those tiers, while CI's large
 tier runs what ships. `plain_dcfs = True` boots the plain build whatever
 the tier, for a test that measures what ships: `memory_test` (its RSS
 ratios would count the checker's full
-check at startup filling SQLite's page cache, and its per-request sets) and
-`readdir_boundary_test` (its warm listing's time limit would count the
-checks' per-request cost). The
+check at startup filling SQLite's page cache, and its per-request sets). The
 forged-request harness (`//dcfs:dir_cache_fs_test`) installs the checker
 itself, in every tier.
 
@@ -375,7 +373,7 @@ no sync point of dcfs's own pins the quiet kernel's two settings for its run
 `start_daemon` call, and the `QuietWriteback` of `guest/guest.h`). That
 quiets the kernel's flusher too, where the old `--sync_interval_sec` silenced
 dcfs alone, so the noisy run's periodic writeback does not reach those tests:
-the fault tests (`fault_*`, `enospc_*`), `power.sh`, `release_leak.sh`,
+the fault tests (`fault_*`, `enospc_*`), `power.sh`, `release_leak_test`,
 `write.sh`, `sqlite_durability.sh`, `syscall_traces.sh`, `poison_cache_test`,
 `fault_lookup_test` and the two deployment tests that pin.
 
@@ -688,8 +686,9 @@ a third of its held descriptors. `reclaim_scans` is the pages kswapd and
 direct reclaim scanned since the sampler started (`slabs_scanned`, the slab
 shrinkers' objects, also counts `drop_caches`, so only the first is judged).
 `run-qemu.sh` warns when it is nonzero; a test whose meaning depends on
-nothing being evicted (`destroy.sh`, `idle.sh`, `release_leak.sh`) calls
-`require_no_reclaim` (`guest/lib.sh`) and fails, saying "fix: raise the
+nothing being evicted (`destroy.sh`, `idle.sh`, `release_leak_test`) calls
+`require_no_reclaim` (`guest/lib.sh`) or, in C++, `NothingReclaimed`
+(`guest/reclaim.h`), and fails, saying "fix: raise the
 target's mem; see test/qemu/README.md, "Guest memory"".
 `cancel_test` and `cancel_inventory_test` call it too: their request counts
 move with reclaim ("Disk request counts"). For a test that holds many
