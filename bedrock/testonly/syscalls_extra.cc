@@ -7,12 +7,12 @@
 #include <linux/filter.h>
 #include <linux/io_uring.h>
 #include <linux/mman.h>
-#include <linux/perf_event.h>
 #include <linux/seccomp.h>
 #include <sys/epoll.h>
 #include <sys/klog.h>
 #include <sys/mman.h>
 #include <sys/personality.h>
+#include <sys/ptrace.h>
 #include <sys/reboot.h>
 #include <sys/sendfile.h>
 #include <sys/socket.h>
@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -43,6 +44,7 @@
 #include "bedrock/escape.h"
 #include "bedrock/fd.h"
 #include "bedrock/fd_raw.h"
+#include "bedrock/proc_status.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
@@ -198,8 +200,9 @@ absl::StatusOr<int> Bpf(int command, void *attr, unsigned size) {
   return static_cast<int>(result);
 }
 
-absl::StatusOr<int64_t> MakeSyscall(
-    int64_t number,
+namespace {
+
+std::array<uint64_t, kSyscallArguments> Registers(
     const std::array<SyscallArgument, kSyscallArguments> &args) {
   std::array<uint64_t, kSyscallArguments> values = {};
   std::ranges::transform(
@@ -211,13 +214,53 @@ absl::StatusOr<int64_t> MakeSyscall(
             std::get<std::reference_wrapper<const FileDescriptor>>(argument);
         return static_cast<uint64_t>(FdAccess::Get(fd));
       });
-  const auto &[first, second, third, fourth, fifth, sixth] = values;
+  return values;
+}
+
+}  // namespace
+
+absl::StatusOr<int64_t> MakeSyscall(
+    int64_t number,
+    const std::array<SyscallArgument, kSyscallArguments> &args) {
+  const auto &[first, second, third, fourth, fifth, sixth] = Registers(args);
   int64_t result =
       ::syscall(number, first, second, third, fourth, fifth, sixth);
   if (result == -1) {
     return ErrnoToStatus(errno, absl::StrCat("system call ", number));
   }
   return result;
+}
+
+#ifdef __x86_64__
+absl::StatusOr<int64_t> MakeI386Syscall(
+    int64_t number,
+    const std::array<SyscallArgument, kSyscallArguments> &args) {
+  // The sixth goes in ebp, which the compiler may hold its frame in: none of
+  // the calls that a test makes has one.
+  const auto &[first, second, third, fourth, fifth, sixth] = Registers(args);
+  if (sixth != 0) return InvalidArgumentErrorBuilder() << "a sixth argument";
+  auto result = static_cast<int32_t>(number);
+  // The kernel's entry may change r8 to r11, which an i386 program lacks.
+  asm volatile("int $0x80"
+               : "+a"(result)
+               : "b"(first), "c"(second), "d"(third), "S"(fourth), "D"(fifth)
+               : "r8", "r9", "r10", "r11", "cc", "memory");
+  // As every i386 system call, it returns the negative errno.
+  constexpr int32_t kLastErrno = 4095;
+  if (result < 0 && result >= -kLastErrno) {
+    return ErrnoToStatus(-result, absl::StrCat("i386 system call ", number));
+  }
+  return result;
+}
+#endif
+
+absl::Status Ptrace(int request, pid_t pid) {
+  if (::ptrace(static_cast<__ptrace_request>(request), pid, nullptr, nullptr) ==
+      -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("ptrace(", request, ", ", pid, ")"));
+  }
+  return absl::OkStatus();
 }
 
 absl::StatusOr<size_t> WriteByIoUringWorker(const FileDescriptor &fd,
@@ -274,25 +317,8 @@ absl::StatusOr<size_t> WriteByIoUringWorker(const FileDescriptor &fd,
   return static_cast<size_t>(result);
 }
 
-absl::StatusOr<FileDescriptor> PerfEventOpenContextSwitches(pid_t tid) {
-  perf_event_attr attr = {};
-  attr.size = sizeof(attr);
-  attr.type = PERF_TYPE_SOFTWARE;
-  attr.config = PERF_COUNT_SW_CONTEXT_SWITCHES;
-  attr.sample_period = 1;
-  attr.wakeup_events = 1;
-  constexpr int kAnyCpu = -1;
-  constexpr int kNoGroup = -1;
-  int fd = static_cast<int>(::syscall(SYS_perf_event_open, &attr, tid, kAnyCpu,
-                                      kNoGroup, PERF_FLAG_FD_CLOEXEC));
-  if (fd == -1) {
-    return ErrnoToStatus(errno, absl::StrCat("perf_event_open(", tid, ")"));
-  }
-  return FdAccess::Wrap(fd);
-}
-
-absl::Status RefuseSyscall(uint32_t number, uint32_t argument, int error,
-                           unsigned flags) {
+absl::Status RefuseSyscall(uint32_t number, std::optional<uint32_t> argument,
+                           int error, unsigned flags) {
   // The filter reads struct seccomp_data; of a 64-bit argument its low half,
   // which is the first in memory on a little-endian machine.
   static_assert(std::endian::native == std::endian::little);
@@ -302,11 +328,18 @@ absl::Status RefuseSyscall(uint32_t number, uint32_t argument, int error,
   constexpr uint16_t kIsEqual = BPF_JMP | BPF_JEQ | BPF_K;
   constexpr uint16_t kReturn = BPF_RET | BPF_K;
   constexpr uint8_t kToAllow = 3;  // from the number's comparison
+  // Goes on to the refusal either way, unless an argument is asked for.
+  struct sock_filter argument_matches = {
+      .code = kIsEqual, .jt = 0, .jf = 0, .k = 0};
+  if (argument.has_value()) {
+    argument_matches.jf = 1;
+    argument_matches.k = *argument;
+  }
   auto filter = std::to_array<struct sock_filter>({
       {.code = kLoad, .jt = 0, .jf = 0, .k = kNumberAt},
       {.code = kIsEqual, .jt = 0, .jf = kToAllow, .k = number},
       {.code = kLoad, .jt = 0, .jf = 0, .k = kArgumentAt},
-      {.code = kIsEqual, .jt = 0, .jf = 1, .k = argument},
+      argument_matches,
       {.code = kReturn,
        .jt = 0,
        .jf = 0,

@@ -524,23 +524,22 @@ not do. The [manual](manual.md) says how to run it.
   from anyone, and setgid where the file is group-executable; it keeps
   setgid on another file exactly where the caller holds `CAP_FSETID` or
   is in the file's group. The gaps:
-  while a setuid or setgid file is open for writing, `chown(path, -1, -1)`
-  by someone who does not own it succeeds and clears the bits, where the
-  backing filesystem refuses it with `EPERM`, and root's clears setgid
-  from a file without group execute in a group root is not in, where the
-  backing filesystem keeps it; if a setuid or setgid file open for
-  writing has file capabilities (`security.capability`), root's
-  `chown(path, -1, -1)` keeps the setuid or setgid bit where the backing
-  filesystem clears it: this one is the unsafe direction, and dcfs leaves
-  it for the kernel fix (FUSE forwarding the kill bits). Without a
-  writable open, a `chown(path, -1, -1)` of a setuid or setgid file with
-  file capabilities by a caller that holds `CAP_SETFCAP`, or that dcfs cannot
-  see in `/proc`, but may not chown the file, removes the capabilities
-  and then fails with `EPERM`; the backing filesystem fails it before it
-  touches them. While a setgid file without group execute is open for
-  writing, a `CAP_FSETID` holder's `chown(path, -1, -1)` of it clears
-  setgid where the backing filesystem keeps it: a `chown(path, -1, -1)`
-  of a file held open for writing is still taken for a write's removal.
+  dcfs tells a `chown(path, -1, -1)` of a file that is open for writing from
+  a write by the caller's system call, which it reads in
+  `/proc/TID/syscall`. It cannot read that of a caller outside its pid
+  namespace, or where a security module forbids it (Yama's `ptrace_scope` 3).
+  Such a caller's `chown(path, -1, -1)` of a setuid or setgid file that is
+  open for writing is taken for a write: by someone who does not own the file
+  it succeeds and clears the bits, where the backing filesystem refuses it
+  with `EPERM`; by a holder of `CAP_FSETID`, root included, it clears setgid
+  from a file without group execute, where the backing filesystem keeps it;
+  and if the file has file capabilities (`security.capability`), root's keeps
+  the setuid or setgid bit where the backing filesystem clears it: this one is
+  the unsafe direction, and it stays until the kernel says which it is (FUSE
+  forwarding the kill bits). Without a writable open, such a caller's
+  `chown(path, -1, -1)` of a setuid or setgid file with file capabilities that
+  it may not chown removes the capabilities and then fails with `EPERM`; the
+  backing filesystem fails it before it touches them.
   And a caller that dcfs cannot confirm from `/proc` holds `CAP_FSETID`
   (a process outside dcfs's pid namespace, a kernel service such as nfsd
   acting for a client) is taken to lack it: writing a file with file

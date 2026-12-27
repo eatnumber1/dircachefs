@@ -351,6 +351,21 @@ cc_library(
     ],
 )
 
+# How to wait for a thread's next switch off its CPU, or its exit.
+cc_library(
+    name = "context_switches",
+    srcs = ["context_switches.cc"],
+    hdrs = ["context_switches.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":status",
+        ":syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
 # Process-control wrappers (fork, execv, waitpid, dup2, _exit): the benchmark
 # driver (bench/) and the mount.dcfs wrapper, which forks the
 # daemon and runs mount(8). The daemon itself never serves from a process it

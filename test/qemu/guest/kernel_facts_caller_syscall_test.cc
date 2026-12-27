@@ -5,9 +5,11 @@
 // of a thread that has not gone to sleep yet (lib/syscall.c:
 // task_current_syscall): the server then waits for its next context switch or
 // its exit (kernel/events/core.c:perf_poll), and looks again. Read at Linux
-// v7.3-rc7, v6.18 and v6.12, and run on each, without i386 system calls.
+// v7.3-rc7, v6.18 and v6.12, and run on each, with the system calls of i386
+// programs too.
 #include <fcntl.h>
 #include <linux/fuse.h>
+#include <linux/limits.h>
 #include <sched.h>
 // include-cleaner looks for the SIG* macros in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
@@ -25,12 +27,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
-#include <utility>
 #include <vector>
 
 #include "absl/base/nullability.h"
@@ -44,18 +47,22 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/context_switches.h"
 #include "bedrock/fd.h"
+#include "bedrock/proc_status.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/syscalls_extra.h"
+#include "fusewire/chown_calls.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/testonly/raw_fuse.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/i386_calls.h"
 
 namespace dcfs {
 namespace {
@@ -71,14 +78,10 @@ constexpr uint64_t kPfKthread = 0x00200000;
 // caller that fills the whole register does. The kernel takes the lower half.
 constexpr uint64_t kSameId = std::numeric_limits<uint32_t>::max();
 constexpr uint64_t kSameIdWide = std::numeric_limits<uint64_t>::max();
+// The same for i386's calls of 16-bit ids (kernel/uid16.c).
+constexpr uint64_t kSameId16 = std::numeric_limits<uint16_t>::max();
 constexpr mode_t kSetuidMode = 04755;
 constexpr uint64_t kLength = 4;
-
-// A system call as /proc/TID/syscall shows it.
-struct Call {
-  int64_t number = -1;
-  std::array<uint64_t, kSyscallArguments> args = {};
-};
 
 // The line of /proc/`tid`/syscall.
 absl::StatusOr<std::string> SyscallLine(pid_t tid) {
@@ -87,72 +90,14 @@ absl::StatusOr<std::string> SyscallLine(pid_t tid) {
   return std::string(absl::StripAsciiWhitespace(text));
 }
 
-absl::StatusOr<Call> ParseCall(std::string_view line) {
-  std::vector<std::string_view> words = absl::StrSplit(line, ' ');
-  Call call;
-  // The number, its arguments, the stack pointer and the program counter.
-  constexpr size_t kOtherWords = 3;
-  if (words.size() != call.args.size() + kOtherWords ||
-      !absl::SimpleAtoi(words[0], &call.number)) {
-    return InternalErrorBuilder() << "not a system call: " << line;
-  }
-  for (size_t i = 0; i < call.args.size(); ++i) {
-    if (!absl::SimpleHexAtoi(words[i + 1], &call.args[i])) {
-      return InternalErrorBuilder() << "not arguments: " << line;
-    }
-  }
-  return call;
-}
-
-// The switches of a thread off its CPU, from Open on.
-class Switches {
- public:
-  static absl::StatusOr<Switches> Open(pid_t tid) {
-    ASSIGN_OR_RETURN(FileDescriptor event, PerfEventOpenContextSwitches(tid));
-    // A page about the buffer and one of records. Mapped to be read alone, the
-    // records are overwritten and the buffer is never full
-    // (kernel/events/core.c:perf_mmap).
-    size_t size = 2 * syscalls::page_size();
-    ASSIGN_OR_RETURN(
-        void *absl_nonnull buffer,
-        syscalls::mmap(nullptr, size, PROT_READ, MAP_SHARED, event, 0));
-    return Switches(std::move(event), buffer, size);
-  }
-  ~Switches() {
-    if (buffer_ != nullptr) {
-      EXPECT_THAT(syscalls::munmap(buffer_, size_), IsOk());
-    }
-  }
-  Switches(Switches &&other) noexcept
-      : event_(std::move(other.event_)),
-        buffer_(std::exchange(other.buffer_, nullptr)),
-        size_(other.size_) {}
-  Switches &operator=(Switches &&) = delete;
-  Switches(const Switches &) = delete;
-  Switches &operator=(const Switches &) = delete;
-
-  // Waits for a switch since the last call: false if the thread exits.
-  absl::StatusOr<bool> Await() const {
-    ASSIGN_OR_RETURN(short events, syscalls::poll(event_, POLLIN, -1));
-    return (events & POLLHUP) == 0;
-  }
-
- private:
-  Switches(FileDescriptor event, void *absl_nonnull buffer, size_t size)
-      : event_(std::move(event)), buffer_(buffer), size_(size) {}
-
-  FileDescriptor event_;
-  void *absl_nullable buffer_;  // null once moved from
-  size_t size_;
-};
-
 // The system call that thread `tid` waits in, once it waits.
-absl::StatusOr<Call> CallOf(pid_t tid) {
-  ASSIGN_OR_RETURN(Switches switches, Switches::Open(tid));
+absl::StatusOr<ProcSyscall> CallOf(pid_t tid) {
+  ASSIGN_OR_RETURN(ContextSwitches switches, ContextSwitches::Open(tid));
   while (true) {
     // Read after the event is open: a switch from here on ends the wait.
     ASSIGN_OR_RETURN(std::string line, SyscallLine(tid));
-    if (line != "running") return ParseCall(line);
+    ASSIGN_OR_RETURN(std::optional<ProcSyscall> call, ParseProcSyscall(line));
+    if (call.has_value()) return *call;
     ASSIGN_OR_RETURN(bool lives, switches.Await());
     if (!lives) return InternalErrorBuilder() << "thread " << tid << " exited";
   }
@@ -177,7 +122,7 @@ absl::StatusOr<uint64_t> FlagsOf(pid_t tid) {
 // What the server sees of a caller while its request waits for the reply.
 struct Seen {
   pid_t tid = 0;
-  Call call;
+  ProcSyscall call;
   uint64_t flags = 0;
 };
 
@@ -199,7 +144,7 @@ class Look {
 
  private:
   static absl::StatusOr<Seen> SeeThread(pid_t tid) {
-    ASSIGN_OR_RETURN(Call call, CallOf(tid));
+    ASSIGN_OR_RETURN(ProcSyscall call, CallOf(tid));
     ASSIGN_OR_RETURN(uint64_t flags, FlagsOf(tid));
     return Seen{.tid = tid, .call = call, .flags = flags};
   }
@@ -256,17 +201,22 @@ enum class Argument : uint8_t {
   kWorkingDirectory,  // AT_FDCWD
   kNobodyNew,         // kSameId
   kNobodyNewWide,     // kSameIdWide
+  kNobodyNew16,       // kSameId16
 };
+
+// Whose table a system call's number is of.
+enum class Abi : uint8_t { kNative, kI386 };
 
 // A system call that changes a file.
 struct Changer {
   std::string_view name;
   int64_t number;
   std::array<Argument, kSyscallArguments> args;
+  Abi abi = Abi::kNative;
 };
 
 using enum Argument;
-constexpr Changer kChangers[] = {
+constexpr Changer kNativeChangers[] = {
 #ifdef SYS_chown
     {.name = "chown",
      .number = SYS_chown,
@@ -304,6 +254,67 @@ constexpr Changer kChangers[] = {
      .args = {kFileDescriptor, kSourceDescriptor, kNothing, kBufferSize}},
 };
 
+// Those, and i386's: each call of the chown family, and writes.
+std::vector<Changer> Changers() {
+  std::vector<Changer> changers(std::begin(kNativeChangers),
+                                std::end(kNativeChangers));
+#ifdef __x86_64__
+  auto add = [&](std::string_view name, int64_t number,
+                 std::array<Argument, kSyscallArguments> args) {
+    changers.push_back(
+        {.name = name, .number = number, .args = args, .abi = Abi::kI386});
+  };
+  const I386Calls &calls = kI386Calls;
+  add("i386-chown", calls.chown, {kPathPointer, kNobodyNew16, kNobodyNew16});
+  add("i386-lchown", calls.lchown, {kPathPointer, kNobodyNew, kNobodyNew});
+  add("i386-fchown", calls.fchown,
+      {kFileDescriptor, kNobodyNew16, kNobodyNew16});
+  add("i386-chown32", calls.chown32, {kPathPointer, kNobodyNew, kNobodyNew});
+  add("i386-lchown32", calls.lchown32, {kPathPointer, kNobodyNew, kNobodyNew});
+  add("i386-fchown32", calls.fchown32,
+      {kFileDescriptor, kNobodyNew, kNobodyNew});
+  add("i386-fchownat", calls.fchownat,
+      {kWorkingDirectory, kPathPointer, kNobodyNew, kNobodyNew});
+  add("i386-write", calls.write,
+      {kFileDescriptor, kBufferPointer, kBufferSize});
+  add("i386-pwrite64", calls.pwrite64,
+      {kFileDescriptor, kBufferPointer, kBufferSize});
+  add("i386-writev", calls.writev, {kFileDescriptor, kVectorPointer, kOne});
+#endif
+  return changers;
+}
+
+bool IsNobodyNew(Argument argument) {
+  return argument == kNobodyNew || argument == kNobodyNewWide ||
+         argument == kNobodyNew16;
+}
+
+// What the calls point to, below 4 GiB, where an i386 call reaches.
+struct Pointed {
+  std::array<char, PATH_MAX> path;
+  std::array<char, kLength> data;
+  iovec vector;
+  // struct compat_iovec (include/linux/compat.h): two 32-bit numbers.
+  std::array<uint32_t, 2> i386_vector;
+};
+
+absl::StatusOr<Pointed *absl_nonnull> MapPointed(std::string_view path) {
+  if (path.size() >= PATH_MAX) return InternalErrorBuilder() << path;
+  // For the life of the process, which is a child of the test.
+  ASSIGN_OR_RETURN(
+      void *absl_nonnull address,
+      syscalls::mmap(nullptr, sizeof(Pointed), PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, FileDescriptor(),
+                     0));
+  auto *pointed = new (address) Pointed{};
+  std::ranges::copy(path, pointed->path.begin());
+  pointed->vector = {.iov_base = pointed->data.data(), .iov_len = kLength};
+  pointed->i386_vector = {
+      static_cast<uint32_t>(reinterpret_cast<uintptr_t>(pointed->data.data())),
+      kLength};
+  return pointed;
+}
+
 uint64_t Pointer(const void *absl_nonnull address) {
   return reinterpret_cast<uintptr_t>(address);
 }
@@ -314,8 +325,7 @@ absl::Status Make(const Changer &changer, const std::string &path) {
                    BackingOpenat(DirFd::kCwd, path, O_WRONLY));
   ASSIGN_OR_RETURN(FileDescriptor source,
                    BackingOpenat(DirFd::kCwd, "/proc/self/exe", O_RDONLY));
-  std::array<char, kLength> data = {};
-  iovec vector = {.iov_base = data.data(), .iov_len = data.size()};
+  ASSIGN_OR_RETURN(Pointed *absl_nonnull pointed, MapPointed(path));
   auto value = [&](Argument argument) -> SyscallArgument {
     switch (argument) {
       case kNothing:
@@ -323,27 +333,35 @@ absl::Status Make(const Changer &changer, const std::string &path) {
       case kOne:
         return uint64_t{1};
       case kPathPointer:
-        return Pointer(path.c_str());
+        return Pointer(pointed->path.data());
       case kFileDescriptor:
         return std::cref(file);
       case kSourceDescriptor:
         return std::cref(source);
       case kBufferPointer:
-        return Pointer(data.data());
+        return Pointer(pointed->data.data());
       case kBufferSize:
         return kLength;
       case kVectorPointer:
-        return Pointer(&vector);
+        return changer.abi == Abi::kI386 ? Pointer(&pointed->i386_vector)
+                                         : Pointer(&pointed->vector);
       case kWorkingDirectory:
         return static_cast<uint64_t>(int64_t{AT_FDCWD});
       case kNobodyNew:
         return kSameId;
       case kNobodyNewWide:
         return kSameIdWide;
+      case kNobodyNew16:
+        return kSameId16;
     }
   };
   std::array<SyscallArgument, kSyscallArguments> args;
   std::ranges::transform(changer.args, args.begin(), value);
+#ifdef __x86_64__
+  if (changer.abi == Abi::kI386) {
+    return MakeI386Syscall(changer.number, args).status();
+  }
+#endif
   return MakeSyscall(changer.number, args).status();
 }
 
@@ -351,15 +369,17 @@ void ExpectShown(const Changer &changer, const Seen &seen) {
   EXPECT_EQ(seen.call.number, changer.number);
   EXPECT_EQ(seen.flags & (kPfIoWorker | kPfKthread), 0u);
   for (size_t i = 0; i < changer.args.size(); ++i) {
-    if (changer.args[i] != kNobodyNew && changer.args[i] != kNobodyNewWide) {
-      continue;
-    }
-    EXPECT_EQ(static_cast<uint32_t>(seen.call.args[i]), kSameId);
+    if (!IsNobodyNew(changer.args[i])) continue;
+    // What is above the kernel's own half of a register is not promised.
+    EXPECT_EQ(static_cast<uint32_t>(seen.call.args[i]),
+              changer.args[i] == kNobodyNew16 ? kSameId16 : kSameId);
   }
+  EXPECT_EQ(IsAChownOfNobodyNew(seen.call),
+            std::ranges::any_of(changer.args, IsNobodyNew));
 }
 
 TEST(CallerSyscallFactsTest, TheCallerOfASetattrIsShownInItsCall) {
-  for (const Changer &changer : kChangers) {
+  for (const Changer &changer : Changers()) {
     SCOPED_TRACE(changer.name);
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                          MountAlices(absl::StrCat("call-", changer.name)));
@@ -372,7 +392,7 @@ TEST(CallerSyscallFactsTest, TheCallerOfASetattrIsShownInItsCall) {
 
 // The overlayfs makes the change in the thread that asked for it.
 TEST(CallerSyscallFactsTest, SoItIsThroughAnOverlayfs) {
-  for (const Changer &changer : kChangers) {
+  for (const Changer &changer : Changers()) {
     SCOPED_TRACE(changer.name);
     ASSERT_OK_AND_ASSIGN(std::unique_ptr<RawFuse> fuse,
                          MountAlices(absl::StrCat("under-", changer.name)));
@@ -492,7 +512,7 @@ TEST(CallerSyscallFactsTest, ARunningThreadIsShownOnceItSleeps) {
         IsOk());
     EXPECT_THAT(SyscallLine(tid), IsOkAndHolds("running"));
     may_sleep = true;
-    absl::StatusOr<Call> call = CallOf(tid);
+    absl::StatusOr<ProcSyscall> call = CallOf(tid);
     EXPECT_THAT(syscalls::sched_setscheduler(0, SCHED_OTHER, 0), IsOk());
     EXPECT_THAT(syscalls::send(sockets.second, "x", 1, 0), IsOkAndHolds(1u));
     spinning.join();
@@ -504,7 +524,7 @@ TEST(CallerSyscallFactsTest, ARunningThreadIsShownOnceItSleeps) {
 // A thread that exits without a sleep ends the wait for one.
 TEST(CallerSyscallFactsTest, AnExitEndsTheWaitForASwitch) {
   ASSERT_OK_AND_ASSIGN(pid_t pid, StartSpinning());
-  ASSERT_OK_AND_ASSIGN(Switches switches, Switches::Open(pid));
+  ASSERT_OK_AND_ASSIGN(ContextSwitches switches, ContextSwitches::Open(pid));
   EXPECT_THAT(SyscallLine(pid), IsOkAndHolds("running"));
   EXPECT_THAT(KillAndReap(pid), IsOk());
   // The switches until the exit first, perhaps.

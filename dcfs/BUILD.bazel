@@ -21,6 +21,7 @@ tree_files()
 # checker and counter in the testonly checking build, the recorder with them
 # in the testonly recording build.
 MAIN_DEPS = [
+    "//bedrock:context_switches",
     "//bedrock:span_of",
     ":version",
     ":backing",
@@ -1000,12 +1001,20 @@ qemu_cc_test(
     srcs = ["proc_status_test.cc"],
     deps = [
       "//fusewire:proc_dir",
+      "//bedrock:context_switches",
       "//bedrock:proc_status",
+      "//bedrock:status",
       "//bedrock:syscalls",
+      "//bedrock:syscalls_process",
       "//bedrock/testonly:assert_ok_and_assign",
+      "//bedrock/testonly:files",
       "//bedrock/testonly:process",
+      "//bedrock/testonly:process_in_call",
+      "//bedrock/testonly:syscalls_extra",
       "//bedrock/testonly:thread_at_fsuid",
       "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
       "@absl//absl/status:status_matchers",
       "@absl//absl/strings",
       "@googletest//:gtest_main",
@@ -2039,6 +2048,7 @@ cc_library(
 # filesystem hands out. A target of its own, so the wraps affect nothing
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
+    "//bedrock/testonly:process_in_call",
     "//bedrock:span_of",
     "//test/qemu:coarse_clock",
     "//dcfs/testonly:cache_rows",
