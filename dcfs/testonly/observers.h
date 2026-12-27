@@ -122,6 +122,9 @@ class Observers final : public ProtocolEvents {
   void ListChecked(Context &ctx, Ino dir, bool complete) override {
     for (ProtocolEvents *o : observers_) o->ListChecked(ctx, dir, complete);
   }
+  void NamesReadAlone(Context &ctx, Ino dir) override {
+    for (ProtocolEvents *o : observers_) o->NamesReadAlone(ctx, dir);
+  }
   void ListResolves(Context &ctx, Ino dir, std::string_view name) override {
     for (ProtocolEvents *o : observers_) o->ListResolves(ctx, dir, name);
   }

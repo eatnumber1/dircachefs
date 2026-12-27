@@ -180,6 +180,7 @@ class TraceRecorder final : public ProtocolEvents {
   void PopulateCommitted(Context &ctx, Ino dir, uint64_t snapshot,
                          bool recorded) override;
   void ListChecked(Context &ctx, Ino dir, bool complete) override;
+  void NamesReadAlone(Context &ctx, Ino dir) override;
   void ListResolves(Context &ctx, Ino dir, std::string_view name) override;
   void AttrsStatted(Context &ctx, Ino id, bool bad) override;
   void AttrsFilled(Context &ctx, Ino id, bool recorded) override;
@@ -413,6 +414,12 @@ class TraceRecorder final : public ProtocolEvents {
   void Unexplained(Context &ctx, Ino dir, std::string_view why);
   // Drops `dir`'s held lines (see Dir::reading) before its trace ends.
   void EndHeld(Ino dir);
+  // At the end of `req` with `status`, if its population of `dir` never
+  // reported its reads. An interrupt ended them: its line goes where the
+  // population started, before the lines held since. A failure did: the trace
+  // ends there. A request that replied OK anyway is unexplained.
+  void EndReading(Context &ctx, Ino dir, const Req &req,
+                  const absl::Status &status);
   // How a frame that ends with `status` ends its requests (see Close).
   static std::string FrameEnd(std::string_view what,
                               const absl::Status &status);

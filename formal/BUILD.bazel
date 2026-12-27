@@ -75,7 +75,7 @@ MODEL = [
 # and paste the count only if they agree; if not, that is the finding.
 PHASE1_DISTINCT_STATES = 1213185
 LONG_NAMES_DISTINCT_STATES = 152105
-INTERRUPT_DISTINCT_STATES = 338091
+INTERRUPT_DISTINCT_STATES = 454343
 SMALL_DISTINCT_STATES = 582977
 NOLOCK_SMALL_DISTINCT_STATES = 113679
 RENAME2_SMALL_DISTINCT_STATES = 23741
@@ -3547,19 +3547,33 @@ tlc_test(
     spec = "listing.tla",
 )
 
+# The same from a disk whose reads may fail (F3126), with one change fewer.
+tlc_test(
+    name = "listing_reads_fail_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_listing_reads_fail.cfg",
+    spec = "listing.tla",
+)
+
 # Its known bugs (a rule left out each; today's code before F3068 is two of
 # them) and the witnesses of what the rules are about.
 LISTING_VIOLATIONS = {
+    "known_bugs/listing_alone_gives_known": "Invariant NoneThatNeverWas is violated",
+    "known_bugs/listing_cut_is_end": "Invariant GivenByTheEnd is violated",
     "known_bugs/listing_drops_all": "Temporal properties were violated.",
     "known_bugs/listing_ends_at_once": "Temporal properties were violated.",
     "known_bugs/listing_ends_early": "Invariant GivenByTheEnd is violated",
     "known_bugs/listing_forget_deletes": "Invariant GivenByTheEnd is violated",
     "known_bugs/listing_gives_unknown": "Invariant NoneThatNeverWas is violated",
     "known_bugs/listing_passes_unknown": "Invariant GivenByTheEnd is violated",
+    "known_bugs/listing_probes_on": "Temporal properties were violated.",
     "known_bugs/listing_prunes_unlisted": "Invariant RowsTrue is violated",
     "known_bugs/listing_renumbers": "Invariant GivenOnce is violated",
     "MC_listing_reach_fill_ended": "Invariant NoFillEndedReached is violated",
     "MC_listing_reach_renamed_twice": "Invariant NoRenamedTwiceReached is violated",
+    "MC_listing_reach_unprobed_given": "Invariant NoUnprobedGivenReached is violated",
 }
 
 [
@@ -3577,6 +3591,18 @@ LISTING_VIOLATIONS = {
     )
     for config, violation in LISTING_VIOLATIONS.items()
 ]
+
+# What it does not keep yet (limitations/listing_limits.tla; F3120).
+tlc_test(
+    name = "limitation_listing_reading_interrupted_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/listing_reading_interrupted.cfg",
+    expect_violation = "Temporal properties were violated.",
+    spec = "limitations/listing_limits.tla",
+    srcs = ["listing.tla"],
+)
 
 # The kernel cache model (kcache.tla; README.md, "The kernel cache model";
 # plan 12.20a): what the kernel serves from its dentries and attributes with

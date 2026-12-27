@@ -68,7 +68,9 @@ InterruptReplies == TRUE
 
 \* An interruption point finds the request in slot p (slot state r)
 \* interrupted and acts: EINTR, a mutation past phase 1 Ending first (D's,
-\* or F's for a setattr of F: FSetFrom's phase 1 is F's alone). Trace.tla
+\* or F's for a setattr of F: FSetFrom's phase 1 is F's alone), a population
+\* recording what it has (F3068), or nothing if it was amid its reads (which
+\* are one step here, before PD_commit). Trace.tla
 \* also takes it, after CanArrive, for an arrival and the act in one event
 \* (T_Interrupt).
 InterruptFrom(p, r) ==
@@ -82,7 +84,11 @@ InterruptFrom(p, r) ==
              ELSE IF r.pc = "FS_sys" THEN FEndMutation
              ELSE IF r.kind \in EKinds THEN EEndMutation
              ELSE UnchangedGuards
-          /\ IF undo THEN Commit(UndoRename(r, dbCur), FALSE) ELSE UnchangedDB
+          /\ IF undo THEN Commit(UndoRename(r, dbCur), FALSE)
+             ELSE IF r.pc = "PD_commit" /\ FillRecords(r)
+             THEN \/ UnchangedDB
+                  \/ \E s \in ProbedParts(r) : Commit(EndedFill(r, s), FALSE)
+             ELSE UnchangedDB
     /\ Reply(p, r, Rep("EINTR", {}))
     /\ UnchangedBacking
     /\ UNCHANGED <<servedWrong, stamp, mode, muts, crashes, bStop>>

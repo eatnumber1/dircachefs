@@ -24,6 +24,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>  // SEEK_SET
 #include <memory>
 #include <optional>
 #include <span>
@@ -34,6 +35,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -63,6 +65,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
 using ::testing::HasSubstr;
 using ::testing::Not;
 using ::testing::SizeIs;
@@ -154,6 +157,22 @@ class FaultLookupTest : public ::testing::Test {
     if (mount_ != nullptr) EXPECT_THAT(mount_->Unmount(), IsOk());
     mount_.reset();
     if (backing_mounted_) EXPECT_THAT(BackingUmount2(kSrc, 0), IsOk());
+  }
+
+  // Serves the backing with a new cache `db`, which has listed the root alone.
+  // The backing is mounted afresh, so that nothing below has been read.
+  void ServeAfresh(std::string_view db) {
+    if (mount_ != nullptr) ASSERT_THAT(mount_->Unmount(), IsOk());
+    mount_.reset();
+    ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
+    backing_mounted_ = false;
+    ASSERT_THAT(MountBacking(*disk_), IsOk());
+    backing_mounted_ = true;
+    ASSERT_OK_AND_ASSIGN(
+        mount_, DcfsMount::Start({.source = std::string(kSrc),
+                                  .mountpoint = std::string(kMnt),
+                                  .cache_db = absl::StrCat(TestTmp(), db)}));
+    ASSERT_THAT(ListDirectory(kMnt), IsOk());
   }
 
   absl_nullable std::unique_ptr<FaultDisk> disk_;
@@ -308,6 +327,104 @@ TEST_F(FaultLookupTest, AListingNamesAFileWhoseInodeCannotBeRead) {
   EXPECT_THAT(mount_->Running(), IsOk());
   ASSERT_THAT(disk_->Heal(), IsOk());
   EXPECT_EQ(StatErrnoFromDcfs(served_known), 0);
+}
+
+// So is one of a directory that dcfs has not listed yet: its probe fails, which
+// is nothing the listing has to say (F3126).
+TEST_F(FaultLookupTest, AFirstListingNamesAFileWhoseInodeCannotBeRead) {
+  std::string backing_known = absl::StrCat(kSrc, kKnown);
+  std::string served_known = absl::StrCat(kMnt, kKnown);
+  std::string backing_dir = absl::StrCat(kSrc, "/d1");
+  std::string served_dir = absl::StrCat(kMnt, "/d1");
+  ASSERT_NO_FATAL_FAILURE(MakeLayout());
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  ASSERT_NO_FATAL_FAILURE(ServeAfresh("/first.db"));
+
+  // The directory's own blocks are in memory; the file's inode is not.
+  ASSERT_THAT(Entries(backing_dir), IsOk());
+  ASSERT_THAT(disk_->ErrorReads(), IsOk());
+  ASSERT_OK_AND_ASSIGN(auto native, Entries(backing_dir));
+  EXPECT_THAT(native, SizeIs(1));
+  EXPECT_EQ(StatErrno(backing_known), EIO)
+      << "the inode was in memory: this case needs one that is read";
+  EXPECT_THAT(Entries(served_dir), IsOkAndHolds(native));
+  EXPECT_EQ(StatErrno(served_known), EIO);
+  EXPECT_THAT(mount_->Running(), IsOk());
+  ASSERT_THAT(disk_->Heal(), IsOk());
+  EXPECT_THAT(Entries(served_dir), IsOkAndHolds(native));
+  EXPECT_EQ(StatErrno(served_known), 0);
+}
+
+// What getdents64 gives of `dir` from its start: the names, "." and ".." too,
+// and the error in place of the end, or 0.
+struct NamesAndError {
+  std::vector<std::string> names;
+  int error = 0;
+};
+NamesAndError ListOpen(const FileDescriptor &dir) {
+  NamesAndError listing;
+  // As dcfs reads (dcfs/backing.cc, kDirentBufferBytes). btrfs gathers a
+  // page of names before it gives any and drops those of the page in which a
+  // read fails, so how many come before the error depends on where each call
+  // begins (fs/btrfs/inode.c:btrfs_real_readdir, Linux v7.3).
+  constexpr size_t kBufferBytes = size_t{64} * 1024;
+  std::vector<char> buf(kBufferBytes);
+  while (true) {
+    absl::StatusOr<ssize_t> n = BackingGetdents64(dir, buf.data(), buf.size());
+    if (!n.ok() || *n == 0) {
+      listing.error = StatusToErrno(n.status());
+      std::ranges::sort(listing.names);
+      return listing;
+    }
+    EXPECT_THAT(ForEveryDirent(
+                    std::span<const char>(buf).first(static_cast<size_t>(*n)),
+                    [&](const Dirent &dirent) {
+                      listing.names.emplace_back(dirent.name);
+                    }),
+                IsOk());
+  }
+}
+
+// A directory that cannot be read, or not all of it, gives what its filesystem
+// can and then the error: dcfs, which has not listed it, says the same.
+TEST_F(FaultLookupTest, ADirectoryThatCannotBeReadIsListedAsNatively) {
+  ASSERT_NO_FATAL_FAILURE(MakeLayout());
+  ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
+  for (bool first_part : {false, true}) {
+    SCOPED_TRACE(first_part);
+    ASSERT_NO_FATAL_FAILURE(
+        ServeAfresh(absl::StrCat("/unreadable", first_part, ".db")));
+    {
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor native,
+          BackingOpenat(DirFd::Cwd(), absl::StrCat(kSrc, "/pad"), O_RDONLY));
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor served,
+          BackingOpenat(DirFd::Cwd(), absl::StrCat(kMnt, "/pad"), O_RDONLY));
+      if (first_part) {
+        constexpr size_t kAFewNames = 1024;
+        std::vector<char> buf(kAFewNames);
+        ASSERT_THAT(BackingGetdents64(native, buf.data(), buf.size()), IsOk());
+        ASSERT_THAT(BackingLseek(native, 0, SEEK_SET), IsOk());
+      }
+      ASSERT_THAT(disk_->ErrorReads(), IsOk());
+      NamesAndError natively = ListOpen(native);
+      LOG(INFO) << "natively " << natively.names.size() << " names, then "
+                << ErrnoToErrorName(natively.error);
+      NamesAndError listed = ListOpen(served);
+      EXPECT_EQ(listed.error, natively.error);
+      EXPECT_THAT(listed.names, ElementsAreArray(natively.names));
+      EXPECT_THAT(mount_->Running(), IsOk());
+    }
+    ASSERT_THAT(disk_->Heal(), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor healed,
+        BackingOpenat(DirFd::Cwd(), absl::StrCat(kMnt, "/pad"), O_RDONLY));
+    NamesAndError whole = ListOpen(healed);
+    EXPECT_EQ(whole.error, 0);
+    // The padding, kFar, "." and "..".
+    EXPECT_THAT(whole.names, SizeIs(kPaddingFilesPerSide + 3));
+  }
 }
 
 // The daemon dies after a change of a file, and the next one starts while the

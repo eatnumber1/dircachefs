@@ -763,17 +763,21 @@ inline constexpr size_t kProbesPerInterruptionPoint = 16;
 // child (its row is upserted regardless, attributes unknown). The result
 // says whether the listing was recorded, and what it found.
 //
-// Interruptible (dcfs/interruption_point.h): an interruption point before
-// its first backing read, before each getdents64 and before each batch of
-// kProbesPerInterruptionPoint probes; interrupted, it records nothing and
-// fails with EINTR.
+// Interruptible (dcfs/interruption_point.h): an interruption point before its
+// first backing read and before each getdents64, where it records nothing and
+// fails with EINTR; and before each batch of kProbesPerInterruptionPoint
+// probes. There it probes no more, and once it has read every name it records
+// what it has, each name not probed as unknown, and fails with EINTR.
 struct Populated {
   // Whether `dir`'s listing was recorded (and `dir` is now complete).
   bool cached = false;
   // Every name listed: kFound with the child's row, kRefused with its stub
   // (id 0 if the listing was not recorded: no stub was), or kUnknown for a
-  // subvolume that could not be identified.
+  // subvolume that could not be identified and a name that was not probed.
   absl::flat_hash_map<std::string, LookupResult> entries = {};
+  // Why it probed no more: the backing failed to read a name's object. A disk
+  // that fails once may take seconds to fail each time.
+  absl::Status probe_failed = absl::OkStatus();
 };
 // Lists `dir` on the backing filesystem and records it. It moves no access time
 // there, neither the directory's nor that of a symlink whose target it reads
@@ -786,7 +790,8 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
 // every name of `dir` has a row (ChildrenComplete, the list check); if not, one
 // population and the check again. OK once each has one,
 // though some may be unknown; EAGAIN if another request kept the population
-// from being recorded (not populated again).
+// from being recorded (not populated again). The error of the population's
+// probe, if one failed, though each name then has its row.
 absl::Status ListUntilComplete(Context &ctx, InodeId dir);
 
 // Looks `name` up in `parent`, resolving it from the backing filesystem if
@@ -897,12 +902,24 @@ absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, InodeId parent,
                                            std::span<const std::string> names,
                                            bool has_entry);
 
-// Whether the backing filesystem can list `dir`, a name of which `failed` to be
-// resolved: that name's inode alone, or the directory too? Reads its names, to
-// the last or to an interrupt, and records nothing. OK, and nothing is read, if
-// the failure was dcfs's own.
-absl::Status CheckNamesReadable(Context &ctx, InodeId dir,
-                                const absl::Status &failed);
+// Whether `status` is the backing filesystem's failure to read something: not
+// dcfs's own, and no interrupt.
+bool IsReadFailure(const absl::Status &status);
+
+// A directory's own listing, as getdents64 gives it now: names, and no inode
+// read for any.
+struct DirectoryReading {
+  // The inode number of "..", if it was given.
+  std::optional<uint64_t> dot_dot = std::nullopt;
+  absl::flat_hash_map<std::string, BackingDirent> names = {};
+  // OK at the directory's end, or the error that came after `names`.
+  absl::Status end = absl::OkStatus();
+};
+// Reads `dir`'s names to the end or to an error, and gives each that has no row
+// one that says it is unknown: a listing's offsets are the rows' numbers. An
+// error of its own for an interrupt, for a directory that is gone, and if the
+// rows cannot be recorded.
+absl::StatusOr<DirectoryReading> ReadNamesAlone(Context &ctx, InodeId dir);
 
 // --- Create-family ops (step 4.2) ------------------------------------------
 //

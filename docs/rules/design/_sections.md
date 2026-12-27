@@ -1543,7 +1543,7 @@ offsets are dentry rowids: `DirCacheFS::ListCached` populates an incomplete
 directory. The unknown names of a complete one that its reply has room for
 it resolves (`ResolveNames`): the probes first, then one transaction for all
 of them, since each writes some ten pages to the log. What can end a reply
-early (an interrupt, a name that cannot be read) ends it before that name,
+early (an interrupt, a name that cannot be recorded) ends it before that name,
 never with an empty reply, which would end the listing
 (`formal/listing.tla`). A name that it just found gone it leaves out,
 recorded or not (the cache's disk may be full).
@@ -1575,6 +1575,24 @@ SQLite steps of a warm listing of 100 and of 1000 entries per entry
 (about 1.1 to 1.3 steps each, plain or plus), so a listing's work is linear
 in its size; `readdir_boundary_test` checks that a 6000-entry listing
 returns every entry exactly once, and times nothing.
+
+**A listing on a backing that fails** gives what the backing's own `getdents64`
+gives: every name, or those before the error and then the error
+(`fault_lookup_test`, on ext4, xfs and btrfs). `getdents64` reads no inode, and
+a disk with an error may take seconds for each failure. So after the first read
+that fails for it (a probe, the directory's names, an entry's attributes) an
+open directory asks for no inode until it is closed
+(`OpenDirectory::read_failed`): `ReadNamesAlone` reads the names to their end
+or to the error, each has a row, an unknown one if it had none, so that it has
+an offset, and `ListAlone` gives those of the reading. A name that the cache
+does not know goes out with the reading's inode number and type and nodeid 0;
+the kernel looks it up when it is used, and that alone fails. A listing from
+offset 0 reads the names again, as `rewinddir` does. The access time of its
+replies asks for the directory's attributes no more either
+(`OpenDirectory::stamp_failed`): if the cache does not know them, no time is
+recorded, where natively the inode in memory takes it. A population whose
+probe fails records what it has probed and the other names as unknown: a
+lookup fails for its own name only (`formal/listing.tla`, rule 5).
 
 **What still touches the backing filesystem** when the cache is warm:
 opening a file (contents go through passthrough), any mutation, `statfs`

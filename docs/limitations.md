@@ -256,14 +256,25 @@ not do. The [manual](manual.md) says how to run it.
   syscall takes at most a few more short backing operations (a new name's
   probe, a refresh of attributes); a lookup may still refresh its answer's
   attributes; a directory being read into the cache may finish its current
-  batch of up to 16 names and then answer. An `ls` interrupted once the
-  directory is read gets the entries it has, at least one, as a short
-  listing (the next `getdents` continues), as the kernel's own `getdents`
-  does. A backing syscall already blocked in the kernel (a disk spinning
-  up, a hung network mount, a long `fsync`) is waited out first. A change
-  that already reached the backing filesystem is completed and reported as
-  done, never as `EINTR`. See
+  batch of up to 16 names and then records every name it has read, once for a
+  directory: 80 ms for 20,000 names, 7 s for a million, and other requests
+  wait as long. An `ls` interrupted once the directory is read gets the
+  entries it has, at least one, as a short listing (the next `getdents`
+  continues), as the kernel's own `getdents` does. A backing syscall already
+  blocked in the kernel (a disk spinning up, a hung network mount, a long
+  `fsync`) is waited out first. A change that already reached the backing
+  filesystem is completed and reported as done, never as `EINTR`. See
   docs/design.md, "Cancellation".
+- **Not yet mended: a listing interrupted while the names are read begins
+  again.** The first listing of a directory reads all its names, then looks
+  each up. A signal amid the reading ends it with `EINTR` and nothing is kept,
+  where the backing filesystem keeps its place and gives what it has. So a
+  program that a timer interrupts at every request may never come to the end
+  of a large directory: with a timer of 10 ms at about 14,000 names, even if
+  the kernel has them all in memory; if it has not, on a disk that takes 10 ms
+  for each read, with a timer of a second at about 100 blocks (some 20,000
+  names). Row F3120 (`docs/plan/followups`) mends it. An interrupt after the
+  reading loses nothing.
 - **A backing filesystem that stops taking writes holds the whole daemon.**
   With the backing filesystem frozen (`fsfreeze -f`, an LVM or storage
   snapshot, a hung network mount), a change through dcfs blocks in its
@@ -374,6 +385,11 @@ not do. The [manual](manual.md) says how to run it.
   absent itself. `stat` then says `ENOENT` until something creates the name
   again, on an overlayfs until the kernel lets go of its entry. The name is on
   the backing filesystem.
+- **On NFS, a listing on a failing disk leaves out names like dcfs's own.** dcfs
+  names a removed file that is still open `.dcfs-removed-...` there. When a read
+  fails in a listing, it cannot check whether such a name is its own, so a file
+  of yours whose name begins like that is missing from the listing, unless the
+  cache already knows it.
 - **A failed ext4 journal commit can go unseen by a program's sync.** When
   ext4's journal cannot write a commit (an I/O error), jbd2 aborts the journal,
   and ext4 notices only at its next change. Exactly one later `syncfs` on the

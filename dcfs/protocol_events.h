@@ -276,7 +276,9 @@ struct ProtocolRequest {
 // nothing (0,0), whatever the reply held there -- a value the backing did
 // not report is never traced as known.
 struct NameProbe {
-  enum class Kind { kPresent, kAbsent, kRefused };
+  // kUnprobed: named by a listing whose request was interrupted before this
+  // name's probe.
+  enum class Kind { kPresent, kAbsent, kRefused, kUnprobed };
   Kind kind = Kind::kAbsent;
   uint64_t ino = 0;
   bool btime_known = false;
@@ -564,6 +566,11 @@ class ProtocolEvents {
   // could not be: not every name has a row (ListUntilComplete), or a name's was
   // not recorded. Model: ReaddirStep (or the Arrive of a readdir).
   virtual void ListChecked(Context & /*ctx*/, Ino /*dir*/, bool /*complete*/) {}
+
+  // A listing of `dir` met a read that failed: its names are read, and those
+  // with no row are recorded as unknown. No model step of dcfs.tla
+  // (formal/listing.tla, ReadAlone).
+  virtual void NamesReadAlone(Context & /*ctx*/, Ino /*dir*/) {}
 
   // ResolveNames probes the unknown `name` of the complete listing of `dir`
   // next, for DirCacheFS::ListCached. Model: ReaddirStep (or the Arrive), with

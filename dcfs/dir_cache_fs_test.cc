@@ -319,6 +319,15 @@ bool &ShortGetdents() {
   return on;
 }
 
+// Fails each getdents64 of the backing with EIO: every one, or those after a
+// directory's first, whose block can be read; or with EINTR, as a network file
+// system may.
+enum class UnreadableNames { kNone, kAll, kAfterTheFirst, kInterrupted };
+UnreadableNames &NamesUnreadable() {
+  static UnreadableNames which = UnreadableNames::kNone;
+  return which;
+}
+
 // While positive, each getdents64 of the backing answers again what the first
 // one did, and takes one off: a directory of as many entries as a test needs.
 int &GetdentsRepeats() {
@@ -1664,6 +1673,15 @@ WrapGetdents64(const FileDescriptor &fd, void *dirp, size_t count) asm(
 absl::StatusOr<ssize_t> WrapGetdents64(const FileDescriptor &fd, void *dirp,
                                        size_t count) {
   static absl::NoDestructor<std::string> first;
+  if (NamesUnreadable() == UnreadableNames::kInterrupted) {
+    return ErrnoToStatus(EINTR, "getdents64");
+  }
+  if (NamesUnreadable() != UnreadableNames::kNone) {
+    ASSIGN_OR_RETURN(off_t at, BackingLseek(fd, 0, SEEK_CUR));
+    if (at != 0 || NamesUnreadable() == UnreadableNames::kAll) {
+      return ErrnoToStatus(EIO, "getdents64");
+    }
+  }
   bool repeats = GetdentsRepeats() > 0;
   if (repeats && !first->empty()) {
     --GetdentsRepeats();
@@ -2098,6 +2116,7 @@ class DirCacheFSTest : public ::testing::Test {
     SyncfsFailure() = 0;
     FakeFilesystemType().reset();
     ShortGetdents() = false;
+    NamesUnreadable() = UnreadableNames::kNone;
     GetdentsRepeats() = 0;
     FsyncFailsFor() = 0;
     FsyncFailsOnce() = false;
@@ -3053,6 +3072,15 @@ class DirCacheFSTest : public ::testing::Test {
       if (HasFailure()) return;
     }
     EXPECT_GT(at, 1) << "nothing was asked of the cache";
+  }
+
+  // The handle of a new open of `dir`.
+  uint64_t OpenDirectoryOf(InodeId dir) {
+    Reply reply = Opendir(dir);
+    EXPECT_EQ(reply.error, 0);
+    struct fuse_open_out out = {};
+    ReadBytes(reply.payload, out);
+    return out.fh;
   }
 
   // One reply of a READDIRPLUS (plus = true) or READDIR of `dir` from `offset`:
@@ -14650,21 +14678,21 @@ TEST_F(ListingAtimeTest, AListingWithOneUnknownNameMovesTheRowAlone) {
   }
 }
 
-// The daemon's own look at whether the names can be read.
-TEST_F(ListingAtimeTest, ACheckOfTheNamesMovesNone) {
+// The names read for a listing alone, after a failed read of an inode.
+TEST_F(ListingAtimeTest, AReadingOfTheNamesMovesNone) {
   StartOverOldDirectory();
-  ASSERT_THAT(CheckNamesReadable(ctx_, d_, ErrnoToStatus(EIO, "a probe")),
-              IsOk());
+  ASSERT_OK_AND_ASSIGN(DirectoryReading reading, ReadNamesAlone(ctx_, d_));
+  EXPECT_THAT(reading.end, IsOk());
+  EXPECT_EQ(reading.names.size(), 1u);
+  EXPECT_TRUE(reading.names.contains("f"));
   EXPECT_EQ(BackingAtime(Path("d")), old_);
 }
 
-TEST_F(ListingAtimeTest, ACheckOfTheNamesSaysThatTheDirectoryIsGone) {
+TEST_F(ListingAtimeTest, AReadingOfTheNamesSaysThatTheDirectoryIsGone) {
   StartOverOldDirectory();
   ASSERT_THAT(syscalls::unlink(Path("d/f")), IsOk());
   ASSERT_THAT(syscalls::rmdir(Path("d")), IsOk());
-  EXPECT_EQ(StatusToErrno(
-                CheckNamesReadable(ctx_, d_, ErrnoToStatus(EIO, "a probe"))),
-            ESTALE);
+  EXPECT_THAT(ReadNamesAlone(ctx_, d_), Not(IsOk()));
 }
 
 // A part of a listing after the first, as a program asks for it: relatime moves
@@ -15188,6 +15216,32 @@ TEST_F(UnrecordableStampTest, AReadFromTheCacheIsStampedOnTheSource) {
   RefuseStamps(false);
   ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
   EXPECT_EQ(Served(), BackingAtime(Path("d")));
+}
+
+// Through an open directory too, unless a read failed in it: the source is
+// asked for no more then.
+TEST_F(UnrecordableStampTest, AnOpenDirectorysListingIsStampedOnTheSource) {
+  StartOverOldBoth();
+  ASSERT_EQ(Lookup(d_, "f").first.error, 0);
+  RefuseStamps(true);
+  for (bool failed_before : {false, true}) {
+    SCOPED_TRACE(failed_before);
+    if (failed_before) {
+      ASSERT_THAT(MarkUnknown(ctx_, d_, std::vector<std::string>{"f"}), IsOk());
+      NameToHandleFailure() = EIO;
+    }
+    absl::Time before = BackingAtime(Path("d"));
+    uint64_t fh = OpenDirectoryOf(d_);
+    WarningCapture capture;
+    ASSERT_OK_AND_ASSIGN(ListingPart part,
+                         ListPart(d_, false, 0, kRoomyListingBuffer, fh));
+    EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+    EXPECT_THAT(part.names, Contains("f"));
+    EXPECT_THAT(capture.lines,
+                Contains(HasSubstr("Could not record the access time")));
+    EXPECT_EQ(BackingAtime(Path("d")) > before, !failed_before);
+    EXPECT_EQ(RowAtime(d_), old_);
+  }
 }
 
 // A first listing whose names could still be recorded.
@@ -18185,6 +18239,9 @@ TEST_F(DirCacheFSTest, AServerThatRefusesRootAWriteIsLogged) {
 TEST_F(DirCacheFSTest, AServerThatRefusesRootTheXattrsRefusesTheLookup) {
   WriteFile(Path("f"));
   Start();
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"f"}),
+              IsOk());
   ctx_.filesystem.checks_the_requester = true;
   ListxattrFailure() = EACCES;
   EXPECT_EQ(Lookup(kRootInode, "f").first.error, -EACCES);
@@ -21712,12 +21769,10 @@ TEST_F(DirCacheFSTest, ABoundaryWhoseSubvolumeCannotBeReadIsLeftUnknown) {
   EXPECT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
   EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
-  // The listing ends before it, and then says why: the ioctl's errno, not
-  // EAGAIN (the directory did not change while it was listed), nor the end.
+  // It is listed all the same, as natively.
   for (bool plus : {false, true}) {
-    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(kRootInode, plus, 0));
-    EXPECT_THAT(part.names, ElementsAre(".", "..", "f"));
-    EXPECT_EQ(ErrnoOf(List(kRootInode, plus, part.next).status()), EIO);
+    EXPECT_THAT(List(kRootInode, plus),
+                IsOkAndHolds(ElementsAre(".", "..", "f", "mp")));
   }
 
   // Once it can be read, it is the stub it is.
@@ -30023,6 +30078,28 @@ class FakeInterrupts final : public Interrupts {
   int checkpoints = 0;
 };
 
+// Nor does one that was interrupted before it probed the client's name: it has
+// met that all the same.
+TEST_F(DirCacheFSTest, AnInterruptedListingWithTheClientsNameEndsNoSuspicion) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/.nfs01"));
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  hidden_->Suspect(d, {});
+  FakeInterrupts interrupts;
+  ctx_.interrupts = &interrupts;
+  AtBackingCall end("getdents64", [&](int count) {
+    if (count == 2) interrupts.at = 1;
+  });
+  observers_->Add(&end);
+  EXPECT_THAT(PopulateDirectory(ctx_, d).status(), Not(IsOk()));
+  observers_->Remove(&end);
+  ctx_.interrupts = &NoInterrupts();
+  EXPECT_EQ(Cached(d, ".nfs01").first, LookupResult::Kind::kUnknown);
+  EXPECT_TRUE(hidden_->IsSuspect(d));
+}
+
 // A change of a removed file, which has no row and so no mutation to end, can
 // be interrupted too, and has then changed nothing.
 TEST_F(DirCacheFSTest, AChangeOfARemovedFileCanBeInterrupted) {
@@ -30143,6 +30220,13 @@ class ListingPartsTest : public DirCacheFSTest {
     ASSERT_THAT(MarkUnknown(ctx_, d_, names), IsOk());
   }
 
+  // As a directory that was never listed.
+  void Unlist() {
+    ASSERT_THAT(
+        db_.Exec(absl::StrCat("DELETE FROM dentries WHERE parent = ", d_)),
+        IsOk());
+    ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  }
   // The cache cannot write the name's row.
   void Damage(std::string_view name) {
     ASSERT_THAT(db_.Exec(absl::StrCat(
@@ -30170,6 +30254,7 @@ class ListingPartsTest : public DirCacheFSTest {
   }
 
   static constexpr size_t kDots = 2;  // "." and ".."
+  static constexpr uint32_t kRoom = kRoomyListingBuffer;
   InodeId d_ = 0;
   std::vector<std::string> whole_;  // what d lists, in order
   FakeInterrupts interrupts_;
@@ -30382,17 +30467,16 @@ class FailTheSecondProbe : public ProtocolEvents {
 TEST_F(ListingPartsTest, WhatWasProbedBeforeABadNameIsRecorded) {
   Build();
   Lose({Name(1), Name(2), Name(kNames - 2)});
-  StartTrace();
   CountBackingCalls asked("ProbeChild");
   observers_->Add(&asked);
   FailTheSecondProbe fail;
   observers_->Add(&fail);
   ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
   observers_->Remove(&fail);
-  EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 2)));
+  EXPECT_THAT(part.names, ElementsAreArray(whole_));
   EXPECT_EQ(asked.count, 2);
-  EXPECT_THAT(List(d_, false, part.next),
-              IsOkAndHolds(ElementsAreArray(From(kDots + 2))));
+  EXPECT_EQ(Cached(d_, Name(1)).first, LookupResult::Kind::kFound);
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
   observers_->Remove(&asked);
   EXPECT_EQ(asked.count, 2 + 2);
 }
@@ -30483,7 +30567,6 @@ TEST_F(ListingPartsTest, AFailedStatementIsNoEnd) {
 TEST_F(ListingPartsTest, AFailedStatxIsNoEnd) {
   Build();
   FailNthStatx statx;
-  int failed = 0;
   do {
     SCOPED_TRACE(++statx.at);
     Lose({Name(0), Name(1)});
@@ -30491,14 +30574,10 @@ TEST_F(ListingPartsTest, AFailedStatxIsNoEnd) {
     statx.Arm();
     absl::StatusOr<ListingPart> part = ListPart(d_, false, kDots);
     StatxHook() = {};
-    if (part.ok()) {
-      EXPECT_THAT(part->names, Not(IsEmpty()));
-    } else {
-      EXPECT_EQ(ErrnoOf(part.status()), EIO);
-      ++failed;
-    }
+    ASSERT_THAT(part, IsOk());
+    EXPECT_THAT(part->names, ElementsAreArray(From(kDots)));
   } while (statx.seen >= statx.at);
-  EXPECT_GT(failed, 1);
+  EXPECT_GT(statx.at, 2);
   EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
 }
 
@@ -30579,18 +30658,271 @@ TEST_F(ListingPartsTest, ADirectoryFoundChangedIsReadAgain) {
               IsOkAndHolds(::testing::UnorderedElementsAreArray(now)));
 }
 
-// A name that cannot be read ends the listing before it; the next request,
-// which has nothing before it, says why.
-TEST_F(ListingPartsTest, ANameThatCannotBeReadEndsTheListingBeforeIt) {
+// A name that cannot be read is listed all the same, as natively: the backing's
+// getdents64 reads no inode. (F3126.)
+TEST_F(ListingPartsTest, ANameThatCannotBeReadIsListed) {
+  Build();
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    Lose({Name(1)});
+    NameToHandleFailure() = EIO;
+    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, plus, 0));
+    EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+    EXPECT_THAT(part.names, ElementsAreArray(whole_));
+    ASSERT_OK_AND_ASSIGN(
+        struct stat native,
+        BackingFstatat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(1))), 0));
+    EXPECT_EQ(part.inos[kDots + 1], native.st_ino);
+    EXPECT_EQ(Cached(d_, Name(1)).first, LookupResult::Kind::kUnknown);
+  }
+}
+
+// So is one of a directory that was not listed before, and those after it. The
+// others can be used: each is looked up alone.
+TEST_F(ListingPartsTest, AFirstListingHasTheNamesThatCannotBeRead) {
+  Build();
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    Unlist();
+    NameToHandleFailure() = EIO;
+    EXPECT_THAT(List(d_, plus),
+                IsOkAndHolds(::testing::UnorderedElementsAreArray(whole_)));
+    EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+    for (std::string_view name : From(kDots)) {
+      EXPECT_EQ(Lookup(d_, name).first.error, 0) << name;
+    }
+  }
+}
+
+// A lookup fails for its own name alone, not for another that the listing it
+// needs meets; and the next one needs no listing.
+TEST_F(ListingPartsTest, ALookupOutlivesAnotherNamesFailure) {
+  Build();
+  Unlist();
+  NameToHandleFailure() = EIO;
+  EXPECT_EQ(Lookup(d_, Name(1)).first.error, 0);
+  EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+  CountBackingCalls reads("getdents64");
+  observers_->Add(&reads);
+  EXPECT_EQ(Lookup(d_, Name(kNames - 1)).first.error, 0);
+  observers_->Remove(&reads);
+  EXPECT_EQ(reads.count, 0);
+}
+
+// A disk that fails may take seconds for each failure: after the first one an
+// open directory's listing asks for no other inode, from the start again
+// neither, and another open's asks once more.
+TEST_F(ListingPartsTest, AnOpenDirectoryMeetsOneFailure) {
+  Build();
+  CountBackingCalls asked("ProbeChild");
+  observers_->Add(&asked);
+  absl::Cleanup remove = [&] { observers_->Remove(&asked); };
+  for (int opens : {1, 2}) {
+    SCOPED_TRACE(opens);
+    Lose(From(kDots));
+    uint64_t fh = OpenDirectoryOf(d_);
+    for (int from_the_start : {1, 2}) {
+      SCOPED_TRACE(from_the_start);
+      NameToHandleFailure() = from_the_start == 1 ? EIO : 0;
+      std::vector<std::string> given;
+      ListingPart part = {.names = {}, .next = 0};
+      do {
+        ASSERT_OK_AND_ASSIGN(
+            part, ListPart(d_, false, part.next, RoomFor(First(kDots)), fh));
+        absl::c_copy(part.names, std::back_inserter(given));
+      } while (!part.names.empty());
+      EXPECT_THAT(given, ElementsAreArray(whole_));
+    }
+    EXPECT_EQ(asked.count, opens);
+  }
+}
+
+// Nor does the access time of its replies, whose rule needs the directory's own
+// attributes: one failure of theirs, and none after another read's.
+TEST_F(ListingPartsTest, TheAccessTimeOfAListingMeetsOneFailure) {
+  Build();
+  for (bool failed_before : {false, true}) {
+    SCOPED_TRACE(failed_before);
+    uint64_t fh = OpenDirectoryOf(d_);
+    ListingPart part = {.names = {}, .next = 0};
+    if (failed_before) {
+      Lose({Name(0)});
+      NameToHandleFailure() = EIO;
+      ASSERT_OK_AND_ASSIGN(
+          part, ListPart(d_, false, 0, RoomFor(First(kDots + 1)), fh));
+      ASSERT_EQ(NameToHandleFailure(), 0) << "not probed";
+      ASSERT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+    }
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, d_), IsOk());
+    std::vector<int> failures(2 * whole_.size(), EIO);
+    OpenByHandleFailures() = {failures.begin(), failures.end()};
+    std::vector<std::string> given = part.names;
+    do {
+      ASSERT_OK_AND_ASSIGN(
+          part, ListPart(d_, false, part.next, RoomFor(First(kDots)), fh));
+      absl::c_copy(part.names, std::back_inserter(given));
+    } while (!part.names.empty());
+    size_t asked = failures.size() - OpenByHandleFailures().size();
+    OpenByHandleFailures().clear();
+    EXPECT_THAT(given, ElementsAreArray(whole_));
+    EXPECT_EQ(asked, failed_before ? 0u : 1u);
+  }
+}
+
+// READDIRPLUS too, and of names it knows whose attributes it does not.
+TEST_F(ListingPartsTest, AReaddirplusMeetsOneFailure) {
+  Build();
+  for (size_t i : {size_t{0}, size_t{2}}) {
+    ASSERT_OK_AND_ASSIGN(LookupResult found, CachedLookup(ctx_, d_, Name(i)));
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, found.id), IsOk());
+  }
+  OpenByHandleFailures() = {EIO, EIO};
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d_));
+  EXPECT_THAT(OpenByHandleFailures(), ElementsAre(EIO)) << "asked again";
+  OpenByHandleFailures().clear();
+  EXPECT_THAT(entries, ::testing::SizeIs(kDots + kNames));
+  for (size_t i = 0; i < kNames; ++i) {
+    EXPECT_EQ(entries[Name(i)].nodeid == 0, i == 0 || i == 2) << i;
+    EXPECT_NE(entries[Name(i)].attr.ino, 0u);
+    EXPECT_TRUE(S_ISREG(entries[Name(i)].attr.mode));
+  }
+}
+
+// A name whose object is found gone is asked for again; if the disk fails then,
+// the name is listed as the backing lists it.
+TEST_F(ListingPartsTest, ANameWhoseObjectIsLostIsListedOnAFailingDisk) {
+  Build();
+  ASSERT_OK_AND_ASSIGN(LookupResult found, CachedLookup(ctx_, d_, Name(1)));
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, found.id), IsOk());
+  std::string path = Path(absl::StrCat("d/", Name(1)));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+  WriteFile(path);
+  ASSERT_OK_AND_ASSIGN(struct stat native,
+                       BackingFstatat(DirFd::Cwd(), path, 0));
+  OpenByHandleFailures() = {ESTALE};
+  NameToHandleFailure() = EIO;
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d_));
+  EXPECT_EQ(NameToHandleFailure(), 0) << "not asked for again";
+  EXPECT_THAT(entries, SizeIs(kDots + kNames));
+  EXPECT_EQ(entries[Name(1)].nodeid, 0u);
+  EXPECT_EQ(entries[Name(1)].attr.ino, native.st_ino);
+}
+
+// The kernel gets nothing to link for a name that is not known, and asks for it
+// when it is used.
+TEST_F(ListingPartsTest, ANameThatCannotBeReadHasNoNodeid) {
   Build();
   Lose({Name(1)});
   NameToHandleFailure() = EIO;
-  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
-  EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d_));
+  EXPECT_EQ(entries[Name(1)].nodeid, 0u);
+  EXPECT_TRUE(S_ISREG(entries[Name(1)].attr.mode));
+  EXPECT_NE(entries[Name(2)].nodeid, 0u);
+}
+
+// If a later part of the directory cannot be read, the listing gives the names
+// before that and then the error, as natively; also of one not listed before.
+TEST_F(ListingPartsTest, TheNamesBeforeAnErrorAreGivenAndThenTheError) {
+  Build();
+  for (bool plus : {false, true}) {
+    for (bool listed : {false, true}) {
+      SCOPED_TRACE(absl::StrCat("plus ", plus, ", listed ", listed));
+      if (listed) {
+        Lose({Name(1)});
+        NameToHandleFailure() = EIO;
+      } else {
+        Unlist();
+      }
+      NamesUnreadable() = UnreadableNames::kAfterTheFirst;
+      uint64_t fh = OpenDirectoryOf(d_);
+      ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, plus, 0, kRoom, fh));
+      EXPECT_THAT(part.names, ::testing::UnorderedElementsAreArray(whole_));
+      EXPECT_EQ(ErrnoOf(ListPart(d_, plus, part.next, kRoom, fh).status()),
+                EIO);
+      NamesUnreadable() = UnreadableNames::kNone;
+      NameToHandleFailure() = 0;
+      EXPECT_THAT(List(d_, plus),
+                  IsOkAndHolds(::testing::UnorderedElementsAreArray(whole_)));
+    }
+  }
+}
+
+// btrfs gives "." and ".." of a directory that it cannot read, and then the
+// error.
+TEST_F(ListingPartsTest, TheDotsComeBeforeTheError) {
+  Build();
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("empty"), 0755), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId empty, Id("empty"));
+  NamesUnreadable() = UnreadableNames::kAfterTheFirst;
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    uint64_t fh = OpenDirectoryOf(empty);
+    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(empty, plus, 0, kRoom, fh));
+    EXPECT_THAT(part.names, ElementsAre(".", ".."));
+    EXPECT_EQ(ErrnoOf(ListPart(empty, plus, part.next, kRoom, fh).status()),
+              EIO);
+  }
+  // ext4 gives the error alone.
+  NamesUnreadable() = UnreadableNames::kAll;
+  EXPECT_EQ(ErrnoOf(List(empty, false).status()), EIO);
+  EXPECT_EQ(ErrnoOf(List(empty, true).status()), EIO);
+}
+
+// The ".." of a directory whose parent the cache does not know has its inode
+// number from the listing, if the backing cannot say more.
+TEST_F(ListingPartsTest, TheParentOfALostDirectoryIsListed) {
+  Build();
+  ASSERT_OK_AND_ASSIGN(struct stat native,
+                       BackingFstatat(DirFd::Cwd(), Path("d/.."), 0));
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"d"}),
+                IsOk());
+    OpenByHandleFailures() = {EIO};
+    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, plus, 0));
+    EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+    EXPECT_THAT(part.names, ElementsAreArray(whole_));
+    EXPECT_EQ(part.inos[1], native.st_ino);
+  }
+}
+
+// A name that is gone is not in the backing's listing, so it is not given
+// either: an unknown one, or one that the cache still knows, as after a power
+// loss with a start that could not read the directory.
+TEST_F(ListingPartsTest, AGoneNameIsNotListedAfterAFailure) {
+  constexpr size_t kGone = 3;
+  constexpr size_t kKnownGone = 4;
+  Build();
+  std::vector<std::string> left = whole_;
+  for (size_t gone : {kGone, kKnownGone}) {
+    ASSERT_THAT(
+        BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", Name(gone))), 0),
+        IsOk());
+    std::erase(left, Name(gone));
+  }
+  Lose({Name(0), Name(1), Name(kGone)});
+  // (dcfs knows the directory as it is now, but not that the names are gone.)
+  ASSERT_THAT(RefreshAttrs(ctx_, d_), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, true), IsOk());
+  ASSERT_EQ(Cached(d_, Name(kKnownGone)).first, LookupResult::Kind::kFound);
   NameToHandleFailure() = EIO;
-  EXPECT_EQ(ErrnoOf(List(d_, false, part.next).status()), EIO);
-  EXPECT_THAT(List(d_, false, part.next),
-              IsOkAndHolds(ElementsAreArray(From(kDots + 1))));
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(left)));
+}
+
+// Nor is the name that dcfs gave a removed file.
+TEST_F(ListingPartsTest, AHiddenNameIsNotListedOnAFailingDisk) {
+  Build();
+  HideRemovedFiles();
+  ASSERT_EQ(Lookup(d_, Name(1)).first.error, 0);
+  ASSERT_EQ(Unlink(d_, Name(1)).error, 0);
+  ASSERT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(1)));
+  std::vector<std::string> left = whole_;
+  std::erase(left, Name(1));
+  Unlist();
+  NameToHandleFailure() = EIO;
+  EXPECT_THAT(List(d_, false),
+              IsOkAndHolds(testing::UnorderedElementsAreArray(left)));
 }
 
 // But if the directory itself cannot be read any more, the listing gives
@@ -30600,31 +30932,120 @@ TEST_F(ListingPartsTest, ADirectoryThatCannotBeReadGivesNoNames) {
   Build();
   Lose({Name(1)});
   NameToHandleFailure() = EIO;
-  ShortGetdents() = true;
+  NamesUnreadable() = UnreadableNames::kAll;
   EXPECT_EQ(ErrnoOf(List(d_, false).status()), EIO);
   EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
-  ShortGetdents() = false;
+  NamesUnreadable() = UnreadableNames::kNone;
   EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
 }
 
-// An interrupt ends the look at the directory before its next getdents64: the
-// listing then ends before the name, as if that were bad alone.
-TEST_F(ListingPartsTest, AnInterruptEndsTheLookAtTheDirectory) {
+// Nor one that cannot be opened.
+TEST_F(ListingPartsTest, ADirectoryThatCannotBeOpenedGivesNoNames) {
+  Build();
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    Unlist();
+    OpenByHandleFailures() = {EIO, EIO};
+    EXPECT_EQ(ErrnoOf(List(d_, plus).status()), EIO);
+    EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+    OpenByHandleFailures().clear();
+    EXPECT_THAT(List(d_, plus),
+                IsOkAndHolds(::testing::UnorderedElementsAreArray(whole_)));
+  }
+}
+
+// An interrupt ends the reading of the names before its next getdents64, and
+// the next request of the same open reads them: no probe is made again.
+TEST_F(ListingPartsTest, AnInterruptEndsTheReadingOfTheNames) {
   Build();
   // Of the interruption points, the first two are before the name's probe.
   for (int at : {3, 4}) {
     SCOPED_TRACE(at);
     Lose({Name(1)});
+    uint64_t fh = OpenDirectoryOf(d_);
     NameToHandleFailure() = EIO;
     interrupts_.checkpoints = 0;
     interrupts_.at = at;
-    CountBackingCalls reads("getdents64");
-    observers_->Add(&reads);
-    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0));
-    observers_->Remove(&reads);
-    EXPECT_THAT(part.names, ElementsAreArray(First(kDots + 1)));
+    EXPECT_EQ(ErrnoOf(ListPart(d_, false, 0, kRoom, fh).status()), EINTR);
     EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
-    EXPECT_EQ(reads.count, 0);
+    interrupts_.at = 0;
+    std::shared_ptr<int> probes = CountProbes();
+    ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0, kRoom, fh));
+    EXPECT_THAT(part.names, ElementsAreArray(whole_));
+    EXPECT_EQ(*probes, 0);
+    NameToHandleHook() = {};
+  }
+}
+
+// So does one that the backing's own getdents64 reports.
+TEST_F(ListingPartsTest, AnInterruptedGetdentsIsNoAnswer) {
+  Build();
+  Lose({Name(1)});
+  uint64_t fh = OpenDirectoryOf(d_);
+  NameToHandleFailure() = EIO;
+  NamesUnreadable() = UnreadableNames::kInterrupted;
+  EXPECT_EQ(ErrnoOf(ListPart(d_, false, 0, kRoom, fh).status()), EINTR);
+  EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+  NamesUnreadable() = UnreadableNames::kNone;
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0, kRoom, fh));
+  EXPECT_THAT(part.names, ElementsAreArray(whole_));
+}
+
+// Bytes that no kernel writes end the reading as an error does: the names
+// before them are listed, and then it.
+TEST_F(ListingPartsTest, AMalformedReadingEndsWithAnError) {
+  Build();
+  Lose({Name(1)});
+  uint64_t fh = OpenDirectoryOf(d_);
+  NameToHandleFailure() = EIO;
+  ShortGetdents() = true;
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0, kRoom, fh));
+  ShortGetdents() = false;
+  EXPECT_THAT(part.names, ::testing::SizeIs(whole_.size() - 1));
+  EXPECT_EQ(ErrnoOf(ListPart(d_, false, part.next, kRoom, fh).status()), EIO);
+}
+
+// The cache's own errors are no failure of the backing's: they end the listing
+// that goes by its names too.
+TEST_F(ListingPartsTest, ACacheThatCannotBeReadEndsAListingOfTheNames) {
+  Build();
+  for (std::string_view table : {"dentries", "inodes"}) {
+    SCOPED_TRACE(table);
+    Lose({Name(0)});
+    uint64_t fh = OpenDirectoryOf(d_);
+    NameToHandleFailure() = EIO;
+    ASSERT_OK_AND_ASSIGN(ListingPart part,
+                         ListPart(d_, false, 0, RoomFor(First(kDots + 1)), fh));
+    ASSERT_EQ(NameToHandleFailure(), 0) << "not probed";
+    ASSERT_THAT(
+        db_.Exec(absl::StrCat("ALTER TABLE ", table, " RENAME TO moved")),
+        IsOk());
+    EXPECT_THAT(ListPart(d_, false, part.next, kRoom, fh), Not(IsOk()));
+    ASSERT_THAT(db_.Exec(absl::StrCat("ALTER TABLE moved RENAME TO ", table)),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(part, ListPart(d_, false, part.next, kRoom, fh));
+    EXPECT_THAT(part.names, ElementsAreArray(From(kDots + 1)));
+  }
+}
+
+// Nor is a damaged row, of an entry or of what "." and ".." are.
+TEST_F(ListingPartsTest, ADamagedRowEndsAListingOfTheNames) {
+  Build();
+  ASSERT_OK_AND_ASSIGN(LookupResult found, CachedLookup(ctx_, d_, Name(2)));
+  uint64_t fh = OpenDirectoryOf(d_);
+  Lose({Name(0)});
+  NameToHandleFailure() = EIO;
+  ASSERT_THAT(ListPart(d_, false, 0, RoomFor(First(kDots + 1)), fh), IsOk());
+  ASSERT_EQ(NameToHandleFailure(), 0) << "not probed";
+  checker_->RecordViolations(true);  // The damaged row is its finding.
+  for (InodeId id : {found.id, d_, kRootInode}) {
+    SCOPED_TRACE(id);
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "UPDATE inodes SET atime_ns = 2000000000 WHERE id = ", id)),
+                IsOk());
+    EXPECT_THAT(ListPart(d_, true, 0, kRoom, fh), Not(IsOk()));
+    RepairRows();
+    EXPECT_THAT(ListPart(d_, true, 0, kRoom, fh), IsOk());
   }
 }
 
@@ -30658,6 +31079,22 @@ TEST_F(ListingPartsTest, AChangedDirectoryIsReadAgainAfterAFailedProbe) {
   EXPECT_THAT(List(d_, false),
               IsOkAndHolds(::testing::UnorderedElementsAreArray(now)));
   EXPECT_EQ(NameToHandleFailure(), 0) << "not probed";
+}
+
+// If it cannot be read anew, its names are read alone, to the error.
+TEST_F(ListingPartsTest, AChangedDirectoryThatCannotBeReadEndsWithTheError) {
+  Build();
+  Lose({Name(1)});
+  uint64_t fh = OpenDirectoryOf(d_);
+  // The change is found as the name is probed.
+  NameToHandleHook() = [&] {
+    NameToHandleHook() = {};
+    EXPECT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+    NamesUnreadable() = UnreadableNames::kAfterTheFirst;
+  };
+  ASSERT_OK_AND_ASSIGN(ListingPart part, ListPart(d_, false, 0, kRoom, fh));
+  EXPECT_THAT(part.names, ElementsAreArray(whole_));
+  EXPECT_EQ(ErrnoOf(ListPart(d_, false, part.next, kRoom, fh).status()), EIO);
 }
 
 // A name that is there needs its row, whose number is its offset: one that a
@@ -30717,43 +31154,112 @@ TEST_F(DirCacheFSTest, InterruptedLookupRepliesEintrWithoutTheBacking) {
   ctx_.interrupts = &NoInterrupts();
 }
 
-// A population interrupted between its probe batches stops: nothing of it
-// is recorded (the directory stays incomplete), no guard or transaction is
-// left, and the next listing populates it whole.
-TEST_F(DirCacheFSTest, InterruptedPopulationRecordsNothing) {
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
-  constexpr int kNames = 200;
-  for (int i = 0; i < kNames; ++i) WriteFile(Path(absl::StrCat("d/f", i)));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  FakeInterrupts interrupts;
-  ctx_.interrupts = &interrupts;
-  // (Not traced: the trace spec's initial states range over every subset
-  // of the names, 2^200 here; InterruptedPopulationIsTraced is.)
-  // Its first interruption points pass (the population's, its first
-  // getdents64's, its first probe batch's): probes run, then the interrupt is
-  // seen.
-  interrupts.at = 5;
-  std::shared_ptr<int> probes = CountProbes();
-  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+// A directory of more names than two batches of probes, whose population is
+// interrupted.
+class InterruptedPopulationTest : public DirCacheFSTest {
+ protected:
+  static constexpr size_t kNames = 40;
+  // Of its interruption points: one before it starts, one before each of its
+  // two getdents64 calls, one before each batch.
+  static constexpr int kBeforeSecondBatch = 5;
+
+  void Build() {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    for (size_t i = 0; i < kNames; ++i) {
+      WriteFile(Path(absl::StrCat("d/f", i)));
+    }
+    Start();
+    ASSERT_OK_AND_ASSIGN(d_, Id("d"));
+    ctx_.interrupts = &interrupts_;
+    observers_->Add(&probes_);
+  }
+  void TearDown() override {
+    observers_->Remove(&probes_);
+    ctx_.interrupts = &NoInterrupts();
+    DirCacheFSTest::TearDown();
+  }
+
+  // Lists d with an interrupt that the population sees before its second batch.
+  void ListInterrupted() {
+    interrupts_.checkpoints = 0;
+    interrupts_.at = kBeforeSecondBatch;
+    EXPECT_EQ(ErrnoOf(List(d_, false).status()), EINTR);
+    interrupts_.at = 0;
+    EXPECT_TRUE(ctx_.fills.inflight.empty());
+    EXPECT_FALSE(ctx_.db.InTransaction());
+  }
+  absl::StatusOr<std::vector<std::string>> Unknown() {
+    ASSIGN_OR_RETURN(std::vector<UnknownRow> rows,
+                     ListUnknownRows(ctx_, d_, 0, kNames));
+    std::vector<std::string> names;
+    names.reserve(rows.size());
+    for (UnknownRow &row : rows) names.push_back(std::move(row.name));
+    return names;
+  }
+
+  InodeId d_ = 0;
+  CountBackingCalls probes_ = CountBackingCalls("ProbeChild");
+  FakeInterrupts interrupts_;
+};
+
+// A population interrupted between its probe batches keeps what it probed: the
+// names are all known to be there, those not probed unknown, in the order of
+// their inode numbers, and nothing is read or probed twice.
+TEST_F(InterruptedPopulationTest, KeepsWhatItProbed) {
+  Build();
+  ListInterrupted();
   // The interruption point of the second batch is seen after the first
   // batch's probes, which are kProbesPerInterruptionPoint (not the one
   // before it, nor a probe later).
-  EXPECT_EQ(*probes, static_cast<int>(kProbesPerInterruptionPoint));
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
-  EXPECT_EQ(Cached(d, "f0").first, LookupResult::Kind::kUnknown);
-  EXPECT_TRUE(ctx_.fills.inflight.empty());
-  EXPECT_FALSE(ctx_.db.InTransaction());
-  interrupts.at = 0;
-  absl::StatusOr<std::vector<std::string>> names = List(d, false);
-  ASSERT_THAT(names, IsOk());
-  EXPECT_EQ(names->size(), static_cast<size_t>(kNames + 2));
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(true));
-  ctx_.interrupts = &NoInterrupts();
+  EXPECT_EQ(probes_.count, static_cast<int>(kProbesPerInterruptionPoint));
+  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(true));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> unknown, Unknown());
+  EXPECT_THAT(unknown, SizeIs(kNames - kProbesPerInterruptionPoint));
+  std::vector<uint64_t> numbers;
+  numbers.reserve(unknown.size());
+  for (const std::string &name : unknown) {
+    numbers.push_back(InoOf(Path(absl::StrCat("d/", name))));
+  }
+  EXPECT_TRUE(absl::c_is_sorted(numbers));
+  // No name is absent for not being probed, and one that is not there costs no
+  // read.
+  EXPECT_EQ(Cached(d_, unknown.front()).first, LookupResult::Kind::kUnknown);
+  EXPECT_EQ(Lookup(d_, unknown.front()).first.error, 0);
+  EXPECT_EQ(probes_.count, static_cast<int>(kProbesPerInterruptionPoint) + 1);
+  EXPECT_EQ(Cached(d_, "none").first, LookupResult::Kind::kNegative);
+
+  CountBackingCalls reads("getdents64");
+  observers_->Add(&reads);
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(SizeIs(kNames + 2)));
+  observers_->Remove(&reads);
+  EXPECT_EQ(reads.count, 0);
+  EXPECT_EQ(probes_.count, static_cast<int>(kNames));
 }
 
-// The same at the population's first probe batch, traced (three names:
-// the trace's "interrupt" line goes where the population started).
+// A name that the cache knows already stays known, probed or not.
+TEST_F(InterruptedPopulationTest, KeepsWhatWasKnown) {
+  Build();
+  ASSERT_THAT(List(d_, false), IsOkAndHolds(SizeIs(kNames + 2)));
+  ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  ListInterrupted();
+  EXPECT_THAT(IsDirComplete(ctx_, d_), IsOkAndHolds(true));
+}
+
+// One that a change of the directory overlapped records nothing of it, as one
+// that comes to its end: its names may be the old ones.
+TEST_F(InterruptedPopulationTest, IsDroppedIfTheDirectoryChanged) {
+  Build();
+  NameToHandleHook() = [&] {
+    ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
+  };
+  ListInterrupted();
+  EXPECT_THAT(ChildrenComplete(ctx_, d_), IsOkAndHolds(false));
+  EXPECT_THAT(Unknown(), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(Cached(d_, "f0").first, LookupResult::Kind::kUnknown);
+}
+
+// One interrupted before its first probe, traced (three names, less than a
+// batch): each name is unknown, and the listing after it resolves them.
 TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
   for (const char *name : {"a", "b", "c"}) {
@@ -30764,11 +31270,33 @@ TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
   FakeInterrupts interrupts;
   ctx_.interrupts = &interrupts;
   StartTrace();
-  interrupts.at = 1;
+  // After the population's own and those of its two getdents64 calls.
+  constexpr int kBeforeFirstBatch = 4;
+  interrupts.at = kBeforeFirstBatch;
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(true));
+  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   interrupts.at = 0;
   EXPECT_THAT(List(d, false), IsOkAndHolds(::testing::SizeIs(5)));
+  ctx_.interrupts = &NoInterrupts();
+}
+
+// One interrupted amid the reading of its names records nothing, traced.
+TEST_F(DirCacheFSTest, APopulationInterruptedAmidTheNamesIsTraced) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/a"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  FakeInterrupts interrupts;
+  ctx_.interrupts = &interrupts;
+  StartTrace();
+  constexpr int kBeforeSecondRead = 3;  // the population's own is the first
+  interrupts.at = kBeforeSecondRead;
+  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ListUnknownRows(ctx_, d, 0, 1), IsOkAndHolds(IsEmpty()));
+  interrupts.at = 0;
+  EXPECT_THAT(List(d, false), IsOkAndHolds(ElementsAre(".", "..", "a")));
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -30881,6 +31409,40 @@ TEST_F(DirCacheFSTest, ListingIsInterruptedBetweenItsReads) {
   EXPECT_EQ(listing_reads.count, 3);
   observers_->Remove(&listing_reads);
   ctx_.interrupts = &NoInterrupts();
+}
+
+// The request is interrupted once it has made one of `calls`.
+class InterruptedAfter final : public Interrupts {
+ public:
+  explicit InterruptedAfter(const CountBackingCalls &calls) : calls_(calls) {}
+  bool Interrupted() override { return calls_.count > 0; }
+
+ private:
+  const CountBackingCalls &calls_;
+};
+
+// Where each batch of names is probed before the next is read, an interrupt
+// amid the first batch keeps nothing: the names after it are not known.
+TEST_F(DirCacheFSTest, APopulationInTurnInterruptedAmidItsBatchesKeepsNothing) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  // More than one getdents64 buffer of names (LongName).
+  constexpr int kNames = 1200;
+  for (int i = 0; i < kNames; ++i) {
+    WriteFile(Path(absl::StrCat("d/", LongName(i))));
+  }
+  Start();
+  ctx_.filesystem.attributes_come_with_names = true;
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  CountBackingCalls probes("ProbeChild");
+  observers_->Add(&probes);
+  InterruptedAfter interrupts(probes);
+  ctx_.interrupts = &interrupts;
+  EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
+  ctx_.interrupts = &NoInterrupts();
+  observers_->Remove(&probes);
+  EXPECT_EQ(probes.count, static_cast<int>(kProbesPerInterruptionPoint));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ListUnknownRows(ctx_, d, 0, kNames), IsOkAndHolds(IsEmpty()));
 }
 
 // A GETATTR whose attributes must be refreshed has an
@@ -31328,13 +31890,15 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   SessionLoop &loop = LoopFor(se_);
   ctx_.interrupts = &loop;
-  // (Not traced, as InterruptedPopulationRecordsNothing.)
+  // (Not traced: the trace spec's initial states range over every subset of
+  // the names, 2^200 here.)
   // The readdir about to be sent is next_unique_; its caller is
   // interrupted during the first probe.
   const uint64_t readdir = NextUnique();
   NameToHandleHook() = [&] { QueueInterrupt(readdir); };
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(true));
+  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_TRUE(KernelReadsEmpty());
   // Not interrupted: served.
   EXPECT_THAT(List(d, false), IsOk());
