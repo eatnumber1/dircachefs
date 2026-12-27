@@ -35,22 +35,24 @@ inputs:
 outputs:
   epoch:
     description: The second the run began (for the save), when `save` is true.
-    value: ${{ steps.trimtool.outputs.epoch }}
+    value: ${{ steps.epoch.outputs.epoch }}
   artifact-id:
     description: The artifact that was taken, or empty.
     value: ${{ steps.choose.outputs.artifact-id }}
 runs:
   using: composite
   steps:
+    - name: Make the disk cache
+      shell: bash
+      run: mkdir -p ~/.cache/bazel-disk-cache
     - name: Choose the artifact of a trusted run
       id: choose
+      continue-on-error: true
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         DCFS_DISK_ARTIFACTS: ${{ inputs.artifacts }}
-      run: |
-        mkdir -p ~/.cache/bazel-disk-cache
-        tools/bazel run //tools:disk_cache_artifact | grep -E '^(artifact-id|run-id|name)=[A-Za-z0-9_-]+$' >>"$GITHUB_OUTPUT" || true
+      run: tools/bazel run //tools:disk_cache_artifact >>"$GITHUB_OUTPUT"
     - name: Download the artifact
       id: download
       if: ${{ steps.choose.outputs.artifact-id != '' }}
@@ -68,26 +70,39 @@ runs:
       if: ${{ steps.download.outcome == 'success' }}
       continue-on-error: true
       shell: bash
+      run: cp -alf "$RUNNER_TEMP/disk-cache-artifact/." ~/.cache/bazel-disk-cache/
+    - name: Remove the artifact's own tree
+      if: ${{ steps.install.outcome == 'success' }}
+      continue-on-error: true
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/disk-cache-artifact"
+    - name: Say what was restored
+      if: ${{ steps.install.outcome == 'success' }}
+      continue-on-error: true
+      shell: bash
       env:
         ARTIFACT_NAME: ${{ steps.choose.outputs.name }}
         ARTIFACT_ID: ${{ steps.choose.outputs.artifact-id }}
         RUN_ID: ${{ steps.choose.outputs.run-id }}
-      run: |
-        cp -alf "$RUNNER_TEMP/disk-cache-artifact/." ~/.cache/bazel-disk-cache/
-        rm -rf "$RUNNER_TEMP/disk-cache-artifact"
-        echo "Disk cache artifact $ARTIFACT_NAME (id $ARTIFACT_ID, run $RUN_ID): $(du -sm ~/.cache/bazel-disk-cache | cut -f1) MB in the cache now." | tee -a "$GITHUB_STEP_SUMMARY"
+      run: tee -a "$GITHUB_STEP_SUMMARY" <<<"Disk cache artifact $ARTIFACT_NAME (id $ARTIFACT_ID, run $RUN_ID) is in the cache, now $(du -sh ~/.cache/bazel-disk-cache)"
     - name: Say that none was restored
       if: ${{ steps.install.outcome != 'success' }}
       shell: bash
       env:
         ARTIFACTS: ${{ inputs.artifacts }}
-      run: |
-        echo "Disk cache artifact ($ARTIFACTS): none restored, see the lines above; going on without it." | tee -a "$GITHUB_STEP_SUMMARY"
+      run: tee -a "$GITHUB_STEP_SUMMARY" <<<"Disk cache artifact ($ARTIFACTS), none restored, see the lines above; going on without it."
+    - name: Record when the run began
+      id: epoch
+      if: ${{ inputs.save == 'true' }}
+      shell: bash
+      run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
     - name: Build the disk-cache trim
       id: trimtool
       if: ${{ inputs.save == 'true' }}
       shell: bash
-      run: |
-        echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
-        tools/bazel build --remote_download_outputs=all //tools:trim_disk_cache
-        cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
+      run: tools/bazel build --remote_download_outputs=all //tools:trim_disk_cache
+    - name: Keep the disk-cache trim
+      id: keep
+      if: ${{ inputs.save == 'true' }}
+      shell: bash
+      run: cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"

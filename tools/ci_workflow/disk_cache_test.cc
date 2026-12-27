@@ -239,39 +239,49 @@ struct BadAction {
 
 TEST_F(DiskCacheActionsTest, ABadTrimOrUploadIsRejected) {
   constexpr std::string_view kNotTold = "does not pass when the run began";
-  constexpr std::string_view kShutdown = "tools/bazel shutdown || true";
+  constexpr std::string_view kShutdown = "tools/bazel shutdown";
   constexpr std::string_view kPin =
       "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02";
   std::vector<BadAction> bad = {
       {.edit = {.old_text = kShutdown,
-                .new_text = "tools/bazel build //tools:trim_disk_cache\n"
-                            "        tools/bazel shutdown || true"},
-       .problem = "the trim step builds"},
+                .new_text = "tools/bazel build //tools:trim_disk_cache"},
+       .problem = "the save builds"},
       {.edit = {.old_text = R"(--used-since="$EPOCH")", .new_text = ""},
        .problem = kNotTold},
       {.edit = {.old_text = R"(--used-since="$EPOCH")",
                 .new_text = R"(--used-since="$OTHER")"},
        .problem = kNotTold},
-      {.edit = {.old_text = R"( "$DCFS_DISK_CACHE_MAX_BYTES")", .new_text = ""},
+      {.edit = {.old_text = " : ${DCFS_DISK_CACHE_MAX_BYTES:?}",
+                .new_text = ""},
        .problem = kNotTold},
-      {.edit = {.old_text = R"("$DCFS_DISK_CACHE_MAX_BYTES")", .new_text = "1"},
+      {.edit = {.old_text = "${DCFS_DISK_CACHE_MAX_BYTES:?}", .new_text = "1"},
        .problem = kNotTold},
-      {.edit = {.old_text = R"("$HOME/.cache/bazel-disk-cache" "$DCFS)",
-                .new_text = R"("$HOME/.cache" "$DCFS)"},
+      {.edit = {.old_text = R"("$HOME/.cache/bazel-disk-cache")",
+                .new_text = R"("$HOME/.cache")"},
        .problem = kNotTold},
-      {.edit = {.old_text = " --test-results", .new_text = ""},
+      {.edit = {.old_text = " ${TEST_RESULTS_MIB:+--test-results}",
+                .new_text = ""},
        .problem = "does not keep the tests' results alone"},
       {.edit = {.old_text = kShutdown, .new_text = "true"},
        .problem = "does not shut Bazel down"},
-      {.edit = {.old_text = "tools/bazel shutdown || true",
-                .new_text = "tools/bazel shutdown"},
+      {.edit = {.old_text = "id: shutdown\n", .new_text = "id: other\n"},
+       .problem = "does not shut Bazel down"},
+      {.edit = {.old_text = "id: shutdown\n      if: ${{ always() }}\n",
+                .new_text = "id: shutdown\n"},
+       .problem = "does not run in a cancelled job"},
+      {.edit = {.old_text = "id: shutdown\n      if: ${{ always() }}\n      "
+                            "continue-on-error: true\n",
+                .new_text = "id: shutdown\n      if: ${{ always() }}\n"},
        .problem = "shutdown must be allowed to fail"},
+      {.edit = {.old_text = "path: ~/.cache/bazel-disk-cache",
+                .new_text = "path: ~/.cache"},
+       .problem = "does not take the disk cache"},
       {.edit = {.old_text = " && steps.trim.outcome == 'success'",
                 .new_text = ""},
        .problem = "ignores the trim's outcome"},
       // `!cancelled()` is false after a cancel or a timeout.
-      {.edit = {.old_text = "if: ${{ always() }}",
-                .new_text = "if: ${{ !cancelled() }}"},
+      {.edit = {.old_text = "id: trim\n      if: ${{ always() }}",
+                .new_text = "id: trim\n      if: ${{ !cancelled() }}"},
        .problem = "does not run in a cancelled job"},
       {.edit = {.old_text = "if: ${{ always() && steps.trim",
                 .new_text = "if: ${{ !cancelled() && steps.trim"},
@@ -313,13 +323,48 @@ TEST_F(DiskCacheActionsTest, ABadTrimOrUploadIsRejected) {
 TEST_F(DiskCacheActionsTest, AnUploadBeforeTheTrimIsRejected) {
   size_t trim = save_.find("    - name: Trim the Bazel disk cache\n");
   size_t upload = save_.find("    - name: Upload the disk cache\n");
-  size_t rest = save_.find("    - name: Say what was saved\n");
+  size_t rest = save_.find("    - name: Ask for the artifact's size\n");
   ASSERT_TRUE(trim < upload && upload < rest && rest != std::string::npos);
   std::string swapped =
       absl::StrCat(save_.substr(0, trim), save_.substr(upload, rest - upload),
                    save_.substr(trim, upload - trim), save_.substr(rest));
   EXPECT_THAT(DiskCacheActionProblems(swapped, restore_),
               Contains(HasSubstr("uploads before it trims")));
+}
+
+TEST_F(DiskCacheActionsTest, AShutdownAfterTheTrimIsRejected) {
+  size_t shutdown = save_.find("    - name: Shut Bazel down\n");
+  size_t trim = save_.find("    - name: Trim the Bazel disk cache\n");
+  size_t upload = save_.find("    - name: Upload the disk cache\n");
+  ASSERT_TRUE(shutdown < trim && trim < upload && upload != std::string::npos);
+  std::string swapped = absl::StrCat(
+      save_.substr(0, shutdown), save_.substr(trim, upload - trim),
+      save_.substr(shutdown, trim - shutdown), save_.substr(upload));
+  EXPECT_THAT(DiskCacheActionProblems(swapped, restore_),
+              Contains(HasSubstr("trims under a running Bazel")));
+}
+
+TEST_F(DiskCacheActionsTest, AnEpochAfterTheTrimProgramIsRejected) {
+  size_t epoch = restore_.find("    - name: Record when the run began\n");
+  size_t build = restore_.find("    - name: Build the disk-cache trim\n");
+  size_t copy = restore_.find("    - name: Keep the disk-cache trim\n");
+  ASSERT_TRUE(epoch < build && build < copy && copy != std::string::npos);
+  std::string swapped = absl::StrCat(
+      restore_.substr(0, epoch), restore_.substr(build, copy - build),
+      restore_.substr(epoch, build - epoch), restore_.substr(copy));
+  EXPECT_THAT(DiskCacheActionProblems(save_, swapped),
+              Contains(HasSubstr("does not record first")));
+}
+
+TEST_F(DiskCacheActionsTest, ACopyBeforeTheBuildIsRejected) {
+  size_t build = restore_.find("    - name: Build the disk-cache trim\n");
+  size_t copy = restore_.find("    - name: Keep the disk-cache trim\n");
+  ASSERT_TRUE(build < copy && copy != std::string::npos);
+  std::string swapped =
+      absl::StrCat(restore_.substr(0, build), restore_.substr(copy),
+                   restore_.substr(build, copy - build));
+  EXPECT_THAT(DiskCacheActionProblems(save_, swapped),
+              Contains(HasSubstr("not copied out of bazel-bin")));
 }
 
 TEST_F(DiskCacheActionsTest, ABadRestoreIsRejected) {
@@ -343,12 +388,13 @@ TEST_F(DiskCacheActionsTest, ABadRestoreIsRejected) {
        .problem = "does not record first"},
       {.edit = {.old_text = "--remote_download_outputs=all ", .new_text = ""},
        .problem = "may stay in the remote cache"},
-      {.edit =
-           {.old_text = R"re(echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re",
-            .new_text =
-                "tools/bazel build //tools:trim_disk_cache\n"
-                R"re(        echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re"},
-       .problem = "does not record first"},
+      {.edit = {.old_text = "id: epoch\n", .new_text = "id: other\n"},
+       .problem = "has not one `epoch` step"},
+      {.edit = {.old_text = "steps.epoch.outputs.epoch",
+                .new_text = "steps.trimtool.outputs.epoch"},
+       .problem = "does not give out when the run began"},
+      {.edit = {.old_text = "id: keep\n", .new_text = "id: other\n"},
+       .problem = "not copied out of bazel-bin"},
       {.edit = {.old_text = "GH_TOKEN: ${{ github.token }}",
                 .new_text = "OTHER: 1"},
        .problem = "does not choose its artifact with the tool"},
@@ -359,8 +405,16 @@ TEST_F(DiskCacheActionsTest, ABadRestoreIsRejected) {
        .problem = "runs after a failed download"},
       {.edit = {.old_text = "id: trimtool", .new_text = "id: other"},
        .problem = "has not one `trimtool` step"},
-      {.edit = {.old_text = "inputs.save == 'true'", .new_text = "true"},
-       .problem = "by a run that saves nothing"},
+      {.edit = {.old_text = "id: epoch\n      if: ${{ inputs.save == 'true' }}",
+                .new_text = "id: epoch\n      if: ${{ true }}"},
+       .problem = "not built by just the runs that save"},
+      {.edit = {.old_text =
+                    "id: trimtool\n      if: ${{ inputs.save == 'true' }}",
+                .new_text = "id: trimtool\n      if: ${{ true }}"},
+       .problem = "not built by just the runs that save"},
+      {.edit = {.old_text = "id: keep\n      if: ${{ inputs.save == 'true' }}",
+                .new_text = "id: keep\n      if: ${{ true }}"},
+       .problem = "not built by just the runs that save"},
       {.edit = {.old_text = kPin, .new_text = "actions/download-artifact@v4"},
        .problem = "is not pinned to a commit"},
       {.edit = {.old_text =
@@ -385,17 +439,15 @@ TEST_F(DiskCacheActionsTest, ABadRestoreIsRejected) {
        .problem = "does not choose its artifact with the tool"},
       {.edit = {.old_text = "id: choose\n", .new_text = "id: other\n"},
        .problem = "does not choose its artifact with the tool"},
-      {.edit = {.old_text = "        mkdir -p ~/.cache/bazel-disk-cache\n",
-                .new_text =
-                    "        gh api repos/o/r/actions/artifacts?name=x\n"},
+      {.edit = {.old_text = "run: mkdir -p ~/.cache/bazel-disk-cache\n",
+                .new_text = "run: gh api repos/o/r/actions/artifacts?name=x\n"},
        .problem = "decides what to take itself (artifacts?name)"},
-      {.edit = {.old_text = R"(>>"$GITHUB_OUTPUT" || true)",
-                .new_text = R"(>>"$GITHUB_OUTPUT")"},
+      {.edit = {.old_text = "id: choose\n      continue-on-error: true\n",
+                .new_text = "id: choose\n"},
        .problem = "a failed lookup can fail the job"},
-      {.edit = {.old_text =
-                    "grep -E '^(artifact-id|run-id|name)=[A-Za-z0-9_-]+$'",
-                .new_text = "cat"},
-       .problem = "not filtered to its three lines"},
+      {.edit = {.old_text = R"(disk_cache_artifact >>"$GITHUB_OUTPUT")",
+                .new_text = "disk_cache_artifact"},
+       .problem = "does not choose its artifact with the tool"},
       {.edit = {.old_text = R"("Disk cache artifact $ARTIFACT_NAME)",
                 .new_text =
                     R"("Disk cache artifact ${{ steps.choose.outputs.name }})"},
