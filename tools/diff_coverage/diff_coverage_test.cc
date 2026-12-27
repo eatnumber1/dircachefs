@@ -300,6 +300,9 @@ TEST(JudgeDiffCoverageTest, WhatOnlyProofsRunNeedsNoRecord) {
   EXPECT_THAT(Judge({{"bedrock/proof/proof_only/stubs.cc",
                       {{.number = 1, .text = "x"}}}}),
               AllOf(HasSubstr("a source only proofs run"), EndsWith(kOk)));
+  EXPECT_THAT(Judge({{"tools/sqlite_proof/proof_only/heap.cc",
+                      {{.number = 1, .text = "x"}}}}),
+              AllOf(HasSubstr("a source only proofs run"), EndsWith(kOk)));
   // With a record, it is judged by it.
   EXPECT_THAT(Judge({{"tools/parser_proof/proof_only/seen.cc",
                       {{.number = 5, .text = "x"}}}}),
