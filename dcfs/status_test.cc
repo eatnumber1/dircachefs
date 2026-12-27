@@ -95,6 +95,10 @@ TEST(ProducedByDcfsTest, ErrnosOfDcfsOwnProcessAreDcfsOwn) {
     EXPECT_TRUE(ProducedByDcfs(ErrnoToStatus(err, "openat"))) << err;
   }
   EXPECT_FALSE(ProducedByDcfs(ErrnoToStatus(EEXIST, "mkdirat")));
+  // A payload that names no errno says nothing of the backing filesystem.
+  absl::Status unreadable = absl::NotFoundError("x");
+  unreadable.SetPayload(kErrnoTypeUrl, absl::Cord("NOT_AN_ERRNO_NAME"));
+  EXPECT_TRUE(ProducedByDcfs(unreadable));
 }
 
 TEST(ProducedByDcfsTest, MarkProducedByDcfsKeepsTheErrno) {
