@@ -66,6 +66,7 @@ inline constexpr MarginOverhead kOverheads[] = {
     {1024, 1, 11189},
     {1024, 2, 11236},
     {.mem_mib = 1984, .cpus = 1, .pages = 15669},
+    {.mem_mib = 3072, .cpus = 1, .pages = 20533},
 };
 
 // What one archive weighs, from gzip_unpacked_size.

@@ -71,7 +71,13 @@ load(":sanitized.bzl", "sanitized")
 load(":unsanitized.bzl", "unsanitized")
 load(":ltp_lock_tests.bzl", "LTP_LOCK_PROGRAMS")
 load(":sibylfs_data.bzl", "SIBYLFS_DATA")
-load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
+load(
+    ":xfstests.bzl",
+    "XFSTESTS_ASAN_MEM",
+    "XFSTESTS_MEM",
+    "xfstests_shard_of",
+    "xfstests_test",
+)
 load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
 load(
     "//third_party/xfstests:helpers.bzl",
@@ -11865,10 +11871,21 @@ xfstests_test(
     uml_only = True,
 ) for test_id in XFSTESTS_UML_OWN for fstype in XFSTESTS_SLOW_SHARDS]
 
+# The MiB, plain and under ASan, of a native shard that needs more than
+# xfstests_test gives. generic/017 fills the memory of a native XFS with slab,
+# the more the faster the machine is (README.md, "Guest memory").
+_XFSTESTS_NATIVE_MEM = {
+    (xfstests_shard_of("generic/017", len(XFSTESTS_SHARDS)), "xfs"): (3072, 4032),
+}
+
 # The same shards on the native file system, without dcfs: what the backing
 # answers, for triage (xfstests_native=1). No gate.
 [xfstests_test(
     name = "xfstests_%d_native_test_%s" % (shard, fstype),
+    asan_mem = _XFSTESTS_NATIVE_MEM.get(
+        (shard, fstype),
+        (XFSTESTS_MEM, XFSTESTS_ASAN_MEM),
+    )[1],
     # One CPU, but the shard where generic/650 hot-plugs CPU 1.
     cpus = 2 if shard == _XFSTESTS_HOT_PLUG_SHARD else 1,
     # Without the heavy word: natively no test is heavy, and the shards
@@ -11878,6 +11895,10 @@ xfstests_test(
     # generic/551 gets through dcfs (see _XFSTESTS_HEAVY_POSTSUBMIT).
     block_size = 4096 if fstype == "btrfs" else None,
     fstype = fstype,
+    mem = _XFSTESTS_NATIVE_MEM.get(
+        (shard, fstype),
+        (XFSTESTS_MEM, XFSTESTS_ASAN_MEM),
+    )[0],
     no_dcfs = True,
     tags = ["manual"],
 ) for shard in XFSTESTS_SHARDS for fstype in SUPPORTED_FILESYSTEMS]
