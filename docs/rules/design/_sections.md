@@ -166,9 +166,10 @@ model that relies on it lists it as temporary
   runs on 6.12. The kernel offers the ring only while the `fuse` module's
   parameter `enable_uring` is on, and it is off by default
   (`fs/fuse/dev_uring.c:15-17`; `fs/fuse/inode.c:1522-1523`; Linux v6.18).
-  It is turned on just before the mount, with no option for anyone to set
-  (russ, 2026-12-27: "NO NEW KNOBS"); where that fails, dcfs refuses to
-  start. fusewire speaks `FUSE_IO_URING_CMD` itself and owns the rings and
+  dcfs has no option for it (russ, 2026-12-27: "NO NEW KNOBS") and never
+  turns it on (russ, 2026-12-27: "no, don't override this if it's off");
+  while it is off, dcfs refuses to start and says how the administrator
+  turns it on. fusewire speaks `FUSE_IO_URING_CMD` itself and owns the rings and
   their threads
   ([design note](https://claude.ai/artifact/Jfu4Lyj9ZN5QraE7kTzL4S)).
   Today `Init` leaves out `FUSE_OVER_IO_URING`.
