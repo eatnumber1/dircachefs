@@ -22,7 +22,8 @@ body, such as a constant that it returns: list none that returns a plain value
 and not, as a StatusOr is, through memory. The output groups `roots` and `all`
 are the two, for replaced_names below.
 
-Without `asserts` all is compiled as a release is, with NDEBUG.
+Without `asserts` all is compiled as a release is, with NDEBUG. `flags` are more
+of the compiler's, for all of it.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -44,6 +45,7 @@ def _transition_impl(settings, attr):
     copt = settings["//command_line_option:copt"] + _FLAGS
     if not attr.asserts:
         copt = copt + ["-DNDEBUG"]
+    copt = copt + attr.flags
     for function in attr.not_inlined:
         copt = copt + ["-mllvm", "-force-attribute=%s:noinline" % function]
     return {"//command_line_option:copt": copt}
@@ -139,6 +141,7 @@ bitcode = rule(
             cfg = _bitcode_transition,
         ),
         "asserts": attr.bool(default = True),
+        "flags": attr.string_list(),
         "plants": attr.label_list(
             providers = [CcInfo],
             cfg = _bitcode_transition,

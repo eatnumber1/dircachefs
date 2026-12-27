@@ -3,6 +3,8 @@
 #define TOOLS_SQLITE_PROOF_PROOF_ONLY_CACHE_WORLD_H_
 
 #include <array>
+#include <cstdint>
+#include <ctime>
 #include <string_view>
 
 #include "absl/base/nullability.h"
@@ -20,10 +22,101 @@ namespace dcfs {
 inline constexpr std::string_view kPresent = "ab";
 inline constexpr std::string_view kAbsent = "zz";
 
+// The times of a row whose attributes are known.
+struct WorldTimes {
+  timespec atime = {};
+  timespec mtime = {};
+  timespec ctime = {};
+  timespec btime = {};
+};
+
+// What a row of the cache says, no two columns the same where they are known:
+// its attributes are not known (`valid`), of the root and inode 2, or known. No
+// handle is 0, and no name in the cache is one of no directory.
+struct WorldRow {
+  InodeId id = 0;
+  bool valid = false;
+  uint64_t backing_ino = 0;
+  uint64_t backing_gen = 0;
+  uint32_t fuse_gen = 0;
+  uint32_t mode = 0;
+  uint32_t nlink = UINT32_MAX;
+  uint32_t uid = 0;
+  uint32_t gid = 0;
+  uint64_t rdev = 0;
+  int64_t size = 0;
+  int64_t blocks = 0;
+  int64_t blksize = 0;
+  WorldTimes times = {};
+  uint8_t handle = 0;
+  InodeId parent = 0;
+  std::string_view name = {};
+};
+inline constexpr std::array<WorldRow, 4> kWorldRows = {{
+    {.id = 1, .backing_ino = 2, .handle = 1},
+    {.id = 2,
+     .backing_ino = 7,
+     .backing_gen = 8,
+     .fuse_gen = 9,
+     .handle = 2,
+     .parent = 1,
+     .name = kPresent},
+    // A directory whose handle is not known, and a file in it. Its name fills a
+    // string that has its bytes in itself: a move of a shorter one copies bytes
+    // that were never written, which crux takes for a mistake.
+    {.id = 3,
+     .valid = true,
+     .backing_ino = 10,
+     .backing_gen = 11,
+     .fuse_gen = 12,
+     .mode = 040755,
+     .nlink = 2,
+     .uid = 16,
+     .gid = 17,
+     .rdev = 18,
+     .size = 4096,
+     .blocks = 8,
+     .blksize = 512,
+     .times = {.atime = {.tv_sec = 21, .tv_nsec = 22},
+               .mtime = {.tv_sec = 23, .tv_nsec = 24},
+               .ctime = {.tv_sec = 25, .tv_nsec = 26},
+               .btime = {.tv_sec = 27, .tv_nsec = 28}}},
+    {.id = 4,
+     .valid = true,
+     .backing_ino = 13,
+     .backing_gen = 14,
+     .fuse_gen = 15,
+     .mode = 0100644,
+     .nlink = 1,
+     .uid = 19,
+     .gid = 20,
+     .rdev = 29,
+     .size = int64_t{1} << 40,
+     .blocks = 30,
+     .blksize = 1024,
+     .times = {.atime = {.tv_sec = 31, .tv_nsec = 32},
+               .mtime = {.tv_sec = 33, .tv_nsec = 34},
+               .ctime = {.tv_sec = 35, .tv_nsec = 36},
+               .btime = {.tv_sec = 37, .tv_nsec = 38}},
+     .handle = 3,
+     .parent = 3,
+     .name = "a-file-of-twenty-two-b"},
+}};
+
 // The world of the setup, for `main`.
 Context &World();
 
+// The same through a connection that has read nothing since the last change, so
+// that it reads the files.
+Context &BehindWorld();
+
 void Check(bool condition, const void *absl_nonnull what);
+
+// The row of `id`, or null if there is none.
+const WorldRow *absl_nullable RowOf(InodeId id);
+
+// Whether `attr` is what `row` says, in every field.
+bool Is(const CachedAttr &attr, const WorldRow &row);
 
 // Any name of two bytes.
 std::array<char, 2> AnyName();

@@ -16,28 +16,41 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 
 | Proof | For every | Says | Time, memory |
 |---|---|---|---|
-| `lookup` | nodeid of a parent (64 bits), name of 2 bytes | `CachedLookup` answers what the rows say: a name present, absent, or of no row | 33 s, 3.5 GB |
-| `set_negative` | name of 2 bytes that the cache lacks | `SetNegative` succeeds, the name is then absent, and the two names in the cache are as they were | 87 s, 6.9 GB |
-| `set_negative_cached` | each of those two names | the same, of the other one | 36 s, 3.6 GB |
-| `set_negative_fails` | one system call that fails with EIO, or none | all or nothing: OK and absent, or an error and as it was; the other name is as it was | 75 s, 6.8 GB |
+| `lookup` | nodeid of a parent (64 bits), name of 2 bytes | `CachedLookup` answers what the rows say: a name present, absent, or of no row | 34 s, 3.5 GB |
+| `set_negative` | name of 2 bytes that the cache lacks | `SetNegative` succeeds, the name is then absent, and the names `ab` and `zz` of the same directory are as they were | 83 s, 6.9 GB |
+| `set_negative_cached` | each of those two names | the same, of the other one | 34 s, 3.5 GB |
+| `set_negative_fails` | one system call that fails with EIO, or none | all or nothing: OK and absent, or an error and as it was; the other name is as it was | 43 s, 6.8 GB |
+| `get_attr`, `get_attr_and_handle`, `present_name` | nodeid; one system call that fails with EIO, or none | a row that is there is answered as it is; NotFound (or no name) only where there is none; any other error only if a call failed | 17 s, 3.4 GB; the last 10 s, 2.2 GB |
 
-Each answer is asked of the connection that wrote and of a second one, whose
-own page cache is not told: it has what it says from the write-ahead log. No
-fault was found, in dcfs or in SQLite.
+The last three are what the stand-ins of `tools/parser_proof` say of these
+reads. The connection that they ask has read nothing since the last change, so
+its reads come from the files. `present_name` leaves out inode 2, whose name of
+two bytes crux cannot see moved (`cache_world.h`).
+
+Each answer after a write is asked of the connection that wrote and of a second
+one, whose own page cache is not told: it has what it says from the write-ahead
+log. No fault was found, in dcfs or in SQLite.
 
 Breaks planted in dcfs and in a copy of SQLite are found, one at least for each
 check. In dcfs: a nodeid cut to a byte, a failed step taken for done, a name
-written as another, another name forgotten, and an error where no call failed.
-In SQLite: a comparison of keys that reads one byte of two, a row in conflict
-left as it was, a failed commit reported as done, and, for one nodeid of the
-2^64, a read and a write one byte past a block of the heap.
+written as another, another name forgotten, an error where no call failed, a
+failed call said to be no row, two columns read for others, and a row without
+its handle answered. SQLite says of a read that fails with EIO that the
+database is corrupt (`SQLITE_CORRUPT`), so the failed call said to be no row is
+broken in dcfs's code for that. A failed step taken for done is not found in the
+reads, and does no harm there: `ReadRow` asks `sqlite3_reset` too, which says it
+again. In SQLite: a comparison of keys that reads one byte of two, a row in
+conflict left as it was, a failed commit reported as done, and, for one nodeid
+of the 2^64, a read and a write one byte past a block of the heap.
 
 ## How
 
 1. SQLite is compiled as it is written (`-O1 -Xclang -disable-llvm-passes`).
    Optimized, it works out addresses outside of an object ahead of the check
    that they are inside, and joins fields into wider loads; crux refuses both.
-   It is no slower so.
+   It is no slower so. dcfs is compiled by `-O2`, but for one flag: else clang
+   reads the value of a `StatusOr` ahead of the check that it has one, which
+   crux refuses too.
 2. The text of the module is rewritten where crux-llvm 0.12 lacks something:
    variable arguments, `SQLITE_TRANSIENT`, the order of an address and null,
    prefetches, poison (`module_text.h`). What the program does is the same.

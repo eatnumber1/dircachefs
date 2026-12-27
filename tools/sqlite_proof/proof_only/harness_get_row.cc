@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+//
+// What the stand-ins of //tools/parser_proof say of the reads of a row, over
+// the real SQLite: for every nodeid (but inode 2 for PRESENT_NAME), and while
+// any one of the system calls that SQLite makes for it fails with EIO, or none.
+// A run is of one read of dcfs/metadata_cache.cc: GET_ATTR, GET_ATTR_AND_HANDLE
+// or PRESENT_NAME. A row that is there is answered as it is. Without one the
+// answer is NotFound, or no name. An error is of a call that failed, and is
+// never NotFound, which dcfs takes to say that there is no row. The connection
+// has read nothing since the last change, so that it reads the files. The rows
+// are those of cache_world.cc.
+#include <cstdint>
+
+#include "absl/base/nullability.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "bedrock/proof/crucible.h"
+#include "dcfs/metadata_cache.h"
+#include "tools/sqlite_proof/proof_only/cache_world.h"
+#include "tools/sqlite_proof/proof_only/os_ghost.h"
+
+namespace dcfs {
+namespace {
+
+// Read: whether the answer for `id` is what `row` says, which is null if there
+// is none. MayBeNotFound: whether NotFound is that.
+#ifdef GET_ATTR
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
+  absl::StatusOr<CachedAttr> attr = GetAttr(BehindWorld(), id);
+  if (!attr.ok()) return attr.status();
+  return row != nullptr && Is(*attr, *row);
+}
+bool MayBeNotFound(const WorldRow *absl_nullable row) { return row == nullptr; }
+#elif defined(GET_ATTR_AND_HANDLE)
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
+  absl::StatusOr<AttrAndHandle> read = GetAttrAndHandle(BehindWorld(), id);
+  if (!read.ok()) return read.status();
+  return row != nullptr && Is(read->attr, *row) &&
+         read->handle.handle_type == 1 && read->handle.bytes.size() == 1 &&
+         read->handle.bytes.front() == row->handle;
+}
+bool MayBeNotFound(const WorldRow *absl_nullable row) {
+  return row == nullptr || row->handle == 0;
+}
+#elif defined(PRESENT_NAME)
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
+  auto name = PresentName(BehindWorld(), id);
+  if (!name.ok()) return name.status();
+  if (row == nullptr || row->parent == 0) return !name->has_value();
+  return name->has_value() && (*name)->parent == row->parent &&
+         (*name)->name == row->name;
+}
+bool MayBeNotFound(const WorldRow *absl_nullable) { return false; }
+#endif
+
+// Not covered: another errno than EIO, a read that gives fewer bytes than there
+// are, more than one call that fails, memory that runs out, a row with values
+// that dcfs never writes, and a read in an open transaction, which a failed one
+// may end.
+void Prove() {
+  InodeId id = CrucibleInt64("id");
+#ifdef PRESENT_NAME
+  // Its name is too short for crux (cache_world.h).
+  CrucibleAssume(static_cast<uint8_t>(id != 2), "", 0);
+#endif
+  const WorldRow *absl_nullable row = RowOf(id);
+  g_os.fail_at = CrucibleInt64("the call that fails");
+  CrucibleAssume(static_cast<uint8_t>(g_os.fail_at >= 0), "", 0);
+  g_os.armed = true;
+  absl::StatusOr<bool> right = Read(id, row);
+  g_os.armed = false;
+  if (right.ok()) {
+    Check(*right, "the-row");
+#ifdef VACUITY_ACCEPT
+    Check(false, "vacuity-accept");
+#endif
+    return;
+  }
+  if (right.status().code() == absl::StatusCode::kNotFound) {
+    Check(MayBeNotFound(row), "not-found-though-there");
+    return;
+  }
+  Check(g_os.failed, "an-error-with-no-failure");
+#ifdef VACUITY_REFUSE
+  Check(false, "vacuity-refuse");
+#endif
+}
+
+}  // namespace
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}
