@@ -179,6 +179,28 @@ Problems SaveProblems(const Workflow &workflow, const WorkflowStep &save) {
   return problems;
 }
 
+Problems TestResultJobProblems(const Workflow &workflow,
+                               const WorkflowStep &save) {
+  static const absl::NoDestructor<RE2> kOwnName(
+      R"(\n          name: bazel-disk-v2-([a-z-]*[a-z]))");
+  std::string_view block = JobBlock(workflow, save.job);
+  std::string own = FirstGroup(save.body, *kOwnName).value_or("");
+  Problems problems;
+  Require(absl::StrContains(block, "\n          cache-only: true\n"),
+          absl::StrCat(save.job, ": saves no builds and takes none"), problems);
+  Require(absl::StrContains(block, " --remote_download_outputs=minimal\n"),
+          absl::StrCat(save.job, ": downloads builds that it does not save"),
+          problems);
+  Require(absl::StrContains(
+              block, "endsWith(github.run_number, '0') && 'presubmit-0' || "),
+          absl::StrCat(save.job, ": never runs every test"), problems);
+  Require((absl::StrContains(block, absl::StrCat("format('", own, "-{0}'")) ||
+           absl::StrContains(block, absl::StrCat("|| '", own, "' }}"))),
+          absl::StrCat(save.job, ": does not restore the results it saves"),
+          problems);
+  return problems;
+}
+
 // The one step of `steps` with the id `id`, or null.
 const WorkflowStep *absl_nullable OneStep(
     const std::vector<WorkflowStep> &steps, std::string_view id) {
@@ -194,6 +216,9 @@ Problems TrimStepProblems(const WorkflowStep &trim) {
       R"("\$RUNNER_TEMP/trim_disk_cache"[\s\\]+--used-since="\$EPOCH"[\s\\]+)"
       R"("\$HOME/\.cache/bazel-disk-cache"[\s\\]+)"
       R"("\$DCFS_DISK_CACHE_MAX_BYTES")");
+  static const absl::NoDestructor<RE2> kTestResults(
+      R"("\$RUNNER_TEMP/trim_disk_cache" --test-results --used-since="\$EPOCH")"
+      R"( "\$HOME/\.cache/bazel-disk-cache" "\$\(\(TEST_RESULTS_MIB )");
   static const absl::NoDestructor<RE2> kShutdownMayFail(
       R"(bazel shutdown[^\n]*\|\| true)");
   std::string_view run = trim.script;
@@ -205,6 +230,10 @@ Problems TrimStepProblems(const WorkflowStep &trim) {
   Require(Matches(run, *kArguments),
           "the trim step does not pass when the run began, the cache "
           "directory and $DCFS_DISK_CACHE_MAX_BYTES",
+          problems);
+  Require(Matches(run, *kTestResults),
+          "the trim step does not keep the tests' results alone where a job "
+          "asks for that",
           problems);
   if (!absl::StrContains(run, "bazel shutdown")) {
     problems.emplace_back("the trim step does not shut Bazel down");
@@ -410,6 +439,28 @@ std::vector<std::string> DiskCacheNames(const Workflow &workflow) {
     }
   }
   return names;
+}
+
+bool KeepsTestResults(const WorkflowStep &save) {
+  return absl::StrContains(save.body, "\n          test-results-mib: ");
+}
+
+std::vector<std::string> TestResultJobs(const Workflow &workflow) {
+  std::vector<std::string> jobs;
+  for (const WorkflowStep *save : DiskCacheSaves(workflow)) {
+    if (KeepsTestResults(*save)) jobs.push_back(save->job);
+  }
+  return jobs;
+}
+
+Problems TestResultProblems(const Workflow &workflow) {
+  Problems problems;
+  for (const WorkflowStep *save : DiskCacheSaves(workflow)) {
+    if (KeepsTestResults(*save)) {
+      Append(TestResultJobProblems(workflow, *save), problems);
+    }
+  }
+  return problems;
 }
 
 Problems DiskCacheJobProblems(const Workflow &workflow) {

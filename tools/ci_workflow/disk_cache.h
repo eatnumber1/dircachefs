@@ -49,6 +49,17 @@ Problems DiskCacheActionProblems(std::string_view save_action,
 // of them off.
 Problems DiskCacheRightsProblems(const Workflow &workflow, bool has_cold);
 
+// Whether `save` keeps the results of tests and no build (`test-results-mib`).
+bool KeepsTestResults(const WorkflowStep &save);
+
+// The jobs with such a save, in order.
+std::vector<std::string> TestResultJobs(const Workflow &workflow);
+
+// What is wrong with those jobs. Each takes its builds from BuildBuddy, and in
+// every tenth run of the workflow leaves its saved results be and runs every
+// test: a test that fails once in many runs is found by running it again.
+Problems TestResultProblems(const Workflow &workflow);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_CI_WORKFLOW_DISK_CACHE_H_
