@@ -24,6 +24,7 @@ load(
     "call_run",
     "canary",
     "heap_canaries",
+    "outside_plants",
     "proof_shape",
 )
 load(":text_proofs.bzl", "text_proof")
@@ -277,7 +278,6 @@ DIRENT_PROOFS = {
 }
 REPLY_PROOFS = {
     "reply_header": ("proof_only/harness_reply.cc", ":reply_rules_lib"),
-    "reply_init": ("proof_only/harness_init.cc", "//dcfs:fuse_init_policy"),
     "reply_computed": ("proof_only/harness_computed.cc", "@absl//absl/time"),
 }
 
@@ -306,7 +306,8 @@ REPLY_PROOFS = {
 write_file(
     name = "reply_proofs",
     out = "reply_proofs.txt",
-    content = REPLY_PROOFS.keys() + DIRENT_PROOFS.keys() + [""],
+    content = (REPLY_PROOFS.keys() + DIRENT_PROOFS.keys() +
+               ["reply_init", ""]),
     visibility = ["//tools/fuse_extract:__pkg__"],
 )
 
@@ -637,95 +638,6 @@ canary(
     },
     src = "//fusewire:fuse_wire.cc",
     deps = [":reply_rules_lib"],
-)
-
-canary(
-    name = "plant_a_grant_of_what_was_not_offered",
-    what = "granted-unoffered",
-    shape_source = "proof_only/harness_init.cc",
-    plant = {"granted_ |= offered_ & bit;": "granted_ |= bit;"},
-    src = "//fusewire:fuse_wire.cc",
-    deps = ["//dcfs:fuse_init_policy"],
-)
-
-canary(
-    name = "plant_upper_flags_never_sent",
-    what = "passthrough",
-    shape_source = "proof_only/harness_init.cc",
-    plant = {
-        "out.flags2 = static_cast<uint32_t>(grants.flags() >> kFlags2Shift);": (
-            "out.flags2 = 0;"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-    deps = ["//dcfs:fuse_init_policy"],
-)
-
-# FUSE_PARALLEL_DIROPS: a kernel offers it, and dcfs is not written for it.
-canary(
-    name = "plant_a_grant_of_parallel_dirops",
-    what = "not-written-for",
-    shape_source = "proof_only/harness_init.cc",
-    plant = {
-        "  bool max_pages = choice.grants.Grant(InitFlag::kMaxPages);": (
-            "  choice.grants.Grant(InitFlag{uint64_t{1} << 18});\n" +
-            "  bool max_pages = choice.grants.Grant(InitFlag::kMaxPages);"
-        ),
-    },
-    src = "//dcfs:fuse_init_policy.cc",
-    deps = ["//dcfs:fuse_init_policy"],
-)
-
-# With what INIT_EXT stands for refused, the kernel reads no upper flag.
-canary(
-    name = "plant_no_init_ext_granted",
-    what = "passthrough",
-    shape_source = "proof_only/harness_init.cc",
-    plant = {
-        "InitFlag::kAsyncDio, InitFlag::kInitExt}) {": (
-            "InitFlag::kAsyncDio}) {"
-        ),
-    },
-    src = "//dcfs:fuse_init_policy.cc",
-    deps = ["//dcfs:fuse_init_policy"],
-)
-
-# The kernel would keep a target whose every read dcfs must stamp.
-canary(
-    name = "plant_a_kept_target_that_dcfs_answers",
-    what = "symlinks",
-    shape_source = "proof_only/harness_init.cc",
-    plant = {
-        "if (symlink_rereads == SymlinkRereads::kKernel) {": (
-            "if (symlink_rereads != SymlinkRereads::kKernel) {"
-        ),
-    },
-    src = "//dcfs:fuse_init_policy.cc",
-    deps = ["//dcfs:fuse_init_policy"],
-)
-
-canary(
-    name = "plant_a_write_longer_than_its_pages",
-    what = "max-write",
-    shape_source = "proof_only/harness_init.cc",
-    plant = {
-        ".max_pages = max_pages ? kMaxWritePages : uint16_t{0},": (
-            ".max_pages = max_pages ? uint16_t{32} : uint16_t{0},"
-        ),
-    },
-    src = "//dcfs:fuse_init_policy.cc",
-    deps = ["//dcfs:fuse_init_policy"],
-)
-
-canary(
-    name = "plant_a_required_flag_that_is_not",
-    what = "verdict",
-    shape_source = "proof_only/harness_init.cc",
-    plant = {"if (!choice.grants.Grant(flag)) {": (
-        "if (!choice.grants.Grant(flag) && flag != InitFlag::kDontMask) {"
-    )},
-    src = "//dcfs:fuse_init_policy.cc",
-    deps = ["//dcfs:fuse_init_policy"],
 )
 
 canary(
@@ -1125,36 +1037,14 @@ call_proof(
 
 # A break in the wrappers of the calls (bedrock/syscalls.cc), which the proof of
 # RunAsCaller runs as they are.
-[
-    [
-        plant_source(
-            name = "run_as_caller_wrapper_plant_%s_plant" % plant,
-            src = "//bedrock:syscalls.cc",
-            substitutions = {old: new},
-        ),
-        cc_library(
-            name = "run_as_caller_wrapper_plant_%s_plant_lib" % plant,
-            srcs = [":run_as_caller_wrapper_plant_%s_plant" % plant],
-            deps = ["//bedrock:syscalls"],
-            target_compatible_with = HOST_ONLY_COMPATIBLE,
-        ),
-        call_run(
-            name = "run_as_caller_wrapper_plant_" + plant,
-            plants = [":run_as_caller_wrapper_plant_%s_plant_lib" % plant],
-            rewrite = SETGROUPS_REWRITE,
-            source = "//dcfs:as_caller_test.cc",
-            defines = ["DCFS_PROOF"],
-            deps = AS_CALLER_TEST_DEPS,
-            entry = AS_CALLER_TEST_ENTRY,
-            last = [":credential_stubs"],
-        ),
-        verdict_test(
-            "run_as_caller_wrapper_plant_%s_canary_test" % plant,
-            "run_as_caller_wrapper_plant_" + plant,
-            ["found", what],
-        ),
-    ]
-    for plant, what, old, new in [
+outside_plants(
+    name = "run_as_caller_wrapper",
+    src = "//bedrock:syscalls.cc",
+    defines = ["DCFS_PROOF"],
+    dep = "//bedrock:syscalls",
+    entry = AS_CALLER_TEST_ENTRY,
+    last = [":credential_stubs"],
+    plants = [
         (
             "an_fsuid_that_did_not_take",
             "'body.fsuid == caller.uid'",
@@ -1167,8 +1057,108 @@ call_proof(
             "    size_t shift = 32 * i;\n",
             "    size_t shift = 0 * i;\n",
         ),
-    ]
+    ],
+    rewrite = SETGROUPS_REWRITE,
+    source = "//dcfs:as_caller_test.cc",
+    deps = AS_CALLER_TEST_DEPS,
+)
+
+# The answer to INIT: the PROVED_TEST of dcfs/fuse_init_policy_test.cc, over no
+# stand-in.
+REPLY_INIT_ENTRY = (
+    "proof_FuseInitPolicyTest_EveryKernelReadsTheAnswerAsDcfsMeantIt"
+)
+
+REPLY_INIT_DEPS = [
+    ":proved_test",
+    "//bedrock:span_of",
+    "//dcfs:fuse_init_policy",
+    "//fusewire:fuse_wire",
+    "//fusewire:linux_uapi_fuse",
+    "@absl//absl/status:status_matchers",
+    "@googletest//:gtest",
 ]
+
+call_proof(
+    name = "reply_init",
+    src = "fuse_init_policy.cc",
+    entry = REPLY_INIT_ENTRY,
+    plants = [
+        # FUSE_PARALLEL_DIROPS: a kernel offers it, and dcfs is not written for
+        # it.
+        (
+            "a_grant_of_parallel_dirops",
+            "'FlagsRead(out) == granted'",
+            "  bool max_pages = choice.grants.Grant(InitFlag::kMaxPages);",
+            "  choice.grants.Grant(InitFlag{uint64_t{1} << 18});\n" +
+            "  bool max_pages = choice.grants.Grant(InitFlag::kMaxPages);",
+        ),
+        # With what INIT_EXT stands for refused, the kernel reads no upper flag.
+        (
+            "no_init_ext_granted",
+            "'PassthroughDepth(out) == depth'",
+            "InitFlag::kAsyncDio, InitFlag::kInitExt}) {",
+            "InitFlag::kAsyncDio}) {",
+        ),
+        # The kernel would keep a target whose every read dcfs must stamp.
+        (
+            "a_kept_target_that_dcfs_answers",
+            "'FlagsRead(out) == granted'",
+            "if (symlink_rereads == SymlinkRereads::kKernel) {",
+            "if (symlink_rereads != SymlinkRereads::kKernel) {",
+        ),
+        (
+            "a_write_longer_than_its_pages",
+            "'out.max_write == pages * page_size'",
+            ".max_pages = max_pages ? kMaxWritePages : uint16_t{0},",
+            ".max_pages = max_pages ? uint16_t{32} : uint16_t{0},",
+        ),
+        (
+            "a_required_flag_that_is_not",
+            "'choice.ok() == serves'",
+            "if (!choice.grants.Grant(flag)) {",
+            "if (!choice.grants.Grant(flag) && flag != InitFlag::kDontMask) {",
+        ),
+        (
+            "a_depth_without_passthrough",
+            "'out.max_stack_depth == (offered ? backing_depth + 1 : 0)'",
+            "passthrough ? max_backing_stack_depth + 1 : 0}",
+            "passthrough ? max_backing_stack_depth + 1 : 1}",
+        ),
+    ],
+    sometimes = [
+        "choice.ok()",
+        "!choice.ok()",
+        "depth > 0",
+        "!max_pages",
+    ],
+    source = "//dcfs:fuse_init_policy_test.cc",
+    deps = REPLY_INIT_DEPS,
+)
+
+outside_plants(
+    name = "reply_init_wire",
+    src = "//fusewire:fuse_wire.cc",
+    defines = ["DCFS_PROOF"],
+    dep = "//fusewire:fuse_wire",
+    entry = REPLY_INIT_ENTRY,
+    plants = [
+        (
+            "a_grant_of_what_was_not_offered",
+            "'FlagsRead(out) == granted'",
+            "granted_ |= offered_ & bit;",
+            "granted_ |= bit;",
+        ),
+        (
+            "upper_flags_never_sent",
+            "'PassthroughDepth(out) == depth'",
+            "out.flags2 = static_cast<uint32_t>(grants.flags() >> kFlags2Shift);",
+            "out.flags2 = 0;",
+        ),
+    ],
+    source = "//dcfs:fuse_init_policy_test.cc",
+    deps = REPLY_INIT_DEPS,
+)
 
 # absl::StrFormat, whose texts nothing decides by.
 cc_library(
@@ -13640,6 +13630,35 @@ verdict_test(
     run = "no_body",
     args = ["found", "no-body"],
 )
+
+# A check of gtest that proved_test.h does not redefine is not passed over where
+# it fails: crux stops in what prints the failure.
+[
+    [
+        call_run(
+            name = "other_checks_" + name,
+            source = "proof_only/harness_other_checks.cc",
+            defines = ["DCFS_PROOF"],
+            entry = "proof_OtherChecks_" + entry,
+            keep = what,
+            deps = [
+                ":proved_test",
+                "@googletest//:gtest",
+            ],
+        ),
+        verdict_test(
+            name = "other_checks_%s_canary_test" % name,
+            run = "other_checks_" + name,
+            args = ["found", what],
+        ),
+    ]
+    for name, entry, what in [
+        ("expect_ne", "ExpectNe", "no-body"),
+        ("expect_that", "ExpectThat", "matcher"),
+        ("assert_eq", "AssertEq", "no-body"),
+        ("add_failure", "AddFailure", "no-body"),
+    ]
+]
 
 cc_library(
     name = "linked_licences_lib",

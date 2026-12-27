@@ -11,8 +11,9 @@
 // Their checks are EXPECT_EQ, EXPECT_TRUE and EXPECT_FALSE alone: crux cannot
 // follow gtest's code that prints a failure, so in the proof's build
 // (DCFS_PROOF) these three are a check of crux, named by its text, which is
-// what a planted mistake is found by. The file's ordinary TESTs are compiled
-// into that build too, and never run there.
+// what a planted mistake is found by. Any other check of gtest that fails ends
+// the proof too, but with no name (other_checks in BUILD.bazel). The file's
+// ordinary TESTs are compiled into that build too, and never run there.
 
 // SOMETIMES(condition) says that some value makes the condition true, so that
 // what is checked is not true of nothing. A run of crux of its own (VACUITY)
