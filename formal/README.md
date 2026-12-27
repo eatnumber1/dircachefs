@@ -2536,7 +2536,7 @@ ended after 213 million distinct states and 55 minutes (7,983,284 under
 it is read, since the population takes it on its way to `PD_commit`, only a
 recovery moves the epoch (`RecoverD`), and every slot is empty by then.
 `EpochSnapshotCurrent` checks that, in every configuration with the view but
-the known bugs (`formal/dcfs_modules_test.py`, `EpochFoldTest`), whose tests
+the known bugs (`formal/spec_check/subsumed_runs.h`), whose tests
 show that they still find their violation. It is a property of steps: the view
 does not tell a state where a snapshot had fallen behind from the one before
 it, and TLC checks an invariant only in a state new to the view, but a
@@ -3430,7 +3430,7 @@ host (step 12.27, items 1 to 3). They read what the pinned SANY (the parser in
 the `.cfg` files, through `//third_party/tlaplus:sany_dump`: SANY's XML export
 of the semantic tree, never the TLA+ text. Every TLC run of this package
 (`//formal:tlc_runs_query`: spec, configuration and the other modules of each
-`tlc_test`) is checked by `//formal/spec_check:spec_check_test` (about 2
+`tlc_test`) is checked by `//formal/spec_check:model_specs_test` (about 2
 minutes; trace validation's runs are not in it). A finding names the file, the
 line and the name at fault:
 
@@ -3458,7 +3458,7 @@ line and the name at fault:
 What a check cannot read is a finding that names it, never a pass: a module
 SANY rejects, a configuration TLC's reader rejects (a keyword it does not
 know), a recursive operator in an action, an action passed as an argument.
-`//formal/spec_check:spec_check_self_check_test` runs the checks over the
+`//formal/spec_check:spec_check_test` runs the checks over the
 committed known-bad and known-good modules in `spec_check/testdata/`.
 
 ## Changing the model
@@ -5470,7 +5470,7 @@ which none does unless it repeats the rolled-back bytes: `Repeats` again.
   checked too.
 
 `dcfs.tla` does not `INSTANCE` this module: its chain would carry another
-file in every source list (`dcfs_modules_test.py`). The tie is the
+file in every source list (`spec_check/module_chain_test.cc`). The tie is the
 simulation above and `dcfs_base.tla`'s `Commit` comment, which points here.
 
 **The bound.** TLC enumerates every crash image of 3 frame slots, and of

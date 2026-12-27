@@ -30,7 +30,7 @@ inline constexpr std::string_view kMacroUsageRule =
 
 // The paths of our C++, as a regular expression that begins with `^`.
 inline constexpr std::string_view kOurPaths =
-    "^(bedrock|dcfs|fusewire|tools|bench|examples|test/qemu|"
+    "^(bedrock|dcfs|formal|fusewire|tools|bench|examples|test/qemu|"
     "third_party/(abseil_tips|debian|"
     "google_styleguide|linux|llvm|ltp|pynfs|sqlite_src|tcl|xfstests))/";
 

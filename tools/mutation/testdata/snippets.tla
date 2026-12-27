@@ -1,5 +1,5 @@
 ---------------------------- MODULE snippets ----------------------------
-(* Fixture of tools/mutation/tla_operators_test.py: constructs copied from  *)
+(* Fixture of tools/mutation/tla_operators_test.cc: constructs copied from  *)
 (* formal/dcfs.tla (bulleted lists, nested indentation, LET, \A and \E,     *)
 (* EXCEPT, primes, UNCHANGED, tuples, Commit calls) with their comments.    *)
 (* A comment with operators in it: x < y /\ z = 1 \/ Commit(a, TRUE).       *)

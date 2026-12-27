@@ -28,10 +28,10 @@ docs outside `docs/plan/`; D1, D2 are the rest. The rule covers Markdown;
 other files are wrapped by their own language's guide, and a file of rows
 (`.tsv`) or another format with no such guide (`.cfg`, `.txt`, `.tla`) has no
 column limit here (Church, the rules foreman, 2026-11-06, answering Backus's
-question; `tools/repo_shape.py`'s `long_lines` already checks only Markdown,
+question; `//tools/repo_shape`'s `long_lines` already checks only Markdown,
 Python, shell and Bazel files, each against its own rule).
 
-`markdown_form` in `tools/repo_shape.py` checks `-` for every bullet and a
+`markdown_form` in `//tools/repo_shape` checks `-` for every bullet and a
 language on every opening code fence, in each Markdown file that is no
 generated page and no unmodified carried copy, and `long_lines` checks the
 80-column wrap; each counts its known cases per file

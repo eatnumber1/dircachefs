@@ -44,7 +44,7 @@ separately, so look for the shape that needs none before writing one:
   it. A branch needs a behaviour that differs, and so a test that fails
   without the branch; if one that only skips a no-op must stay for its cost,
   its comment names the measured cost. The mutation operator `drop-branch`
-  (`tools/mutation/operators.py`) finds the branches no test needs (F2019).
-- **A table over an if-chain** where a table fits (the `SWAPS` and
-  `REPLACEMENTS` dictionaries of `tools/mutation/operators.py`), and one
-  object built once over variants (the first rule).
+  (`tools/mutation/cpp_operators.cc`) finds the branches no test needs (F2019).
+- **A table over an if-chain** where a table fits (`OtherComparison` in
+  `tools/mutation/tla_operators.cc`), and one object built once over variants
+  (the first rule).

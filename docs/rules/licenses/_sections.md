@@ -146,6 +146,7 @@ licence file was read there.
 | mboworks_bzl | 0.5.1 | Apache-2.0 | build rules (via toolchains_llvm) |
 | platforms | 1.1.0 | Apache-2.0 | build configuration |
 | protobuf | 35.0 | BSD-3-Clause (`LICENSE`) | dependency of gloop and rules_python; fetched, not linked |
+| pugixml | 1.15 | MIT (`LICENSE.md`) | linked into the checks of the TLA+ model (`formal/spec_check`), which are tests |
 | re2 | 2025-11-05.bcr.1 | BSD-3-Clause (`LICENSE`) | dependency of gloop; fetched, not linked |
 | rules_cc | 0.2.25 | Apache-2.0 | build rules |
 | rules_distroless | 0.9.4 | Apache-2.0 | build rules: the `apt` extension and the rootfs |

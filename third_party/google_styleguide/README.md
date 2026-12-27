@@ -39,7 +39,7 @@ pinned pandoc (`//third_party/pandoc`) to GitHub-flavored Markdown in
 | `markdown.md` | `docguide/style.md` (Google Markdown style guide) |
 
 As data, `guides` also gives a tool the archive's own `cppguide.html`,
-`pyguide.md` and `shellguide.md` (`tools/pinned_guides.py` reads them;
+`pyguide.md` and `shellguide.md` (`tools/pinned_guides.h` reads them;
 `//tools:google_stubs` has the three as data).
 
 Read the section for the rule in question (`grep -n '^#' cpp.md` lists

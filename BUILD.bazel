@@ -81,16 +81,25 @@ filegroup(
     visibility = ["//tools:__subpackages__"],
 )
 
+# The pages outside docs/rules/ that //tools:rules_gen writes.
+filegroup(
+    name = "guide_pages",
+    srcs = [
+        "docs/design.md",
+        "docs/licenses.md",
+        "docs/plan/process.md",
+        "docs/style.md",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
 # The rules themselves, without the templates and the pages generated from them
 # (//tools:rule_files_test).
 filegroup(
     name = "rules",
     srcs = glob(
         ["docs/rules/*/*.md"],
-        exclude = [
-            "docs/rules/*/_*.md",
-            "docs/rules/slices/**",
-        ],
+        exclude = ["docs/rules/*/_*.md"],
     ),
     visibility = ["//tools:__pkg__"],
 )

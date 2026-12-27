@@ -6,9 +6,7 @@
 # find no error; each known-bug variant must produce exactly its expected
 # counterexample.
 
-load("@rules_python//python:py_test.bzl", "py_test")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":atime_matrix.bzl", "atime_known_bugs", "atime_matrix")
 load(":atime_results.bzl", "ATIME_RESULTS")
 load(":refusals_test.bzl", "formal_refusals_test_suite")
@@ -52,6 +50,16 @@ DCFS_MODULES = [
     "dcfs_steps.tla",
     "dcfs.tla",
 ]
+
+# The chain, for the rules and tests elsewhere that need it.
+filegroup(
+    name = "dcfs_modules",
+    srcs = DCFS_MODULES,
+    visibility = [
+        "//formal/spec_check:__pkg__",
+        "//tools/mutation:__pkg__",
+    ],
+)
 
 # The model's sources: the MC roots plus the chain.
 MODEL = [
@@ -4900,7 +4908,7 @@ FLIGHT_RECORDER_KNOWN_BUGS = {
 ]
 
 # Every TLC run above (spec, configuration and modules), for
-# //formal/spec_check:spec_check_test; the query prints their attributes and
+# //formal/spec_check:model_specs_test; the query prints their attributes and
 # the files the generated configurations are. Trace validation's runs are not
 # in it. These three stay last: the suite lists the runs, and
 # model_files the generated files, declared before them.
@@ -4939,57 +4947,6 @@ genquery(
     ],
     scope = [":tlc_runs"],
     visibility = ["//formal/spec_check:__pkg__"],
-)
-
-genquery(
-    name = "dcfs_consumers_query",
-    expression = "tests(//formal:tlc_runs) + //tools/mutation:tla_operators_test",
-    opts = [
-        "--output=xml",
-        "--noimplicit_deps",
-    ],
-    scope = [
-        ":tlc_runs",
-        "//tools/mutation:tla_operators_test",
-    ],
-)
-
-# The ten-module dcfs.tla chain and its Bazel and trace source lists.
-py_test(
-    name = "dcfs_modules_test",
-    size = "small",
-    # 37.6 s of "short"'s 60 on a CI runner (2026-12-23).
-    timeout = "moderate",
-    srcs = ["dcfs_modules_test.py"],
-    args = [
-        "build=$(rootpath BUILD.bazel)",
-        "mutation_build=$(rootpath //tools/mutation:BUILD.bazel)",
-        "query=$(rootpath :dcfs_consumers_query)",
-        "trace_bzl=$(rootpath trace.bzl)",
-        "measured=$(rootpath tlc_measured.tsv)",
-        "subsumed=$(rootpath //tools:subsumed_tlc_known.txt)",
-        "\"sources=$(rootpaths //dcfs:all_cxx_sources) " +
-        "$(rootpaths //bedrock:all_cxx_sources) " +
-        "$(rootpaths //fusewire:all_cxx_sources)\"",
-        "unnamed=$(rootpath //tools:model_code_ops_unnamed.txt)",
-        "runs=$(rootpath :tlc_runs_query)",
-        "\"files=$(rootpaths :model_files)\"",
-    ],
-    data = [
-        "BUILD.bazel",
-        "tlc_measured.tsv",
-        "trace.bzl",
-        ":dcfs_consumers_query",
-        ":model_files",
-        ":tlc_runs_query",
-        "//dcfs:all_cxx_sources",
-        "//bedrock:all_cxx_sources",
-        "//fusewire:all_cxx_sources",
-        "//tools:model_code_ops_unnamed.txt",
-        "//tools:subsumed_tlc_known.txt",
-        "//tools/mutation:BUILD.bazel",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 load(

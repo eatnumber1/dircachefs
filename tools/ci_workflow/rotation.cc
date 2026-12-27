@@ -52,7 +52,7 @@ constexpr double kMinutesOfAnHour = 60;
 
 // What nothing that the rotation runs may use.
 constexpr auto kForbidden = std::to_array<std::string_view>(
-    {"--seed", "--sample", "--max-mutants", "--per-function", "--time-budget",
+    {"--seed", "--sample", "--max_mutants", "--per_function", "--time_budget",
      "--all", "run_number"});
 
 struct Shard {
@@ -178,7 +178,7 @@ Problems SizeProblems(std::string_view mutate) {
 
 Problems ShardStepProblems(const Workflow &rotation) {
   static const absl::NoDestructor<RE2> kGenerate(
-      R"re((generate (?:--lang tla )?--group "\$GROUP/7"))re");
+      R"re((generate (?:--lang=tla )?--group="\$GROUP/7"))re");
   std::string_view block = JobBlock(rotation, "mutate");
   std::string code = CodeLines(block);
   Problems problems;
@@ -191,11 +191,12 @@ Problems ShardStepProblems(const Workflow &rotation) {
           problems);
   auto languages = static_cast<int>(kCosts.size());
   Require(
-      CountOf(code, "--trim-disk-cache ~/.cache/bazel-disk-cache") == languages,
+      CountOf(code, R"(--trim_disk_cache="$HOME/.cache/bazel-disk-cache")") ==
+          languages,
       "a shard leaves what its mutants built in the disk cache "
-      "(--trim-disk-cache): about 1 GB each, of 110 free",
+      "(--trim_disk_cache): about 1 GB each, of 110 free",
       problems);
-  Require(CountOf(code, "--manifest-out") == languages,
+  Require(CountOf(code, "--manifest_out") == languages,
           "a language's shards write no manifest", problems);
   Require(absl::StrContains(block, "\n    timeout-minutes: 350\n"),
           "the shards have no timeout-minutes of 350", problems);
@@ -277,8 +278,8 @@ Problems ReportProblems(const Workflow &rotation) {
   std::string_view block = JobBlock(rotation, "report");
   Problems problems = FetchProblems(rotation);
   Require(absl::StrContains(OneLine(CodeLines(block)),
-                            "mutate.py rotation --group"),
-          "the report does not run `mutate.py rotation`", problems);
+                            "//tools/mutation:mutate -- rotation "),
+          "the report does not run `mutate rotation`", problems);
   Require(absl::StrContains(block, "needs: [group, mutate]"),
           "the report does not wait for the group and the shards", problems);
   constexpr std::string_view kArtifact =
