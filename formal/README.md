@@ -6658,8 +6658,11 @@ The rules:
    the directory's names are then read alone, once: getdents64 reads no inode,
    so on a disk with an error it lists them all. Each has a row, an unknown one
    if it had none, and the reader is given the names of that reading, known or
-   not. Rule 1 is for a reader for which no read has failed.
-   (`ListingPartsTest.AnOpenDirectoryMeetsOneFailure`.)
+   not. Rule 1 is for a reader for which no read has failed. A known row whose
+   name is not in that reading is not given: a power loss took the name, and
+   the start after it could not read the directory (`Lose`).
+   (`ListingPartsTest.AnOpenDirectoryMeetsOneFailure`,
+   `ListingPartsTest.AGoneNameIsNotListedAfterAFailure`.)
 6. **If that reading fails too, the reader gets its names and then the error**,
    never an end that says there is no more.
    (`ListingPartsTest.TheNamesBeforeAnErrorAreGivenAndThenTheError`.)
@@ -6669,8 +6672,8 @@ What it claims:
 | Property | Says |
 |---|---|
 | `GivenOnce`, `GivenByTheEnd` | a name that is there from the reader's start to its end is given exactly once |
-| `NoneThatNeverWas` | a name that was there at no time in between is not given: one removed before the start, say |
-| `RowsTrue` | a known row's name is there; an absent one's is not, nor, with the listing complete, one with no row |
+| `NoneThatNeverWas` | a name that was there at no time in between is not given: one removed before the start, say; nor is one that a power loss took, once the directory was read for the reader alone |
+| `RowsTrue` | a known row's name is there, or a power loss took it; an absent one's is not, nor, with the listing complete, one with no row |
 | `ReadingEnds` | the reader comes to its end, or to the error of rule 6, however many populations are interrupted or fail, if the interrupts amid the reading of the names stop coming (`ReadingsGetThrough`, an assumption) |
 
 A name renamed meanwhile may be given under both its names or under neither,
@@ -6686,7 +6689,7 @@ Distinct states and TLC's time on a remote executor (2026-12-26):
 | Configuration | Checks | States | Time |
 |---|---|---|---|
 | `MC_listing.cfg` | every property; three names, two changes, one forgetting; no read fails | 853,737 | 60 s |
-| `MC_listing_reads_fail.cfg` | the same with reads that fail, and one change | 1,215,285 | 108 s |
+| `MC_listing_reads_fail.cfg` | the same with reads that fail, one change, and one forgetting or name lost | 1,816,305 | 181 s |
 
 The witnesses, `MC_listing_reach_*.cfg`: a reader amid a directory whose
 population was interrupted (`fill_ended`), one that is given a name no probe
@@ -6705,13 +6708,14 @@ names (`renamed_twice`).
 | `ends_at_once` | `ReadingEnds` | a population ends before its first probe, at each request (rule 4) |
 | `cut_is_end` | `GivenByTheEnd` | the reading of the names fails, the reader gets those before the error, and then the end (rule 6) |
 | `probes_on` | `ReadingEnds` | a reader whose probe failed waits for the next one: on a disk that fails each it gets no name and no end (rule 5) |
+| `alone_gives_known` | `NoneThatNeverWas` | a name that a power loss took is given from its row after the directory was read without it (rule 5) |
 
 | `limitations/listing_*` | Violates | The counterexample |
 |---|---|---|
 | `reading_interrupted` | `ReaderEnds`, which is `ReadingEnds` without the assumption | each request is interrupted amid the reading of the names, and the next begins again: a program whose timer is shorter than the reading. Not yet mended (row F3120) |
 
-Not covered: a crash. It ends the readers with the daemon; an NFS client's
-reader goes on over it, and a recovery deletes rows (row F3123).
+Not covered: a crash amid a listing. It ends the readers with the daemon; an
+NFS client's reader goes on over it, and a recovery deletes rows (row F3123).
 
 ## The full cache model
 
