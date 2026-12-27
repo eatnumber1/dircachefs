@@ -62,13 +62,22 @@ Problems JudgedBaseProblems(const Workflow &ci);
 // gate leaves diff coverage to it on both (Gate::DiffCoverage).
 std::vector<std::string> EventsWithoutCoverage(const Workflow &ci);
 
-// The most runners that a run of a push holds at once, beside the job
-// `kernels`, which the test jobs wait for. GitHub gives the account 20 in all,
-// and //:presubmit of the merge queue waits for one like any other job.
-inline constexpr int kRunnersOfAPush = 15;
+// The most runners that a run of a push holds at once. GitHub gives the account
+// 20 for all its repositories, and //:presubmit waits for one like any other
+// job: two whole runs, main's and a release branch's, leave 8. The short jobs
+// take turns ahead of the long ones (`needs:`).
+inline constexpr int kRunnersOfAPush = 6;
 
 // Why a run of a push could hold more than kRunnersOfAPush runners.
 Problems RunnerProblems(const Workflow &ci);
+
+// The same for the runs that a schedule starts. GitHub starts them hours
+// late (seven, 2026-12-22 to 27), so they run beside the pushes of a morning.
+inline constexpr int kRunnersOfANight = 4;
+inline constexpr int kRunnersOfAWeek = 6;
+
+// Why the nightly or the weekly run could hold more.
+Problems ScheduledRunnerProblems(const Workflow &ci);
 
 // Which jobs run on a pull request from a branch of this repository, the merge
 // queue's own among them. None may: `//:presubmit` alone judges it

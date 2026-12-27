@@ -262,7 +262,7 @@ on:
           Also run the `noisy` job (step 26.14e), which the weekly schedule
           always runs: the suite with the quiet kernel's sysctls at the kernel's
           defaults and two vCPUs per guest, three runs of each small and
-          medium test. About two hours on six runners.
+          medium test. Six legs of about two hours, two at a time.
         type: boolean
         default: false
       weekly:
@@ -448,6 +448,9 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      # Two at once: a push holds 6 runners (kRunnersOfAPush,
+      # tools/ci_workflow/), and these are the longest of them.
+      max-parallel: 2
       matrix:
         shard: [0, 1, 2]
     # Limit = 2x the estimate (run 49463938087, 2026-12-15, one job of 1487 tests, cancelled at its 150 minute limit with 1458 done: set-up 3 min, build and analysis until the tests flow about 46 min, then 13.2 tests a minute at two test jobs, 105 min for the 1383 left; a shard's tests are a third of that, 35 min, 86 min with the cold part, or 91 with the cache saves, so 172 min doubled, 180 min as in `full`)
@@ -457,7 +460,7 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, kernels-push, xfstests]
     permissions:
       contents: read
       actions: read
@@ -1045,7 +1048,10 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/reproducible.json.gz
-    if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    # `osv` first: they take turns on one runner (kRunnersOfAPush,
+    # tools/ci_workflow/), whatever it found.
+    needs: osv
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1220,8 +1226,6 @@ jobs:
       # One shard after another, as in the sanitizer jobs: with every shard at
       # once a push held all of the 20 runners that GitHub gives the account,
       # and the merge queue waited (kRunnersOfAPush, tools/ci_workflow/).
-      # `presubmit` keeps its three: it is the longest, up to 146 minutes a
-      # shard (run 52017320812).
       max-parallel: 1
       matrix:
         shard: [0, 1, 2]
@@ -1355,7 +1359,7 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, reproducible]
     permissions:
       contents: read
       actions: read
@@ -1471,7 +1475,7 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/asan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, full]
     permissions:
       contents: read
       actions: read
@@ -1595,7 +1599,7 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/ubsan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, history]
     permissions:
       contents: read
       actions: read
@@ -1717,7 +1721,7 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/msan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, clang-tidy]
     permissions:
       contents: read
       actions: read
@@ -1986,6 +1990,7 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - {suite: plain, shard: 0, fs: ext4}
@@ -2125,6 +2130,7 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         shard: [0, 1, 2, 3]
     env:
@@ -2209,7 +2215,7 @@ jobs:
     # guests at a time (218 tests, 2026-12-26); the rest of the job is its
     # set-up and the guest images. The limit only ends a hung job.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, static-analyzer]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -2315,15 +2321,14 @@ jobs:
     # (local_test_jobs 4 on the runner's four vCPUs): about 40 minutes of
     # tests per leg if the long ones take their bounds, plus a cold start of
     # up to 45: 85 minutes; a single 3,600 s test makes it 105. Limit 180
-    # (about 2x), under the 360-minute job limit. Four legs, two at a time
-    # (max-parallel): the mutation rotation takes up to 6 of the
-    # account's 20 jobs.
+    # (about 2x), under the 360-minute job limit. Four legs, one at a time
+    # (kRunnersOfANight, tools/ci_workflow/push_jobs.h).
     if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.kernels) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         kernel: ['6-12', '7-3']
         shard: [0, 1]
@@ -2418,6 +2423,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         config: [asan, ubsan]
     timeout-minutes: 180
@@ -2513,6 +2519,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         # The exact rows (guest/*.expected, the spin-up table) are judged in
         # plain alone, and unrun_exact_pins_test takes this job for their
@@ -2627,6 +2634,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         models:
           - others
@@ -2705,6 +2713,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         config: [asan, ubsan]
     timeout-minutes: 180
@@ -2792,6 +2801,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         config: [asan, ubsan]
     # Limit = 1.6x the upper estimate. A cell is 23 shards of 27 to 175 s unsanitized (about 20 minutes a file system on the `xfstests` job's runner), taken as 2 to 3 times that under ASan (40 to 60 minutes) and 1.5 times under UBSan; plus a cold fetch and sanitizer build of 45 to 60 minutes: 120 minutes at most, so 180. No run has measured a cell on a runner.

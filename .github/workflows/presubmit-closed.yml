@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Ends the presubmit of a pull request that is closed. The merge queue closes
+# the pull request of a batch that it has given up, whose check then ran to its
+# end for nobody and kept a runner from the next batch's (42 minutes for two
+# batches, 2026-12-27).
+#
+# The run joins the presubmit's concurrency group, which ends the one before it,
+# and its job is skipped, so it needs no runner. Not a condition in
+# presubmit.yml: GitHub counts a skipped `//:presubmit` as passed.
+name: Presubmit of a closed pull request
+
+on:
+  pull_request:
+    types: [closed]
+
+concurrency:
+  group: presubmit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  nothing:
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: "true"

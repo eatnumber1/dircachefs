@@ -7,12 +7,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
@@ -21,6 +23,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "re2/re2.h"
+#include "tools/ci_workflow/nightly.h"
 #include "tools/ci_workflow/workflow.h"
 
 namespace dcfs {
@@ -175,6 +178,18 @@ bool MayRunOn(const WorkflowJob &job, std::string_view event) {
   RE2::GlobalReplace(&condition, *kInput, "'' == 'true'");
   absl::StatusOr<bool> runs =
       JobRuns(condition, pull_request ? "skipped" : "success", event);
+  return !runs.ok() || *runs;
+}
+
+// Whether the schedule `cron` may run `job`. A condition that cannot be read
+// counts. The job `kernels` has no run for the others to wait for.
+bool MayRunOnCron(const WorkflowJob &job, std::string_view cron) {
+  static const absl::NoDestructor<RE2> kInput(R"(inputs\.\w+)");
+  std::string condition = absl::StrReplaceAll(
+      job.condition, {{"github.event.schedule", absl::StrCat("'", cron, "'")},
+                      {"github.ref ", "'refs/heads/main' "}});
+  RE2::GlobalReplace(&condition, *kInput, "'' == 'true'");
+  absl::StatusOr<bool> runs = JobRuns(condition, "skipped", "schedule");
   return !runs.ok() || *runs;
 }
 
@@ -470,40 +485,136 @@ std::vector<std::string> EventsWithoutCoverage(const Workflow &ci) {
   return events;
 }
 
-Problems RunnerProblems(const Workflow &ci) {
+namespace {
+
+// A job of a run: how many runners its shards take at once, and every job that
+// has ended before it starts.
+struct PushJob {
+  std::string name;
+  int runners = 0;
+  absl::btree_set<std::string> waits;
+};
+
+absl::btree_set<std::string> WaitsFor(const Workflow &ci,
+                                      std::string_view name) {
+  absl::btree_set<std::string> waits;
+  std::vector<std::string> next = {std::string(name)};
+  while (!next.empty()) {
+    const WorkflowJob *job = FindJob(ci, next.back());
+    next.pop_back();
+    if (job == nullptr) continue;
+    for (const std::string &needed : job->needs) {
+      if (waits.insert(needed).second) next.push_back(needed);
+    }
+  }
+  return waits;
+}
+
+int Runners(const std::vector<PushJob> &jobs) {
+  int runners = 0;
+  for (const PushJob &job : jobs) runners += job.runners;
+  return runners;
+}
+
+// Those of `jobs` that take the most runners with none of them waiting for
+// another. It tries a job with and without the jobs that exclude it, so its
+// time doubles with each such job, not with each job.
+std::vector<PushJob> MostAtOnce(std::vector<PushJob> jobs) {
+  struct Choice {
+    std::vector<PushJob> chosen;
+    std::vector<PushJob> left;
+  };
+  std::vector<PushJob> most;
+  std::vector<Choice> open;
+  open.push_back({.chosen = {}, .left = std::move(jobs)});
+  while (!open.empty()) {
+    auto [chosen, left] = std::move(open.back());
+    open.pop_back();
+    while (!left.empty()) {
+      PushJob next = std::move(left.back());
+      left.pop_back();
+      auto excludes = [&next](const PushJob &job) {
+        return next.waits.contains(job.name) || job.waits.contains(next.name);
+      };
+      if (absl::c_any_of(left, excludes)) {
+        open.push_back({.chosen = chosen, .left = left});
+        std::erase_if(left, excludes);
+      }
+      chosen.push_back(std::move(next));
+    }
+    if (Runners(chosen) > Runners(most)) most = std::move(chosen);
+  }
+  absl::c_reverse(most);
+  return most;
+}
+
+// How many jobs of `job` run at once; none if its matrix cannot be counted.
+std::optional<int> RunnersOf(const WorkflowJob &job) {
   // The whole matrix: nothing deeper than `matrix:` follows the shards.
   static const absl::NoDestructor<RE2> kShards(
       R"((?m)^      matrix:\n        shard: \[(.*)\](?:\n {0,6}\S|\n\n|\n?\z))");
   static const absl::NoDestructor<RE2> kParallel(
       R"((?m)^      max-parallel: (\d+)$)");
-  // `kernels` ends before the test jobs start, and the other two start after
-  // every job has ended.
+  std::string code = CodeLines(job.block);
+  if (!absl::StrContains(code, "matrix:\n")) return 1;
+  std::optional<int> most = FirstNumber(code, *kParallel);
+  std::optional<std::string> shards = FirstGroup(code, *kShards);
+  if (!shards.has_value()) return most;
+  int jobs = static_cast<int>(1 + absl::c_count(*shards, ','));
+  return std::min(jobs, most.value_or(jobs));
+}
+
+// Why `run`, in which `runs` says whether a job runs, could hold more than
+// `limit` runners.
+Problems RunnerProblemsOf(const Workflow &ci, std::string_view run, int limit,
+                          absl::FunctionRef<bool(const WorkflowJob &)> runs) {
+  // They start after every job has ended.
   constexpr auto kNotBeside =
-      std::to_array<std::string_view>({"kernels", "reports", "badges"});
+      std::to_array<std::string_view>({"reports", "badges"});
   Problems problems;
-  int runners = 0;
-  std::vector<std::string> each;
+  std::vector<PushJob> jobs;
   for (const WorkflowJob &job : ci.jobs) {
-    if (absl::c_linear_search(kNotBeside, job.name) || !MayRunOn(job, "push")) {
-      continue;
-    }
-    std::string code = CodeLines(job.block);
-    std::optional<std::string> shards = FirstGroup(code, *kShards);
-    Require(shards.has_value() || !absl::StrContains(code, "matrix:\n"),
+    if (absl::c_linear_search(kNotBeside, job.name) || !runs(job)) continue;
+    std::optional<int> runners = RunnersOf(job);
+    Require(runners.has_value(),
             absl::StrCat("job ", job.name,
-                         " has a matrix that is not one `shard: [...]`"),
+                         " has a matrix that is not one `shard: [...]`, and no "
+                         "max-parallel"),
             problems);
-    int jobs = shards.has_value()
-                   ? static_cast<int>(1 + absl::c_count(*shards, ','))
-                   : 1;
-    jobs = std::min(jobs, FirstNumber(code, *kParallel).value_or(jobs));
-    runners += jobs;
-    each.push_back(absl::StrCat(job.name, " ", jobs));
+    jobs.push_back({.name = job.name,
+                    .runners = runners.value_or(1),
+                    .waits = WaitsFor(ci, job.name)});
   }
-  Require(runners <= kRunnersOfAPush,
-          absl::StrCat("a push holds ", runners, " runners at once, more than ",
-                       kRunnersOfAPush, ": ", absl::StrJoin(each, ", ")),
-          problems);
+  std::vector<PushJob> most = MostAtOnce(jobs);
+  int runners = Runners(most);
+  Require(
+      runners <= limit,
+      absl::StrCat(
+          run, " holds ", runners, " runners at once, more than ", limit, ": ",
+          absl::StrJoin(most, ", ",
+                        [](std::string *absl_nonnull out, const PushJob &job) {
+                          absl::StrAppend(out, job.name, " ", job.runners);
+                        })),
+      problems);
+  return problems;
+}
+
+}  // namespace
+
+Problems RunnerProblems(const Workflow &ci) {
+  auto runs = [](const WorkflowJob &job) { return MayRunOn(job, "push"); };
+  return RunnerProblemsOf(ci, "a push", kRunnersOfAPush, runs);
+}
+
+Problems ScheduledRunnerProblems(const Workflow &ci) {
+  auto on = [](std::string_view cron) {
+    return [cron](const WorkflowJob &job) { return MayRunOnCron(job, cron); };
+  };
+  Problems problems = RunnerProblemsOf(ci, "the nightly run", kRunnersOfANight,
+                                       on(kNightlyCron));
+  Append(
+      RunnerProblemsOf(ci, "the weekly run", kRunnersOfAWeek, on(kWeeklyCron)),
+      problems);
   return problems;
 }
 

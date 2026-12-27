@@ -50,6 +50,11 @@ Problems QueueProblems(std::string_view mergify);
 // pull requests.
 Problems LabelProblems(const Workflow &presubmit);
 
+// What is wrong with presubmit-closed.yml, whose run ends the presubmit of a
+// pull request that is closed: it must share the presubmit's concurrency group,
+// take no runner, and have no job that could pass for `//:presubmit`.
+Problems ClosedProblems(const Workflow &closed, const Workflow &presubmit);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_CI_WORKFLOW_PRESUBMIT_H_

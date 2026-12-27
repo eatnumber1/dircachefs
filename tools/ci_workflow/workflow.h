@@ -41,8 +41,8 @@ struct WorkflowJob {
   std::string name = {};
   // Its lines after its name.
   std::string block = {};
-  // `needs:`, if it is on one line.
-  std::string needs = {};
+  // The jobs of `needs:`, if it is on one line.
+  std::vector<std::string> needs = {};
   // `if:`, without the `${{ }}` around it.
   std::string condition = {};
 };

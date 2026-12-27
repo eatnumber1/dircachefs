@@ -2,10 +2,12 @@
 #include "tools/ci_workflow/presubmit.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -275,6 +277,28 @@ Problems LabelProblems(const Workflow &presubmit) {
           "the token",
           problems);
   Append(TokenProblems(presubmit), problems);
+  return problems;
+}
+
+Problems ClosedProblems(const Workflow &closed, const Workflow &presubmit) {
+  static const absl::NoDestructor<RE2> kGroup(
+      R"((?m)^(concurrency:\n  group: .*\n  cancel-in-progress: true\n))");
+  Problems problems;
+  Require(absl::StrContains(closed.text,
+                            "\non:\n  pull_request:\n    types: [closed]\n\n"),
+          "it does not start for closed pull requests alone", problems);
+  std::optional<std::string> group = FirstGroup(closed.text, *kGroup);
+  Require(group.has_value() && group == FirstGroup(presubmit.text, *kGroup),
+          "it does not end the runs of the presubmit's concurrency group",
+          problems);
+  for (const WorkflowJob &job : closed.jobs) {
+    Require(job.condition == "false",
+            absl::StrCat("job ", job.name, " takes a runner"), problems);
+    // GitHub counts a skipped check as passed.
+    Require(job.name != kJob && !absl::StrContains(job.block, "\n    name: "),
+            absl::StrCat("job ", job.name, " may pass for the presubmit"),
+            problems);
+  }
   return problems;
 }
 

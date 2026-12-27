@@ -156,6 +156,22 @@ TEST(RunnersTest, AJobThatTakesMoreIsRejected) {
       ElementsAre(HasSubstr("msan 3")));
 }
 
+TEST(RunnersTest, JobsThatTakeTurnsCountOnce) {
+  // `last` waits for `first` through `middle`; `beside` waits for neither. A
+  // name that is no job takes no runner; GitHub refuses it.
+  std::string jobs = absl::StrCat(
+      "jobs:\n  first:\n    needs: no-job\n  middle:\n    needs: first\n"
+      "  last:\n    needs: [middle]\n    strategy:\n      matrix:\n"
+      "        shard: [",
+      absl::StrJoin(std::vector<int>(kRunnersOfAPush, 0), ", "), "]\n");
+  EXPECT_THAT(RunnerProblems(ParseWorkflow(jobs)), IsEmpty());
+  EXPECT_THAT(RunnerProblems(ParseWorkflow(
+                  absl::StrCat(jobs, "  beside:\n    runs-on: x\n"))),
+              ElementsAre(HasSubstr(absl::StrCat("more than ", kRunnersOfAPush,
+                                                 ": last ", kRunnersOfAPush,
+                                                 ", beside 1"))));
+}
+
 TEST(RunnersTest, AJobOfAPushToMainAloneCounts) {
   std::string jobs = "jobs:\n";
   for (int n = 0; n <= kRunnersOfAPush; ++n) {
@@ -166,6 +182,31 @@ TEST(RunnersTest, AJobOfAPushToMainAloneCounts) {
   EXPECT_THAT(RunnerProblems(ParseWorkflow(jobs)),
               ElementsAre(HasSubstr(absl::StrCat(
                   "a push holds ", kRunnersOfAPush + 1, " runners at once"))));
+}
+
+TEST(RunnersTest, AScheduledRunLeavesRunnersToThePushes) {
+  EXPECT_THAT(ScheduledRunnerProblems(WorkflowOf(kCi)), IsEmpty());
+  EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
+                  "manual-nightly", {.old_text = "      max-parallel: 1\n",
+                                     .new_text = "      max-parallel: 2\n"})),
+              ElementsAre(HasSubstr("the nightly run holds 5 runners")));
+  EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
+                  "sibylfs-weekly",
+                  {.old_text = "      max-parallel: 1\n", .new_text = ""})),
+              ElementsAre(HasSubstr("the weekly run holds 9 runners")));
+  EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
+                  "formal-nightly",
+                  {.old_text = "      max-parallel: 1\n", .new_text = ""})),
+              ElementsAre(HasSubstr("job formal-nightly has a matrix")));
+  // A condition that it cannot read counts, on both schedules.
+  std::string jobs = "jobs:\n";
+  for (int n = 0; n <= kRunnersOfAWeek; ++n) {
+    absl::StrAppend(&jobs, "  job", n,
+                    ":\n    if: ${{ startsWith(github.sha, '0') }}\n");
+  }
+  EXPECT_THAT(ScheduledRunnerProblems(ParseWorkflow(jobs)),
+              ElementsAre(HasSubstr("the nightly run holds 7 runners"),
+                          HasSubstr("the weekly run holds 7 runners")));
 }
 
 TEST(RunnersTest, AMatrixItCannotCountIsRejected) {
@@ -179,7 +220,8 @@ TEST(RunnersTest, AMatrixItCannotCountIsRejected) {
         RunnerProblems(ParseWorkflow(
             absl::StrCat("jobs:\n  many:\n    strategy:\n      matrix:\n",
                          matrix, "    timeout-minutes: 180\n"))),
-        ElementsAre("job many has a matrix that is not one `shard: [...]`"))
+        ElementsAre("job many has a matrix that is not one `shard: [...]`, "
+                    "and no max-parallel"))
         << matrix;
   }
 }
