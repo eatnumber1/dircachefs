@@ -40,6 +40,7 @@
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -343,37 +344,78 @@ TEST(FuseRequestChannelTest, ACallerInDcfssNamespaceIsNoNamespacedHolder) {
               testing::Optional(absl_testing::IsOkAndHolds(false)));
 }
 
+constexpr uid_t kMapped = 2000;
+constexpr uint32_t kUnmapped = 3000;
+
+// A process of uid kThreadFsuid in a user namespace of its own that maps the
+// uids kThreadFsuid and kMapped and the gid 0, with every capability there but
+// `dropped`.
+class NamespacedProcess {
+ public:
+  explicit NamespacedProcess(CapabilitySet dropped = {}) { Start(dropped); }
+  ~NamespacedProcess() {
+    here_ = FileDescriptor();
+    int status = -1;
+    EXPECT_THAT(syscalls::waitpid(child_, &status, 0),
+                absl_testing::IsOkAndHolds(child_));
+    EXPECT_EQ(status, 0);
+  }
+  NamespacedProcess(const NamespacedProcess &) = delete;
+  NamespacedProcess &operator=(const NamespacedProcess &) = delete;
+  NamespacedProcess(NamespacedProcess &&) = delete;
+  NamespacedProcess &operator=(NamespacedProcess &&) = delete;
+
+  uint32_t pid() const { return static_cast<uint32_t>(child_); }
+
+ private:
+  static absl::Status Drop(CapabilitySet dropped) {
+    ASSIGN_OR_RETURN(syscalls::CapabilitySets mine, syscalls::capget());
+    mine.effective = CapabilitySet::FromKernel(mine.effective.ToKernel() &
+                                               ~dropped.ToKernel());
+    return syscalls::capset(mine);
+  }
+
+  void Start(CapabilitySet dropped) {
+    ASSERT_OK_AND_ASSIGN(auto ends,
+                         syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+    auto &[here, there] = ends;
+    ASSERT_OK_AND_ASSIGN(child_, syscalls::fork());
+    if (child_ == 0) {
+      char byte = 0;
+      here = FileDescriptor();
+      bool ok =
+          syscalls::setresuid(kThreadFsuid, kThreadFsuid, kThreadFsuid).ok() &&
+          syscalls::unshare(CLONE_NEWUSER).ok() && Drop(dropped).ok() &&
+          BackingWrite(there, &byte, 1).ok() &&
+          BackingRead(there, &byte, 1).ok();  // the end of the test
+      syscalls::_exit(ok ? 0 : 1);
+    }
+    here_ = std::move(here);
+    there = FileDescriptor();
+    char byte = 0;
+    ASSERT_THAT(BackingRead(here_, &byte, 1), absl_testing::IsOkAndHolds(1));
+    std::string uid_map =
+        absl::StrCat("0 ", kThreadFsuid, " 1\n1 ", kMapped, " 1\n");
+    for (auto [file, map] :
+         {std::pair<std::string_view, std::string_view>("uid_map", uid_map),
+          std::pair<std::string_view, std::string_view>("gid_map",
+                                                        "0 0 1\n")}) {
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor fd,
+          syscalls::open(absl::StrCat("/proc/", child_, "/", file), O_WRONLY));
+      ASSERT_THAT(BackingWrite(fd, map.data(), map.size()),
+                  absl_testing::IsOk());
+    }
+  }
+
+  FileDescriptor here_;
+  pid_t child_ = -1;
+};
+
 // A chmod's capabilities in a user namespace of the caller's own: CAP_FOWNER by
 // the owner's mapping alone, CAP_FSETID by the group's too.
 TEST(FuseRequestChannelTest, ANamespacesModeCapabilitiesGoByTheIdsItMaps) {
-  constexpr uid_t kMapped = 2000;
-  constexpr uint32_t kUnmapped = 3000;
-  ASSERT_OK_AND_ASSIGN(auto ends,
-                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  auto &[here, there] = ends;
-  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-  if (child == 0) {
-    char byte = 0;
-    here = FileDescriptor();
-    bool ok =
-        syscalls::setresuid(kThreadFsuid, kThreadFsuid, kThreadFsuid).ok() &&
-        syscalls::unshare(CLONE_NEWUSER).ok() &&
-        BackingWrite(there, &byte, 1).ok() &&
-        BackingRead(there, &byte, 1).ok();  // the end of the test
-    syscalls::_exit(ok ? 0 : 1);
-  }
-  char byte = 0;
-  ASSERT_THAT(BackingRead(here, &byte, 1), absl_testing::IsOkAndHolds(1));
-  std::string uid_map =
-      absl::StrCat("0 ", kThreadFsuid, " 1\n1 ", kMapped, " 1\n");
-  for (auto [file, map] :
-       {std::pair<std::string_view, std::string_view>("uid_map", uid_map),
-        std::pair<std::string_view, std::string_view>("gid_map", "0 0 1\n")}) {
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor fd,
-        syscalls::open(absl::StrCat("/proc/", child, "/", file), O_WRONLY));
-    ASSERT_THAT(BackingWrite(fd, map.data(), map.size()), absl_testing::IsOk());
-  }
+  NamespacedProcess process;
   CapabilitySet fowner;
   fowner.Add(CAP_FOWNER);
   CapabilitySet both = fowner;
@@ -385,7 +427,7 @@ TEST(FuseRequestChannelTest, ANamespacesModeCapabilitiesGoByTheIdsItMaps) {
     FakeChannel channel;
     channel.mode_capabilities_over = ids;
     channel.read_shown_without = CAP_FOWNER;
-    channel.request_pid = static_cast<uint32_t>(child);
+    channel.request_pid = process.pid();
     channel.request_uid = kThreadFsuid;
     RunGetattr(channel);
     EXPECT_THAT(channel.shown_without, testing::Optional(!want.Has(CAP_FOWNER)))
@@ -397,11 +439,28 @@ TEST(FuseRequestChannelTest, ANamespacesModeCapabilitiesGoByTheIdsItMaps) {
                                                     want.ToKernel())))
         << ids.first << ":" << ids.second;
   }
-  here = FileDescriptor();
-  int status = -1;
-  EXPECT_THAT(syscalls::waitpid(child, &status, 0),
-              absl_testing::IsOkAndHolds(child));
-  EXPECT_EQ(status, 0);
+  // Another uid's request does not get what this one's process holds.
+  FakeChannel other;
+  other.mode_capabilities_over = std::pair<uid_t, gid_t>(kMapped, 0);
+  other.request_pid = process.pid();
+  other.request_uid = kThreadFsuid + 1;
+  RunGetattr(other);
+  EXPECT_THAT(other.mode_capabilities, testing::Optional(testing::Property(
+                                           &CapabilitySet::ToKernel, 0)));
+}
+
+// Nor does a process get there the CAP_FOWNER that it does not hold.
+TEST(FuseRequestChannelTest, ANamespacesProcessWithoutCapFownerHasNone) {
+  CapabilitySet fowner;
+  fowner.Add(CAP_FOWNER);
+  NamespacedProcess process(fowner);
+  FakeChannel channel;
+  channel.mode_capabilities_over = std::pair<uid_t, gid_t>(kMapped, kUnmapped);
+  channel.request_pid = process.pid();
+  channel.request_uid = kThreadFsuid;
+  RunGetattr(channel);
+  EXPECT_THAT(channel.mode_capabilities, testing::Optional(testing::Property(
+                                             &CapabilitySet::ToKernel, 0)));
 }
 
 // A thread whose effective set lacks CAP_FSETID has none, as its own uid.

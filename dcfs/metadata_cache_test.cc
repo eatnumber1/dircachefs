@@ -2952,6 +2952,7 @@ TEST_F(MetadataCacheTest, ParentOf) {
   EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(Optional(a)));
   ASSERT_THAT(MarkUnknown(ctx_, a, std::vector<std::string>{"b"}), IsOk());
   EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(CachedParentOf(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
 }
 
 TEST_F(MetadataCacheTest, XattrGetSetIndividualValue) {
@@ -3404,6 +3405,7 @@ TEST_F(CoveredNewTest, ClearingForgetsTheDurabilityOfTheClearedIdsOnly) {
 
 TEST_F(MetadataCacheTest, XattrOpsOnMissingInode) {
   EXPECT_THAT(ListXattrs(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetXattr(ctx_, 999, "a"), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(CachedSetXattr(ctx_, 999, "a", "b"),
               StatusIs(absl::StatusCode::kNotFound));
 }
@@ -4513,6 +4515,97 @@ TEST_F(MetadataCacheTest, AMutationRaisesItsRowsNeedsOrFailsWithoutBeginning) {
       CountRows(db_, absl::StrCat("dirty WHERE inode = ", g.id, changed)),
       IsOkAndHolds(1))
       << "kept what it needed";
+}
+
+// A file that a program has open for writing may be stored to with no request,
+// so its row needs the file written out, whatever the change needs itself.
+TEST_F(MetadataCacheTest, AChangeOfAFileOpenForWritingNeedsItWritten) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
+  absl::flat_hash_set<int64_t> open_for_write = {f.id};
+  ctx_.open_for_write = &open_for_write;
+  InodeId ids[] = {f.id};
+  EXPECT_THAT(
+      BeginMutation(
+          ctx_, ids, [] { return absl::OkStatus(); }, DirtyNeeds::kChanged),
+      IsOk());
+  ctx_.open_for_write = nullptr;
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("dirty WHERE needs = ",
+                                  static_cast<int>(DirtyNeeds::kWritten))),
+      IsOkAndHolds(1));
+}
+
+// A row that no sync point may clear hides none that one may, whichever way
+// it is kept.
+TEST_F(MetadataCacheTest, TheOldestDirtyRowIsFoundPastTheKeptOnes) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult kept, Make(30));
+  ASSERT_OK_AND_ASSIGN(UpsertResult other, Make(31));
+  ASSERT_THAT(MarkDirty(ctx_, {{kept.id}}), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, {{other.id}}), IsOk());
+  absl::flat_hash_set<int64_t> ids = {kept.id};
+  for (auto keeping : {&Context::open_for_write, &Context::unmarked_holds}) {
+    ctx_.*keeping = &ids;
+    absl::StatusOr<OldestDirty> oldest = FindOldestDirty(ctx_);
+    ctx_.*keeping = nullptr;
+    ASSERT_THAT(oldest, IsOk());
+    EXPECT_EQ(oldest->mutation, ctx_.dirty.seq);
+  }
+}
+
+// What a start keeps of a failed write that nobody was told of: the errno only
+// if SOURCE's superblock is the one that failed. And what a written file needs
+// from then on: as much as a failed one if the daemon died, which may have
+// been told of a failure and not marked it, and no more than any changed
+// object after a boot.
+TEST_F(MetadataCacheTest, AStartKeepsAFailureByHowTheLastRunEnded) {
+  struct Case {
+    LastRun last;
+    bool same_instance;
+    int untold;
+    DirtyNeeds written_needs;
+  };
+  constexpr uint64_t kFirstIno = 100;  // chosen: no other row has it
+  uint64_t ino = kFirstIno;
+  for (const Case &c : {Case{.last = LastRun::kStopped,
+                             .same_instance = true,
+                             .untold = EIO,
+                             .written_needs = DirtyNeeds::kWritten},
+                        Case{.last = LastRun::kStopped,
+                             .same_instance = false,
+                             .untold = 0,
+                             .written_needs = DirtyNeeds::kWritten},
+                        Case{.last = LastRun::kDied,
+                             .same_instance = true,
+                             .untold = EIO,
+                             .written_needs = DirtyNeeds::kFailed},
+                        Case{.last = LastRun::kDied,
+                             .same_instance = false,
+                             .untold = 0,
+                             .written_needs = DirtyNeeds::kFailed},
+                        Case{.last = LastRun::kAnotherBoot,
+                             .same_instance = false,
+                             .untold = 0,
+                             .written_needs = DirtyNeeds::kChanged}}) {
+    SCOPED_TRACE(testing::Message() << "last " << static_cast<int>(c.last)
+                                    << ", same " << c.same_instance);
+    ASSERT_OK_AND_ASSIGN(UpsertResult failed, Make(ino++));
+    ASSERT_OK_AND_ASSIGN(UpsertResult written, Make(ino++));
+    ASSERT_THAT(MarkSyncFailed(ctx_, failed.id, EIO), IsOk());
+    ASSERT_THAT(MarkDirty(ctx_, {{written.id}}, DirtyNeeds::kWritten), IsOk());
+    ASSERT_THAT(ReviseNeeds(ctx_, c.last, c.same_instance), IsOk());
+    EXPECT_EQ(UntoldWriteError(ctx_, failed.id), c.untold);
+    ASSERT_OK_AND_ASSIGN(
+        sqlite3::Statement * row,
+        db_.Prepared("SELECT needs FROM dirty WHERE inode = ?"));
+    ASSERT_THAT(row->BindAll(written.id), IsOk());
+    std::vector<DirtyNeeds> needs;
+    ASSERT_THAT(row->ForEachRow([&](sqlite3::Statement &r) {
+      needs.push_back(static_cast<DirtyNeeds>(r.Column<int64_t>(0)));
+      return absl::OkStatus();
+    }),
+                IsOk());
+    EXPECT_THAT(needs, ElementsAre(c.written_needs));
+  }
 }
 
 // The start of a write makes the attributes unknown, and when that cannot

@@ -45,6 +45,16 @@ TEST_F(AbsolutePathsTest, MountpointAndCacheDatabaseBecomeAbsolute) {
   EXPECT_EQ(args.source, "/srv/x");
 }
 
+TEST_F(AbsolutePathsTest, APathInTheRootDirectoryHasOneSlash) {
+  ASSERT_THAT(syscalls::chdir("/"), IsOk());
+  HelperArgs args = {.source = "/srv/x", .mountpoint = "rel", .spec = ""};
+  HelperOptions options;
+  options.cache_db = "cache.db";
+  ASSERT_THAT(MakePathsAbsolute(args, options), IsOk());
+  EXPECT_EQ(args.mountpoint, "/rel");
+  EXPECT_EQ(*options.cache_db, "/cache.db");
+}
+
 TEST_F(AbsolutePathsTest, SourceIsAlwaysAPath) {
   HelperArgs args = {.source = "rel", .mountpoint = "/m", .spec = ""};
   HelperOptions options;
