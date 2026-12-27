@@ -915,6 +915,87 @@ TEST_F(NfsFactsTest, AnUnlinkBesideANamelessDentryOnOtherVersions) {
   }
 }
 
+// Whether the server has given a client a delegation of the file `inode`.
+absl::StatusOr<bool> ServerDelegated(uint64_t inode) {
+  std::string clients = Outside("/proc/fs/nfsd/clients");
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(clients));
+  for (const std::string &client : names) {
+    ASSIGN_OR_RETURN(std::string states, ReadFileToString(absl::StrCat(
+                                             clients, "/", client, "/states")));
+    for (std::string_view line : absl::StrSplit(states, '\n')) {
+      if (absl::StrContains(line, absl::StrCat(":", inode, "\"")) &&
+          absl::StrContains(line, "type: deleg")) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// The end of what the server holds of a file for its client, which close(2)
+// does not wait for: a READ's end wakes the reader first and lets go of the
+// open after that (fs/nfs/read.c:nfs_read_completion, Linux v7.3.9), and the
+// last to let go sends the CLOSE. Until the server has closed the file, a
+// removed one still answers, with no links. It answers a CLOSE and a
+// DELEGRETURN once it has closed the file.
+class ServerCloses {
+ public:
+  ServerCloses() = default;
+  ServerCloses(const ServerCloses &) = delete;
+  ServerCloses &operator=(const ServerCloses &) = delete;
+  ServerCloses(ServerCloses &&) = delete;
+  ServerCloses &operator=(ServerCloses &&) = delete;
+
+  // `fd` is of the file.
+  absl::Status Start(const FileDescriptor &fd) {
+    RETURN_IF_ERROR(NewInstance(kInstance));
+    RETURN_IF_ERROR(lines_.Open(kInstance));
+    for (std::string_view event :
+         {"nfs4_getattr", "nfs4_close", "nfs4_delegreturn_exit"}) {
+      RETURN_IF_ERROR(
+          Write(TracefsPath(kInstance,
+                            absl::StrCat("events/nfs4/", event, "/enable")),
+                "1"));
+    }
+    // A DELEGRETURN is traced with the hash of the file handle alone.
+    ASSIGN_OR_RETURN(struct statx sx, Fresh(fd));
+    ASSIGN_OR_RETURN(
+        std::string line,
+        lines_.NextWith(
+            {"nfs4_getattr: error=0 ",
+             absl::StrFormat(" fileid=%02x:%02x:%d ", sx.stx_dev_major,
+                             sx.stx_dev_minor, sx.stx_ino)}));
+    size_t handle = line.find(" fhandle=");
+    RET_CHECK(handle != std::string::npos) << line;
+    handle_ = line.substr(handle, line.find(' ', handle + 1) - handle + 1);
+    return absl::OkStatus();
+  }
+
+  ~ServerCloses() {
+    lines_.Close();
+    RemoveInstance(kInstance);
+  }
+
+  // Waits for a CLOSE of the file and, if it was `delegated`, the delegation's
+  // return, in whatever order.
+  absl::Status Wait(bool delegated) {
+    bool closed = false;
+    bool returned = !delegated;
+    while (!closed || !returned) {
+      ASSIGN_OR_RETURN(std::string line,
+                       lines_.NextWith({": error=0 ", handle_}));
+      closed |= absl::StrContains(line, " nfs4_close: ");
+      returned |= absl::StrContains(line, " nfs4_delegreturn_exit: ");
+    }
+    return absl::OkStatus();
+  }
+
+ private:
+  static constexpr std::string_view kInstance = "server_closes";
+  TraceLines lines_;
+  std::string handle_;
+};
+
 // Pins what a holder of a removed file has: its attributes, with `links`
 // links, and its bytes through a new open, or ESTALE for both.
 void PinRemovedFile(std::string_view prefix, const FileDescriptor &fd,
@@ -957,11 +1038,24 @@ TEST_F(NfsFactsTest, ARemovedFileWithoutANameIsGone) {
       Pin(absl::StrCat("need.", name, ".silly_names"),
           absl::StrCat(names.silly.size()), "1");
       for (const std::string &silly : names.silly) {
+        ServerCloses closes;
+        ASSERT_THAT(closes.Start(fd), IsOk());
+        ASSERT_OK_AND_ASSIGN(struct statx sx, Fresh(fd));
+        // Open until after the unlink, which recalls a delegation: the client
+        // then opens the file at the server before it returns that, so a CLOSE
+        // comes whether the server gave an open, a delegation or both.
+        ASSERT_OK_AND_ASSIGN(
+            FileDescriptor again,
+            BackingOpenat(DirFd::Cwd(), ProcFdPath(fd), O_RDONLY));
+        ASSERT_OK_AND_ASSIGN(bool delegated, ServerDelegated(sx.stx_ino));
         PinRemovedFile(absl::StrCat("need.", name, ".named"), fd, "OK nlink=1",
                        "OK");
         ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(),
                                     absl::StrCat(at_server, "/", silly), 0),
                     IsOk());
+        ASSERT_THAT(again.Close(), IsOk());
+        // Else `fd` is itself open.
+        if (flags == O_PATH) ASSERT_THAT(closes.Wait(delegated), IsOk());
       }
       PinRemovedFile(absl::StrCat("need.", name, ".nameless"), fd,
                      flags == O_PATH ? "ESTALE" : "OK nlink=0", "ESTALE");
