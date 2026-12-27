@@ -162,7 +162,7 @@ def default_killers(lang, tier):
     small = "--config=fast //formal/..."
     if tier == "small":
         return small
-    return small + ";--config=presubmit //formal/..."
+    return small + ";--test_size_filters=small,medium //formal/..."
 
 
 # ---- AST ------------------------------------------------------------------
@@ -1529,7 +1529,7 @@ def count_inside_killers(args, src, startup, tests, timeout):
         p = subprocess.run(
             bazel_command(args) + list(startup) + [
                 *TEST, "--keep_going", "--test_output=errors",
-                *jobs_flags(args), "--config=presubmit"] + tests,
+                *jobs_flags(args), "--test_size_filters=small,medium"] + tests,
             cwd=src, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return None  # not counted: the number is unknown, not zero

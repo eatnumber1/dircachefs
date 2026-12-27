@@ -16,9 +16,9 @@ startup --host_jvm_args=-Djava.net.preferIPv4Stack=true
 # maximum heap was a quarter of the machine's memory (16.9 GB) and its idle
 # heap stayed committed for the 3 hours of --max_idle_secs. Measured on
 # Bazel 9.2.0 from a cold server: the peak live heap of `build`, `test` and
-# `coverage --config=presubmit` --nobuild over //... was 318, 359 and
-# 343 MB, and of a real `bazel test //dcfs/... //tools/...` 450 MB. 2g is
-# about 4x that peak: headroom, since a server out of memory fails the build.
+# `coverage` of the small and medium tests, --nobuild over //..., was 318,
+# 359 and 343 MB, and of a real `bazel test //dcfs/... //tools/...` 450 MB. 2g
+# is about 4x that peak: headroom, since a server out of memory fails the build.
 startup --host_jvm_args=-Xmx2g
 # The parallel collector, with two threads for the machine's many servers
 # (russ, 2026-12-25: "ok to parallelgc"). A cold server's tree checks, six

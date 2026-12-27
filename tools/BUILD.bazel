@@ -2055,6 +2055,15 @@ cc_test(
     ],
 )
 
+# The name that //tools:history_gate gets when the gate becomes the presubmit
+# (russ, 2026-12-26). It is here before the rename, because the check of a
+# range builds its judge at the range's base, by the name that the tip's
+# workflow says.
+alias(
+    name = "presubmit",
+    actual = ":history_gate",
+)
+
 cc_binary(
     name = "history_gate",
     srcs = ["history_gate_main.cc"],

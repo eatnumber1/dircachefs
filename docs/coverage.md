@@ -47,15 +47,16 @@ not analyse under coverage fails CI's coverage job before any test runs (on
 files, so it cannot see that. The history gate therefore runs, on every
 range, at TIP, right before diff coverage and the tests (coverage has a Bazel
 server of its own, so the tests keep their analysis), `bazel coverage --nobuild`
-with the flags of `.github/ci/coverage.sh` and `--config=presubmit` over the
-tests AFTER runs (`//...`): nothing is built or run, the tree is only
-analysed. No list of the files that can change the analysis is complete (a
-repository patch, a lock file, a build file named in `MODULE.bazel`), so there
-is none. Bazel exits 1 after an analysis that succeeded, since nothing is left
-to run; the gate reads that exit with its one `Couldn't start the build` line
-as a pass. An analysis that fails refuses the range, naming the invocation's
-link, the first three errors with the line after each, and the command that
-reproduces it, `bazel coverage --config=presubmit --nobuild //...`; a run that
+with the flags of `.github/ci/coverage.sh` and
+`--test_size_filters=small,medium` over the tests AFTER runs (`//...`):
+nothing is built or run, the tree is only analysed. No list of the files that
+can change the analysis is complete (a repository patch, a lock file, a build
+file named in `MODULE.bazel`), so there is none. Bazel exits 1 after an
+analysis that succeeded, since nothing is left to run; the gate reads that exit
+with its one `Couldn't start the build` line as a pass. An analysis that fails
+refuses the range, naming the invocation's link, the first three errors with
+the line after each, and the command that reproduces it,
+`bazel coverage --test_size_filters=small,medium --nobuild //...`; a run that
 gives no verdict (Bazel's exit 2, or 34 for the remote service) is the gate's
 no verdict. CI's modes and `--local` run it as they run diff coverage. What
 analysis cannot see stays for CI: a data file missing at run time under
@@ -67,9 +68,9 @@ The history gate's test run is the plain build's, and diff coverage runs only
 the tests of the changed lines, so a range that changes the options of the
 coverage build could break a test that only CI's coverage job runs (on
 2026-12-25 three did, F4090). For such a range the gate runs that job's tests,
-`bazel coverage --config=presubmit --build_tests_only -- //...`, after the
-analysis. The options are the lines of `.bazelrc` for the command `coverage`
-and for every configuration they name with `--config=`, at any depth
+`bazel coverage --test_size_filters=small,medium --build_tests_only -- //...`,
+after the analysis. The options are the lines of `.bazelrc` for the command
+`coverage` and for every configuration they name with `--config=`, at any depth
 (`CoverageOptions` in `tools/history_gate.h`); comments do not count. A test
 that fails and a target that does not build refuse the range. It took 348 s for
 2481 tests, 462 of them run (2026-12-25), and 2 of 346 landings would have run
@@ -99,17 +100,19 @@ like a `.cc`. Not judged: `tools/kernel_bugs/*/*.c` (`casefold_helper.c`,
 a kernel or in manual guest tests that expect the kernel to fail, and are in
 no coverage object, so the report has no record of them (F4022). A line
 with no DA record in the report (a comment, a declaration) is not executable
-and is not checked. The report is the one `bazel coverage --config=presubmit`
-writes, so a line that only a large test reaches counts as uncovered: list it
-below, or cover it in a small or medium test. The commands, inputs and cost
-are in `docs/testing.md` ("Coverage") and `docs/plan/process.md` (4a).
+and is not checked. The report is the one
+`bazel coverage --test_size_filters=small,medium` writes, so a line that only a
+large test reaches counts as uncovered: list it below, or cover it in a small
+or medium test. The commands, inputs and cost are in `docs/testing.md`
+("Coverage") and `docs/plan/process.md` (4a).
 
 To see the untaken branches of one change in a minute or two, before the gate
 does: commit it, measure the tests that cover it, and judge its files alone.
 
 ```bash
 python3 -I tools/agents/bazel_gate.py bazel coverage --config=remote \
-    --config=presubmit --combined_report=lcov //dcfs:backing_test
+    --test_size_filters=small,medium --combined_report=lcov \
+    //dcfs:backing_test
 python3 -I tools/agents/bazel_gate.py bazel run --config=remote \
     //tools/diff_coverage:check -- --base=main --head=HEAD \
     --workspace="$PWD" --prefix=dcfs/backing --lcov=REPORT
@@ -168,7 +171,7 @@ both.
 For each `.cc` and `.h` file of `tools/` the range changes (not
 `tools/agents/`), and each `.cc` and `.h` file of `bench/`, it takes the tests
 CI's coverage job would run for it: the tests that depend on it, small and
-medium (`--config=presubmit`), not tagged manual and not incompatible with a
+medium, not tagged manual and not incompatible with a
 coverage build, guest (QEMU) tests included. For a file of `bench/` those are
 the host tests and the guest tests named `bench_*` only: `dcfs_bench` is carried
 in the initramfs of every guest test, which makes about 760 of them depend on

@@ -31,11 +31,12 @@ shared on 2026-10-18.
   (`bazel test --config=agent //dcfs:foo_test`, or the one guest test), never
   `bazel test //...` or a repo-wide clang-tidy or style-checks run. Once before
   reporting, it runs the tiers its brief names (usually `--config=fast` for
-  the affected packages plus `//tools/...`, and `--config=presubmit` for the
-  affected targets); the coverage run is CI's unless the brief asks. That is
-  the loop and the report, not what lands a change: the history gate runs
-  every test of the tree at the tip, with no hand-picked targets ([how a range
-  is submitted](/docs/rules/process/landing.md);
+  the affected packages plus `//tools/...`, and
+  `--test_size_filters=small,medium` for the affected targets); the coverage
+  run is CI's unless the brief asks. That is the loop and the report, not what
+  lands a change: the history gate runs every test of the tree at the tip, with
+  no hand-picked targets ([how a range is
+  submitted](/docs/rules/process/landing.md);
   [broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
   test-tier rows describe the tiers, not this loop
   ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).

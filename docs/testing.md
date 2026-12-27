@@ -158,8 +158,8 @@ sections after this table describe each regime, its bounds and its blind spots.
 A test's Bazel `size` is its tier, and every QEMU test macro refuses a missing
 `size` and any `timeout` of its own: its class is its row of `test/qemu/guest_limits.bzl`
 (`test/qemu/README.md`, "Test tiers", "Guest timeout"). `.bazelrc` maps
-configs to tiers: `--config=fast` runs `small`, `--config=presubmit` runs
-`small` and `medium` (`.bazelrc`, `test:fast` and `test:presubmit`), and plain
+a config to a tier: `--config=fast` runs `small` (`test:fast`).
+`--test_size_filters=small,medium` runs `small` and `medium`, and plain
 `bazel test //...` runs everything not tagged `manual`. F304-6
 (`docs/plan/notes/f304-sizing-2026-10-31.md`) set each size from the measured
 time, four tests at a time: small under 60 s, medium under 300 s, large under
@@ -202,7 +202,7 @@ line, and no verdict reads it. CI's modes ask for none
 
 | Where | What runs | Source |
 |---|---|---|
-| Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
+| Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--test_size_filters=small,medium` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
 | Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, the manual ones of `//:presubmit` (`BUILD.bazel`: the models that take minutes and the push set of the kernel variants) among them, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
 | CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `docs/ci.md`; `.github/workflows/ci.yml` |
 | Mutation rotation | a seventh of all mutants a night | `mutation.yml` |
@@ -990,7 +990,7 @@ coverage"), and analyses the whole tree under `bazel coverage --nobuild`
 by `//tools/diff_coverage:diff_coverage_test` and `:check_test`.
 
 **What the number covers.** The report is taken from the small and medium
-tiers only (`--config=presubmit`); the large and enormous tests and the
+tiers only; the large and enormous tests and the
 trace-validation guest runs are not in it. Headers, `bench/` and `tools/`
 are reported but not gated. A line the suite reaches in a large test only
 counts as uncovered. At the baseline of 2026-12-24 the covered tiers never take
@@ -1343,7 +1343,7 @@ bazel query 'kind("_tla_trace.*", //...)' | wc -l
 
 # The developer tiers
 bazel test --config=fast //...          # about a minute with KVM, once built
-bazel test --config=presubmit //...     # small + medium
+bazel test --test_size_filters=small,medium //...
 
 # The formal model (about 20 minutes; no KVM needed for TLC itself)
 bazel test //formal/...
@@ -1373,9 +1373,9 @@ bazel test --config=asan //dcfs:all
 bazel test --config=ubsan //dcfs:all
 
 # Coverage and its gate (the same steps as CI's coverage job)
-bazel coverage --config=presubmit //...
+bazel coverage --test_size_filters=small,medium //...
 cat dcfs/coverage_baseline.txt                                   # lines, branches
-.github/ci/coverage.sh --config=presubmit
+.github/ci/coverage.sh --test_size_filters=small,medium
 
 # Mutation testing (see tools/mutation/README.md for the full workflow)
 bazel run //tools/mutation:mutate -- --help

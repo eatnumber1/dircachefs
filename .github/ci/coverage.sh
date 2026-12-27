@@ -1,12 +1,12 @@
 #!/bin/bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # `bazel coverage` for CI (step 7.2): measures our code (.bazelrc, `coverage`
-# section) over the tests the arguments select (--config=presubmit, ...), then
-# checks that the combined lcov report really has coverage in it (a harness
-# that silently stopped shipping profiles must not publish an empty report)
-# and copies it to ci-coverage/, which the workflow uploads. Then the gate
-# (tools/coverage_gate.h): dcfs/*.cc lines and branches must not be below
-# dcfs/coverage_baseline.txt.
+# section) over the tests the arguments select
+# (--test_size_filters=small,medium, ...), then checks that the combined lcov
+# report really has coverage in it (a harness that silently stopped shipping
+# profiles must not publish an empty report) and copies it to ci-coverage/,
+# which the workflow uploads. Then the gate (tools/coverage_gate.h): dcfs/*.cc
+# lines and branches must not be below dcfs/coverage_baseline.txt.
 set -euo pipefail
 # Every Bazel client goes through the gate (tools/agents/README.md,
 # "bazel_gate"; ci_test_driver says why it runs on a CI runner).
