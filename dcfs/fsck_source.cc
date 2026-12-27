@@ -891,6 +891,8 @@ absl::Status ForgetUndecodable(Context &ctx, InodeId id) {
   RETURN_IF_ERROR(ForgetSides(ctx, ids));
   absl::Status decoded = DecodeRow(ctx, id);
   if (decoded.ok() || !SaysDamage(decoded)) return decoded;
+  // Not the root's: a cache in which its generation or its handle is bad is
+  // refused before anything is compared (CheckCacheIsOfSource).
   return DeleteInode(ctx, id);
 }
 

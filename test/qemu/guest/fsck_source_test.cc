@@ -805,6 +805,32 @@ TEST_F(FsckSourceTest, AValueThatCannotBeDecodedIsForgotten) {
   ExpectNoDifference();
 }
 
+// The root's row is never deleted. A bad attribute of it is forgotten; without
+// its generation or its handle the cache is not known to be the source's, so
+// that neither the check nor a start takes it.
+TEST_F(FsckSourceTest, ADamagedRootRowIsNotDeleted) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(BackingTruncate(src_ + "/b", 1), IsOk());
+  for (std::string_view damage :
+       {"fuse_gen = -1", "handle_type = 1099511627776", "handle = NULL"}) {
+    SCOPED_TRACE(damage);
+    ASSERT_OK_AND_ASSIGN(std::string before, ReadFileToString(cache_));
+    ASSERT_THAT(
+        RunSql(absl::StrCat("UPDATE inodes SET ", damage, " WHERE id = 1")),
+        IsOk());
+    ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_, "", "-y"));
+    EXPECT_THAT(checked.output,
+                HasSubstr("the cache was not compared with the source: "));
+    EXPECT_THAT(NumberIn("SELECT COUNT(*) FROM inodes WHERE id = 1"),
+                IsOkAndHolds(1));
+    EXPECT_THAT(Mount(), Not(IsOk()));
+    ASSERT_THAT(WriteFile(cache_, before), IsOk());
+  }
+  ASSERT_THAT(RunSql("UPDATE inodes SET uid = -1 WHERE id = 1"), IsOk());
+  ExpectRepaired();
+}
+
 // Without its generation or its handle a row serves no file handle, and goes.
 // Its object gets another.
 TEST_F(FsckSourceTest, ARowWhoseIdentityCannotBeDecodedIsDeleted) {
