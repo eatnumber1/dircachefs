@@ -23,10 +23,6 @@ RARE_GUEST_HELPERS = [
 
 # The rare helpers of the guest that runs each script, by script file name.
 GUEST_HELPERS_OF_SCRIPT = {
-    "bench_full.sh": ["dcfs_bench"],
-    "bench_readdir.sh": ["dcfs_bench"],
-    "bench_smoke.sh": ["dcfs_bench"],
-    "bench_write.sh": ["dcfs_bench"],
     "cancel.sh": ["dcfs_bench"],
     "cancel_inventory.sh": ["dcfs_bench"],
     "fault_recover.sh": ["dcfs_bench"],

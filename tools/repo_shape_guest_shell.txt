@@ -8,11 +8,6 @@
 # shrink-only: lines approval=russ
 
 test/qemu/cost_report_test.sh
-test/qemu/guest/bench.sh
-test/qemu/guest/bench_full.sh
-test/qemu/guest/bench_readdir.sh
-test/qemu/guest/bench_smoke.sh
-test/qemu/guest/bench_write.sh
 test/qemu/guest/boot.sh
 test/qemu/guest/cancel.sh
 test/qemu/guest/cancel_inventory.sh
