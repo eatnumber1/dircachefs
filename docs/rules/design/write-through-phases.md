@@ -268,7 +268,8 @@ backing object alive exactly as the kernel's reference would on a local
 filesystem. If the cache refuses the delete of the row, the descriptor
 waits with the delete (`refused_deletes_`) for the next removal or the stop:
 until then the row's handle reaches the object because the descriptor keeps
-it.
+it. So it does (`unread_removals_`) if the object could not be read and its
+row's count says nothing: the next removal reads it again.
 
 Nothing about such an object is in the database, so nothing about it
 survives a crash or a restart (the kernel of a new mount holds no

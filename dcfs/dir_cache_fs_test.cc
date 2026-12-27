@@ -30667,6 +30667,230 @@ TEST_F(RenameAcrossTest, ARenameThatDidNothingKeepsTheFileOutside) {
   EXPECT_EQ(Getattr(f).second.nlink, 2U);
 }
 
+// Fails the `failing`th read of attributes after the backing call `call`.
+class FailedReadAfter final : public ProtocolEvents {
+ public:
+  FailedReadAfter(std::string_view call, int failing)
+      : call_(call), failing_(failing) {}
+  FailedReadAfter(const FailedReadAfter &) = delete;
+  FailedReadAfter &operator=(const FailedReadAfter &) = delete;
+  FailedReadAfter(FailedReadAfter &&) = delete;
+  FailedReadAfter &operator=(FailedReadAfter &&) = delete;
+  ~FailedReadAfter() override { StatxHook() = {}; }
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    if (what == call_) AwaitRead();
+  }
+  int reads() const { return reads_; }
+
+ private:
+  void AwaitRead() {
+    StatxHook() = [this] { Read(); };
+  }
+  void Read() {
+    if (++reads_ == failing_) StatxFailure() = EIO;
+    AwaitRead();
+  }
+
+  std::string call_;
+  int failing_;
+  int reads_ = 0;
+};
+
+// Fails the `failing`th statement after the backing call `call`.
+class FailedStatementAfter final : public ProtocolEvents {
+ public:
+  FailedStatementAfter(sqlite3::Connection &db, std::string_view call,
+                       int failing)
+      : db_(db), call_(call), failing_(failing) {}
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    if (what == call_) failure_.emplace(db_, failing_);
+  }
+  // Ends it. False if there was no such statement.
+  bool End() {
+    bool failed = failure_.has_value() && failure_->failed();
+    failure_.reset();
+    return failed;
+  }
+
+ private:
+  sqlite3::Connection &db_;
+  std::string call_;
+  int failing_;
+  std::optional<FailsAStatement> failure_;
+};
+
+class FailedReadTest : public RenameAcrossTest {
+ protected:
+  // Serves `request`, whose `failing`th read after its `call` fails. False if
+  // it has no such read.
+  bool ServeWithAFailedRead(std::string_view call, int failing,
+                            absl::FunctionRef<int()> request) {
+    FailedReadAfter read(call, failing);
+    observers_->Add(&read);
+    EXPECT_EQ(request(), 0);
+    observers_->Remove(&read);
+    EXPECT_GT(read.reads(), 0);
+    return read.reads() >= failing;
+  }
+
+  void ExpectLinks(InodeId id, size_t links) {
+    auto [reply, attr] = Getattr(id);
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_EQ(attr.nlink, links);
+  }
+
+  // A new file outside with the names "to" and `left`.
+  InodeId MakeLinked(std::span<const std::string> left) {
+    // (Not for writes: dcfs would hold it for what was written.)
+    Created made = Create(outside_.deep, "to", O_RDONLY);
+    EXPECT_EQ(made.reply.error, 0);
+    EXPECT_EQ(Release(made.id, made.fh).error, 0);
+    for (const std::string &name : left) {
+      EXPECT_EQ(LinkEntry(made.id, outside_.deep, name).first.error, 0);
+    }
+    // (Not listed: the look at one name lists them all.)
+    EXPECT_THAT(ForgetNegativeDentries(ctx_, outside_.deep), IsOk());
+    return made.id;
+  }
+  // Renames a file from below over "to". False if that has no `failing`th read.
+  bool RenameOver(int failing) {
+    WriteFile(Path("mp/a/b/from"));
+    return ServeWithAFailedRead("renameat2", failing, [&] {
+      return Rename(below_.deep, "from", outside_.deep, "to").error;
+    });
+  }
+
+  // Replaces a file that has the names `left` too, and removes them. False if
+  // the rename has no `failing`th read.
+  bool ReplaceAFile(std::span<const std::string> left, int failing) {
+    InodeId id = MakeLinked(left);
+    bool failed = RenameOver(failing);
+    if (!left.empty()) {
+      absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+      EXPECT_THAT(
+          row, IsOkAndHolds(testing::Field(
+                   &CachedAttr::st, testing::Field(&StatFields::st_nlink,
+                                                   testing::Ge(left.size())))))
+          << "the row of a file with a name";
+    }
+    ExpectLinks(id, left.size());
+    EXPECT_EQ(Unlink(outside_.deep, "to").error, 0);
+    ExpectLinks(id, left.size());
+    EXPECT_EQ(GetAttr(ctx_, id).ok(), !left.empty());
+    for (const std::string &name : left) {
+      EXPECT_EQ(Unlink(outside_.deep, name).error, 0);
+    }
+    Forget(id, 1 + left.size());
+    EXPECT_EQ(Getattr(id).first.error, -ESTALE);
+    return failed;
+  }
+
+  // Replaces a file whose read at the next removal fails too. False if the
+  // rename has no `failing`th read.
+  bool ReplaceAFileThatStaysUnread(int failing) {
+    InodeId id = MakeLinked({});
+    bool failed = RenameOver(failing);
+    FailedReadAfter retry("StatFd", 1);
+    observers_->Add(&retry);
+    EXPECT_EQ(Unlink(outside_.deep, "to").error, 0);
+    observers_->Remove(&retry);
+    ExpectLinks(id, 0);
+    WriteFile(Path("mp/a/b/more"));
+    EXPECT_EQ(Unlink(below_.deep, "more").error, 0);
+    EXPECT_FALSE(GetAttr(ctx_, id).ok());
+    ExpectLinks(id, 0);
+    Forget(id, 1);
+    return failed;
+  }
+
+  // Replaces a file. False if the rename has no `failing`th statement.
+  bool ReplaceAFileWithAFailedStatement(int failing) {
+    InodeId id = MakeLinked({});
+    WriteFile(Path("mp/a/b/from"));
+    FailedStatementAfter statement(db_, "renameat2", failing);
+    observers_->Add(&statement);
+    checker_->RecordViolations(true);
+    EXPECT_EQ(Rename(below_.deep, "from", outside_.deep, "to").error, 0);
+    bool failed = statement.End();
+    observers_->Remove(&statement);
+    EXPECT_THAT(checker_->violations(),
+                testing::Each(HasSubstr("a check could not run")));
+    checker_->RecordViolations(false);
+    ExpectLinks(id, 0);
+    EXPECT_EQ(Unlink(outside_.deep, "to").error, 0);
+    EXPECT_FALSE(GetAttr(ctx_, id).ok());
+    ExpectLinks(id, 0);
+    Forget(id, 1);
+    return failed;
+  }
+
+  // Replaces a file that a program opens by its other name before the next
+  // removal. False if the rename has no `failing`th read.
+  bool ReplaceAFileThatIsOpened(int failing) {
+    std::string left[] = {"second"};
+    InodeId id = MakeLinked(left);
+    bool failed = RenameOver(failing);
+    uint64_t fh = Open(id, O_RDONLY).second;
+    EXPECT_EQ(Unlink(outside_.deep, "to").error, 0);
+    ExpectLinks(id, 1);
+    EXPECT_EQ(Unlink(outside_.deep, "second").error, 0);
+    EXPECT_TRUE(GetAttr(ctx_, id).ok()) << "the row of an open file";
+    EXPECT_EQ(Release(id, fh).error, 0);
+    EXPECT_FALSE(GetAttr(ctx_, id).ok());
+    ExpectLinks(id, 0);
+    Forget(id, 2);
+    return failed;
+  }
+};
+
+// The look at the name outside reads the replaced file's other link, and so its
+// new count; whichever read then fails, that count is not taken down again, nor
+// the row of a file that has a name (row F3231). One with no name left is there
+// for who holds it, and its row goes at the next removal.
+TEST_F(FailedReadTest, AReplacedFilesLinkIsCountedOffOnce) {
+  std::string names[] = {"second", "third"};
+  for (size_t left = 0; left <= std::size(names); ++left) {
+    SCOPED_TRACE(absl::StrCat(left, " left"));
+    // Each read fails in turn, until there is no such read.
+    int failing = 1;
+    while (ReplaceAFile(std::span(names).first(left), failing)) {
+      ASSERT_FALSE(HasFailure()) << "failing read " << failing;
+      ++failing;
+    }
+  }
+}
+
+// The next removal reads the file again: if it cannot either, the one after it
+// does, and of a file that is open its last release sees to the row.
+TEST_F(FailedReadTest, AFileThatStaysUnreadIsReadAtALaterRemoval) {
+  int failing = 1;
+  while (ReplaceAFileThatStaysUnread(failing)) {
+    ASSERT_FALSE(HasFailure()) << "failing read " << failing;
+    ++failing;
+  }
+}
+
+TEST_F(FailedReadTest, AFileOpenedWhileUnreadIsLeftToItsLastRelease) {
+  int failing = 1;
+  while (ReplaceAFileThatIsOpened(failing)) {
+    ASSERT_FALSE(HasFailure()) << "failing read " << failing;
+    ++failing;
+  }
+}
+
+// Nor does a statement that fails after the rename take the replaced file from
+// who holds it.
+TEST_F(FailedReadTest, AFailedStatementKeepsWhatReachesTheReplacedFile) {
+  int failing = 1;
+  while (ReplaceAFileWithAFailedStatement(failing)) {
+    ASSERT_FALSE(HasFailure()) << "failing statement " << failing;
+    ++failing;
+  }
+  EXPECT_GT(failing, 1);
+}
+
 // The kernel sends ACCESS only when default_permissions is not in effect
 // (fuse_permission, fs/fuse/dir.c). dcfs checks no permissions itself, so
 // one arriving is denied, loudly: ENOSYS would make the kernel allow every

@@ -1348,8 +1348,8 @@ call_proof(
         (
             "an_unread_open_files_row",
             "row-deleted-of-an-open-file",
-            "last && !open ? Removal",
-            "last ? Removal",
+            "last && !OpenFdOf(removal.id).has_value()",
+            "last",
         ),
         (
             "not_held_for_the_kernel",

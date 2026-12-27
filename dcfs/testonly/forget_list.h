@@ -46,8 +46,9 @@
 //  - lookups_: which ids the kernel holds. fstat of an open file: ESTALE.
 //  - removed_: the only descriptor of an object with no name left. fstat of an
 //    open file that was unlinked: ESTALE.
-//  - refused_deletes_' descriptors: the same, where the cache refused the
-//    delete of the object's row.
+//  - refused_deletes_' descriptors and unread_removals_: the same, where the
+//    cache refused the delete of the object's row, or the object could not be
+//    read after a removal.
 //  - open_files_ and backing_files_: read, write and fsync of an open file
 //    fail.
 //  - open_for_write_, open_files_held_, written_ and dead_held: that a program

@@ -1047,14 +1047,14 @@ absl::StatusOr<RemovedRead> ReadThrough(Context &ctx, InodeId id,
 
 }  // namespace
 
-void DirCacheFS::ReadRemoval(Removal &removal, bool is_dir,
+bool DirCacheFS::ReadRemoved(Removal &removal, bool is_dir,
                              std::string_view op) {
   // A directory has exactly one link that matters here and no open-file
   // state in dcfs (Opendir keeps nothing), so the backing rmdir removed it
   // for good; its (necessarily empty) children cascade away with it.
   if (is_dir) {
     removal.fate = Removal::Fate::kRetire;
-    return;
+    return true;
   }
   // While dcfs has the file open, that fd is the reliable way to stat it
   // (the kernel and NFS clients may keep using the nodeid, and passthrough
@@ -1074,19 +1074,25 @@ void DirCacheFS::ReadRemoval(Removal &removal, bool is_dir,
     // dcfs any more). The row is retired.
     if (!open && read->stx.has_value() && read->stx->stx_nlink == 0) {
       removal.fate = Removal::Fate::kRetire;
-      return;
+      return true;
     }
     // An open object: the attributes kept unknown while its link count is 0
     // (WriteAttrs), the row kept until its last release.
     if (read->stx.has_value()) {
       removal.fate = Removal::Fate::kAttrs;
       removal.stx = *read->stx;
-      return;
+      return true;
     }
     removal.stale = read->stale;
   } else {
     LogPhase3Failure(op, read.status());
   }
+  return false;
+}
+
+void DirCacheFS::ReadRemoval(Removal &removal, bool is_dir,
+                             std::string_view op) {
+  if (ReadRemoved(removal, is_dir, op)) return;
   // Not read: its handle no longer decodes, which says nothing by itself
   // (xfs and btrfs answer ESTALE for an inode they cannot read), or the read
   // failed. The removal took one link all the same, and the row's count is
@@ -1096,8 +1102,9 @@ void DirCacheFS::ReadRemoval(Removal &removal, bool is_dir,
   // A row that cannot be read stays: a leftover one is harmless.
   LogPhase3Failure(op, row.status());
   bool last = row.ok() && row->st.st_nlink <= 1;
-  removal.fate =
-      last && !open ? Removal::Fate::kRetire : Removal::Fate::kCountOff;
+  removal.fate = last && !OpenFdOf(removal.id).has_value()
+                     ? Removal::Fate::kRetire
+                     : Removal::Fate::kCountOff;
 }
 
 absl::Status DirCacheFS::RecordRemoval(const Mutation &mutation,
@@ -1130,6 +1137,22 @@ void DirCacheFS::SettleRemoval(Removal &removal, bool recorded) {
 }
 
 void DirCacheFS::RetryRefusedDeletes() {
+  for (InodeId id : SortedKeys(unread_removals_)) {
+    auto unread = unread_removals_.find(id);
+    // (Of an open one the last release sees to the row.)
+    if (!HasOpenFiles(id)) {
+      BackingCall("StatFd");
+      absl::StatusOr<struct statx> stx = StatFd(unread->second);
+      if (!stx.ok()) {
+        LogPhase3Failure("the retry of a removal", stx.status());
+        continue;
+      }
+      if (stx->stx_nlink == 0) {
+        refused_deletes_.insert_or_assign(id, std::move(unread->second));
+      }
+    }
+    unread_removals_.erase(unread);
+  }
   for (InodeId id : SortedKeys(refused_deletes_)) {
     if (absl::Status retired = RetireRemoved(id, refused_deletes_.at(id));
         !retired.ok()) {
@@ -3481,13 +3504,21 @@ void DirCacheFS::RecordReplaced(InodeId id, std::optional<FileDescriptor> held,
   absl::StatusOr<CachedAttr> row = RequireAttr(id);
   if (!row.ok()) {
     LogPhase3Failure(op, row.status());
+    SettleRemoval(removal, /*recorded=*/false);
     return;
   }
-  ReadRemoval(removal, S_ISDIR(row->st.st_mode), op);
+  // Not read, it records nothing: the row's count may be from after the rename
+  // already (RecordCrossing's look-up lists the directory, with another link of
+  // the file), or a native program may have made another name of the file
+  // below. The attributes stay unknown, and a leftover row is harmless.
+  const bool read = ReadRemoved(removal, S_ISDIR(row->st.st_mode), op);
   absl::Status recorded =
       ctx_.db.Transaction([&] { return RecordRemoval(ended, removal, op); });
   LogPhase3Failure(op, recorded);
   SettleRemoval(removal, recorded.ok());
+  if (!read && removal.held.has_value()) {
+    unread_removals_.insert_or_assign(id, *std::move(removal.held));
+  }
   NoteLifetime(id, LifetimeStep::kRemoved, was_held ? 1 : 0);
   // One that has other links, or is open: `ended` records nothing more.
   if (removal.fate == Removal::Fate::kAttrs) {
@@ -3755,6 +3786,7 @@ void DirCacheFS::ForgetRecord(InodeId id, ReinstatedHold hold) {
       refused != refused_deletes_.end()) {
     refused->second.reset();
   }
+  unread_removals_.erase(id);
   auto it = removed_.Find(id);
   if (it == removed_.end()) return;
   const Removed &removed = it->second;
