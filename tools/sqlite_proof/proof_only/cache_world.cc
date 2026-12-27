@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/sqlite_proof/proof_only/cache_world.h"
 
+#include <linux/stat.h>
+#include <sys/sysmacros.h>
+
 #include <array>
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <random>
 #include <span>
@@ -12,7 +16,6 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/nullability.h"
-#include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
@@ -30,10 +33,20 @@
 namespace dcfs {
 namespace {
 
+// For what dcfs draws at random, modulo 2^64. (absl's own generator finds its
+// state by the bits of its address, which crux cannot do.)
+constexpr uint64_t kMultiplier = 0x5851f42d4c957f2d;
+constexpr uint64_t kIncrement = 0x14057b7ef767814f;
+using Numbers =
+    std::linear_congruential_engine<uint64_t, kMultiplier, kIncrement, 0>;
+
+// The setup runs three times and must do the same each time, so the seed of
+// `rng` is the engine's own.
+// NOLINTNEXTLINE(cert-msc32-c,cert-msc51-cpp,bugprone-random-generator-seed)
 struct CacheWorld {
   sqlite3::Connection db;
   MountFds mounts;
-  absl::BitGen rng{std::seed_seq{1}};
+  Numbers rng;
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
 };
 
@@ -148,6 +161,53 @@ bool EndsASync(Context &ctx) {
       [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
 }
 
+constexpr std::string_view kSqlAddStub =
+    "INSERT INTO subvolumes (id, fuse_gen, mode, nlink, uid, gid, rdev, size,"
+    " blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, ctime_s,"
+    " ctime_ns, btime_s, btime_ns, parent, name) VALUES (-5, 50, 16841, 1, 51,"
+    " 52, 53, 54, 55, 56, 61, 62, 63, 64, 65, 66, 67, 68, 3,"
+    " x'612d737475622d6f662d7477656e74792d74776f2d62')";
+
+constexpr std::string_view kSqlDirtySeq =
+    "SELECT seq FROM dirty WHERE inode = ?";
+constexpr std::string_view kSqlDirectoryRow =
+    "SELECT children_complete FROM directories WHERE inode = ?";
+
+// Prepares what reads the row of a directory, and in Reader() the number of a
+// dirty one, and what writes the first.
+bool HasDirectories(Context &ctx, Context &reader) {
+  return ctx.db.Prepared(kSqlEnsureDirectory).ok() &&
+         ctx.db.Prepared(kSqlMarkDirComplete).ok() &&
+         ctx.db.Prepared(kSqlDirectoryRow).ok() &&
+         reader.db.Prepared(kSqlDirectoryRow).ok() &&
+         reader.db.Prepared(kSqlDirtySeq).ok();
+}
+
+// Prepares what records an object.
+bool RecordsObjects(Context &ctx) {
+  return absl::c_all_of(
+      std::array{kSqlFindMatchingInodes, kSqlUpdateMatchingRow,
+                 kSqlUpdateMatchingHandle, kSqlInsertNewRow},
+      [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
+}
+
+// Prepares what records the root.
+bool RecordsTheRoot(Context &ctx) {
+  return absl::c_all_of(
+      std::array{kSqlFindStaleRootInodes, kSqlUpdateRootIdentity,
+                 kSqlUpdateRoot},
+      [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
+}
+
+// Prepares what records the xattrs of a file, what counts a link off, and what
+// marks an access time.
+bool Records(Context &ctx) {
+  return absl::c_all_of(
+      std::array{kSqlPutXattr, kSqlDeleteAllXattrs, kSqlSetXattrsComplete,
+                 kSqlCountLinkOff, kSqlAddStub, kSqlMarkAtimeDirty},
+      [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
+}
+
 // Leaves inode kGoneAgain, which has a row that needs what no sync gives, none
 // that is dirty, and prepares what clears one and reads one.
 bool Clears(Context &ctx) {
@@ -211,6 +271,7 @@ void ProofPrefix() {
   fills.touched.reserve(kGoneAgain);
   fills.inflight.reserve(kGoneAgain);
   dirty.write_errors.reserve(kGoneAgain);
+  g_world->ctx.dead_held.reserve(kGoneAgain);
   Check(BeginsWrites(g_world->ctx), "setup: writes");
   Check(InvalidateInode(g_world->ctx, kGoneAgain).ok(), "setup: a row less");
   // It changes nothing that is known. (Its name is not in the root: there one
@@ -221,13 +282,21 @@ void ProofPrefix() {
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
             PresentName(behind, 1).ok() && ReadsHolds(behind) &&
             behind.db.Prepared(kSqlGetXattr).ok() &&
-            behind.db.Prepared(kSqlXattrsComplete).ok(),
+            behind.db.Prepared(kSqlXattrsComplete).ok() &&
+            behind.db.Prepared(kSqlXattrsRecordedWhole).ok() &&
+            behind.db.Prepared(kSqlGetSubvolume).ok() &&
+            behind.db.Prepared(kSqlHolders).ok() &&
+            behind.db.Prepared(kSqlDirtySince).ok() &&
+            behind.db.Prepared(kSqlParentOf).ok(),
         "setup: a row");
   Check(ReadsLastStart(behind) && ReadsAStart(behind), "setup: a last start");
   Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
         "setup: a mark and an undo");
   Check(g_world->ctx.db.Prepared(kSqlUpdateAttr).ok(), "setup: an update");
   Check(EndsASync(g_world->ctx), "setup: the end of a sync");
+  Check(Records(g_world->ctx), "setup: a record");
+  Check(RecordsTheRoot(g_world->ctx), "setup: a record of the root");
+  Check(RecordsObjects(g_world->ctx), "setup: a record of an object");
   Check(Holds(g_world->ctx), "setup: a hold");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();
@@ -236,6 +305,9 @@ void ProofPrefix() {
   }
   Check(GetAttr(g_world->ctx, 1).ok() && GetAttr(g_reader->ctx, 1).ok(),
         "setup: a row of each");
+  Check(GetAttrAndHandle(g_world->ctx, 1).ok() &&
+            GetAttrAndHandle(g_reader->ctx, 1).ok(),
+        "setup: a handle of each");
   Check(ReadsHolds(g_world->ctx) && ReadsHolds(g_reader->ctx),
         "setup: the holds");
   Check(MarkSyncFailed(g_world->ctx, kGoneAgain, 1).ok(), "setup: a failure");
@@ -250,8 +322,12 @@ void ProofPrefix() {
             HasMutationMark(g_world->ctx, 2).ok() &&
             HasMutationMark(g_reader->ctx, 2).ok(),
         "setup: an unseen store");
+  Check(XattrsRecordedWhole(g_world->ctx, 2).ok() &&
+            XattrsRecordedWhole(g_reader->ctx, 2).ok(),
+        "setup: a whole set");
   Check(ReadsLastStart(g_world->ctx) && ReadsLastStart(g_reader->ctx),
         "setup: the last start of each");
+  Check(HasDirectories(g_world->ctx, g_reader->ctx), "setup: directories");
   absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);
   Check(dirty_row.ok() && *dirty_row, "setup: a dirty row");
   Check(DirtyRowIs(g_world->ctx, kGoneAgain, nullptr) &&
@@ -286,6 +362,56 @@ bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row) {
   return read.Reset().ok() && is;
 }
 
+struct statx StatxOf(const WorldRow &row) {
+  auto time = [](timespec at) {
+    struct statx_timestamp stamp = {};
+    stamp.tv_sec = at.tv_sec;
+    stamp.tv_nsec = static_cast<uint32_t>(at.tv_nsec);
+    return stamp;
+  };
+  struct statx stx = {};
+  stx.stx_mask = STATX_BASIC_STATS | STATX_BTIME;
+  stx.stx_ino = row.backing_ino;
+  stx.stx_mode = static_cast<uint16_t>(row.mode);
+  stx.stx_nlink = row.nlink;
+  stx.stx_uid = row.uid;
+  stx.stx_gid = row.gid;
+  stx.stx_rdev_major = gnu_dev_major(row.rdev);
+  stx.stx_rdev_minor = gnu_dev_minor(row.rdev);
+  stx.stx_size = static_cast<uint64_t>(row.size);
+  stx.stx_blocks = static_cast<uint64_t>(row.blocks);
+  stx.stx_blksize = static_cast<uint32_t>(row.blksize);
+  stx.stx_atime = time(row.times.atime);
+  stx.stx_mtime = time(row.times.mtime);
+  stx.stx_ctime = time(row.times.ctime);
+  stx.stx_btime = time(row.times.btime);
+  return stx;
+}
+
+uint64_t DirtySeqOf(InodeId id) {
+  absl::StatusOr<sqlite3::Statement *> prepared =
+      Reader().db.Prepared(kSqlDirtySeq);
+  Check(prepared.ok() && (*prepared)->Bind(1, id).ok(), "ask-for-its-number");
+  absl::StatusOr<bool> found = (*prepared)->Step();
+  Check(found.ok() && *found, "its-number");
+  auto seq = (*prepared)->Column<uint64_t>(0);
+  Check((*prepared)->Reset().ok(), "asked-for-its-number");
+  return seq;
+}
+
+bool DirectoryRowIs(Context &ctx, InodeId id, std::optional<bool> complete) {
+  absl::StatusOr<sqlite3::Statement *> prepared =
+      ctx.db.Prepared(kSqlDirectoryRow);
+  if (!prepared.ok() || !(*prepared)->Bind(1, id).ok()) return false;
+  sqlite3::Statement &read = **prepared;
+  absl::StatusOr<bool> found = read.Step();
+  bool is = found.ok() && *found == complete.has_value();
+  if (is && complete.has_value()) {
+    is = (read.Column<int64_t>(0) != 0) == *complete;
+  }
+  return read.Reset().ok() && is;
+}
+
 RootIdentity RootOf(const SourceIdentity &source) {
   return {.source = source,
           .backing_ino = kWorldRows.front().backing_ino,
@@ -307,6 +433,12 @@ absl::Status SetSource(Context &ctx, const SourceIdentity &source) {
 absl::Status KnowRootTimes(Context &ctx) {
   absl::StatusOr<sqlite3::Statement *> prepared =
       ctx.db.Prepared(kSqlKnowRootTimes);
+  if (!prepared.ok()) return prepared.status();
+  return (*prepared)->ExecuteOnce();
+}
+
+absl::Status AddStub(Context &ctx) {
+  absl::StatusOr<sqlite3::Statement *> prepared = ctx.db.Prepared(kSqlAddStub);
   if (!prepared.ok()) return prepared.status();
   return (*prepared)->ExecuteOnce();
 }
