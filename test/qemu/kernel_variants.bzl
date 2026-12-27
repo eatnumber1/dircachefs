@@ -235,7 +235,7 @@ NOT_ON = {
     "//test/qemu:idle_short_test_btrfs": {"6_12": _DROP_CACHES},
     "//test/qemu:lifecycle_test": {
         "6_12": "the fuse enable_uring parameter does not exist before " +
-                "24fe962c86f5 (v6.14-rc1), so the io-uring case skips " +
+                "24fe962c86f5 (v6.14-rc1), so the io-uring case fails " +
                 "(need fuse_io_uring, test_needs.txt)",
     },
     "//test/qemu:nfs_backing_test": {

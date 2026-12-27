@@ -24,7 +24,6 @@ test/qemu/guest/fault_selftest.sh 130
 test/qemu/guest/init 254
 test/qemu/guest/kernel_bug_repro.sh 39
 test/qemu/guest/lib.sh 212
-test/qemu/guest/lifecycle.sh 332
 test/qemu/guest/ram_disks.sh 97
 test/qemu/guest/ram_disks_lib.sh 47
 test/qemu/guest/ramdisk_lib.sh 63

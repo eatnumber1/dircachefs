@@ -2398,7 +2398,7 @@ ext4, xfs and btrfs.
   commit, made by the commit thread; with 0 it does not wait for a running
   transaction; `BTRFS_IOC_START_SYNC` forces the commit; an unprivileged user
   may call them.
-- `lifecycle_test` (`guest/lifecycle.sh`): step 3.5's daemon lifecycle and
+- `lifecycle_test` (`guest/lifecycle_test.cc`): the daemon's lifecycle and
   CLI -- usage/option validation, a missing or non-directory SOURCE, a
   cache database refused because it belongs to a different filesystem,
   `fuse_opt` refused as unknown, a clean SIGTERM
