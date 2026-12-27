@@ -89,5 +89,5 @@ runs:
       shell: bash
       run: |
         echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
-        python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=toplevel //tools:trim_disk_cache
+        python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all //tools:trim_disk_cache
         cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"
