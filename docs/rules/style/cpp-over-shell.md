@@ -51,4 +51,6 @@ merits: "needs less shell" counts neither for a design nor against it.
 what may stay shell: single statements in CI and in Bazel rules, "no semicolon
 allowed"; `&&`, `||` and pipes are taken the same way).
 `//tools/ci_workflow:ci_workflow_test` refuses a new step of several, and
-`tools/ci_workflow/shell_steps.txt` lists the ones that are left.
+`tools/ci_workflow/shell_steps.txt` lists the ones that are left. The same
+holds for the command of a genrule, and no rule runs a script by `run_shell`:
+`//tools:genrule_shell_test`, with `tools/genrule_shell.txt`.

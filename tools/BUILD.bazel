@@ -5201,6 +5201,61 @@ cc_test(
     ],
 )
 
+# Whether a piece of shell is one statement, and which commands of the Bazel
+# rules are more (genrule_shell.txt, which only shrinks).
+cc_library(
+    name = "shell_statement",
+    srcs = ["shell_statement.cc"],
+    hdrs = ["shell_statement.h"],
+    visibility = ["//tools/ci_workflow:__pkg__"],
+    deps = [
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "genrule_shell",
+    testonly = True,
+    srcs = ["genrule_shell.cc"],
+    hdrs = ["genrule_shell.h"],
+    deps = [
+        ":shell_statement",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "genrule_shell_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["genrule_shell_test.cc"],
+    data = [
+        "genrule_shell.txt",
+        ":all_files_manifest",
+        ":test_graph",
+    ],
+    env = {
+        "ALL_FILES": "$(rootpath :all_files_manifest)",
+        "GENRULE_SHELL": "$(rootpath genrule_shell.txt)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":genrule_shell",
+        ":test_environment",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What cache_trust_test judges: the tests, their tags, args and env, from
 # //tools:test_graph, and the allowlist of the tags that need a reason.
 cc_library(
@@ -6809,6 +6864,7 @@ TREE_CHECKS = [
     "//tools:flock_users_test",
     "//tools:duplicate_tests_test",
     "//tools:format_test",
+    "//tools:genrule_shell_test",
     "//tools:google_stubs_current_test",
     "//tools:gpl_link_test",
     "//tools:graph_diff_graph_test",
