@@ -98,12 +98,17 @@ DeviceIdentity DeviceIdentityFor(int64_t f_type) {
   }
 }
 
+// fs/ext4/ext4.h:EXT4_ROOT_INO, which is not UAPI.
+// Pinned: HandleBytesTest.TheRootDirectoryHasItsFilesystemsNumber
+constexpr uint64_t kExt4RootIno = 2;
+
 BackingFilesystem BackingFilesystemFor(int64_t f_type,
                                        std::string_view kernel_release) {
   BackingFilesystem fs{.identity = DeviceIdentityFor(f_type)};
   switch (f_type) {
     case BTRFS_SUPER_MAGIC:
       fs.handle_format = HandleFormat::kBtrfs;
+      fs.root_ino = BTRFS_FIRST_FREE_OBJECTID;
       fs.trusted_names = TrustedNamesListedTo::kAnyone;
       fs.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
       fs.subvolume_root_ino = BTRFS_FIRST_FREE_OBJECTID;
@@ -115,6 +120,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       break;
     case EXT4_SUPER_MAGIC:
       fs.handle_format = HandleFormat::kExt4;
+      fs.root_ino = kExt4RootIno;
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedExt4From);
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;

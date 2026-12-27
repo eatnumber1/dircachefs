@@ -10,7 +10,9 @@
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
+#include <linux/mount.h>
 #include <linux/stat.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 
@@ -24,6 +26,7 @@
 #include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -33,8 +36,12 @@
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/process.h"
+#include "dcfs/migrate.h"
+#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/exported_handle.h"
@@ -240,6 +247,31 @@ TEST_P(HandlesAfterWipeTest, ADirectoryOutsideSourceIsStale) {
   EXPECT_EQ(StatusToErrno(Open(of_outside).status()), ESTALE);
 }
 
+class HandlesAfterWipeOfAnotherSourceTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    dir_ = absl::StrCat(
+        TestTmp(), "/",
+        testing::UnitTest::GetInstance()->current_test_info()->name());
+    ASSERT_THAT(MakeDirectory(dir_), IsOk());
+    ASSERT_THAT(MakeDirectory(absl::StrCat(dir_, "/src")), IsOk());
+  }
+  // Serves `source`, in which "file" is there, and opens that by its handle
+  // once the cache is deleted.
+  void IsReachedAfterAWipe(const std::string &source) {
+    world_.reset();
+    std::string of_world = absl::StrCat(source, "_world");
+    ASSERT_THAT(MakeDirectory(of_world), IsOk());
+    ASSERT_OK_AND_ASSIGN(world_, WipeWorld::Create(of_world, source));
+    ASSERT_OK_AND_ASSIGN(Handle handle, Handle::Of(world_->Mount("file")));
+    ASSERT_THAT(world_->Restart(StopHow::kInOrder, /*wipe=*/true), IsOk());
+    EXPECT_EQ(handle.OpenOn(world_->Mount()), 0);
+  }
+
+  std::string dir_;
+  absl_nullable std::unique_ptr<WipeWorld> world_;
+};
+
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(Stopped, HandlesAfterWipeTest,
                          testing::Values(StopHow::kInOrder, StopHow::kKilled),
@@ -248,6 +280,60 @@ INSTANTIATE_TEST_SUITE_P(Stopped, HandlesAfterWipeTest,
                                                   ? "Killed"
                                                   : "InOrder");
                          });
+
+// SOURCE's mount may map ids. xfs then tells nothing of an inode through it.
+TEST_F(HandlesAfterWipeOfAnotherSourceTest, OnAnIdmappedMountFilesAreReached) {
+  constexpr std::string_view kMap = "0 100000 1000\n";
+  std::string mapped = absl::StrCat(dir_, "/mapped");
+  ASSERT_THAT(MakeDirectory(mapped), IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor tree,
+        syscalls::open_tree(DirFd::kCwd, absl::StrCat(dir_, "/src"),
+                            OPEN_TREE_CLONE));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor userns, UserNamespaceWithMap(kMap));
+    ASSERT_THAT(IdmapDetachedMount(tree, userns), IsOk());
+    ASSERT_THAT(syscalls::move_mount(tree, "", DirFd::kCwd, mapped,
+                                     MOVE_MOUNT_F_EMPTY_PATH),
+                IsOk());
+  }
+  absl::Cleanup unmount = [&] {
+    world_.reset();
+    EXPECT_THAT(BackingUmount2(mapped, 0), IsOk());
+  };
+  // By the owner that the mapping shows as root.
+  ASSERT_THAT(WriteStringToFile(absl::StrCat(dir_, "/src/file"), "data"),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(IsReachedAfterAWipe(mapped));
+  EXPECT_THAT(world_->Stop(StopHow::kInOrder), IsOk());
+}
+
+// What the cache then has of a file that only a handle has led to: nothing if
+// the file may be outside SOURCE, which cannot be if SOURCE is all of the
+// filesystem.
+TEST_F(HandlesAfterWipeOfAnotherSourceTest, OnlyBelowADirectoryIsAFileDoubted) {
+  std::string whole = absl::StrCat(dir_, "/whole");
+  ASSERT_THAT(MakeDirectory(whole), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string fstype, VariantFilesystem());
+  ASSERT_THAT(BackingMount("/dev/vdc", whole, fstype.c_str(), 0, ""), IsOk());
+  absl::Cleanup unmount = [&] {
+    world_.reset();
+    EXPECT_THAT(BackingUmount2(whole, 0), IsOk());
+  };
+  for (const auto &[source, doubted] :
+       {std::pair(absl::StrCat(dir_, "/src"), true), std::pair(whole, false)}) {
+    SCOPED_TRACE(source);
+    ASSERT_THAT(WriteStringToFile(absl::StrCat(source, "/file"), "data"),
+                IsOk());
+    ASSERT_NO_FATAL_FAILURE(IsReachedAfterAWipe(source));
+    ASSERT_THAT(world_->Stop(StopHow::kInOrder), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        sqlite3::Connection db,
+        sqlite3::ConnectionFactory{.path = world_->CacheDb()}.Open());
+    EXPECT_THAT(GetUnnamedRows(db), IsOkAndHolds(doubted));
+    ASSERT_THAT(world_->WipeCache(), IsOk());
+  }
+}
 
 // The cache is kept here, and the disk loses what it did not have yet.
 class HandleAfterPowerLossTest : public FailingDiskTest {

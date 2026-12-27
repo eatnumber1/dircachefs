@@ -738,6 +738,11 @@ TEST(SyscallsMountApiTest, RefusalsCarryTheErrnoAndTheCall) {
   EXPECT_EQ(StatusToErrno(keyed), EINVAL);
   EXPECT_THAT(keyed,
               absl_testing::StatusIs(::testing::_, ::testing::HasSubstr("rw")));
+  absl::Status valued =
+      syscalls::fsconfig(file, FSCONFIG_SET_STRING, "source", "/dev/none");
+  EXPECT_EQ(StatusToErrno(valued), EINVAL);
+  EXPECT_THAT(valued, absl_testing::StatusIs(
+                          ::testing::_, ::testing::HasSubstr("/dev/none")));
 }
 
 TEST(SyscallsCredentialsTest, SetfsuidSetsAndFsuidReadsBack) {

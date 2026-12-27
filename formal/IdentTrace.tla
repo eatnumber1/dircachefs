@@ -144,9 +144,12 @@ Served(e) ==
 
 \* A reopen of its handle (OpenNode): a stale handle (its object freed, or
 \* recycled with another generation in the handle), or an object it
-\* reached, served exactly when the identity check says it is the row's.
+\* reached, served exactly when the identity check says it is the row's. The
+\* row may be one that a LOOKUP of "." has just made for a handle whose nodeid
+\* the kernel does not hold (RecordByNumber), whose reply is still to come.
+MadeForHandle == ComesBack /\ gone /\ ~held
 T_IdResolve ==
-    /\ Ev("resolve") /\ ~stale /\ row
+    /\ Ev("resolve") /\ ~stale /\ (row \/ MadeForHandle)
     /\ IF E.outcome = "stale_handle" THEN TRUE
        ELSE (E.outcome = "served") = Served(E)
     /\ stale' = (E.outcome # "served")

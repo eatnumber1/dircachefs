@@ -740,6 +740,19 @@ absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed) {
   return absl::OkStatus();
 }
 
+absl::StatusOr<bool> GetUnnamedRows(sqlite3::Connection &db) {
+  return ReadCacheState<bool>(
+      db, kSqlGetUnnamedRows,
+      [](sqlite3::Statement &row) { return row.Column<int64_t>(0) != 0; });
+}
+
+absl::Status SetUnnamedRows(sqlite3::Connection &db) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlSetUnnamedRows));
+  RETURN_IF_ERROR(stmt->ExecuteOnce());
+  RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
+  return absl::OkStatus();
+}
+
 absl::StatusOr<std::optional<std::string>> GetSourceIdMap(
     sqlite3::Connection &db) {
   return ReadCacheState<std::optional<std::string>>(

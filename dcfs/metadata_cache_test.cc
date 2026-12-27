@@ -23,6 +23,7 @@
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/btree_set.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/random/random.h"
@@ -40,6 +41,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
@@ -4629,6 +4631,18 @@ TEST_F(ANodeidComesBackTest, TheSameObjectKeepsItsFailure) {
   EXPECT_EQ(TellWriteError(ctx_, id_, seen), kError);
 }
 
+// A cache that cannot be written forgets nothing.
+TEST_F(ANodeidComesBackTest, AnotherObjectsRowIsNotMadeOverAMarkThatStays) {
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  sqlite3_progress_handler(
+      db_.Get(), 1, [](void *absl_nullable) { return 1; }, nullptr);
+  absl::Status started = StartClean(ctx_, id_, AnotherGen());
+  sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
+  EXPECT_THAT(started, Not(IsOk()));
+  uint64_t seen = 0;
+  EXPECT_EQ(TellWriteError(ctx_, id_, seen), kError);
+}
+
 // A mark made while there was no row says nothing of whose it is, and stays.
 TEST_F(ANodeidComesBackTest, AMarkOfNoRowStays) {
   ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
@@ -4636,6 +4650,77 @@ TEST_F(ANodeidComesBackTest, AMarkOfNoRowStays) {
   ASSERT_THAT(MarkSyncFailed(ctx_, id_, kError), IsOk());
   ASSERT_THAT(StartClean(ctx_, id_, AnotherGen()), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
+}
+
+// So does a failure that the database has not taken yet.
+TEST_F(ANodeidComesBackTest, AFailureNotYetRecordedStays) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult other, Make(32));
+  ctx_.dirty.unrecorded_failures.insert(other.id);
+  ASSERT_THAT(StartClean(ctx_, other.id, other.fuse_gen + 1), IsOk());
+  EXPECT_TRUE(ctx_.dirty.unrecorded_failures.contains(other.id));
+  ctx_.dirty.unrecorded_failures.clear();
+}
+
+// Only a nodeid that the kernel holds can be asked for once its row went, and
+// only one made of the inode number comes back.
+TEST_F(ANodeidComesBackTest, AGenerationIsKeptForWhatTheKernelHolds) {
+  NoteHeldGeneration(ctx_, id_, old_gen_);
+  ctx_.filesystem.handle_format = HandleFormat::kExt4;
+  absl::Cleanup restore = [this] {
+    ctx_.filesystem.handle_format = std::nullopt;
+    ctx_.lookup_counts = nullptr;
+  };
+  NoteHeldGeneration(ctx_, id_, old_gen_);
+  absl::flat_hash_map<int64_t, uint64_t> counts = {{id_ + 1, 1}};
+  ctx_.lookup_counts = &counts;
+  NoteHeldGeneration(ctx_, id_, old_gen_);
+  EXPECT_TRUE(ctx_.held_generations.empty());
+  // One with no row has none to keep.
+  EXPECT_THAT(InvalidateInode(ctx_, id_ + 1),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_TRUE(ctx_.held_generations.empty());
+  counts[id_] = 1;
+  ASSERT_THAT(InvalidateInode(ctx_, id_), IsOk());
+  EXPECT_EQ(ctx_.held_generations.size(), 1U);
+  EXPECT_EQ(ctx_.held_generations[id_], old_gen_);
+}
+
+constexpr uint64_t kUnnamedIno = 31;
+constexpr mode_t kFile = S_IFREG | 0644;
+constexpr mode_t kDirectory = S_IFDIR | 0755;
+
+TEST_F(MetadataCacheTest, AHandleThatIsNoneOfTheFilesystemsMakesNoRow) {
+  ctx_.filesystem.handle_format = HandleFormat::kExt4;
+  absl::Status made = Make(kUnnamedIno).status();
+  ctx_.filesystem.handle_format = std::nullopt;
+  EXPECT_THAT(made, StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// A directory's row is made only once it is known to be below SOURCE.
+TEST_F(MetadataCacheTest, AttributesOfADirectoryAreKeptAmongUnnamedFiles) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(kUnnamedIno, kDirectory));
+  ctx_.unnamed_rows = true;
+  ASSERT_THAT(ForgetSide(ctx_, made.id), IsOk());
+  ASSERT_THAT(UpdateAttr(ctx_, made.id, Stx(kUnnamedIno, kDirectory)), IsOk());
+  EXPECT_THAT(KnownOutside(ctx_, made.id), IsOkAndHolds(true));
+}
+
+// What a handle has reached may be outside SOURCE, and with no link left no
+// name of it can show otherwise: its attributes are not kept.
+TEST_F(MetadataCacheTest, AttributesOfAnUnnamedFileWithNoLinkAreNotKept) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult made, Make(kUnnamedIno));
+  struct statx stx = Stx(kUnnamedIno, kFile);
+  stx.stx_nlink = 0;
+  ctx_.unnamed_rows = true;
+  ASSERT_THAT(ForgetSide(ctx_, made.id), IsOk());
+  ASSERT_THAT(UpdateAttr(ctx_, made.id, stx), IsOk());
+  EXPECT_THAT(KnownOutside(ctx_, made.id), IsOkAndHolds(false));
+  // Where every row has had a name they are.
+  ctx_.unnamed_rows = false;
+  ctx_.mountpoints.taken_out = true;
+  ASSERT_THAT(UpdateAttr(ctx_, made.id, stx), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, made.id));
+  EXPECT_TRUE(attr.valid);
 }
 
 // A name's own directory is known again only if it is the same one; on which

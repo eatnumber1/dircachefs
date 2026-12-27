@@ -236,6 +236,10 @@ struct BackingFilesystem {
   // the generations are random, and the cache alone knows whose they are.
   // Pinned: HandleBytesTest.TheHandleHoldsTheInodeNumberAndTheGenerationOfTheFile
   std::optional<HandleFormat> handle_format = std::nullopt;
+  // The inode number that the root directory of a filesystem of this type has
+  // (of a btrfs subvolume). Generically not known (XfsRootInode asks xfs).
+  // Pinned: HandleBytesTest.TheRootDirectoryHasItsFilesystemsNumber
+  std::optional<uint64_t> root_ino = std::nullopt;
 
   // Whether the type has choices of its own above (and tests on them): false
   // for a type that is served the generic way, of which the start warns

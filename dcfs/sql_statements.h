@@ -875,6 +875,12 @@ inline constexpr std::string_view kSqlGetSyncOwed =
 inline constexpr std::string_view kSqlSetSyncOwed =
     "UPDATE cache_state SET sync_owed = ? WHERE id = 1";
 
+inline constexpr std::string_view kSqlGetUnnamedRows =
+    "SELECT unnamed_rows FROM cache_state WHERE id = 1";
+
+inline constexpr std::string_view kSqlSetUnnamedRows =
+    "UPDATE cache_state SET unnamed_rows = 1 WHERE id = 1";
+
 inline constexpr std::string_view kSqlGetSourceIdMap =
     "SELECT source_id_map FROM cache_state WHERE id = 1";
 inline constexpr std::string_view kSqlSetSourceIdMap =
@@ -1089,6 +1095,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSetLastPlaceholderId,
     kSqlGetSyncOwed,
     kSqlSetSyncOwed,
+    kSqlGetUnnamedRows,
+    kSqlSetUnnamedRows,
     kSqlGetSourceIdMap,
     kSqlSetSourceIdMap,
     kSqlForgetSourceIdMap,

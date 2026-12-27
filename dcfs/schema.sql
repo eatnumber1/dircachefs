@@ -92,6 +92,12 @@
 --                     forgets what may be below it. (Up to v0.3.0: the ids of
 --                     their inodes, or nothing, which may have been one whose
 --                     row it did not know.)
+--   unnamed_rows      1 once an NFS client's handle has made the row of a file
+--                     that the cache had no name of, where SOURCE is a
+--                     directory inside its filesystem (RecordByNumber): the
+--                     file may be outside SOURCE, so its `inodes.nlink` is
+--                     NULL until a name of it is known. Never 0 again. (Any
+--                     other number than 0 is as 1.)
 CREATE TABLE cache_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL,
@@ -103,15 +109,17 @@ CREATE TABLE cache_state (
   last_placeholder_id INTEGER NULL,
   subvolume_rows_dropped INTEGER NOT NULL DEFAULT 0,
   closed_mountpoints TEXT NOT NULL DEFAULT '',
-  source_id_map TEXT NULL
+  source_id_map TEXT NULL,
+  unnamed_rows INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- One row per unique backing identity (backing_ino, backing_gen).
 -- `nlink` is never below the object's link count while a name of it is
 -- known, attributes current or not: a LINK's phase 1 raises it, and only a
 -- removal that happened lowers it. NULL: the object is not known to be outside
--- every name of mountpoints=, so none of its attributes, xattrs and names
--- are here (formal/README.md, "The names below model").
+-- every name of mountpoints=, or is a file not known to be below SOURCE
+-- (cache_state.unnamed_rows), so none of its attributes, xattrs and names are
+-- here (formal/README.md, "The names below model").
 -- `removing_only_link` is not used (F3078).
 -- `id` is the FUSE nodeid (see the identity model above). `fuse_gen` is the
 -- FUSE generation reported to the kernel for this nodeid -- the root row

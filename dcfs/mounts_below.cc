@@ -102,6 +102,25 @@ absl::StatusOr<std::string> SuperblockOptionsIn(std::string_view mountinfo,
             "that dcfs cannot tell how it is mounted";
 }
 
+std::optional<MountedDevice> MountedDeviceIn(std::string_view mountinfo,
+                                             std::string_view number) {
+  // The third field, and the first two after the "-" (proc_pid_mountinfo(5)).
+  constexpr size_t kNumberField = 2;
+  constexpr size_t kFixedFields = 6;
+  for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    if (fields.size() <= kFixedFields || fields[kNumberField] != number) {
+      continue;
+    }
+    for (size_t i = kFixedFields; i + 2 < fields.size(); ++i) {
+      if (fields[i] != "-") continue;
+      return MountedDevice{.fstype = std::string(fields[i + 1]),
+                           .device = UnescapeMountinfoPath(fields[i + 2])};
+    }
+  }
+  return std::nullopt;
+}
+
 absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source) {
   ASSIGN_OR_RETURN(struct statx stx,
                    BackingStatx(source.fd_, "", AT_EMPTY_PATH, STATX_MNT_ID));
