@@ -455,8 +455,8 @@ absl::Status Connection::LeaveWalAsFound() {
   sqlite3_int64 size = 0;
   RET_CHECK_EQ(wal->pMethods->xFileSize(wal, &size), SQLITE_OK);
   // An empty one is this connection's own: it goes at the close.
-  if (size == 0) return absl::OkStatus();
-  RET_CHECK_EQ(sqlite3_db_config(db_, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1,
+  int keep = size == 0 ? 0 : 1;
+  RET_CHECK_EQ(sqlite3_db_config(db_, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, keep,
                                  static_cast<int *>(nullptr)),
                SQLITE_OK);
   return absl::OkStatus();
@@ -716,9 +716,15 @@ bool Connection::InTransaction() const {
 
 namespace {
 
-absl::Status ApplyOpenPragmas(Connection &conn, bool only_user) {
+absl::Status ApplyOpenPragmas(Connection &conn,
+                              const ConnectionFactory &factory) {
   // Before the database is first read, or SQLite has made the -shm file.
-  if (only_user) RETURN_IF_ERROR(conn.Exec("PRAGMA locking_mode=EXCLUSIVE"));
+  if (factory.only_user || factory.only_look) {
+    RETURN_IF_ERROR(conn.Exec("PRAGMA locking_mode=EXCLUSIVE"));
+  }
+  if (factory.only_look) {
+    RETURN_IF_ERROR(conn.Exec("PRAGMA query_only=ON"));
+  }
   // SQLite answers journal_mode=WAL with the journal mode it ended up in,
   // not an error, when it cannot switch: "memory" for an in-memory or
   // temporary database (fine: nothing about it needs to be durable), and
@@ -730,7 +736,9 @@ absl::Status ApplyOpenPragmas(Connection &conn, bool only_user) {
   std::string journal_mode;
   {
     ASSIGN_OR_RETURN(Statement mode,
-                     Statement::Prepare(conn, "PRAGMA journal_mode=WAL"));
+                     Statement::Prepare(conn, factory.only_look
+                                                  ? "PRAGMA journal_mode"
+                                                  : "PRAGMA journal_mode=WAL"));
     ASSIGN_OR_RETURN(bool has_row, mode.Step());
     RET_CHECK(has_row) << "PRAGMA journal_mode=WAL returned no row";
     journal_mode = mode.Column<std::string>(0);
@@ -814,7 +822,16 @@ absl::StatusOr<Connection> ConnectionFactory::Open() const {
   Connection conn(*db);
   if (rc != SQLITE_OK) return conn.LastErrorStatus();
 
-  RETURN_IF_ERROR(ApplyOpenPragmas(conn, only_user));
+  // Before anything reads the log, or the close of a look whose reading it
+  // failed would still copy it into the database. LeaveWalAsFound has the last
+  // word below.
+  if (only_look) {
+    RET_CHECK_EQ(sqlite3_db_config(db, SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1,
+                                   static_cast<int *>(nullptr)),
+                 SQLITE_OK);
+  }
+  RETURN_IF_ERROR(ApplyOpenPragmas(conn, *this));
+  if (only_look) RETURN_IF_ERROR(conn.LeaveWalAsFound());
   ASSIGN_OR_RETURN(int frames, AutocheckpointFrames(conn));
   conn.wal_ =
       std::make_unique<WalState>(WalState{.autocheckpoint_frames = frames});

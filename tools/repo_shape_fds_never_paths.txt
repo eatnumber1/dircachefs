@@ -62,6 +62,7 @@ dcfs/backing.cc | ReopenFd | the rule's item 5: reopens a held O_PATH descriptor
 dcfs/ioctl_allowing_o_path.h | IoctlAllowingOPath | the rule's item 5: reopens a held O_PATH descriptor through /proc/self/fd/N for an ioctl that refuses O_PATH
 #
 # Helper processes of the same binary, which are not the daemon.
+dcfs/fsck.cc | OpenToLook | helper: fsck.dcfs looks for a rollback journal beside the cache database, by path
 dcfs/fsck.cc | CheckAndHold | helper: fsck.dcfs opens the cache database by path
 dcfs/fsck.cc | DeleteDatabase | helper: fsck.dcfs deletes the cache database by path
 dcfs/remount.cc | RemountDcfs | helper: mount -o remount runs mount.dcfs, which remounts MOUNTPOINT by path and opens it for DCFS_IOC_SYNC

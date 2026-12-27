@@ -21,7 +21,9 @@
 // first. With mountpoints= a difference may be reported that the next start
 // would mend: on another boot or mount it no longer trusts the names of a row
 // with a mutation's mark that was carried (ListNotShownOutside), and the check
-// still does. With -y that costs one read.
+// still does. The same goes for the attributes that the next start forgets
+// where a full disk kept a read from being recorded (CacheMark). With -y that
+// costs one read.
 //
 // A repair writes only "unknown", never what was read of the source. It deletes
 // a row only if its object is certainly gone, so that the file handles of NFS

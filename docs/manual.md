@@ -735,7 +735,8 @@ gives them for a source with no line.
   earlier mount of it still lives, which a program's open file keeps, a repair
   deletes nothing and says so (status 4).
 - **A cache that could not be checked is never deleted** (status 8): its disk
-  did not read, memory was short, or somebody else has it locked. Mend that and
+  did not read, memory was short, or somebody else has
+  it open (an idle `sqlite3` shell too). Mend that and
   check again. If the disk has a bad sector there, delete the cache by hand
   ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)); that
   loses no file of the source.
