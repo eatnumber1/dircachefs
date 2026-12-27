@@ -1,113 +1,26 @@
 #!/bin/bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Main moves only over a range the history gate passed (tools/history_gate*), or
-# to a commit that a fetch found on origin/main, where GitHub's ruleset lets in
-# only what passed the same gate there (docs/ci.md, "The presubmit"),
-# in a checkout that opted in: `bazel run //tools:install_hooks -- --guard-main`
-# sets `dcfs.guardMain`, which only the main checkout sets (lanes are clones
-# with configs of their own). Every other ref, and every checkout without it,
-# passes untouched.
-#
-# There the hooks run from copies in GIT_COMMON_DIR/hooks, not from the work
-# tree: `git merge --ff-only` writes the tip's files before main moves, so a
-# hook read from the work tree would be the tip's own, and a tip could switch
-# the guard off. The gate binary is installed there too (by install_hooks),
-# and the refusal names that copy: a gate started from a lane at TIP would be
-# TIP's own. The hooks are refreshed from main's new tree only once main has
-# moved ("committed"), that is over a range the gate passed or to what was
-# fetched from GitHub's main; the gate binary
-# is not tracked, and it builds BASE's own gate to judge, so an old copy judges
-# as well as a new one.
-#
-# githooks(5), reference-transaction: git runs the hook with the state
-# ("prepared", "committed", "aborted") and one `OLD NEW REFNAME` line per
-# update on stdin; only a non-zero exit in "prepared" aborts the transaction,
-# and there the refs are locked. An all-zero OLD is a forced update or a
-# creation: `git rev-parse` of the ref tells them apart.
-#
-# The hook runs no Bazel. The gate takes minutes (it runs every test at the
-# tip, some in QEMU guests) and git holds main's lock all that while, so another fast-forward fails on the lock instead of waiting. So the
-# gate runs first, in a lane, outside any transaction, and records its pass
-# here (`--record-in`); the hook only looks for the record of exactly
-# OLD..NEW.
+# Starts the guard of main, tools/main_guard.cc, which says what it does, for a
+# transaction that moves main in a checkout that asked for it: `tools/bazel run
+# //tools:install_hooks -- --guard-main` sets `dcfs.guardMain`, which only the
+# main checkout sets (lanes are clones with configs of their own). This is a
+# script because git skips a hook that is not there: with no program main does
+# not move.
 set -euo pipefail
-
-updates=$(cat)  # read it all: git writes every line before it waits
-[[ $(git config --type=bool dcfs.guardMain || true) == true ]] || exit 0
-common=$(git rev-parse --path-format=absolute --git-common-dir)
-
-if [[ $1 == committed ]]; then
-  # Only the guard's own copies refresh themselves.
-  here=$(cd "$(dirname "$0")" && pwd -P)
-  [[ ${here} == "$(cd "${common}/hooks" 2>/dev/null && pwd -P)" ]] || exit 0
-  while read -r _ new ref; do
-    [[ ${ref} == refs/heads/main && ! ${new} =~ ^0+$ ]] || continue
-    for file in $(git ls-tree --name-only "${new}" tools/githooks/); do
-      git show "${new}:${file}" >"${common}/hooks/.${file##*/}.new" \
-        && chmod +x "${common}/hooks/.${file##*/}.new" \
-        && mv "${common}/hooks/.${file##*/}.new" "${common}/hooks/${file##*/}"
-    done
-  done <<<"${updates}"
-  exit 0
-fi
-[[ $1 == prepared ]] || exit 0
-
-# `git merge --ff-only` updates the work tree and the index before main
-# (measured with git 2.43.0), so a refused fast-forward leaves NEW's files
-# staged on OLD. A reset would also throw away whatever else is in the
-# checkout, and that may be someone's work, so the advice is docs/rules/process/landing.md's:
-# `git stash` it all, check that it is only the change, drop it.
-refuse() {
-  echo "reference-transaction: refused to move main: $*" >&2
-  echo "reference-transaction: to put the checkout back at main, \`git" \
-    "stash\` it, check that the stash is only the change, and drop it" >&2
-  exit 1
-}
-
-# Whether $1 is on origin/main and a fetch put origin/main where it is, by the
-# last line of its reflog: `git push` and `git update-ref` move it too, and so
-# does a fetch with a refspec, from anywhere (`git fetch ../lane x:refs/...`).
-# Only the fetches that take origin's own main count. That
-# keeps out a mistake, not somebody who writes the reflog's line themselves,
-# who could as well write the gate's record.
-fetched_from_origin() {
-  local origin=refs/remotes/origin/main
-  local flags='( (-q|--quiet|-p|--prune|--ff-only))*'
-  local plain="^(fetch|pull)${flags}( origin( main)?)?: "
-  git merge-base --is-ancestor "$1" "${origin}" 2>/dev/null \
-    && [[ $(git log -g -1 --format=%gs "${origin}" --) =~ ${plain} ]]
-}
-
-record_dir="${common}/dcfs-history-gate/passed"
+updates=$(cat) # all of it: git writes every line before it waits
+moves=
 while read -r old new ref; do
   [[ ${ref} == refs/heads/main ]] || continue
-  if [[ ${new} =~ ^0+$ ]]; then
-    refuse "main is never deleted; fix: do not delete main"
-  fi
-  if [[ ${old} =~ ^0+$ ]]; then
-    old=$(git rev-parse --verify --quiet refs/heads/main) || continue  # created
-  fi
-  [[ ${old} == "${new}" ]] && continue
-  git merge-base --is-ancestor "${old}" "${new}" \
-    || refuse "${new} does not descend from ${old} (main only" \
-      "fast-forwards); fix: rebase the lane on main, then gate again"
-  [[ -e ${record_dir}/${old}..${new} ]] || fetched_from_origin "${new}" \
-    || refuse "the history gate has not passed ${old}..${new}," \
-      "nor did a fetch find it on origin/main; fix: if it landed on" \
-      "GitHub, \`git update-ref -d refs/remotes/origin/main && git fetch" \
-      "origin\` (a fetch that changes nothing leaves no trace), else in a" \
-      "lane at ${new}, run ${common}/hooks/history_gate" \
-      "--record-in $(git rev-parse --show-toplevel) ${old} ${new} first"
-  # Nothing but the fast-forward is written in the main checkout
-  # (rule-main-checkout-never-dirty): a work tree and index that equal NEW
-  # exactly, no untracked file among them. Measured at "prepared", with git
-  # 2.43.0, `git merge --ff-only` has already written NEW's files, so a clean
-  # checkout equals NEW here, and an edit, a staged change or a stray file
-  # of the caller's still shows against it.
-  git diff --quiet "${new}" && git diff --cached --quiet "${new}" \
-    && [[ -z $(git ls-files --others --exclude-standard) ]] \
-    || refuse "the main checkout is not clean: besides ${new}'s files it" \
-      "holds edits, staged changes or untracked files (\`git status\`);" \
-      "fix: work in a lane and land only by \`git merge --ff-only\`; see" \
-      "docs/rules/process/main-checkout-never-dirty.md"
+  # A deletion can come as zeros twice; a reset names one commit twice.
+  [[ ${old} == "${new}" && ${new} == *[!0]* ]] || moves=yes
 done <<<"${updates}"
+[[ -n ${moves} ]] || exit 0
+[[ $(git config --type=bool dcfs.guardMain || true) == true ]] || exit 0
+guard=$(git rev-parse --path-format=absolute --git-common-dir)/hooks/main_guard
+[[ ! -x ${guard} ]] || exec "${guard}" "$1" <<<"${updates}"
+[[ $1 == prepared ]] || exit 0 # git only asks then; it tells the rest
+echo "reference-transaction: refused to move main: ${guard} is missing; fix:" \
+  "run \`tools/bazel run //tools:install_hooks -- --guard-main\` here, then" \
+  "\`git stash\` what a refused merge left, check that the stash is only the" \
+  "change, drop it, and move main again" >&2
+exit 1

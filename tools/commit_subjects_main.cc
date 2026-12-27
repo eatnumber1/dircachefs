@@ -8,10 +8,6 @@
 //                                     //tools:commit_subjects_test uses it)
 //   commit_subjects --stdin-log      (one `HASH<TAB>SUBJECT` per line, as
 //                                     `git log --format='%h%x09%s'` prints)
-//   commit_subjects --commit-msg     (the commit-msg hook: one message as
-//                                     --stdin-messages, then the Weakens: and
-//                                     Grows: checks of the commit it makes,
-//                                     tools/commit_subjects_hook.h)
 //   commit_subjects --stdin-messages (NUL-terminated messages, each
 //                                     `HASH<TAB>SUBJECT`, a newline and the
 
@@ -41,7 +37,6 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "tools/commit_subjects.h"
-#include "tools/commit_subjects_hook.h"
 #include "tools/process_runner.h"
 #include "tools/refusal.h"
 
@@ -49,7 +44,7 @@ namespace {
 
 constexpr char kUsage[] =
     "usage: commit_subjects [--workspace=DIR] RANGE | --stdin | --stdin-log |"
-    " --stdin-messages | --commit-msg\n";
+    " --stdin-messages\n";
 // The arguments of a run (the program's own name counts): the range or the
 // mode, and with `--workspace=DIR` before it.
 constexpr size_t kWithRange = 2;
@@ -105,15 +100,8 @@ absl::StatusOr<int> Run(std::string_view mode, std::string_view path) {
     messages =
         dcfs::ParseCommitLog(mode == "--stdin" ? WithNoHash(text) : text);
     trailers = false;
-  } else if (mode == "--stdin-messages" || mode == "--commit-msg") {
+  } else if (mode == "--stdin-messages") {
     ASSIGN_OR_RETURN(std::string text, ReadStandardInput());
-    if (mode == "--commit-msg") {
-      dcfs::ProcessRunner hook_runner{std::string(path)};
-      dcfs::CommitHookResult hook =
-          dcfs::RunCommitMessageHook(hook_runner, text);
-      absl::FPrintF(stderr, "%s", hook.error_output);
-      return hook.exit_code;
-    }
     messages = dcfs::ParseCommitMessages(text);
   } else {
     ASSIGN_OR_RETURN(std::string text, RangeMessages(mode, path));

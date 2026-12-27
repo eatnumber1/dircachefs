@@ -464,6 +464,7 @@ SHIPPED_BINARIES = [
     "//tools:ci_test_driver",
     "//tools:coverage_gate_tool",
     "//tools:disk_cache_artifact",
+    "//tools:commit_msg_hook",
     "//tools:commit_subjects",
     "//tools/base:fhtest",
     "//tools:gated_files_tool",
@@ -472,6 +473,7 @@ SHIPPED_BINARIES = [
     "//tools:history_gate",
     "//tools:install_hooks",
     "//tools:last_judged",
+    "//tools:main_guard",
     "//tools:man_source",
     "//tools:repro_date_fixture",
     "//tools:trim_disk_cache",
@@ -1206,18 +1208,80 @@ cc_test(
     ],
 )
 
+# What the programs of the git hooks and their installer ask git (git_hook.h).
+cc_library(
+    name = "git_hook",
+    srcs = ["git_hook.cc"],
+    hdrs = ["git_hook.h"],
+    deps = [
+        ":process_runner",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "commit_msg_hook",
+    srcs = ["commit_msg_hook.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":commit_subjects_hook",
+        ":git_hook",
+        ":process_runner",
+        ":text_files",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "main_guard",
+    srcs = ["main_guard.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":git_hook",
+        ":text_files",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@re2",
+    ],
+)
+
 cc_binary(
     name = "install_hooks",
     srcs = ["install_hooks.cc"],
     # The binaries it installs sit beside it.
     data = [
-        ":commit_subjects",
+        ":commit_msg_hook",
         ":grows_tool",
         ":history_gate",
+        ":main_guard",
         ":weakens_tool",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":git_hook",
         "@bedrock//bedrock:environment",
         ":process_runner",
         "@bedrock//bedrock:span_of",
@@ -1232,21 +1296,91 @@ cc_binary(
     ],
 )
 
-py_test(
+# The git of the hooks' tests that fails when it is told to (faulty_git.cc).
+cc_binary(
+    name = "faulty_git",
+    testonly = True,
+    srcs = ["faulty_git.cc"],
+    deps = [
+        ":text_files",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:subprocess",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The Bazel of the hooks' tests (fake_hook_bazel.cc).
+cc_binary(
+    name = "fake_hook_bazel",
+    testonly = True,
+    srcs = ["fake_hook_bazel.cc"],
+    deps = [
+        ":text_files",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The guard of main, the commit-msg hook and their installer, in scratch
+# repositories (hooked_repo.h).
+cc_test(
     name = "githooks_test",
     size = "small",
-    timeout = "short",
-    srcs = ["githooks_test.py"],
+    srcs = [
+        "commit_msg_hook_test.cc",
+        "githooks_test.cc",
+        "hooked_repo.cc",
+        "hooked_repo.h",
+    ],
     data = [
         "githooks/commit-msg",
         "githooks/reference-transaction",
-        ":commit_subjects",
+        ":commit_msg_hook",
+        ":fake_hook_bazel",
+        ":faulty_git",
         ":grows_tool",
         ":history_gate",
         ":install_hooks",
+        ":main_guard",
         ":weakens_tool",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    env = {
+        "COMMIT_MSG": "$(rootpath githooks/commit-msg)",
+        "FAKE_BAZEL": "$(rootpath :fake_hook_bazel)",
+        "FAULTY_GIT": "$(rootpath :faulty_git)",
+        "INSTALL_HOOKS": "$(rootpath :install_hooks)",
+        "REFERENCE_TRANSACTION": "$(rootpath githooks/reference-transaction)",
+    },
+    timeout = "short",
+    shard_count = 4,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":git_hook",
+        ":process_runner",
+        ":script_test",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
 )
 
 # What the tests of the host scripts share: running a script as a subprocess
