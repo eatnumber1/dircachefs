@@ -31,7 +31,7 @@ with `ESTALE` rather than resolving to the wrong file.
 
 ## Status
 
-dcfs 0.3.0 was released on 2026-12-25. It does what it was planned to do:
+dcfs 0.4.0 was released on 2026-12-27. It does what it was planned to do:
 metadata from the cache, write-through for every change, recovery after a crash
 or a power loss, each caller's own credentials, and NFS export. It serves one
 request at a time.
