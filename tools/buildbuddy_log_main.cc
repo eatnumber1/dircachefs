@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // buildbuddy_log INVOCATION_ID //target [FILE [SHARD]]
+// buildbuddy_log usage START END
+//
+// The second form prints the usage (cache transfer, build minutes and so on)
+// from the day START to the day END, each a YYYY-MM-DD, as the CSV of
+// BuildBuddy's Usage page. The first:
 //
 // Prints FILE (test.log, the default, or a file of the test's undeclared
 // outputs, such as test.outputs/serial.log) of the test //target in the
@@ -27,6 +32,7 @@
 #include "bedrock/environment.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "tools/buildbuddy_log.h"
@@ -35,21 +41,57 @@
 namespace {
 
 constexpr char kUsage[] =
-    "usage: buildbuddy_log INVOCATION_ID //target [FILE [SHARD]]\n";
+    "usage: buildbuddy_log INVOCATION_ID //target [FILE [SHARD]]\n"
+    "       buildbuddy_log usage START END\n";
 constexpr int kFetchFailed = 1;
 constexpr int kNoFetch = 2;
 // The arguments of a run, the program's own name counting.
-constexpr int kWithTarget = 3;
-constexpr int kWithFile = 4;
-constexpr int kFileArgument = 3;
-constexpr int kWithShard = 5;
-constexpr int kShardArgument = 4;
+constexpr size_t kWithTarget = 3;
+constexpr size_t kWithFile = 4;
+constexpr size_t kFileArgument = 3;
+constexpr size_t kWithShard = 5;
+constexpr size_t kShardArgument = 4;
+constexpr std::string_view kUsageCommand = "usage";
+constexpr size_t kUsageArguments = 4;
+constexpr size_t kEndArgument = 3;
 
 absl::StatusOr<std::string> ReadBazelrc(std::string_view home) {
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor fd,
       dcfs::syscalls::open(absl::StrCat(home, "/.bazelrc"), O_RDONLY));
   return dcfs::ReadAll(fd);
+}
+
+bool AsksForUsage(const std::vector<std::string_view> &args) {
+  return args.size() > 1 && args[1] == kUsageCommand;
+}
+
+// The SHARD of the arguments, if they have one; an error if they are not
+// those of a form of the command.
+absl::StatusOr<std::optional<int64_t>> ReadShard(
+    const std::vector<std::string_view> &args) {
+  if (args.size() < kWithTarget || args.size() > kWithShard ||
+      (AsksForUsage(args) && args.size() != kUsageArguments)) {
+    return dcfs::InvalidArgumentErrorBuilder() << "a wrong number of arguments";
+  }
+  if (args.size() < kWithShard) return std::nullopt;
+  int64_t number = 0;
+  if (!absl::SimpleAtoi(args[kShardArgument], &number)) {
+    return dcfs::InvalidArgumentErrorBuilder() << "SHARD is not a number";
+  }
+  return number;
+}
+
+// What the arguments ask for.
+absl::StatusOr<std::string> Fetch(const dcfs::BuildBuddy &service,
+                                  const std::vector<std::string_view> &args,
+                                  std::optional<int64_t> shard) {
+  if (AsksForUsage(args)) {
+    return dcfs::FetchUsage(service, args[2], args[kEndArgument]);
+  }
+  return dcfs::FetchTestFile(
+      service, args[1], args[2],
+      args.size() >= kWithFile ? args[kFileArgument] : "test.log", shard);
 }
 
 }  // namespace
@@ -61,8 +103,10 @@ int main(int argc, char **argv) {
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
-  if (argc < kWithTarget || argc > kWithShard) {
-    absl::FPrintF(stderr, "%s", kUsage);
+  absl::StatusOr<std::optional<int64_t>> shard = ReadShard(args);
+  if (!shard.ok()) {
+    absl::FPrintF(stderr, "buildbuddy_log: %s\n%s", shard.status().ToString(),
+                  kUsage);
     return kNoFetch;
   }
   auto environment = dcfs::ReadEnvironment();
@@ -85,18 +129,7 @@ int main(int argc, char **argv) {
   for (const auto &[name, value] : *environment) {
     service.environment.emplace(name, value);
   }
-  std::optional<int64_t> shard;
-  if (argc == kWithShard) {
-    int64_t number = 0;
-    if (!absl::SimpleAtoi(args[kShardArgument], &number)) {
-      absl::FPrintF(stderr, "%s", kUsage);
-      return kNoFetch;
-    }
-    shard = number;
-  }
-  absl::StatusOr<std::string> contents = dcfs::FetchTestFile(
-      service, args[1], args[2],
-      argc >= kWithFile ? args[kFileArgument] : "test.log", shard);
+  absl::StatusOr<std::string> contents = Fetch(service, args, *shard);
   if (!contents.ok()) {
     absl::FPrintF(stderr, "buildbuddy_log: %s\n", contents.status().ToString());
     return kFetchFailed;

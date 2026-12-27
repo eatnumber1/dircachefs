@@ -46,10 +46,10 @@ struct OwnedCache {
 };
 constexpr OwnedCache kAnalyzer = {.job = "static-analyzer",
                                   .directory = "bazel-analyzer-cache",
-                                  .key_prefix = "bazel-analyzer-v1-"};
+                                  .key_prefix = "bazel-analyzer-v2-"};
 constexpr OwnedCache kCoverage = {.job = "coverage",
                                   .directory = "bazel-clang-cache",
-                                  .key_prefix = "bazel-clang-cov-v1-"};
+                                  .key_prefix = "bazel-clang-cov-v2-"};
 
 using StepList = std::vector<const WorkflowStep *>;
 

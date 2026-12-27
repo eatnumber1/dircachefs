@@ -1806,8 +1806,8 @@ qemu_cc_test(
     ],
 )
 
-# Prints a file of a remote test from a BuildBuddy invocation, with the API key
-# of ~/.bazelrc (buildbuddy_log.h).
+# Prints a file of a remote test from a BuildBuddy invocation, or BuildBuddy's
+# usage as CSV, with the API key of ~/.bazelrc (buildbuddy_log.h).
 cc_library(
     name = "buildbuddy_log_lib",
     srcs = ["buildbuddy_log.cc"],
@@ -1821,6 +1821,7 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
     ],
 )
 
@@ -1833,6 +1834,7 @@ cc_binary(
         "//bedrock:environment",
         ":process_runner",
         "//bedrock:span_of",
+        "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
         "@absl//absl/status",

@@ -27,6 +27,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
+#include "absl/time/civil_time.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 
@@ -119,27 +120,33 @@ bool IsKeyCharacter(char c) {
 
 absl::StatusOr<std::string> CurlConfig(std::string_view url,
                                        std::string_view key,
-                                       std::string_view body) {
+                                       std::optional<std::string_view> body) {
   for (char c : key) {
     if (!IsKeyCharacter(c)) {
       return InvalidArgumentErrorBuilder()
              << "the API key has a character a header cannot carry";
     }
   }
+  std::string request =
+      body.has_value()
+          ? absl::StrCat("header = \"Content-Type: application/json\"\n",
+                         "data-raw = ", Quoted(*body), "\n")
+          : "";
   return absl::StrCat(
       "silent\n", "fail\n", "proto = \"=https\"\n",
       "write-out = \"\\n%{http_code}\"\n", "url = ", Quoted(url), "\n",
       "header = ", Quoted(absl::StrCat("x-buildbuddy-api-key: ", key)), "\n",
-      "header = \"Content-Type: application/json\"\n",
-      "data-raw = ", Quoted(body), "\n");
+      request);
 }
 
-absl::StatusOr<std::string> CallApi(const BuildBuddy &service,
-                                    std::string_view call,
-                                    std::string_view request) {
-  ASSIGN_OR_RETURN(
-      std::string config,
-      CurlConfig(absl::StrCat(service.api, call), service.key, request));
+namespace {
+
+// One request to `url`, a POST of `body` or without one a GET: the response
+// body. An error calls it `call`.
+absl::StatusOr<std::string> Request(const BuildBuddy &service,
+                                    std::string_view call, std::string_view url,
+                                    std::optional<std::string_view> body) {
+  ASSIGN_OR_RETURN(std::string config, CurlConfig(url, service.key, body));
   std::vector<std::string> argv = {"curl", "-q", "--config", "-"};
   // Only the standard output: curl's own messages are off (`silent`), and its
   // standard error stays the caller's.
@@ -173,6 +180,14 @@ absl::StatusOr<std::string> CallApi(const BuildBuddy &service,
            << ", HTTP status " << status;
   }
   return output.substr(0, newline);
+}
+
+}  // namespace
+
+absl::StatusOr<std::string> CallApi(const BuildBuddy &service,
+                                    std::string_view call,
+                                    std::string_view request) {
+  return Request(service, call, absl::StrCat(service.api, call), request);
 }
 
 namespace {
@@ -516,6 +531,25 @@ absl::StatusOr<std::string> FetchTestFile(const BuildBuddy &service,
   ASSIGN_OR_RETURN(std::string uri, FindFileUri(actions, file, shard));
   return CallApi(service, "GetFile",
                  absl::StrCat("{\"uri\":", JsonString(uri), "}"));
+}
+
+absl::StatusOr<std::string> FetchUsage(const BuildBuddy &service,
+                                       std::string_view start,
+                                       std::string_view end) {
+  absl::CivilDay first;
+  absl::CivilDay last;
+  if (!absl::ParseCivilTime(start, &first) ||
+      !absl::ParseCivilTime(end, &last) || last < first) {
+    return InvalidArgumentErrorBuilder()
+           << "the usage is from a day YYYY-MM-DD to the same or a later one, "
+              "not from "
+           << start << " to " << end;
+  }
+  return Request(
+      service, "the usage download",
+      absl::StrCat(service.usage, "?start=", absl::FormatCivilTime(first),
+                   "&end=", absl::FormatCivilTime(last)),
+      std::nullopt);
 }
 
 }  // namespace dcfs
