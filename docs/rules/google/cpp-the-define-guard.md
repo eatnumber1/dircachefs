@@ -17,5 +17,5 @@ Google C++ Style Guide, [The #define Guard][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#The__define_Guard
+tools/bazel run //tools:google_section -- cpp#The__define_Guard
 ```

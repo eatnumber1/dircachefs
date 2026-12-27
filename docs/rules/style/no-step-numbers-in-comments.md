@@ -40,7 +40,7 @@ id (`F207`) is allowed: it is one of the sources
 lists. A Python module docstring is not a comment here:
 [Python modules](/docs/rules/style/python-modules.md) has it name the file's
 plan step.
-`tools/repo_shape.py` refuses a new step number in a comment, except those
+`//tools/repo_shape` refuses a new step number in a comment, except those
 counted in `tools/repo_shape_step_numbers.txt`, a list that only shrinks;
 F571 widens the check to the sub-step forms, and the rule is mechanized
 again when it does. Source: plan step 25.45 item 4, from the 2026-10-18

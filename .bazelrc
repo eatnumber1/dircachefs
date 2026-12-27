@@ -105,7 +105,7 @@ build --nobuild_runfile_links
 # regexes cannot contain `@` (the filter ends at the first one): `\\x40` is it
 # (the rc file parser takes one backslash away). Our code builds with
 # -Weverything (phase 7.3), less the deny-list below: one flag a line, each
-# with its reason, and each named in SUPPRESSION_ENTRIES (tools/repo_shape.py).
+# with its reason, and each with a row in tools/warning_suppressions.txt.
 # And every error at once, not clang's first 20: a new warning or a rename finds
 # more, and a --copt on the command line for it, another configuration, threw
 # the server's analysis away (52 times in nine hours of 2026-12-24).
@@ -393,7 +393,7 @@ common:remote --bes_backend=grpcs://remote.buildbuddy.io
 common:remote --remote_cache=grpcs://remote.buildbuddy.io
 common:remote --remote_timeout=10m
 # What BuildBuddy shows of a build beside the commit, branch and tag that
-# tools/agents/bazel_gate.py adds. It posts no status on GitHub: the check
+# tools/bazel adds. It posts no status on GitHub: the check
 # `//:presubmit` is the one there.
 common:remote --build_metadata=REPO_URL=https://github.com/eatnumber1/dircachefs
 common:remote --build_metadata=DISABLE_COMMIT_STATUS_REPORTING=true
@@ -427,9 +427,8 @@ common --remote_default_exec_properties=container-image=docker://gcr.io/flame-pu
 # run-qemu.sh falls back to TCG there by itself. A test that does not fit
 # under emulation carries the tag `no-remote-exec` on its own target, and runs
 # here with KVM like every test without this config.
-# Nothing meters a run (tools/agents/bazel_gate.py checks disk space and
-# supervises; it limits nothing), so this config sets its own limits: many
-# remote actions, two tagged tests at a time on this machine. The executors
+# Nothing else meters a run, so this config sets its own limits: many remote
+# actions, two tagged tests at a time on this machine. The executors
 # stall at times, with an empty queue: 2026-12-23 a gate with up to 124 at once
 # had a file fetch of 60 s and lost a test of 4 s to its limit of 60 s, but
 # runs of 7 and 65 actions had setups of 16 to 26 s too. Whether more at once

@@ -47,8 +47,8 @@ can."
   for each of today's settings is its row in tools/approved_settings.txt; a
   row marked "unreviewed, seeded 2026-12-10" still awaits his ruling.
 - tools/approved_settings.txt lists the approved settings, and the
-  approved_settings check of tools/repo_shape.py (run by
-  //tools:shipped_sources_test) fails on a row whose setting is no longer
+  approved_settings check of `//tools/repo_shape` (run by its
+  shipped_sources_test) fails on a row whose setting is no longer
   read, and on a setting it does not list: an ABSL_FLAG or
   a `FLAGS_` global, a getenv or environ, a mount option of dcfs's own, one of
   mount(8)'s generic flags the helper reads (a row `option nosuid`; russ,

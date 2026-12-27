@@ -161,10 +161,9 @@
 // design note of that date, section 7): the tests that run on BuildBuddy
 // (--test_tag_filters=-no-remote-exec), a remote run that runs nothing here;
 // and then the no-remote-exec tests alone, which run here. Neither waits for
-// another landing: the wrapper (tools/agents/bazel_gate.py) queues nothing.
-// With --local there is one invocation. Each stage prints `history gate: time:
-// STAGE N s`; the times are a report: no verdict reads them, and nothing here
-// waits on a
+// another landing. With --local there is one invocation. Each stage prints
+// `history gate: time: STAGE N s`; the times are a report: no verdict reads
+// them, and nothing here waits on a
 
 // clock.
 
@@ -189,10 +188,10 @@
 // 300, holding itself and the lane's running Bazel servers (the output bases
 // of the links bazel-out and bazel-coverage-out, by Bazel's pid file, and only
 // a server whose working directory is the checkout). Whatever ends the gate,
-// the servers still alive then go to dcfs-after-PID.scope, weight 100, in the
-// slice where tools/agents/bazel_gate.py starts every lane's client. A call
-// that fails is one line, and no verdict reads it. The gate of BASE, which it
-// hands over to, is told by HISTORY_GATE_SCOPE and asks for none.
+// the servers still alive then go to dcfs-after-PID.scope, weight 100, in a
+// slice that such servers share. A call that fails is one line, and no verdict
+// reads it. The gate of BASE, which it hands over to, is told by
+// HISTORY_GATE_SCOPE and asks for none.
 
 // Exit status: 0 passed, 1 refused, 2 no verdict (the gate could not run).
 
@@ -303,8 +302,8 @@ constexpr char kPushedFix[] =
 // The diff-coverage check, built at BASE when a range needs it (it refuses
 // with exit 1, and its exit 2 is no verdict).
 constexpr char kCoverageNoVerdict[] = "the coverage run gave no verdict";
-// The link to the output path of coverage's own output base, which the wrapper
-// has a coverage run leave in the checkout (bazel_gate.py, apart).
+// The link to the output path of coverage's own output base, which tools/bazel
+// has a coverage run leave in the checkout.
 constexpr char kCoverageLink[] = "bazel-coverage-out";
 constexpr char kDiffCoverageTool[] = "diff_coverage/check";
 // How many errors of a failed analysis its refusal quotes: chosen, enough to
@@ -371,14 +370,14 @@ constexpr char kToolsVariable[] = "HISTORY_GATE_TOOLS";
 constexpr char kScopeVariable[] = "HISTORY_GATE_SCOPE";
 // The CPU weights of the landing's group and of the one the lane's servers
 // leave it for (systemd.resource-control(5): 1 to 10000, 100 the default).
-// The landing's is in the user manager's app.slice beside the slice of all
-// lanes, whose weight is the default: a landing gets three quarters of what
-// the two use and the lanes a quarter. At 1000 the lanes would get an
+// The landing's is in the user manager's app.slice beside the slice of the
+// servers that earlier gates left, whose weight is the default: a landing gets
+// three quarters of what the two use. At 1000 the others would get an
 // eleventh, and Bazel's client kills a server that does not answer for 20 s
 // (measured with Bazel 9.2.0; --connect_timeout_secs does not change it).
 constexpr int kLandingCpuWeight = 300;
 constexpr int kAfterCpuWeight = 100;
-// The slice of the lanes (tools/agents/bazel_gate.py, lanes_slice).
+// The slice of the servers that live on after a gate.
 constexpr std::string_view kLanesSlice = "app-dcfs_lanes.slice";
 // Where Bazel writes the pid of its server, under the output base.
 constexpr char kServerPidFile[] = "/server/server.pid.txt";
@@ -772,7 +771,9 @@ class Gate {
 
   bool Parse(const std::vector<std::string> &args);
   bool ParseRecordIn(const std::vector<std::string> &args, size_t at);
-  void CopyAgents();
+  void CopyBazel();
+  // The copy of BASE's tools/bazel, which every Bazel of the gate starts with.
+  std::string BazelProgram() const { return absl::StrCat(scratch_, "/bazel"); }
   bool BazelRun(std::string_view name, std::string_view script);
   bool CopyTool(std::string_view name, const std::string &bin);
   std::vector<std::string> ToolCommand(std::string_view name) const;
@@ -1203,21 +1204,14 @@ bool Gate::Checkout(std::string_view commit) {
   return true;
 }
 
-// BASE's Bazel gate, through which the gate queries and runs the tests at TIP,
-// and how to read the test roots (ReadRoots): its Python, copied out of BASE's
-// tree.
-void Gate::CopyAgents() {
-  MakeDirectories(absl::StrCat(scratch_, "/agents"));
-  GitResult listed = Git({"ls-tree", "--name-only", base_, "tools/agents/"});
-  for (const std::string &name : SplitLines(listed.out)) {
-    if (!absl::EndsWith(name, ".py")) continue;
-    GitResult text = Git({"show", absl::StrCat(base_, ":", name)});
-    if (text.code != 0) continue;
-    std::string file = name.substr(name.rfind('/') + 1);
-    dcfs::LogIfFailed(WriteFile(absl::StrCat(scratch_, "/agents/", file),
-                                text.out, kFileMode),
-                      "a tool of BASE's tools/agents is not copied");
-  }
+// BASE's tools/bazel, through which the gate queries and runs the tests at TIP:
+// TIP's may not choose how it is judged. A BASE without one is refused by
+// ReadRoots.
+void Gate::CopyBazel() {
+  GitResult text = Git({"show", absl::StrCat(base_, ":tools/bazel")});
+  if (text.code != 0) return;
+  dcfs::LogIfFailed(WriteFile(BazelProgram(), text.out, kExecutableMode),
+                    "BASE's tools/bazel is not copied");
 }
 
 // The checkout must be clean: the gate checks out other commits in it. Notes
@@ -1258,7 +1252,7 @@ bool Gate::Prepare() {
   RemoveStaleScratch();
   MarkRunning();
   if (!Checkout(base_)) return false;
-  CopyAgents();
+  CopyBazel();
   tools_ = Env(kToolsVariable);
   if (tools_.empty()) tools_ = absl::StrCat(scratch_, "/tools");
   tree_flags_.clear();
@@ -1278,25 +1272,21 @@ std::string ToolTarget(std::string_view name) {
                       name.substr(slash + 1));
 }
 
-// Runs `bazel run --script_path=SCRIPT //tools:NAME` through BASE's wrapper,
-// its output the gate's own standard error.
+// Runs `bazel run --script_path=SCRIPT //tools:NAME` through BASE's
+// tools/bazel, its output the gate's own standard error.
 bool Gate::BazelRun(std::string_view name, std::string_view script) {
   std::string target = ToolTarget(name);
   std::string failure = absl::StrCat("cannot build ", target, " at ", base_);
-  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
-  if (!python.ok()) {
-    return Die(absl::StrCat(failure, ": ", python.status().ToString()));
-  }
   // Built remotely unless --local; Bazel still downloads the binary the
   // script names.
-  std::vector<std::string> argv = {
-      "python3", "-I", "tools/agents/bazel_gate.py", "bazel", "run"};
+  std::vector<std::string> argv = {BazelProgram(), "run"};
   for (const std::string &flag : tree_flags_) argv.push_back(flag);
   argv.emplace_back(absl::StrCat("--script_path=", script));
   argv.push_back(target);
-  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
+  Pairs environment = {{"BAZEL_REAL", ""}};
   absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
-      *python, argv, {.environment = environment, .path = path_}, signals_,
+      BazelProgram(), argv, {.environment = environment, .path = path_},
+      signals_,
       [](std::string_view chunk) { absl::FPrintF(stderr, "%s", chunk); });
   if (run.ok() && run->interrupted) return Interrupted();
   if (!run.ok() || run->exit_code != 0) return Die(failure);
@@ -1453,8 +1443,9 @@ bool Gate::ReadRoots(const std::string &commit) {
     return Die(absl::StrCat(Short(commit),
                             " has no test roots (tools/test_roots.bzl)"));
   }
-  if (!syscalls::stat(absl::StrCat(scratch_, "/agents/bazel_gate.py")).ok()) {
-    return Die(absl::StrCat(base_, " has no Bazel gate to run the tests with"));
+  if (!syscalls::stat(BazelProgram()).ok()) {
+    return Die(
+        absl::StrCat(base_, " has no tools/bazel to run the tests with"));
   }
   return true;
 }
@@ -1593,14 +1584,13 @@ std::vector<std::string> Gate::AfterFlags(
   return use;
 }
 
-// The arguments of `bazel test` through BASE's wrapper for one AFTER run (see
-// AfterFlags).
+// The arguments of `bazel test` through BASE's tools/bazel for one AFTER run
+// (see AfterFlags).
 std::vector<std::string> Gate::BazelTestArguments(
     std::string_view mode, const std::vector<std::string> &targets,
     const std::vector<std::string> &build_flags) const {
   std::vector<std::string> argv = {
-      "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"), "bazel",
-      "test", "--keep_going",
+      BazelProgram(), "test", "--keep_going",
       // --test_summary=short on every run: a lane's user.bazelrc says terse,
       // which prints no line for a passing test, and the gate reads PASSED
       // lines. It also says -info, which drops a failing test's log (an INFO
@@ -1747,24 +1737,18 @@ bool Gate::AfterRun(std::string_view mode,
   std::int64_t started = Monotonic();
   std::vector<std::string> argv = BazelTestArguments(mode, targets);
   // A profile of this run, which Bazel writes and nothing here reads, after
-  // the arguments BazelTestArguments always starts with (the interpreter, the
-  // script, `bazel test` and the four flags it names) and before the flags
+  // the arguments BazelTestArguments always starts with (tools/bazel, `test`
+  // and the four flags it names) and before the flags
   // that differ by run.
-  constexpr std::ptrdiff_t kFixedArguments = 9;
+  constexpr std::ptrdiff_t kFixedArguments = 6;
   argv.insert(argv.begin() + kFixedArguments,
               absl::StrCat("--profile=", ProfilePath(mode)));
-  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
-  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
+  Pairs environment = {{"BAZEL_REAL", ""}};
   std::string output;
   std::string partial;
-  absl::StatusOr<dcfs::ChildResult> run =
-      python.ok() ? dcfs::RunWatched(
-                        *python, argv,
-                        {.environment = environment, .path = path_}, signals_,
-                        [&](std::string_view chunk) {
-                          TakeOutput(chunk, &output, &partial);
-                        })
-                  : absl::StatusOr<dcfs::ChildResult>(python.status());
+  absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
+      argv.front(), argv, {.environment = environment, .path = path_}, signals_,
+      [&](std::string_view chunk) { TakeOutput(chunk, &output, &partial); });
   if (!partial.empty()) ShowRunLine(partial);
   std::string no_verdict =
       absl::StrCat("the tests gave no verdict at ", Short(tip_));
@@ -1915,8 +1899,7 @@ std::vector<std::string> Gate::LogModes() const {
 // of the product and take a minute or so, so they run before the coverage
 // stages, which take longest. A check that fails is a refusal, said at once
 // like the others, and the group goes on; a tree they cannot be built from is
-// no verdict, and ends the gate: nothing after it can be judged. Every Bazel
-// command goes through tools/agents/bazel_gate.py, which starts it at once.
+// no verdict, and ends the gate: nothing after it can be judged.
 bool Gate::TreeChecks() {
   if (!mode_.empty()) {
     // CI's modes run neither the named tree checks nor the tests. presubmit
@@ -1952,8 +1935,7 @@ bool Gate::TreeBuild() {
 }
 
 // AFTER: the test roots as one run, or as the remote and the local part, once
-// the tree checks of group 2 have passed. Every Bazel command goes through
-// tools/agents/bazel_gate.py, which starts it at once.
+// the tree checks of group 2 have passed.
 bool Gate::After() {
   if (!mode_.empty()) {
     Say("history gate: AFTER: not run in CI's modes; presubmit, full, asan "
@@ -2002,17 +1984,14 @@ std::vector<std::string> NonBlankLines(std::string_view text) {
   return lines;
 }
 
-// The standard output of `bazel ARGS` through BASE's wrapper, in the checkout
-// as it is; nothing if Bazel failed. A query's expression, its one argument
-// that is no option, goes to Bazel in a file: a set of the tests of a widely
-// used file is longer than the 128 KiB that execve(2) takes in one argument.
+// The standard output of `bazel ARGS` through BASE's tools/bazel, in the
+// checkout as it is; nothing if Bazel failed. A query's expression, its one
+// argument that is no option, goes to Bazel in a file: a set of the tests of a
+// widely used file is longer than the 128 KiB that execve(2) takes in one
+// argument.
 absl::StatusOr<std::string> Gate::BazelOutput(
     std::vector<std::string> args) const {
-  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
-  if (!python.ok()) return python.status();
-  std::vector<std::string> argv = {
-      "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"),
-      "bazel"};
+  std::vector<std::string> argv = {BazelProgram()};
   if (!query_base_.empty()) argv.push_back(query_base_);
   // A query or `info` expands a machine's remote default too: under --local
   // it says --config=local, right after the command.
@@ -2028,14 +2007,15 @@ absl::StatusOr<std::string> Gate::BazelOutput(
     argv.push_back(arg);
     if (local_ && command) argv.emplace_back("--config=local");
   }
-  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
+  Pairs environment = {{"BAZEL_REAL", ""}};
   std::string output;
   auto collect = [&output](std::string_view chunk) { output.append(chunk); };
   dcfs::ChildOptions options = {.environment = environment,
                                 .streams = dcfs::ChildStreams::kStdout,
                                 .path = path_};
+  const std::string &bazel = argv.front();
   ASSIGN_OR_RETURN(dcfs::ChildResult run,
-                   dcfs::RunWatched(*python, argv, options, signals_, collect));
+                   dcfs::RunWatched(bazel, argv, options, signals_, collect));
   // The signal stays on its descriptor: the gate ends at its next look.
   if (run.interrupted) return absl::CancelledError("a signal ended the run");
   if (run.exit_code != 0) {
@@ -2130,15 +2110,13 @@ bool Gate::RunCoverage(const std::vector<std::string> &tests,
                          output, code);
 }
 
-// The command of CI's coverage run through BASE's wrapper, for `tests` with
+// The command of CI's coverage run through BASE's tools/bazel, for `tests` with
 // the `flags` besides: the run (RunCoverage) and the listing of what it would
 // run (CoverageRunSet) are both made from it, so they cannot differ.
 std::vector<std::string> Gate::CoverageArguments(
     const std::vector<std::string> &tests,
     const std::vector<std::string> &flags) const {
-  std::vector<std::string> argv = {
-      "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"),
-      "bazel"};
+  std::vector<std::string> argv = {BazelProgram()};
   if (!coverage_base_.empty()) argv.push_back(coverage_base_);
   argv.emplace_back("coverage");
   for (const std::string &flag : tree_flags_) argv.push_back(flag);
@@ -2155,21 +2133,16 @@ std::vector<std::string> Gate::CoverageArguments(
   return argv;
 }
 
-// Runs `argv` (a Bazel command through BASE's wrapper), keeping its output
+// Runs `argv` (a Bazel command through BASE's tools/bazel), keeping its output
 // in `output` and its exit in `code`. False once the run ended the gate: it
 // could not start (`no_verdict` says what gave no verdict) or a signal came.
 bool Gate::RunBazelWatched(const std::vector<std::string> &argv,
                            std::string_view no_verdict, std::string *output,
                            int *code) {
-  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
-  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
-  absl::StatusOr<dcfs::ChildResult> run =
-      python.ok()
-          ? dcfs::RunWatched(
-                *python, argv, {.environment = environment, .path = path_},
-                signals_,
-                [output](std::string_view chunk) { output->append(chunk); })
-          : absl::StatusOr<dcfs::ChildResult>(python.status());
+  Pairs environment = {{"BAZEL_REAL", ""}};
+  absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
+      argv.front(), argv, {.environment = environment, .path = path_}, signals_,
+      [output](std::string_view chunk) { output->append(chunk); });
   if (!run.ok()) {
     return Die(absl::StrCat(no_verdict, " (", run.status().ToString(), ")"));
   }
@@ -2194,7 +2167,7 @@ void Gate::RefuseFailedCoverage(const std::vector<std::string> &judged,
       " fail under coverage at ", Short(tip_), ": ",
       absl::StrJoin(failed, ", "),
       link.empty() ? "" : absl::StrCat(" (", link, ")"),
-      "; fix: run `bazel coverage --test_size_filters=small,medium ",
+      "; fix: run `tools/bazel coverage --test_size_filters=small,medium ",
       absl::StrJoin(tests, " "),
       "` and fix the change; if the test fails under coverage on main too, "
       "that is a red test on main, and is fixed first (AGENTS.md)"));
@@ -2944,7 +2917,8 @@ bool Gate::CoverageAnalysis() {
       "the analysis of the tree under coverage fails at ", Short(tip_),
       link.empty() ? "" : absl::StrCat(" (", link, ")"), ": ",
       absl::StrJoin(dcfs::FirstErrors(output, kErrorsShown), " | "),
-      "; fix: make `bazel coverage --test_size_filters=small,medium --nobuild "
+      "; fix: make `tools/bazel coverage --test_size_filters=small,medium "
+      "--nobuild "
       "//...` "
       "analyse cleanly at TIP, which CI's coverage job needs too; see "
       "docs/coverage.md"));
@@ -3023,7 +2997,7 @@ bool Gate::TakeCoverageSet(int code, const std::string &output) {
       "CI's coverage set fails at ",
       Short(tip_), ": ", absl::StrJoin(failed, ", "),
       link.empty() ? "" : absl::StrCat(" (", link, ")"),
-      "; fix: run `bazel coverage --test_size_filters=small,medium "
+      "; fix: run `tools/bazel coverage --test_size_filters=small,medium "
       "--build_tests_only ",
       absl::StrJoin(failed, " "),
       "` and fix the change; if it fails under coverage on main too, that is "
@@ -3137,7 +3111,7 @@ bool Gate::DefaultOutputBase(std::string_view no_verdict,
 // gate when the tests are it, and is waited for when the coverage is. A test of
 // //tools that fails ends both.
 bool Gate::BothHalves() {
-  // The name bazel_gate.py gives the base (apart). It is not read from the link
+  // The name tools/bazel gives the base. It is not read from the link
   // to the base: an analysis alone makes none.
   std::string base;
   if (!DefaultOutputBase(kCoverageNoVerdict, &base)) return false;
@@ -3260,7 +3234,7 @@ absl::StatusOr<absl::btree_set<std::string>> ReadListing(
 }
 
 // The tests Bazel lists for `argv`, a `bazel test` or `bazel coverage` command
-// through BASE's wrapper (BazelTestArguments, RunCoverage's own), with
+// through BASE's tools/bazel (BazelTestArguments, RunCoverage's own), with
 // `--nobuild` and a build event file added before its `--`: Bazel's own
 // analysis decides what is a test and what it skips as incompatible with the
 // platform (TestsInEvents). `where` names the checkout in a refusal. An
@@ -3273,15 +3247,11 @@ bool Gate::ListTests(std::vector<std::string> argv, const std::string &where,
       absl::StrCat(scratch_, "/events_", where, "_", ++listings_, ".jsonl");
   argv.insert(std::ranges::find(argv, "--"),
               {"--nobuild", absl::StrCat("--build_event_json_file=", events)});
-  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
-  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
+  Pairs environment = {{"BAZEL_REAL", ""}};
   std::string output;
-  absl::StatusOr<dcfs::ChildResult> run =
-      python.ok()
-          ? dcfs::RunWatched(
-                *python, argv, {.environment = environment, .path = path_},
-                signals_, [&](std::string_view chunk) { output.append(chunk); })
-          : absl::StatusOr<dcfs::ChildResult>(python.status());
+  absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
+      argv.front(), argv, {.environment = environment, .path = path_}, signals_,
+      [&](std::string_view chunk) { output.append(chunk); });
   std::string cannot = absl::StrCat("cannot list the tests at ", where);
   if (!run.ok()) {
     return Die(absl::StrCat(cannot, " (", run.status().ToString(), ")"));
@@ -3368,12 +3338,18 @@ bool Gate::ListRun(const std::string &commit,
 // after it was compared with BASE's, so a checkout whose rc drops a test is
 // refused at that gate.
 constexpr std::array<std::string_view, 12> kKeptSources = {
-    "tools/history_gate_main.cc", "tools/history_gate.cc",
-    "tools/history_gate.h",       "tools/test_roots.bzl",
-    "tools/agents/bazel_gate.py", ".bazelrc",
-    "tools/test_label.cc",        "tools/test_label.h",
-    "tools/verdict_lines.cc",     "tools/verdict_lines.h",
-    "tools/command_runner.cc",    "tools/command_runner.h"};
+    "tools/history_gate_main.cc",
+    "tools/history_gate.cc",
+    "tools/history_gate.h",
+    "tools/test_roots.bzl",
+    "tools/bazel",
+    ".bazelrc",
+    "tools/test_label.cc",
+    "tools/test_label.h",
+    "tools/verdict_lines.cc",
+    "tools/verdict_lines.h",
+    "tools/command_runner.cc",
+    "tools/command_runner.h"};
 
 // The lines of the key of the list of `commit`, which `roots` are the test
 // roots of: the commit, the blobs of the gate's sources at BASE, how the run is
@@ -3777,7 +3753,7 @@ bool Gate::EndEarly() {
   Warn(absl::StrCat(
       "history gate: NOT judged, since the checks above refuse the range: its "
       "build, its coverage and its tests; for the build and the coverage run "
-      "`bazel run //tools:history_gate -- ",
+      "`tools/bazel run //tools:history_gate -- ",
       kBeforeTestsFlag, " ", base_, " ", tip_, "`"));
   FlushRefusals();
   return false;

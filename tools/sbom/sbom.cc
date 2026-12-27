@@ -112,14 +112,14 @@ absl::StatusOr<std::string> RepositoryVersion(const ModuleCall &call,
          << absl::StrJoin(urls, ", ");
 }
 
-// The version of Bazelisk that tools/agents/bazel_gate.py pins.
-absl::StatusOr<std::string> BazeliskVersion(std::string_view bazel_gate) {
-  static const absl::NoDestructor<RE2> kPinVersion(
-      R"re((?m)^PIN_VERSION = "v?([^"]+)"$)re");
+// The version of Bazelisk that tools/bazel pins.
+absl::StatusOr<std::string> BazeliskVersion(std::string_view bazel_launcher) {
+  static const absl::NoDestructor<RE2> kVersion(
+      R"re((?m)^BAZELISK_VERSION=v?(\S+)$)re");
   std::string version;
-  if (RE2::PartialMatch(bazel_gate, *kPinVersion, &version)) return version;
+  if (RE2::PartialMatch(bazel_launcher, *kVersion, &version)) return version;
   return InvalidArgumentErrorBuilder()
-         << "PIN_VERSION not found in tools/agents/bazel_gate.py";
+         << "BAZELISK_VERSION not found in tools/bazel";
 }
 
 // The canonical name of the repository of the shipped `pin`, `name`.
@@ -388,7 +388,7 @@ absl::StatusOr<std::vector<SbomComponent>> TestComponents(
               "\"script\" (purl); "
            << kSeeReadme;
   }
-  ASSIGN_OR_RETURN(std::string version, BazeliskVersion(files.bazel_gate));
+  ASSIGN_OR_RETURN(std::string version, BazeliskVersion(files.bazel_launcher));
   components.push_back(
       TestComponent(bazelisk->second, "bazelisk", version, "script:bazelisk"));
   return components;

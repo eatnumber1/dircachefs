@@ -44,8 +44,8 @@ using ::testing::Not;
 constexpr char kGoldens[] = "/test/data/testdata/ci_test_driver";
 constexpr char kFakeQueryFile[] = "/fake/query-file";
 constexpr size_t kTooLarge = 1 << 16;  // more than the 4 KiB tmpfs holds
-// Where the gate command is in the argv of a call: python3 -I GATE bazel CMD.
-constexpr size_t kCommandIndex = 4;
+// Where the gate command is in the argv of a call: tools/bazel CMD.
+constexpr size_t kCommandIndex = 1;
 
 // What goes wrong in a ScriptedHost, which the cases (they all succeed) leave
 // out.

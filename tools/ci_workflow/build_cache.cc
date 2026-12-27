@@ -55,7 +55,7 @@ std::vector<std::string> JobsThatTakeBuilds(const Workflow &workflow) {
 Problems TakeBuildsProblems(const Workflow &workflow) {
   static const absl::NoDestructor<RE2> kPrepare(R"(\.github/ci/prepare\.sh)");
   static const absl::NoDestructor<RE2> kUsesBazel(
-      R"(bazel_gate\.py|disk-cache-restore)");
+      R"(tools/bazel|disk-cache-restore)");
   Problems problems;
   for (const WorkflowStep &step : workflow.steps) {
     if (!TakesBuilds(step)) continue;

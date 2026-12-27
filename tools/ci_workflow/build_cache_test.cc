@@ -61,8 +61,7 @@ TEST(TakeBuildsTest, AJobThatCannotDoWithoutBuildBuddyIsRejected) {
             .problem = "prepare.sh runs after the key"},
            {.edit = {.old_text = kStep,
                      .new_text = "      - name: Early\n"
-                                 "        run: python3 -I "
-                                 "tools/agents/bazel_gate.py bazel info\n"
+                                 "        run: tools/bazel info\n"
                                  "      - name: Take builds from BuildBuddy's "
                                  "cache\n"},
             .problem = "Bazel runs before it can take builds"},

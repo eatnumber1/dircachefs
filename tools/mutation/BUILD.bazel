@@ -176,6 +176,7 @@ cc_library(
     name = "sha256",
     srcs = ["sha256.cc"],
     hdrs = ["sha256.h"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     # The wrapper of LLVM's library exports no headers of its own.
     features = ["-layering_check"],
     deps = [
@@ -983,7 +984,6 @@ cc_test(
         ":mutate_commands",
         ":test_mutants",
         ":test_repository",
-        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//tools:process_runner",
@@ -1000,8 +1000,6 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["mutate_run_test.cc"],
-    data = ["//tools/agents:bazel_gate.py"],
-    env = {"GATE": "$(rootpath //tools/agents:bazel_gate.py)"},
     deps = [
         ":command_harness",
         ":fake_program_host",
@@ -1027,7 +1025,6 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@re2",
     ],
 )
 

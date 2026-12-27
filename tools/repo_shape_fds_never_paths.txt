@@ -1,6 +1,6 @@
 # The functions of the shipped sources that may call a wrapper of
 # bedrock/syscalls.h or bedrock/backing_syscalls.h resolving a path from the
-# current directory or from / (tools/repo_shape.py, fds_never_paths;
+# current directory or from / (tools/repo_shape/path_checks.h;
 # docs/rules/design/fds-never-paths.md: after startup the daemon holds no
 # path). The list only shrinks: a function that no longer calls one is
 # reported until its row goes. A row is the reason the function's calls keep

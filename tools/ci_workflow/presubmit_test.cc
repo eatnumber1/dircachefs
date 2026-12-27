@@ -79,9 +79,8 @@ TEST(PresubmitTest, ACoverageServerThatUnpacksAgainIsRejected) {
        {Edit{.old_text = "-coverage/external", .new_text = "-other/external"},
         Edit{.old_text = "cp -al ", .new_text = "ls "},
         Edit{.old_text = "- name: Give the coverage stages'",
-             .new_text =
-                 "- name: Early\n        run: bazel_gate.py bazel info\n"
-                 "      - name: Give the coverage stages'"}}) {
+             .new_text = "- name: Early\n        run: tools/bazel info\n"
+                         "      - name: Give the coverage stages'"}}) {
     EXPECT_THAT(UnpacksTwice(PresubmitEdited(edit)),
                 ElementsAre(HasSubstr("LLVM")))
         << edit.new_text;

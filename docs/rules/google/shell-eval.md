@@ -17,5 +17,5 @@ Google Shell Style Guide, [Eval][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s6.6-eval
+tools/bazel run //tools:google_section -- shell#s6.6-eval
 ```

@@ -31,7 +31,7 @@ their tests.
 
 ## Reading the tips
 
-`bazel build //third_party/abseil_tips:tips` leaves, in
+`tools/bazel build //third_party/abseil_tips:tips` leaves, in
 `bazel-bin/third_party/abseil_tips/`:
 
 | File | Content |
@@ -60,7 +60,7 @@ Read tip 122 with `grep -n '^# TotW #122' tips.md`, then the lines after it.
    and `sha256sum` it.
 3. Update `urls`, `strip_prefix` and `sha256` of `http_archive(name =
    "abseil_tips")` in `MODULE.bazel`, and the Pin section above.
-4. `bazel test //third_party/abseil_tips/... //tools:totw_citations_test`.
+4. `tools/bazel test //third_party/abseil_tips/... //tools:totw_citations_test`.
    Diff the old and new `tips.md` and read the diff for changed advice; a
    change that alters `docs/style.md`'s premises goes to russ.
 5. Bump it with the other pins; there is no timer.

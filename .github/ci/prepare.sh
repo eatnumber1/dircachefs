@@ -82,24 +82,10 @@ fi
 ls -l /dev/kvm 2>&1 || true
 
 # --- 2. Bazelisk ------------------------------------------------------------
-# The pinned release, checked against the sha256 of the pin. The pin is the
-# PIN_ lines of tools/agents/bazel_gate.py, the one place that holds it:
-# the Bazel wrapper runs only a launcher with that hash, and finds this one
-# on PATH. To update, change the version and the hash there together
+# tools/bazel, started by itself, installs the release that it pins, checked
+# against its sha256. To update, change the version and the hash there together
 # (docs/ci.md).
-pin() { sed -n "s/^PIN_$1 = \"\(.*\)\"\$/\1/p" tools/agents/bazel_gate.py; }
-BAZELISK_VERSION=$(pin VERSION)
-BAZELISK_SHA256=$(pin SHA256)
-BAZELISK_URL=$(pin URL)
-: "${BAZELISK_VERSION:?no BAZELISK_VERSION in tools/agents/bazel_gate.py}"
-: "${BAZELISK_SHA256:?no BAZELISK_SHA256 in tools/agents/bazel_gate.py}"
-: "${BAZELISK_URL:?no BAZELISK_URL in tools/agents/bazel_gate.py}"
-mkdir -p "$HOME/.local/bin"
-curl -fsSL -o "$HOME/.local/bin/bazel" \
-	"${BAZELISK_URL//\{version\}/$BAZELISK_VERSION}"
-echo "$BAZELISK_SHA256  $HOME/.local/bin/bazel" | sha256sum -c -
-chmod +x "$HOME/.local/bin/bazel"
-echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+tools/bazel --version
 
 # --- 3. CI-only Bazel settings ----------------------------------------------
 # Which jobs save a disk cache, and how big, is in the budget table at the top

@@ -55,8 +55,8 @@ struct LibraryTests {
 
 // How to run Bazel.
 struct BazelCommand {
-  // The gate and the Bazel that it runs, then any startup options. The gate is
-  // that of the real workspace: a mutant may change the copy's.
+  // Bazel and any startup options. Bazel is the tools/bazel of the real
+  // workspace: a mutant may change the copy's.
   std::vector<std::string> argv;
   int jobs = 1;
 };

@@ -32,26 +32,17 @@ test.sh: listed enormous //test/qemu:sibylfs_full_14_native_test
 //test/qemu:sibylfs_full_7_test
 == calls ==
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [query]
   [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'genquery|style_findings\', //...) except attr(tags, \'manual\', kind(\'test_suite\', //...))]
   [--output=label_kind]
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [query]
   [attr(size, \'^enormous$\', attr(tags, \'sibylfs_full\', tests(//...))) except attr(tags, \'llvm_static_analyzer\', tests(//...))]
   [--output=label]
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [cquery]
   [--query_file=QUERY_FILE]
   [--output=starlark]

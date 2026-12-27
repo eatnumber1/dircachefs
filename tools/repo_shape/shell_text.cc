@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -136,7 +137,88 @@ std::string LastCommandLine(std::string_view text) {
   return continuing ? pending : last;
 }
 
+// Splits a line into its simple commands.
+class CommandSplitter {
+ public:
+  std::vector<std::vector<std::string>> Split(std::string_view line) && {
+    while (!line.empty() && !(line.starts_with('#') && word_.empty())) {
+      line.remove_prefix(Take(line));
+    }
+    EndCommand();
+    return std::move(commands_);
+  }
+
+ private:
+  static constexpr char kNone = '\0';
+
+  // A command substitution: what closes it, and the quote it stands in.
+  struct Substitution {
+    char closer = kNone;
+    char quote = kNone;
+  };
+
+  // Reads the start of `rest`, and returns how much of it was read.
+  size_t Take(std::string_view rest) {
+    char c = rest.front();
+    char closer = substitutions_.empty() ? kNone : substitutions_.back().closer;
+    if (c == '\\' && quote_ != '\'') {
+      std::string_view escaped = rest.substr(0, 2);
+      word_ += escaped;
+      return escaped.size();
+    }
+    bool is_dollar = rest.starts_with("$(");
+    if (quote_ != '\'' && (is_dollar || (c == '`' && closer != '`'))) {
+      EndCommand();
+      substitutions_.push_back(
+          {.closer = is_dollar ? ')' : '`', .quote = quote_});
+      quote_ = kNone;
+      return is_dollar ? 2 : 1;
+    }
+    if (quote_ == kNone && c == closer) {
+      EndCommand();
+      quote_ = substitutions_.back().quote;
+      substitutions_.pop_back();
+    } else {
+      TakeCharacter(c);
+    }
+    return 1;
+  }
+
+  void TakeCharacter(char c) {
+    if (quote_ != kNone) {
+      word_ += c;
+      if (c == quote_) quote_ = kNone;
+    } else if (absl::StrContains(";&|()", c)) {
+      EndCommand();
+    } else if (absl::ascii_isspace(static_cast<unsigned char>(c))) {
+      EndWord();
+    } else {
+      word_ += c;
+      if (c == '\'' || c == '"') quote_ = c;
+    }
+  }
+
+  void EndWord() {
+    if (!word_.empty()) words_.push_back(std::exchange(word_, ""));
+  }
+
+  void EndCommand() {
+    EndWord();
+    if (!words_.empty()) commands_.push_back(std::exchange(words_, {}));
+  }
+
+  std::vector<std::vector<std::string>> commands_;
+  std::vector<std::string> words_;  // of the command that is being read
+  std::string word_;
+  char quote_ = kNone;
+  std::vector<Substitution> substitutions_;  // the innermost last
+};
+
 }  // namespace
+
+std::vector<std::vector<std::string>> SimpleCommands(std::string_view line) {
+  return CommandSplitter().Split(line);
+}
 
 bool IsShellShebang(std::string_view line) {
   static const absl::NoDestructor<RE2> kShell(

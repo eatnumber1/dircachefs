@@ -17,5 +17,5 @@ Google C++ Style Guide, [Macro Names][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Macro_Names
+tools/bazel run //tools:google_section -- cpp#Macro_Names
 ```

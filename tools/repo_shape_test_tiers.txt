@@ -1,5 +1,5 @@
 # Test declarations that set no explicit size and timeout
-# (docs/rules/style/test-tiers.md, plan row F579). tools/repo_shape.py: a file
+# (docs/rules/style/test-tiers.md, plan row F579). tools/repo_shape: a file
 # may have no more than its count here, and the count must equal the file's
 # (the list only shrinks). FORMAT:
 # path count

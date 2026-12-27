@@ -113,7 +113,7 @@ jobs:
           # A failed build or a missing compile action ends this step (red);
           # only a file clang refuses is named in plan/problems.txt.
           mkdir -p plan
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate -- \
+          tools/bazel run //tools/mutation:mutate -- \
             generate --from_graph \
             --files="$FILES" --operators=drop-branch --all \
             --problems_out=plan/problems.txt \
@@ -225,7 +225,7 @@ jobs:
           [ "$OUTSIDE_TESTS" = true ] && extra+=(--outside_tests)
           [ "$COUNT_KILLERS" = true ] && extra+=(--count_killers)
           name="rotation-cpp-${{ matrix.shard }}of${SHARDS}"
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate -- \
+          tools/bazel run //tools/mutation:mutate -- \
             run --jobs=4 --mutants=plan/mutants.json \
             --trim_disk_cache="$HOME/.cache/bazel-disk-cache" \
             --shard "${{ matrix.shard }}/$SHARDS" \
@@ -292,7 +292,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p merged shards
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate -- \
+          tools/bazel run //tools/mutation:mutate -- \
             report --shards_dir=shards --plan_problems=plan/problems.txt \
             --plan_skipped=plan/skipped.json \
             --merged_out=merged/result.json >>"$GITHUB_STEP_SUMMARY"

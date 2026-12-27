@@ -17,5 +17,5 @@ Google C++ Style Guide, [Constructor Initializer Lists][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Constructor_Initializer_Lists
+tools/bazel run //tools:google_section -- cpp#Constructor_Initializer_Lists
 ```

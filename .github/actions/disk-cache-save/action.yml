@@ -44,7 +44,7 @@ runs:
       run: |
         echo "dir=$HOME/.cache/bazel-disk-cache" >>"$GITHUB_OUTPUT"
         # Bazel may have been killed with the job: a failure here is not one.
-        python3 -I tools/agents/bazel_gate.py bazel shutdown || true
+        tools/bazel shutdown || true
         if [[ -z $TEST_RESULTS_MIB ]]; then
           "$RUNNER_TEMP/trim_disk_cache" --used-since="$EPOCH" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
         else

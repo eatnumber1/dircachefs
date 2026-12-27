@@ -8,26 +8,17 @@ profile directory made: none
 test.sh: the listing is empty (sizes large, tag nfs): a run that tests nothing is no answer
 == calls ==
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [query]
   [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'genquery|style_findings\', //...) except attr(tags, \'manual\', kind(\'test_suite\', //...))]
   [--output=label_kind]
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [query]
   [attr(size, \'^large$\', attr(tags, \'nfs\', tests(//...))) except attr(tags, \'manual|llvm_static_analyzer\', tests(//...))]
   [--output=label]
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [cquery]
   [--query_file=QUERY_FILE]
   [--output=starlark]

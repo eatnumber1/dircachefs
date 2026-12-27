@@ -60,8 +60,8 @@ pin.
    changelog comment.
 2. Change the URL's tag and the `sha256` (download the file and
    `sha256sum` it) in `MODULE.bazel`, and the version here and in
-   `docs/rules/licenses/_sections.md` (then `bazel run //tools:rules_gen --
-   --write`); check that line 1 still states the same licence.
+   `docs/rules/licenses/_sections.md` (then `tools/bazel run //tools:rules_gen
+   -- --write`); check that line 1 still states the same licence.
 3. Raise the `static_assert` in `fusewire/fuse_wire.cc` to the new minor and run
    `//fusewire:fuse_wire_test` and the guest tests that use
    `//fusewire:fuse_wire`.

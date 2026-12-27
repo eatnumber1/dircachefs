@@ -17,5 +17,5 @@ Google C++ Style Guide, [Background][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Background
+tools/bazel run //tools:google_section -- cpp#Background
 ```

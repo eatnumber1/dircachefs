@@ -17,5 +17,5 @@ Google Shell Style Guide, [Source Filenames][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s7.4-source-filenames
+tools/bazel run //tools:google_section -- shell#s7.4-source-filenames
 ```

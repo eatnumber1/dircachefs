@@ -27,15 +27,15 @@ Both are declared here and in `MODULE.bazel`; neither is a host install.
 ## Running a job
 
 ```
-bazel run //third_party/act -- -j presubmit     # or full
-bazel run //third_party/act -- --list
+tools/bazel run //third_party/act -- -j presubmit     # or full
+tools/bazel run //third_party/act -- --list
 ```
 
 or, building first (so the Bazel server is not started without the `kvm`
 group):
 
 ```
-bazel build //third_party/act
+tools/bazel build //third_party/act
 bazel-bin/third_party/act/act -j presubmit
 ```
 
@@ -90,7 +90,7 @@ reconfigures anything else, and pulled runner images stay in place.
   `https://github.com/nektos/act/releases`, hash
   `act_Linux_x86_64.tar.gz` (compare with `checksums.txt` and with GitHub's
   digest), update `MODULE.bazel` and this file, rebuild
-  (`bazel build //third_party/act`) and rerun a job.
+  (`tools/bazel build //third_party/act`) and rerun a job.
 - **Runner image**: look up the digest of the tag
   (`docker buildx imagetools inspect ghcr.io/catthehacker/ubuntu:act-latest`
   or the registry's `Docker-Content-Digest` header), replace it in

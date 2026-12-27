@@ -99,7 +99,7 @@ commits, and the tag pynfs-0.5 is not in the old repository. (Checked
    implements), and update that section and `tools/licenses.json` if it
    changed. Set the tag in the pynfs row of
    `docs/rules/licenses/_sections.md` (its version column) and run
-   `bazel run //tools:rules_gen -- --write`, which writes
+   `tools/bazel run //tools:rules_gen -- --write`, which writes
    `docs/licenses.md`.
 5. Run the pure parser tests (`//third_party/pynfs:pynfs_parser_test`),
    the guest file-reader tests (`//third_party/pynfs:pynfs_file_test`) and

@@ -4,9 +4,10 @@
 Each *_refusal function returns the refusal message, or None for an
 acceptable call; tlc.bzl passes it to fail(). The messages are made by
 refusal() of test/qemu/refusals.bzl (what is wrong; fix: what the author
-changes; see where the requirement is stated), and //tools:repo_shape_test
-reads this file and fails a *_refusal function that returns anything else,
-and a rule that names no file or section of a file.
+changes; see where the requirement is stated), and
+//tools/repo_shape:declared_files_test reads this file and fails a *_refusal
+function that returns anything else, and a rule that names no file or section
+of a file.
 third_party/tlaplus/testonly/refusals_test.bzl pins every message.
 """
 

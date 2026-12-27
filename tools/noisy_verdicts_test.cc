@@ -284,13 +284,14 @@ TEST(NoisyJob, NoisyShRunsTheCheckAndFailsTheJobOnADifference) {
       absl::StrSplit(script, "readlink -f bazel-testlogs");
   ASSERT_EQ(around_read.size(), 2U);
   EXPECT_THAT(around_read[0], Not(HasSubstr("run //tools:noisy_")));
-  EXPECT_THAT(around_read[1],
-              HasSubstr("run //tools:noisy_report -- --name=\"$name\" "
-                        "--bep=\"$bep\" \\\n\t\t--testlogs=\"$testlogs\" "
-                        "\\\n\t\t--logs_out="));
   EXPECT_THAT(
       around_read[1],
-      HasSubstr("run //tools:noisy_verdicts -- --testlogs=\"$testlogs\""));
+      HasSubstr("tools/bazel run //tools:noisy_report -- --name=\"$name\" "
+                "--bep=\"$bep\" \\\n\t\t--testlogs=\"$testlogs\" "
+                "\\\n\t\t--logs_out="));
+  EXPECT_THAT(around_read[1],
+              HasSubstr("tools/bazel run //tools:noisy_verdicts -- "
+                        "--testlogs=\"$testlogs\""));
   EXPECT_THAT(script, HasSubstr("differ=1"));
   EXPECT_THAT(script, HasSubstr("exit \"$differ\""));
   ASSERT_OK_AND_ASSIGN(std::string ci,

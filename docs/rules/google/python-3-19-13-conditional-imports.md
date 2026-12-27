@@ -17,5 +17,5 @@ Google Python Style Guide, [3.19.13 Conditional Imports][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.19.13-conditional-imports
+tools/bazel run //tools:google_section -- python#s3.19.13-conditional-imports
 ```

@@ -17,5 +17,5 @@ Google Shell Style Guide, [Shell Files and Interpreter Invocation][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s2-shell-files-and-interpreter-invocation
+tools/bazel run //tools:google_section -- shell#s2-shell-files-and-interpreter-invocation
 ```

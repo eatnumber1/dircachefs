@@ -4,8 +4,12 @@
 #define DCFS_TOOLS_REPO_SHAPE_MARKDOWN_TEXT_H_
 
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
+
+#include "absl/container/btree_set.h"
 
 namespace dcfs {
 
@@ -36,6 +40,14 @@ int CountMarkdownFormProblems(std::string_view text);
 // The lines that say I, we, our or us outside code and double quotes.
 int CountFirstPersonLines(std::string_view text);
 
+// The headings outside code fences, without their `#`s.
+std::vector<std::string_view> MarkdownHeadings(std::string_view text);
+
+// The anchors that a link can name: the one that GitHub makes of each heading,
+// which gets `-1`, `-2` and so on where it is taken, and each `<a id="...">`
+// outside code fences.
+absl::btree_set<std::string> MarkdownAnchors(std::string_view text);
+
 // A link's target, as `[text](target)` has it.
 struct MarkdownLink {
   std::string_view target;
@@ -43,6 +55,12 @@ struct MarkdownLink {
 };
 
 std::vector<MarkdownLink> MarkdownLinks(std::string_view text);
+
+// The path from the root of the tree that the link to `target` in the file
+// `from` names, without its `#anchor`: a target that starts with `/` starts at
+// the root. nullopt for a URL and for an anchor of `from` itself.
+std::optional<std::string> LinkedPath(std::string_view from,
+                                      std::string_view target);
 
 }  // namespace dcfs
 

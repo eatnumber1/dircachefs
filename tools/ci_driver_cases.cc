@@ -59,9 +59,9 @@ std::string Bracketed(std::span<const std::string> args) {
 }
 
 // Where the gate's command, and a query's expression, are in its argv:
-// python3 -I tools/agents/bazel_gate.py bazel COMMAND EXPRESSION...
-constexpr size_t kCommandIndex = 4;
-constexpr size_t kQueryExpressionIndex = 5;
+// tools/bazel COMMAND EXPRESSION...
+constexpr size_t kCommandIndex = 1;
+constexpr size_t kQueryExpressionIndex = 2;
 
 // The exit statuses the stand-in gives, which the goldens show.
 constexpr int kQueryExit = 3;
@@ -270,9 +270,8 @@ CiReply CiGateDouble::Handle(
     contents = read.ok() ? *read : "(unreadable)";
     absl::StrAppend(&log_, "  query file: ", absl::CEscape(contents), "\n");
   }
-  std::string command = argv.size() > kCommandIndex && argv[0] == "python3"
-                            ? argv[kCommandIndex]
-                            : "";
+  // Another program than tools/bazel shows in the log, which the goldens hold.
+  const std::string &command = argv[kCommandIndex];
   if (command == "query") return AnyQuery(argv[kQueryExpressionIndex]);
   if (command == "cquery") return Cquery(contents);
   if (command == "test") {

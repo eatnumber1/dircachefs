@@ -17,9 +17,9 @@ and btrfs -- see "Step 5.2: ext4, xfs and btrfs" near the end).
 ## How to run
 
 ```
-bazel test //test/qemu:pjdfstest_test_ext4
-bazel test //test/qemu:pjdfstest_test_xfs
-bazel test //test/qemu:pjdfstest_test_btrfs
+tools/bazel test //test/qemu:pjdfstest_test_ext4
+tools/bazel test //test/qemu:pjdfstest_test_xfs
+tools/bazel test //test/qemu:pjdfstest_test_btrfs
 ```
 
 (`pjdfstest_test`, with no suffix, is an alias for `pjdfstest_test_ext4`;
@@ -359,9 +359,9 @@ ext4, xfs or btrfs.
 **Reproducing:**
 
 ```
-bazel test //test/qemu:pjdfstest_test_ext4
-bazel test //test/qemu:pjdfstest_test_xfs
-bazel test //test/qemu:pjdfstest_test_btrfs
+tools/bazel test //test/qemu:pjdfstest_test_ext4
+tools/bazel test //test/qemu:pjdfstest_test_xfs
+tools/bazel test //test/qemu:pjdfstest_test_btrfs
 ```
 
 Serial logs:
@@ -387,14 +387,14 @@ not blamed.
 
 ```bash
 # The 51 hand-written scripts (also _xfs, _btrfs):
-bazel test //test/qemu:sibylfs_test_ext4
+tools/bazel test //test/qemu:sibylfs_test_ext4
 # 1/40 of the generated scripts, ext4:
-bazel test //test/qemu:sibylfs_sample_test
+tools/bazel test //test/qemu:sibylfs_sample_test
 # Every generated script, 16 guests (manual):
-bazel test //test/qemu:sibylfs_full_test
+tools/bazel test //test/qemu:sibylfs_full_test
 # The library's own logic (host), and the real tools and the account commands
 # (guest, no dcfs):
-bazel test //test/qemu:sibylfs_lib_test //test/qemu:sibylfs_selftest_test
+tools/bazel test //test/qemu:sibylfs_lib_test //test/qemu:sibylfs_selftest_test
 ```
 
 Measured on 2026-10-17 (KVM, a host with load far above its cores, so wall

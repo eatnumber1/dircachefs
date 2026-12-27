@@ -17,5 +17,5 @@ Google Python Style Guide, [2.2 Imports][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.2-imports
+tools/bazel run //tools:google_section -- python#s2.2-imports
 ```

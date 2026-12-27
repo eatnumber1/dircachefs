@@ -17,5 +17,5 @@ Google C++ Style Guide, [Streams][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Streams
+tools/bazel run //tools:google_section -- cpp#Streams
 ```

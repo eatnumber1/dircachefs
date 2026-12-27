@@ -129,7 +129,7 @@ jobs:
         env:
           BASE: ${{ steps.range.outputs.base }}
       - name: Build the base's presubmit
-        run: python3 -I tools/agents/bazel_gate.py bazel run --config=remote --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate -- "$BASE" "$TIP"
+        run: tools/bazel run --config=remote --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate -- "$BASE" "$TIP"
         env:
           BASE: ${{ steps.range.outputs.base }}
           TIP: ${{ steps.range.outputs.tip }}

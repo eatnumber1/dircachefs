@@ -59,10 +59,7 @@ profile directory made: none
 -//test/qemu:pjdfstest_rest2_test_btrfs
 == calls ==
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [query]
   [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'genquery|style_findings\', //...) except attr(tags, \'manual\', kind(\'test_suite\', //...))]
   [--output=label_kind]

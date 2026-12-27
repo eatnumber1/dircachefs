@@ -57,7 +57,7 @@ it, and it changes only by such a ruling. The approval is enforced by a scan:
 fails on a macro that is neither on the list nor a header guard (`#ifndef N`
 then `#define N` with no body as the file's first directives, closed by the
 file's last `#endif`), and on a list entry nothing defines. `scan_covers_cxx`
-in `tools/repo_shape.py` keeps every package in the scan. That is the approval
+in `//tools/repo_shape` keeps every package in the scan. That is the approval
 policy, one check; `cppcoreguidelines-macro-usage` is another and does not
 depend on it (russ: "I knew cppcoreguidelines-macro-usage only covers some
 kinds of macros. That one likely should go un-exempted, as it's calling out
@@ -76,6 +76,6 @@ allowance (a field naming why no other language feature can express the macro;
 a grant does not imply one) and fails an allowance that no finding names.
 `readability-identifier-naming` wants the `DCFS_` prefix on every macro the
 list does not mark `exempt` or `third_party`; that regex in `.clang-tidy` is
-generated from the list by `bazel run //tools:approved_macros -- --write`, and
-the test fails if they disagree. A new macro needs russ's approval: report it
-instead of adding it to the list.
+generated from the list by `tools/bazel run //tools:approved_macros -- --write`,
+and the test fails if they disagree. A new macro needs russ's approval: report
+it instead of adding it to the list.

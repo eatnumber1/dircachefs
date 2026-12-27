@@ -160,7 +160,7 @@ A test's Bazel `size` is its tier, and every QEMU test macro refuses a missing
 (`test/qemu/README.md`, "Test tiers", "Guest timeout"). `.bazelrc` maps
 a config to a tier: `--config=fast` runs `small` (`test:fast`).
 `--test_size_filters=small,medium` runs `small` and `medium`, and plain
-`bazel test //...` runs everything not tagged `manual`. F304-6
+`tools/bazel test //...` runs everything not tagged `manual`. F304-6
 (`docs/plan/notes/f304-sizing-2026-10-31.md`) set each size from the measured
 time, four tests at a time: small under 60 s, medium under 300 s, large under
 900 s.
@@ -202,8 +202,8 @@ line, and no verdict reads it. CI's modes ask for none
 
 | Where | What runs | Source |
 |---|---|---|
-| Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--test_size_filters=small,medium` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
-| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, the manual ones of `//:presubmit` (`BUILD.bazel`: the models that take minutes and the push set of the kernel variants) among them, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
+| Developer loop | `tools/bazel test --config=fast //...` (about a minute once built, with KVM); `--test_size_filters=small,medium` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
+| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `tools/bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, the manual ones of `//:presubmit` (`BUILD.bazel`: the models that take minutes and the push set of the kernel variants) among them, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
 | CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `docs/ci.md`; `.github/workflows/ci.yml` |
 | Mutation rotation | a seventh of all mutants a night | `mutation.yml` |
 | By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |
@@ -260,22 +260,22 @@ alone (russ, 2026-12-22: "run only against 6.18 in normal development, and use
 CI to detect regressions against other kernel versions"). Each QEMU guest test
 has a variant on 6.12.122 (`NAME_6_12`) and one on 7.3.9 (`NAME_latest`),
 declared by `qemu_test` and `qemu_cc_test` (`test/qemu/kernel_variants.bzl`);
-all of them are `manual`, so no `bazel test //...` runs one. CI runs them by
-tag, `ci_test_driver --tag=T --include-manual`: `dcfs-kernel-push`, the push
-set (the `PUSH` table, chosen by what differs between kernels, and every
-kernel facts variant), on every push to main, and `dcfs-kernel-6-12` and
+all of them are `manual`, so no `tools/bazel test //...` runs one. CI runs them
+by tag, `ci_test_driver --tag=T --include-manual`: `dcfs-kernel-push`, the push
+set (the `PUSH` table, chosen by what differs between kernels, and every kernel
+facts variant), on every push to main, and `dcfs-kernel-6-12` and
 `dcfs-kernel-7-3`, every variant, nightly. The history gate runs the push set
 too, as part of `//:presubmit`, and Bazel's cache serves what the range does not
 reach. It runs no other variant, so a guest test outside the set that fails on
-another kernel alone is found by the night. A variant that does not
-exist is in `NOT_ON` with its reason (`kernel_not_on.txt`, which only shrinks), and one
-that is off by `kernel_series = "reason"` is in `kernel_series_off.txt`, which
-only shrinks too.
+another kernel alone is found by the night. A variant that does not exist is in
+`NOT_ON` with its reason (`kernel_not_on.txt`, which only shrinks), and one that
+is off by `kernel_series = "reason"` is in `kernel_series_off.txt`, which only
+shrinks too.
 
 If a change is about what another kernel does (a fix for 6.12's flusher, a
 kernel fact that moved), run the variants it is about, by name, with the
 kernel of each in the commit message (for example
-`bazel test //test/qemu:handle_open_test_6_12`), never a whole kernel tag.
+`tools/bazel test //test/qemu:handle_open_test_6_12`), never a whole kernel tag.
 Anything else is left to the push set and the night.
 
 **Filesystems under test.** Disks are made by Debian's `mke2fs`, `mkfs.xfs` and
@@ -1009,7 +1009,7 @@ warm, `docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md`), the check
 seconds. The commands are in `tools/agents/README.md`
 ("diff_coverage_check"). The history gate also runs it, over the tests of the
 `tools/` files a range changes, before main moves (`docs/coverage.md`, "Diff
-coverage"), and analyses the whole tree under `bazel coverage --nobuild`
+coverage"), and analyses the whole tree under `tools/bazel coverage --nobuild`
 ("The analysis of the tree"). It is self-checked
 by `//tools/diff_coverage:diff_coverage_test` and `:check_test`.
 
@@ -1059,7 +1059,7 @@ the sync argument of `Commit`), `drop-step`, `swap-step`. Places where a
 mutant would be meaningless (logging, `DCHECK`, `ToString`, TLA+ `VIEW`
 definitions) are listed in `arid.txt` and `tla_arid.txt`.
 
-**What kills a mutant.** C++: `bazel test --config=fast //dcfs/...` (the
+**What kills a mutant.** C++: `tools/bazel test --config=fast //dcfs/...` (the
 small tier, including the invariant checker); survivors then face the
 trace-validation tests (`//dcfs:dir_cache_fs_trace_test`). TLA+: the small
 tier of `//formal/...`, then the medium tier (which includes the known-bug and
@@ -1173,7 +1173,7 @@ instead of CPU time. Neither is built.
   the C++ toolchain (LLVM 23.1.8 and a Debian sysroot) takes nothing from the
   host but glibc's runtime (`//tools:toolchain_hermetic_test` and its
   self-check).
-- **Reproducible builds.** `bazel run //tools:reproducible_build` (CI job
+- **Reproducible builds.** `tools/bazel run //tools:reproducible_build` (CI job
   `reproducible`) builds the shipped `//dcfs:main` and the man page
   from two copies of the repository in two output bases with no disk cache and
   fails unless the outputs are byte-identical. Only one host has been measured.
@@ -1343,10 +1343,10 @@ or unmodelled and the planned step that would address it, if there is one.
 - The planned dependency-injection step (25.41) and the shell-to-C++
   port of guest tests (plan M2) are open; until they land, many guest tests
   are shell scripts of the older style.
-- `bazel test //tools:repo_shape_test` sees only what Bazel's sandbox sees;
-  untracked files in the workspace are not part of the sandbox's inputs. The
-  check that sees untracked files is `python3 -I tools/repo_shape.py` run from
-  the checkout, a direct route that [everything goes through
+- `tools/bazel test //tools:repo_shape_test` sees only what Bazel's sandbox
+  sees; untracked files in the workspace are not part of the sandbox's inputs.
+  The check that sees untracked files is `python3 -I tools/repo_shape.py` run
+  from the checkout, a direct route that [everything goes through
   Bazel](/docs/rules/style/everything-through-bazel.md) allows only until F568
   gives the check a Bazel route.
 
@@ -1359,54 +1359,54 @@ checkout.
 ```bash
 # Test counts by tier (the numbers move with every change)
 for s in small medium large enormous; do
-  bazel query "attr(size, $s, tests(//...))" | wc -l; done
-bazel query 'attr(tags, manual, tests(//...))' | wc -l
-bazel query 'kind(_tlc_test, //...)' | wc -l
-bazel query 'kind("_tla_trace.*", //...)' | wc -l
+  tools/bazel query "attr(size, $s, tests(//...))" | wc -l; done
+tools/bazel query 'attr(tags, manual, tests(//...))' | wc -l
+tools/bazel query 'kind(_tlc_test, //...)' | wc -l
+tools/bazel query 'kind("_tla_trace.*", //...)' | wc -l
 
 # The developer tiers
-bazel test --config=fast //...          # about a minute with KVM, once built
-bazel test --test_size_filters=small,medium //...
+tools/bazel test --config=fast //...          # about a minute with KVM, once built
+tools/bazel test --test_size_filters=small,medium //...
 
 # The formal model (about 20 minutes; no KVM needed for TLC itself)
-bazel test //formal/...
-bazel test //formal:small_test
-bazel test //formal:known_bug_crash_f1_phase1_not_durable_test
+tools/bazel test //formal/...
+tools/bazel test //formal:small_test
+tools/bazel test //formal:known_bug_crash_f1_phase1_not_durable_test
 # Trace validation (runs under TCG without KVM, slower)
-bazel test //dcfs:dir_cache_fs_trace_test //test/qemu:trace_crash_test
+tools/bazel test //dcfs:dir_cache_fs_trace_test //test/qemu:trace_crash_test
 
 # Conformance and differential tests
-bazel test //test/qemu:pjdfstest_test_ext4 //test/qemu:sibylfs_test_ext4
-bazel test //test/qemu:kernel_facts_test_ext4 \
+tools/bazel test //test/qemu:pjdfstest_test_ext4 //test/qemu:sibylfs_test_ext4
+tools/bazel test //test/qemu:kernel_facts_test_ext4 \
            //test/qemu:kernel_facts_test_xfs //test/qemu:kernel_facts_test_btrfs
 # the kernel facts tests on the default kernel; their variants on the others
 # are manual, and CI runs them (ci_test_driver --tag=dcfs-kernel-push
 # --include-manual)
-bazel test $(bazel query 'filter("kernel_facts_", tests(//test/qemu:all))')
+tools/bazel test $(tools/bazel query 'filter("kernel_facts_", tests(//test/qemu:all))')
 # slow; CI runs it per backing fs
-bazel run //tools:ci_test_driver -- --tag=xfstests-ext4
+tools/bazel run //tools:ci_test_driver -- --tag=xfstests-ext4
 
 # Crash and fault tests
-bazel test //test/qemu:fault_ace_test_ext4 //test/qemu:fault_power_kill_test_ext4 \
+tools/bazel test //test/qemu:fault_ace_test_ext4 //test/qemu:fault_power_kill_test_ext4 \
            //test/qemu:sqlite_durability_test_ext4 \
            //dcfs:dir_cache_fs_fault_sites_test
 
 # Sanitizers
-bazel test --config=asan //dcfs:all
-bazel test --config=ubsan //dcfs:all
+tools/bazel test --config=asan //dcfs:all
+tools/bazel test --config=ubsan //dcfs:all
 
 # Coverage and its gate (the same steps as CI's coverage job)
-bazel coverage --test_size_filters=small,medium //...
+tools/bazel coverage --test_size_filters=small,medium //...
 cat dcfs/coverage_baseline.txt                                   # lines, branches
-bazel run //tools:ci_test_driver -- --coverage --test_size_filters=small,medium
+tools/bazel run //tools:ci_test_driver -- --coverage --test_size_filters=small,medium
 
 # Mutation testing (see tools/mutation/README.md for the full workflow)
-bazel run //tools/mutation:mutate -- --help
+tools/bazel run //tools/mutation:mutate -- --help
 cat tools/mutation/scope.txt tools/mutation/equivalent.txt
 
 # Reproducible build and the gates' self-checks
-bazel run //tools:reproducible_build
-bazel test //tools/... //test/qemu:run_qemu_verdict_test \
+tools/bazel run //tools:reproducible_build
+tools/bazel test //tools/... //test/qemu:run_qemu_verdict_test \
            //test/qemu:run_qemu_cost_test
 
 # What CI runs, and its schedule
@@ -1418,7 +1418,7 @@ less docs/plan/review-findings/*/*.tsv
 
 To check that a regime bites, break something and watch it fail: remove a
 `MarkUnknown` call in `dcfs/metadata_cache.cc` and run
-`bazel test --config=fast //dcfs/...` (the mutation tool automates this); put
-`BugEffectBeforeSyscall`-style behaviour back by running a known-bug target and
-read its expected counterexample in `bazel-testlogs/formal/<test>/test.log`.
+`tools/bazel test --config=fast //dcfs/...` (the mutation tool automates this);
+put `BugEffectBeforeSyscall`-style behaviour back by running a known-bug target
+and read its expected counterexample in `bazel-testlogs/formal/<test>/test.log`.
 

@@ -17,5 +17,5 @@ Google Python Style Guide, [2.21 Type Annotated Code][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.21-type-annotated-code
+tools/bazel run //tools:google_section -- python#s2.21-type-annotated-code
 ```

@@ -17,5 +17,5 @@ Google C++ Style Guide, [Nonmember, Static Member, and Global Functions][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Nonmember,_Static_Member,_and_Global_Functions
+tools/bazel run //tools:google_section -- cpp#Nonmember,_Static_Member,_and_Global_Functions
 ```

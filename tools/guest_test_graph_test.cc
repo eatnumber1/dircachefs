@@ -62,6 +62,18 @@ TEST(ReadGraphTest, OnlyAnOutsListTakesOutputs) {
   EXPECT_THAT(rules.at("//t:g").srcs, IsEmpty());
 }
 
+TEST(ReadGraphTest, KeepsWhatAnAliasStandsForAndEachKindOfDep) {
+  absl::btree_map<std::string, GuestRule> rules = ReadGuestGraph(absl::StrCat(
+      RuleXml("alias", "//t:a", "<label name=\"actual\" value=\"//t:l\"/>\n"),
+      RuleXml("cc_library", "//t:l",
+              "<list name=\"implementation_deps\">\n"
+              "<label value=\"//t:i\"/>\n</list>\n"
+              "<list name=\"deps\">\n<label value=\"//t:d\"/>\n</list>\n")));
+  EXPECT_EQ(rules.at("//t:a").actual, "//t:l");
+  EXPECT_THAT(rules.at("//t:l").implementation_deps, ElementsAre("//t:i"));
+  EXPECT_THAT(rules.at("//t:l").deps, ElementsAre("//t:d"));
+}
+
 // The cc_binaries a _tla_trace_test's own initramfs packs, less the ones the
 // shared traced initramfs packs and what is no binary of the graph.
 std::string TracedGraph(bool with_base) {

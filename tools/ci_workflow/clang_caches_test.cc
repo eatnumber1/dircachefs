@@ -34,9 +34,9 @@ TEST(AnalyzerTest, BadJobsAreRejected) {
             .new_text = "outputs.epoch }} $HOME/bazel-analyzer-cache"},
            {.old_text = "timeout-minutes: 300",
             .new_text = "timeout-minutes: 400"},
-           {.old_text =
-                "bazel build --disk_cache=$HOME/.cache/bazel-analyzer-cache",
-            .new_text = "bazel info"},
+           {.old_text = "tools/bazel build "
+                        "--disk_cache=$HOME/.cache/bazel-analyzer-cache",
+            .new_text = "tools/bazel info"},
            {.old_text = "--tag=llvm_static_analyzer "
                         "--disk_cache=$HOME/.cache/bazel-analyzer-"
                         "cache",
@@ -66,7 +66,8 @@ TEST(AnalyzerTest, BadJobsAreRejected) {
             .new_text = "analyzerbuild.outcome != 'success' && steps"},
            {.old_text = "--build_tag_filters=llvm_static_analyzer",
             .new_text = "--nobuild"},
-           {.old_text = "bazel build --nobuild", .new_text = "bazel build"},
+           {.old_text = "tools/bazel build --nobuild",
+            .new_text = "tools/bazel build"},
            {.old_text = "steps.analyzer.outputs.cache-hit != 'true' && "
                         "steps.analyzerbuild",
             .new_text = "steps.analyzerbuild"},
@@ -74,7 +75,7 @@ TEST(AnalyzerTest, BadJobsAreRejected) {
             .new_text = "steps.analyzer.outputs"},
            {.old_text = "--tag=llvm_static_analyzer --disk_cache",
             .new_text = "--disk_cache"},
-           {.old_text = "run //tools:ci_test_driver", .new_text = "run //x"},
+           {.old_text = "\" //tools:ci_test_driver", .new_text = "\" //x"},
        })) {
     EXPECT_THAT(AnalyzerProblems(CiEditedFrom("static-analyzer", edit)),
                 Not(IsEmpty()))

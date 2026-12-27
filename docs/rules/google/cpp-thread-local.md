@@ -17,5 +17,5 @@ Google C++ Style Guide, [thread_local Variables][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#thread_local
+tools/bazel run //tools:google_section -- cpp#thread_local
 ```

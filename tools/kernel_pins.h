@@ -6,7 +6,7 @@
 // tools/kernel_fact_dcfs.txt, by any edge of //tools:test_graph), and that
 // runs on every kernel of test/env/kernel.bzl, before a landing or every
 // night. The form half, which asks that a comment have a form, is
-// tools/repo_shape.py (kernel_fact_pins).
+// //tools/repo_shape (kernel_fact_pins).
 #ifndef DCFS_TOOLS_KERNEL_PINS_H_
 #define DCFS_TOOLS_KERNEL_PINS_H_
 
@@ -35,8 +35,7 @@ std::vector<PinnedCase> PinnedCasesOf(std::string_view path,
 // Whether `path` is a source whose comments are read for kernel facts:
 // dcfs/*.cc, *.h and *.sql, no test, nothing under testonly/ and nothing
 // under released_schemas/, whose files are frozen copies of schema.sql that
-// may not be edited to add a form (the scope of kernel_pin_source in
-// tools/repo_shape.py).
+// may not be edited to add a form. The form half reads the same.
 bool IsProductSource(std::string_view path);
 
 // The `Suite.Case` of each TEST, TEST_F and TEST_P the source defines.

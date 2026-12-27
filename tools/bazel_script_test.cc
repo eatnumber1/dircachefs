@@ -22,8 +22,10 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
 using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -48,14 +50,19 @@ class BazelScriptTest : public ::testing::Test {
     ASSERT_THAT(ScriptWriteFile(absl::StrCat(root_, "/dcfs/a.cc"), ""), IsOk());
   }
 
+  // What Bazelisk sets for tools/bazel, in a lane.
+  Variables Environment() const {
+    return {{"BAZEL_REAL", ScriptPathFromEnv("PRINT_LAUNCH")},
+            {"BAZELISK_SKIP_WRAPPER", "true"},
+            {"CLAUDE_CODE_REMOTE", ""},
+            {"GITHUB_ACTIONS", ""},
+            {"HISTORY_GATE_JUDGE", ""},
+            {"HOME", root_}};
+  }
+
   // Runs tools/bazel with `args`, with `variables` besides those of a lane.
   ScriptOutcome Run(const Words &args, const Variables &variables = {}) {
-    Variables environment = {{"BAZEL_REAL", ScriptPathFromEnv("PRINT_LAUNCH")},
-                             {"BAZELISK_SKIP_WRAPPER", "true"},
-                             {"CLAUDE_CODE_REMOTE", ""},
-                             {"GITHUB_ACTIONS", ""},
-                             {"HISTORY_GATE_JUDGE", ""},
-                             {"HOME", root_}};
+    Variables environment = Environment();
     environment.insert(environment.end(), variables.begin(), variables.end());
     absl::StatusOr<ScriptOutcome> outcome =
         RunScript(ScriptPathFromEnv("BAZEL_SCRIPT"), args,
@@ -127,8 +134,11 @@ TEST_F(BazelScriptTest, ATestLimitIsRefused) {
 }
 
 TEST_F(BazelScriptTest, ATestLimitThatSharesNothingIsTaken) {
-  Words args = {"test", "--test_timeout=9", "--nocache_test_results", "//a"};
-  EXPECT_THAT(Started(args), Contains("--test_timeout=9"));
+  for (std::string_view uncached :
+       {"--nocache_test_results", "--cache_test_results=no"}) {
+    Words args = {"test", "--test_timeout=9", std::string(uncached), "//a"};
+    EXPECT_THAT(Started(args), Contains("--test_timeout=9"));
+  }
   EXPECT_THAT(Started({"build", "--test_timeout=9"}),
               Contains("--test_timeout=9"));
   EXPECT_THAT(Started({"run", "//a", "--", "--test_timeout=9"}),
@@ -177,6 +187,17 @@ TEST_F(BazelScriptTest, OtherBuildsKeepTheirOutputBase) {
   EXPECT_EQ(named[1], "coverage");
 }
 
+// The script cannot tell which startup options take the next word, so it takes
+// that word for the command, and leaves the rest to Bazel.
+TEST_F(BazelScriptTest, AStartupOptionKeepsAValueAfterASpace) {
+  for (const Words &args :
+       {Words{"--bazelrc", "/a.bazelrc", "test", "--config=asan", "//a"},
+        Words{"--bazelrc", "/a.bazelrc", "coverage", "//a"},
+        Words{"--output_base", "/b", "build", "--config=ubsan", "//a"}}) {
+    EXPECT_THAT(Started(args), ElementsAreArray(args));
+  }
+}
+
 TEST_F(BazelScriptTest, ABuildSaysWhatRunsIt) {
   struct Source {
     Variables variables;
@@ -220,6 +241,45 @@ TEST_F(BazelScriptTest, ABuildYieldsAndAProgramThatRunStartsDoesNot) {
   Variables path = {{"PATH", PathWith("nice")}};
   EXPECT_THAT(Run({"test", "//a"}, path).output, HasSubstr("\n-n\n10\n/"));
   EXPECT_THAT(Run({"run", "//a"}, path).output, Not(HasSubstr("-n\n10")));
+}
+
+// A server keeps the priority of the command that started it, for every build
+// after it.
+TEST_F(BazelScriptTest, RunStartsAServerThatYields) {
+  std::string log = absl::StrCat(root_, "/log");
+  ASSERT_THAT(ScriptWriteFile(log, ""), IsOk());
+  Started({"--nobatch", "run", "//a"},
+          {{"PATH", PathWith("nice")}, {"LAUNCH_LOG", log}});
+  EXPECT_THAT(ScriptReadFile(log),
+              IsOkAndHolds(MatchesRegex(
+                  "-n 10 [^\n]*print_launch --nobatch info server_pid\n"
+                  "--nobatch run [^\n]*//a\n")));
+}
+
+// Ctrl-C while another command keeps the server busy.
+TEST_F(BazelScriptTest, AnInterruptedRunStartsNothing) {
+  constexpr int kInterrupted = 8;
+  std::string log = absl::StrCat(root_, "/log");
+  ASSERT_THAT(ScriptWriteFile(log, ""), IsOk());
+  ScriptOutcome run =
+      Run({"run", "//a"}, {{"LAUNCH_INTERRUPTED", "1"}, {"LAUNCH_LOG", log}});
+  EXPECT_EQ(run.exit_code, kInterrupted);
+  EXPECT_THAT(ScriptReadFile(log), IsOkAndHolds("info server_pid\n"));
+}
+
+// A Bazel server lives on, and would hold a lock or a pipe of the caller.
+TEST_F(BazelScriptTest, BazelGetsNoOpenFileOfTheCaller) {
+  for (std::string_view command : {"info", "build", "run"}) {
+    ASSERT_OK_AND_ASSIGN(
+        ScriptOutcome run,
+        RunScript("/bin/sh",
+                  {"-c", "exec 7</dev/null; exec \"$@\"", "sh",
+                   ScriptPathFromEnv("BAZEL_SCRIPT"), std::string(command)},
+                  {.directory = root_, .environment = Environment()}));
+    EXPECT_EQ(run.exit_code, 0);
+    EXPECT_THAT(run.output, HasSubstr(command));
+    EXPECT_THAT(run.output, HasSubstr("BAZEL has descriptor 7: 0\n"));
+  }
 }
 
 TEST_F(BazelScriptTest, AProgramThatRunStartsMayStartBazelAnew) {

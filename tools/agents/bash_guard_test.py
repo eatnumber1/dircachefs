@@ -31,16 +31,14 @@ MAIN_CHECKOUT = "rule-cd-into-lane"
 RUN_FAST = "rule-no-bazel-run-fast"
 RESET_HARD = "rule-no-reset-hard-dirty"
 PIPE_BAZEL = "rule-no-pipe-bazel"
-ADMISSION = "rule-parallelism-and-budget"
 DIRECT_TEST = "rule-no-direct-test-run"
 KILL_OTHERS = "rule-kill-only-your-own"
 SED_IN_PLACE = "rule-no-sed-in-place"
 NO_VERIFY = "rule-no-commit-no-verify"
 NAME_STASH = "rule-name-the-stash"
-ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL, ADMISSION,
+ALL_RULES = [PKILL, MAIN_CHECKOUT, RUN_FAST, RESET_HARD, PIPE_BAZEL,
              DIRECT_TEST, KILL_OTHERS, SED_IN_PLACE, NO_VERIFY,
              NAME_STASH]
-GATE = "python3 -I tools/agents/bazel_gate.py "
 
 REAL = {}
 
@@ -103,7 +101,6 @@ def tearDownModule():
 
 # (command, rule it breaks)
 REFUSED = [
-    ("bazel test //tools/...", ADMISSION),
     ("pkill -f bazel", PKILL),
     ("pgrep -fa 'bazel test'", PKILL),
     ("pkill -9 -f dcfs_test", PKILL),
@@ -141,6 +138,9 @@ REFUSED = [
     ("bazel test //x | tail -1 && \\\n git commit -m x", PIPE_BAZEL),
     ("FOO=1 bazel test //x |& tail -3 && ls", PIPE_BAZEL),
     ("bazelisk test //x | tail -1 && ls", PIPE_BAZEL),
+    ("tools/bazel test //x | tail -1 && ls", PIPE_BAZEL),
+    ("tools/bazel test //x", MAIN_CHECKOUT),
+    ("tools/bazel run --config=fast //x", RUN_FAST),
     # A test run outside Bazel (F796: api_credit_test wrote the real ledger).
     ("python3 tools/agents/api_credit_test.py", DIRECT_TEST),
     ("python3 -I tools/agents/api_credit_test.py", DIRECT_TEST),
@@ -242,11 +242,11 @@ REFUSED = [
     ("diff <(cat <(ls) (ls); sed -i s/a/b/ x.cc) y", SED_IN_PLACE),
     ("diff <(ls) <(ls); sed -i s/a/b/ x.cc", SED_IN_PLACE),
     # Which leaves the command around it whole.
-    (GATE + "test //x <(ls) | tail -5 && git push", PIPE_BAZEL),
-    (GATE + "test //x | tail -5 >(tee x) && git push", PIPE_BAZEL),
-    (GATE + "test //x | grep -f <(ls | cat) && git push", PIPE_BAZEL),
-    ("(" + GATE + "test //x | tail -5 <(ls)) &&\n git push", PIPE_BAZEL),
-    ("diff <(" + GATE + "test //x | tail && ls) y", PIPE_BAZEL),
+    ("bazel test //x <(ls) | tail -5 && git push", PIPE_BAZEL),
+    ("bazel test //x | tail -5 >(tee x) && git push", PIPE_BAZEL),
+    ("bazel test //x | grep -f <(ls | cat) && git push", PIPE_BAZEL),
+    ("(" + "bazel test //x | tail -5 <(ls)) &&\n git push", PIPE_BAZEL),
+    ("diff <(" + "bazel test //x | tail && ls) y", PIPE_BAZEL),
     ("ls\n>x sed -i s/a/b/ x.cc", SED_IN_PLACE),
     ("(ls)>x sed; (ls)&>x; sed -i s/a/b/ x.cc", SED_IN_PLACE),
     ("ls &&>x sed -i s/a/b/ x.cc", SED_IN_PLACE),
@@ -270,15 +270,15 @@ ALLOWED = [
     ("echo pkill -f bazel", False),
     ('pkill -f "bazel', False),
     ("kill 1234", False),
-    (GATE + "test //dcfs:foo_test", False),
-    ("cd " + LANE + " && " + GATE + "test //dcfs:foo_test", False),
-    ("cd " + MAIN + "/lanes/lane-3 && " + GATE + "build //x", False),
-    ("cd /tmp/wt && " + GATE + "build //x", False),
-    ('cd "$SOMEWHERE" && ' + GATE + 'build //x', False),
-    (GATE + "test --config=fast //tools/...", False),
-    (GATE + "build --config=fast //...", False),
-    (GATE + "run //tools:format", False),
-    (GATE + "run //tools:test_first_tool -- --first=a --last=b "
+    ("bazel test //dcfs:foo_test", False),
+    ("cd " + LANE + " && " + "bazel test //dcfs:foo_test", False),
+    ("cd " + MAIN + "/lanes/lane-3 && " + "bazel build //x", False),
+    ("cd /tmp/wt && " + "bazel build //x", False),
+    ('cd "$SOMEWHERE" && ' + 'bazel build //x', False),
+    ("bazel test --config=fast //tools/...", False),
+    ("bazel build --config=fast //...", False),
+    ("bazel run //tools:format", False),
+    ("bazel run //tools:test_first_tool -- --first=a --last=b "
      "--bazel_flag=--config=fast", False),
     ("git reset --hard", False),
     ("git reset --soft HEAD~1", True),
@@ -286,30 +286,30 @@ ALLOWED = [
     ("git stash && git reset --hard", True),
     ("git commit -am x && git reset --hard HEAD~1", True),
     ("git status", True),
-    (GATE + "test //x | tail -1", False),
-    ("cd " + LANE + " && " + GATE + "test //x | tail -1", False),
+    ("bazel test //x | tail -1", False),
+    ("cd " + LANE + " && " + "bazel test //x | tail -1", False),
     ("echo a && bazel info | tail -1", False),
-    ("set -o pipefail && " + GATE + "test //x | tail -1 && git commit -m x",
+    ("set -o pipefail && " + "bazel test //x | tail -1 && git commit -m x",
      False),
-    ("set -eo pipefail; " + GATE + "test //x | tail -1 && ls", False),
-    (GATE + "test //x && git commit -m x", False),
-    (GATE + "test //x > /tmp/log 2>&1 && tail -5 /tmp/log", False),
-    (GATE + "test //x | tee /tmp/log && ls", False),
-    (GATE + "test //x | tail -1 || echo failed", False),
-    (GATE + "test //x | tail -1; git commit -m x", False),
-    (GATE + "test //x | tail -1; a && b", False),
-    (GATE + "test //x | tail -1\nls && ls", False),
-    (GATE + "test //x | tail -1 & ls && ls", False),
-    ("set -euo pipefail; " + GATE + "test //x | tail -1 && ls", False),
-    (GATE + "test //x '|' tail -1 && ls", False),
-    (GATE + 'test //x "|" grep -1 && ls', False),
+    ("set -eo pipefail; " + "bazel test //x | tail -1 && ls", False),
+    ("bazel test //x && git commit -m x", False),
+    ("bazel test //x > /tmp/log 2>&1 && tail -5 /tmp/log", False),
+    ("bazel test //x | tee /tmp/log && ls", False),
+    ("bazel test //x | tail -1 || echo failed", False),
+    ("bazel test //x | tail -1; git commit -m x", False),
+    ("bazel test //x | tail -1; a && b", False),
+    ("bazel test //x | tail -1\nls && ls", False),
+    ("bazel test //x | tail -1 & ls && ls", False),
+    ("set -euo pipefail; " + "bazel test //x | tail -1 && ls", False),
+    ("bazel test //x '|' tail -1 && ls", False),
+    ('bazel test //x "|" grep -1 && ls', False),
     ("echo ';' && git reset --hard", False),
-    (GATE + "test //x | tail -1\ngit commit -m x", False),
+    ("bazel test //x | tail -1\ngit commit -m x", False),
     ("cat log | grep bazel && ls", False),
     ("git log | head -3 && ls", False),
     ("cat <<EOF\nbazel test //x | tail -1 && ls\nEOF", False),
     ("", False),
-    (GATE + "bazel test //x >| .review/x.log 2>&1", False),
+    ("bazel test //x >| .review/x.log 2>&1", False),
     ("true && > .review/x", False),
     ("echo hi | cat", False),
     # Unparseable commands are allowed.
@@ -332,8 +332,8 @@ ALLOWED = [
     ("python3 -c 'print(1)'", False),
     ("python3 -m json.tool x.json", False),
     ("python3 -I tools/agents/dashboard_lanes.py stop", False),
-    (GATE + "test //tools/agents:api_credit_test", False),
-    (GATE + "run //tools:test_first_tool -- --first=a", False),
+    ("bazel test //tools/agents:api_credit_test", False),
+    ("bazel run //tools:test_first_tool -- --first=a", False),
     # sed that writes no file is the permission check's to judge, and a
     # word that only looks like the option is none.
     ("sed -n 1,5p x.cc", False),
@@ -437,33 +437,7 @@ class RefusedTest(unittest.TestCase):
 
     def test_a_command_breaking_two_rules_is_refused_for_both(self):
         got = rules(decide("cd " + MAIN + " && bazel run --config=fast //x"))
-        self.assertEqual(got, sorted([MAIN_CHECKOUT, RUN_FAST, ADMISSION]))
-
-
-class AdmissionTest(unittest.TestCase):
-
-    def test_bare_heavy_bazel_requires_the_gate(self):
-        # An empty environment: nothing in it can excuse the bare command.
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(
-                rules(decide("bazel test //tools/...")), [ADMISSION])
-            self.assertEqual(decide(GATE + "bazel test //tools/..."), [])
-
-    def test_a_remote_build_needs_the_gate(self):
-        # The gate decides 0 or 1 units for --config=remote (bazel_gate.py).
-        for command in ("bazel build --config=remote //dcfs/...",
-                        "bazel test --config=remote --jobs=64 //dcfs/...",
-                        "bazel test --config remote //dcfs/...",
-                        "bazel --config=remote test //dcfs/...",
-                        "bazel test --config=remote --config=fast //tools/..."):
-            self.assertEqual(rules(decide(command)), [ADMISSION], command)
-            self.assertEqual(decide(GATE + command), [], command)
-
-    def test_a_remote_query_and_the_gated_remote_run_pass(self):
-        self.assertEqual(decide("bazel query --config=remote //..."), [])
-        self.assertEqual(decide(
-            GATE + "bazel test --config=remote --config=fast //tools/..."),
-                         [])
+        self.assertEqual(got, sorted([MAIN_CHECKOUT, RUN_FAST]))
 
 
 class AllowedTest(unittest.TestCase):
@@ -479,7 +453,7 @@ class AllowedTest(unittest.TestCase):
     def test_monitor_runs_a_command_so_it_is_judged_like_bash(self):
         # Monitor runs a shell command in the background (the tools
         # reference, "Monitor"), so the same rules apply to its command.
-        for command in ("pkill -f bazel", "bazel test //..."):
+        for command in ("pkill -f bazel", "bazel run --config=fast //x"):
             with self.subTest(command=command):
                 self.assertEqual(rules(decide(command, tool="Monitor")),
                                  rules(decide(command)))
@@ -1358,12 +1332,12 @@ class KillOrphanTest(unittest.TestCase):
 class MainCheckoutTest(unittest.TestCase):
 
     def test_other_lane_and_subdirectory_of_a_lane_are_allowed(self):
-        self.assertEqual(decide(GATE + "build //x", cwd=MAIN + "/lanes/lane-3"),
+        self.assertEqual(decide("bazel build //x", cwd=MAIN + "/lanes/lane-3"),
                          [])
-        self.assertEqual(decide(GATE + "build //x", cwd=LANE + "/dcfs"), [])
+        self.assertEqual(decide("bazel build //x", cwd=LANE + "/dcfs"), [])
 
     def test_a_subdirectory_of_the_main_checkout_is_refused(self):
-        self.assertEqual(rules(decide(GATE + "build //x", cwd=MAIN + "/dcfs")),
+        self.assertEqual(rules(decide("bazel build //x", cwd=MAIN + "/dcfs")),
                          [MAIN_CHECKOUT])
 
     def test_a_subagent_of_the_orchestrator_is_a_lane_agent(self):
@@ -1373,15 +1347,15 @@ class MainCheckoutTest(unittest.TestCase):
 
     def test_the_orchestrator_may_run_bazel_in_the_main_checkout(self):
         self.assertEqual(
-            decide(GATE + "test //x", cwd=MAIN, project=MAIN), [])
+            decide("bazel test //x", cwd=MAIN, project=MAIN), [])
 
     def test_a_subagent_in_its_lane_is_allowed(self):
         self.assertEqual(
-            decide("cd " + LANE + " && " + GATE + "test //x", cwd=MAIN,
+            decide("cd " + LANE + " && " + "bazel test //x", cwd=MAIN,
                    project=MAIN, agent_id="a1"), [])
 
     def test_unknown_project_directory_is_allowed(self):
-        got = bash_guard.decide(hook(GATE + "test //x", cwd=MAIN), None, HOME,
+        got = bash_guard.decide(hook("bazel test //x", cwd=MAIN), None, HOME,
                                 lambda path: True)
         self.assertEqual(got, [])
 
@@ -1512,7 +1486,7 @@ class DirectTestRunTest(unittest.TestCase):
         found = decide("python3 tools/agents/api_credit_test.py")
         self.assertEqual(rules(found), [DIRECT_TEST])
         self.assertIn("api_credit_test.py", found[0].message)
-        self.assertIn("bazel_gate.py bazel test //", found[0].message)
+        self.assertIn("`tools/bazel test //", found[0].message)
 
     def test_a_test_binary_is_refused_whatever_its_directory(self):
         for command in ("./x_test", "bazel-bin/x_test", "/abs/dir/x_test"):
@@ -1530,7 +1504,7 @@ class DirectTestRunTest(unittest.TestCase):
 
     def test_the_summary_names_the_bazel_route(self):
         sentence = bash_guard.RULE_SUMMARY.get(DIRECT_TEST, "")
-        self.assertIn("bazel_gate.py bazel test", sentence)
+        self.assertIn("`tools/bazel test", sentence)
 
 
 class RuleSummaryTest(unittest.TestCase):
@@ -1569,7 +1543,7 @@ class MainEntryTest(unittest.TestCase):
         self.assertIn(RUN_FAST, err)
 
     def test_an_allowed_command_exits_0_silently(self):
-        code, err = self.run_main(json.dumps(hook(GATE + "test //x")))
+        code, err = self.run_main(json.dumps(hook("bazel test //x")))
         self.assertEqual((code, err), (0, ""))
 
     CONTRACT = ("hook input unreadable: the harness's PreToolUse contract "
@@ -1634,7 +1608,7 @@ class MainEntryTest(unittest.TestCase):
     def test_no_project_directory_in_the_environment_is_allowed(self):
         err = io.StringIO()
         code = bash_guard.main(
-            io.StringIO(json.dumps(hook(GATE + "test //x", cwd=MAIN))), err,
+            io.StringIO(json.dumps(hook("bazel test //x", cwd=MAIN))), err,
             {"HOME": HOME})
         self.assertEqual((code, err.getvalue()), (0, ""))
 
@@ -1715,9 +1689,9 @@ class SelfCheckTest(unittest.TestCase):
         # their refused counterpart is refused on the same inputs.
         self.assertTrue(decide("git reset --hard", dirty=True))
         self.assertFalse(decide("git reset --hard", dirty=False))
-        self.assertTrue(decide(GATE + "test //x | tail -1 && ls"))
+        self.assertTrue(decide("bazel test //x | tail -1 && ls"))
         self.assertFalse(decide("set -o pipefail && "
-                                + GATE + "test //x | tail -1 && ls"))
+                                + "bazel test //x | tail -1 && ls"))
 
 
 class RealDocsTest(unittest.TestCase):
@@ -1799,84 +1773,6 @@ class EntryPointTest(unittest.TestCase):
         return subprocess.run([sys.executable, "-I", script], input=stdin,
                               capture_output=True, text=True, check=False,
                               env={"HOME": HOME}, timeout=60)
-
-    def run_with_broken(self, module, command, source="def broken(:\n"):
-        """Runs the hook beside a copy of tools/agents with `module` broken.
-
-        `module` is replaced by `source`; none is when module is None.
-        """
-        scratch = tempfile.TemporaryDirectory()
-        self.addCleanup(scratch.cleanup)
-        agents = os.path.dirname(os.path.abspath(bash_guard.__file__))
-        for name in os.listdir(agents):
-            if name.endswith(".py"):
-                shutil.copyfile(os.path.join(agents, name),
-                                os.path.join(scratch.name, name))
-        if module is not None:
-            with open(os.path.join(scratch.name, module + ".py"), "w",
-                      encoding="utf-8") as out:
-                out.write(source)
-        return subprocess.run(
-            [sys.executable, "-I", os.path.join(scratch.name, "bash_guard.py")],
-            input=json.dumps(hook(command)), capture_output=True, text=True,
-            check=False, env={"HOME": HOME, "CLAUDE_PROJECT_DIR": LANE},
-            timeout=60)
-
-    def test_with_nothing_broken_the_copied_hook_imports_bazel_gate(self):
-        # The control: `bazel version` is allowed only by bazel_gate's
-        # NO_ACTION, so this passes only if the copy imported it.
-        done = self.run_with_broken(None, "bazel version")
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
-
-    def test_a_module_the_hook_imports_that_does_not_import_leaves_it(
-            self):
-        # F1132: the hook runs the main checkout's copy, so a dirty or
-        # half-edited bazel_gate there must not make every Bash call in
-        # every lane refuse: the rules that need no import stay in force.
-        for module in ("bazel_gate",):
-            allowed = self.run_with_broken(module, "git status")
-            self.assertEqual((allowed.returncode, allowed.stderr), (0, ""),
-                             module)
-            refused = self.run_with_broken(module, "pkill -f bazel")
-            self.assertEqual(refused.returncode, 2, module)
-            self.assertIn(PKILL, refused.stderr, module)
-            self.assertNotIn("Traceback", refused.stderr, module)
-
-    def test_a_wrapped_call_under_the_stand_in_is_judged_by_its_rules(self):
-        # A wrapped call is not refused for the missing gate (it cannot
-        # start Bazel without bazel_gate.py), but its other rules hold.
-        gated = "python3 -I tools/agents/bazel_gate.py bazel "
-        done = self.run_with_broken("bazel_gate", gated + "test //x")
-        self.assertEqual((done.returncode, done.stderr), (0, ""))
-        done = self.run_with_broken(
-            "bazel_gate", gated + "run --config=fast //x")
-        self.assertEqual(done.returncode, 2)
-        self.assertIn(RUN_FAST, done.stderr)
-        self.assertNotIn("rule-parallelism-and-budget", done.stderr)
-
-    def test_under_the_stand_in_no_bazel_command_is_free(self):
-        # The stand-in has no NO_ACTION set, so even `bazel shutdown`, which
-        # the real gate lets through unwrapped, is refused.
-        done = self.run_with_broken("bazel_gate", "bazel shutdown")
-        self.assertEqual(done.returncode, 2)
-        self.assertIn("rule-parallelism-and-budget", done.stderr)
-
-    # F1132: SystemExit at import is caught like any other failure.
-    def test_a_module_that_exits_at_import_leaves_the_hook_judging(self):
-        for command, code in (("git status", 0), ("pkill -f bazel", 2)):
-            done = self.run_with_broken(
-                "bazel_gate", command, "import sys\nsys.exit(0)\n")
-            self.assertEqual(done.returncode, code, command)
-
-    # F1132: when bazel_gate fails to import, the refusal names the module.
-    def test_without_bazel_gate_an_ungated_bazel_is_refused_naming_it(self):
-        for module in ("bazel_gate",):
-            done = self.run_with_broken(module, "bazel test //x")
-            self.assertEqual(done.returncode, 2, module)
-            self.assertIn("rule-parallelism-and-budget", done.stderr, module)
-            self.assertIn("did not import", done.stderr, module)
-            self.assertIn("SyntaxError", done.stderr, module)
-            self.assertIn("repair the module", done.stderr, module)
 
     def test_deeply_nested_input_exits_2_not_with_a_traceback(self):
         done = self.run_program("[" * 100000)

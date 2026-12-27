@@ -48,7 +48,7 @@ class SbomToolTest : public testing::Test {
                 IsOk());
     for (std::string_view path :
          {"MODULE.bazel", "MODULE.bazel.lock", "osv-scanner.toml",
-          "tools/agents/bazel_gate.py", "tools/sbom/debian_sources.tsv",
+          "tools/bazel", "tools/sbom/debian_sources.tsv",
           "tools/sbom/pins.json",
           "tools/sbom/testdata/seeded_vulnerable.cdx.json",
           "third_party/debian/debs.lock", "third_party/debian/trixie_host.lock",
@@ -156,8 +156,8 @@ TEST_F(SbomToolTest, OsvStopsWhenGitFails) {
 TEST_F(SbomToolTest, OsvStopsAtAFileItCannotRead) {
   for (std::string_view name :
        {"osv-scanner.toml", "tools/sbom/pins.json", "MODULE.bazel",
-        "MODULE.bazel.lock", "tools/sbom/debian_sources.tsv",
-        "tools/agents/bazel_gate.py", "third_party/debian/trixie_guest.lock",
+        "MODULE.bazel.lock", "tools/sbom/debian_sources.tsv", "tools/bazel",
+        "third_party/debian/trixie_guest.lock",
         "tools/sbom/testdata/seeded_vulnerable.cdx.json"}) {
     std::string path = absl::StrCat(root_, "/", name);
     ASSERT_OK_AND_ASSIGN(std::string text, ScriptReadFile(path));
@@ -202,7 +202,7 @@ constexpr std::pair<std::string_view, std::string_view> kInputs[] = {
     {"graph", "graph"},
     {"debs-lock", "third_party/debian/debs.lock"},
     {"debian-sources", "tools/sbom/debian_sources.tsv"},
-    {"bazel-gate", "tools/agents/bazel_gate.py"},
+    {"bazel-launcher", "tools/bazel"},
     {"pins", "tools/sbom/pins.json"}};
 
 std::vector<std::string> GenerateArguments(std::string_view root,

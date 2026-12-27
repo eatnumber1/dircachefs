@@ -17,5 +17,5 @@ Google Shell Style Guide, [SUID/SGID][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s2.2-suid-sgid
+tools/bazel run //tools:google_section -- shell#s2.2-suid-sgid
 ```

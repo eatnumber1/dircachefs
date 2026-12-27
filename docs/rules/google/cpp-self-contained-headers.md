@@ -17,5 +17,5 @@ Google C++ Style Guide, [Self-contained Headers][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Self_contained_Headers
+tools/bazel run //tools:google_section -- cpp#Self_contained_Headers
 ```

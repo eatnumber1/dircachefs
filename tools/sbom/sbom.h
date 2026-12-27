@@ -46,11 +46,11 @@ struct SbomPair {
 
 // The texts of the files that hold the tree's pins.
 struct PinFiles {
-  std::string module;      // MODULE.bazel
-  std::string lock;        // MODULE.bazel.lock
-  std::string debs;        // the pinned packages of the rootfs and guests
-  std::string sources;     // debian_sources.tsv
-  std::string bazel_gate;  // tools/agents/bazel_gate.py: Bazelisk's version
+  std::string module;          // MODULE.bazel
+  std::string lock;            // MODULE.bazel.lock
+  std::string debs;            // the pinned packages of the rootfs and guests
+  std::string sources;         // debian_sources.tsv
+  std::string bazel_launcher;  // tools/bazel: Bazelisk's version
 };
 
 // A binary Debian package, and the source package OSV knows it by.

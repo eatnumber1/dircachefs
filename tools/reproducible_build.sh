@@ -23,11 +23,9 @@
 # //tools:repro_compare_self_check_test.
 set -euo pipefail
 
-workspace=${BUILD_WORKSPACE_DIRECTORY:?run with: bazel run //tools:reproducible_build}
-# Every Bazel client goes through the gate (tools/agents/README.md,
-# "bazel_gate"), the checkout's own: the copies below are built from it, and
-# their working directories are not where it is (as in the CI test driver).
-BAZEL=(python3 -I "$workspace/tools/agents/bazel_gate.py" bazel)
+workspace=${BUILD_WORKSPACE_DIRECTORY:?run with: tools/bazel run //tools:reproducible_build}
+# The checkout's own: the copies below are built from it.
+BAZEL=("$workspace/tools/bazel")
 compare="${RUNFILES_DIR:-$0.runfiles}/_main/tools/repro_compare"
 # REPRO_TMP=<dir>: keep the copies and outputs there and reuse the outputs of
 # an earlier run (for debugging a difference without rebuilding).

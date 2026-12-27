@@ -7,15 +7,18 @@
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/script_test.h"
 
 namespace dcfs {
 namespace {
@@ -186,25 +189,33 @@ TEST(TidyOutputsTest, AreWhereTheAspectDeclaresThem) {
                           "/b/_style/root/root.cc.tidy.txt"));
 }
 
-TEST(RunBazelTest, GoesThroughTheGateOfTheWorkspace) {
-  EXPECT_THAT(
-      GateCommand("/usr/bin/python3", "/w"),
-      ElementsAre("/usr/bin/python3", "-I", "/w/tools/agents/bazel_gate.py"));
-  std::vector<std::string> gate = {"/bin/echo", "gate"};
-  std::vector<std::string> args = {"info", "bazel-bin"};
-  EXPECT_THAT(RunBazel(gate, "/", args, Capture::kStdout),
-              IsOkAndHolds("gate bazel info bazel-bin\n"));
+// A workspace whose tools/bazel is `program`.
+absl::StatusOr<std::string> WorkspaceWith(std::string_view name,
+                                          std::string_view program) {
+  ASSIGN_OR_RETURN(std::string workspace, ScriptNewDirectory(name));
+  RETURN_IF_ERROR(MakeDirectory(absl::StrCat(workspace, "/tools")));
+  RETURN_IF_ERROR(
+      syscalls::symlink(program, absl::StrCat(workspace, "/tools/bazel")));
+  return workspace;
 }
 
-TEST(RunBazelTest, AGateThatFailsIsAnErrorAndNoAnswer) {
-  for (const std::vector<std::string> &gate :
-       {std::vector<std::string>{"/bin/false"},
-        std::vector<std::string>{"/bin/sh", "-c", "kill -KILL $$"}}) {
-    EXPECT_THAT(RunBazel(gate, "/", {}, Capture::kStdout),
-                StatusIs(absl::StatusCode::kInternal));
-  }
-  std::vector<std::string> absent = {"/no/such/gate"};
-  EXPECT_FALSE(RunBazel(absent, "/", {}, Capture::kStdout).ok());
+TEST(RunBazelTest, RunsTheBazelOfTheWorkspace) {
+  ASSERT_OK_AND_ASSIGN(std::string workspace,
+                       WorkspaceWith("echo", "/bin/echo"));
+  std::vector<std::string> args = {"info", "bazel-bin"};
+  EXPECT_THAT(RunBazel(workspace, args, Capture::kStdout),
+              IsOkAndHolds("info bazel-bin\n"));
+}
+
+TEST(RunBazelTest, ABazelThatFailsIsAnErrorAndNoAnswer) {
+  ASSERT_OK_AND_ASSIGN(std::string fails, WorkspaceWith("false", "/bin/false"));
+  EXPECT_THAT(RunBazel(fails, {}, Capture::kStdout),
+              StatusIs(absl::StatusCode::kInternal));
+  ASSERT_OK_AND_ASSIGN(std::string shell, WorkspaceWith("sh", "/bin/sh"));
+  std::vector<std::string> killed = {"-c", "kill -KILL $$"};
+  EXPECT_THAT(RunBazel(shell, killed, Capture::kStdout),
+              StatusIs(absl::StatusCode::kInternal));
+  EXPECT_FALSE(RunBazel("/no/such", {}, Capture::kStdout).ok());
 }
 
 }  // namespace

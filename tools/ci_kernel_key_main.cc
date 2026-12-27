@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The key of CI's kernel cache (tools/ci_kernel_key.h), as a line for
 // $GITHUB_OUTPUT: `hash=<hex>`.
-//   python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key --
+//   bazel run //tools:ci_kernel_key --
 //       [BAZEL FLAGS...] >>"$GITHUB_OUTPUT"
 // The flags (`--config=asan`) are those of the job's build of the kernels; the
 // labels are DCFS_KERNEL_TARGETS, which the build step uses too. All of it is

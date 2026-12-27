@@ -207,11 +207,11 @@ Declared in `MODULE.bazel` (`http_archive` `xfstests`).
    fix the hunks that no longer apply (each says why it exists), and check
    whether upstream fixed what a hunk works around (`_fs_type` for fuse
    subtypes, `check`'s OOM score writes).
-5. Build with `bazel build @xfstests//:all` (it includes `:replay-log`); a new tag may need more `HAVE_*`
-   in `BUILD.xfstests`'s `config.h`, more declarations in the shim headers,
-   and new programs in `src/Makefile` (compare its TARGETS and LINUX_TARGETS
-   with `helpers.bzl`: add the ones that need nothing beyond libc, say in the
-   README's table what the others cost).
+5. Build with `tools/bazel build @xfstests//:all` (it includes `:replay-log`); a
+   new tag may need more `HAVE_*` in `BUILD.xfstests`'s `config.h`, more
+   declarations in the shim headers, and new programs in `src/Makefile` (compare
+   its TARGETS and LINUX_TARGETS with `helpers.bzl`: add the ones that need
+   nothing beyond libc, say in the README's table what the others cost).
 6. Run `//test/qemu:stress_short_test_ext4`
    (the set of features fsx disables in `guest/stress_test.cc` may change),
    `//test/qemu:sqlite_durability_test` (replay-log's options) and the three

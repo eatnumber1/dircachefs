@@ -28,7 +28,7 @@ content is a list of kernel citations (a kernel-facts pin) may run to about
 20 lines, and a file whose citations all share one kernel version may state
 that version once in its header (orchestrator ruling, 2026-10-18, from the
 17.6 style review).
-`tools/repo_shape.py` refuses a comment block of more than ten lines
+`//tools/repo_shape` refuses a comment block of more than ten lines
 directly above code (more than 20 when most of its lines hold a
 `path:line` citation or a kernel `path:symbol` one; a line-1 `#!` line and
 an `SPDX-License-Identifier` line do not count), except the blocks counted in

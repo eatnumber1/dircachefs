@@ -62,7 +62,7 @@ absl::StatusOr<GraphScope> ScopeFromGraph(ProgramHost &host,
 
 struct CppCandidateInput {
   ProgramHost &host;
-  std::span<const std::string> bazel;  // the gate, and the Bazel that it runs
+  std::span<const std::string> bazel;  // BazelCommand::argv
   std::span<const CppCandidateFile> files;
   const CppAridRules &arid;
   std::span<const CppOperator> operators;

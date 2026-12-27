@@ -8,11 +8,11 @@
 #include "absl/container/btree_map.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/mutation/test_repository.h"
+#include "tools/repo_shape/clean_tree_testonly.h"
 #include "tools/script_test.h"
 
 namespace dcfs {
@@ -21,19 +21,6 @@ namespace {
 using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
-
-// The lists that the checks compare the tree with, all empty.
-absl::btree_map<std::string, std::string> EmptyLists() {
-  absl::btree_map<std::string, std::string> files;
-  for (std::string_view list :
-       {"absl_macros", "errno", "filesystem_choices", "first_person",
-        "fixed_arrays", "guest_shell", "guest_shell_lines", "long_lines",
-        "markdown_form", "non_ascii", "shell_absent_defaults", "shell_files",
-        "shell_shebangs", "sleeps", "split_spans", "unseeded"}) {
-    files[absl::StrCat("tools/repo_shape_", list, ".txt")] = "# none\n";
-  }
-  return files;
-}
 
 absl::StatusOr<ScriptOutcome> RunIn(std::string_view directory) {
   std::vector<std::pair<std::string, std::string>> environment = {
@@ -45,7 +32,7 @@ absl::StatusOr<ScriptOutcome> RunIn(std::string_view directory) {
 TEST(RepoShapeMain, PassesACheckoutWithoutProblems) {
   ASSERT_OK_AND_ASSIGN(TestRepository repository,
                        TestRepository::Create("good"));
-  ASSERT_THAT(repository.Commit(EmptyLists()), IsOk());
+  ASSERT_THAT(repository.Commit(CleanTree()), IsOk());
   ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, RunIn(repository.path()));
   EXPECT_THAT(outcome.output, IsEmpty());
   EXPECT_EQ(outcome.exit_code, 0);
@@ -54,7 +41,7 @@ TEST(RepoShapeMain, PassesACheckoutWithoutProblems) {
 TEST(RepoShapeMain, PrintsTheProblemsOfBothKindsOfCheck) {
   ASSERT_OK_AND_ASSIGN(TestRepository repository,
                        TestRepository::Create("bad"));
-  absl::btree_map<std::string, std::string> files = EmptyLists();
+  absl::btree_map<std::string, std::string> files = CleanTree();
   files["docs/a.md"] = "* a\n";
   files["tools/a.sh"] = "true\n";
   ASSERT_THAT(repository.Commit(files), IsOk());

@@ -4,7 +4,7 @@
 # counted citations without a line (219 lines in 88 files), which the rule
 # then forbade; this one counts the citations by line the rule now forbids
 # (918 lines in 92 files), written whole that day. From that baseline it
-# only shrinks. tools/repo_shape.py: a file may have no more than its
+# only shrinks. //tools/repo_shape: a file may have no more than its
 # count here, and the count must equal the file's.
 # Brought up to date on 2026-11-18, when the change was rebased onto main:
 # main's line citations of the kernel added since the 16th (113 lines in

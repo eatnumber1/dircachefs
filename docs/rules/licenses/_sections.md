@@ -8,11 +8,11 @@ licence. This file is the inventory of everything else the repository fetches,
 builds, links, runs or copies, with the licence as read in the primary source,
 how we use it, and what that use triggers if dcfs is shipped as a binary. It is
 plan step 4.15, which finishes what step 7.8 started; the gate that keeps our
-own files' headers honest is `tools/repo_shape.py` (`spdx_licenses`, with
+own files' headers honest is `//tools/repo_shape` (`spdx_licenses`, with
 `tools/licenses_allowed.txt` and `tools/third_party_files.txt`).
 
 How it was made: licences are read from the pinned archives in the Bazel
-output base (`$(bazel info output_base)/external/<repo>/`), from the
+output base (`$(tools/bazel info output_base)/external/<repo>/`), from the
 dependency graph (`bazel mod graph`), from the link actions (`bazel aquery
 'mnemonic("CppLink", //dcfs:main)'`), from the
 `copyright` files inside the pinned `.deb`s, from the kernel tree for the
@@ -83,11 +83,11 @@ for every shipped binary, that no sysroot object defining a global or weak
 symbol beyond those of `tools/sysroot_objects.txt` is linked (`_start`, `_init`,
 `_fini`, `data_start`, `__data_start`, `_IO_stdin_used`); it compares symbol
 names, so an object with no global symbol (`crtn.o`) rests on the trace, which
-repeats with `bazel build //dcfs:main --linkopt=-Wl,--trace` (the link prints
-each input file). Their licence is that of `libc6-dev`'s `Files: *` stanza in
-its `copyright` file, LGPL-2.1+; Debian's file names none of these files under
-an exception. Read at upstream tag `glibc-2.41` (Debian's patches to these
-files were not read): `crti.o` and `crtn.o` are built from
+repeats with `tools/bazel build //dcfs:main --linkopt=-Wl,--trace` (the link
+prints each input file). Their licence is that of `libc6-dev`'s `Files: *`
+stanza in its `copyright` file, LGPL-2.1+; Debian's file names none of these
+files under an exception. Read at upstream tag `glibc-2.41` (Debian's patches to
+these files were not read): `crti.o` and `crtn.o` are built from
 `sysdeps/x86_64/crti.S` and `crtn.S`; `Scrt1.o` from `sysdeps/x86_64/start.S`,
 `csu/abi-note.c` and `csu/init.c`. `start.S`, `crti.S` and `crtn.S` carry
 glibc's special exception in full, `abi-note.c` its first paragraph, and
@@ -498,7 +498,7 @@ one its binary packages ship, so no binary of the 117 is read apart.
 | actions/upload-artifact | `ea165f8d65b6` (v4.6.2) | MIT (same text) | workflows |
 | actions/download-artifact | `d3f86a106a0b` (v4.3.0) | MIT (same text) | workflows |
 | google/osv-scanner-action | `a345acffa64b` (v2.6.0) | Apache-2.0 (`LICENSE` at that commit); the osv-scanner it runs is **unverified** here | `osv` job |
-| Bazelisk | v1.29.0 (`tools/agents/bazel_gate.py`, `PIN_VERSION`) | Apache-2.0 (`LICENSE` of `bazelbuild/bazelisk`, master) | downloaded by `prepare.sh` on runners and by the Bazel wrapper elsewhere; not in the repository |
+| Bazelisk | v1.29.0 (`tools/bazel`, `BAZELISK_VERSION`) | Apache-2.0 (`LICENSE` of `bazelbuild/bazelisk`, master) | downloaded by `prepare.sh` on runners and by the same script elsewhere; not in the repository |
 | the ubuntu-24.04 hosted runner; the `act` runner image `ghcr.io/catthehacker/ubuntu@sha256:62d572...` | not ours | **unverified** (GitHub's and catthehacker's images) | where the jobs run |
 
 ## What is redistributed

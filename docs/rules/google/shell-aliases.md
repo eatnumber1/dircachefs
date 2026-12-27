@@ -17,5 +17,5 @@ Google Shell Style Guide, [Aliases][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s6.10-aliases
+tools/bazel run //tools:google_section -- shell#s6.10-aliases
 ```

@@ -17,5 +17,5 @@ Google Python Style Guide, [3.14 Statements][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.14-statements
+tools/bazel run //tools:google_section -- python#s3.14-statements
 ```

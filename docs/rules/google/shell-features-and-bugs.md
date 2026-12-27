@@ -17,5 +17,5 @@ Google Shell Style Guide, [Features and Bugs][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s6-features-and-bugs
+tools/bazel run //tools:google_section -- shell#s6-features-and-bugs
 ```

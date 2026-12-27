@@ -23,4 +23,4 @@ never from the host. It also renders the pinned Google style guides
 2. `sha256sum` it; compare with the digest GitHub shows for the asset.
 3. Update `urls`, `strip_prefix` and `sha256` of `http_archive(name =
    "pandoc")` in `MODULE.bazel`, and this file.
-4. `bazel mod deps --lockfile_mode=update`, then `bazel test //man/...`.
+4. `bazel mod deps --lockfile_mode=update`, then `tools/bazel test //man/...`.

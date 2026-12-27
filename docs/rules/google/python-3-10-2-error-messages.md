@@ -17,5 +17,5 @@ Google Python Style Guide, [3.10.2 Error Messages][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.10.2-error-messages
+tools/bazel run //tools:google_section -- python#s3.10.2-error-messages
 ```

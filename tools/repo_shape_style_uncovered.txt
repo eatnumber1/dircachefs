@@ -1,5 +1,5 @@
 # BUILD files that declare C or C++ targets and call no
-# style_findings_here() (tools/repo_shape.py, style_findings_last;
+# style_findings_here() (//tools/repo_shape, style_findings_last;
 # docs/rules/style/structural-style-checks.md). A package leaves the list
 # when it gets the call, so the list only shrinks. FORMAT: path, then the
 # reason: "C sources only ...", "carried third-party code" (both: no .cc or

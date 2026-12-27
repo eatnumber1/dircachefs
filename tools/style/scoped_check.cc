@@ -233,18 +233,10 @@ std::vector<std::string> TidyOutputs(std::string_view bin_directory,
   return outputs;
 }
 
-std::vector<std::string> GateCommand(std::string_view python,
-                                     std::string_view workspace) {
-  return {std::string(python), "-I",
-          absl::StrCat(workspace, "/tools/agents/bazel_gate.py")};
-}
-
-absl::StatusOr<std::string> RunBazel(std::span<const std::string> gate,
-                                     std::string_view workspace,
+absl::StatusOr<std::string> RunBazel(std::string_view workspace,
                                      std::span<const std::string> args,
                                      Capture capture) {
-  std::vector<std::string> argv(gate.begin(), gate.end());
-  argv.emplace_back("bazel");
+  std::vector<std::string> argv = {absl::StrCat(workspace, "/tools/bazel")};
   absl::c_copy(args, std::back_inserter(argv));
   ASSIGN_OR_RETURN(ProgramRun run, RunProgram(argv.front(), argv, capture,
                                               {.directory = workspace}));

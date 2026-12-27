@@ -17,5 +17,5 @@ Google C++ Style Guide, [Disallowed standard library features][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Disallowed_Stdlib
+tools/bazel run //tools:google_section -- cpp#Disallowed_Stdlib
 ```

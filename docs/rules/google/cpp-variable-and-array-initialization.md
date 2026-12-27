@@ -17,5 +17,5 @@ Google C++ Style Guide, [Variable and Array Initialization][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Variable_and_Array_Initialization
+tools/bazel run //tools:google_section -- cpp#Variable_and_Array_Initialization
 ```

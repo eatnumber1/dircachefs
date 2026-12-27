@@ -44,22 +44,21 @@ not analyse under coverage fails CI's coverage job before any test runs (on
 2026-12-19 a label put twice into the data of every guest test under
 `coverage_build` did: "Label //test/qemu:host_tools is found more than once in
 'targets' list"). Diff coverage builds only the tests of the changed `tools/`
-files, so it cannot see that. The history gate therefore runs, on every
-range, at TIP, right before diff coverage and the tests (coverage has a Bazel
-server of its own, so the tests keep their analysis), `bazel coverage --nobuild`
+files, so it cannot see that. The history gate therefore runs, on every range,
+at TIP, right before diff coverage and the tests (coverage has a Bazel server of
+its own, so the tests keep their analysis), `tools/bazel coverage --nobuild`
 with the flags of CI's coverage job and `--test_size_filters=small,medium` over
 the tests AFTER runs (`//...`): nothing is built or run, the tree is only
 analysed. No list of the files that can change the analysis is complete (a
 repository patch, a lock file, a build file named in `MODULE.bazel`), so there
 is none. Bazel exits 1 after an analysis that succeeded, since nothing is left
-to run; the gate reads that exit with its one `Couldn't start the build` line
-as a pass. An analysis that fails refuses the range, naming the invocation's
-link, the first three errors with the line after each, and the command that
-reproduces it,
-`bazel coverage --test_size_filters=small,medium --nobuild //...`; a run that
-gives no verdict (Bazel's exit 2, or 34 for the remote service) is the gate's
-no verdict. CI's modes and `--local` run it as they run diff coverage. What
-analysis cannot see stays for CI: a data file missing at run time under
+to run; the gate reads that exit with its one `Couldn't start the build` line as
+a pass. An analysis that fails refuses the range, naming the invocation's link,
+the first three errors with the line after each, and the command that reproduces
+it, `tools/bazel coverage --test_size_filters=small,medium --nobuild //...`; a
+run that gives no verdict (Bazel's exit 2, or 34 for the remote service) is the
+gate's no verdict. CI's modes and `--local` run it as they run diff coverage.
+What analysis cannot see stays for CI: a data file missing at run time under
 coverage.
 
 ## The coverage set
@@ -68,7 +67,7 @@ The history gate's test run is the plain build's, and diff coverage runs only
 the tests of the changed lines, so a range that changes the options of the
 coverage build could break a test that only CI's coverage job runs (on
 2026-12-25 three did, F4090). For such a range the gate runs that job's tests,
-`bazel coverage --test_size_filters=small,medium --build_tests_only -- //...`,
+`tools/bazel coverage --test_size_filters=small,medium --build_tests_only -- //...`,
 after the analysis. The options are the lines of `.bazelrc` for the command
 `coverage` and for every configuration they name with `--config=`, at any depth
 (`CoverageOptions` in `tools/history_gate.h`); comments do not count. A test
@@ -80,16 +79,16 @@ total against the baseline stays CI's.
 
 ## Diff coverage
 
-The coverage gate compares only the total with the baseline, so a new
-uncovered branch can pass while the total stays above it. The diff-coverage
-check (`bazel run //tools/diff_coverage:check`, step 25.39a) holds the rule
-that new code arrives covered
-([never lower coverage](/docs/rules/style/never-lower-coverage.md)), line by
-line: every added or touched line and every branch of one has a hit in the
-combined lcov report, or is listed below with its reason. It fails naming each
-line (`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each changed
-non-test `.cc` or `.c` (under `dcfs/`, `bench/` or `tools/`) that no
-instrumented binary links.
+The coverage gate compares only the total with the baseline, so a new uncovered
+branch can pass while the total stays above it. The diff-coverage check
+(`tools/bazel run //tools/diff_coverage:check`, step 25.39a) holds the rule that
+new code arrives covered ([never lower
+coverage](/docs/rules/style/never-lower-coverage.md)), line by line: every added
+or touched line and every branch of one has a hit in the combined lcov report,
+or is listed below with its reason. It fails naming each line
+(`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each changed non-test
+`.cc` or `.c` (under `dcfs/`, `bench/` or `tools/`) that no instrumented binary
+links.
 
 It checks `.cc`, `.h` and `.c` files under `dcfs/`, `bench/` and `tools/`.
 The `.c` files are the guest helpers (`tools/base/testutil.c`, `tools/base/waitexit.c`,
@@ -101,19 +100,19 @@ a kernel or in manual guest tests that expect the kernel to fail, and are in
 no coverage object, so the report has no record of them (F4022). A line
 with no DA record in the report (a comment, a declaration) is not executable
 and is not checked. The report is the one
-`bazel coverage --test_size_filters=small,medium` writes, so a line that only a
-large test reaches counts as uncovered: list it below, or cover it in a small
-or medium test. The commands, inputs and cost are in `docs/testing.md`
+`tools/bazel coverage --test_size_filters=small,medium` writes, so a line that
+only a large test reaches counts as uncovered: list it below, or cover it in a
+small or medium test. The commands, inputs and cost are in `docs/testing.md`
 ("Coverage") and `docs/plan/process.md` (4a).
 
 To see the untaken branches of one change in a minute or two, before the gate
 does: commit it, measure the tests that cover it, and judge its files alone.
 
 ```bash
-python3 -I tools/agents/bazel_gate.py bazel coverage --config=remote \
+tools/bazel coverage --config=remote \
     --test_size_filters=small,medium --combined_report=lcov \
     //dcfs:backing_test
-python3 -I tools/agents/bazel_gate.py bazel run --config=remote \
+tools/bazel run --config=remote \
     //tools/diff_coverage:check -- --base=main --head=HEAD \
     --workspace="$PWD" --prefix=dcfs/backing --lcov=REPORT
 ```
@@ -368,9 +367,9 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/dedup/testdata/copied.h` | `(no coverage record)` | the declarations of the fixture above |
 | `tools/dedup/functions.bzl` | `(no coverage record)` | Starlark, run by Bazel's analysis and actions and not by an instrumented binary; report_test reads the report its aspect and rules make of two fixtures |
 | `tools/format_bad_fixture.cc` | `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0` | a comment, on which no build can record a hit; F1073 changes only this line of the file |
-| `tools/disk_cache_artifact_main.cc` | `(no coverage record)` | the glue of disk_cache_artifact, run only by CI's disk-cache restore action (`bazel run //tools:disk_cache_artifact`), which no test of the coverage build runs; it reads the environment and prints, and the decision is in disk_cache_artifact_lib, whose test covers it |
-| `tools/last_judged_main.cc` | `(no coverage record)` | the glue of last_judged, run only by CI's coverage and history jobs (`bazel run //tools:last_judged`), which no test of the coverage build runs; it reads the flags and the environment and prints, and the lookup is in last_judged_lib, whose test covers it |
-| `tools/ci_kernel_key_main.cc` | `(no coverage record)` | the glue of ci_kernel_key, run only by CI's key steps (`bazel run //tools:ci_kernel_key`), which no test of the coverage build runs; it reads the environment and prints, and everything else (the request from the environment, the host that runs the programs, the key) is in ci_kernel_key_lib, whose tests cover it |
+| `tools/disk_cache_artifact_main.cc` | `(no coverage record)` | the glue of disk_cache_artifact, run only by CI's disk-cache restore action (`tools/bazel run //tools:disk_cache_artifact`), which no test of the coverage build runs; it reads the environment and prints, and the decision is in disk_cache_artifact_lib, whose test covers it |
+| `tools/last_judged_main.cc` | `(no coverage record)` | the glue of last_judged, run only by CI's coverage and history jobs (`tools/bazel run //tools:last_judged`), which no test of the coverage build runs; it reads the flags and the environment and prints, and the lookup is in last_judged_lib, whose test covers it |
+| `tools/ci_kernel_key_main.cc` | `(no coverage record)` | the glue of ci_kernel_key, run only by CI's key steps (`tools/bazel run //tools:ci_kernel_key`), which no test of the coverage build runs; it reads the environment and prints, and everything else (the request from the environment, the host that runs the programs, the key) is in ci_kernel_key_lib, whose tests cover it |
 | `tools/ci_kernel_key.cc` | `ASSIGN_OR_RETURN(ProgramRun run,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does (descriptor, memory or process exhaustion), which no test of this tool injects; the failing exit status of the same calls is tested (ProcessKernelKeyHost, RunSha256sum), and a missing program through ProcessKernelKeyHost |
 | `tools/trace_validate_main.cc` | `(no coverage record)` | the main of trace_validate_tool, run by the trace validation tests of formal/trace.bzl (tla_trace_test, a QEMU guest and TLC; tla_trace_log_test, host-only), which the coverage build does not run; its logic is in trace_validate, which has its own tests (F1523) |
 | `tools/gated_files_main.cc` | `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0` | a comment, on which no build can record a hit; F1073 changes only this line of the file |
@@ -612,7 +611,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/banned_symbols.cc` | `if (!via.has_value() \|\| !GlobMatches(*via, function)) continue;` | UseWholeLines has returned already if one of the lines has no `via`; the test of it is there for the read of the optional behind it |
 | `tools/style/function_listing.cc` | `friend auto operator<=>(const Event &, const Event &) = default;` | the report counts no hit of this defaulted comparison, though the set that puts the events in order calls it for each one |
 | `tools/style/function_listing.cc` | `switch (event.kind) {` | the switch names every EventKind, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
-| `tools/style/fake_python.cc` | `ASSIGN_OR_RETURN(` | the fake Bazel of style_check_main_test: its own setup failing (its environment, or the answers it is given) fails the test that runs it; nothing injects that |
+| `tools/style/fake_bazel.cc` | `ASSIGN_OR_RETURN(` | the fake Bazel of style_check_main_test: its own setup failing (its environment, or the answers it is given) fails the test that runs it; nothing injects that |
 | `tools/style/tidy_output.h` | `friend auto operator<=>(const StyleFinding &, const StyleFinding &) = default;` | the report counts no hit of this defaulted comparison, though the set that keeps each finding once calls it for each one |
 | `tools/style/scoped_check.cc` | `ASSIGN_OR_RETURN(ProgramRun run, RunProgram(argv.front(), argv, capture,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does, which no test of this tool injects; the failing exit and the death by signal of the program are tested |
 | `tools/diff_coverage/check_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun run,` | RunProgram fails only when socketpair(2), fork(2), poll(2), read(2), send(2) or waitpid(2) does, which no test of this tool injects; the failing exit status of the same calls and a missing program are tested (check_test) |
@@ -730,7 +729,7 @@ Numbers in the report that are not counts of what ran.
   `notes/coverage-determinism-2026-10-08.md` (steps 26.14b and later).
 
 Debugging knobs of the harness (`test/qemu/scripts/run-qemu.sh`, for use
-with `bazel coverage --test_env=...`): `DCFS_KEEP_PROFRAW=1` keeps each test's
-raw and merged profiles as undeclared outputs (`test.outputs/profraw/`, for
-`llvm-profdata show --counts` and `llvm-cov export`); `DCFS_FORCE_CPUS=<n>`
+with `tools/bazel coverage --test_env=...`): `DCFS_KEEP_PROFRAW=1` keeps each
+test's raw and merged profiles as undeclared outputs (`test.outputs/profraw/`,
+for `llvm-profdata show --counts` and `llvm-cov export`); `DCFS_FORCE_CPUS=<n>`
 overrides the guest's vCPU count.

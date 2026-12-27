@@ -52,6 +52,8 @@ struct GuestRule {
   std::vector<std::string> srcs;
   std::vector<std::string> hdrs;
   std::vector<std::string> deps;
+  std::vector<std::string> implementation_deps;
+  std::string actual;  // what an alias stands for
   std::vector<std::string> data;
   std::vector<std::string> args;
   std::string modules;       // the `modules` label attribute, if any

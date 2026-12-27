@@ -17,5 +17,5 @@ Google Shell Style Guide, [main][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s7.7-main
+tools/bazel run //tools:google_section -- shell#s7.7-main
 ```

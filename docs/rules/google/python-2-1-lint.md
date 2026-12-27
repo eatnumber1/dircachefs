@@ -17,5 +17,5 @@ Google Python Style Guide, [2.1 Lint][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.1-lint
+tools/bazel run //tools:google_section -- python#s2.1-lint
 ```

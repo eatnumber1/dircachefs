@@ -17,5 +17,5 @@ Google C++ Style Guide, [Architecture Portability][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Architecture_Portability
+tools/bazel run //tools:google_section -- cpp#Architecture_Portability
 ```

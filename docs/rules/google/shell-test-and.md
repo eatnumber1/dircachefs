@@ -17,5 +17,5 @@ Google Shell Style Guide, [Test, \[ ... \], and \[\[ ... \]\]][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s6.3-tests
+tools/bazel run //tools:google_section -- shell#s6.3-tests
 ```

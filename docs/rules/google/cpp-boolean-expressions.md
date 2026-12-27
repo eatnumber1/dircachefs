@@ -17,5 +17,5 @@ Google C++ Style Guide, [Boolean Expressions][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Boolean_Expressions
+tools/bazel run //tools:google_section -- cpp#Boolean_Expressions
 ```

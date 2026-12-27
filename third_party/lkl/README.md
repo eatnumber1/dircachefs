@@ -34,7 +34,7 @@ Each says at its top what for. None touches a C source of the kernel.
 1. For a point release of a kernel, nothing: the patch says so if it no longer
    fits.
 2. For a new series, copy the newest patch, and mend what does not compile:
-   `bazel build //tools/kernel_proof:kernel_latest`.
+   `tools/bazel build //tools/kernel_proof:kernel_latest`.
 3. For a new LKL commit, change the URL and the sha256 in `MODULE.bazel` and
    above, and drop from the patches what LKL has by then.
 

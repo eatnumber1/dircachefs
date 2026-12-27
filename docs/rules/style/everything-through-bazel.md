@@ -17,9 +17,9 @@ index_order: 550
 index_with: bazel-style
 ---
 
-Each build step, tool, image and test must be a Bazel target. A check must
-not contain a fallback outside Bazel. The untracked-file check may contain a
-fallback outside Bazel.
+Each build step, tool, image and test must be a Bazel target. Each Bazel
+command must run through `tools/bazel`. A check must not contain a fallback
+outside Bazel. The untracked-file check may contain a fallback outside Bazel.
 
 <!-- background -->
 
@@ -38,5 +38,9 @@ sees untracked files (`docs/testing.md`); F568 gives that check a Bazel route
 and removes the direct one. Lanes run Bazel with `--config=agent` from their
 user.bazelrc, so agents see only warnings, errors and failing tests, plus the
 exit status.
+`tools/bazel` gets the pinned launcher itself and checks its hash, so that a
+machine needs nothing installed (russ, 2026-12-27: "Can we have agents run
+tools/bazel instead? I want the repo entirely self-contained"). A person who has
+Bazelisk may run `bazel`, which starts the same script.
 Shut down Bazel servers you started in temporary worktrees when you are
 done with them.

@@ -1,10 +1,25 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/history_gate_fixtures.h"
 
-#include <string_view>
+#include <string>
+
+#include "absl/strings/str_cat.h"
 
 namespace dcfs {
 namespace {
+
+// Every fake starts so. The rest reads its command as the third argument, as
+// in `bazel_program bazel test`.
+const char kStart[] = R"py(#!/usr/bin/env -S python3 -I
+import os, sys
+sys.argv.insert(1, "bazel")
+option = "--query_file="
+said = " ".join(open(a[len(option):]).read() if a.startswith(option) else a
+                for a in sys.argv[2:])
+after = os.environ.get("FAKE_VANISH_AFTER")
+if after and after in said and "--nobuild" not in sys.argv:
+    os.remove(os.path.abspath(__file__))
+)py";
 
 const char kTests[] =
     "import json, os, signal, subprocess, sys\n"
@@ -20,11 +35,11 @@ const char kTests[] =
     "# --local put --config=local on each of them.\n"
     "with open(os.environ[\"TREE_LOG\"] + \".argv\", \"a\") as argv_log:\n"
     "    argv_log.write(\" \".join(sys.argv[2:]) + \"\\n\")\n"
-    "# The owner file of the gate's scratch directory (this script is in its "
-    "agents/),\n"
+    "# The owner file of the gate's scratch directory (this script is in it),"
+    "\n"
     "# and the pid and start time of the process that runs this: the gate.\n"
     "owner = os.path.join(os.path.dirname(os.path.abspath(__file__)),\n"
-    "                     \"..\", \"gate.pid\")\n"
+    "                     \"gate.pid\")\n"
     "with open(\"/proc/%d/stat\" % os.getppid()) as stat:\n"
     "    text = stat.read()\n"
     "# (Not of the process beside it that measures coverage: the test runs.)\n"
@@ -381,7 +396,7 @@ const char kTests[] =
     "    log.write(\"%s %s %s %s\\n\" % (\n"
     "        git(\"rev-parse\", \"HEAD\"), git(\"rev-parse\", \"HEAD^{tree}\""
     "),\n"
-    "        os.environ.get(\"BAZELISK_SKIP_WRAPPER\"), \" \".join(sys.argv[3"
+    "        repr(os.environ.get(\"BAZEL_REAL\")), \" \".join(sys.argv[3"
     ":])))\n"
     "# The order of the stages: the first target of each run.\n"
     "with open(os.environ[\"TREE_LOG\"] + \".order\", \"a\") as order:\n"
@@ -575,12 +590,9 @@ const char kBuilds[] =
     "        argv_log.write(\" \".join(sys.argv[2:]) + \"\\n\")\n"
     "# The queries, `info`, `coverage` and the listing of the tests "
     "(`test --nobuild`)\n"
-    "# are answered as the fake of the tests does (kTests, committed next to "
-    "this\n"
-    "# file as bazel_gate_tests.py).\n"
+    "# are answered as the fake of the tests does.\n"
     "if answered:\n"
-    "    exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),\n"
-    "                           \"bazel_gate_tests.py\")).read())\n"
+    "    exec(TESTS)\n"
     "out = os.path.join(os.getcwd(), \"out\", \"bin\")\n"
     "if sys.argv[2] == \"test\":\n"
     "    with open(os.environ[\"FAKE_TOOLS\"] + \".env\", \"a\") as env:\n"
@@ -664,7 +676,10 @@ const char kBuilds[] =
 
 }  // namespace
 
-const std::string_view kBazelGateOfTests = kTests;
-const std::string_view kBazelGateOfBuilds = kBuilds;
+std::string FakeBazelOfTests() { return absl::StrCat(kStart, kTests); }
+
+std::string FakeBazelOfBuilds() {
+  return absl::StrCat(kStart, "TESTS = r'''", kTests, "'''\n", kBuilds);
+}
 
 }  // namespace dcfs

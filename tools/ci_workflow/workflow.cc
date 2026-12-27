@@ -251,6 +251,22 @@ absl::StatusOr<bool> JobRuns(std::string_view condition,
   return ChainValue(expression, /*all=*/false) == "T";
 }
 
+std::optional<std::string_view> ProgramRunAlone(std::string_view script) {
+  script = absl::StripAsciiWhitespace(script);
+  if (!absl::ConsumePrefix(&script, "|")) return std::nullopt;
+  script = absl::StripLeadingAsciiWhitespace(script);
+  if (!absl::ConsumePrefix(
+          &script, "tools/bazel run --script_path=\"$RUNNER_TEMP/run.sh\" ") ||
+      !absl::ConsumeSuffix(&script, "exec \"$RUNNER_TEMP/run.sh\"")) {
+    return std::nullopt;
+  }
+  script = absl::StripTrailingAsciiWhitespace(script);
+  if (script.find_first_of("|;&\n") != std::string_view::npos) {
+    return std::nullopt;
+  }
+  return script;
+}
+
 bool Matches(std::string_view text, const RE2 &pattern) {
   return RE2::PartialMatch(text, pattern);
 }

@@ -36,7 +36,7 @@ between the request's arrival and its reply; `EAGAIN` and `EINTR` come only
 from a request whose syscall, if any, did not succeed. Variants
 that put back the historical bugs (from the audits: crash F1 and F3,
 tri-state F1 and F4; found by the model: the gaps below, once fixed) must
-produce counterexamples. `bazel test //formal/...`
+produce counterexamples. `tools/bazel test //formal/...`
 runs all of it; `formal/README.md` explains the model, what it leaves out,
 and how to read a counterexample.
 
