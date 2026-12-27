@@ -139,21 +139,6 @@ Problems DropProblems(const WorkflowStep &drop, const WorkflowStep &save) {
                        "a failed drop would save the big cache under a key "
                        "that cannot be replaced"),
           problems);
-  std::string_view script = drop.script;
-  bool by_hash = absl::c_all_of(
-      std::to_array<std::string_view>(
-          {"$HOME/.cache/bazel-repo-cache/content_addressable/sha256/",
-           "MODULE.bazel", "/file", R"("${#hash}" = 64)"}),
-      [script](std::string_view part) {
-        return absl::StrContains(script, part);
-      });
-  Require(by_hash,
-          absl::StrCat(where,
-                       ": the drop does not remove the pinned archive of the "
-                       "repository cache by its hash read from MODULE.bazel"),
-          problems);
-  Require(!absl::StrContains(script, "df0e1ecf"),
-          absl::StrCat(where, ": the drop copies the hash"), problems);
   return problems;
 }
 
@@ -270,7 +255,7 @@ Problems LlvmRestoresOfOneKey(const Workflow &workflow) {
 }
 
 bool DropsTheLlvmArchive(const WorkflowStep &step) {
-  return absl::StrContains(step.script, "content_addressable");
+  return absl::StrContains(step.script, "run //tools:drop_llvm_archive");
 }
 
 Problems RepositoryCacheProblems(const Workflow &workflow, bool saves) {
