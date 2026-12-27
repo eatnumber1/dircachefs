@@ -28,7 +28,7 @@
 namespace dcfs {
 namespace {
 
-constexpr std::string_view kKeyPrefix = "bazel-kernels-v1-";
+constexpr std::string_view kKeyPrefix = "bazel-kernels-v2-";
 constexpr std::string_view kCacheDirectory = "bazel-kernel-cache";
 constexpr std::string_view kKeyTool = "ci_kernel_key";
 constexpr std::string_view kCoverageConfig = "coverage_build";

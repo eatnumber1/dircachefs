@@ -27,6 +27,7 @@
 namespace dcfs {
 namespace {
 
+constexpr std::string_view kKeyAction = "./.github/actions/buildbuddy-key";
 constexpr std::string_view kDriver = "ci_test_driver";
 constexpr std::string_view kShardFlag = "--shard=${{ matrix.shard }}/";
 constexpr std::string_view kPushKernelTag = "dcfs-kernel-push";
@@ -250,7 +251,17 @@ Problems PushSetProblems(const Workflow &workflow, std::string_view job) {
     Require(!absl::StrContains(driver->script, "--shard"),
             "the driver step runs a part of the set", problems);
   }
-  Require(!absl::StrContains(JobBlock(workflow, job), "continue-on-error"),
+  // The job goes on without BuildBuddy's key (build_cache.h), and after no
+  // other failure.
+  static const absl::NoDestructor<RE2> kJobMayFail(
+      R"((?m)^    continue-on-error)");
+  Require(!Matches(JobBlock(workflow, job), *kJobMayFail) &&
+              absl::c_none_of(JobSteps(workflow, job),
+                              [](const WorkflowStep *absl_nonnull step) {
+                                return step->uses != kKeyAction &&
+                                       absl::StrContains(step->body,
+                                                         "continue-on-error");
+                              }),
           "a red test would not fail the run", problems);
   Append(SavingProblems(workflow, job), problems);
   return problems;

@@ -102,17 +102,17 @@ struct Touched {
 constexpr auto kTouched = std::to_array<Touched>({
     {.job = "kernels", .prefix = "bazel-repo-"},
     {.job = "kernels", .prefix = "bazel-llvm-"},
-    {.job = "kernels", .prefix = "bazel-kernels-v1-"},
+    {.job = "kernels", .prefix = "bazel-kernels-v2-"},
     {.job = "presubmit", .prefix = "bazel-repo-"},
     {.job = "presubmit", .prefix = "bazel-llvm-"},
-    {.job = "presubmit", .prefix = "bazel-kernels-v1-"},
-    {.job = "coverage", .prefix = "bazel-kernels-v1-"},
-    {.job = "coverage", .prefix = "bazel-clang-cov-v1-"},
+    {.job = "presubmit", .prefix = "bazel-kernels-v2-"},
+    {.job = "coverage", .prefix = "bazel-kernels-v2-"},
+    {.job = "coverage", .prefix = "bazel-clang-cov-v2-"},
     // Its cache is saved on a miss only, and takes hours on a runner to
     // rebuild.
     {.job = "static-analyzer", .prefix = "bazel-repo-"},
     {.job = "static-analyzer", .prefix = "bazel-llvm-"},
-    {.job = "static-analyzer", .prefix = "bazel-analyzer-v1-"},
+    {.job = "static-analyzer", .prefix = "bazel-analyzer-v2-"},
 });
 
 // What is wrong with the drop of the LLVM archive in `drop`, the step before

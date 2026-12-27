@@ -265,6 +265,9 @@ TEST(PushKernelsTest, EveryPushRunsTheWholePushSet) {
           {.old_text = "--local_test_jobs=4",
            .new_text = "--local_test_jobs=4 --shard=0/2"},
           {.old_text = kTimeout, .new_text = kMayFail},
+          {.old_text = "      - name: Test\n",
+           .new_text = "      - name: Test\n"
+                       "        continue-on-error: true\n"},
           {.old_text = "run //tools:ci_test_driver", .new_text = "run //x"},
       });
 }
