@@ -6654,6 +6654,7 @@ cc_library(
         "//dcfs:context",
         "//dcfs:device_id",
         "//dcfs:file_handle",
+        "//dcfs:fsck_source",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
@@ -12071,6 +12072,7 @@ qemu_cc_test(
             "//bedrock:dirents",
             "//dcfs:file_handle",
             "//bedrock:status",
+            "//bedrock:subprocess",
             "//bedrock:syscalls",
             "//bedrock/testonly:assert_ok_and_assign",
             "//bedrock/testonly:files",
@@ -12631,6 +12633,81 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+    ],
+)
+
+# fsck.dcfs --with-source (F3220): no difference after ordinary use, and each
+# difference of a source that was changed behind dcfs.
+[qemu_cc_test(
+    name = "fsck_source_test_" + fstype,
+    size = "small",
+    srcs = ["guest/fsck_source_test.cc"],
+    dcfs = True,
+    disks = [("vdb", fstype, "64M" if fstype == "ext4" else "320M")],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//dcfs:file_handle",
+        "//dcfs:sqlite",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
+# The same while a read fails: each call it makes in turn. btrfs, for the
+# subvolumes.
+wrapped_qemu_cc_test(
+    name = "fsck_source_fault_test",
+    wrappers = "suite",  # the one unfiltered target runs every fault's test
+    size = "small",
+    srcs = ["guest/fsck_source_fault_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "btrfs", "320M")],
+    linkopts = ["-Wl,--wrap=" + call for call in [
+        "fsopen",
+        "getxattr",
+        "ioctl",
+        "listxattr",
+        "name_to_handle_at",
+        "open_by_handle_at",
+        "open_tree",
+        "open64",
+        "openat64",  # openat under _FILE_OFFSET_BITS=64
+        "readlinkat",
+        "sqlite3_prepare_v3",
+        "sqlite3_step",
+        "statx",
+        "syscall",
+    ]],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:wrapper_calls",
+        "//dcfs:fsck_source",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@sqlite//:sqlite3",
     ],
 )
 
