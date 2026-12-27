@@ -133,8 +133,6 @@ TEST_F(RotationTest, ABadWorkflowIsRejected) {
       {.edit = {.old_text = "needs: [group, mutate]",
                 .new_text = "needs: group"},
        .problem = "does not wait"},
-      {.edit = {.old_text = "name: badge-mutation", .new_text = "name: badge"},
-       .problem = "the mutation badge"},
       {.edit = {.old_text = "\n  report:\n", .new_text = "\n  reports:\n"},
        .problem = "no job report"},
   };

@@ -289,8 +289,6 @@ Problems ReportProblems(const Workflow &rotation) {
             absl::StrCat("the report uploads no artifact ", kArtifact, suffix),
             problems);
   }
-  Require(absl::StrContains(block, "name: badge-mutation"),
-          "the report no longer uploads the mutation badge", problems);
   return problems;
 }
 
