@@ -12237,6 +12237,1428 @@ call_proof(
 )
 
 cc_library(
+    name = "names_harness",
+    hdrs = ["proof_only/names_harness.h"],
+    deps = [
+        "//bedrock/proof:crucible",
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:status",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//fusewire:fuse_request",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "names_stubs",
+    srcs = ["proof_only/names_stubs.cc"],
+    deps = [
+        "//bedrock/proof:crucible",
+        ":io_ghost",
+        ":names_ghost",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//bedrock:credentials",
+        "//fusewire:fuse_request",
+        "//fusewire:proc_dir",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:rename_plan",
+        "//dcfs:sqlite",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+cc_library(
+    name = "entry_stubs",
+    srcs = ["proof_only/entry_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "//fusewire:proc_dir",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+)
+
+cc_library(
+    name = "making_stubs",
+    srcs = ["proof_only/making_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:credentials",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+cc_library(
+    name = "opening_stubs",
+    srcs = ["proof_only/opening_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "tmpfile_stubs",
+    srcs = ["proof_only/tmpfile_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":names_ghost",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "produced_errno_stub",
+    srcs = ["proof_only/produced_errno_stub.cc"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/status",
+    ],
+)
+
+# The symbols that names_stubs.cc defines, and log_stubs.cc and
+# small_table_stub.cc.
+NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8iterato" +
+    "rERKl",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlmEEJEE4findIlEENS5_8iteratorERKl",
+    "_ZN4dcfs10DirCacheFS14RemovedRecords4KeepElNS0_7RemovedE",
+    "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
+    "_ZN4dcfs10LinkDentryERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEEl",
+    "_ZN4dcfs11BeginCreateERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEE",
+    "_ZN4dcfs11BeginRenameERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEElS6_RKNS_10RenamePlanENS2_4spanIKlLm1844674407370955161" +
+    "5EEE",
+    "_ZN4dcfs11DeleteInodeERNS_7ContextElN4absl12lts_2026081711FunctionRefI" +
+    "FvvEEE",
+    "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
+    "_ZN4dcfs11SetNegativeERNS_7ContextElNSt3__117basic_string_viewIcNS2_11" +
+    "char_traitsIcEEEE",
+    "_ZN4dcfs12CountLinkOffERNS_7ContextEl",
+    "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm1844674407370955" +
+    "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
+    "edsES5_",
+    "_ZN4dcfs10LookAtSideERNS_7ContextEl",
+    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextEl",
+    "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
+    "_refIKN7bedrock14FileDescriptorEEE",
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcN" +
+    "S2_11char_traitsIcEEEE",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    "_ZN4dcfs16ReadRemovedAttrsERNS_7ContextEl",
+    "_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptor" +
+    "EP5statx",
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs6LinkAtERNS_7ContextERKN7bedrock11CredentialsEllNSt3__117basic" +
+    "_string_viewIcNS6_11char_traitsIcEEEE",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Functi" +
+    "onRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8Mutation3EndEv",
+    "_ZN4dcfs8MutationC1EOS0_",
+    "_ZN4dcfs8MutationC2EOS0_",
+    "_ZN4dcfs8MutationD1Ev",
+    "_ZN4dcfs8MutationD2Ev",
+    "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs8RenameAtERNS_7ContextERKN7bedrock11CredentialsElNSt3__117basi" +
+    "c_string_viewIcNS6_11char_traitsIcEEEElSA_j",
+    "_ZN4dcfs9BeginLinkERNS_7ContextEllNSt3__117basic_string_viewIcNS2_11ch" +
+    "ar_traitsIcEEEENS2_4spanIKlLm18446744073709551615EEE",
+    "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
+    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
+    "_ZNK4dcfs8Mutation4OwnsEl",
+]
+
+NAMES_DEPS = [
+    ":names_ghost",
+    ":names_harness",
+    "//dcfs:dir_cache_fs",
+    "//fusewire:fuse_request",
+    "//dcfs:metadata_cache",
+]
+
+# The mistakes that are planted in a rename, by the proof that finds them.
+RENAME_PLANTS = {
+    "rename_exchange_with_nothing": [
+        (
+            "an_exchange_with_nothing_told_done",
+            "answer",
+            "if (!plan.has_value()) return req.ReplyErrno(ENOENT);",
+            "if (!plan.has_value()) return req.ReplyErrno(0);",
+        ),
+    ],
+    "rename_exchange_with_itself_in_one_directory": [
+        (
+            "an_exchange_of_one_object",
+            "phase-1-names-one-twice",
+            "plan.does_nothing = names.dst == names.src;",
+            "plan.does_nothing = !exchange && names.dst == names.src;",
+            "rename_plan.cc",
+        ),
+    ],
+    "rename_onto_nothing": [
+        (
+            "attributes_not_owned",
+            "attributes-not-owned",
+            "  if (!mutation.Owns(id)) {\n" +
+            "    // A VLOG_IS_ON guard on LOG(INFO)",
+            "  if (!mutation.Owns(id) && id == 0) {\n" +
+            "    // A VLOG_IS_ON guard on LOG(INFO)",
+            "backing.cc",
+        ),
+        (
+            "an_ended_transaction_goes_on",
+            "ended-but-ok",
+            "  if (status.ok() || ctx.db.InTransaction()) {\n" +
+            "    LogPhase3Failure(op, status);",
+            "  if (status.ok() || !status.ok()) {\n" +
+            "    LogPhase3Failure(op, status);",
+            "backing.cc",
+        ),
+        (
+            "a_statement_after_the_end",
+            "statement-after-the-end",
+            "  RET_CHECK(ctx.db.InTransaction()) << op << \": a phase-3 step " +
+            "outside \"\n" +
+            "                                    << \"phase 3's " +
+            "transaction\";\n" +
+            "  // No savepoint of its own: `step` is atomic already (see the " +
+            "header),\n" +
+            "  // and its own savepoint or statement undoes it alone, at no " +
+            "added cost.\n" +
+            "  absl::Status status = step();\n" +
+            "  if (status.ok() || ctx.db.InTransaction()) {\n",
+            "  absl::Status status = step();\n" +
+            "  if (status.ok() || ctx.db.InTransaction() || !status.ok()) " +
+            "{\n",
+            "backing.cc",
+        ),
+        (
+            "dropped_before_it_is_recorded",
+            "drop-early",
+            "    RecordRename(call, *plan, std::move(held_dst), mutation);\n",
+            "    DropKernelAttrs(plan->changed.Span(), \"Rename\");\n" +
+            "    RecordRename(call, *plan, std::move(held_dst), mutation);\n",
+        ),
+        (
+            "recorded_before_the_syscall",
+            "syscall-attributes-cached",
+            "  absl::Status renamed =\n      RenameAt(",
+            "  if (absl::StatusOr<struct statx> early =\n" +
+            "          ReadPhase3Attrs(ctx_, src.id, std::nullopt);\n" +
+            "      early.ok()) {\n" +
+            "    RecordPhase3Attrs(ctx_, mutation, src.id, *early)" +
+            ".IgnoreError();\n  }\n" +
+            "  absl::Status renamed =\n      RenameAt(",
+        ),
+        (
+            "the_new_directory_not_marked",
+            "syscall-not-dirty",
+            "  if (two_directories) plan.changed.Add(names.newparent);\n",
+            "",
+            "rename_plan.cc",
+        ),
+        (
+            "the_new_directory_not_read",
+            "attributes-not-recorded",
+            "  if (two_directories) plan.read_again.Add(names.newparent);\n",
+            "",
+            "rename_plan.cc",
+        ),
+    ],
+    "rename_onto_a_file_in_one_directory": [
+        (
+            "an_open_files_row_deleted",
+            "row-deleted-of-an-open-file",
+            "last && !OpenFdOf(removal.id).has_value()",
+            "last",
+        ),
+        (
+            "a_link_not_counted_off",
+            "link-not-counted-off",
+            "[&] { return CountLinkOff(ctx_, removal.id); }",
+            "[&] { return absl::OkStatus(); }",
+        ),
+        (
+            "a_stale_objects_row_left",
+            "row-left",
+            "last && !OpenFdOf(removal.id).has_value()",
+            "last && !removal.stale && !OpenFdOf(removal.id).has_value()",
+        ),
+        (
+            "a_link_counted_off_twice",
+            "links-too-few",
+            "[&] { return CountLinkOff(ctx_, removal.id); }",
+            "[&] {\n" +
+            "    absl::Status first = CountLinkOff(ctx_, removal.id);\n" +
+            "    if (!first.ok()) return first;\n" +
+            "    return CountLinkOff(ctx_, removal.id);\n" +
+            "  }",
+        ),
+    ],
+    "rename_onto_a_directory_in_one_directory": [
+        (
+            "the_new_name_holds_the_replaced",
+            "cached-name-is-another",
+            "return LinkDentry(ctx_, rename.newparent, rename.newname, " +
+            "rename.src);",
+            "return LinkDentry(ctx_, rename.newparent, rename.newname, " +
+            "rename.dst);",
+        ),
+        (
+            "the_replaced_not_marked",
+            "syscall-not-dirty",
+            "  if (plan.displaced.has_value()) " +
+            "plan.changed.Add(*plan.displaced);\n",
+            "",
+            "rename_plan.cc",
+        ),
+        (
+            "not_held_for_the_kernel",
+            "not-kept-for-the-kernel",
+            "  if (plan->replaced) held_dst = HoldForRemoval(dst.id);\n",
+            "",
+        ),
+        (
+            "row_left",
+            "row-left",
+            "  if (plan.replaced) {\n" +
+            "    // As in Unlink",
+            "  if (plan.replaced && rename.dst == 0) {\n" +
+            "    // As in Unlink",
+        ),
+    ],
+    "rename_exchange": [
+        (
+            "the_old_name_not_recorded",
+            "name-not-recorded",
+            "[&] { return LinkDentry(ctx, parent, name, dst); }",
+            "[&] { return dst == 0 ? absl::OkStatus() : absl::OkStatus(); }",
+        ),
+        (
+            "an_exchange_is_a_replacement",
+            "cached-absent-exists",
+            "if (exchange || plan.does_nothing) {",
+            "if (plan.does_nothing) {",
+            "rename_plan.cc",
+        ),
+        (
+            "an_exchanged_object_not_read",
+            "attributes-not-recorded",
+            "    plan.read_again.Add(*plan.displaced);\n",
+            "",
+            "rename_plan.cc",
+        ),
+        (
+            "row_of_an_exchanged_directory",
+            "row-deleted-of-a-live-one",
+            "  if (plan.replaced) {\n" +
+            "    // As in Unlink",
+            "  if (plan.displaced.has_value()) {\n" +
+            "    // As in Unlink",
+        ),
+    ],
+    "rename_onto_itself": [
+        (
+            "itself_not_recorded",
+            "attributes-not-recorded",
+            "plan.old_name, rename.dst));\n    }\n" +
+            "    RETURN_IF_ERROR(RecordAttrs(",
+            "plan.old_name, rename.dst));\n    }\n" +
+            "    if (!plan.does_nothing) RETURN_IF_ERROR(RecordAttrs(",
+        ),
+        (
+            "itself_gone_from_its_old_name",
+            "cached-absent-exists",
+            "if (exchange || plan.does_nothing) {",
+            "if (exchange) {",
+            "rename_plan.cc",
+        ),
+    ],
+    "rename_onto_nothing_in_one_directory_that_fails_but_changes": [
+        (
+            "failure_drops_nothing",
+            "not-dropped",
+            "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a change " +
+            "(\", status, \")\"));\n",
+            "",
+        ),
+        (
+            "a_failure_told_done",
+            "answer",
+            "    RefreshAfterFailure(std::to_array({parent, newparent}));\n" +
+            "    return absl::StatusBuilder(std::move(renamed));",
+            "    RefreshAfterFailure(std::to_array({parent, newparent}));\n" +
+            "    return req.ReplyErrno(0);",
+        ),
+        (
+            "the_mutation_ended_before_the_drops",
+            "not-dropped",
+            "  MutationReturned(mutation, renamed, " +
+            "/*journaled=*/!plan->does_nothing);\n",
+            "  if (!renamed.ok()) mutation.End();\n" +
+            "  MutationReturned(mutation, renamed, " +
+            "/*journaled=*/!plan->does_nothing);\n",
+        ),
+    ],
+    "rename_onto_nothing_in_one_directory": [
+        (
+            "a_new_name_not_owned",
+            "name-not-owned",
+            "    if (mutation.Owns(rename.newparent)) {",
+            "    if (true) {",
+        ),
+        (
+            "an_old_name_not_owned",
+            "name-not-owned",
+            "    if (mutation.Owns(rename.parent)) {",
+            "    if (true) {",
+        ),
+        (
+            "a_whiteout_is_an_absence",
+            "cached-absent-exists",
+            "(flags & RENAME_WHITEOUT) != 0",
+            "exchange && (flags & RENAME_WHITEOUT) != 0",
+            "rename_plan.cc",
+        ),
+        (
+            "other_flags",
+            "rename-flags",
+            "RenameAt(ctx_, caller, parent, name, newparent, newname, " +
+            "flags);",
+            "RenameAt(ctx_, caller, parent, name, newparent, newname, 0);",
+        ),
+        (
+            "objects_not_dropped",
+            "not-dropped",
+            "DropKernelAttrs(plan->changed.Span(), \"Rename\");",
+            "DropKernelAttrs(std::to_array({parent, newparent}), " +
+            "\"Rename\");",
+        ),
+        (
+            "the_new_name_not_recorded",
+            "name-not-recorded",
+            "return LinkDentry(ctx_, rename.newparent, rename.newname, " +
+            "rename.src);",
+            "return absl::OkStatus();",
+        ),
+        (
+            "the_old_name_left",
+            "name-not-recorded",
+            "return SetNegative(ctx, parent, name);",
+            "return absl::OkStatus();",
+        ),
+        (
+            "nothing_recorded_after_a_failed_read",
+            "name-not-recorded",
+            "    if (mutation.Owns(rename.newparent)) {",
+            "    if (reads.size() != plan.read_again.count) return " +
+            "absl::OkStatus();\n" +
+            "    if (mutation.Owns(rename.newparent)) {",
+        ),
+        (
+            "a_failed_read_told",
+            "answer",
+            "    RecordRename(call, *plan, std::move(held_dst), mutation);\n",
+            "    RecordRename(call, *plan, std::move(held_dst), mutation);\n" +
+            "    RETURN_IF_ERROR(RequireAttr(parent).status());\n",
+        ),
+        (
+            "reply_with_the_mutation_in_flight",
+            "reply-too-early",
+            "  mutation.End();\n" +
+            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  if (plan.replaced) {",
+            "  SettleRemoval(removal, recorded.ok());\n" +
+            "  if (plan.replaced) {",
+        ),
+        (
+            "a_file_that_may_be_written_unseen",
+            "known-though-written-unseen",
+            "if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "if (stx.stx_nlink == 0) {",
+            "backing.cc",
+        ),
+        (
+            "one_directory_twice",
+            "phase-1-names-one-twice",
+            "bool two_directories = names.newparent != names.parent;",
+            "bool two_directories = names.newparent != 0;",
+            "rename_plan.cc",
+        ),
+    ],
+}
+
+# The kinds of rename (harness_rename.cc), and of each the sets of objects that
+# phase 3 cannot read (UNREADABLE), a run for each. Those of 2 or 3, 6 and 7
+# have the second directory.
+RENAME_KINDS = {
+    "rename_onto_nothing": (["NO_OBJECT"], range(4)),
+    "rename_onto_a_file": ([], range(8)),
+    "rename_onto_a_directory": (["A_DIRECTORY"], range(8)),
+    "rename_exchange": (["EXCHANGE"], range(8)),
+    "rename_onto_itself": (["SAME_OBJECT"], range(4)),
+    "rename_exchange_with_itself": (
+        [
+            "EXCHANGE",
+            "SAME_OBJECT",
+        ],
+        range(4),
+    ),
+}
+
+RENAME_ONE_DIRECTORY = "_in_one_directory"
+
+# The proofs that have plants or whose two sides are looked for. The others are
+# the same code with other answers. (The plants are where a run takes seconds:
+# of a replaced object in one directory, and of a failure onto nothing.)
+RENAME_PROOFS = {
+    kind: defines
+    for kind, (defines, _) in RENAME_KINDS.items()
+} | {
+    "rename_onto_nothing_in_one_directory_that_fails_but_changes": [
+        "NO_OBJECT",
+        "ONE_DIRECTORY",
+        "FAILS",
+        "BUT_CHANGES",
+    ],
+    "rename_onto_a_file_not_opened": ["NOT_OPENED"],
+    "rename_onto_a_file_in_one_directory": ["ONE_DIRECTORY"],
+    "rename_onto_a_directory_in_one_directory": [
+        "A_DIRECTORY",
+        "ONE_DIRECTORY",
+    ],
+    "rename_onto_nothing_in_one_directory": [
+        "NO_OBJECT",
+        "ONE_DIRECTORY",
+    ],
+    "rename_exchange_with_itself_in_one_directory": [
+        "EXCHANGE",
+        "SAME_OBJECT",
+        "ONE_DIRECTORY",
+    ],
+    "rename_exchange_with_nothing": [
+        "EXCHANGE",
+        "NO_OBJECT",
+    ],
+    "rename_ends_at_a_lookup": ["ENDS_AT_A_LOOKUP"],
+}
+
+RENAME_RUNS = {
+    "%s%s_unreadable_%d" % (kind, directories, unreadable): (
+        defines + more + ["UNREADABLE=%d" % unreadable]
+    )
+    for kind, (defines, sets) in RENAME_KINDS.items()
+    for directories, more in {
+        "": [],
+        RENAME_ONE_DIRECTORY: ["ONE_DIRECTORY"],
+    }.items()
+    for unreadable in sets
+    if not (more and unreadable & 2) and
+       not (unreadable == 0 and kind + directories in RENAME_PROOFS)
+} | {
+    "%s%s_%s" % (kind, directories, end): defines + more + end_defines
+    for kind, (defines, _) in RENAME_KINDS.items()
+    for directories, more in {
+        "": [],
+        RENAME_ONE_DIRECTORY: ["ONE_DIRECTORY"],
+    }.items()
+    for end, end_defines in {
+        "that_fails": ["FAILS"],
+        "that_fails_but_changes": [
+            "FAILS",
+            "BUT_CHANGES",
+        ],
+        "not_opened": ["NOT_OPENED"],
+    }.items()
+    if kind + directories + "_" + end not in RENAME_PROOFS
+} | {
+    "rename_exchange_with_nothing_in_one_directory": [
+        "EXCHANGE",
+        "NO_OBJECT",
+        "ONE_DIRECTORY",
+    ],
+    "rename_ends_at_a_lookup_in_one_directory": [
+        "ENDS_AT_A_LOOKUP",
+        "ONE_DIRECTORY",
+    ],
+}
+
+NAMES_OVER = [
+    "//bedrock/proof:log_stubs",
+    ":names_stubs",
+    ":small_table_stub",
+]
+
+[
+    call_proof(
+        name = name,
+        source = "proof_only/harness_rename.cc",
+        src = "dir_cache_fs.cc",
+        defines = defines,
+        stubs = NAMES_OVER,
+        replaced = NAMES_STUBS,
+        deps = NAMES_DEPS,
+        plants = RENAME_PLANTS.get(name, []),
+    )
+    for name, defines in RENAME_PROOFS.items()
+]
+
+[
+    call_run(
+        name = name,
+        source = "proof_only/harness_rename.cc",
+        defines = defines,
+        stubs = NAMES_OVER,
+        deps = NAMES_DEPS,
+    )
+    for name, defines in RENAME_RUNS.items()
+]
+
+[
+    verdict_test(
+        name = name + "_proof_test",
+        run = name,
+        args = ["merged"],
+    )
+    for name in RENAME_RUNS
+]
+
+# A function of dir_cache_fs.cc that clang would inline there.
+OWNER_MAY_SHOW_OTHERWISE = (
+    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE"
+)
+
+# The symbols that entry_stubs.cc defines, beside names_stubs.cc's.
+ENTRY_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlNSt3__18optionalIN7bedrock14FileDescriptorEEEEEJEE5eraseIl" +
+    "EEmRKl",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hSetPolicyIlEEJEE5eraseIlEEmRKl",
+    "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic_s" +
+    "tring_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
+    "_ZN4dcfs10DirCacheFS15MountpointEntryEl",
+    "_ZN4dcfs10DirCacheFS9StubEntryEl",
+    "_ZN4dcfs11FuseRequest10ReplyEntryERKNS_10EntryReplyE",
+    "_ZN4dcfs12FromTimespecERK8timespec",
+    "_ZN4dcfs12KnownOutsideERNS_7ContextEl",
+    "_ZN4dcfs13LifetimeTableIN7bedrock14FileDescriptorENS_10CachedAttrEE4St" +
+    "epENSt3__17variantIJNS4_12EntryRepliedENS4_17WritableOpenBeganENS4_12R" +
+    "owGivenBackENS4_11RecordNamedENS4_12LastReleasedENS4_10HoldResultENS4_" +
+    "7RetiredENS4_6ForgotENS4_11ForgotBatchENS4_13TmpfileUndoneENS4_9Destro" +
+    "yedEEEE",
+    "_ZN4dcfs15MayWarnUncachedERNS_7ContextE",
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewIcN" +
+    "S2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE",
+    "_ZN4dcfs8AccessAsERNS_7ContextERKN7bedrock11CredentialsEliN4absl12lts_" +
+    "2026081712optional_refIKNS2_14FileDescriptorEEE",
+    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    "_ZNK4dcfs10DirCacheFS14KernelMayWriteEl",
+    OWNER_MAY_SHOW_OTHERWISE,
+    "_ZNK4dcfs11FuseRequest21CallerIsShownAProgramERKNS_7ProcDirE",
+]
+
+# What a proof of a request that answers with an entry has beside.
+ENTRY_OVER = NAMES_OVER + [":entry_stubs"]
+ENTRY_REPLACED = NAMES_STUBS + ENTRY_STUBS
+
+# The mistakes that are planted in a link, by the proof that finds them.
+LINK_PLANTS = {
+    "link_file": [
+        (
+            "entry_of_the_directory",
+            "entry-of-another",
+            "absl::StatusOr<EntryReply> entry = EntryAfterPhase2(src);",
+            "absl::StatusOr<EntryReply> entry = EntryAfterPhase2(newparent);",
+        ),
+        (
+            "links_of_a_written_file_not_recorded",
+            "links-not-recorded",
+            "    RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));\n" +
+            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "    if (!MayStoreUnseen(ctx, id)) {\n" +
+            "      RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));\n    }\n" +
+            "    if (MayStoreUnseen(ctx, id) || stx.stx_nlink == 0) {",
+            "backing.cc",
+        ),
+        (
+            "made_but_another_error",
+            "answer",
+            "    return LinkNotCompleted(src, newparent, newname, " +
+            "entry.status());",
+            "    return entry.status();",
+        ),
+        (
+            "linked_object_not_dropped",
+            "made-not-dropped",
+            "  DropKernelAttrs(std::to_array({src}), \"Link\");\n" +
+            "  return CreatedButNotCompleted(",
+            "  DropKernelAttrs(std::to_array({src == 0 ? src : newparent}),\n" +
+            "                  \"Link\");\n" +
+            "  return CreatedButNotCompleted(",
+        ),
+        (
+            "directory_not_dropped",
+            "not-dropped",
+            "  DropKernelAttrs(std::to_array({newparent}), \"Link\");\n\n",
+            "\n",
+        ),
+        (
+            "ended_before_it_is_recorded",
+            "statx-after-the-mutation",
+            "  LogPhase3Failure(\n      \"Link\", RecordNewLink(",
+            "  mutation.End();\n" +
+            "  LogPhase3Failure(\n      \"Link\", RecordNewLink(",
+        ),
+        (
+            "still_unnamed",
+            "still-unnamed",
+            "  tmpfiles_.erase(src);\n",
+            "\n",
+        ),
+        (
+            "delete_still_refused",
+            "still-unnamed",
+            "  refused_deletes_.erase(src);\n",
+            "\n",
+        ),
+        (
+            "lookup_not_counted",
+            "lookup-not-counted",
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{\n" +
+            "                             .id = static_cast<InodeId>(" +
+            "entry.nodeid)});\n",
+            "",
+        ),
+        (
+            "kept_though_written",
+            "kept-though-written-unseen",
+            "  if (KernelMayWrite(id) || removed_.Contains(id) || " +
+            "!IsKnownOutside(id)) {",
+            "  if (removed_.Contains(id) || !IsKnownOutside(id)) {",
+        ),
+        (
+            "kept_though_no_time",
+            "kept-though-no-time",
+            "  if (reply.raw_times.has_value()) return absl::ZeroDuration();",
+            "  if (reply.raw_times.has_value()) return kKernelCacheTimeout;",
+        ),
+        (
+            "kept_though_another_owner",
+            "kept-though-another-owner",
+            "  if (OwnerMayShowOtherwise(reply.attr)) " +
+            "return absl::ZeroDuration();\n",
+            "",
+        ),
+        (
+            "kept_though_not_read",
+            "entry-old",
+            "  ASSIGN_OR_RETURN(entry.attr, StatOf(reply));\n" +
+            "  entry.attr_timeout = absl::ZeroDuration();\n" +
+            "  entry.entry_timeout = kKernelCacheTimeout;\n  return entry;",
+            "  ASSIGN_OR_RETURN(entry.attr, StatOf(reply));\n" +
+            "  entry.attr_timeout = kKernelCacheTimeout;\n" +
+            "  entry.entry_timeout = kKernelCacheTimeout;\n  return entry;",
+        ),
+        (
+            "name_not_owned",
+            "name-not-owned",
+            "    if (mutation.Owns(newparent)) {\n" +
+            "      RETURN_IF_ERROR(Phase3Step(ctx, \"Link\", [&] {\n" +
+            "        return LinkDentry(ctx, newparent, newname, src);",
+            "    if (true) {\n" +
+            "      RETURN_IF_ERROR(Phase3Step(ctx, \"Link\", [&] {\n" +
+            "        return LinkDentry(ctx, newparent, newname, src);",
+            "backing.cc",
+        ),
+        (
+            "name_not_recorded",
+            "name-not-recorded",
+            "      RETURN_IF_ERROR(Phase3Step(ctx, \"Link\", [&] {\n" +
+            "        return LinkDentry(ctx, newparent, newname, src);\n" +
+            "      }));\n",
+            "      if (newname.empty()) return absl::OkStatus();\n",
+            "backing.cc",
+        ),
+        (
+            "attributes_not_recorded",
+            "attributes-not-recorded",
+            "      return RecordPhase3Attrs(ctx, mutation, src, stx);",
+            "      return absl::OkStatus();",
+            "backing.cc",
+        ),
+    ],
+    "link_file_that_fails": [
+        (
+            "failed_but_an_entry",
+            "entry-of-nothing",
+            "    return AnswerToFailedMake(&req, newparent, newname, " +
+            "std::move(linked), src);",
+            "    ASSIGN_OR_RETURN(EntryReply entry, EntryAfterPhase2(src));\n" +
+            "    return ReplyEntry(req, entry);",
+        ),
+        (
+            "failed_but_taken_as_made",
+            "named-too-early",
+            "    return AnswerToFailedMake(&req, newparent, newname, " +
+            "std::move(linked), src);\n  }\n\n" +
+            "  // Phase 3, one transaction (row F1513): the new dentry,",
+            "  }\n\n" +
+            "  // Phase 3, one transaction (row F1513): the new dentry,",
+        ),
+    ],
+    "link_file_that_fails_but_changes": [
+        (
+            "a_program_not_sent_back",
+            "denied-though-made",
+            "  if (!req.CallerIsShownAProgram(opts_.proc_dir)) return failed;\n",
+            "  if (req.CallerIsShownAProgram(opts_.proc_dir)) return failed;\n",
+        ),
+        (
+            "nobody_sent_back",
+            "denied-though-made",
+            "return AnswerToFailedMake(&req, newparent, newname, " +
+            "std::move(linked), src);",
+            "return AnswerToFailedMake(nullptr, newparent, newname, " +
+            "std::move(linked), src);",
+        ),
+        (
+            "an_interrupted_look_told",
+            "denied-though-made",
+            "    failed = now.status();\n",
+            "    return now.status();\n",
+        ),
+    ],
+}
+
+# The runs of a link (harness_link.cc).
+[
+    call_proof(
+        name = name,
+        source = "proof_only/harness_link.cc",
+        src = "dir_cache_fs.cc",
+        defines = defines,
+        stubs = ENTRY_OVER,
+        replaced = ENTRY_REPLACED,
+        not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+        last = [":produced_errno_stub"],
+        deps = NAMES_DEPS,
+        plants = LINK_PLANTS.get(name, []),
+    )
+    for name, defines in {
+        "link_file": [],
+        "link_file_that_fails": ["FAILS"],
+        "link_file_that_fails_but_changes": [
+            "FAILS",
+            "BUT_CHANGES",
+        ],
+        "link_file_not_opened": ["NOT_OPENED"],
+    }.items()
+]
+
+# The symbols that making_stubs.cc defines.
+MAKING_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirtyNeedsEEEJEE22find_or_prepare_insertIlEENSt3__" +
+    "14pairIPNS1_13map_slot_typeIlS5_EEbEERKT_",
+    "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
+    "_ZN7bedrock10ProcFdPathERKNS_14FileDescriptorE",
+    "_ZN4dcfs10SetSymlinkERNS_7ContextElNSt3__117basic_string_viewIcNS2_11c" +
+    "har_traitsIcEEEE",
+    "_ZN4dcfs11RecordNamedERNS_7ContextElRK5statx",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Born" +
+    "E",
+    "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
+    "char_traitsIcEEEEij",
+    "_ZN7bedrock12FileClockNowEv",
+    "_ZN4dcfs12MayBePunchedERKNS_7ContextEl",
+    "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_1" +
+    "1char_traitsIcEEEEij",
+    "_ZN4dcfs13ReplaceXattrsERNS_7ContextElNSt3__14spanIKNS2_4pairINS2_12ba" +
+    "sic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEESA_EELm1844674407" +
+    "3709551615EEE",
+    "_ZN4dcfs14CachedReadlinkERNS_7ContextEl",
+    "_ZN4dcfs14ReadGenerationERKN7bedrock14FileDescriptorEj",
+    "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
+    "_ZN4dcfs15MarkDirCompleteERNS_7ContextElb",
+    "_ZN7bedrock16BackingListxattrENSt3__117basic_string_viewIcNS0_11char_t" +
+    "raitsIcEEEEPcm",
+    "_ZN7bedrock17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIcN" +
+    "S1_11char_traitsIcEEEEPcm",
+    "_ZN4dcfs17MarkXattrsUnknownERNS_7ContextEl",
+    "_ZN7bedrock18MarkProducedByDcfsEN4absl12lts_202608176StatusE",
+    "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
+    "_ZN4dcfs19NoteIfRootIsRefusedERNS_7ContextERKN4absl12lts_202608176Stat" +
+    "usE",
+    "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs7MkdirAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileDes" +
+    "criptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEEj",
+    "_ZN4dcfs7MknodAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileDes" +
+    "criptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEEjm",
+    "_ZN4dcfs9MarkDirtyERNS_7ContextENSt3__14spanIKlLm18446744073709551615E" +
+    "EENS_10DirtyNeedsE",
+    "_ZN4dcfs9SymlinkAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
+    "escriptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEESD_",
+    "_ZNK4dcfs10FileHandle11OpenQuietlyERKNS_8MountFdsEi",
+]
+
+# The symbols that opening_stubs.cc defines.
+OPENING_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyImN4dcfs10DirCacheFS8OpenFileEEEJEE22find_or_prepare_insertI" +
+    "mEENSt3__14pairIPNS1_13map_slot_typeImS6_EEbEERKT_",
+    "_ZN4dcfs10DirCacheFS12BeginWritingEl",
+    "_ZN4dcfs10DirCacheFS13ReconcileHoldEl",
+    "_ZN4dcfs10DirCacheFS16CountCreatedOpenElib",
+    "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE",
+    "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
+    "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
+    "_ZN4dcfs8CreateAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileDe" +
+    "scriptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEEij",
+    "_ZN4dcfs9HoldInodeERNS_7ContextEl",
+]
+
+# What a proof of a request that makes an object has beside.
+MAKING_OVER = ENTRY_OVER + [
+    ":making_stubs",
+    ":opening_stubs",
+]
+MAKING_REPLACED = ENTRY_REPLACED + MAKING_STUBS + OPENING_STUBS
+
+# The mistakes that are planted in the making of an object, by the proof that
+# finds them.
+MAKE_PLANTS = {
+    "make_dir_in_an_unreadable_directory": [
+        (
+            "complete_though_overlapped",
+            "complete-though-another",
+            "    if (S_ISDIR(record.stx.stx_mode) && child_ok && !below) {",
+            "    if (S_ISDIR(record.stx.stx_mode) && !below) {",
+            "backing.cc",
+        ),
+    ],
+    "make_node": [
+        (
+            "directory_not_dropped",
+            "not-dropped",
+            "  DropKernelAttrs(std::to_array({parent}), \"create\");\n",
+            "",
+        ),
+        (
+            "made_but_another_error",
+            "answer",
+            "    return CreatedButNotCompleted(parent, name, child.status());",
+            "    return child.status();",
+        ),
+        (
+            "any_probe_as_if_gone",
+            "answer",
+            "    if (!probed && CarriedErrno(child.status()) == ENOENT) {",
+            "    if (!probed) {",
+        ),
+        (
+            "ended_before_it_is_recorded",
+            "probe-name",
+            "  bool probed = false;\n" +
+            "  absl::StatusOr<NewChild> child = RecordNewChild(",
+            "  bool probed = false;\n  mutation.End();\n" +
+            "  absl::StatusOr<NewChild> child = RecordNewChild(",
+        ),
+        (
+            "name_not_owned",
+            "name-not-owned",
+            "    if (mutation.Owns(parent)) {\n" +
+            "      RETURN_IF_ERROR(LinkDentry(ctx, parent, name, row.id));",
+            "    if (true) {\n" +
+            "      RETURN_IF_ERROR(LinkDentry(ctx, parent, name, row.id));",
+            "backing.cc",
+        ),
+        (
+            "name_not_recorded",
+            "name-not-recorded",
+            "      RETURN_IF_ERROR(LinkDentry(ctx, parent, name, row.id));\n",
+            "",
+            "backing.cc",
+        ),
+        (
+            "made_as_another",
+            "make-caller",
+            "return MknodAt(ctx_, caller, parent_fd,",
+            "return MknodAt(ctx_, Credentials{}, parent_fd,",
+        ),
+        (
+            "made_with_another_mode",
+            "make-mode",
+            "name, mode, rdev);",
+            "name, S_IFREG, rdev);",
+        ),
+        (
+            "made_with_another_device",
+            "make-device",
+            "name, mode, rdev);",
+            "name, mode, rdev + 1);",
+        ),
+        (
+            "object_not_recorded",
+            "attributes-not-recorded",
+            "    if (open_for_write || MayStoreUnseen(ctx, row.id) || " +
+            "!child_ok) {",
+            "    if (row.id != 0) {",
+            "backing.cc",
+        ),
+        (
+            "directory_not_recorded",
+            "attributes-not-recorded",
+            "        return RecordPhase3Attrs(ctx, mutation, parent, " +
+            "*parent_stx);",
+            "        return absl::OkStatus();",
+            "backing.cc",
+        ),
+        (
+            "row_not_dirty",
+            "born-clean",
+            "    const InodeId new_id[] = {row.id};\n" +
+            "    RETURN_IF_ERROR(MarkDirty(ctx, new_id, needs));\n",
+            "",
+            "backing.cc",
+        ),
+        (
+            "known_dirty_though_not_inserted",
+            "taken-as-dirty",
+            "  if (created) ctx.dirty.durable.insert_or_assign(",
+            "  if (created || result.id != 0)\n" +
+            "    ctx.dirty.durable.insert_or_assign(",
+            "backing.cc",
+        ),
+        (
+            "not_known_dirty",
+            "not-taken-as-dirty",
+            "  if (created) ctx.dirty.durable.insert_or_assign(",
+            "  if (created && open_for_write)\n" +
+            "    ctx.dirty.durable.insert_or_assign(",
+            "backing.cc",
+        ),
+        (
+            "known_though_overlapped",
+            "known-though-overlapped",
+            "    if (open_for_write || MayStoreUnseen(ctx, row.id) || " +
+            "!child_ok) {",
+            "    if (open_for_write || MayStoreUnseen(ctx, row.id)) {",
+            "backing.cc",
+        ),
+        (
+            "xattrs_though_overlapped",
+            "other-xattrs",
+            "    if (child_ok) {\n" +
+            "      if (record.symlink_target.has_value()) {",
+            "    if (true) {\n" +
+            "      if (record.symlink_target.has_value()) {",
+            "backing.cc",
+        ),
+        (
+            "noted_as_written",
+            "noted-needs",
+            "durable.insert_or_assign(result.id, needs);",
+            "durable.insert_or_assign(result.id, DirtyNeeds::kWritten);",
+            "backing.cc",
+        ),
+        (
+            "made_anywhere",
+            "made-elsewhere",
+            "below ? Born::kAnywhere : Born::kHere",
+            "below ? Born::kHere : Born::kAnywhere",
+            "backing.cc",
+        ),
+        (
+            "known_though_written",
+            "known-though-written-unseen",
+            "    if (open_for_write || MayStoreUnseen(ctx, row.id) || " +
+            "!child_ok) {",
+            "    if (open_for_write || !child_ok) {",
+            "backing.cc",
+        ),
+    ],
+    "make_node_that_fails_but_changes": [
+        (
+            "a_program_not_sent_back",
+            "denied-though-made",
+            "  if (!req.CallerIsShownAProgram(opts_.proc_dir)) return failed;\n",
+            "  if (req.CallerIsShownAProgram(opts_.proc_dir)) return failed;\n",
+        ),
+        (
+            "not_sent_back_of_a_name_found",
+            "denied-though-made",
+            "now.ok() && now->kind == LookupResult::Kind::kNegative;",
+            "now.ok() && now->kind != LookupResult::Kind::kUnknown;",
+        ),
+    ],
+    "make_symlink": [
+        (
+            "another_target",
+            "other-target",
+            "SetSymlink(ctx, row.id, *record.symlink_target));",
+            "SetSymlink(ctx, row.id, record.name));",
+            "backing.cc",
+        ),
+    ],
+    "make_open_file": [
+        (
+            "writes_not_foretold",
+            "dirty-needs",
+            "                             .status();\n" +
+            "                       },\n" +
+            "                       &req, writable));",
+            "                             .status();\n" +
+            "                       },\n" +
+            "                       &req, false));",
+        ),
+        (
+            "another_flag",
+            "create-flags",
+            "open_flags, request.mode)\n" +
+            "                             .status();",
+            "open_flags | O_EXCL, request.mode)\n" +
+            "                             .status();",
+        ),
+        (
+            "not_opened_but_another_error",
+            "answer",
+            "return CreatedButNotCompleted(parent, name, counted.status());",
+            "return counted.status();",
+        ),
+        (
+            "not_held",
+            "handle-early",
+            "absl::Status hold = HoldCreatedOpen(child.id, writable, joins);",
+            "absl::Status hold = absl::OkStatus();",
+        ),
+        (
+            "held_for_reads_alone",
+            "hold-writable",
+            "absl::Status hold = HoldCreatedOpen(child.id, writable, joins);",
+            "absl::Status hold = HoldCreatedOpen(child.id, false, joins);",
+        ),
+        (
+            "not_given_back",
+            "open-left",
+            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
+            "                       HoldRow::kMaybeWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, hold);",
+            "    return CreatedButNotCompleted(parent, name, hold);",
+        ),
+        (
+            "not_given_back_without_an_entry",
+            "open-left",
+            "    GiveBackFailedOpen(child.id, writable, counted->held_here,\n" +
+            "                       HoldRow::kMaybeWritten);\n" +
+            "    return CreatedButNotCompleted(parent, name, " +
+            "entry.status());",
+            "    return CreatedButNotCompleted(parent, name, " +
+            "entry.status());",
+        ),
+        (
+            "handle_not_replied",
+            "reply-handle",
+            "  opened.fh = handle;\n\n  entry->entry_timeout",
+            "\n  entry->entry_timeout",
+        ),
+        (
+            "passthrough_not_replied",
+            "reply-backing",
+            "  OpenReply opened{.backing_id = counted->backing_id};\n\n" +
+            "  uint64_t handle = next_handle_++;\n  open_files_.emplace(\n" +
+            "      handle, OpenFile{.ino = child.id,",
+            "  OpenReply opened;\n\n" +
+            "  uint64_t handle = next_handle_++;\n  open_files_.emplace(\n" +
+            "      handle, OpenFile{.ino = child.id,",
+        ),
+        (
+            "lookup_not_counted",
+            "lookup-not-counted",
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{" +
+            ".id = child.id});\n" +
+            "  // The revalidation model's OpenF (formal/reval.tla), of a new",
+            "  // The revalidation model's OpenF (formal/reval.tla), of a new",
+        ),
+    ],
+    "make_node_that_fails": [
+        (
+            "failed_but_taken_as_made",
+            "probe-early",
+            "  if (!created.ok()) {\n    mutation.End();\n" +
+            "    return AnswerToFailedMake(asked_again, parent, name, " +
+            "std::move(created));\n  }\n",
+            "  static_cast<void>(asked_again);\n",
+        ),
+    ],
+    "make_dir_that_fails_but_changes": [
+        (
+            "directory_not_dropped",
+            "not-dropped",
+            "    DropKernelAttrs(mutation.Ids(), " +
+            "absl::StrCat(\"a change (\", status, \")\"));\n",
+            "",
+        ),
+    ],
+}
+
+# The runs of a request that makes an object (harness_make.cc).
+MAKE_RUNS = {
+    "": [],
+    "_in_an_unreadable_directory": ["UNREADABLE"],
+    "_that_fails": ["FAILS"],
+    "_that_fails_but_changes": [
+        "FAILS",
+        "BUT_CHANGES",
+    ],
+    "_not_opened": ["NOT_OPENED"],
+}
+
+[
+    call_proof(
+        name = name + end,
+        source = "proof_only/harness_make.cc",
+        src = "dir_cache_fs.cc",
+        defines = defines + end_defines,
+        stubs = MAKING_OVER,
+        replaced = MAKING_REPLACED,
+        not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+        last = [":produced_errno_stub"],
+        deps = NAMES_DEPS,
+        plants = MAKE_PLANTS.get(name + end, []),
+    )
+    for name, defines in {
+        "make_dir": ["MKDIR"],
+        "make_node": [],
+        "make_symlink": ["SYMLINK"],
+        "make_symlink_with_a_known_target": [
+            "SYMLINK",
+            "TARGET_CACHED",
+        ],
+        "make_open_file": ["CREATE"],
+    }.items()
+    for end, end_defines in MAKE_RUNS.items()
+    # The target is asked of an object that was made alone.
+    if not ("TARGET_CACHED" in defines and
+            ("FAILS" in end_defines or "NOT_OPENED" in end_defines))
+]
+
+# The symbols that tmpfile_stubs.cc defines.
+TMPFILE_STUBS = [
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE22find_or_prepare_ins" +
+    "ertIlEENSt3__14pairIPNS1_13map_slot_typeIlS6_EEbEERKT_",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE5eraseENS8_8iteratorE",
+    "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
+    "hSetPolicyIlEEJEE22find_or_prepare_insertIlEENSt3__14pairIPlbEERKT_",
+    "_ZN4dcfs10DirCacheFS19RegisterBackingFileERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs11DeleteInodeERNS_7ContextEl",
+    "_ZN4dcfs12WrittenFiles4TakeEl",
+    "_ZN4dcfs8ReopenFdERKN7bedrock14FileDescriptorEi",
+    "_ZN4dcfs9BackingIdD1Ev",
+    "_ZN4dcfs9BackingIdD2Ev",
+    "_ZN4dcfs9EndWritesERNS_7ContextEl",
+    "_ZN4dcfs9TmpfileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
+    "escriptorEij",
+]
+
+call_proof(
+    name = "make_tmpfile",
+    source = "proof_only/harness_tmpfile_row.cc",
+    src = "dir_cache_fs.cc",
+    stubs = MAKING_OVER + [":tmpfile_stubs"],
+    replaced = MAKING_REPLACED + TMPFILE_STUBS,
+    not_inlined = [OWNER_MAY_SHOW_OTHERWISE],
+    last = [":produced_errno_stub"],
+    deps = NAMES_DEPS,
+    plants = [
+        (
+            "attributes_left_known",
+            "known-though-removed",
+            "    RETURN_IF_ERROR(MarkDirty(ctx, ids, " +
+            "DirtyNeeds::kWritten));\n" +
+            "    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));\n",
+            "    RETURN_IF_ERROR(MarkDirty(ctx, ids, DirtyNeeds::kWritten));\n",
+            "backing.cc",
+        ),
+        (
+            "made_as_another",
+            "make-caller",
+            "TmpfileAt(ctx_, caller, parent_fd,",
+            "TmpfileAt(ctx_, Credentials{}, parent_fd,",
+        ),
+        (
+            "made_with_another_mode",
+            "make-mode",
+            "open_flags, request.mode));\n" +
+            "  // The file's shared descriptor",
+            "open_flags, 0));\n" +
+            "  // The file's shared descriptor",
+        ),
+        (
+            "made_without_a_flag",
+            "create-flags",
+            "open_flags, request.mode));\n" +
+            "  // The file's shared descriptor",
+            "open_flags & ~O_EXCL, request.mode));\n" +
+            "  // The file's shared descriptor",
+        ),
+        (
+            "not_known_to_have_no_name",
+            "not-a-member-yet",
+            "  tmpfiles_.insert(child.id);\n",
+            "",
+        ),
+        (
+            "not_dirty",
+            "row-not-as-written",
+            "    RETURN_IF_ERROR(MarkDirty(ctx, ids, " +
+            "DirtyNeeds::kWritten));\n",
+            "    RETURN_IF_ERROR(ids[0] == 0 ? MarkAttrsUnknown(ctx, 0)\n" +
+            "                                : absl::OkStatus());\n",
+            "backing.cc",
+        ),
+        (
+            "dirty_as_not_written",
+            "dirty-needs",
+            "MarkDirty(ctx, ids, DirtyNeeds::kWritten)",
+            "MarkDirty(ctx, ids, DirtyNeeds::kCreated)",
+            "backing.cc",
+        ),
+        (
+            "not_held",
+            "handle-early",
+            "  if (absl::Status status = BeginWriting(child.id); " +
+            "!status.ok()) {\n    undo();",
+            "  if (absl::Status status = absl::OkStatus(); " +
+            "!status.ok()) {\n    undo();",
+        ),
+        (
+            "attributes_to_keep",
+            "kept-though-written-unseen",
+            "  opened.fh = handle;\n  entry->entry_timeout",
+            "  opened.fh = handle;\n" +
+            "  entry->attr_timeout = kKernelCacheTimeout;\n" +
+            "  entry->entry_timeout",
+        ),
+        (
+            "handle_not_replied",
+            "reply-handle",
+            "  opened.fh = handle;\n  entry->entry_timeout",
+            "  entry->entry_timeout",
+        ),
+        (
+            "passthrough_not_replied",
+            "reply-backing",
+            "  OpenReply opened{.backing_id = IdOf(made)};\n" +
+            "  backing_files_.emplace(child.id, std::move(made));\n" +
+            "  open_files_held_.insert(child.id);\n  tmpfiles_",
+            "  OpenReply opened;\n" +
+            "  backing_files_.emplace(child.id, std::move(made));\n" +
+            "  open_files_held_.insert(child.id);\n  tmpfiles_",
+        ),
+        (
+            "lookup_not_counted",
+            "lookup-not-counted",
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{" +
+            ".id = child.id});\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, " +
+            "/*shared=*/false,",
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, " +
+            "/*shared=*/false,",
+        ),
+        (
+            "row_left_after_a_failure",
+            "row-left",
+            "    LogPhase3Failure(\"Tmpfile undo\", " +
+            "ForgetRemoved(child.id));\n",
+            "",
+        ),
+        (
+            "row_left_when_not_held",
+            "row-left",
+            "  if (absl::Status status = BeginWriting(child.id); " +
+            "!status.ok()) {\n    undo();",
+            "  if (absl::Status status = BeginWriting(child.id); " +
+            "!status.ok()) {",
+        ),
+        (
+            "row_deleted_of_the_open_file",
+            "row-deleted-of-an-open-file",
+            "    EndWriting(child.id, /*stored=*/true);\n",
+            "    LogPhase3Failure(\"Tmpfile undo\", " +
+            "ForgetRemoved(child.id));\n" +
+            "    EndWriting(child.id, /*stored=*/true);\n",
+        ),
+    ],
+)
+
+cc_library(
     name = "replaced_names_test_lib",
     testonly = True,
     srcs = ["replaced_names_test.cc"],
@@ -12337,6 +13759,7 @@ cc_library(
     name = "names_ghost",
     hdrs = ["names_ghost.h"],
     deps = [
+        "//bedrock:credentials",
         "//bedrock:syscalls",
         "//dcfs:context",
         "//dcfs:metadata_cache",

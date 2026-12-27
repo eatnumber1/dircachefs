@@ -16,6 +16,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
@@ -131,13 +132,12 @@ struct Names {
   // has a file of its own for its reads and writes.
   uint64_t handle = 0;
   bool passthrough = false;
-  // Whether the new object has no name, a TMPFILE's; the sets of dcfs that it
-  // is in (open_files_held_, tmpfiles_); and whether it was ever held for
-  // writes, and is no longer among the files that were written.
+  // Whether the new object has no name, a TMPFILE's; how many of dcfs's two
+  // sets of it have it (open_files_held_, tmpfiles_); and whether it was ever
+  // held for writes.
   bool unnamed = false;
-  std::array<const void *absl_nullable, 2> put_into = {};
+  uint32_t member_of = 0;
   bool ever_held = false;
-  bool written_taken = false;
   // Whether the request ends at a lookup: of a name that holds nothing or that
   // dcfs refuses, or of one that fails. In a run apart, for crux: the others
   // then have ids that it knows.
@@ -146,6 +146,15 @@ struct Names {
   // though it says so: runs apart too.
   bool fails = false;
   bool changes_though_it_fails = false;
+  // Whether dcfs is shown a program that asks (CallerIsShownAProgram): the
+  // kernel then asks again for a name that a failed syscall may have made.
+  bool by_a_program = false;
+  // Whether the owner of the object may be shown as another later, on an
+  // idmapped SOURCE alone (OwnerMayShowOtherwise): the kernel is then to keep
+  // no attributes of it.
+  bool owner_may_change = false;
+  // Whether another request recorded a new symlink with its target meanwhile.
+  bool target_cached = false;
   // Whether one of the directories cannot be opened for it: a run apart too.
   // And whether that has come to pass.
   bool not_opened = false;
@@ -170,6 +179,14 @@ struct Names {
   // The sets of dcfs that the object at kDestination was taken from before the
   // reply: DirCacheFS::tmpfiles_ (it has no name) and refused_deletes_.
   std::array<const void *absl_nullable, 2> taken_from = {};
+  // Who asks (its uid), and the mode and the device number that a new object is
+  // asked for with.
+  uint32_t caller = 0;
+  uint32_t mode = 0;
+  uint32_t device = 0;
+  // Whether a TMPFILE that fails has begun to undo itself (EndWrites): what
+  // fails from there on is the deletion of the row.
+  bool undoing = false;
 };
 extern Names g_names __asm__("proof_names_ghost");
 
@@ -202,9 +219,9 @@ absl::Status NoRow();
 bool Fails(const void *absl_nonnull name);
 void CheckMayRun();
 absl::Status FailedStatement();
-// Phase 2 of a request that makes an object of the name `name`: it is there, or
-// the errno says why not.
-absl::Status MakeObject(std::string_view name);
+// Phase 2 of a request of `caller` that makes an object of the name `name`: it
+// is there, or the errno says why not.
+absl::Status MakeObject(const Credentials &caller, std::string_view name);
 // The reply of `entry`, which is sent once, and what it says is so.
 absl::Status ReplyWithEntry(const EntryReply &entry);
 // The number that the kernel has for the file of a passthrough open.
