@@ -34,7 +34,8 @@ STUB_COPTS = [
     "-fno-slp-vectorize",
 ]
 
-# The setup's runs: what new memory is filled with.
+# The setup's runs: what new memory is filled with. No two are the same modulo
+# 16, which is what puts their blocks at other offsets (native_half.cc).
 _FILLS = ["0", "90", "165"]
 
 # dcfs/sqlite.cc's own function, which no linker can replace (status_stubs.cc).
