@@ -397,6 +397,33 @@ def call_proof(
         )
         verdict_test(run + "_canary_test", run, ["found", what])
 
+def outside_plants(name, src, dep, plants, **run):
+    """Canaries of a call_proof for breaks in a file outside //dcfs.
+
+    `src` is the file, `dep` its library, `plants` are as call_proof's, and
+    `run` is what call_run needs to run the proof.
+    """
+    for plant, what, old, new in plants:
+        own = "%s_plant_%s" % (name, plant)
+        plant_source(
+            name = own + "_plant",
+            src = src,
+            substitutions = {old: new},
+        )
+        cc_library(
+            name = own + "_plant_lib",
+            srcs = [":" + own + "_plant"],
+            deps = [dep],
+            target_compatible_with = HOST_ONLY_COMPATIBLE,
+        )
+        call_run(
+            name = own,
+            plants = [":" + own + "_plant_lib"],
+            keep = _kept(what),
+            **run
+        )
+        verdict_test(own + "_canary_test", own, ["found", what])
+
 def heap_canaries(config = None):
     """That crux with `config` (crux_run's) finds an access after an allocation.
 
