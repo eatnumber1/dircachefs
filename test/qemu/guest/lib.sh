@@ -411,28 +411,28 @@ quiesce_daemon() {
 }
 
 # dcfs_options [--flag[=value]...]: the -o string of a foreground
-# mount of $DB, with each flag as the dcfs.<flag> option
+# mount of $DB, with each flag as an option
 # (phase 15: the plain --source command line is gone). No sync point puts
 # its syncfs in a count that the test holds: dcfs's follow the quiet
 # kernel's writeback, which is off, and its expiry, a day (test/qemu/README.md,
 # "A quiet kernel"); a test that needs one at a given moment makes its
 # request under testutil sync-point.
 dcfs_options() {
-	do_opts="dcfs.cache_db=$DB,dcfs.foreground"
+	do_opts="cache_db=$DB,foreground"
 	for do_flag in "$@"; do
-		do_opts="$do_opts,dcfs.${do_flag#--}"
+		do_opts="$do_opts,${do_flag#--}"
 	done
 	echo "$do_opts"
 }
 
 # start_daemon LOG [extra dcfs flags...]: starts dcfs against $SRC/$DB,
-# mounted at $MNT, with each extra flag as a dcfs.<flag> mount option; waits
+# mounted at $MNT, with each extra flag as a mount option; waits
 # for the mount to appear: `testutil waitmount` polls the kernel's mount table
 # (no interval, no timeout: the caller cancels) and watches the daemon, so a
 # daemon that exits without mounting ends the wait at once. Sets DAEMON_PID
 # and MOUNTED (1 if the mount appeared, 0 if the daemon exited first) and
 # returns 0/1 to match. The daemon stays in the foreground
-# (dcfs.foreground), so DAEMON_PID is dcfs.
+# (foreground), so DAEMON_PID is dcfs.
 start_daemon() {
 	log=$1
 	shift

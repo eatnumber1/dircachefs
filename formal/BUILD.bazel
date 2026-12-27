@@ -3077,7 +3077,7 @@ GONE_ROWS_KNOWN_BUGS = {
 
 # The names below model (names_below.tla; README.md, "The names below model";
 # row F3078): what dcfs serves from its cache is true though the objects below a
-# dcfs.mountpoints name change natively.
+# mountpoints= name change natively.
 tlc_test(
     name = "names_below_test",
     resources = "default",
@@ -3188,7 +3188,7 @@ NAMES_BELOW_KNOWN_BUGS = {
 ]
 
 # The handle walks model (handle_walks.tla; README.md, "The handle walks
-# model"): the kernel's own walk to what a handle below a dcfs.mountpoints name
+# model"): the kernel's own walk to what a handle below a mountpoints= name
 # leads to.
 tlc_test(
     name = "handle_walks_test",
@@ -3235,7 +3235,7 @@ tlc_test(
     spec = "subvol_pins.tla",
 )
 
-# With a name a mountpoint (dcfs.mountpoints) and one below it: neither
+# With a name a mountpoint (mountpoints=) and one below it: neither
 # pinned, and the subvolume's attributes never answered. Every invariant,
 # MountpointsNeverPinned and NothingBelowPinned; under a minute.
 tlc_test(

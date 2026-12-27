@@ -16,8 +16,8 @@ namespace dcfs {
 
 class BenchDcfsProcess {
  public:
-  // Forks and execs `mount.dcfs -o dcfs.fstype=bind,dcfs.cache_db=db,... src
-  // mnt` (each flag a dcfs.<flag> option), and waits until `mnt` is mounted;
+  // Forks and execs `mount.dcfs -o foreground,cache_db=db,... src
+  // mnt` (each flag a mount option), and waits until `mnt` is mounted;
   // an error if the daemon exits first.
   absl::Status Start(const std::string &dcfs, const std::string &src,
                      const std::string &db, const std::string &mnt,

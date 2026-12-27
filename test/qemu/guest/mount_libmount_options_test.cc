@@ -56,19 +56,21 @@ constexpr Case kCases[] = {
     {.line = "suid,nosuid", .want = "rw,nosuid"},
     {.line = "nosuid,suid", .want = "rw,suid"},
     {.line = "defaults,suid,dev,exec", .want = "rw,suid,dev,exec"},
-    // A quoted label: libmount keeps the quotes and the comma of an option it
-    // does not know whole; an SELinux option it knows (context=) it takes for
-    // itself, so that the helper never sees it (as measured on guests with
-    // SELinux off); and a quote that opens a value and never closes it
-    // gives up, with the rest of the line: the helper runs with what came
-    // before and mount(8) says nothing.
-    {.line = R"(dcfs.context="a:b:c:s0:c1,c2")",
-     .want = R"(rw,dcfs.context="a:b:c:s0:c1,c2")"},
-    {.line = R"(dcfs.context="a:b:c:s0:c1,c2",dcfs.ro)",
-     .want = R"(rw,dcfs.context="a:b:c:s0:c1,c2",dcfs.ro)"},
+    // dcfs's own options reach the helper as they are written. context= does
+    // only where SELinux is on (there with its label in double quotes, seen on
+    // Debian 13, 2026-12-26: libmount's hook_selinux.c, v2.41); this guest has
+    // it off, where libmount takes the option out of every mount. A quote that
+    // opens a value and never closes it gives up, with the rest of the line:
+    // the helper runs with what came before and mount(8) says nothing.
+    {.line = "cache_db=/c.db,foreground,mountpoints=a,mountpoints=b,v=1",
+     .want = "rw,cache_db=/c.db,foreground,mountpoints=a,mountpoints=b,v=1"},
+    {.line = "ro,cache_db=/c.db", .want = "ro,cache_db=/c.db"},
+    {.line = "cache_db=/c.db,ro,rw", .want = "rw,cache_db=/c.db"},
     {.line = R"(context="a:b:c:s0:c1,c2")", .want = "rw"},
-    {.line = R"(dcfs.ro,dcfs.context="a,dcfs.foreground)",
-     .want = "rw,dcfs.ro"},
+    {.line = R"(context="a:b:c:s0:c1,c2",cache_db=/c.db)",
+     .want = "rw,cache_db=/c.db"},
+    {.line = R"(cache_db=/c.db,context="a,foreground)",
+     .want = "rw,cache_db=/c.db"},
 };
 
 // What a check says: one line, read by run-qemu.sh.

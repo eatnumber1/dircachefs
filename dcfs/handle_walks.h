@@ -14,7 +14,7 @@
 
 namespace dcfs {
 
-// The names in the directory of a dcfs.mountpoints name that are found though a
+// The names in the directory of a mountpoints= name that are found though a
 // listing shows none (DirCacheFS::ServeMountpoint): those by which the kernel
 // connects an object that it opened by handle. docs/design.md, "Handles below a
 // mountpoint name", has the kernel's walk.

@@ -794,7 +794,7 @@ not do. The [manual](manual.md) says how to run it.
   capabilities, so the backing filesystem's own checks answer as natively
   (`chattr +j` on ext4 needs `CAP_SYS_RESOURCE`, `fstrim` and a label set
   `CAP_SYS_ADMIN`; a read-only backing refuses a label set with `EROFS`, but a
-  dcfs mount started or remounted `dcfs.ro`, or bound read-only, does not), and
+  dcfs mount started or remounted `ro`, or bound read-only, does not), and
   a label read through dcfs fills the caller's whole buffer (the rest with
   zeros) where the backing writes only its own label size. The kernel keeps its
   cached attributes of a FUSE file after a successful `FS_IOC_SETFLAGS` or
@@ -839,7 +839,7 @@ not do. The [manual](manual.md) says how to run it.
   `/etc/fstab` or `exports(5)` text, so a space or another special character
   in a path there is yours to escape in octal (`\040`). The paths given on the
   command line (SOURCE, the
-  mount point, `dcfs.cache_db`) are not escaped in startup messages yet.
+  mount point, `cache_db`) are not escaped in startup messages yet.
 - **Generation 0 objects.** dcfs reads the backing inode generation
   (`FS_IOC_GETVERSION`) only for regular files and directories; symlinks,
   device nodes, FIFOs and sockets, and every object on a filesystem without

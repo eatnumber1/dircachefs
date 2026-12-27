@@ -53,7 +53,7 @@ deleted: it is never below the file's links, and the row of a removed file
 goes though the file could not be read: see
 [The gone rows model](#the-gone-rows-model).
 
-`names_below.tla` covers what dcfs caches while `dcfs.mountpoints` has a name
+`names_below.tla` covers what dcfs caches while `mountpoints` has a name
 below which programs change things natively, with no request to dcfs: see
 [The names below model](#the-names-below-model).
 
@@ -5987,13 +5987,13 @@ dcfs (`tools/repo_shape_models.txt`'s gap line).
 | `UnlistedNotServed` | once a listing dropped a subvolume's row, no reply answers for it |
 | `DeadNotServed` | no reply carries a deleted subvolume's attributes |
 | `NothingBelowPinned` | no subvolume below a mountpoint's directory is pinned: dcfs never lists or looks up names there |
-| `MountpointsNeverPinned` | a mountpoint's subvolume (`dcfs.mountpoints`) is never pinned, so deleting it frees it at once |
+| `MountpointsNeverPinned` | a mountpoint's subvolume (`mountpoints`) is never pinned, so deleting it frees it at once |
 | `DeadUnlistedPinDropped` | (liveness, under `Sweep`'s weak fairness) the pin of a deleted subvolume that no row lists is eventually dropped: sync points come with requests, so this holds while requests keep arriving, and an idle dcfs holds the pin until the next request |
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
 | `MC_subvol_pins.cfg` | `subvol_pins_test` (small) | names 1 and 2 holding subvolumes at the start, a third one the host may make, one write inside each, lookups to 2, one `DESTROY` or crash; every property | 103,682 |
-| `MC_subvol_pins_mountpoints.cfg` | `subvol_pins_mountpoints_test` (default) | as `MC_subvol_pins.cfg`, with name 2 a mountpoint (`dcfs.mountpoints`), name 3 below one and a fourth subvolume the host may make; every property, `MountpointsNeverPinned` and `NothingBelowPinned` | 205,676 |
+| `MC_subvol_pins_mountpoints.cfg` | `subvol_pins_mountpoints_test` (default) | as `MC_subvol_pins.cfg`, with name 2 a mountpoint (`mountpoints`), name 3 below one and a fourth subvolume the host may make; every property, `MountpointsNeverPinned` and `NothingBelowPinned` | 205,676 |
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
@@ -6808,7 +6808,7 @@ the disk cannot read (`docs/design.md`, "Matching a row to a backing object").
 
 ## The names below model
 
-`names_below.tla` (row F3078) covers `dcfs.mountpoints`: below such a name
+`names_below.tla` (row F3078) covers `mountpoints`: below such a name
 programs change the backing natively, and no request tells dcfs. No path leads
 there through dcfs, but an NFS client's handle does, and so does another link
 of a file.
@@ -6981,7 +6981,7 @@ cache the new one.
 ## The handle walks model
 
 `handle_walks.tla` (`dcfs/handle_walks.h`) covers one name M of
-`dcfs.mountpoints` and what is in it. Clients open some of that by handles they
+`mountpoints` and what is in it. Clients open some of that by handles they
 got before the name was set. The kernel then connects the object to the root: it
 asks it for `..`, opens M, reads its names until the object's comes, closes it,
 and looks that name up in M (`fs/exportfs/expfs.c:reconnect_one`). To every

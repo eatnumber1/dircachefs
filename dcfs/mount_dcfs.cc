@@ -36,9 +36,7 @@
 namespace dcfs {
 namespace {
 
-constexpr std::string_view kDcfsPrefix = "dcfs.";
-
-// The Abseil flags a mount can set as `dcfs.<name>=value`: the logging ones
+// The Abseil flags a mount can set as `<name>=value`: the logging ones
 // (dcfs has none of its own).
 constexpr std::string_view kSettableFlags[] = {
     "stderrthreshold",
@@ -50,10 +48,10 @@ constexpr std::string_view kSettableFlags[] = {
 // Step 15.8: allow_other is always passed to the kernel, with
 // default_permissions (which makes the kernel enforce the mode bits), so a
 // line that names it is out of date.
-absl::Status AllowOtherRefused(std::string_view option) {
+absl::Status AllowOtherRefused() {
   return InvalidArgumentErrorBuilder()
-         << "Option " << option
-         << ": dcfs always allows other users (default_permissions makes the "
+         << "Option allow_other: dcfs always allows other users "
+            "(default_permissions makes the "
             "kernel enforce the mode bits), so the option does nothing: "
             "remove it";
 }
@@ -248,8 +246,8 @@ namespace {
 
 // The options of a -o list, split at its commas, except those inside double
 // quotes that open right after an option's `=`: the MLS range of a
-// dcfs.context label has one (dcfs.context="a:s0:c1,c2"), which libmount
-// hands the helper whole (mount_libmount_options_test) and the kernel's
+// context= label has one (context="a:s0:c1,c2"), which libmount
+// hands the helper whole where SELinux is on and the kernel's
 // SELinux parser reads the same way. A quote anywhere else is the value's:
 // a cache path with one is what it was. A quote that opens a value and never
 // closes would swallow the options after it, so it is a usage error naming
@@ -401,31 +399,20 @@ FlagRequest *GenericFlagRequest(MountFlagRequest &flags,
   return nullptr;
 }
 
-// What SplitHelperOptionsImpl has read so far.
-struct OptionScan {
-  HelperOptions split;
-  std::optional<std::string_view> bare_allow_other;
-  // The read-only flag after the last of ro, rw and dcfs.ro, in order: what a
-  // remount applies.
-  std::optional<bool> ordered_read_only;
-  bool ro_named = false;
-};
-
-// The name and the value of a dcfs option, as written after "dcfs.":
-// NAME or NAME=VALUE.
+// The name and the value of an option: NAME or NAME=VALUE.
 struct NameValue {
   std::string_view name;
   std::optional<std::string_view> value;
 };
 
-NameValue SplitNameValue(std::string_view rest) {
-  if (size_t eq = rest.find('='); eq != std::string_view::npos) {
-    return {.name = rest.substr(0, eq), .value = rest.substr(eq + 1)};
+NameValue SplitNameValue(std::string_view option) {
+  if (size_t eq = option.find('='); eq != std::string_view::npos) {
+    return {.name = option.substr(0, eq), .value = option.substr(eq + 1)};
   }
-  return {.name = rest, .value = std::nullopt};
+  return {.name = option, .value = std::nullopt};
 }
 
-// The path of dcfs.cache_db=PATH.
+// The path of cache_db=PATH.
 absl::StatusOr<std::string> CacheDbPath(std::string_view option,
                                         std::optional<std::string_view> value) {
   if (!value.has_value() || value->empty()) {
@@ -434,7 +421,7 @@ absl::StatusOr<std::string> CacheDbPath(std::string_view option,
   return std::string(*value);
 }
 
-// The label of dcfs.context=LABEL, with one pair of double quotes taken off.
+// The label of context=LABEL, with one pair of double quotes taken off.
 absl::StatusOr<std::string> ContextLabel(
     std::string_view option, std::optional<std::string_view> value) {
   if (!value.has_value() || value->empty()) {
@@ -448,7 +435,7 @@ absl::StatusOr<std::string> ContextLabel(
   return std::string(label);
 }
 
-// The name of dcfs.mountpoints=NAME: one name of SOURCE's root, the bind
+// The name of mountpoints=NAME: one name of SOURCE's root, the bind
 // lines of the deployments this serves are over names there (dcfs(8),
 // "Binding a raw directory over its name"), and a name of the root is found
 // without a path walk.
@@ -462,53 +449,25 @@ absl::StatusOr<std::string> MountpointName(
   return std::string(*value);
 }
 
-// A dcfs option that is a flag of the daemon (dcfs.v=2, ...): added to
-// `split.flags` with its value, or refused.
-absl::Status AddFlagOption(HelperOptions &split, std::string_view option,
-                           const NameValue &nv) {
-  if (nv.name == "allow_other") return AllowOtherRefused(option);
-  if (!absl::c_contains(kSettableFlags, nv.name)) {
-    return InvalidArgumentErrorBuilder()
-           << "Unknown option " << option << " (dcfs options are "
-           << "dcfs.ro, dcfs.foreground, dcfs.cache_db, "
-              "dcfs.context, dcfs.mountpoints, "
-              "dcfs.stderrthreshold, dcfs.minloglevel, dcfs.v and "
-              "dcfs.vmodule)";
-  }
-  if (!nv.value.has_value()) return BadOption(option, "needs a value");
-  split.flags.emplace_back(std::string(nv.name), std::string(*nv.value));
-  return absl::OkStatus();
-}
-
-// An option the underlying mount knows (not remount, allow_other or dcfs.*):
-// ro and rw are the VFS read-only flag, which dcfs.ro also sets: the kernel
-// applies them in order, so the last one wins (vfs_parse_sb_flag,
-// fs/fs_context.c, Linux v6.18). A remount acts on the last of them; a first
-// mount reads ro as dcfs.ro, and a rw after dcfs.ro changes nothing. The
-// generic flags are requests; every one is kept among the native options.
+// An option that is not dcfs's own (nor remount or allow_other): ro and rw are
+// the VFS read-only flag, which the kernel applies in order, so the last one
+// wins (vfs_parse_sb_flag, fs/fs_context.c, Linux v6.18). The generic flags
+// are requests; every one is kept among the native options.
 // Pinned: MountOptionsFactsTest.TheLastOfRoAndRwWins
-void ScanNativeOption(OptionScan &scan, const std::string &option) {
-  if (option == "ro" || option == "rw") {
-    scan.ordered_read_only = option == "ro";
-  }
-  if (option == "ro") scan.ro_named = true;
-  if (FlagRequest *request =
-          GenericFlagRequest(scan.split.mount_flags, option)) {
+void ScanNativeOption(HelperOptions &split, const std::string &option) {
+  if (option == "ro" || option == "rw") split.read_only = option == "ro";
+  if (FlagRequest *request = GenericFlagRequest(split.mount_flags, option)) {
     *request = option.starts_with("no") ? FlagRequest::kStricter
                                         : FlagRequest::kLooser;
   }
-  scan.split.native_options.push_back(option);
+  split.native_options.push_back(option);
 }
 
-// A dcfs.NAME[=VALUE] option.
-absl::Status ScanDcfsOption(OptionScan &scan, const std::string &option) {
-  HelperOptions &split = scan.split;
-  NameValue nv =
-      SplitNameValue(std::string_view(option).substr(kDcfsPrefix.size()));
-  if (nv.name == "ro") {
-    ASSIGN_OR_RETURN(split.read_only, ParseBoolOption(option, nv.value));
-    scan.ordered_read_only = split.read_only;
-  } else if (nv.name == "foreground") {
+// Reads `option` if it is one of dcfs's own; false if it is not.
+absl::StatusOr<bool> ScanDcfsOption(HelperOptions &split,
+                                    const std::string &option) {
+  NameValue nv = SplitNameValue(option);
+  if (nv.name == "foreground") {
     ASSIGN_OR_RETURN(split.foreground, ParseBoolOption(option, nv.value));
   } else if (nv.name == "cache_db") {
     ASSIGN_OR_RETURN(split.cache_db, CacheDbPath(option, nv.value));
@@ -517,72 +476,71 @@ absl::Status ScanDcfsOption(OptionScan &scan, const std::string &option) {
   } else if (nv.name == "mountpoints") {
     ASSIGN_OR_RETURN(std::string name, MountpointName(option, nv.value));
     split.mountpoints.push_back(std::move(name));
+  } else if (absl::c_contains(kSettableFlags, nv.name)) {
+    if (!nv.value.has_value()) return BadOption(option, "needs a value");
+    split.flags.emplace_back(std::string(nv.name), std::string(*nv.value));
   } else {
-    return AddFlagOption(split, option, nv);
+    return false;
   }
-  return absl::OkStatus();
+  return true;
 }
 
 // What a remount and a first mount each do with what was read.
-void SettleRemountOrFirstMount(OptionScan &scan) {
-  HelperOptions &split = scan.split;
+void SettleRemountOrFirstMount(HelperOptions &split) {
   if (split.remount) {
-    if (scan.ordered_read_only.has_value()) {
-      split.read_only = *scan.ordered_read_only;
-    }
-    // A remount changes only dcfs.ro: the generic flags stay among the
-    // options of the underlying mount it ignores with a warning.
+    // A remount changes only ro and rw: the generic flags stay among the
+    // options it ignores with a warning.
     split.mount_flags = {};
     return;
   }
   // russ, 2026-12-21: "the mount helper may apply mount's generic flags
   // to make our mount stricter, yes." A first mount takes them as
-  // requests (ApplyRequest), and ro as dcfs.ro, the same MS_RDONLY in the
-  // stricter direction: none is an option of the underlying mount.
-  if (scan.ro_named) split.read_only = true;
+  // requests (ApplyRequest), and ro as read_only: none is an option to
+  // refuse.
   std::erase_if(split.native_options, [](const std::string &option) {
     MountFlagRequest unused;
     return option == "ro" || GenericFlagRequest(unused, option) != nullptr;
   });
 }
 
-// A first mount is not a mount of anything underneath: an option for one that
-// mount(8) did not add itself is refused, by name.
+// A first mount refuses, by name, every option that is neither dcfs's own nor
+// one that mount(8) adds itself: a mistyped one, or one of a file system that
+// dcfs does not mount.
 absl::Status RefuseUnhonoredNativeOptions(const HelperOptions &split) {
   std::vector<std::string> unhonored = UnhonoredNativeOptions(split);
   if (unhonored.empty()) return absl::OkStatus();
   return InvalidArgumentErrorBuilder()
-         << "Options " << absl::StrJoin(unhonored, ", ")
-         << " are for the underlying mount, which dcfs does "
-            "not make: remove them, or remount the filesystem yourself "
-            "(dcfs.ro makes the dcfs mount read-only)";
+         << "Unknown option" << (unhonored.size() > 1 ? "s " : " ")
+         << absl::StrJoin(unhonored, ", ")
+         << " (dcfs's options are cache_db, context, foreground, mountpoints, "
+         << absl::StrJoin(kSettableFlags, ", ")
+         << " and mount's nodev, noexec, nosuid and ro; an option of the "
+            "filesystem under dcfs belongs to that filesystem's own mount, "
+            "which dcfs does not make)";
 }
 
 absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
     std::span<const std::string> options) {
-  OptionScan scan;
+  HelperOptions split;
+  bool allow_other = false;
   for (const std::string &option : options) {
     if (option.empty()) continue;
     if (option == "remount") {
-      scan.split.remount = true;
+      split.remount = true;
     } else if (option == "allow_other") {
       // A line that names it is refused; libmount's remount carries the
-      // mount's own, which is neither an error nor an option of the
-      // underlying mount.
-      scan.bare_allow_other = option;
-    } else if (!absl::StartsWith(option, kDcfsPrefix)) {
-      ScanNativeOption(scan, option);
+      // mount's own, which is neither an error nor an option to warn about.
+      allow_other = true;
     } else {
-      RETURN_IF_ERROR(ScanDcfsOption(scan, option));
+      ASSIGN_OR_RETURN(bool dcfs_option, ScanDcfsOption(split, option));
+      if (!dcfs_option) ScanNativeOption(split, option);
     }
   }
-  SettleRemountOrFirstMount(scan);
-  if (scan.split.remount) return std::move(scan.split);
-  if (scan.bare_allow_other.has_value()) {
-    return AllowOtherRefused(*scan.bare_allow_other);
-  }
-  RETURN_IF_ERROR(RefuseUnhonoredNativeOptions(scan.split));
-  return std::move(scan.split);
+  SettleRemountOrFirstMount(split);
+  if (split.remount) return split;
+  if (allow_other) return AllowOtherRefused();
+  RETURN_IF_ERROR(RefuseUnhonoredNativeOptions(split));
+  return split;
 }
 
 }  // namespace
@@ -609,16 +567,16 @@ std::vector<std::string> UnhonoredNativeOptions(const HelperOptions &options) {
     if (absl::StartsWith(option, "x-") || absl::c_contains(kMountOwn, option)) {
       continue;
     }
-    // In a remount `ro` is the VFS read-only flag, which dcfs applies
-    // (read_only), not an option of the underlying mount.
+    // In a remount `ro` stays among the native options; dcfs applies it
+    // (read_only).
     if (options.remount && option == "ro") continue;
     unhonored.push_back(option);
   }
   // A label cannot change in a remount (the kernel's selinux_sb_remount
   // refuses a different one), and libmount merges fstab's line into every
-  // remount: it is ignored, as the options of the underlying mount are.
+  // remount: it is ignored, as the native options are.
   if (options.remount && options.context.has_value()) {
-    unhonored.push_back(absl::StrCat("dcfs.context=", *options.context));
+    unhonored.push_back(absl::StrCat("context=", *options.context));
   }
   return unhonored;
 }
@@ -637,7 +595,7 @@ absl::Status ApplyFlagOption(const std::string &name,
   std::string error;
   if (!flag->ParseFrom(value, &error)) {
     return MarkUsageError(InvalidArgumentErrorBuilder()
-                          << "Option dcfs." << name << "=" << value << ": "
+                          << "Option " << name << "=" << value << ": "
                           << error);
   }
   return absl::OkStatus();

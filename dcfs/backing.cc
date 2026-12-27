@@ -691,7 +691,7 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
 // ReconcileAttrs), a rare enough event that re-logging then is fine.
 void LogRefusedBoundary(InodeId dir, std::string_view name) {
   // Shown at --v=1, not as an error: the layout asks for the refusal on
-  // every cold listing (dcfs(8), dcfs.v). A VLOG_IS_ON guard on LOG(INFO), not
+  // every cold listing (dcfs(8), "Flags"). A VLOG_IS_ON guard on LOG(INFO), not
   // VLOG(1): the style check counts a VLOG as a const local
   // (tools/style_checks_allow.txt).
   if (VLOG_IS_ON(1)) {
@@ -4731,7 +4731,7 @@ absl::StatusOr<ClosedMountpoints> ReadClosedMountpoints(Context &ctx) {
   return closed;
 }
 
-// What a start does for dcfs.mountpoints before it reads anything (formal/
+// What a start does for mountpoints= before it reads anything (formal/
 // names_below.tla, rule B, and `since`): forgets what may be below one of the
 // last start's names or of its own, if it has one that is new, or doubts where
 // an object is, having to recover it. Returns the record for the next start,
@@ -4767,7 +4767,7 @@ absl::StatusOr<std::string> ForgetForMountpoints(Context &ctx, bool rebooted) {
     ASSIGN_OR_RETURN(std::vector<InodeId> rows,
                      ListNotShownOutside(ctx, either));
     RETURN_IF_ERROR(ForgetSides(ctx, rows));
-    LOG(INFO) << "dcfs.mountpoints: " << rows.size()
+    LOG(INFO) << "mountpoints: " << rows.size()
               << " cached rows may be below a name, or may have been; they are "
                  "read again when used";
   }
@@ -5096,7 +5096,7 @@ void RereadRecovered(Context &ctx, const RowsToRecover &rows,
 
 namespace {
 
-// Notes the row of each of dcfs.mountpoints' names, which it gets here if it
+// Notes the row of each of the `mountpoints=` names, which it gets here if it
 // has none: a directory's way to the root ends there (FindSide). A name that
 // the cache has as absent was made on the backing since: that is forgotten, and
 // its first look-up finds it.
@@ -5105,7 +5105,7 @@ absl::Status NoteMountpoints(Context &ctx,
   for (const auto &[name, on_backing] : mountpoints) {
     ASSIGN_OR_RETURN(LookupResult found, CachedLookup(ctx, kRootInode, name));
     if (found.kind == LookupResult::Kind::kNegative) {
-      LOG(INFO) << "dcfs.mountpoints: " << EscapeBytes(name)
+      LOG(INFO) << "mountpoints: " << EscapeBytes(name)
                 << " is a directory of SOURCE's root, which the cache had as "
                    "absent (made there while dcfs served the root): "
                    "forgetting that";

@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE subvol_pins_no_forget_below --------------------
 (***************************************************************************)
-(* Known bug: the start with dcfs.mountpoints keeps the rows a cache      *)
+(* Known bug: the start with mountpoints= keeps the rows a cache          *)
 (* built before the option holds below a mountpoint (no ForgetBelow), so  *)
 (* that an NFS handle of a snapshot's stub there, decoded by its nodeid,  *)
 (* is answered from its row and pins the snapshot.                        *)

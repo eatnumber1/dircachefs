@@ -238,7 +238,7 @@ TEST(MountFlagsMirrorTest, TheMountKeepsDefaultPermissionsAndAllowOther) {
   EXPECT_THAT(mount->Unmount(), IsOk());
 }
 
-// dcfs.ro: the mount and its superblock are read-only.
+// `ro`: the mount and its superblock are read-only.
 TEST(MountFlagsMirrorTest, ReadOnlyShowsOnTheMountAndItsSuperblock) {
   std::string src = absl::StrCat(TestTmp(), "/ro");
   BindBackingWith(src, 0);
@@ -341,7 +341,7 @@ absl::StatusOr<std::string> TraceMount(std::string_view name,
 }
 
 // What reaches the kernel: the source, the type, the flags (the mirrored
-// ones, and read-only for dcfs.ro) and the data, in this order: dcfs's own
+// ones, and read-only for `ro`) and the data, in this order: dcfs's own
 // options, then the device, the root's type and the daemon's ids.
 TEST(MountFlagsMirrorTest, TheMountCallIsExactlyThis) {
   struct Case {
@@ -459,7 +459,7 @@ TEST(MountFlagsMirrorTest, ANodeMissingFromDevFailsTheStartAndIsNamed) {
               absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
 
-// A device that cannot be opened is not the kernel refusing dcfs.context:
+// A device that cannot be opened is not the kernel refusing context=:
 // the error names the device and says nothing of the context.
 TEST(MountFlagsMirrorTest, AMissingNodeIsNotBlamedOnTheContext) {
   EXPECT_THAT(
@@ -467,7 +467,7 @@ TEST(MountFlagsMirrorTest, AMissingNodeIsNotBlamedOnTheContext) {
       absl_testing::StatusIs(
           testing::_,
           testing::AllOf(testing::HasSubstr("/dev/fuse"),
-                         testing::Not(testing::HasSubstr("dcfs.context")))));
+                         testing::Not(testing::HasSubstr("context=")))));
   EXPECT_THAT(MountLineOf(kMnt),
               absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
@@ -485,15 +485,14 @@ TEST(MountFlagsMirrorTest, ARefusedMountSaysWhereAndWhy) {
                         .flags = {"context=system_u:object_r:t:s0"}}),
       absl_testing::StatusIs(
           testing::_,
-          testing::AllOf(
-              testing::HasSubstr(
-                  absl::StrCat("mounting ", src, " at /mnt (fuse.dcfs)")),
-              testing::HasSubstr("EINVAL"),
-              testing::HasSubstr("the mount was made with dcfs.context"),
-              testing::HasSubstr("exited with status 32 "))));
+          testing::AllOf(testing::HasSubstr(absl::StrCat(
+                             "mounting ", src, " at /mnt (fuse.dcfs)")),
+                         testing::HasSubstr("EINVAL"),
+                         testing::HasSubstr("the mount was made with context="),
+                         testing::HasSubstr("exited with status 32 "))));
 }
 
-// dcfs.context reaches the kernel as one option, in double quotes, its
+// context= reaches the kernel as one option, in double quotes, its
 // commas and backslash as written (the kernel's option parser keeps a quoted
 // value whole); the guest's kernel, without SELinux, refuses it.
 TEST(MountFlagsMirrorTest, TheContextReachesTheKernelAsWritten) {

@@ -615,8 +615,8 @@ absl::StatusOr<std::vector<std::string>> DaemonCommand() {
     return std::vector<std::string>{*std::move(program), kSrc, kMnt};
   }
   return std::vector<std::string>{
-      kMountDcfs, "-o",
-      absl::StrCat("dcfs.cache_db=", kCacheDb, ",dcfs.foreground"), kSrc, kMnt};
+      kMountDcfs, "-o", absl::StrCat("cache_db=", kCacheDb, ",foreground"),
+      kSrc, kMnt};
 }
 
 // Starts the file system under test and waits for its mount. testutil waitmount

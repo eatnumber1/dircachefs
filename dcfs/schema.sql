@@ -80,7 +80,7 @@
 --                     known (before the first start, after an update from
 --                     v0.3.0, whose starts did not look, or while a start
 --                     forgets them), so the next start forgets them.
---   closed_mountpoints  the names of dcfs.mountpoints that the last start had
+--   closed_mountpoints  the names of mountpoints= that the last start had
 --                     (not those of subvolumes), with a / before each and after
 --                     the last, a . first if one was taken out since the
 --                     machine booted; "/" if none. A start that has another
@@ -105,7 +105,7 @@ CREATE TABLE cache_state (
 -- `nlink` is never below the object's link count while a name of it is
 -- known, attributes current or not: a LINK's phase 1 raises it, and only a
 -- removal that happened lowers it. NULL: the object is not known to be outside
--- every name of dcfs.mountpoints, so none of its attributes, xattrs and names
+-- every name of mountpoints=, so none of its attributes, xattrs and names
 -- are here (formal/README.md, "The names below model").
 -- `removing_only_link` is not used (F3078).
 -- `id` is the FUSE nodeid, minted once and never reused. `fuse_gen` is the

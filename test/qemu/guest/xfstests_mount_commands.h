@@ -30,7 +30,7 @@ struct XfstestsMountCommand {
 // dcfs refuses the options of a native mount, as it makes none: nosuid, the
 // access time ones (generic/003 and 120) and lazytime (generic/622) are the
 // backing file system's, and go to `times`; without them that has relatime and
-// diratime, what it was made with. `ro` is dcfs.ro.
+// diratime, what it was made with.
 XfstestsMountCommand XfstestsMountCommandFor(std::span<const std::string> args);
 
 // The command for `umount ARGS...`, by the text of /proc/self/mountinfo. The

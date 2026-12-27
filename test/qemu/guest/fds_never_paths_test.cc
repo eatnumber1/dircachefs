@@ -523,8 +523,8 @@ absl::Status ReceiveBefore(const FileDescriptor &logger,
 
 // A daemon (not in the foreground) logs to syslog (SyslogSink) through the
 // socket it connected before its mount, and never by path after it: not for
-// the lines it logs after the mount (every request, at INFO: dcfs.v=2 and
-// dcfs.stderrthreshold=0), which reach the logger, and not after the logger
+// the lines it logs after the mount (every request, at INFO: v=2 and
+// stderrthreshold=0), which reach the logger, and not after the logger
 // went away (its socket closed and its name removed), when a send fails and
 // the line is lost, nor when a new logger is bound at the name, which the
 // daemon connects to by descriptor and which gets the lines from then on.
@@ -591,7 +591,7 @@ TEST(FdsNeverPathsTest, ADaemonWithNoLoggerSaysSoThroughTheWrapper) {
   // before it exits, and until then its descriptor of the mount keeps
   // umount(2) from it (EBUSY).
   std::vector<std::string> mount = {"mount.dcfs", "-o",
-                                    "dcfs.cache_db=/cache/no_logger.db", src,
+                                    "cache_db=/cache/no_logger.db", src,
                                     std::string(kMnt)};
   ASSERT_OK_AND_ASSIGN(ProgramRun wrapper,
                        RunProgram(kDcfsBinary, mount, Capture::kOutput));
@@ -652,7 +652,7 @@ TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
                        StartTraced("signal", log));
   ASSERT_THAT(syscalls::stat(Mnt("dir/old")), IsOk());
-  // The daemon is strace's child (dcfs.foreground: it does not fork).
+  // The daemon is strace's child (foreground: it does not fork).
   ASSERT_OK_AND_ASSIGN(pid_t strace, mount->Running());
   ASSERT_OK_AND_ASSIGN(std::string children,
                        ReadFileToString(absl::StrCat("/proc/", strace, "/task/",
@@ -751,13 +751,13 @@ TEST(FdsNeverPathsTest, ADaemonOnRootMountsAndLeavesItsMount) {
 }
 
 // The startup's own errors, in its by-path part (PrepareDaemon), mount
-// nothing and say why: no dcfs.cache_db, and a cache database directory that
+// nothing and say why: no cache_db, and a cache database directory that
 // cannot be made.
 TEST(FdsNeverPathsTest, StartupErrorsMountNothing) {
   std::string src = absl::StrCat(TestTmp(), "/errors_src");
   ASSERT_THAT(Mkdir(src), IsOk());
   // mount.dcfs by its name (argv[0] dispatch), run by a shell that leaves
-  // dcfs.cache_db out; DcfsMount's own arguments become the shell's unused
+  // cache_db out; DcfsMount's own arguments become the shell's unused
   // positional parameters.
   std::string bin = absl::StrCat(TestTmp(), "/errors_bin");
   ASSERT_THAT(Mkdir(bin), IsOk());
@@ -767,13 +767,12 @@ TEST(FdsNeverPathsTest, StartupErrorsMountNothing) {
       {.source = src,
        .mountpoint = std::string(kMnt),
        .cache_db = "/cache/unused.db",
-       .run_under = {"/bin/sh", "-c",
-                     absl::StrCat("exec ", helper, " -o dcfs.foreground ", src,
-                                  " ", kMnt),
-                     "sh"}});
-  EXPECT_THAT(no_cache,
-              absl_testing::StatusIs(testing::_,
-                                     HasSubstr("dcfs.cache_db is required")));
+       .run_under = {
+           "/bin/sh", "-c",
+           absl::StrCat("exec ", helper, " -o foreground ", src, " ", kMnt),
+           "sh"}});
+  EXPECT_THAT(no_cache, absl_testing::StatusIs(
+                            testing::_, HasSubstr("cache_db is required")));
   absl::StatusOr<std::unique_ptr<DcfsMount>> no_dir =
       DcfsMount::Start({.source = src,
                         .mountpoint = std::string(kMnt),
@@ -800,9 +799,8 @@ TEST(FdsNeverPathsTest, AMountPointThatIsNoDirectoryIsRefused) {
              .why = "is not a directory: a file cannot be a dcfs mount point"},
         Case{.mountpoint = absl::StrCat(file, "_missing"),
              .why = "No such file or directory"}}) {
-    std::vector<std::string> argv = {"mount.dcfs", "-o",
-                                     "dcfs.cache_db=/cache/mountpoint.db", src,
-                                     c.mountpoint};
+    std::vector<std::string> argv = {
+        "mount.dcfs", "-o", "cache_db=/cache/mountpoint.db", src, c.mountpoint};
     ASSERT_OK_AND_ASSIGN(ProgramRun run,
                          RunProgram(kDcfsBinary, argv, Capture::kOutput));
     EXPECT_NE(run.wait_status, 0) << c.mountpoint;
@@ -850,7 +848,7 @@ absl::Status StartFailsWithLockDir(bool as_file, std::string_view says,
   RETURN_IF_ERROR(Mkdir(src));
   std::vector<std::string> argv = {
       "mount.dcfs", "-o",
-      absl::StrCat("dcfs.cache_db=/cache/", as_file ? "lf" : "lr", ".db"), src,
+      absl::StrCat("cache_db=/cache/", as_file ? "lf" : "lr", ".db"), src,
       std::string(kMnt)};
   ASSIGN_OR_RETURN(ProgramRun run,
                    RunProgram(kDcfsBinary, argv, Capture::kOutput));
@@ -963,7 +961,7 @@ TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesNoMountAndNoFile) {
       "--",
       helper,
       "-o",
-      "dcfs.foreground,dcfs.cache_db=/cache/lock_rename.db",
+      "foreground,cache_db=/cache/lock_rename.db",
       src,
       std::string(kMnt)};
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
@@ -1010,7 +1008,7 @@ TEST(FdsNeverPathsTest, AStartupOpenThatFailsMountsNothing) {
        {Fault{.name = "proc", .path = "/proc", .says = "/proc"},
         Fault{.name = "cache_dir",
               .path = "/cache",
-              .says = "dcfs.cache_db=/cache/fault_open_cache_dir.db"},
+              .says = "cache_db=/cache/fault_open_cache_dir.db"},
         Fault{.name = "mount_point",
               .path = kMnt,
               .says = "MOUNTPOINT /mnt",
@@ -1114,9 +1112,9 @@ absl::Status StartFailsWithoutDevNull() {
   std::string src = absl::StrCat(TestTmp(), "/no_dev_null_src");
   RETURN_IF_ERROR(Mkdir(src));
   RETURN_IF_ERROR(BackingMount("tmpfs", "/dev", "tmpfs", 0, nullptr));
-  std::vector<std::string> argv = {
-      "mount.dcfs", "-o", "dcfs.foreground,dcfs.cache_db=/cache/nodev.db", src,
-      std::string(kMnt)};
+  std::vector<std::string> argv = {"mount.dcfs", "-o",
+                                   "foreground,cache_db=/cache/nodev.db", src,
+                                   std::string(kMnt)};
   ASSIGN_OR_RETURN(ProgramRun run,
                    RunProgram(kDcfsBinary, argv, Capture::kOutput));
   if (run.wait_status == 0 || !absl::StrContains(run.output, "/dev/null")) {

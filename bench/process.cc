@@ -65,10 +65,10 @@ absl::Status BenchDcfsProcess::Start(const std::string &dcfs,
                                      const std::vector<std::string> &flags) {
   mnt_ = mnt;
   // dcfs dispatches on argv[0] (phase 15): it runs as mount.dcfs, in the
-  // foreground, with each flag as a dcfs.<flag> mount option.
-  std::string options = "dcfs.foreground,dcfs.cache_db=" + db;
+  // foreground, with each flag as a mount option.
+  std::string options = "foreground,cache_db=" + db;
   for (const std::string &flag : flags) {
-    options += ",dcfs." + (flag.starts_with("--") ? flag.substr(2) : flag);
+    options += "," + (flag.starts_with("--") ? flag.substr(2) : flag);
   }
   std::vector<std::string> args = {"mount.dcfs", "-o", options, src, mnt};
   ASSIGN_OR_RETURN(pid_, syscalls::fork());
