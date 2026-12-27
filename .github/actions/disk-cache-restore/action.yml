@@ -5,7 +5,8 @@
 # //tools:disk_cache_artifact (tools/disk_cache_artifact.h): the newest
 # unexpired artifact, of the first name that has one, whose workflow run is of
 # this repository, on main, of event push, schedule or workflow_dispatch and of
-# ci.yml, whatever that run's conclusion (a cancelled run's artifact serves).
+# ci.yml, whatever that run's conclusion (a cancelled run's artifact serves). A
+# push to a release branch takes the newest of that branch's own runs first.
 # Nothing here fails the job: a missing, broken or untrusted artifact leaves
 # the cache as it was and the job builds what it needs.
 #
