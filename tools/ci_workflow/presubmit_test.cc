@@ -198,6 +198,7 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
     std::string conditions =
         absl::StrCat("    ", list,
                      ":\n      - base = main\n      - -draft\n"
+                     "      - -from-fork\n"
                      "      - check-success = //:presubmit\n");
     EXPECT_THAT(QueueProblems(
                     Edited(mergify, {.old_text = conditions, .new_text = ""})),
@@ -207,6 +208,13 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
                               .new_text = absl::StrReplaceAll(
                                   conditions, {{"= //:presubmit", "= osv"}})})),
                 ElementsAre(HasSubstr(list)));
+    // The queue would test a fork's code on a branch here, with our secrets.
+    EXPECT_THAT(
+        QueueProblems(
+            Edited(mergify, {.old_text = conditions,
+                             .new_text = absl::StrReplaceAll(
+                                 conditions, {{"      - -from-fork\n", ""}})})),
+        ElementsAre(HasSubstr(list)));
   }
   EXPECT_THAT(QueueProblems("queue_rules:\n"), ElementsAre("no queue"));
 }
@@ -214,12 +222,19 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
 TEST(QueueTest, AQueueThatTakesAPullRequestNobodyLabelledIsRejected) {
   std::string mergify = FileOf(kMergify);
   constexpr std::string_view kLabel =
-      "  auto_merge_conditions:\n    - label = submit\n";
+      "  auto_merge_conditions:\n    - label = submit\n"
+      "    - -check-pending = take-off\n    - -check-failure = take-off\n";
   for (std::string_view other :
        {"", "  auto_merge_conditions: true\n", "  auto_merge_conditions: []\n",
         "  auto_merge_conditions:\n    - base = main\n",
         "  auto_merge_conditions:\n    - label = submit-later\n",
-        "  auto_merge_conditions:\n    - or:\n      - label = submit\n"}) {
+        "  auto_merge_conditions:\n    - or:\n      - label = submit\n",
+        // While the label is still to be taken off after a push, or could not
+        // be.
+        "  auto_merge_conditions:\n    - label = submit\n"
+        "    - -check-pending = take-off\n",
+        "  auto_merge_conditions:\n    - label = submit\n"
+        "    - -check-failure = take-off\n"}) {
     EXPECT_THAT(
         QueueProblems(Edited(mergify, {.old_text = std::string(kLabel),
                                        .new_text = std::string(other)})),
@@ -259,7 +274,11 @@ TEST(LabelTest, ABrokenLabelWorkflowIsRejected) {
            Case{.edit = {.old_text = "  pull_request:\n",
                          .new_text = "  pull_request_target:\n"},
                 .problem = "at each push"},
-           Case{.edit = {.old_text = "[synchronize]", .new_text = "[opened]"},
+           Case{.edit = {.old_text = "[synchronize, reopened]",
+                         .new_text = "[opened]"},
+                .problem = "at each push"},
+           // Nothing runs for a push while the pull request is closed.
+           Case{.edit = {.old_text = ", reopened]", .new_text = "]"},
                 .problem = "at each push"},
            Case{.edit = {.old_text = "  pull-requests: write\n",
                          .new_text =
@@ -283,6 +302,9 @@ TEST(LabelTest, ABrokenLabelWorkflowIsRejected) {
            Case{.edit = {.old_text = "        env:\n",
                          .new_text = "        uses: a/b@v1\n        env:\n"},
                 .problem = "one step"},
+           Case{
+               .edit = {.old_text = "  take-off:\n", .new_text = "  remove:\n"},
+               .problem = "take-off"},
            Case{.edit = {.old_text = "jobs:\n",
                          .new_text = "jobs:\n  other:\n    runs-on: x\n"},
                 .problem = "one step"},
