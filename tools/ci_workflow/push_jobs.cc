@@ -500,6 +500,19 @@ Problems RunnerProblems(const Workflow &ci) {
   return problems;
 }
 
+Problems QueueBranchProblems(const Workflow &ci) {
+  Problems problems;
+  for (std::string_view name : {"osv", "reports"}) {
+    const WorkflowJob *job = FindJob(ci, name);
+    Require(job != nullptr && absl::EndsWith(job->condition,
+                                             " && !startsWith(github.head_ref, "
+                                             "'mergify/merge-queue/')"),
+            absl::StrCat("job ", name, " runs on the merge queue's branches"),
+            problems);
+  }
+  return problems;
+}
+
 Problems ReportsProblems(const Workflow &ci) {
   static const absl::NoDestructor<RE2> kNeeds(
       R"((?m)^    needs:\n((?:      - .*\n)*))");

@@ -24,7 +24,9 @@ and the two sanitizer suites:
 
 These jobs run for a push to main, by the schedules, and for a pull request
 from a fork. For a pull request from a branch of this repository only `osv` and
-`reports` do: the check below judges it.
+`reports` do: the check below judges it. On the pull requests that the merge
+queue makes to test others, those two don't run either: the push to main runs
+them.
 
 ## The presubmit
 
