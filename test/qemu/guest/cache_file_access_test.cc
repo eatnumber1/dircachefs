@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The cache's files must not give others an access that SOURCE's root
-// directory does not (docs/design.md): they hold every cached name, attribute
-// and symlink target. The owner's and the group's part of the check are in
+// The cache's files must not give the group or others an access that SOURCE's
+// root directory does not (docs/design.md): they hold every cached name,
+// attribute and symlink target. The owners' part of the check is in
 // guest/cache_permissions.sh.
 #include <sys/types.h>
 
@@ -40,6 +40,24 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithModes(std::string_view name,
   if (!made.ok()) return made;
   return DcfsMount::Start(
       {.source = source, .mountpoint = "/mnt", .cache_db = cache_db});
+}
+
+TEST(CacheFileAccessTest,
+     ACacheTheGroupCanReadIsRefusedIfTheSourceIsNotReadable) {
+  EXPECT_THAT(
+      StartWithModes("group_read", 0715, 0640),
+      StatusIs(testing::_, AllOf(HasSubstr("grants group read the backing root "
+                                           "does not"),
+                                 HasSubstr("is mode 0640"))));
+}
+
+TEST(CacheFileAccessTest,
+     ACacheTheGroupCanWriteIsRefusedIfTheSourceIsNotWritable) {
+  EXPECT_THAT(StartWithModes("group_write", 0755, 0620),
+              StatusIs(testing::_,
+                       AllOf(HasSubstr("grants group write the backing root "
+                                       "does not"),
+                             HasSubstr("is mode 0620"))));
 }
 
 TEST(CacheFileAccessTest,
