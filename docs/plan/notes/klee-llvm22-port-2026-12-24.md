@@ -4,6 +4,9 @@ Written by: Sonnet 5.5 (2026-12-24), a worker for Product
 
 Asked by russ, 2026-12-24. Marks: [m] measured (a Bazel run in lane 117,
 branch `klee-llvm22`, remote); [r URL] read, 2026-12-24; [i] inferred.
+The code is not on main: the tag `archive/klee-llvm22` keeps it (russ,
+2026-12-26: "I want that work archived in case we want to bring it back some
+day").
 
 ## Answer
 
