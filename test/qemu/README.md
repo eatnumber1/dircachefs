@@ -2392,15 +2392,13 @@ ext4, xfs and btrfs.
   bound over the same name in the dcfs mount, cold and then warm: dcfs
   starts and serves the covered directory, the bind serves vdc at no FUSE
   request, and the rest stays cached.
-- `passthrough_test` (`guest/passthrough.sh`): step 3.3's file contents via
-  FUSE passthrough -- a small file and a 64 MiB file read through dcfs
-  match the backing files, a content read (unlike metadata) does move the
-  backing device's block-read counter, dcfs's own CPU time during a 64 MiB
-  read stays low enough that the kernel must be reading the backing file
-  directly, a non-read-only open succeeds and its write lands on the
-  backing filesystem (step 4.4; `write_test` has the full write-through
-  test), 200 open/release cycles leak no fds, and all of this still works
-  after killing and restarting the daemon against the same cache database.
+- `passthrough_test_<fstype>` (`guest/passthrough_test.cc`): file contents via
+  FUSE passthrough: files and a tree read through dcfs match the backing
+  ones, also after a restart with the same cache; a content read (unlike
+  metadata) reads the backing disk; dcfs answers almost no READ of a 64 MiB
+  file, so the kernel reads the backing file itself; a write lands on the
+  backing filesystem (`write_test` has the full write-through test); and 200
+  files read and closed leave no descriptor in the daemon.
 - `kernel_facts_test` (`guest/kernel_facts_test.cc`, a `qemu_cc_test` with no
   dcfs in it; the other `kernel_facts_*_test.cc` are in `docs/testing.md`,
   "Differential testing and conformance"): pins of the kernel's setid,

@@ -13,7 +13,6 @@
 # shrink-only: count approval=russ
 
 test/qemu/cost_report_test.sh 70
-test/qemu/guest/atime.sh 145
 test/qemu/guest/bench.sh 37
 test/qemu/guest/bench_full.sh 2
 test/qemu/guest/bench_readdir.sh 3
@@ -55,7 +54,6 @@ test/qemu/guest/mount_dcfs.sh 602
 test/qemu/guest/mount_dcfs_systemd.sh 702
 test/qemu/guest/nfs.sh 456
 test/qemu/guest/nfs_backing.sh 259
-test/qemu/guest/passthrough.sh 151
 test/qemu/guest/power.sh 156
 test/qemu/guest/pynfs.sh 5
 test/qemu/guest/ram_disks.sh 97

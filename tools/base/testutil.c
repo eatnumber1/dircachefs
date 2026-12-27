@@ -95,10 +95,6 @@
  *       Exits 0 and prints "pgscan <now>, base <base>" if no page was scanned
  *       since the base; else exits 1 and prints how many were (lib.sh's
  *       require_no_reclaim), or the error of reclaim-counters.
- *   testutil mmapread <path>
- *       open(2)s <path> O_RDONLY, maps its first page MAP_PRIVATE, close(2)s
- *       the descriptor, reads one byte through the mapping and unmaps it: a
- *       read that is no read(2) (step 23.8).
  *   testutil removed-link <path>
  *       Holds <path> (a file or a directory) with an O_PATH descriptor,
  *       removes it (unlink(2) or rmdir(2)), and links it back as
@@ -310,7 +306,7 @@
  *       (a key or a file that is not there is an error, exit 2, never a 0,
  *       here and in the waits: F4076): a delta of it over the
  *       test's own syscalls needs no wait, their replies being counted when
- *       they return (guest/passthrough.sh, guest/write.sh).
+ *       they return (guest/write.sh).
  *   testutil waithandles <file> <before> [<nodes>] [-- <pid>...]
  *       Waits, as waitcount does, until the daemon has ended a RELEASE for
  *       every OPEN, CREATE and TMPFILE and a RELEASEDIR for every OPENDIR
@@ -909,35 +905,6 @@ static int cmd_catnoatime(const char *path) {
     return 1;
   }
   close(fd);
-  return 0;
-}
-
-static int cmd_mmapread(const char *path) {
-  void *map;
-  volatile char *p;
-  char c;
-  int fd = open(path, O_RDONLY);
-
-  if (fd == -1) {
-    print_err(errno);
-    return 1;
-  }
-  map = mmap(NULL, 4096, PROT_READ, MAP_PRIVATE, fd, 0);
-  if (map == MAP_FAILED) {
-    print_err(errno);
-    return 1;
-  }
-  if (close(fd) == -1) {
-    print_err(errno);
-    return 1;
-  }
-  p = map;
-  c = p[0];
-  if (munmap(map, 4096) == -1) {
-    print_err(errno);
-    return 1;
-  }
-  printf("%d\n", (int)c);
   return 0;
 }
 
@@ -3271,8 +3238,6 @@ int main(int argc, char *argv[]) {
     return cmd_reclaim_check(argv[2]);
   if (argc == 3 && strcmp(argv[1], "catnoatime") == 0)
     return cmd_catnoatime(argv[2]);
-  if (argc == 3 && strcmp(argv[1], "mmapread") == 0)
-    return cmd_mmapread(argv[2]);
   if (argc == 3 && strcmp(argv[1], "heldstat") == 0)
     return cmd_heldstat(argv[2]);
   if (argc == 3 && strcmp(argv[1], "removed-link") == 0)

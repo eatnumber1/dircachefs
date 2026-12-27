@@ -14,20 +14,17 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
-#include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/daemon_descriptors.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 
@@ -45,21 +42,6 @@ constexpr std::string_view kCounters = "/tmp/counters";
 constexpr std::string_view kFile = "/mnt/leak-test";
 constexpr std::string_view kContents = "sixteen bytes...";
 
-// What the open descriptors of the process `pid` are, but for its counters
-// file, which the checking daemon has open now and then.
-absl::StatusOr<std::vector<std::string>> Descriptors(pid_t pid) {
-  std::string directory = absl::StrCat("/proc/", pid, "/fd");
-  ASSIGN_OR_RETURN(std::vector<std::string> numbers, ListDirectory(directory));
-  std::vector<std::string> targets;
-  targets.reserve(numbers.size());
-  for (std::string_view number : numbers) {
-    ASSIGN_OR_RETURN(std::string target,
-                     syscalls::readlink(absl::StrCat(directory, "/", number)));
-    if (!absl::StartsWith(target, kCounters)) targets.push_back(target);
-  }
-  return targets;
-}
-
 TEST(ReleaseLeakTest, AFailedRecordOfAWrittenFileLeaksNoDescriptor) {
   std::string source = absl::StrCat(TestTmp(), "/src");
   ASSERT_THAT(Mkdir(source), IsOk());
@@ -72,9 +54,12 @@ TEST(ReleaseLeakTest, AFailedRecordOfAWrittenFileLeaksNoDescriptor) {
                                          .mountpoint = "/mnt",
                                          .cache_db = std::string(kCache)}));
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
+  DaemonCounters daemon = {
+      .counters = std::string(kCounters), .mount = "/mnt", .pid = pid};
   // Answered only once the daemon's loop runs: the count is the steady state's.
   ASSERT_THAT(ListDirectory("/mnt"), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before, Descriptors(pid));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
+                       OpenDescriptors(daemon));
 
   // writehold-ready, open-allocates-fd.
   {
@@ -83,7 +68,8 @@ TEST(ReleaseLeakTest, AFailedRecordOfAWrittenFileLeaksNoDescriptor) {
         BackingOpenat(DirFd::kCwd, kFile, O_WRONLY | O_CREAT | O_EXCL, 0644));
     ASSERT_THAT(BackingWrite(file, kContents.data(), kContents.size()),
                 IsOkAndHolds(kContents.size()));
-    EXPECT_THAT(Descriptors(pid), IsOkAndHolds(SizeIs(Gt(before.size()))));
+    EXPECT_THAT(OpenDescriptors(daemon),
+                IsOkAndHolds(SizeIs(Gt(before.size()))));
 
     // sqlite-lock-ready.
     sqlite3::ConnectionFactory factory = {.path = std::string(kCache),
@@ -97,10 +83,7 @@ TEST(ReleaseLeakTest, AFailedRecordOfAWrittenFileLeaksNoDescriptor) {
     file = FileDescriptor();
     ASSERT_THAT(DropKernelCaches(), IsOk());
     ASSERT_THAT(DropKernelCaches(), IsOk());
-    ASSERT_THAT(
-        WaitForForgets(
-            {.counters = std::string(kCounters), .mount = "/mnt", .pid = pid}),
-        IsOk());
+    ASSERT_THAT(WaitForForgets(daemon), IsOk());
     ASSERT_THAT(lock.Exec("ROLLBACK"), IsOk());
   }
 
@@ -113,7 +96,7 @@ TEST(ReleaseLeakTest, AFailedRecordOfAWrittenFileLeaksNoDescriptor) {
           "written inode[^\n]*leaving them")))
       << "no write of the FORGET failed: the lock was not in its way";
   // no-fd-leak.
-  EXPECT_THAT(Descriptors(pid), IsOkAndHolds(SizeIs(before.size())))
+  EXPECT_THAT(OpenDescriptors(daemon), IsOkAndHolds(SizeIs(before.size())))
       << "before the open: " << ::testing::PrintToString(before);
   // daemon-still-alive.
   EXPECT_THAT(mount->Alive(), IsOk());

@@ -217,10 +217,10 @@
 //examples/loopback:xfstests_test_6_12 | module_overlay | the modules bundle has overlay
 //examples/loopback:xfstests_test_latest | module_loop | the modules bundle has loop
 //examples/loopback:xfstests_test_latest | module_overlay | the modules bundle has overlay
-//test/qemu:atime_test_btrfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
+//test/qemu:atime_test_btrfs | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
 //test/qemu:atime_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:atime_test_ext4 | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
-//test/qemu:atime_test_xfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
+//test/qemu:atime_test_ext4 | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
+//test/qemu:atime_test_xfs | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
 //test/qemu:atime_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:bench_full_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:bench_full_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
@@ -1153,13 +1153,13 @@
 //test/qemu:nfs_test_uml | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_test_uml | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_test_uml | nfs_server | the modules bundle has nfsd
-//test/qemu:passthrough_test_btrfs | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
-//test/qemu:passthrough_test_btrfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
+//test/qemu:passthrough_test_btrfs | fuse_passthrough | guest/passthrough_test.cc:TheKernelReadsTheContentsWithoutDcfs passes only if a 64 MiB read makes fewer than 32 READs of the daemon
+//test/qemu:passthrough_test_btrfs | io_counters | guest/passthrough_test.cc:DiskReadsOf compares the disk's read requests for a verdict
 //test/qemu:passthrough_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:passthrough_test_ext4 | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
-//test/qemu:passthrough_test_ext4 | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
-//test/qemu:passthrough_test_xfs | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
-//test/qemu:passthrough_test_xfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
+//test/qemu:passthrough_test_ext4 | fuse_passthrough | guest/passthrough_test.cc:TheKernelReadsTheContentsWithoutDcfs passes only if a 64 MiB read makes fewer than 32 READs of the daemon
+//test/qemu:passthrough_test_ext4 | io_counters | guest/passthrough_test.cc:DiskReadsOf compares the disk's read requests for a verdict
+//test/qemu:passthrough_test_xfs | fuse_passthrough | guest/passthrough_test.cc:TheKernelReadsTheContentsWithoutDcfs passes only if a 64 MiB read makes fewer than 32 READs of the daemon
+//test/qemu:passthrough_test_xfs | io_counters | guest/passthrough_test.cc:DiskReadsOf compares the disk's read requests for a verdict
 //test/qemu:passthrough_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:per_open_flags_test_btrfs | cachestat | guest/per_open_flags_test.cc asks cachestat(2) whether a file has a dirty page
 //test/qemu:per_open_flags_test_btrfs | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
