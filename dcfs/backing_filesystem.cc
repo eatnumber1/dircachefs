@@ -103,6 +103,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
   BackingFilesystem fs{.identity = DeviceIdentityFor(f_type)};
   switch (f_type) {
     case BTRFS_SUPER_MAGIC:
+      fs.handle_format = HandleFormat::kBtrfs;
       fs.trusted_names = TrustedNamesListedTo::kAnyone;
       fs.empty_subvolume_dir_ino = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
       fs.subvolume_root_ino = BTRFS_FIRST_FREE_OBJECTID;
@@ -113,6 +114,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.has_own_choices = true;
       break;
     case EXT4_SUPER_MAGIC:
+      fs.handle_format = HandleFormat::kExt4;
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedExt4From);
       fs.trusted_names = TrustedNamesListedTo::kCapSysAdmin;
@@ -121,6 +123,7 @@ BackingFilesystem BackingFilesystemFor(int64_t f_type,
       fs.has_own_choices = true;
       break;
     case XFS_SUPER_MAGIC:
+      fs.handle_format = HandleFormat::kXfs;
       fs.syncfs_fails_when_stopped =
           ReleaseAtLeast(kernel_release, kSyncfsReportsStoppedXfsFrom);
       fs.sync_scheme = SyncScheme::kEachObjectAndAsk;

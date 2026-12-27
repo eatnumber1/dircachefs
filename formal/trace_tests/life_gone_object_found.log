@@ -1,0 +1,6 @@
+DCFS-LIFE t 2 {"i":1,"c":"LifetimeChanged","ev":"begin","st":{"lk":0,"rec":false,"wr":"no","refs":0,"row":true,"nl0":false}}
+DCFS-LIFE t 2 {"i":2,"c":"LifetimeChanged","ev":"lookup","via":"lookup","gen":"1","st":{"lk":1,"rec":false,"wr":"no","refs":0,"row":true,"nl0":false}}
+DCFS-LIFE t 2 {"i":3,"c":"LifetimeChanged","ev":"forget","n":1,"batch":false,"st":{"lk":0,"rec":false,"wr":"no","refs":0,"row":true,"nl0":false}}
+DCFS-LIFE t 2 {"i":4,"c":"LifetimeChanged","ev":"removed","held":false,"st":{"lk":0,"rec":false,"wr":"no","refs":0,"row":false,"nl0":false}}
+DCFS-LIFE t 2 {"i":5,"c":"LifetimeChanged","ev":"lookup","via":"lookup","gen":"1","st":{"lk":1,"rec":false,"wr":"no","refs":0,"row":true,"nl0":false}}
+DCFS-LIFE t 2 {"i":6,"c":"LifetimeChanged","ev":"forget","n":1,"batch":false,"st":{"lk":0,"rec":false,"wr":"no","refs":0,"row":true,"nl0":false}}

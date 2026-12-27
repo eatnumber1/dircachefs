@@ -15,6 +15,13 @@ namespace dcfs {
 // The filesystems whose handles are an inode number and a generation.
 enum class HandleFormat { kExt4, kXfs, kBtrfs };
 
+// The nodeids that are made of a backing inode number, on those filesystems:
+// this and the number, below the subvolumes' (kSubvolumeNodeidBase). A cache
+// that an older dcfs has made counted its nodeids up from 2, so a handle of
+// one names no object here. What a nodeid means is an interface: NFS clients
+// keep it across updates (docs/plan/phases/14-identity-from-backing-fs.md).
+inline constexpr uint64_t kDerivedNodeidBase = uint64_t{1} << 62;
+
 struct HandleIdentity {
   uint64_t ino = 0;
   uint32_t generation = 0;

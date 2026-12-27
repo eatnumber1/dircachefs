@@ -281,10 +281,12 @@ TEST(KernelFactsFuseReleaseTest, OneReleaseForEachOkOpenAndNoneForARefusedOne) {
   ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(src, "/gone"), 0),
               IsOk());
   ASSERT_THAT(Open(absl::StrCat(mnt, "/f"), O_RDONLY), IsOk());
+  // Before /new is made, which can get the inode number of /gone, and with it
+  // the nodeid: the kernel then fails an open of /gone itself.
+  EXPECT_THAT(Open(absl::StrCat(mnt, "/gone"), O_RDONLY), Not(IsOk()));
   ASSERT_THAT(Open(absl::StrCat(mnt, "/new"), O_WRONLY | O_CREAT | O_EXCL),
               IsOk());
   ASSERT_THAT(Open(absl::StrCat(mnt, "/d"), O_RDONLY | O_DIRECTORY), IsOk());
-  EXPECT_THAT(Open(absl::StrCat(mnt, "/gone"), O_RDONLY), Not(IsOk()));
   ASSERT_THAT(WaitForTheReleases(s, *mount), IsOk());
   auto counter = [&s](std::string_view key) {
     absl::StatusOr<uint64_t> value = CounterOf(s, key);

@@ -86,7 +86,7 @@ constexpr InodeId kId = 7;
 
 // The tables that Context lets others read; they are DirCacheFS's own.
 template <typename T>
-T &Own(const T *absl_nonnull table) {
+T &Own(const T *absl_nullable table) {
   return *const_cast<T *>(table);
 }
 

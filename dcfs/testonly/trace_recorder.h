@@ -86,8 +86,9 @@
 // attribute write of its row (AttrsFilled with recorded, OutOfBandChange
 // and AttrsWritten: the "refresh" line), when its row goes
 // (InodeForgotten), and at DESTROY and a start. Each carries whether its
-// row exists and the row's birth time known flag. Stubs' nodeids are not
-// traced.
+// row exists and the row's birth time known flag. The first says whether the
+// nodeid is made from the inode number ("derived"), so that it may come back
+// for another object. Stubs' nodeids are not traced.
 //
 // Not thread-safe: dcfs serves one request at a time.
 
@@ -328,6 +329,11 @@ class TraceRecorder final : public ProtocolEvents {
     std::string last = {};  // the state in its last line
     State last_state = {};  // the same, as a State
     bool dead = false;      // cut, unexplained or gone: no more lines
+    bool gone = false;      // its row has gone: a row again is another's
+    // How many directories have had the nodeid, this one included: a nodeid
+    // that is an inode number comes back, for a directory with a trace of its
+    // own.
+    int incarnation = 1;
     absl::btree_set<int> slots = {};  // held by open requests
     // A population between PopulateStarted and PopulateRead: its line goes
     // where it started (the model's PopulateRead), so the lines written
@@ -434,6 +440,8 @@ class TraceRecorder final : public ProtocolEvents {
   // directory whose state changed an "unexplained" line, or a cut if the
   // change is exactly that of a forgotten inode (forgotten_).
   void After(Context &ctx);
+  // The last lines of the directories that are not among `present`.
+  void EndTheGone(const absl::btree_set<Ino> &present);
   // How a directory row first seen at this callback came to be (a begin
   // line's "origin": existing, mkdir, listing, parent, or other).
   std::string_view Origin();
