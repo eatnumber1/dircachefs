@@ -11145,6 +11145,45 @@ TEST_F(AtimeTest, TheLastForgetOfAnUnsettledRelinkEndsItsWrittenHold) {
   EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
 }
 
+TEST_F(AtimeTest, TheLastForgetOfAnUnsettledOutsideLinkEndsItsWrittenHold) {
+  Start();
+  checker_->RecordViolations(true);  // The corrupt row, a finding.
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor outside,
+                       OpenNode(ctx_, tmp.id, O_PATH | O_NOFOLLOW));
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Now a removed object.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingLinkat(outside, "", root, "named", AT_EMPTY_PATH), IsOk());
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "its record failed";
+  std::unique_ptr<AtLookupEnd> corrupt = CorruptRowAtLookupEnd(tmp.id);
+  Lookup(kRootInode, "named");
+  observers_->Remove(corrupt.get());
+  ASSERT_TRUE(fs_->bookkeeping().IsRemoved(tmp.id)) << "the settle failed";
+  RepairRows();
+  ASSERT_THAT(HeldWritten(tmp.id), IsOkAndHolds(Optional(true)));
+  // A sync point clears the reinstatement's mutation row; a mapping of the
+  // object may store after it.
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  ASSERT_THAT(DirtyReason(tmp.id), IsOkAndHolds(std::nullopt));
+  uint64_t lookups = LookupsHeld(fs_->bookkeeping(), tmp.id);
+  ASSERT_NE(lookups, 0u);
+  FillSnapshot before = BeginFill(ctx_);
+  Forget(tmp.id, lookups);
+  EXPECT_FALSE(fs_->bookkeeping().IsRemoved(tmp.id));
+  EXPECT_FALSE(fs_->bookkeeping().IsWritten(tmp.id));
+  EXPECT_THAT(HeldWritten(tmp.id), IsOkAndHolds(std::nullopt));
+  // As any written file's last FORGET (FForget): the row an unseen store's,
+  // and a guard event.
+  EXPECT_THAT(DirtyReason(tmp.id),
+              IsOkAndHolds(Optional(std::string("store"))));
+  EXPECT_FALSE(CanFill(ctx_, before, tmp.id));
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // The checker's look.
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("written-kind"))));
+  EXPECT_THAT(checker_->violations(), Not(Contains(HasSubstr("held-row"))));
+}
+
 // A LINK of a removed object whose reinstatement cannot write the written
 // hold (its insert refused) is undone whole (RecordRelinked's one
 // transaction): no row and no hold, and the record stays, named, so the
