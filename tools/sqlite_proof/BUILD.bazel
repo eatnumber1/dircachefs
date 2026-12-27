@@ -744,6 +744,54 @@ snapshot_proof(
     vacuity = ["accept", "refuse"],
 )
 
+_DELETED = "\n  deleted();"
+
+snapshot_proof(
+    name = "delete_inode_early_calls",
+    defines = [
+        "A_CALL_FAILS",
+        "DELETE_INODE",
+        "EARLY_CALLS",
+    ],
+    memory_mb = 15000,
+    source = "proof_only/harness_invalidate.cc",
+    vacuity = ["refuse"],
+)
+
+snapshot_proof(
+    name = "delete_inode",
+    defines = [
+        "A_CALL_FAILS",
+        "DELETE_INODE",
+    ],
+    memory_mb = 15000,
+    plants = [
+        (plant, what, "//dcfs:metadata_cache.cc", old, new)
+        for plant, what, old, new in [
+            (
+                "not_told",
+                "told",
+                _DELETED,
+                "\n  if (id != 2) deleted();",
+            ),
+            (
+                "told_too_early",
+                "told-before-the-end",
+                _REQUIRE,
+                _REQUIRE + "\n    if (id == 2) deleted();",
+            ),
+            (
+                "its_hold_kept",
+                "its-hold",
+                _DELETE,
+                "\nreturn absl::OkStatus();",
+            ),
+        ]
+    ],
+    source = "proof_only/harness_invalidate.cc",
+    vacuity = ["accept", "refuse"],
+)
+
 _BODY = "RETURN_IF_ERROR(body());"
 
 _COMMITTED = "RETURN_IF_ERROR(committed);"
@@ -801,7 +849,7 @@ snapshot_proof(
                 "in_flight_too_early",
                 "in-flight-after-an-error",
                 _COMMITTED,
-                "++ctx.fills.inflight[ids[0]];\n" + _COMMITTED,
+                "if (ids[0] == 3) ++ctx.fills.inflight[3];\n" + _COMMITTED,
             ),
             (
                 "no_sync_point_asked_for",
@@ -1062,10 +1110,9 @@ _MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
             for plant, what, old, new in plants
         ],
         source = "proof_only/harness_sync_object.cc",
-        vacuity = [
-            "accept",
-            "refuse",
-        ],
+        # Without a call none fails.
+        vacuity = ["accept"] +
+                  (["refuse"] if "CHANGED_SINCE" not in defines else []),
     )
     for name, defines, plants in [
         (
@@ -1146,6 +1193,23 @@ _MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
             ],
         ),
         (
+            "clear_synced_changed",
+            [
+                "CHANGED_SINCE",
+                "DIRTY_BEFORE",
+            ],
+            [
+                (
+                    "cleared",
+                    "nothing-changed-it",
+                    "if (!NoMutationSince(ctx, before.fills, id)) return " +
+                    "false;",
+                    "if (id == 5 && !NoMutationSince(ctx, before.fills, id)) " +
+                    "return false;",
+                ),
+            ],
+        ),
+        (
             "clear_synced_failed",
             [
                 "DIRTY_BEFORE",
@@ -1157,6 +1221,153 @@ _MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
                     "its-dirty-row",
                     "Execute(ctx, kSqlClearSynced, id)",
                     "Execute(ctx, \"DELETE FROM dirty WHERE inode = ?\", id)",
+                ),
+            ],
+        ),
+    ]
+]
+
+_FORGETS_CHANGED = (
+    "for (std::string_view name : xattrs.changed) " +
+    "RETURN_IF_ERROR(forget(name));"
+)
+
+_MARKS_WRITTEN = """RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+        return MarkWrittenHeld(ctx, id);"""
+
+_NEEDS_WRITTEN = """return MarkWrittenHeld(ctx, id);
+      },
+      DirtyNeeds::kWritten);"""
+
+# The phase 1 of a writable open.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_begin_writes.cc",
+        vacuity = vacuity,
+    )
+    for name, defines, vacuity, plants in [
+        (
+            "begin_writes",
+            ["LATE_CALLS"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "its_attributes_kept",
+                    "its-row",
+                    _MARKS_WRITTEN,
+                    "return MarkWrittenHeld(ctx, id);",
+                ),
+                (
+                    "held_for_reading",
+                    "its-hold",
+                    _MARKS_WRITTEN,
+                    _MARKS_WRITTEN.replace("MarkWrittenHeld", "MarkHeld"),
+                ),
+                (
+                    "its_capability_kept",
+                    "its-capability",
+                    _FORGETS_CHANGED,
+                    "if (id != 4) " + _FORGETS_CHANGED,
+                ),
+                (
+                    "dirty_as_a_change",
+                    "its-dirty-row",
+                    _NEEDS_WRITTEN,
+                    _NEEDS_WRITTEN.replace("::kWritten", "::kChanged"),
+                ),
+            ],
+        ),
+        (
+            "begin_writes_early_calls",
+            ["EARLY_CALLS"],
+            ["refuse"],
+            [],
+        ),
+        (
+            "begin_writes_copied",
+            [
+                "COPY_BEFORE",
+                "LATE_CALLS",
+            ],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "the_copy_left",
+                    "its-hold",
+                    _MARK_WRITTEN,
+                    _MARK_WRITTEN.replace(
+                        "kSqlMarkWrittenHeld",
+                        "\"UPDATE held_inodes SET written = 1 " +
+                        "WHERE inode = ?\"",
+                    ),
+                ),
+            ],
+        ),
+        (
+            "begin_writes_copied_early_calls",
+            [
+                "COPY_BEFORE",
+                "EARLY_CALLS",
+            ],
+            ["refuse"],
+            [],
+        ),
+        (
+            "begin_writes_again",
+            ["DIRTY_BEFORE"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "not_raised",
+                    "its-dirty-row",
+                    "durable->second >= now) {",
+                    "durable->second >= DirtyNeeds::kChanged) {",
+                ),
+                (
+                    "raised_too_early",
+                    "durable-after-an-error",
+                    _COMMITTED,
+                    "if (known) ctx.dirty.durable[ids[0]] = needs;\n" +
+                    _COMMITTED,
+                ),
+            ],
+        ),
+        (
+            "begin_writes_no_row",
+            ["NO_ROW"],
+            ["refuse"],
+            [
+                (
+                    "begun",
+                    "begun-without-a-row",
+                    "RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));\n" +
+                    "        " + _MARKS_WRITTEN,
+                    "if (id == 5) return MarkWrittenHeld(ctx, id);\n" +
+                    "RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));\n" +
+                    _MARKS_WRITTEN,
+                ),
+                (
+                    "another_error",
+                    "not-not-found",
+                    _FORGETS_CHANGED,
+                    "if (absl::IsNotFound(RequireInode(ctx, id))) " +
+                    "return absl::InternalError(\"\");\n" + _FORGETS_CHANGED,
                 ),
             ],
         ),

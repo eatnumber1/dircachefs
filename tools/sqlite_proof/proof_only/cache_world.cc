@@ -6,6 +6,7 @@
 #include <optional>
 #include <random>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -85,6 +86,18 @@ bool ReadsHolds(Context &ctx) {
          ListHeld(ctx).ok();
 }
 
+// Prepares what begins the writes of a file: of one that is not dirty, and of
+// one that is.
+bool BeginsWrites(Context &ctx) {
+  constexpr std::array<InodeId, 1> kIds = {kGoneAgain};
+  auto nothing = [] { return absl::OkStatus(); };
+  return BeginMutation(ctx, kIds, nothing).ok() &&
+         BeginWrites(ctx, kGoneAgain,
+                     {.changed = kChangedByWrites, .removed = {}})
+             .ok() &&
+         HasCapability(ctx, kGoneAgain, /*has=*/false);
+}
+
 // Leaves inode kGoneAgain, which has a row that needs what no sync gives, none
 // that is dirty, and prepares what clears one and reads one.
 bool Clears(Context &ctx) {
@@ -122,7 +135,11 @@ constexpr std::string_view kRows =
     "  1024, 31, 32, 33, 34, 35, 36, 37, 38);"
     "INSERT INTO dentries (parent, name, state, inode)"
     " VALUES (3, x'612d66696c652d6f662d7477656e74792d74776f2d62', 'present', "
-    "4)";
+    "4);"
+    // security.capability.
+    "INSERT INTO xattrs (inode, name, state, value) VALUES"
+    " (2, x'73656375726974792e6361706162696c697479', 'present', x'01'),"
+    " (4, x'73656375726974792e6361706162696c697479', 'present', x'01')";
 
 }  // namespace
 
@@ -140,7 +157,6 @@ void ProofPrefix() {
             .ok(),
         "setup: migrate");
   Check(g_world->db.ExecScript(kRows).ok(), "setup: rows");
-  Check(InvalidateInode(g_world->ctx, kGoneAgain).ok(), "setup: a row less");
   // Room for all inodes, as after a while: a table that grows takes its seed
   // from an address, which crux has no number for.
   DirtyState &dirty = g_world->ctx.dirty;
@@ -149,6 +165,8 @@ void ProofPrefix() {
   fills.touched.reserve(kGoneAgain);
   fills.inflight.reserve(kGoneAgain);
   dirty.write_errors.reserve(kGoneAgain);
+  Check(BeginsWrites(g_world->ctx), "setup: writes");
+  Check(InvalidateInode(g_world->ctx, kGoneAgain).ok(), "setup: a row less");
   // It changes nothing that is known. (Its name is not in the root: there one
   // of two unknown bytes may be it, which doubles what set_negative takes.)
   Check(BeginRemove(g_world->ctx, 2, "xx", 1).ok(), "setup: a mutation");
@@ -173,6 +191,9 @@ void ProofPrefix() {
   Check(Clears(g_world->ctx), "setup: a row cleared");
   g_world->ctx.dirty.durable.erase(kGoneAgain);
   g_world->ctx.dirty.write_errors.clear();
+  Check(HasCapability(g_world->ctx, 2, /*has=*/true) &&
+            HasCapability(g_reader->ctx, 2, /*has=*/true),
+        "setup: a capability");
   absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);
   Check(dirty_row.ok() && *dirty_row, "setup: a dirty row");
   Check(DirtyRowIs(g_world->ctx, kGoneAgain, nullptr) &&
@@ -205,6 +226,12 @@ bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row) {
          read.Column<int64_t>(1) == row->untold;
   }
   return read.Reset().ok() && is;
+}
+
+bool HasCapability(Context &ctx, InodeId id, bool has) {
+  absl::StatusOr<std::optional<std::string>> value =
+      GetXattr(ctx, id, kChangedByWrites.front());
+  return value.ok() && value->has_value() == has;
 }
 
 bool HasNoRow(Context &ctx, InodeId id) {

@@ -7,7 +7,8 @@
 // that failed, or of the root, which cannot be invalidated. Every other row and
 // name is as it was, and without OK all are. Two runs: of every nodeid; and,
 // with A_CALL_FAILS, of the file of cache_world.cc, while any one system call
-// of SQLite's fails with EIO.
+// of SQLite's fails with EIO. With DELETE_INODE, the latter of DeleteInode and
+// a held inode: its hold goes too, and then alone who asked is told.
 #include <span>
 #include <string_view>
 
@@ -43,10 +44,46 @@ bool IsUnknown(InodeId parent, std::string_view name) {
   return true;
 }
 
-#ifdef A_CALL_FAILS
+#ifdef DELETE_INODE
+// The one that is held.
+constexpr std::span<const WorldRow> kRows =
+    std::span(kWorldRows).subspan<kHeld - 1, 1>();
+#elif defined(A_CALL_FAILS)
 constexpr std::span<const WorldRow> kRows = std::span(kWorldRows).last<1>();
 #else
 constexpr std::span<const WorldRow> kRows = kWorldRows;
+#endif
+
+#ifdef DELETE_INODE
+// One run of all the calls that may fail takes 27 GB: so one is of those before
+// this one, and one of the others, and of no failure.
+constexpr int kFirstLateCall = 11;
+#ifdef EARLY_CALLS
+constexpr bool kEarly = true;
+#else
+constexpr bool kEarly = false;
+#endif
+
+int g_told = 0;
+
+absl::Status Run(InodeId id) {
+  return DeleteInode(World(), id, [] {
+    ++g_told;
+    Check(!World().db.InTransaction(), "told-before-the-end");
+  });
+}
+
+// Checks that who asked was told if the inode is `gone`, and that its hold is
+// there if not.
+void CheckHold(bool gone) {
+  Check(g_told == (gone ? 1 : 0), "told");
+  absl::StatusOr<bool> here = IsHeld(World(), kHeld);
+  absl::StatusOr<bool> there = IsHeld(Reader(), kHeld);
+  Check(here.ok() && there.ok() && *here != gone && *there != gone, "its-hold");
+}
+#else
+absl::Status Run(InodeId id) { return InvalidateInode(World(), id); }
+void CheckHold(bool) {}
 #endif
 
 // Checks the rows of kRows and their names: `gone` has none, or is 0.
@@ -78,11 +115,15 @@ void Prove() {
 #ifdef A_CALL_FAILS
   InodeId id = kRows.back().id;
   g_os.fail_at = CrucibleInt64("the call that fails");
+#ifdef DELETE_INODE
+  CrucibleAssume((g_os.fail_at < kFirstLateCall) == kEarly ? 1 : 0,
+                 "one of the calls of this run", 0);
+#endif
   g_os.armed = true;
 #else
   InodeId id = CrucibleInt64("id");
 #endif
-  absl::Status gone = InvalidateInode(World(), id);
+  absl::Status gone = Run(id);
   g_os.armed = false;
   if (!gone.ok()) {
     if (absl::IsNotFound(gone)) {
@@ -91,6 +132,7 @@ void Prove() {
       Check(g_os.failed || id == kRootInode, "an-error-with-no-failure");
     }
     CheckAll(/*gone=*/0);
+    CheckHold(/*gone=*/false);
 #ifdef VACUITY_REFUSE
     Check(false, "vacuity-refuse");
 #endif
@@ -98,6 +140,7 @@ void Prove() {
   }
   Check(RowOf(id) != nullptr && id != kRootInode, "gone-though-not-there");
   CheckAll(id);
+  CheckHold(/*gone=*/true);
 #ifdef VACUITY_ACCEPT
   Check(false, "vacuity-accept");
 #endif

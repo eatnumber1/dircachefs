@@ -107,6 +107,11 @@ inline constexpr std::array<WorldRow, 4> kWorldRows = {{
 // The one inode that is held: for writing, so with no copy of its attributes.
 inline constexpr InodeId kHeld = 2;
 
+// What a write changes of the xattrs of a file, as dcfs says it to BeginWrites.
+// Inodes 2 and 4 have it.
+inline constexpr std::array<std::string_view, 1> kChangedByWrites = {
+    kCapabilityXattr};
+
 // A statement that fails alone, for the root has its row. The setup prepares
 // it.
 inline constexpr std::string_view kSqlOfARowThatIs =
@@ -151,6 +156,10 @@ struct DirtySays {
 
 // Whether the dirty row of `id` in `ctx` is `row`, or there is none if null.
 bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row);
+
+// Whether `ctx` knows a value of kChangedByWrites of `id`, or if not `has`,
+// says that it does not know whether there is one.
+bool HasCapability(Context &ctx, InodeId id, bool has);
 
 // Whether GetAttr says in `ctx` that `id` has no row.
 bool HasNoRow(Context &ctx, InodeId id);
