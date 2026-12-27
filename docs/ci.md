@@ -53,12 +53,14 @@ file, and judges its commits. Main stays one line.
 
 Mergify's queue (`.mergify.yml`) submits pull requests. Somebody with write
 access puts the label `submit` on one, or comments `@mergifyio queue`, and it
-enters the queue once it has passed `//:presubmit`. A push takes the label off
-(`.github/workflows/submit-label.yml`). If main has moved since, or others wait
-in the queue too, Mergify joins main, the pull requests ahead of it and a batch
-of up to four in a draft pull request, and waits for `//:presubmit` there. If
-that fails, it splits the batch to find the one at fault. It submits the commits
-by a rebase: each keeps its message, but its id changes.
+enters the queue once it has passed `//:presubmit`. A push or a reopening takes
+the label off (`.github/workflows/submit-label.yml`). If that run fails, run it
+again: until it passes, the label doesn't queue the pull request. If main has
+moved since, or others wait in the queue too, Mergify joins main, the pull
+requests ahead of it and a batch of up to four in a draft pull request, and
+waits for `//:presubmit` there. If that fails, it splits the batch to find the
+one at fault. It submits the commits by a rebase: each keeps its message, but
+its id changes.
 
 A queue request covers only the commits pushed before it. If Mergify holds one
 at "Waiting to learn when the head commit was pushed" for minutes, comment
@@ -95,7 +97,9 @@ pull request from a fork, push its commits to a branch of this repository.
 this.
 
 A pull request runs its own version of `presubmit.yml`, so whoever queues one
-reads what it changes under `.github` first.
+reads what it changes under `.github` first. The queue takes no pull request
+from a fork (`-from-fork` in `.mergify.yml`), because it would test it on a
+branch of this repository, with the key.
 
 On a push, `clang-tidy` takes from BuildBuddy what the presubmit built there
 (`--config=remote_cache` in `.bazelrc`) and runs its test itself. Without the
