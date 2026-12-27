@@ -2952,6 +2952,7 @@ TEST_F(MetadataCacheTest, ParentOf) {
   EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(Optional(a)));
   ASSERT_THAT(MarkUnknown(ctx_, a, std::vector<std::string>{"b"}), IsOk());
   EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(CachedParentOf(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
 }
 
 TEST_F(MetadataCacheTest, XattrGetSetIndividualValue) {
@@ -3404,6 +3405,7 @@ TEST_F(CoveredNewTest, ClearingForgetsTheDurabilityOfTheClearedIdsOnly) {
 
 TEST_F(MetadataCacheTest, XattrOpsOnMissingInode) {
   EXPECT_THAT(ListXattrs(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetXattr(ctx_, 999, "a"), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(CachedSetXattr(ctx_, 999, "a", "b"),
               StatusIs(absl::StatusCode::kNotFound));
 }

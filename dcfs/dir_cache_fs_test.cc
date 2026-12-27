@@ -2766,7 +2766,8 @@ class DirCacheFSTest : public ::testing::Test {
     return Send(FUSE_LINK, static_cast<uint64_t>(newparent), body);
   }
 
-  Reply Setxattr(InodeId id, std::string_view name, std::string_view value) {
+  Reply Setxattr(InodeId id, std::string_view name, std::string_view value,
+                 uid_t uid = 0, gid_t gid = 0) {
     struct fuse_setxattr_in in = {};
     in.size = static_cast<uint32_t>(value.size());
     // The INIT did not ask for FUSE_SETXATTR_EXT: the old, short header.
@@ -2775,7 +2776,7 @@ class DirCacheFSTest : public ::testing::Test {
     body.append(name);
     body.push_back('\0');
     body.append(value);
-    return Send(FUSE_SETXATTR, static_cast<uint64_t>(id), body);
+    return Send(FUSE_SETXATTR, static_cast<uint64_t>(id), body, uid, gid);
   }
 
   // A GETXATTR of `name` offering a buffer of `size` bytes (0: asking for
@@ -28716,6 +28717,64 @@ TEST_F(DirCacheFSTest, ARemovedObjectsXattrsAreReadWithTheClientsSize) {
             std::string_view("user.k\0", kListBytes));
   EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kListBytes - 1, kListBytes));
   EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
+}
+
+// On a filesystem with no xattrs a file has none to list, whether it still has
+// a name or not.
+TEST_F(DirCacheFSTest, WhereTheBackingHasNoXattrsNoneAreListed) {
+  WriteFile(Path("f"));
+  Start();
+  ListxattrFailure() = EOPNOTSUPP;
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(ListxattrFailure(), 0) << "asked by the lookup";
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(Optional(IsEmpty())));
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ListxattrFailure() = EOPNOTSUPP;
+  EXPECT_EQ(XattrSizeIn(Listxattr(f)), 0U);
+  EXPECT_EQ(ListxattrFailure(), 0) << "asked of the removed file";
+}
+
+// An access ACL set on a file, also one with no name left, takes its setgid bit
+// only from a caller outside its group without CAP_FSETID, as a native one
+// does (fs/posix_acl.c:posix_acl_update_mode).
+TEST_F(DirCacheFSTest, AnAclSetOnARemovedFileKeepsSetgidForCapFsetid) {
+  constexpr mode_t kSetgid = 02755;
+  constexpr gid_t kOther = 1000;  // chosen: not the file's group
+  // As kSetgid's permission bits: owner, group, others.
+  std::string acl = [] {
+    std::string bytes;
+    AppendBytes(bytes,
+                posix_acl_xattr_header{.a_version = POSIX_ACL_XATTR_VERSION});
+    for (auto [tag, perm] :
+         {std::pair(ACL_USER_OBJ, 7), std::pair(ACL_GROUP_OBJ, 5),
+          std::pair(ACL_OTHER, 5)}) {
+      AppendBytes(bytes, posix_acl_xattr_entry{
+                             .e_tag = static_cast<uint16_t>(tag),
+                             .e_perm = static_cast<uint16_t>(perm),
+                             .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)});
+    }
+    return bytes;
+  }();
+  WriteFile(Path("f"));
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("f"), kSetgid, 0), IsOk());
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  auto set_acl = [&] {
+    auto restore_groups = WithThreadGroups({kOther});
+    return Setxattr(f, "system.posix_acl_access", acl, 0, kOther).error;
+  };
+  EXPECT_EQ(set_acl(), 0);
+  EXPECT_EQ(Getattr(f).second.mode & ALLPERMS, kSetgid);
+  ThreadAtFsuid thread(0, CapFsetid::kDropped);
+  request_pid_ = thread.tid();
+  EXPECT_EQ(set_acl(), 0);
+  request_pid_.reset();
+  EXPECT_EQ(Getattr(f).second.mode & ALLPERMS, kSetgid ^ S_ISGID);
 }
 
 // A caller without CAP_SYS_ADMIN (uid 1000 from this process, whose /proc
