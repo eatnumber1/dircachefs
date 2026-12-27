@@ -688,7 +688,7 @@ std::vector<std::string> UmlProblems(
 }
 
 constexpr std::string_view kManualSuite = "manual_guest_tests_suite(";
-// The call that ends a BUILD file after the suite (tools/repo_shape.py,
+// The call that ends a BUILD file after the suite (//tools/repo_shape,
 // style_findings_last): it declares no test, so the suite misses nothing.
 constexpr std::string_view kStyleCall = "style_findings_here()";
 

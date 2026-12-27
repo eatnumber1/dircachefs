@@ -55,7 +55,23 @@ absl::btree_map<std::string, std::string> CleanTree() {
     testonly = True,
     srcs = ["stub.cc"],
 )
+style_findings_here()
 )");
+  files["tools/BUILD.bazel"] = absl::StrCat(kLicence, R"py(cc_test(
+    name = "style_checks_test",
+    size = "small",
+    timeout = "short",
+    args = [
+        "$(rootpaths :style_findings)",
+        "$(rootpaths //third_party/ltp:style_findings)",
+    ],
+    data = [
+        ":style_findings",
+        "//third_party/ltp:style_findings",
+    ],
+)
+style_findings_here()
+)py");
   files["third_party/ltp/stub.cc"] = absl::StrCat("//", kLicence.substr(1));
   files["third_party/ltp/README.md"] =
       "fcntl15 (the parent closes only `fd[0]`, and both regions are "

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/repo_shape/source_tree.h"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -88,6 +89,21 @@ bool IsCxxFile(std::string_view path) {
 
 std::string_view BaseName(std::string_view path) {
   return path.substr(path.rfind('/') + 1);
+}
+
+std::string BuildFileOf(std::string_view package) {
+  return package.empty() ? "BUILD.bazel"
+                         : absl::StrCat(package, "/BUILD.bazel");
+}
+
+std::optional<std::string_view> NearestPackage(const SourceTree &tree,
+                                               std::string_view path) {
+  while (!path.empty()) {
+    size_t slash = path.rfind('/');
+    path = path.substr(0, slash == std::string_view::npos ? 0 : slash);
+    if (tree.IsFile(BuildFileOf(path))) return path;
+  }
+  return std::nullopt;
 }
 
 }  // namespace dcfs

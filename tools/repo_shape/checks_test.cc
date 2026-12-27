@@ -160,6 +160,8 @@ absl::btree_map<std::string, Fault> Faults() {
       {"split_code_spans", {.path = "docs/a.md", .text = "a `b\nc` d\n"}},
       {"step_numbers_in_comments",
        {.path = "dcfs/a.cc", .text = "// Added for step 23.2.\n"}},
+      {"style_findings_last",
+       {.path = "test/BUILD.bazel", .text = "cc_library()\n"}},
       {"third_party_readmes",
        {.path = "third_party/bare/BUILD.bazel", .text = ""}},
       {"unsafe_buffer_pragma",

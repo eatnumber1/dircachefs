@@ -17,6 +17,7 @@
 #include "tools/repo_shape/rule_checks.h"
 #include "tools/repo_shape/shell_checks.h"
 #include "tools/repo_shape/source_tree.h"
+#include "tools/repo_shape/style_call_checks.h"
 #include "tools/repo_shape/test_tier_checks.h"
 #include "tools/repo_shape/testonly_friends.h"
 #include "tools/repo_shape/text_checks.h"
@@ -78,6 +79,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "split_code_spans", .refusals = SplitCodeSpans(tree)},
       {.name = "step_numbers_in_comments",
        .refusals = StepNumbersInComments(tree)},
+      {.name = "style_findings_last", .refusals = StyleFindingsLast(tree)},
       {.name = "third_party_readmes", .refusals = ThirdPartyReadmes(tree)},
       {.name = "unsafe_buffer_pragma", .refusals = UnsafeBufferPragma(tree)},
       {.name = "unseeded_random", .refusals = UnseededRandom(tree)},
