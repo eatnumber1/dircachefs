@@ -184,6 +184,14 @@ struct WeakensOptions {
   std::string last;
 };
 
+// A `Weakens:` line that is written as a waiver of a lost test and that the
+// history gate cannot use, whatever the tests that run (weakens_waiver.h).
+struct WeakensUnusable {
+  std::string commit;
+  std::string text;
+  std::string problem;
+};
+
 // The commits of the slice that weaken a test, each with its findings and its
 // waiver. An error Status means the check could not be made; a slice that
 // fails it is a WeakensReport that is rejected.
@@ -191,6 +199,8 @@ struct WeakensReport {
   std::string first = {};  // full commit ids
   std::string last;
   std::vector<WeakensCommit> commits = {};  // the commits that have findings
+  // The waivers of the slice's messages that can waive no test in the gate.
+  std::vector<WeakensUnusable> unusable = {};
 
   bool Accepted() const;
 };
