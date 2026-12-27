@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the proofs of a create and of an unnamed file (harness_create.cc,
+// harness_tmpfile.cc) need beside open_stubs.cc: the making of the file, its
+// row, its entry and the reply. Each stub is the contract of the function it is
+// linked over: any answer that it may give, failures included.
+#include <linux/stat.h>
+#include <sys/stat.h>
+
+#include <cstdint>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+#include "absl/base/nullability.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/types/optional_ref.h"
+#include "bedrock/credentials.h"
+#include "bedrock/fd.h"
+#include "dcfs/backing.h"
+#include "dcfs/context.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/interruption_point.h"
+#include "dcfs/metadata_cache.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
+#include "fusewire/proc_dir.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/make_ghost.h"
+#include "tools/parser_proof/open_ghost.h"
+
+namespace dcfs {
+
+MakeGhost g_make;
+
+// An answer in a StatusOr as it lies in memory.
+template <typename T>
+// NOLINTNEXTLINE(misc-use-internal-linkage): the stubs' names are external.
+struct Raw {
+  uintptr_t status;
+  T value;
+};
+
+namespace {
+
+// A status's code as it lies in memory (absl/status/status.h).
+constexpr uintptr_t Inlined(int code) {
+  return (static_cast<uintptr_t>(code) << 2) + 1;
+}
+
+template <typename T>
+Raw<T> Answer(const void *absl_nonnull name, const T &value) {
+  Raw<T> raw = {.status = Inlined(0), .value = value};
+  if (OpenFails(name)) raw.status = Inlined(AnyErrno().raw_code());
+  return raw;
+}
+
+// The new file has its row, and no hold's yet (but that of an open one that a
+// link behind dcfs gave the name).
+NewChild Made() {
+  g_make.made = true;
+  g_open.exists = true;
+  return {.id = g_open.id, .stx = AnyStatx()};
+}
+
+EntryReply Entry(InodeId id) {
+  Check(id == g_open.id, "entry-inode");
+  Check(g_open.held, "entry-before-the-hold");
+  EntryReply entry;
+  entry.nodeid = static_cast<uint64_t>(id);
+  entry.attr.st_mode = S_IFREG;
+  return entry;
+}
+
+}  // namespace
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
+// are given by `__asm__`. (`void *`: DirCacheFS, whose members these are.)
+Raw<NewChild>
+MakeChild(void *absl_nonnull, InodeId, std::string_view, absl::FunctionRef<absl::Status(const FileDescriptor &)>, const FuseRequest *absl_nullable, bool) __asm__(
+    "_ZN4dcfs10DirCacheFS11CreateChildElNSt3__117basic_string_viewIcNS1_11"
+    "char_traitsIcEEEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusERKN7"
+    "bedrock14FileDescriptorEEEEPKNS_11FuseRequestEb");
+Raw<NewChild> MakeChild(void *absl_nonnull, InodeId, std::string_view,
+                        absl::FunctionRef<absl::Status(const FileDescriptor &)>,
+                        const FuseRequest *absl_nullable, bool writable) {
+  g_make.said_writable = writable;
+  if (OpenFails("create")) {
+    return {.status = Inlined(AnyErrno().raw_code()), .value = {}};
+  }
+  return {.status = Inlined(0), .value = Made()};
+}
+Raw<CachedAttr> RowOfParent(void *absl_nonnull, InodeId) __asm__(
+    "_ZN4dcfs10DirCacheFS11RequireAttrEl");
+Raw<CachedAttr> RowOfParent(void *absl_nonnull, InodeId) {
+  return Answer("no-parent", CachedAttr{});
+}
+Raw<EntryReply>
+EntryOfCreate(void *absl_nonnull, InodeId id, const struct statx &, absl::optional_ref<const struct statx>) __asm__(
+    "_ZN4dcfs10DirCacheFS16EntryAfterPhase2ElRK5statxN4absl12lts_20260817"
+    "12optional_refIS2_EE");
+Raw<EntryReply> EntryOfCreate(void *absl_nonnull, InodeId id,
+                              const struct statx &,
+                              absl::optional_ref<const struct statx>) {
+  return Answer("entry", Entry(id));
+}
+Raw<EntryReply>
+EntryOfTmpfile(void *absl_nonnull, InodeId id, std::optional<InterruptionPoint>) __asm__(
+    "_ZN4dcfs10DirCacheFS8EntryForElNSt3__18optionalINS_17Interruption"
+    "PointEEE");
+Raw<EntryReply> EntryOfTmpfile(void *absl_nonnull, InodeId id,
+                               std::optional<InterruptionPoint>) {
+  return Answer("entry", Entry(id));
+}
+// absl::StatusOr<FileDescriptor> (open_stubs.cc, RawFd).
+RawFd OpenParent(Context &, InodeId,
+                 int) __asm__("_ZN4dcfs8OpenNodeERNS_7ContextEli");
+RawFd OpenParent(Context &, InodeId, int) { return NewFd("open-parent"); }
+RawFd MakeUnnamed(Context &, const Credentials &, const int &parent, int, uint32_t) __asm__(
+    "_ZN4dcfs9TmpfileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14File"
+    "DescriptorEij");
+RawFd MakeUnnamed(Context &, const Credentials &, const int &parent, int,
+                  uint32_t) {
+  CheckIsOpen(parent);
+  return NewFd("make-unnamed");
+}
+Raw<NewChild> RecordUnnamed(Context &, const int &fd) __asm__(
+    "_ZN4dcfs13RecordTmpfileERNS_7ContextERKN7bedrock14FileDescriptorE");
+Raw<NewChild> RecordUnnamed(Context &, const int &fd) {
+  CheckIsOpen(fd);
+  g_make.said_writable = true;
+  if (OpenFails("record-unnamed")) {
+    return {.status = Inlined(AnyErrno().raw_code()), .value = {}};
+  }
+  return {.status = Inlined(0), .value = Made()};
+}
+// NOLINTEND(misc-use-internal-linkage)
+
+// The row goes, and with it its hold's (ON DELETE CASCADE).
+absl::Status DeleteInode(Context &, InodeId id) {
+  Check(id == g_open.id, "delete-inode");
+  Check(!g_open.kernel.registered, "deleted-while-open");
+  if (OpenFails("delete")) {
+    g_make.delete_refused = true;
+    return AnyErrno();
+  }
+  g_make.deleted = true;
+  g_open.exists = false;
+  g_open.held = false;
+  return absl::OkStatus();
+}
+
+// The kernel has a lookup of each inode that a reply names
+// (LifetimeTable::EntryReplied).
+template <>
+absl::StatusOr<DaemonLifetimes::Effects> DaemonLifetimes::Step(Input input) {
+  EntryReplied replied = std::get<EntryReplied>(input);
+  Check(replied.id == g_open.id, "replied-inode");
+  ++lookups_[replied.id];
+  return Effects{};
+}
+
+// NOLINTBEGIN(readability-convert-member-functions-to-static): members of a
+// class of dcfs's own.
+absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
+  if (OpenFails("caller")) return AnyErrno();
+  return Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+}
+absl::Status FuseRequest::ReplyCreate(const EntryReply &entry,
+                                      const OpenReply &open) {
+  Check(std::cmp_equal(entry.nodeid, g_open.id), "reply-inode");
+  // The kernel may write from the reply on.
+  Check(!g_make.said_writable || g_open.marked, "replied-before-the-mark");
+  return ReplyOpen(open);
+}
+// NOLINTEND(readability-convert-member-functions-to-static)
+
+}  // namespace dcfs

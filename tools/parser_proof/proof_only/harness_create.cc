@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The open that a create makes, and its undo (dcfs/dir_cache_fs.cc: Create, as
+// it is, with CountCreatedOpen, HoldCreatedOpen, MakeBackingFile,
+// ReopenToWrite, BeginWriting, GiveBackFailedOpen and ReconcileHold), for
+// crux-llvm, over the stubs of the file's making, of the descriptors, of the
+// registration for passthrough, of the metadata cache and of the reply
+// (make_stubs.cc, open_stubs.cc).
+//
+// Proved, whatever fails, for any flags, for a file that dcfs has not open and
+// for one that has any number of opens already (a link that was made behind
+// dcfs has the name), of which any number may write:
+// - a create that is replied is counted once as an open, among the writers
+//   exactly if it may write; it has its handle's entry, and the reply names the
+//   file and the registration there is; the kernel's lookup is counted if the
+//   reply was sent;
+// - a failed one is counted nowhere, its handle has no entry, the registration
+//   is as it was, and the file is held only if it was or if its hold's row
+//   could not be put right; no hold's row is left that nothing in dcfs answers
+//   for;
+// - dcfs has open the descriptor that the opens share and at most one to write
+//   with, the latter only while there is a writer, and nothing else: none is
+//   lost and none is closed twice;
+// - the file is in Context::open_for_write exactly while an open may write;
+// - a replied create of a file has the hold's row, and one that may write has
+//   marked the file before the reply, and made it a written file.
+//
+// A create that fails after its phase 1 leaves the file among the written ones,
+// with its hold's row, though the kernel may not know the inode. Its attributes
+// are then asked of the backing until a lookup's FORGET or the next start
+// (F3243).
+//
+// Assumed, by reading dcfs: a file that is open has had its row all along (a
+// new row would have another id), and a file open for writing its hold's row;
+// the file is no removed object; fewer than 2^30 opens.
+//
+// Not covered: CreateChild itself; a removed object that a link made behind
+// dcfs gave the name (its row comes back with a hold: ReinstateInode); which
+// error a failed create is answered with; what else an open remembers
+// (harness_open_file.cc says it); Context::unmarked_holds after the create;
+// another id than this one, whose hash crux would have to follow; that each
+// stub is what its function does.
+
+#include <fcntl.h>
+
+#include <cstdint>
+
+#include "absl/status/status.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/protocol_events.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/make_ghost.h"
+#include "tools/parser_proof/open_file_state.h"
+#include "tools/parser_proof/open_ghost.h"
+
+namespace dcfs {
+namespace {
+
+void CheckReplied(DirCacheFS &fs, const Before &before, const SharedFd &now,
+                  bool writes) {
+  Check(now.refs == before.refs + 1, "refs");
+  Check(now.writable_refs == before.writable_refs + (writes ? 1 : 0),
+        "writable-refs");
+  auto entry = OpenFiles(fs).find(g_open.handle);
+  Check(entry != OpenFiles(fs).end(), "no-handle");
+  if (entry != OpenFiles(fs).end()) {
+    Check(entry->second.ino == kId && entry->second.writable == writes,
+          "the-handles-file");
+  }
+  Check(g_open.with_backing_id == g_open.kernel.registered,
+        "reply-registration");
+  Check(g_open.held && OpenFilesHeld(fs).contains(kId), "replied-with-no-hold");
+  Check(!writes || Written(fs).Contains(kId), "not-a-written-file");
+}
+
+void CheckFailed(DirCacheFS &fs, const Before &before, const SharedFd &now) {
+  Check(now.refs == before.refs && now.writable_refs == before.writable_refs,
+        "failed-create-counted");
+  Check(OpenFiles(fs).empty(), "failed-creates-handle");
+  Check(g_open.kernel.registered == before.kernel.registered,
+        "failed-registration");
+  bool held = OpenFilesHeld(fs).contains(kId);
+  Check(held || !before.held_on, "others-hold-ended");
+  Check(!held || before.held_on || g_open.reconcile_failed,
+        "failed-creates-hold");
+  Check(!g_open.held || before.held || held || Written(fs).Contains(kId),
+        "hold-row-of-nothing");
+}
+
+void Prove() {
+  World world;
+  DirCacheFS &fs = world.fs();
+  Before before = AnyFile(world.ctx(), fs, world.device(), OTHERS);
+  Assume(!before.removed);
+  if (before.refs > 0) Assume(before.exists);
+
+  NamedRequest request;
+  uint32_t flags = Any32("open-flags");
+  bool writes = (flags & O_ACCMODE) != O_RDONLY;
+  absl::Status answer =
+      fs.Create(request.value(), kParent, {.name = "f", .flags = flags});
+
+  SharedFd now = SharedFdOf(fs, kId);
+  bool replied = g_open.replies > 0;
+  Check(g_open.replies == 1 || !answer.ok(), "no-reply");
+  Check(!g_make.made || g_make.said_writable == writes, "made-for-writing");
+  if (replied) {
+    CheckReplied(fs, before, now, writes);
+  } else {
+    CheckFailed(fs, before, now);
+  }
+  Check(LookupCounts(fs).contains(kId) == answer.ok(), "lookup");
+  Check(now.held == (now.refs > 0), "entry");
+  bool has_write_fd = now.write_fd != SharedFd::WriteFd::kNone;
+  Check(!has_write_fd || now.writable_refs > 0, "write-descriptor");
+  Check(g_open.kernel.open == (now.held ? 1 : 0) + (has_write_fd ? 1 : 0),
+        "descriptors");
+  Check(OpenForWrite(fs).contains(kId) == (now.writable_refs > 0),
+        "open-for-write");
+#ifdef VACUITY_ACCEPT
+  if (answer.ok() && writes) Check(false, "vacuity-accept");
+#endif
+#ifdef VACUITY_REFUSE
+  if (!replied && writes && g_open.marked) Check(false, "vacuity-refuse");
+#endif
+}
+
+}  // namespace
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}
