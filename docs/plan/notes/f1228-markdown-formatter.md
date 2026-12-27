@@ -13,7 +13,7 @@ across all files and require it to land".
 
 Main's plan for that answer (2026-11-22, not russ's words): use Google's
 formatter if it is compatible with
-[Markdown style](/docs/rules/style/markdown-style.md), listing any conflict for
+[Markdown style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/markdown-style.md), listing any conflict for
 russ; else the best compatible formatter that breaks no content, with our own
 C++ tool as the fallback. The formatter runs across all files once, at a quiet
 moment, every open branch rerunning it on its side, and from then on a
@@ -116,11 +116,11 @@ on is captured:
   conflicts with two rules:
   - It turns every indented code block (25 in 13 files) into a fence with no
     language (`captures/run.txt`: none left, and 44 added lines that are a bare
-    fence), which [Markdown style](/docs/rules/style/markdown-style.md) refuses
+    fence), which [Markdown style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/markdown-style.md) refuses
     ("fenced code blocks with the language declared", checked by
     `markdown_form`).
   - It is Python, so wiring it in means a `py_binary`, which
-    [freeze Python](/docs/rules/style/freeze-python.md) refuses: "a new
+    [freeze Python](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/freeze-python.md) refuses: "a new
     `py_binary` or `py_library` fails".
 
 cmark and pandoc were not measured: neither is installed here
@@ -231,13 +231,13 @@ forms" (BSD-2-Clause); four parts under "Permission is hereby granted" (MIT:
 houdini, buffer, utf8, and code of Karl Dubost's); and the spec text,
 `test/spec.txt`, under CC-BY-SA 4.0, which is not built; `docs/licenses.md`
 gets its row. It is pinned as
-[third-party by Bazel](/docs/rules/style/third-party-by-bazel.md) requires,
+[third-party by Bazel](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/third-party-by-bazel.md) requires,
 the way `MODULE.bazel` pins `sqlite_src` and `tcl`: fetched by Bazel with an
 `http_archive` of the release tag's tarball and its sha256, and
 `third_party/cmark_gfm/` holding only what we write for the pin (the BUILD
 overlay and config) and a `README.md` with a "Pin" section and an "Updating
 the pin" procedure; the code itself is left unmodified
-([third-party unmodified](/docs/rules/style/third-party-unmodified.md)).
+([third-party unmodified](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/third-party-unmodified.md)).
 Hopper does that part before the tool's change: the pin, the overlay, and the
 headers CMake would generate (`config.h`, the export header, and any other
 the tag's CMake files name), written as our own config files beside the
@@ -404,7 +404,7 @@ Markdown file unformatted, the way it refuses a bad commit subject today
 times the check over the Markdown of the last two lands, F1223
 (5e6e0f9b..74be4dfa) and F1222 (74be4dfa..9b926294), process start included,
 under whatever load the machine had. It is reported and not deciding, by
-[deciding measures](/docs/rules/style/deciding-measures.md):
+[deciding measures](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/deciding-measures.md):
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/gate.txt
 5e6e0f9b..74be4dfa, 8 files: own prototype .082508685 s
@@ -430,14 +430,14 @@ cores 8
 
 1. **The tool lands first**, with its tests, the gate in `merge_lane` switched
    off, and the rule text in
-   [Markdown style](/docs/rules/style/markdown-style.md): the formatter's
+   [Markdown style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/markdown-style.md): the formatter's
    output is the fill, never judged by eye; it refills only paragraphs, as
    cmark-gfm finds them, keeps an alert marker alone on its line, and leaves
    as written a paragraph with inline HTML or a hard break, and one it names
    because no line break fits.
 2. **The first run lands at a quiet moment**: Main picks a time with few open
    branches, and the run is one commit of its own, with the `style:` prefix
-   ([reformat commits](/docs/rules/style/reformat-commit.md)), the 729 files
+   ([reformat commits](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reformat-commit.md)), the 729 files
    filled and the 13 generated pages regenerated, reviewed by a render check
    that rendered HTML is unchanged in every file, sources and generated pages,
    and by a code check that every indented and fenced code block is unchanged
@@ -468,6 +468,6 @@ cores 8
 
 Nothing more: russ chose a formatter required to land, and Main chose our own
 tool, which conflicts with no rule. Using mdformat instead would need an
-exception to [freeze Python](/docs/rules/style/freeze-python.md), which only
+exception to [freeze Python](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/freeze-python.md), which only
 russ can give, and fences with languages for the tree's 25 indented code
 blocks first.

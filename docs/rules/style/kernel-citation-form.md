@@ -22,7 +22,7 @@ citation must state whether a test pins the fact.
 
 **A kernel citation gives the path in the kernel tree, never a line
 outside a review or a report ([cite by
-symbol](/docs/rules/style/cite-by-symbol.md) item 3), and the kernel
+symbol](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cite-by-symbol.md) item 3), and the kernel
 version it was read at (once per comment); the form to use adds the
 symbol, e.g. `fs/ext4/namei.c:ext4_rename` (Linux v6.18.59), and a bare
 path is allowed; never a path on a developer's machine.** russ, 2026-10-17:
@@ -31,14 +31,14 @@ away from line number citations, since that creates reviewer churn. It is
 kernel-version + file:function." and "B. Only line numbers are wrong. A
 bare path is allowed." The version is the exact release read, not a series
 (Main's decision, 2026-11-01, on [cite by
-symbol](/docs/rules/style/cite-by-symbol.md), and Main's ruling of
+symbol](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cite-by-symbol.md), and Main's ruling of
 2026-11-17 on row F1035: "the exact release once plus the symbol and no
 line").
 
 `//tools/repo_shape` reports a kernel path followed by `:LINE` or a range,
 and a path on a developer's machine into the kernel tree, with the two
 exceptions and the baseline below. A review or a report keeps `file:line`
-([cite by symbol](/docs/rules/style/cite-by-symbol.md) item 3):
+([cite by symbol](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cite-by-symbol.md) item 3):
 `docs/plan/review-fixes.md`, `docs/plan/audits/`, run logs, and notes named as
 reports, audits or, in a subdirectory of `docs/plan/notes/`, reviews. A line
 citation of a path QEMU's tree also has (`block/`, `net/`, `crypto/` and

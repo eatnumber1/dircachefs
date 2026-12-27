@@ -5,9 +5,9 @@
 //   bazel run //tools:google_stubs -- --write | --check [--root=DIR]
 //
 // DIR is the checkout, by default the one `bazel run` was called in. The BUILD
-// file adds the paths of the guides. --check changes nothing. The exit code is
-// 1 if the table is wrong or --check finds a stub that is not current, and 2 if
-// the tool could not do its work.
+// file adds the paths of the guides and of the shared rule files. --check
+// changes nothing. The exit code is 1 if the table is wrong or --check finds a
+// stub that is not current, and 2 if the tool could not do its work.
 #include <cstddef>
 #include <cstdio>
 #include <span>
@@ -19,6 +19,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/span_of.h"
@@ -54,7 +55,12 @@ absl::Status Write(const std::string &root, const dcfs::FileTexts &stubs,
 absl::StatusOr<int> Run(const std::vector<std::string_view> &args) {
   ASSIGN_OR_RETURN(dcfs::WriteOrCheck mode, dcfs::ParseWriteOrCheck(args));
   dcfs::FileTexts guides;
+  std::vector<std::string> shared_rules;
   for (const std::string &path : mode.arguments) {
+    if (absl::StrContains(path, "docs/rules/")) {
+      shared_rules.push_back(path);
+      continue;
+    }
     ASSIGN_OR_RETURN(guides[path.substr(path.rfind('/') + 1)],
                      dcfs::ReadTextFile(path));
   }
@@ -67,6 +73,7 @@ absl::StatusOr<int> Run(const std::vector<std::string_view> &args) {
   if (!made.problems.empty()) return kRefused;
 
   ASSIGN_OR_RETURN(dcfs::FileTexts files, dcfs::ReadRuleTree(mode.root));
+  RETURN_IF_ERROR(dcfs::AddSharedRules(shared_rules, files));
   if (mode.write) {
     RETURN_IF_ERROR(Write(mode.root, made.stubs, files));
     return 0;

@@ -2,17 +2,17 @@
 // Every refusal of tools/commit_subjects.h cites a file of the tree. The
 // refusals' texts are pinned through the command by commit_subjects_test.cc;
 // this one makes each kind of them, with a runner that answers as git would,
-// and checks the files (tools/refusal_testonly.h).
+// and checks the files (groundrules/refusal_testonly.h).
 #include <span>
 #include <string>
 #include <utility>
 
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
 #include "tools/commit_subjects.h"
-#include "tools/refusal_testonly.h"
 
 namespace dcfs {
 namespace {

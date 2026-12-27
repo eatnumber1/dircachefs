@@ -68,7 +68,8 @@ the guide. A rule a check enforces is in
 
 ## Designs start from intent (russ, 2026-10-29)
 
-- [Design from the intent](/docs/rules/process/design-from-intent.md)
+- [Design from the
+  intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md)
 
 ## 1.8 The dcfs invariants as code rules
 
@@ -79,12 +80,14 @@ the guide. A rule a check enforces is in
 - [Tri-state records](/docs/rules/style/tri-state-records.md)
 - [A protocol change updates the
   model](/docs/rules/style/protocol-change-updates-model.md)
-- [Names are bytes](/docs/rules/style/names-are-bytes.md)
+- [Names are
+  bytes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/names-are-bytes.md)
 - [Requests are cancellable](/docs/rules/style/requests-cancellable.md)
 
 ## 1.11 No timers
 
-- [No timers](/docs/rules/style/no-timers.md)
+- [No
+  timers](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-timers.md)
 
 ## 6. TLA+
 

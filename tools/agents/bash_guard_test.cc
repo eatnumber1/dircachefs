@@ -9,11 +9,11 @@
 #include "absl/base/no_destructor.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
 #include "gtest/gtest.h"
 #include "tools/agents/agent_checkout.h"
 #include "tools/agents/guard_cases_testonly.h"
 #include "tools/agents/process_table.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 namespace {

@@ -22,11 +22,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/status.h"
+#include "groundrules/refusal.h"
 #include "re2/re2.h"
 #include "tools/agents/agent_checkout.h"
 #include "tools/agents/process_table.h"
 #include "tools/agents/shell_command.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 namespace {

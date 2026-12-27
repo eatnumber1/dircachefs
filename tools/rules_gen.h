@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The pages made from the rule files, docs/rules/<topic>/<name>.md: each
 // topic's guide page, the indexes, and the table of the rules a check enforces.
+// Most rules are shared: their files are groundrules's
+// (github.com/eatnumber1/groundrules), of the commit that MODULE.bazel pins,
+// and the pages link them there.
 //
-// The front matter of a rule file (tools/rule_file.h) has these keys:
+// The front matter of a rule file (groundrules/rule_file.h) has these keys:
 //
 // - id: `rule-<name>`;
 // - kind: local, enforces, overrides or law;
@@ -49,7 +52,7 @@
 #include <vector>
 
 #include "absl/container/btree_map.h"
-#include "tools/rule_file.h"
+#include "groundrules/rule_file.h"
 
 namespace dcfs {
 
@@ -59,7 +62,8 @@ inline constexpr std::array<std::string_view, 7> kAudiences = {
 inline constexpr std::array<std::string_view, 2> kStrengths = {"rule",
                                                                "guidance"};
 
-// Files by their path from the root of the checkout.
+// Files by their path from the root of the checkout, or for a shared rule file
+// by its SharedRulePath.
 using FileTexts = absl::btree_map<std::string, std::string>;
 
 struct RuleEntry {
@@ -73,6 +77,10 @@ struct RulesRead {
   std::vector<RuleEntry> rules;       // those with nothing wrong
   std::vector<std::string> problems;  // each as `PATH: what is wrong`
 };
+
+// The URL that a page links for the shared rule file at `path`, which ends in
+// docs/rules/<topic>/<name>.md.
+std::string SharedRulePath(std::string_view path);
 
 // The paths of the guide pages. The rest of the pages are in docs/rules.
 std::vector<std::string> GuidePagePaths();

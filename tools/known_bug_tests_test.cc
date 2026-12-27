@@ -24,11 +24,11 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
+#include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
 #include "tools/grows.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
-#include "tools/refusal_testonly.h"
 #include "tools/test_environment.h"
 
 namespace {

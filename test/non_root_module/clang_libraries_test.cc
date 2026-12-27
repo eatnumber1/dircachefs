@@ -11,9 +11,8 @@ int main() {
   std::unique_ptr<clang::ASTUnit> unit =
       clang::tooling::buildASTFromCode("int f(int x) { return x ? 1 : 2; }");
   if (unit == nullptr) return 1;
-  for (const clang::Decl *decl : unit->getASTContext()
-                                     .getTranslationUnitDecl()
-                                     ->decls()) {
+  for (const clang::Decl *decl :
+       unit->getASTContext().getTranslationUnitDecl()->decls()) {
     const clang::FunctionDecl *function = decl->getAsFunction();
     if (function == nullptr || !function->hasBody()) continue;
     std::unique_ptr<clang::CFG> cfg = clang::CFG::buildCFG(

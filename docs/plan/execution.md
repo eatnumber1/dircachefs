@@ -9,7 +9,7 @@ merge); this file orders the steps.
 
 - **Lanes.** There is no limit on how many lanes run at once (russ,
   2026-10-31): the Bazel gate holds the machine's load
-  ([rule](/docs/rules/process/parallelism-and-budget.md)). Every lane's
+  ([rule](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/parallelism-and-budget.md)). Every lane's
   `user.bazelrc` still caps one command at `--jobs=4`, `--local_test_jobs=2`
   and 20 GB of build memory, and the build at `--local_resources=cpu=4`; the
   quota holds of the Claude quota rule limit what Sonnet or Opus agents

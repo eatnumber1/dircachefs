@@ -54,6 +54,7 @@ module:gloop | gloop | linked | linked by dcfs
 module:bedrock | bedrock | linked | linked by dcfs
 module:google_benchmark | benchmark | linked | linked by the bench binaries
 module:googletest | googletest | linked | linked by every C++ test
+module:groundrules | - | outside | the shared rules and the programs that check them, which only tools and tests link
 module:libaio | libaio | linked | linked by the testonly xfstests programs
 module:libpfm | libpfm | linked | linked by google_benchmark
 module:re2 | re2 | linked | linked by the C++ tools

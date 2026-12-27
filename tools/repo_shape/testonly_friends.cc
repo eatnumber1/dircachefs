@@ -14,8 +14,8 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "groundrules/refusal.h"
 #include "re2/re2.h"
-#include "tools/refusal.h"
 #include "tools/repo_shape/source_tree.h"
 #include "tools/style/cxx_text.h"
 

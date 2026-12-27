@@ -12,9 +12,9 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
 #include "gtest/gtest.h"
 #include "tools/licence_use/policy.h"
-#include "tools/refusal.h"
 #include "tools/test_environment.h"
 
 namespace dcfs {

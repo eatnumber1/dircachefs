@@ -19,8 +19,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "groundrules/refusal.h"
 #include "tools/licence_use/notice.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 namespace {

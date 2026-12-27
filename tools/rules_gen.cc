@@ -28,14 +28,17 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "groundrules/rule_file.h"
 #include "re2/re2.h"
-#include "tools/rule_file.h"
 
 namespace dcfs {
 namespace {
 
 constexpr size_t kColumns = 80;
 constexpr std::string_view kRulesDirectory = "docs/rules/";
+// What the path of a shared rule has before kRulesDirectory.
+constexpr std::string_view kSharedPrefix =
+    "https://github.com/eatnumber1/groundrules/blob/main/";
 constexpr std::string_view kTemplate = "/_sections.md";
 constexpr std::string_view kIndexSlot = "<!-- index list -->";
 constexpr std::string_view kBackground = "<!-- background -->";
@@ -333,17 +336,23 @@ std::vector<std::string> IndexNames(const FileTexts &files) {
 
 // ---- Reading the rule files ---------------------------------------------
 
-// Finds the topics among the files, and the names of the rules of each.
-absl::btree_map<std::string, std::vector<std::string>> RuleNames(
-    const FileTexts &files) {
+// The rules of a topic: the paths of the files of each name. Two files have one
+// name if one is shared.
+using RulePaths = absl::btree_map<std::string, std::vector<std::string>>;
+
+// Finds the topics among the files, and the rules of each.
+absl::btree_map<std::string, RulePaths> RulesByTopic(const FileTexts &files) {
   static const absl::NoDestructor<RE2> kPath("docs/rules/([^/]+)/([^/]+)[.]md");
-  absl::btree_map<std::string, std::vector<std::string>> topics;
+  absl::btree_map<std::string, RulePaths> topics;
   for (const auto &[path, text] : files) {
     std::string topic;
     std::string name;
-    if (!RE2::FullMatch(path, *kPath, &topic, &name)) continue;
-    std::vector<std::string> &names = topics[topic];
-    if (!name.starts_with('_')) names.push_back(name);
+    if (!RE2::FullMatch(absl::StripPrefix(path, kSharedPrefix), *kPath, &topic,
+                        &name)) {
+      continue;
+    }
+    RulePaths &rules = topics[topic];
+    if (!name.starts_with('_')) rules[name].push_back(path);
   }
   return topics;
 }
@@ -384,25 +393,37 @@ std::string WhatIsWrong(const absl::Status &status) {
   return std::string(absl::StripPrefix(text, "INVALID_ARGUMENT: "));
 }
 
-// Reads the rules `names` of `topic`.
+// The keys of the slots of the template `text`, each once.
+absl::btree_set<std::string_view> SlotKeys(std::string_view path,
+                                           std::string_view text,
+                                           RulesRead &read) {
+  absl::btree_set<std::string_view> keys;
+  for (const Slot &slot : TemplateSlots(text)) {
+    if (keys.insert(slot.key).second) continue;
+    read.problems.push_back(
+        absl::StrCat(path, ": slot ", slot.key, " appears twice"));
+  }
+  return keys;
+}
+
+// Reads the rules at `paths` of `topic`.
 void ReadTopic(const FileTexts &files, const std::string &topic,
-               std::span<const std::string> names, RulesRead &read) {
+               const RulePaths &paths, RulesRead &read) {
   std::string template_path = TemplatePath(topic);
   if (!files.contains(template_path)) {
     read.problems.push_back(absl::StrCat(template_path, ": is missing"));
     return;
   }
-  absl::btree_set<std::string_view> slots;
-  for (const Slot &slot : TemplateSlots(TextOf(files, template_path))) {
-    if (slots.insert(slot.key).second) continue;
-    read.problems.push_back(
-        absl::StrCat(template_path, ": slot ", slot.key, " appears twice"));
-  }
+  absl::btree_set<std::string_view> slots =
+      SlotKeys(template_path, TextOf(files, template_path), read);
 
   Places places;
-  for (const std::string &name : names) {
-    std::string path = absl::StrCat(kRulesDirectory, topic, "/", name, ".md");
+  for (const auto &[name, files_of_name] : paths) {
+    const std::string &path = files_of_name.front();
     Problems problems(path);
+    if (files_of_name.size() > 1) {
+      problems.Add("is also ", files_of_name.back());
+    }
     absl::StatusOr<RuleFile> file = ParseRuleFile(TextOf(files, path));
     if (!file.ok()) {
       problems.Add(WhatIsWrong(file.status()));
@@ -495,7 +516,8 @@ void CheckIndexes(const FileTexts &files, RulesRead &read) {
 // ---- Making the pages ---------------------------------------------------
 
 std::string Link(std::string_view label, const RuleEntry &rule) {
-  return absl::StrCat("[", label, "](/", rule.path, ")");
+  std::string_view root = rule.path.starts_with(kSharedPrefix) ? "" : "/";
+  return absl::StrCat("[", label, "](", root, rule.path, ")");
 }
 
 std::string TitleLink(const RuleEntry &rule) {
@@ -818,6 +840,12 @@ absl::btree_set<std::string_view> ReviewingAudiences(
 
 }  // namespace
 
+std::string SharedRulePath(std::string_view path) {
+  return absl::StrCat(
+      kSharedPrefix,
+      path.substr(std::min(path.rfind(kRulesDirectory), path.size())));
+}
+
 std::vector<std::string> GuidePagePaths() {
   std::vector<std::string> paths;
   for (const Topic &topic : kTopics) {
@@ -828,7 +856,7 @@ std::vector<std::string> GuidePagePaths() {
 
 RulesRead ReadRules(const FileTexts &files) {
   RulesRead read;
-  for (const auto &[topic, names] : RuleNames(files)) {
+  for (const auto &[topic, paths] : RulesByTopic(files)) {
     if (absl::c_none_of(kTopics, [&topic](const Topic &one) {
           return one.name == topic;
         })) {
@@ -836,7 +864,7 @@ RulesRead ReadRules(const FileTexts &files) {
           kRulesDirectory, topic, ": is no topic that tools/rules_gen.cc has"));
       continue;
     }
-    ReadTopic(files, topic, names, read);
+    ReadTopic(files, topic, paths, read);
   }
 
   absl::btree_set<std::string> ids;

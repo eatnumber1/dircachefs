@@ -58,7 +58,8 @@ std::vector<MarkdownLink> MarkdownLinks(std::string_view text);
 
 // The path from the root of the tree that the link to `target` in the file
 // `from` names, without its `#anchor`: a target that starts with `/` starts at
-// the root. nullopt for a URL and for an anchor of `from` itself.
+// the root, and the URL of a shared rule names it by its path in groundrules.
+// nullopt for another URL and for an anchor of `from` itself.
 std::optional<std::string> LinkedPath(std::string_view from,
                                       std::string_view target);
 

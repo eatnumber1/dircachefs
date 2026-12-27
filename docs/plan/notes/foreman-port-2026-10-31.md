@@ -7,7 +7,7 @@ extends
 deletions (`docs/plan/problems.md:54-57`).
 
 ## Intent, requirements, property, check
-([design from intent](/docs/rules/process/design-from-intent.md))
+([design from intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md))
 
 - **Intent.** russ, 2026-10-30: "Keep the rewrite of the foreman going. I want
   to move away from Python still so whatever is left of our process will apply
@@ -101,7 +101,7 @@ to the launcher, release. Each slice names its step
 Every test is a `qemu_cc_test`
 ([tests in QEMU](/docs/rules/style/tests-in-qemu.md)); one that needs neither
 root nor the kernel says so and cites
-[cheapest environment](/docs/rules/process/cheapest-environment.md). The
+[cheapest environment](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/cheapest-environment.md). The
 foreman tests on main are host `cc_test`s with `HOST_ONLY_COMPATIBLE`
 (`tools/agents/BUILD.bazel:1160-1166`), against `test/qemu/host_only.bzl:13-14`;
 moving them is not part of this port.

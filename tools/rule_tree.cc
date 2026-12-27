@@ -69,6 +69,14 @@ absl::StatusOr<FileTexts> ReadRuleTree(std::string_view root) {
   return files;
 }
 
+absl::Status AddSharedRules(const std::vector<std::string> &paths,
+                            FileTexts &files) {
+  for (const std::string &path : paths) {
+    ASSIGN_OR_RETURN(files[SharedRulePath(path)], ReadTextFile(path));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status WriteStaleRulePages(std::string_view root,
                                  const FileTexts &files) {
   FileTexts pages = RulePages(files);
