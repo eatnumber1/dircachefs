@@ -3,7 +3,9 @@
 #ifndef DCFS_TOOLS_REPO_SHAPE_SHELL_TEXT_H_
 #define DCFS_TOOLS_REPO_SHAPE_SHELL_TEXT_H_
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace dcfs {
 
@@ -25,6 +27,11 @@ int CountSleeps(std::string_view text);
 // a check would then take for a measured one: `|| echo 0`, `n=$(count) || n=0`,
 // `${n:-0}`, and `print n + 0` in awk.
 int CountAbsentDefaults(std::string_view text);
+
+// The simple commands of one line of shell, each as its words with their
+// quotes: what stands between the separators, and what a command substitution
+// runs. A comment is left out.
+std::vector<std::vector<std::string>> SimpleCommands(std::string_view line);
 
 // Whether `text` sources the lib.sh beside it.
 bool SourcesLibSh(std::string_view text);

@@ -13,6 +13,7 @@ absl::btree_map<std::string, std::string> CleanTree() {
   constexpr std::string_view kEmpty = "# none\n# shrink-only: lines\n";
   absl::btree_map<std::string, std::string> files;
   for (std::string_view list : {"absl_macros",
+                                "bazel_clients",
                                 "comment_blocks",
                                 "errno",
                                 "filesystem_choices",
