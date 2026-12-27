@@ -103,13 +103,13 @@ reads what it changes under `.github` first. The queue takes no pull request
 from a fork (`-from-fork` in `.mergify.yml`), because it would test it on a
 branch of this repository, with the key.
 
-On a push, these jobs take from BuildBuddy what the presubmit built there
+These jobs take from BuildBuddy what the presubmit built there
 (`--config=remote_cache` in `.bazelrc`) and run their tests themselves:
 `kernels`, `presubmit`, `coverage`, `static-analyzer`, `clang-tidy`, `full`,
-`xfstests` and `kernels-push`. Without the secret, or when BuildBuddy no longer
-has a result, a job builds it, as before; a `cold` run builds everything.
-`asan`, `ubsan` and `msan` take what the daily sweep built there. `history`
-builds itself; it reads the disk cache that `presubmit`'s first shard saves.
+`xfstests`, `kernels-push`, and the nightly and weekly jobs that run tests.
+Without the secret, or when BuildBuddy no longer has a result, a job builds it;
+a `cold` run builds everything. The sanitizers' jobs take what the daily sweep
+built there. `history` builds itself; it reads the disk cache that `presubmit`'s first shard saves.
 That cache serves it because of three options that `.bazelrc` explains
 (`tools/ci_workflow/build_cache.h` holds them). Each job downloads what its
 tests need.

@@ -17,15 +17,18 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::UnorderedElementsAre;
 
-// The jobs of a push whose builds were made on BuildBuddy: the presubmit's, and
-// the sanitizers', which the daily sweep makes. `history` runs its gate
-// with --config=local.
+// The jobs whose builds were made on BuildBuddy: the presubmit's, and the
+// sanitizers', which the daily sweep makes. `history` runs its gate with
+// --config=local.
 TEST(TakeBuildsTest, EachJobWhoseBuildsWereMadeThereTakesThem) {
   EXPECT_THAT(
       JobsThatTakeBuilds(WorkflowOf(kCi)),
-      UnorderedElementsAre("kernels", "presubmit", "coverage",
-                           "static-analyzer", "clang-tidy", "full", "asan",
-                           "ubsan", "msan", "xfstests", "kernels-push"));
+      UnorderedElementsAre(
+          "kernels", "presubmit", "coverage", "static-analyzer", "clang-tidy",
+          "full", "asan", "ubsan", "msan", "xfstests", "kernels-push", "noisy",
+          "sibylfs-weekly", "kernels-nightly", "kernels-sanitizers-nightly",
+          "manual-nightly", "formal-nightly", "sanitizers-weekly",
+          "xfstests-sanitizers-weekly"));
   EXPECT_THAT(TakeBuildsProblems(WorkflowOf(kCi)), IsEmpty());
 }
 
