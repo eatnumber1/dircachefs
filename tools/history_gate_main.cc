@@ -3305,8 +3305,8 @@ bool Gate::ListTests(std::vector<std::string> argv, const std::string &where,
   return true;
 }
 
-// Every `Weakens:` line of the range's commits that says something on its own
-// line, each with its commit and the commit's own date (the author's), read as
+// Every `Weakens:` line of the range's commits that says something, each
+// with its commit and the commit's own date (the author's), read as
 // the weakens check reads them (weakens_lines.h). A message or a date git
 // cannot read is no verdict.
 bool Gate::WeakensLines(
