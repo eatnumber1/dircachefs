@@ -6,8 +6,8 @@
 // (the listing's bytes, stat, readlink, xattrs, content, file handles) and
 // compared with the backing filesystem's own view, before and after a restart.
 // The comments name the checks of the shell script this replaced.
+#include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -37,6 +37,7 @@ using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::SizeIs;
 
 constexpr std::string_view kMnt = "/mnt";
 
@@ -145,6 +146,9 @@ TEST_F(NamesTest, ANewlineInANameForgesNoLineOfTheLog) {
 
 // restart-*: what dcfs knows of the names outlives it, and so do the handles.
 TEST_F(NamesTest, ARestartKeepsEveryName) {
+  // More than btrfs keeps with the file's metadata.
+  constexpr size_t kLarge = size_t{1} << 16U;
+  ASSERT_THAT(WriteFile(Src("large"), std::string(kLarge, 'x')), IsOk());
   ASSERT_THAT(MakeCorpus(Src("pre")), IsOk());
   ASSERT_THAT(Start(), IsOk());
   ASSERT_THAT(NamesCommand("verify", {Mnt("pre"), "open"}), IsOk());
@@ -169,20 +173,15 @@ TEST_F(NamesTest, ARestartKeepsEveryName) {
   }
 
   // restart-warm-vdb: the names and attributes come from the cache alone.
-  auto reads_of = [](std::string_view command,
-                     std::initializer_list<std::string_view> arguments)
-      -> absl::StatusOr<uint64_t> {
-    ASSIGN_OR_RETURN(uint64_t before, CostCgroupReadRequests("vdb"));
-    RETURN_IF_ERROR(NamesCommand(command, arguments).status());
-    ASSIGN_OR_RETURN(uint64_t after, CostCgroupReadRequests("vdb"));
-    return after - before;
-  };
   ASSERT_THAT(DropCaches(source_), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t before, CostCgroupReadRequests("vdb"));
   for (std::string_view tree : {"pre", "post"}) {
-    EXPECT_THAT(reads_of("dump", {Mnt(tree), "meta"}), IsOkAndHolds(0));
-    // The counter sees a read: the contents are on the backing disk.
-    EXPECT_THAT(reads_of("dump", {Mnt(tree)}), IsOkAndHolds(Gt(0)));
+    EXPECT_THAT(NamesCommand("dump", {Mnt(tree), "meta"}), IsOk());
   }
+  EXPECT_THAT(CostCgroupReadRequests("vdb"), IsOkAndHolds(before));
+  // The counter sees a read.
+  EXPECT_THAT(ReadFileToString(Mnt("large")), IsOkAndHolds(SizeIs(kLarge)));
+  EXPECT_THAT(CostCgroupReadRequests("vdb"), IsOkAndHolds(Gt(before)));
 
   // restart-pre-matches-backing, restart-post-matches-backing.
   for (std::string_view tree : {"pre", "post"}) {
