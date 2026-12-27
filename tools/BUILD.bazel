@@ -4974,17 +4974,32 @@ genquery(
     scope = TEST_ROOTS,
 )
 
-# Every rule that the two queries above select from. A query for a rule that has
-# another name since finds nothing to complain about.
+# The sources with a planted defect (//bedrock/proof:verdict_test.bzl) that
+# //tools:style_checks_test has clang-tidy read, for proof_libraries_test.
+genquery(
+    name = "planted_sources_that_style_reads",
+    expression = (
+        "let findings = kind('^style_findings rule', deps(set(%s))) in " +
+        "kind('^plant_source rule', labels(srcs, labels(targets, $findings)))"
+    ) % " ".join(TEST_ROOTS),
+    opts = ["--output=label"],
+    scope = TEST_ROOTS,
+)
+
+# Every rule that the three queries above select from. A query for a rule that
+# has another name since finds nothing to complain about.
 genquery(
     name = "proof_rules",
-    expression = "kind('^(bitcode|_verdict_test) rule', deps(set(%s)))" % " ".join(TEST_ROOTS),
+    expression = (
+        "kind('^(bitcode|_verdict_test|plant_source|style_findings) rule', " +
+        "deps(set(%s)))"
+    ) % " ".join(TEST_ROOTS),
     opts = ["--output=label_kind"],
     scope = TEST_ROOTS,
 )
 
-# No library of the proofs is built as native code, which nothing reads, and no
-# other test waits for a proof.
+# No library of the proofs is built as native code, which nothing reads, no
+# other test waits for a proof, and clang-tidy reads no planted source.
 cc_test(
     name = "proof_libraries_test",
     size = "small",
@@ -4992,12 +5007,14 @@ cc_test(
     srcs = ["proof_libraries_test.cc"],
     data = [
         ":native_proof_libraries",
+        ":planted_sources_that_style_reads",
         ":proof_rules",
         ":verdicts_ahead_of_the_tests",
     ],
     env = {
         "AHEAD_OF_THE_TESTS": "$(rootpath :verdicts_ahead_of_the_tests)",
         "BUILT_NATIVELY": "$(rootpath :native_proof_libraries)",
+        "PLANTED_SOURCES_READ": "$(rootpath :planted_sources_that_style_reads)",
         "PROOF_RULES": "$(rootpath :proof_rules)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,

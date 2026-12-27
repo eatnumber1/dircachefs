@@ -421,6 +421,18 @@ def _path_of(label):
     pkg = native.package_name()
     return pkg + "/" + label if pkg else label
 
+def _planted_alone(r, plants):
+    """Whether every source of the target `r` is one of `plants`, the names of
+    the package's plant_source targets, and no header of it is the package's."""
+    own_headers = [
+        h
+        for h in r.get("hdrs") or []
+        if not h.startswith(("//", "@"))
+    ]
+    srcs = r.get("srcs") or []
+    planted = [s for s in srcs if s.removeprefix(":") in plants]
+    return bool(srcs) and not own_headers and planted == list(srcs)
+
 def style_findings_here(name = "style_findings", tidy = "yes"):
     """style_findings over every C++ target declared above this call.
 
@@ -439,6 +451,10 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
     - a target with neither `srcs` nor `hdrs`: //tools:style_checks_test reads
       this rule's outputs, so it links its test from a library that is
       analysed here;
+    - a target whose only sources are copies with a planted defect
+      (plant_source, //bedrock/proof:verdict_test.bzl): the source is analysed
+      where it is built, and a finding in what the plant changes has no reader
+      (//tools:proof_libraries_test);
     - a target with the same `srcs` (the same `hdrs`, if it has no `srcs`)
       as an earlier one (tools/style_checks_test.cc checks the outputs cover
       its files): the fault-injection variants of a test build one
@@ -454,10 +470,14 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
     targets = []
     sources = {}
     expected = []
-    for r in native.existing_rules().values():
+    rules = native.existing_rules().values()
+    plants = {r["name"]: True for r in rules if r["kind"] == "plant_source"}
+    for r in rules:
         if r["kind"] not in _KINDS:
             continue
         if not r.get("srcs") and not r.get("hdrs"):
+            continue
+        if _planted_alone(r, plants):
             continue
 
         # Every file, whatever the target: the NOLINT gate reads them all, also
