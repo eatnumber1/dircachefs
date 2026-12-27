@@ -1177,6 +1177,7 @@ cc_library(
         "//dcfs:device_id",
         "//dcfs:file_handle",
         "//dcfs:fsck",
+        "//dcfs:fsck_source",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:sql_statements",

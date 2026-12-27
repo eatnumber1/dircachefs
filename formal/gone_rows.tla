@@ -15,6 +15,14 @@
 (*     0 the row goes.                                                     *)
 (*  3. A refused delete is tried again at the next removal and at the stop.*)
 (*                                                                         *)
+(* A row can still outlive its file. fsck.dcfs --with-source (row F3220),  *)
+(* which runs while dcfs does not, deletes it by what it has seen (Check): *)
+(*  4. It has read all of SOURCE, with no error, and no name led to f.     *)
+(*  5. SOURCE is a whole file system, so that no link of f can be outside. *)
+(*  6. f's handle, opened after the walk, says ESTALE.                     *)
+(*  7. The backing is synced before the delete.                            *)
+(* Another object with f's number does for 4 to 6, and 7 is needed too.    *)
+(*                                                                         *)
 (* Abstractions:                                                           *)
 (*  - One file f, and two directories with a place for one name each: a    *)
 (*    place stands for its directory. Requests are served one at a time; a *)
@@ -25,6 +33,13 @@
 (*  - A recovering start's probe of a dirty row by its handle finds the    *)
 (*    file, or ESTALE, which decides nothing: no row goes by it.           *)
 (*  - A rename keeps the count, and one over f is a removal of it.         *)
+(*  - f may have a link outside SOURCE, which nothing here removes.        *)
+(*  - What the check cannot read is f: then its name is an error of the    *)
+(*    walk, and its handle says ESTALE, as a removed file's does. The walk *)
+(*    may miss a name that another program moves meanwhile; not in the     *)
+(*    model is that one of a file which the disk cannot read either: then  *)
+(*    the row would go. Nothing may change the backing behind dcfs         *)
+(*    (docs/design.md, Assumptions), and the manual says so of the check.  *)
 (*  - The rows an orderly stop leaves carried are recovered here by a      *)
 (*    later crash with the others: a superset of what the code recovers.   *)
 (***************************************************************************)
@@ -43,10 +58,18 @@ BugNoCountOff == "no_count_off" \in Bugs
 BugNoRetry == "no_retry" \in Bugs
 \* A count of 0 deletes the row on another boot too, as before F3078.
 BugCountOutlivesBoot == "count_outlives_boot" \in Bugs
+\* Rule 4, 5, 6 or 7 left out: the walk's errors passed over; a recorded count
+\* of at most 1 taken for no link outside; the walk alone believed; no sync.
+BugCheckPassesErrors == "check_passes_errors" \in Bugs
+BugCheckTrustsCount == "check_trusts_count" \in Bugs
+BugCheckAsksNoHandle == "check_asks_no_handle" \in Bugs
+BugCheckNoSync == "check_no_sync" \in Bugs
 
 Places == {"a", "b"}
 
 VARIABLES
+    outside, \* f has a link outside SOURCE too
+    checked, \* the check has deleted a row (history)
     holds,   \* the places that hold f, on the backing
     held,    \* the backing state that the next power loss leaves, chosen at
              \* each change
@@ -61,7 +84,7 @@ VARIABLES
     wrong,   \* a live file's row went by its count (history)
     muts     \* mutations so far
 
-vars == <<holds, held, db, dbs, durable, pend, retry, linkable, run, clean,
+vars == <<outside, checked, holds, held, db, dbs, durable, pend, retry, linkable, run, clean,
           wrong, muts>>
 
 (* The database:                                                           *)
@@ -73,8 +96,8 @@ vars == <<holds, held, db, dbs, durable, pend, retry, linkable, run, clean,
 (*          did not happen, a removal of another link that was not         *)
 (*          recorded, or what a power loss undid, and no read since        *)
 
-Live(h) == h # {}
-Links(h) == Cardinality(h)
+Live(h) == h # {} \/ outside
+Links(h) == Cardinality(h) + (IF outside THEN 1 ELSE 0)
 Named(d) == \E p \in Places : d.dent[p] = "f"
 
 \* What a power loss may leave once `new` is there and not durable: that, or
@@ -101,9 +124,13 @@ Without(d) ==
 \* The row deleted by its count: wrong of a live file.
 Judge(gone) == wrong' = (wrong \/ (gone /\ Live(holds)))
 
+\* What only the check changes, and what nothing does.
+Rest == UNCHANGED <<outside, checked>>
+
 Up == run = "up" /\ pend = <<>>
 
 Init ==
+    /\ outside \in BOOLEAN /\ checked = FALSE
     /\ holds \in SUBSET Places
     /\ held = holds
     /\ db = [row |-> FALSE, cnt |-> 0, dent |-> [p \in Places |-> "unknown"],
@@ -121,6 +148,7 @@ Init ==
 
 \* A look-up of an unknown name reads what it finds.
 Resolve(p) ==
+    /\ Rest
     /\ Up /\ db.dent[p] = "unknown"
     /\ Commit(IF p \in holds
               THEN [Read(db) EXCEPT !.row = TRUE, !.dent[p] = "f"]
@@ -131,6 +159,7 @@ Resolve(p) ==
 \* A mutation's phase 1, durable unless its marks are already, and its syscall,
 \* which happens (h), or fails or is interrupted: phase 1's records stay.
 Mutation(m, d, marks, h) ==
+    /\ Rest
     /\ Up /\ muts < MaxMuts /\ muts' = muts + 1
     /\ durable' = durable \cup marks
     /\ LET marked == [d EXCEPT !.dirty = @ \cup marks]
@@ -142,7 +171,8 @@ Mutation(m, d, marks, h) ==
 
 \* TMPFILE: f made, with no name; its row says 0 links and is dirty.
 Tmpfile ==
-    /\ Up /\ ~linkable /\ ~db.row /\ ~dbs.row /\ holds = {} /\ held = {}
+    /\ Rest
+    /\ Up /\ ~linkable /\ ~db.row /\ ~dbs.row /\ ~Live(holds) /\ ~Live(held)
     /\ \A p \in Places : db.dent[p] # "f"
     /\ Commit([db EXCEPT !.row = TRUE, !.cnt = 0, !.above = FALSE,
                          !.dirty = @ \cup {"f"}], FALSE)
@@ -204,6 +234,7 @@ Phase3Failed ==
               FALSE)
     /\ UNCHANGED wrong
 Phase3 ==
+    /\ Rest
     /\ run = "up" /\ pend # <<>>
     /\ Phase3Read \/ Phase3Unread \/ Phase3Failed
     /\ pend' = <<>>
@@ -212,6 +243,7 @@ Phase3 ==
 \* A sync point, which may leave dirty rows though all is durable: ones not old
 \* enough, or that wait for a proof.
 Sync ==
+    /\ Rest
     /\ Up /\ db.dirty # {}
     /\ held' = holds
     /\ \E left \in SUBSET db.dirty \ {db.dirty} :
@@ -231,6 +263,7 @@ Down ==
 \* its last release.
 AtStop == db.row /\ (retry \/ linkable)
 StopWith(gone) ==
+    /\ Rest
     /\ Up
     /\ Commit(IF gone THEN Without(db) ELSE db, TRUE)
     /\ Judge(gone)
@@ -242,6 +275,7 @@ StopWith(gone) ==
 Stop == StopWith(AtStop) \/ (Crashes /\ StopWith(FALSE))
 
 Crash ==
+    /\ Rest
     /\ Crashes /\ run # "down" /\ clean' = FALSE
     /\ Down
     /\ UNCHANGED <<holds, held, db, dbs, wrong, muts>>
@@ -249,6 +283,7 @@ Crash ==
 \* The next start is on another boot, and takes no recorded 0 for true: the
 \* power loss may have undone the removal (DoubtUnlinkedRows, taken here).
 PowerLoss ==
+    /\ Rest
     /\ PowerLosses /\ clean' = FALSE
     /\ Commit([dbs EXCEPT !.above = TRUE,
                           !.cnt = IF @ = 0 /\ ~BugCountOutlivesBoot
@@ -262,6 +297,7 @@ Swept(d) == d.row /\ d.cnt = 0 /\ ~Named(d)
 
 \* The start after an orderly stop on the same boot forgets nothing else.
 StartTrusting ==
+    /\ Rest
     /\ run = "down" /\ clean
     /\ Commit(IF Swept(db) THEN Without(db) ELSE db, TRUE)
     /\ Judge(Swept(db))
@@ -271,6 +307,7 @@ StartTrusting ==
 \* Any other start: a dirty directory's names are forgotten, and a dirty file's
 \* (RecoverDirty); then the sweep.
 StartRecovering ==
+    /\ Rest
     /\ run = "down" /\ ~clean
     /\ LET r == [db EXCEPT !.dent = [p \in Places |->
                    IF p \in db.dirty \/ ("f" \in db.dirty /\ @[p] = "f")
@@ -280,10 +317,27 @@ StartRecovering ==
     /\ run' = "up"
     /\ UNCHANGED <<holds, held, durable, pend, retry, linkable, clean, muts>>
 
+\* fsck.dcfs --with-source -y (rules 4 to 7), which holds the instance lock.
+\* `reads`: the disk can read f now.
+Check ==
+    /\ run = "down" /\ db.row
+    /\ \E reads \in BOOLEAN :
+         LET walked == holds = {} \/ reads \/ BugCheckPassesErrors
+             whole == IF BugCheckTrustsCount THEN db.cnt <= 1 ELSE ~outside
+             estale == ~reads \/ ~Live(holds) \/ BugCheckAsksNoHandle
+         IN ~Live(holds) \/ (walked /\ whole /\ estale)
+    /\ held' = IF BugCheckNoSync THEN held ELSE holds
+    /\ Commit(Without(db), TRUE)
+    \* Nor may the next power loss bring the file back.
+    /\ wrong' = (wrong \/ Live(holds) \/ Live(held'))
+    /\ checked' = TRUE
+    /\ UNCHANGED <<outside, holds, durable, pend, retry, linkable, run, clean,
+                   muts>>
+
 Next ==
     \/ \E p \in Places : Resolve(p) \/ Link(p) \/ Remove(p)
     \/ Tmpfile \/ Phase3 \/ Sync \/ Stop \/ Crash \/ PowerLoss
-    \/ StartTrusting \/ StartRecovering
+    \/ StartTrusting \/ StartRecovering \/ Check
 
 \* The daemon goes on, and orderly stops whose deletes succeed keep coming.
 OrderlyFairness ==
@@ -303,8 +357,11 @@ TypeOK ==
     /\ db.dirty \subseteq {"f"} \cup Places
     /\ run \in {"up", "down"}
 
-\* No live file's row goes by its count (Judge).
+\* No live file's row goes by its count (Judge) or by the check.
 NoLiveRowGoes == ~wrong
+
+\* Reach witness: the check deletes a row.
+CheckDeletesUnreached == ~checked
 
 \* The recorded count of a file with a known name is never below its links. (One
 \* with none may be below them once a power loss has undone a removal that the
