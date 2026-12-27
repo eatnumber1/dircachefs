@@ -73,7 +73,7 @@ are the redesign's end state, so until its rows land:
   `docs/plan/deciding-grants.tsv`) and the shared documents
   (`tools/agents/README.md`, which `direct_invocation_test.py` checks for
   each script, `docs/plan/log.md` and the Limitations list of `README.md`,
-  which `tools/repo_shape.py` checks with `disabled_checks_listed`), each
+  which `//tools/repo_shape` checks with `disabled_checks_listed`), each
   under its own rule.
   Row F1195 (Hopper, Main 834's item 4) moves the lists it names to one
   file per entry; another moves when its own row says how, whether that

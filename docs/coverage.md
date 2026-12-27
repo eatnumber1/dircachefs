@@ -631,6 +631,8 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/mutation/scratch_tree.cc` | `if (!removed.ok() && !absl::IsNotFound(removed)) return removed;` | the edge of an entry that is not found needs another program to delete it between the listing and the unlink; the removal and the error are covered |
 | `tools/mutation/test_repository.cc` | `ASSIGN_OR_RETURN(std::string git, ResolveProgram("git", ScriptEnv("PATH")));` | the repository of the command tests: git missing on the executor fails the test that needs it; nothing injects that |
 | `tools/mutation/test_repository.cc` | `ASSIGN_OR_RETURN(ScriptOutcome run,` | RunScript fails only when a pipe, fork(2) or waitpid(2) does; a git that fails is an exit status, which command_harness_test covers |
+| `tools/repo_shape/git_files.cc` | `ASSIGN_OR_RETURN(` | RunProgram fails only when a pipe, fork(2) or waitpid(2) does; a git that fails is the case below it, which git_files_test has |
+| `tools/repo_shape/repo_shape_main.cc` | `ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 
 ## Known coverage artifacts
 

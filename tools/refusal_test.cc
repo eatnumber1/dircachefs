@@ -71,6 +71,13 @@ TEST(RefusalTest, APhraseJoinsItsLiteralHeadAndItsRuntimeParts) {
   EXPECT_EQ(refusal.rule(), "tools/BUILD.bazel");
 }
 
+TEST(RefusalTest, APhraseMayOpenWithTheFileItIsAbout) {
+  std::string path = "docs/a.md";
+  constexpr int kLine = 3;
+  EXPECT_EQ(Phrase::About(path, "line ", kLine, " is long").text(),
+            "docs/a.md: line 3 is long");
+}
+
 TEST(RefusalTest, ARuleNamesAFileOfTheTree) {
   Refusal refusal(Phrase("a"), Phrase("b"),
                   Rule("docs/rules/process/coauthor-trailer.md"));

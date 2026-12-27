@@ -296,7 +296,7 @@ table and the daemon's exit, never on a time; `StartDcfsMount` of
 `dcfs_mount.h` starts dcfs's), `InChild` (run a function in a
 forked child, optionally as another uid/gid/groups, with its `Status` carried
 back whole), `Snapshot`, `CompareTrees` and `ExpectSameAsBacking`. A new
-`*.sh` under `test/qemu/` is refused by `tools/repo_shape.py` unless
+`*.sh` under `test/qemu/` is refused by `//tools/repo_shape` unless
 `tools/repo_shape_guest_shell.txt` lists it, and the list only shrinks. Most
 new guest tests are C++ (`test/qemu/guest/*_test.cc`, among them
 `guest_test.cc`, `removed_test.cc` and the `kernel_facts_*` tests); the
@@ -339,7 +339,7 @@ exceptions are listed after the mechanisms. The mechanisms:
   `//test/qemu:quiet_kernel_test`). The weekly `noisy` job undoes exactly
   that, with one knob (`DCFS_NOISY=1`), to shake out the races the quiet
   kernel hides.
-- `tools/repo_shape.py` allows no new bare `sleep` in guest shell beyond a
+- `//tools/repo_shape` allows no new bare `sleep` in guest shell beyond a
   shrinking list (`tools/repo_shape_sleeps.txt`); the project forbids timers
   and retry loops in production code (`docs/style.md` 1.11, 1.12).
 

@@ -68,6 +68,15 @@ class Phrase {
   explicit Phrase(Literal head, const Rest &...rest)
       : text_(absl::StrCat(head.view(), rest...)) {}
 
+  // "PATH: WHAT...", for a refusal that opens with the file it is about.
+  template <typename... Rest>
+  static Phrase About(std::string_view path, Literal what,
+                      const Rest &...rest) {
+    Phrase phrase(what, rest...);
+    phrase.text_ = absl::StrCat(path, ": ", phrase.text_);
+    return phrase;
+  }
+
   [[nodiscard]] const std::string &text() const { return text_; }
 
  private:

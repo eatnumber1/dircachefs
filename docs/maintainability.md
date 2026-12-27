@@ -391,7 +391,9 @@ repository-shape rules too small or too textual for a matcher. Each rule is a
 function that takes the tree root and returns problems.
 `//tools:repo_shape_test` runs them on the real tree and
 `//tools:repo_shape_self_check_test` runs them on fabricated trees to show
-each one fails. Both are `small`.
+each one fails. Both are `small`. The rules move to the C++ of
+`tools/repo_shape/`, each with its tests beside it: the first are those of the
+text, and of the shell, rows 1 to 5 below.
 
 Eleven rules run together (`all_problems`), plus the SPDX check, which the
 test calls separately:
