@@ -603,110 +603,63 @@ never reach a different file.
 
 ### Shutdown, crashes and restarts
 
-An unmount of its mount point (`umount`, or `systemctl stop` of its mount
-unit) shuts dcfs down cleanly: it finishes writing its cache database,
-records there that it was stopped cleanly, and exits 0. It makes no request to
-the backing filesystem's disk: no sync, no read (a shutdown may be an
-emergency one, on battery, and a disk spin-up is a large power draw), so it
-does not make what was written through the mount durable (see "Making a dcfs
-mount durable").
+**A clean shutdown** is an unmount of the mount point (`umount`, or
+`systemctl stop` of its mount unit). dcfs records in its cache database that it
+stopped cleanly, and exits 0. It makes no request to the backing disk, no sync
+and no read, since a shutdown may be an emergency one, on battery. So it does
+not make what was written durable (see "Making a dcfs mount durable").
 
-dcfs remembers which entries may not yet be on the backing disk. The next
-start on the same boot, over the same mount of the backing filesystem, keeps
-that list, as if dcfs had never stopped, and again makes no request to the
-disk. dcfs empties the list at the first request 30 seconds or more after
-the start (`vm.dirty_expire_centisecs`; 12 hours for an entry of which only
-the access time changed). An entry of a file a program changed through a
-shared `mmap` with no request to dcfs waits for the next time dcfs syncs for
-another reason, and one of a file still open on a dead mount until that has
-gone: for neither alone does dcfs wake the disk. If dcfs is restarted more
-often than that, the list keeps growing. A start after a reboot, or after
-the backing filesystem was unmounted and mounted again, reads the entries of
-the list again instead, as after a crash (below): their changes may never
-have reached the backing disk.
+dcfs remembers which entries may not yet be on the backing disk. The next start
+on the same boot, over the same mount of the backing filesystem, keeps that
+list, again without the disk, and dcfs empties it once the changes are old
+enough ("Flags"): at the first request 35 seconds or more after the start, by
+default. If dcfs is restarted more often than that, the list keeps growing.
+After a reboot, or if the backing filesystem was unmounted meanwhile, the start
+reads the entries of the list again, as after a crash.
 
-`SIGTERM`, `SIGINT` or `SIGHUP` do the same (a second one while dcfs
-finishes is held until dcfs exits: `SIGKILL` ends it),
-but dcfs never unmounts itself: the mount stays, dead
-(`Transport endpoint is not connected`), until you unmount it
-(`umount -l MOUNTPOINT` if it is busy), and dcfs logs that it left it.
-Unmount it before you start dcfs again: while the dead mount is there, files
-changed shortly before the stop are not served from the cache, so each
-`stat` of one may wake the disk.
-dcfs ends its FUSE connection before its last work, so requests to the
-dead mount fail at once instead of waiting. A program can go on reading
-and writing a file it still has open through the dead mount (that needs
-no daemon). A file still open only for reading does not keep the shutdown
-from being clean: dcfs leaves its attributes unknown, and the next start
-reads them afresh. A file still open for writing does: the shutdown is
-recorded as not clean, and the next start treats that file as one open at
-a crash (below), forgetting what it cached of it. A shutdown that is not
-clean costs the next start what a crash does (below). After one, on every
-filesystem, the files written before it stay in the list until the machine
-starts again, whatever is synced: dcfs may have been told that their data was
-not written, and the kernel tells of that once. Until then each start of dcfs
-that follows a crash looks at those files again.
+**`SIGTERM`, `SIGINT` and `SIGHUP`** also stop dcfs, but it never unmounts
+itself. The mount stays, dead (`Transport endpoint is not connected`), until you
+unmount it (`umount -l MOUNTPOINT` if it is busy). Do that before you start dcfs
+again. `SIGKILL` ends a shutdown that hangs.
 
-Until every program that had a file open through an old mount has closed
-it, the files that were open when that mount's run ended are not cached:
-each `stat` of one reads the backing filesystem, so what dcfs serves is
-what the backing holds, even while a program writes it through the dead
-mount. dcfs tells that such a program is left by looking up the old
-mount's FUSE connection in fusectl, which it mounts for itself (see
-"Requirements"): one lookup per old connection twice a request, and no
-other cost, until the last one is gone, which the next request after it
-notices; then those files are cached again. After a reboot no old
-connection is left, and nothing is looked up. A program whose only hold
-is a writable shared mapping whose descriptor it closed is seen the same
-way ([Limitations](limitations.md)). dcfs writes no line to `/etc/mtab`:
-the kernel's mount table (`/proc/self/mounts`, which `/etc/mtab` links to
-on current systems) is the record of the mount.
+**A program can go on using a file it has open through a dead mount**; that
+needs no daemon. If the file was open for writing, the shutdown is not a clean
+one, and the next start treats the file as after a crash. Until every such
+program has closed its files, dcfs does not cache the files that were open when
+the old mount's run ended: each `stat` of one reads the backing filesystem, and
+may wake the disk.
 
-If dcfs stops without a clean shutdown (a crash, `SIGKILL`, a kernel crash
-or a power loss), the next start notices, logs a warning with the number
-of affected entries, and forgets everything cached about the entries
-changed since dcfs last synced the backing filesystem (about the last half
-minute of use). It reads them from the backing filesystem again at once,
-before it serves the mount, so that no later request has to wake the disk
-for them. With many such entries, or large directories among them, that
-start takes longer, and `mount` waits for it: a systemd mount unit may need
-a longer timeout (`x-systemd.mount-timeout=` in fstab). If only dcfs died
-(the same boot, over the same mount of the backing filesystem, and the dead
-mount has been unmounted, with no program still holding a file open in it),
-it forgets only what the run that died changed or had itself just
-recovered. Inode rows are kept, so
-NFS handles keep working, except after a power loss or kernel crash: the cache
-database makes a durable commit at the first change through dcfs since the last
-sync point, at every sync point and every `fsync` (an fsync of its WAL) and at
-a start, and rows recorded after it (by lookups, listings, and the objects a
-change creates) are lost, with their NFS handles. Since a sync point runs at
-the first request a `vm.dirty_writeback_centisecs` after the last ("Flags"),
-and the timer's comes after the last change,
-that is about one period's rows before the last request's start, and with the
-kernel's periodic writeback off no bound holds. (If such an fsync fails, the
-cache disk's I/O error, dcfs discards the cache and stops: see "What the log
-messages mean".) Those fail with `ESTALE`; a nodeid handed out again gets a
-fresh random generation, so an old handle resolves to a different file only
-with probability 2^-32 (docs/design.md, "Generations").
+**After a crash** (of dcfs or the kernel, `SIGKILL`, or a power loss) the next
+start logs a warning with the number of entries that it recovers. It forgets
+what was cached about the entries changed since the last sync point, which is
+about the last half minute of use, and reads them from the backing filesystem
+before it serves the mount. With many such entries, or large directories among
+them, `mount` takes longer: a systemd mount unit may need a longer timeout
+(`x-systemd.mount-timeout=` in fstab). If only dcfs died, and its mount is gone
+with no program holding a file in it, only what that run changed or had itself
+just recovered is read again.
 
-After a crash the dead FUSE mount stays in place. Because dcfs's timeouts
-never end, the kernel keeps answering what it had cached: a name it knew,
-its attributes, a name it knew was missing, and reads through a file opened
-before the crash. Everything that needs the daemon (a name it never saw, an
-open, a directory listing, `statfs`) fails with `ENOTCONN`
-(`DeadMountFactsTest` in `kernel_facts_dead_mount_test`). Unmount the dead
-mount (`umount -l <mountpoint>`) and mount dcfs again; the next start
-keeps the files the dead mount still holds open uncached until those
-programs close them (above). `mount.dcfs` does not unmount
-it for you. When dcfs is mounted over its own source this is mandatory, since
-dcfs would otherwise try to open the dead mount as its source.
+After a shutdown that was not clean, the files written before it stay in the
+list until the machine starts again, whatever is synced, and each start that
+follows a crash looks at them again.
 
-Only one dcfs may use a cache database at a time: dcfs takes an exclusive
-lock on it at startup and refuses to start if another process holds it.
-dcfs also refuses a database that was built for a different filesystem or
-a different source directory; to start with a cold cache, delete it as
-[Wiping the cache of one instance](#wiping-the-cache-of-one-instance)
-says.
+NFS handles keep working after a crash of dcfs. After a power loss or kernel
+crash, what the cache recorded since it was last made durable is lost, and the
+handles of those objects fail with `ESTALE`. That is about one
+`vm.dirty_writeback_centisecs` before the last request, and has no bound with
+the kernel's periodic writeback off. An old handle can reach a different file
+only with a probability of 2^-32.
+
+**The dead mount of a crashed dcfs stays in place.** The kernel goes on
+answering from it what it had cached, and reads of files that were open. All
+else fails with `ENOTCONN`. Unmount it (`umount -l MOUNTPOINT`) and mount dcfs
+again; `mount.dcfs` does not do that for you. You must do so where dcfs is
+mounted over its own source, since the dead mount hides the source.
+
+**Only one dcfs may use a cache database at a time.** dcfs refuses to start on
+one that another process holds, and on one made for a different filesystem or
+source directory. To start with a cold cache, delete it as
+[Wiping the cache of one instance](#wiping-the-cache-of-one-instance) says.
 
 ## Operations
 
