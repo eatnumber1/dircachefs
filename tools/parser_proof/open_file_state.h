@@ -99,6 +99,13 @@ inline auto &RefusedDeletes(DirCacheFS &fs) {
   return fs.*MemberOf(RefusedDeletesTag());
 }
 
+struct UnreadRemovalsTag {};
+constexpr auto MemberOf(UnreadRemovalsTag);
+template struct Expose<UnreadRemovalsTag, &DirCacheFS::unread_removals_>;
+inline auto &UnreadRemovals(DirCacheFS &fs) {
+  return fs.*MemberOf(UnreadRemovalsTag());
+}
+
 // The kernel's lookups of each inode.
 struct LifetimesTag {};
 constexpr auto MemberOf(LifetimesTag);
