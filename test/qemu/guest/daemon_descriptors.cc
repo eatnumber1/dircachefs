@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -23,11 +24,14 @@ absl::StatusOr<std::vector<std::string>> OpenDescriptors(
   std::vector<std::string> targets;
   targets.reserve(numbers.size());
   for (std::string_view number : numbers) {
-    ASSIGN_OR_RETURN(std::string target,
-                     syscalls::readlink(absl::StrCat(directory, "/", number)));
+    absl::StatusOr<std::string> target =
+        syscalls::readlink(absl::StrCat(directory, "/", number));
+    // Closed since the listing, as the daemon's counters file may be.
+    if (absl::IsNotFound(target.status())) continue;
+    RETURN_IF_ERROR(target.status());
     // Also the file it writes before it renames it to that name.
-    if (absl::StartsWith(target, daemon.counters)) continue;
-    targets.push_back(std::move(target));
+    if (absl::StartsWith(*target, daemon.counters)) continue;
+    targets.push_back(*std::move(target));
   }
   return targets;
 }
