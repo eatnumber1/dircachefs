@@ -25,22 +25,26 @@
 //   descriptor, by a snapshot taken after the inode's guard advanced, whose
 //   times are times (whether they are recorded, FillAttrsFromStatx decides);
 // - the row is deleted only if that statx says that the file has no link;
-// - a removed object that a link gave a name gets its row back, or has the hold
-//   of the one it has ended, unless something failed.
+// - a removed object that a link gave a name, one of dcfs's or one behind it
+//   that a resolve found, gets its row back, or has the hold of the one it has
+//   ended, unless something failed.
 //
 // Assumed, by reading dcfs: a written file with a row has its hold's row; a
-// removed object that has a row was named by a link (LinkRemoved); and a
-// removed object is not a written file too (RetiredInMemory, BeginWriting,
+// removed object that has a row was named by a link (LinkRemoved) or is noted
+// as one whose row a resolve gave back (ReinstateInode, SettleReinstated); and
+// a removed object is not a written file too (RetiredInMemory, BeginWriting,
 // NoteRowBack).
 //
-// Not covered: LifetimeTable itself (its stub counts); two inodes in one
-// ForgetMulti; a batch that gives back less than the kernel has, or that names
-// the inode again after its last lookup; a file kept for a dead connection
-// (EndWrittenHold then keeps its row); an inode that a failed last release left
-// in Context::open_files, which stays there; what else a last FORGET lets go
-// (placeholders_, walks_, bad_time_warned_, Context::keeps_atime,
-// Context::owner_is_mapped); DESTROY; another id than this one, whose hash crux
-// would have to follow; that each stub is what its function does.
+// Not covered: a file on NFS whose last name became one of the client's own
+// (Context::hidden_files); LifetimeTable itself (its stub counts); two inodes
+// in one ForgetMulti; a batch that gives back less than the kernel has, or that
+// names the inode again after its last lookup; a file kept for a dead
+// connection (EndWrittenHold then keeps its row); an inode that a failed last
+// release left in Context::open_files, which stays there; what else a last
+// FORGET lets go (placeholders_, walks_, bad_time_warned_,
+// Context::keeps_atime, Context::owner_is_mapped); DESTROY; another id than
+// this one, whose hash crux would have to follow; that each stub is what its
+// function does.
 
 #include <linux/stat.h>
 
@@ -74,6 +78,8 @@ constexpr Gives kGives = Gives::GIVES;
 // What the harness adds to the state of the file.
 struct Kept {
   uint64_t lookups = 0;
+  // A removed object that has a name again: a link of dcfs's gave it one, or
+  // a resolve found it and gave the row back, which is not settled yet.
   bool named = false;
   bool held_open = false;
   bool lost_a_name = false;
@@ -109,8 +115,11 @@ Kept AnyKept(World &world, Before &before) {
     LookupCounts(fs).emplace(kId, kept.lookups);
   }
   if (before.removed) {
-    kept.named = Either("named");
-    RemovedObjects(fs).Find(kId)->second.named = kept.named;
+    bool by_dcfs = Either("named");
+    RemovedObjects(fs).Find(kId)->second.named = by_dcfs;
+    bool row_given_back = Either("row-given-back");
+    if (row_given_back) RemovedObjects(fs).identities().NoteReinstated(kId);
+    kept.named = by_dcfs || row_given_back;
     Assume(kept.named || !before.exists);
   }
   KeepOfARemoval(world, kept);
