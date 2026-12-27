@@ -45,7 +45,7 @@ agreed to it.
   the dirtytime expiry (`dirtytime_expire_seconds`; at 0 every such row is
   due at once, as the kernel's next periodic flush then writes back every
   lazytime inode, `fs/fs-writeback.c:queue_io`, Linux v7.3-rc7), which
-  `DirCacheFS::SyncDue` keeps
+  `PeriodicSync::SyncDue` keeps
   ([sync points](/docs/rules/design/sync-points.md)).
 - **A new kind of dirty row** must say when the kernel would write its
   state back, and drives no sync before then.

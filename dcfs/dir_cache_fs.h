@@ -16,12 +16,14 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -39,9 +41,9 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
+#include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
-#include "dcfs/sync_point.h"
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
@@ -306,29 +308,6 @@ class DirCacheFS : private Bookkeeping {
   // it as one to the protocol events: the model's "linkcreate").
   bool IsUnnamedTmpfile(InodeId id) const;
 
-  // Called after every request, once it is answered (FuseDispatch::
-  // AfterRequest), so that none waits for a syncfs but one that comes while
-  // it runs: once the kernel's writeback period (Context::writeback) has
-  // passed since the last one, runs a sync point: the backing filesystems'
-  // syncfs and the dirty set's clearing (if a row is due, SyncDue), then the
-  // cache's durable point, whose failure is logged at ERROR and held by the
-  // connection, which ends the session loop (main.cc). With a period of
-  // zero, the kernel's periodic writeback off, it runs one only for a due
-  // row, at most once an expiry (after a failed syncfs with an expiry of
-  // zero, not until a row is added). Logs a failure at WARNING
-  // (WarnFailedSync): no request may fail over it. dcfs is single-threaded
-  // inside SessionLoop, which runs nothing while idle, so there is no timer:
-  // an idle daemon keeps a non-empty dirty set and its unsynced cache
-  // commits until its next request or a clean shutdown. That is safe; it only
-  // makes the re-read after a crash larger. The bound (step 25.28b,
-  // formal/durability.tla's BoundAtRequestEnd): a request that starts while
-  // a cache commit a power cut could lose is one period old ends with
-  // every commit durable (no bound with no period); a durable point that
-  // fails ends the daemon with the cache discarded.
-  //
-  // One step of it at a time, requests served between two (SyncPoint):
-  // whether there is more to do.
-  bool RunDueSyncPoint();
   // Whether a removed file has a hidden name, which goes with the kernel's
   // FORGET of the file: that moves the directory's change time, so no request
   // that began after the FORGET may be served before it (formal/
@@ -336,23 +315,12 @@ class DirCacheFS : private Bookkeeping {
   bool AwaitsForgets() const {
     return ctx_.hidden_files.has_value() && ctx_.hidden_files->HasNames();
   }
-  // The sync timer (docs/rules/style/no-timers.md; russ, 2026-12-23: "Yes, I
-  // approve that one timer."): `set` makes OnSyncTimer be called once, that
-  // long from then, in place of any time set before, and RunDueSyncPoint after
-  // it. It decides when a point begins, never what one may clear.
+  // The periodic sync point, its timer and DCFS_IOC_SYNC (PeriodicSync).
+  bool RunDueSyncPoint();
   void UseSyncTimer(absl::AnyInvocable<void(absl::Duration after)> set) {
-    set_timer_ = std::move(set);
+    periodic_sync_.UseSyncTimer(std::move(set));
   }
-  void OnSyncTimer();
-  // DCFS_IOC_SYNC (dcfs/dcfs_ioctl.h; formal/app_sync.tla's Ioctl, and the
-  // read-only remount's RemountSync): a sync point a program asks for, now
-  // and whatever is due: syncfs of every backing filesystem and the dirty
-  // set's clearing (SyncBacking), then the cache's durable point. OK only
-  // once both succeeded: then everything written through dcfs before the
-  // request is durable on the backing (and every cache commit so far in
-  // the cache). A failed durable point poisons the run, as
-  // RunDueSyncPoint's does. Run between requests, as RunDueSyncPoint is
-  // (fuse_dispatch.cc): it is no step of a request on a node.
+  void OnSyncTimer() { periodic_sync_.OnSyncTimer(); }
   absl::Status SyncNow();
   // At the end of every request (see fuse_dispatch.cc), and before an entry
   // reply hands a nodeid out: lets go the removed record of each nodeid
@@ -366,25 +334,6 @@ class DirCacheFS : private Bookkeeping {
   // hold whose held_inodes row could not be written (unmarked_holds_).
   // Nothing to do, and no query, if none is.
   void ReconcileUnmarked();
-  // Whether a sync point's backing half has a reason to run now: a dirty
-  // row past the kernel's expiry for its kind (see RunDueSyncPoint).
-  bool SyncDue(const DirtyBounds &old) const;
-  // Begins a sync point if one is due: whether it did.
-  bool GoOnWithSyncPoint(absl::Time now);
-  bool BeginDueSyncPoint(absl::Time now);
-  // The next step of the one under way, or its end: whether more is left.
-  bool StepSyncPoint(absl::Time now);
-  // Counts and logs what `point`, which ended with `synced` or awaits its
-  // proof, has done.
-  void EndSyncPoint(absl::Time now, const SyncPoint &point,
-                    absl::Status synced);
-  // Logs, for the objects a point `met` that may be gone (SyncPoint::
-  // may_be_gone), one line if there is one it has not said yet.
-  void SayWhatMayBeGone(std::span<const InodeId> met);
-  // Sets the timer for the oldest row that drives a point, if one does.
-  void SetSyncTimer(absl::Time now);
-  // What is left to sync after it.
-  absl::Status CountLeft(const SyncPoint &point, bool ended);
   // The syscall of `mutation` has returned `status`; `journaled` as NoteProof
   // wants it: one that succeeds did so over a working journal, if there is one.
   // Not a setattr (Linux v6.18's ext4_dirty_inode ignores a refused handle).
@@ -395,13 +344,6 @@ class DirCacheFS : private Bookkeeping {
   // Pinned: KernelFactsFailedChangesTest.AChmodThatFailsCanHaveChangedTheMode
   void MutationReturned(const Mutation &mutation, const absl::Status &status,
                         bool journaled);
-  // RunDueSyncPoint's WARNING for a sync point that failed at `now` with
-  // `failed`, before failed_at_seq_ records it: how many dirty rows are
-  // kept and how long since the last sync point that succeeded (or the
-  // start). The first failure after a success, or of the run, is logged,
-  // and one whose errno differs from the last line's; a later one at most
-  // once kFailedSyncWarningInterval.
-  void WarnFailedSync(absl::Time now, const absl::Status &failed);
 
   // Called by the request handler after a request that reached the backing
   // filesystem (fuse_dispatch.cc): logs at INFO if the one before it was more
@@ -1217,13 +1159,6 @@ class DirCacheFS : private Bookkeeping {
   // ReconcileHold's rule, applied.
   absl::Status ReconcileHoldRow(InodeId id);
 
-  // The cache's durable point (step 25.28b): if anything committed since the
-  // last one, fsyncs the cache database's WAL (sqlite3::Connection::
-  // MakeDurable), after which a power cut loses no commit made so far. The
-  // periodic sync point's (RunDueSyncPoint), and an FSYNC's or FSYNCDIR's
-  // before its reply.
-  absl::Status MakeCacheDurable();
-
   // A REMOVEXATTR of `name` from `id` succeeded, or was put off to the change
   // that it comes before: if it was security.capability and `id` is open for
   // writing, sets its BackingFile's capability_removed.
@@ -1746,41 +1681,7 @@ class DirCacheFS : private Bookkeeping {
   // The kept inodes whose late close at the going has failed and been
   // logged: a failure again is not (each end check tries it again).
   absl::flat_hash_set<int64_t> late_close_warned_;
-  // When this DirCacheFS was made, for WarnFailedSync's "since the start".
-  absl::Time started_;
-  // When the last sync point that ran a syncfs succeeded; none yet at
-  // first (WarnFailedSync).
-  std::optional<absl::Time> last_good_sync_;
-  // When WarnFailedSync last logged, and the errno of the failure it
-  // logged (StatusToErrno); none yet at first.
-  absl::Time last_sync_warning_ = absl::InfinitePast();
-  int last_sync_warning_errno_ = 0;
-  // What SayWhatMayBeGone has said.
-  absl::flat_hash_set<int64_t> said_may_be_gone_;
-  // When the last sync point ran (or was attempted); see RunDueSyncPoint.
-  // Set only by RunDueSyncPoint, which ends with a durable point: a reset
-  // without one would let commits older than one period wait
-  // (formal/known_bugs/durability_sync_point_skips_checkpoint.tla).
-  absl::Time last_sync_;
-  // The dirty table's clock (Context::dirty.seq) when the last sync
-  // point's failed syncfs began, nullopt if it did not fail: with no
-  // period and an expiry of zero, RunDueSyncPoint runs none again until a row
-  // is added.
-  std::optional<uint64_t> failed_at_seq_;
-  // The sync point under way, if it syncs any object and not the cache alone;
-  // and Context::dirty.seq when the last began.
-  std::optional<SyncPoint> sync_point_;
-  // The sync timer, if the daemon has given one: when it is set for, by
-  // Context::now, or never; and whether it has come since the last point
-  // began.
-  absl::AnyInvocable<void(absl::Duration after)> set_timer_;
-  absl::Time timer_due_ = absl::InfiniteFuture();
-  bool timer_came_ = false;
-  // One that has committed and waits for a proof (SyncPoint::AwaitsProof).
-  std::optional<SyncPoint> unproved_;
-  // sync_point_ was that one, and goes on.
-  bool point_was_proved_ = false;
-  uint64_t point_began_at_seq_ = 0;
+  PeriodicSync periodic_sync_;
   // When a request last reached the backing filesystem; InfinitePast before
   // the first (the start's own reads are not requests).
   absl::Time last_backing_access_ = absl::InfinitePast();

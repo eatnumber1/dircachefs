@@ -13420,25 +13420,27 @@ call_proof(
             "cache-before-the-fsync",
             "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
             "request.datasync));\n",
-            "  RETURN_IF_ERROR(MakeCacheDurable());\n" +
+            "  RETURN_IF_ERROR(MakeCacheDurable(ctx_));\n" +
             "  RETURN_IF_ERROR(SyncOpenFile(it->second, " +
             "request.datasync));\n",
         ),
         (
             "held_failure_lost",
             "another-errno-of-the-cache",
-            "  RETURN_IF_ERROR(ctx_.db.StorageFailure());\n" +
+            "  RETURN_IF_ERROR(ctx.db.StorageFailure());\n" +
             "  ASSIGN_OR_RETURN(bool committed",
-            "  ctx_.db.StorageFailure().IgnoreError();\n" +
+            "  ctx.db.StorageFailure().IgnoreError();\n" +
             "  ASSIGN_OR_RETURN(bool committed",
+            "periodic_sync.cc",
         ),
         (
             "commits_left_behind",
             "cache-not-durable",
             "  if (!committed) return absl::OkStatus();\n" +
-            "  RETURN_IF_ERROR(ctx_.db.MakeDurable",
+            "  RETURN_IF_ERROR(ctx.db.MakeDurable",
             "  if (committed) return absl::OkStatus();\n" +
-            "  RETURN_IF_ERROR(ctx_.db.MakeDurable",
+            "  RETURN_IF_ERROR(ctx.db.MakeDurable",
+            "periodic_sync.cc",
         ),
         (
             "interrupt_told_as_another",

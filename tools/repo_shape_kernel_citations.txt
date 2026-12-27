@@ -21,7 +21,7 @@ bench/dm_delay.cc 4
 dcfs/backing.cc 10
 dcfs/backing_fault_test.cc 1
 dcfs/backing_test.cc 4
-dcfs/dir_cache_fs.cc 12
+dcfs/dir_cache_fs.cc 10
 dcfs/dir_cache_fs_test.cc 10
 dcfs/metadata_cache_test.cc 2
 dcfs/mount_dcfs.cc 1

@@ -368,7 +368,7 @@ PhaseOf == CASE Phase = "0" -> 0 [] Phase = "90" -> 1 [] OTHER -> 3
 SyncAtClock == Phase = "any" \/ clk = PhaseOf
 WritebackAtClock == Phase = "any" \/ clk = 0
 
-\* The sync point, as DirCacheFS::SyncDue runs it; `byMut`: a mutation
+\* The sync point, as PeriodicSync::SyncDue runs it; `byMut`: a mutation
 \* made it due, so its barrier is the mutation's, not the atimes'. Its
 \* order for the "dcfs" writers: the cache's durable point, utimensat of
 \* the pending atime (on the held file or by handle), the backing's
