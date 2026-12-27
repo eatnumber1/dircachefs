@@ -245,10 +245,10 @@
 # restore-keys do not bring the old one back; the old one ages out by itself.
 #
 # Pull requests: one from a branch of this repository is judged by the check
-# `//:presubmit` of presubmit.yml, on BuildBuddy, and here only `osv` and
-# `reports` run for it. One from a fork gets no BuildBuddy key, so the jobs of a push run
-# for it here (the `if:` of `kernels`, which the other test jobs wait for, and
-# of the jobs that wait for nothing).
+# `//:presubmit` of presubmit.yml, on BuildBuddy, and no job here runs for it.
+# One from a fork gets no BuildBuddy key, so the jobs of a push run for it here
+# (the `if:` of `kernels`, which the other test jobs wait for, and of the jobs
+# that wait for nothing).
 name: CI
 
 on:
@@ -1391,11 +1391,14 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the results of the last run's tests
+        # Every tenth run takes none and runs every test (docs/ci.md).
+        id: cache
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
-          artifacts: bazel-disk-v2-presubmit-0
+          artifacts: bazel-disk-v2-${{ endsWith(github.run_number, '0') && 'presubmit-0' || 'xfstests' }} bazel-disk-v2-presubmit-0
+          save: ${{ github.event_name == 'push' }}
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -1410,7 +1413,15 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests
+        id: test
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests --remote_download_outputs=minimal
+      - name: Save the results of the tests
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        uses: ./.github/actions/disk-cache-save
+        with:
+          name: bazel-disk-v2-xfstests
+          epoch: ${{ steps.cache.outputs.epoch }}
+          test-results-mib: 256
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1468,6 +1479,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -1489,11 +1507,14 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the results of the last run's tests
+        # Every tenth run takes none and runs every test (docs/ci.md).
+        id: cache
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
-          artifacts: bazel-disk-v2-presubmit-0
+          artifacts: bazel-disk-v2-${{ endsWith(github.run_number, '0') && 'presubmit-0' || format('asan-{0}', matrix.shard) }} bazel-disk-v2-presubmit-0
+          save: ${{ github.event_name == 'push' }}
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -1508,7 +1529,15 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=asan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3
+        id: test
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3 --remote_download_outputs=minimal
+      - name: Save the results of the tests
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        uses: ./.github/actions/disk-cache-save
+        with:
+          name: bazel-disk-v2-asan-${{ matrix.shard }}
+          epoch: ${{ steps.cache.outputs.epoch }}
+          test-results-mib: 256
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1574,6 +1603,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -1595,11 +1631,14 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the results of the last run's tests
+        # Every tenth run takes none and runs every test (docs/ci.md).
+        id: cache
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
-          artifacts: bazel-disk-v2-presubmit-0
+          artifacts: bazel-disk-v2-${{ endsWith(github.run_number, '0') && 'presubmit-0' || format('ubsan-{0}', matrix.shard) }} bazel-disk-v2-presubmit-0
+          save: ${{ github.event_name == 'push' }}
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -1614,7 +1653,15 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=ubsan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3
+        id: test
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3 --remote_download_outputs=minimal
+      - name: Save the results of the tests
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        uses: ./.github/actions/disk-cache-save
+        with:
+          name: bazel-disk-v2-ubsan-${{ matrix.shard }}
+          epoch: ${{ steps.cache.outputs.epoch }}
+          test-results-mib: 256
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1678,6 +1725,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
         run: ./.github/ci/prepare.sh
+      - name: Take builds from BuildBuddy's cache
+        if: ${{ inputs.cold != true && github.event_name != 'pull_request' }}
+        continue-on-error: true
+        uses: ./.github/actions/buildbuddy-key
+        with:
+          api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          cache-only: true
       - name: Restore the repository cache
         id: repocache
         if: ${{ inputs.cold != true }}
@@ -1699,11 +1753,14 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the results of the last run's tests
+        # Every tenth run takes none and runs every test (docs/ci.md).
+        id: cache
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
-          artifacts: bazel-disk-v2-presubmit-0
+          artifacts: bazel-disk-v2-${{ endsWith(github.run_number, '0') && 'presubmit-0' || format('msan-{0}', matrix.shard) }} bazel-disk-v2-presubmit-0
+          save: ${{ github.event_name == 'push' }}
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -1718,7 +1775,15 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=msan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=msan --shard=${{ matrix.shard }}/3
+        id: test
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=msan --shard=${{ matrix.shard }}/3 --remote_download_outputs=minimal
+      - name: Save the results of the tests
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        uses: ./.github/actions/disk-cache-save
+        with:
+          name: bazel-disk-v2-msan-${{ matrix.shard }}
+          epoch: ${{ steps.cache.outputs.epoch }}
+          test-results-mib: 256
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1770,9 +1835,11 @@ jobs:
     # restored read-only, never saved from here. The limit is 45
     # minutes for what a slow mirror costs (a run was cancelled at the former
     # 20).
-    # Not on the merge queue's branches: it waits for //:presubmit alone, and
-    # the push to main scans the same commits.
-    if: ${{ github.event.schedule != '11 8 * * *' && !startsWith(github.head_ref, 'mergify/merge-queue/') }}
+    # Not for a pull request from a branch here: //:presubmit alone judges it,
+    # the push to main scans the same commits, and the account's 20 runners are
+    # what the presubmits wait for (osv and reports held 1.8 of them on
+    # 2026-12-27).
+    if: ${{ github.event.schedule != '11 8 * * *' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -2165,11 +2232,14 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the results of the last run's tests
+        # Every tenth run takes none and runs every test (docs/ci.md).
+        id: cache
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
-          artifacts: bazel-disk-v2-presubmit-0
+          artifacts: bazel-disk-v2-${{ endsWith(github.run_number, '0') && 'presubmit-0' || 'kernels-push' }} bazel-disk-v2-presubmit-0
+          save: ${{ github.event_name == 'push' }}
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -2184,7 +2254,15 @@ jobs:
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-push --include-manual --local_test_jobs=4
+        id: test
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-push --include-manual --local_test_jobs=4 --remote_download_outputs=minimal
+      - name: Save the results of the tests
+        if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
+        uses: ./.github/actions/disk-cache-save
+        with:
+          name: bazel-disk-v2-kernels-push
+          epoch: ${{ steps.cache.outputs.epoch }}
+          test-results-mib: 256
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2741,7 +2819,7 @@ jobs:
     # went (step 26.16, bazel-profile-*). One job, so that the tools are built
     # once and not in each producer; not in `badges`, whose token may write. An
     # input that is not there costs its own table, or the badge, only.
-    if: ${{ !cancelled() && !startsWith(github.head_ref, 'mergify/merge-queue/') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     needs:
       - presubmit
       - coverage

@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Which artifact of Bazel's disk cache a CI job may unpack (the action
-// .github/actions/disk-cache-restore, which every job that runs Bazel uses).
-// A pull request from a fork can upload an artifact of the same name, so the
-// answer comes from the API's object of the artifact's workflow run, never
-// from the artifact's name or contents: the run is of this repository, on
-// branch main, of event push, schedule or workflow_dispatch and of ci.yml. Its
-// conclusion is not asked: a cancelled run's artifact serves. The names are in
-// order of preference; the newest unexpired artifact of the first name that
-// has one is taken. The lookup is `gh api` (the job's GH_TOKEN, never read or
-// printed); every value from the API is compared and printed as data.
+// Which artifact of Bazel's disk cache a CI job may unpack
+// (.github/actions/disk-cache-restore). A fork's pull request can upload one of
+// the same name, so the API's object of its workflow run decides, never its
+// name or contents: a run of this repository, on main, of event push, schedule
+// or workflow_dispatch and of ci.yml, whatever its conclusion. A run of a
+// branch release-X takes that branch's own first; no other run takes them. The
+// newest unexpired one of the first name that has one is taken. `gh api` asks
+// with the job's GH_TOKEN, never read or printed, and every answer is data.
 #ifndef DCFS_TOOLS_DISK_CACHE_ARTIFACT_H_
 #define DCFS_TOOLS_DISK_CACHE_ARTIFACT_H_
 
@@ -25,6 +23,7 @@ struct DiskArtifactRequest {
   std::string repository;  // OWNER/NAME, as GITHUB_REPOSITORY
   // The artifact names in order of preference: letters, digits, `-`, `_`.
   std::vector<std::string> names;
+  std::string ref = {};  // of the asking run, as GITHUB_REF
 };
 
 struct DiskArtifact {

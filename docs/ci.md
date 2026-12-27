@@ -23,10 +23,9 @@ and the two sanitizer suites:
 | `badges` | main only: commits the JSON of the README's coverage badge to the `badges` branch (`.github/ci/badges.sh`) | `reports` |
 
 These jobs run for a push to main, by the schedules, and for a pull request
-from a fork. For a pull request from a branch of this repository only `osv` and
-`reports` do: the check below judges it. On the pull requests that the merge
-queue makes to test others, those two don't run either: the push to main runs
-them.
+from a fork. For a pull request from a branch of this repository, the merge
+queue's own among them, none does: the check below judges it, and the push to
+main runs the rest. So a new finding of `osv` shows on main, not before.
 
 ## The presubmit
 
@@ -108,12 +107,18 @@ On a push, these jobs take from BuildBuddy what the presubmit built there
 (`--config=remote_cache` in `.bazelrc`) and run their tests themselves:
 `kernels`, `presubmit`, `coverage`, `static-analyzer`, `clang-tidy`, `full`,
 `xfstests` and `kernels-push`. Without the secret, or when BuildBuddy no longer
-has a result, a job builds it, as before; a `cold` run builds everything. The
-sanitizers' jobs build themselves, since the presubmit does not build them, and
-so does `history`; they read the disk cache that `presubmit`'s first shard
-saves. That cache serves them because of three options that `.bazelrc` explains
+has a result, a job builds it, as before; a `cold` run builds everything.
+`asan`, `ubsan` and `msan` take what the daily sweep built there. `history`
+builds itself; it reads the disk cache that `presubmit`'s first shard saves.
+That cache serves it because of three options that `.bazelrc` explains
 (`tools/ci_workflow/build_cache.h` holds them). Each job downloads what its
 tests need.
+
+`asan`, `ubsan`, `msan`, `xfstests` and `kernels-push` save the results of their
+tests, and no build, for the next push: a test whose inputs have not changed is
+not run again. A test that fails once in many runs is found by running it again,
+so each run of ci.yml whose number ends in 0 takes no saved result there and
+runs every test of these jobs.
 
 ## The jobs of ci.yml
 

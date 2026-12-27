@@ -15,13 +15,17 @@ namespace {
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::UnorderedElementsAre;
 
-// The jobs of a push whose builds the presubmit made. The sanitizers' are not
-// made there, and `history` runs its gate with --config=local.
-TEST(TakeBuildsTest, EachJobWhoseBuildsThePresubmitMadeTakesThem) {
-  EXPECT_THAT(JobsThatTakeBuilds(WorkflowOf(kCi)),
-              ElementsAre("kernels", "presubmit", "coverage", "static-analyzer",
-                          "clang-tidy", "full", "xfstests", "kernels-push"));
+// The jobs of a push whose builds were made on BuildBuddy: the presubmit's, and
+// the sanitizers', which the daily sweep makes. `history` runs its gate
+// with --config=local.
+TEST(TakeBuildsTest, EachJobWhoseBuildsWereMadeThereTakesThem) {
+  EXPECT_THAT(
+      JobsThatTakeBuilds(WorkflowOf(kCi)),
+      UnorderedElementsAre("kernels", "presubmit", "coverage",
+                           "static-analyzer", "clang-tidy", "full", "asan",
+                           "ubsan", "msan", "xfstests", "kernels-push"));
   EXPECT_THAT(TakeBuildsProblems(WorkflowOf(kCi)), IsEmpty());
 }
 

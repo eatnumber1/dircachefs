@@ -20,7 +20,10 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "tools/directories.h"
@@ -49,7 +52,8 @@ constexpr uint32_t kActionOutputFiles = 2;
 constexpr uint32_t kActionOutputDirectories = 3;
 constexpr uint32_t kActionStdoutDigest = 6;
 constexpr uint32_t kActionStderrDigest = 8;
-// OutputFile.digest, OutputDirectory.tree_digest, Digest.hash.
+// OutputFile.path, OutputFile.digest, OutputDirectory.tree_digest, Digest.hash.
+constexpr uint32_t kOutputFilePath = 1;
 constexpr uint32_t kOutputFileDigest = 2;
 constexpr uint32_t kOutputDirectoryTreeDigest = 3;
 constexpr uint32_t kDigestHash = 1;
@@ -203,6 +207,8 @@ struct Action {
   // False if its result or a tree it names could not be read in full: its
   // blobs are not known, so it must not stay to hit with outputs missing.
   bool complete = true;
+  // Whether it ran a test.
+  bool is_test = false;
 };
 
 class Cache {
@@ -308,12 +314,35 @@ absl::StatusOr<absl::flat_hash_set<std::string>> NamedHashes(
   return hashes;
 }
 
+// Whether `path`, an action's output, is bazel-out/CONFIGURATION/testlogs/...
+bool IsTestLog(std::string_view path) {
+  if (!absl::ConsumePrefix(&path, "bazel-out/")) return false;
+  std::pair<std::string_view, std::string_view> parts =
+      absl::StrSplit(path, absl::MaxSplits('/', 1));
+  return absl::StartsWith(parts.second, "testlogs/");
+}
+
+// Whether the ActionResult `content` is a test's.
+bool HasATestLog(std::string_view content) {
+  bool complete = true;
+  std::vector<WireField> result = ParseMessage(content, complete);
+  return absl::c_any_of(result, [&complete](const WireField &output) {
+    if (output.number != kActionOutputFiles) return false;
+    std::vector<WireField> file = ParseMessage(output.bytes, complete);
+    return absl::c_any_of(file, [](const WireField &part) {
+      return part.number == kOutputFilePath && IsTestLog(part.bytes);
+    });
+  });
+}
+
 absl::StatusOr<Action> ReadAction(DiskFile entry, const Cache &cache) {
   ASSIGN_OR_RETURN(std::string content, ReadFileAt(entry.path));
   bool complete = true;
   ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> hashes,
                    NamedHashes(content, cache, complete));
-  Action action{.entry = std::move(entry), .complete = complete};
+  Action action{.entry = std::move(entry),
+                .complete = complete,
+                .is_test = HasATestLog(content)};
   action.weight = action.entry.bytes;
   for (const std::string &hash : hashes) {
     action.weight += cache.BytesOf(hash);
@@ -362,7 +391,8 @@ void Select(const std::vector<Action> &actions, const Cache &cache,
 
 absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(std::string_view directory,
                                                   int64_t max_bytes,
-                                                  int64_t used_since) {
+                                                  int64_t used_since,
+                                                  TrimDiskCacheKeeps keeps) {
   std::string root(directory);
   std::vector<DiskFile> entries;
   RETURN_IF_ERROR(Scan(absl::StrCat(root, "/ac"), entries));
@@ -380,6 +410,10 @@ absl::StatusOr<TrimDiskCacheReport> TrimDiskCache(std::string_view directory,
   TrimDiskCacheReport report;
   absl::flat_hash_set<std::string> kept_hashes;
   std::vector<const Action *> dropped;
+  if (keeps == TrimDiskCacheKeeps::kTestResults) {
+    // The others go as those that cannot be kept.
+    for (Action &action : actions) action.complete &= action.is_test;
+  }
   Select(actions, cache, max_bytes, report, kept_hashes, dropped);
 
   for (const Action *action : dropped) {
