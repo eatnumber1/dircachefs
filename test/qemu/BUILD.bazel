@@ -6801,6 +6801,7 @@ qemu_cc_test(
     modules = CTHON04_MODULES["nfs3"],
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
+        ":coarse_clock",
         ":cthon04_fixture",
         "@absl//absl/container:btree",
     ],
