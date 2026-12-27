@@ -27,6 +27,13 @@ constexpr auto kPrintingFlags =
 // The flags with which the presubmit does not run every test on BuildBuddy.
 constexpr auto kPartialGate = std::to_array<std::string_view>(
     {"--local", "--pull-request", "--pushed", "--before-tests"});
+// The whole script of submit-label.yml. A missing label is no error.
+constexpr std::string_view kTakesTheLabelOff = R"( |
+          status=$(curl -sS -o response.json -w '%{http_code}' -X DELETE \
+            -H "Authorization: Bearer $TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels/submit")
+          cat response.json
+          [[ $status == 200 || $status == 404 ]])";
 
 Problems PrintingProblems(std::string_view text) {
   std::string code = CodeLines(text);
@@ -134,11 +141,22 @@ Problems KeyActionProblems(std::string_view action) {
 }
 
 Problems QueueProblems(std::string_view mergify) {
-  std::string code = CodeLines(mergify);
+  std::string code = absl::StrCat("\n", CodeLines(mergify));
   std::vector<std::string_view> queues = absl::StrSplit(code, "\n  - name: ");
   if (queues.size() < 2) return {"no queue"};
   queues.erase(queues.begin());
   Problems problems;
+  // Mergify joins the list's entries with "and", so more of them only narrow
+  // it.
+  Require(absl::StrContains(code,
+                            "\nmerge_protections_settings:\n"
+                            "  auto_merge_conditions:\n    - label = submit\n"),
+          "auto_merge_conditions does not ask for label = submit", problems);
+  for (std::string_view key : {"autoqueue", "pull_request_rules"}) {
+    Require(!absl::StrContains(code, key),
+            absl::StrCat(key, " may queue a pull request nobody labelled"),
+            problems);
+  }
   for (std::string_view queue : queues) {
     std::string_view name = queue.substr(0, queue.find('\n'));
     std::string text = absl::StrCat(queue, "\n");
@@ -157,6 +175,45 @@ Problems QueueProblems(std::string_view mergify) {
                            " does not ask for //:presubmit in ", list),
               problems);
     }
+  }
+  return problems;
+}
+
+Problems LabelProblems(const Workflow &label) {
+  std::string code = CodeLines(label.text);
+  Problems problems;
+  Require(absl::StrContains(code,
+                            "\non:\n  pull_request_target:\n"
+                            "    types: [synchronize]\n\n"),
+          "main's version of the workflow does not run at each push, and at "
+          "nothing else",
+          problems);
+  std::vector<std::string_view> permissions =
+      absl::StrSplit(code, "permissions:");
+  Require(
+      permissions.size() == 2 &&
+          absl::StrContains(code, "\npermissions:\n  pull-requests: write\n\n"),
+      "the job has another permission than pull-requests: write", problems);
+  if (label.jobs.size() != 1 || label.steps.size() != 1 ||
+      absl::StrContains(code, "uses:")) {
+    problems.emplace_back("the workflow is not one step with one script");
+    return problems;
+  }
+  const WorkflowStep &step = label.steps.front();
+  Require(label.jobs.front().condition.empty() && step.condition.empty(),
+          "a condition may skip the removal", problems);
+  Require(step.script == kTakesTheLabelOff &&
+              !absl::StrContains(code, "continue-on-error"),
+          "the script does not delete the label submit, or hides an error",
+          problems);
+  std::vector<std::string_view> expressions = absl::StrSplit(code, "${{");
+  expressions.erase(expressions.begin());
+  for (std::string_view rest : expressions) {
+    std::string_view expression =
+        absl::StripAsciiWhitespace(rest.substr(0, rest.find("}}")));
+    Require(expression == "github.token" ||
+                expression == "github.event.pull_request.number",
+            absl::StrCat("the job is given ", expression), problems);
   }
   return problems;
 }

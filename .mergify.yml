@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Mergify's merge queue (docs/ci.md, "The presubmit"). A pull request enters
-# it when somebody with write access comments `@mergifyio queue` on it, and is
-# submitted once the check `//:presubmit` (.github/workflows/presubmit.yml)
-# passed on what main will hold. Mergify reads this file from main, so a pull
-# request can't change the rules it is submitted by.
+# it when somebody with write access puts the label `submit` on it, or comments
+# `@mergifyio queue`, and is submitted once the check `//:presubmit`
+# (.github/workflows/presubmit.yml) passed on what main will hold. Mergify reads
+# this file from main, so a pull request can't change the rules it is submitted
+# by.
 #
 # No batch_size: Mergify's Open Source plan has no batches. With parallel
 # checks, the second pull request in the queue is tested on top of the first
@@ -14,6 +15,13 @@ merge_queue:
   # Each check uses most of the executors for a while, so the check of a third
   # pull request would wait for them.
   max_parallel_checks: 2
+
+merge_protections_settings:
+  # A pull request with this label enters the queue once queue_conditions hold.
+  # Never `true` or a list without the label: that would submit each pull
+  # request whose check passes, whether or not anybody reviewed it.
+  auto_merge_conditions:
+    - label = submit
 
 queue_rules:
   - name: default

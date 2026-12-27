@@ -44,7 +44,9 @@ commits by a rebase: the job makes that rebase first, checks that it changed no
 file, and judges its commits. Main stays one line.
 
 Mergify's queue (`.mergify.yml`) submits pull requests. Somebody with write
-access comments `@mergifyio queue` on one that passed `//:presubmit`. If main
+access puts the label `submit` on one, or comments `@mergifyio queue`, and it
+enters the queue once it has passed `//:presubmit`. A push takes the label off
+(`.github/workflows/submit-label.yml`). If main
 has moved since, Mergify joins main, the pull requests ahead of it in the queue
 and this one in a draft pull request, and waits for `//:presubmit` there. It
 submits the commits by a rebase: each keeps its message, but its id changes.
