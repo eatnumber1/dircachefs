@@ -19,6 +19,7 @@ def _text_run(
         lib,
         defines,
         stubs,
+        last,
         deps,
         plants = [],
         keep = None):
@@ -38,6 +39,7 @@ def _text_run(
         dep = ":" + name + "_lib",
         overrides = ["//bedrock/proof:stubs"] + stubs,
         only_needed = True,
+        last = last,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
@@ -58,6 +60,7 @@ def text_proof(
         plant_deps = [],
         defines = [],
         stubs = [],
+        last = [],
         deps = []):
     """A function that reads a text, proved as it is (`source` says what).
 
@@ -65,9 +68,9 @@ def text_proof(
     green only if crux finds an answer of each kind; and for each of `plants`, a
     break in `src` that crux must find: its name, what the disproved check is
     named ("memory" for a read outside the text), the text and what is put in
-    its place.
+    its place. `last` are the libraries that replace a stub of stubs.cc.
     """
-    _text_run(name, source, lib, defines, stubs, deps)
+    _text_run(name, source, lib, defines, stubs, last, deps)
     verdict_test(name + "_proof_test", name, ["merged"])
     for side in ["accept", "refuse"]:
         run = "%s_vacuity_%s" % (name, side)
@@ -77,6 +80,7 @@ def text_proof(
             lib,
             defines + ["VACUITY_" + side.upper()],
             stubs,
+            last,
             deps,
         )
         verdict_test(run + "_test", run, ["found", "vacuity-" + side])
@@ -99,6 +103,7 @@ def text_proof(
             lib,
             defines,
             stubs,
+            last,
             deps,
             [":" + run + "_plant_lib"],
             # A run that prints its whole memory for each find (crux_run).
