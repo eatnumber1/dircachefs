@@ -83,8 +83,9 @@ struct Kept {
   std::optional<StoreFields> released;
 };
 
-// What dcfs keeps of an inode for its row, which a removed object has not.
-void KeepForItsRow(World &world, Kept &kept) {
+// What dcfs may keep of any inode, a removed object too: a delete that was
+// refused, an unread removal, and that a name went.
+void KeepOfARemoval(World &world, Kept &kept) {
   DirCacheFS &fs = world.fs();
   kept.refused = Either("refused-delete");
   if (kept.refused) {
@@ -112,7 +113,7 @@ Kept AnyKept(World &world, Before &before) {
     RemovedObjects(fs).Find(kId)->second.named = kept.named;
     Assume(kept.named || !before.exists);
   }
-  if (!before.removed) KeepForItsRow(world, kept);
+  KeepOfARemoval(world, kept);
   if (before.written) {
     if (before.exists) Assume(before.held);
     kept.held_open = !kept.lost_a_name && Either("held-since-a-close");
@@ -148,6 +149,8 @@ void CheckStillKnown(DirCacheFS &fs, const Before &before, const Kept &kept,
   Check(Written(fs).Contains(kId) == before.written, "written-gone");
   Check(Written(fs).Holds(kId) == kept.held_open, "held-gone");
   Check(Written(fs).LostAName(kId) == kept.lost_a_name, "lost-name-gone");
+  Check(RefusedDeletes(fs).contains(kId) == kept.refused,
+        "refused-delete-gone");
   Check(g_open.kernel.open == before.kernel.open, "closed-too-early");
   Check(g_open.exists == before.exists && g_open.held == before.held &&
             !g_open.recorded.store && !g_open.recorded.attrs,

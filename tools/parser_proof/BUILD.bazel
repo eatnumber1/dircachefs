@@ -8140,6 +8140,13 @@ call_proof(
             "      refused_deletes_.insert_or_assign(id, std::nullopt);\n",
         ),
         (
+            "made_delete_tried_again",
+            "deleted-yet-refused",
+            "  refused_deletes_.erase(id);\n" +
+            "  // Its held descriptor",
+            "  // Its held descriptor",
+        ),
+        (
             "removed_object_not_held",
             "removed-without-a-descriptor",
             "    held = std::move(backing_file.fd);\n" +
@@ -8306,6 +8313,17 @@ call_proof(
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
             "  if (DropLookups(lookups_, id, nlookup) || " +
             "refused_deletes_.contains(id)) {\n",
+        ),
+        (
+            "refused_delete_with_no_descriptor_let_go",
+            "refused-delete-gone",
+            "  if (DropLookups(lookups_, id, nlookup)) {\n",
+            "  if (auto refused = refused_deletes_.find(id);\n" +
+            "      refused != refused_deletes_.end() && " +
+            "!refused->second.has_value()) {\n" +
+            "    refused_deletes_.erase(refused);\n" +
+            "  }\n" +
+            "  if (DropLookups(lookups_, id, nlookup)) {\n",
         ),
         (
             "lost_name_let_go",
