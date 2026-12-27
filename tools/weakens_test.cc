@@ -8268,5 +8268,83 @@ TEST(WeakensRosters, TheReportSaysWhatWasLostAndAReasonThatNamesItWaives) {
   EXPECT_TRUE(waived.Accepted());
 }
 
+// ---- The checks of the proofs by crux --------------------------------------
+
+constexpr char kHarness[] =
+    "inline void Check(bool condition, const char *what) {\n"
+    "  CrucibleAssert(condition, what);\n"
+    "}\n"
+    "\n"
+    "void Prove() {\n"
+    "  Check(taken == 1, \"base\");\n"
+    "  if (taken) {\n"
+    "    CheckRow(piece != 0,\n"
+    "             \"empty\");\n"
+    "  }\n"
+    "  check(taken, \"end\");\n"
+    "  Reached();\n"
+    "}\n";
+
+// What a commit that puts `to` for `from` in kHarness, the file `path`, is
+// told, or the error of the check.
+std::vector<std::string> HarnessFindings(
+    std::string_view from, std::string_view to,
+    std::string_view path = "tools/parser_proof/proof_only/harness_x.cc") {
+  absl::StatusOr<WeakensReport> report =
+      CheckWhole({Edit(std::string(path), kHarness,
+                       absl::StrReplaceAll(kHarness, {{from, to}}))});
+  if (!report.ok()) return {report.status().ToString()};
+  std::vector<std::string> told;
+  for (const WeakensCommit &commit : report->commits) {
+    for (const WeakensFinding &finding : commit.findings) {
+      told.push_back(finding.kind == WeakensFindingKind::kRemovedAssertion
+                         ? absl::StrCat("removed in ", finding.name)
+                         : absl::StrCat("changed to ", finding.new_text));
+    }
+  }
+  return told;
+}
+
+TEST(WeakensProofs, ACheckThatIsGoneOrChecksLessIsAFinding) {
+  for (std::string_view gone :
+       {"  Check(taken == 1, \"base\");\n", "  check(taken, \"end\");\n",
+        "    CheckRow(piece != 0,\n             \"empty\");\n",
+        "  CrucibleAssert(condition, what);\n"}) {
+    EXPECT_THAT(HarnessFindings(gone, ""),
+                ElementsAre(HasSubstr("removed in ")))
+        << gone;
+  }
+  EXPECT_THAT(HarnessFindings("taken == 1", "x || taken == 1"),
+              ElementsAre("changed to   Check(x || taken == 1, \"base\");"));
+  EXPECT_THAT(HarnessFindings("CrucibleAssert(", "crucible_assert("),
+              ElementsAre("changed to   crucible_assert(condition, what);"));
+}
+
+TEST(WeakensProofs, WhatChecksAsMuchIsFree) {
+  EXPECT_THAT(
+      HarnessFindings("  Reached();", "  Check(a, \"b\");\n  Reached();"),
+      IsEmpty());
+  EXPECT_THAT(HarnessFindings("CheckRow(piece != 0,\n             \"empty\")",
+                              "CheckRow(piece != 0, \"empty\")"),
+              IsEmpty());
+  // The function that checks is no check itself.
+  EXPECT_THAT(HarnessFindings("bool condition", "bool holds, bool condition"),
+              IsEmpty());
+}
+
+TEST(WeakensProofs, OnlyTheFilesOfAProofHaveThem) {
+  std::string_view gone = "  Check(taken == 1, \"base\");\n";
+  for (std::string_view path :
+       {"tools/parser_proof/x_ghost.h", "tools/kernel_proof/harness_x.cc",
+        "tools/sqlite_proof/proof_only/heap.cc", "bedrock/proof/crucible.h"}) {
+    EXPECT_THAT(HarnessFindings(gone, "", path), SizeIs(1)) << path;
+  }
+  for (std::string_view path :
+       {"tools/parser_proof/x_text.cc", "tools/parser_proof/proofs.bzl",
+        "tools/x.h", "dcfs/x_test.cc"}) {
+    EXPECT_THAT(HarnessFindings(gone, "", path), IsEmpty()) << path;
+  }
+}
+
 }  // namespace
 }  // namespace dcfs

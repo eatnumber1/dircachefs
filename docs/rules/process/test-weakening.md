@@ -327,6 +327,10 @@ does not hold, and says the three forms. What the gate cannot know (that
   calls `fail` and no test rule, a list given to a macro by position, a constant
   that reaches the test through a second .bzl file, and another attribute of a
   test, such as its `args`.
+- The checks of a proof by crux (`Check(...)` and the like, in `bedrock/proof/`,
+  `tools/kernel_proof/`, `tools/parser_proof/` and `tools/sqlite_proof/`) are
+  judged like the macros of gtest. A proof also gets weaker by one more
+  assumption, which is not read.
 - A lost assertion or a changed expected value is a statement of a C++ or
   Python test file judged as above, or a line outside every statement (a
   table row, an expected-output literal) paired as in "What stays of the

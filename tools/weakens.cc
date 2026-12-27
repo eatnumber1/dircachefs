@@ -162,6 +162,26 @@ bool HasDirectory(std::string_view path, std::string_view directory) {
                            absl::StrCat("/", directory, "/"));
 }
 
+// Whether `path` holds what a proof by crux checks: its harness, its ghosts
+// and its stand-ins. The programs beside them have tests of their own.
+bool IsProofFile(std::string_view path) {
+  static constexpr std::array<std::string_view, 4> kProofs = {
+      "bedrock/proof/", "tools/kernel_proof/", "tools/parser_proof/",
+      "tools/sqlite_proof/"};
+  return absl::c_any_of(kProofs,
+                        [path](std::string_view tree) {
+                          return path.starts_with(tree);
+                        }) &&
+         (HasDirectory(path, "proof_only") || path.ends_with(".h") ||
+          absl::StrContains(path, "/harness_"));
+}
+
+// Whether `name` is a function that a proof checks with.
+bool IsProofCheck(std::string_view name) {
+  return name.starts_with("Check") || name == "check" ||
+         name == "CrucibleAssert" || name == "crucible_assert";
+}
+
 }  // namespace
 
 // The files whose changed strings and removed cases the weakens check reads:
@@ -177,7 +197,7 @@ bool IsTestFile(std::string_view path) {
   static constexpr std::array<std::string_view, 3> kTrees = {
       "test/", "formal/known_bugs/", "formal/limitations/"};
   static constexpr std::string_view kFixtureTree = "tools/style_matchers/";
-  return IsBuildFile(path) ||
+  return IsBuildFile(path) || IsProofFile(path) ||
          absl::c_any_of(
              kTestSuffixes,
              [&](std::string_view suffix) { return path.ends_with(suffix); }) ||
@@ -1241,7 +1261,9 @@ bool CallsMacro(std::string_view text,
 // when it defines a macro, for the statements of its body.
 class CppReader {
  public:
-  explicit CppReader(std::string_view text) : text_(text), lines_(text) {}
+  // `is_proof`: the file is a proof's (IsProofFile).
+  CppReader(std::string_view text, bool is_proof)
+      : text_(text), lines_(text), is_proof_(is_proof) {}
 
   FileStatements Read() {
     size_t i = 0;
@@ -1259,7 +1281,7 @@ class CppReader {
       }
       size_t end = TokenEnd(Text(), i, Lang::kCpp);
       if (IsNameStart(text_[i])) {
-        if (StartsAssertionCall(Text(), i, end)) end = ReadStatement(i, end);
+        if (StartsStatement(i, end)) end = ReadStatement(i, end);
       } else if (end == i + 1) {
         Punctuation(i);
       }
@@ -1281,6 +1303,15 @@ class CppReader {
   };
 
   bool InFunction() const { return function_scope_.has_value(); }
+
+  // Whether the name `text_[begin, end)` starts an assertion call. Outside a
+  // function, the name of a proof's check is its declaration.
+  bool StartsStatement(size_t begin, size_t end) const {
+    if (StartsAssertionCall(Text(), begin, end)) return true;
+    return is_proof_ && InFunction() &&
+           Text().substr(SkipSpace(Text(), end), 1) == "(" &&
+           IsProofCheck(Text().substr(begin, end - begin));
+  }
 
   // The text the scan is in: all of the file, or one macro's definition.
   std::string_view Text() const { return text_.substr(0, limit_); }
@@ -1524,6 +1555,7 @@ class CppReader {
 
   std::string_view text_;
   LineIndex lines_;
+  bool is_proof_ = false;
   FileStatements result_;
   std::vector<Scope> scopes_;
   std::optional<size_t> function_scope_;  // the outermost function's index
@@ -1736,7 +1768,9 @@ class PythonReader {
 FileStatements ReadStatements(std::string_view path,
                               std::string_view contents) {
   if (path.ends_with(".py")) return PythonReader(contents).Read();
-  if (LangOf(path) == Lang::kCpp) return CppReader(contents).Read();
+  if (LangOf(path) == Lang::kCpp) {
+    return CppReader(contents, IsProofFile(path)).Read();
+  }
   return {};
 }
 
