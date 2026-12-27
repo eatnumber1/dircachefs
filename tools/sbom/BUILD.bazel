@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("@rules_python//python:py_library.bzl", "py_library")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -15,19 +14,12 @@ exports_files([
     "pins.json",
 ])
 
-# What tools/repo_shape.py reads the pins with, until it is C++ too.
-py_library(
-    name = "sbom_lib",
-    srcs = ["sbom.py"],
-    imports = ["."],
-    visibility = ["//tools:__pkg__"],
-)
-
 # What pins.json says of each pin.
 cc_library(
     name = "pins",
     srcs = ["pins.cc"],
     hdrs = ["pins.h"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
         "//bedrock:status",
         "@absl//absl/container:btree",
@@ -44,7 +36,10 @@ cc_library(
     srcs = ["sbom.cc"],
     hdrs = ["sbom.h"],
     # //tools:shipped_deps_test reduces //dcfs:linked_deps with GraphRepos.
-    visibility = ["//tools:__pkg__"],
+    visibility = [
+        "//tools:__pkg__",
+        "//tools/repo_shape:__pkg__",
+    ],
     deps = [
         ":pins",
         "//bedrock:status",

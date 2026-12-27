@@ -171,7 +171,7 @@ bazel run //tools/sbom:sbom -- osv --root=$PWD --out-dir=$PWD/osv
 ## One copy of each library
 
 The SBOM merges entries with the same purl, so it cannot say which pins are
-two copies of one library. `tools/repo_shape.py` (`one_copy_of_each_library`,
+two copies of one library. `//tools/repo_shape` (`one_copy_of_each_library`,
 `docs/rules/style/one-copy-of-each-library.md`) reads the same inputs before
 they merge, with this directory's parsers: the modules `MODULE.bazel.lock`
 selects, `MODULE.bazel`'s archives and toolchain Debian packages,

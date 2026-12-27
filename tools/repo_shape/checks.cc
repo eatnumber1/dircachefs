@@ -13,6 +13,7 @@
 #include "tools/repo_shape/list_checks.h"
 #include "tools/repo_shape/ltp_checks.h"
 #include "tools/repo_shape/model_checks.h"
+#include "tools/repo_shape/one_copy_checks.h"
 #include "tools/repo_shape/python_checks.h"
 #include "tools/repo_shape/refusal_checks.h"
 #include "tools/repo_shape/repository_rule_checks.h"
@@ -70,6 +71,8 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "node_hash_without_reason",
        .refusals = NodeHashWithoutReason(tree)},
       {.name = "nodiscard_on_status", .refusals = NodiscardOnStatus(tree)},
+      {.name = "one_copy_of_each_library",
+       .refusals = OneCopyOfEachLibrary(tree)},
       {.name = "project_prefix", .refusals = ProjectPrefix(tree)},
       {.name = "python_frozen", .refusals = PythonFrozen(tree)},
       {.name = "refusal_clause", .refusals = RefusalClause(tree)},

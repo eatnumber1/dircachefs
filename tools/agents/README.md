@@ -13,10 +13,8 @@ test of the tree at the tip through Bazel. The pre-merge tier (`premerge.py`,
 its record and its diff-coverage step) was deleted on 2026-12-19 too (russ:
 "Delete it"): nothing read the record.
 
-`followups.py` is the reader of the rows of `docs/plan/followups/` that
-`tools/repo_shape.py` uses (no command line), and `gate_adversary.py` holds
-test helpers that attack a gate; each has its own tests (`followups_test.py`,
-`gate_adversary_test.py`).
+`gate_adversary.py` holds test helpers that attack a gate, and has its own tests
+(`gate_adversary_test.py`).
 
 ## bazel_gate
 
