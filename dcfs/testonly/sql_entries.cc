@@ -2858,6 +2858,17 @@ SqlOutcome DirtyRowCount(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
+// IsCarried: whether the inode has a row that is carried.
+SqlOutcome HasACarriedRow(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  bool has =
+      SqlCount(out.after, "dirty", [&](const SqlRow &row) {
+        return row["inode"] == args[0] && row["carried"] == SqlCell(int64_t{1});
+      }) > 0;
+  out.rows = {{int64_t{has}}};
+  return out;
+}
+
 // HasMutationMark: whether the inode has a row that is a mutation's.
 SqlOutcome HasAMutationRow(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
@@ -3103,6 +3114,18 @@ std::vector<SqlEntry> MakeMarkEntries() {
                  return std::vector<SqlCells>{{count}};
                },
                .spec = DirtyRowCount});
+  entries.push_back(
+      SqlEntry{.name = "IsCarried",
+               .group = SqlGroup::kMarks,
+               .tables = {"dirty"},
+               .statements = {kSqlIsCarried},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 ASSIGN_OR_RETURN(bool has, IsCarried(ctx, Number(args[0])));
+                 return std::vector<SqlCells>{{int64_t{has}}};
+               },
+               .spec = HasACarriedRow});
   entries.push_back(SqlEntry{
       .name = "HasMutationMark",
       .group = SqlGroup::kMarks,

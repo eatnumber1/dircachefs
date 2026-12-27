@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "absl/base/no_destructor.h"
@@ -36,6 +37,8 @@
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (BTRFS_IOC_*)
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
+#include "bedrock/syscalls_process.h"
+#include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/fsck_source.h"
@@ -59,6 +62,8 @@ struct FaultState {
   bool mtime_is_no_time = false;
   // Every subvolume but the file system's top one has an id past dcfs's range.
   bool tree_ids_too_large = false;
+  // In place of the failure the program dies, as by a SIGKILL.
+  bool dies = false;
 };
 
 FaultState &GetFaultState() {
@@ -77,6 +82,7 @@ constexpr size_t kMostArguments = 6;
 bool FailsNow(std::string_view what) {
   FaultState &state = GetFaultState();
   if (!state.counting || ++state.calls != state.fail_at) return false;
+  if (state.dies) syscalls::_exit(0);
   state.failed = std::string(what);
   errno = EIO;
   return true;
@@ -372,8 +378,10 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::AnyOf;
 using ::testing::Each;
 using ::testing::ElementsAre;
+using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::IsSupersetOf;
@@ -435,13 +443,13 @@ class FsckSourceFaultTest : public ::testing::Test {
     RETURN_IF_ERROR(Mount());
     RETURN_IF_ERROR(ListDirectory(mnt_).status());
     RETURN_IF_ERROR(ListDirectory(mnt_ + "/d").status());
-    RETURN_IF_ERROR(ReadFileToString(mnt_ + "/capable").status());
     return dcfs_->Unmount();
   }
 
   // Changes one object through dcfs, which then crashes, and others behind it.
   absl::Status CrashAndChange() {
     RETURN_IF_ERROR(Mount());
+    RETURN_IF_ERROR(ReadFileToString(mnt_ + "/capable").status());
     RETURN_IF_ERROR(syscalls::chmod(mnt_ + "/marked", S_IRUSR));
     RETURN_IF_ERROR(dcfs_->Crash());
     for (std::string_view name : {"/gone", "/again", "/marked"}) {
@@ -458,16 +466,40 @@ class FsckSourceFaultTest : public ::testing::Test {
     return MakeSubvolume(src_, "becomes-subvolume");
   }
 
-  Compared Compare(int fail_at = 0) const {
+  Compared Compare(int fail_at = 0, bool repair = false) const {
     Compared compared;
     GetFaultState().calls = 0;
     GetFaultState().fail_at = fail_at;
     GetFaultState().counting = true;
     compared.found = CompareWithSource(
-        {.source = src_, .cache_db = cache_, .mountpoints = {"d"}},
+        {.source = src_,
+         .cache_db = cache_,
+         .mountpoints = {"d"},
+         .repair = repair},
         [&](std::string_view line) { compared.lines.emplace_back(line); });
     GetFaultState().counting = false;
     return compared;
+  }
+
+  // The files of the cache, by what their names have after its own.
+  using CacheFiles = std::vector<std::pair<std::string, std::string>>;
+  absl::StatusOr<CacheFiles> ReadCache() const {
+    CacheFiles files;
+    for (std::string_view suffix : {"", "-wal"}) {
+      ASSIGN_OR_RETURN(std::string held,
+                       ReadFileToString(absl::StrCat(cache_, suffix)));
+      files.emplace_back(suffix, std::move(held));
+    }
+    return files;
+  }
+  absl::Status WriteCache(const CacheFiles &files) const {
+    // Of the -wal that was there, which SQLite makes anew.
+    absl::Status gone = syscalls::unlink(cache_ + "-shm");
+    if (!gone.ok() && !absl::IsNotFound(gone)) return gone;
+    for (const auto &[suffix, held] : files) {
+      RETURN_IF_ERROR(WriteFile(cache_ + suffix, held));
+    }
+    return absl::OkStatus();
   }
 
   std::string root_ = absl::StrCat(
@@ -514,6 +546,57 @@ TEST_F(FsckSourceFaultTest, WhatCannotBeReadIsNoDifference) {
   }
   EXPECT_GT(failed, 0);
   EXPECT_GT(unread, 0);
+}
+
+// Each call of the repair fails once, and then the program dies at each: the
+// cache is as it was, or all that differed is unknown.
+TEST_F(FsckSourceFaultTest, ARepairIsWholeOrNone) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(CrashAndChange(), IsOk());
+  ASSERT_OK_AND_ASSIGN(CacheFiles before, ReadCache());
+  Compared whole = Compare();
+  ASSERT_THAT(whole.found, IsOk());
+  int walk = GetFaultState().calls;
+  Compared repaired = Compare(0, /*repair=*/true);
+  ASSERT_THAT(repaired.found, IsOk());
+  ASSERT_THAT(repaired.found->repair, IsOk());
+  ASSERT_EQ(repaired.found->repaired, repaired.found->differences);
+  int calls = GetFaultState().calls;
+  ASSERT_GT(calls, walk);
+  EXPECT_THAT(Compare().lines, IsEmpty());
+  int failed = 0;
+  int undone = 0;
+  for (int call = walk + 1; call <= calls; ++call) {
+    SCOPED_TRACE(absl::StrCat("call ", call, " of ", calls));
+    ASSERT_THAT(WriteCache(before), IsOk());
+    Compared compared = Compare(call, /*repair=*/true);
+    ASSERT_THAT(compared.found, IsOk()) << GetFaultState().failed;
+    EXPECT_EQ(compared.lines, whole.lines);
+    if (compared.found->repair.ok()) {
+      EXPECT_THAT(Compare().lines, IsEmpty());
+    } else {
+      ++failed;
+      EXPECT_EQ(compared.found->repaired, 0);
+      EXPECT_EQ(Compare().lines, whole.lines);
+    }
+
+    ASSERT_THAT(WriteCache(before), IsOk());
+    GetFaultState().dies = true;
+    ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+    if (child == 0) {
+      // To come here is not to have come to the call.
+      syscalls::_exit(Compare(call, /*repair=*/true).found.ok() ? 1 : 2);
+    }
+    GetFaultState().dies = false;
+    int status = 0;
+    ASSERT_THAT(syscalls::waitpid(child, &status, 0), IsOk());
+    ASSERT_EQ(status, 0);
+    std::vector<std::string> left = Compare().lines;
+    EXPECT_THAT(left, AnyOf(IsEmpty(), Eq(whole.lines)));
+    if (!left.empty()) ++undone;
+  }
+  EXPECT_GT(failed, 0);
+  EXPECT_GT(undone, 0);
 }
 
 // Such a time is said as the source has it. dcfs never records one.
