@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/ci_workflow/presubmit.h"
 
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -20,6 +21,7 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 constexpr std::string_view kPresubmit = "PRESUBMIT_WORKFLOW";
+constexpr std::string_view kClosed = "CLOSED_WORKFLOW";
 constexpr std::string_view kKeyAction = "KEY_ACTION";
 constexpr std::string_view kMergify = "MERGIFY";
 constexpr std::string_view kRunsThePresubmit =
@@ -138,9 +140,42 @@ TEST(PresubmitTest, APresubmitThatNeedNotRunOrPassIsRejected) {
                           HasSubstr("one step that runs the presubmit")));
 }
 
+TEST(ClosedTest, AClosedPullRequestsPresubmitEnds) {
+  EXPECT_THAT(ClosedProblems(WorkflowOf(kClosed), WorkflowOf(kPresubmit)),
+              IsEmpty());
+}
+
+TEST(ClosedTest, ARunThatEndsNothingOrPassesForThePresubmitIsRejected) {
+  struct BadWorkflow {
+    Edit edit;
+    std::string_view problem;
+  };
+  for (const BadWorkflow &bad : std::to_array<BadWorkflow>({
+           {.edit = {.old_text = "[closed]", .new_text = "[closed, opened]"},
+            .problem = "closed pull requests alone"},
+           {.edit = {.old_text = "group: presubmit-", .new_text = "group: x-"},
+            .problem = "concurrency group"},
+           {.edit = {.old_text = "in-progress: true",
+                     .new_text = "in-progress: false"},
+            .problem = "concurrency group"},
+           {.edit = {.old_text = "${{ false }}", .new_text = "${{ true }}"},
+            .problem = "takes a runner"},
+           {.edit = {.old_text = "  nothing:\n", .new_text = "  presubmit:\n"},
+            .problem = "may pass for the presubmit"},
+           {.edit = {.old_text = "    runs-on:",
+                     .new_text = "    name: //:presubmit\n    runs-on:"},
+            .problem = "may pass for the presubmit"},
+       })) {
+    EXPECT_THAT(ClosedProblems(ParseWorkflow(Edited(FileOf(kClosed), bad.edit)),
+                               WorkflowOf(kPresubmit)),
+                ElementsAre(HasSubstr(bad.problem)))
+        << bad.edit.new_text;
+  }
+}
+
 TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
   for (std::string_view workflow :
-       {kPresubmit, kCi, std::string_view("ROTATION_WORKFLOW"),
+       {kPresubmit, kClosed, kCi, std::string_view("ROTATION_WORKFLOW"),
         std::string_view("BACKFILL_WORKFLOW")}) {
     EXPECT_THAT(KeyProblems(WorkflowOf(workflow)), IsEmpty()) << workflow;
   }

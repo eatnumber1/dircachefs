@@ -22,6 +22,7 @@ exports_files([
     ".github/workflows/ci.yml",  # //tools/ci_workflow, history_gate_test, noisy_verdicts_test
     ".github/workflows/mutation-drop-branch-backfill.yml",  # //tools/ci_workflow
     ".github/workflows/mutation.yml",  # //tools/ci_workflow
+    ".github/workflows/presubmit-closed.yml",  # //tools/ci_workflow
     ".github/workflows/presubmit.yml",  # //tools/ci_workflow
     ".mergify.yml",  # //tools/ci_workflow
     ".gitignore",  # //tools:gitignore_test
