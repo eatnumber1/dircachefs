@@ -51,7 +51,7 @@ dcfs/dir_cache_fs_test.cc|TEST_F(ctx_.dead_held)|unordered_walk|13
 dcfs/dir_cache_fs_test.cc|TEST_F(ctx_.dirty.durable)|unordered_walk|2
 # a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
 # order shows only in a failure message, no I/O or counter
-dcfs/dir_cache_fs_test.cc|TEST_F(ctx_.fills.inflight)|unordered_walk|3
+dcfs/dir_cache_fs_test.cc|TEST_F(ctx_.fills.inflight)|unordered_walk|2
 # the table is built from an initializer list into a static NoDestructor,
 # then only looked up by name: no walk
 bedrock/errno.cc|NameToErrnoTable(absl::flat_hash_map)|unordered_walk|1
