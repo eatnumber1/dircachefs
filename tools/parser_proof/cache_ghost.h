@@ -18,6 +18,10 @@ namespace dcfs {
 struct AttrRow {
   bool known = false;
   bool recorded = false;
+  // Whether a directory's negative dentries stay, and whether the extended
+  // attributes that the cache has stay current.
+  bool negatives_kept = true;
+  bool xattrs_kept = true;
 };
 
 struct CacheGhost {
@@ -33,6 +37,9 @@ struct CacheGhost {
   bool has_snapshot = false;
   // Whether CanFill said yes in the transaction that is open.
   bool may_record = false;
+  // Whether CanFill may be asked before the transaction: for a function that
+  // was given what it records, and waits for nothing between the two.
+  bool no_read_since_the_fill = false;
 
   // What the statx answers, whether its times are times, and whether it was
   // asked and answered.

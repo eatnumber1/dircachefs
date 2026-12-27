@@ -8451,6 +8451,258 @@ call_proof(
     ],
 )
 
+# A change made behind dcfs (reconcile_stubs.cc).
+cc_library(
+    name = "reconcile_stubs",
+    srcs = ["proof_only/reconcile_stubs.cc"],
+    deps = [
+        ":cache_ghost",
+        ":io_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/time",
+    ],
+)
+
+call_proof(
+    name = "reconcile_attrs",
+    source = "proof_only/harness_reconcile_attrs.cc",
+    src = "backing.cc",
+    stubs = [
+        "//bedrock/proof:log_stubs",
+        ":cache_stubs",
+        ":reconcile_stubs",
+        ":no_sqlite_stubs",
+        ":small_table_stub",
+    ],
+    replaced = CACHE_STUBS + LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
+        "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
+        "_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringMo" +
+        "deE",
+        "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Untyp" +
+        "edFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+        "_ZN4dcfs12FormatTimeOfEN4absl12lts_202608174TimeE",
+        "_ZN4dcfs17MarkXattrsUnknownERNS_7ContextEl",
+        "_ZN4dcfs22ForgetNegativeDentriesERNS_7ContextEl",
+        "_ZN4absl12lts_202608177StrJoinINSt3__16vectorINS2_12basic_stringIcNS" +
+        "2_11char_traitsIcEENS2_9allocatorIcEEEENS7_IS9_EEEEEES9_RKT_NS2_17ba" +
+        "sic_string_viewIcS6_EE",
+        "_ZZNSt3__16vectorINS_12basic_stringIcNS_11char_traitsIcEENS_9allocat" +
+        "orIcEEEENS4_IS6_EEE12emplace_backB9nqn230108IJS6_EEERS6_DpOT_ENKUlv" +
+        "E0_clB9nqn230108Ev",
+    ],
+    deps = [
+        ":cache_ghost",
+        ":cleared",
+        "//dcfs:context",
+        "//dcfs:protocol_events",
+        "//dcfs:sqlite",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/random",
+        "@absl//absl/time",
+    ],
+    plants = [
+        (
+            "row_not_valid",
+            "nothing-changes",
+            "  if (!cached.valid || !cached.times.has_value()) return absl::OkStatus();\n",
+            "  if (!cached.times.has_value()) return absl::OkStatus();\n",
+        ),
+        (
+            "mutation_not_asked",
+            "record-not-allowed",
+            "  if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();\n" +
+            "  std::vector",
+            "  static_cast<void>(snapshot);\n" +
+            "  std::vector",
+        ),
+        (
+            "mask_not_asked",
+            "nothing-changes",
+            "    if ((fresh.stx_mask & mask) != mask || !differs) return;\n",
+            "    if ((fresh.stx_mask & mask) == 0 || !differs) return;\n",
+        ),
+        (
+            "links_not_compared",
+            "recorded",
+            "  check(STATX_NLINK, \"nlink\", st.st_nlink != fresh.stx_nlink,\n",
+            "  check(STATX_NLINK, \"nlink\", false,\n",
+        ),
+        (
+            "atime_compared",
+            "nothing-changes",
+            "  if (!FromTimespec(raw.atime).ok()) {\n",
+            "  {\n",
+        ),
+        (
+            "covered_told",
+            "told",
+            "  if (ctx.mountpoints.Covers(id)) {\n" +
+            "    return ctx.db.Transaction([&] { return WriteAttrs(ctx, id, fresh); });\n",
+            "  if (ctx.mountpoints.Covers(id)) {\n" +
+            "    ctx.events->OutOfBandChange(ctx, id);\n" +
+            "    return ctx.db.Transaction([&] { return WriteAttrs(ctx, id, fresh); });\n",
+        ),
+        (
+            "ctime_does_not_relist",
+            "negative-dentries",
+            "  bool relist = is_dir && (mtime_differs || ctime_differs);\n",
+            "  bool relist = is_dir && mtime_differs;\n",
+        ),
+        (
+            "xattrs_kept",
+            "xattrs",
+            "    if (ctime_differs) {\n" +
+            "      RETURN_IF_ERROR(MarkXattrsUnknown(ctx, id));\n" +
+            "    }\n" +
+            "    return absl::OkStatus();\n" +
+            "  }));\n" +
+            "  // Not a step",
+            "    return absl::OkStatus();\n" +
+            "  }));\n" +
+            "  // Not a step",
+        ),
+        (
+            "failed_change_told",
+            "told-of-nothing",
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {\n" +
+            "    RETURN_IF_ERROR(WriteAttrs(ctx, id, fresh));\n" +
+            "    if (relist) {\n",
+            "  ctx.events->OutOfBandChange(ctx, id);\n" +
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {\n" +
+            "    RETURN_IF_ERROR(WriteAttrs(ctx, id, fresh));\n" +
+            "    if (relist) {\n",
+        ),
+        (
+            "not_told",
+            "told",
+            "  ctx.events->OutOfBandChange(ctx, id);\n",
+            "",
+        ),
+        (
+            "stored_to_unseen",
+            "known-though-stored-to-unseen",
+            "ctx.dead_held.contains(id) || IsSuspect(ctx, id);",
+            "IsSuspect(ctx, id);",
+        ),
+        (
+            "a_file_relisted",
+            "negative-dentries",
+            "  bool is_dir = S_ISDIR(fresh.stx_mode);\n" +
+            "  bool relist",
+            "  bool is_dir = !S_ISLNK(fresh.stx_mode);\n" +
+            "  bool relist",
+        ),
+        (
+            "atime_not_looked_at",
+            "taken-for-current",
+            "  if (!FromTimespec(raw.atime).ok()) {\n",
+            "  if (FromTimespec(raw.atime).ok()) {\n",
+        ),
+        (
+            "covered_relisted",
+            "negative-dentries",
+            "  if (ctx.mountpoints.Covers(id)) {\n" +
+            "    return ctx.db",
+            "  if (ctx.mountpoints.Covers(id) && !S_ISDIR(fresh.stx_mode)) {\n" +
+            "    return ctx.db",
+        ),
+        (
+            "mode_not_compared",
+            "recorded",
+            "\"mode\", st.st_mode != fresh.stx_mode,",
+            "\"mode\", false,",
+        ),
+        (
+            "owner_not_compared",
+            "recorded",
+            "\"uid\", st.st_uid != fresh.stx_uid,",
+            "\"uid\", false,",
+        ),
+        (
+            "group_not_compared",
+            "recorded",
+            "\"gid\", st.st_gid != fresh.stx_gid,",
+            "\"gid\", false,",
+        ),
+        (
+            "size_not_compared",
+            "recorded",
+            "\"size\", static_cast<uint64_t>(st.st_size) != fresh.stx_size,",
+            "\"size\", false,",
+        ),
+        (
+            "times_not_compared",
+            "recorded",
+            "    bool differs = (fresh.stx_mask & mask) != 0 && cached_time " +
+            "!= *fresh_time;\n",
+            "    bool differs = false;\n",
+        ),
+        (
+            "no_time_is_no_change",
+            "negative-dentries",
+            "      bool differs = (fresh.stx_mask & mask) != 0;\n",
+            "      bool differs = false;\n",
+        ),
+        (
+            "failed_relisting_ignored",
+            "negative-dentries",
+            "      RETURN_IF_ERROR(ForgetNegativeDentries(ctx, id));\n" +
+            "    }\n" +
+            "    if (ctime_differs)",
+            "      ForgetNegativeDentries(ctx, id).IgnoreError();\n" +
+            "    }\n" +
+            "    if (ctime_differs)",
+        ),
+        (
+            "failed_xattrs_ignored",
+            "xattrs",
+            "    if (ctime_differs) {\n" +
+            "      RETURN_IF_ERROR(MarkXattrsUnknown(ctx, id));\n",
+            "    if (ctime_differs) {\n" +
+            "      MarkXattrsUnknown(ctx, id).IgnoreError();\n",
+        ),
+        (
+            "open_file_not_asked",
+            "known-though-stored-to-unseen",
+            "  return (ctx.open_files != nullptr && ctx.open_files->contains(id)) ||\n" +
+            "         (ctx.open_for_write",
+            "  return (ctx.open_for_write",
+        ),
+        (
+            "writable_file_not_asked",
+            "known-though-stored-to-unseen",
+            "         (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||\n",
+            "",
+        ),
+        (
+            "attributes_in_their_own_transaction",
+            "nothing-changes",
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {\n" +
+            "    RETURN_IF_ERROR(WriteAttrs(ctx, id, fresh));\n" +
+            "    if (relist) {\n",
+            "  RETURN_IF_ERROR(WriteAttrs(ctx, id, fresh));\n" +
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {\n" +
+            "    RETURN_IF_ERROR(WriteAttrs(ctx, id, fresh));\n" +
+            "    if (relist) {\n",
+        ),
+        (
+            "an_owner_lost",
+            "record-the-statx",
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {\n" +
+            "    RETURN_IF_ERROR(WriteAttrs(ctx, id, fresh));\n" +
+            "    if (relist) {\n",
+            "  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {\n" +
+            "    struct statx other = fresh;\n" +
+            "    other.stx_uid = 0;\n" +
+            "    RETURN_IF_ERROR(WriteAttrs(ctx, id, other));\n" +
+            "    if (relist) {\n",
+        ),
+    ],
+)
+
 # The opens left at a stop (stop_stubs.cc).
 cc_library(
     name = "stop_ghost",
