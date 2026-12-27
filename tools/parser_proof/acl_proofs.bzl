@@ -46,7 +46,7 @@ def _code(name, plant):
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
-def _run(name, source, code, defines, stubs):
+def _run(name, source, code, defines, stubs, deps, keep = None):
     cc_library(
         name = name + "_lib",
         srcs = [source],
@@ -57,7 +57,7 @@ def _run(name, source, code, defines, stubs):
             "//bedrock/proof:crucible",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
-        ],
+        ] + deps,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
@@ -68,15 +68,31 @@ def _run(name, source, code, defines, stubs):
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     crux_module(name + "_module", ":" + name + "_bc", extract = False)
-    crux_run(name + "_crux", ":" + name + "_module", strategy = "always-merge")
+    crux_run(
+        name + "_crux",
+        ":" + name + "_module",
+        keep = keep,
+        strategy = "always-merge",
+    )
 
-def acl_proof(name, source, parts, one, defines = [], stubs = [], plants = []):
+def acl_proof(
+        name,
+        source,
+        parts,
+        one,
+        defines = [],
+        stubs = [],
+        replaced = [],
+        deps = [],
+        plants = []):
     """Proves what `source` says, in `parts` runs.
 
     `one` are the defines that make the harness try one case, or few, for the
-    vacuity runs. Each of `plants` has a name, what the disproved check is
-    named, the defines of the case that shows it, the text of nfs4_acl.cc and
-    what is put in its place.
+    vacuity runs. `stubs` are linked over the code beside acl_stubs, and
+    `replaced` are the symbols that they replace. Each of `plants` has a name,
+    what the disproved check is named ("memory" for a read outside the bytes),
+    the defines of the case that shows it, the text of nfs4_acl.cc and what is
+    put in its place.
     """
     _code(name + "_code", {})
     for part in range(parts):
@@ -87,6 +103,7 @@ def acl_proof(name, source, parts, one, defines = [], stubs = [], plants = []):
             ":" + name + "_code",
             defines + ["PARTS=%d" % parts, "PART=%d" % part],
             stubs,
+            deps,
         )
         verdict_test(run + "_proof_test", run, ["merged"])
     whole = ["PARTS=1", "PART=0"]
@@ -98,6 +115,7 @@ def acl_proof(name, source, parts, one, defines = [], stubs = [], plants = []):
             ":" + name + "_code",
             defines + whole + one + ["VACUITY_" + side.upper()],
             stubs,
+            deps,
         )
         verdict_test(run + "_test", run, ["found", "vacuity-" + side])
     replaced_names(name + "_replaced", ":" + name + "_0_bc")
@@ -107,7 +125,7 @@ def acl_proof(name, source, parts, one, defines = [], stubs = [], plants = []):
         timeout = "short",
         data = [":" + name + "_replaced.txt", "acl_replaced_names.txt"],
         env = {
-            "BESIDE": "",
+            "BESIDE": " ".join(replaced),
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "WRITTEN": "$(rootpath acl_replaced_names.txt)",
         },
@@ -117,5 +135,14 @@ def acl_proof(name, source, parts, one, defines = [], stubs = [], plants = []):
     for plant, what, case, old, new in plants:
         run = "%s_plant_%s" % (name, plant)
         _code(run + "_code", {old: new})
-        _run(run, source, ":" + run + "_code", defines + whole + case, stubs)
+        _run(
+            run,
+            source,
+            ":" + run + "_code",
+            defines + whole + case,
+            stubs,
+            deps,
+            # A run that prints its whole memory for each find (crux_run).
+            keep = what if what == "memory" else None,
+        )
         verdict_test(run + "_canary_test", run, ["found", what])

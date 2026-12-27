@@ -3127,6 +3127,81 @@ acl_proof(
     ],
 )
 
+# The same file, over any bytes.
+acl_proof(
+    name = "acl_bytes",
+    source = "proof_only/harness_acl_bytes.cc",
+    parts = 30,
+    one = ["FEW_BYTES"],
+    replaced = [
+        "_ZN4absl12lts_2026081716numbers_internal18safe_strtou32_base" +
+        "ENSt3__117basic_string_viewIcNS2_11char_traitsIcEEEEPji",
+    ],
+    stubs = [":acl_number_stub"],
+    deps = [
+        ":acl_number",
+        "//bedrock:span_of",
+    ],
+    plants = [
+        (
+            "a_word_cut_off",
+            "memory",
+            ["SIZE=19"],
+            "if (bytes.size() < sizeof(uint32_t)) {",
+            "if (bytes.empty()) {",
+        ),
+        (
+            "a_name_cut_off",
+            "memory",
+            [
+                "SIZE=25",
+                "CUT_LENGTH=6",
+            ],
+            "if (list.size() < padded) {",
+            "if (list.size() + sizeof(uint32_t) < padded) {",
+        ),
+        (
+            "a_length_of_fewer_bits",
+            "memory",
+            [
+                "SIZE=25",
+                "CUT_LENGTH=13",
+            ],
+            "size_t padded = (size_t{length} + sizeof(uint32_t) - 1) /",
+            "size_t padded = size_t{(length + 3U) % 16U} /",
+        ),
+        (
+            "a_list_that_ends_with_a_name",
+            "whole",
+            ["FEW_BYTES"],
+            "if (list.size() < padded) {",
+            "if (list.size() <= padded) {",
+        ),
+        (
+            "one_entry_too_few",
+            "whole",
+            ["FEW_BYTES"],
+            "for (; count > 0; --count) {",
+            "for (; count > 1; --count) {",
+        ),
+    ],
+)
+
+cc_library(
+    name = "acl_number",
+    hdrs = ["acl_number.h"],
+)
+
+cc_library(
+    name = "acl_number_stub",
+    srcs = ["proof_only/acl_number_stub.cc"],
+    deps = [
+        ":acl_common",
+        ":acl_number",
+        "@absl//absl/base:nullability",
+    ],
+)
+
 cc_library(
     name = "acl_common",
     hdrs = ["acl_common.h"],
