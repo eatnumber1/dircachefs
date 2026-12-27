@@ -423,6 +423,16 @@ common:remote --remote_executor=grpcs://remote.buildbuddy.io
 # action's key, so without it a build found nothing in a disk cache that
 # --config=remote_cache had filled (0 of 397 actions; all 397 with it).
 common --remote_default_exec_properties=container-image=docker://gcr.io/flame-public/rbe-ubuntu24-04:latest
+# No compile writes a dependency file (.d): Bazel downloads one for every
+# compile that it takes from the cache, about 85 KB each and not compressed,
+# because it asks for them inside the cache's answer. On an empty machine they
+# were 38 of the 41 MB of a small build, and 625 MB of //tools/...
+# (2026-12-27). They serve only a machine that builds again after a header
+# changed: without them it also compiles the files that may include that header
+# but don't (74 files instead of 60 after an edit of dcfs/protocol_events.h).
+# The feature is part of an action's key, so for every configuration too.
+build --features=no_dotd_file
+build --host_features=no_dotd_file
 # Guest tests (test/qemu) run on the executors, which have no /dev/kvm:
 # run-qemu.sh falls back to TCG there by itself. A test that does not fit
 # under emulation carries the tag `no-remote-exec` on its own target, and runs

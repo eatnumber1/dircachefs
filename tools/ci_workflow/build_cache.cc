@@ -100,6 +100,10 @@ Problems DownloadProblems(std::string_view bazelrc) {
   static constexpr auto kNeeded = std::to_array<Needed>({
       {.line = "common:remote --remote_download_outputs=minimal",
        .loss = "a job downloads what nothing in it uses"},
+      {.line = "build --features=no_dotd_file",
+       .loss = "a build downloads a list of headers for every compile"},
+      {.line = "build --host_features=no_dotd_file",
+       .loss = "a build downloads a list of headers for every compile"},
   });
   Problems problems = MissingLines(bazelrc, kNeeded);
   Require(!Matches(bazelrc, *kDownloads),

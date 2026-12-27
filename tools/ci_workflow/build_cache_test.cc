@@ -92,6 +92,15 @@ TEST(DownloadTest, AJobDownloadsOnlyWhatRunsInIt) {
           {.old_text = "\ncommon:remote --remote_download_outputs=minimal",
            .new_text = ""})),
       ElementsAre(HasSubstr("no `common")));
+  for (std::string_view line : std::to_array<std::string_view>({
+           "\nbuild --features=no_dotd_file\n",
+           "\nbuild --host_features=no_dotd_file\n",
+       })) {
+    EXPECT_THAT(
+        DownloadProblems(Edited(bazelrc, {.old_text = line, .new_text = "\n"})),
+        ElementsAre(HasSubstr("a list of headers")))
+        << line;
+  }
   constexpr std::string_view kEnd = "\ncommon:remote_cache --bes_backend=\n";
   for (std::string_view line : std::to_array<std::string_view>({
            "common:remote_cache --remote_download_outputs=all\n",
