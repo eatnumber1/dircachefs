@@ -43,7 +43,8 @@
 //   in");
 // - an object whose owner or group the client cannot map (IsUnmappedId): the
 //   server knows whom it means, and the kernel takes them for one of the others
-//   (row F3093). Here both take the same user for the owner;
+//   (row F3093). Here both take the same user for the owner. (What is said of
+//   ServerSurelyLetsRead does cover such an owner.)
 // - an entry about the number 4294967295, ACL_UNDEFINED_ID: the kernel refuses
 //   the whole ACL (row F3093);
 // - its owner, whom the kernel lets in by the mode, without the ACL. (Of the
