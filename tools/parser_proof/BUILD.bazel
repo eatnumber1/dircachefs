@@ -3609,6 +3609,300 @@ text_proof(
     ],
 )
 
+text_proof(
+    name = "mountinfo_line",
+    source = "proof_only/harness_mountinfo_line.cc",
+    last = [":exact_memory_stubs"],
+    lib = "//bedrock:mountinfo",
+    src = "//bedrock:mountinfo.cc",
+    plants = [
+        (
+            "empty_fields_passed_over",
+            "mountinfo-verdict",
+            "absl::StrSplit(line, ' ');",
+            "absl::StrSplit(line, ' ', absl::SkipEmpty());",
+        ),
+        (
+            "a_dash_among_the_first_six",
+            "mountinfo-type",
+            "std::find(fields.begin() + kFixedFields, fields.end(), \"-\");",
+            "std::find(fields.begin(), fields.end(), \"-\");",
+        ),
+        (
+            "a_short_line_taken",
+            "memory",
+            "if (fields.size() < kFixedFields) return std::nullopt;",
+            "",
+        ),
+        (
+            "a_field_more_wanted",
+            "mountinfo-verdict",
+            "if (fields.end() - separator <= kSuperblockOptions)",
+            "if (fields.end() - separator <= kSuperblockOptions + 1)",
+        ),
+        (
+            "a_fixed_field_for_the_source",
+            "mountinfo-source",
+            ".source = separator[kSource],",
+            ".source = fields[kSource],",
+        ),
+        (
+            "the_last_field_for_the_options",
+            "mountinfo-superblock-options",
+            ".superblock_options = separator[kSuperblockOptions]};",
+            ".superblock_options = fields.back()};",
+        ),
+    ],
+)
+
+cc_library(
+    name = "decimal_stub",
+    srcs = ["proof_only/decimal_stub.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# Which line, and then what its options say: two runs, side by side.
+text_proof(
+    name = "forced_read_only_line",
+    source = "proof_only/harness_forced_read_only.cc",
+    last = [
+        ":decimal_stub",
+        ":exact_memory_stubs",
+    ],
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/status:statusor",
+    ],
+    lib = "//dcfs:mounts_below",
+    src = "//dcfs:mounts_below.cc",
+    plants = [
+        (
+            "a_number_that_starts_so",
+            "options-verdict",
+            "mount->mount_id == id",
+            "mount->mount_id.starts_with(id)",
+        ),
+        (
+            "no_line_after_a_malformed_one",
+            "options-verdict",
+            "if (mount.has_value() && mount->mount_id == id) return mount;",
+            "if (!mount.has_value() || mount->mount_id == id) return mount;",
+        ),
+        (
+            "the_mounts_options",
+            "options-text",
+            "return std::string(mount->superblock_options);",
+            "return std::string(mount->mount_options);",
+        ),
+    ],
+)
+
+text_proof(
+    name = "forced_read_only_options",
+    source = "proof_only/harness_forced_read_only.cc",
+    defines = ["MOST_BYTES=4"],
+    last = [
+        ":decimal_stub",
+        ":exact_memory_stubs",
+    ],
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/status:statusor",
+    ],
+    lib = "//dcfs:mounts_below",
+    src = "//dcfs:mounts_below.cc",
+    plants = [
+        (
+            "the_first_option_alone",
+            "options-text",
+            "return std::string(mount->superblock_options);",
+            "return std::string(mount->superblock_options.substr(\n" +
+            "        0, mount->superblock_options.find(',')));",
+        ),
+        (
+            "an_option_that_starts_so",
+            "forced-read-only",
+            "option == \"ro\"",
+            "option.starts_with(\"ro\")",
+        ),
+        (
+            "no_emergency",
+            "forced-read-only",
+            "HasRo(mount->superblock_options, /*emergency=*/true)",
+            "HasRo(mount->superblock_options)",
+        ),
+        (
+            "an_emergency_of_the_mount",
+            "forced-read-only",
+            "!HasRo(mount->mount_options)",
+            "!HasRo(mount->mount_options, /*emergency=*/true)",
+        ),
+    ],
+)
+
+cc_library(
+    name = "log_line_stubs",
+    srcs = ["proof_only/log_line_stubs.cc"],
+    deps = ["@absl//absl/base:nullability"],
+)
+
+# The layers of an overlayfs, from the options that it shows.
+text_proof(
+    name = "overlay_lowerdir_0",
+    source = "proof_only/harness_overlay_layers.cc",
+    defines = [
+        "MOST_BYTES=4",
+        "PART=0",
+    ],
+    stubs = [
+        ":log_line_stubs",
+        "//bedrock/proof:log_stubs",
+        ":small_table_stub",
+    ],
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status:statusor",
+    ],
+    lib = "//dcfs:mounts_below",
+    src = "//dcfs:mounts_below.cc",
+    plants = [
+        # Only at the end: where a byte follows, it starts a layer that may or
+        # may not be absolute, and crux follows both for minutes.
+        (
+            "an_escaped_colon_at_the_end_parts",
+            "layers-path",
+            "++i;  // The escaped character is part of the piece.",
+            "if (i + 2 < value.size()) ++i;",
+        ),
+    ],
+)
+
+text_proof(
+    name = "overlay_lowerdir_1",
+    source = "proof_only/harness_overlay_layers.cc",
+    defines = [
+        "MOST_BYTES=4",
+        "PART=1",
+    ],
+    stubs = [
+        ":log_line_stubs",
+        "//bedrock/proof:log_stubs",
+        ":small_table_stub",
+    ],
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status:statusor",
+    ],
+    lib = "//dcfs:mounts_below",
+    src = "//dcfs:mounts_below.cc",
+    plants = [
+        (
+            "an_empty_piece_is_a_layer",
+            "layers-exact",
+            "if (end > start) {",
+            "if (end >= start) {",
+        ),
+    ],
+)
+
+text_proof(
+    name = "overlay_one_layer",
+    source = "proof_only/harness_overlay_layers.cc",
+    stubs = [
+        ":log_line_stubs",
+        "//bedrock/proof:log_stubs",
+        ":small_table_stub",
+    ],
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status:statusor",
+    ],
+    lib = "//dcfs:mounts_below",
+    src = "//dcfs:mounts_below.cc",
+    plants = [
+        (
+            "a_lowerdir_plus_unescaped",
+            "layers-path",
+            "layers.push_back(std::move(value));",
+            "layers.push_back(OverlayUnescape(value));",
+        ),
+        (
+            "an_upperdir_as_it_is",
+            "layers-path",
+            "layers.push_back(OverlayUnescape(value));",
+            "layers.push_back(value);",
+        ),
+    ],
+)
+
+text_proof(
+    name = "overlay_options",
+    source = "proof_only/harness_overlay_layers.cc",
+    defines = ["OPTIONS"],
+    stubs = [
+        ":log_line_stubs",
+        "//bedrock/proof:log_stubs",
+        ":small_table_stub",
+    ],
+    last = [":decimal_stub"] + MOVED_STRINGS_STUBS,
+    flags = MOVED_STRINGS_FLAGS,
+    rewrite = ANY_STACK_REWRITE,
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status:statusor",
+    ],
+    lib = "//dcfs:mounts_below",
+    src = "//dcfs:mounts_below.cc",
+    plants = [
+        (
+            "no_datadir",
+            "layers-fewer",
+            "kv.first == \"lowerdir+\" || kv.first == \"datadir+\"",
+            "kv.first == \"lowerdir+\"",
+        ),
+        (
+            "a_workdir_is_a_layer",
+            "layers-more",
+            "kv.first == \"upperdir\"",
+            "kv.first == \"upperdir\" || kv.first == \"workdir\"",
+        ),
+        (
+            "an_octal_escape_kept",
+            "layers-path",
+            "layers.push_back(std::move(value));",
+            "layers.emplace_back(kv.second);",
+        ),
+        (
+            "octal_undone_twice",
+            "layers-path",
+            "UnescapeMountinfoPath(kv.second)",
+            "UnescapeMountinfoPath(UnescapeMountinfoPath(kv.second))",
+        ),
+        (
+            "two_above",
+            "layers-depth",
+            "layers.at_least + 1",
+            "layers.at_least + 2",
+        ),
+    ],
+)
+
 # The reads of xattrs (xattr_stubs.cc).
 cc_library(
     name = "xattr_ghost",
