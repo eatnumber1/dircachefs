@@ -2132,7 +2132,7 @@ test/qemu/guest/flight_recorder.cc|RunRecorder|failure_dropped|1
 test/qemu/guest/flight_recorder.cc|Start|failure_dropped|2
 test/qemu/guest/flight_recorder_kill_test.cc|RunFlush|failure_dropped|1
 test/qemu/guest/flight_recorder_kill_test.cc|TEST|failure_dropped|4
-test/qemu/guest/guest.cc|DcfsMount::Spawn|failure_dropped|2
+test/qemu/guest/guest.cc|DaemonMount::Spawn|failure_dropped|2
 test/qemu/guest/guest.cc|InChild|failure_dropped|2
 test/qemu/guest/guest_test.cc|StatTopmostRootAsksTheServer|failure_dropped|3
 test/qemu/guest/kernel_cache_test.cc|TEST|failure_dropped|5

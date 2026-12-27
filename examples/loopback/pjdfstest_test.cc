@@ -21,7 +21,7 @@ namespace loopback {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::dcfs::DcfsMount;
+using ::dcfs::DaemonMount;
 using ::dcfs::ReadFileToString;
 
 class LoopbackPjdfstestTest : public testing::TestWithParam<std::string_view> {
@@ -37,10 +37,11 @@ TEST_P(LoopbackPjdfstestTest, OnlyTheListedChecksFail) {
   std::string mount = absl::StrCat(dcfs::TestTmp(), "/mount");
   ASSERT_THAT(dcfs::Mkdir(source), IsOk());
   ASSERT_THAT(dcfs::Mkdir(mount), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::StartProgram(suite_.data + "/loopback",
-                                               {"loopback", source, mount},
-                                               "fuse.loopback", mount));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       DaemonMount::Start({.program = suite_.data + "/loopback",
+                                           .argv = {"loopback", source, mount},
+                                           .type = "fuse.loopback",
+                                           .mountpoint = mount}));
 
   ASSERT_OK_AND_ASSIGN(std::string list,
                        ReadFileToString(suite_.data + "/pjdfstest.failures"));
