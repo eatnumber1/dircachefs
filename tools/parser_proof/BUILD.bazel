@@ -3167,6 +3167,351 @@ PAIR_PLANTS = {
     for part in range(5)
 ]
 
+MOUNT_ARGS_DEPS = [
+    ":usage_ghost",
+    ":words_harness",
+    "@absl//absl/status",
+    "@absl//absl/status:statusor",
+]
+
+# The planted breaks of each part of the cases.
+HELPER_ARGS_PLANTS = {
+    0: [
+        (
+            "an_empty_option",
+            "options",
+            "    if (!option.empty()) " +
+            "parsed.options.emplace_back(option);\n",
+            "    parsed.options.emplace_back(option);\n",
+        ),
+        (
+            "a_comma_in_quotes",
+            "options",
+            "        i = close;\n",
+            "        static_cast<void>(close);\n",
+        ),
+        (
+            "a_quote_never_closed",
+            "verdict",
+            "size_t close = list.find('\"', i + 2);",
+            "size_t close = std::min(list.find('\"', i + 2), " +
+            "list.size() - 1);",
+        ),
+        (
+            "a_quote_after_any_equals",
+            "verdict",
+            "    if (list[i] == '=' && !named) {",
+            "    if (list[i] == '=' && (!named || i > 0)) {",
+        ),
+        (
+            "the_last_option_dropped",
+            "options",
+            "  options.push_back(list.substr(start));\n",
+            "",
+        ),
+        (
+            "sloppy_not_told",
+            "sloppy",
+            "      parsed.sloppy = true;\n",
+            "",
+        ),
+        (
+            "fake_not_told",
+            "fake",
+            "      parsed.fake = true;\n",
+            "",
+        ),
+        (
+            "no_mtab_not_told",
+            "no-mtab",
+            "      parsed.no_mtab = true;\n",
+            "",
+        ),
+        (
+            "verbose_once",
+            "verbose",
+            "      ++parsed.verbose;\n",
+            "      parsed.verbose = 1;\n",
+        ),
+        (
+            "a_version_not_told",
+            "version",
+            "  if (parsed.version) return parsed;\n" +
+            "  RETURN_IF_ERROR(",
+            "  if (parsed.version) {\n" +
+            "    parsed.version = false;\n" +
+            "    return parsed;\n" +
+            "  }\n" +
+            "  RETURN_IF_ERROR(",
+        ),
+        (
+            "an_unknown_flag_passed_over",
+            "verdict",
+            "    if (NoteHelperSwitch(parsed, flag)) continue;\n",
+            "    if (NoteHelperSwitch(parsed, flag)) continue;\n" +
+            "    if (!HelperFlagTakesArgument(flag)) continue;\n",
+        ),
+        (
+            "no_usage_error",
+            "usage-error",
+            "  if (!parsed.ok()) parsed = " +
+            "MarkUsageError(parsed.status());\n",
+            "",
+        ),
+    ],
+    1: [
+        (
+            "a_quote_in_the_first_option_alone",
+            "verdict",
+            "      start = i + 1;\n" +
+            "      named = false;\n",
+            "      start = i + 1;\n",
+        ),
+        (
+            "a_namespace_not_told",
+            "namespace",
+            "    if (flag == 'N') parsed.mount_namespace = " +
+            "std::move(value);\n",
+            "",
+        ),
+        (
+            "a_flag_in_its_argument",
+            "options",
+            "return arg.substr(j + 1);",
+            "return arg.substr(j);",
+        ),
+        (
+            "a_third_operand",
+            "verdict",
+            "  if (operands.size() > 2) {",
+            "  if (operands.size() > 3) {",
+        ),
+        (
+            "another_code",
+            "code",
+            "    return InvalidArgumentErrorBuilder() << \"Missing " +
+            "MOUNTPOINT\";",
+            "    return InternalErrorBuilder() << \"Missing MOUNTPOINT\";",
+        ),
+        (
+            "no_spec",
+            "spec",
+            "  parsed.spec = operands[0];\n",
+            "",
+        ),
+        (
+            "no_source",
+            "source",
+            "  parsed.source = std::move(operands[0]);\n",
+            "",
+        ),
+        (
+            "no_mountpoint",
+            "mountpoint",
+            "  parsed.mountpoint = std::move(operands[1]);\n",
+            "",
+        ),
+    ],
+    2: [
+        (
+            "the_first_of_two_namespaces",
+            "namespace",
+            "    if (flag == 'N') parsed.mount_namespace = std::move(value);\n",
+            "    if (flag == 'N' && !parsed.mount_namespace.has_value()) " +
+            "parsed.mount_namespace = std::move(value);\n",
+        ),
+        (
+            "an_argument_that_is_an_operand_too",
+            "verdict",
+            "  return args[++i];\n",
+            "  return args[i + 1];\n",
+        ),
+    ],
+}
+
+[
+    text_proof(
+        name = "helper_args_%d" % part,
+        source = "proof_only/harness_helper_args.cc",
+        defines = [
+            "PART=%d" % part,
+            "PARTS=4",
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOUNT_WORDS_STUBS,
+        lib = "//dcfs:mount_dcfs",
+        plants = HELPER_ARGS_PLANTS.get(part, []),
+        rewrite = ANY_STACK_REWRITE,
+        src = "//dcfs:mount_dcfs.cc",
+        strategy = "split-dfs",
+        deps = MOUNT_ARGS_DEPS,
+    )
+    for part in range(4)
+]
+
+# The planted breaks of each part of the cases.
+UMOUNT_ARGS_PLANTS = {
+    0: [
+        (
+            "a_long_lazy_not_told",
+            "lazy",
+            "  if (name == \"--lazy\") parsed.lazy = true;\n",
+            "",
+        ),
+        (
+            "a_short_lazy_not_told",
+            "lazy",
+            "  if (flag == 'l') parsed.lazy = true;\n",
+            "",
+        ),
+        (
+            "a_short_verbose_not_told",
+            "verbose",
+            "  if (flag == 'v') parsed.verbose = true;\n",
+            "",
+        ),
+        (
+            "a_long_namespace_not_told",
+            "namespace",
+            "  if (name == \"--namespace\") parsed.other_namespace = " +
+            "true;\n",
+            "",
+        ),
+        (
+            "a_short_namespace_not_told",
+            "namespace",
+            "  if (flag == 'N') parsed.other_namespace = true;\n",
+            "",
+        ),
+        (
+            "a_version_not_told",
+            "version",
+            "  if (parsed.version) return parsed;\n" +
+            "  if (operands",
+            "  if (parsed.version) {\n" +
+            "    parsed.version = false;\n" +
+            "    return parsed;\n" +
+            "  }\n" +
+            "  if (operands",
+        ),
+        (
+            "a_long_option_dropped",
+            "forwarded",
+            "  parsed.forwarded.push_back(arg);\n" +
+            "  if (",
+            "  if (",
+        ),
+        (
+            "a_short_option_dropped",
+            "forwarded",
+            "  parsed.forwarded.push_back(arg);\n" +
+            "  for (",
+            "  for (",
+        ),
+        (
+            "an_attached_argument_not_seen",
+            "verdict",
+            "    if (j + 1 < arg.size()) return absl::OkStatus();\n",
+            "",
+        ),
+        (
+            "no_target",
+            "target",
+            "  parsed.target = operands[0];\n",
+            "",
+        ),
+    ],
+    1: [
+        (
+            "types_without_an_argument",
+            "version",
+            "name == \"--types\" || ",
+            "",
+        ),
+    ],
+    2: [
+        (
+            "a_long_verbose_not_told",
+            "verbose",
+            "  if (name == \"--verbose\") parsed.verbose = true;\n",
+            "",
+        ),
+        (
+            "a_long_options_argument_dropped",
+            "forwarded",
+            "    parsed.forwarded.push_back(args[++i]);\n",
+            "    ++i;\n",
+        ),
+        (
+            "a_short_options_argument_dropped",
+            "forwarded",
+            "    parsed.forwarded.push_back(*std::move(value));\n",
+            "",
+        ),
+        (
+            "a_short_type_without_an_argument",
+            "verdict",
+            "flag == 't' || ",
+            "",
+        ),
+        (
+            "short_options_without_an_argument",
+            "verdict",
+            " || flag == 'O'",
+            "",
+        ),
+    ],
+    3: [
+        (
+            "test_opts_without_an_argument",
+            "version",
+            " || name == \"--test-opts\"",
+            "",
+        ),
+        (
+            "two_mount_points",
+            "verdict",
+            "  if (operands.size() != 1) {",
+            "  if (operands.empty()) {",
+        ),
+        (
+            "no_usage_error",
+            "usage-error",
+            "    if (!value.ok()) return " +
+            "MarkUsageError(value.status());\n",
+            "    if (!value.ok()) return value.status();\n",
+        ),
+        (
+            "another_code",
+            "code",
+            "    return InvalidArgumentErrorBuilder()\n" +
+            "           << \"Option -\"",
+            "    return InternalErrorBuilder()\n" +
+            "           << \"Option -\"",
+        ),
+    ],
+}
+
+[
+    text_proof(
+        name = "umount_args_%d" % part,
+        source = "proof_only/harness_umount_args.cc",
+        defines = [
+            "PART=%d" % part,
+            "PARTS=4",
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOUNT_WORDS_STUBS,
+        lib = "//dcfs:mount_dcfs",
+        plants = UMOUNT_ARGS_PLANTS.get(part, []),
+        rewrite = ANY_STACK_REWRITE,
+        src = "//dcfs:mount_dcfs.cc",
+        strategy = "split-dfs",
+        deps = MOUNT_ARGS_DEPS,
+    )
+    for part in range(4)
+]
+
 text_proof(
     name = "maps_line",
     source = "proof_only/harness_maps_line.cc",

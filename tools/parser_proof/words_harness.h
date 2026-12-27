@@ -21,7 +21,11 @@ inline bool Either() { return (CrucibleInt8("either") & 1) != 0; }
 // A word: `start`, and then `any` bytes that may be any.
 struct Word {
   std::string_view start;
-  size_t any = 0;
+  size_t any;
+
+  // NOLINTNEXTLINE(google-explicit-constructor): a table of them reads better
+  constexpr Word(std::string_view its_start, size_t its_any = 0)
+      : start(its_start), any(its_any) {}
 
   std::string Text() const {
     std::string text(start);
@@ -43,11 +47,13 @@ inline void CheckTexts(const std::vector<std::string> &told,
   }
 }
 
-// Calls `prove` with the words of each of `cases`, each in a path of its own.
+// Calls `prove` with the words of each of `cases` that is of the part `part` of
+// `parts`, each in a path of its own.
 template <typename Cases, typename Prove>
-void ForEachWords(const Cases &cases, Prove prove) {
+void ForEachWords(const Cases &cases, size_t part, size_t parts, Prove prove) {
+  size_t next = 0;
   for (const auto &words : cases) {
-    if (!Either()) continue;
+    if (next++ % parts != part || !Either()) continue;
     std::vector<std::string> texts;
     texts.reserve(words.size());
     for (const Word &word : words) texts.push_back(word.Text());
