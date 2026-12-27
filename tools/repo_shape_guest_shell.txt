@@ -8,7 +8,6 @@
 # shrink-only: lines approval=russ
 
 test/qemu/cost_report_test.sh
-test/qemu/guest/boot.sh
 test/qemu/guest/cost_lib.sh
 test/qemu/guest/fault_dcfs_lib.sh
 test/qemu/guest/fault_freeze.sh

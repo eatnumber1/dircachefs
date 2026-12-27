@@ -339,21 +339,6 @@ daemon_wakeups() {
 daemon_fd_count() { ls -l "/proc/${1:-$DAEMON_PID}/fd" |
 	grep -v -e "> ${DCFS_COUNTERS_FILE:-/-}\(.tmp\)\?$" | grep -c ' -> '; }
 
-# uptime_ms_of UPTIME: UPTIME ("SECONDS.CC", as /proc/uptime prints it) in
-# milliseconds, in 10 ms steps (busybox date has no %N).
-uptime_ms_of() {
-	_cs=${1#*.}
-	# A leading zero would make the shell read the hundredths as octal.
-	_cs=${_cs#0}
-	echo "$((${1%.*} * 1000 + ${_cs:-0} * 10))"
-}
-
-# uptime_ms: milliseconds since boot.
-uptime_ms() {
-	read -r up _ </proc/uptime
-	uptime_ms_of "$up"
-}
-
 # wait_exit PID...: blocks until each process has exited, on its pidfd
 # (testutil waitexit; a process that is gone already counts): an event, not a
 # poll, and no timeout of its own: a hung daemon is bounded by the test's

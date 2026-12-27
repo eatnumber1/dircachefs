@@ -6,7 +6,6 @@
 # of plan step 6.5 removes them. FORMAT: path count | reason
 # shrink-only: count
 
-test/qemu/guest/boot.sh 2 | `sleep 1000 &` twice: a background process that exists to be a process the test kills or inspects (it waits for nothing)
 test/qemu/guest/fault_freeze.sh 3 | probe polls for the process to end within PROBE_WAIT tenths (a verdict on time: 26.36 audit); a process that holds an open file 0.2 s; a SIGTERM that must not take effect while a mutation is held
 test/qemu/guest/fault_recover.sh 1 | a `sleep 100000` that holds a directory busy
 test/qemu/guest/init 1 | waits for the memory sampler's first line (up to two seconds)
