@@ -420,6 +420,24 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
             ],
         ),
         (
+            "get_xattr",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "absent_is_unknown",
+                    "//dcfs:metadata_cache.cc",
+                    "  if (*complete) return absent();\n  return std::nullopt;",
+                    "  return std::nullopt;",
+                )),
+                ("not-found-though-there", (
+                    "unknown_is_absent",
+                    "//dcfs:metadata_cache.cc",
+                    "  if (*complete) return absent();\n  return std::nullopt;",
+                    "  return absent();",
+                )),
+            ],
+        ),
+        (
             "get_attr",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
@@ -1143,6 +1161,16 @@ _END = "return Execute(ctx, kSqlEndHold, id).status();"
     )
     for name, plants in {
         "end_hold": [_A_FAILED_WRITE_IS_NOT_FOUND],
+        "end_written_hold": [
+            _A_FAILED_WRITE_IS_NOT_FOUND,
+            (
+                "it_ends",
+                "a-hold",
+                "//dcfs:metadata_cache.cc",
+                "return Execute(ctx, kSqlUnmarkWritten, id).status();",
+                "return EndHold(ctx, id);",
+            ),
+        ],
         "hold_inode": [
             _A_FAILED_COMMIT_IS_DONE,
             (
@@ -1211,6 +1239,12 @@ _CLEARED = "RETURN_IF_ERROR(ClearCovered(ctx, std::span(&id, 1)));"
 
 _MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
 
+_MARK_STORE = """return Execute(ctx, kSqlMarkUnseenStore, id,
+                 static_cast<int64_t>(++ctx.dirty.seq))"""
+
+_MARK_STORE_AS_A_FAILURE = """return Execute(ctx, kSqlMarkSyncFailed, id,
+                 static_cast<int64_t>(++ctx.dirty.seq), 0)"""
+
 # The end of an object's fsync.
 [
     snapshot_proof(
@@ -1278,6 +1312,56 @@ _MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
                     "what-the-opens-are-told",
                     "ctx.dirty.write_errors[id].Fail(error);",
                     "ctx.dirty.write_errors[id].Fail(error * 0);",
+                ),
+            ],
+        ),
+        (
+            "mark_unseen_store",
+            ["MARK_STORE"],
+            [
+                (
+                    "as_a_mutation",
+                    "its-reason",
+                    _MARK_STORE,
+                    _MARK_STORE_AS_A_FAILURE,
+                ),
+                (
+                    "a_failure_passed_over",
+                    "its-dirty-row",
+                    _MARK_STORE + "\n      .status();",
+                    "(void)" + _MARK_STORE.removeprefix("return ") +
+                    ";\n  return absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "mark_unseen_store_dirty",
+            [
+                "DIRTY_BEFORE",
+                "MARK_STORE",
+            ],
+            [
+                (
+                    "not_marked",
+                    "its-dirty-row",
+                    _MARK_STORE,
+                    _MARK_STORE.replace("id,", "id == 2 ? 1 : id,"),
+                ),
+            ],
+        ),
+        (
+            "mark_unseen_store_failed",
+            [
+                "DIRTY_BEFORE",
+                "FAILED_BEFORE",
+                "MARK_STORE",
+            ],
+            [
+                (
+                    "its_errno_lost",
+                    "its-dirty-row",
+                    _MARK_STORE,
+                    _MARK_STORE_AS_A_FAILURE,
                 ),
             ],
         ),

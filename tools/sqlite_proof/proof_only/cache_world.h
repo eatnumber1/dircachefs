@@ -112,7 +112,8 @@ inline constexpr std::array<WorldRow, 4> kWorldRows = {{
 inline constexpr InodeId kHeld = 2;
 
 // What a write changes of the xattrs of a file, as dcfs says it to BeginWrites.
-// Inodes 2 and 4 have it.
+// Inodes 2 and 4 have it, 3 is known to have none, and of the root it is not
+// known.
 inline constexpr std::array<std::string_view, 1> kChangedByWrites = {
     kCapabilityXattr};
 

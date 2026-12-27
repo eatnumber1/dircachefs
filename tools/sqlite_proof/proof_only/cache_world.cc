@@ -189,7 +189,8 @@ constexpr std::string_view kRows =
     // security.capability.
     "INSERT INTO xattrs (inode, name, state, value) VALUES"
     " (2, x'73656375726974792e6361706162696c697479', 'present', x'01'),"
-    " (4, x'73656375726974792e6361706162696c697479', 'present', x'01')";
+    " (4, x'73656375726974792e6361706162696c697479', 'present', x'01');"
+    "UPDATE inodes SET xattrs_complete = 1 WHERE id = 3";
 
 }  // namespace
 
@@ -218,7 +219,9 @@ void ProofPrefix() {
   g_behind = Opened();
   Context &behind = g_behind->ctx;
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
-            PresentName(behind, 1).ok() && ReadsHolds(behind),
+            PresentName(behind, 1).ok() && ReadsHolds(behind) &&
+            behind.db.Prepared(kSqlGetXattr).ok() &&
+            behind.db.Prepared(kSqlXattrsComplete).ok(),
         "setup: a row");
   Check(ReadsLastStart(behind) && ReadsAStart(behind), "setup: a last start");
   Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
@@ -242,6 +245,11 @@ void ProofPrefix() {
   Check(HasCapability(g_world->ctx, 2, /*has=*/true) &&
             HasCapability(g_reader->ctx, 2, /*has=*/true),
         "setup: a capability");
+  Check(g_world->ctx.db.Prepared(kSqlMarkUnseenStore).ok() &&
+            g_world->ctx.db.Prepared(kSqlUnmarkWritten).ok() &&
+            HasMutationMark(g_world->ctx, 2).ok() &&
+            HasMutationMark(g_reader->ctx, 2).ok(),
+        "setup: an unseen store");
   Check(ReadsLastStart(g_world->ctx) && ReadsLastStart(g_reader->ctx),
         "setup: the last start of each");
   absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);
