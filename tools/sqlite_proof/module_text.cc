@@ -93,8 +93,9 @@ std::string WithKnownValues(std::string_view line) {
   if (absl::StrContains(known, "[ \"align\"(")) {
     RE2::Replace(&known, *kAlign, "");
   }
-  return absl::StrReplaceAll(
-      known, {{"inttoptr (i64 -1 to ptr)", "@proof_minus_one"}});
+  return absl::StrReplaceAll(known,
+                             {{"inttoptr (i64 -1 to ptr)", "@proof_minus_one"},
+                              {" = lshr exact i8 ", " = lshr i8 "}});
 }
 
 // The first line of `function` after its `define` and the label of its first

@@ -508,6 +508,132 @@ snapshot_proof(
     vacuity = ["accept", "refuse"],
 )
 
+# What a body said, once the connection of the proof, which inserts no row, has
+# marked the rows of both bodies: the setup marks one.
+_SAID = "body_status.Update(undo_failed_);"
+
+_SAID_AND_FAILS = _SAID + """
+  if (depth %s 0 && LastInsertRowId() == 0 && TotalChanges() > 2) {
+    body_status.Update(absl::InternalError(""));
+  }"""
+
+_UNWIND = """absl::Status status) {
+  if (absl::Status undone"""
+
+_UNWOUND = """  return status;
+}
+
+int64_t Connection::LastInsertRowId"""
+
+_ROLL_BACK = "RETURN_IF_ERROR(Run(absl::StrCat(\"ROLLBACK TO SAVEPOINT sp_\"," + \
+             " depth)));"
+
+snapshot_proof(
+    name = "transaction",
+    memory_mb = 7500,
+    plants = [
+        (
+            "an_inner_one_kept",
+            "the-inner-row",
+            "//dcfs:sqlite.cc",
+            _ROLL_BACK,
+            "",
+        ),
+        (
+            "an_error_of_its_own",
+            "another-error",
+            "//dcfs:sqlite.cc",
+            "UnwindFailedTransaction(depth, std::move(body_status));",
+            "UnwindFailedTransaction(depth, absl::InternalError(\"\"));",
+        ),
+        (
+            "an_error_after_both_bodies",
+            "an-error-with-no-failure",
+            "//dcfs:sqlite.cc",
+            _SAID,
+            _SAID_AND_FAILS % "==",
+        ),
+        (
+            "an_error_of_the_inner_one",
+            "the-inner-one",
+            "//dcfs:sqlite.cc",
+            _SAID,
+            _SAID_AND_FAILS % ">",
+        ),
+        (
+            "a_refusal_left_open",
+            "left-open",
+            "//dcfs:sqlite.cc",
+            _UNWIND,
+            _UNWIND.replace(
+                "{",
+                "{\n  if (absl::IsAborted(status)) return status;",
+            ),
+        ),
+        (
+            "a_refusal_is_ok",
+            "ok-of-no-body",
+            "//dcfs:sqlite.cc",
+            _UNWOUND,
+            "  if (absl::IsAborted(status)) return absl::OkStatus();\n" +
+            _UNWOUND,
+        ),
+        (
+            "a_refusal_committed",
+            "nothing-after-an-error",
+            "//dcfs:sqlite.cc",
+            """if (depth == 0) return Run("ROLLBACK");""",
+            """if (depth == 0) return Run("COMMIT");""",
+        ),
+    ],
+    source = "proof_only/harness_transaction.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+snapshot_proof(
+    name = "transaction_fails",
+    defines = ["A_CALL_FAILS"],
+    memory_mb = 8000,
+    plants = [
+        (
+            "a_failed_read_is_done",
+            "a-change-after-a-failed-read",
+            "//dcfs:sqlite.cc",
+            "if (rc == SQLITE_DONE) return false;",
+            "if (rc == SQLITE_DONE || rc == SQLITE_CORRUPT) return false;",
+        ),
+        (
+            "a_failed_commit_is_done",
+            "the-outer-row",
+            "//dcfs:sqlite.cc",
+            "if (commit_status.ok()) return absl::OkStatus();",
+            "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
+        ),
+    ],
+    source = "proof_only/harness_transaction.cc",
+    vacuity = ["accept", "refuse", "goes_on"],
+)
+
+snapshot_proof(
+    name = "transaction_ends",
+    defines = [
+        "A_CALL_FAILS",
+        "ENDS_IT",
+    ],
+    memory_mb = 8000,
+    plants = [
+        (
+            "the_end_not_seen",
+            "a-statement-after-the-end",
+            "//dcfs:sqlite.cc",
+            "if (savepoint_depth_ > 0 && !InTransaction()) {",
+            "if (savepoint_depth_ > 99 && !InTransaction()) {",
+        ),
+    ],
+    source = "proof_only/harness_transaction.cc",
+    vacuity = ["accept", "refuse", "ends"],
+)
+
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([

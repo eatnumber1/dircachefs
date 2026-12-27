@@ -82,7 +82,7 @@ int Error(int error) {
 bool Fails() {
   if (!g_os.armed || g_os.calls++ != g_os.fail_at) return false;
   g_os.failed = true;
-  g_errno = EIO;
+  g_errno = g_os.no_memory ? ENOMEM : EIO;
   return true;
 }
 

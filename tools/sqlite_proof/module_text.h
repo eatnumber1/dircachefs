@@ -18,7 +18,11 @@ namespace dcfs {
 //
 // 1. An unset part of a value (poison), which crux refuses to touch, is any
 //    value (undef); an "align" bundle, which its reader does not know, goes;
-//    an empty asm that hands back its operand is that operand.
+//    an empty asm that hands back its operand is that operand. A shift right
+//    of one byte may lose bits: the optimizer alone says that it loses none
+//    ("exact"), and does it ahead of the check that makes it so (of
+//    std::string's size). A wider one may be of a difference of two addresses,
+//    where a lost bit is a mistake of the program: it stays.
 // 2. SQLITE_TRANSIENT, the address -1, which crux cannot compare with one of a
 //    function, is the address of an object that nothing else names.
 // 3. A function with "..." that the module defines takes one pointer to its

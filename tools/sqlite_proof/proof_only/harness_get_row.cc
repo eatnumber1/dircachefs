@@ -28,14 +28,14 @@ namespace {
 absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
   absl::StatusOr<CachedAttr> attr = GetAttr(BehindWorld(), id);
   if (!attr.ok()) return attr.status();
-  return row != nullptr && Is(*attr, *row);
+  return row != nullptr && Is(*attr, *row, /*marked=*/false);
 }
 bool MayBeNotFound(const WorldRow *absl_nullable row) { return row == nullptr; }
 #elif defined(GET_ATTR_AND_HANDLE)
 absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
   absl::StatusOr<AttrAndHandle> read = GetAttrAndHandle(BehindWorld(), id);
   if (!read.ok()) return read.status();
-  return row != nullptr && Is(read->attr, *row) &&
+  return row != nullptr && Is(read->attr, *row, /*marked=*/false) &&
          read->handle.handle_type == 1 && read->handle.bytes.size() == 1 &&
          read->handle.bytes.front() == row->handle;
 }
