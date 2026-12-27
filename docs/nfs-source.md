@@ -162,6 +162,12 @@ not everybody may read; then dcfs's log says so.
 not seen until the file is opened again: the server moves it when it sends the
 pages, and no request tells dcfs. (A local filesystem moves it at the `mmap`.)
 
+**`O_DIRECT` together with `O_APPEND`** fails with `EINVAL` at the open, as on
+the NFS mount. But a program that has a file open with `O_APPEND` can turn on
+`O_DIRECT` by `fcntl(2)` through dcfs, where the NFS mount refuses it with
+`EINVAL`: the kernel does not ask dcfs. What it writes then is appended as it
+should be.
+
 **A removed file that a program has open** stays readable and writable until its
 last close, as on the NFS mount. The client keeps such a file under a `.nfs`
 name, which programs see and which counts as a link; dcfs keeps it under a name

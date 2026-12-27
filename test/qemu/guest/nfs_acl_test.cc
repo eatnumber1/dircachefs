@@ -342,6 +342,7 @@ class NfsAclTest : public Cthon04Test {
   void TheServerDecidesForTheUser();
   void ACachedListingIsTheServersAnswer();
   void AServerThatRefusesRootIsNamed();
+  void AnOpenBothDirectAndAppendingIsRefused();
   void AFullServerIsToldAtTheClose();
 
   std::string server_;
@@ -846,6 +847,28 @@ void NfsAclTest::AFullServerIsToldAtTheClose() {
   EXPECT_EQ(write_and_close(Through("full_through")), "ENOSPC");
 }
 
+// The NFS client refuses an open that is both direct and appending, of a file
+// that is there and of a new one, which it does not make then
+// (fs/nfs/file.c:nfs_check_flags, Linux v6.18). Either flag alone it takes.
+void NfsAclTest::AnOpenBothDirectAndAppendingIsRefused() {
+  constexpr mode_t kMode = 0600;
+  ASSERT_THAT(MakeFile("both_flags", kMode), IsOk());
+  MountDcfs();
+  for (const std::string &dir : {Natively(""), Through("")}) {
+    SCOPED_TRACE(dir);
+    auto open = [&](std::string_view name, int flags) {
+      return Outcome(BackingOpenat(DirFd::kCwd, absl::StrCat(dir, name),
+                                   O_RDWR | flags, kMode)
+                         .status());
+    };
+    EXPECT_EQ(open("both_flags", O_DIRECT | O_APPEND), "EINVAL");
+    EXPECT_EQ(open("both_flags", O_DIRECT), "ok");
+    EXPECT_EQ(open("both_flags", O_APPEND), "ok");
+    EXPECT_EQ(open("not_made", O_CREAT | O_DIRECT | O_APPEND), "EINVAL");
+    EXPECT_EQ(open("not_made", 0), "ENOENT");
+  }
+}
+
 TEST_F(NfsAclTest, ThroughDcfsAsNatively) {
   // First: it needs delegations. Another case's use of the directory may get
   // Linux 7.3's client one of it, which this one's new files would recall.
@@ -872,6 +895,10 @@ TEST_F(NfsAclTest, ThroughDcfsAsNatively) {
   {
     SCOPED_TRACE("AServerThatRefusesRootIsNamed");
     AServerThatRefusesRootIsNamed();
+  }
+  {
+    SCOPED_TRACE("AnOpenBothDirectAndAppendingIsRefused");
+    AnOpenBothDirectAndAppendingIsRefused();
   }
   {
     SCOPED_TRACE("AFullServerIsToldAtTheClose");

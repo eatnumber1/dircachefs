@@ -217,6 +217,13 @@ struct BackingFilesystem {
   // Pinned: NfsFactsTest.AnFtruncateGoesAsWhoOpenedTheDescriptor
   bool checks_the_requester = false;
 
+  // Whether an open that is both O_DIRECT and O_APPEND is refused, EINVAL, as
+  // an NFS client does (fs/nfs/file.c:nfs_check_flags, Linux v6.18). The kernel
+  // opens the backing file with the program's flags, and says EIO of any
+  // failure, so DirCacheFS::Open says it first.
+  // Pinned: NfsFactsTest.WhichOpensGetPassthroughOnAnNfsFile
+  bool refuses_direct_append = false;
+
   // Generically an fsync of each object.
   SyncScheme sync_scheme = SyncScheme::kEachObject;
 
