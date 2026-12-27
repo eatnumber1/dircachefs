@@ -14,6 +14,12 @@ struct Holder {
 int *absl_nullable Returned();
 void Parameter(const char *absl_nonnull name, const int &reference);
 
+// The struct that ABSL_FLAG makes has a function that takes a pointer, which
+// nobody writes and nobody can annotate.
+struct AbslFlagDefaultGenForverbose {
+  static void Gen(void *place);
+};
+
 // A lambda that captures `this` (by name or by [&]) has a pointer field of its
 // closure that nobody writes and nobody can annotate.
 class Counter {
