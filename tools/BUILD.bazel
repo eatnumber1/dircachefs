@@ -67,17 +67,11 @@ exports_files(
     visibility = ["//tools/style:__pkg__"],
 )
 
-# The known subsumed formal tests, read by //formal:dcfs_modules_test.
-exports_files(
-    ["subsumed_tlc_known.txt"],
-    visibility = ["//formal:__pkg__"],
-)
-
 # The model Code operators that name no dcfs function yet, read by
-# //formal:dcfs_modules_test.
+# //formal/spec_check:code_operators_test.
 exports_files(
     ["model_code_ops_unnamed.txt"],
-    visibility = ["//formal:__pkg__"],
+    visibility = ["//formal/spec_check:__pkg__"],
 )
 
 # ---- The C and C++ format, with the pinned clang-format ------------------
@@ -1232,6 +1226,7 @@ cc_library(
     srcs = ["script_test.cc"],
     hdrs = ["script_test.h"],
     visibility = [
+        "//formal/spec_check:__pkg__",
         "//tools/sqlite_proof:__pkg__",
         "//third_party/llvm:__pkg__",
         "//third_party/debian:__pkg__",
@@ -3906,6 +3901,7 @@ cc_test(
         "$(rootpaths //test/qemu:style_findings)",
         "$(rootpaths //bench:style_findings)",
         "$(rootpaths //examples/loopback:style_findings)",
+        "$(rootpaths //formal/spec_check:style_findings)",
         "$(rootpaths //tools/agents:style_findings)",
         "$(rootpaths //tools/badges:style_findings)",
         "$(rootpaths //tools/base:style_findings)",
@@ -3948,6 +3944,7 @@ cc_test(
         "//bedrock/testonly:style_findings",
         "//fusewire/testonly:style_findings",
         "//examples/loopback:style_findings",
+        "//formal/spec_check:style_findings",
         "//test/qemu:style_findings",
         "//tools/agents:style_findings",
         "//tools/badges:style_findings",
@@ -4135,6 +4132,7 @@ _CXX_SOURCES = [
     "//dcfs/testonly:all_cxx_sources",
     "//dcfs:all_cxx_sources",
     "//examples/loopback:all_cxx_sources",
+    "//formal/spec_check:all_cxx_sources",
     "//fusewire/testonly:all_cxx_sources",
     "//fusewire:all_cxx_sources",
     "//test/qemu:all_cxx_sources",
@@ -6519,8 +6517,8 @@ cc_test(
 # that meets the criterion and is not listed fails it, as does an entry that
 # does not meet it or is gone, or a test listed twice (tools/tree_checks.h).
 TREE_CHECKS = [
-    "//formal:dcfs_modules_test",
-    "//formal/spec_check:spec_check_test",
+    "//formal/spec_check:code_operators_test",
+    "//formal/spec_check:model_specs_test",
     "//dcfs/testonly:cache_marks_test",
     "//third_party/debian:pinned_test",
     "//tools/agents:bash_guard_test",

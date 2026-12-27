@@ -1,24 +1,108 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Mechanical checks of the TLA+ model: see
-# spec_check.py. Each runs on the host (no root, no kernel), over SANY's and
+# spec_check.h. Each runs on the host (no root, no kernel), over SANY's and
 # TLC's own reading of the model (//third_party/tlaplus:sany_dump).
 
-load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# The checks: constants every configuration assigns, complete frames, no
-# orphaned properties. Run with //third_party/tlaplus:sany_dump.
-py_library(
-    name = "spec_check_lib",
-    srcs = ["spec_check.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    visibility = ["//formal:__subpackages__"],
+# SANY's tree of a specification, and its configurations.
+cc_library(
+    name = "model",
+    testonly = True,
+    srcs = ["model.cc"],
+    hdrs = ["model.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@pugixml",
+    ],
+)
+
+# The analysis of the frames of actions.
+cc_library(
+    name = "frame",
+    testonly = True,
+    srcs = ["frame.cc"],
+    hdrs = ["frame.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":model",
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@pugixml",
+    ],
+)
+
+# The checks of the configurations against each other.
+cc_library(
+    name = "subsumed_runs",
+    testonly = True,
+    srcs = ["subsumed_runs.cc"],
+    hdrs = ["subsumed_runs.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":tlc_runs",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+# The checks.
+cc_library(
+    name = "spec_check",
+    testonly = True,
+    srcs = ["spec_check.cc"],
+    hdrs = ["spec_check.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":frame",
+        ":model",
+        ":subsumed_runs",
+        ":tlc_runs",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@pugixml",
+        "@re2",
+    ],
+)
+
+# The TLC runs of the model, by Bazel's query.
+cc_library(
+    name = "tlc_runs",
+    testonly = True,
+    srcs = ["tlc_runs.cc"],
+    hdrs = ["tlc_runs.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@pugixml",
+    ],
 )
 
 # The known-bad and known-good modules and configurations the self-check
@@ -29,45 +113,129 @@ filegroup(
     srcs = glob(["testdata/**"]),
 )
 
-# Self-check (test/qemu/README.md, "Gates and their self-checks"): each check
-# rejects its known-bad modules, naming file, line and name, and accepts the
-# known-good ones.
-py_test(
-    name = "spec_check_self_check_test",
+cc_test(
+    name = "spec_check_test",
     size = "small",
     timeout = "moderate",
-    srcs = ["spec_check_self_check_test.py"],
-    args = [
-        "sany_dump=$(rootpath //third_party/tlaplus:sany_dump)",
-        "testdata=" + package_name() + "/testdata",
-    ],
+    srcs = ["spec_check_test.cc"],
     data = [
         ":testdata",
         "//third_party/tlaplus:sany_dump",
     ],
-    main = "spec_check_self_check_test.py",
+    env = {"SANY_DUMP": "$(rootpath //third_party/tlaplus:sany_dump)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":spec_check_lib"],
+    deps = [
+        ":spec_check",
+        ":tlc_runs",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The model's own TLC runs (//formal:tlc_runs_query) pass the checks.
-py_test(
-    name = "spec_check_test",
+cc_test(
+    name = "model_specs_test",
     size = "medium",
     timeout = "eternal",
-    srcs = ["spec_check_test.py"],
-    args = [
-        "query=$(rootpath //formal:tlc_runs_query)",
-        "sany_dump=$(rootpath //third_party/tlaplus:sany_dump)",
-    ],
+    srcs = ["model_specs_test.cc"],
     data = [
         "//formal:model_files",
         "//formal:tlc_runs_query",
         "//third_party/tlaplus:sany_dump",
     ],
-    main = "spec_check_test.py",
+    env = {
+        "SANY_DUMP": "$(rootpath //third_party/tlaplus:sany_dump)",
+        "TLC_RUNS_QUERY": "$(rootpath //formal:tlc_runs_query)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":spec_check_lib"],
+    deps = [
+        ":spec_check",
+        ":subsumed_runs",
+        ":tlc_runs",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "subsumed_runs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["subsumed_runs_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":subsumed_runs",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "module_chain_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["module_chain_test.cc"],
+    data = ["//formal:dcfs_modules"],
+    env = {"CHAIN": "$(rootpaths //formal:dcfs_modules)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "code_operators_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["code_operators_test.cc"],
+    data = [
+        "//bedrock:all_cxx_sources",
+        "//dcfs:all_cxx_sources",
+        "//formal:model_files",
+        "//fusewire:all_cxx_sources",
+        "//tools:model_code_ops_unnamed.txt",
+    ],
+    env = {
+        "MODEL_FILES": "$(rootpaths //formal:model_files)",
+        "SOURCES": "$(rootpaths //dcfs:all_cxx_sources) " +
+                   "$(rootpaths //bedrock:all_cxx_sources) " +
+                   "$(rootpaths //fusewire:all_cxx_sources)",
+        "UNNAMED": "$(rootpath //tools:model_code_ops_unnamed.txt)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+# Our C++ here: tools/repo_shape.py wants this group in every package with C++.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "*.cc",
+        "*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
@@ -83,3 +251,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()

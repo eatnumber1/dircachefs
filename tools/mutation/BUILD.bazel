@@ -124,23 +124,10 @@ py_test(
     deps = [":mutate_lib"],
 )
 
-# The ten-module chain of formal/dcfs.tla, parsed by tla_operators_test.
-DCFS_MODULES = [
-    "//formal:dcfs_base.tla",
-    "//formal:dcfs_ns_reads.tla",
-    "//formal:dcfs_phase1.tla",
-    "//formal:dcfs_ns_mutations.tla",
-    "//formal:dcfs_sync.tla",
-    "//formal:dcfs_interrupt.tla",
-    "//formal:dcfs_atime.tla",
-    "//formal:dcfs_borndirty.tla",
-    "//formal:dcfs_steps.tla",
-    "//formal:dcfs.tla",
-]
-
 # Step 12.13: the TLA+ operators, on constructs copied from formal/dcfs.tla
 # (testdata/snippets.tla) and on the real model.
-SCOPE_MODULES = DCFS_MODULES + [
+SCOPE_MODULES = [
+    "//formal:dcfs_modules",
     "//formal:ident.tla",
     "//formal:lifetime.tla",
     "//formal:reval.tla",
@@ -157,7 +144,7 @@ py_test(
     srcs = ["tla_operators_test.py"],
     args = [
         "snippets=$(rootpath testdata/snippets.tla)",
-        "dcfs=" + ",".join(["$(rootpath %s)" % m for m in DCFS_MODULES]),
+        "\"dcfs=$(rootpaths //formal:dcfs_modules)\"",
         "arid=$(rootpath tla_arid.txt)",
         "sets=$(rootpath tla_sets.txt)",
     ],
@@ -165,7 +152,8 @@ py_test(
         "tla_arid.txt",
         "tla_sets.txt",
         "testdata/snippets.tla",
-    ] + DCFS_MODULES,
+        "//formal:dcfs_modules",
+    ],
     visibility = ["//formal:__pkg__"],
     deps = [":mutate_lib"],
 )
@@ -195,7 +183,7 @@ py_test(
         "tiny_cfg=$(rootpath testdata/tiny.cfg)",
         "java_files=$(rootpaths @remotejdk21_linux//:jdk)",
         "jar=$(rootpath @tla2tools//file)",
-        "modules=" + ",".join(["$(rootpath %s)" % m for m in SCOPE_MODULES]),
+        "\"modules=" + " ".join(["$(rootpaths %s)" % m for m in SCOPE_MODULES]) + "\"",
         "e2e=none",
     ],
     data = [
@@ -226,7 +214,7 @@ py_test(
         "tiny_cfg=$(rootpath testdata/tiny.cfg)",
         "java_files=$(rootpaths @remotejdk21_linux//:jdk)",
         "jar=$(rootpath @tla2tools//file)",
-        "modules=" + ",".join(["$(rootpath %s)" % m for m in SCOPE_MODULES]),
+        "\"modules=" + " ".join(["$(rootpaths %s)" % m for m in SCOPE_MODULES]) + "\"",
         "e2e=only",
     ],
     data = [

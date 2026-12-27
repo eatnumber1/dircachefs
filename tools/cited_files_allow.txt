@@ -5,6 +5,7 @@
 # whose file nothing names, or that is there again, fails the test.
 # shrink-only: no
 dcfs/a.cc | an example's name (docs/coverage.md, tools/agents/README.md)
+dcfs/FILE.cc | the pattern of the comment that names a model operator's function (formal/spec_check/code_operators_test.cc)
 dcfs/b.cc | an example's name (tools/agents/README.md)
 dcfs/fsuuid_compat.h | deleted; docs/rules/style/no-uapi-copies.md tells why
 docs/advanced.md | googletest's page, not ours

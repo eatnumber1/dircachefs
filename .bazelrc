@@ -80,6 +80,9 @@ build --per_file_copt=^(bedrock|dcfs|fusewire)/.*\\.cc$@-ffunction-sections,-fda
 # See docs/rules/style/no-exceptions.md for the compiler and Bazel references.
 build --cxxopt=-fno-exceptions
 build --host_cxxopt=-fno-exceptions
+# pugixml throws unless this says that there are no exceptions. Its header is
+# the same without it but for a class that our code does not use.
+build --per_file_copt=^external/pugixml.*@-DPUGIXML_NO_EXCEPTIONS
 build --disk_cache=~/.cache/bazel-disk-cache
 # Keep the shared disk cache bounded: Bazel garbage-collects it down to
 # this size while the server is idle. It held 161 GB on 2026-12-23, of which

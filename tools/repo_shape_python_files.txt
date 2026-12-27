@@ -5,10 +5,6 @@
 # shrink-only: lines
 docs/plan/notes/12.26_s1_cut_check.py
 docs/plan/notes/cache-gaps-2026-11-09.py
-formal/dcfs_modules_test.py
-formal/spec_check/spec_check.py
-formal/spec_check/spec_check_self_check_test.py
-formal/spec_check/spec_check_test.py
 test/qemu/xfstests_runtime_test.py
 third_party/llvm/extract.py
 third_party/llvm/extract_test.py
@@ -44,7 +40,6 @@ tools/rules_gen.py
 tools/rules_gen_test.py
 tools/sbom/sbom.py
 tools/testonly/pinned_guides_fixture.py
-//formal/spec_check:spec_check_lib
 //third_party/llvm:extract_lib
 //tools/agents:bash_guard_lib
 //tools/agents:bazel_gate_lib

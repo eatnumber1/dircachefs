@@ -135,7 +135,7 @@ Checks: >
   -cppcoreguidelines-noexcept-swap,
   -cppcoreguidelines-use-default-member-init
 WarningsAsErrors: '*'
-HeaderFilterRegex: '^(\./)?(bedrock|dcfs|fusewire|tools|bench|examples|test/qemu|third_party/(abseil_tips|debian|google_styleguide|linux|llvm|ltp|pynfs|sqlite_src|tcl|xfstests))/'
+HeaderFilterRegex: '^(\./)?(bedrock|dcfs|formal|fusewire|tools|bench|examples|test/qemu|third_party/(abseil_tips|debian|google_styleguide|linux|llvm|ltp|pynfs|sqlite_src|tcl|xfstests))/'
 CheckOptions:
   readability-function-cognitive-complexity.Threshold: 15
   # glibc declares off_t, ssize_t and the RENAME_* flags in <stdio.h> as well,
