@@ -104,6 +104,9 @@ inline constexpr std::array<WorldRow, 4> kWorldRows = {{
      .name = "a-file-of-twenty-two-b"},
 }};
 
+// The one inode that is held: for writing, so with no copy of its attributes.
+inline constexpr InodeId kHeld = 2;
+
 // A statement that fails alone, for the root has its row. The setup prepares
 // it.
 inline constexpr std::string_view kSqlOfARowThatIs =

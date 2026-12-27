@@ -387,6 +387,18 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
     )
     for name, plants in [
         (
+            "is_held",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "another_nodeid_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "Query(ctx, kSqlIsHeld, id)",
+                    "Query(ctx, kSqlIsHeld, id & 0xff)",
+                )),
+            ],
+        ),
+        (
             "get_attr",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
@@ -851,6 +863,179 @@ snapshot_proof(
     source = "proof_only/harness_mutation.cc",
     vacuity = ["accept", "refuse", "unsynced"],
 )
+
+_A_FAILED_COMMIT_IS_DONE = (
+    "a_failed_commit_is_done",
+    "a-hold",
+    "//dcfs:sqlite.cc",
+    "if (commit_status.ok()) return absl::OkStatus();",
+    "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
+)
+
+# SQLite says SQLITE_IOERR of a write that fails with EIO.
+_A_FAILED_WRITE_IS_NOT_FOUND = (
+    "a_failed_write_is_not_found",
+    "an-error-with-no-failure",
+    "//dcfs:sqlite.cc",
+    "SQLITE_READONLY:\n      return absl::StatusCode::kUnavailable;",
+    "SQLITE_READONLY:\n      return absl::StatusCode::kNotFound;",
+)
+
+# A hold's statement, by its name in dcfs/metadata_cache.cc.
+_HOLD = "ASSIGN_OR_RETURN(int64_t changed, Execute(ctx, kSqlHoldInode, id));"
+
+_HOLD_BEGINS = """return ctx.db.Transaction([&]() -> absl::Status {
+    // The copy first"""
+
+_HOLD_MARKS = """if (changed == 0) return absl::OkStatus();
+    return MarkAttrsUnknown(ctx, id);"""
+
+_MARK = "[&] { return Execute(ctx, kSqlMarkHeld, id).status(); }, durability);"
+
+_MARK_WRITTEN = "return Execute(ctx, kSqlMarkWrittenHeld, id).status();"
+
+_END = "return Execute(ctx, kSqlEndHold, id).status();"
+
+# The holds of open files. The setup makes and ends those of inode 2.
+[
+    snapshot_proof(
+        name = name,
+        defines = [name.upper()],
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_hold.cc",
+        vacuity = ["accept"],
+    )
+    for name, plants in {
+        "end_hold": [
+            (
+                "another_one_ended",
+                "a-hold",
+                _END,
+                _END.replace("id)", "id == 2 ? 3 : id)"),
+            ),
+        ],
+        "hold_inode": [
+            (
+                "no_copy_made",
+                "a-copy",
+                _HOLD,
+                _HOLD.replace("kSqlHoldInode", "kSqlMarkHeld"),
+            ),
+            (
+                "its_attributes_kept",
+                "its-row",
+                _HOLD_MARKS,
+                _HOLD_MARKS.replace("MarkAttrsUnknown", "RequireInode"),
+            ),
+            (
+                "an_error_of_its_own",
+                "an-error-with-no-failure",
+                _HOLD_MARKS,
+                "if (id == 4) return absl::InternalError(\"\");\n" +
+                _HOLD_MARKS,
+            ),
+        ],
+        "mark_held": [
+            (
+                "for_writing",
+                "a-hold",
+                _MARK,
+                _MARK.replace("kSqlMarkHeld", "kSqlMarkWrittenHeld"),
+            ),
+        ],
+        "mark_written_held": [
+            (
+                "a_copy_made",
+                "a-copy",
+                _MARK_WRITTEN,
+                _MARK_WRITTEN.replace("kSqlMarkWrittenHeld", "kSqlHoldInode"),
+            ),
+        ],
+    }.items()
+]
+
+[
+    snapshot_proof(
+        name = name + "_fails",
+        defines = [
+            name.upper(),
+            "A_CALL_FAILS",
+        ],
+        memory_mb = 7500,
+        plants = plants,
+        source = "proof_only/harness_hold.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, plants in {
+        "end_hold": [_A_FAILED_WRITE_IS_NOT_FOUND],
+        "hold_inode": [
+            _A_FAILED_COMMIT_IS_DONE,
+            (
+                "no_transaction",
+                "a-hold",
+                "//dcfs:metadata_cache.cc",
+                _HOLD_BEGINS,
+                _HOLD_BEGINS.replace(
+                    "return ctx.db.Transaction(",
+                    "auto run = [](absl::FunctionRef<absl::Status()> body) " +
+                    "{ return body(); };\n  return run(",
+                ),
+            ),
+        ],
+        "mark_held": [_A_FAILED_COMMIT_IS_DONE],
+        "mark_written_held": [_A_FAILED_WRITE_IS_NOT_FOUND],
+    }.items()
+]
+
+# The same of an inode that is held already, with a copy.
+[
+    snapshot_proof(
+        name = name + "_copied",
+        defines = [
+            name.upper(),
+            "A_CALL_FAILS",
+            "COPY_BEFORE",
+        ],
+        memory_mb = 15000,
+        plants = [
+            (plant, "a-copy", "//dcfs:metadata_cache.cc", old, new)
+            for plant, old, new in plants
+        ],
+        source = "proof_only/harness_hold.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, plants in {
+        "end_hold": [],
+        "hold_inode": [],
+        "mark_held": [
+            (
+                "the_copy_dropped",
+                _MARK,
+                _MARK.replace("kSqlMarkHeld", "kSqlMarkWrittenHeld"),
+            ),
+        ],
+        "mark_written_held": [
+            (
+                "the_copy_left",
+                _MARK_WRITTEN,
+                _MARK_WRITTEN.replace(
+                    "kSqlMarkWrittenHeld",
+                    "\"UPDATE held_inodes SET written = 1 WHERE inode = ?\"",
+                ),
+            ),
+        ],
+    }.items()
+]
 
 filegroup(
     name = "all_cxx_sources",

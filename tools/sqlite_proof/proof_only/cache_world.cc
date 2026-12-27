@@ -69,6 +69,19 @@ bool MarksAndUndoes(Context &ctx) {
   return marked.ok() && !ctx.db.Transaction(refuse).ok();
 }
 
+// Whether inode kHeld is held in the end, for writing, and all that makes and
+// ends a hold is prepared.
+bool Holds(Context &ctx) {
+  return HoldInode(ctx, kHeld).ok() && MarkHeld(ctx, kHeld).ok() &&
+         EndHold(ctx, kHeld).ok() && MarkWrittenHeld(ctx, kHeld).ok();
+}
+
+// Prepares what reads the holds.
+bool ReadsHolds(Context &ctx) {
+  return IsHeld(ctx, kHeld).ok() && HeldCopy(ctx, kHeld).ok() &&
+         ListHeld(ctx).ok();
+}
+
 bool TimesAre(const CachedAttr &attr, const WorldRow &row) {
   if (row.nlink == UINT32_MAX) {
     return !attr.times.has_value() && !attr.btime.has_value();
@@ -132,10 +145,11 @@ void ProofPrefix() {
   g_behind = Opened();
   Context &behind = g_behind->ctx;
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
-            PresentName(behind, 1).ok(),
+            PresentName(behind, 1).ok() && ReadsHolds(behind),
         "setup: a row");
   Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
         "setup: a mark and an undo");
+  Check(Holds(g_world->ctx), "setup: a hold");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();
   for (std::string_view name : {kPresent, kAbsent, std::string_view("yy")}) {
@@ -143,6 +157,8 @@ void ProofPrefix() {
   }
   Check(GetAttr(g_world->ctx, 1).ok() && GetAttr(g_reader->ctx, 1).ok(),
         "setup: a row of each");
+  Check(ReadsHolds(g_world->ctx) && ReadsHolds(g_reader->ctx),
+        "setup: the holds");
   absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);
   Check(dirty_row.ok() && *dirty_row, "setup: a dirty row");
 }
