@@ -14,8 +14,6 @@
 
 test/qemu/cost_report_test.sh 70
 test/qemu/guest/boot.sh 214
-test/qemu/guest/cancel.sh 112
-test/qemu/guest/cancel_inventory.sh 113
 test/qemu/guest/casefold_tune_oops.sh 43
 test/qemu/guest/cost_lib.sh 44
 test/qemu/guest/crash.sh 207

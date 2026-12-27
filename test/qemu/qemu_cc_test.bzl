@@ -138,6 +138,7 @@ def qemu_cc_test(
         time_travel_request_log = False,
         uml_boots = 1,
         uml_seed = UML_DEFAULT_SEED,
+        uml_expect = None,
         expected_skips = {},
         expected_skips_asan = {},
         expected_skips_msan = {},
@@ -307,6 +308,8 @@ def qemu_cc_test(
             `uml_boots` boots agree (uml_seed_refusal): None, and any seed but
             the default, need time_travel = "ext", and None needs uml_boots
             of 2 or more.
+        uml_expect: same as qemu_test's: the label of a file of expected
+            numbers, which uml_runner holds boot 1 to.
         expected_skips: the checks that may skip, each with its reason (a
             string that must not be empty): a guest check's name, or a gtest
             test's `Suite.Test` as gtest prints it. run-qemu.sh
@@ -688,6 +691,7 @@ def qemu_cc_test(
             seed = uml_seed,
             schedule = time_travel_schedule,
             request_log = time_travel_request_log,
+            expect = uml_expect,
             cov_objects = [":" + bin_name] + dcfs_label + cov_objects,
             modules = modules_archive,
             expected_skips = expected_skips,
