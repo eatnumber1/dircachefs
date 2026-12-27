@@ -14520,6 +14520,7 @@ qemu_cc_test(
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "//bedrock/testonly:syscalls_extra",
+        "//dcfs/testonly:program_file",
         "@absl//absl/cleanup",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",

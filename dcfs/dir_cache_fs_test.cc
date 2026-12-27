@@ -200,6 +200,7 @@
 #include "dcfs/testonly/mount_stats_text.h"
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/phase1_order_log.h"
+#include "dcfs/testonly/program_file.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
@@ -16275,6 +16276,7 @@ TEST_F(DirCacheFSTest, AFileWhoseProgramRunsFromTheBackingIsRead) {
   EXPECT_EQ(Open(f, O_RDWR).first.error, -ETXTBSY);
 
   std::move(end).Invoke();
+  ASSERT_THAT(WaitUntilWritable(Path("f")), IsOk());
   auto [writer, writer_fh] = Open(f, O_RDWR);
   ASSERT_EQ(writer.error, 0);
   EXPECT_EQ(Write(f, writer_fh, "x", 0).error, 0);
