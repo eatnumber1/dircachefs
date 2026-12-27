@@ -1708,6 +1708,7 @@ cc_library(
     name = "rule_file",
     srcs = ["rule_file.cc"],
     hdrs = ["rule_file.h"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
         "//bedrock:status",
         "@absl//absl/container:btree",
@@ -6841,6 +6842,7 @@ TREE_CHECKS = [
     "//tools/repo_shape:declared_files_test",
     "//tools/repo_shape:licence_checks_test",
     "//tools/repo_shape:list_checks_test",
+    "//tools/repo_shape:rule_checks_test",
     "//tools/repo_shape:shell_checks_test",
     "//tools/repo_shape:testonly_friends_test",
     "//tools/repo_shape:text_checks_test",

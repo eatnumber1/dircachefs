@@ -28,6 +28,9 @@ using ::testing::Not;
 SourceTree Tree(SourceTree::Files files) {
   constexpr std::string_view kLicence =
       "SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n";
+  files.try_emplace("AGENTS.md", "[a](docs/rules/style/a.md)\n");
+  files.try_emplace("docs/rules/style/a.md",
+                    "---\napplies_when: You write.\n---\n");
   files.try_emplace("bench/BUILD.bazel", absl::StrCat("# ", kLicence));
   files.try_emplace(
       "dcfs/testonly/peek.h",
@@ -78,6 +81,8 @@ absl::btree_map<std::string, Fault> Faults() {
        {.path = "dcfs/a.cc", .text = "absl::string_view f();\n"}},
       {"agents_md_links",
        {.path = "AGENTS.md", .text = "[gone](docs/gone.md)\n"}},
+      {"agents_md_rules_say_when",
+       {.path = "docs/rules/style/a.md", .text = "x\n"}},
       {"approved_binaries", {.path = "blob/a.bin", .text = "x"}},
       {"ascii_only", {.path = "dcfs/a.cc", .text = "// \xe2\x80\x94\n"}},
       {"carried_copies",
@@ -97,6 +102,8 @@ absl::btree_map<std::string, Fault> Faults() {
       {"fixed_arrays",
        {.path = "dcfs/a.cc",
         .text = "void f(int n) {\n  std::vector<int> v(n);\n}\n"}},
+      {"followup_defects",
+       {.path = "docs/plan/followups/F1.tsv", .text = "x\n"}},
       {"guest_scripts_used", {.path = "test/qemu/guest/a.sh", .text = ""}},
       {"guest_shell_lines",
        {.path = "test/qemu/guest/a.sh", .text = "echo one\n"}},
@@ -126,6 +133,10 @@ absl::btree_map<std::string, Fault> Faults() {
       {"project_prefix", {.path = "dcfs/a.h", .text = "DcfsThing f();\n"}},
       {"repo_line_citations",
        {.path = "dcfs/a.cc", .text = "// dcfs/a.cc:1\n"}},
+      {"rule_links",
+       {.path = "docs/rules/style/a.md", .text = "[gone](gone.md)\n"}},
+      {"rule_waits",
+       {.path = "docs/rules/style/a.md", .text = "---\nwaits_for: F1\n---\n"}},
       {"scan_covers_cxx", {.path = "bench/a.cc", .text = ""}},
       {"shell_absent_defaults",
        {.path = "test/qemu/guest/a.sh", .text = "n=$(count) || echo 0\n"}},
