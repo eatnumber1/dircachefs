@@ -29,6 +29,11 @@ std::vector<CheckResult> EveryFileChecks(const SourceTree &tree);
 std::vector<CheckResult> TestGraphChecks(const SourceTree &tree,
                                          const TestGraph &graph);
 
+// Runs the checks that read `shipped`, the sources of the shipped binaries and
+// of the libraries in them.
+std::vector<CheckResult> ShippedSourceChecks(const SourceTree &tree,
+                                             const SourceTree &shipped);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_REPO_SHAPE_CHECKS_H_

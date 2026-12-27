@@ -15,7 +15,6 @@ tools/agents/bazel_gate_test.py
 tools/agents/gate_adversary.py
 tools/agents/gate_adversary_test.py
 tools/agents/testonly/test_shards.py
-tools/banned_symbols.py
 tools/githooks_test.py
 tools/repo_shape.py
 tools/repo_shape_self_check_test.py
@@ -24,5 +23,4 @@ tools/repo_shape_test.py
 //tools/agents:bash_guard_lib
 //tools/agents:bazel_gate_lib
 //tools/agents:gate_adversary_lib
-//tools:banned_symbols_lib
 //tools:repo_shape_lib

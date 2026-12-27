@@ -212,17 +212,12 @@ linked_objects(
     binaries = [":banned_symbols_fixture"],
 )
 
-py_library(
-    name = "banned_symbols_lib",
-    srcs = ["banned_symbols.py"],
-    imports = ["."],
-)
-
 cc_library(
     name = "banned_symbols",
     testonly = True,
     srcs = ["banned_symbols.cc"],
     hdrs = ["banned_symbols.h"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
         ":command_runner",
         "//bedrock:status",
@@ -857,10 +852,9 @@ py_library(
     name = "repo_shape_lib",
     srcs = ["repo_shape.py"],
     imports = ["."],
-    deps = [":banned_symbols_lib"],
 )
 
-# Known-bad input of the approved_settings self-check: an Abseil flag and an
+# Known-bad input of //tools/repo_shape:shipped_sources_test: an Abseil flag and an
 # environment variable tools/approved_settings.txt does not list, collected
 # the way //dcfs:shipped_sources collects the shipped binaries' sources.
 cc_binary(
@@ -874,108 +868,37 @@ shipped_sources(
     name = "approved_settings_fixture_sources",
     testonly = True,
     binaries = [":approved_settings_fixture"],
+    visibility = ["//tools/repo_shape:__pkg__"],
 )
 
-# The checks over the tree, read from the runfiles: :all_files_manifest lists
-# every tracked file (//tools:tree_files_test holds it against `git ls-files`)
-# and the files are its data, so Bazel caches the result and a remote executor
-# runs it. The checks that open every tracked file are
-# //tools/repo_shape:every_file_test's.
+# What //tools/repo_shape:shipped_sources_test compares the sources with.
+exports_files(
+    [
+        "approved_settings.txt",
+        "banned_symbols.txt",
+        "repo_shape_fds_never_paths.txt",
+    ],
+    visibility = ["//tools/repo_shape:__pkg__"],
+)
+
+# The check of the Python files, which are its data.
 py_test(
     name = "repo_shape_test",
     size = "small",
     timeout = "short",
     srcs = ["repo_shape_test.py"],
-    args = [
-        "root=.",
-        "files=$(rootpath :all_files_manifest)",
-        "RepoShapeTest",
-    ],
     data = [":all_files_manifest"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":repo_shape_lib"],
 )
 
-# The checks of repo_shape over the shipped binaries' sources (the settings
-# they read, the paths they resolve): every file is a declared input, Abseil's
-# and SQLite's included, so unlike :repo_shape_test this one runs on an
-# executor and is cached until one of them changes. One check read them in
-# 85 s of a loaded machine, in every gate, as part of :repo_shape_test; here it
-# takes 3 s (2026-12-23).
-py_test(
-    name = "shipped_sources_test",
-    size = "small",
-    timeout = "moderate",
-    srcs = ["repo_shape_test.py"],
-    args = [
-        "root=.",
-        "shipped_sources=$(rootpath //dcfs:shipped_sources)",
-        "ShippedSourcesTest",
-    ],
-    data = [
-        "approved_settings.txt",
-        "banned_symbols.txt",
-        "repo_shape_fds_never_paths.txt",
-        "//dcfs:shipped_sources",
-    ],
-    main = "repo_shape_test.py",
-    # :repo_shape_test compiles the same source into the same file.
-    precompile = "disabled",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":repo_shape_lib"],
-)
-
-# Self-check of the repo_shape checks, and of its command line, over fixture
-# trees (26.1, 25.51). Its error messages are checked against the rule
-# anchors of the real docs (25.68), and some checks run over the real lists:
-# the files it reads of the workspace are its declared data (the lists and
-# pins below, //:rule_files, the two headers of the path wrappers), found
-# through the anchor //:tree_build.
 py_test(
     name = "repo_shape_self_check_test",
     size = "small",
-    # 15.5 s of CPU measured (F996): fixture trees and the checks'
-    # messages. Size small is chosen from CPU time, the measure of the
-    # size tiers, and keeps it in --config=fast. The timeout below is a
-    # hang guard only: a hang inside a check emits no event, so Bazel's
-    # timeout is the only signal; long for the same reason as
-    # :repo_shape_test's.
-    timeout = "long",
+    timeout = "short",
     srcs = ["repo_shape_self_check_test.py"],
-    args = [
-        "anchor=$(location //:tree_build)",
-        "settings_fixture=$(rootpath :approved_settings_fixture_sources)",
-    ],
-    data = [
-        ":approved_settings.txt",
-        ":grows.cc",
-        "//dcfs:coverage_baseline.txt",
-        "//third_party/act:runner_image.txt",
-        ":approved_settings_fixture_sources",
-        ":repo_shape_fds_never_paths.txt",
-        ":repo_shape_models.txt",
-        "//:AGENTS.md",
-        "//dcfs:main.cc",
-        "//:MODULE.bazel",
-        "//:MODULE.bazel.lock",
-        "//:docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",
-        "//:rule_files",
-        "//:tree_build",
-        "//bedrock:backing_syscalls.h",
-        "//dcfs:shipped_deps.txt",
-        "//bedrock:syscalls.h",
-        "//third_party/debian:debs.lock",
-        "//third_party/debian:trixie_guest.lock",
-        "//third_party/debian:trixie_host.lock",
-        "//third_party/debian:trixie_python.lock",
-        "//third_party/debian:trixie_xfstests.lock",
-        "//third_party/debian:trixie_xfstests_build.lock",
-        "//tools/sbom:debian_sources.tsv",
-        "//tools/sbom:pins.json",
-        "//tools/style_matchers:matchers",
-    ],
-    deps = [":repo_shape_lib"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [":repo_shape_lib"],
 )
 
 # The pages made from the rule files of docs/rules (rules_gen.h).
@@ -6816,7 +6739,6 @@ TREE_CHECKS = [
     "//tools:no_remote_exec_budgets_test",
     "//tools:proof_libraries_test",
     "//tools:remote_cpus_exec_properties_test",
-    "//tools:repo_shape_self_check_test",
     "//tools:repo_shape_test",
     "//tools:rules_gen_current_test",
     "//tools/repo_shape:bazel_client_checks_test",
@@ -6834,11 +6756,14 @@ TREE_CHECKS = [
     "//tools/repo_shape:ltp_checks_test",
     "//tools/repo_shape:model_checks_test",
     "//tools/repo_shape:one_copy_checks_test",
+    "//tools/repo_shape:path_checks_test",
     "//tools/repo_shape:python_checks_test",
     "//tools/repo_shape:refusal_checks_test",
     "//tools/repo_shape:repository_rule_checks_test",
     "//tools/repo_shape:rule_checks_test",
+    "//tools/repo_shape:settings_checks_test",
     "//tools/repo_shape:shell_checks_test",
+    "//tools/repo_shape:shipped_sources_test",
     "//tools/repo_shape:style_call_checks_test",
     "//tools/repo_shape:test_tier_checks_test",
     "//tools/repo_shape:testonly_friends_test",
@@ -6849,7 +6774,6 @@ TREE_CHECKS = [
     "//tools/sbom:sbom_test",
     "//tools/sbom:sbom_tool_test",
     "//tools:shipped_deps_test",
-    "//tools:shipped_sources_test",
     "//tools:style_checks_test",
     "//tools:style_matchers_test",
     "//tools:supported_filesystems_test",

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Known-bad input of the approved_settings self-check
-// (//tools:repo_shape_self_check_test): an Abseil flag and an environment
+// Known-bad input of the approved_settings check
+// (//tools/repo_shape:shipped_sources_test): an Abseil flag and an environment
 // variable that tools/approved_settings.txt does not list. Never shipped.
 #include <cstdlib>
 

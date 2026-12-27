@@ -93,10 +93,12 @@ cc_library(
         ":ltp_checks",
         ":model_checks",
         ":one_copy_checks",
+        ":path_checks",
         ":python_checks",
         ":refusal_checks",
         ":repository_rule_checks",
         ":rule_checks",
+        ":settings_checks",
         ":shell_checks",
         ":source_tree",
         ":style_call_checks",
@@ -153,6 +155,18 @@ cc_library(
     deps = [
         "@absl//absl/container:btree",
         "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "code_search",
+    testonly = True,
+    srcs = ["code_search.cc"],
+    hdrs = ["code_search.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@re2",
     ],
 )
 
@@ -225,6 +239,21 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "function_bodies",
+    testonly = True,
+    srcs = ["function_bodies.cc"],
+    hdrs = ["function_bodies.h"],
+    deps = [
+        ":code_search",
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
         "@re2",
     ],
 )
@@ -411,6 +440,40 @@ cc_library(
 )
 
 cc_library(
+    name = "path_calls",
+    testonly = True,
+    srcs = ["path_calls.cc"],
+    hdrs = ["path_calls.h"],
+    deps = [
+        ":code_search",
+        ":function_bodies",
+        ":source_tree",
+        "//tools/style:cxx_text",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "path_checks",
+    testonly = True,
+    srcs = ["path_checks.cc"],
+    hdrs = ["path_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":path_calls",
+        ":settings_read",
+        ":source_tree",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
     name = "python_checks",
     testonly = True,
     srcs = ["python_checks.cc"],
@@ -485,6 +548,43 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "settings_checks",
+    testonly = True,
+    srcs = ["settings_checks.cc"],
+    hdrs = ["settings_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":settings_read",
+        ":source_tree",
+        "//tools:banned_symbols",
+        "//tools:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "settings_read",
+    testonly = True,
+    srcs = ["settings_read.cc"],
+    hdrs = ["settings_read.h"],
+    deps = [
+        ":code_search",
+        ":source_tree",
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@re2",
     ],
@@ -780,6 +880,20 @@ cc_test(
 )
 
 cc_test(
+    name = "code_search_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["code_search_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":code_search",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@re2",
+    ],
+)
+
+cc_test(
     name = "comment_checks_test",
     size = "small",
     timeout = "short",
@@ -887,6 +1001,20 @@ cc_test(
     deps = [
         ":followup_rows",
         ":source_tree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "function_bodies_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["function_bodies_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":function_bodies",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -1086,6 +1214,37 @@ cc_test(
 )
 
 cc_test(
+    name = "path_calls_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["path_calls_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":path_calls",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "path_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["path_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":path_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "python_checks_test",
     size = "small",
     timeout = "short",
@@ -1175,6 +1334,37 @@ cc_test(
 )
 
 cc_test(
+    name = "settings_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["settings_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":settings_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "settings_read_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["settings_read_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":settings_read",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "shell_checks_test",
     size = "small",
     timeout = "short",
@@ -1199,6 +1389,45 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":shell_text",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The checks over the sources of the shipped binaries, Abseil's and SQLite's
+# among them.
+cc_test(
+    name = "shipped_sources_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["shipped_sources_test.cc"],
+    data = [
+        "//bedrock:backing_syscalls.h",
+        "//bedrock:syscalls.h",
+        "//dcfs:shipped_sources",
+        "//tools:approved_settings.txt",
+        "//tools:approved_settings_fixture_sources",
+        "//tools:banned_symbols.txt",
+        "//tools:repo_shape_fds_never_paths.txt",
+    ],
+    env = {
+        "SETTINGS_FIXTURE":
+            "$(rootpath //tools:approved_settings_fixture_sources)",
+        "SHIPPED_SOURCES": "$(rootpath //dcfs:shipped_sources)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":checks",
+        ":path_checks",
+        ":settings_checks",
+        ":source_tree",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:refusal",
+        "//tools:rule_tree",
+        "//tools:test_environment",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

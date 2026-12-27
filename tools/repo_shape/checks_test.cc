@@ -217,7 +217,7 @@ TEST(Checks, OfTheGraphRefuseTheirFaults) {
             {"docs/rules/style/b.md",
              "---\nmechanized: [repo_shape:gone, repo_shape:mechanized_labels, "
              "repo_shape:ascii_only, repo_shape:absl_std_aliases, "
-             "repo_shape:python_parses]\n---\n"}});
+             "repo_shape:python_parses, repo_shape:fds_never_paths]\n---\n"}});
   absl::btree_map<std::string_view, std::vector<std::string>> texts;
   for (const CheckResult &result : TestGraphChecks(tree, graph)) {
     texts[result.name] = TextsOfRealRules(result.refusals);
@@ -229,6 +229,23 @@ TEST(Checks, OfTheGraphRefuseTheirFaults) {
           Pair("library_defines_main", ElementsAre(StartsWith("a/lib.cc: "))),
           Pair("mechanized_labels",
                ElementsAre(HasSubstr("names the check repo_shape:gone,")))));
+}
+
+TEST(Checks, OfTheShippedSourcesRefuseTheirFaults) {
+  absl::btree_map<std::string_view, std::vector<std::string>> texts;
+  SourceTree shipped(
+      {{"dcfs/a.cc", "void F() {\n  syscalls::open(getenv(\"A\"));\n}\n"}});
+  SourceTree tree =
+      Tree({{"bedrock/syscalls.h", "int open(std::string_view path);\n"},
+            {"bedrock/backing_syscalls.h", "int Open(const char *path);\n"}});
+  for (const CheckResult &result : ShippedSourceChecks(tree, shipped)) {
+    texts[result.name] = TextsOfRealRules(result.refusals);
+  }
+  EXPECT_THAT(
+      texts,
+      ElementsAre(
+          Pair("approved_settings", ElementsAre(StartsWith("dcfs/a.cc:2: "))),
+          Pair("fds_never_paths", ElementsAre(StartsWith("dcfs/a.cc:2: ")))));
 }
 
 TEST(Checks, RefuseTheirFaults) {
