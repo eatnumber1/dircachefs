@@ -29306,6 +29306,46 @@ class FakeInterrupts final : public Interrupts {
   int checkpoints = 0;
 };
 
+// A change of a removed file, which has no row and so no mutation to end, can
+// be interrupted too, and has then changed nothing.
+TEST_F(DirCacheFSTest, AChangeOfARemovedFileCanBeInterrupted) {
+  WriteFile(Path("src"));
+  AppendToFile(Path("src"), "abc");
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId src, Id("src"));
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  auto f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  int flags = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(held, &flags), IsOk());
+  std::string set(reinterpret_cast<const char *>(&flags), sizeof(flags));
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  auto [in, in_fh] = Open(src, O_RDONLY);
+  auto [out, out_fh] = Open(f, O_RDWR);
+  ASSERT_EQ(in.error, 0);
+  ASSERT_EQ(out.error, 0);
+
+  FakeInterrupts interrupts;
+  interrupts.at = 1;
+  ctx_.interrupts = &interrupts;
+  EXPECT_EQ(Write(f, out_fh, "hello", 0).error, -EINTR);
+  EXPECT_EQ(CopyFileRange(src, in_fh, f, out_fh, 100), -EINTR);
+  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, set, 0).error, -EINTR);
+  EXPECT_THAT(BackingFstat(held),
+              IsOkAndHolds(Field("st_size", &stat::st_size, 0)));
+
+  interrupts.at = 0;
+  EXPECT_EQ(Write(f, out_fh, "hello", 0).error, 0);
+  EXPECT_THAT(BackingFstat(held),
+              IsOkAndHolds(Field("st_size", &stat::st_size, 5)));
+  EXPECT_EQ(Release(f, out_fh).error, 0);
+  EXPECT_EQ(Release(src, in_fh).error, 0);
+  ctx_.interrupts = &NoInterrupts();
+}
+
 // A program that waits for the server's answer whether it may open a file can
 // be interrupted.
 TEST_F(DirCacheFSTest, TheServersCheckCanBeInterrupted) {
