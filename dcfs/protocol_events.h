@@ -567,6 +567,11 @@ class ProtocolEvents {
   // not recorded. Model: ReaddirStep (or the Arrive of a readdir).
   virtual void ListChecked(Context & /*ctx*/, Ino /*dir*/, bool /*complete*/) {}
 
+  // A listing of `dir` met a read that failed: its names are read, and those
+  // with no row are recorded as unknown. No model step of dcfs.tla
+  // (formal/listing.tla, ReadAlone).
+  virtual void NamesReadAlone(Context & /*ctx*/, Ino /*dir*/) {}
+
   // ResolveNames probes the unknown `name` of the complete listing of `dir`
   // next, for DirCacheFS::ListCached. Model: ReaddirStep (or the Arrive), with
   // ResolveProbe next.

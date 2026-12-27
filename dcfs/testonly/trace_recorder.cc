@@ -1342,6 +1342,14 @@ void TraceRecorder::ListChecked(Context &ctx, Ino dir, bool complete) {
   After(ctx);
 }
 
+void TraceRecorder::NamesReadAlone(Context &ctx, Ino dir) {
+  Enter("NamesReadAlone");
+  resolving_.reset();
+  resolves_waiting_.clear();
+  Cut(ctx, dir, "failed: a read for a listing failed");
+  After(ctx);
+}
+
 void TraceRecorder::ListResolves(Context &ctx, Ino dir, std::string_view name) {
   Enter("ListResolves");
   if (resolving_.has_value()) {

@@ -385,6 +385,11 @@ not do. The [manual](manual.md) says how to run it.
   absent itself. `stat` then says `ENOENT` until something creates the name
   again, on an overlayfs until the kernel lets go of its entry. The name is on
   the backing filesystem.
+- **On NFS, a listing on a failing disk leaves out names like dcfs's own.** dcfs
+  names a removed file that is still open `.dcfs-removed-...` there. When a read
+  fails in a listing, it cannot check whether such a name is its own, so a file
+  of yours whose name begins like that is missing from the listing, unless the
+  cache already knows it.
 - **A failed ext4 journal commit can go unseen by a program's sync.** When
   ext4's journal cannot write a commit (an I/O error), jbd2 aborts the journal,
   and ext4 notices only at its next change. Exactly one later `syncfs` on the
