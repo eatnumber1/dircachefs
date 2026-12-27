@@ -189,14 +189,6 @@ Problems TestResultJobProblems(const Workflow &workflow,
   Problems problems;
   Require(absl::StrContains(block, "\n          cache-only: true\n"),
           absl::StrCat(save.job, ": saves no builds and takes none"), problems);
-  Require(absl::StrContains(block, " --remote_download_outputs=minimal"),
-          absl::StrCat(save.job, ": downloads builds that it does not save"),
-          problems);
-  // .bazelrc has Bazel read a compile's .d file from the disk (remote_cache),
-  // where `minimal` does not put it: each compile taken from BuildBuddy fails.
-  Require(absl::StrContains(block, " --experimental_inmemory_dotd_files\n"),
-          absl::StrCat(save.job, ": cannot take a compile from BuildBuddy"),
-          problems);
   Require(absl::StrContains(
               block, "endsWith(github.run_number, '0') && 'presubmit-0' || "),
           absl::StrCat(save.job, ": never runs every test"), problems);

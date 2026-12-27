@@ -476,12 +476,6 @@ TEST(TestResultsTest, AJobWhoseResultsDoNotServeIsRejected) {
            {.edit = {.old_text = "          cache-only: true\n",
                      .new_text = ""},
             .problem = "saves no builds and takes none"},
-           {.edit = {.old_text = " --remote_download_outputs=minimal",
-                     .new_text = ""},
-            .problem = "downloads builds that it does not save"},
-           {.edit = {.old_text = " --experimental_inmemory_dotd_files",
-                     .new_text = ""},
-            .problem = "cannot take a compile from BuildBuddy"},
            {.edit = {.old_text = "endsWith(github.run_number, '0') && "
                                  "'presubmit-0' || ",
                      .new_text = ""},

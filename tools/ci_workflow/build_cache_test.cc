@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/ci_workflow/workflow_edits.h"
@@ -17,15 +18,18 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::UnorderedElementsAre;
 
-// The jobs of a push whose builds were made on BuildBuddy: the presubmit's, and
-// the sanitizers', which the daily sweep makes. `history` runs its gate
-// with --config=local.
+// The jobs whose builds were made on BuildBuddy: the presubmit's, and the
+// sanitizers', which the daily sweep makes. `history` runs its gate with
+// --config=local.
 TEST(TakeBuildsTest, EachJobWhoseBuildsWereMadeThereTakesThem) {
   EXPECT_THAT(
       JobsThatTakeBuilds(WorkflowOf(kCi)),
-      UnorderedElementsAre("kernels", "presubmit", "coverage",
-                           "static-analyzer", "clang-tidy", "full", "asan",
-                           "ubsan", "msan", "xfstests", "kernels-push"));
+      UnorderedElementsAre(
+          "kernels", "presubmit", "coverage", "static-analyzer", "clang-tidy",
+          "full", "asan", "ubsan", "msan", "xfstests", "kernels-push", "noisy",
+          "sibylfs-weekly", "kernels-nightly", "kernels-sanitizers-nightly",
+          "manual-nightly", "formal-nightly", "sanitizers-weekly",
+          "xfstests-sanitizers-weekly"));
   EXPECT_THAT(TakeBuildsProblems(WorkflowOf(kCi)), IsEmpty());
 }
 
@@ -69,21 +73,37 @@ TEST(TakeBuildsTest, AJobThatCannotDoWithoutBuildBuddyIsRejected) {
   }
 }
 
-TEST(SharedCacheTest, ADiskCacheFilledFromBuildBuddyServesEveryJob) {
+TEST(SharedCacheTest, AnActionHasTheSameKeyHereAndOnBuildBuddy) {
   std::string bazelrc = FileOf(kBazelrc);
   EXPECT_THAT(SharedCacheProblems(bazelrc), IsEmpty());
-  for (const Edit &edit : std::to_array<Edit>({
-           {.old_text = "\ncommon --remote_default_exec_properties=",
-            .new_text = "\ncommon:remote --remote_default_exec_properties="},
-           {.old_text = "\ncommon:remote_cache --remote_download_outputs=all",
-            .new_text = ""},
-           {.old_text =
-                "\ncommon:remote_cache --noexperimental_inmemory_dotd_files",
-            .new_text = ""},
+  EXPECT_THAT(
+      SharedCacheProblems(Edited(
+          bazelrc,
+          {.old_text = "\ncommon --remote_default_exec_properties=",
+           .new_text = "\ncommon:remote --remote_default_exec_properties="})),
+      ElementsAre(HasSubstr("no `common")));
+}
+
+TEST(DownloadTest, AJobDownloadsOnlyWhatRunsInIt) {
+  std::string bazelrc = FileOf(kBazelrc);
+  EXPECT_THAT(DownloadProblems(bazelrc), IsEmpty());
+  EXPECT_THAT(
+      DownloadProblems(Edited(
+          bazelrc,
+          {.old_text = "\ncommon:remote --remote_download_outputs=minimal",
+           .new_text = ""})),
+      ElementsAre(HasSubstr("no `common")));
+  constexpr std::string_view kEnd = "\ncommon:remote_cache --bes_backend=\n";
+  for (std::string_view line : std::to_array<std::string_view>({
+           "common:remote_cache --remote_download_outputs=all\n",
+           "build:remote_cache --remote_download_outputs=toplevel\n",
+           "common:remote_cache --noexperimental_inmemory_dotd_files\n",
        })) {
-    EXPECT_THAT(SharedCacheProblems(Edited(bazelrc, edit)),
-                ElementsAre(HasSubstr("no `common")))
-        << edit.old_text;
+    std::string added = absl::StrCat(kEnd, line);
+    EXPECT_THAT(DownloadProblems(
+                    Edited(bazelrc, {.old_text = kEnd, .new_text = added})),
+                ElementsAre(HasSubstr("remote_cache downloads")))
+        << line;
   }
 }
 
