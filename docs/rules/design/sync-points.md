@@ -76,7 +76,7 @@ one by one: they lie between the open's phase 1 (`BeginWriting`) and the
 last writable `Release`, both guard events. So the row of a file open for
 writing is left alone (`IsKept`). An object whose sync fails keeps its row and
 the point goes on; what a point has tried drives no other until something
-changes ([no retry loops](/docs/rules/style/no-retry-loops.md)).
+changes ([no retry loops](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-retry-loops.md)).
 
 **A program's own sync** (`DCFS_IOC_SYNC`), and the one a fresh database owes,
 is one `syncfs(2)`, two on NFS (`SyncBacking`; below), checked for the known
@@ -114,7 +114,7 @@ Sync points run:
 - when the **sync timer** comes, 10 s after the kernel should have written the
   oldest row's change itself (its expiry and one flusher's period: 45 s after
   the change by default). It is the one timer dcfs has
-  ([no timers](/docs/rules/style/no-timers.md); russ, 2026-12-23: "Yes, I
+  ([no timers](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-timers.md); russ, 2026-12-23: "Yes, I
   approve that one timer."), set only while a change made in this run has not
   been tried (`PeriodicSync::SetSyncTimer`). It is there for the disk alone: the
   kernel has just written, so the disk is awake, where a point at a later

@@ -12,7 +12,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "tools/refusal.h"
+#include "groundrules/refusal.h"
 #include "tools/repo_shape/carried_copies.h"
 #include "tools/repo_shape/path_calls.h"
 #include "tools/repo_shape/settings_read.h"

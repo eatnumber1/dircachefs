@@ -475,7 +475,7 @@ Two ratified repository rules frame this evaluation:
   *"Never do statistics on what you can know"* — where an exact parser, AST
   walk, symbol reference check, or structured query answers the question without
   false positives, do not use a statistical proxy.
-- **[`authoritative-model`](/docs/rules/style/authoritative-model.md)**: *"Do
+- **[`authoritative-model`](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/authoritative-model.md)**: *"Do
   not build deterministic heuristics to approximate judgment that belongs to an
   authoritative model."*
 
@@ -697,7 +697,7 @@ queued after `25.27`, follow-up `F23`.
 - **Is an embedding model the right tool?**
   - **No.** Under
     [`no-statistics-on-the-knowable`](/docs/rules/style/no-statistics-on-the-knowable.md)
-    and [`authoritative-model`](/docs/rules/style/authoritative-model.md), a
+    and [`authoritative-model`](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/authoritative-model.md), a
     small bi-encoder embedding model is the **wrong tool** for detecting stale
     comments:
     1. **Negation and value blindness**: If a comment says

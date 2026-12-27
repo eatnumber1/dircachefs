@@ -219,6 +219,29 @@ TEST(RulesGenTest, ALongEntryWraps) {
                         "  line](/docs/rules/style/long.md)\n"));
 }
 
+TEST(RulesGenTest, ASharedRuleIsAmongTheOthersAndLinkedWhereItIs) {
+  FileTexts files = StyleRules();
+  std::string path =
+      SharedRulePath("../groundrules+/docs/rules/style/epsilon.md");
+  EXPECT_EQ(path,
+            "https://github.com/eatnumber1/groundrules/blob/main/docs/rules/"
+            "style/epsilon.md");
+  files[path] = RuleText("epsilon", "order: 25", "**Epsilon** is shared.\n");
+  ASSERT_THAT(ReadRules(files).problems, IsEmpty());
+  FileTexts pages = RulePages(files);
+  EXPECT_THAT(pages["docs/style.md"],
+              HasSubstr("**Alpha** is first.\n\n**Epsilon** is shared.\n\n"
+                        "- **Beta** is a bullet"));
+  EXPECT_THAT(pages["docs/rules/authors-guide.md"],
+              HasSubstr(absl::StrCat("](", path, ")")));
+
+  // A project does not have a rule of its own by the name of a shared one.
+  files[StylePath("epsilon")] = files[path];
+  EXPECT_THAT(
+      ReadRules(files).problems,
+      ElementsAre(absl::StrCat(StylePath("epsilon"), ": is also ", path)));
+}
+
 TEST(RulesGenTest, WithNoRuleThereIsNoPage) {
   EXPECT_THAT(RulePages({{"docs/style.md", "# Style\n"}}), IsEmpty());
 }

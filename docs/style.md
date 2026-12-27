@@ -16,7 +16,7 @@ A pinned local copy of all four, rendered to Markdown, is built by
 relevant section there rather than rely on memory, and need no network.
 Code must follow the Google style guide. A local style rule may overrule the
 Google style guide. When an unclear case has two readings, russ must judge the
-unclear case. [details](/docs/rules/style/google-is-law.md)
+unclear case. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/google-is-law.md)
 
 Bazel files follow Bazel's BUILD style guide as buildifier enforces it. A
 section here says only what adds to or narrows Google's rules, or covers
@@ -34,7 +34,7 @@ drift. Each rule is what most of the code does, or is in `AGENTS.md`,
 ## Precedence, and the Abseil Tips of the Week
 
 An Abseil tip must not overrule a style rule or the Google style guide. An
-author may decline a review finding on an Abseil tip with a reason. [details](/docs/rules/style/precedence-abseil-tips.md)
+author may decline a review finding on an Abseil tip with a reason. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/precedence-abseil-tips.md)
 
 ## 1. C++
 
@@ -43,97 +43,97 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
 - `tools/bazel run //tools:format` must format each C file and each C++ file.
   `.clang-format` must match the Google style with `PointerAlignment: Right`. [details](/docs/rules/style/formatting-enforced.md)
 - A reformat commit may use the `style:` prefix. `.git-blame-ignore-revs` must
-  list each reformat commit. [details](/docs/rules/style/reformat-commit.md)
+  list each reformat commit. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reformat-commit.md)
 - An author must fix a clang-tidy finding in the code. When no fix exists, the
   author may use `NOLINT` with a reason. A commit must not grow
   `tools/style_checks_allow.txt`. [details](/docs/rules/style/structural-style-checks.md)
 - A tool must read an input through the authoritative model of the input. When
   the authoritative model lacks an answer, a tool may match text with a comment
-  on the reason. [details](/docs/rules/style/authoritative-model.md)
+  on the reason. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/authoritative-model.md)
 - A Bazel target must not include the header of an indirect dependency. Code
-  must not contain an unused include. [details](/docs/rules/style/include-what-you-use.md)
-- Code must include a POSIX macro from the C header of the POSIX macro. [details](/docs/rules/style/posix-macro-includes.md)
+  must not contain an unused include. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/include-what-you-use.md)
+- Code must include a POSIX macro from the C header of the POSIX macro. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/posix-macro-includes.md)
 - Code must not copy a UAPI definition. When a kernel header lacks a UAPI
   definition, an author must change the pin of the kernel headers. Code may
   define a kernel value that no package ships in one place. A guest test must
   check the kernel value. [details](/docs/rules/style/no-uapi-copies.md)
 - The version of the kernel headers must be the version of the minimum
   supported kernel. [details](/docs/rules/style/kernel-headers-match-test-kernel.md)
-- An include block must follow the order of clang-format. [details](/docs/rules/style/include-blocks.md)
+- An include block must follow the order of clang-format. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/include-blocks.md)
 - A build must treat each warning as an error. A suppression must carry a
-  comment. [details](/docs/rules/style/warnings-are-errors.md)
+  comment. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/warnings-are-errors.md)
 - A suppression must have the narrowest scope. A suppression must have an entry
-  that names the scope and the reason. [details](/docs/rules/style/suppress-narrowly.md)
+  that names the scope and the reason. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/suppress-narrowly.md)
 - Code should decide at compile time instead of run time. When a call site
   knows an operation selector, the operation selector must be a template
-  argument. [details](/docs/rules/style/compile-time-logic.md)
+  argument. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/compile-time-logic.md)
 - When a function fits `consteval`, the function should be `consteval`. An
-  author must not distort a design for `constexpr`. [details](/docs/rules/style/prefer-consteval.md)
-- The comment of a limit must cite the source of the limit. [details](/docs/rules/style/numbers-cite-their-source.md)
+  author must not distort a design for `constexpr`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prefer-consteval.md)
+- The comment of a limit must cite the source of the limit. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/numbers-cite-their-source.md)
 - An author must propose a rule with a check. When a check covers a rule, the
-  rule must name the check. [details](/docs/rules/style/mechanize-rules.md)
+  rule must name the check. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/mechanize-rules.md)
 
 ### 1.2 Narrowing Google's rules
 
 - Code must use `std::string_view` instead of `absl::string_view`. Code must
-  use `std::optional` instead of `absl::optional`. [details](/docs/rules/style/std-optional-string-view.md)
+  use `std::optional` instead of `absl::optional`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/std-optional-string-view.md)
 - The name of a function must be in CamelCase. An accessor may have a name in
-  snake case. The name of a syscall wrapper must be in lower case. [details](/docs/rules/style/function-names.md)
+  snake case. The name of a syscall wrapper must be in lower case. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/function-names.md)
 - Each pointer must carry `absl_nonnull` or `absl_nullable`. Code should use a
-  reference instead of an `absl_nonnull` pointer. [details](/docs/rules/style/pointer-nullability.md)
+  reference instead of an `absl_nonnull` pointer. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/pointer-nullability.md)
 - Code must not use `char*` for a string. Only an entry point or an exit point
-  may convert a `char*` string. [details](/docs/rules/style/no-char-pointer-strings.md)
+  may convert a `char*` string. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-char-pointer-strings.md)
 - An author should use `constexpr`, a function or a template instead of a
   macro. An author must not add a macro without the approval of russ.
-  Integration may approve a helper of an approved macro. [details](/docs/rules/style/macros-discouraged.md)
+  Integration may approve a helper of an approved macro. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/macros-discouraged.md)
 - Code should not declare a `const` local value. A reference to foreign data
-  may be `const`. [details](/docs/rules/style/locals-non-const.md)
+  may be `const`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/locals-non-const.md)
 - Only the main file of a program may define a flag. Only the main file of a
-  program may read a flag. [details](/docs/rules/style/flags-in-main-only.md)
+  program may read a flag. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/flags-in-main-only.md)
 - Code must not use a function pointer or a member pointer for a callable. Code
   must take a callable as an `absl::FunctionRef`. Code must store a callable as
-  an `absl::AnyInvocable`. [details](/docs/rules/style/no-function-pointers.md)
+  an `absl::AnyInvocable`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-function-pointers.md)
 - Code must not use `std::function`, `std::unordered_*`, `std::map`,
-  `std::set`, `std::bind`, `std::to_string`, `std::sto*` or `std::chrono`. [details](/docs/rules/style/banned-std-names.md)
-- Code must use Abseil instead of a libc string function. [details](/docs/rules/style/banned-libc-strings.md)
+  `std::set`, `std::bind`, `std::to_string`, `std::sto*` or `std::chrono`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/banned-std-names.md)
+- Code must use Abseil instead of a libc string function. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/banned-libc-strings.md)
 - A time must be an `absl::Time`. A duration must be an `absl::Duration`. Code
-  must convert the time of a C struct at the read of the C struct. [details](/docs/rules/style/absl-time.md)
+  must convert the time of a C struct at the read of the C struct. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/absl-time.md)
 - When Abseil has a utility, an author must not write a duplicate helper. A
-  reviewer must run the Abseil checklist on each code change. [details](/docs/rules/style/reach-for-abseil.md)
+  reviewer must run the Abseil checklist on each code change. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reach-for-abseil.md)
 - Code must use an `absl::c_*` algorithm instead of a `std::` algorithm on an
-  iterator pair. [details](/docs/rules/style/absl-container-algorithms.md)
-- Code must hold a fixed-size buffer in an `absl::FixedArray`. [details](/docs/rules/style/fixed-arrays.md)
-- An ADL hook must be a hidden friend. [details](/docs/rules/style/adl-hooks-hidden-friends.md)
+  iterator pair. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/absl-container-algorithms.md)
+- Code must hold a fixed-size buffer in an `absl::FixedArray`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/fixed-arrays.md)
+- An ADL hook must be a hidden friend. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/adl-hooks-hidden-friends.md)
 - A class may inherit only from a pure virtual interface. A fake must hold the
-  wrapped object by reference. [details](/docs/rules/style/composition-over-inheritance.md)
+  wrapped object by reference. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/composition-over-inheritance.md)
 - A production file must not contain test-only code. Production code must not
-  contain a test hook. [details](/docs/rules/style/test-only-code-location.md)
+  contain a test hook. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-only-code-location.md)
 - A module must have a header, a source file and a test. The header comment of
-  a module must state the purpose of the module. [details](/docs/rules/style/module-layout.md)
+  a module must state the purpose of the module. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/module-layout.md)
 - A tracked file must not contain a non-ASCII character. A vendored file may
-  contain a non-ASCII character. [details](/docs/rules/style/ascii-only.md)
+  contain a non-ASCII character. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ascii-only.md)
 - Code must not throw or catch an exception. Bazel must build C++ with
-  `-fno-exceptions`. [details](/docs/rules/style/no-exceptions.md)
+  `-fno-exceptions`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-exceptions.md)
 - When a caller needs the returned value of a function, the function must carry
-  `[[nodiscard]]`. A `Status` function must not carry `[[nodiscard]]`. [details](/docs/rules/style/nodiscard.md)
+  `[[nodiscard]]`. A `Status` function must not carry `[[nodiscard]]`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/nodiscard.md)
 - A row id must be an `int64_t`. A node id, a generation or a backing inode
   number must be a `uint64_t`. A size must be a `size_t`. An offset must be an
   `off_t`. A flag or an errno must be an `int`. [details](/docs/rules/style/integer-types.md)
-- Code must make a span of a foreign pointer with `bedrock::SpanOf`. [details](/docs/rules/style/span-of-factory.md)
+- Code must make a span of a foreign pointer with `bedrock::SpanOf`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/span-of-factory.md)
 - Code must hold an owned descriptor in a `FileDescriptor`. Code must pass a
   borrowed descriptor as a `const FileDescriptor &`. Only the syscall layer may
-  use a raw descriptor. [details](/docs/rules/style/ownership.md)
+  use a raw descriptor. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ownership.md)
 - A switch over a dcfs enum must name each enumerator. A switch over a dcfs
   enum must not have a `default`. A switch over a foreign type must have a
   `default`. [details](/docs/rules/style/exhaustive-switches.md)
 - Code must not keep the address of an element of a `flat_hash_*` or a
   `btree_*` table. Code should use `absl::flat_hash_map`. A `node_hash_*` table
-  must carry a comment on the stable key. [details](/docs/rules/style/hash-table-choice.md)
-- A `TODO` comment must name the awaited work. [details](/docs/rules/style/todo-topic.md)
+  must carry a comment on the stable key. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/hash-table-choice.md)
+- A `TODO` comment must name the awaited work. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/todo-topic.md)
 - Code may use `ReadOne` only for a unique lookup. [details](/docs/rules/style/readone-unique-lookups.md)
 
 An optional read-only argument must be an `absl::optional_ref`. An optional
-argument of a small type must be a `std::optional`. [details](/docs/rules/style/optional-ref-arguments.md)
+argument of a small type must be a `std::optional`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/optional-ref-arguments.md)
 
 ### 1.3 Namespaces
 
@@ -149,27 +149,27 @@ from a similar name. [details](/docs/rules/style/name-never-repeats-namespace.md
 
 ### 1.4 Enums
 
-An enum must be an `enum class`. The enum of a type must be in the type. [details](/docs/rules/style/enum-class.md)
+An enum must be an `enum class`. The enum of a type must be in the type. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/enum-class.md)
 
 Code must express an invariant with a type instead of a comment. Code must hold
 an optional value in a `std::optional`. Code must not use a sentinel for an
-absent value. [details](/docs/rules/style/types-over-comments.md)
+absent value. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/types-over-comments.md)
 
 Code must convert external input into a typed value at the boundary. Code
-inside the boundary must not read an external input. [details](/docs/rules/style/parse-dont-validate.md)
+inside the boundary must not read an external input. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/parse-dont-validate.md)
 
 ### 1.5 `syscalls.h`
 
 A syscall wrapper must make a single syscall. A syscall wrapper must carry the
 name of the manpage. The return type of a syscall wrapper must state whether
-the syscall fails. [details](/docs/rules/style/syscall-wrappers.md)
+the syscall fails. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/syscall-wrappers.md)
 
 Code should hold a process as a pidfd. Code should signal a process through the
-pidfd. Code should await a process through the pidfd. [details](/docs/rules/style/pidfds-over-pids.md)
+pidfd. Code should await a process through the pidfd. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/pidfds-over-pids.md)
 
 Code must not make a raw syscall outside a syscall wrapper. Code must not use
 `std::filesystem` or a file stream. When a syscall lacks a syscall wrapper, an
-author must add the syscall wrapper. [details](/docs/rules/style/no-raw-syscalls.md)
+author must add the syscall wrapper. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-raw-syscalls.md)
 
 `dcfs::syscalls` must not contain a syscall helper. A test-only syscall helper
 must be in `dcfs/testonly/`. [details](/docs/rules/style/syscall-helpers-not-in-syscalls.md)
@@ -193,69 +193,69 @@ A function must return an error as an `absl::Status` or a `StatusOr`. Code must
 not use `errno` outside a syscall wrapper. [details](/docs/rules/style/status-only-error-channel.md)
 
 Code must forward an error with `RETURN_IF_ERROR` or `ASSIGN_OR_RETURN`. Code
-must not use the `ABSL_` form of a status macro. [details](/docs/rules/style/propagate-with-macros.md)
+must not use the `ABSL_` form of a status macro. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/propagate-with-macros.md)
 
 Code must build a `Status` with `bedrock::ErrnoToStatus`, a builder of
-`bedrock/status.h` or `absl::StatusBuilder`. [details](/docs/rules/style/statusbuilder.md)
+`bedrock/status.h` or `absl::StatusBuilder`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/statusbuilder.md)
 
 The function that creates an error must name the failed operation. When a
 function adds context to an error, the function must describe the failed call.
 Added context must not repeat an argument of the failed call. An error message
-must not end with a punctuation mark. Added context must start in lower case. [details](/docs/rules/style/status-messages.md)
+must not end with a punctuation mark. Added context must start in lower case. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/status-messages.md)
 
 When a message replaces a `Status`, the message must hold the `Status`. Code
 must not use `status.message()`. Code must serialize a `Status` with
 `SerializeStatus`. Code must not rebuild a `Status` from the parts of the
-`Status`. Code must print a `Status` that is an answer with `StatusToString`. [details](/docs/rules/style/status-never-dropped.md)
+`Status`. Code must print a `Status` that is an answer with `StatusToString`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/status-never-dropped.md)
 
 Code must handle each failure of a call. Code must not drop a failure with
-`IgnoreError()`, a `void` cast or `.value_or()`. [details](/docs/rules/style/failure-handled.md)
+`IgnoreError()`, a `void` cast or `.value_or()`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/failure-handled.md)
 
 ### 1.6b No intentional crashes
 
 Production code must not use `CHECK`, `LOG(FATAL)`, `assert`, `abort` or
-`exit`. Only russ may approve a crash. [details](/docs/rules/style/no-intentional-crashes.md)
+`exit`. Only russ may approve a crash. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-intentional-crashes.md)
 
 - When the setup of a test fails, the test may crash. An `EXPECT_*` or an
-  `ASSERT_*` should check a tested property. [details](/docs/rules/style/tests-may-crash.md)
+  `ASSERT_*` should check a tested property. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/tests-may-crash.md)
 - A shipped binary must not contain `abort`, `exit`, `__assert_fail` or
-  `std::terminate`. [details](/docs/rules/style/no-crashes-mechanized.md)
+  `std::terminate`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-crashes-mechanized.md)
 
 ### 1.6a Shape of a function that does several things
 
-A reader should understand a region of code without a distant region of code. [details](/docs/rules/style/function-shape.md)
+A reader should understand a region of code without a distant region of code. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/function-shape.md)
 
 - Code must handle a failure after the failed call. The handled failure must
   end in a return. Code must not contain an `else` after a return. The happy
-  path must not be nested. [details](/docs/rules/style/do-thing-handle-return.md)
+  path must not be nested. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/do-thing-handle-return.md)
 - The error handling of a call must log the failure of the call. A later branch
-  must not explain an earlier failure. [details](/docs/rules/style/failure-message-where-found.md)
+  must not explain an earlier failure. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/failure-message-where-found.md)
 - A blank line must separate the blocks of a function. A blank line must not
-  separate a call and the error handling of the call. [details](/docs/rules/style/blank-lines-separate-things.md)
+  separate a call and the error handling of the call. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/blank-lines-separate-things.md)
 - Code must undo a step with an `absl::Cleanup`. An error branch must not
-  contain an undo. [details](/docs/rules/style/undo-is-cleanup.md)
-- When a function fails, the function must release each acquired resource. [details](/docs/rules/style/release-on-own-error-paths.md)
+  contain an undo. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/undo-is-cleanup.md)
+- When a function fails, the function must release each acquired resource. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/release-on-own-error-paths.md)
 - The wrapper of a fallible syscall must return an `absl::Status` or a
   `StatusOr`. The wrapper of an infallible syscall must not return an
-  `absl::Status`. [details](/docs/rules/style/signature-says-can-fail.md)
+  `absl::Status`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/signature-says-can-fail.md)
 - A comment must state a fact at the line that needs the fact. A comment must
-  not narrate a statement. [details](/docs/rules/style/comments-are-facts.md)
-- The statement that makes a `Status` should consume the `Status`. [details](/docs/rules/style/prefer-status-consumed.md)
+  not narrate a statement. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-are-facts.md)
+- The statement that makes a `Status` should consume the `Status`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prefer-status-consumed.md)
 - When a function repeats the error handling of several calls, a helper must
   handle the calls. When a second step is conditional, a helper must make the
   second step. When a destructor ends the work of a scope, code must not end
   the work before an early return. Code must assert an invariant with
-  `RET_CHECK` instead of a comment. [details](/docs/rules/style/first-review-rulings.md)
+  `RET_CHECK` instead of a comment. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/first-review-rulings.md)
 - A program must print output with `absl::PrintF`, `absl::FPrintF`,
-  `absl::SNPrintF` or `absl::StrFormat`. [details](/docs/rules/style/program-output.md)
+  `absl::SNPrintF` or `absl::StrFormat`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/program-output.md)
 - Code must not have an `else` after a return. The complexity of a function
   must not exceed 15. Code must declare a `Status` with an initializer. Only
-  russ may raise the limit. [details](/docs/rules/style/function-shape-mechanized.md)
+  russ may raise the limit. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/function-shape-mechanized.md)
 
 ### 1.7 Logging
 
 Code must log with Abseil logging. Code must not contain a logging wrapper,
-`DLOG` or `DCHECK`. [details](/docs/rules/style/abseil-logging.md)
+`DLOG` or `DCHECK`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/abseil-logging.md)
 
 - When dcfs produces an error, dcfs must log the error at `ERROR`.
 - When dcfs forwards an error, dcfs must not log the error at `ERROR`.
@@ -270,7 +270,7 @@ Code must log with Abseil logging. Code must not contain a logging wrapper,
 
 A function must not log a returned error. When code consumes an error, the code
 must log the error once. A log line must hold the `Status` instead of the
-message of the `Status`. [details](/docs/rules/style/status-or-log.md)
+message of the `Status`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/status-or-log.md)
 
 ### 1.8 The dcfs invariants as code rules
 
@@ -278,7 +278,7 @@ The review checklist of `docs/plan/process.md`; the reviewer greps for
 each.
 - The first parameter of a cache function must be the `Context`. The first
   parameter of a protocol-event scope must be the recorder. [details](/docs/rules/style/context-first.md)
-- Code must not contain a mutable global, a singleton or a `thread_local`. [details](/docs/rules/style/no-globals.md)
+- Code must not contain a mutable global, a singleton or a `thread_local`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-globals.md)
 - After startup, dcfs must reach an object by a descriptor or a file handle.
   After startup, dcfs must not use a path. [details](/docs/rules/style/no-paths-after-startup.md)
 - Only `dcfs/backing.cc`, the lower layers of `dcfs/backing.cc` and the startup
@@ -292,57 +292,57 @@ each.
   unknown. When a mutation fails, the record must stay unknown. [details](/docs/rules/style/tri-state-records.md)
 - When a commit changes the protocol, the commit must change the model. [details](/docs/rules/style/protocol-change-updates-model.md)
 - Code must treat a file name as bytes. Code must escape each printed file
-  name. [details](/docs/rules/style/names-are-bytes.md)
+  name. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/names-are-bytes.md)
 - A slow operation must check for an interruption. A slow operation must have a
   cancellation test. [details](/docs/rules/style/requests-cancellable.md)
 
 ### 1.9 Comments and documentation standards
 
 A comment must explain an invariant or a reason. A comment must not explain an
-obvious step. [details](/docs/rules/style/comments-explain-why.md)
+obvious step. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-explain-why.md)
 
 - Code should express a precondition with a type instead of a comment. A
-  comment must not repeat a type or a name. [details](/docs/rules/style/comments-self-explanatory.md)
+  comment must not repeat a type or a name. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-self-explanatory.md)
 - A comment must state a fact that a type does not express. A comment should
-  state a deliberate omission, a lock order, a kernel trap or a workaround. [details](/docs/rules/style/comments-invariants.md)
-- A docstring must not repeat the name of the function. [details](/docs/rules/style/no-echo-docstrings.md)
+  state a deliberate omission, a lock order, a kernel trap or a workaround. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-invariants.md)
+- A docstring must not repeat the name of the function. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-echo-docstrings.md)
 - The comment of a function must describe the function for each caller. The
-  comment of a call must state the reason for the call. [details](/docs/rules/style/comments-lower-layer.md)
-- When code exists for a reason, a comment must name the source of the reason. [details](/docs/rules/style/comments-name-source.md)
+  comment of a call must state the reason for the call. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-lower-layer.md)
+- When code exists for a reason, a comment must name the source of the reason. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-name-source.md)
 - A kernel citation must name the path and the version. A kernel citation
   should name the symbol. A kernel citation must not name a line. A kernel
   citation must state whether a test pins the fact. [details](/docs/rules/style/kernel-citation-form.md)
 
 - Durable text must cite a symbol instead of a line.
 - Durable text may cite a line of a pinned external source.
-- A review finding and a report must cite a line. [details](/docs/rules/style/cite-by-symbol.md)
+- A review finding and a report must cite a line. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cite-by-symbol.md)
 
 - A comment must not exceed ten lines. A comment that lists kernel citations
-  may have 20 lines. [details](/docs/rules/style/comments-length.md)
+  may have 20 lines. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-length.md)
 - A reader must understand a comment without another file. A comment must not
-  name a plan step. [details](/docs/rules/style/no-step-numbers-in-comments.md)
+  name a plan step. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-step-numbers-in-comments.md)
 - Code may use a block comment only for an argument name. A C file may use a
-  block comment. [details](/docs/rules/style/block-comments-argument-names.md)
+  block comment. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/block-comments-argument-names.md)
 - `FSYNC` is a sync point. `FSYNCDIR` is a sync point. The name of an
   interruption point must state the place of the interruption point. [details](/docs/rules/style/sync-point-terms.md)
 
 ### 1.10 One abstraction over variants; branching is discouraged
 
 - Code must choose a variant once. The use of a value must not check the
-  variant of the value. [details](/docs/rules/style/one-abstraction-over-variants.md)
+  variant of the value. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-abstraction-over-variants.md)
 - An author should choose the design without a conditional. Production code
   must not contain a test-only conditional. A conditional that skips a no-op
-  must carry a comment on the measured cost. [details](/docs/rules/style/branching-discouraged.md)
-- Code may return a `Status` with `RETURN_IF_ERROR`. [details](/docs/rules/style/branching-not-error-handling.md)
+  must carry a comment on the measured cost. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/branching-discouraged.md)
+- Code may return a `Status` with `RETURN_IF_ERROR`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/branching-not-error-handling.md)
 - When a new mechanism subsumes an old mechanism, the commit must delete the
-  old mechanism. [details](/docs/rules/style/one-way-to-do-each-thing.md)
+  old mechanism. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-way-to-do-each-thing.md)
 
 ### 1.10a Every branch names its reachable cause; no code for the impossible
 
 Each conditional must handle a reachable case. When the reachable case is
 unclear, a comment must name the reachable case. An author must delete code for
 an impossible case. An author must delete an unused table entry or an unused
-text. An author must resolve each surviving mutant with a test or a deletion. [details](/docs/rules/style/reachable-cause.md)
+text. An author must resolve each surviving mutant with a test or a deletion. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reachable-cause.md)
 
 ### 1.11 No timers
 
@@ -351,31 +351,31 @@ text. An author must resolve each surviving mutant with a test or a deletion. [d
 - A timeout must carry a comment.
 - Only russ may approve a timer of dcfs.
 - The correctness of a design must not depend on a time bound.
-- The efficiency of a design may depend on a time bound. [details](/docs/rules/style/no-timers.md)
+- The efficiency of a design may depend on a time bound. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-timers.md)
 
-Uncommitted code may break a style rule. A commit must follow each style rule. [details](/docs/rules/style/anything-goes-while-working.md)
+Uncommitted code may break a style rule. A commit must follow each style rule. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/anything-goes-while-working.md)
 
 - When an event sends a signal, a host tool must not poll. A poll of a host
-  tool must carry a comment. [details](/docs/rules/style/timers-host-tools.md)
+  tool must carry a comment. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/timers-host-tools.md)
 
 ### 1.12 No retry loops
 
 Code must report a failed operation. Code must not repeat a failed operation
 without the approval of russ. The comment of an approved retry loop must state
-the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
+the approval and the reason. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-retry-loops.md)
 
 - When a source states a behaviour, code must not use a statistical method for
   the behaviour. When a document states a behaviour, code must not use a
   statistical method for the behaviour. dcfs must not use a statistical method.
   When code depends on a fixed fact, a test must pin the fixed fact. [details](/docs/rules/style/no-statistics-on-the-knowable.md)
 - When a value has a meter, an agent must measure the value. An estimate must
-  cite the evidence that no meter exists. [details](/docs/rules/style/measure-dont-estimate.md)
+  cite the evidence that no meter exists. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/measure-dont-estimate.md)
 - Code must resolve contention with a mutex or an unbounded retry loop. The
-  comment of an unbounded retry loop must name the progress argument. [details](/docs/rules/style/bounded-retry-contention.md)
+  comment of an unbounded retry loop must name the progress argument. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bounded-retry-contention.md)
 - A FUSE operation must keep the contract of the backing filesystem. When the
   contract leaves a choice, the FUSE operation must return the most useful
   answer. [details](/docs/rules/style/fuse-keeps-backing-contract.md)
-- Code may restart an interrupted syscall. A test may repeat an operation. [details](/docs/rules/style/not-retry-loops.md)
+- Code may restart an interrupted syscall. A test may repeat an operation. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/not-retry-loops.md)
 - `tools/repo_shape_waiting_loops.txt` must list each unexcused retry loop. A
   commit must not add an unexcused retry loop. [details](/docs/rules/style/existing-retry-loops.md)
 
@@ -387,49 +387,49 @@ the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
 ## 2. Tests
 
 - When an author changes behaviour, the author must first write a failing test.
-  A commit that changes behaviour must quote the failure of the test. [details](/docs/rules/style/test-first.md)
+  A commit that changes behaviour must quote the failure of the test. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-first.md)
 - A test must run on the minimum supported kernel. [details](/docs/rules/style/test-against-minimum-kernel.md)
 - A dcfs test must run in a guest. A dcfs test must run as root. A host test
   must not need root or a kernel. [details](/docs/rules/style/tests-in-qemu.md)
 - The shared state of a test suite must be an `absl::NoDestructor` or a
-  `::testing::Environment`. [details](/docs/rules/style/suite-wide-test-state.md)
+  `::testing::Environment`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/suite-wide-test-state.md)
 - The name of a test must state a behaviour. A test must not carry the
   `DISABLED_` prefix. When a guest filesystem lacks a capability, a test may
   skip with a reason. [details](/docs/rules/style/googletest.md)
 - When a behaviour is new, an author must write a new test. When a setup is
   new, an author must write a new test. When an existing scenario lacks a
-  check, an author must extend the existing test. [details](/docs/rules/style/extend-or-new-test.md)
+  check, an author must extend the existing test. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/extend-or-new-test.md)
 - A test must use `EXPECT_*` instead of `ASSERT_*`. When a later check depends
-  on a value, a test may check the value with `ASSERT_*`. [details](/docs/rules/style/expect-not-assert.md)
-- A test must check a value with a matcher instead of a boolean. [details](/docs/rules/style/matchers-over-booleans.md)
+  on a value, a test may check the value with `ASSERT_*`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/expect-not-assert.md)
+- A test must check a value with a matcher instead of a boolean. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/matchers-over-booleans.md)
 - A test of a log string must check each important field. A test of a log
-  string must not check the whole log string. [details](/docs/rules/style/test-strings-by-fields.md)
+  string must not check the whole log string. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-strings-by-fields.md)
 - A test must use a fake instead of a mock. A `--wrap` fake must have a single
-  test target. [details](/docs/rules/style/fakes-not-mocks.md)
-- A test helper must not use a production struct with an ignored field. [details](/docs/rules/style/test-helper-structs.md)
+  test target. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/fakes-not-mocks.md)
+- A test helper must not use a production struct with an ignored field. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-helper-structs.md)
 - A test of the request layer must use the forged-request harness. [details](/docs/rules/style/forged-request-harness.md)
 - A guest script must print a `TEST` line for each check. When a check fails,
   the guest script must exit with `1`. [details](/docs/rules/style/guest-script-line-protocol.md)
 - A test must have an explicit size. A host test must have an explicit timeout.
   A guest test must not have an explicit timeout. An author must choose the
   size of a test by the measured duration. [details](/docs/rules/style/test-tiers.md)
-- A sharded test must use `shard_count`. [details](/docs/rules/style/shard-count.md)
+- A sharded test must use `shard_count`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/shard-count.md)
 - The history gate must run each kernel-facts test. [details](/docs/rules/style/kernel-facts-in-gate.md)
 - A kernel-facts test must check each kernel fact that dcfs needs. [details](/docs/rules/style/kernel-invariants-pinned.md)
 - The verdict of a test must not depend on the load or the speed of the host. A
   test must decide from a count of events or an event. A test may use a time
   only as a hang guard. When the subject of a test is time, the test may wait
-  for a time. [details](/docs/rules/style/load-agnostic-tests.md)
+  for a time. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/load-agnostic-tests.md)
 - A deciding measure must be an exact count. A deciding measure must not depend
-  on the load of the host. [details](/docs/rules/style/deciding-measures.md)
+  on the load of the host. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/deciding-measures.md)
 - A commit must not lower the coverage baseline. When a commit raises the
   coverage baseline, the commit must cite a coverage run. A test must cover
-  each new line. [details](/docs/rules/style/never-lower-coverage.md)
+  each new line. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/never-lower-coverage.md)
 - The name of a ported test must state a behaviour. A comment may name the
-  script check of a ported test. [details](/docs/rules/style/ported-test-names.md)
+  script check of a ported test. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ported-test-names.md)
 - An author must not write a duplicate test. When an upstream test duplicates a
   dcfs test, the author must delete the dcfs test. When a dcfs test subsumes an
-  upstream test, an author must not run the upstream test. [details](/docs/rules/style/test-each-behaviour-one-way.md)
+  upstream test, an author must not run the upstream test. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - A power-failure test must kill the machine. Before a disk discards a write in
   a running guest, the test must stop dcfs. [details](/docs/rules/style/power-failure-is-machine-kill.md)
 - `test/qemu/test_needs.txt` must list the needs of each guest test. An
@@ -438,50 +438,50 @@ the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
 ## 3. Bazel
 
 - A BUILD file must follow the style of buildifier. A line of a BUILD file must
-  not exceed 80 columns. [details](/docs/rules/style/bazel-style.md)
-- Each build step, tool, image and test must be a Bazel target. Each Bazel
-  command must run through `tools/bazel`. A check must not contain a fallback
-  outside Bazel. The untracked-file check may contain a fallback outside Bazel. [details](/docs/rules/style/everything-through-bazel.md)
+  not exceed 80 columns. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-style.md)
+- Each build step, tool, image and test must be a Bazel target. A check must
+  not contain a fallback outside Bazel. The untracked-file check may contain a
+  fallback outside Bazel. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/everything-through-bazel.md)
 - The name of a Bazel target must use snake case. The name of a matrix test
   must name the filesystem. A BUILD file must load each build rule. A test-only
-  library must carry `testonly`. [details](/docs/rules/style/bazel-target-names.md)
+  library must carry `testonly`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-target-names.md)
 - When the name of a Bazel target does not explain the Bazel target, the Bazel
   target must carry a comment. An unusual flag, a `--wrap` option or a shared
-  list must carry a comment. [details](/docs/rules/style/bazel-comments.md)
+  list must carry a comment. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-comments.md)
 - An author must sort each dependency list. A line of a dependency list must
-  contain a single dependency. [details](/docs/rules/style/bazel-dependency-lists.md)
+  contain a single dependency. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-dependency-lists.md)
 - Bazel must fetch each third-party dependency. The `README.md` of a pin must
-  state the source, the checksum and the update procedure of the pin. [details](/docs/rules/style/third-party-by-bazel.md)
+  state the source, the checksum and the update procedure of the pin. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/third-party-by-bazel.md)
 - A commit must not add a binary file without the approval of russ.
   `tools/approved_binaries.txt` must list each binary file. [details](/docs/rules/style/no-binary-blobs.md)
 - `tools/carried_copies.txt` must list each carried copy. An unmodified carried
   copy may break a rule. A modified carried copy must follow each rule. [details](/docs/rules/style/carried-third-party.md)
 - A pin must carry a comment on the purpose of the pin. A build must not
-  rewrite `MODULE.bazel.lock`. [details](/docs/rules/style/module-bazel-pins.md)
+  rewrite `MODULE.bazel.lock`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/module-bazel-pins.md)
 - The repository must not contain a second copy of a library. Bazel must build
   each linked library from source with the ABI settings of the repository. Only
-  a runtime of the toolchain may be prebuilt. [details](/docs/rules/style/one-copy-of-each-library.md)
-- An author should not change a third-party dependency. [details](/docs/rules/style/third-party-unmodified.md)
+  a runtime of the toolchain may be prebuilt. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-copy-of-each-library.md)
+- An author should not change a third-party dependency. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/third-party-unmodified.md)
 
 ## 4. Shell
 
 An author must write a new tool, a new test or a new check in C++. When a check
 refuses a shell change, the author must rewrite the shell in C++. The shell ban
-must not decide a design. [details](/docs/rules/style/cpp-over-shell.md)
+must not decide a design. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cpp-over-shell.md)
 
 A script must follow the Google shell style guide. `shfmt -i 2 -ci -bn` must
-format each script. [details](/docs/rules/style/google-shell-applies.md)
+format each script. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/google-shell-applies.md)
 
 - A host script must use bash. A line of a host script must not exceed 80
-  columns. A host script must start with `set -euo pipefail`. [details](/docs/rules/style/host-scripts-bash.md)
+  columns. A host script must start with `set -euo pipefail`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/host-scripts-bash.md)
 - A guest script must use POSIX shell. A line of a guest script must not exceed
   80 columns. [details](/docs/rules/style/guest-scripts-busybox-sh.md)
 - A guest script must not use `set -e`. When a check fails, the guest script
   must print a `FAIL` line. A guest script must exit with `$FAILED`. [details](/docs/rules/style/guest-scripts-no-set-e.md)
 - A new test helper must use C++ instead of shell. A C++ test helper may run a
-  simple shell command. [details](/docs/rules/style/cpp-over-shell-allowances.md)
+  simple shell command. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cpp-over-shell-allowances.md)
 - The header comment of a script must state the purpose of the script. The name
-  of a script check must use lower case and hyphens. [details](/docs/rules/style/script-header-comment.md)
+  of a script check must use lower case and hyphens. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/script-header-comment.md)
 - Before an author adds a line to a guest script, the author must format the
   guest script with `shfmt -i 2`. [details](/docs/rules/style/guest-script-shfmt-conversion.md)
 - An author must not add a guest script without the approval of russ. A new
@@ -494,25 +494,25 @@ format each script. [details](/docs/rules/style/google-shell-applies.md)
 
 - Python code must follow the Google Python style guide. Python code must not
   use a library outside the standard library. A line of Python code must not
-  exceed 80 columns. [details](/docs/rules/style/python-style.md)
+  exceed 80 columns. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-style.md)
 - The docstring of a Python module must state the purpose of the Python module.
   A Python module must read a command line with `argparse`. The `main` function
-  of a Python module must return the exit code. [details](/docs/rules/style/python-modules.md)
+  of a Python module must return the exit code. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-modules.md)
 - A Python test must use `unittest`. A Python test must read the path of each
-  data file from an argument. A Python test must run on the host. [details](/docs/rules/style/python-tests.md)
+  data file from an argument. A Python test must run on the host. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-tests.md)
 - A Python function must take the environment and the clock as a parameter. A
-  Python test must not patch an injectable dependency. [details](/docs/rules/style/python-tests-inject-environment.md)
+  Python test must not patch an injectable dependency. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-tests-inject-environment.md)
 - Python code must release a resource in a `with`, a `finally` or an `except
-  BaseException` handler. [details](/docs/rules/style/python-release-on-error.md)
+  BaseException` handler. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-release-on-error.md)
 - Host tooling must follow the Google style guide of the language. When the
   Google style guide lacks an answer, the reviewer must decide a style question
   on host tooling. When the Google style guide lacks an answer on C++, russ
-  must decide the style question. [details](/docs/rules/style/host-tooling-has-style.md)
+  must decide the style question. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/host-tooling-has-style.md)
 - A Python test must create a scratch directory with
   `tempfile.TemporaryDirectory`. Python code must open a text file with
   `encoding="utf-8"`. The name of a Python test file must end with `_test.py`.
-  A comment must cite a tip as `TotW #N`. [details](/docs/rules/style/python-reviewer-decisions.md)
-- An author must not add a Python tool. An existing Python tool may grow. [details](/docs/rules/style/freeze-python.md)
+  A comment must cite a tip as `TotW #N`. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-reviewer-decisions.md)
+- An author must not add a Python tool. An existing Python tool may grow. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/freeze-python.md)
 
 ## 6. TLA+
 
@@ -528,25 +528,25 @@ the protocol step. When a model covers a fixed bug, the fixed bug must have a
 - A document must use full sentences. A document must not contain marketing. A
   measured number must carry a unit, a date and an environment. A decision must
   name the maker and the date of the decision. A heading must use sentence
-  case. [details](/docs/rules/style/prose-style.md)
-- A reference document must not use the first person. [details](/docs/rules/style/no-first-person-in-reference-docs.md)
+  case. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prose-style.md)
+- A reference document must not use the first person. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-first-person-in-reference-docs.md)
 - A Markdown file must follow the Google Markdown style guide. A line of a
   Markdown file must not exceed 80 columns. A code fence must name the
-  language. [details](/docs/rules/style/markdown-style.md)
+  language. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/markdown-style.md)
 - A commit subject must start with a prefix that names the step, the follow-up
   row or the kind of the work. A commit subject must fit 72 columns. A commit
-  subject must not end with a period. [details](/docs/rules/style/commit-subject.md)
+  subject must not end with a period. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-subject.md)
 - A commit body must state the reason of the change. Each unquoted line of a
   commit body must fit 72 columns. Only the final trailer block may hold a
-  trailer. [details](/docs/rules/style/commit-body.md)
+  trailer. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-body.md)
 
 ## 8. No test-only things in production code
 
 Production code must not contain a test-only feature. When a test needs a knob,
-the knob must be a documented feature with a production default. [details](/docs/rules/style/no-test-only-things.md)
+the knob must be a documented feature with a production default. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-test-only-things.md)
 
 - A production class must not declare a test-only friend. A test must not use a
-  private member. [details](/docs/rules/style/no-test-peers.md)
+  private member. [details](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-test-peers.md)
 
 ## Appendix A: Convergence
 

@@ -42,13 +42,13 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
+#include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/xfstests_lists.h"
 #include "test/qemu/uml_verdict.h"
 #include "third_party/linux/need_fragment.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
-#include "tools/refusal_testonly.h"
 #include "tools/test_environment.h"
 #include "tools/test_needs_rows.h"
 #include "tools/test_needs_vocabulary.h"
@@ -69,7 +69,7 @@ using ::testing::Not;
 using ::testing::SizeIs;
 
 // What the refusals of tools/test_needs_rows.h say; each cites a file of the
-// tree that is in this test's data (tools/refusal_testonly.h).
+// tree that is in this test's data (groundrules/refusal_testonly.h).
 std::vector<std::string> Texts(const std::vector<dcfs::Refusal> &refusals) {
   return dcfs::TextsOfRealRules(refusals);
 }

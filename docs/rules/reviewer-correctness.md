@@ -109,7 +109,7 @@ the guide. A rule a check enforces is in
 ## Syscall fault injection stays link-time (russ, 2026-10-16)
 
 - [Syscall fault injection stays
-  link-time](/docs/rules/design/link-time-fault-injection.md)
+  link-time](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/link-time-fault-injection.md)
 
 ## General design guidance
 
@@ -228,59 +228,67 @@ the guide. A rule a check enforces is in
 ## Obligations if a dcfs binary is shipped
 
 - [No AGPL, GPL or LGPL is linked into a shipped
-  binary](/docs/rules/licenses/gpl-no-linking.md)
+  binary](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/licenses/gpl-no-linking.md)
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
 ## A step, start to finish
 
-- [Test weakening](/docs/rules/process/test-weakening.md)
-- [One review](/docs/rules/process/one-review.md)
+- [Test
+  weakening](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/test-weakening.md)
+- [One
+  review](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/one-review.md)
 
 ## Docs are code
 
-- [No file every change must edit](/docs/rules/process/no-conflict-files.md)
+- [No file every change must
+  edit](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-conflict-files.md)
 
 ## Rules for every agent
 
-- [Pronouns](/docs/rules/process/russ-pronouns.md)
+-
+  [Pronouns](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/russ-pronouns.md)
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
 - [Test the production path in the cheapest
-  environment](/docs/rules/process/cheapest-environment.md)
+  environment](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/cheapest-environment.md)
 - [Check whether either option is needed before ruling a
-  choice](/docs/rules/process/binary-choice-needed.md)
+  choice](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/binary-choice-needed.md)
 - [The simplest design that proves the
-  property](/docs/rules/process/simplest-design-proves-property.md)
+  property](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/simplest-design-proves-property.md)
 - [Host acceptance checks for properties only the maintainer's host
   has](/docs/rules/process/host-acceptance-check.md)
 
 ## Designs start from intent (russ, 2026-10-29)
 
-- [Design from the intent](/docs/rules/process/design-from-intent.md)
+- [Design from the
+  intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md)
 
 ## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
 
-- [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
+- [A check that fails gives no
+  answer](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/fail-no-answer.md)
 
 ## What russ asked for in conversation
 
-- [Keys stay on this machine](/docs/rules/process/keys-stay-on-this-machine.md)
+- [Keys stay on this
+  machine](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
 
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under
-  test](/docs/rules/style/tests-may-crash.md)
+  test](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/tests-may-crash.md)
 
 ## 1.6a Shape of a function that does several things
 
 - [Release on a function's own error
-  paths](/docs/rules/style/release-on-own-error-paths.md)
+  paths](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/release-on-own-error-paths.md)
 
 ## 1.8 The dcfs invariants as code rules
 
-- [No globals, singletons or thread_local](/docs/rules/style/no-globals.md)
+- [No globals, singletons or
+  thread_local](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-globals.md)
 - [No paths after startup](/docs/rules/style/no-paths-after-startup.md)
 - [Backing syscalls are made only in
   backing.cc](/docs/rules/style/backing-syscalls-only-in-backing.md)
@@ -289,70 +297,83 @@ the guide. A rule a check enforces is in
 - [Tri-state records](/docs/rules/style/tri-state-records.md)
 - [A protocol change updates the
   model](/docs/rules/style/protocol-change-updates-model.md)
-- [Names are bytes](/docs/rules/style/names-are-bytes.md)
+- [Names are
+  bytes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/names-are-bytes.md)
 - [Requests are cancellable](/docs/rules/style/requests-cancellable.md)
 
 ## 1.9 Comments and documentation standards
 
 - [Cite this repository by symbol, not by
-  line](/docs/rules/style/cite-by-symbol.md)
+  line](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cite-by-symbol.md)
 
 ## 1.10a Every branch names its reachable cause; no code for the impossible
 
-- [Every branch names its reachable cause](/docs/rules/style/reachable-cause.md)
+- [Every branch names its reachable
+  cause](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reachable-cause.md)
 
 ## 1.11 No timers
 
-- [No timers](/docs/rules/style/no-timers.md)
+- [No
+  timers](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-timers.md)
 
 ## 1.12 No retry loops
 
-- [No retry loops](/docs/rules/style/no-retry-loops.md)
+- [No retry
+  loops](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-retry-loops.md)
 - [No statistics on the
   knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
-- [Measure, do not estimate](/docs/rules/style/measure-dont-estimate.md)
+- [Measure, do not
+  estimate](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/measure-dont-estimate.md)
 - [Contention is a mutex or an unbounded
-  retry](/docs/rules/style/bounded-retry-contention.md)
+  retry](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bounded-retry-contention.md)
 - [A FUSE operation keeps the backing
   contract](/docs/rules/style/fuse-keeps-backing-contract.md)
-- [What is not a retry loop](/docs/rules/style/not-retry-loops.md)
+- [What is not a retry
+  loop](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/not-retry-loops.md)
 
 ## 2. Tests
 
-- [Test first](/docs/rules/style/test-first.md)
+- [Test
+  first](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-first.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
 - [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
 - [GoogleTest](/docs/rules/style/googletest.md)
 - [Extend an existing test or write a new
-  one](/docs/rules/style/extend-or-new-test.md)
-- [EXPECT, not ASSERT](/docs/rules/style/expect-not-assert.md)
-- [Matchers over booleans](/docs/rules/style/matchers-over-booleans.md)
+  one](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/extend-or-new-test.md)
+- [EXPECT, not
+  ASSERT](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/expect-not-assert.md)
+- [Matchers over
+  booleans](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/matchers-over-booleans.md)
 - [Test a debug string by its
-  fields](/docs/rules/style/test-strings-by-fields.md)
-- [Fakes, not mocks](/docs/rules/style/fakes-not-mocks.md)
+  fields](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-strings-by-fields.md)
+- [Fakes, not
+  mocks](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/fakes-not-mocks.md)
 - [A test helper reuses no production
-  struct](/docs/rules/style/test-helper-structs.md)
+  struct](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-helper-structs.md)
 - [The forged-request harness](/docs/rules/style/forged-request-harness.md)
 - [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md)
 - [Test tiers](/docs/rules/style/test-tiers.md)
-- [Shard with shard_count](/docs/rules/style/shard-count.md)
+- [Shard with
+  shard_count](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/shard-count.md)
 - [Kernel-facts pins run in the gate](/docs/rules/style/kernel-facts-in-gate.md)
 - [Kernel invariants are pinned by a
   test](/docs/rules/style/kernel-invariants-pinned.md)
-- [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md)
-- [Deciding measures are load-agnostic](/docs/rules/style/deciding-measures.md)
+- [Tests are
+  load-agnostic](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/load-agnostic-tests.md)
+- [Deciding measures are
+  load-agnostic](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/deciding-measures.md)
 - [A ported test takes a behavior
-  sentence](/docs/rules/style/ported-test-names.md)
+  sentence](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ported-test-names.md)
 - [Test each behaviour one
-  way](/docs/rules/style/test-each-behaviour-one-way.md)
+  way](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - [Power failure is a machine
   kill](/docs/rules/style/power-failure-is-machine-kill.md)
 
 ## 5. Python
 
 - [Python: with, finally or catch-all
-  release](/docs/rules/style/python-release-on-error.md)
+  release](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-release-on-error.md)
 
 ## 6. TLA+
 
@@ -361,4 +382,4 @@ the guide. A rule a check enforces is in
 ## 8. No test-only things in production code
 
 - [No test-only things in production
-  code](/docs/rules/style/no-test-only-things.md)
+  code](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-test-only-things.md)

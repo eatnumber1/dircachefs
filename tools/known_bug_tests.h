@@ -16,8 +16,8 @@
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "groundrules/refusal.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 

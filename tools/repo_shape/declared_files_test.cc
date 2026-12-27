@@ -11,8 +11,8 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
 #include "gtest/gtest.h"
-#include "tools/refusal.h"
 #include "tools/repo_shape/carried_copies.h"
 #include "tools/repo_shape/checks.h"
 #include "tools/repo_shape/list_checks.h"
@@ -38,7 +38,14 @@ TEST(RepoShape, EveryCheckOfTheDeclaredFilesHolds) {
   std::vector<std::string> paths =
       absl::StrSplit(manifest, '\n', absl::SkipEmpty());
   ASSERT_THAT(paths, Not(IsEmpty()));
+  ASSERT_OK_AND_ASSIGN(std::string shared,
+                       ReadTextFile(RequiredVariable("SHARED_RULES")));
+  for (std::string_view path :
+       absl::StrSplit(shared, '\n', absl::SkipEmpty())) {
+    paths.emplace_back(path);
+  }
   ASSERT_OK_AND_ASSIGN(SourceTree tree, ReadSourceTree(".", paths));
+  ASSERT_TRUE(tree.IsFile("docs/rules/style/test-first.md"));
   for (const CheckResult &check : DeclaredFileChecks(tree)) {
     EXPECT_EQ(Report(check.refusals), "") << check.name;
   }

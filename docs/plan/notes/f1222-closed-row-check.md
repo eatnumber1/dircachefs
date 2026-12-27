@@ -230,7 +230,7 @@ indented, quoted and URL lines and the `Co-Authored-By:` and
   `commit_subjects.sh`, the check's own pattern, with a case in
   `tools/commit_subjects_test.sh`;
 - adds `Keeps:` to the trailers that
-  [commit body](/docs/rules/style/commit-body.md) names, `Co-Authored-By`,
+  [commit body](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-body.md) names, `Co-Authored-By`,
   `Weakens:` and `Reviewed-By:`;
 - has the closed-row check, and only it, parse `Keeps:` lines.
 

@@ -100,6 +100,29 @@ TEST_F(RuleProgramsTest, CheckFailsUntilWriteHasRun) {
   EXPECT_EQ(RulesGen("--check").exit_code, 0);
 }
 
+TEST_F(RuleProgramsTest, TheSharedRulesAreArguments) {
+  Write("docs/rules/design/_sections.md",
+        "# Design\n\n## One\n\n<!-- rules: 1 -->\n");
+  Write("shared/docs/rules/design/alpha.md",
+        "---\nid: rule-alpha\nkind: local\nmechanized: none\n"
+        "audience: [author]\nstrength: rule\nsection: 1\norder: 1\n"
+        "layout: block\ntitle: Alpha\n---\n\nThe rule.\n");
+  std::string shared = Path("shared/docs/rules/design/alpha.md");
+  std::string root = absl::StrCat("--root=", Path(""));
+  std::vector<std::string> stubs = {Path("cppguide.html"),
+                                    Path("pyguide.md"),
+                                    Path("shellguide.md"),
+                                    shared,
+                                    "--write",
+                                    root};
+  ScriptOutcome write = Run("GOOGLE_STUBS", stubs);
+  EXPECT_EQ(write.exit_code, 0) << write.output;
+  EXPECT_THAT(ScriptReadFile(Path("docs/rules/authors-guide.md")),
+              IsOkAndHolds(AllOf(HasSubstr("[Naming]"), HasSubstr("[Alpha]"))));
+  EXPECT_EQ(Run("RULES_GEN", {shared, "--check", root}).exit_code, 0);
+  EXPECT_EQ(RulesGen("--check").exit_code, 1);
+}
+
 TEST_F(RuleProgramsTest, TheStubOfASectionThatIsGoneGoes) {
   ASSERT_EQ(GoogleStubs("--write").exit_code, 0);
   Write("shellguide.md", "# Shell Style Guide\n");

@@ -8,7 +8,7 @@
 
 #include <vector>
 
-#include "tools/refusal.h"
+#include "groundrules/refusal.h"
 #include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {

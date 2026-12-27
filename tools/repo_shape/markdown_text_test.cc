@@ -2,7 +2,9 @@
 #include "tools/repo_shape/markdown_text.h"
 
 #include <optional>
+#include <string_view>
 
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -122,6 +124,18 @@ TEST(MarkdownAnchors, HaveTheOnesThatThePageSets) {
 TEST(MarkdownLinks, SaysTheLineOfEachTarget) {
   EXPECT_THAT(MarkdownLinks("[a](b.md) [c\nd](/e#f)\n[g] (h)\n"),
               ElementsAre(FieldsAre("b.md", 1), FieldsAre("/e#f", 2)));
+}
+
+TEST(LinkedPath, OfASharedRuleIsItsPathInGroundrules) {
+  constexpr std::string_view kBlob =
+      "https://github.com/eatnumber1/groundrules/blob/";
+  for (std::string_view commit : {"main", "1933e4a"}) {
+    EXPECT_EQ(LinkedPath("a/b.md", absl::StrCat(kBlob, commit,
+                                                "/docs/rules/style/a.md#x")),
+              "docs/rules/style/a.md");
+  }
+  EXPECT_EQ(LinkedPath("a.md", absl::StrCat(kBlob, "main/README.md")),
+            std::nullopt);
 }
 
 TEST(LinkedPath, StartsAtTheFileOrAtTheRoot) {

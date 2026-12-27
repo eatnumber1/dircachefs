@@ -83,5 +83,4 @@ docs/plan/review-findings/F332/dcfs-style-reviewer-1.tsv 1
 docs/plan/review-findings/F332/dcfs-style-reviewer-3.tsv 1
 docs/plan/review-findings/docs-testing/dcfs-reviewer-1.tsv 3
 docs/plan/review-fixes.md 5
-docs/rules/process/warm-lanes-only.md 3
 formal/README.md 1

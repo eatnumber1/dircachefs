@@ -18,8 +18,8 @@
 
 #include "absl/strings/str_format.h"
 #include "bedrock/span_of.h"
+#include "groundrules/refusal.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
 #include "tools/test_needs_rows.h"
 
 namespace {

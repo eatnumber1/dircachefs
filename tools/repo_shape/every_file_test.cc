@@ -5,8 +5,8 @@
 
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "groundrules/refusal.h"
 #include "gtest/gtest.h"
-#include "tools/refusal.h"
 #include "tools/repo_shape/checks.h"
 #include "tools/repo_shape/git_files.h"
 #include "tools/repo_shape/source_tree.h"

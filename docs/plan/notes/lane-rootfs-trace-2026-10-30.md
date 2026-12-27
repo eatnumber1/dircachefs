@@ -11,7 +11,7 @@ and sweep steps against the model; F289-C builds the code of those steps. The
 launcher bind and `foreman launch` stay with foreman-5.
 
 ## Intent, requirements, property, check
-([design from intent](/docs/rules/process/design-from-intent.md))
+([design from intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md))
 
 - **Intent.** A lane runs from a pinned rootfs that is extracted once per
   image version, shared, read-only, never seen half-built, never removed under
@@ -134,7 +134,7 @@ emit contract"). Therefore:
   tmp and trash that a later sweep collects. The test fails if the trace shows
   no winner, no loser, no busy-key, no busy-global or no crash/old-trash
   event, so a run that raced nothing is no answer
-  ([fail-no-answer](/docs/rules/process/fail-no-answer.md)). The mutants of
+  ([fail-no-answer](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/fail-no-answer.md)). The mutants of
   `LaneRootfsTrace` (the model with a bug as in `known_bugs/`) must reject the
   traces of the matching code fault. Only `BugNoGlobal` is a constant of the
   model (`trace_tests/rootfs_no_global.cfg`); the retirement mutants of

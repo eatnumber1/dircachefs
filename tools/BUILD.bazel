@@ -868,7 +868,7 @@ cc_library(
     srcs = ["rules_gen.cc"],
     hdrs = ["rules_gen.h"],
     deps = [
-        ":rule_file",
+        "@groundrules//groundrules:rule_file",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
@@ -969,6 +969,8 @@ cc_binary(
     name = "rules_gen",
     testonly = True,
     srcs = ["rules_gen_main.cc"],
+    args = ["$(rootpaths @groundrules//:rules)"],
+    data = ["@groundrules//:rules"],
     deps = [
         ":rule_tree",
         ":rules_gen_lib",
@@ -990,10 +992,12 @@ cc_test(
     args = [
         "--check",
         "--root=.",
+        "$(rootpaths @groundrules//:rules)",
     ],
     data = [
         "//:guide_pages",
-        "//:rule_files",
+        "//:own_rule_files",
+        "@groundrules//:rules",
     ],
     deps = [
         ":rule_tree",
@@ -1096,7 +1100,7 @@ cc_test(
     deps = [
         ":google_stubs_lib",
         ":pinned_guides_fixture",
-        ":rule_file",
+        "@groundrules//groundrules:rule_file",
         ":rules_gen_lib",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/strings",
@@ -1115,11 +1119,13 @@ cc_binary(
         "$(rootpath @google_styleguide//:cppguide.html)",
         "$(rootpath @google_styleguide//:pyguide.md)",
         "$(rootpath @google_styleguide//:shellguide.md)",
+        "$(rootpaths @groundrules//:rules)",
     ],
     data = [
         "@google_styleguide//:cppguide.html",
         "@google_styleguide//:pyguide.md",
         "@google_styleguide//:shellguide.md",
+        "@groundrules//:rules",
     ],
     deps = [
         ":google_stubs_lib",
@@ -1149,13 +1155,15 @@ cc_test(
         "$(rootpath @google_styleguide//:cppguide.html)",
         "$(rootpath @google_styleguide//:pyguide.md)",
         "$(rootpath @google_styleguide//:shellguide.md)",
+        "$(rootpaths @groundrules//:rules)",
     ],
     data = [
         "//:guide_pages",
-        "//:rule_files",
+        "//:own_rule_files",
         "@google_styleguide//:cppguide.html",
         "@google_styleguide//:pyguide.md",
         "@google_styleguide//:shellguide.md",
+        "@groundrules//:rules",
     ],
     deps = [
         ":google_stubs_lib",
@@ -1429,7 +1437,7 @@ cc_library(
     hdrs = ["commit_subjects.h"],
     deps = [
         ":command_runner",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@absl//absl/status",
@@ -1447,7 +1455,7 @@ cc_library(
     deps = [
         ":command_runner",
         ":commit_subjects_lib",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         "@bedrock//bedrock:syscalls",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status",
@@ -1487,7 +1495,7 @@ cc_binary(
         ":commit_subjects_lib",
         "@bedrock//bedrock:environment",
         ":process_runner",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:subprocess",
@@ -1507,14 +1515,13 @@ cc_test(
     timeout = "short",
     srcs = ["commit_subjects_rules_test.cc"],
     data = [
-        "//:docs/rules/style/commit-body.md",
-        "//:docs/rules/style/commit-subject.md",
+        ":groundrules_tree",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":command_runner",
         ":commit_subjects_lib",
-        ":refusal_testonly",
+        "@groundrules//groundrules:refusal_testonly",
         "@absl//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -1695,318 +1702,6 @@ cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Reads a rule file of docs/rules/ (rule_file.h).
-cc_library(
-    name = "rule_file",
-    srcs = ["rule_file.cc"],
-    hdrs = ["rule_file.h"],
-    visibility = ["//tools/repo_shape:__pkg__"],
-    deps = [
-        "@bedrock//bedrock:status",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-cc_test(
-    name = "rule_file_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["rule_file_test.cc"],
-    deps = [
-        ":rule_file",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/status:status",
-        "@absl//absl/status:status_matchers",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Reads and compares the sentences of the rules (rule_language.h).
-cc_library(
-    name = "rule_language",
-    srcs = ["rule_language.cc"],
-    hdrs = ["rule_language.h"],
-    deps = [
-        "@bedrock//bedrock:status",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/types:span",
-    ],
-)
-
-cc_test(
-    name = "rule_language_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["rule_language_test.cc"],
-    deps = [
-        ":rule_language",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/status:status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Checks the rule files as a whole (rule_check.h).
-cc_library(
-    name = "rule_check_lib",
-    srcs = ["rule_check.cc"],
-    hdrs = ["rule_check.h"],
-    deps = [
-        ":refusal",
-        ":rule_file",
-        ":rule_language",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/status:status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/types:span",
-    ],
-)
-
-cc_test(
-    name = "rule_check_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["rule_check_test.cc"],
-    # The files its refusals cite.
-    data = [
-        "rule_check.h",
-        "rule_language.h",
-    ],
-    deps = [
-        ":refusal_testonly",
-        ":rule_check_lib",
-        ":rule_language",
-        "@bedrock//bedrock:status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# docs/rules/ passes the check: each rule file is written in the rule language.
-cc_test(
-    name = "rule_files_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["rule_check_main.cc"],
-    args = [
-        "$(rootpath //:docs/rules/words.txt)",
-        "$(rootpaths //:rules)",
-    ],
-    data = [
-        "//:docs/rules/words.txt",
-        "//:rules",
-    ],
-    deps = [
-        ":refusal",
-        ":rule_check_lib",
-        ":rule_language",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/base:nullability",
-        "@absl//absl/flags:parse",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-# The program linked statically for its test in a guest with no loader.
-cc_binary(
-    name = "rule_check_static",
-    testonly = 1,
-    srcs = ["rule_check_main.cc"],
-    features = select({
-        "@bedrock//tools/build_settings:asan_build": [],
-        "@bedrock//tools/build_settings:ubsan_build": [],
-        "@bedrock//tools/build_settings:msan_build": [],
-        "@bedrock//tools/build_settings:tsan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    linkstatic = True,
-    deps = [
-        ":refusal",
-        ":rule_check_lib",
-        ":rule_language",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/base:nullability",
-        "@absl//absl/flags:parse",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-qemu_cc_test(
-    name = "rule_check_main_test",
-    size = "small",
-    srcs = ["rule_check_main_test.cc"],
-    cov_objects = [":rule_check_static"],
-    data = [":rule_check_static"],
-    deps = [
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock/testonly:files",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# AGENTS.md from its template and the rule files (agents_md.h).
-cc_library(
-    name = "agents_md_lib",
-    srcs = ["agents_md.cc"],
-    hdrs = ["agents_md.h"],
-    deps = [
-        ":rule_check_lib",
-        ":rule_file",
-        "@bedrock//bedrock:status",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-cc_test(
-    name = "agents_md_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["agents_md_test.cc"],
-    deps = [
-        ":agents_md_lib",
-        "@absl//absl/container:btree",
-        "@absl//absl/status:status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# testonly: it is for the tree alone, and ships in nothing.
-cc_binary(
-    name = "agents_md",
-    testonly = True,
-    srcs = ["agents_md_main.cc"],
-    deps = [
-        ":agents_md_lib",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/flags:parse",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-# AGENTS.md is what its template and the rule files make.
-cc_test(
-    name = "agents_md_current_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["agents_md_main.cc"],
-    args = [
-        "check",
-        "$(rootpath //:AGENTS.md)",
-        "$(rootpath //:docs/rules/_agents.md)",
-        "$(rootpaths //:rules)",
-    ],
-    data = [
-        "//:AGENTS.md",
-        "//:docs/rules/_agents.md",
-        "//:rules",
-    ],
-    deps = [
-        ":agents_md_lib",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/flags:parse",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-# The program linked statically for its test in a guest with no loader.
-cc_binary(
-    name = "agents_md_static",
-    testonly = 1,
-    srcs = ["agents_md_main.cc"],
-    features = select({
-        "@bedrock//tools/build_settings:asan_build": [],
-        "@bedrock//tools/build_settings:ubsan_build": [],
-        "@bedrock//tools/build_settings:msan_build": [],
-        "@bedrock//tools/build_settings:tsan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    linkstatic = True,
-    deps = [
-        ":agents_md_lib",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/flags:parse",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-qemu_cc_test(
-    name = "agents_md_main_test",
-    size = "small",
-    srcs = ["agents_md_main_test.cc"],
-    cov_objects = [":agents_md_static"],
-    data = [":agents_md_static"],
-    deps = [
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock/testonly:files",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -3374,7 +3069,7 @@ cc_library(
     srcs = ["cited_files.cc"],
     hdrs = ["cited_files.h"],
     deps = [
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
@@ -3391,17 +3086,19 @@ cc_test(
         "cited_files_allow.txt",
         ":all_files_manifest",
         ":bedrock_tree",
+        ":groundrules_tree",
     ],
     env = {
         "BEDROCK_FILES": "$(rootpath :bedrock_tree)",
         "ALL_FILES": "$(rootpath :all_files_manifest)",
         "ALLOW": "$(rootpath cited_files_allow.txt)",
+        "SHARED_RULES": "$(rootpath :groundrules_tree)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":cited_files",
-        ":refusal",
-        ":refusal_testonly",
+        "@groundrules//groundrules:refusal",
+        "@groundrules//groundrules:refusal_testonly",
         ":test_environment",
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/container:btree",
@@ -4447,6 +4144,13 @@ module_tree(
     visibility = ["//visibility:public"],
 )
 
+# The shared rules as docs/rules/TOPIC/NAME.md, for what cites or reads one.
+module_tree(
+    name = "groundrules_tree",
+    srcs = ["@groundrules//:rules"],
+    visibility = ["//visibility:public"],
+)
+
 module_tree(
     name = "bedrock_backing_syscalls_h",
     srcs = ["@bedrock//bedrock:backing_syscalls.h"],
@@ -4576,7 +4280,7 @@ cc_test(
         "//:.claude/settings.json",
         "//:MODULE.bazel",
         "//:docs_for_totw",
-        "//:rule_files",
+        "//:own_rule_files",
         "//test/qemu:tree_guest",
     ],
     env = {
@@ -4591,7 +4295,7 @@ cc_test(
         "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
         # The tree has no .proto file.
         "PROTO_FILES": "",
-        "RULE_FILES": "$(rootpaths //:rule_files)",
+        "RULE_FILES": "$(rootpaths //:own_rule_files)",
     },
     tags = [
         "external",
@@ -5019,7 +4723,7 @@ cc_library(
     srcs = ["wrap_binds.cc"],
     hdrs = ["wrap_binds.h"],
     deps = [
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
@@ -5040,8 +4744,8 @@ cc_test(
         ":bedrock_wrapper_calls_h",
     ],
     deps = [
-        ":refusal",
-        ":refusal_testonly",
+        "@groundrules//groundrules:refusal",
+        "@groundrules//groundrules:refusal_testonly",
         ":wrap_binds",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -5073,7 +4777,7 @@ cc_test(
     deps = [
         ":command_runner",
         ":process_runner",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         ":test_environment",
         ":wrap_binds",
         "@bedrock//bedrock/testonly:files",
@@ -5435,7 +5139,7 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":guest_test_graph",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
@@ -5470,8 +5174,8 @@ cc_test(
         "@absl//absl/container:btree",
         ":cache_trust",
         ":guest_test_graph",
-        ":refusal",
-        ":refusal_testonly",
+        "@groundrules//groundrules:refusal",
+        "@groundrules//groundrules:refusal_testonly",
         ":test_environment",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -5493,7 +5197,7 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         ":guest_test_graph",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         "//dcfs/testonly:glob_match",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -5544,8 +5248,8 @@ cc_test(
         "@bedrock//bedrock/testonly:files",
         ":guest_test_graph",
         ":known_bug_tests",
-        ":refusal",
-        ":refusal_testonly",
+        "@groundrules//groundrules:refusal",
+        "@groundrules//groundrules:refusal_testonly",
         ":test_environment",
         "@absl//absl/status:status",
         "@absl//absl/status:status_matchers",
@@ -5630,7 +5334,7 @@ cc_library(
     deps = [
         "@absl//absl/container:btree",
         ":guest_test_graph",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
     ],
@@ -5656,7 +5360,7 @@ cc_binary(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         ":test_needs_rows",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -5740,8 +5444,8 @@ cc_test(
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         ":guest_test_graph",
-        ":refusal",
-        ":refusal_testonly",
+        "@groundrules//groundrules:refusal",
+        "@groundrules//groundrules:refusal_testonly",
         ":test_environment",
         ":test_needs_rows",
         ":test_needs_vocabulary",
@@ -7117,7 +6821,7 @@ genquery(
         "kind('shipped_sources rule', $all) + " +
         "kind('filegroup rule', filter(" +
         "':(all_[a-z_]*_(files|sources)|[a-z_]*cxx_sources|tree_[a-z]+|" +
-        "rule_files|docs_for_totw)$', $all)) in " +
+        "(own_)?rule_files|docs_for_totw)$', $all)) in " +
         "kind('.*_test rule', rdeps($all, $inputs))"
     ) % " ".join(TEST_ROOTS),
     opts = [
@@ -7135,59 +6839,13 @@ genrule(
     cmd = "printf '%s\\n' " + " ".join(TREE_CHECKS) + " > $@",
 )
 
-# The refusal of a check tool (refusal.h): what is wrong, how to fix it and
-# the file that states the rule (F1618).
-cc_library(
-    name = "refusal",
-    srcs = ["refusal.cc"],
-    hdrs = ["refusal.h"],
-    visibility = [
-        "//tools/agents:__pkg__",
-        "//tools/licence_use:__pkg__",
-        "//tools/repo_shape:__pkg__",
-    ],
-    deps = ["@absl//absl/strings"],
-)
-
-cc_library(
-    name = "refusal_testonly",
-    testonly = True,
-    srcs = ["refusal_testonly.cc"],
-    hdrs = ["refusal_testonly.h"],
-    visibility = [
-        "//tools/agents:__pkg__",
-        "//tools/licence_use:__pkg__",
-        "//tools/repo_shape:__pkg__",
-    ],
-    deps = [
-        ":refusal",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/status:statusor",
-        "@googletest//:gtest",
-    ],
-)
-
-cc_test(
-    name = "refusal_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["refusal_test.cc"],
-    data = ["refusal.h"],
-    deps = [
-        ":refusal",
-        ":refusal_testonly",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 cc_library(
     name = "tree_checks_lib",
     srcs = ["tree_checks.cc"],
     hdrs = ["tree_checks.h"],
     deps = [
         "@absl//absl/container:btree",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/strings",
     ],
@@ -7205,8 +6863,8 @@ cc_test(
     ],
     deps = [
         "@absl//absl/container:btree",
-        ":refusal",
-        ":refusal_testonly",
+        "@groundrules//groundrules:refusal",
+        "@groundrules//groundrules:refusal_testonly",
         ":tree_checks_lib",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -7235,7 +6893,7 @@ cc_test(
     deps = [
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
-        ":refusal",
+        "@groundrules//groundrules:refusal",
         ":test_environment",
         ":tree_checks_lib",
         "@bedrock//bedrock/testonly:files",

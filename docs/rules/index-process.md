@@ -12,18 +12,18 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 
 - Lanes: steps run in the lane clones, with a `cd` into the lane in every
   command, never in the main checkout and never with worktree isolation.
-  [process](/docs/rules/process/lane-clones.md),
-  [AGENTS.md](/docs/rules/agents/cd-into-lane.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/lane-clones.md),
+  [AGENTS.md](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/cd-into-lane.md)
 - Dispatch into the lanes through setup_lane.py; never a fresh clone per job.
-  [process](/docs/rules/process/warm-lanes-only.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/warm-lanes-only.md)
 - Lanes are persistent warm caches, with no ephemeral checkout for a step or run
   (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes
   russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
   lanes 35-200"; Main reads that as russ trusting them in person, row F1105).
-  [process](/docs/rules/process/numbered-trusted-lanes.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/numbered-trusted-lanes.md)
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
-  [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/nonreproducible-failure-ratchet.md)
 - A range is a pull request that the merge queue tests and submits; anyone
   queues it once a reviewer has accepted it.
   [process](/docs/rules/process/landing.md)
@@ -32,61 +32,75 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   heuristic that prevents us introducing such confict-files."; the rule is
   Main's text, to which russ answered "I agree"); the files that are already
   shared are split by the conflict-files redesign (Main 834).
-  [process](/docs/rules/process/no-conflict-files.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-conflict-files.md)
 - A change to code gets one review, of behaviour and tests; docs, the plan and
   follow-up rows need none (russ, 2026-12-10).
-  [process](/docs/rules/process/one-review.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/one-review.md)
+- An agent merges a pull request without russ's approval (russ, 2026-12-26); the
+  review of a code change and the tests still come first.
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/merge-without-approval.md)
 - Before adding process, delete some; effort goes to dcfs, its tests and its
-  model (russ, 2026-12-10). [process](/docs/rules/process/little-process.md)
+  model (russ, 2026-12-10).
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/little-process.md)
 - Rules for every agent: stop after two failures, report only what you observed,
-  stay in your lane. [process](/docs/rules/process/two-failures-stop.md),
-  [process](/docs/rules/process/report-only-observed.md),
-  [process](/docs/rules/process/stay-in-lane.md)
+  stay in your lane.
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/two-failures-stop.md),
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/report-only-observed.md),
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/stay-in-lane.md)
 - Integration may clean, without asking, the Bazel output base of a checkout
   that will never be used again, once no build or run uses it; russ advised
   against cleaning a live lane's (russ, 2026-10-25).
-  [process](/docs/rules/process/bazel-output-bases.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/bazel-output-bases.md)
 - Keep build and test output out of the context window: lanes run Bazel with
   `--config=agent`, the inner loop tests only changed targets, a subagent
   returns a summary (russ, 2026-10-18: "In general both pieces of advice are to
   keep bazel & test output out of the context window.").
   [process](/docs/rules/process/quiet-output.md)
+- Start Bazel as `tools/bazel` (russ, 2026-12-27: "Can we have agents run
+  tools/bazel instead?"). [process](/docs/rules/process/tools-bazel.md)
 - Run Bazel with `/dev/kvm`, never pipe it through `tail`, `head` or `grep` in
   an `&&` chain, and shut down servers you started in temporary worktrees.
-  [process](/docs/rules/process/bazel-kvm.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/bazel-kvm.md)
+- Every project builds and tests on BuildBuddy, and has the `remote`
+  configuration in its own `.bazelrc` (russ, 2026-12-26).
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/build-on-buildbuddy.md)
 - Sanitizer runs do not block a step (russ, 2026-10-06).
-  [process](/docs/rules/process/sanitizers-do-not-block.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/sanitizers-do-not-block.md)
 - Before proposing to remove, widen or change a restriction, find the mechanism
   that enforces it, the rule file it enforces and that rule's reasoning, and say
   what was found in the proposal; a refusal's source is traced, never assumed
   from its wording, and what cannot be traced is named "not traced" (russ,
   2026-11-18: "a reminder to apply chesterton's fence"; the form is Main's, row
-  F1075). [process](/docs/rules/process/chesterton-fence.md)
+  F1075).
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/chesterton-fence.md)
 - Only the merge queue moves main; every agent pushes its own branches and opens
   pull requests; only Integration publishes a release; confirm destructive
   actions first. [process](/docs/rules/process/never-push.md),
-  [process](/docs/rules/process/confirm-destructive.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/confirm-destructive.md)
 - Docker on this machine is production: an agent uses only a container, image,
   volume or network that an agent made, never prunes and leaves the daemon alone
-  (russ, 2026-10-06). [process](/docs/rules/process/docker-is-production.md)
+  (russ, 2026-10-06).
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/docker-is-production.md)
 - Do not modify `~/Sources/linux` or `~/Sources/fuse-generation-qemu` (russ,
   2026-09-27). [process](/docs/rules/process/dont-modify-linux.md)
 - A problem is reported solved only when its outcome is observed against the
   intent, not when the parts of its mechanism have merged; a mechanism not yet
   deployed is named as such (russ, 2026-10-31).
-  [process](/docs/rules/process/outcome-not-mechanism.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/outcome-not-mechanism.md)
 - There is no deadline: speed is not a reason to skip a check, and before an
   action that changes state (a dispatch, a kill, a merge, a lane's use) look
-  first (russ, 2026-10-24). [process](/docs/rules/process/no-hurry.md)
+  first (russ, 2026-10-24).
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-hurry.md)
 - A design parameter, threshold or bound gets a descriptive name, not a letter,
   in messages, notes and briefs (russ, 2026-10-30).
-  [process](/docs/rules/process/descriptive-names.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/descriptive-names.md)
 - Keys stay on this machine: the credentials a cold boot needs and the screen
   answer keys alike (russ, 2026-11-04: "The keys MUST NOT leave this machine.");
   a credential russ installs under `~/.config/dcfs/` is used only through the
   tool built for it, read at each use, never printed, logged, copied or
   committed (russ, 2026-11-07, of the Console cookies; widened by Main the same
-  day). [process](/docs/rules/process/keys-stay-on-this-machine.md)
+  day).
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
 - Everything goes in the repository except what russ enumerated (Main's list:
   keys and credentials); dcfs's own host config is generated from the repository
   by reviewed installers, which write only what dcfs owns (russ, 2026-11-07:
@@ -95,40 +109,44 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Within the order of work, tests, formal models and tooling come before
   features, and a step that proves a property missing comes before the step that
   adds it (russ, 2026-10-19; 2026-11-07: "we need a strong product before we add
-  more product"). [process](/docs/rules/process/tests-and-tooling-first.md)
+  more product").
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/tests-and-tooling-first.md)
 - Parallelism and budget: no limit on the number of lanes or agents running
   (Bazel's own limits and the remote executors hold the load; nothing queues);
   per-lane command caps stay (russ, 2026-10-31).
-  [process](/docs/rules/process/parallelism-and-budget.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/parallelism-and-budget.md)
 - russ's pronouns are he/him (russ, 2026-11-20: "My pronouns are he/him"); "he"
   for russ is stated, not guessed; and a pronoun guessed from a name is not a
   finding (russ, 2026-11-27: "Pronouns guessed from names are acceptable.").
-  [process](/docs/rules/process/russ-pronouns.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/russ-pronouns.md)
 - Propose formal-methods work unprompted (russ, 2026-10-09).
-  [process](/docs/rules/process/formal-methods-proposals.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/formal-methods-proposals.md)
 - The trailer names the model that wrote the commit (russ, 2026-10-18).
-  [process](/docs/rules/process/coauthor-trailer.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/coauthor-trailer.md)
 - A new tool or check starts with a survey of prior art, and its brief and plan
   entry name the mechanism and why more authoritative options do not fit (russ,
   2026-10-19: "If you want to come up with fewer rules that are more broad,
-  that's ok too"). [process](/docs/rules/process/survey-and-name-mechanism.md)
+  that's ok too").
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/survey-and-name-mechanism.md)
 - Review checks that each name moved to a new home or a wider audience still
   fits it (russ, 2026-10-19: "Agreed").
-  [process](/docs/rules/process/moved-names-redecided.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/moved-names-redecided.md)
 - Read the docs before using a new thing (russ, 2026-10-23).
-  [AGENTS.md](/docs/rules/agents/read-the-docs.md)
+  [AGENTS.md](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/read-the-docs.md)
 - A claim about the code cites a file and symbol read that turn (a report or
   finding, file:line); before proposing or withdrawing a step, search for the
   evidence against it; no plan change on an unchecked claim (russ, 2026-10-23).
-  [process](/docs/rules/process/check-before-claiming.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/check-before-claiming.md)
 - A design, or a change to a rule or gate, states its intent and the costs russ
   named, lists its requirements, models the property before the mechanism, and
   is checked against the intent; a second occurrence of a problem class is a
   design trigger, not a patch (russ, 2026-10-29: "it's making design like
-  code"). [process](/docs/rules/process/design-from-intent.md)
+  code").
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md)
 - A check that fails gives no answer, and a check that did not run, or ran on
   nothing, gives no answer either (russ, 2026-10-24: "I agree. Do it."; russ,
-  2026-10-30: "OK"). [process](/docs/rules/process/fail-no-answer.md)
+  2026-10-30: "OK").
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/fail-no-answer.md)
 - Repository tooling is hermetic: every dependency, Python packages included,
   comes in through Bazel. One-off runs may use software already on the host, or
   software installed fully self-contained under ~/.cache/dcfs and deleted when
@@ -136,21 +154,27 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   2026-10-24: "the repository needs to be hermetic (sans bazel dependencies). So
   if you need pip, it comes in via bazel"; "one-off runs of something is ok to
   use the host. But don't install new software without talking to me").
-  [process](/docs/rules/process/no-host-installs.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-host-installs.md)
+- A build step and a test use nothing of the machine they run on: no shell, no
+  coreutils, no python, no compiler, no shared library (russ, 2026-12-27: "I
+  want the project to be entirely hermetic from the host. No host tools may be
+  used").
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-host-programs.md)
 - A tool that changes the repository or main lives in tools/ and is reviewed;
   scratch scripts only read (russ, 2026-10-24: "I've been noticing this issue
   where we have a policy you're not following repeatedly. What can we do about
-  it?"). [process](/docs/rules/process/repository-tools.md)
+  it?").
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/repository-tools.md)
 - Each test exercises a production path, in the cheapest environment that shows
   its property: host-static, a QEMU guest, or host acceptance (russ, 2026-10-29:
   "I agree with your rule adjustments.").
-  [process](/docs/rules/process/cheapest-environment.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/cheapest-environment.md)
 - Before ruling a binary choice, check whether either option is needed at all
   (russ, 2026-10-29: "I agree with your rule adjustments.").
-  [process](/docs/rules/process/binary-choice-needed.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/binary-choice-needed.md)
 - At design review, ask whether this is the simplest design that proves the
   property (russ, 2026-10-29: "I agree with your rule adjustments.").
-  [process](/docs/rules/process/simplest-design-proves-property.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/simplest-design-proves-property.md)
 - A property that exists only on the maintainer's host (kernel policy, devices,
   real caches) is checked by an unprivileged, opt-in host acceptance check that
   is triggered by changes to its inputs and records the commit and result;
@@ -169,4 +193,4 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   gives one of three reasons, each checked: moved to or subsumed by a test in
   the run set at TIP, subject deleted (a path at BASE and not at TIP, no part of
   the test), or russ's dated words.
-  [process](/docs/rules/process/test-weakening.md)
+  [process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/test-weakening.md)

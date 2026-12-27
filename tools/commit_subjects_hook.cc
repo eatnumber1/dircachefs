@@ -17,9 +17,9 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/syscalls.h"
+#include "groundrules/refusal.h"
 #include "tools/command_runner.h"
 #include "tools/commit_subjects.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 namespace {
