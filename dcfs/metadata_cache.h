@@ -1170,6 +1170,9 @@ absl::StatusOr<bool> IsDirty(Context &ctx, InodeId id);
 // Whether `id` is in the dirty set for a mutation (a row that is not
 // atime-only). Inside the caller's transaction if any.
 absl::StatusOr<bool> HasMutationMark(Context &ctx, InodeId id);
+// Whether `id` is in the dirty set by a row that the last run carried from an
+// orderly stop and never marked again (schema.sql, dirty.carried).
+absl::StatusOr<bool> IsCarried(Context &ctx, InodeId id);
 
 // The rows RecoverDirty is about to forget (none is carried: CarryDirty),
 // read before it, each list in the order of the ids. (Startup puts the two it

@@ -7,9 +7,11 @@
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <deque>
 #include <optional>
 #include <random>
 #include <span>
@@ -157,19 +159,60 @@ std::string AttributesThatDiffer(const CachedAttr &cached,
   return all;
 }
 
+// What to make unknown of `row`.
+struct Repair {
+  enum class Kind {
+    kAttributes,
+    // Its attributes and xattrs, and that it is known to be outside every name
+    // of mountpoints: its recorded link count is below the object's,
+    // which it must never be, attributes known or not (schema.sql). Unknown
+    // attributes alone would leave the count.
+    kSide,
+    kXattrs,
+    kName,  // `name` in it, a directory
+  };
+  Kind kind;
+  InodeId row = 0;
+  std::string name = {};
+
+  bool operator==(const Repair &) const = default;
+};
+
+// The repair of what the cache has at `name` of `dir`.
+Repair NameIn(InodeId dir, std::string_view name) {
+  return {.kind = Repair::Kind::kName, .row = dir, .name = std::string(name)};
+}
+
 // What `status` says, in one line.
 std::string_view StatusToString(const absl::Status &status) {
   std::string_view message = status.message();
   return message.substr(0, message.find('\n'));
 }
 
+// How many repairs of a cache of `rows` rows are made. A forgotten name costs a
+// read of its whole directory, with the attributes of all that is in it, which
+// is ten objects or more in most; so with a tenth of the rows wrong about as
+// much is read again as after a deletion of the cache, whose next start owes
+// nothing to a cache that is so wrong. A small cache is repaired whatever is
+// wrong with it: neither costs much, and only a repair keeps the file handles.
+int64_t MostRepairs(int64_t rows) {
+  constexpr int64_t kRowsForEach = 10;
+  constexpr int64_t kAlwaysRepaired = 1000;
+  return std::max(kAlwaysRepaired, rows / kRowsForEach);
+}
+
 // What the next start does with the cache before it serves it.
 struct NextStart {
   // It carries the dirty rows as they are (StartRun).
   bool trusts_dirty_rows = false;
+  // If not, it carries those that the last run carried and did not mark again.
+  bool keeps_carried_rows = false;
   // mountpoints=. It makes one that the cache has as absent unknown
   // (NoteMountpoints).
   absl::btree_set<std::string> mountpoints;
+  // These, and the last start's, without the subvolumes, which no link crosses:
+  // what is not shown to be outside them is not kept (ForgetForMountpoints).
+  absl::btree_set<std::string> guarded;
   // The rows of which it forgets all that can change, because of these names
   // (ForgetForMountpoints).
   absl::btree_set<InodeId> forgotten;
@@ -184,6 +227,8 @@ class Comparison {
   // Compares the tree whose root `root` is, at `path`.
   absl::StatusOr<SourceComparison> Run(const FileHandle &root,
                                        const std::string &path);
+  // What Run found that can be made unknown.
+  const std::deque<Repair> &repairs() const { return repairs_; }
 
  private:
   // Failures of the cache are returned, of the source are said and counted
@@ -214,21 +259,27 @@ class Comparison {
                                 std::span<const ListedName> names);
   absl::Status CompareObject(InodeId id, const std::string &path,
                              const FileDescriptor &fd, const struct statx &stx);
+  absl::Status CompareTarget(InodeId id, const std::string &path,
+                             const FileDescriptor &fd, const struct statx &stx);
   absl::Status CompareXattrs(InodeId id, const std::string &path,
                              const FileDescriptor &fd, bool keeps_attributes);
-  absl::Status CountNamelessRows();
 
   // Whether the next start keeps what the cache has of `id` (RecoverDirty):
   // its attributes; and all else, its names in any directory too. An access
   // time's or a store's dirty row takes the attributes alone.
   absl::StatusOr<bool> KeepsAttributes(InodeId id);
   absl::StatusOr<bool> KeepsTheRest(InodeId id);
+  // Whether the next start leaves the dirty row of `id`, if any, as it is.
+  absl::StatusOr<bool> KeepsDirtyRow(InodeId id);
   // Whether dcfs serves the names that the cache has in directory `dir`: only
   // where it is known to be outside every mountpoint name, too.
   absl::StatusOr<bool> ServesNamesIn(InodeId dir);
   // Puts `id` in `seen_`; whether it was not there.
   bool SeeFirst(InodeId id);
-  void Differs(std::string_view path, std::string_view how);
+  // `repair` cures the difference, if anything short of a new cache does.
+  void Differs(std::string_view path, std::string_view how,
+               std::optional<Repair> repair = std::nullopt);
+  void Note(Repair repair);
   void Unread(std::string_view path, const absl::Status &why);
   // `read`, a read of the cache for `path`: one that fails on what the cache
   // holds is a difference, and nothing more of `path` is compared.
@@ -242,11 +293,29 @@ class Comparison {
   std::vector<DirectoryToRead> unread_directories_;
   // By the row's id: the objects that a name led to, each compared once.
   absl::flat_hash_set<InodeId> seen_;
+  // Empty once there would be more than `most_repairs_`.
+  std::deque<Repair> repairs_;
+  int64_t most_repairs_ = 0;
 };
 
-void Comparison::Differs(std::string_view path, std::string_view how) {
+void Comparison::Differs(std::string_view path, std::string_view how,
+                         std::optional<Repair> repair) {
   ++found_.differences;
   say_(absl::StrCat(EscapeBytes(path), ": ", how));
+  if (repair.has_value()) Note(*std::move(repair));
+}
+
+void Comparison::Note(Repair repair) {
+  if (found_.too_many_to_repair) return;
+  ++found_.repairable;
+  // Each xattr that differs says the same.
+  if (!repairs_.empty() && repairs_.back() == repair) return;
+  repairs_.push_back(std::move(repair));
+  if (std::cmp_greater(repairs_.size(), most_repairs_)) {
+    found_.too_many_to_repair = true;
+    repairs_.clear();
+    found_.repairable = 0;
+  }
 }
 
 void Comparison::Unread(std::string_view path, const absl::Status &why) {
@@ -271,13 +340,21 @@ bool Comparison::SeeFirst(InodeId id) {
 
 absl::StatusOr<bool> Comparison::KeepsAttributes(InodeId id) {
   if (next_.forgotten.contains(id)) return false;
-  if (next_.trusts_dirty_rows) return true;
+  ASSIGN_OR_RETURN(bool keeps, KeepsDirtyRow(id));
+  if (keeps) return true;
   ASSIGN_OR_RETURN(bool dirty, IsDirty(ctx_, id));
   return !dirty;
 }
 
-absl::StatusOr<bool> Comparison::KeepsTheRest(InodeId id) {
+absl::StatusOr<bool> Comparison::KeepsDirtyRow(InodeId id) {
   if (next_.trusts_dirty_rows) return true;
+  if (!next_.keeps_carried_rows) return false;
+  return IsCarried(ctx_, id);
+}
+
+absl::StatusOr<bool> Comparison::KeepsTheRest(InodeId id) {
+  ASSIGN_OR_RETURN(bool keeps, KeepsDirtyRow(id));
+  if (keeps) return true;
   ASSIGN_OR_RETURN(bool changed, HasMutationMark(ctx_, id));
   return !changed;
 }
@@ -293,6 +370,8 @@ absl::StatusOr<bool> Comparison::ServesNamesIn(InodeId dir) {
 
 absl::StatusOr<SourceComparison> Comparison::Run(const FileHandle &root,
                                                  const std::string &path) {
+  ASSIGN_OR_RETURN(int64_t rows, CountInodes(ctx_));
+  most_repairs_ = MostRepairs(rows);
   SeeFirst(kRootInode);
   ASSIGN_OR_RETURN(struct statx stx, StatFd(source_));
   RETURN_IF_ERROR(
@@ -305,7 +384,7 @@ absl::StatusOr<SourceComparison> Comparison::Run(const FileHandle &root,
     unread_directories_.pop_back();
     RETURN_IF_ERROR(ReadDirectory(std::move(dir)));
   }
-  RETURN_IF_ERROR(CountNamelessRows());
+  found_.nameless_rows = rows - found_.objects;
   return found_;
 }
 
@@ -372,8 +451,8 @@ absl::Status Comparison::CompareBoundary(const DirectoryToRead &dir,
   if (cached.kind == LookupResult::Kind::kFound) {
     ASSIGN_OR_RETURN(bool keeps_name, KeepsTheRest(cached.id));
     if (keeps_name) {
-      Differs(path,
-              "the cache has an ordinary object where a subvolume begins");
+      Differs(path, "the cache has an ordinary object where a subvolume begins",
+              NameIn(*dir.row, name));
     }
     return absl::OkStatus();
   }
@@ -385,14 +464,17 @@ absl::Status Comparison::CompareBoundary(const DirectoryToRead &dir,
   }
   bool same =
       stub->has_value() ? **stub == cached.id : IsPlaceholderStub(cached.id);
-  if (!same) Differs(path, "the cache has another subvolume there");
+  if (!same) {
+    Differs(path, "the cache has another subvolume there",
+            NameIn(*dir.row, name));
+  }
   return absl::OkStatus();
 }
 
 void Comparison::DiffersFromAbsent(InodeId dir, const std::string &name,
                                    std::string_view path) {
   if (dir == kRootInode && next_.mountpoints.contains(name)) return;
-  Differs(path, "the cache says that there is no such name");
+  Differs(path, "the cache says that there is no such name", NameIn(dir, name));
 }
 
 absl::Status Comparison::CompareNamedRow(InodeId dir, const std::string &name,
@@ -405,12 +487,14 @@ absl::Status Comparison::CompareNamedRow(InodeId dir, const std::string &name,
     return absl::OkStatus();
   }
   if (cached.kind == LookupResult::Kind::kRefused) {
-    Differs(path, "the cache has a subvolume there");
+    Differs(path, "the cache has a subvolume there", NameIn(dir, name));
     return absl::OkStatus();
   }
   if (row == cached.id) return absl::OkStatus();
   ASSIGN_OR_RETURN(bool keeps_name, KeepsTheRest(cached.id));
-  if (keeps_name) Differs(path, "the cache has another object there");
+  if (keeps_name) {
+    Differs(path, "the cache has another object there", NameIn(dir, name));
+  }
   return absl::OkStatus();
 }
 
@@ -454,7 +538,8 @@ absl::Status Comparison::CompareNamesGone(InodeId dir, const std::string &path,
         ASSIGN_OR_RETURN(bool keeps_name, KeepsTheRest(child));
         if (keeps_name) {
           Differs(absl::StrCat(path, path.ends_with('/') ? "" : "/", name),
-                  "the cache has this name, and the source does not");
+                  "the cache has this name, and the source does not",
+                  NameIn(dir, name));
         }
         return true;
       });
@@ -470,25 +555,35 @@ absl::Status Comparison::CompareObject(InodeId id, const std::string &path,
   ASSIGN_OR_RETURN(CachedAttr cached, GetAttr(ctx_, id));
   if (cached.valid && keeps_attributes) {
     std::string differ = AttributesThatDiffer(cached, stx);
-    if (!differ.empty()) Differs(path, absl::StrCat("the cache has ", differ));
-  }
-  if (S_ISLNK(stx.stx_mode)) {
-    absl::StatusOr<std::string> held = CachedReadlink(ctx_, id);
-    if (held.ok()) {
-      absl::StatusOr<std::string> target = TargetOf(fd, stx.stx_size);
-      if (!target.ok()) {
-        Unread(path, target.status());
-      } else if (*target != *held) {
-        Differs(path,
-                absl::StrCat("the cache has the target ", EscapeBytes(*held),
-                             ", not ", EscapeBytes(*target)));
-      }
-    } else if (!absl::IsNotFound(held.status())) {
-      return held.status();
+    if (!differ.empty()) {
+      // A directory's count is none of its names.
+      bool count_too_low =
+          !S_ISDIR(stx.stx_mode) && cached.st.st_nlink < stx.stx_nlink;
+      Differs(path, absl::StrCat("the cache has ", differ),
+              Repair{.kind = count_too_low ? Repair::Kind::kSide
+                                           : Repair::Kind::kAttributes,
+                     .row = id});
     }
   }
+  if (S_ISLNK(stx.stx_mode)) RETURN_IF_ERROR(CompareTarget(id, path, fd, stx));
   if (next_.forgotten.contains(id)) return absl::OkStatus();
   return CompareXattrs(id, path, fd, keeps_attributes);
+}
+
+absl::Status Comparison::CompareTarget(InodeId id, const std::string &path,
+                                       const FileDescriptor &fd,
+                                       const struct statx &stx) {
+  absl::StatusOr<std::string> held = CachedReadlink(ctx_, id);
+  if (absl::IsNotFound(held.status())) return absl::OkStatus();
+  RETURN_IF_ERROR(held.status());
+  absl::StatusOr<std::string> target = TargetOf(fd, stx.stx_size);
+  if (!target.ok()) {
+    Unread(path, target.status());
+  } else if (*target != *held) {
+    Differs(path, absl::StrCat("the cache has the target ", EscapeBytes(*held),
+                               ", not ", EscapeBytes(*target)));
+  }
+  return absl::OkStatus();
 }
 
 absl::Status Comparison::CompareXattrs(InodeId id, const std::string &path,
@@ -504,21 +599,26 @@ absl::Status Comparison::CompareXattrs(InodeId id, const std::string &path,
     Unread(path, read.status());
     return absl::OkStatus();
   }
+  Repair forget = {.kind = Repair::Kind::kXattrs, .row = id};
   absl::flat_hash_set<std::string> there;
   for (const auto &[name, value] : *read) {
     there.insert(name);
     if (is_left(name)) continue;
     absl::StatusOr<std::optional<std::string>> held = GetXattr(ctx_, id, name);
     if (absl::IsNotFound(held.status())) {
-      Differs(path, absl::StrCat("the cache says that there is no xattr ",
-                                 EscapeBytes(name)));
+      Differs(path,
+              absl::StrCat("the cache says that there is no xattr ",
+                           EscapeBytes(name)),
+              forget);
       continue;
     }
     RETURN_IF_ERROR(held.status());
     // The values may be secret (a label or a key), so neither is said.
     if (held->has_value() && **held != value) {
-      Differs(path, absl::StrCat("the cache has another value of the xattr ",
-                                 EscapeBytes(name)));
+      Differs(path,
+              absl::StrCat("the cache has another value of the xattr ",
+                           EscapeBytes(name)),
+              forget);
     }
   }
   // Of a set that is not known whole too, each name that is known is served.
@@ -528,17 +628,13 @@ absl::Status Comparison::CompareXattrs(InodeId id, const std::string &path,
   return stmt->ForEachRow([&](sqlite3::Statement &row) {
     std::string name = row.Column<std::string>(0);
     if (!there.contains(name) && !is_left(name)) {
-      Differs(path, absl::StrCat("the cache has an xattr ", EscapeBytes(name),
-                                 ", and the source does not"));
+      Differs(path,
+              absl::StrCat("the cache has an xattr ", EscapeBytes(name),
+                           ", and the source does not"),
+              forget);
     }
     return absl::OkStatus();
   });
-}
-
-absl::Status Comparison::CountNamelessRows() {
-  ASSIGN_OR_RETURN(int64_t rows, CountInodes(ctx_));
-  found_.nameless_rows = rows - found_.objects;
-  return absl::OkStatus();
 }
 
 // Refuses a cache that an earlier mount of still lives.
@@ -551,16 +647,19 @@ absl::Status RefuseLiveMounts(sqlite3::Connection &db) {
   return FailedPreconditionErrorBuilder() << LiveMountsClause(live);
 }
 
-// Whether the next start would carry the dirty rows as they are (StartRun),
-// `source` being SOURCE on its own mount.
-absl::StatusOr<bool> NextStartTrustsDirtyRows(sqlite3::Connection &db,
-                                              const HeldSourceMount &source) {
+// Sets which dirty rows the next start carries as they are (StartRun), `source`
+// being SOURCE on its own mount.
+absl::Status SetWhatIsCarried(sqlite3::Connection &db,
+                              const HeldSourceMount &source, NextStart &next) {
   ASSIGN_OR_RETURN(bool clean, GetCleanShutdown(db));
   ASSIGN_OR_RETURN(std::optional<std::string> last_boot_id, GetBootId(db));
   ASSIGN_OR_RETURN(std::optional<uint64_t> last_mount_id, GetMountId(db));
   ASSIGN_OR_RETURN(std::string boot_id, ReadBootId());
   ASSIGN_OR_RETURN(uint64_t mount_id, SourceMountId(source));
-  return clean && last_boot_id == boot_id && last_mount_id == mount_id;
+  next.keeps_carried_rows =
+      last_boot_id == boot_id && last_mount_id == mount_id;
+  next.trusts_dirty_rows = clean && next.keeps_carried_rows;
+  return absl::OkStatus();
 }
 
 // The names of cache_state.closed_mountpoints, `record` (schema.sql).
@@ -576,22 +675,69 @@ absl::StatusOr<absl::btree_set<std::string>> LastMountpoints(
       absl::StrSplit(record, '/', absl::SkipEmpty()));
 }
 
-// NextStart::forgotten, `now` being the start's mountpoints=. One that
-// does not trust the dirty rows forgets something only if a mutation left one:
-// here it always does, which leaves out more than it has to, and never less.
-absl::StatusOr<absl::btree_set<InodeId>> ForgottenForMountpoints(
-    Context &ctx, const MountpointsOnBacking &now, bool trusts_dirty_rows) {
+// Sets what the next start forgets for the names of mountpoints=, `now`
+// being its own. One that does not trust the dirty rows forgets something only
+// if a mutation left one: here it always does, which leaves out more than it
+// has to, and never less.
+absl::Status SetWhatIsForgotten(Context &ctx, const MountpointsOnBacking &now,
+                                NextStart &next) {
   ASSIGN_OR_RETURN(std::string record, GetClosedMountpoints(ctx.db));
-  ASSIGN_OR_RETURN(absl::btree_set<std::string> either,
-                   LastMountpoints(record));
-  bool forgets = !trusts_dirty_rows;
+  ASSIGN_OR_RETURN(next.guarded, LastMountpoints(record));
+  bool forgets = !next.trusts_dirty_rows;
   for (const auto &[name, on_backing] : now) {
+    next.mountpoints.insert(name);
     // Not a subvolume's: no link crosses one.
-    if (on_backing.has_value() && either.insert(name).second) forgets = true;
+    if (on_backing.has_value() && next.guarded.insert(name).second) {
+      forgets = true;
+    }
   }
-  if (!forgets || either.empty()) return absl::btree_set<InodeId>();
-  ASSIGN_OR_RETURN(std::vector<InodeId> rows, ListNotShownOutside(ctx, either));
-  return absl::btree_set<InodeId>(rows.begin(), rows.end());
+  if (!forgets || next.guarded.empty()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(std::vector<InodeId> rows,
+                   ListNotShownOutside(ctx, next.guarded));
+  next.forgotten.insert(rows.begin(), rows.end());
+  return absl::OkStatus();
+}
+
+absl::Status Forget(Context &ctx, const Repair &repair) {
+  switch (repair.kind) {
+    case Repair::Kind::kAttributes:
+      return MarkAttrsUnknown(ctx, repair.row);
+    case Repair::Kind::kSide:
+      return ForgetSide(ctx, repair.row);
+    case Repair::Kind::kXattrs:
+      return MarkXattrsUnknown(ctx, repair.row);
+    case Repair::Kind::kName:
+      return ForgetName(ctx, repair.row, repair.name);
+  }
+}
+
+// Makes all of `repairs` unknown, or nothing. What lost its name behind dcfs
+// may be below one of `guarded` now, with all that is in it, though its row
+// says that it is known to be outside and nothing else of it differs. So a
+// forgotten name has the cache doubt that of all that its names do not show to
+// be so, as a start with another name does.
+absl::Status MakeUnknown(const std::string &cache_db,
+                         const std::deque<Repair> &repairs,
+                         const absl::btree_set<std::string> &guarded) {
+  ASSIGN_OR_RETURN(sqlite3::Connection db,
+                   sqlite3::ConnectionFactory{.path = cache_db}.Open());
+  MountFds mounts;
+  absl::BitGen no_row_is_made{std::seed_seq{0}};
+  Context ctx{.db = db, .mounts = mounts, .rng = no_row_is_made};
+  bool forgets_a_name = absl::c_any_of(repairs, [](const Repair &repair) {
+    return repair.kind == Repair::Kind::kName;
+  });
+  return db.Transaction(
+      [&]() -> absl::Status {
+        for (const Repair &repair : repairs) {
+          RETURN_IF_ERROR(Forget(ctx, repair));
+        }
+        if (!forgets_a_name || guarded.empty()) return absl::OkStatus();
+        ASSIGN_OR_RETURN(std::vector<InodeId> rows,
+                         ListNotShownOutside(ctx, guarded));
+        return ForgetSides(ctx, rows);
+      },
+      sqlite3::Durability::kSync);
 }
 
 }  // namespace
@@ -638,19 +784,20 @@ absl::StatusOr<SourceComparison> CompareWithSource(
   }
   RETURN_IF_ERROR(CheckCacheIsOfSource(db, root, {}).status());
   NextStart next;
-  ASSIGN_OR_RETURN(next.trusts_dirty_rows,
-                   NextStartTrustsDirtyRows(db, own_mount));
+  RETURN_IF_ERROR(SetWhatIsCarried(db, own_mount, next));
   ASSIGN_OR_RETURN(
       MountpointsOnBacking mountpoints,
       CheckMountpointsOnBacking(ctx.filesystem, source, what.mountpoints));
-  for (const auto &[name, on_backing] : mountpoints) {
-    next.mountpoints.insert(name);
+  RETURN_IF_ERROR(SetWhatIsForgotten(ctx, mountpoints, next));
+  absl::btree_set<std::string> guarded = next.guarded;
+  Comparison comparison(ctx, source, std::move(next), say);
+  ASSIGN_OR_RETURN(SourceComparison found,
+                   comparison.Run(root.handle, what.source));
+  if (what.repair && found.repairable > 0) {
+    found.repair = MakeUnknown(what.cache_db, comparison.repairs(), guarded);
+    if (found.repair.ok()) found.repaired = found.repairable;
   }
-  ASSIGN_OR_RETURN(
-      next.forgotten,
-      ForgottenForMountpoints(ctx, mountpoints, next.trusts_dirty_rows));
-  return Comparison(ctx, source, std::move(next), say)
-      .Run(root.handle, what.source);
+  return found;
 }
 
 }  // namespace dcfs

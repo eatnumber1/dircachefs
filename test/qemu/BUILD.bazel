@@ -12696,6 +12696,8 @@ wrapped_qemu_cc_test(
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
         "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:wrapper_calls",
         "//dcfs:fsck_source",

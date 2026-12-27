@@ -680,7 +680,7 @@ sudo fsck /data -- -n            # report only: nothing is changed
 sudo fsck /data -- -y            # repair; a corrupt cache is deleted
 sudo fsck.dcfs -n -o cache_db=/var/lib/dcfs/data.db /srv/raw/data
 sudo fsck.dcfs -n --with-source \
-    -o cache_db=/var/lib/dcfs/data.db /srv/raw/data
+    -o cache_db=/var/lib/dcfs/data.db /srv/raw/data   # -y repairs
 ```
 
 `fsck.dcfs` finds the options in the fstab line of the source it is given; `-o`
@@ -708,15 +708,21 @@ Give it the `mountpoints` of the next mount: what that mount reads again by
 itself is not compared, only counted. Access times and allocated blocks are no
 difference. Each difference is a line on the standard error. It means that
 something changed the source while no dcfs was mounted over it, or that dcfs has
-a bug, and dcfs goes on serving what its cache has. Wipe the cache then ([Wiping
-the cache of one instance](#wiping-the-cache-of-one-instance)): `-a`, `-p` and
-`-y` are refused with `--with-source`.
+a bug, and dcfs goes on serving what its cache has. `-a` and `-p`, which a boot
+gives, are refused with it.
+
+- **`-y` has the cache forget what is wrong**, and the next mount reads it from
+  the source. The file handles that NFS clients hold stay valid. A symlink's
+  wrong target, and what dcfs never writes, cannot be repaired (status 4). Where
+  more than a tenth of the cache, and more than 1000 things, are wrong, nothing
+  is repaired: wipe the cache ([Wiping the cache of one
+  instance](#wiping-the-cache-of-one-instance)).
 
 The exit status is `fsck(8)`'s: 0 no errors, 1 errors corrected (the cache was
-deleted), 4 errors left uncorrected (a difference from the source too), 8
-operational error (the database is in use or could not be checked, a part of the
-source could not be read, no fstab line, no `cache_db`), 16 usage, 32 cancelled;
-several are added together.
+deleted, or has forgotten what was wrong), 4 errors left uncorrected (a
+difference from the source too), 8 operational error (the database is in use or
+could not be checked, a part of the source could not be read, no fstab line, no
+`cache_db`), 16 usage, 32 cancelled; several are added together.
 
 ### Wiping the cache of one instance
 

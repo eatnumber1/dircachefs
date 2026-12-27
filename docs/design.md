@@ -4411,8 +4411,29 @@ what it forgets for the names of `mountpoints` that the check was given
 same `ListNotShownOutside`. A cache whose last start was 0.3.0's does not have
 the names it needs for that, and is refused. Nor are the access time and the
 blocks, which change with no change of the object. An xattr's value is never
-printed. It only reports: a difference is a change behind dcfs, which is not
-supported, or a bug, and to delete the cache cures either.
+printed. A difference is a change behind dcfs, which is not supported, or a bug.
+After a crash on the same boot and mount the rows that the crashed run only
+carried (`dirty.carried`) are compared too, as that start keeps them.
+
+*Its repair* (`-y`; `-a` and `-p`, a boot's, are refused) writes only "unknown",
+never what it read, so a source that changes during the walk costs a read and no
+more. The walk notes what is to be forgotten; one transaction, made durable by
+its commit, forgets it afterwards, under the lock held since before the check:
+after a crash the cache is as it was or repaired. Wrong attributes, xattrs and
+names go as a mutation's first phase makes them unknown (`MarkAttrsUnknown`,
+`MarkXattrsUnknown`, `ForgetName`). Of an object with more links than its row
+says the row is no longer known to be outside the names of `mountpoints`
+(`ForgetSide`), as `inodes.nlink` must not be too low even where the attributes
+are unknown. An object moved behind dcfs may be below such a name now, with all
+that is in it, while its row still says that it is outside; it has lost its old
+name, so whenever a name is forgotten, what the names left do not show to be
+outside is forgotten too, as a start with another name does
+(`ListNotShownOutside`, `ForgetSides`). No row is deleted: its id is in the file
+handles of NFS clients. Where more than a tenth of the rows, and more than 1000,
+are to be made unknown, nothing is, and the report advises to delete the cache:
+a forgotten name costs a read of its whole directory, so about as much would be
+read again. That also bounds the memory of the notes. A symlink's target cannot
+be made unknown, nor a value that dcfs never writes.
 
 *Statuses* are fsck(8)'s bits, the backing's and the cache's or'ed as fsck(8)
 combines several checkers: 0 ok, 1 corrected, 4 uncorrected, 8 operational,

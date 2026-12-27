@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/fixed_array.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -371,21 +372,55 @@ std::string WhyNotDeleted(const std::string &path) {
   return live.empty() ? "" : LiveMountsClause(live);
 }
 
+// Whether `arg` is the repair that a boot asks for.
+bool IsAutomaticRepairFlag(std::string_view arg) {
+  return arg == "-a" || arg == "-p";
+}
 bool IsRepairFlag(std::string_view arg) {
-  return arg == "-a" || arg == "-p" || arg == "-y";
+  return IsAutomaticRepairFlag(arg) || arg == "-y";
 }
 
-absl::Status RefuseRepairFromSource(const FsckArgs &args) {
-  if (!args.with_source || args.mode == FsckMode::kReport) {
+// It reads the whole source, which nobody may wait for at a boot.
+absl::Status RefuseAutomaticRepairFromSource(const FsckArgs &args) {
+  if (!args.with_source || args.mode == FsckMode::kReport ||
+      absl::c_none_of(args.backing_flags, IsAutomaticRepairFlag)) {
     return absl::OkStatus();
   }
   return InvalidArgumentErrorBuilder()
-         << "--with-source only reports: give it -n, not -a, -p or -y";
+         << "--with-source repairs with -y, not with -a or -p";
 }
 
 // "1 row", "2 rows".
 std::string Count(int64_t count, std::string_view one) {
   return absl::StrCat(count, " ", one, count == 1 ? "" : "s");
+}
+
+// What cures the differences that are left.
+std::string CuresOf(const SourceComparison &found,
+                    const SourceToCompare &what) {
+  std::string cures =
+      "dcfs serves what the cache has. Either something changed the source "
+      "while dcfs was not mounted over it, or dcfs has a bug. ";
+  int64_t left = found.differences - found.repaired;
+  if (!what.repair && found.repairable != 0) {
+    bool all = found.repairable == left;
+    absl::StrAppend(
+        &cures, "The same check with -y in place of -n repairs ",
+        all ? "the cache" : absl::StrCat(found.repairable, " of the ", left));
+    if (all) return cures;
+    absl::StrAppend(&cures, ". ");
+  }
+  if (found.too_many_to_repair) {
+    absl::StrAppend(&cures,
+                    "-y repairs nothing here, as too much differs: "
+                    "to read a new cache costs no more. ");
+  }
+  absl::StrAppend(
+      &cures, "To serve the source as it is, ",
+      DeleteDatabaseAdvice(EscapeBytes(what.cache_db)),
+      ". That loses no file; every directory is then read from the disk again "
+      "at its next use, and the handles that NFS clients hold become stale");
+  return cures;
 }
 
 // Compares the cache with its source and says what it found. The exit status.
@@ -410,16 +445,20 @@ int ReportAgainstSource(const SourceToCompare &what) {
                 Count(found->nameless_rows, "row"));
   int status = kFsckOk;
   if (found->unread != 0) status |= kFsckOperational;
-  if (found->differences != 0) {
+  if (found->repaired != 0) {
+    status |= kFsckCorrected;
+    absl::FPrintF(stderr,
+                  "fsck.dcfs: repaired %s: the cache has forgotten what was "
+                  "wrong, and the next mount reads it from the source\n",
+                  Count(found->repaired, "difference"));
+  }
+  if (!found->repair.ok()) {
+    status |= kFsckOperational;
+    LOG(ERROR) << "nothing was repaired: " << found->repair;
+  }
+  if (found->repaired != found->differences) {
     status |= kFsckUncorrected;
-    absl::FPrintF(
-        stderr,
-        "fsck.dcfs: dcfs serves what the cache has. Either something changed "
-        "the source while dcfs was not mounted over it, or dcfs has a bug. To "
-        "serve the source as it is, %s. That loses no file; every directory is "
-        "then read from the disk again at its next use, and the handles that "
-        "NFS clients hold become stale\n",
-        DeleteDatabaseAdvice(EscapeBytes(what.cache_db)));
+    absl::FPrintF(stderr, "fsck.dcfs: %s\n", CuresOf(*found, what));
   }
   return status;
 }
@@ -467,7 +506,7 @@ absl::StatusOr<FsckArgs> ParseFsckArgs(std::span<const std::string> args) {
   }
   // fsck(8) never changes what -n told it not to.
   parsed.mode = repair && !report_only ? FsckMode::kRepair : FsckMode::kReport;
-  RETURN_IF_ERROR(RefuseRepairFromSource(parsed));
+  RETURN_IF_ERROR(RefuseAutomaticRepairFromSource(parsed));
   return parsed;
 }
 
@@ -633,9 +672,11 @@ int FsckMain(std::span<const std::string> words) {
   // 3. The cache against the source, under the cache's lock.
   if (args->with_source && lock.has_value()) {
     status = CombineFsckStatus(
-        status, ReportAgainstSource({.source = args->device,
-                                     .cache_db = *split->cache_db,
-                                     .mountpoints = split->mountpoints}));
+        status,
+        ReportAgainstSource({.source = args->device,
+                             .cache_db = *split->cache_db,
+                             .mountpoints = split->mountpoints,
+                             .repair = args->mode == FsckMode::kRepair}));
   }
   return status;
 }

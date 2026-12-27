@@ -338,10 +338,15 @@ TEST(ParseFsckArgsTest, WithSource) {
     EXPECT_EQ(args.mode, FsckMode::kReport);
     EXPECT_THAT(args.backing_flags, Not(Contains("--with-source")));
   }
-  for (const std::string &repair : Strings{"-a", "-p", "-y"}) {
-    EXPECT_THAT(ParseFsckArgs(Strings{repair, "--with-source", "/srv/x"}),
-                StatusIs(absl::StatusCode::kInvalidArgument,
-                         HasSubstr("--with-source only reports")));
+  ASSERT_OK_AND_ASSIGN(args,
+                       ParseFsckArgs(Strings{"-y", "--with-source", "/srv/x"}));
+  EXPECT_EQ(args.mode, FsckMode::kRepair);
+  // A boot gives these.
+  for (const std::string &automatic : Strings{"-a", "-p"}) {
+    EXPECT_THAT(
+        ParseFsckArgs(Strings{automatic, "-y", "--with-source", "/srv/x"}),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 HasSubstr("--with-source repairs with -y")));
   }
 }
 

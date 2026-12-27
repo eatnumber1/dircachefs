@@ -51,8 +51,10 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::HasSubstr;
+using ::testing::Lt;
 using ::testing::Not;
 
 // chosen: a target too long for an inode to hold on ext4 (60 bytes).
@@ -62,6 +64,7 @@ constexpr size_t kManyBytes = 100000;
 
 // fsck(8)'s exit statuses.
 constexpr int kNoErrors = 0;
+constexpr int kCorrected = 1;
 constexpr int kLeftUncorrected = 4;
 constexpr int kOperationalError = 8;
 constexpr int kUsageError = 16;
@@ -162,6 +165,12 @@ absl::StatusOr<struct stat> StatIn(std::string_view root,
   return BackingFstatat(dir, name, AT_SYMLINK_NOFOLLOW);
 }
 
+absl::Status OpenIn(std::string_view root, const FileHandle &handle) {
+  ASSIGN_OR_RETURN(FileDescriptor mount,
+                   BackingOpenat(DirFd::kCwd, root, O_RDONLY | O_DIRECTORY));
+  return handle.OpenOn(mount, O_RDONLY).status();
+}
+
 // The exit status of the check and all it said.
 struct Checked {
   int status = 0;
@@ -232,6 +241,26 @@ class FsckSourceTest : public ::testing::Test {
     sqlite3::ConnectionFactory factory = {.path = cache_, .vfs_name = ""};
     ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
     return db.ExecScript(std::string(sql));
+  }
+
+  // The one number that `sql` gives.
+  absl::StatusOr<int64_t> NumberIn(std::string_view sql) const {
+    sqlite3::ConnectionFactory factory = {.path = cache_, .vfs_name = ""};
+    ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(sql));
+    ASSIGN_OR_RETURN(bool found, stmt->Step());
+    if (!found) return NotFoundErrorBuilder() << sql;
+    int64_t number = stmt->Column<int64_t>(0);
+    RETURN_IF_ERROR(stmt->Reset());
+    return number;
+  }
+
+  // Repairs, and expects that all that was wrong could be: the check then finds
+  // nothing more, before and after another mount.
+  void ExpectRepaired(std::string_view more_options = "") {
+    ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, more_options, "-y"));
+    EXPECT_EQ(repaired.status, kCorrected) << repaired.output;
+    ExpectNoDifference(more_options);
   }
 
   std::string root_ = absl::StrCat(
@@ -334,8 +363,8 @@ TEST_F(FsckSourceTest, OrdinaryUseLeavesNoDifference) {
 // compared, whatever it says, and the rest is.
 TEST_F(FsckSourceTest, WhatTheNextStartReadsAgainIsLeftToIt) {
   ASSERT_THAT(MakeTree(src_), IsOk());
-  ASSERT_THAT(CacheAll(), IsOk());
   ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
   ASSERT_THAT(syscalls::chmod(mnt_ + "/a", 0600), IsOk());
   ASSERT_THAT(dcfs_->Crash(), IsOk());
   ASSERT_THAT(syscalls::chmod(src_ + "/a", 0640), IsOk());
@@ -416,6 +445,186 @@ TEST_F(FsckSourceTest, AttributesThatDiffer) {
   ExpectOneDifference("d/c", "the cache has size 4, not 1, mtime ");
 }
 
+// dcfs serves what its cache has, also where it is wrong, until the repair
+// makes it unknown.
+TEST_F(FsckSourceTest, ARepairHasDcfsServeTheSource) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(syscalls::unlink(src_ + "/fifo"), IsOk());
+  ASSERT_THAT(WriteFile(src_ + "/added", "added"), IsOk());
+  ASSERT_THAT(syscalls::rename(src_ + "/d/e/f", src_ + "/b"), IsOk());
+  ASSERT_THAT(BackingTruncate(src_ + "/d/c", 1), IsOk());
+  ASSERT_THAT(BackingRemovexattr(src_ + "/a", "user.old"), IsOk());
+  ASSERT_THAT(SetXattr(src_ + "/a", "user.new", "x"), IsOk());
+  ASSERT_THAT(SetXattr(src_ + "/d", "user.dir", "three"), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> there, Snapshot(src_));
+  {
+    SCOPED_TRACE("not repaired");
+    ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_));
+    EXPECT_EQ(checked.status, kLeftUncorrected) << checked.output;
+    EXPECT_THAT(checked.output, HasSubstr("with -y"));
+    ASSERT_THAT(Mount(), IsOk());
+    EXPECT_THAT(Snapshot(mnt_), IsOkAndHolds(Not(there)));
+    ASSERT_THAT(Unmount(), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(int64_t rows, NumberIn("SELECT COUNT(*) FROM inodes"));
+  ExpectRepaired();
+  EXPECT_THAT(NumberIn("SELECT COUNT(*) FROM inodes"), IsOkAndHolds(rows));
+  ASSERT_THAT(Mount(), IsOk());
+  EXPECT_THAT(Snapshot(mnt_), IsOkAndHolds(there));
+  ASSERT_THAT(Unmount(), IsOk());
+  ExpectNoDifference();
+}
+
+// Only the cache has the time at which a directory was last listed through
+// dcfs.
+TEST_F(FsckSourceTest, ARepairKeepsAccessTimes) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
+  ASSERT_OK_AND_ASSIGN(absl::Time listed, AtimeOf(mnt_ + "/d"));
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(AtimeOf(src_ + "/d"), IsOkAndHolds(Lt(listed)));
+  ASSERT_THAT(syscalls::chmod(src_ + "/d", 0700), IsOk());
+  ExpectRepaired();
+  ASSERT_THAT(Mount(), IsOk());
+  EXPECT_THAT(AtimeOf(mnt_ + "/d"), IsOkAndHolds(listed));
+  ASSERT_THAT(Unmount(), IsOk());
+}
+
+// A link made behind dcfs is one more than the cache counts. By its count the
+// row, and with it the file's handle, would go with one of the names.
+TEST_F(FsckSourceTest, ARepairDoesNotKeepALinkCountThatIsTooLow) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileHandle handle, HandleOf(mnt_ + "/b"));
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(Link(src_ + "/b", src_ + "/b-again"), IsOk());
+  ExpectRepaired();
+  EXPECT_THAT(NumberIn("SELECT nlink IS NULL FROM inodes WHERE id = (SELECT "
+                       "inode FROM dentries WHERE name = CAST('b' AS BLOB))"),
+              IsOkAndHolds(1));
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(syscalls::unlink(mnt_ + "/b"), IsOk());
+  EXPECT_THAT(ReadFileToString(mnt_ + "/b-again"), IsOkAndHolds("/b"));
+  EXPECT_THAT(OpenIn(mnt_, handle), IsOk());
+  ASSERT_THAT(Unmount(), IsOk());
+  ExpectNoDifference();
+}
+
+// The handles of NFS clients stay valid, of what is below a directory too that
+// has no name in the cache any more.
+TEST_F(FsckSourceTest, ARepairKeepsTheHandlesBelowAMovedDirectory) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileHandle file, HandleOf(mnt_ + "/d/e/f"));
+  ASSERT_OK_AND_ASSIGN(FileHandle dir, HandleOf(mnt_ + "/d/e"));
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(syscalls::rename(src_ + "/d/e", src_ + "/moved"), IsOk());
+  ExpectRepaired();
+  ASSERT_THAT(Mount(), IsOk());
+  EXPECT_THAT(OpenIn(mnt_, file), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat above, StatIn(mnt_, dir, ".."));
+  ASSERT_OK_AND_ASSIGN(struct stat root, BackingFstatat(DirFd::kCwd, mnt_));
+  EXPECT_EQ(above.st_ino, root.st_ino);
+  ASSERT_THAT(Unmount(), IsOk());
+  ExpectNoDifference();
+}
+
+// The row of what was moved below a mountpoint name behind dcfs still says that
+// it is outside, and so do the rows below it, where nothing differs.
+TEST_F(FsckSourceTest, WhatWasMovedBelowAMountpointIsNotKnownToBeOutside) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(Mkdir(src_ + "/o"), IsOk());
+  ASSERT_THAT(WriteFile(src_ + "/o/f", "file"), IsOk());
+  ASSERT_THAT(Mount({"mountpoints=d"}), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(int64_t file,
+                       NumberIn("SELECT inode FROM dentries WHERE parent != 1 "
+                                "AND name = CAST('f' AS BLOB)"));
+  ASSERT_OK_AND_ASSIGN(int64_t dir,
+                       NumberIn("SELECT inode FROM dentries WHERE parent = 1 "
+                                "AND name = CAST('o' AS BLOB)"));
+  std::string outside = absl::StrCat(
+      "SELECT COUNT(*) FROM inodes WHERE nlink IS NOT NULL AND id IN (", dir,
+      ", ", file, ")");
+  ASSERT_THAT(NumberIn(outside), IsOkAndHolds(2));
+  ASSERT_THAT(syscalls::rename(src_ + "/o", src_ + "/d/o"), IsOk());
+  ExpectRepaired(",mountpoints=d");
+  EXPECT_THAT(NumberIn(outside), IsOkAndHolds(0));
+}
+
+// After a crash too the next start keeps what the last stop left dirty and the
+// crashed run did not touch, so a difference there is one.
+TEST_F(FsckSourceTest, WhatTheCrashedRunCarriedIsCompared) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(syscalls::chmod(mnt_ + "/b", 0600), IsOk());
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(dcfs_->Crash(), IsOk());
+  ExpectNoDifference();
+  ASSERT_THAT(syscalls::chmod(src_ + "/b", 0640), IsOk());
+  ExpectOneDifference("b", "the cache has mode 0100600, not 0100640");
+  ExpectRepaired();
+  // Another boot's start carries nothing.
+  ASSERT_THAT(syscalls::chmod(src_ + "/b", 0644), IsOk());
+  ASSERT_THAT(RunSql("UPDATE cache_state SET boot_id = 'another'"), IsOk());
+  ExpectNoDifference();
+}
+
+TEST_F(FsckSourceTest, ACacheThatCannotBeWrittenIsNotRepaired) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(syscalls::chmod(src_ + "/b", 0640), IsOk());
+  {
+    sqlite3::ConnectionFactory factory = {.path = cache_, .vfs_name = ""};
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection writer, factory.Open());
+    ASSERT_THAT(writer.ExecScript("BEGIN IMMEDIATE"), IsOk());
+    ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_, "", "-y"));
+    EXPECT_EQ(checked.status, kOperationalError | kLeftUncorrected);
+    EXPECT_THAT(checked.output, HasSubstr("nothing was repaired: "));
+  }
+  ExpectRepaired();
+}
+
+// Where most is wrong, the check notes no more of it, and says what is cheaper.
+TEST_F(FsckSourceTest, ACacheThatIsWrongAboutMostIsNotRepaired) {
+  constexpr int kFiles = 1002;  // Two more than is always repaired.
+  for (int i = 0; i < kFiles; ++i) {
+    ASSERT_THAT(WriteFile(absl::StrCat(src_, "/", i), ""), IsOk());
+  }
+  ASSERT_THAT(CacheAll(), IsOk());
+  for (int i = 0; i < kFiles; ++i) {
+    ASSERT_THAT(syscalls::chmod(absl::StrCat(src_, "/", i), 0600), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_));
+  EXPECT_THAT(
+      checked.output,
+      AllOf(HasSubstr("-y repairs nothing here, as too much differs"),
+            HasSubstr("delete the database"), Not(HasSubstr("with -y"))));
+  ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, "", "-y"));
+  EXPECT_EQ(repaired.status, kLeftUncorrected);
+  EXPECT_THAT(repaired.output,
+              AllOf(HasSubstr(" 1002 differences"),
+                    HasSubstr("-y repairs nothing here, as too much differs"),
+                    HasSubstr("delete the database")));
+  // As many as always are.
+  for (std::string name : {"0", "1"}) {
+    ASSERT_THAT(syscalls::chmod(absl::StrCat(src_, "/", name), 0644), IsOk());
+    ASSERT_THAT(RunSql(absl::StrCat(
+                    "UPDATE inodes SET attrs_valid = 0 WHERE id = (SELECT "
+                    "inode FROM dentries WHERE name = CAST('",
+                    name, "' AS BLOB))")),
+                IsOk());
+  }
+  ExpectRepaired();
+}
+
 // An object that two names lead to is compared once.
 TEST_F(FsckSourceTest, XattrsThatDiffer) {
   ASSERT_THAT(MakeTree(src_), IsOk());
@@ -442,6 +651,16 @@ TEST_F(FsckSourceTest, ATargetThatDiffers) {
   ASSERT_THAT(RunSql("UPDATE symlinks SET target = CAST('wrong' AS BLOB) "
                      "WHERE target = CAST('a' AS BLOB)"),
               IsOk());
+  ExpectOneDifference("short", "the cache has the target wrong, not a");
+  // Nor can the check make it unknown. The rest it does.
+  ASSERT_THAT(syscalls::chmod(src_ + "/b", 0640), IsOk());
+  ASSERT_OK_AND_ASSIGN(Checked advised, Check(src_));
+  EXPECT_EQ(advised.status, kLeftUncorrected);
+  EXPECT_THAT(advised.output, AllOf(HasSubstr("repairs 1 of the 2. "),
+                                    HasSubstr("delete the database")));
+  ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, "", "-y"));
+  EXPECT_EQ(repaired.status, kCorrected | kLeftUncorrected) << repaired.output;
+  EXPECT_THAT(repaired.output, HasSubstr("delete the database"));
   ExpectOneDifference("short", "the cache has the target wrong, not a");
   // One that the cache does not have is no difference.
   ASSERT_THAT(RunSql("DELETE FROM symlinks"), IsOk());
@@ -674,6 +893,7 @@ TEST_F(FsckSourceTest, SubvolumesThatDiffer) {
             HasSubstr("/becomes-subvolume: the cache has an ordinary object"),
             HasSubstr("/added: the cache says that there is no such name"),
             Not(HasSubstr("/same"))));
+  ExpectRepaired();
 }
 
 // The next start looks up again what was changed before a crash.
@@ -749,9 +969,8 @@ TEST_F(FsckSourceTest, WhatCannotBeComparedIsRefused) {
   EXPECT_THAT(other.output,
               HasSubstr("was created for a different source directory"));
 
-  ASSERT_OK_AND_ASSIGN(Checked repair, Check(src_, "", "-y"));
-  EXPECT_EQ(repair.status, kUsageError);
-  EXPECT_THAT(repair.output, HasSubstr("--with-source only reports"));
+  ASSERT_OK_AND_ASSIGN(Checked boot, Check(src_, "", "-a"));
+  EXPECT_EQ(boot.status, kUsageError);
 
   // As 0.3.0 left it, whose record names no mountpoint.
   ASSERT_THAT(RunSql("UPDATE cache_state SET closed_mountpoints = ''"), IsOk());

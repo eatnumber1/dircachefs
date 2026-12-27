@@ -5,17 +5,28 @@
 // fsck.dcfs --with-source (row F3220): compares what the cache would serve
 // without asking with what the source has. It reads the whole source by its
 // names, each directory once and its objects in the order of their inode
-// numbers, through a clone of its mount that moves no access time, and changes
-// nothing, neither there nor in the cache.
+// numbers, through a clone of its mount that moves no access time, and never
+// changes it. The cache it changes only where it is to repair.
 //
 // Compared is only what the cache claims: an attribute, a name or an xattr that
 // it does not know says nothing. Nor does a dirty row that the next start makes
 // unknown anyway (StartRun), nor what it forgets for the names of
-// mountpoints: they are counted. After an unclean stop every dirty row is
-// left out so, one that this start carries over (dirty.carried) too, whose
-// differences are then missed. An access time and the allocated
+// mountpoints: they are counted. An access time and the allocated
 // blocks are no difference, as reads and delayed allocation change them
-// (ReconcileAttrs), nor is an object that has no row yet.
+// (ReconcileAttrs), nor is an object that has no row yet. A link count that is
+// too low is not reported of a row whose attributes are unknown: they are read
+// again before anything rests on it, as a mutation looks its name up first.
+// With mountpoints= a difference may be reported that the next start would
+// mend: on another boot or mount it no longer trusts the names of a row with a
+// mutation's mark that was carried (ListNotShownOutside), and the check still
+// does. With -y that costs one read.
+//
+// A repair writes only "unknown", never what was read of the source, and
+// deletes no row, so that the file handles of NFS clients stay valid. What it
+// is to forget is noted during the walk, which reads the cache, and forgotten
+// after it in one durable transaction: a crash leaves the cache as it was or
+// repaired. A note takes 40 bytes, and a name of more than 22 bytes its own.
+// A symlink's target, and what dcfs never writes, it cannot make unknown.
 
 #include <cstdint>
 #include <string>
@@ -23,6 +34,7 @@
 #include <vector>
 
 #include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
 
@@ -35,11 +47,21 @@ struct SourceToCompare {
   // The mountpoints= of the next start, which the cache claims nothing
   // below.
   std::vector<std::string> mountpoints;
+  // Whether to make unknown what differs.
+  bool repair = false;
 };
 
 struct SourceComparison {
   int64_t objects = 0;      // that were found and have a row
   int64_t differences = 0;  // each was said
+  // Those of the differences that a repair can make unknown. None if they are
+  // so many that to delete the cache is the cheaper cure (MostRepairs).
+  int64_t repairable = 0;
+  bool too_many_to_repair = false;
+  // Those that one did: all of the repairable or, if it failed or was not
+  // asked for, none.
+  int64_t repaired = 0;
+  absl::Status repair = absl::OkStatus();
   // Names and directories of the source that could not be read, each said.
   int64_t unread = 0;
   // Objects whose attributes were not compared, as the next start forgets them:
@@ -51,10 +73,10 @@ struct SourceComparison {
   int64_t nameless_rows = 0;
 };
 
-// Compares them, and says each difference and each failed read of the source as
-// a line. An error if they cannot be compared: a cache of another source or
-// schema, or one an earlier mount of which still lives, through which a program
-// may change the source meanwhile.
+// Compares them, saying each difference and each failed read of the source as a
+// line, and then repairs the cache if that is asked. An error if they cannot be
+// compared: a cache of another source or schema, or one an earlier mount of
+// which still lives, through which a program may change the source meanwhile.
 absl::StatusOr<SourceComparison> CompareWithSource(
     const SourceToCompare &what, absl::FunctionRef<void(std::string_view)> say);
 
