@@ -44,6 +44,20 @@ TEST(GenrulesOfSeveralStatementsTest, NamesTheRuleOrItsMacro) {
       ElementsAre("//a/b|m"));
 }
 
+// Bazel runs cmd_bash, not cmd, where a rule has both.
+TEST(GenrulesOfSeveralStatementsTest, JudgesTheCommandForBashToo) {
+  constexpr std::string_view kOne =
+      "        <string name=\"cmd\" value=\"cp $&lt; $@\"/>\n";
+  constexpr std::string_view kBashOfTwo =
+      "        <string name=\"cmd_bash\" value=\"cp $&lt; $@; echo\"/>\n";
+  EXPECT_THAT(GenrulesOfSeveralStatements(
+                  Rule("genrule", absl::StrCat(kOne, kBashOfTwo))),
+              ElementsAre("//a/b:c"));
+  EXPECT_THAT(GenrulesOfSeveralStatements(
+                  Rule("genrule", absl::StrCat(kBashOfTwo, kOne))),
+              ElementsAre("//a/b:c"));
+}
+
 TEST(GenrulesOfSeveralStatementsTest, PassesOneStatementAndOtherRules) {
   constexpr std::string_view kOne =
       "        <string name=\"cmd\" value=\"$(location :t) &quot;$$(a)&quot; "

@@ -13,8 +13,9 @@
 namespace dcfs {
 
 // The genrules of `graph`, the XML of `bazel query --output=xml`, whose command
-// is more than one statement: "PACKAGE|MACRO" for all that one macro makes in a
-// package, else the rule's label.
+// (cmd, or cmd_bash, which Bazel prefers) is more than one statement:
+// "PACKAGE|MACRO" for all that one macro makes in a package, else the rule's
+// label.
 absl::btree_set<std::string> GenrulesOfSeveralStatements(
     std::string_view graph);
 
