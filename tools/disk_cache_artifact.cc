@@ -10,7 +10,9 @@
 #include "absl/algorithm/container.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
 #include "bedrock/status.h"
 #include "simdjson.h"
 #include "tools/command_runner.h"
@@ -21,9 +23,7 @@ namespace {
 // The artifacts one listing asks for (the API's page holds up to 100).
 constexpr int kListed = 30;
 constexpr std::string_view kWorkflow = ".github/workflows/ci.yml";
-// Some events show the ref after the path.
-constexpr std::string_view kWorkflowOnMain =
-    ".github/workflows/ci.yml@refs/heads/main";
+constexpr std::string_view kMain = "main";
 
 struct Candidate {
   std::string id;
@@ -107,14 +107,28 @@ absl::StatusOr<Run> ParseRun(std::string_view document) {
              .path = Text(root, "/path")};
 }
 
-bool Trusted(const Run &run, std::string_view repository) {
+// The release branch that `ref` is, or empty. It differs from main in
+// dcfs/version.h, so main's results do not serve the tests that run dcfs.
+std::string_view ReleaseBranch(std::string_view ref) {
+  constexpr std::string_view kRelease = "release-";
+  if (!absl::ConsumePrefix(&ref, "refs/heads/") ||
+      !absl::StartsWith(ref, kRelease) || ref == kRelease) {
+    return "";
+  }
+  return ref;
+}
+
+bool Trusted(const Run &run, std::string_view repository,
+             std::string_view branch) {
   if (run.head_repository != repository) return false;
-  if (run.head_branch != "main") return false;
+  if (run.head_branch != branch) return false;
   if (run.event != "push" && run.event != "schedule" &&
       run.event != "workflow_dispatch") {
     return false;
   }
-  return run.path == kWorkflow || run.path == kWorkflowOnMain;
+  // Some events show the ref after the path.
+  return run.path == kWorkflow ||
+         run.path == absl::StrCat(kWorkflow, "@refs/heads/", branch);
 }
 
 bool NameIsPlain(std::string_view name) {
@@ -123,7 +137,18 @@ bool NameIsPlain(std::string_view name) {
   });
 }
 
-// The newest trusted artifact of one name, or none; a skipped one is noted.
+// The workflow run that uploaded `candidate`.
+absl::StatusOr<Run> RunOf(const DiskArtifactRequest &request,
+                          const Candidate &candidate, CommandRunner &runner) {
+  absl::StatusOr<std::string> answer =
+      Ask(runner, absl::StrCat("repos/", request.repository, "/actions/runs/",
+                               candidate.run_id));
+  if (!answer.ok()) return answer.status();
+  return ParseRun(*answer);
+}
+
+// The newest trusted artifact of one name, for a release branch the newest of
+// its own before the newest of main, or none; a skipped one is noted.
 absl::StatusOr<std::optional<DiskArtifact>> ChooseByName(
     const DiskArtifactRequest &request, const std::string &name,
     CommandRunner &runner, std::vector<std::string> &notes) {
@@ -134,22 +159,25 @@ absl::StatusOr<std::optional<DiskArtifact>> ChooseByName(
   if (!listing.ok()) return listing.status();
   absl::StatusOr<std::vector<Candidate>> candidates = ParseListing(*listing);
   if (!candidates.ok()) return candidates.status();
+  std::string_view release = ReleaseBranch(request.ref);
+  std::optional<DiskArtifact> of_main;
   for (const Candidate &candidate : *candidates) {
-    absl::StatusOr<std::string> answer =
-        Ask(runner, absl::StrCat("repos/", request.repository, "/actions/runs/",
-                                 candidate.run_id));
-    if (!answer.ok()) return answer.status();
-    absl::StatusOr<Run> run = ParseRun(*answer);
+    absl::StatusOr<Run> run = RunOf(request, candidate, runner);
     if (!run.ok()) return run.status();
-    if (Trusted(*run, request.repository)) {
-      return DiskArtifact{
-          .id = candidate.id, .run_id = candidate.run_id, .name = name};
+    bool own = !release.empty() && Trusted(*run, request.repository, release);
+    if (!own && !Trusted(*run, request.repository, kMain)) {
+      notes.push_back(absl::StrCat("artifact ", candidate.id,
+                                   " skipped: its run ", candidate.run_id,
+                                   " is not a trusted one"));
+      continue;
     }
-    notes.push_back(absl::StrCat("artifact ", candidate.id,
-                                 " skipped: its run ", candidate.run_id,
-                                 " is not a trusted one"));
+    DiskArtifact found = {
+        .id = candidate.id, .run_id = candidate.run_id, .name = name};
+    if (own || release.empty()) return found;
+    // An older one of the release branch itself goes before it.
+    if (!of_main.has_value()) of_main = found;
   }
-  return std::nullopt;
+  return of_main;
 }
 
 }  // namespace

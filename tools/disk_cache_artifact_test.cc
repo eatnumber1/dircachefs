@@ -5,7 +5,8 @@
 // of ci.yml; a fork's pull request that uploads the same name, on a branch
 // that is called main too, is passed over; a lookup that fails is an error.
 // A run that was cancelled or failed serves as a passed one does; the first
-// requested name with a usable artifact wins.
+// requested name with a usable artifact wins. A run of a release branch takes
+// an artifact of its own branch before one of main, and no other run does.
 #include "tools/disk_cache_artifact.h"
 
 #include <cstddef>
@@ -174,6 +175,88 @@ TEST(DiskArtifactTest, EveryAllowedEventAndPathSpellingIsTaken) {
           ChooseDiskArtifact(Request(), runner);
       ASSERT_TRUE(choice.ok());
       EXPECT_TRUE(choice->taken.has_value()) << event << " " << path;
+    }
+  }
+}
+
+// A release differs from main in files that most tests read (dcfs/version.h),
+// so main's results serve few of its tests, and its own last run nearly all.
+TEST(DiskArtifactTest, AReleaseBranchTakesItsOwnBeforeANewerOneOfMain) {
+  Scripted runner;
+  runner.listing =
+      Listing({Artifact(kFirst, kFirstRun, "2026-12-01T00:00:00Z"),
+               Artifact(kSecond, kSecondRun, "2026-12-03T00:00:00Z"),
+               Artifact(kThird, kThirdRun, "2026-12-02T00:00:00Z")});
+  runner.runs["101"] = RunObject({.branch = "release-0.5.0", .event = "push"});
+  runner.runs["102"] = RunObject({.event = "push"});
+  runner.runs["103"] =
+      RunObject({.branch = "release-0.5.0",
+                 .event = "workflow_dispatch",
+                 .path = ".github/workflows/ci.yml@refs/heads/release-0.5.0"});
+  DiskArtifactRequest request = Request();
+  request.ref = "refs/heads/release-0.5.0";
+  absl::StatusOr<DiskArtifactChoice> choice =
+      ChooseDiskArtifact(request, runner);
+  ASSERT_TRUE(choice.ok());
+  EXPECT_THAT(choice->taken, Optional(Field(&DiskArtifact::id, "3")));
+}
+
+TEST(DiskArtifactTest, AReleaseBranchWithNoneOfItsOwnTakesMainsNewest) {
+  Scripted runner;
+  runner.listing =
+      Listing({Artifact(kFirst, kFirstRun, "2026-12-02T00:00:00Z"),
+               Artifact(kSecond, kSecondRun, "2026-12-03T00:00:00Z"),
+               Artifact(kThird, kThirdRun, "2026-12-01T00:00:00Z")});
+  runner.runs["101"] = RunObject({.event = "push"});
+  runner.runs["102"] = RunObject({.branch = "release-0.4.0", .event = "push"});
+  runner.runs["103"] = RunObject({.event = "push"});
+  DiskArtifactRequest request = Request();
+  request.ref = "refs/heads/release-0.5.0";
+  absl::StatusOr<DiskArtifactChoice> choice =
+      ChooseDiskArtifact(request, runner);
+  ASSERT_TRUE(choice.ok());
+  EXPECT_THAT(choice->taken, Optional(Field(&DiskArtifact::id, "1")));
+}
+
+// A fork's or another event's run is no more trusted for its branch's name.
+TEST(DiskArtifactTest, AReleaseBranchsOwnRunIsHeldToTheOtherRules) {
+  std::vector<RunFields> bad = {
+      {.repository = "fork/r", .branch = "release-0.5.0"},
+      {.branch = "release-0.5.0", .event = "pull_request"},
+      {.branch = "release-0.5.0", .path = ".github/workflows/mutation.yml"},
+      {.branch = "release-0.5.0",
+       .path = ".github/workflows/ci.yml@refs/heads/release-0.4.0"}};
+  for (const RunFields &fields : bad) {
+    Scripted runner;
+    runner.listing =
+        Listing({Artifact(kFirst, kFirstRun, "2026-12-01T00:00:00Z")});
+    runner.runs["101"] = RunObject(fields);
+    DiskArtifactRequest request = Request();
+    request.ref = "refs/heads/release-0.5.0";
+    absl::StatusOr<DiskArtifactChoice> choice =
+        ChooseDiskArtifact(request, runner);
+    ASSERT_TRUE(choice.ok());
+    EXPECT_FALSE(choice->taken.has_value()) << RunObject(fields);
+  }
+}
+
+TEST(DiskArtifactTest, NoOtherRefTakesAnArtifactOfItsBranch) {
+  for (std::string_view ref :
+       {"refs/heads/main", "refs/heads/claude/x", "refs/heads/release-",
+        "refs/tags/release-0.5.0", "refs/pull/52/merge", "release-0.5.0", ""}) {
+    Scripted runner;
+    runner.listing =
+        Listing({Artifact(kFirst, kFirstRun, "2026-12-01T00:00:00Z")});
+    for (std::string_view branch :
+         {"release-0.5.0", "claude/x", "release-", "52/merge"}) {
+      runner.runs["101"] =
+          RunObject({.branch = std::string(branch), .event = "push"});
+      DiskArtifactRequest request = Request();
+      request.ref = ref;
+      absl::StatusOr<DiskArtifactChoice> choice =
+          ChooseDiskArtifact(request, runner);
+      ASSERT_TRUE(choice.ok());
+      EXPECT_FALSE(choice->taken.has_value()) << ref << " " << branch;
     }
   }
 }
