@@ -510,6 +510,8 @@ real use teaches):
   get to that later. It'll be a major overhaul."). `FUSE_CAP_OVER_IO_URING`
   is deliberately unset today (`dcfs/dir_cache_fs.cc`, the init handler);
   it is not a separate item and is set only with the io_uring phase.
+  It is required then, so that phase drops Linux 6.12 and makes 6.18 the
+  minimum (russ's choice, 2026-12-27; row F1431).
 - **Queued follow-up: FUSE INTERRUPT cancels in-flight backing syscalls**
   (russ, 2026-10-17; queued, after the io_uring phase). The io_uring phase
   is unnumbered, so this follow-up has no step number yet. On
