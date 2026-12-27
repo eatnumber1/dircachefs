@@ -3247,6 +3247,95 @@ qemu_test(
     size = "medium",
 )
 
+# What a power cut may leave of two disks at one instant (row F422), from the
+# block layer's events of both and a dm-log-writes log of each.
+cc_library(
+    name = "disk_history",
+    testonly = 1,
+    srcs = ["disk_history.cc"],
+    hdrs = ["disk_history.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "disk_history_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["disk_history_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":disk_history",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What dcfs serves after a power cut that leaves any state of both disks that
+# one instant may (guest/power_cut_pairs_test.cc). sdb is TEST_TMPDIR, sdc the
+# source's disk and sdd the cache's. One CPU: the trace is one sequence.
+[qemu_cc_test(
+    name = "power_cut_pairs_test_" + fstype,
+    size = "large",
+    srcs = ["guest/power_cut_pairs_test.cc"],
+    data = [
+        ":crash_states",
+        "//tools/base:testutil",
+    ],
+    dcfs = True,
+    disks = [
+        ("sdb", "ext4", "64M"),
+        ("sdc", fstype, "320M"),
+        ("sdd", fstype, "320M"),
+    ],
+    local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+    mem = 512,  # The copies of the disks and their logs are in a tmpfs.
+    modules = [
+        "dm_log_writes",
+        "dm_snapshot",
+        "loop",
+    ],
+    # A guest, and so new disks, for each test.
+    shard_count = 6,
+    deps = [
+        ":disk_history",
+        ":guest",
+        ":shown_xattrs",
+        ":tracefs",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
 # Step 11.2: bounded sequences of operations with a power cut after them
 # (guest/fault_ace.sh, in the manner of ACE): served == backing after every
 # cut, and what an fsync through dcfs made durable is.

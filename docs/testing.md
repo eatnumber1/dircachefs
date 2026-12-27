@@ -141,7 +141,7 @@ sections after this table describe each regime, its bounds and its blind spots.
 |---|---|---|
 | Write-through protocol (three phases, order) | TLA+ model with effect-point properties; trace validation of the code against the model; runtime invariant checks in the small/medium tiers; fault sweep by call site; ACE and mixed-fault sequences; mutation testing | `formal/dcfs.tla`; `formal/Trace.tla`; `dcfs/testonly/invariant_checker.cc`; `//dcfs:dir_cache_fs_fault_sites_test`; `//test/qemu:fault_ace_*`; `tools/mutation/` |
 | Tri-state records | Model (`TriState`, `CacheNeverWrong`); invariant checker (`tri-state`); mutation testing of `metadata_cache.cc`; e2e tests that compare the served tree with the backing | `formal/MC_small.cfg`; `dcfs/testonly/invariant_checker.cc`; `test/qemu/guest/{create,rename,setattr,write}.sh` |
-| Never serve what the backing lacks, also after crashes | Model (`CrashSafe`, `CrashRefines`, `CacheNeverWrong`) across three backing crash regimes; `crash_test`, `power_test`, power-cut tests (dm-flakey, and a real QEMU kill with a second boot); `sqlite_durability_test` for the cache database; ACE sequences; stress runs | `formal/MC_crash_*.cfg`; `test/qemu/guest/{crash,power,fault_power,sqlite_durability,fault_ace,stress}.sh` |
+| Never serve what the backing lacks, also after crashes | Model (`CrashSafe`, `CrashRefines`, `CacheNeverWrong`) across three backing crash regimes; `crash_test`, `power_test`, power-cut tests (dm-flakey, and a real QEMU kill with a second boot); `power_cut_pairs_test` (every state of both disks at one instant); `sqlite_durability_test` for the cache database; ACE sequences; stress runs | `formal/MC_crash_*.cfg`; `test/qemu/guest/{crash,power,fault_power,sqlite_durability,fault_ace,stress}.sh` |
 | Dirty set, recovery | Model (`DurableSetSound`, `RecoveryIdempotent`, `RecoveryTerminates`, `ClearOnlyAfterSync`, `RecoveryForgetsDirty`); invariant checker (`dirty-set`, `open-file`, `writable-open`); `power_test`; `fault_ace_mixed_test`; crash-during-recovery trace test | `formal/MC_recovery.cfg`; `//dcfs:dir_cache_fs_crash_during_recovery_test` |
 | Sync points, fsync | Model (sync actions; `FsyncedCacheDurable`; the durability model); Ferrite litmus programs; `no_stronger` pinned non-guarantees; `fault_power_test` `lag`/`lagclean`; `fault_freeze_test` | `formal/MClitmus.tla`, `formal/durability.tla`, `formal/known_bugs/*fsync*` |
 | Crash consistency of the cache database | `sqlite_durability_test` (dm-log-writes replays, write subsets, torn writes, forged WALs) against the model's abstraction; `fault_cache_test` | `test/qemu/guest/sqlite_durability.sh`, `test/qemu/crash_states.c` |
@@ -841,6 +841,7 @@ must not have aborted.
 | `fault_recover_test` | Five failure modes over every operation class: the record reads unknown, the error returns, after recovery the same operation works | 3 (+1 unpinned btrfs) |
 | `fault_shutdown_test` | An instant crash of the backing (`FS_IOC_SHUTDOWN` on ext4 and xfs, a dead disk on btrfs) under a running daemon | 3 |
 | `fault_power_test`, `fault_power_kill_test` | Both disks drop writes at one instant, placed in a create's phases, in a sync point with `fsfreeze`, with atime and born-dirty scenarios; the kill variant has the host kill QEMU at the cut and a second boot check. The kill-mode cut keeps what was synced and loses the rest (self-checked) | 3 + 3 |
+| `power_cut_pairs_test` | Both disks recorded on dm-log-writes, with the block layer's events of both in one sequence. At every completed FLUSH and FUA write of a workload the states that a cut may leave of the two disks at that instant are rebuilt (writes lost, reordered and torn: all combinations, or fixed groups when there are many); dcfs started over each must serve what the source recovered. Self-checked: a cache ahead of its source is seen. The workloads: changes on both sides of a sync point, a write while one runs, each change with the source committed and the cache not, and an orderly stop. Without the mend of row F3233 it fails on ext4 | 3 |
 | `fault_freeze_test` | What blocks and what does not on a frozen backing | 3 |
 | `enospc_backing_test`, `enospc_cache_test` | Out of space on the backing or the cache filesystem at each phase | 3 + 1 |
 | ACE-style sequences | Bounded exhaustive sequences of operations and persistence points, then a cut: `fault_ace_a_test` (182 sequences), `fault_ace_b_test` (90), `fault_ace_fs_test_{xfs,btrfs}` (62 each). Oracles: the served tree equals the backing, and the backing holds exactly what it held at the persistence point. Fixtures check the checkers | 4 |
@@ -854,18 +855,19 @@ must not have aborted.
 
 Honest bounds. A guest's page cache survives anything short of a reboot, so
 `power_test` constructs the aftermath of a power loss instead of causing one;
-the cuts that do cause one are dm-flakey drops (every cut of the backing's disk
-is dm-flakey plus a remount, never device-level reordering below the filesystem;
-the cache database's disk does get reordered write subsets and torn writes in
-`sqlite_durability_test`) and the QEMU kill, which loses what the guest's block
-layer had not flushed. These cut points are placed deliberately, not found by
-search. The ACE sequences are bounded (length of two or three operations).
-Crash-consistency of the backing filesystem itself (ext4's behaviour on an fsync
-of a directory alone, found by 11.2's ACE tests) is characterised, not assumed
-away (`docs/design.md`, "Assumptions"; the litmus tests). The weekly `noisy` job
-is the only place races between the daemon and the kernel's writeback, on a
-second vCPU, are sought, and, as its own comments say, it had not yet run when
-its time estimates were written.
+the cuts that do cause one are dm-flakey drops, the QEMU kill, which loses what
+the guest's block layer had not flushed, and the states rebuilt from a record of
+the disks, with writes reordered and torn: of the cache's disk in
+`sqlite_durability_test`, and of both disks in `power_cut_pairs_test`, whose
+workloads are short. The cut points of the first two are placed deliberately,
+not found by search; the third cuts at each FLUSH and FUA write. The ACE
+sequences are bounded (length of two or three operations). Crash-consistency of
+the backing filesystem itself (ext4's behaviour on an fsync of a directory
+alone, found by 11.2's ACE tests) is characterised, not assumed away
+(`docs/design.md`, "Assumptions"; the litmus tests). The weekly `noisy` job is
+the only place races between the daemon and the kernel's writeback, on a second
+vCPU, are sought, and, as its own comments say, it had not yet run when its time
+estimates were written.
 
 ## Cancellation and interruption
 
