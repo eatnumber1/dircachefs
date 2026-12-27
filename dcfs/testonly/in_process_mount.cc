@@ -2,11 +2,15 @@
 #include "dcfs/testonly/in_process_mount.h"
 
 #include <fcntl.h>
+#include <linux/stat.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_* macros)
 
+#include <cerrno>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -16,17 +20,23 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/file_clock.h"
+#include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
 #include "dcfs/backing.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
+#include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fuse_dispatch.h"
+#include "dcfs/hidden_files.h"
+#include "dcfs/hidden_name_notes.h"
+#include "dcfs/hidden_names.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
@@ -75,10 +85,33 @@ class ProgressObserver final : public ProtocolEvents {
   BetweenJobs &jobs_;
 };
 
+absl::StatusOr<bool> IsMissing(const std::string &path) {
+  absl::Status found = BackingFstatat(DirFd::kCwd, path).status();
+  if (StatusToErrno(found) == ENOENT) return true;
+  RETURN_IF_ERROR(found);
+  return false;
+}
+
+// Every run of a test has the same hidden names.
+absl::StatusOr<HiddenNameKey> NewKey() { return HiddenNameKey(); }
+
+// Has the new notes `path` say that a run on an earlier boot was there. Else
+// dcfs cannot tell that no run on this boot left names that the cache knows
+// nothing of, and asks the server about each file with several names every time
+// (HiddenNameNotes::Before::cache_missed_removals).
+absl::Status NoteAnEarlierBoot(const std::string &path) {
+  ASSIGN_OR_RETURN(sqlite3::Connection db,
+                   sqlite3::ConnectionFactory{.path = path}.Open());
+  ASSIGN_OR_RETURN(HiddenNameNotes notes,
+                   HiddenNameNotes::Open(std::move(db), NewKey));
+  RETURN_IF_ERROR(notes.BeginRun("an earlier boot", std::nullopt).status());
+  return notes.Close();
+}
+
 // Serves the mount until its device is gone; calls `mounted` once it is there,
 // and tells `progress` what it serves.
-absl::Status Serve(SourceClones clones, const std::string &mountpoint,
-                   const std::string &cache_db,
+absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
+                   const std::string &mountpoint, const std::string &cache_db,
                    absl::FunctionRef<void()> mounted, ServedProgress &progress,
                    BetweenJobs &jobs) {
   FileDescriptor root = std::move(clones.serving);
@@ -92,7 +125,25 @@ absl::Status Serve(SourceClones clones, const std::string &mountpoint,
   ASSIGN_OR_RETURN(ctx.overflow_ids, proc.ReadOverflowIds());
   ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
   RETURN_IF_ERROR(Migrate(db, identity));
-  RETURN_IF_ERROR(Startup(ctx, std::move(root), "boot", /*mount_id=*/1));
+  constexpr std::string_view kBootId = "boot";
+  // For NFS alone, whose server forgets a file with its last name.
+  if (identity.source.kind == SourceIdentity::Kind::kNfs) {
+    // Beside the cache's, as the daemon's.
+    std::string_view name = cache_db;
+    name.remove_prefix(name.rfind('/') + 1);
+    std::string_view directory = cache_db;
+    directory.remove_suffix(name.size());
+    std::string path = absl::StrCat(directory, HiddenNameNotesFor(name));
+    ASSIGN_OR_RETURN(bool is_new, IsMissing(path));
+    if (is_new) RETURN_IF_ERROR(NoteAnEarlierBoot(path));
+    ASSIGN_OR_RETURN(sqlite3::Connection notes,
+                     sqlite3::ConnectionFactory{.path = path}.Open());
+    ASSIGN_OR_RETURN(ctx.hidden_files,
+                     HiddenFiles::Open(std::move(notes), kBootId,
+                                       std::move(mount_stats), NewKey));
+  }
+  RETURN_IF_ERROR(Startup(ctx, std::move(root), kBootId,
+                          /*mount_id=*/1));
   std::vector<std::string> options = {std::string(kDefaultPermissions),
                                       std::string(kAllowOther)};
   // As a daemon has, whose limit of descriptors main.cc raises: by default a
@@ -114,6 +165,11 @@ absl::Status Serve(SourceClones clones, const std::string &mountpoint,
   std::string type(kFuseMountType);
   RETURN_IF_ERROR(
       BackingMount("in-process", mountpoint, type.c_str(), 0, data.c_str()));
+  // Without a request, which nobody serves yet.
+  ASSIGN_OR_RETURN(
+      struct statx mounted_at,
+      BackingStatx(DirFd::kCwd, mountpoint, AT_STATX_DONT_SYNC, STATX_TYPE));
+  fs.NoteOwnConnection(mounted_at.stx_dev_minor);
   mounted();
   TerminationFlag termination;  // no handler sets it
   fs.set_device(device);
@@ -127,8 +183,18 @@ absl::Status Serve(SourceClones clones, const std::string &mountpoint,
   absl::Status served = loop.Run();
   ctx.interrupts = &NoInterrupts();
   ctx.kernel_cache = &NoKernelCache();
+  // As the daemon stops (main.cc). The device ends only with its superblock:
+  // no test aborts the connection.
+  if (loop.DeviceGone()) fs.NoteMountGone();
+  loop.Finish();
   Observe(ctx, &NoProtocolEvents());
-  return served;
+  RETURN_IF_ERROR(served);
+  // Not an error of the test's: a RELEASE that the unmount dropped leaves its
+  // file held where the answer whether a program has it may wait for a server
+  // (DirCacheFS::EndOpensNoProgramHas).
+  LogIfFailed(FinishRun(ctx, std::nullopt),
+              "the next start will recover the dirty set");
+  return db.Close();
 }
 
 }  // namespace
@@ -145,12 +211,15 @@ absl::StatusOr<std::unique_ptr<InProcessMount>> InProcessMount::Start(
       FileDescriptor opened,
       BackingOpenat(DirFd::kCwd, source, O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   ASSIGN_OR_RETURN(SourceClones clones, CloneSourceToServe(opened));
+  // Whatever SOURCE is: to ask that here would be one more request to a server.
+  ASSIGN_OR_RETURN(FileDescriptor mount_stats, OpenMountStats(opened));
   std::unique_ptr<InProcessMount> mount(
       new InProcessMount(std::move(mountpoint)));
   mount->thread_ = std::thread([raw = mount.get(), from = std::move(clones),
+                                stats = std::move(mount_stats),
                                 cache = std::move(cache_db)]() mutable {
     raw->served_ = Serve(
-        std::move(from), raw->mountpoint_, cache,
+        std::move(from), std::move(stats), raw->mountpoint_, cache,
         [raw] {
           raw->mounted_ = true;
           raw->up_.Notify();

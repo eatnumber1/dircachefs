@@ -297,6 +297,7 @@ cc_test(
 # The names that dcfs gives removed files on NFS.
 cc_library(
     name = "hidden_names",
+    visibility = ["//dcfs/testonly:__pkg__"],
     srcs = ["hidden_names.cc"],
     hdrs = ["hidden_names.h"],
     deps = [
@@ -323,6 +324,7 @@ cc_test(
 # Those that a run knows.
 cc_library(
     name = "hidden_files",
+    visibility = ["//dcfs/testonly:__pkg__"],
     srcs = ["hidden_files.cc"],
     hdrs = ["hidden_files.h"],
     deps = [
@@ -334,6 +336,7 @@ cc_library(
       "@absl//absl/algorithm:container",
       "@absl//absl/container:btree",
       "@absl//absl/container:flat_hash_map",
+      "@absl//absl/functional:function_ref",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -357,6 +360,7 @@ cc_test(
       "//bedrock:syscalls",
       "//bedrock/testonly:assert_ok_and_assign",
       "//dcfs/testonly:mount_stats_text",
+      "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
@@ -369,6 +373,7 @@ cc_test(
 # The database beside the cache's with the key of those names.
 cc_library(
     name = "hidden_name_notes",
+    visibility = ["//dcfs/testonly:__pkg__"],
     srcs = ["hidden_name_notes.cc"],
     hdrs = ["hidden_name_notes.h"],
     deps = [

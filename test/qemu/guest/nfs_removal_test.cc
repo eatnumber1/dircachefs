@@ -4,8 +4,10 @@
 // the directory's times. The NFS client makes a removal of a name that
 // something holds a rename to .nfsXXXX, and removes that later, with no request
 // that dcfs sees (fs/nfs/dir.c:nfs_unlink, Linux v6.12 and v6.18), so dcfs
-// holds nothing of its own over one. dcfs is served by a thread of the test, as
-// the daemon refuses NFS as a source for now.
+// holds nothing of its own over one, and renames a file that loses its last
+// name, or that a program has by the name, to a hidden name itself. dcfs is
+// served by a thread of the test, as the daemon refuses NFS as a source for
+// now.
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/stat.h>
@@ -31,6 +33,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_replace.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ioctl_requests.h"  // IWYU pragma: keep
@@ -77,6 +80,9 @@ constexpr std::string_view kKept = "/kept";
 
 // In each of the directories that ExpectAnOpenToAskLittle lists.
 constexpr int kListedFiles = 4;
+
+// How a hidden name of dcfs's begins (dcfs/hidden_names.h).
+constexpr char kHiddenPrefix[] = ".dcfs-removed-";
 
 class NfsRemovalTest : public Cthon04Test {
  protected:
@@ -133,6 +139,17 @@ class NfsRemovalTest : public Cthon04Test {
               Stat(OnServer(name)).substr(0, native.find(' ')));
   }
 
+  // The same of a file whose other name is a hidden one, which the client and
+  // the server count and dcfs does not.
+  static void ExpectTheClientsWithOneName(std::string_view name,
+                                          std::string_view when) {
+    std::string native = Stat(absl::StrCat(Outside(kNfs), "/d/", name));
+    EXPECT_THAT(native, testing::StartsWith("nlink=2 "));
+    EXPECT_EQ(Stat(Through(name)),
+              absl::StrReplaceAll(native, {{"nlink=2 ", "nlink=1 "}}))
+        << "'" << name << "' " << when;
+  }
+
   static void ExpectUnlinksAsTheServer();
   static void ExpectRenamesAsTheServer();
   static void ExpectNoXattrAsTheClient();
@@ -140,10 +157,11 @@ class NfsRemovalTest : public Cthon04Test {
   static void ExpectNothingLeftOfFilesRemovedWhileOpen();
   static void ExpectNothingLeftOfAFileRemovedWhileMapped();
   static void ExpectAFileThatCannotBeRemovedToStay();
-  static void ExpectAnEarlyTimeAfterAnOpenFile();
+  static void ExpectTheTimeAfterAnOpenFile();
   static void ExpectForgottenFilesToBeKnown();
   static void ExpectOpenFilesToStay();
-  static void ExpectAnotherNamesDirectoryToWait();
+  static void ExpectAFileHeldByItsPathToStay();
+  static void ExpectAnotherNamesDirectoryToGo();
   void ExpectAnOpenToAskLittle();
   void MountKept();
   void UnmountKept();
@@ -182,9 +200,9 @@ void NfsRemovalTest::ExpectUnlinksAsTheServer() {
     ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("b"), 0), IsOk());
     ExpectTheServers("", "after the last removal");
     EXPECT_THAT(Names(), IsOkAndHolds(testing::IsEmpty()));
-    // One request for each, no rename.
+    // One request for each, and a rename of the last to a hidden name.
     EXPECT_THAT(NfsClientCalls("REMOVE"), IsOkAndHolds(removes + 4));
-    EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames));
+    EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames + 1));
   }
 }
 
@@ -231,8 +249,8 @@ void NfsRemovalTest::ExpectNoXattrAsTheClient() {
   ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("f"), 0), IsOk());
 }
 
-// Files that were open for writing, and are closed, go as any other: one
-// request each and no .nfs name, so their directory goes too.
+// Files that were open for writing, and are closed, go as any other: by a
+// hidden name and with no .nfs name, so their directory goes too.
 void NfsRemovalTest::ExpectWrittenFilesAsTheServer() {
   auto write = [](std::string_view name, std::string_view text) {
     return WriteFile(Through(name), text);
@@ -254,20 +272,21 @@ void NfsRemovalTest::ExpectWrittenFilesAsTheServer() {
                             Through("two"), 0),
               IsOk());
   ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("two"), 0), IsOk());
-  ExpectTheClients("one", "after its other name went");
-  EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames));
+  ExpectTheClientsWithOneName("one", "after its other name went");
+  // sub/x twice, and "two".
+  EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames + 3));
   ASSERT_THAT(write("over", "over"), IsOk());
   ASSERT_THAT(BackingRenameat2(DirFd::kCwd, Through("one"), DirFd::kCwd,
                                Through("over"), 0),
               IsOk());
-  EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames + 1));
-  ExpectTheClients("over", "after a rename over it");
+  EXPECT_THAT(NfsClientCalls("RENAME"), IsOkAndHolds(renames + 4));
+  ExpectTheClientsWithOneName("over", "after a rename over it");
   ExpectTheServers("", "after a rename over a written file");
   ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("over"), 0), IsOk());
 }
 
 // A file that a program writes to as its name goes, its only one or not: the
-// .nfs name goes with the program's close, so the directory can go.
+// hidden name keeps nobody from removing the directory.
 void NfsRemovalTest::ExpectNothingLeftOfFilesRemovedWhileOpen() {
   for (bool other_name : {false, true}) {
     ASSERT_THAT(Mkdir(Through("sub")), IsOk());
@@ -290,8 +309,8 @@ void NfsRemovalTest::ExpectNothingLeftOfFilesRemovedWhileOpen() {
   ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("other"), 0), IsOk());
 }
 
-// The same of a file that a program has mapped, and closed: the mapping keeps a
-// .nfs name, and dcfs hears neither of it nor of its end. dcfs opens the file
+// The same of a file that a program has mapped, and closed: dcfs hears neither
+// of the mapping nor of its end, and keeps the hidden name. dcfs opens the file
 // by the name that it has known longest, so that is the one to go; "new_name"
 // was never there, as the cache keeps the place of a name that was.
 void NfsRemovalTest::ExpectNothingLeftOfAFileRemovedWhileMapped() {
@@ -313,8 +332,9 @@ void NfsRemovalTest::ExpectNothingLeftOfAFileRemovedWhileMapped() {
     EXPECT_THAT(syscalls::munmap(address, kLength), IsOk());
   };
   ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("sub/x"), 0), IsOk());
-  EXPECT_THAT(ListDirectory(OnServer("sub")),
-              IsOkAndHolds(testing::ElementsAre(testing::StartsWith(".nfs"))));
+  EXPECT_THAT(
+      ListDirectory(OnServer("sub")),
+      IsOkAndHolds(testing::ElementsAre(testing::StartsWith(kHiddenPrefix))));
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor again,
@@ -406,29 +426,35 @@ void NfsRemovalTest::ExpectForgottenFilesToBeKnown() {
   EXPECT_THAT(NfsClientCalls("OPEN"), IsOkAndHolds(opens));
 }
 
-// Not right yet (docs/design.md, "A removal"; row F1628): the removal of a file
-// that a program has open renames it, and the server moves the directory's
-// times once more when the .nfs name goes, after the program's close. Of that
-// dcfs hears nothing. Once it does, this has to say so.
-void NfsRemovalTest::ExpectAnEarlyTimeAfterAnOpenFile() {
+// The removal of a file that a program has open renames it, which nobody is
+// told, and the server moves the directory's times once more when the hidden
+// name goes, after the program's close. They are given back.
+void NfsRemovalTest::ExpectTheTimeAfterAnOpenFile() {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        BackingOpenat(DirFd::kCwd, Through("open"),
                                      O_WRONLY | O_CREAT | O_CLOEXEC, 0644));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before, Names());
   ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("open"), 0), IsOk());
-  EXPECT_THAT(Names(),
-              IsOkAndHolds(testing::Contains(testing::StartsWith(".nfs"))));
+  EXPECT_THAT(
+      Names(),
+      IsOkAndHolds(testing::Contains(testing::StartsWith(kHiddenPrefix))));
+  EXPECT_THAT(ListDirectory(Through("")),
+              IsOkAndHolds(testing::Each(
+                  testing::Not(testing::StartsWith(kHiddenPrefix)))));
   ASSERT_OK_AND_ASSIGN(struct stat renamed,
                        BackingFstatat(DirFd::kCwd, OnServer("")));
   ExpectTheServers("", "after an open file was renamed");
   ASSERT_THAT(WaitForTheClockPast(Outside(kClock), renamed.st_mtim), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
-  // The client sends the REMOVE by itself.
+  // dcfs sends the REMOVE once the kernel has forgotten the file.
   while (true) {
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, Names());
     if (names.size() < before.size()) break;
   }
-  EXPECT_NE(Stat(Through("")), Stat(OnServer("")));
+  ExpectTheServers("", "after the hidden name went");
+  EXPECT_THAT(Stat(Through("")), testing::HasSubstr(absl::StrFormat(
+                                     "mtime=%d.%09d", renamed.st_mtim.tv_sec,
+                                     renamed.st_mtim.tv_nsec)));
 }
 
 // How a file that a program has open loses its names, at `path`; each step's
@@ -439,8 +465,9 @@ struct Removal {
   std::vector<absl::FunctionRef<absl::Status(const std::string &path)>> steps;
   // Added to `path` for the name that is opened.
   std::string_view opened = {};
-  // What is seen through dcfs, if not what is seen natively.
-  std::string_view through = {};
+  // What is seen through dcfs: what a local file system shows. The client
+  // itself counts the .nfs name as a link.
+  std::string_view through;
 };
 
 // What a program sees of the file that it has open, and how many .nfs names the
@@ -494,7 +521,8 @@ absl::StatusOr<std::string> SeenOfAnOpenFile(const Removal &removal,
 }
 
 // A program that has a file open keeps it, whatever becomes of its names,
-// though nobody had a dentry of it when it was opened.
+// though nobody had a dentry of it when it was opened, and sees no link that is
+// not there.
 void NfsRemovalTest::ExpectOpenFilesToStay() {
   auto nothing = [](const std::string &) { return absl::OkStatus(); };
   auto unlink = [](const std::string &path) {
@@ -518,21 +546,35 @@ void NfsRemovalTest::ExpectOpenFilesToStay() {
     return BackingRenameat2(DirFd::kCwd, absl::StrCat(path, ".2"), DirFd::kCwd,
                             path, 0);
   };
+  constexpr std::string_view kOneStep = "text nlink=0 .nfs=0; errno 116";
+  constexpr std::string_view kTwoSteps =
+      "text nlink=1 .nfs=0; text nlink=0 .nfs=0; errno 116";
   Removal removals[] = {
-      {.name = "unlinked", .prepare = nothing, .steps = {unlink}},
-      {.name = "renamed", .prepare = nothing, .steps = {rename, unlink_other}},
-      {.name = "first", .prepare = link_other, .steps = {unlink, unlink_other}},
+      {.name = "unlinked",
+       .prepare = nothing,
+       .steps = {unlink},
+       .through = kOneStep},
+      {.name = "renamed",
+       .prepare = nothing,
+       .steps = {rename, unlink_other},
+       .through = kTwoSteps},
+      {.name = "first",
+       .prepare = link_other,
+       .steps = {unlink, unlink_other},
+       .through = kTwoSteps},
       {.name = "second",
        .prepare = link_other,
-       .steps = {unlink_other, unlink}},
-      {.name = "replaced", .prepare = make_other, .steps = {replace}},
-      // dcfs has it open by the other name, so the client keeps nothing of this
-      // one, and the count is one lower than natively.
+       .steps = {unlink_other, unlink},
+       .through = kTwoSteps},
+      {.name = "replaced",
+       .prepare = make_other,
+       .steps = {replace},
+       .through = kOneStep},
       {.name = "by_the_other",
        .prepare = link_other,
        .steps = {unlink_other, unlink},
        .opened = ".2",
-       .through = "text nlink=1 .nfs=0; text nlink=1 .nfs=1; errno 116"},
+       .through = kTwoSteps},
   };
   for (const Removal &removal : removals) {
     ASSERT_OK_AND_ASSIGN(
@@ -541,19 +583,29 @@ void NfsRemovalTest::ExpectOpenFilesToStay() {
             removal, absl::StrCat(Outside(kNfs), "/d/native_", removal.name)));
     ASSERT_OK_AND_ASSIGN(std::string through,
                          SeenOfAnOpenFile(removal, Through(removal.name)));
-    if (removal.through.empty()) {
-      EXPECT_EQ(through, native) << removal.name;
-    } else {
-      EXPECT_NE(native, removal.through) << removal.name;
-      EXPECT_EQ(through, removal.through) << removal.name;
-    }
+    EXPECT_NE(native, removal.through) << removal.name;
+    EXPECT_EQ(through, removal.through) << removal.name;
   }
 }
 
+// A program that has a file by O_PATH alone, of which dcfs hears nothing, keeps
+// it too.
+void NfsRemovalTest::ExpectAFileHeldByItsPathToStay() {
+  ASSERT_THAT(WriteFile(Through("path_only"), "text"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held,
+      BackingOpenat(DirFd::kCwd, Through("path_only"), O_PATH | O_CLOEXEC));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Through("path_only"), 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat removed, BackingFstat(held));
+  EXPECT_EQ(removed.st_nlink, 0);
+  EXPECT_THAT(ReadFileToString(ProcFdPath(held)), IsOkAndHolds("text"));
+}
+
 // A file with a name in each of two directories is open by the second. dcfs has
-// it open by the first, so when that is removed its directory cannot be before
-// the program closes the file. Natively nothing keeps it.
-void NfsRemovalTest::ExpectAnotherNamesDirectoryToWait() {
+// it open by the first, and when that is removed its directory can be too,
+// though the program still has the file, as natively (row F3138).
+void NfsRemovalTest::ExpectAnotherNamesDirectoryToGo() {
+  constexpr std::string_view kText = "text";
   std::string natively = absl::StrCat(Outside(kNfs), "/d/native_");
   for (const std::string &path : {natively, Through("")}) {
     SCOPED_TRACE(path);
@@ -561,7 +613,7 @@ void NfsRemovalTest::ExpectAnotherNamesDirectoryToWait() {
     std::string second = absl::StrCat(path, "second");
     ASSERT_THAT(Mkdir(first), IsOk());
     ASSERT_THAT(Mkdir(second), IsOk());
-    ASSERT_THAT(WriteFile(absl::StrCat(first, "/a"), "text"), IsOk());
+    ASSERT_THAT(WriteFile(absl::StrCat(first, "/a"), kText), IsOk());
     ASSERT_THAT(BackingLinkat(DirFd::kCwd, absl::StrCat(first, "/a"),
                               DirFd::kCwd, absl::StrCat(second, "/b"), 0),
                 IsOk());
@@ -570,14 +622,11 @@ void NfsRemovalTest::ExpectAnotherNamesDirectoryToWait() {
                                        O_RDONLY | O_CLOEXEC));
     ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, absl::StrCat(first, "/a"), 0),
                 IsOk());
-    absl::Status removed = BackingUnlinkat(DirFd::kCwd, first, AT_REMOVEDIR);
-    if (path == natively) {
-      EXPECT_THAT(removed, IsOk());
-      continue;
-    }
-    EXPECT_EQ(StatusToErrno(removed), ENOTEMPTY);
-    ASSERT_THAT(fd.Close(), IsOk());
     EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, first, AT_REMOVEDIR), IsOk());
+    std::string text(kText.size(), '\0');
+    EXPECT_THAT(BackingPread(fd, text.data(), text.size(), 0),
+                IsOkAndHolds(text.size()));
+    EXPECT_EQ(text, kText);
   }
 }
 
@@ -649,10 +698,11 @@ TEST_F(NfsRemovalTest, WhatIsLeftIsTheServers) {
   ExpectNothingLeftOfAFileRemovedWhileMapped();
   ExpectAFileThatCannotBeRemovedToStay();
   ExpectRenamesAsTheServer();
-  ExpectAnEarlyTimeAfterAnOpenFile();
+  ExpectTheTimeAfterAnOpenFile();
   ExpectForgottenFilesToBeKnown();
   ExpectOpenFilesToStay();
-  ExpectAnotherNamesDirectoryToWait();
+  ExpectAFileHeldByItsPathToStay();
+  ExpectAnotherNamesDirectoryToGo();
 }
 
 }  // namespace

@@ -821,16 +821,16 @@ refuses the removal, or the file has another name, the file goes on without: its
 last `FORGET` leaves its attributes unknown, and the next stat asks once.
 
 A file that a program has open is opened by a name that the cache has
-(`OpenNodeToServe`): an `O_PATH` open of the name in the parent, a comparison
-of its handle with the row's, and then the open through that descriptor, so
-what is there is never opened before it is known. Its removal then leaves it a
-`.nfs` name, which counts as a link, as natively, and the program keeps it
-(`nfs_removal_test`). By its handle, after the client's dentry cache has
-dropped the name, the descriptor would be on a nameless dentry: the client
-removes the file at once, and the next read may be `ESTALE`. Its row is left
-with that link; when the program has closed it and the `.nfs` name has gone,
-the handle answers `ESTALE`, and dcfs passes that on. That is no evidence that
-the file is gone, so its row stays (F1628 has what NFS needs for those rows).
+(`OpenNodeToServe`): an `O_PATH` open of the name in the parent, a comparison of
+its handle with the row's, and then the open through that descriptor, so what is
+there is never opened before it is known. Its removal then leaves it a hidden
+name, and the program keeps it (`nfs_removal_test`). By its handle, after the
+client's dentry cache has dropped the name, the descriptor would be on a
+nameless dentry: the client removes the file at once, and the next read may be
+`ESTALE`. Its row is left with that link; when the program has closed it and the
+`.nfs` name has gone, the handle answers `ESTALE`, and dcfs passes that on. That
+is no evidence that the file is gone, so its row stays (F1628 has what NFS needs
+for those rows).
 
 The open is on a nameless dentry still where the cache has no name, as for an
 NFS client of dcfs that opens by handle, or where the name leads elsewhere,
@@ -847,27 +847,36 @@ open fails with `ESTALE`, where natively it succeeds.
 
 One descriptor serves all opens of a file, so of several names only one is held:
 the first in the cache, not always the program's. A removal of the held one, in
-another directory perhaps, leaves a `.nfs` name there until the program's close,
-and that directory cannot be removed before; a removal of the program's own
-leaves none. The second open sends no name to an NFSv4.1 server
-(`fs/nfs/nfs4proc.c:_nfs4_do_open`, Linux v6.18: `NFS4_OPEN_CLAIM_FH`), so
-nothing can come between the two. Where the client has the dentry, from a
-listing of dcfs's too, an open asks no more than natively; else one `LOOKUP`
-more, which the client itself saves by asking for the name with the `OPEN`.
+another directory perhaps, leaves a hidden name there until the program's close;
+a removal of the program's own leaves none. The second open sends no name to an
+NFSv4.1 server (`fs/nfs/nfs4proc.c:_nfs4_do_open`, Linux v6.18:
+`NFS4_OPEN_CLAIM_FH`), so nothing can come between the two. Where the client has
+the dentry, from a listing of dcfs's too, an open asks no more than natively;
+else one `LOOKUP` more, which the client itself saves by asking for the name
+with the `OPEN`.
 
-The times of the directory are not right yet. After the program's close the
-server moves them once more, seen 20 to 40 ms later, and dcfs goes on showing
-the earlier ones (`nfs_removal_test` pins that), as well as a count that was
-read while the `.nfs` name was there. Nobody is told of it: dcfs compares a
-listed directory with the backing only when it opens it, so that no warning
-comes is no sign that it is mended. A `.nfs` name can come of a file that nobody
-has open, too: where a server's write delegation has a space limit above 0
-(knfsd's is 0), a close may return before the client's writes are done, and
-those hold the file (`fs/nfs/nfs4file.c:nfs4_file_flush`, Linux v6.18).
+dcfs keeps a removed file itself, too (`formal/nfs_removal.tla`): the removal of
+a last name, or of a name that a program may have the file by, is a rename to a
+hidden name, `.dcfs-removed-...`, which goes once the kernel has forgotten the
+file. No program is told of that name or sees it counted as a link, so an open
+file that was removed has a link count of 0, as on a local file system, where
+the client itself shows 1. A directory that has nothing but hidden names can be
+removed: those that a program may still need move to the directory above. The
+server moves the times of the directory when a hidden name goes, and dcfs puts
+them back (`nfs_removal_test`). The daemon refuses an NFS source as yet, so it
+does not set this up; a test's own mount does (`HiddenFiles::Open`).
 
-What replaces this is in the model (`formal/nfs_removal.tla`), and not yet in
-the code: dcfs keeps a removed file itself, under a hidden name of its own, and
-does not show that.
+What a run cannot know of an earlier one costs requests. On its first start over
+a source, dcfs has no note that says when it last ran there, so a run on this
+boot may have left names which the client will remove and the cache was not told
+of. Until the machine restarts, it asks for the link count of each file with
+several names each time (`HiddenNameNotes::Before::cache_missed_removals`).
+
+A `.nfs` name can still come of a file that nobody has open: where a server's
+write delegation has a space limit above 0 (knfsd's is 0), a close may return
+before the client's writes are done, and those hold the file
+(`fs/nfs/nfs4file.c:nfs4_file_flush`, Linux v6.18). dcfs then lists the
+directory again until the name is gone.
 
 **`ESTALE`, outages and what the cache does.**
 
