@@ -197,10 +197,10 @@ struct Options {
   bool unseeded = false;
   std::vector<std::string> disk_specs;
   // Coverage (run-qemu.sh's --cov-* flags, test/qemu/coverage.bzl): the
-  // collector (cov_collect.h), the script and LLVM tools it is given and the
+  // collector (cov_collect.h), the LLVM tools it is given and the
   // instrumented binaries. They count only under `bazel coverage`, which sets
   // COVERAGE_DIR; `coverage_name` is the run's name in it (TEST_TARGET).
-  std::string cov_collect, cov_script, cov_profdata, cov_llvm_cov;
+  std::string cov_collect, cov_profdata, cov_llvm_cov;
   std::vector<std::string> cov_objects;
   std::string coverage_dir, coverage_name;
 };
@@ -209,7 +209,7 @@ struct Options {
 bool CoverageOn(const Options &options) {
   return !options.coverage_dir.empty() && !options.cov_objects.empty() &&
          !options.cov_profdata.empty() && !options.cov_llvm_cov.empty() &&
-         !options.cov_script.empty() && !options.cov_collect.empty();
+         !options.cov_collect.empty();
 }
 
 // The sockets of the time-travel host, in each boot's directory (the host and
@@ -295,7 +295,6 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--seed", &options->seed},
       {"--scripts", &options->scripts},
       {"--cov-collect", &options->cov_collect},
-      {"--cov-script", &options->cov_script},
       {"--cov-llvm-profdata", &options->cov_profdata},
       {"--cov-llvm-cov", &options->cov_llvm_cov},
       {"--needs", &options->needs_file},
@@ -999,8 +998,6 @@ std::string CollectCoverage(const Options &options,
       options.cov_collect,
       "--disk",
       ImagePath(directory, coverage_letter),
-      "--script",
-      options.cov_script,
       "--llvm-profdata",
       options.cov_profdata,
       "--llvm-cov",

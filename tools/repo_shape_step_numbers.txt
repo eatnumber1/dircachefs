@@ -64,7 +64,6 @@ test/qemu/modules.bzl 1
 test/qemu/qemu_cc_test.bzl 1
 test/qemu/qemu_test.bzl 7
 test/qemu/ram_disks_lib_test.sh 1
-test/qemu/scripts/cov-lcov.sh 2
 test/qemu/scripts/mkinitramfs.sh 5
 test/qemu/scripts/run-qemu.sh 39
 test/qemu/testdata/cov_fork_fixture.cc 1

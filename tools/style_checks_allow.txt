@@ -729,12 +729,9 @@ test/qemu/cost_line.cc|DaemonCountsReport|status_dropped|1
 test/qemu/cost_line.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 test/qemu/cost_report.cc|<file scope>|cppcoreguidelines-use-enum-class|2
 test/qemu/cost_report.cc|main|pointer_without_nullability|1
-test/qemu/cov_collect.cc|CollectCoverage|status_without_builder|1
 test/qemu/cov_collect.cc|ExtractProfiles|status_without_builder|2
 test/qemu/cov_collect.cc|ParseOctal|status_without_builder|1
-test/qemu/cov_collect.cc|ToolsDirectory|status_without_builder|1
 test/qemu/cov_collect_main.cc|ParseArguments|pointer_without_nullability|1
-test/qemu/cov_collect_main.cc|ReadEnvironment|pointer_without_nullability|1
 test/qemu/cov_collect_main.cc|main|pointer_without_nullability|1
 test/qemu/cpio_newc.cc|CpioAddEntry|pointer_without_nullability|1
 test/qemu/cpio_newc.cc|CpioAddTrailer|pointer_without_nullability|1
@@ -745,7 +742,6 @@ test/qemu/environment_probe.cc|main|pointer_without_nullability|1
 test/qemu/environment_probe_test.cc|Probe|status_dropped|1
 test/qemu/fake_clock.cc|main|pointer_without_nullability|1
 test/qemu/fake_clock.cc|main|status_dropped|1
-test/qemu/fake_cov_script.cc|main|pointer_without_nullability|1
 test/qemu/fake_qemu.cc|main|pointer_without_nullability|1
 test/qemu/fake_qemu.cc|main|status_dropped|1
 test/qemu/fake_taskset.cc|main|pointer_without_nullability|1
@@ -2130,9 +2126,7 @@ tools/wrap_binds_tree_test.cc|ReadFile|failure_dropped|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|absent_value_default|1
 dcfs/testonly/invariant_checker.cc|LookupsHeld|absent_value_default|1
 test/qemu/cost_line.cc|CostShardWordFromEnvironment|absent_value_default|2
-test/qemu/cov_collect_main.cc|ReadEnvironment|absent_value_default|1
 test/qemu/environment_of_this_process.cc|ValueInEnvironment|absent_value_default|1
-test/qemu/fake_cov_script.cc|main|absent_value_default|1
 test/qemu/fake_qemu.cc|AppendShellEnvironment|absent_value_default|1
 test/qemu/fake_taskset.cc|main|absent_value_default|1
 test/qemu/fake_tool.cc|main|absent_value_default|1

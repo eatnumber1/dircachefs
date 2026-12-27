@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -19,9 +18,8 @@
 #include "absl/strings/str_format.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "bedrock/subprocess.h"
-#include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
+#include "test/qemu/cov_lcov.h"
 
 namespace dcfs {
 namespace {
@@ -130,19 +128,6 @@ absl::Status CopyFile(const std::string &from, const std::string &to) {
   return WriteStringToFile(to, bytes);
 }
 
-// The absolute directory of the host tools' marker file `marker`.
-absl::StatusOr<std::string> ToolsDirectory(const std::string &marker) {
-  std::size_t slash = marker.rfind('/');
-  if (slash == std::string::npos) {
-    return absl::InvalidArgumentError(
-        "the host tools' marker has no directory");
-  }
-  std::string directory = marker.substr(0, slash);
-  if (directory.starts_with('/')) return directory;
-  ASSIGN_OR_RETURN(std::string here, syscalls::getcwd());
-  return absl::StrCat(here, "/", directory);
-}
-
 // Copies the files of the directory `from` to the directory `to`.
 absl::Status CopyFiles(const std::string &from, const std::string &to) {
   // The directory is shared by the runs of one test (a power-cut test's
@@ -192,24 +177,11 @@ absl::Status CollectCoverage(const CoverageCollection &collection) {
 
   std::string out = absl::StrCat(collection.coverage_dir, "/",
                                  CoverageFileName(collection.name));
-  ASSIGN_OR_RETURN(std::string tools, ToolsDirectory(collection.host_tools));
-  std::string shell = absl::StrCat(tools, "/sh");
-  std::vector<std::string> argv = {shell,
-                                   collection.script,
-                                   collection.llvm_profdata,
-                                   collection.llvm_cov,
-                                   raw,
-                                   out};
-  argv.insert(argv.end(), collection.objects.begin(), collection.objects.end());
-  std::pair<std::string, std::string> path[] = {{"PATH", tools}};
-  ASSIGN_OR_RETURN(ProgramRun ran, RunProgram(shell, argv, Capture::kOutput,
-                                              {.environment = path}));
-  absl::FPrintF(stderr, "%s", ran.output);
-  if (ran.wait_status != 0) {
-    return absl::InternalError(
-        absl::StrCat("the profiles could not be turned into lcov (wait status ",
-                     ran.wait_status, ")"));
-  }
+  RETURN_IF_ERROR(ExportLcov({.llvm_profdata = collection.llvm_profdata,
+                              .llvm_cov = collection.llvm_cov,
+                              .profiles = raw,
+                              .lcov = out,
+                              .objects = collection.objects}));
 
   if (!collection.lcov_copy_dir.empty()) KeepCopies(collection, out, raw);
   return absl::OkStatus();

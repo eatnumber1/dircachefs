@@ -4,9 +4,9 @@
 // extra disk (dcfs_cov=), reads the tar of profiles the guest left on it and
 // has cov_collect turn them into the run's lcov file in COVERAGE_DIR. The
 // kernel is the fake qemu (fake_qemu.cc), which writes a canned tar to that
-// disk and prints a canned console; the script is a stand-in for cov-lcov.sh
-// that lists the profiles it was given. Environment, from BUILD.bazel:
-// UML_RUNNER, FAKE_QEMU, COV_COLLECT.
+// disk and prints a canned console; the LLVM tools are a stand-in whose report
+// names the profiles they were given (fake_llvm_tool.cc). Environment, from
+// BUILD.bazel: UML_RUNNER, FAKE_QEMU, COV_COLLECT, FAKE_LLVM_TOOL.
 #include <sys/wait.h>
 
 #include <cstddef>
@@ -67,13 +67,6 @@ class UmlRunnerCoverageTest : public testing::Test {
     }
     ASSERT_TRUE(MakeDirectory(Path("coverage")).ok());
     ASSERT_TRUE(WriteStringToFile(Path("tar"), TarOf("x.profraw", "abc")).ok());
-    // The declared host tools: a directory whose `sh` is the stand-in.
-    ASSERT_TRUE(MakeDirectory(Path("tools")).ok());
-    ASSERT_TRUE(WriteStringToFile(Path("tools/marker"), "").ok());
-    ASSERT_TRUE(
-        syscalls::symlink(Absolute(TestEnvironmentValue("FAKE_COV_SCRIPT")),
-                          Path("tools/sh"))
-            .ok());
     SetConsole("");
   }
 
@@ -100,12 +93,10 @@ class UmlRunnerCoverageTest : public testing::Test {
     return absl::StrCat(here.ok() ? *here : ".", "/", path);
   }
 
-  // Runs uml_runner on a unit guest with the coverage flags (the test's disks
-  // `disks`, and the llvm-profdata argument `profdata` of the stand-in
-  // script) when `coverage`, else without them. `options` come before the
+  // Runs uml_runner on a unit guest with the coverage flags when `coverage`,
+  // else without them, and with the disks `disks`. `options` come before the
   // kernel.
   Outcome Run(bool coverage, std::vector<std::string> disks = {},
-              std::string_view profdata = "profdata",
               std::vector<std::string> options = {}) {
     std::string fake = Absolute(TestEnvironmentValue("FAKE_QEMU"));
     std::string runner = Absolute(TestEnvironmentValue("UML_RUNNER"));
@@ -133,12 +124,11 @@ class UmlRunnerCoverageTest : public testing::Test {
       argv.insert(argv.end(), {"--provides-ext", Path("provides")});
     }
     if (coverage) {
-      argv.insert(
-          argv.end(),
-          {"--cov-collect", Absolute(TestEnvironmentValue("COV_COLLECT")),
-           "--cov-script", "cov-lcov.sh", "--cov-llvm-profdata",
-           std::string(profdata), "--cov-llvm-cov", "llvm-cov", "--cov-object",
-           Path("object")});
+      std::string llvm = Absolute(TestEnvironmentValue("FAKE_LLVM_TOOL"));
+      argv.insert(argv.end(), {"--cov-collect",
+                               Absolute(TestEnvironmentValue("COV_COLLECT")),
+                               "--cov-llvm-profdata", llvm, "--cov-llvm-cov",
+                               llvm, "--cov-object", Path("object")});
     }
     argv.insert(argv.end(), options.begin(), options.end());
     argv.insert(argv.end(), {fake, Path("initramfs")});
@@ -148,7 +138,6 @@ class UmlRunnerCoverageTest : public testing::Test {
         {"TEST_TARGET", "//t:a b_uml"},
         {"FAKE_QEMU_SERIAL", Path("serial")},
         {"FAKE_QEMU_COV_TAR", Path("tar")},
-        {"DCFS_HOST_TOOLS", Path("tools/marker")},
         {"FAKE_UML_HOST_ARGS", Path("host_args")},
         {"FAKE_QEMU_ARGS", Path("qemu_args")}};
     if (coverage) environment.emplace_back("COVERAGE_DIR", Path("coverage"));
@@ -191,10 +180,8 @@ TEST_F(UmlRunnerCoverageTest, TheGuestsProfilesBecomeTheRunsLcov) {
   absl::StatusOr<std::string> lcov =
       ReadFileToString(Path("coverage/uml-__t_a_b_uml.dat"));
   ASSERT_TRUE(lcov.ok()) << lcov.status() << outcome.output;
-  // The script ran as the declared tools' sh, with their directory as PATH.
   EXPECT_EQ(*lcov,
-            absl::StrCat("cov-lcov.sh profdata llvm-cov ", Path("object"),
-                         "\nPATH=", Path("tools"), "\nx.profraw\n"));
+            absl::StrCat("SF:a.cc\nobjects ", Path("object"), "\nx.profraw\n"));
 }
 
 // The runner holds a guest to its target's expected_skips as run-qemu.sh does
@@ -212,10 +199,9 @@ TEST_F(UmlRunnerCoverageTest, AnUnlistedSkipFailsTheRun) {
 
 TEST_F(UmlRunnerCoverageTest, AListedSkipPassesAndAListedOneThatRanFails) {
   SetConsole("TEST nfs_btrfs SKIP (not btrfs)\n");
-  Outcome listed = Run(false, {}, "profdata", {"--expected-skips=nfs_btrfs"});
+  Outcome listed = Run(false, {}, {"--expected-skips=nfs_btrfs"});
   EXPECT_EQ(listed.exit_code, 0) << listed.output;
-  Outcome unlisted =
-      Run(false, {}, "profdata", {"--expected-skips=nfs_btrfs,other"});
+  Outcome unlisted = Run(false, {}, {"--expected-skips=nfs_btrfs,other"});
   EXPECT_EQ(unlisted.exit_code, 1) << unlisted.output;
   EXPECT_TRUE(absl::StrContains(unlisted.output,
                                 "in expected_skips but not skipped: other"))
@@ -240,8 +226,7 @@ TEST_F(UmlRunnerCoverageTest, ACostLineWithoutDiskCountsFailsTheRun) {
 // The coverage disk comes after the rootfs image too.
 TEST_F(UmlRunnerCoverageTest, TheCoverageDiskFollowsTheRootfs) {
   ASSERT_TRUE(WriteStringToFile(Path("rootfs"), "").ok());
-  Run(true, {"vda:raw:1M"}, "profdata",
-      {"--e2e", "x.sh", "--rootfs", Path("rootfs")});
+  Run(true, {"vda:raw:1M"}, {"--e2e", "x.sh", "--rootfs", Path("rootfs")});
   EXPECT_TRUE(absl::StrContains(KernelArguments(), "\ndcfs_rootfs=/dev/vdb\n"))
       << KernelArguments();
   EXPECT_TRUE(absl::StrContains(KernelArguments(), "\ndcfs_cov=/dev/vdc\n"))
@@ -254,7 +239,7 @@ TEST_F(UmlRunnerCoverageTest, TheCoverageDiskFollowsTheRootfs) {
 TEST_F(UmlRunnerCoverageTest, EachOfSeveralBootsHasItsOwnLcov) {
   // (The fake guest logs no TT-LOG lines, which fails a run of two boots; the
   // boots' lcov files are what is checked.)
-  Outcome outcome = Run(true, {}, "profdata", {"--boots", "2"});
+  Outcome outcome = Run(true, {}, {"--boots", "2"});
   EXPECT_TRUE(FileSize(Path("coverage/uml-__t_a_b_uml-boot1.dat")).ok())
       << outcome.output;
   EXPECT_TRUE(FileSize(Path("coverage/uml-__t_a_b_uml-boot2.dat")).ok())
@@ -266,7 +251,7 @@ TEST_F(UmlRunnerCoverageTest, EachOfSeveralBootsHasItsOwnLcov) {
 // line each boot says of how far into the limit it starts.
 TEST_F(UmlRunnerCoverageTest,
        EachOfSeveralBootsSaysHowFarIntoTheLimitItStarts) {
-  Outcome outcome = Run(true, {}, "profdata", {"--boots", "2"});
+  Outcome outcome = Run(true, {}, {"--boots", "2"});
   EXPECT_THAT(outcome.output,
               ContainsRegex("uml_runner: boot 1 of 2 starts [0-9.]+ s into "
                             "the guest limit of [0-9]+ s \\(shared by all "
@@ -282,7 +267,7 @@ TEST_F(UmlRunnerCoverageTest,
 // the run's verdict is not the test's, the lcov file is.)
 TEST_F(UmlRunnerCoverageTest, UnderExtTheCoverageDiskIsOneMoreHostDisk) {
   Outcome outcome =
-      Run(true, {}, "profdata",
+      Run(true, {},
           {"--time-travel=ext", "--time-travel-host",
            Absolute(TestEnvironmentValue("UML_TIME_TRAVEL_HOST"))});
   EXPECT_TRUE(
@@ -301,7 +286,7 @@ TEST_F(UmlRunnerCoverageTest, UnderExtTheCoverageDiskIsOneMoreHostDisk) {
 
 TEST_F(UmlRunnerCoverageTest, UnderExtTheCoverageDiskFollowsTheTestsDisks) {
   Outcome outcome =
-      Run(true, {"vda:raw:1M", "vdb:raw:1M"}, "profdata",
+      Run(true, {"vda:raw:1M", "vdb:raw:1M"},
           {"--time-travel=ext", "--time-travel-host",
            Absolute(TestEnvironmentValue("UML_TIME_TRAVEL_HOST"))});
   EXPECT_TRUE(
@@ -324,7 +309,7 @@ TEST_F(UmlRunnerCoverageTest, TheHostIsToldTheCoverageDiskIsUnscheduled) {
   std::vector<std::string> ext = {
       "--time-travel=ext", "--time-travel-host",
       Absolute(TestEnvironmentValue("FAKE_UML_HOST"))};
-  Run(true, {"vda:raw:1M"}, "profdata", ext);
+  Run(true, {"vda:raw:1M"}, ext);
   absl::StatusOr<std::string> covered = ReadFileToString(Path("host_args"));
   ASSERT_TRUE(covered.ok()) << covered.status();
   EXPECT_TRUE(absl::StrContains(*covered, "\n--unscheduled_disks=1\n"))
@@ -332,7 +317,7 @@ TEST_F(UmlRunnerCoverageTest, TheHostIsToldTheCoverageDiskIsUnscheduled) {
   EXPECT_TRUE(absl::StrContains(*covered, "--vu=vu0.sock,vu1.sock"))
       << *covered;
   ASSERT_TRUE(WriteStringToFile(Path("host_args"), "").ok());
-  Run(false, {"vda:raw:1M"}, "profdata", ext);
+  Run(false, {"vda:raw:1M"}, ext);
   absl::StatusOr<std::string> plain = ReadFileToString(Path("host_args"));
   ASSERT_TRUE(plain.ok()) << plain.status();
   EXPECT_TRUE(absl::StrContains(*plain, "--vu=vu0.sock")) << *plain;
@@ -344,7 +329,7 @@ TEST_F(UmlRunnerCoverageTest, TheHostIsToldTheCoverageDiskIsUnscheduled) {
 TEST_F(UmlRunnerCoverageTest, UnderExtTheExtProvidesFileIsRequired) {
   provides_ext_ = false;
   Outcome outcome =
-      Run(false, {}, "profdata",
+      Run(false, {},
           {"--time-travel=ext", "--time-travel-host",
            Absolute(TestEnvironmentValue("UML_TIME_TRAVEL_HOST"))});
   EXPECT_NE(outcome.exit_code, 0);
@@ -355,7 +340,7 @@ TEST_F(UmlRunnerCoverageTest, UnderExtTheExtProvidesFileIsRequired) {
 
 // Without coverage the ext guest has no extra disk.
 TEST_F(UmlRunnerCoverageTest, UnderExtNoCoverageRunHasNoExtraDisk) {
-  Run(false, {}, "profdata",
+  Run(false, {},
       {"--time-travel=ext", "--time-travel-host",
        Absolute(TestEnvironmentValue("UML_TIME_TRAVEL_HOST"))});
   EXPECT_FALSE(absl::StrContains(KernelArguments(), "vu1.sock"))
@@ -395,7 +380,8 @@ TEST_F(UmlRunnerCoverageTest, ALostProfileFailsTheRun) {
 }
 
 TEST_F(UmlRunnerCoverageTest, ProfilesThatCannotBecomeLcovFailTheRun) {
-  Outcome outcome = Run(true, {}, "fail");
+  ASSERT_TRUE(WriteStringToFile(Path("tar"), TarOf("x.profraw", "cut")).ok());
+  Outcome outcome = Run(true);
   EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
   EXPECT_TRUE(
       absl::StrContains(outcome.output, "could not be turned into lcov"))

@@ -105,7 +105,6 @@ test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 7
 test/qemu/ram_disks_lib_test.sh 4
 test/qemu/README.md 19
-test/qemu/scripts/cov-lcov.sh 3
 test/qemu/scripts/run-qemu.sh 43
 tools/BUILD.bazel 1
 tools/ci_profile_testdata/expected.md 1

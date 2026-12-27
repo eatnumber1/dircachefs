@@ -616,7 +616,7 @@ Numbers in the report that are not counts of what ran.
   value there, and runs the parent's side, which exits, in the parent;
   `ForkDaemon` returns the daemon's reporter in the child only and the wrapper
   exits inside it. `ForkSplit` is not instrumented (it is the one function that
-  returns twice). Guards: `test/qemu/scripts/cov-lcov.sh` fails a test whose
+  returns twice). Guards: `cov_collect` (`test/qemu/cov_lcov.h`) fails a test whose
   lcov has a count of 2^31 or more and names the lines (so `bazel coverage` of
   the one test shows it, not only the combined report), and
   `//test/qemu:coverage_pipeline_test` runs a fixture that forks both ways (it

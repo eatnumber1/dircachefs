@@ -474,13 +474,7 @@ def uml_runner_data(
         [modules] if modules else []
     ) + (
         [own("//test/qemu:uml_time_travel_host")] if time_travel == "ext" else []
-    ) + coverage_data(cov_objects) + select({
-        # The declared tools cov_collect runs cov-lcov.sh with. Not in
-        # coverage_data: a run-qemu.sh target has them already (host_sh),
-        # and a label twice in its data fails analysis.
-        COVERAGE_BUILD: [own("//test/qemu:host_tools")],
-        "//conditions:default": [],
-    })
+    ) + coverage_data(cov_objects)
 
 def uml_test_target(
         label_name,
@@ -610,15 +604,7 @@ def uml_test_target(
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
         timeout = guest_timeout(label_name + "_uml", limits = guest_limits),
-        # A coverage run's cov_collect runs cov-lcov.sh with the declared host
-        # tools alone, as run-qemu.sh does (row F1523).
-        env = select({
-            COVERAGE_BUILD: dict(
-                env,
-                DCFS_HOST_TOOLS = own_rootpath("//test/qemu:host_tools"),
-            ),
-            "//conditions:default": env,
-        }),
+        env = env,
         deps = [own("//test/qemu:uml_runner_lib")],
         data = uml_runner_data(
             initramfs,
