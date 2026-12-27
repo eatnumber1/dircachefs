@@ -939,11 +939,12 @@ bugs keep their request sets.
 What it does not reach: a file's attribute change. `dcfs.tla` has one
 inode, D, and the 8.2 survivors themselves (`CopyFileRange`, `Fallocate`,
 a file's `Setattr`) change a file, which no directory's trace sees; their
-missing End stays visible only to the harness tests 8.2 added
-(`CopyFileRangeReadsItsAttributesInFlightThenEnds`,
-`FallocateReadsItsAttributesInFlightThenEnds`). Reaching them needs a
-trace of each file's attributes against this model (a file as an inode
-with no names), not only of each directory's.
+missing End stays visible only to the harness's tests of a `Setattr` and
+to the proofs of the other two
+(`//tools/parser_proof:change_copy_two_files_proof_test` and
+`change_fallocate_proof_test`). Reaching them needs a trace of each
+file's attributes against this model (a file as an inode with no names),
+not only of each directory's.
 
 ### The backing filesystem's crash consistency
 

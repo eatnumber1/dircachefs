@@ -2752,8 +2752,9 @@ Step 23.4.
   `fs/fuse/ioctl.c:fuse_do_ioctl` copies a reply's bytes out and then
   returns its result); a failure that left the input as it came, an early
   refusal, and a failed get come back with none
-  (`ABackingFailureComesBackWithItsBuffer`). The kernel frames them for a
-  FUSE server from their `_IOC` encoding (`fs/fuse/ioctl.c:fuse_do_ioctl`):
+  (`//tools/parser_proof:ioctl_of_filesystem_proof_test`). The kernel frames
+  them for a FUSE server from their `_IOC` encoding
+  (`fs/fuse/ioctl.c:fuse_do_ioctl`):
   `FITRIM`'s `struct fstrim_range` goes in and comes back, the label's
   `char[FSLABEL_MAX]` comes back from a get and goes in with a set. `fstrim`
   and `xfs_io` open the mount point, so they arrive on the root directory.
