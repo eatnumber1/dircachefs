@@ -168,16 +168,11 @@
 #
 # Three designs, each for a failure of the first one (a key of the pins and
 # third_party/llvm, no restore-keys, saved on a miss, never trimmed):
-# 1. The tools/fuse_extract rules (the FUSE extractor's targets, tagged
-#    `llvm_static_analyzer`) run their tool through a transition that forces
-#    compilation_mode=fastbuild on the exec configuration, a third build of
-#    the analyzer's libraries (about 2,700 actions more, 147 s remote). A
-#    change to the extractor's BUILD and .bzl files, or to third_party/linux/
-#    linux.bzl (the macro its genrules use), changed neither the key nor the
-#    restored cache, so the job rebuilt those actions on every run and, the
-#    key hitting, never saved them. The key now hashes tools/fuse_extract's
-#    *.bazel and *.bzl and linux.bzl (hashFiles of a glob with no match, as
-#    before the directory exists, is empty, not an error).
+# 1. A rule that builds its tool in another configuration, as fusewire's analysis
+#    did here, builds the analyzer's libraries once more, and a change to it
+#    changed neither the key nor the restored cache: the job rebuilt those
+#    actions on every run and, the key hitting, never saved them. So the key
+#    hashes linux.bzl, which has such a rule, too.
 # 2. A key change restored nothing and rebuilt the 3,914 actions. The restore
 #    now has `restore-keys: bazel-analyzer-v2-`: the newest older cache
 #    restores (cache-hit is then not `true`, so the build runs), Bazel's disk
@@ -216,13 +211,13 @@
 # and `osv` do not use it.
 #
 # The Clang libraries in the coverage configuration (`coverage`): the tests
-# of //tools/fuse_extract and //third_party/llvm:static_analyzer_test depend on
+# tagged `llvm_static_analyzer`, //third_party/llvm:static_analyzer_test's, use
 # Clang's libraries, which `bazel coverage` then compiled (4,363 actions, 3,191
 # compiles; 42 minutes on the remote executors, hours on a runner) on every
 # push, uncached. The job now builds them in a step of their own, with
 # --config=coverage_build and a disk cache of their own (`bazel-clang-cov-v2-`,
 # the analyzer cache's design: a key over the pins, third_party/llvm,
-# fuse_extract's BUILD files and .bazelrc, restore-keys, a trim by
+# linux.bzl and .bazelrc, restore-keys, a trim by
 # --older-than, saved on a push that missed, touched by every push). The step
 # builds on a hit too: the test step does not read that cache, it finds the
 # outputs in the output base, up to date (a `bazel coverage` of the five tagged
@@ -685,7 +680,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-clang-cache
-          key: bazel-clang-cov-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', '.bazelrc', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
+          key: bazel-clang-cov-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', '.bazelrc', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-clang-cov-v2-
       - name: Restore the Bazel disk cache (presubmit's, read-only)
@@ -891,7 +886,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-analyzer-cache
-          key: bazel-analyzer-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
+          key: bazel-analyzer-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-analyzer-v2-
       - name: Record when the analyzer build starts

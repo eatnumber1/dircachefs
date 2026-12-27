@@ -148,6 +148,15 @@ TEST(OneCopyOfEachLibrary, WantsARowForAModuleThatAnOverridePins) {
       IsEmpty());
 }
 
+TEST(OneCopyOfEachLibrary, CountsARepositoryOfAModuleWithTheModule) {
+  EXPECT_THAT(
+      FoundWithMore("dcfs/shipped_deps.txt", "sqlite3++http_file+header\n"),
+      IsEmpty());
+  EXPECT_THAT(
+      FoundWithMore("dcfs/shipped_deps.txt", "mystery++http_file+header\n"),
+      ElementsAre(HasSubstr("names mystery++http_file+header")));
+}
+
 TEST(OneCopyOfEachLibrary, RefusesASecondLinkedCopy) {
   EXPECT_THAT(
       Found({{std::string(kExceptions), "# none\n"}}),

@@ -212,6 +212,21 @@ TEST(KernelPinProblems, ACaseNoTestSourceDefinesIsRefused) {
                   HasSubstr("no TEST, TEST_F or TEST_P"), HasSubstr("fix: "))));
 }
 
+TEST(KernelPinProblems, ACaseOfFusewiresIsHeldThere) {
+  KernelPinWorld world = World();
+  world.fusewire = {"YFactsTest.Holds"};
+  EXPECT_THAT(KernelPinProblems(Pin(), {}, Native(), world), SizeIs(1));
+  world.fusewire = {"XFactsTest.Holds"};
+  EXPECT_THAT(KernelPinProblems(Pin(), {}, Native(), world), IsEmpty());
+}
+
+TEST(ModuleCasesOf, ReadsTheKernelsAndTheCases) {
+  ModuleCases module =
+      ModuleCasesOf("# A comment.\nkernels 6.12 7.3\nA.B\nC.D\n");
+  EXPECT_THAT(module.series, ElementsAre("6.12", "7.3"));
+  EXPECT_THAT(module.cases, ElementsAre("A.B", "C.D"));
+}
+
 TEST(KernelPinProblems, ACaseOnlyATargetThatReachesDcfsHoldsIsRefused) {
   Rules rules;
   rules[std::string(kDcfs)] = MakeRule("cc_library", {});
@@ -397,12 +412,12 @@ TEST(IsProductSource, IsASourceOfDcfsThatIsNoTestAndNoTestonly) {
   EXPECT_FALSE(IsProductSource("dcfs/BUILD.bazel"));
 }
 
-// The sources that `variable` names, and those of bedrock.
+// The sources that `variable` names, and those of bedrock and fusewire.
 std::vector<std::string> SourcesOf(std::string_view variable) {
   std::vector<std::string> paths =
       absl::StrSplit(RequiredVariable(variable), ' ', absl::SkipEmpty());
   std::vector<std::string> bedrock =
-      absl::StrSplit(Slurp("BEDROCK_FILES"), '\n', absl::SkipEmpty());
+      absl::StrSplit(Slurp("MODULE_FILES"), '\n', absl::SkipEmpty());
   EXPECT_FALSE(bedrock.empty());
   absl::c_move(bedrock, std::back_inserter(paths));
   return paths;
@@ -433,6 +448,12 @@ TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
     world.kernels.names.emplace_back(name);
   }
   world.kernels.default_name = RequiredVariable("DEFAULT_KERNEL");
+  ModuleCases fusewire = ModuleCasesOf(Slurp("FUSEWIRE_CASES"));
+  // A kernel that dcfs is tested on and fusewire is not would have no facts.
+  EXPECT_THAT(fusewire.series,
+              ::testing::IsSupersetOf(std::vector<std::string>(
+                  absl::StrSplit(RequiredVariable("KERNEL_SERIES"), ' '))));
+  world.fusewire = std::move(fusewire.cases);
   Suites suites;
   for (std::string_view word : absl::StrSplit(RequiredVariable("SUITE_TESTS"),
                                               ' ', absl::SkipEmpty())) {

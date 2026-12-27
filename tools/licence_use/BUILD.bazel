@@ -8,8 +8,8 @@ load("//tools/licence_use:header_uses.bzl", "header_uses")
 
 tree_files()
 
-# layering_check stays off here for the reason //tools/fuse_extract gives: the
-# wrappers of Clang's libraries export no headers of their own.
+# layering_check stays off here: the wrappers of Clang's libraries
+# (//third_party/llvm:clang_analysis) export no headers of their own.
 package(features = ["-layering_check"])
 
 # docs/rules/licenses/lgpl-header-layouts.md: what the shipped binary may use of

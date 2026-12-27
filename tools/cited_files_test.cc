@@ -163,9 +163,9 @@ TEST(CitedFilesTreeTest, EveryFileThatIsNamedIsThere) {
       files.push_back({.path = path, .text = Contents(path)});
     }
   }
-  // A comment may name a file of bedrock's, too.
+  // A comment may name a file of bedrock's or fusewire's, too.
   for (std::string_view path :
-       absl::StrSplit(Contents(RequiredVariable("BEDROCK_FILES")), '\n',
+       absl::StrSplit(Contents(RequiredVariable("MODULE_FILES")), '\n',
                       absl::SkipEmpty())) {
     tracked.emplace(path);
   }

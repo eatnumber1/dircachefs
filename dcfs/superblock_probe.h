@@ -15,7 +15,7 @@
 // device number, made in a tmpfs of the probe's own. It takes the
 // superblock's s_umount, which the kernel's teardown holds to its end, so
 // the answer comes after a teardown in progress; it reads no disk. Pinned on
-// each tested kernel by test/qemu/guest/kernel_facts_fusectl_test.cc.
+// each tested kernel by fusewire's kernel_facts_fusectl_test.
 
 #include <cstdint>
 #include <optional>

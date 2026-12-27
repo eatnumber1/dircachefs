@@ -120,6 +120,7 @@ TEXTS = {
     "debian/libc6-dev/copyright": "@release_licences//:libc6-dev/copyright",
     "bedrock/LICENSE": "@bedrock//:LICENSE",
     "dcfs/LICENSE": "//:LICENSE",
+    "fusewire/LICENSE": "@fusewire//:LICENSE",
     "glibc/COPYING.LIB": "@release_licences//:glibc/COPYING.LIB",
     "gloop/LICENSE": "@release_licences//:gloop/LICENSE",
     "linux/include/uapi/linux/fuse.h": "@release_licences//:linux/fuse.h",

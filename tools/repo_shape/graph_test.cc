@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Runs the checks that read the build graph of the tests, TEST_GRAPH, over the
-// files that ALL_FILES names, and those of bedrock that BEDROCK_FILES names.
+// files that ALL_FILES names, and those of bedrock that MODULE_FILES names.
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,7 +38,7 @@ absl::StatusOr<SourceTree> TreeOfThisRepository() {
   std::vector<std::string> paths =
       absl::StrSplit(manifest, '\n', absl::SkipEmpty());
   ASSIGN_OR_RETURN(std::string bedrock,
-                   ReadTextFile(RequiredVariable("BEDROCK_FILES")));
+                   ReadTextFile(RequiredVariable("MODULE_FILES")));
   for (std::string_view path :
        absl::StrSplit(bedrock, '\n', absl::SkipEmpty())) {
     if (path.starts_with("tools/style_matchers/")) paths.emplace_back(path);

@@ -348,9 +348,11 @@ TEST_F(PinsTest, AShippedEntryHasACommitAndAGithubPurl) {
     EXPECT_THAT(component.purl, MatchesRegex(absl::StrCat(
                                     "pkg:github/[^/@]+/[^/@]+@", commit)));
     EXPECT_THAT(component.repository, StartsWith("https://github.com/"));
-    // SipHash's archive and bedrock are of commits that no release is.
+    // SipHash's archive, bedrock and fusewire are of commits that no release
+    // is.
     EXPECT_EQ(component.Property("dcfs:tag").empty(),
-              component.name == "siphash" || component.name == "bedrock");
+              component.name == "siphash" || component.name == "bedrock" ||
+                  component.name == "fusewire");
   }
 }
 

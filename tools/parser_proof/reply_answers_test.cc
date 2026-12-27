@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
-// Each rule the kernel holds a reply of dcfs's to (table.txt's `reply` and
-// `rule` rows) has one answer in reply_answers.txt, and each answer a rule. The
-// key is all that an answer leans on, a condition with both its ends or a
-// rule's words, so a rule that changes asks again. One that is only about
-// requests dcfs does not serve and notifications it does not send, by the
-// row's `for=`, has no answer until dcfs does. What an answer cites is there;
-// whether its words are true, a person reads.
+// Each rule the kernel holds a reply of dcfs's to (the `reply` and `rule` rows
+// of fusewire's kernel/extract/table.txt) has one answer in reply_answers.txt,
+// and each answer a rule. The key is all that an answer leans on, a condition
+// with both its ends or a rule's words, so a rule that changes asks again. One
+// that is only about requests dcfs does not serve and notifications it does not
+// send, by the row's `for=`, has no answer until dcfs does. What an answer
+// cites is there; whether its words are true, a person reads.
 #include <linux/fuse.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,9 +28,12 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/files.h"
+#include "dcfs/fuse_init_policy.h"
+#include "fusewire/fuse_wire.h"
+#include "fusewire/init_choice.h"
+#include "fusewire/served.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/fuse_extract/served.h"
 #include "tools/test_environment.h"
 
 namespace dcfs {
@@ -43,6 +45,18 @@ using ::testing::IsEmpty;
 using ::testing::Not;
 
 using Names = absl::btree_set<std::string>;
+
+// The INIT flags dcfs grants a kernel that offers every one.
+uint64_t FlagsDcfsGrants() {
+  constexpr uint32_t kPageSize = 4096;
+  absl::StatusOr<InitChoice> choice = ChooseInit(
+      {.major = kFuseProtocolMajor,
+       .minor = kFuseProtocolMinor,
+       .flags = ~uint64_t{0}},
+      /*max_backing_stack_depth=*/0, kPageSize, SymlinkRereads::kKernel);
+  EXPECT_THAT(choice, absl_testing::IsOk());
+  return choice.ok() ? choice->grants.flags() : 0;
+}
 
 std::string ReadPath(const std::string &path) {
   absl::StatusOr<std::string> text = ReadFileToString(path);
@@ -176,15 +190,16 @@ Names NamesOf(std::string_view code, std::string_view name) {
   return names;
 }
 
-// The notifications dcfs may send: every one that its code names.
+// The notifications dcfs may send: every one that a source of our own that the
+// daemon is built from names.
 Names Sent() {
   Names sent;
-  std::vector<std::string> sources =
-      absl::StrSplit(RequiredVariable("SOURCES"), ' ');
-  absl::c_move(LinesOf("BEDROCK_FILES"), std::back_inserter(sources));
-  for (const std::string &path : sources) {
-    if (absl::EndsWith(path, "_test.cc")) continue;
-    sent.merge(NamesOf(CodeOf(path), "FUSE_NOTIFY_"));
+  for (const std::string &path : LinesOf("SHIPPED_SOURCES")) {
+    if (absl::StartsWith(path, "dcfs/") ||
+        absl::StartsWith(path, "../bedrock+/bedrock/") ||
+        absl::StartsWith(path, "../fusewire+/fusewire/")) {
+      sent.merge(NamesOf(CodeOf(path), "FUSE_NOTIFY_"));
+    }
   }
   return sent;
 }
@@ -254,7 +269,9 @@ TEST(ReplyAnswersTest, EveryRuleOfAReplyOfDcfsHasOneAnswerAndNothingElseHas) {
 // What of dcfs or of the proofs `how` cites is there.
 class Citations {
  public:
-  Citations() : rules_(ReadRules()), sent_(Sent()), granted_(GrantedFlags()) {
+  Citations()
+      : rules_(ReadRules()), sent_(Sent()), granted_(FlagsDcfsGrants()) {
+    proofs_.insert("reply_init");  // of this package
     for (const std::string &name : LinesOf("PROOFS")) proofs_.insert(name);
     for (const auto &[condition, whose] : rules_.conditions) {
       std::string_view function = condition;
@@ -344,7 +361,7 @@ class Citations {
   Rules rules_;
   Names sent_;  // the notifications dcfs sends
   uint64_t granted_;
-  Names proofs_;     // the names of tools/parser_proof's proofs
+  Names proofs_;     // the names of the proofs of a reply
   Names functions_;  // those with a condition in the table
 };
 
@@ -358,7 +375,7 @@ TEST(ReplyAnswersTest, WhatAnAnswerCitesIsThere) {
 // What several answers take for granted: dcfs's kernel keeps no writes of a
 // write(2) for later, so that each count dcfs answers goes to the program.
 TEST(ReplyAnswersTest, NoWritebackCacheIsGranted) {
-  EXPECT_EQ(GrantedFlags() & FUSE_WRITEBACK_CACHE, 0u);
+  EXPECT_EQ(FlagsDcfsGrants() & FUSE_WRITEBACK_CACHE, 0u);
 }
 
 }  // namespace

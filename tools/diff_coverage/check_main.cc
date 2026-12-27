@@ -82,7 +82,7 @@ absl::StatusOr<Options> ParseOptions(std::span<const std::string> arguments) {
     }
   }
   if (options.prefixes.empty()) {
-    options.prefixes = {"dcfs/", "fusewire/", "bench/", "tools/"};
+    options.prefixes = {"dcfs/", "bench/", "tools/"};
   }
   return options;
 }

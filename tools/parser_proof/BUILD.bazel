@@ -1,14 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Proofs that dcfs's FUSE request decoder (fusewire/fuse_wire.cc) accepts and
-# refuses as the table says, for every message up to a length, every byte
-# symbolic, by crux-llvm on its bitcode (F3074, docs/plan/notes/
-# parser-proof-third-party-2026-12-24.md). One proof test per request shape
-# (SHAPES), green only on "Valid" with every goal proved; one canary per
-# planted break, green only if the tool finds it; shapes_test: no served
-# opcode without a proof or a reason (unproved.txt). crux-llvm and Z3 are
-# prebuilt tools of the tests (MODULE.bazel, with hashes); they run on Linux
-# x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
-load("@bazel_skylib//rules:write_file.bzl", "write_file")
+# Proofs of functions of dcfs by crux-llvm on their bitcode (F3074, docs/plan/
+# notes/parser-proof-third-party-2026-12-24.md): green only on "Valid" with
+# every goal proved; one canary for each planted break, green only if the tool
+# finds it. The proofs of the request decoder and of the replies are fusewire's
+# (@fusewire//proofs). crux-llvm and Z3 are prebuilt tools of the tests
+# (MODULE.bazel, with hashes); they run on Linux x86-64, and elsewhere (arm64)
+# the proofs are skipped as incompatible.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@bedrock//bedrock/proof:crux.bzl", "SETGROUPS_REWRITE")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
@@ -22,10 +19,8 @@ load(
     ":proofs.bzl",
     "call_proof",
     "call_run",
-    "canary",
     "heap_canaries",
     "outside_plants",
-    "proof_shape",
 )
 load(":text_proofs.bzl", "text_proof")
 
@@ -39,709 +34,45 @@ exports_files(
     visibility = ["//tools/sqlite_proof:__pkg__"],
 )
 
-# The expectation of each decoded request (expectations.h), for the proofs.
-cc_library(
-    name = "expectations",
-    hdrs = ["expectations.h"],
-    deps = [
-        ":row_shapes_lib",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
-        "//tools/fuse_extract:decoder_reference_lib",
-        "@absl//absl/base:nullability",
-    ],
-)
-
-# The shape of each opcode's request, as the table's derived rows give it,
-# read by ParseRowShape here, natively, and written as a header the harnesses
-# include (table_header_gen.cc says why).
-cc_library(
-    name = "row_shapes_text",
-    srcs = ["row_shapes_text.cc"],
-    hdrs = ["row_shapes_text.h"],
-    deps = [
-        "@bedrock//bedrock:status",
-        "//tools/fuse_extract:decoder_reference_lib",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-# The expectations, natively, on messages of each kind (expectations_test.cc).
-# It runs in every build, the sanitizers' and the coverage's included.
+# Why no reply of dcfs's breaks a rule of the table's (reply_answers.txt): each
+# rule has its answer, each answer its rule, and what it cites is there.
 cc_test(
-    name = "expectations_test",
+    name = "reply_answers_test",
     size = "small",
     timeout = "short",
-    srcs = ["expectations_test.cc"],
-    deps = [
-        ":expectations",
-        "//dcfs:fuse_init_policy",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "//tools/fuse_extract:decoder_reference_lib",
-        "@absl//absl/status:statusor",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "row_shapes_text_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["row_shapes_text_test.cc"],
-    deps = [
-        ":row_shapes_text",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The rules of an answer's write, as the table's rows give them, written as a
-# header harness_reply.cc includes.
-cc_library(
-    name = "reply_rules_text",
-    srcs = ["reply_rules_text.cc"],
-    hdrs = ["reply_rules_text.h"],
-    deps = [
-        "@bedrock//bedrock:status",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-cc_test(
-    name = "reply_rules_text_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["reply_rules_text_test.cc"],
-    deps = [
-        ":reply_rules_text",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_binary(
-    name = "table_header_gen",
-    testonly = True,
-    srcs = ["table_header_gen.cc"],
-    deps = [
-        ":reply_rules_text",
-        ":row_shapes_text",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-genrule(
-    name = "row_shapes",
-    srcs = ["//tools/fuse_extract:table.txt"],
-    outs = ["row_shapes.h"],
-    cmd = "$(location :table_header_gen) shapes " +
-          "$(location //tools/fuse_extract:table.txt) $@",
-    tools = [":table_header_gen"],
-)
-
-genrule(
-    name = "reply_rules",
-    srcs = ["//tools/fuse_extract:table.txt"],
-    outs = ["reply_rules.h"],
-    cmd = "$(location :table_header_gen) rules " +
-          "$(location //tools/fuse_extract:table.txt) $@",
-    tools = [":table_header_gen"],
-)
-
-cc_library(
-    name = "reply_rules_lib",
-    hdrs = [":reply_rules"],
-    deps = ["//fusewire:linux_uapi_fuse"],
-)
-
-cc_library(
-    name = "row_shapes_lib",
-    hdrs = [":row_shapes"],
-    deps = ["//tools/fuse_extract:decoder_reference_lib"],
-)
-
-# The opcodes harness_ops.cc proves, each with the longest name or payload
-# (the others have none): for BATCH_FORGET, the most forgets.
-OPS = [
-    ("FUSE_INIT", 8),
-    ("FUSE_DESTROY", 8),
-    ("FUSE_FORGET", 8),
-    ("FUSE_INTERRUPT", 8),
-    ("FUSE_GETATTR", 8),
-    ("FUSE_SETATTR", 8),
-    ("FUSE_READLINK", 8),
-    ("FUSE_STATFS", 8),
-    ("FUSE_ACCESS", 8),
-    ("FUSE_LOOKUP", 255),
-    ("FUSE_UNLINK", 255),
-    ("FUSE_RMDIR", 255),
-    ("FUSE_REMOVEXATTR", 255),
-    ("FUSE_SYMLINK", 255),
-    ("FUSE_MKNOD", 255),
-    ("FUSE_MKDIR", 255),
-    ("FUSE_RENAME", 255),
-    ("FUSE_RENAME2", 255),
-    ("FUSE_LINK", 255),
-    ("FUSE_CREATE", 255),
-    ("FUSE_TMPFILE", 255),
-    ("FUSE_OPEN", 8),
-    ("FUSE_OPENDIR", 8),
-    ("FUSE_READ", 8),
-    ("FUSE_READDIR", 8),
-    ("FUSE_READDIRPLUS", 8),
-    ("FUSE_RELEASE", 8),
-    ("FUSE_RELEASEDIR", 8),
-    ("FUSE_FSYNC", 8),
-    ("FUSE_FSYNCDIR", 8),
-    ("FUSE_FLUSH", 8),
-    ("FUSE_WRITE", 255),
-    ("FUSE_IOCTL", 255),
-    ("FUSE_FALLOCATE", 8),
-    ("FUSE_LSEEK", 8),
-    ("FUSE_COPY_FILE_RANGE", 8),
-    ("FUSE_COPY_FILE_RANGE_64", 8),
-    ("FUSE_GETXATTR", 255),
-    ("FUSE_LISTXATTR", 8),
-    ("FUSE_SETXATTR", 255),
-    ("FUSE_BATCH_FORGET", 4),
-]
-
-[
-    proof_shape(
-        name = opcode.removeprefix("FUSE_").lower(),
-        source = "proof_only/harness_ops.cc",
-        opcode = opcode,
-        name_max = name_max,
-    )
-    for (opcode, name_max) in OPS
-]
-
-# The refusals of the header, which are made before the opcode is looked at:
-# `len`, `total_extlen`, a request before INIT and a second INIT; for a
-# GETATTR, an INIT, and (one way: accepted means the header was right) any
-# opcode. The proofs of the opcodes put the same checks into their
-# expectation, and these show them on whole requests. The shapes with an
-# extension, which row_shapes.h counts and leaves out, are requests with
-# `total_extlen` not 0.
-proof_shape(
-    name = "header_getattr",
-    source = "proof_only/harness_header.cc",
-    vacuity = False,
-    defines = ["OPCODE=FUSE_GETATTR"],
-)
-
-proof_shape(
-    name = "header_init",
-    source = "proof_only/harness_header.cc",
-    vacuity = False,
-    defines = ["OPCODE=FUSE_INIT"],
-)
-
-proof_shape(
-    name = "header_any_opcode",
-    source = "proof_only/harness_header.cc",
-    vacuity = False,
-    defines = ["OPCODE_ANY=1"],
-)
-
-# The answers, each harness saying what is assumed: the header of any, a success
-# or an error, for every int that is said to be an errno; and the answer to INIT
-# for every offer.
-DIRENT_PROOFS = {
-    "reply_readdir": [],
-    "reply_readdirplus": ["PLUS=1"],
-}
-REPLY_PROOFS = {
-    "reply_header": ("proof_only/harness_reply.cc", ":reply_rules_lib"),
-    "reply_computed": ("proof_only/harness_computed.cc", "@absl//absl/time"),
-}
-
-[
-    proof_shape(
-        name = name,
-        source = source,
-        deps = [dep],
-    )
-    for name, (source, dep) in REPLY_PROOFS.items()
-]
-
-# The answer to READDIR and to READDIRPLUS, with names of up to 8 bytes: every
-# length of the padding, and none.
-[
-    proof_shape(
-        name = name,
-        source = "proof_only/harness_dirents.cc",
-        defines = defines,
-        deps = ["@absl//absl/time"],
-    )
-    for name, defines in DIRENT_PROOFS.items()
-]
-
-# Their names, for reply_answers_test of tools/fuse_extract.
-write_file(
-    name = "reply_proofs",
-    out = "reply_proofs.txt",
-    content = (REPLY_PROOFS.keys() + DIRENT_PROOFS.keys() +
-               ["reply_init", ""]),
-    visibility = ["//tools/fuse_extract:__pkg__"],
-)
-
-# The names the shapes prove, for shapes_test.
-write_file(
-    name = "proved",
-    out = "proved.txt",
-    content = [op for (op, _) in OPS] + [""],
-)
-
-cc_test(
-    name = "shapes_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["shapes_test.cc"],
-    env = {
-        "PROVED": "$(rootpath :proved.txt)",
-        "TABLE": "$(rootpath //tools/fuse_extract:table.txt)",
-        "UNPROVED": "$(rootpath unproved.txt)",
-    },
+    srcs = ["reply_answers_test.cc"],
     data = [
-        "unproved.txt",
-        ":proved.txt",
-        "//tools/fuse_extract:table.txt",
+        "reply_answers.txt",
+        "@fusewire//kernel/extract:table.txt",
+        "//:README.md",
+        "//:docs_for_totw",
+        "//dcfs:all_cxx_sources",
+        "//dcfs:shipped_sources",
+        "//tools:modules_tree",
+        "@fusewire//proofs:reply_proofs.txt",
     ],
+    env = {
+        "ANSWERS": "$(rootpath reply_answers.txt)",
+        "PROOFS": "$(rootpath @fusewire//proofs:reply_proofs.txt)",
+        "SHIPPED_SOURCES": "$(rootpath //dcfs:shipped_sources)",
+        "TABLE": "$(rootpath @fusewire//kernel/extract:table.txt)",
+    },
     deps = [
+        "//dcfs:fuse_init_policy",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:init_choice",
+        "@fusewire//fusewire:served_lib",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock/testonly:files",
-        "//tools/fuse_extract:served_lib",
         "//tools:test_environment",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-)
-
-# The canaries: a copy of fusewire/fuse_wire.cc with one break planted, and the
-# harness of the shape it breaks. Each is green only if crux-llvm finds it.
-# One for each kind of break the proofs are meant to see: a refusal at one
-# value of a field no test names, a bit lost without a branch, a flag read from
-# the wrong bit, a clamp off by one, a refusal at one length of a name; and
-# for each of the header's checks, taken out. The last canary is
-# a proof that proves nothing, whose assumption is false: it is green only if
-# verdict_test calls it no proof.
-canary(
-    name = "plant_refusal_at_one_value",
-    what = "verdict",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_GETATTR"],
-    plant = {
-        "      GetattrRequest request;\n": (
-            "      GetattrRequest request;\n" +
-            "      if (in.dummy == 7) return Malformed(opcode, \"plant\");\n"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_bit_lost",
-    what = "fh",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_GETATTR"],
-    plant = {
-        ("if ((in.getattr_flags & FUSE_GETATTR_FH) != 0) " +
-         "request.fh = in.fh;"): (
-            "if ((in.getattr_flags & FUSE_GETATTR_FH) != 0) {\n" +
-            "        request.fh = in.fh ^ (((in.fh >> 41) & 1) << 40);\n" +
-            "      }"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_flag_from_the_wrong_bit",
-    what = "changes.mtime",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_SETATTR"],
-    plant = {
-        ".mtime = (valid & FATTR_MTIME) != 0,": (
-            ".mtime = (valid & FATTR_MTIME_NOW) != 0,"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_clamp_off_by_one",
-    what = "length",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_COPY_FILE_RANGE"],
-    plant = {
-        "std::min(in.len, kNarrowCopyLimit)": (
-            "std::min(in.len, kNarrowCopyLimit + 1)"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_refusal_at_a_name_of_200",
-    what = "verdict",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_LOOKUP"],
-    name_max = 255,
-    plant = {
-        "    return rest.substr(0, nul);": (
-            "    if (nul == 200) return Malformed(opcode_, \"plant\");\n" +
-            "    return rest.substr(0, nul);"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_no_check_of_total_extlen",
-    what = "header",
-    shape_source = "proof_only/harness_header.cc",
-    defines = ["OPCODE=FUSE_GETATTR"],
-    plant = {
-        "if (in.total_extlen != 0) {": (
-            "if (in.total_extlen != 0 && message.empty()) {"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_no_check_of_len",
-    what = "header",
-    shape_source = "proof_only/harness_header.cc",
-    defines = ["OPCODE=FUSE_GETATTR"],
-    plant = {
-        "if (in.len != message.size()) {": (
-            "if (in.len != message.size() && message.empty()) {"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_no_check_before_init",
-    what = "header",
-    shape_source = "proof_only/harness_header.cc",
-    defines = ["OPCODE=FUSE_GETATTR"],
-    plant = {
-        "if (state == SessionState::kAwaitingInit && !is_init) {": (
-            "if (state == SessionState::kAwaitingInit && !is_init &&\n" +
-            "      message.empty()) {"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_wrong_accept",
-    what = "verdict",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_LOOKUP"],
-    name_max = 255,
-    plant = {
-        "    if (!rest_.empty()) {": (
-            "    if (!rest_.empty() && opcode_ == 0xFFFFFFFF) {"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_read_past_the_end",
-    what = "memory",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_LOOKUP"],
-    name_max = 255,
-    plant = {
-        "std::string_view rest(rest_.data(), rest_.size());": (
-            "std::string_view rest(rest_.data(), rest_.size() + 1);"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_header_field_from_the_wrong_place",
-    what = "header.uid",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_GETATTR"],
-    plant = {".uid = in.uid,": ".uid = in.gid,"},
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_field_nobody_compared_before",
-    what = "changes.unnamed_bits",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_SETATTR"],
-    plant = {
-        (".unnamed_bits = (valid & ~(kNamedAttrBits | " +
-         "kNoChangeAttrBits)) != 0}"): (
-            ".unnamed_bits = (valid & ~(kNamedAttrBits | " +
-            "kNoChangeAttrBits)) == 0}"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_the_wrong_width",
-    what = "width",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_COPY_FILE_RANGE_64"],
-    plant = {".width = width});": ".width = CopyWidth::kNarrow});"},
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_batch_fields_swapped",
-    what = "nodeid",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_BATCH_FORGET"],
-    name_max = 4,
-    plant = {
-        "{.nodeid = one.nodeid, .nlookup = one.nlookup}": (
-            "{.nodeid = one.nlookup, .nlookup = one.nodeid}"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_no_check_of_total_extlen_for_any_opcode",
-    what = "header",
-    shape_source = "proof_only/harness_header.cc",
-    defines = ["OPCODE_ANY=1", "OPCODE_FROM=4096"],
-    plant = {
-        "if (in.total_extlen != 0) {": (
-            "if (in.total_extlen != 0 && message.empty()) {"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_an_errno_past_the_kernels_range",
-    what = "refused",
-    shape_source = "proof_only/harness_reply.cc",
-    plant = {"errnum > kLargest) return": "errnum > kLargest + 1) return"},
-    src = "//fusewire:fuse_wire.cc",
-    deps = [":reply_rules_lib"],
-)
-
-canary(
-    name = "plant_a_negative_errno_sent",
-    what = "refused",
-    shape_source = "proof_only/harness_reply.cc",
-    # -1 alone: at the least int the break itself would overflow.
-    plant = {"if (errnum < 0 ||": "if (errnum < -1 ||"},
-    src = "//fusewire:fuse_wire.cc",
-    deps = [":reply_rules_lib"],
-)
-
-canary(
-    name = "plant_an_errno_that_is_another",
-    what = "error",
-    shape_source = "proof_only/harness_reply.cc",
-    plant = {
-        "  return ReplyError(errnum);\n": (
-            "  return ReplyError(errnum == 116 ? 5 : errnum);\n"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-    deps = [":reply_rules_lib"],
-)
-
-canary(
-    name = "plant_an_enosys_sent_as_it_is",
-    what = "error",
-    shape_source = "proof_only/harness_reply.cc",
-    plant = {"if (errnum == ENOSYS) return": "if (errnum == 0) return"},
-    src = "//fusewire:fuse_wire.cc",
-    deps = [":reply_rules_lib"],
-)
-
-canary(
-    name = "plant_a_length_without_the_header",
-    what = "refused",
-    shape_source = "proof_only/harness_reply.cc",
-    plant = {"out.len = sizeof(out) + body_size;": "out.len = body_size;"},
-    src = "//fusewire:fuse_wire.cc",
-    deps = [":reply_rules_lib"],
-)
-
-# What the kernels take, no word of dcfs's says: a limit of its own is found.
-canary(
-    name = "plant_a_limit_below_the_kernels",
-    what = "error",
-    shape_source = "proof_only/harness_reply.cc",
-    plant = {"errnum > kLargest) return": "errnum > 100) return"},
-    src = "//fusewire:fuse_wire.cc",
-    deps = [":reply_rules_lib"],
-)
-
-canary(
-    name = "plant_an_errno_sent_as_it_is",
-    what = "refused",
-    shape_source = "proof_only/harness_reply.cc",
-    plant = {"out.error = -error.errnum();": "out.error = error.errnum();"},
-    src = "//fusewire:fuse_wire.cc",
-    deps = [":reply_rules_lib"],
-)
-
-# A field that is never set is not taken for right: the unique's register is
-# then what the module's rewrite made of LLVM's poison (crux.bzl).
-canary(
-    name = "plant_a_unique_never_set",
-    what = "success-unique",
-    shape_source = "proof_only/harness_reply.cc",
-    plant = {
-        "  fuse_out_header out = {};\n" +
-        "  out.len = sizeof(out) + body_size;\n" +
-        "  out.unique = unique;\n": (
-            "  fuse_out_header out;\n" +
-            "  out.len = sizeof(out) + body_size;\n" +
-            "  static_cast<void>(unique);\n"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-    deps = [":reply_rules_lib"],
-)
-
-canary(
-    name = "plant_an_entry_that_does_not_fit",
-    what = "second-fits",
-    shape_source = "proof_only/harness_dirents.cc",
-    # By the bytes of the name's padding.
-    plant = {
-        "  size_t size = Size(name.size());\n  if (size > buffer_.size() - used_)": (
-            "  size_t size = Size(name.size());\n" +
-            "  if (size > buffer_.size() - used_ && used_ == 0)"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_plus_entry_that_does_not_fit",
-    what = "second-fits",
-    shape_source = "proof_only/harness_dirents.cc",
-    # The tool looks for a find on each length's path, which takes it long.
-    name_max = 1,
-    defines = ["PLUS=1"],
-    plant = {
-        "  size_t size = PlusSize(name.size());\n  if (size > buffer_.size() - used_)": (
-            "  size_t size = PlusSize(name.size());\n" +
-            "  if (size > buffer_.size() - used_ && used_ == 0)"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-    deps = ["@absl//absl/time"],
-)
-
-canary(
-    name = "plant_padding_that_is_not_zero",
-    what = "name-and-padding",
-    shape_source = "proof_only/harness_dirents.cc",
-    plant = {"  Store(out.last(sizeof(uint64_t)), uint64_t{0});\n": ""},
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_the_size_for_the_next_offset",
-    what = "off",
-    shape_source = "proof_only/harness_dirents.cc",
-    plant = {"dirent.off = next_offset;": "dirent.off = next_offset + size;"},
-    src = "//fusewire:fuse_wire.cc",
-)
-
-canary(
-    name = "plant_a_device_number_cut_short",
-    what = "rdev",
-    shape_source = "proof_only/harness_computed.cc",
-    plant = {
-        "static_cast<uint32_t>(st.st_rdev);": (
-            "static_cast<uint32_t>(st.st_rdev) & 0xfffff;"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-    deps = ["@absl//absl/time"],
-)
-
-canary(
-    name = "plant_a_timeout_in_microseconds",
-    what = "timeout",
-    shape_source = "proof_only/harness_computed.cc",
-    plant = {
-        "absl::ToInt64Nanoseconds(remainder)": (
-            "absl::ToInt64Microseconds(remainder)"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-    deps = ["@absl//absl/time"],
-)
-
-canary(
-    name = "plant_passthrough_without_its_flag",
-    what = "open-flags",
-    shape_source = "proof_only/harness_computed.cc",
-    plant = {"    out.open_flags |= FOPEN_PASSTHROUGH;\n": ""},
-    src = "//fusewire:fuse_wire.cc",
-    deps = ["@absl//absl/time"],
-)
-
-canary(
-    name = "plant_a_wide_copy_cut_to_32_bits",
-    what = "wide",
-    shape_source = "proof_only/harness_computed.cc",
-    plant = {
-        "out.bytes_copied = bytes;": (
-            "out.bytes_copied = static_cast<uint32_t>(bytes);"
-        ),
-    },
-    src = "//fusewire:fuse_wire.cc",
-    deps = ["@absl//absl/time"],
-)
-
-canary(
-    name = "plant_nothing_but_a_false_assumption",
-    shape_source = "proof_only/harness_ops.cc",
-    defines = ["OPCODE=FUSE_GETATTR", "VACUOUS=1"],
-    mode = "empty",
-    plant = {},
-    src = "//fusewire:fuse_wire.cc",
 )
 
 # Functions of dcfs that make system calls, as they are, over stubs that give
@@ -1027,8 +358,8 @@ REPLY_INIT_DEPS = [
     "@bedrock//bedrock/proof:proved_test",
     "@bedrock//bedrock:span_of",
     "//dcfs:fuse_init_policy",
-    "//fusewire:fuse_wire",
-    "//fusewire:linux_uapi_fuse",
+    "@fusewire//fusewire:fuse_wire",
+    "@fusewire//fusewire:linux_uapi_fuse",
     "@absl//absl/status:status_matchers",
     "@googletest//:gtest",
 ]
@@ -1092,8 +423,8 @@ call_proof(
 
 outside_plants(
     name = "reply_init_wire",
-    src = "//fusewire:fuse_wire.cc",
-    dep = "//fusewire:fuse_wire",
+    src = "@fusewire//fusewire:fuse_wire.cc",
+    dep = "@fusewire//fusewire:fuse_wire",
     test = REPLY_INIT_TEST,
     plants = [
         (
@@ -1849,7 +1180,7 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "@bedrock//bedrock:credentials",
-        "//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_request",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
@@ -1955,8 +1286,8 @@ REMOVAL_DEPS = [
     ":removal_ghost",
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
-    "//fusewire:fuse_request",
-    "//fusewire:kernel_cache",
+    "@fusewire//fusewire:fuse_request",
+    "@fusewire//fusewire:kernel_cache",
     "//dcfs:metadata_cache",
     "//dcfs:sqlite",
     "@absl//absl/random",
@@ -5983,7 +5314,7 @@ cc_library(
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
-        "//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_request",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -6084,8 +5415,8 @@ XATTR_REQUEST_DEPS = [
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
     "//dcfs:metadata_cache",
-    "//fusewire:fuse_request",
-    "//fusewire:kernel_cache",
+    "@fusewire//fusewire:fuse_request",
+    "@fusewire//fusewire:kernel_cache",
     "@absl//absl/time",
 ]
 
@@ -6703,7 +6034,7 @@ cc_library(
     hdrs = ["xattr_read_ghost.h"],
     deps = [
         ":xattr_ghost",
-        "//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_request",
     ],
 )
 
@@ -6722,8 +6053,8 @@ cc_library(
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/time",
@@ -6744,7 +6075,7 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_request",
         "@absl//absl/base:no_destructor",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -8456,8 +7787,8 @@ cc_library(
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
         "@absl//absl/base:nullability",
         "@absl//absl/container:raw_hash_set",
         "@absl//absl/functional:function_ref",
@@ -8505,7 +7836,7 @@ cc_library(
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_request",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -8529,9 +7860,9 @@ cc_library(
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
         "//dcfs:written_files",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
-        "//fusewire:kernel_cache",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:kernel_cache",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -8544,7 +7875,7 @@ OPEN_DEPS = [
     ":open_ghost",
     "//dcfs:dir_cache_fs",
     "//dcfs:protocol_events",
-    "//fusewire:fuse_request",
+    "@fusewire//fusewire:fuse_request",
 ]
 
 # The symbols that log_stubs.cc and open_stubs' files define.
@@ -9871,8 +9202,8 @@ cc_library(
         "//dcfs:dir_cache_fs",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -10364,7 +9695,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -10424,7 +9755,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -10592,7 +9923,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -10622,7 +9953,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -10655,7 +9986,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS + NO_SQLITE_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -13495,7 +12826,7 @@ cc_library(
     hdrs = ["data_ghost.h"],
     deps = [
         "@bedrock//bedrock:syscalls",
-        "//fusewire:kernel_cache",
+        "@fusewire//fusewire:kernel_cache",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
@@ -13539,9 +12870,9 @@ cc_library(
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
-        "//fusewire:fuse_request",
-        "//fusewire:kernel_cache",
-        "//fusewire:proc_dir",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:kernel_cache",
+        "@fusewire//fusewire:proc_dir",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/container:raw_hash_set",
@@ -13561,8 +12892,8 @@ DATA_DEPS = [
     "//dcfs:metadata_cache",
     "//dcfs:protocol_events",
     "//dcfs:sqlite",
-    "//fusewire:fuse_request",
-    "//fusewire:fuse_wire",
+    "@fusewire//fusewire:fuse_request",
+    "@fusewire//fusewire:fuse_wire",
     "@absl//absl/random",
     "@absl//absl/time",
 ]
@@ -14400,8 +13731,8 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_request",
-        "//fusewire:proc_dir",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:proc_dir",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
@@ -14802,8 +14133,8 @@ cc_library(
         "@bedrock//bedrock:status",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
         "@absl//absl/random",
@@ -14822,8 +14153,8 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "@bedrock//bedrock:credentials",
-        "//fusewire:fuse_request",
-        "//fusewire:proc_dir",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:proc_dir",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:rename_plan",
@@ -14852,9 +14183,9 @@ cc_library(
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
-        "//fusewire:proc_dir",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:proc_dir",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -14894,8 +14225,8 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -14992,7 +14323,7 @@ NAMES_DEPS = [
     ":names_ghost",
     ":names_harness",
     "//dcfs:dir_cache_fs",
-    "//fusewire:fuse_request",
+    "@fusewire//fusewire:fuse_request",
     "//dcfs:metadata_cache",
 ]
 
@@ -16997,9 +16328,9 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
-        "//fusewire:kernel_cache",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:kernel_cache",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
@@ -17538,9 +16869,9 @@ cc_library(
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:spinup_monitor",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
-        "//fusewire:init_choice",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:init_choice",
         "@absl//absl/base:nullability",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -18028,9 +17359,9 @@ DISPATCH_PLANTS = {
             "//dcfs:mount_fds",
             "//dcfs:protocol_events",
             "//dcfs:sqlite",
-            "//fusewire:fuse_request",
-            "//fusewire:fuse_wire",
-            "//fusewire:interrupts",
+            "@fusewire//fusewire:fuse_request",
+            "@fusewire//fusewire:fuse_wire",
+            "@fusewire//fusewire:interrupts",
             "@absl//absl/random",
             "@absl//absl/time",
         ],

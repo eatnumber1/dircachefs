@@ -337,7 +337,8 @@ void CheckShippedDeps(const SourceTree &tree, const Providers &providers,
         absl::ConsumePrefix(&name, "+http_file+")) {
       provider = absl::StrCat("repository:", name);
     } else {
-      provider = absl::StrCat("module:", absl::StripSuffix(name, "+"));
+      // MODULE+, or MODULE++http_file+NAME: what the module pins itself.
+      provider = absl::StrCat("module:", name.substr(0, name.find('+')));
     }
     if (!providers.names.contains(provider)) {
       refusals.emplace_back(

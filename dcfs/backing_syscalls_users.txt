@@ -15,8 +15,8 @@
 //dcfs:xfs_generation
 
 # the FUSE layer: the calls on /dev/fuse, and the daemon's reads of a caller's /proc entries beneath the /proc it opened at startup (both were backing's)
-//fusewire:fuse_device
-//fusewire:proc_dir
+fusewire+//fusewire:fuse_device
+fusewire+//fusewire:proc_dir
 
 # tests that write the text of a mountstats, for SillyRenames to read
 //dcfs:hidden_files_test
@@ -72,8 +72,9 @@ bedrock+//bedrock/testonly:files
 //dcfs/testonly:invariant_checker
 //dcfs/testonly:main_recorder
 bedrock+//bedrock/testonly:process
-//fusewire/testonly:fuse_read_buffer
-//fusewire/testonly:raw_fuse
+fusewire+//fusewire/testonly:fuse_read_buffer
+fusewire+//fusewire/testonly:fuse_read_buffer_test_lib
+fusewire+//fusewire/testonly:raw_fuse
 //dcfs/testonly:snapshot_after_syncfs
 //dcfs/testonly:trace_recorder
 //dcfs/testonly:trace_recorder_test_bin
@@ -164,10 +165,6 @@ bedrock+//bedrock/testonly:process
 //test/qemu:kernel_facts_clone_lib
 //test/qemu:kernel_facts_ext4_append_test_bin
 //test/qemu:kernel_facts_failed_changes_test_bin
-//test/qemu:kernel_facts_fuse_cache_test_bin
-//test/qemu:kernel_facts_fuse_requests_test_bin
-//test/qemu:kernel_facts_fuse_stacked_test_bin
-//test/qemu:kernel_facts_fuse_handles_test_bin
 //test/qemu:kernel_facts_proc_test_bin
 //test/qemu:user_namespace
 //test/qemu:kernel_facts_relink_test_bin
@@ -324,8 +321,6 @@ bedrock+//bedrock/testonly:process
 //test/qemu:kernel_facts_dead_mount_test_bin
 //test/qemu:kernel_facts_detached_mount_test_bin
 //test/qemu:kernel_facts_failslab_test_bin
-//test/qemu:kernel_facts_fuse_checks_test_bin
-//test/qemu:kernel_facts_fuse_init_test_bin
 //test/qemu:kernel_facts_fuse_test_bin
 //test/qemu:kernel_facts_held_fd_lib
 //test/qemu:kernel_facts_mount_id_test_bin
@@ -335,7 +330,6 @@ bedrock+//bedrock/testonly:process
 //test/qemu:kernel_facts_remount_test_xfs_bin
 //test/qemu:kernel_facts_shutdown_lib
 //test/qemu:kernel_facts_sync_calls_test_bin
-//test/qemu:kernel_facts_fusectl_test_bin
 //test/qemu:kernel_facts_unix_socket_test_bin
 # the fsync scheme's kernel facts (docs/plan/notes/fsync-without-spinups-2026-12-23.md): they fsync, syncfs and mount a disk of their own with the Backing* calls, as the kernel_facts_* tests above do
 //test/qemu:fsync_facts
@@ -369,7 +363,6 @@ bedrock+//bedrock/testonly:process
 //test/qemu:kernel_facts_btrfs_fsync_test_bin
 //test/qemu:kernel_facts_ext4_fsync_test_bin
 //test/qemu:kernel_facts_ext4_nojournal_test_bin
-//test/qemu:kernel_facts_fuse_replies_test_bin
 //test/qemu:kernel_facts_special_fsync_test_btrfs_bin
 //test/qemu:kernel_facts_special_fsync_test_ext4_bin
 //test/qemu:kernel_facts_special_fsync_test_xfs_bin
@@ -458,7 +451,7 @@ bedrock+//bedrock/testonly:process
 //dcfs:fd_test_bin
 //dcfs:file_handle_test_bin
 //dcfs:handle_identity_test_bin
-//fusewire:fuse_request_channel_test_bin
+//dcfs:fuse_request_channel_test_bin
 //dcfs:mount_fds_test_bin
 //dcfs:mounts_below_test_bin
 bedrock+//bedrock:proc_file_test_lib
@@ -466,7 +459,7 @@ bedrock+//bedrock:proc_file_test_lib
 //dcfs:sqlite_test_bin
 //dcfs:sqlite_durable_test_bin
 //dcfs:absolute_paths_test_bin
-//fusewire:session_loop_test_bin
+//dcfs:session_loop_test_bin
 //test/qemu:subvolume_test_bin
 //test/qemu:rootfs_image
 //test/qemu:xfstests
