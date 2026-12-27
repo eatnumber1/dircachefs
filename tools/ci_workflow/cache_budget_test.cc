@@ -48,7 +48,9 @@ TEST(QuotaTest, OnePushLeavesTheFixedCachesInTheQuota) {
 TEST(QuotaTest, EachSavingStepCountsOnceForEachLeg) {
   Workflow ci = WorkflowOf(kCi);
   std::string prepare = FileOf(kPrepare);
-  EXPECT_EQ(ArtifactBytes(ci, prepare, /*of_pushes=*/true), 5 * kGibibyte);
+  // Eleven legs save up to 256 MiB of tests' results each.
+  EXPECT_EQ(ArtifactBytes(ci, prepare, /*of_pushes=*/true),
+            (5 * kGibibyte) + (11 * kGibibyte / 8));
   EXPECT_EQ(ArtifactBytes(ci, prepare, /*of_pushes=*/false), 2 * kGibibyte);
 }
 
@@ -74,10 +76,11 @@ TEST(QuotaTest, APushThatSavesMoreArtifactsThanDeclaredIsRejected) {
 
 TEST(DiskCacheRestoreTest, AJobThatDoesNotSaveRestoresPresubmitsCache) {
   Workflow ci = WorkflowOf(kCi);
-  for (std::string_view job :
-       {"coverage", "xfstests", "asan", "ubsan", "msan"}) {
-    EXPECT_THAT(JobBlock(ci, job),
-                HasSubstr("artifacts: bazel-disk-v2-presubmit-"))
+  EXPECT_THAT(JobBlock(ci, "coverage"),
+              HasSubstr("artifacts: bazel-disk-v2-presubmit-"));
+  // Those that save their tests' results, for a first run.
+  for (std::string_view job : {"xfstests", "asan", "ubsan", "msan"}) {
+    EXPECT_THAT(JobBlock(ci, job), HasSubstr(" bazel-disk-v2-presubmit-0\n"))
         << job;
   }
 }

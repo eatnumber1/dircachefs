@@ -48,6 +48,7 @@ constexpr char kStderrTag = 0x42;
 constexpr char kDigestFieldTag = 0x12;
 constexpr char kTreeDigestTag = 0x1a;
 constexpr char kHashTag = 0x0a;
+constexpr char kPathTag = 0x0a;
 constexpr char kTreeRootTag = 0x0a;
 constexpr char kTreeChildrenTag = 0x12;
 constexpr char kFixed64Tag = 0x79;
@@ -133,6 +134,16 @@ class TrimDiskCacheTest : public ::testing::Test {
         name,
         Delimited(kOutputFilesTag, Delimited(kDigestFieldTag, DigestOf(blob))),
         age_days);
+  }
+
+  // An action `name` naming the blob `blob` as its output file `path`.
+  void PathAction(char name, std::string_view path, char blob,
+                  int64_t age_days) {
+    Action(name,
+           Delimited(kOutputFilesTag,
+                     absl::StrCat(Delimited(kPathTag, path),
+                                  Delimited(kDigestFieldTag, DigestOf(blob)))),
+           age_days);
   }
 
   absl::StatusOr<TrimDiskCacheReport> Trim(int64_t limit_units) {
@@ -729,6 +740,48 @@ TEST_F(TrimDiskCacheTest, TheProgramTakesWhenTheRunBegan) {
   EXPECT_EQ(run.exit_code, 0) << run.output;
   EXPECT_TRUE(Has("ac", 'N'));
   EXPECT_FALSE(Has("ac", 'O'));
+}
+
+// A job that takes its builds from elsewhere saves its tests' results alone:
+// the blob a build and a test both name stays for the test.
+TEST_F(TrimDiskCacheTest, OfTestResultsAloneEveryOtherActionGoes) {
+  Blob('t', kSmall);
+  PathAction('T', "bazel-out/k8/testlogs/a/test.log", 't', 0);
+  Blob('s', kSmall);
+  PathAction('S', "bazel-out/k8/testlogs/b/test.xml", 's', 0);
+  PathAction('U', "bazel-out/k8/bin/b/same", 's', 1);
+  Blob('b', kSmall);
+  PathAction('B', "bazel-out/k8/bin/testlogs.o", 'b', 1);
+  FileAction('N', 'b', 1);
+  ASSERT_OK_AND_ASSIGN(TrimDiskCacheReport report,
+                       TrimDiskCache(cache_, kLarge * unit_, 0,
+                                     TrimDiskCacheKeeps::kTestResults));
+  EXPECT_EQ(report.kept_actions, 2);
+  EXPECT_EQ(report.removed_actions, 3);
+  EXPECT_TRUE(Has("ac", 'T') && Has("cas", 't'));
+  EXPECT_TRUE(Has("ac", 'S') && Has("cas", 's'));
+  EXPECT_FALSE(Has("ac", 'U') || Has("ac", 'B') || Has("ac", 'N') ||
+               Has("cas", 'b'));
+}
+
+TEST_F(TrimDiskCacheTest, TheProgramKeepsTestResultsAlone) {
+  std::string program = ScriptPathFromEnv("TRIM_DISK_CACHE");
+  Blob('t', kSmall);
+  PathAction('T', "bazel-out/k8/testlogs/a/test.log", 't', 0);
+  Blob('b', kSmall);
+  PathAction('B', "bazel-out/k8/bin/b", 'b', 0);
+  std::string room = absl::StrCat(kLarge * unit_);
+  ASSERT_OK_AND_ASSIGN(
+      ScriptOutcome refused,
+      RunScript(program, {"--test-results", "--used-since=x", cache_, room}));
+  EXPECT_EQ(refused.exit_code, 2);
+  EXPECT_TRUE(Has("ac", 'B'));
+  ASSERT_OK_AND_ASSIGN(
+      ScriptOutcome run,
+      RunScript(program, {"--test-results", "--used-since=1", cache_, room}));
+  EXPECT_EQ(run.exit_code, 0) << run.output;
+  EXPECT_TRUE(Has("ac", 'T'));
+  EXPECT_FALSE(Has("ac", 'B'));
 }
 
 // The program: arguments are required, the limit is a number, and a trim

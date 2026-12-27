@@ -26,6 +26,11 @@ inputs:
   epoch:
     description: The second the run began, from the restore action's output.
     required: true
+  test-results-mib:
+    description: >-
+      For a job that takes its builds from BuildBuddy: keeps the results of its
+      tests alone, up to this many MiB.
+    default: ""
 runs:
   using: composite
   steps:
@@ -35,11 +40,16 @@ runs:
       shell: bash
       env:
         EPOCH: ${{ inputs.epoch }}
+        TEST_RESULTS_MIB: ${{ inputs.test-results-mib }}
       run: |
         echo "dir=$HOME/.cache/bazel-disk-cache" >>"$GITHUB_OUTPUT"
         # Bazel may have been killed with the job: a failure here is not one.
         python3 -I tools/agents/bazel_gate.py bazel shutdown || true
-        "$RUNNER_TEMP/trim_disk_cache" --used-since="$EPOCH" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
+        if [[ -z $TEST_RESULTS_MIB ]]; then
+          "$RUNNER_TEMP/trim_disk_cache" --used-since="$EPOCH" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
+        else
+          "$RUNNER_TEMP/trim_disk_cache" --test-results --used-since="$EPOCH" "$HOME/.cache/bazel-disk-cache" "$((TEST_RESULTS_MIB * 1024 * 1024))"
+        fi
     - name: Upload the disk cache
       id: upload
       if: ${{ always() && steps.trim.outcome == 'success' }}

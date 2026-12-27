@@ -114,11 +114,12 @@ bool RunsTheDriver(std::string_view script, std::string_view targets) {
          script.find_first_of("|;&\n") == std::string_view::npos;
 }
 
-// A job that only reads the caches saves none, and trims none.
+// A job that only reads the caches saves none, and trims none. The results of
+// its own tests are no such cache.
 Problems SavingProblems(const Workflow &workflow, std::string_view job) {
   Problems problems;
   for (const WorkflowStep *step : JobSteps(workflow, job)) {
-    Require(!SavesACache(*step),
+    Require(!SavesACache(*step) || KeepsTestResults(*step),
             absl::StrCat("step ", step->name, " saves a cache"), problems);
     Require(!absl::StrContains(step->script, "trim_disk_cache"),
             absl::StrCat("step ", step->name, " trims a cache it never saves"),

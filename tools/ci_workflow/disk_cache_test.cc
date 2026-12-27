@@ -32,13 +32,14 @@ constexpr std::string_view kSaveAction = "SAVE_ACTION";
 constexpr std::string_view kRestoreAction = "RESTORE_ACTION";
 
 // The files with the disk-cache steps, and how many of them save: ci.yml's
-// presubmit, full and clang-tidy on a push, and manual-nightly at night.
+// presubmit, full, clang-tidy and the five that keep their tests' results on a
+// push, and manual-nightly at night.
 struct SavingFile {
   std::string_view variable;
   size_t saves;
 };
 constexpr auto kFiles = std::to_array<SavingFile>({
-    {.variable = kCi, .saves = 4},
+    {.variable = kCi, .saves = 9},
     {.variable = kRotation, .saves = 0},
     {.variable = kBackfill, .saves = 0},
 });
@@ -258,6 +259,8 @@ TEST_F(DiskCacheActionsTest, ABadTrimOrUploadIsRejected) {
       {.edit = {.old_text = R"("$HOME/.cache/bazel-disk-cache" "$DCFS)",
                 .new_text = R"("$HOME/.cache" "$DCFS)"},
        .problem = kNotTold},
+      {.edit = {.old_text = " --test-results", .new_text = ""},
+       .problem = "does not keep the tests' results alone"},
       {.edit = {.old_text = kShutdown, .new_text = "true"},
        .problem = "does not shut Bazel down"},
       {.edit = {.old_text = "bazel shutdown || true",
@@ -457,6 +460,40 @@ absl::btree_set<std::string> JobsOf(
   return jobs;
 }
 
+TEST(TestResultsTest, EveryJobThatKeepsTestResultsIsRight) {
+  Workflow ci = WorkflowOf(kCi);
+  EXPECT_THAT(TestResultJobs(ci),
+              UnorderedElementsAre("asan", "ubsan", "msan", "kernels-push",
+                                   "xfstests"));
+  EXPECT_THAT(TestResultProblems(ci), IsEmpty());
+}
+
+TEST(TestResultsTest, AJobWhoseResultsDoNotServeIsRejected) {
+  struct BadJob {
+    Edit edit;
+    std::string_view problem;
+  };
+  for (const BadJob &bad : std::to_array<BadJob>({
+           {.edit = {.old_text = "          cache-only: true\n",
+                     .new_text = ""},
+            .problem = "saves no builds and takes none"},
+           {.edit = {.old_text = " --remote_download_outputs=minimal",
+                     .new_text = ""},
+            .problem = "downloads builds that it does not save"},
+           {.edit = {.old_text = "endsWith(github.run_number, '0') && "
+                                 "'presubmit-0' || ",
+                     .new_text = ""},
+            .problem = "never runs every test"},
+           {.edit = {.old_text = "|| format('asan-{0}'",
+                     .new_text = "|| format('ubsan-{0}'"},
+            .problem = "does not restore the results it saves"},
+       })) {
+    EXPECT_THAT(TestResultProblems(CiEditedFrom("asan", bad.edit)),
+                ElementsAre(HasSubstr(bad.problem)))
+        << bad.edit.old_text;
+  }
+}
+
 // Against a job that quietly keeps the old restore.
 TEST(DiskCacheRightsTest, EveryJobThatRestoresOrSavesIsListed) {
   Workflow ci = WorkflowOf(kCi);
@@ -469,8 +506,9 @@ TEST(DiskCacheRightsTest, EveryJobThatRestoresOrSavesIsListed) {
                            "formal-nightly", "sanitizers-weekly",
                            "xfstests-sanitizers-weekly", "clang-tidy"));
   EXPECT_THAT(JobsOf(DiskCacheSaves(ci)),
-              UnorderedElementsAre("clang-tidy", "full", "manual-nightly",
-                                   "presubmit"));
+              UnorderedElementsAre("asan", "clang-tidy", "full", "kernels-push",
+                                   "manual-nightly", "msan", "presubmit",
+                                   "ubsan", "xfstests"));
   for (std::string_view variable : {kRotation, kBackfill}) {
     for (const WorkflowStep &step : WorkflowOf(variable).steps) {
       EXPECT_FALSE(absl::StartsWith(step.uses, "actions/cache") &&

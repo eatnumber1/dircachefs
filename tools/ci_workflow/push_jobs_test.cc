@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
@@ -17,6 +18,7 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOkAndHolds;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -154,6 +156,18 @@ TEST(RunnersTest, AJobThatTakesMoreIsRejected) {
       ElementsAre(HasSubstr("msan 3")));
 }
 
+TEST(RunnersTest, AJobOfAPushToMainAloneCounts) {
+  std::string jobs = "jobs:\n";
+  for (int n = 0; n <= kRunnersOfAPush; ++n) {
+    absl::StrAppend(&jobs, "  job", n,
+                    ":\n    if: ${{ github.event_name == 'push' && "
+                    "github.ref == 'refs/heads/main' }}\n");
+  }
+  EXPECT_THAT(RunnerProblems(ParseWorkflow(jobs)),
+              ElementsAre(HasSubstr(absl::StrCat(
+                  "a push holds ", kRunnersOfAPush + 1, " runners at once"))));
+}
+
 TEST(RunnersTest, AMatrixItCannotCountIsRejected) {
   for (std::string_view matrix : std::to_array<std::string_view>({
            "        config: [asan, ubsan]\n",
@@ -170,12 +184,36 @@ TEST(RunnersTest, AMatrixItCannotCountIsRejected) {
   }
 }
 
-TEST(QueueBranchTest, ItRunsNothingButThePresubmit) {
-  EXPECT_THAT(QueueBranchProblems(WorkflowOf(kCi)), IsEmpty());
-  EXPECT_THAT(QueueBranchProblems(ParseWorkflow(
-                  "jobs:\n  osv:\n    if: ${{ !cancelled() }}\n")),
-              ElementsAre("job osv runs on the merge queue's branches",
-                          "job reports runs on the merge queue's branches"));
+TEST(OwnPullRequestTest, ItRunsNothingButThePresubmit) {
+  EXPECT_THAT(OwnPullRequestProblems(WorkflowOf(kCi)), IsEmpty());
+  EXPECT_THAT(
+      OwnPullRequestProblems(ParseWorkflow(
+          "jobs:\n"
+          "  osv:\n    if: ${{ !cancelled() }}\n"
+          "  fork:\n    if: ${{ github.event_name == 'pull_request' && "
+          "github.event.pull_request.head.repo.full_name != "
+          "github.repository }}\n"
+          "  always:\n    runs-on: ubuntu-24.04\n"
+          "  odd:\n    if: ${{ startsWith(github.head_ref, 'x') }}\n")),
+      ElementsAre("job osv runs on a pull request from a branch here",
+                  "job always runs on a pull request from a branch here",
+                  "job odd runs on a pull request from a branch here"));
+}
+
+// Nothing else judges a fork's pull request.
+TEST(OwnPullRequestTest, AForksRunsTheScanAndTheReports) {
+  Workflow ci = WorkflowOf(kCi);
+  for (std::string_view name : {"osv", "reports"}) {
+    const WorkflowJob *job = FindJob(ci, name);
+    ASSERT_NE(job, nullptr) << name;
+    std::string condition =
+        absl::StrReplaceAll(job->condition, {{"github.event.schedule", "''"}});
+    EXPECT_THAT(JobRuns(condition, "success", kForkPullRequest),
+                IsOkAndHolds(true))
+        << name;
+    EXPECT_THAT(JobRuns(condition, "success", "push"), IsOkAndHolds(true))
+        << name;
+  }
 }
 
 TEST(ReportsTest, OneReadOnlyJobMakesEveryReport) {

@@ -7,7 +7,7 @@
 //       tools/agents/bazel_gate.py bazel run //tools:disk_cache_artifact
 // `gh` reads the token from the job's environment; this never touches it. The
 // repository is GITHUB_REPOSITORY, the artifact names DCFS_DISK_ARTIFACTS,
-// separated by spaces, in order of preference.
+// separated by spaces, in order of preference, and the run's ref GITHUB_REF.
 #include <string>
 
 #include "absl/status/statusor.h"
@@ -30,7 +30,8 @@ int main() {
   dcfs::DiskArtifactRequest request = {
       .repository = (*environment)["GITHUB_REPOSITORY"],
       .names = absl::StrSplit((*environment)["DCFS_DISK_ARTIFACTS"],
-                              absl::ByAnyChar(" \t\n"), absl::SkipEmpty())};
+                              absl::ByAnyChar(" \t\n"), absl::SkipEmpty()),
+      .ref = (*environment)["GITHUB_REF"]};
   dcfs::ProcessRunner runner((*environment)["PATH"]);
   absl::StatusOr<dcfs::DiskArtifactChoice> choice =
       dcfs::ChooseDiskArtifact(request, runner);
