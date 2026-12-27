@@ -37,9 +37,9 @@ necessary, but if you think one is necessary, come to me."
   russ, YYYY-MM-DD: ...") and in `docs/plan/log.md`. The same holds for a
   loop proposed by a reviewer or an agent: the agent stops and reports, it
   does not add one.
-- **Mechanically**, `tools/repo_shape.py` (`waiting_loops`) reports, in Python
-  (read with `ast`), shell and C and C++ (scanned: a comment is not in an AST,
-  and the approval is a comment), each loop that calls `sleep` in its own body
+- **Mechanically**, `//tools/repo_shape` (`waiting_loops`) reports, in C, C++,
+  shell and Python (all scanned as text: a comment is not in an AST, and the
+  approval is a comment), each loop that calls `sleep` in its own body
   or counts attempts: a `while` that compares a variable named for attempts,
   retries or tries, a `for` over `range` or `count` with one, a C++ `for`,
   `while` or `do` header that steps or compares one. The loop is excused by a
@@ -55,4 +55,4 @@ necessary, but if you think one is necessary, come to me."
   counts belongs to that list, which only shrinks, and is not reported twice.
   The unexcused loops of the tree when the check was switched on are counted
   per file in `tools/repo_shape_waiting_loops.txt`, which only shrinks; any
-  other fails `//tools:repo_shape_test`.
+  other fails `//tools/repo_shape:every_file_test`.

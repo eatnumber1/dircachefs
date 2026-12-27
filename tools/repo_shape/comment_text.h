@@ -36,6 +36,11 @@ absl::btree_map<int, std::string> ReadProse(std::string_view path,
 // `text` with every comment blanked.
 std::string WithoutCommentsOf(std::string_view path, std::string_view text);
 
+// `text` with every comment and what every string holds blanked, in C, C++,
+// shell and Python, so that a word found in it is code. The quotes stay in
+// shell and Python.
+std::string CodeOf(std::string_view path, std::string_view text);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_REPO_SHAPE_COMMENT_TEXT_H_
