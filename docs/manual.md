@@ -63,8 +63,8 @@ sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse    # optional: a plain `umount 
 it `umount` returns while the daemon is still closing its cache database. The
 helper runs `umount -i`, with the same flags, messages and exit status, and then
 waits, with no timeout. With `-v` it says what it unmounts and that it waits. It
-only unmounts a mount that is not dcfs's. [Limitations](limitations.md) says when
-it cannot wait.
+only unmounts a mount that is not dcfs's. [Limitations](limitations.md) says
+when it cannot wait.
 
 Which name `umount(8)` looks for depends on how it finds the mount:
 
@@ -124,8 +124,8 @@ Up to 0.3.0 the names of dcfs's options had a prefix (`dcfs.cache_db`,
 
 A comma ends an option, so the value of `vmodule` cannot contain one.
 
-**`allow_other` is always on**, so users other than root, and nfsd, can reach the
-mount; the kernel checks the mode bits of every access. A line that names
+**`allow_other` is always on**, so users other than root, and nfsd, can reach
+the mount; the kernel checks the mode bits of every access. A line that names
 `allow_other` is refused with exit status 1. For a mount that only root can
 reach, make it below a directory that only root can search.
 
@@ -218,11 +218,11 @@ bare `remount` makes it what the line says.
 
 Nothing else changes: neither the underlying filesystem's options, nor the
 running daemon, nor the dcfs mount's other flags. dcfs's own options are checked
-and ignored. Native options (`noatime`, `sync`, `vers=4.2`, ...) are ignored with
-a WARNING that names them, since they may come from the fstab line; those that
-mount(8) itself reads (`rw`, `defaults`, `nofail`, `_netdev`, `noauto`, `user`,
-`x-*`, ...) are ignored without one. To change other options, unmount and mount
-again. A mount point that is not a dcfs mount is refused.
+and ignored. Native options (`noatime`, `sync`, `vers=4.2`, ...) are ignored
+with a WARNING that names them, since they may come from the fstab line; those
+that mount(8) itself reads (`rw`, `defaults`, `nofail`, `_netdev`, `noauto`,
+`user`, `x-*`, ...) are ignored without one. To change other options, unmount
+and mount again. A mount point that is not a dcfs mount is refused.
 
 **A read-only remount makes everything durable** that was written through the
 mount, as one of ext4, xfs or btrfs does. It wakes the backing disks if anything
@@ -311,49 +311,20 @@ restarts, except in four cases, which need an unmount and a mount:
 
 ### The bind form and the native bind recipe
 
-SOURCE is a directory: dcfs **opens it in place**, in the caller's mount
-namespace, and holds that descriptor while it runs. It then reads and writes
-the backing tree through a **private, non-recursive clone** of the mount that
-holds SOURCE, rooted at SOURCE (`open_tree` with `OPEN_TREE_CLONE`, made in a
-mount namespace of its own whose mounts are private, which dcfs leaves again
-before it serves: `dcfs/clone_source.h`). The clone is in no namespace you can
-see, so it is not in `/proc/self/mountinfo`. What that means:
+dcfs opens SOURCE where it is, and then serves a private clone of the mount that
+holds it (`open_tree(2)`), which is in no mount table. For you that means:
 
-- The mount that holds SOURCE belongs to the administrator and stays where it
-  is: reachable at its path, and **busy** while dcfs runs (`umount` of it fails
-  with `EBUSY`, because dcfs holds the descriptor it opened; the clone alone
-  would not keep it busy), which also guards the disk from being unmounted
-  under the daemon. A remount of the filesystem itself, as
-  `mount -o remount,ro /srv/media` does, reaches the clone: dcfs's writes then
-  fail with `EROFS`. A bind remount of that one mount does not: see "Mount
-  flags" below.
-- A mount below SOURCE, made before dcfs started or after, is **not in the
-  clone**: dcfs serves the directory it covers, as its own directory of the
-  filesystem. See "What a mount below SOURCE does" in
-  [Instances, trees and boundaries](#instances-trees-and-boundaries).
-- **Mount flags** are SOURCE's mount's, as they are when dcfs starts: `ro`,
-  `nosuid`, `nodev`, `noexec`, `noatime` or `relatime`, `nosymfollow`, and the
-  rest of the per-mount ones. dcfs reads its access-time policy from the clone
-  once, at the start. A later bind remount of SOURCE's mount (to read-only,
-  or to `noatime`) changes that mount alone and dcfs does not see it; stop
-  dcfs and start it again. A remount of the filesystem itself, which changes
-  its superblock (`mount -o remount,ro` without `bind`), applies to the clone
-  at once
-  (`test/qemu/guest/kernel_facts_clone_test.cc`:
-  `TheCloneHasTheSourcesMountFlagsAtCloneTime`,
-  `ABindRemountOfTheSourceDoesNotReachTheClone`,
-  `ASuperblockRemountReadOnlyReachesTheClone`).
-- `ro` makes the dcfs mount read-only at the FUSE layer only. The backing
-  directory is not made read-only: remount its mount for that.
-- Native mount options (`noatime`, `vers=4.2`, ...) are refused: dcfs makes no
-  mount to give them to. `ro`, `nosuid`, `nodev` and `noexec`
-  are asked of the dcfs mount, which is never looser than the backing (see
-  Options).
+- The mount that holds SOURCE stays reachable at its path, and `umount` of it
+  fails with `EBUSY` while dcfs runs.
+- A mount below SOURCE is not served, only the directory that it covers (see
+  [Instances, trees and boundaries](#instances-trees-and-boundaries)).
+- dcfs takes the flags of SOURCE's mount (`ro`, `nosuid`, `noatime`, ...) as
+  they are when it starts. It does not see a later bind remount of that mount:
+  stop dcfs and start it again. A remount of the filesystem itself
+  (`mount -o remount,ro` without `bind`) reaches it at once.
 
-**Mounting over the source directory.** dcfs opens SOURCE before it mounts and
-never uses a path again: every later access goes through that descriptor or
-through file handles stored in the cache. So it can be mounted on SOURCE
-itself:
+**Mounting over the source directory.** dcfs uses no path after its start, so it
+can be mounted on SOURCE itself:
 
 ```bash
 sudo mount -t dcfs -o cache_db=/var/lib/dcfs/media.db \
@@ -361,17 +332,14 @@ sudo mount -t dcfs -o cache_db=/var/lib/dcfs/media.db \
 ```
 
 Everything that used `/srv/media` before now goes through dcfs and cannot
-bypass it by accident, which makes this the easiest way to honour the
-exclusive-access requirement (see [Limitations](limitations.md)). Unmounting
-dcfs brings the original directory back, and from then on it is reachable
-without dcfs.
+bypass it by accident. That is the easiest way to give dcfs the exclusive access
+that it needs (see [Limitations](limitations.md)). Unmounting dcfs brings the
+original directory back.
 
 **The native bind recipe: consumers' paths unchanged, a raw path for the tools
 that need the real filesystem.** Snapshot and parity tools (snapper, snapraid)
-want the real path of the filesystem, not a FUSE mount. A native bind mount of
-the disk's mount to a raw path first, then dcfs over the original path, gives
-both: the consumers keep `/srv/media`, which is dcfs, and the tools use
-`/srv/raw/media`, which is the same filesystem and not through dcfs:
+need the real filesystem, not a FUSE mount. Bind the directory to a raw path for
+them first, and then mount dcfs over the original path:
 
 ```bash
 mkdir -p /srv/raw/media
@@ -381,87 +349,57 @@ sudo mount -t dcfs -o cache_db=/var/lib/dcfs/media.db \
     /srv/media /srv/media                            # dcfs over the original
 ```
 
-dcfs mounts over the original because it opens SOURCE before the mount and
-never uses a path again; the raw path is another mount of the same filesystem,
-below nothing dcfs serves. `--make-private` is not optional on a system whose
-mounts are shared (systemd's default): a bind of a shared mount is its peer,
-and a mount made over the original would propagate to the raw path too, which
-would then show dcfs (measured in the systemd guest). What the tools write into
-the tree itself is an out-of-band change (see [After an out-of-band
-change](#after-an-out-of-band-change)); dcfs keeps the original mount busy, and
-the raw one is not touched.
+Do not leave `--make-private` out: where mounts are shared, as systemd makes
+them, the raw path would show dcfs too. What the tools write into the tree is an
+out-of-band change (see [After an out-of-band
+change](#after-an-out-of-band-change)).
 
-Under systemd, two units cannot share a path, and the raw bind's SOURCE would
-be under the dcfs unit that requires it (`Transaction order is cyclic`,
-measured in the systemd guest), so the same effect is made in fstab the other
-way round: the disk is mounted at the raw path, and dcfs serves it on the
-consumers' path, with the raw mount first:
+In fstab under systemd do it the other way round, since a raw bind there would
+be a cycle (`Transaction order is cyclic`): mount the disk once, at the raw
+path, and dcfs on the consumers' path:
 
 ```text
 UUID=aaaa-aaaa   /srv/raw/media  ext4  defaults                                                       0 2
 /srv/raw/media   /srv/media      dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/media,cache_db=/var/lib/dcfs/media.db  0 0
 ```
 
-(Mount the disk once, at the raw path; the consumers' path is dcfs's.)
-
 ### Instances, trees and boundaries
 
-Run one dcfs per backing filesystem: each ext4 or xfs filesystem, each
-btrfs subvolume. One filesystem's cache can then be wiped, or its daemon
-restarted, without touching the others. There is no recursive bind and no
-instance that serves a second filesystem under its source.
+Run one dcfs per backing filesystem: each ext4 or xfs filesystem, each btrfs
+subvolume. One filesystem's cache can then be wiped, or its daemon restarted,
+without touching the others.
 
-A tree is a set of instances mounted over each other's directories: mount
-the parent, then mount the child on an (empty) directory inside the
-parent's mount, naming the child's own device or export, not a path inside
-the parent:
+To make a tree of them, mount the parent, and then mount the child on an (empty)
+directory inside the parent's mount. The child's SOURCE is its own filesystem,
+not a path inside the parent:
 
 ```text
 /srv/raw/data  /data      dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/data,cache_db=/var/lib/dcfs/data.db      0 0
 /srv/raw/sub   /data/sub  dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/sub,cache_db=/var/lib/dcfs/data-sub.db  0 0
 ```
 
-The parent never sees the child, because each serves its own directory. The
-parent must be mounted before the child (an earlier fstab line does that for
-`mount -a`; systemd orders mount units by path) and `umount -R /data` unmounts
-the child first.
+The parent must be mounted first: `mount -a` goes by the order of the lines, and
+systemd by the paths. `umount -R /data` unmounts the child first.
 
-**What a mount below SOURCE does.** dcfs serves a non-recursive clone of
-SOURCE's mount (see [The bind form](#the-bind-form-and-the-native-bind-recipe)),
-so a mount below SOURCE is not in what it serves, whether it was made before
-dcfs started or after, and whether it is on a directory or on a file: dcfs
-shows the directory or file the mount **covers**, as a name of SOURCE's own
-filesystem, and starts without complaint. Three consequences:
+**What a mount below SOURCE does.** Nothing: dcfs shows the directory or file
+that the mount covers, whether it was made before dcfs started or after.
 
-- Two filesystems never share one `st_dev` in a dcfs mount, so the
-  `(st_dev, st_ino)` pairs `tar`, `rsync` and `cp -a` rely on stay unique.
 - A file made through dcfs at such a name goes into the covered directory. The
-  host does not see it at the mount point's path while its mount is there,
-  and sees it once the mount is gone (`kernel_facts_clone_test`:
-  `AFileMadeThroughTheCloneLandsInTheCoveredDirectory`).
+  host sees it there only once its own mount is gone.
 - `rmdir`, `rename` and `unlink` of a name the host has a mount on fail with
-  `EBUSY`, as they do on the native filesystem (`kernel_facts_clone_test`:
-  `AHostMountBlocksRmdirRenameAndUnlinkThroughTheClone`).
+  `EBUSY`, as they do natively.
 
-The administrator builds the hierarchy over dcfs, not inside it: mount
-(or bind-mount) what should appear at a name on that name of the dcfs mount,
-in an fstab line after dcfs's, as the tree above does. Requests below that
-mount never reach dcfs, `umount` of dcfs while the bind is over it fails
-with `EBUSY`, and unmounting the bind first, then dcfs, ends with status 0
-and a clean shutdown record (`test/qemu/guest/deployment_test.cc`, on ext4,
-xfs and btrfs).
+So mount or bind what should appear at a name over that name of the dcfs mount,
+in an fstab line after dcfs's. Requests below it never reach dcfs, and `umount`
+of dcfs fails with `EBUSY` until it is unmounted.
 
-**Binding a raw directory over its name.** This is the way to let a tool
-change part of the backing filesystem natively: bind the raw path of a
-directory of SOURCE's root over the same name in the dcfs mount, and name it
-in `mountpoints`. Everything below that name is then outside dcfs's
-cache and outside the exclusive-access requirement (see
-[Responsibilities](#responsibilities-of-the-administrator)): requests below
-the bind go to the raw directory and never reach dcfs. SnapRAID's native
-snapshots are the case it was made for. On btrfs at `/srv/raw/disk1` served
-by dcfs at `/srv/disk1` (either path may carry the disk's old name),
-SnapRAID keeps its snapshots of the subvolume in `.snapraid`, an ordinary
-directory, and `snapraid-ignore` is a subvolume it leaves out:
+**Binding a raw directory over its name.** This lets a tool change part of the
+backing filesystem natively. Bind the raw path of a directory of SOURCE's root
+over the same name in the dcfs mount, and name it in `mountpoints`. Everything
+below that name is then outside dcfs's cache and outside the exclusive-access
+requirement. SnapRAID's native snapshots are the case it was made for. On btrfs
+it keeps its snapshots in `.snapraid`, an ordinary directory, and leaves out the
+subvolume `snapraid-ignore`:
 
 ```text
 /srv/raw/disk1                  /srv/disk1                  dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/disk1,cache_db=/var/lib/dcfs/disk1.db,mountpoints=.snapraid,mountpoints=snapraid-ignore  0 0
@@ -469,137 +407,77 @@ directory, and `snapraid-ignore` is a subvolume it leaves out:
 /srv/raw/disk1/snapraid-ignore  /srv/disk1/snapraid-ignore  none  bind,x-systemd.requires-mounts-for=/srv/raw/disk1,nofail  0 0
 ```
 
-`mountpoints` takes one name of SOURCE's root (no `/`), once per name:
-mount options are split at commas, so `mountpoints=a,b` would make `b`
-a native option, which is refused. Each name must be a directory on the
-backing when dcfs starts, or dcfs refuses to start. systemd orders each
-bind after the dcfs mount, its parent path's mount, by itself. What holds,
-all shown by `test/qemu/guest/deployment_test.cc` (`DeploymentDirectoryTest`
-on ext4, xfs and btrfs; `DeploymentSnapshotTest` on btrfs, with read-only
-snapshots made, renamed to `.retiring` names, deleted and read under the
-bind) and, booted under systemd from fstab lines like those above,
-`test/qemu/guest/deployment_systemd.cc`:
+To set it up:
 
-- **While the bind is there, native changes below it are within the
-  contract**: creates, renames and deletes, subvolumes included, cost no
-  request, and the dcfs path shows the raw directory itself. Nothing else
-  dcfs serves changes, the rest stays cached, and nothing is logged. dcfs
-  does nothing on its own below the name: a sync point syncs what a request
-  changed, or the whole filesystem, recovery and reopening by handle touch only
-  rows a request made, and no request is made below a bind. The directory's own
-  times and size change, and dcfs's row for it goes stale; nothing serves that
-  row.
-- **A name in `mountpoints` is an empty directory of dcfs's own** when
-  something reaches it through dcfs: before its bind is mounted (systemd
-  lists it, to check it is empty, before mounting over it at every boot),
-  while the bind is missing, or through a descriptor opened on the name
-  before the bind was made. A `stat` shows the raw directory's owner, group
-  and mode, read from the disk each time, but two links and its times the
-  epoch; its extended attributes are the raw directory's too (a
-  subvolume's are not shown); a listing shows only `.` and `..`, and needs
-  no disk.
-  **That emptiness is not the backing's truth**: it is what an unmounted
-  mount point looks like, and it does not change while the tool fills the
-  raw directory. Every change at or below the name is refused with
-  `EROFS`: a create (so the tool's save of a file there fails instead of
-  landing in dcfs's view), `mkdir`, `mknod`, `symlink`, `link` into it,
-  `rename` into, out of, of or exchanging it, `rmdir`, `O_TMPFILE`, a
-  change of its attributes or extended attributes. dcfs never lists,
-  relists or pins anything below it, so a snapshot deleted there is freed
-  at once (`formal/subvol_pins.tla`: `MountpointsNeverPinned` for a
-  subvolume at the name, `NothingBelowPinned` for those below it). The
-  first request on each name in a run is logged once at INFO, saying it
-  `reached mountpoint .snapraid before anything was mounted over it`;
-  that line comes at every boot, from systemd's check, so it is not a
-  sign that a bind is missing.
-- **An NFS client cannot move a directory across the name**: a handle that it
-  got before the option was set still leads below. Renaming a directory with
-  such handles into or out of a named directory fails with `EXDEV`, as between
-  two filesystems, and so does exchanging one (`RENAME_EXCHANGE`); `mv` then
-  copies it. A file may be renamed or linked across, and a directory within its
-  side (`RenameAcrossTest` in `dcfs/dir_cache_fs_test.cc`).
-- **A missing bind is not detected by dcfs**: watch for it with the bind's
-  own mount unit, which fails: `systemctl --failed`, the unit's status, an
-  `OnFailure=` drop-in, or `findmnt` of the mount point.
-- **What may be below a name is never served from the cache**: not by an NFS
-  handle that a client got before the option was set, which stays valid, nor by
-  another hard link of a file. dcfs reads such an object from the backing at
-  each request and records nothing of it (`NamesBelowTest`). For that, a start
-  with a name that the last start had not forgets what its cached names do not
-  show to be outside: a file with more links than cached names, and whatever no
-  cached directory leads to. A start after a crash does the same. Logged at
-  INFO, `mountpoints: N cached rows may be below a name ...`. Those that
-  are outside after all wake the disk once more, each when it is next used:
-  **after setting a name, list the tree once** (`find MOUNTPOINT -ls`), while
-  the disk is spinning anyway.
+- **Give the option once per name.** Mount options are split at commas, so
+  `mountpoints=a,b` would make `b` an option of its own, which is refused.
+- **Make the directory before the first mount with the option**, or dcfs refuses
+  to start. If the tool made it natively while dcfs ran without the option, dcfs
+  does not show the name and the bind fails with `ENOENT`; a start with the
+  option mends that.
+- **List the tree once after setting a name** (`find MOUNTPOINT -ls`), while the
+  disk is spinning anyway. dcfs forgets what may be below the name (logged at
+  INFO, `mountpoints: N cached rows may be below a name ...`), and reads those
+  that are outside after all again when each is next used.
+- **Watch for a missing bind yourself**, with `systemctl --failed`, an
+  `OnFailure=` drop-in for the bind's mount unit, or `findmnt` of the mount
+  point. dcfs does not detect it.
+
+What you can rely on, and what you must keep to:
+
+- **While the bind is there, the tool may change anything below it**: create,
+  rename and delete, subvolumes included. No such change reaches dcfs, and a
+  deleted snapshot's space is freed at once.
+- **Without the bind, the name is an empty directory of dcfs's own**, whatever
+  the raw directory holds. Every change at or below it is refused with `EROFS`,
+  so a tool that runs while the bind is missing fails instead of writing into
+  dcfs's view. A `stat` shows the raw directory's owner, group, mode and
+  extended attributes, with two links and the epoch as its times. systemd looks
+  at the directory at each boot before it mounts the bind, so the INFO line
+  `reached mountpoint .snapraid before anything was mounted over it` is no sign
+  of a missing bind.
+- **Native changes may begin with the first start with the name, and must end
+  before the start without it.** A program that still has a file from below open
+  or mapped at either moment must not write to it any more, nor link it below
+  again through `/proc/self/fd`.
+- **Only what is below a name may change natively.** Do not link an outer file
+  below by the raw paths (that changes its link count), nor move an outer
+  directory there.
+
+What the option changes elsewhere:
+
+- **An NFS client cannot move a directory across the name** if it has handles
+  below it from before the option was set: the rename or exchange fails with
+  `EXDEV`, and `mv` then copies. Files can be renamed and linked across.
 - **What an NFS client has in use below the name can be opened by its path**
-  (`.snapraid/x`), as it could in the raw directory, by whoever the raw
-  directory lets search it, though a listing of the name does not show it. A
-  name that is not in use is not found (`dcfs/handle_walks.h`).
-- **When native changes below a name may begin and must end**: from the first
-  start with the name until the start without it. Before the one and after the
-  other the directory is like any other of SOURCE, and dcfs must see every
-  change. A program that still has a file open or mapped from below then, or
-  that has a file from below which has kept only links outside, must not write
-  to it any more, nor link it below again through `/proc/self/fd`. A writer that
-  a dead dcfs mount still holds open below the name (see "Shutdown, crashes and
-  restarts") writes to the raw directory, outside dcfs's view.
-- **Only what is below a name may change natively**: not an outer file by a new
-  link below (`ln OUTER .snapraid/x` by the raw paths changes the outer file's
-  link count), nor the place of an outer directory (`mv` by the raw path).
-- **While a name is set, the kernel asks dcfs for each file name again**, as one
-  may be moved below by a client: a `stat` by path of a file then makes a
-  `LOOKUP` request of dcfs each time, which it answers from its cache, with no
-  disk access. Attributes, and the names of directories, stay in the kernel.
-- **The first time that dcfs records an object with a name set, it marks it as
-  if it had been changed**: it may have come out from below a moment ago, by a
-  change that a power loss undoes. So after a first `find` a sync point has
-  every object to look at once, which on xfs sends the disk one flush for each
-  file found, and a reboot before that makes dcfs read them all again at its
-  start, while the disk is awake. That is so at each reboot, until something is
-  changed through dcfs and a sync point follows. On ext4 the `find`'s own sync
-  point clears no mark, nor does it on a filesystem dcfs has no choices for.
-- **Make the directory before the first mount with the option**: through
-  dcfs (`mkdir /srv/disk1/.snapraid`), or natively. Made natively while
-  dcfs serves the root from its cache without it, which is what the tool's
-  first run does if no bind is there, it is an out-of-band change: without
-  the option dcfs does not show the name, the bind fails with `ENOENT`,
-  and a restart does not help (`MadeNativelyWhileServedIsNotSeen`). A
-  start with the option finds it again, since it has just found the
-  directory on the backing: it forgets the cache's "absent", says so at
-  INFO, and the bind can be made (`MountpointsMustExistAndAreFoundAgain`).
+  (`.snapraid/x`), by whoever the raw directory lets search it, though a listing
+  does not show it.
+- **dcfs never serves what may be below a name from its cache**, not to such a
+  handle either, nor by a hard link outside. After a crash it forgets again what
+  may be below.
+- **The kernel asks dcfs for each file name again**, as a client may have moved
+  one below. dcfs answers from its cache, with no disk access.
+- **The first record of each object counts as a change**, since the object may
+  have come out from below a moment ago, by a change that a power loss undoes.
+  So the sync point after the first `find` has every object to look at, which on
+  xfs is one flush of the disk for each file, and a reboot before it makes dcfs
+  read them all again. On ext4 that is so at each reboot until something is
+  changed through dcfs and a sync point follows.
 
-**Without `mountpoints`** a bound directory is served as any directory
-of SOURCE, and what reaches it is served from the cache. While the bind is
-there that is nothing, as above. If the bind is ever missing (a `nofail`
-bind line that failed, a stopped unit, an unmount) or a descriptor was
-opened before the bind, dcfs serves what it cached, silently: in the tests,
-the empty directory it made, with the tool's snapshots absent and their
-names `ENOENT` (`MadeThroughDcfsThenMissing`). One dcfs never listed is
-listed from the disk, logging an `out-of-band change` WARNING; a listing
-that shows btrfs snapshots pins each one's root until dcfs stops, so a
-snapshot the tool deletes after the bind is back stays allocated until then
-(`MadeBeforeTheFirstStartThenMissing`, `HeldDescriptorMadeBeforeTheFirstStart`).
-systemd's emptiness check before each bind is such a listing, at every
-boot. So name every bound directory in `mountpoints`.
+**Without `mountpoints`** the tool works as well while the bind is there. But if
+the bind is ever missing, or a program opened the directory before the bind,
+dcfs silently serves what it cached, such as the empty directory without the
+tool's snapshots, or lists the directory from the disk, with an
+`out-of-band change` WARNING. Such a listing of btrfs snapshots keeps each one's
+space allocated, after its deletion too, until dcfs stops. systemd makes such a
+listing at every boot. So name every bound directory in `mountpoints`.
 
-**What a btrfs subvolume below SOURCE does.** A subvolume is not a mount, so
-it is in the clone, and dcfs treats it as a **boundary** (a stub): it is
-listed, can be looked up and `stat`ed, and is a mount point for what the
-administrator binds over it, but nothing inside it is served. dcfs logs a
-line at `v=1` (not an error, and not shown at the default level), when
-it first lists the directory that holds it (not when a warm cache already has
-the listing; `subvolume_test`: `RefusedInside`).
-Everything about a subvolume's identity is derived from it, never stored (so
-the identity is the same across restarts and after the cache is wiped): the
-inode number is 2^63 plus its tree id, and the NFS generation 32 bits of a
-hash of its uuid. The native filesystem differs on both numbers: its `getdents`
-reports the tree id as `d_ino` and its root's `st_ino` is 256
-(`kernel_facts_btrfs_subvol_test`:
-`TheParentListsASubvolumeWithItsTreeIdAsDIno`,
-`ASubvolumeRootIsInode256OnADeviceOfItsOwn`), and dcfs shows 2^63 plus the
-tree id for both. The details, and what it costs, are in
-[Limitations](limitations.md).
+**What a btrfs subvolume below SOURCE does.** dcfs shows it as a stub: it is
+listed and can be `stat`ed, and is a mount point for what you bind over it, but
+nothing inside it is served. dcfs says so at `v=1`. Its inode number is 2^63
+plus its tree id, which differs from the native one, and stays the same across
+restarts and after the cache is wiped. [Limitations](limitations.md) has the
+details.
 
 ### Running under systemd
 
