@@ -2,8 +2,8 @@
 """The bitcode of a kernel's own C sources, for crux-llvm.
 
 `kernel_bitcode` takes a kernel.org release, lays LKL's architecture over it
-(third_party/lkl/README.md says why that one), and compiles the sources of the
-credential calls and kernel_glue.c by the kernel's own build, to LLVM's text
+(third_party/lkl/README.md says why that one), and compiles the sources of some
+calls and a glue of this package by the kernel's own build, to LLVM's text
 (kbuild has a rule for it: `make kernel/sys.ll`). They become one module, with
 the glue's definitions over the kernel's.
 """
@@ -12,9 +12,9 @@ load("//bedrock/proof:crux.bzl", "TARGETS")
 load("//third_party/linux:linux.bzl", "linux_kernel")
 load("//tools/parser_proof:linked_licences.bzl", "KERNEL_CODE")
 
-# The calls (kernel/), the capability rules (security/), the boot task that
-# makes them (init/, fs/), and what those call.
-_SOURCES = [
+# Of the credential calls: the calls (kernel/), the capability rules
+# (security/), the boot task that makes them (init/, fs/), and what those call.
+CREDENTIAL_SOURCES = [
     "kernel/sys",
     "kernel/capability",
     "kernel/cred",
@@ -32,7 +32,6 @@ _SOURCES = [
     "arch/lkl/kernel/threads",
     "arch/lkl/lib/string",
 ]
-_GLUE = "kernel/dcfs_kernel_glue"
 
 # As dcfs's bitcode (bedrock/proof/bitcode.bzl): no jump tables and no
 # speculation. The kernel's short wchar_t would be a module flag at odds with
@@ -65,45 +64,69 @@ _REWRITE = ("-e '/^@llvm\\.(compiler\\.)?used = /d' " +
             "\"[^\"]*~\\{memory\\}[^\"]*\"\\(\\)/d' " +
             "-e 's/^(%(struct|union)[^ ]* = type) opaque/\\1 { i64 }/'")
 
-def kernel_bitcode(name, tarball, patch, plant = None):
-    """`NAME.bc`: the module of `tarball`'s credential calls.
+def _edit(file, expression):
+    """Shell that edits `file` of the kernel, and fails if nothing changed."""
+    return "\n".join([
+        'cp "$$src/%s" "$$work/unedited"' % file,
+        "sed -i -E '%s' \"$$src/%s\"" % (expression, file),
+        'if cmp -s "$$work/unedited" "$$src/%s"; then' % file,
+        '  echo "%s: an edit changes nothing" >&2; exit 1' % file,
+        "fi",
+    ])
+
+def kernel_bitcode(
+        name,
+        tarball,
+        patch,
+        sources = CREDENTIAL_SOURCES,
+        glue = "kernel_glue",
+        glue_in = "kernel",
+        edits = [],
+        rewrite = "",
+        plant = None):
+    """`NAME.bc`: the module of the calls that `sources` of `tarball` have.
 
     Args:
       name: of the module's target.
       tarball: label of the kernel.org tar.xz release.
       patch: label of the patch that this release and arch/lkl need.
-      plant: a break in the kernel, for a proof that must find it: the file
+      sources: the kernel's files, without their ".c".
+      glue: the glue's C file and header here, without their endings. The kernel
+        has them as "dcfs_GLUE".
+      glue_in: the kernel's directory that the glue is compiled in.
+      edits: what the sources need before crux-llvm can read them, each a file
         and a sed expression, which must change it.
+      rewrite: more of _REWRITE, for these sources.
+      plant: a break in the kernel, for a proof that must find it: one more of
+        `edits`.
     """
-    glue = ["kernel_glue.c", "kernel_glue.h"]
     arch = "//third_party/lkl:arch_lkl"
-    setup = (
-        'tar -xf "$$exec_root/$(location %s)" -C "$$src"\n' % arch +
-        'patch -s -p1 -d "$$src" -i "$$exec_root/$(location %s)"\n' % patch +
-        'cp "$$exec_root/$(location kernel_glue.c)" "$$src/%s.c"\n' % _GLUE +
-        'cp "$$exec_root/$(location kernel_glue.h)" "$$src/%s.h"' % _GLUE
-    )
-    if plant:
-        file, edit = plant
-        setup += (
-            '\ncp "$$src/%s" "$$work/unplanted"\n' % file +
-            "sed -i -E '%s' \"$$src/%s\"\n" % (edit, file) +
-            'if cmp -s "$$work/unplanted" "$$src/%s"; then exit 1; fi' % file
-        )
-    texts = [source + ".ll" for source in _SOURCES]
-    keys = [source.replace("/", "_") for source in _SOURCES]
+    glue_target = "%s/dcfs_%s" % (glue_in, glue)
+    setup = "\n".join([
+        'tar -xf "$$exec_root/$(location %s)" -C "$$src"' % arch,
+        'patch -s -p1 -d "$$src" -i "$$exec_root/$(location %s)"' % patch,
+    ] + [
+        'cp "$$exec_root/$(location %s%s)" "$$src/%s%s"' %
+        (glue, ending, glue_target, ending)
+        for ending in [".c", ".h"]
+    ] + [
+        _edit(file, expression)
+        for file, expression in edits + ([plant] if plant else [])
+    ])
+    texts = [source + ".ll" for source in sources]
+    keys = [source.replace("/", "_") for source in sources]
     linux_kernel(
         name = name + "_ll",
         arch = "lkl",
         tarball = tarball,
         fragments = [],
-        make_target = " ".join(texts + [_GLUE + ".ll"]),
-        outputs = dict(zip(keys, texts) + [("glue", _GLUE + ".ll")]),
+        make_target = " ".join(texts + [glue_target + ".ll"]),
+        outputs = dict(zip(keys, texts) + [("glue", glue_target + ".ll")]),
         toolchain = _TOOLCHAIN,
         extra_tools = _LLVM_BINUTILS,
         extra_used = ["llvm-" + tool for tool in ["ar", "nm", "objdump"]],
         setup = setup,
-        setup_srcs = [arch, patch] + glue,
+        setup_srcs = [arch, patch, glue + ".c", glue + ".h"],
         # kbuild enters the directories of arch/lkl twice for these targets: two
         # jobs then compile one file at once, and the later one finds its files
         # gone ("fixdep: error opening file"). It is 10 s of work.
@@ -119,7 +142,7 @@ def kernel_bitcode(name, tarball, patch, plant = None):
         cmd = ("$(location @dcfs_llvm//:bin/llvm-link) -S -o - " +
                " ".join([text % key for key in keys]) +
                " --override=" + text % "glue" +
-               " | sed -E " + _REWRITE +
+               " | sed -E " + _REWRITE + rewrite +
                " | $(location @dcfs_llvm//:bin/llvm-as) -o $@"),
         tags = [KERNEL_CODE],
         target_compatible_with = TARGETS,

@@ -13,7 +13,7 @@ So there are two proofs, which meet at the stand-in and share no module:
   its system call wrappers and the stand-in, so the module is under dcfs's own
   licence.
 
-The stand-ins (`credential_calls.h`, `credential_calls.cc`) are under either
+The stand-ins (`credential_calls.*` and `name_calls.*`) are under either
 licence (russ, 2026-12-26: "Let's prove the stand-ins like you suggest,
 dual-license those as GPL and polyform, and then prove dcfs against the
 stand-ins"). They include nothing else of the repository, and nothing of
@@ -36,8 +36,15 @@ says at its top what is proved of them and what is not.
 them (`Require`).
 
 A test for each call, `..._vacuity_CALL_test`, shows that the proof reaches it.
-`plant_*_canary_test` are breaks that the proof must find, twelve in the
-stand-ins and one in the kernel.
+`plant_*_canary_test` are breaks that the proof must find, in the stand-ins and
+in the kernel.
+
+The calls on names: `renameat2`, `linkat`, `mknodat`, `mkdirat`, `symlinkat` and
+`unlinkat`, on the same releases and the kernel's own ramfs. What two names hold
+before and after, the links of each object and the answer are the stand-in's, or
+the kernel had no memory and nothing changed. `harness_name_calls.cc` says what
+is proved, `name_calls.h` the bounds, and `names.bzl` has the runs. No proof of
+dcfs uses these stand-ins yet.
 
 ## How the kernel's code is read
 
@@ -47,15 +54,27 @@ the sources of the calls to LLVM's text. `kernel_glue.c` is compiled with them.
 It has the entry to the calls, and stands in for what lies below them: the
 allocator, which may refuse any allocation, and RCU, whose callbacks never run.
 
+The calls on names need more (`names.bzl`, `name_glue.c`). Where the kernel uses
+a pointer as a number, an edit of its source takes that out, and each says why
+the call does the same without. The glue has locks for one thread, and a mount
+that can be written. A pointer that is an errno (`ERR_PTR`) is a pointer into an
+array that no file defines: compared with the errnos one by one, as numbers, it
+took crux-llvm more than 15 GB.
+
+A variable that no source here defines stays without a value, and crux-llvm ends
+with an error where the kernel reads it. So nothing is taken to be 0 that is
+not. The memory that the allocator gives holds any bytes.
+
 ## Adding a call
 
-1. Add its source to `_SOURCES` in `kernel_bitcode.bzl` and its entry to
-   `kernel_glue.c` and `kernel_glue.h`. A name that the link does not find is
-   one that the proof reaches and nobody defines: crux-llvm says which.
+1. Add its source to `CREDENTIAL_SOURCES` in `kernel_bitcode.bzl` or to
+   `_SOURCES` in `names.bzl`, and its entry to the glue. A name that the link
+   does not find is one that the proof reaches and nobody defines: crux-llvm
+   says which.
 2. Write the stand-in, with the kernel's function named above it, add the call
    to the harness, and plant a break of each of its rules in `BUILD.bazel`.
 3. Use the stand-in in a proof of dcfs through a stub of the C library's
    function (`tools/parser_proof/proof_only/credential_stubs.cc`).
 
 crux-llvm cannot use a pointer as a number, so code that hides bits in pointers
-or hashes them (the page cache, XArray) is out of reach.
+(the page cache, XArray) is out of reach.
