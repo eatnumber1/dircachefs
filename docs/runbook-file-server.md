@@ -68,8 +68,8 @@ There is no package. dcfs is built from source with Bazel and copied into
 place by hand (manual "Installing"). On a build machine with the repository:
 
 ```bash
-bazel build //dcfs:main //man:dcfs.8
-sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs
+bazel build //dcfs:dcfs //man:dcfs.8
+sudo install -m 0755 bazel-bin/dcfs/dcfs /usr/local/bin/dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.fuse.dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse.dcfs
@@ -77,7 +77,7 @@ sudo ln -s /usr/local/bin/dcfs /sbin/fsck.dcfs
 sudo install -m 0644 bazel-bin/man/dcfs.8 /usr/local/share/man/man8/
 ```
 
-`main` is the one to carry to another machine: it links glibc dynamically,
+`dcfs` is the one to carry to another machine: it links glibc dynamically,
 so the target needs glibc 2.38 or later and Linux 6.12 or later (manual
 "Installing"). The links are the
 names `mount`, systemd and `fsck` look for; `umount.fuse.dcfs` makes
@@ -424,7 +424,7 @@ nothing unless it recurs; then find why the machine loses power.
 ## 9. Upgrades
 
 ```bash
-sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs.new
+sudo install -m 0755 bazel-bin/dcfs/dcfs /usr/local/bin/dcfs.new
 sudo mv /usr/local/bin/dcfs.new /usr/local/bin/dcfs
 ```
 

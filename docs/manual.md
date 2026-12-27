@@ -48,13 +48,13 @@ stacked on dcfs.
 
 ## Installing
 
-The daemon is `bazel-bin/dcfs/main`. It needs **Linux 6.12 or later** and
+The daemon is `bazel-bin/dcfs/dcfs`. It needs **Linux 6.12 or later** and
 **glibc 2.38 or later** (`kGlibcFloor` in `tools/shipped_glibc.h`), so it does
 not run on Alpine and other musl systems. Everything but glibc is linked in.
 `//dcfs:main_static` is for the tests only.
 
 ```bash
-sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs
+sudo install -m 0755 bazel-bin/dcfs/dcfs /usr/local/bin/dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.dcfs    # mount -t dcfs runs this
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.fuse.dcfs    # and this, on a remount
 sudo ln -s /usr/local/bin/dcfs /sbin/umount.fuse.dcfs   # systemd's unmounts run this: it waits for the daemon
@@ -799,7 +799,7 @@ again; `mount -o remount` leaves the running daemon in place. The links in
 `/sbin` need no change.
 
 ```bash
-sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs.new
+sudo install -m 0755 bazel-bin/dcfs/dcfs /usr/local/bin/dcfs.new
 sudo mv /usr/local/bin/dcfs.new /usr/local/bin/dcfs
 sudo umount -R /data
 sudo mount -a      # or per instance, parents first
