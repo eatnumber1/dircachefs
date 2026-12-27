@@ -13,7 +13,7 @@ its harness over the stubs of the calls (io_stubs.cc), with the paths merged.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load("//bedrock/proof:bitcode.bzl", "bitcode", "replaced_names")
+load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load("//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name")
 load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
@@ -38,6 +38,7 @@ def _harness(name, source, defines, overrides, deps = [], keep = None):
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
         ] + deps,
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
@@ -71,15 +72,7 @@ def proof_shape(
     if opcode:
         all_defines = all_defines + ["OPCODE=" + opcode]
     _harness(name, source, all_defines, [], deps)
-    cc_test(
-        name = name + "_proof_test",
-        size = "small",
-        timeout = "short",
-        args = ["valid", "$(rootpath :%s_crux.txt)" % name],
-        data = [":" + name + "_crux.txt"],
-        deps = ["//bedrock/proof:verdict_main_lib"],
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-    )
+    verdict_test(name + "_proof_test", name, ["valid"])
     if vacuity:
         for side in ["accept", "refuse"]:
             vacuous = "%s_vacuity_%s" % (name, side)
@@ -90,18 +83,10 @@ def proof_shape(
                 [],
                 deps,
             )
-            cc_test(
-                name = vacuous + "_test",
-                size = "small",
-                timeout = "short",
-                        args = [
-                    "found",
-                    "$(rootpath :%s_crux.txt)" % vacuous,
-                    "vacuity-" + side,
-                ],
-                data = [":" + vacuous + "_crux.txt"],
-                deps = ["//bedrock/proof:verdict_main_lib"],
-                target_compatible_with = HOST_ONLY_COMPATIBLE,
+            verdict_test(
+                vacuous + "_test",
+                vacuous,
+                ["found", "vacuity-" + side],
             )
 
 def _kept(what):
@@ -133,6 +118,7 @@ def canary(
         name = name + "_plant_lib",
         srcs = [":" + name + "_plant"],
         deps = ["//fusewire:fuse_wire", "//bedrock:status"] + deps,
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     _harness(
@@ -145,15 +131,10 @@ def canary(
         # verdict reads (crux_run).
         keep = _kept(what),
     )
-    cc_test(
-        name = name + "_canary_test",
-        size = "small",
-        timeout = "short",
-        args = [mode, "$(rootpath :%s_crux.txt)" % name] +
-               ([what] if what else []),
-        data = [":" + name + "_crux.txt"],
-        deps = ["//bedrock/proof:verdict_main_lib"],
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    verdict_test(
+        name + "_canary_test",
+        name,
+        [mode] + ([what] if what else []),
     )
 
 # What the harness of a function that makes system calls needs.
@@ -193,6 +174,7 @@ def call_run(
             Label(":io_ghost"),
             "@llvm-raw//:c++_proof",
         ] + base_deps + deps,
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
@@ -376,6 +358,7 @@ def call_proof(
             srcs = [] if header else [":" + run + "_plant"],
             textual_hdrs = [":" + run + "_plant"] if header else [],
             deps = ["//dcfs:" + planted.rsplit(".")[0]],
+            tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
         call_run(
@@ -417,6 +400,7 @@ def outside_plants(name, src, dep, plants, **run):
             name = own + "_plant_lib",
             srcs = [":" + own + "_plant"],
             deps = [dep],
+            tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
         call_run(
