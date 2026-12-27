@@ -92,6 +92,13 @@ Problems OwnPullRequestProblems(const Workflow &ci);
 // `badges`.
 Problems ReportsProblems(const Workflow &ci);
 
+// What is wrong with the job `badges` of `workflow`, which has write access.
+// It must check out the branch `badges` alone, so that it runs no program of
+// the repository; it must take nothing but JSON files from an artifact, which
+// jobs with less access write; and it must commit and push only a change,
+// since git fails on an empty commit.
+Problems BadgesProblems(const Workflow &workflow);
+
 // The steps that run the test driver through the gate without `exec`. The
 // runner signals only a step's top process (actions/runner, ProcessInvoker),
 // so the test run of a cancelled job would go on as an orphan.
