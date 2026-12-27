@@ -1066,11 +1066,10 @@ week"): the group of the UTC weekday of the run's creation, every C++ (about
 342) and TLA+ (about 1,121, small tier) mutant of it, with no sample, seed or
 time budget. It publishes the `mutation-group-K` and
 `mutation-group-K-survivors` artifacts, compares with the last run of the same
-group, and writes the score to `mutation.json` on the branch `badges`
-(`killed K/TOTAL`, total counting suppressed and invalid mutants, over the
-latest result of each of the seven groups). TLA+ survivors of the small tier are
-candidates, not gaps (14 of 20 drawn on 2026-12-24 were killed by medium and
-large tests).
+group, and writes the C++ score over the latest result of each of the seven
+groups to the run's summary (the total counts suppressed and invalid mutants).
+TLA+ survivors of the small tier are candidates, not gaps (14 of 20 drawn on
+2026-12-24 were killed by medium and large tests).
 
 **Recorded results** (the C++ sample and the TLA+ run in
 `tools/mutation/README.md`, the 60-mutant sweep in

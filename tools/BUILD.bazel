@@ -67,12 +67,6 @@ exports_files(
     visibility = ["//tools/style:__pkg__"],
 )
 
-# What it prints at its end, the badge reads (badge_json_test).
-exports_files(
-    ["reproducible_build.sh"],
-    visibility = ["//tools/badges:__pkg__"],
-)
-
 # The known subsumed formal tests, read by //formal:dcfs_modules_test.
 exports_files(
     ["subsumed_tlc_known.txt"],
@@ -2994,10 +2988,7 @@ cc_library(
     name = "osv_ignores",
     srcs = ["osv_ignores.cc"],
     hdrs = ["osv_ignores.h"],
-    visibility = [
-        "//tools/badges:__pkg__",
-        "//tools/sbom:__pkg__",
-    ],
+    visibility = ["//tools/sbom:__pkg__"],
     deps = [
         "//bedrock:status",
         "@absl//absl/base:no_destructor",
