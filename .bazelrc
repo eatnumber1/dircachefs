@@ -288,6 +288,8 @@ build:ubsan --copt -fsanitize=undefined
 # shows fsanitize=alignment,array-bounds,...,vla-bound only): name it
 # (//dcfs:ubsan_runtime_test).
 build:ubsan --copt -fsanitize=vptr
+# A null where absl_nonnull says there is none; `undefined` leaves it out.
+build:ubsan --copt -fsanitize=nullability
 # See build:asan.
 build:ubsan --copt -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST
 build:ubsan --copt -fno-sanitize-recover=all
@@ -296,6 +298,7 @@ build:ubsan --copt -g
 build:ubsan --copt -fno-omit-frame-pointer
 build:ubsan --linkopt -fsanitize=undefined
 build:ubsan --linkopt -fsanitize=vptr
+build:ubsan --linkopt -fsanitize=nullability
 # The vptr check lives in ubsan_standalone_cxx (see build:asan).
 build:ubsan --linkopt -fsanitize-link-c++-runtime
 build:ubsan --linkopt -fno-sanitize-recover=all
