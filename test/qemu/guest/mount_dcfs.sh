@@ -6,11 +6,11 @@
 # a `dcfs` mount. This test runs the wrapper as mount(8) does, on the ext4
 # image vdb, and checks: the tree is served (the FUSE mount's source is the
 # spec as written, umount stops dcfs, a SIGKILLed dcfs releases the
-# superblock); the option split (native options are refused, dcfs.ro is
-# dcfs's, remount changes only the dcfs mount, a bogus dcfs. option mounts
+# superblock); the option split (native options are refused, ro is
+# the dcfs mount's, remount changes only the dcfs mount, a bogus option mounts
 # nothing and says why); daemonization (the wrapper returns when dcfs answers
 # FUSE_INIT, a failure after the fork is the wrapper's exit status and
-# message, a daemonized dcfs has no stdio and logs to syslog, dcfs.foreground
+# message, a daemonized dcfs has no stdio and logs to syslog, foreground
 # stays in the foreground); a file mounted below the source is served as
 # the file it covers; a
 # non-root caller refused with the reason.
@@ -155,7 +155,7 @@ testutil waitpath /dev/log # syslogd has bound its socket
 # --- a non-root caller is refused with the reason (decision 12) ---------------
 
 testutil runas 1000 1000 - -- "$MOUNT_DCFS" \
-	-o "dcfs.cache_db=$CACHE/nonroot.db" "$SRC" "$MNT" >"$OUT" 2>&1
+	-o "cache_db=$CACHE/nonroot.db" "$SRC" "$MNT" >"$OUT" 2>&1
 rc=$?
 if [ "$rc" -eq 1 ] && grep -q 'root' "$OUT" && grep -q 'CAP_SYS_ADMIN' "$OUT" &&
 	nothing_left "$MNT"; then
@@ -166,8 +166,8 @@ fi
 
 # --- options -----------------------------------------------------------------
 
-# dcfs.ro is dcfs's: the dcfs mount is read-only, the backing is not.
-wrapper -o "dcfs.ro,dcfs.cache_db=$CACHE/dro.db" "$SRC" "$MNT"
+# ro is asked of dcfs: the dcfs mount is read-only, the backing is not.
+wrapper -o "ro,cache_db=$CACHE/dro.db" "$SRC" "$MNT"
 only_one_daemon
 if [ "$WRC" -eq 0 ]; then
 	touch "$MNT/new_file" 2>"$OUT"
@@ -185,19 +185,19 @@ else
 	fail option-dcfs-ro-erofs "rc=$WRC out=$(cat "$OUT")"
 fi
 
-# A dcfs. option dcfs does not know: refused, named, nothing mounted.
-wrapper -o "dcfs.bogus,dcfs.cache_db=$CACHE/bogus.db" "$SRC" "$MNT"
-[ "$WRC" -eq 1 ] && grep -q 'dcfs.bogus' "$OUT" && nothing_left "$MNT"
+# An option dcfs does not know: refused, named, nothing mounted.
+wrapper -o "bogus,cache_db=$CACHE/bogus.db" "$SRC" "$MNT"
+[ "$WRC" -eq 1 ] && grep -q 'bogus' "$OUT" && nothing_left "$MNT"
 verdict $? option-unknown-dcfs-refused "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
 
 # -f mounts nothing.
-wrapper -f -o "dcfs.cache_db=$CACHE/fake.db" "$SRC" "$MNT"
+wrapper -f -o "cache_db=$CACHE/fake.db" "$SRC" "$MNT"
 [ "$WRC" -eq 0 ] && nothing_left "$MNT"
 verdict $? fake-mounts-nothing "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
 
 # A mount point that is a file is refused, naming it.
 echo x >/tmp/regular-file
-wrapper -o "dcfs.cache_db=$CACHE/fileMP.db" "$SRC" /tmp/regular-file
+wrapper -o "cache_db=$CACHE/fileMP.db" "$SRC" /tmp/regular-file
 if refused && grep -q '/tmp/regular-file' "$OUT" && nothing_left /tmp/regular-file; then
 	pass mountpoint-file-refused
 else
@@ -206,7 +206,7 @@ fi
 
 # --- mount -t dcfs: through mount(8) -------------------------------------------
 
-mount -t dcfs -o "dcfs.cache_db=$CACHE/mount_t.db" "$SRC" "$MNT" 2>"$OUT"
+mount -t dcfs -o "cache_db=$CACHE/mount_t.db" "$SRC" "$MNT" 2>"$OUT"
 rc=$?
 only_one_daemon
 if [ "$rc" -eq 0 ] && [ -n "$DPID" ] && [ "$(cat "$MNT/file_4.txt" 2>&1)" = "content 4" ]; then
@@ -219,10 +219,10 @@ fi
 # --- remount changes only the dcfs mount (decision 10) -------------------------
 
 
-wrapper -o "dcfs.cache_db=$CACHE/remount.db" "$SRC" "$MNT"
+wrapper -o "cache_db=$CACHE/remount.db" "$SRC" "$MNT"
 only_one_daemon
 if [ "$WRC" -eq 0 ]; then
-	wrapper -o remount,dcfs.ro "$SRC" "$MNT"
+	wrapper -o remount,ro "$SRC" "$MNT"
 	rc_ro=$WRC
 	touch "$MNT/rm_file" 2>"$OUT"
 	grep -q 'Read-only file system' "$OUT" && dcfs_ro=1 || dcfs_ro=0
@@ -240,7 +240,7 @@ if [ "$WRC" -eq 0 ]; then
 	fi
 	# A remount of something that is not a dcfs mount is refused, and leaves
 	# that mount alone.
-	wrapper -o remount,dcfs.ro /tmp/other /tmp/other
+	wrapper -o remount,ro /tmp/other /tmp/other
 	if refused; then
 		pass remount-refuses-non-dcfs
 	else
@@ -253,7 +253,7 @@ fi
 
 # --- daemonization -------------------------------------------------------------
 
-wrapper -o "dcfs.stderrthreshold=0,dcfs.cache_db=$CACHE/daemon.db" "$SRC" "$MNT"
+wrapper -o "stderrthreshold=0,cache_db=$CACHE/daemon.db" "$SRC" "$MNT"
 only_one_daemon
 if [ -n "$DPID" ]; then
 	fds=$(ls -l "/proc/$DPID/fd/0" "/proc/$DPID/fd/1" "/proc/$DPID/fd/2" 2>&1 | awk '{ print $NF }' | tr '\n' ' ')
@@ -273,8 +273,8 @@ if [ -n "$DPID" ]; then
 	fi
 	unmount_check daemon-umount "$MNT"
 	# At the default threshold (WARNING) the INFO narrative stays out of
-	# syslog: the one knob, dcfs.stderrthreshold, governs it.
-	wrapper -o "dcfs.cache_db=$CACHE/quiet.db" "$SRC" "$MNT"
+	# syslog: the one knob, stderrthreshold, governs it.
+	wrapper -o "cache_db=$CACHE/quiet.db" "$SRC" "$MNT"
 	only_one_daemon
 	if [ -n "$DPID" ]; then
 		if logread | grep -q "dcfs\[$DPID\].*starting"; then
@@ -296,7 +296,7 @@ fi
 testutil sqlite-lock "$CACHE/locked.db" 25 >/tmp/lock.out 2>&1 &
 LOCKER=$!
 testutil waitline /tmp/lock.out READY "$LOCKER" || true
-wrapper -o "dcfs.cache_db=$CACHE/locked.db" "$SRC" "$MNT"
+wrapper -o "cache_db=$CACHE/locked.db" "$SRC" "$MNT"
 if [ "$WRC" -eq 32 ] && grep -qi 'locked' "$OUT" && nothing_left "$MNT"; then
 	pass daemon-late-failure-reported
 else
@@ -305,9 +305,9 @@ fi
 kill "$LOCKER" 2>/dev/null
 wait "$LOCKER" 2>/dev/null
 
-# dcfs.foreground: no fork, the process stays, the log reaches stderr as well
+# foreground: no fork, the process stays, the log reaches stderr as well
 # as syslog.
-"$MOUNT_DCFS" -o "dcfs.foreground,dcfs.stderrthreshold=0,dcfs.cache_db=$CACHE/fg.db" \
+"$MOUNT_DCFS" -o "foreground,stderrthreshold=0,cache_db=$CACHE/fg.db" \
 	"$SRC" "$MNT" >"$OUT" 2>&1 &
 FG=$!
 testutil waitmount "$MNT" present "$FG" || true
@@ -343,7 +343,7 @@ fi
 # since it reads SOURCE through a clone of its mount without the mounts below
 # it (CloneSource).
 mount -o bind "$SRC/file_1.txt" "$SRC/file_0.txt"
-wrapper -o "dcfs.cache_db=$CACHE/nonefile.db" "$SRC" "$MNT"
+wrapper -o "cache_db=$CACHE/nonefile.db" "$SRC" "$MNT"
 [ "$WRC" -eq 0 ] && [ "$(cat "$MNT/file_0.txt" 2>&1)" = "content 0" ] &&
 	[ "$(cat "$SRC/file_0.txt" 2>&1)" = "content 1" ]
 verdict $? bind-file-below-covered-served "rc=$WRC out=$(cat "$OUT") served=$(cat "$MNT/file_0.txt" 2>&1)"
@@ -353,7 +353,7 @@ umount "$SRC/file_0.txt"
 
 # --- the bind form: SOURCE, a directory, opened in place (step 15.9: was none) --
 
-wrapper -o "dcfs.cache_db=$CACHE/none.db" "$SRC" "$MNT"
+wrapper -o "cache_db=$CACHE/none.db" "$SRC" "$MNT"
 only_one_daemon
 set -- $(mount_type_source "$MNT")
 if [ "$WRC" -eq 0 ] && [ "$(cat "$MNT/file_0.txt" 2>&1)" = "content 0" ] &&
@@ -386,7 +386,7 @@ fi
 mount -o remount,rw "$SRC" 2>/dev/null
 [ -n "$DPID" ] && unmount_check bind-umount "$MNT"
 
-wrapper -o "dcfs.cache_db=$CACHE/noneover.db" "$SRC" "$SRC"
+wrapper -o "cache_db=$CACHE/noneover.db" "$SRC" "$SRC"
 only_one_daemon
 if [ "$WRC" -eq 0 ] && [ "$(mount_count "$SRC")" -eq 2 ] && [ "$(cat "$SRC/file_2.txt" 2>&1)" = "content 2" ]; then
 	pass bind-over-source
@@ -396,7 +396,7 @@ fi
 [ -n "$DPID" ] && unmount_check bind-over-source-umount "$SRC"
 
 # A source that is not there or not a directory is refused naming it.
-wrapper -o "dcfs.cache_db=$CACHE/missing.db" /nonexistent "$MNT"
+wrapper -o "cache_db=$CACHE/missing.db" /nonexistent "$MNT"
 if refused && grep -q '/nonexistent' "$OUT" && nothing_left "$MNT"; then
 	pass bind-missing-source-refused
 else
@@ -406,7 +406,7 @@ fi
 # --- relative paths: the daemon's chdir("/") must not change their meaning ---
 
 mkdir -p /tmp/rel_mnt
-(cd /tmp && "$MOUNT_DCFS" -o "dcfs.cache_db=rel.db" ../src rel_mnt) >"$OUT" 2>&1
+(cd /tmp && "$MOUNT_DCFS" -o "cache_db=rel.db" ../src rel_mnt) >"$OUT" 2>&1
 WRC=$?
 only_one_daemon
 if [ "$WRC" -eq 0 ] && [ "$(cat /tmp/rel_mnt/file_0.txt 2>&1)" = "content 0" ] && [ -f /tmp/rel.db ]; then
@@ -418,24 +418,22 @@ fi
 
 # --- native options are refused (decision 6) ----------------------------
 
-wrapper -o "noatime,dcfs.cache_db=$CACHE/noneopts.db" "$SRC" "$MNT"
+wrapper -o "noatime,cache_db=$CACHE/noneopts.db" "$SRC" "$MNT"
 if [ "$WRC" -eq 1 ] && grep -q 'noatime' "$OUT" && nothing_left "$MNT"; then
 	pass bind-refuses-native-options
 else
 	fail bind-refuses-native-options "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
 fi
-# allow_other is always on (step 15.8): naming it, either way, is a usage
+# allow_other is always on (step 15.8): naming it is a usage
 # error (exit 1) that says so, and nothing is mounted.
-for allow in dcfs.allow_other dcfs.allow_other=0 allow_other; do
-	wrapper -o "$allow,dcfs.cache_db=$CACHE/ao.db" "$SRC" "$MNT"
-	if [ "$WRC" -eq 1 ] && grep -q 'always allows other users' "$OUT" && grep -q 'remove it' "$OUT" && nothing_left "$MNT"; then
-		pass "refuses-$allow"
-	else
-		fail "refuses-$allow" "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
-	fi
-done
+wrapper -o "allow_other,cache_db=$CACHE/ao.db" "$SRC" "$MNT"
+if [ "$WRC" -eq 1 ] && grep -q 'always allows other users' "$OUT" && grep -q 'remove it' "$OUT" && nothing_left "$MNT"; then
+	pass refuses-allow_other
+else
+	fail refuses-allow_other "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
+fi
 # A mount does reach other users: a world-readable file reads as nobody.
-wrapper -o "dcfs.cache_db=$CACHE/ao2.db" "$SRC" "$MNT"
+wrapper -o "cache_db=$CACHE/ao2.db" "$SRC" "$MNT"
 only_one_daemon
 if [ "$WRC" -eq 0 ] && testutil runas 65534 65534 - -- cat "$MNT/file_0.txt" >"$OUT.ao" 2>&1 && [ "$(cat "$OUT.ao")" = "content 0" ]; then
 	pass other-users-reach-the-mount
@@ -445,7 +443,7 @@ fi
 [ -n "$DPID" ] && unmount_check other-users-umount "$MNT"
 # What libmount adds to a helper's options (rw or ro, fstab's nofail, _netdev,
 # ...) is not an error for the bind form.
-wrapper -o "rw,nofail,_netdev,noauto,defaults,dcfs.cache_db=$CACHE/rm2.db" "$SRC" "$MNT"
+wrapper -o "rw,nofail,_netdev,noauto,defaults,cache_db=$CACHE/rm2.db" "$SRC" "$MNT"
 only_one_daemon
 if [ "$WRC" -eq 0 ]; then
 	pass bind-accepts-libmount-options
@@ -549,7 +547,7 @@ else
 	# The helper waits for the daemon: it is gone when the helper returns, so
 	# a mount of the same instance right after it finds the cache database
 	# free.
-	wrapper -o "dcfs.cache_db=$CACHE/slow2.db" /tmp/slow_raw "$MNT"
+	wrapper -o "cache_db=$CACHE/slow2.db" /tmp/slow_raw "$MNT"
 	only_one_daemon
 	WAIT_PID=$DPID
 	WAIT_DEV=$(mount_device "$MNT")
@@ -561,7 +559,7 @@ else
 	else
 		fail umount-helper-waits-for-the-daemon "rc=$hrc, mounts=$(mount_count "$MNT"), daemon $WAIT_PID ($WAIT_DEV): $(cat "$OUT")"
 	fi
-	wrapper -o "dcfs.cache_db=$CACHE/slow2.db" /tmp/slow_raw "$MNT"
+	wrapper -o "cache_db=$CACHE/slow2.db" /tmp/slow_raw "$MNT"
 	if [ "$WRC" -eq 0 ] && [ "$(cat "$MNT/umount_dirty" 2>&1)" = dirty ]; then
 		pass umount-helper-then-mount-at-once
 	else
@@ -582,7 +580,7 @@ else
 		fail umount-helper-through-a-symlink-as-umount-fuse "rc=$hrc mounts=$(mount_count "$MNT") daemon $LINK_PID ($LINK_DEV): $(cat "$OUT")"
 	fi
 
-	wrapper -o "dcfs.cache_db=$CACHE/slow3.db" /tmp/slow_raw "$MNT"
+	wrapper -o "cache_db=$CACHE/slow3.db" /tmp/slow_raw "$MNT"
 	only_one_daemon
 	CRASH_DEV=$(mount_device "$MNT")
 	kill -KILL "$DPID"
@@ -599,7 +597,7 @@ else
 	# this can rely on, and its inotify descriptors' release waits for an
 	# RCU grace period (fs/notify/mark.c:fsnotify_wait_marks_destroyed).
 	flock "$CACHE/slow3.db" true
-	wrapper -o "dcfs.cache_db=$CACHE/slow3.db" /tmp/slow_raw "$MNT"
+	wrapper -o "cache_db=$CACHE/slow3.db" /tmp/slow_raw "$MNT"
 	if [ "$WRC" -eq 0 ]; then
 		pass umount-helper-crashed-instance-mounts-again
 	else
@@ -640,7 +638,7 @@ else
 		fail umount-helper-last-copy-waits "rc=$hrc daemon $KEEP_PID ($KEEP_DEV) fusectl entry before=$conn_before after=$conn_after: $(cat "$OUT")"
 	fi
 
-	wrapper -o "dcfs.cache_db=$CACHE/slow6.db" /tmp/slow_raw "$MNT"
+	wrapper -o "cache_db=$CACHE/slow6.db" /tmp/slow_raw "$MNT"
 	only_one_daemon
 	NS_PID=$DPID
 	NS_DEV=$(mount_device "$MNT")
@@ -663,7 +661,7 @@ else
 	# the last user lets go); without -l the unmount fails with umount's own
 	# status and nothing changes; -r (remount read-only if busy) is an unmount
 	# that ended nothing.
-	wrapper -o "dcfs.cache_db=$CACHE/slow5.db" /tmp/slow_raw "$MNT"
+	wrapper -o "cache_db=$CACHE/slow5.db" /tmp/slow_raw "$MNT"
 	only_one_daemon
 	BUSY_PID=$DPID
 	BUSY_DEV=$(mount_device "$MNT")
@@ -702,7 +700,7 @@ else
 	pass umount-helper-lazy-daemon-exits-when-released
 
 	# -f aborts the connection: an idle mount unmounts and the daemon goes.
-	wrapper -o "dcfs.cache_db=$CACHE/slow4.db" /tmp/slow_raw "$MNT"
+	wrapper -o "cache_db=$CACHE/slow4.db" /tmp/slow_raw "$MNT"
 	"$UMOUNT_HELPER" -f "$MNT" >"$OUT" 2>&1
 	hrc=$?
 	if [ "$hrc" -eq 0 ] && [ "$(mount_count "$MNT")" -eq 0 ]; then
@@ -767,7 +765,7 @@ else
 
 	# A directory, no device to check; the cache is.
 	rm -f "$CACHE/fs1.db"
-	"$FSCK" -n -o "dcfs.cache_db=$CACHE/fs1.db" "$SRC" >"$OUT" 2>&1
+	"$FSCK" -n -o "cache_db=$CACHE/fs1.db" "$SRC" >"$OUT" 2>&1
 	if [ $? -eq 0 ] && grep -q 'no device to check' "$OUT" && [ ! -e "$CACHE/fs1.db" ]; then
 		pass fsck-bind-has-no-device-and-creates-nothing
 	else
@@ -776,14 +774,14 @@ else
 
 	# The cache: -n reports (4), -y rebuilds (1).
 	garbage_cache "$CACHE/fs3.db"
-	"$FSCK" -n -o "dcfs.cache_db=$CACHE/fs3.db" "$SRC" >"$OUT" 2>&1
+	"$FSCK" -n -o "cache_db=$CACHE/fs3.db" "$SRC" >"$OUT" 2>&1
 	rc_n=$?
 	if [ "$rc_n" -eq 4 ] && grep -q 'is corrupt' "$OUT" && [ -e "$CACHE/fs3.db" ]; then
 		pass fsck-n-reports-a-corrupt-cache
 	else
 		fail fsck-n-reports-a-corrupt-cache "rc=$rc_n $(cat "$OUT")"
 	fi
-	"$FSCK" -y -o "dcfs.cache_db=$CACHE/fs3.db" "$SRC" >"$OUT" 2>&1
+	"$FSCK" -y -o "cache_db=$CACHE/fs3.db" "$SRC" >"$OUT" 2>&1
 	rc_y=$?
 	if [ "$rc_y" -eq 1 ] && grep -q 'starts cold' "$OUT" && [ ! -e "$CACHE/fs3.db" ]; then
 		pass fsck-y-rebuilds-a-corrupt-cache
@@ -798,10 +796,10 @@ else
 	rm -f "$CACHE/fs3.db" && mount -t tmpfs -o strictatime tmpfs "$SRC"
 
 	# A database a daemon holds is reported, never waited for or touched.
-	wrapper -o "dcfs.cache_db=$CACHE/fs4.db" "$SRC" "$MNT"
+	wrapper -o "cache_db=$CACHE/fs4.db" "$SRC" "$MNT"
 	only_one_daemon
 	FSCK_HELD_PID=$DPID
-	"$FSCK" -y -o "dcfs.cache_db=$CACHE/fs4.db" "$SRC" >"$OUT" 2>&1
+	"$FSCK" -y -o "cache_db=$CACHE/fs4.db" "$SRC" >"$OUT" 2>&1
 	rc_h=$?
 	if [ "$rc_h" -eq 8 ] && grep -q 'in use by a running dcfs' "$OUT" && [ -e "$CACHE/fs4.db" ] && [ -d "/proc/$FSCK_HELD_PID" ]; then
 		pass fsck-held-cache-is-reported-not-touched
@@ -810,7 +808,7 @@ else
 	fi
 	[ -n "$FSCK_HELD_PID" ] && unmount_check fsck-held-daemon-unmounts "$MNT"
 	# And once unmounted the same database checks clean.
-	"$FSCK" -n -o "dcfs.cache_db=$CACHE/fs4.db" "$SRC" >"$OUT" 2>&1
+	"$FSCK" -n -o "cache_db=$CACHE/fs4.db" "$SRC" >"$OUT" 2>&1
 	[ $? -eq 0 ] && grep -q ': clean' "$OUT" && pass fsck-unmounted-cache-is-clean || fail fsck-unmounted-cache-is-clean "$(cat "$OUT")"
 
 	# Usage and operational errors: 16, and 8 (no fstab line: findmnt is not here).
@@ -828,9 +826,9 @@ else
 	"$FSCK" -n /dev/nowhere >"$OUT" 2>&1
 	rc_o=$?
 	[ "$rc_o" -eq 8 ] && grep -q 'fstab' "$OUT" && pass fsck-no-fstab-line-is-8 || fail fsck-no-fstab-line-is-8 "rc=$rc_o $(cat "$OUT")"
-	"$FSCK" -n -o "dcfs.ro" "$SRC" >"$OUT" 2>&1
+	"$FSCK" -n -o "ro" "$SRC" >"$OUT" 2>&1
 	rc_o=$?
-	[ "$rc_o" -eq 8 ] && grep -q 'dcfs.cache_db' "$OUT" && pass fsck-no-cache-db-is-8 || fail fsck-no-cache-db-is-8 "rc=$rc_o $(cat "$OUT")"
+	[ "$rc_o" -eq 8 ] && grep -q 'cache_db' "$OUT" && pass fsck-no-cache-db-is-8 || fail fsck-no-cache-db-is-8 "rc=$rc_o $(cat "$OUT")"
 fi
 
 require_no_reclaim no-reclaim

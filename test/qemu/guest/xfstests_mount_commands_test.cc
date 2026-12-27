@@ -16,7 +16,7 @@ using ::testing::ElementsAre;
 using ::testing::ElementsAreArray;
 using ::testing::IsEmpty;
 
-constexpr std::string_view kCache = "dcfs.cache_db=/cache/backing_test_fs.db";
+constexpr std::string_view kCache = "cache_db=/cache/backing_test_fs.db";
 
 XfstestsMountCommand Mount(const std::vector<std::string> &args) {
   return XfstestsMountCommandFor(args);
@@ -35,12 +35,11 @@ TEST(XfstestsMountCommandTest, ADcfsMountGetsACacheDatabaseOfItsSource) {
 
 TEST(XfstestsMountCommandTest, KeepsTheOtherArgumentsAndTheOptionsOfDcfs) {
   EXPECT_THAT(Mount({"-v", "-o", "ro,allow_other", "/backing/test/fs",
-                     "/mnt/test", "-o", "dcfs.sync_timer=0", "-t", "fuse"})
+                     "/mnt/test", "-o", "v=1", "-t", "fuse"})
                   .argv,
               ElementsAre("/bin/mount", "-t", "fuse.dcfs", "-o",
-                          absl::StrCat(
-                              kCache, ",dcfs.ro,allow_other,dcfs.sync_timer=0"),
-                          "-v", "/backing/test/fs", "/mnt/test"));
+                          absl::StrCat(kCache, ",ro,allow_other,v=1"), "-v",
+                          "/backing/test/fs", "/mnt/test"));
 }
 
 TEST(XfstestsMountCommandTest, NativeOptionsAreTheBackings) {

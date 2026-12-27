@@ -212,7 +212,7 @@ start_dcfs() {
 	# its own sync points alone: the quiet kernel's writeback, which dcfs's
 	# follow, pinned in a noisy guest too (testutil quiet-writeback).
 	"$TESTUTIL" quiet-writeback || return 1
-	sd_opts="dcfs.cache_db=$DB"
+	sd_opts="cache_db=$DB"
 	if [ "$1" = traced ]; then
 		rm -f "$WORK/strace.fifo"
 		mkfifo "$WORK/strace.fifo"

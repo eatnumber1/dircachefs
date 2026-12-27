@@ -1903,7 +1903,7 @@ TEST_F(StartFaultTest, ATrustingStartThatCannotReadItsCacheLosesNoRow) {
       });
 }
 
-// A start with a new name of dcfs.mountpoints that has a changed file below it.
+// A start with a new name of mountpoints= that has a changed file below it.
 // Whatever call fails, the start has forgotten all below it, or it fails and
 // the next one does (its record is written last). The file's mark stays.
 TEST_F(StartFaultTest, AStartWithANewNameForgetsWhateverFails) {

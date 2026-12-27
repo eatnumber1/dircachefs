@@ -807,7 +807,7 @@ absl::StatusOr<std::vector<BackingDirent>> ReadDirectoryFrom(Context &ctx,
 
 // Before anything of directory `id` is served or recorded for a request: if
 // nothing is known yet, finds out whether it is at or below a name of
-// dcfs.mountpoints (Context::mountpoints), asking the backing for its way to
+// mountpoints= (Context::mountpoints), asking the backing for its way to
 // the root where the cache has none. If not, it is known to be outside from
 // here on. No directory, or none of these names: nothing. If that fails, or its
 // attributes cannot be recorded, an error, and it is taken for one that is

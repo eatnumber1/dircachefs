@@ -48,13 +48,13 @@ absl::StatusOr<std::string> InChild(
     absl::FunctionRef<absl::StatusOr<std::string>()> fn,
     absl::optional_ref<const Identity> as = std::nullopt);
 
-// Where a dcfs mount is and how it is started: `dcfs.<flag>` options are
+// Where a dcfs mount is and how it is started: mount options are
 // the dcfs mount options of the mount helper (docs/design.md, mount helper).
 struct MountSpec {
   std::string source;      // the backing directory
   std::string mountpoint;  // an existing directory
   std::string cache_db;    // the cache database, in a directory that exists
-  // e.g. "max_file_size=1G", no "dcfs." prefix.
+  // e.g. "max_file_size=1G".
   std::vector<std::string> flags = {};
   // mount(8)'s generic flags, as given to the helper (e.g. "nosuid").
   std::vector<std::string> generic_flags = {};
@@ -70,7 +70,7 @@ struct MountSpec {
   // empty for none. `source`, `mountpoint` and `cache_db` are then paths
   // under it, given to the daemon as seen from it.
   std::string root = {};
-  // false: no dcfs.foreground, so the wrapper forks the daemon (which logs to
+  // false: no foreground, so the wrapper forks the daemon (which logs to
   // syslog) and exits once it serves. Only under a `run_under` tracer that
   // follows forks (strace -f), whose pid lives as long as the daemon does.
   bool foreground = true;

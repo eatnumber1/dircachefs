@@ -134,8 +134,8 @@ class HeldStart {
     if (wrapper_ == 0) {
       std::vector<std::string> argv = {
           "mount.dcfs", "-o",
-          absl::StrCat("dcfs.cache_db=/cache/", name, ".db",
-                       options.foreground ? ",dcfs.foreground" : ""),
+          absl::StrCat("cache_db=/cache/", name, ".db",
+                       options.foreground ? ",foreground" : ""),
           src, options.mountpoint};
       absl::StatusOr<ProgramRun> run =
           RunProgram(kDcfsBinary, argv, Capture::kOutput);
@@ -343,7 +343,7 @@ TEST(StartupWindowTest, AStartThatCannotMountFusectlRefusesAndLeavesNothing) {
   ASSERT_OK_AND_ASSIGN(std::string before, ReadMountinfo());
 
   std::vector<std::string> argv = {"mount.dcfs", "-o",
-                                   "dcfs.cache_db=/cache/no_fusectl.db", src,
+                                   "cache_db=/cache/no_fusectl.db", src,
                                    std::string(kMnt)};
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        RunProgram(kDcfsBinary, argv, Capture::kOutput));
@@ -379,7 +379,7 @@ TEST(StartupWindowTest, AStartThatFailsAtItsRecoveryRefusesAndLeavesNothing) {
   auto refuses = [&](std::string_view why) {
     ASSERT_OK_AND_ASSIGN(std::string before, ReadMountinfo());
     std::vector<std::string> argv = {"mount.dcfs", "-o",
-                                     absl::StrCat("dcfs.cache_db=", cache), src,
+                                     absl::StrCat("cache_db=", cache), src,
                                      std::string(kMnt)};
     ASSERT_OK_AND_ASSIGN(ProgramRun run,
                          RunProgram(kDcfsBinary, argv, Capture::kOutput));
@@ -417,7 +417,7 @@ TEST(StartupWindowTest, ARefusedInitLeavesNothingAndTheNextStartServes) {
                        ListDirectory(kFusectl));
 
   std::vector<std::string> argv = {"mount.dcfs", "-o",
-                                   "dcfs.cache_db=/cache/refused_init.db", src,
+                                   "cache_db=/cache/refused_init.db", src,
                                    std::string(kMnt)};
   ASSERT_OK_AND_ASSIGN(ProgramRun refused,
                        RunProgram(kDcfsBinary, argv, Capture::kOutput));
@@ -523,7 +523,7 @@ TEST(StartupWindowTest, ADaemonThatCannotTellALiveWrapperItServesEnds) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor logger, BindLogger());
 
   std::vector<std::string> argv = {"mount.dcfs", "-o",
-                                   "dcfs.cache_db=/cache/no_ready.db", src,
+                                   "cache_db=/cache/no_ready.db", src,
                                    std::string(kMnt)};
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        RunProgram(kDcfsBinary, argv, Capture::kOutput));
@@ -672,7 +672,7 @@ TEST(StartupWindowTest, AnAttachThatFailsIsReportedAndLeavesTheCacheFree) {
 
   ASSERT_THAT(Mkdir(at), IsOk());
   std::vector<std::string> argv = {"mount.dcfs", "-o",
-                                   "dcfs.cache_db=/cache/removed.db", src, at};
+                                   "cache_db=/cache/removed.db", src, at};
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        RunProgram(kDcfsBinary, argv, Capture::kOutput));
   ASSERT_EQ(run.wait_status, 0) << run.output;
@@ -722,7 +722,7 @@ absl::StatusOr<ProgramRun> MountAtMnt(std::string_view name,
       absl::StrCat(R"(exec "$0" "$@" )", redirect),
       helper,
       "-o",
-      absl::StrCat("dcfs.cache_db=/cache/", name, ".db"),
+      absl::StrCat("cache_db=/cache/", name, ".db"),
       src,
       std::string(kMnt)};
   return RunProgram("/bin/sh", argv, Capture::kOutput);
@@ -746,9 +746,8 @@ TEST(StartupWindowTest, ARecordOfTheConnectionThatFailsLeavesNothing) {
               IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
                        ListDirectory(kFusectl));
-  std::vector<std::string> argv = {"mount.dcfs", "-o",
-                                   "dcfs.cache_db=/cache/record.db", src,
-                                   std::string(kMnt)};
+  std::vector<std::string> argv = {
+      "mount.dcfs", "-o", "cache_db=/cache/record.db", src, std::string(kMnt)};
   ASSERT_OK_AND_ASSIGN(ProgramRun run,
                        RunProgram(kDcfsBinary, argv, Capture::kOutput));
   EXPECT_NE(run.wait_status, 0);

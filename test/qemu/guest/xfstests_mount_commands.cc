@@ -93,10 +93,10 @@ XfstestsMountCommand XfstestsMountCommandFor(
   command.times = TakeNativeOptions(parsed.options);
   const std::string &source = parsed.positional[parsed.positional.size() - 2];
   std::string options = absl::StrCat(
-      "dcfs.cache_db=/cache/",
+      "cache_db=/cache/",
       absl::StrReplaceAll(absl::StripPrefix(source, "/"), {{"/", "_"}}), ".db");
   for (std::string_view option : parsed.options) {
-    absl::StrAppend(&options, ",", option == "ro" ? "dcfs.ro" : option);
+    absl::StrAppend(&options, ",", option);
   }
   command.argv.insert(command.argv.end(), {"-t", "fuse.dcfs", "-o", options});
   command.argv.insert(command.argv.end(), parsed.others.begin(),

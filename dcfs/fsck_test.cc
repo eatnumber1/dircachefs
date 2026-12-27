@@ -327,9 +327,8 @@ TEST(ParseFsckArgsTest, ProgressDescriptorAndUnknownFlagsGoToTheBacking) {
 
 TEST(ParseFsckArgsTest, OptionsAndVersion) {
   ASSERT_OK_AND_ASSIGN(
-      FsckArgs args,
-      ParseFsckArgs(Strings{"-o", "dcfs.cache_db=/c.db", "/srv/x"}));
-  EXPECT_EQ(args.options, "dcfs.cache_db=/c.db");
+      FsckArgs args, ParseFsckArgs(Strings{"-o", "cache_db=/c.db", "/srv/x"}));
+  EXPECT_EQ(args.options, "cache_db=/c.db");
   EXPECT_TRUE(args.backing_flags.empty());  // -o is ours, not the backing's
   ASSERT_OK_AND_ASSIGN(FsckArgs version, ParseFsckArgs(Strings{"-V"}));
   EXPECT_TRUE(version.version);
@@ -1102,9 +1101,9 @@ class FsckMainTest : public ::testing::Test {
 TEST_F(FsckMainTest, TheFstabLineSuppliesTheOptions) {
   const std::string db = TestFile("fsck_main_fstab.db");
   const std::string findmnt_log = TestFile("findmnt.args");
-  programs_.InstallScript("/bin/findmnt", findmnt_log,
-                          absl::StrCat("echo dcfs.cache_db=", db,
-                                       "\necho dcfs.cache_db=/other.db"));
+  programs_.InstallScript(
+      "/bin/findmnt", findmnt_log,
+      absl::StrCat("echo cache_db=", db, "\necho cache_db=/other.db"));
   EXPECT_EQ(Run({"-n", "/dev/fstabdev"}), kFsckOk);
   EXPECT_EQ(Contents(findmnt_log),
             "--fstab --noheadings --raw --output OPTIONS --source "
@@ -1117,7 +1116,7 @@ TEST_F(FsckMainTest, ARefusedLineLogsTheWholeStatus) {
   EXPECT_EQ(Run({}), kFsckUsage);
   programs_.InstallScript("/bin/findmnt", TestFile("findmnt.args"), "exit 1");
   EXPECT_EQ(Run({"-n", "/dev/nowhere"}), kFsckOperational);
-  EXPECT_EQ(Run({"-o", "dcfs.nosuchoption=1", "/dev/fake"}), kFsckOperational);
+  EXPECT_EQ(Run({"-o", "nosuchoption=1", "/dev/fake"}), kFsckOperational);
   ASSERT_THAT(logged.lines, SizeIs(3));
   EXPECT_THAT(logged.lines[0], StartsWith("INVALID_ARGUMENT: "));
   EXPECT_THAT(logged.lines[1], StartsWith("NOT_FOUND: "));
@@ -1134,7 +1133,7 @@ TEST_F(FsckMainTest, AFindmntKilledBySignalIsNotTrusted) {
     ErrorLines logged;
     programs_.InstallScript(
         "/bin/findmnt", TestFile("findmnt.args"),
-        absl::StrCat("echo dcfs.cache_db=", db, "\nkill -", signal, " $$"));
+        absl::StrCat("echo cache_db=", db, "\nkill -", signal, " $$"));
     EXPECT_EQ(Run({"-n", "/dev/signalled"}), kFsckOperational) << signal;
     ASSERT_THAT(logged.lines, SizeIs(1)) << signal;
     EXPECT_THAT(logged.lines[0], StartsWith("NOT_FOUND: ")) << signal;
@@ -1150,7 +1149,7 @@ TEST_F(FsckMainTest, NoFstabLineIsOperational) {
 }
 
 TEST_F(FsckMainTest, OptionsThatDoNotSplitAreOperational) {
-  EXPECT_EQ(Run({"-o", "dcfs.nosuchoption=1", "/dev/fake"}), kFsckOperational);
+  EXPECT_EQ(Run({"-o", "nosuchoption=1", "/dev/fake"}), kFsckOperational);
 }
 
 // --- fork, waitpid, dup2, flock and unlink answering with an error
@@ -1257,7 +1256,7 @@ TEST_F(FsckFaultTest, AWaitThatFailsIsOperational) {
 TEST_F(FsckFaultTest, AWaitThatASignalInterruptedIsRetried) {
   const std::string db = TestFile("fsck_retry_wait.db");
   programs_.InstallScript("/bin/findmnt", TestFile("findmnt.args"),
-                          absl::StrCat("echo dcfs.cache_db=", db));
+                          absl::StrCat("echo cache_db=", db));
   g_waitpid = {.error = EINTR, .times = 2};
   EXPECT_EQ(Check({"-n", "/dev/fake"}), kFsckOk);
   EXPECT_EQ(g_waitpid.times, 0);

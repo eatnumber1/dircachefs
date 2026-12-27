@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // BenchRssBytes (bench/process.h) reads the VmRSS line of /proc/PID/status
 // (proc(5): "VmRSS:", then blanks, a number, " kB"): a running process, this
-// one, has a resident set above 0. And BenchDcfsProcess::Start ends when
-// the daemon does.
+// one, has a resident set above 0. BenchMountOptions writes the daemon's
+// flags as mount options. And BenchDcfsProcess::Start ends when the daemon
+// does.
 #include <string_view>
 
 #include "absl/status/status.h"
@@ -47,6 +48,12 @@ TEST(BenchRssFromStatusTest, ALineWithNoNumberIsSaidAndReadsAsNone) {
 TEST(BenchRssFromStatusTest, NoVmRssLineIsNone) {
   EXPECT_EQ(BenchRssFromStatus("Name:\tdcfs\nVmSize:\t10 kB\n", 7), 0u);
   EXPECT_EQ(BenchRssFromStatus("", 7), 0u);
+}
+
+TEST(BenchMountOptionsTest, EachFlagIsAnOptionWithoutItsDashes) {
+  EXPECT_EQ(BenchMountOptions("/c.db", {}), "foreground,cache_db=/c.db");
+  EXPECT_EQ(BenchMountOptions("/c.db", {"--v=1", "mountpoints=a"}),
+            "foreground,cache_db=/c.db,v=1,mountpoints=a");
 }
 
 // A daemon that cannot be run mounts nothing. Its exit ends the wait, which has
