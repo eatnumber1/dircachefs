@@ -32,6 +32,15 @@ uintptr_t SameRep(uintptr_t rep, std::source_location) __asm__(
     "115source_locationE");
 uintptr_t SameRep(uintptr_t rep, std::source_location) { return rep; }
 
+// absl::InvalidArgumentError, of which the compiler made one function.
+absl::Status InvalidArgument(std::string_view, std::source_location) __asm__(
+    "_ZN4absl12lts_2026081715status_internal13MakeErrorImplILi3EEENS0_6Status"
+    "ENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEENS4_15source_"
+    "locationE");
+absl::Status InvalidArgument(std::string_view, std::source_location) {
+  return {absl::StatusCode::kInvalidArgument, ""};
+}
+
 // MakeSqliteStatus of dcfs/sqlite.cc, a local function (snapshot_proof.bzl).
 absl::Status StatusOfSqlite(int code,
                             std::string_view) __asm__("proof_sqlite_status");

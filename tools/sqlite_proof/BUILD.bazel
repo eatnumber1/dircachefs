@@ -813,6 +813,105 @@ snapshot_proof(
     vacuity = ["accept", "refuse"],
 )
 
+_UPDATES_ATTR = """  return ctx.db.Transaction([&]() -> absl::Status {
+    if (!StatxTimesAreTimes(stx)) {
+      // Nothing of it is taken: the row keeps its attributes, unknown.
+      return MarkAttrsUnknown(ctx, id);
+    }
+    return RecordAttrs(ctx, id, stx, [&]() -> absl::Status {
+      ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateAttr));
+      RETURN_IF_ERROR(BindAttrs(*update, 1, stx));
+      RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, id));
+      RETURN_IF_ERROR(update->ExecuteOnce());
+      if (ctx.db.Changes() == 0) return NoInode(id);
+      return absl::OkStatus();
+    });
+  });"""
+
+# What records the attributes of an inode.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_update_attr.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, defines, plants in [
+        (
+            "update_attr",
+            [],
+            [
+                (
+                    "a_missing_row_is_updated",
+                    "updated-though-not-there",
+                    """update->ExecuteOnce());
+      if (ctx.db.Changes() == 0) return NoInode(id);""",
+                    "update->ExecuteOnce());",
+                ),
+                (
+                    "a_row_is_missing",
+                    "not-found-though-there",
+                    "if (ctx.db.Changes() == 0) return NoInode(id);\n" +
+                    "      return absl::OkStatus();\n    });",
+                    "return NoInode(id);\n    });",
+                ),
+                (
+                    "another_row_too",
+                    "another-row",
+                    "RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, id));",
+                    """RETURN_IF_ERROR(
+          update->Bind(1 + kNumAttrColumns, id == 4 ? 3 : id));""",
+                ),
+            ],
+        ),
+        (
+            "update_attr_of_a_directory",
+            ["A_DIRECTORY"],
+            [(
+                "a_time_of_birth_lost",
+                "its-row",
+                "stmt.Bind(first + kNumAttrColumns - 2, std::nullopt)",
+                "stmt.Bind(first + kNumAttrColumns - 2, int64_t{0})",
+            )],
+        ),
+        (
+            "update_attr_with_no_time",
+            ["NO_TIME"],
+            [(
+                "it_stays_known",
+                "its-row",
+                """      return MarkAttrsUnknown(ctx, id);
+    }
+    return RecordAttrs""",
+                """      return RequireInode(ctx, id);
+    }
+    return RecordAttrs""",
+            )],
+        ),
+        (
+            "update_attr_fails",
+            ["A_CALL_FAILS"],
+            [
+                (
+                    "a_failure_passed_over",
+                    "its-row",
+                    _UPDATES_ATTR,
+                    _UPDATES_ATTR.replace("return ctx", "(void)ctx") +
+                    "\n  return absl::OkStatus();",
+                ),
+            ],
+        ),
+    ]
+]
+
 _BODY = "RETURN_IF_ERROR(body());"
 
 _COMMITTED = "RETURN_IF_ERROR(committed);"

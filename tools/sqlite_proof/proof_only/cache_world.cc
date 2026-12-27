@@ -215,6 +215,7 @@ void ProofPrefix() {
   Check(ReadsLastStart(behind) && ReadsAStart(behind), "setup: a last start");
   Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
         "setup: a mark and an undo");
+  Check(g_world->ctx.db.Prepared(kSqlUpdateAttr).ok(), "setup: an update");
   Check(Holds(g_world->ctx), "setup: a hold");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();
