@@ -459,12 +459,13 @@ void JudgeTest(
     return;
   }
   if (absl::c_linear_search(found->second.tags, "manual")) {
-    Refuse(problems,
-           At(row.line, Phrase("names ", test.label,
-                               ", which is tagged manual, so the gate never "
-                               "runs it")),
-           Phrase("name a test that runs when a change lands (not tagged "
-                  "manual)"));
+    Refuse(
+        problems,
+        At(row.line, Phrase("names ", test.label,
+                            ", which is tagged manual, so the presubmit never "
+                            "runs it")),
+        Phrase("name a test that runs when a change is submitted (not tagged "
+               "manual)"));
     return;
   }
   GtestSource source = TestSource(test.label, rules, source_text);

@@ -7,7 +7,7 @@
 // base of a later run is the head of the newest such run of `branch` that is
 // an ancestor of the commit being judged. The lookup is `gh api` (the job's
 // GH_TOKEN, which this never reads or prints) and git; one implementation for
-// the coverage job's diff check and the history job's gate.
+// the coverage job's diff check and the history job's presubmit.
 #ifndef DCFS_TOOLS_LAST_JUDGED_H_
 #define DCFS_TOOLS_LAST_JUDGED_H_
 

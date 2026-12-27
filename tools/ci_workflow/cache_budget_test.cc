@@ -43,7 +43,7 @@ TEST(QuotaTest, OnePushLeavesTheFixedCachesInTheQuota) {
   EXPECT_THAT(QuotaProblems(WorkflowOf(kCi), FileOf(kPrepare)), IsEmpty());
 }
 
-// At half their size: presubmit's 3 legs of 2 GiB, full's 3 legs of 1 GiB
+// At half their size: medium's 3 legs of 2 GiB, full's 3 legs of 1 GiB
 // and clang-tidy's 1 GiB on a push; the nightly's one leg of prepare.sh's 4.
 TEST(QuotaTest, EachSavingStepCountsOnceForEachLeg) {
   Workflow ci = WorkflowOf(kCi);
@@ -60,7 +60,7 @@ TEST(QuotaTest, ADiskCacheSavedAsACacheIsOverTheQuota) {
       "          path: ~/.cache/bazel-disk-cache\n",
       kSave);
   EXPECT_THAT(
-      QuotaProblems(CiEditedFrom("presubmit", {kSave, with}), FileOf(kPrepare)),
+      QuotaProblems(CiEditedFrom("medium", {kSave, with}), FileOf(kPrepare)),
       ElementsAre(HasSubstr("counts against the quota")));
 }
 

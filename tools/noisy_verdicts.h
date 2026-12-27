@@ -6,7 +6,7 @@
 // each run (Bazel's `PACKAGE/TARGET/run_N_of_M/test.log`; for a sharded test
 // `shard_K_of_S_run_N_of_M/`, compared run against run within each shard)
 // and names every target whose runs' verdict lines differ, a flaky one too.
-// Runs are compared only with each other, never with the normal gate's.
+// Runs are compared only with each other, never with the normal presubmit's.
 #ifndef DCFS_TOOLS_NOISY_VERDICTS_H_
 #define DCFS_TOOLS_NOISY_VERDICTS_H_
 

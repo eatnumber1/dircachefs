@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The untagged targets that depend on the targets of Clang's Static Analyzer
 // library (F4024): CI's test driver (tools/ci_test_driver.cc) refuses a run
-// that has one, and the history gate (tools/history_gate_main.cc) refuses a
+// that has one, and the presubmit (tools/presubmit_main.cc) refuses a
 // range at whose tip there is one, with the same query, the same loop and the
-// same text, so that the two cannot disagree: a range once landed with a green
-// gate, and every CI test job then exited 1.
+// same text, so that the two cannot disagree: a range was once submitted with a
+// green presubmit, and every CI test job then exited 1.
 #ifndef DCFS_TOOLS_ANALYZER_DEPENDENTS_H_
 #define DCFS_TOOLS_ANALYZER_DEPENDENTS_H_
 

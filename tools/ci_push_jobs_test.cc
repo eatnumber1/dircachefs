@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The push jobs of ci.yml against what this package's sources leave to them:
-// the history gate's checks of the tree and the test driver's tags.
+// the presubmit's checks of the tree and the test driver's tags.
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,7 +26,7 @@ using ::testing::Optional;
 using ::testing::SizeIs;
 using ::testing::UnorderedElementsAre;
 
-constexpr std::string_view kGateSource = "GATE_SOURCE";
+constexpr std::string_view kPresubmitSource = "PRESUBMIT_SOURCE";
 constexpr std::string_view kToolsBuild = "TOOLS_BUILD";
 constexpr std::string_view kDriverSource = "DRIVER_SOURCE";
 
@@ -45,7 +45,7 @@ class TreeChecksTest : public testing::Test {
   TreeCheckRun run_ = {
       .bazelrc = FileOf(kBazelrc),
       .build = FileOf(kToolsBuild),
-      .labels = AfterExtraLabels(FileOf(kGateSource)),
+      .labels = AfterExtraLabels(FileOf(kPresubmitSource)),
       .left_out = DriverLeftOut(FileOf(kDriverSource)),
   };
 };
@@ -65,40 +65,39 @@ TEST_F(TreeChecksTest, AListThatIsNotThereIsSaid) {
   }
 }
 
-TEST_F(TreeChecksTest, PresubmitRunsEachOnAPushAndAPullRequest) {
+TEST_F(TreeChecksTest, MediumRunsEachOnAPushAndAPullRequest) {
   EXPECT_THAT(ProblemsOf(run_), IsEmpty());
 }
 
-TEST_F(TreeChecksTest, APresubmitThatRunsLessIsRejected) {
-  std::string condition = FindJob(ci_, "presubmit")->condition;
-  ci_ = CiEditedFrom(
-      "presubmit",
-      {.old_text = condition, .new_text = "github.event_name == 'schedule'"});
+TEST_F(TreeChecksTest, AMediumThatRunsLessIsRejected) {
+  std::string condition = FindJob(ci_, "medium")->condition;
+  ci_ = CiEditedFrom("medium", {.old_text = condition,
+                                .new_text = "github.event_name == 'schedule'"});
   EXPECT_THAT(ProblemsOf(run_),
-              Contains(HasSubstr("presubmit does not run on push")));
-  ci_ = CiEditedFrom("presubmit",
+              Contains(HasSubstr("medium does not run on push")));
+  ci_ = CiEditedFrom("medium",
                      {.old_text = condition, .new_text = "inputs.other"});
   EXPECT_THAT(ProblemsOf(run_),
-              Contains(HasSubstr("presubmit does not run on push")));
+              Contains(HasSubstr("medium does not run on push")));
   ci_ =
       CiEditedFrom("kernels", {.old_text = "github.event_name != 'schedule'",
                                .new_text = "github.event_name == 'schedule'"});
   EXPECT_THAT(ProblemsOf(run_),
-              Contains(HasSubstr("presubmit does not run on push")));
-  ci_ = CiEditedFrom("presubmit",
+              Contains(HasSubstr("medium does not run on push")));
+  ci_ = CiEditedFrom("medium",
                      {.old_text = "--shard=${{ matrix.shard }}/3\n",
                       .new_text = "--shard=${{ matrix.shard }}/3 --tag=x\n"});
   EXPECT_THAT(ProblemsOf(run_), ElementsAre(HasSubstr("no unfiltered")));
-  ci_ = CiEditedFrom("presubmit", {.old_text = "shard: [0, 1, 2]",
-                                   .new_text = "shard: [0, 1]"});
+  ci_ = CiEditedFrom(
+      "medium", {.old_text = "shard: [0, 1, 2]", .new_text = "shard: [0, 1]"});
   EXPECT_THAT(ProblemsOf(run_), ElementsAre(HasSubstr("three shards")));
   ci_ = ParseWorkflow("jobs:\n");
-  EXPECT_THAT(ProblemsOf(run_), ElementsAre("no presubmit or kernels job"));
-  ci_ = ParseWorkflow("jobs:\n  presubmit:\n");
-  EXPECT_THAT(ProblemsOf(run_), ElementsAre("no presubmit or kernels job"));
+  EXPECT_THAT(ProblemsOf(run_), ElementsAre("no medium or kernels job"));
+  ci_ = ParseWorkflow("jobs:\n  medium:\n");
+  EXPECT_THAT(ProblemsOf(run_), ElementsAre("no medium or kernels job"));
 }
 
-TEST_F(TreeChecksTest, ACheckThatPresubmitWouldNotRunIsRejected) {
+TEST_F(TreeChecksTest, ACheckThatMediumWouldNotRunIsRejected) {
   TreeCheckRun run = run_;
   run.labels.emplace_back("//tools:no_such_test");
   EXPECT_THAT(ProblemsOf(run), ElementsAre("no rule for //tools:no_such_test"));
@@ -155,11 +154,10 @@ TEST_F(TestSizesTest, ThePushJobsCoverEverySizeAndTag) {
 }
 
 TEST_F(TestSizesTest, AHoleIsRejected) {
-  EXPECT_THAT(
-      TestSizeProblems(
-          CiEditedFrom("presubmit", {"--sizes=small,medium", "--sizes=small"}),
-          tags_),
-      ElementsAre(HasSubstr("the sizes the push jobs run")));
+  EXPECT_THAT(TestSizeProblems(CiEditedFrom("medium", {"--sizes=small,medium",
+                                                       "--sizes=small"}),
+                               tags_),
+              ElementsAre(HasSubstr("the sizes the push jobs run")));
   EXPECT_THAT(TestSizeProblems(
                   CiEditedFrom("clang-tidy", {.old_text = "--tag=clang_tidy",
                                               .new_text = "--tag=other"}),

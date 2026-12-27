@@ -32,7 +32,7 @@ std::vector<Refusal> CheckTreeChecksList(
 // (ReachedPackages). Such a
 // test's result is changed by files all over the tree and its cache key by
 // most commits, so //tools:tree_checks collects them to run together before
-// a gate. The line sits where the tree's tests break: 788 of 2059 span two
+// a presubmit. The line sits where the tree's tests break: 788 of 2059 span two
 // packages, 7 span three (2026-12-17). A test at the line is in the suite or
 // on tools/tree_wide_tests.txt, a list that only shrinks (F1577).
 inline constexpr size_t kTreeWidePackages = 3;

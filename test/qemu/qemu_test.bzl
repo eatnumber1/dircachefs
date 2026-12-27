@@ -130,7 +130,7 @@ E2E_CPUS = 1
 # were a plain one. Use fewer test jobs for ASan runs (--local_test_jobs).
 QEMU_OVERHEAD_MB = 100
 
-# Step 26.2: the dcfs a guest boots, by tier. The fast and presubmit tiers
+# Step 26.2: the dcfs a guest boots, by tier. The fast and medium tiers
 # (small, medium) run the testonly checking build (:initramfs_checked,
 # //dcfs:main_static_checked: docs/design.md, "Runtime invariant checks");
 # the large and enormous tiers the plain build that ships (:initramfs).
@@ -850,7 +850,7 @@ def qemu_test(
         tags: extra sh_test tags, e.g. ["manual"] for a test that only runs
             when asked for by name (step 11.2b: stress_random_test).
         size: required sh_test size, the test's tier: "small" (run
-            constantly), "medium" (presubmit), "large"/"enormous" (CI).
+            constantly), "medium", "large"/"enormous" (CI).
             See README.md's "Test tiers".
         timeout: refused: the class is the test's entry in GUEST_LIMITS.
         uml_only: the QEMU target is the row-bearer of test_needs.txt and is
@@ -1297,7 +1297,7 @@ def qemu_test_matrix(
         fail(refusal)
     for suffix, fstype, journal, fs_tags in fs_variants(name, fstypes):
         # The mkfs options (a fourth element) are ext4's: the other variants
-        # drop them. A landing's ext4 of a general family has no journal.
+        # drop them. A presubmit's ext4 of a general family has no journal.
         first = (disks[0][0], fstype, disks[0][2])
         if fstype == "ext4":
             first = tuple(disks[0])

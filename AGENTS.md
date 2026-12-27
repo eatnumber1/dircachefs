@@ -18,9 +18,9 @@ workers and the cloud threads.
   behaviour, the author must first write a failing test. A commit that changes
   behaviour must quote the failure of the test.
 - [A broken main](docs/rules/process/broken-main-blocks-merges.md): An agent
-  must not land an ungated range. The history gate must run each test that does
-  not carry the `manual` tag. When a test fails on main, an agent must first fix
-  the test.
+  must not submit an unverified range. The presubmit must run each test that
+  does not carry the `manual` tag. When a test fails on main, an agent must
+  first fix the test.
 - [Test weakening](docs/rules/process/test-weakening.md): An author must not
   weaken a test for speed or a pass. When a commit weakens a test, the commit
   must carry a `Weakens` line. A reviewer must judge each `Weakens` line. A
@@ -31,10 +31,10 @@ workers and the cloud threads.
   deletes an unsubsumed check of a surviving subject, russ must judge the
   `Weakens` line. When a commit deletes the last check of a kind, russ must
   judge the `Weakens` line. When a commit deletes product behaviour, russ must
-  judge the `Weakens` line. When a commit removes a test from the history gate,
-  the `Weakens` line must name the replacement, the deleted subject or the
-  ruling of russ. When a commit grows a shrink-only list, the commit must carry
-  a `Grows` line.
+  judge the `Weakens` line. When a commit removes a test from the presubmit, the
+  `Weakens` line must name the replacement, the deleted subject or the ruling of
+  russ. When a commit grows a shrink-only list, the commit must carry a `Grows`
+  line.
 - [Never lower the coverage baseline](docs/rules/style/never-lower-coverage.md):
   A commit must not lower the coverage baseline. When a commit raises the
   coverage baseline, the commit must cite a coverage run. A test must cover each
@@ -98,7 +98,7 @@ workers and the cloud threads.
   of a live lane. When a run uses an output base, Integration must not delete
   the output base.
 
-## How a change lands
+## How a change is submitted
 
 - [Run in your lane](docs/rules/agents/cd-into-lane.md): An agent must run each
   command in the lane of the agent.
@@ -108,13 +108,13 @@ workers and the cloud threads.
   change once. A reviewer must report each defect of behaviour or a test. A
   reviewer must not report a defect of wording. A reviewer must check whether
   each behaviour change has a failing test. When an author fixes a finding, the
-  reviewer must read the fix alone. An author may land a document or a follow-up
-  row without a review.
-- [How a range is submitted](docs/rules/process/landing.md): A change must be a
-  single commit on main. An author must submit a range through the merge queue.
-  The merge queue must not submit a range that fails the presubmit check. Before
-  an agent queues a code change, a reviewer must accept the code change. An
-  agent may queue a pull request. Before an agent queues a change of the
+  reviewer must read the fix alone. An author may submit a document or a
+  follow-up row without a review.
+- [How a range is submitted](docs/rules/process/submitting.md): A change must be
+  a single commit on main. An author must submit a range through the merge
+  queue. The merge queue must not submit a range that fails the presubmit check.
+  Before an agent queues a code change, a reviewer must accept the code change.
+  An agent may queue a pull request. Before an agent queues a change of the
   presubmit check, a reviewer must accept the change of the presubmit check. An
   author must not accept the change of the presubmit check of the author. Only
   russ may approve a submission without the merge queue.

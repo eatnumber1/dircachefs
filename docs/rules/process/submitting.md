@@ -1,13 +1,13 @@
 ---
-id: rule-landing
+id: rule-submitting
 kind: local
 mechanized: none
 audience: [author, orchestrator]
 strength: rule
-purpose: Main takes only what passed the whole gate on top of what is already there.
+purpose: Main takes only what passed the whole presubmit on top of what is already there.
 who: [session, integration]
 applies_when: A branch is ready to submit.
-section: landing
+section: submission
 order: 10
 layout: block
 title: How a range is submitted
@@ -76,7 +76,7 @@ the ruleset. Then Integration runs the presubmit in a lane at the tip, rebased
 on `main`, and submits from the clean main checkout:
 
 ```bash
-~/Sources/dircachefs/.git/hooks/history_gate \
+~/Sources/dircachefs/.git/hooks/presubmit \
     --record-in ~/Sources/dircachefs MAIN TIP
 git -C ~/Sources/dircachefs merge --ff-only TIP
 ```

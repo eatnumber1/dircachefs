@@ -51,7 +51,7 @@ packages on a CI runner, and `cpio` besides, which nothing uses any more
 
 Clone the repository to `~/Sources/dircachefs`. Nobody works in it: it is
 where lanes are cloned from and where main moves by a fast-forward
-(`AGENTS.md`, "How a change lands"). Lane checkouts are git-ignored
+(`AGENTS.md`, "How a change is submitted"). Lane checkouts are git-ignored
 (`/lanes/` in `.gitignore`), so `git clean -fdX` in the main checkout deletes
 them.
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The dcfs daemon built as `--config=asan` and `--config=ubsan` build it.
 
-The history gate runs every test in one Bazel invocation in the default
+The presubmit runs every test in one Bazel invocation in the default
 configuration, and a second invocation with another --config would throw away
 Bazel's analysis cache. `sanitized` forwards the files of its `files` target
 (a dcfs daemon) built in a configuration that adds the flags of both

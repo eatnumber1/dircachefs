@@ -204,7 +204,7 @@ Problems ShardStepProblems(const Workflow &rotation) {
 
 // The shards run guests as the nightly's do: the kernel cache is linked in
 // before the C++ mutants, no server trims the disk cache under them, and
-// each presubmit shard's cache is restored.
+// each medium shard's cache is restored.
 Problems SetupProblems(const Workflow &rotation, const Workflow &ci) {
   static const absl::NoDestructor<RE2> kShards(
       R"((?m)^        shard: \[([\d, ]+)\])");
@@ -213,9 +213,9 @@ Problems SetupProblems(const Workflow &rotation, const Workflow &ci) {
   std::string_view mutate = JobBlock(rotation, "mutate");
   Problems problems;
   std::optional<std::string> listed =
-      FirstGroup(JobBlock(ci, "presubmit"), *kShards);
+      FirstGroup(JobBlock(ci, "medium"), *kShards);
   Require(listed.has_value(),
-          "presubmit's matrix has no `shard: [...]` line to hold the "
+          "medium's matrix has no `shard: [...]` line to hold the "
           "rotation's restores against",
           problems);
   Require(absl::StrContains(mutate,
@@ -229,7 +229,7 @@ Problems SetupProblems(const Workflow &rotation, const Workflow &ci) {
                 mutate, absl::StrCat("artifacts: bazel-disk-v2-presubmit-",
                                      shard, "\n")),
             absl::StrCat("the rotation does not restore the disk cache of "
-                         "presubmit shard ",
+                         "medium shard ",
                          shard),
             problems);
   }

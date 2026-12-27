@@ -240,7 +240,7 @@ stripped(
 # that ships (//dcfs:main_static); :initramfs_checked the testonly checking
 # build (//dcfs:main_static_checked), which aborts naming the invariant when
 # one fails (docs/design.md, "Runtime invariant checks"). qemu_test boots
-# the checked one for the small and medium tiers (fast, presubmit) and the
+# the checked one for the small and medium tiers (fast, medium) and the
 # plain one for large and enormous (qemu_test.bzl, daemon_build).
 [genrule(
     name = name,
@@ -298,7 +298,7 @@ stripped(
 ]]
 
 # The dcfs daemon built under ASan and UBSan in every invocation, for the one
-# xfstests shard that runs in the gate's own configuration
+# xfstests shard that runs in the presubmit's own configuration
 # (xfstests_smoke_sanitizers_test_ext4; sanitized.bzl). :initramfs_sanitized
 # takes it; fhtest, testutil, busybox and the helpers stay as the invocation
 # builds them.
@@ -2902,8 +2902,8 @@ qemu_cc_test(
 
 # Its inverse, the noisy run's self-check: passes only with DCFS_NOISY=1, which
 # the target sets itself (the noisy job of CI passes the same through
-# --test_env). manual: the push gate (the quiet default) must not run it; the
-# daily suite does (README.md, "A noisy run").
+# --test_env). manual: the push presubmit (the quiet default) must not run it;
+# the daily suite does (README.md, "A noisy run").
 qemu_cc_test(
     name = "noisy_kernel_test",
     size = "small",
@@ -3211,7 +3211,7 @@ alias(
 )
 
 # The same on ext4 with a short script (eight operations) and a budget of 500
-# write subsets, for the presubmit tier: 52 s, 104 MiB used (2026-10-09).
+# write subsets, for the medium tier: 52 s, 104 MiB used (2026-10-09).
 qemu_test(
     name = "sqlite_durability_short_test",
     checked_dcfs = True,
@@ -3975,7 +3975,7 @@ cc_library(
 
 # What ext4, xfs and btrfs each answer natively to FITRIM and to the label
 # ioctls (guest/kernel_facts_trim_label_test.cc), on the test's own disk with
-# no dcfs: what dcfs forwards them to give. In the default gate, as the
+# no dcfs: what dcfs forwards them to give. In the default presubmit, as the
 # other kernel facts.
 cc_library(
     name = "kernel_facts_trim_label_lib",
@@ -4153,7 +4153,7 @@ test_suite(
 
 # What a process can wait on for a btrfs commit
 # (guest/kernel_facts_btrfs_commit_test.cc), on a btrfs of its own with no
-# dcfs mounted on it, whose syncfs would commit. In the default gate.
+# dcfs mounted on it, whose syncfs would commit. In the default presubmit.
 cc_library(
     name = "kernel_facts_btrfs_commit_lib",
     testonly = 1,
@@ -4193,7 +4193,7 @@ kernel_facts_test(
 # (guest/kernel_facts_btrfs_dio_test.cc): a checksummed file's write is done
 # buffered (a non-DIRECT ordered extent) before Linux 7.3 and direct from it,
 # and a NOCOW file's is done direct.
-# In the default gate.
+# In the default presubmit.
 cc_library(
     name = "kernel_facts_btrfs_dio_lib",
     testonly = 1,
@@ -5408,9 +5408,9 @@ test_suite(
 # Two kernel facts the daemon's exact waits rest on (guest/kernel_facts_fuse_test.cc):
 # a directory opened by file handle after a restart makes the kernel look up
 # the root, which it never forgets while mounted (`lookup_nodes` stays at 1;
-# guest/crash.sh waits for that with Main's next landing); and one RELEASE
+# guest/crash.sh waits for that with Main's next submission); and one RELEASE
 # follows each OPEN or CREATE the daemon replied OK to, none a refused one.
-# In the default gate.
+# In the default presubmit.
 kernel_facts_test(
     name = "kernel_facts_fuse_test",
     size = "small",
@@ -5437,7 +5437,7 @@ kernel_facts_test(
 
 # What each tested kernel offers in FUSE_INIT (guest/kernel_facts_fuse_init_test.cc):
 # the offers dcfs's INIT reply is chosen for (dcfs/testonly/fuse_init_offers.h).
-# In the default gate.
+# In the default presubmit.
 kernel_facts_test(
     name = "kernel_facts_fuse_init_test",
     size = "small",
@@ -5464,7 +5464,7 @@ kernel_facts_test(
 # mode, a failed LOOKUP detaches what is mounted on the name, an op answered
 # ENOSYS is asked for no more, and attributes whose timeout has ended let nobody
 # through a directory. On 6.12, 6.18 and the latest kernel, with neither dcfs
-# nor its protocol's code: in the default gate, as the other kernel facts.
+# nor its protocol's code: in the default presubmit, as the other kernel facts.
 kernel_facts_test(
     name = "kernel_facts_fuse_checks_test",
     size = "small",
@@ -5768,7 +5768,7 @@ qemu_cc_test(
 # The kernel facts that the backing overloads without a Backing* twin rest on
 # (guest/kernel_facts_backing_calls_test.cc): O_PATH descriptors and the f*
 # calls, inotify's IN_ONLYDIR, open_tree's clone mount id, and the FUSE
-# passthrough registration. In the default gate.
+# passthrough registration. In the default presubmit.
 kernel_facts_test(
     name = "kernel_facts_backing_calls_test",
     size = "small",
@@ -5833,7 +5833,8 @@ kernel_facts_test(
 
 # What setfsuid, setfsgid, setgroups and capset do to a thread's ids and
 # capabilities (guest/kernel_facts_credentials_test.cc), which the switch to a
-# request's caller rests on and the proofs of it assume. In the default gate.
+# request's caller rests on and the proofs of it assume. In the default
+# presubmit.
 kernel_facts_test(
     name = "kernel_facts_credentials_test",
     size = "small",
@@ -7393,7 +7394,7 @@ kernel_facts_test(
 # One guest per shard (guest/pjdfstest.shards): rename and rename2 (rename/ in
 # two by file number, chmod/ with the second), chown (chown/) and rest and rest2
 # (every other directory). In one guest the suite took 14 to 16 minutes on a
-# loaded host. The shards are medium, so that presubmit has them (russ,
+# loaded host. The shards are medium, so that medium has them (russ,
 # 2026-10-30/31: "moving the ~50 short guest tests into presubmit"): 122 to
 # 213 s each, four at a time (docs/plan/notes/f304-sizing-2026-10-31.md).
 PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest", "rest2"]
@@ -7726,7 +7727,7 @@ qemu_test_matrix(
     size = "large",
     other_size = "large",
     # Emulated, 412 s on xfs, 783 s on btrfs and 542 s on ext4: after a
-    # landing, not before it (russ, 2026-12-13, row F1510). Before it,
+    # submission, not before it (russ, 2026-12-13, row F1510). Before it,
     # stress_short_test runs the same checks on the three file systems.
     tags_by_fstype = {
         "btrfs": [
@@ -7754,7 +7755,7 @@ qemu_test_matrix(
     size = "enormous",
     # Emulated on an executor, 2026-12-19: 308 s on ext4, 562 s on xfs and
     # 398 s on btrfs (1489 s and 1810 s on xfs and btrfs on 12-13): the limit
-    # catches a hang only, never judges a run. Manual, so no landing waits
+    # catches a hang only, never judges a run. Manual, so no presubmit waits
     # for it; daily_manual_tests runs it (row F1525), with fixed seeds, on
     # the guest's command line and printed by stress.sh: the run is
     # replayable and cached by its inputs (russ, 2026-12-14). A new seed is
@@ -9471,7 +9472,7 @@ qemu_test(
     ],
     guest_script = "guest/bench_full.sh",
     # Postsubmit (russ, 2026-12-12): it prints numbers and has no verdict, so
-    # no landing waits for it; bench_smoke_test is the check that it runs.
+    # no presubmit waits for it; bench_smoke_test is the check that it runs.
     tags = [
         "manual",
         "postsubmit",
@@ -10192,7 +10193,7 @@ py_test(
 # daemon (guest/syscall_traces.sh, guest/strace_lib.sh). Also run under
 # `bazel coverage` (7.2): the instrumented daemon writes its profile to /cov in
 # the guest, not to the backing tree, so the traces are unchanged (the
-# presubmit coverage run had it green).
+# medium coverage run had it green).
 qemu_test(
     name = "syscall_traces_test",
     disks = [("vdb", "ext4", "64M")],
@@ -10390,7 +10391,7 @@ cc_test(
 ]]
 
 # Self-check of the runtime invariant checks' tier selection: a small test (so
-# its daemon is the checking build, as that of every fast- and presubmit-tier
+# its daemon is the checking build, as that of every fast- and medium-tier
 # guest is) whose daemon must say at startup that its checks are on.
 qemu_cc_test(
     name = "invariant_checks_on_test",
@@ -11065,7 +11066,7 @@ XFSTESTS_SHARDS = range(1, 24)
 # generic/551 (aio stress) is 1,457 s on btrfs, shard 21 was 265 s without.
 
 # generic/705 makes 10,000 files with one xfs_io process each, remounts and
-# runs filefrag per file: spawn bound under emulation. Gate of 1175c89f6,
+# runs filefrag per file: spawn bound under emulation. Presubmit of 1175c89f6,
 # 2026-12-22: 429 s of xfstests_21_test_xfs's 622 s, 236 s of its ext4 343 s;
 # the shard's next test 63 s. btrfs lists it notrun (no fuse shutdown).
 XFSTESTS_HEAVY = [
@@ -11144,9 +11145,9 @@ XFSTESTS_UML_OWN = [
 ]
 _XFSTESTS_UML_OWN_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_UML_OWN)
 
-# Postsubmit (russ, 2026-12-12): a landing does not wait for these. `manual`
+# Postsubmit (russ, 2026-12-12): a presubmit does not wait for these. `manual`
 # keeps them out of //...; daily_manual_tests runs them. Shard
-# 3 on xfs is back before a landing; generic/585, a guest of its own, stays
+# 3 on xfs is back before a submission; generic/585, a guest of its own, stays
 # here.
 # generic/616 stays until dcfs's slowness on it is fixed (russ, 2026-12-14).
 # generic/551 on btrfs stays for its cost, not a dcfs defect: btrfs does real
@@ -11195,7 +11196,7 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 # A smoke test against obvious breakage of dcfs under the sanitizers (russ,
 # 2026-12-16): shard 1, the cheapest on ext4, with the guest's dcfs, libraries
 # built under ASan and UBSan by a configuration transition (sanitized.bzl), so
-# the gate's single invocation runs it. A sanitizer report ends the daemon
+# the presubmit's single invocation runs it. A sanitizer report ends the daemon
 # (ASan's default, UBSan's -fno-sanitize-recover=all) and the shard fails.
 # Not under `bazel coverage`: it would get the wrong coverage object and not
 # the coverage builds' extra memory (qemu_test.bzl mem_args_for).
@@ -11325,12 +11326,12 @@ xfstests_test(
 # 474, 505, 507, 599, 622, 635, 646 and 737), which judge what a restart finds
 # behind a sync scheme, and generic/020 and 525, which ext4 excuses and xfs
 # runs, in a guest of their own on ext4 WITH a journal and on xfs, before a
-# landing (row F3064): the shards, which a landing runs on ext4 without a
+# submission (row F3064): the shards, which a presubmit runs on ext4 without a
 # journal, hold them too, and every night runs them on all three. Each case
 # must have the outcome its file system's lists give (xfstests_gate=1). Two
 # guests by time (051 and 020, the longest, with 417, 392 and 468: about 150 s
-# on xfs under emulation; the other ten about 110 s), so that no gate waits on
-# one of 250 s.
+# on xfs under emulation; the other ten about 110 s), so that no presubmit waits
+# on one of 250 s.
 _XFSTESTS_SHUTDOWN_CASES = [
     [
         "generic/020",
@@ -11525,7 +11526,7 @@ cc_test(
             "%s:%s" % pair
             for pair in _XFSTESTS_HEAVY_ABSENT
         ]),
-        # Those a landing runs on ext4 without a journal (filesystems.bzl):
+        # Those a presubmit runs on ext4 without a journal (filesystems.bzl):
         # they have a guest on ext4 with one besides.
         "XFSTESTS_HEAVY_MOVED": " ".join([
             test_id
@@ -13660,7 +13661,7 @@ qemu_cc_test(
 
 # What dcfs's direct I/O costs the disk against the backing's own, on btrfs,
 # at the 4096-byte block size where btrfs does real direct I/O
-# (guest/dio_alignment_test.cc): the gate's check of what generic/551's
+# (guest/dio_alignment_test.cc): the presubmit's check of what generic/551's
 # postsubmit run does at length.
 qemu_cc_test(
     name = "dio_alignment_test",
@@ -15746,7 +15747,7 @@ cc_test(
     ],
 )
 
-# The tests tagged `postsubmit`, which a landing does not wait for: part of
+# The tests tagged `postsubmit`, which a presubmit does not wait for: part of
 # daily_manual_tests (below), and a label of their own.
 postsubmit_tests_suite(name = "postsubmit_tests")
 
@@ -15777,7 +15778,7 @@ daily_manual_tests_suite(
 # refused at load (row F3064).
 check_fs_families()
 
-# The kernel variants of the push set, for the history gate (//:presubmit).
+# The kernel variants of the push set, for the presubmit (//:presubmit).
 kernel_push_tests_suite(
     name = "kernel_push_tests",
     visibility = ["//:__pkg__"],

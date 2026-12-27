@@ -647,7 +647,7 @@ TEST(JudgeCommit, AListThatAsksForRussIsWaivedByACitedRowWithHisQuote) {
   EXPECT_THAT(
       FormatGrowsReport(report),
       HasSubstr("; fix: name the list's PATH and a reason, `Grows: PATH "
-                "REASON`, on one line the gate reads whole (`is over N "
+                "REASON`, on one line the presubmit reads whole (`is over N "
                 "columns` gives its limit); a russ list cites `russ "
                 "YYYY-MM-DD Fnnnn`"));
   EXPECT_EQ(refused.findings[1].kind, GrowsFindingKind::kGrew);
@@ -1058,7 +1058,7 @@ TEST(FormatGrowsReport, SaysWhatEachKindOfFindingIs) {
        "row not of the list's format: l.txt: why; fix: make the row of the "
        "list's FORMAT, the word on its marker line, or take the row out",
        "Grows: trailer cannot waive: l.txt: why; fix: name the list's PATH and "
-       "a reason, `Grows: PATH REASON`, on one line the gate reads whole "
+       "a reason, `Grows: PATH REASON`, on one line the presubmit reads whole "
        "(`is over N columns` gives its limit); a russ list cites `russ "
        "YYYY-MM-DD Fnnnn`",
        "Grows: trailer for a list that did not grow: l.txt: why; fix: take the "

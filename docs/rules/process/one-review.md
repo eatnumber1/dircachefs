@@ -21,7 +21,7 @@ index_text: A change to code gets one review, of behaviour and tests; docs, the 
 - A reviewer must not report a defect of wording.
 - A reviewer must check whether each behaviour change has a failing test.
 - When an author fixes a finding, the reviewer must read the fix alone.
-- An author may land a document or a follow-up row without a review.
+- An author may submit a document or a follow-up row without a review.
 
 <!-- background -->
 
@@ -33,4 +33,5 @@ messages, rows and wording are not reviewed." and "Docs, the plan and follow-up
 rows need no review." The exception is a commit's `Weakens` and `Grows`
 lines: the reviewer judges each ([test
 weakening](/docs/rules/process/test-weakening.md)). That the reader judges
-test-first, and not the gate, is russ's ruling of 2026-12-14 ([test first](/docs/rules/style/test-first.md)).
+test-first, and not the presubmit, is russ's ruling of 2026-12-14 ([test
+first](/docs/rules/style/test-first.md)).

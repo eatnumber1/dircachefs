@@ -146,12 +146,12 @@ Holders HoldersIn(const absl::btree_map<std::string, GuestRule> &rules) {
 struct KernelVerdict {
   bool holds = false;     // a guest target on it holds the case
   bool native = false;    // one of those reaches no dcfs and filters no case
-  bool runs = false;      // and a landing or a night runs it
+  bool runs = false;      // and a submission or a night runs it
   bool filtered = false;  // one that reaches no dcfs passes a gtest filter
   std::string reaches;    // a label of dcfs a holder reaches
 };
 
-// Whether a landing or every night runs the target.
+// Whether a submission or every night runs the target.
 bool RunsOnItsOwn(const std::string &label, const GuestRule &rule,
                   const KernelPinWorld &world) {
   return !absl::c_linear_search(rule.tags, "manual") ||
@@ -398,7 +398,8 @@ std::vector<std::string> KernelPinProblems(
         " does not run without dcfs on every kernel (",
         absl::StrJoin(reasons, "; "),
         "); fix: keep the reference, and move the case to a target without "
-        "dcfs that a landing or a night runs on each kernel, or write `Read, "
+        "dcfs that a submission or a night runs on each kernel, or write "
+        "`Read, "
         "not pinned: WHAT`; see ",
         kRule));
   }

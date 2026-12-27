@@ -8,7 +8,7 @@ series lacks (6.18's fuse_io_uring) has no variant there: it names the kernels
 it runs on, and tools:test_needs_test refuses a variant on a kernel that lacks
 a need, and a missing variant on one that has them all.
 
-The default kernel's runs in the default gate. The variants on 6.12 and the
+The default kernel's runs in the default presubmit. The variants on 6.12 and the
 newest kernel are `manual` and tagged `dcfs-kernel-push` beside their
 kernel's tag (facts_variant_tags): CI runs them on every push to main (russ,
 2026-12-22: "run only against 6.18 in normal development, and use CI to

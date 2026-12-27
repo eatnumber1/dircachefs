@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What a line of a test's log says about its verdict, for the noisy job's
-// determinism check (tools/noisy_verdicts.h) and for the history gate, which
-// shows the failing ones of a failing test's log (tools/history_gate.h). Pure
+// determinism check (tools/noisy_verdicts.h) and for the presubmit, which
+// shows the failing ones of a failing test's log (tools/presubmit.h). Pure
 // string work: no file is read.
 #ifndef DCFS_TOOLS_VERDICT_LINES_H_
 #define DCFS_TOOLS_VERDICT_LINES_H_

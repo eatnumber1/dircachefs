@@ -5,7 +5,7 @@
 // The invariant checks of the testonly observer (dcfs/protocol_events.h;
 // docs/design.md, "Runtime invariant checks"; step 26.2). Test-only: the
 // daemon of the testonly checking build (//dcfs:main_static_checked, which
-// the fast and presubmit tiers' guests run) and the forged-request harness
+// the fast and medium tiers' guests run) and the forged-request harness
 // install it; production binaries link the no-op.
 //
 // What it checks, and where (each check's name is what a violation

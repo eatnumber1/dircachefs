@@ -19,13 +19,13 @@ versions"), so no variant is in the default `bazel test //...`: all are
 tag (ci_test_driver --tag=T --include-manual), in two sets: the PUSH SET (PUSH
 below, and every variant of a kernel facts test) is also tagged
 `dcfs-kernel-push`, chosen by what differs between kernels, each with its
-reason, and runs in every landing (//:presubmit holds it, and Bazel's cache
+reason, and runs in every submission (//:presubmit holds it, and Bazel's cache
 serves what a change does not reach) and on every push to main; the FULL SET is
 every variant, and runs nightly, one tag for each kernel.
 
 A change of dcfs takes most variants out of the cache (dir_cache_fs.cc: 596 of
-the 841 of //test/qemu), so the gate runs that fixed set alone. A guest test
-outside it that is green on 6.18 and red on another kernel is found by the
+the 841 of //test/qemu), so the presubmit runs that fixed set alone. A guest
+test outside it that is green on 6.18 and red on another kernel is found by the
 night after the push.
 
 A variant is plain-only (PLAIN_ONLY_COMPATIBLE): the sanitizer and coverage
@@ -145,7 +145,7 @@ PUSH = {
                   "btrfs is stopped",
     },
     # NFS, which the kernels change on both sides, the client under dcfs and the
-    # server over it. Three of the four variants that a landing found red
+    # server over it. Three of the four variants that a submission found red
     # between 2026-12-25 and 2026-12-26 were NFS tests.
     "//test/qemu:cthon04_tlock1_ext4_nfs3": _both(
         "NFS server: the locks (lockd's) of an NFSv3 client of dcfs's " +

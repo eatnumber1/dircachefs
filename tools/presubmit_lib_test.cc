@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Self-check of the pure parts of the history gate (tools/history_gate.h):
+// Self-check of the pure parts of the presubmit (tools/presubmit.h):
 // RemoteFailureKinds, which names why a Bazel run ended with exit 34, from the
 // lines Bazel printed on 2026-12-16, and FirstErrors, which quotes the errors
 // of a failed analysis of the tree under coverage.
@@ -27,7 +27,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/history_gate.h"
+#include "tools/presubmit.h"
 #include "tools/test_environment.h"
 #include "tools/weakens_waiver.h"
 
@@ -319,7 +319,7 @@ TEST(TestsInEvents, ListsTheTestsOfRealEventsLessTheSkippedOnes) {
   EXPECT_THAT(*tests, ::testing::ElementsAre("//dcfs:fuse_ops_test"));
 }
 
-// What Bazel 9.2.0 wrote on 2026-12-19 for the form the gate really runs:
+// What Bazel 9.2.0 wrote on 2026-12-19 for the form the presubmit really runs:
 // `bazel coverage --config=remote --keep_going --test_size_filters=small,medium
 // --combined_report=lcov --skip_incompatible_explicit_targets --nobuild
 // --build_event_json_file=F -- LABELS`, with explicit labels (two tests and
@@ -658,7 +658,7 @@ TEST(LostTests, AreTheTestsOfBaseThatTipLacks) {
   EXPECT_THAT(LostTests({"//a:t"}, {"//a:t", "//a:new"}), ::testing::IsEmpty());
 }
 
-// The waivers of a test that stopped running (history_gate.h, WaiverProblem):
+// The waivers of a test that stopped running (presubmit.h, WaiverProblem):
 // the run set at TIP holds //x:t and //x:m, //x:old is a path that BASE had and
 // TIP has not, and the commit is dated 2026-12-24.
 WaiverFacts Facts() {
@@ -814,7 +814,7 @@ TEST(MisplacedWaiver, ALabelThatIsNotFirstWithAReasonOfAWaiver) {
 TEST(MisplacedWaiver, NoOtherEntryIsOne) {
   for (std::string_view text :
        {"//a:u: moved to //a:v", "//a:t, //a:u: subsumed by //a:v",
-        "//a:u: no gate runs it any more", "tools/x_test.cc",
+        "//a:u: no presubmit runs it any more", "tools/x_test.cc",
         "tools/BUILD.bazel //a:u: loses its external rows",
         "tools/x_test.cc X.Y: moved to //a:v",
         "tools/x_test.cc X.Y: its check moved to //a:v", "//a:u:", ""}) {
@@ -857,8 +857,9 @@ TEST(UnusableWaivers, NoOtherEntryIsOne) {
        {"//a:u: moved to //a:v", "//a:u: subsumed by //a:nowhere, WHY.",
         "//a:u: subject deleted: never/was.cc",
         "//a:u: russ 2026-12-24: \"Yes please\"",
-        "//a:u: no gate runs it any more", "//a:u: moved to a file of its own",
-        "//a:u: russ asked for it", "none: docs", ""}) {
+        "//a:u: no presubmit runs it any more",
+        "//a:u: moved to a file of its own", "//a:u: russ asked for it",
+        "none: docs", ""}) {
     EXPECT_THAT(Unusable({text}), ::testing::IsEmpty()) << text;
   }
 }
@@ -960,7 +961,7 @@ constexpr size_t kOneBatch = 100;
 constexpr size_t kBatchOfFour = 4;
 constexpr size_t kFourteenTests = 14;
 constexpr size_t kMostGuestsOfARange = 488;
-constexpr size_t kFirstBatchOfTheGate = 40;
+constexpr size_t kFirstBatchOfThePresubmit = 40;
 
 TEST(MeasuredSeconds, ReadsTheMedianOfEachRowOfGuestLimits) {
   absl::btree_map<std::string, double> seconds = MeasuredSeconds(
@@ -1060,7 +1061,7 @@ TEST(CoverageBatches, EachBatchIsTwiceTheSizeOfTheOneBefore) {
               ::testing::IsEmpty());
 }
 
-// The sizes of the gate: 488 guests (the most a past range had) are four
+// The sizes of the presubmit: 488 guests (the most a past range had) are four
 // batches of 40, 80, 160 and 208.
 TEST(CoverageBatches, FourHundredAndEightyEightGuestsAreFourBatches) {
   std::vector<std::string> tests;
@@ -1069,28 +1070,31 @@ TEST(CoverageBatches, FourHundredAndEightyEightGuestsAreFourBatches) {
     tests.emplace_back(absl::StrCat("//t:g", n));
   }
   std::vector<std::vector<std::string>> batches =
-      CoverageBatches(tests, BatchOrder(), kFirstBatchOfTheGate);
+      CoverageBatches(tests, BatchOrder(), kFirstBatchOfThePresubmit);
   ASSERT_EQ(batches.size(), 4u);
-  EXPECT_EQ(batches[0].size(), kFirstBatchOfTheGate);
-  EXPECT_EQ(batches[1].size(), kFirstBatchOfTheGate * 2);
-  EXPECT_EQ(batches[2].size(), kFirstBatchOfTheGate * 4);
+  EXPECT_EQ(batches[0].size(), kFirstBatchOfThePresubmit);
+  EXPECT_EQ(batches[1].size(), kFirstBatchOfThePresubmit * 2);
+  EXPECT_EQ(batches[2].size(), kFirstBatchOfThePresubmit * 4);
   EXPECT_EQ(batches[3].size(),
-            kMostGuestsOfARange - (kFirstBatchOfTheGate * 7));
+            kMostGuestsOfARange - (kFirstBatchOfThePresubmit * 7));
 }
 
 TEST(FormatLostTests, NamesEveryLostTestOnALineOfItsOwn) {
-  EXPECT_EQ(FormatLostTests({"//a:t"}),
-            "1 test the gate runs at BASE no longer runs at TIP:\n  //a:t");
-  EXPECT_EQ(FormatLostTests({"//a:t", "//a:u"}),
-            "2 tests the gate runs at BASE no longer run at TIP:\n  //a:t\n"
-            "  //a:u");
+  EXPECT_EQ(
+      FormatLostTests({"//a:t"}),
+      "1 test the presubmit runs at BASE no longer runs at TIP:\n  //a:t");
+  EXPECT_EQ(
+      FormatLostTests({"//a:t", "//a:u"}),
+      "2 tests the presubmit runs at BASE no longer run at TIP:\n  //a:t\n"
+      "  //a:u");
   std::vector<std::string> many = {"//a:t0", "//a:t1", "//a:t2",  "//a:t3",
                                    "//a:t4", "//a:t5", "//a:t6",  "//a:t7",
                                    "//a:t8", "//a:t9", "//a:t10", "//a:t11"};
-  EXPECT_EQ(FormatLostTests(many),
-            "12 tests the gate runs at BASE no longer run at TIP:\n  //a:t0\n"
-            "  //a:t1\n  //a:t2\n  //a:t3\n  //a:t4\n  //a:t5\n  //a:t6\n"
-            "  //a:t7\n  //a:t8\n  //a:t9\n  //a:t10\n  //a:t11");
+  EXPECT_EQ(
+      FormatLostTests(many),
+      "12 tests the presubmit runs at BASE no longer run at TIP:\n  //a:t0\n"
+      "  //a:t1\n  //a:t2\n  //a:t3\n  //a:t4\n  //a:t5\n  //a:t6\n"
+      "  //a:t7\n  //a:t8\n  //a:t9\n  //a:t10\n  //a:t11");
 }
 
 // The options that only the coverage build has: coverage's own lines and those
@@ -1131,8 +1135,8 @@ TEST(CoverageOptions, TheRealBazelrcNamesItsCoverageBuild) {
 }
 
 TEST(IsDiffCoverageFile, IsASourceOrHeaderOfToolsIncludingTheGuestHelpers) {
-  EXPECT_TRUE(IsDiffCoverageFile("tools/history_gate.cc"));
-  EXPECT_TRUE(IsDiffCoverageFile("tools/history_gate.h"));
+  EXPECT_TRUE(IsDiffCoverageFile("tools/presubmit.cc"));
+  EXPECT_TRUE(IsDiffCoverageFile("tools/presubmit.h"));
   // The C guest helpers carry records and are judged (F4022).
   EXPECT_TRUE(IsDiffCoverageFile("tools/base/testutil.c"));
   EXPECT_TRUE(IsDiffCoverageFile("tools/base/waitexit.c"));
@@ -1222,7 +1226,7 @@ TEST(RoundsOf, DcfssOwnTestsComeFirstAndTheOthersSecond) {
 }
 
 // The benchmarks' own code is judged too (F4042): the tests that run it are
-// few (TestsThatCover), so the gate can afford to.
+// few (TestsThatCover), so the presubmit can afford to.
 TEST(IsDiffCoverageFile, IsASourceOrHeaderOfBench) {
   EXPECT_TRUE(IsDiffCoverageFile("bench/dcfs_bench.cc"));
   EXPECT_TRUE(IsDiffCoverageFile("bench/flags.h"));
@@ -1251,13 +1255,13 @@ TEST(TestsThatCover, ABenchFileKeepsHostTestsAndTheBenchGuestsOnly) {
 TEST(TestsThatCover, AnyOtherFileKeepsEveryTest) {
   std::vector<std::string> tests = {"//tools:a_test",
                                     "//test/qemu:atime_test_ext4"};
-  EXPECT_EQ(TestsThatCover("tools/history_gate.cc", tests), tests);
+  EXPECT_EQ(TestsThatCover("tools/presubmit.cc", tests), tests);
   EXPECT_EQ(TestsThatCover("dcfs/main.cc", tests), tests);
 }
 
 // Bazel restarts a test run by itself when the remote cache has lost an input
 // ("Lost inputs no longer available remotely"), and prints a summary line for
-// each attempt. The log is the AFTER run of a gate at Bazel 9.2.0: four
+// each attempt. The log is the AFTER run of a presubmit at Bazel 9.2.0: four
 // attempts, 30 inputs lost.
 std::string AfterAttemptsLog() {
   absl::StatusOr<std::string> text =
@@ -1324,7 +1328,7 @@ TEST(ScriptEnvironment, AScriptItCannotReadIsNone) {
   }
 }
 
-// What the gate takes from a workspace link, and what it asks systemd for.
+// What the presubmit takes from a workspace link, and what it asks systemd for.
 TEST(OutputBaseOfLink, IsWhatPrecedesExecroot) {
   EXPECT_EQ(OutputBaseOfLink("/c/bazel/_bazel_u/ab12/execroot/_main/bazel-out"),
             "/c/bazel/_bazel_u/ab12");
@@ -1354,23 +1358,23 @@ TEST(TransientScopeArguments, NameTheSliceOfTheScopeWhenItHasOne) {
 }
 
 TEST(TransientScopeArguments, StartATransientScopeOfTheProcesses) {
-  constexpr pid_t kGate = 7;
+  constexpr pid_t kPresubmit = 7;
   constexpr pid_t kServer = 11;
   constexpr pid_t kCoverageServer = 12;
   constexpr int kWeight = 1000;
-  std::vector<pid_t> pids = {kGate, kServer, kCoverageServer};
+  std::vector<pid_t> pids = {kPresubmit, kServer, kCoverageServer};
   EXPECT_THAT(
-      TransientScopeArguments("dcfs-landing-7.scope", pids, kWeight, ""),
+      TransientScopeArguments("dcfs-presubmit-7.scope", pids, kWeight, ""),
       ::testing::ElementsAre(
           "--user", "--quiet", "--timeout=10", "call",
           "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
           "org.freedesktop.systemd1.Manager", "StartTransientUnit",
-          "ssa(sv)a(sa(sv))", "dcfs-landing-7.scope", "fail", "2", "PIDs", "au",
-          "3", "7", "11", "12", "CPUWeight", "t", "1000", "0"));
+          "ssa(sv)a(sa(sv))", "dcfs-presubmit-7.scope", "fail", "2", "PIDs",
+          "au", "3", "7", "11", "12", "CPUWeight", "t", "1000", "0"));
 }
 
-// The list of the tests a gate kept for the commit it passed (KeptList): read
-// back only whole and only under the key it was written with.
+// The list of the tests a presubmit kept for the commit it passed (KeptList):
+// read back only whole and only under the key it was written with.
 std::vector<std::string> Key() {
   return {"commit abc", "split 1", "remote python3 -I x bazel test"};
 }
@@ -1390,7 +1394,7 @@ TEST(KeptListTest, AWholeFileGivesItsKeyWhateverItIs) {
   EXPECT_THAT(parsed,
               ::testing::Optional(::testing::Field(&ParsedKept::key, Key())));
   EXPECT_FALSE(
-      ParseKeptListAnyKey("dcfs-history-gate-list 1\nkey 0\n").has_value());
+      ParseKeptListAnyKey("dcfs-presubmit-list 1\nkey 0\n").has_value());
 }
 
 TEST(KeptListTest, AnotherKeyIsNoList) {
@@ -1494,7 +1498,7 @@ TEST(ScratchOwnerTest, AnyOtherTextNamesNoOwner) {
 // last `)`.
 TEST(ScratchOwnerTest, TheStartTimeIsFieldTwentyTwoOfProcStat) {
   std::string tail = "S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20";
-  EXPECT_EQ(StartTimeOfStat(absl::StrCat("42 (history_gate) ", tail)), "777");
+  EXPECT_EQ(StartTimeOfStat(absl::StrCat("42 (presubmit) ", tail)), "777");
   EXPECT_EQ(StartTimeOfStat(absl::StrCat("42 (a b) (c) ", tail)), "777");
   EXPECT_EQ(StartTimeOfStat("42 (cut) S 1 2 3"), std::nullopt);
   EXPECT_EQ(StartTimeOfStat("no parenthesis at all"), std::nullopt);
@@ -1506,7 +1510,7 @@ TEST(ScratchOwnerTest, TheStartTimeIsFieldTwentyTwoOfProcStat) {
 
 // The text of a /proc/PID/stat whose start time is 777.
 constexpr std::string_view kStatOf777 =
-    "4242 (gate) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20";
+    "4242 (presubmit) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 20";
 
 TEST(ScratchOwnerTest, AGateWritesItsPidAndItsStartTimeOrNothing) {
   EXPECT_EQ(ScratchOwnerText(kOwnerPid, kStatOf777), "4242 777\n");
@@ -1546,7 +1550,7 @@ TEST(ScratchIsStaleTest, AnOwnerThatIsGoneOrWhosePidWasReusedLeftIt) {
   EXPECT_THAT(Stale("4242 776\n", std::string(kStatOf777)), IsOkAndHolds(true));
   EXPECT_THAT(Stale("4242 777\n", std::string(kStatOf777)),
               IsOkAndHolds(false));
-  // Nothing usable on either side names no stopped gate.
+  // Nothing usable on either side names no stopped presubmit.
   EXPECT_THAT(Stale("not a pid\n", gone), IsOkAndHolds(false));
   EXPECT_THAT(Stale("4242 777\n", "cut"), IsOkAndHolds(false));
 }

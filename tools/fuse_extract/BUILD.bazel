@@ -814,7 +814,7 @@ cc_test(
     },
     tags = [
         "llvm_static_analyzer",
-        # The rows took 375 s on an executor (2026-12-26): the history gate
+        # The rows took 375 s on an executor (2026-12-26): the presubmit
         # does not hold its first tests up for them.
         "slow-build",
     ],

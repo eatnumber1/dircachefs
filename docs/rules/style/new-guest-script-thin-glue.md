@@ -26,8 +26,8 @@ C++ binary. A commit must not grow guest shell.
 "Remember the rule about no new shell scripts" and "is this something the
 code reviewer would have flagged, or a tool we have would have blocked?"):
 a new guest script sources `lib.sh`, uses its helpers, defines no functions
-and ends by running one C++ binary (until 25.34's helpers land, that binary
-may go in the shared initramfs; afterwards it moves to its own
+and ends by running one C++ binary (until 25.34's helpers are submitted, that
+binary may go in the shared initramfs; afterwards it moves to its own
 `qemu_cc_test`); and no shell under `test/qemu/` grows: every shell file
 there, the guest's `init` included, holds no more code lines than
 `tools/repo_shape_guest_shell_lines.txt` counts, a list that only shrinks,

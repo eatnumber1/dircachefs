@@ -54,7 +54,7 @@ changes before the default kernel moves to it. To bump it:
    the config test requires it absent), a `required_options.txt` option it
    no longer gets goes in `qemu/required_exceptions_latest.txt`, each with
    its Kconfig citation. Never loosen a check.
-4. Run the kernel facts (`//test/qemu:kernel_facts_*`, all in the gate, so
+4. Run the kernel facts (`//test/qemu:kernel_facts_*`, all in the presubmit, so
    a new kernel reruns them). A fact that
    differs is a finding: a version-specific need, or a test that says what
    each kernel does (`kernel_facts_btrfs_dio_test.cc`), never a loosened

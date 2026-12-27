@@ -30,7 +30,7 @@ without symbols, and stays the same when a wrapper it does not call is added
 to `//bedrock:syscalls`. A `RET_CHECK`, `ASSIGN_OR_RETURN` or `RETURN_IF_ERROR`
 puts its line number into the binary, so code the launcher uses keeps them
 out of files that change often (`bedrock/poll_timeout.cc`). A change to what the
-launcher does use still runs every test: land such changes together.
+launcher does use still runs every test: submit such changes together.
 
 As root the launcher stages with no file of the disk made or removed, in a
 user and mount namespace of its own: every id maps to itself (what the initial

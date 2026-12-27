@@ -160,8 +160,8 @@ TEST(XfstestsHeavyTest, TheShardsAreToldWhichTestsAreHeavy) {
 }
 
 // A heavy test with no guest would run nowhere. BUILD says where one is absent,
-// and which run on ext4 without a journal in a landing: those have a guest on
-// ext4 with one besides, at night.
+// and which run on ext4 without a journal in a submission: those have a guest
+// on ext4 with one besides, at night.
 TEST(XfstestsHeavyTest, EachHeavyTestHasAGuestOnEachFileSystem) {
   std::vector<std::string> heavy = Words("XFSTESTS_HEAVY", ',');
   ASSERT_THAT(heavy, Not(testing::IsEmpty()));

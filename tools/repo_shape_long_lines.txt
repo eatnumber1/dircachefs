@@ -4,10 +4,10 @@
 # the file's (the list only shrinks). FORMAT: path count
 # shrink-only: count
 
-.claude/agents/dcfs-implementer.md 4
-.claude/agents/dcfs-investigator.md 5
-.claude/agents/dcfs-mechanical.md 5
-.claude/agents/dcfs-protocol.md 5
+.claude/agents/dcfs-implementer.md 3
+.claude/agents/dcfs-investigator.md 4
+.claude/agents/dcfs-mechanical.md 4
+.claude/agents/dcfs-protocol.md 4
 .claude/agents/dcfs-reviewer.md 1
 .claude/agents/dcfs-style-reviewer.md 1
 dcfs/BUILD.bazel 6

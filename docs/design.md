@@ -4968,7 +4968,7 @@ minimum takes from the proportional part of all the other bdis
 disk keeps the kernel's share: btrfs's own (`super_setup_bdi` in
 `fs/btrfs/super.c`), a loop or device-mapper device, the FUSE mount. A 6.12
 variant on btrfs that counts writes can therefore come up short, and its
-variants stay out of the gate. A noisy guest keeps the kernel's defaults.
+variants stay out of the presubmit. A noisy guest keeps the kernel's defaults.
 
 ## Known gaps
 

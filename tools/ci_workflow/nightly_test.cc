@@ -339,8 +339,8 @@ TEST(ShardTest, EveryShardedJobRunsEveryShard) {
     if (IsSharded(job)) sharded.push_back(job.name);
   }
   EXPECT_THAT(sharded,
-              IsSupersetOf({"presubmit", "full", "asan", "ubsan", "msan",
-                            "noisy", "sibylfs-weekly", "kernels-nightly"}));
+              IsSupersetOf({"medium", "full", "asan", "ubsan", "msan", "noisy",
+                            "sibylfs-weekly", "kernels-nightly"}));
 }
 
 // Each sharded job has one of the two forms of a matrix; each edit that

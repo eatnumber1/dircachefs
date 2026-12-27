@@ -187,7 +187,7 @@ XfstestsArgs ParseXfstestsArgs(const std::vector<std::string> &args) {
       AddWords(args[++i], &parsed.words);
     } else if (absl::ConsumePrefix(&arg, "'vdb:") ||
                absl::ConsumePrefix(&arg, "vdb:")) {
-      // A disk with mkfs options (a landing's ext4 without a journal) is
+      // A disk with mkfs options (a presubmit's ext4 without a journal) is
       // quoted: 'vdb:ext4:1G:-O ^has_journal'.
       // xfstests.bzl gives vda and vdb the same file system type.
       parsed.fstype = std::string(arg.substr(0, arg.find(':')));

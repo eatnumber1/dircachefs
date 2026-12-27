@@ -56,7 +56,7 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   (`FsyncChoices` in `formal/dcfs_sync.tla`), and every invariant of
   `MC_sync_*_aged_free.cfg` holds whatever it decides.
 - **No watchdog on a wait that can signal.** A worked case, 2026-12-11: a
-  proposed limit on how long the history gate waits for a BuildBuddy
+  proposed limit on how long the presubmit waits for a BuildBuddy
   executor was withdrawn under this rule. The remote service can signal, so
   the wait ends when it does or when the caller cancels; the gate instead
   shows what it is waiting on. russ had asked that every timer be justified

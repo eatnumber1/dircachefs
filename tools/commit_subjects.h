@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The commit-message check (docs/style.md 7, "Commit subject" and "Commit
 // body"): columns, the final trailer block and the Co-Authored-By trailer.
-// tools/commit_subjects_main.cc is its command; the history gate runs it
+// tools/commit_subjects_main.cc is its command; the presubmit runs it
 // over a range, and the commit-msg hook over one message.
 #ifndef DCFS_TOOLS_COMMIT_SUBJECTS_H_
 #define DCFS_TOOLS_COMMIT_SUBJECTS_H_

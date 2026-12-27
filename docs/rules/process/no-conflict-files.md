@@ -30,8 +30,8 @@ edit.
 
 - Per-item state lives one file per item, as rows (F853) and review
   findings already do: allowlists, ledgers, registries and ratchet entries.
-- A derived file is never committed by a branch; land generates it on the
-  merged tree.
+- A derived file is never committed by a branch; the submission generates it on
+  the merged tree.
 - A total is computed, not stored: a count, a list of everything, or an
   index is derived from the per-item files.
 - A document grows per subject (one file per tool or rule), not as one
@@ -65,7 +65,7 @@ per review, not per finding (russ,
 2026-11-13: "One file per finding will generate a TON of files").
 
 (Church's reading, row F1193, not russ's or Main's words:) The bullets
-are the redesign's end state, so until its rows land:
+are the redesign's end state, so until its rows are submitted:
 
 - the single files that live rules or checks have agents edit stay as they
   are, among them the allowlists, registries, ratchets, ledgers and tables
@@ -81,13 +81,13 @@ are the redesign's end state, so until its rows land:
   row F1196's check finds to be a conflict file;
 - a branch commits every derived file whose check requires it today,
   among them `//tools:rules_gen`'s output, which `tools/repo_shape.py`
-  (`rule_indexes_stale`) checks, until land generates those documents on
-  the merged tree (row F1194, Hopper, Main 834's item 1); and the
+  (`rule_indexes_stale`) checks, until the submission generates those documents
+  on the merged tree (row F1194, Hopper, Main 834's item 1); and the
   `.clang-tidy` lines `//tools:approved_macros -- --write` writes, the
   `docs/rules/google/` stubs `//tools:google_stubs -- --write` writes,
   `MODULE.bazel.lock` and `third_party/debian/debs.lock` (checked by
-  `//third_party/debian:version_check_test`), which no row moves into land
-  yet.
+  `//third_party/debian:version_check_test`), which no row moves into the
+  submission yet.
   (`dcfs/shipped_deps.txt` is not derived: it is a golden that a new
   shipped dependency edits on purpose.)
 
@@ -102,5 +102,5 @@ each audience it has, which `//tools:google_stubs -- --write` rewrites
 with it. The Why's list is Main's summary of the common case.
 
 The mechanical heuristics are Hopper's, row F1196 (Main 835's checks 1 to
-3); until they land `mechanized:` stays `none`, and the reviewer
+3); until they are submitted `mechanized:` stays `none`, and the reviewer
 checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).

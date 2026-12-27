@@ -21,7 +21,7 @@ struct InputKey {
 };
 
 // The table of this build, generated from tools/weakens_input_keys.txt: the
-// history gate runs the base's build of the tool on a range, so the table in
+// presubmit runs the base's build of the tool on a range, so the table in
 // force is the base's.
 std::span<const InputKey> WeakensInputKeyTable();
 

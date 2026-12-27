@@ -150,12 +150,11 @@ TEST(CoverageClangTest, BadJobsAreRejected) {
 }
 
 TEST(CoverageClangTest, AnotherJobThatNamesTheCacheIsRejected) {
-  EXPECT_THAT(
-      CoverageClangProblems(CiEditedFrom(
-          "presubmit", {"ci_test_driver -- --sizes=small,medium",
-                        "ci_test_driver -- --sizes=small,medium "
-                        "--disk_cache=$HOME/.cache/bazel-clang-cache"})),
-      Contains("job presubmit names the Clang cache"));
+  EXPECT_THAT(CoverageClangProblems(CiEditedFrom(
+                  "medium", {"ci_test_driver -- --sizes=small,medium",
+                             "ci_test_driver -- --sizes=small,medium "
+                             "--disk_cache=$HOME/.cache/bazel-clang-cache"})),
+              Contains("job medium names the Clang cache"));
 }
 
 }  // namespace

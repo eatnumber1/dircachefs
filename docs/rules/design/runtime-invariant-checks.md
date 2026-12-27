@@ -136,7 +136,7 @@ storage failed (`sqlite3::IsStorageFailure`: SQLite's `SQLITE_IOERR`,
 which is logged at WARNING: it decides nothing, and the daemon's requests get
 that `EIO` too (`fault_cache_test` on Linux 6.12, whose cache filesystem
 refuses every read once an error has shut it down). Every `small` and
-`medium` `qemu_test` (the fast and presubmit tiers) boots the checking build,
+`medium` `qemu_test` (the fast and medium tiers) boots the checking build,
 except `memory_test` and `bench_readdir_test`, which measure what ships
 (its memory, a listing's time), and `readdir_boundary_test`, which kept
 the plain build its listing was once timed with; `large` and `enormous`

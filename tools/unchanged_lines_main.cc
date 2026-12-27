@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The lines of a range that change no behaviour (tools/unchanged_lines.h), for
-// the history gate and the diff-coverage check:
+// the presubmit and the diff-coverage check:
 
 //   unchanged_lines [--workspace=DIR] --base=REV --head=REV
 

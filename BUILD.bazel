@@ -19,7 +19,7 @@ exports_files([
     ".github/actions/disk-cache-save/action.yml",  # //tools/ci_workflow
     ".github/ci/noisy.sh",  # //tools:noisy_verdicts_test
     ".github/ci/prepare.sh",
-    ".github/workflows/ci.yml",  # //tools/ci_workflow, history_gate_test, noisy_verdicts_test
+    ".github/workflows/ci.yml",  # //tools/ci_workflow, presubmit_test, noisy_verdicts_test
     ".github/workflows/mutation-drop-branch-backfill.yml",  # //tools/ci_workflow
     ".github/workflows/mutation.yml",  # //tools/ci_workflow
     ".github/workflows/presubmit.yml",  # //tools/ci_workflow
@@ -41,7 +41,7 @@ exports_files([
     "README.md",
 ])
 
-# The manual tests that every landing runs: the history gate names this suite
+# The manual tests that every presubmit runs: the presubmit names this suite
 # beside the test roots and `//...`, which leaves a manual test out, and Bazel's
 # cache serves each one that nothing changed (russ, 2026-12-26: "Let's call it
 # //:presubmit"). //tools:manual_tests_accounted_test fails on a test that

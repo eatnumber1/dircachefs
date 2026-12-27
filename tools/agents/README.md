@@ -2,13 +2,13 @@
 # Agent tools
 
 Machine guards for the agents that work on dcfs: the Bash guard and the
-Bazel gate, with the diff-coverage and coverage-baseline checks the gate and
-CI call. They are not part of dcfs: nothing in the dcfs build or tests
+Bazel gate, with the diff-coverage and coverage-baseline checks the presubmit
+and CI call. They are not part of dcfs: nothing in the dcfs build or tests
 depends on them. The old process tooling (foreman, review verdicts, merge
 queue, `merge_lane`, test-first proof, dashboard) was deleted on 2026-12-10,
-when russ dropped that process; the admission queue, caps and landing locks
-of `bazel_gate.py` went on 2026-12-19. What lands a change now is
-`history_gate` (`AGENTS.md`, "How a range lands"), which runs every
+when russ dropped that process; the admission queue, caps and submission locks
+of `bazel_gate.py` went on 2026-12-19. What submits a change now is
+`presubmit` (`AGENTS.md`, "How a range is submitted"), which runs every
 test of the tree at the tip through Bazel. The pre-merge tier (`premerge.py`,
 its record and its diff-coverage step) was deleted on 2026-12-19 too (russ:
 "Delete it"): nothing read the record.
@@ -51,9 +51,9 @@ What `main` does, in order:
    No client has started yet. It also refuses a `test` or `coverage` command
    with `--test_timeout` (russ, 2026-12-23: "Yes you may"): the action the
    executors cache holds the test's limit, so a result made with another limit
-   than the target's own is run again by every other lane and by the gate
-   (318 of the 321 tests one gate ran that day), while the lane that made it
-   shows it as cached. Allowed with `--nocache_test_results`, which shares
+   than the target's own is run again by every other lane and by the presubmit
+   (318 of the 321 tests one presubmit ran that day), while the lane that made
+   it shows it as cached. Allowed with `--nocache_test_results`, which shares
    nothing. A limit in a bazelrc is not looked at (CI's `prepare.sh` sets one
    for hosts without KVM).
 2. It resolves the launcher, and runs only a file whose sha256 is the pin:
@@ -61,7 +61,7 @@ What `main` does, in order:
    `bazel_gate.py` (bazelisk v1.29.0; the release's own `.sha256` agrees).
    `.github/ci/prepare.sh` reads the same three lines, so CI and a machine run
    the same launcher and no number is written twice; the pin is in the wrapper
-   because `tools/history_gate_main.cc` copies BASE's `tools/agents/*.py` into
+   because `tools/presubmit_main.cc` copies BASE's `tools/agents/*.py` into
    its scratch and nothing else, so a separate data file would not travel.
    The order, for a launcher named `bazel` or `bazelisk` (or left out):
    a. the first file of that name on `PATH` whose hash is the pin (CI's, which
@@ -88,10 +88,10 @@ What `main` does, in order:
 3. It installs handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT, and starts the
    client with the arguments as given (startup options, command, `run --`
    program arguments), at nice 10 and, where a user's systemd runs, in the CPU
-   group the lanes share (`app-dcfs_lanes.slice`, beside a landing's own group);
-   the Bazel server it starts keeps both; a run's program has neither. A signal
-   that comes before the client is bound waits and is sent to it; one that comes
-   after is forwarded.
+   group the lanes share (`app-dcfs_lanes.slice`, beside a presubmit's own
+   group); the Bazel server it starts keeps both; a run's program has neither. A
+   signal that comes before the client is bound waits and is sent to it; one
+   that comes after is forwarded.
    The gate returns the client's status (128+N for a client killed by signal N).
    A `bazel run` that names no `--script_path` of its own gets one, before its
    `--`: the client builds and writes a script, and the gate runs the script as
@@ -137,8 +137,8 @@ The only flags it ever adds are a run's `--script_path` and those that give a
 `coverage` command, and one with `--config=asan`, `ubsan` or `msan`, an output
 base of its own (`apart`): `--output_base` (the lane's own, with `-coverage` or
 `-sanitizer` after it), `--max_idle_secs` (90 minutes for coverage, which every
-landing runs, and 15 for a sanitizer) and `--symlink_prefix=bazel-coverage-` or
-`bazel-sanitizer-`. So a sanitizer's logs
+submission runs, and 15 for a sanitizer) and `--symlink_prefix=bazel-coverage-`
+or `bazel-sanitizer-`. So a sanitizer's logs
 are in `bazel-sanitizer-testlogs`, which the wrapper says each time;
 `bazel-testlogs` stays the plain build's. On a GitHub runner a sanitizer's job
 keeps the default base, where its toolchain is. One server holds the analysis of
@@ -242,8 +242,8 @@ not refused (russ, 2026-10-20). Registered in the checked-in
 `.claude/settings.json`, which runs the main checkout's copy from every lane
 (`${CLAUDE_PROJECT_DIR%%/lanes/*}`; russ, 2026-11-19: "Go ahead and make the
 change yourself"). So a lane's edit to `bash_guard.py` takes effect only after
-it lands, and a broken `bash_guard.py` on main refuses the guarded calls in
-every lane:
+it is submitted, and a broken `bash_guard.py` on main refuses the guarded calls
+in every lane:
 
 Wrapped Bazel commands still get the existing lane, run-fast and pipeline
 checks. Mentioning the wrapper in an `echo` does not authorize another
@@ -261,7 +261,7 @@ Checks that every line and branch a range of commits adds or touches is covered
 by a test, or listed in `docs/coverage.md` with its reason (plan step 25.39a;
 `docs/rules/style/never-lower-coverage.md`). The coverage gate checks only that
 the total does not fall below the baseline. It is one command in
-`//tools/diff_coverage` (C++) and is listed here because CI and `history_gate`
+`//tools/diff_coverage` (C++) and is listed here because CI and `presubmit`
 call it:
 
 ```bash
@@ -313,44 +313,44 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   quoted).
 - Exemptions are the table under `## Exempt changed lines` in
   `docs/coverage.md`: file, a substring of the line's text, a reason.
-- **The gate's cheap groups as a tool** (F4051, F4055): to know whether the
-  gate would refuse `MAIN..HEAD` before a slot is taken, run the gate itself
-  with the one flag, from the clean lane. It is a tool, not a step of a
-  landing:
+- **The presubmit's cheap groups as a tool** (F4051, F4055): to know whether the
+  presubmit would refuse `MAIN..HEAD` before a slot is taken, run the presubmit
+  itself with the one flag, from the clean lane. It is a tool, not a step of a
+  submission:
 
   ```bash
   cd ~/Sources/dircachefs/lanes/lane-N
-  bazel run //tools:history_gate -- --record-in ~/Sources/dircachefs \
+  bazel run //tools:presubmit -- --record-in ~/Sources/dircachefs \
       --before-tests MAIN HEAD
   ```
 
-  The gate runs in three groups. Group 1 (the tools built at BASE, the commit
-  subjects, the baseline, `weakens_tool` and `grows_tool`) runs whole, says
-  every refusal and ends the gate if there is one, in a minute or two. Group 2
-  (the analyzer's dependents; the named tree checks; the run set, which finds a
-  test that no longer runs at TIP and `weakens_tool` alone cannot see) says each
-  refusal whole, text and fix, the moment it is known
-  (`history gate: REFUSED so far: ...`), goes on to its end and then ends a
-  landing with all of them once more, and a line that says that the build, the
-  coverage and the tests were NOT judged. The coverage stages (the analysis of
-  the tree under coverage; diff coverage, both rounds for `dcfs/`) and group 3
-  (every test of `//tools`, the formal models, AFTER) run side by side, only
+  The presubmit runs in three groups. Group 1 (the tools built at BASE, the
+  commit subjects, the baseline, `weakens_tool` and `grows_tool`) runs whole,
+  says every refusal and ends the presubmit if there is one, in a minute or two.
+  Group 2 (the analyzer's dependents; the named tree checks; the run set, which
+  finds a test that no longer runs at TIP and `weakens_tool` alone cannot see)
+  says each refusal whole, text and fix, the moment it is known
+  (`presubmit: REFUSED so far: ...`), goes on to its end and then ends a
+  submission with all of them once more, and a line that says that the build,
+  the coverage and the tests were NOT judged. The coverage stages (the analysis
+  of the tree under coverage; diff coverage, both rounds for `dcfs/`) and group
+  3 (every test of `//tools`, the formal models, AFTER) run side by side, only
   when the others passed; a test of `//tools` that fails ends both at once.
   `--before-tests` runs groups 1 and 2, the build of every target and the
-  coverage stages with the gate's own code, so the answer is the gate's, and
-  goes on to the coverage after a refusal of group 2, so that it has every
-  refusal at once; it leaves out group 3, says so in its last line, asks for
-  no CPU group (it is no landing) and records nothing: that line is
-  `history gate: before tests: ...: no pass of the range, nothing recorded`,
+  coverage stages with the presubmit's own code, so the answer is the
+  presubmit's, and goes on to the coverage after a refusal of group 2, so that
+  it has every refusal at once; it leaves out group 3, says so in its last line,
+  asks for no CPU group (it is no submission) and records nothing: that line is
+  `presubmit: before tests: ...: no pass of the range, nothing recorded`,
   never `PASSED`; CI's modes are
   refused with it, and `--record-in REPO` only names where it reads the kept
-  lists of passed gates (BASE's list lies in the repository its pass was
+  lists of passed presubmits (BASE's list lies in the repository its pass was
   recorded in, as a rule another lane's): it keeps and records nothing there
-  either. Exit 0, 1, 2 as the gate's. BASE's gate judges, as for the whole
-  gate; a BASE from before the flag is told to rebase on main, and nothing
-  runs. The whole gate keeps TIP's list of tests (F4059) for the next one as
-  soon as the run set found nothing lost, also if it refuses later; it is
-  `--before-tests` that never writes one.
+  either. Exit 0, 1, 2 as the presubmit's. BASE's presubmit judges, as for the
+  whole presubmit; a BASE from before the flag is told to rebase on main, and
+  nothing runs. The whole presubmit keeps TIP's list of tests (F4059) for the
+  next one as soon as the run set found nothing lost, also if it refuses later;
+  it is `--before-tests` that never writes one.
 - Self-checks: `//tools/diff_coverage:diff_coverage_test` (a report and
   changed lines: an uncovered new branch, line and block refused; a covered
   change, a listed line and an untouched uncovered line accepted) and
@@ -365,7 +365,7 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
 
 Checks a range of commits against the coverage baseline (plan step 25.62,
 F242, `docs/rules/process/coverage-baseline.md`). It lives in `//tools` (C++,
-`tools/gated_files.h`); `history_gate` runs it on the range it gates. The list
+`tools/gated_files.h`); `presubmit` runs it on the range it judges. The list
 of files only russ may change and the `Russ-approved:` trailer were removed
 (russ, 2026-12-13: "get rid of it", `tools/gated_files.h`); the tool's name
 stays until a follow-up renames it.

@@ -35,8 +35,7 @@ TEST(UntestedBuildTest, PresubmitsFirstShardBuildsWhatNoTestNeeds) {
            {.old_text = "if: ${{ !cancelled() && matrix.shard == 0 }}",
             .new_text = "if: ${{ !cancelled() }}"},
        })) {
-    EXPECT_THAT(UntestedBuildProblems(CiEditedFrom("presubmit", edit)),
-                SizeIs(1))
+    EXPECT_THAT(UntestedBuildProblems(CiEditedFrom("medium", edit)), SizeIs(1))
         << edit.old_text;
   }
 }
@@ -59,9 +58,9 @@ TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
             .new_text = "    steps:"},
            {.old_text = "          name: diff-coverage-judged\n",
             .new_text = "          name: other\n"},
-           {.old_text =
-                "if: ${{ github.event_name == 'push' && steps.gate.outcome == "
-                "'success' }}\n        uses: actions/upload-artifact",
+           {.old_text = "if: ${{ github.event_name == 'push' && "
+                        "steps.presubmit.outcome == "
+                        "'success' }}\n        uses: actions/upload-artifact",
             .new_text =
                 "if: ${{ always() }}\n        uses: actions/upload-artifact"},
            {.old_text =
@@ -100,7 +99,7 @@ TEST(JudgedBaseTest, HistoryJudgesEachSubmit) {
             .problem = "history: the submits are not the lookup's"},
            {.edit = {.old_text = "for tip in $SUBMITS; do",
                      .new_text = "for tip in $TIP; do"},
-            .problem = "history: the gate does not run on each submit"},
+            .problem = "history: the presubmit does not run on each submit"},
            {.edit = {.old_text = R"("$start" "$tip" || failed=1)",
                      .new_text = R"("$start" "$tip" || true)"},
             .problem = "history: a refused submit does not fail the job"},
@@ -215,17 +214,17 @@ TEST(GateExecTest, EveryTestDriverStepExecsTheGate) {
   }
   EXPECT_THAT(
       GateWithoutExec(CiEditedFrom(
-          "presubmit", {"exec python3 -I tools/agents/bazel_gate.py bazel run "
-                        "//tools:ci_test_driver",
-                        "python3 -I tools/agents/bazel_gate.py bazel run "
-                        "//tools:ci_test_driver"})),
+          "medium", {"exec python3 -I tools/agents/bazel_gate.py bazel run "
+                     "//tools:ci_test_driver",
+                     "python3 -I tools/agents/bazel_gate.py bazel run "
+                     "//tools:ci_test_driver"})),
       ElementsAre(HasSubstr("runs the gate without exec")));
 }
 
 TEST(GuardOrderTest, TheGuardRunsAfterTheRestoresItDownloadsFor) {
   EXPECT_THAT(GuardOrderProblems(WorkflowOf(kCi)), IsEmpty());
   std::string text = FileOf(kCi);
-  std::string job = text.substr(text.find("\n  presubmit:\n"));
+  std::string job = text.substr(text.find("\n  medium:\n"));
   constexpr std::string_view kGuard = "Guard against a host Android SDK";
   std::string moved =
       WithStepAfter(job, "Restore the repository cache", kGuard);
@@ -233,18 +232,18 @@ TEST(GuardOrderTest, TheGuardRunsAfterTheRestoresItDownloadsFor) {
       GuardOrderProblems(ParseWorkflow(absl::StrCat("jobs:", moved))),
       ElementsAre("the guard runs before `Restore the repository cache`"));
   EXPECT_THAT(GuardOrderProblems(CiEditedFrom(
-                  "presubmit", {.old_text = "Restore the repository cache",
-                                .new_text = "Restore it"})),
+                  "medium", {.old_text = "Restore the repository cache",
+                             .new_text = "Restore it"})),
               ElementsAre(HasSubstr("the guard runs before")));
-  EXPECT_THAT(GuardOrderProblems(CiEditedFrom(
-                  "presubmit", {.old_text = "bazel build --nobuild",
-                                .new_text = "bazel info"})),
-              ElementsAre(HasSubstr("the guard no longer runs")));
-  EXPECT_THAT(GuardOrderProblems(CiEditedFrom("presubmit", {kGuard, "Guard"})),
-              ElementsAre("no guard step in presubmit"));
   EXPECT_THAT(GuardOrderProblems(
-                  CiEditedFrom("presubmit", {"ANDROID_HOME=", "OTHER="})),
+                  CiEditedFrom("medium", {.old_text = "bazel build --nobuild",
+                                          .new_text = "bazel info"})),
               ElementsAre(HasSubstr("the guard no longer runs")));
+  EXPECT_THAT(GuardOrderProblems(CiEditedFrom("medium", {kGuard, "Guard"})),
+              ElementsAre("no guard step in medium"));
+  EXPECT_THAT(
+      GuardOrderProblems(CiEditedFrom("medium", {"ANDROID_HOME=", "OTHER="})),
+      ElementsAre(HasSubstr("the guard no longer runs")));
 }
 
 TEST(DebianTreesTest, AreFetchedWholeInEveryConfiguration) {

@@ -3,9 +3,9 @@
 // guest targets (fusewire/testonly/observed.h: kRegenerateCommand); the table's
 // header is kept. What guards the table is not this tool but the guest check,
 // which compares each kernel's live requests with its block exactly in every
-// gate run: a table made from a stale, filtered or failed log fails the gate.
-// The tool's refusals (RegeneratedTable) are a convenience; it does not look at
-// a log's age.
+// presubmit run: a table made from a stale, filtered or failed log fails the
+// presubmit. The tool's refusals (RegeneratedTable) are a convenience; it does
+// not look at a log's age.
 #include <string>
 #include <string_view>
 #include <utility>

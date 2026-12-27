@@ -695,8 +695,9 @@ TEST(KnownBugTestsTest, AManualTestIsRefused) {
       Judge("a | //t:manual_test DirCacheFSTest.ARelinkKeepsTheRow\n", {"a"}),
       ElementsAre(absl::StrCat(
           "formal/known_bug_tests.txt line 1 names //t:manual_test, which is "
-          "tagged manual, so the gate never runs it; fix: name a test that "
-          "runs when a change lands (not tagged manual)",
+          "tagged manual, so the presubmit never runs it; fix: name a test "
+          "that "
+          "runs when a change is submitted (not tagged manual)",
           kSee)));
 }
 

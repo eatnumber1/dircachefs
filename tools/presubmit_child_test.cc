@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Tests of how the gate ends the processes it started: a process is signalled
-// only while it is still the child it was found to be.
-#include "tools/gate_child.h"
+// Tests of how the presubmit ends the processes it started: a process is
+// signalled only while it is still the child it was found to be.
+#include "tools/presubmit_child.h"
 
 // WIFSIGNALED and WTERMSIG: misc-include-cleaner attributes the POSIX macros
 // to this C header (docs/style.md, "A POSIX macro").
@@ -43,27 +43,27 @@ int EndedBy(pid_t child, bool kill_it) {
   return WIFSIGNALED(status) ? WTERMSIG(status) : 0;
 }
 
-TEST(GateChildTest, ParentOfIsTheProcessThatStartedIt) {
+TEST(PresubmitChildTest, ParentOfIsTheProcessThatStartedIt) {
   pid_t child = Sleeper();
   EXPECT_EQ(ProcessParentOf(child), syscalls::getpid());
   EndedBy(child, true);
   EXPECT_EQ(ProcessParentOf(child), 0) << "a reaped process has a parent";
 }
 
-TEST(GateChildTest, AChildOfTheParentIsSignalled) {
+TEST(PresubmitChildTest, AChildOfTheParentIsSignalled) {
   pid_t child = Sleeper();
   EXPECT_THAT(SignalChildOf(child, syscalls::getpid(), SIGTERM), IsOk());
   EXPECT_EQ(EndedBy(child, false), SIGTERM);
 }
 
-TEST(GateChildTest, APidWhoseParentDiffersIsNotSignalled) {
+TEST(PresubmitChildTest, APidWhoseParentDiffersIsNotSignalled) {
   pid_t child = Sleeper();
   EXPECT_THAT(SignalChildOf(child, syscalls::getpid() + 1, SIGTERM), IsOk());
   EXPECT_EQ(EndedBy(child, true), SIGKILL)
       << "a pid recorded under another parent was signalled";
 }
 
-TEST(GateChildTest, AProcessThatIsGoneIsNoError) {
+TEST(PresubmitChildTest, AProcessThatIsGoneIsNoError) {
   pid_t child = Sleeper();
   EndedBy(child, true);
   EXPECT_THAT(SignalChildOf(child, syscalls::getpid(), SIGTERM), IsOk());

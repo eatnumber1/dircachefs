@@ -113,7 +113,7 @@ def space_refusal(path):
 
 # The pinned Bazel launcher (russ, 2026-12-19: "pin the launcher"). One pin:
 # .github/ci/prepare.sh reads these three lines (tools/agents/README.md,
-# "bazel_gate"), and history_gate copies this file with the rest of
+# "bazel_gate"), and presubmit copies this file with the rest of
 # tools/agents, so the pin travels with the wrapper. To update, change the
 # version and the hash together: the hash is the release's own
 # bazelisk-linux-amd64.sha256.
@@ -300,7 +300,7 @@ def test_limit_refusal(argv):
 
     The action that the remote executors cache holds the test's limit, so a
     result made with another limit than the target's own is an entry nobody
-    else looks up: every other lane and the history gate run the test again,
+    else looks up: every other lane and the presubmit run the test again,
     while this lane shows it as cached. Measured on 2026-12-23: 318 of the 321
     tests one gate ran. With --nocache_test_results nothing is shared anyway.
     """
@@ -319,7 +319,7 @@ def test_limit_refusal(argv):
 
 # What keeps coverage and the sanitizers apart. The links are the workspace's
 # bazel-coverage-out and so on: tools/diff_coverage/check_main.cc and
-# history_gate_main.cc read the report through them. A landing's coverage
+# presubmit_main.cc read the report through them. A presubmit's coverage
 # analysis takes 4 s on a live server and took 150 to 440 s on a new one, so a
 # coverage server stays for 90 minutes idle: at 15, the four lanes that land
 # began 26 times with a new one in the first 13 hours of 2026-12-26, 17 of them
@@ -390,7 +390,7 @@ def source_of(environ):
     """Which of our kinds of checkout runs this, as a tag on BuildBuddy."""
     if "GITHUB_ACTIONS" in environ:
         return "github"
-    if "HISTORY_GATE_JUDGE" in environ:
+    if "PRESUBMIT_JUDGE" in environ:
         return "gate"
     if "CLAUDE_CODE_REMOTE" in environ:
         return "cloud"
@@ -472,22 +472,22 @@ def runs_program(argv):
 def lanes_slice(path_env, runtime, cgroup=pathlib.Path("/proc/self/cgroup")):
     """The words that start a client in the CPU group the lanes share.
 
-    A server keeps the group its client is born in. The landing's group
-    (dcfs-landing-PID.scope, tools/history_gate_main.cc, "CPU group") weighs
+    A server keeps the group its client is born in. The presubmit's group
+    (dcfs-presubmit-PID.scope, tools/presubmit_main.cc, "CPU group") weighs
     only against its siblings in the user manager's app.slice, so this slice
     is one of them ("app-" nests it there), with the default weight 100. In
     the login session's scope the other lanes' servers took 4.0 of 8 cores
-    and the landing got 3.0, whatever its weight (2026-12-26).
+    and the submission got 3.0, whatever its weight (2026-12-26).
     https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html
 
-    Empty for a client of the landing, whose server belongs to its group, and
+    Empty for a client of the submission, whose server belongs to its group, and
     where no user manager runs (a runner of CI, a container). `runtime` is the
     user's runtime directory, which an agent's shell may not name.
     """
     program = shutil.which("systemd-run", path=path_env)
     if (not program
             or not os.path.exists(os.path.join(runtime, "systemd/private"))
-            or "/dcfs-landing-" in cgroup.read_text(encoding="utf-8")):
+            or "/dcfs-presubmit-" in cgroup.read_text(encoding="utf-8")):
         return []
     return ["/usr/bin/env", "XDG_RUNTIME_DIR=" + runtime,
             program, "--user", "--scope", "--quiet", "--collect",

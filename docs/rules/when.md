@@ -7,10 +7,10 @@ Read the rules whose line fits what you are about to do. Only
 the rules that say when they apply are here.
 
 - A branch is ready to submit:
-  [How a range is submitted](/docs/rules/process/landing.md)
+  [How a range is submitted](/docs/rules/process/submitting.md)
 - A change is ready for review, or you review one:
   [One review](/docs/rules/process/one-review.md)
-- A test is red on main, or you are about to land:
+- A test is red on main, or you are about to submit:
   [A broken main](/docs/rules/process/broken-main-blocks-merges.md)
 - The commit-msg hook refuses your commit:
   [No commit without its hook](/docs/rules/process/no-commit-no-verify.md)

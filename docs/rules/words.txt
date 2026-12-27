@@ -322,7 +322,6 @@ term heading
 term held descriptor
 term helper
 term hidden friend
-term history gate
 term host
 term host acceptance check
 term host configuration
@@ -544,6 +543,7 @@ term POSIX shell
 term power-failure test
 term precondition
 term prefix
+term presubmit
 term presubmit check : check
 term printed file name
 term prior art
@@ -782,7 +782,6 @@ term uncommitted code
 term undo
 term undocumented kernel behaviour
 term unexcused retry loop
-term ungated range
 term unique lookup
 term unit
 term unknown INIT flag
@@ -797,6 +796,7 @@ term unused include
 term unused table entry
 term unused text
 term unusual flag
+term unverified range
 term update procedure
 term upstream test
 term usage fact
@@ -933,7 +933,6 @@ verb justify justifies
 verb keep keeps
 verb know knows
 verb lack lacks
-verb land lands
 verb leave leaves
 verb list lists
 verb load loads

@@ -44,7 +44,7 @@ not analyse under coverage fails CI's coverage job before any test runs (on
 2026-12-19 a label put twice into the data of every guest test under
 `coverage_build` did: "Label //test/qemu:host_tools is found more than once in
 'targets' list"). Diff coverage builds only the tests of the changed `tools/`
-files, so it cannot see that. The history gate therefore runs, on every
+files, so it cannot see that. The presubmit therefore runs, on every
 range, at TIP, right before diff coverage and the tests (coverage has a Bazel
 server of its own, so the tests keep their analysis), `bazel coverage --nobuild`
 with the flags of CI's coverage job and `--test_size_filters=small,medium` over
@@ -52,30 +52,31 @@ the tests AFTER runs (`//...`): nothing is built or run, the tree is only
 analysed. No list of the files that can change the analysis is complete (a
 repository patch, a lock file, a build file named in `MODULE.bazel`), so there
 is none. Bazel exits 1 after an analysis that succeeded, since nothing is left
-to run; the gate reads that exit with its one `Couldn't start the build` line
-as a pass. An analysis that fails refuses the range, naming the invocation's
-link, the first three errors with the line after each, and the command that
-reproduces it,
+to run; the presubmit reads that exit with its one `Couldn't start the build`
+line as a pass. An analysis that fails refuses the range, naming the
+invocation's link, the first three errors with the line after each, and the
+command that reproduces it,
 `bazel coverage --test_size_filters=small,medium --nobuild //...`; a run that
-gives no verdict (Bazel's exit 2, or 34 for the remote service) is the gate's
-no verdict. CI's modes and `--local` run it as they run diff coverage. What
-analysis cannot see stays for CI: a data file missing at run time under
-coverage.
+gives no verdict (Bazel's exit 2, or 34 for the remote service) is the
+presubmit's no verdict. CI's modes and `--local` run it as they run diff
+coverage. What analysis cannot see stays for CI: a data file missing at run time
+under coverage.
 
 ## The coverage set
 
-The history gate's test run is the plain build's, and diff coverage runs only
+The presubmit's test run is the plain build's, and diff coverage runs only
 the tests of the changed lines, so a range that changes the options of the
 coverage build could break a test that only CI's coverage job runs (on
-2026-12-25 three did, F4090). For such a range the gate runs that job's tests,
+2026-12-25 three did, F4090). For such a range the presubmit runs that job's
+tests,
 `bazel coverage --test_size_filters=small,medium --build_tests_only -- //...`,
 after the analysis. The options are the lines of `.bazelrc` for the command
 `coverage` and for every configuration they name with `--config=`, at any depth
-(`CoverageOptions` in `tools/history_gate.h`); comments do not count. A test
-that fails and a target that does not build refuse the range. It took 348 s for
-2481 tests, 462 of them run (2026-12-25), and 2 of 346 landings would have run
-it. CI's modes leave it to the coverage job. An option of every build changes
-the coverage build too, and the gate judges it by the plain build alone; the
+(`CoverageOptions` in `tools/presubmit.h`); comments do not count. A test that
+fails and a target that does not build refuse the range. It took 348 s for 2481
+tests, 462 of them run (2026-12-25), and 2 of 346 submissions would have run it.
+CI's modes leave it to the coverage job. An option of every build changes the
+coverage build too, and the presubmit judges it by the plain build alone; the
 total against the baseline stays CI's.
 
 ## Diff coverage
@@ -106,8 +107,9 @@ large test reaches counts as uncovered: list it below, or cover it in a small
 or medium test. The commands, inputs and cost are in `docs/testing.md`
 ("Coverage") and `docs/plan/process.md` (4a).
 
-To see the untaken branches of one change in a minute or two, before the gate
-does: commit it, measure the tests that cover it, and judge its files alone.
+To see the untaken branches of one change in a minute or two, before the
+presubmit does: commit it, measure the tests that cover it, and judge its files
+alone.
 
 ```bash
 python3 -I tools/agents/bazel_gate.py bazel coverage --config=remote \
@@ -123,8 +125,8 @@ lane's coverage output base, which is the lane's output base with `-coverage`
 after its name. The report under the lane's own `bazel-out` is an old one: look
 at its date.
 
-The history gate runs this check early, so that an untaken branch is refused
-before it reaches main (`tools/history_gate_main.cc`). For the `.cc` and `.h`
+The presubmit runs this check early, so that an untaken branch is refused
+before it reaches main (`tools/presubmit_main.cc`). For the `.cc` and `.h`
 files of `dcfs/` it measures in two rounds. Nearly every guest test runs the
 daemon, so about a thousand tests depend on each of these files; the first round
 is dcfs's own (`//dcfs:` and `//dcfs/...`) with the tests that the range
@@ -139,7 +141,7 @@ range's own guests are in the first round.
 The second round measures only the tests that depend on a file of `dcfs/` with
 an open line (one more query): no other test's program holds that line. A record
 can show a line of a header that none before it had; if that opens one more
-file, its tests are measured then. On 2026-12-26 a gate waited 224 s for
+file, its tests are measured then. On 2026-12-26 a presubmit waited 224 s for
 `kernel_facts_nfs_test`, which does not run the daemon, with a line of
 `dcfs/main.cc` open.
 
@@ -157,16 +159,16 @@ guests). A report still refused for a line of `dcfs/` after the last batch has
 seen every guest that can cover it, so the coverage verdict is what running them
 all would give: a line that only an end-to-end test takes is covered, as in CI.
 A guest that fails only in the coverage build and is not run here does not
-refuse the range: the gate's plain run of the same guests and CI's nightly
+refuse the range: the presubmit's plain run of the same guests and CI's nightly
 coverage job judge it. The order and the size of a batch decide cost, never the
 verdict, and every run chooses the same. What the first round covers CI covers:
 of 24,696 lines and branches on 2026-12-23 there was no exception, and 5 of the
-last 20 landings that changed `dcfs/` had a line for the second round.
+last 20 submissions that changed `dcfs/` had a line for the second round.
 
-The gate can count more than CI does: its tests run as root on the executors,
-and CI's host tests don't, so a path that only root takes in a host test passes
-here and is red there (`tools/stage.cc`, 2026-12-24). A guest runs as root in
-both.
+The presubmit can count more than CI does: its tests run as root on the
+executors, and CI's host tests don't, so a path that only root takes in a host
+test passes here and is red there (`tools/stage.cc`, 2026-12-24). A guest runs
+as root in both.
 
 For each `.cc` and `.h` file of `tools/` the range changes (not
 `tools/agents/`), and each `.cc` and `.h` file of `bench/`, it takes the tests
@@ -180,22 +182,22 @@ which the host tests and `bench.sh` cover (F4042). A line of a helper that is
 refused here needs a host test. However many files the range changes, Bazel is
 asked once for these tests, once for those the run holds and once for the files
 that those depend on; a query and a listing for each file took 16 minutes for
-137 files on 2026-12-26. The gate runs `bazel coverage` of their union
+137 files on 2026-12-26. The presubmit runs `bazel coverage` of their union
 with the flags of CI's coverage job, then this check, BASE's version,
 over those files alone: the same tests, tiers and check as CI's. A file none of
 whose tests CI would run (no test, or only `HOST_ONLY_COMPATIBLE` ones) has no
-record there either, and the gate leaves it to CI with a line saying why. Its
-refusal refuses the range, with the check's own message; its "no verdict" is the
-gate's. A range that changes no such file pays nothing.
+record there either, and the presubmit leaves it to CI with a line saying why.
+Its refusal refuses the range, with the check's own message; its "no verdict" is
+the presubmit's. A range that changes no such file pays nothing.
 
-To know what this stage says of a range before taking a slot, run the gate with
-`--record-in ~/Sources/dircachefs --before-tests MAIN HEAD`
-(`tools/agents/README.md`, "The gate's cheap groups as a tool"): the same code
-runs it, as part of group 2 (the run set, the analyzer's dependents, the tree
-checks, the build of the tree, its analysis and this stage, in the order that
-brings the verdicts soonest), after group 1 (the range checks) passed; no
+To know what this stage says of a range before taking a slot, run the presubmit
+with `--record-in ~/Sources/dircachefs --before-tests MAIN HEAD`
+(`tools/agents/README.md`, "The presubmit's cheap groups as a tool"): the same
+code runs it, as part of group 2 (the run set, the analyzer's dependents, the
+tree checks, the build of the tree, its analysis and this stage, in the order
+that brings the verdicts soonest), after group 1 (the range checks) passed; no
 formal models and no AFTER. It records nothing (F4051, F4055). It is a tool,
-not a step of a landing.
+not a step of a submission.
 
 A change that only drops the qualifier of a namespace the range retires
 (`testonly::F(x)` to `F(x)`, and `dcfs::testonly::F` to `dcfs::F` or `F`,
@@ -211,12 +213,12 @@ line in place (a line that moves past another is a change). White space and
 `//` may be text. An `#include` of a header and the three lines of a header
 guard hold no code, so no coverage run counts them, and they are left out too
 (in a file with a raw string, those above the first one): a header that moves
-changes one such line in every file that includes it. The history gate asks
+changes one such line in every file that includes it. The presubmit asks
 that tool before it queries any tests: a file with no changed line left (a file
 that only loses lines, or that only moved, too) is skipped, with its tests; a
 file with no hunk that did not move (a mode change) is judged as it always was.
 `//tools/diff_coverage:check` asks the same tool and leaves those
-lines out of the changed lines, in CI as in the gate. A reflow that also
+lines out of the changed lines, in CI as in the presubmit. A reflow that also
 changes a token, a qualifier of a namespace the head still declares, and a
 qualifier that is a member of another namespace (`absl::testonly::F`) stay
 judged.
@@ -245,12 +247,12 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/release/bundle_main.cc` | `(no coverage record)` | the program the `bundle` rule runs on the executor to write the release directory; no test runs it, and no instrumented binary links it. What it does is in `tools/release/notices.cc`, which notices_test covers, and `bundle_test` checks the files it wrote, byte for byte against their sources |
 | `bedrock/subprocess.cc` | `BackingRead(forwarding.signals, &info, sizeof(info));` | Forward reads only after poll found the signalfd readable, and it is the one reader; signalfd(2) gives whole signalfd_siginfo records, so a failed or short read does not happen (F1615) |
 | `bedrock/subprocess.cc` | `absl::Status ForwardUntilExit(const Forwarding &forwarding) {` | the never-taken branch is the false side of its `while (true)`, which `true` has not; the loop is left only by its returns (F1615) |
-| `tools/history_gate_main.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its return at the end of the directory |
-| `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());` | fork(2) fails only for RLIMIT_NPROC or kernel memory; no test lowers either |
-| `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor ended, syscalls::pidfd_open(pid));` | pidfd_open(2) of a child that has not been waited for fails only for a full descriptor table or kernel memory |
-| `tools/history_gate_main.cc` | `if (!child.ok()) return Die(child.status().ToString());` | the failure of one of the two calls above |
-| `tools/history_gate_main.cc` | `bool judged = syscalls::getppid() == gate && CoverageStages();` | the false side of its first term is a gate that is killed between its fork and the prctl(2) of the child just before this line |
-| `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(auto count, Records(dir, buffer));` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered by the unreadable-directory case, and a read that fails after it does not happen on a local directory |
+| `tools/presubmit_main.cc` | `while (true) {` | NamesIn's loop, whose false side `true` has not; it is left only by its return at the end of the directory |
+| `tools/presubmit_main.cc` | `ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());` | fork(2) fails only for RLIMIT_NPROC or kernel memory; no test lowers either |
+| `tools/presubmit_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor ended, syscalls::pidfd_open(pid));` | pidfd_open(2) of a child that has not been waited for fails only for a full descriptor table or kernel memory |
+| `tools/presubmit_main.cc` | `if (!child.ok()) return Die(child.status().ToString());` | the failure of one of the two calls above |
+| `tools/presubmit_main.cc` | `bool judged = syscalls::getppid() == presubmit && CoverageStages();` | the false side of its first term is a presubmit that is killed between its fork and the prctl(2) of the child just before this line |
+| `tools/presubmit_main.cc` | `ASSIGN_OR_RETURN(auto count, Records(dir, buffer));` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered by the unreadable-directory case, and a read that fails after it does not happen on a local directory |
 | `tools/directories.cc` | `ASSIGN_OR_RETURN(count,` | the error side of a getdents64 on a directory just opened and being read by the one reader; the open is covered |
 | `tools/parser_proof/table_header_gen.cc` | `(no coverage record)` | the program the `row_shapes` and `reply_rules` genrules run to write row_shapes.h and reply_rules.h from the table; it is a few lines over row_shapes_text.cc and reply_rules_text.cc, which their own tests cover, and every proof builds with its output |
 | `bedrock/proof/verdict_main.cc` | `(no coverage record)` | the main of the proof and canary tests, which the sanitizer and coverage builds skip; verdict.cc, which it calls, is covered by verdict_unit_test |
@@ -354,17 +356,17 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/trace_validate_main.cc` | `(no coverage record)` | the main of trace_validate_tool, run by the trace validation tests of formal/trace.bzl (tla_trace_test, a QEMU guest and TLC; tla_trace_log_test, host-only), which the coverage build does not run; its logic is in trace_validate, which has its own tests (F1523) |
 | `tools/gated_files_main.cc` | `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0` | a comment, on which no build can record a hit; F1073 changes only this line of the file |
 | `tools/repro_date_fixture.cc` | `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0` | a comment, on which no build can record a hit; F1073 changes only this line of the file |
-| `tools/gate_child.cc` | `bool out` | ExecChild runs in the forked child between fork(2) and exec, whose coverage profile is never written; history_gate_test runs both of its streams (a hanging tool, the queries of the tests) |
-| `tools/gate_child.cc` | `bool err` | ExecChild runs in the forked child between fork(2) and exec, whose coverage profile is never written; history_gate_test runs both of its streams (a hanging tool, the queries of the tests) |
-| `tools/gate_child.cc` | `out && !syscalls::dup2` | ExecChild runs in the forked child between fork(2) and exec, whose coverage profile is never written; history_gate_test runs both of its streams (a hanging tool, the queries of the tests) |
-| `tools/gate_child.cc` | `err && !syscalls::dup2` | ExecChild runs in the forked child between fork(2) and exec, whose coverage profile is never written; history_gate_test runs both of its streams (a hanging tool, the queries of the tests) |
-| `tools/gate_child.cc` | `ASSIGN_OR_RETURN(size_t n, BackingRead(pipe.first, buffer, sizeof(buffer)));` | read(2) of the gate's own pipe, after poll(2) said it is readable, fails only on a bad descriptor or buffer, which no history_gate test injects; the change only drops `backing::` and the formatter joined the call onto this line |
-| `tools/history_gate_fixtures.cc` | `(no coverage record)` | the file holds only the text of the fake Bazel gates as string constants, which the compiler initialises at build time: it has no executable line for a profile to count, and history_gate_test runs the text it holds |
-| `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(dcfs::ChildResult run,` | RunWatched fails only when socketpair(2) or fork(2) fails (descriptor or process exhaustion) or waitpid(2) does; none of them can be caused in a test, and the same call's failing exit status is tested (AnOutputPathBazelCannotNameIsNoVerdict) |
-| `tools/history_gate_fixture.cc` | `"FIXTURE_HANG") == "busctl"` | the process that takes this arm is the fake busctl hanging, which the gate ends by a signal (SIGTERM during the call, ASigtermWhileBusctlWaitsEndsTheGate), so it never writes its coverage profile |
-| `tools/history_gate_fixture.cc` | `if (hang) return Tool("busctl"` | the process that takes this arm is the fake busctl hanging, which the gate ends by a signal (SIGTERM during the call, ASigtermWhileBusctlWaitsEndsTheGate), so it never writes its coverage profile |
-| `tools/history_gate_fixture.cc` | `if (name == "history_gate_serve")` | the fixture as a "server" (a stand-in for a Bazel server) waits in pause(2) until its wrapper kills it with SIGKILL, so the process that takes this arm never writes its coverage profile; LaneServers is tested through it |
-| `tools/history_gate_fixture.cc` | `while (true) syscalls::pause()` | the fixture as a "server" (a stand-in for a Bazel server) waits in pause(2) until its wrapper kills it with SIGKILL, so the process that takes this arm never writes its coverage profile; LaneServers is tested through it |
+| `tools/presubmit_child.cc` | `bool out` | ExecChild runs in the forked child between fork(2) and exec, whose coverage profile is never written; presubmit_test runs both of its streams (a hanging tool, the queries of the tests) |
+| `tools/presubmit_child.cc` | `bool err` | ExecChild runs in the forked child between fork(2) and exec, whose coverage profile is never written; presubmit_test runs both of its streams (a hanging tool, the queries of the tests) |
+| `tools/presubmit_child.cc` | `out && !syscalls::dup2` | ExecChild runs in the forked child between fork(2) and exec, whose coverage profile is never written; presubmit_test runs both of its streams (a hanging tool, the queries of the tests) |
+| `tools/presubmit_child.cc` | `err && !syscalls::dup2` | ExecChild runs in the forked child between fork(2) and exec, whose coverage profile is never written; presubmit_test runs both of its streams (a hanging tool, the queries of the tests) |
+| `tools/presubmit_child.cc` | `ASSIGN_OR_RETURN(size_t n, BackingRead(pipe.first, buffer, sizeof(buffer)));` | read(2) of the presubmit's own pipe, after poll(2) said it is readable, fails only on a bad descriptor or buffer, which no presubmit test injects; the change only drops `backing::` and the formatter joined the call onto this line |
+| `tools/presubmit_fixtures.cc` | `(no coverage record)` | the file holds only the text of the fake Bazel gates as string constants, which the compiler initialises at build time: it has no executable line for a profile to count, and presubmit_test runs the text it holds |
+| `tools/presubmit_main.cc` | `ASSIGN_OR_RETURN(dcfs::ChildResult run,` | RunWatched fails only when socketpair(2) or fork(2) fails (descriptor or process exhaustion) or waitpid(2) does; none of them can be caused in a test, and the same call's failing exit status is tested (AnOutputPathBazelCannotNameIsNoVerdict) |
+| `tools/presubmit_fixture.cc` | `"FIXTURE_HANG") == "busctl"` | the process that takes this arm is the fake busctl hanging, which the presubmit ends by a signal (SIGTERM during the call, ASigtermWhileBusctlWaitsEndsThePresubmit), so it never writes its coverage profile |
+| `tools/presubmit_fixture.cc` | `if (hang) return Tool("busctl"` | the process that takes this arm is the fake busctl hanging, which the presubmit ends by a signal (SIGTERM during the call, ASigtermWhileBusctlWaitsEndsThePresubmit), so it never writes its coverage profile |
+| `tools/presubmit_fixture.cc` | `if (name == "presubmit_serve")` | the fixture as a "server" (a stand-in for a Bazel server) waits in pause(2) until its wrapper kills it with SIGKILL, so the process that takes this arm never writes its coverage profile; LaneServers is tested through it |
+| `tools/presubmit_fixture.cc` | `while (true) syscalls::pause()` | the fixture as a "server" (a stand-in for a Bazel server) waits in pause(2) until its wrapper kills it with SIGKILL, so the process that takes this arm never writes its coverage profile; LaneServers is tested through it |
 | `tools/style_checks.bzl` | `(no coverage record)` | Starlark, run by Bazel's analysis; the change renames `_flags` to `compile_flags`, used by style_checks and by tools/dedup/functions.bzl |
 | `bench/dcfs_bench.cc` | `if (!Cfg().slow_src.empty()) {` | every guest script that runs the benchmarks passes --slow_src (test/qemu/guest/bench.sh makes the delay device before it starts dcfs_bench); without it SetupBench builds only the two plain targets, and running it needs a mounted dcfs, which no host test has |
 | `bench/dcfs_bench.cc` | `for (uint64_t i = 0; ok && i < Cfg().dirty; ++i) {` | the loop leaves early only when the daemon's start or the mkdir failed, the failure above |
@@ -381,10 +383,10 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/stage.cc` | `: Joined(OfStep("release the id-map helper", released),` | a write of 1 to an eventfd that was just made does not block or fail (eventfd(2): only at the counter's maximum, which a fresh one is not at), so the helper is always released |
 | `tools/stage.cc` | `"the id-map helper stays",` | a write of 1 to an eventfd that was just made does not block or fail (eventfd(2): only at the counter's maximum, which a fresh one is not at), so the helper is always released |
 | `tools/stage.cc` | `syscalls::kill(helper, SIGKILL)));` | a write of 1 to an eventfd that was just made does not block or fail (eventfd(2): only at the counter's maximum, which a fresh one is not at), so the helper is always released |
-| `tools/gate_child.cc` | `if (fields.size() < 2 \|\| !absl::SimpleAtoi(fields[1], &parent)) return 0;` | the kernel writes the state and the parent's pid in every /proc/PID/stat (proc_pid_stat(5)), and a file that cannot be read is given a text that has both; no test makes a line without them |
-| `tools/gate_child.cc` | `LogIfFailed(syscalls::pthread_sigmask(SIG_UNBLOCK, all),` | it runs in the forked child, whose counters are lost: the exec that follows replaces the process, and a failed exec ends it with _exit, which writes no coverage. gate_child_test sees what it does: the program run, or exit status 127 |
-| `tools/gate_child.cc` | `"the program runs with the gate's signals blocked");` | it runs in the forked child, whose counters are lost: the exec that follows replaces the process, and a failed exec ends it with _exit, which writes no coverage. gate_child_test sees what it does: the program run, or exit status 127 |
-| `tools/gate_child.cc` | `LogIfFailed(syscalls::execv(program, argv), "the program is not run");` | it runs in the forked child, whose counters are lost: the exec that follows replaces the process, and a failed exec ends it with _exit, which writes no coverage. gate_child_test sees what it does: the program run, or exit status 127 |
+| `tools/presubmit_child.cc` | `if (fields.size() < 2 \|\| !absl::SimpleAtoi(fields[1], &parent)) return 0;` | the kernel writes the state and the parent's pid in every /proc/PID/stat (proc_pid_stat(5)), and a file that cannot be read is given a text that has both; no test makes a line without them |
+| `tools/presubmit_child.cc` | `LogIfFailed(syscalls::pthread_sigmask(SIG_UNBLOCK, all),` | it runs in the forked child, whose counters are lost: the exec that follows replaces the process, and a failed exec ends it with _exit, which writes no coverage. presubmit_child_test sees what it does: the program run, or exit status 127 |
+| `tools/presubmit_child.cc` | `"the program runs with the presubmit's signals blocked");` | it runs in the forked child, whose counters are lost: the exec that follows replaces the process, and a failed exec ends it with _exit, which writes no coverage. presubmit_child_test sees what it does: the program run, or exit status 127 |
+| `tools/presubmit_child.cc` | `LogIfFailed(syscalls::execv(program, argv), "the program is not run");` | it runs in the forked child, whose counters are lost: the exec that follows replaces the process, and a failed exec ends it with _exit, which writes no coverage. presubmit_child_test sees what it does: the program run, or exit status 127 |
 | `tools/trim_disk_cache.cc` | `RETURN_IF_ERROR(ForEachDirentName(` | no kernel writes a record that does not fit; the walk's errors are tested in dirents_test |
 | `dcfs/migrate.cc` | `if (!reset.ok()) value = std::move(reset);` | sqlite3_reset(3) repeats the error of the statement's last step, and the step before it gave the row; the RETURN_IF_ERROR it replaces had the same untaken branch |
 | `dcfs/backing.cc` | `if (absl::IsNotFound(status)) status = absl::OkStatus();` | ForgetStale: its callers read the row in the same request, and dcfs serves one request at a time, so the row is there to forget; the return it replaces had the same untaken branch |
@@ -460,27 +462,27 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/style_matchers/exit_after_failed_restore_good.cc` | `(no coverage record)` | the fixture is input of clang-tidy in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/exit_after_failed_restore_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/thin_syscall_twin_layer_bad.cc` | `(no coverage record)` | the fixture is input of clang-tidy in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
-| `tools/base/nfs_stock_trace_test.cc` | `gnu::section("dcfs_wrappers")` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the gate's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
-| `tools/base/nfs_stock_trace_test.cc` | `gnu::used]] static constinit` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the gate's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
-| `tools/base/nfs_stock_trace_test.cc` | `calls asm(` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the gate's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
-| `tools/base/nfs_stock_trace_test.cc` | `"__dcfs_wrapper_calls_"` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the gate's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
-| `tools/base/nfs_stock_trace_test.cc` | `WrapperScope::kScenario` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the gate's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
-| `tools/base/nfs_stock_trace_test.cc` | `calls.Fired();` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the gate's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
-| `tools/base/nfs_stock_trace_test.cc` | `EXPECT_THAT(BackingFstatat(DirFd::kCwd, kInstance),` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `ASSERT_OK_AND_ASSIGN(auto trace,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `BackingOpenat(DirFd::kCwd, trace_path,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `O_CREAT \| O_WRONLY, 0600));` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `ASSERT_THAT(BackingWrite(trace, capture.data(), capture.size()),` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `auto saved,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `BackingOpenat(DirFd::kCwd, "/proc/self/fd/1", O_WRONLY));` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `ASSERT_OK_AND_ASSIGN(auto output,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `BackingOpenat(DirFd::kCwd, output_path,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `auto fd,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `BackingOpenat(DirFd::kCwd, absl::StrCat(kInstance, suffix),` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `O_WRONLY \| O_TRUNC));` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
-| `tools/base/nfs_stock_trace_test.cc` | `EXPECT_THAT(BackingWrite(fd, text.data(), text.size()),` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the gate's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `gnu::section("dcfs_wrappers")` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the presubmit's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
+| `tools/base/nfs_stock_trace_test.cc` | `gnu::used]] static constinit` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the presubmit's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
+| `tools/base/nfs_stock_trace_test.cc` | `calls asm(` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the presubmit's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
+| `tools/base/nfs_stock_trace_test.cc` | `"__dcfs_wrapper_calls_"` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the presubmit's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
+| `tools/base/nfs_stock_trace_test.cc` | `WrapperScope::kScenario` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the presubmit's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
+| `tools/base/nfs_stock_trace_test.cc` | `calls.Fired();` | the fault branches of nfs_stock_trace_test's wrappers (its arm, dump and control-write failure tests) run in the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt), which the presubmit's coverage run does not hit; the wrapper's counter fails that test's run when a branch never fires (bedrock/testonly/wrapper_calls.h) |
+| `tools/base/nfs_stock_trace_test.cc` | `EXPECT_THAT(BackingFstatat(DirFd::kCwd, kInstance),` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `ASSERT_OK_AND_ASSIGN(auto trace,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `BackingOpenat(DirFd::kCwd, trace_path,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `O_CREAT \| O_WRONLY, 0600));` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `ASSERT_THAT(BackingWrite(trace, capture.data(), capture.size()),` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `auto saved,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `BackingOpenat(DirFd::kCwd, "/proc/self/fd/1", O_WRONLY));` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `ASSERT_OK_AND_ASSIGN(auto output,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `BackingOpenat(DirFd::kCwd, output_path,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `auto fd,` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `BackingOpenat(DirFd::kCwd, absl::StrCat(kInstance, suffix),` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `O_WRONLY \| O_TRUNC));` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
+| `tools/base/nfs_stock_trace_test.cc` | `EXPECT_THAT(BackingWrite(fd, text.data(), text.size()),` | the line is in a test after a successful arm of nfs_stock_trace, which needs the guest with a kprobes kernel and the nfsv4 modules (test/qemu/test_needs.txt) that the presubmit's coverage run does not hit; the change only renames the door it calls (Write to BackingWrite and the like), and the test passes in its guest |
 | `tools/commit_subjects.cc` | `file.ok() ? BackingWrite(*file, text.data(), text.size())` | the false branch needs mkstemp(3) in /tmp to fail, which no test of ReadTrailers injects; the change only renames the door (Write to BackingWrite) |
-| `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(size_t n,` | WriteFile writes a gate's own scratch file, and a failed write(2) there is not injected by any history_gate test; the change only renames the door (Write to BackingWrite) |
+| `tools/presubmit_main.cc` | `ASSIGN_OR_RETURN(size_t n,` | WriteFile writes a presubmit's own scratch file, and a failed write(2) there is not injected by any presubmit test; the change only renames the door (Write to BackingWrite) |
 | `tools/buildbuddy_log_main.cc` | `(no coverage record)` | the main of buildbuddy_log, which no test runs (it reads ~/.bazelrc and calls BuildBuddy); its logic is in buildbuddy_log_lib, which buildbuddy_log_test covers |
 | `tools/buildbuddy_log.cc` | `while (true) {` | the false branch of an infinite loop does not exist (the loop ends by break when the lexer has no more tokens) |
 | `tools/fake_curl.cc` | `;` | tools/fake_curl.cc runs only as the child that stands for curl in buildbuddy_log_test (RunProgram gives the child an environment of its own, which carries no profile file), so no profile of it reaches the report; the test judges what it records and prints |
@@ -507,7 +509,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_DEV_CREATE>(control, &buffer.io),` | the false side is the ioctl of the device-mapper control failing, which a guest with the control node does not do; the failure prints its step and returns an empty name |
 | `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_TABLE_LOAD>(control, &buffer.io),` | as DM_DEV_CREATE: a failing ioctl of the control is not made by the bench guests |
 | `bench/dm_delay.cc` | `if (!Check(BackingIoctl<DM_DEV_SUSPEND>(control, &buffer.io),` | as DM_DEV_CREATE: a failing ioctl of the control is not made by the bench guests |
-| `tools/gated_files_main.cc` | `return found == environment.end() ? "" : found->second;` | the glue of gated_files_tool, run by `bazel run` and by the history gate, not by a test: the name is missing from the environment only when BUILD_WORKSPACE_DIRECTORY is, outside bazel run, and the lookup is two map operations |
+| `tools/gated_files_main.cc` | `return found == environment.end() ? "" : found->second;` | the glue of gated_files_tool, run by `bazel run` and by the presubmit, not by a test: the name is missing from the environment only when BUILD_WORKSPACE_DIRECTORY is, outside bazel run, and the lookup is two map operations |
 | `tools/gated_files_main.cc` | `if (auto read = dcfs::ReadEnvironment(); read.ok()) {` | the glue of gated_files_tool: /proc/self/environ unreadable does not happen on a Linux that has /proc, and an empty environment is what the tool already does without it |
 | `tools/format_main.cc` | `ASSIGN_OR_RETURN((absl::flat_hash_map<std::string, std::string> environment),` | the glue of the formatter: /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/gated_files_main.cc` | `args.workspace = Env(environment, "BUILD_WORKSPACE_DIRECTORY");` | the glue of gated_files_tool: no test runs the binary without --workspace; gated_files_test covers the library it calls |

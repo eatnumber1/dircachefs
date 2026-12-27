@@ -169,12 +169,12 @@ TEST_F(RotationTest, AReportThatDoesNotCompareIsRejected) {
 }
 
 TEST_F(RotationTest, APresubmitShardThatIsNotRestoredIsRejected) {
-  ci_ = CiEditedFrom("presubmit", {.old_text = "shard: [0, 1, 2]",
-                                   .new_text = "shard: [0, 1, 2, 3]"});
+  ci_ = CiEditedFrom("medium", {.old_text = "shard: [0, 1, 2]",
+                                .new_text = "shard: [0, 1, 2, 3]"});
   EXPECT_THAT(ProblemsOf(text_),
               ElementsAre("the rotation does not restore the disk cache of "
-                          "presubmit shard 3"));
-  ci_ = CiEditedFrom("presubmit",
+                          "medium shard 3"));
+  ci_ = CiEditedFrom("medium",
                      {.old_text = "shard: [0, 1, 2]", .new_text = "shard: x"});
   EXPECT_THAT(ProblemsOf(text_), ElementsAre(HasSubstr("no `shard: [...]`")));
 }

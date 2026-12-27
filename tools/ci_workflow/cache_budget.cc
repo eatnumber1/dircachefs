@@ -56,7 +56,7 @@ constexpr auto kFixedCaches = std::to_array<FixedCache>({
 
 // The disk caches of xfstests, asan, ubsan and msan are gone: in runs
 // 50696102686, 50719294952, 50814093389 and 50861432183 their shards took as
-// long with a cache of their own as with another job's. presubmit's took 22
+// long with a cache of their own as with another job's. medium's took 22
 // to 39 minutes with their own, and 76 and 106 without.
 //
 // The ratio of an artifact's zip (level 1) to its files is not measured yet,
@@ -103,9 +103,9 @@ constexpr auto kTouched = std::to_array<Touched>({
     {.job = "kernels", .prefix = "bazel-repo-"},
     {.job = "kernels", .prefix = "bazel-llvm-"},
     {.job = "kernels", .prefix = "bazel-kernels-v2-"},
-    {.job = "presubmit", .prefix = "bazel-repo-"},
-    {.job = "presubmit", .prefix = "bazel-llvm-"},
-    {.job = "presubmit", .prefix = "bazel-kernels-v2-"},
+    {.job = "medium", .prefix = "bazel-repo-"},
+    {.job = "medium", .prefix = "bazel-llvm-"},
+    {.job = "medium", .prefix = "bazel-kernels-v2-"},
     {.job = "coverage", .prefix = "bazel-kernels-v2-"},
     {.job = "coverage", .prefix = "bazel-clang-cov-v2-"},
     // Its cache is saved on a miss only, and takes hours on a runner to

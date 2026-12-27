@@ -383,8 +383,8 @@ class NoQueueTest(unittest.TestCase):
                 self.assertTrue((self.root / "started").exists())
 
     def test_the_queue_and_trace_variables_of_an_older_gate_are_ignored(self):
-        # The history gate of a checkout that still has the queue sets the
-        # landing variable, and passes the trace variable on.
+        # The presubmit of a checkout that still has the queue sets the
+        # submission variable, and passes the trace variable on.
         trace = self.root / "trace.jsonl"
         done = subprocess.run(
             [sys.executable, "-I", "-c", GATE_MAIN,
@@ -624,7 +624,7 @@ class SupervisorTest(unittest.TestCase):
         for environ, said in (
                 ({}, [flag + "TAGS=lane", *where]),
                 ({"CLAUDE_CODE_REMOTE": "true"}, [flag + "TAGS=cloud", *where]),
-                ({"CLAUDE_CODE_REMOTE": "true", "HISTORY_GATE_JUDGE": "x"},
+                ({"CLAUDE_CODE_REMOTE": "true", "PRESUBMIT_JUDGE": "x"},
                  [flag + "TAGS=gate", *where]),
                 # BuildBuddy reads GitHub's own variables for the rest.
                 ({"GITHUB_ACTIONS": "true"}, [flag + "TAGS=github"])):
@@ -870,7 +870,7 @@ class SupervisorTest(unittest.TestCase):
 
     def test_the_client_is_started_in_the_slice_of_the_lanes(self):
         # The server keeps the group its client is born in, so that the CPU
-        # weight of a landing's group counts against it.
+        # weight of a presubmit's group counts against it.
         self.fake_systemd_run()
         executable = self.fake_client(
             "import os, sys\n"
@@ -896,10 +896,10 @@ class SupervisorTest(unittest.TestCase):
         self.assertEqual((self.root / "client").read_text(encoding="utf-8"),
                          "%d ['test', '//x']" % started[0].pid)
 
-    def test_a_client_of_a_landing_stays_in_the_landings_group(self):
+    def test_a_client_of_a_submission_stays_in_the_submissions_group(self):
         self.fake_systemd_run()
         self.assertEqual(self.lanes_slice(
-            "0::/user.slice/app.slice/dcfs-landing-7.scope\n"), [])
+            "0::/user.slice/app.slice/dcfs-presubmit-7.scope\n"), [])
 
     def test_without_a_user_manager_the_client_is_started_as_it_is(self):
         # A runner of CI, a container, a test in Bazel's sandbox.

@@ -22,7 +22,7 @@ Uncommitted code may break a style rule. A commit must follow each style rule.
 _Submitted_ code must avoid them per our current rules, but _unsubmitted_
 code can do arbitrary hacks"). A `sleep` to see whether a race is timing,
 a retry loop to reproduce, a `CHECK` to find a state, a printf: fine in a
-working tree, in a scratch branch, in a measurement. None of it lands:
+working tree, in a scratch branch, in a measurement. None of it is submitted:
 the mechanical checks (banned symbols, repo_shape, the matchers) refuse
 them in a commit, and a commit that carries one is a step not done.
 "Anything" means any *code shape* in the working tree, not any *action*:

@@ -61,7 +61,7 @@ MODEL = [
 
 # SlotsView's distinct-state counts (formal/MC.tla; measured 2026-12-22 at 1
 # and 3 workers, equal), pinned on each safety test and on a manual twin at
-# another worker count (the formal gate stage runs the twins when the model
+# another worker count (the formal presubmit stage runs the twins when the model
 # changes). The tests run at their class's workers (small: 4; rename2_small:
 # 1; the rest 2), the twins at 1 (rename2_small: 3). To update one, run both
 # and paste the count only if they agree; if not, that is the finding.
@@ -739,7 +739,7 @@ tlc_test(
 
 # ... and with both, which neither has: 11 min 44 s on remote with 16 workers
 # (2026-12-23), past 3,600 s on a CI runner. Manual, as atime_view's: the
-# formal gate stage runs it when a model file changes, and the daily run.
+# formal presubmit stage runs it when a model file changes, and the daily run.
 tlc_test(
     name = "atime_mapping_cap_sync_two_opens_test",
     expect_distinct_states = tlc_pin("atime_mapping_cap_sync_two_opens_test"),
@@ -4493,7 +4493,7 @@ VIEW_DISTINCT_STATES = 1354595
 # MC.tla's View at 1 and 4 TLC workers; with only D's epoch folded (the
 # ground truth of View's other folds); and with no VIEW while that epoch
 # moves at most three times (the ground truth of its fold). Manual: the
-# formal gate stage runs them when a model file they depend on changes, and
+# formal presubmit stage runs them when a model file they depend on changes, and
 # CI's nightly job (formal-nightly) runs every manual test.
 [
     tlc_test(

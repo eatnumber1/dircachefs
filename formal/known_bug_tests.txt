@@ -10,7 +10,7 @@
 #     for a gtest binary the case (TEST, TEST_F or TEST_P of its sources); a
 #     guest test is named without a case; a row may name several tests.
 #     A target with gtest cases is named with a case, not alone; a test
-#     tagged manual is refused (the gate never runs it).
+#     tagged manual is refused (the presubmit never runs it).
 #   NAME | limitation: Fnnnn
 #     the code has the mistake and says so: Fnnnn is the open follow-up
 #     row (docs/plan/followups/Fnnnn.tsv) that records it.

@@ -21,8 +21,8 @@ the agent must check the state.
 **There is no deadline; speed is not a reason to skip a check** (russ,
 2026-10-24: "stepping back, take a deep breath, and move carefully. It feels
 like you're rushing and making mistakes. There's no hurry. We've got no
-deadline."). That evening's mistakes all came from speed: a merge that landed
-only a step's tests, two lane collisions, three jobs at once on a
+deadline."). That evening's mistakes all came from speed: a merge that was
+submitted only a step's tests, two lane collisions, three jobs at once on a
 rate-limited endpoint, a pattern kill that took out a fix. Before an action
 that changes state (a dispatch, a kill, a merge, a lane's use), look first:
 who is in the lane, what a pattern matches, what is committed. A red main or

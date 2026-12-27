@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Self-check of the history gate (tools/history_gate_main.cc) and the hook
+// Self-check of the presubmit (tools/presubmit_main.cc) and the hook
 // that guards main (tools/githooks/reference-transaction), in scratch git
 // repositories: each tool refuses its own bad range, a clean range passes, the
 // tree-wide checks run at TIP, and the hook moves main only over a range the
-// gate passed. The Bazel the gate runs is a fake (history_gate_fixtures.h).
+// presubmit passed. The Bazel the presubmit runs is a fake
+// (presubmit_fixtures.h).
 
 #include <algorithm>
 #include <cstddef>
@@ -30,18 +31,18 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
-#include "tools/history_gate_fixtures.h"
+#include "tools/presubmit_fixtures.h"
 #include "tools/process_runner.h"
 #include "tools/script_test.h"
 
 namespace dcfs {
 namespace {
 
-// Lines in a log longer than the tail the gate shows of a failure, and more
-// verdict lines than the thirty it shows (kVerdictLines of history_gate.cc).
+// Lines in a log longer than the tail the presubmit shows of a failure, and
+// more verdict lines than the thirty it shows (kVerdictLines of presubmit.cc).
 constexpr int kLongLog = 40;
 constexpr int kManyVerdicts = 35;
-// bash(1), "Exit Status": 128 plus the signal that ended the gate.
+// bash(1), "Exit Status": 128 plus the signal that ended the presubmit.
 constexpr int kSighupExit = 129;
 constexpr int kSigintExit = 130;
 constexpr int kSigtermExit = 143;
@@ -98,7 +99,7 @@ std::string ReadOrEmpty(const std::string &path) {
   return text.ok() ? *text : "";
 }
 
-class HistoryGateTest : public ::testing::Test {
+class PresubmitTest : public ::testing::Test {
  protected:
   // A `git` first on PATH that fails when `condition` (Python, over argv)
   // holds and is git otherwise.
@@ -126,13 +127,13 @@ os.execv(")py",
   }
 
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(root_, ScriptNewDirectory("gate"));
+    ASSERT_OK_AND_ASSIGN(root_, ScriptNewDirectory("presubmit"));
     repo_ = absl::StrCat(root_, "/repo");
     tools_ = absl::StrCat(root_, "/tools");
     stub_ = absl::StrCat(root_, "/stub");
     log_ = absl::StrCat(root_, "/tree_log");
     cheap_ = absl::StrCat(root_, "/cheap_env");
-    gate_ = ScriptPathFromEnv("HISTORY_GATE");
+    presubmit_ = ScriptPathFromEnv("PRESUBMIT");
     Exec("mkdir", {repo_, tools_, stub_}, {}, root_);
     for (std::string_view tool :
          {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects",
@@ -142,9 +143,9 @@ os.execv(")py",
       Run("ln",
           {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(stub_, "/", tool)});
     }
-    // The busctl the gate asks for a CPU group of its own, and the program
-    // that runs the gate with servers.
-    for (std::string_view name : {"busctl", "history_gate_run"}) {
+    // The busctl the presubmit asks for a CPU group of its own, and the program
+    // that runs the presubmit with servers.
+    for (std::string_view name : {"busctl", "presubmit_run"}) {
       Run("ln",
           {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(stub_, "/", name)});
     }
@@ -186,10 +187,10 @@ os.execv(")py",
     Put("test/qemu/BUILD.bazel", build);
     Put("dcfs/testonly/invariant_checker.cc", "// checker\n");
     Put("dcfs/dir_cache_fs_test.cc", "TEST(Dir, Old) {}\n");
-    // The marker of a BASE that has the C++ gate (RunLegacy otherwise).
-    Put("tools/history_gate.cc", "// the gate\n");
-    // BASE's Bazel gate, through which the gate runs the tree-wide checks at
-    // TIP.
+    // The marker of a BASE that has the C++ presubmit (RunLegacy otherwise).
+    Put("tools/presubmit.cc", "// the presubmit\n");
+    // BASE's Bazel gate, through which the presubmit runs the tree-wide checks
+    // at TIP.
     Put("tools/test_roots.bzl", "TEST_ROOT_PACKAGES = [\n    \"x\",\n]\n");
     // tools/ is a Bazel package (a file elsewhere in it names none).
     Put("tools/BUILD.bazel", "# a package\n");
@@ -243,7 +244,7 @@ os.execv(")py",
             {"XDG_RUNTIME_DIR", root_},
             {"DBUS_SESSION_BUS_ADDRESS",
              absl::StrCat("unix:path=", root_, "/no_bus")},
-            {"HISTORY_GATE_TOOLS", stub_}};
+            {"PRESUBMIT_TOOLS", stub_}};
   }
 
   // Runs `program` (found on PATH unless it has a '/'), by default in the
@@ -391,27 +392,28 @@ os.execv(")py",
     EXPECT_EQ(listing, flags(Log(".coverage"), true));
   }
 
-  // The gate, started with the arguments, and what it printed.
-  Result Gate(const std::vector<std::string> &args, const Vars &extra = {}) {
-    return Exec(gate_, args, extra);
+  // The presubmit, started with the arguments, and what it printed.
+  Result Presubmit(const std::vector<std::string> &args,
+                   const Vars &extra = {}) {
+    return Exec(presubmit_, args, extra);
   }
 
-  // Expects the gate, run with `args`, to exit `status` with a message that
-  // contains `want`, and to leave HEAD where it was.
+  // Expects the presubmit, run with `args`, to exit `status` with a message
+  // that contains `want`, and to leave HEAD where it was.
   Result Expect(int status, std::string_view want,
                 const std::vector<std::string> &args, const Vars &extra = {}) {
     std::string head = Head();
-    Result run = Gate(args, extra);
+    Result run = Presubmit(args, extra);
     EXPECT_EQ(run.code, status) << absl::StrJoin(args, " ") << "\n" << run.out;
     EXPECT_THAT(run.out, HasSubstr(want)) << absl::StrJoin(args, " ");
     EXPECT_EQ(Head(), head) << "HEAD was not put back";
     return run;
   }
 
-  // Starts the gate with `args`, sends it `signal` (TERM, INT or HUP) once
-  // the program `extra` makes hang has written its pid, and expects the gate
-  // to end with `status` (128 plus the signal), the hanging program to be
-  // gone, and the checkout to be on its branch and clean, as a normal end
+  // Starts the presubmit with `args`, sends it `signal` (TERM, INT or HUP) once
+  // the program `extra` makes hang has written its pid, and expects the
+  // presubmit to end with `status` (128 plus the signal), the hanging program
+  // to be gone, and the checkout to be on its branch and clean, as a normal end
   // leaves it.
   void ExpectSignalEnds(std::string_view signal, int status,
                         const std::vector<std::string> &args,
@@ -419,16 +421,16 @@ os.execv(")py",
     std::string branch = Head();
     std::string fifo = absl::StrCat(root_, "/signal_fifo");
     Run("mkfifo", {fifo});
-    std::vector<std::string> term = {"term", gate_};
+    std::vector<std::string> term = {"term", presubmit_};
     term.insert(term.end(), args.begin(), args.end());
     Vars vars = {{"FIXTURE_FIFO", fifo},
                  {"FIXTURE_SIGNAL", std::string(signal)}};
     for (const auto &entry : extra) vars.push_back(entry);
     Result run = Exec(ScriptPathFromEnv("FIXTURE"), term, vars);
     EXPECT_EQ(run.code, 0) << run.out;
-    EXPECT_THAT(run.out,
-                HasSubstr(absl::StrCat("gate_exit=", status, " tool_alive=0")))
-        << "SIG" << signal << " did not end the gate with " << status
+    EXPECT_THAT(run.out, HasSubstr(absl::StrCat("presubmit_exit=", status,
+                                                " tool_alive=0")))
+        << "SIG" << signal << " did not end the presubmit with " << status
         << ", or the program it waited for outlived it";
     EXPECT_EQ(Head(), branch)
         << "a SIG" << signal << " left HEAD off its branch";
@@ -471,19 +473,19 @@ os.execv(")py",
     return Expect(1, want, {base_, "HEAD"}, extra);
   }
 
-  // The gate passes BASE..HEAD; judged with HISTORY_GATE_TOOLS (tools it did
+  // The presubmit passes BASE..HEAD; judged with PRESUBMIT_TOOLS (tools it did
   // not build) it records nothing.
   Result Passes(const Vars &extra = {}) {
     Result run = Expect(0, "PASSED", {base_, "HEAD"}, extra);
     EXPECT_FALSE(Recorded(repo_, base_))
-        << "a pass judged by HISTORY_GATE_TOOLS was recorded";
+        << "a pass judged by PRESUBMIT_TOOLS was recorded";
     return run;
   }
 
-  // The gate passes BASE..HEAD, and says so with `want` in its output.
+  // The presubmit passes BASE..HEAD, and says so with `want` in its output.
   Result Succeeds(const std::vector<std::string> &args,
                   const Vars &extra = {}) {
-    Result run = Gate(args, extra);
+    Result run = Presubmit(args, extra);
     EXPECT_EQ(run.code, 0) << run.out;
     return run;
   }
@@ -492,22 +494,22 @@ os.execv(")py",
     std::string dir =
         Trim(Run("git", {"-C", repository, "rev-parse",
                          "--path-format=absolute", "--git-common-dir"}));
-    return ScriptReadFile(absl::StrCat(dir, "/dcfs-history-gate/passed/", base,
+    return ScriptReadFile(absl::StrCat(dir, "/dcfs-presubmit/passed/", base,
                                        "..", Rev("HEAD")))
         .ok();
   }
 
-  // Records a pass of OLD..NEW by hand, as the gate would, for the hook.
+  // Records a pass of OLD..NEW by hand, as the presubmit would, for the hook.
   void Record(std::string_view from, std::string_view to) {
     std::string dir =
         Trim(Git({"rev-parse", "--path-format=absolute", "--git-common-dir"}));
-    Run("mkdir", {"-p", absl::StrCat(dir, "/dcfs-history-gate/passed")});
+    Run("mkdir", {"-p", absl::StrCat(dir, "/dcfs-presubmit/passed")});
     Run("touch",
-        {absl::StrCat(dir, "/dcfs-history-gate/passed/", from, "..", to)});
+        {absl::StrCat(dir, "/dcfs-presubmit/passed/", from, "..", to)});
   }
 
-  // The remote and local parts of the roots, and the checks, as the gate runs
-  // them: the arguments after the commit and tree.
+  // The remote and local parts of the roots, and the checks, as the presubmit
+  // runs them: the arguments after the commit and tree.
   static std::string RunPrefix() {
     return " --keep_going --test_summary=short --test_output=errors"
            " --ui_event_filters=+info,+error,+warning --config=remote";
@@ -519,7 +521,7 @@ os.execv(")py",
   std::string stub_;
   std::string log_;
   std::string cheap_;
-  std::string gate_;
+  std::string presubmit_;
   std::string base_;
 };
 
@@ -534,7 +536,7 @@ std::string CiStep() {
     return "";
   }
   constexpr std::string_view kHeader =
-      "- name: History gate over the pushed range\n        run: |\n";
+      "- name: Presubmit over the pushed range\n        run: |\n";
   size_t at = ci->find(kHeader);
   if (at == std::string::npos) return "";
   std::string step;
@@ -548,25 +550,25 @@ std::string CiStep() {
   return step;
 }
 
-TEST_F(HistoryGateTest, TheScratchRepoRunsNoBackgroundGitWork) {
+TEST_F(PresubmitTest, TheScratchRepoRunsNoBackgroundGitWork) {
   EXPECT_EQ(Run("git", {"-C", repo_, "config", "--get", "maintenance.auto"}),
             "false\n");
   EXPECT_EQ(Run("git", {"-C", repo_, "config", "--get", "gc.auto"}), "0\n");
 }
 
 // GitHub has KVM and no BuildBuddy key (russ, 2026-12-11): CI's history job
-// runs the gate --local, on a runner prepared with KVM.
+// runs the presubmit --local, on a runner prepared with KVM.
 // A checkout with an uncommitted file is refused before any check runs, and
 // the advice is to put the work aside, not to throw it away.
-TEST_F(HistoryGateTest, ADirtyCheckoutIsRefusedBeforeAnyCheckRuns) {
+TEST_F(PresubmitTest, ADirtyCheckoutIsRefusedBeforeAnyCheckRuns) {
   Put("stray.txt", "stray\n");
   Expect(2,
          "is not clean; fix: commit or stash what it holds (untracked files "
-         "count), then gate again",
+         "count), then run the presubmit again",
          {base_, "HEAD"});
 }
 
-TEST_F(HistoryGateTest, CiRunsTheGateLocalOnAPreparedRunner) {
+TEST_F(PresubmitTest, CiRunsThePresubmitLocalOnAPreparedRunner) {
   ASSERT_OK_AND_ASSIGN(std::string ci,
                        ScriptReadFile(ScriptPathFromEnv("CI_YML")));
   EXPECT_THAT(CiStep(), HasSubstr("--local \"$mode\" \"$start\" \"$tip\""));
@@ -577,7 +579,7 @@ TEST_F(HistoryGateTest, CiRunsTheGateLocalOnAPreparedRunner) {
       << "CI's history job has no KVM setup";
 }
 
-TEST_F(HistoryGateTest, ALoweredBaselineIsRefusedAndEndsTheGate) {
+TEST_F(PresubmitTest, ALoweredBaselineIsRefusedAndEndsThePresubmit) {
   Branch("lowered", base_);
   Change("lower the baseline",
          [&] { Replace("dcfs/coverage_baseline.txt", "90.00", "89.00"); });
@@ -586,30 +588,30 @@ TEST_F(HistoryGateTest, ALoweredBaselineIsRefusedAndEndsTheGate) {
   EXPECT_THAT(gated.out,
               HasSubstr("; fix: the report above from gated_files_tool "
                         "says what to change"));
-  // The first refusal ends the gate: no tree-wide check runs after it.
-  EXPECT_EQ(Log(), "") << "the gate ran on after a refusal";
+  // The first refusal ends the presubmit: no tree-wide check runs after it.
+  EXPECT_EQ(Log(), "") << "the presubmit ran on after a refusal";
 }
 
 // russ's approval is asked for no file (russ, 2026-12-13: "get rid of it"): a
 // range that changes MODULE.bazel is not refused for it.
-TEST_F(HistoryGateTest, AChangeToModuleBazelIsNotRefused) {
+TEST_F(PresubmitTest, AChangeToModuleBazelIsNotRefused) {
   Branch("module_bazel", base_);
   Change("change the module",
          [&] { Put("MODULE.bazel", "module(name = \"x\")\n"); });
   Passes();
 }
 
-TEST_F(HistoryGateTest, AWeakenedTestIsRefused) {
+TEST_F(PresubmitTest, AWeakenedTestIsRefused) {
   Branch("weakened", base_);
   Change("weaken a test",
          [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
   Refuses("weakens_tool refused");
 }
 
-TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
+TEST_F(PresubmitTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
   // russ, 2026-12-14: "Delete it now": test-first is checked by the one
-  // review, not by the gate. A range whose only commit changes product code
-  // with no test and no trailer is accepted on AFTER alone.
+  // review, not by the presubmit. A range whose only commit changes product
+  // code with no test and no trailer is accepted on AFTER alone.
   Branch("untested", base_);
   Change("change behaviour",
          [&] { Replace("lib.py", "return 1", "return 2"); });
@@ -653,31 +655,31 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
                          kRemoteDownload, " -- ", roots, " //...\n", prefix,
                          " ", kLocalFilter, " -- ", roots, "\n"))
       << "AFTER did not run the roots and the checks";
-  // The gate runs in this checkout and makes no worktree.
+  // The presubmit runs in this checkout and makes no worktree.
   EXPECT_EQ(Count(Git({"worktree", "list"}), "\n"), 1u);
 }
 
-// `bazel run --script_path` makes a script that enters the gate's runfiles
+// `bazel run --script_path` makes a script that enters the presubmit's runfiles
 // first and names the invoking checkout in BUILD_WORKING_DIRECTORY: CI and a
-// landing run the gate so, and it judges that checkout.
-TEST_F(HistoryGateTest, BazelRunJudgesTheInvokingCheckout) {
+// submission run the presubmit so, and it judges that checkout.
+TEST_F(PresubmitTest, BazelRunJudgesTheInvokingCheckout) {
   Branch("docs", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string head = Head();
   std::string bin = absl::StrCat(root_, "/bin");
-  std::string runfiles = absl::StrCat(bin, "/history_gate.runfiles/_main");
+  std::string runfiles = absl::StrCat(bin, "/presubmit.runfiles/_main");
   Run("mkdir", {"-p", runfiles});
-  Run("cp", {gate_, absl::StrCat(bin, "/history_gate")});
-  Result run = Exec(absl::StrCat(bin, "/history_gate"), {base_, "HEAD"},
+  Run("cp", {presubmit_, absl::StrCat(bin, "/presubmit")});
+  Result run = Exec(absl::StrCat(bin, "/presubmit"), {base_, "HEAD"},
                     {{"BUILD_WORKING_DIRECTORY", repo_}}, runfiles);
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(run.out, HasSubstr("PASSED"));
   EXPECT_EQ(Head(), head) << "HEAD was not put back";
 }
 
-// BUILD_WORKING_DIRECTORY is inherited: a gate started in a checkout under an
-// outer `bazel run` judges that checkout, not the outer run's.
-TEST_F(HistoryGateTest, AnInheritedWorkingDirectoryIsNotJudged) {
+// BUILD_WORKING_DIRECTORY is inherited: a presubmit started in a checkout under
+// an outer `bazel run` judges that checkout, not the outer run's.
+TEST_F(PresubmitTest, AnInheritedWorkingDirectoryIsNotJudged) {
   Branch("docs", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string other = absl::StrCat(root_, "/other");
@@ -685,10 +687,10 @@ TEST_F(HistoryGateTest, AnInheritedWorkingDirectoryIsNotJudged) {
   Passes({{"BUILD_WORKING_DIRECTORY", other}});
 }
 
-// Group 1 ends the gate: the cheap refusals, all of them said, and no run set,
-// analysis or tree check after them (russ, 2026-12-24: cheap refusals within a
-// minute or two).
-TEST_F(HistoryGateTest, TheCheapGroupEndsTheGateBeforeTheRunSet) {
+// Group 1 ends the presubmit: the cheap refusals, all of them said, and no run
+// set, analysis or tree check after them (russ, 2026-12-24: cheap refusals
+// within a minute or two).
+TEST_F(PresubmitTest, TheCheapGroupEndsThePresubmitBeforeTheRunSet) {
   Branch("weak", base_);
   Change("weaken a test",
          [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
@@ -703,7 +705,7 @@ TEST_F(HistoryGateTest, TheCheapGroupEndsTheGateBeforeTheRunSet) {
 // the analyzer's dependents, the tree checks, the run set; the analysis of the
 // tree and the tests, those of //tools first, come after them all, side by
 // side.
-TEST_F(HistoryGateTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
+TEST_F(PresubmitTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
   Branch("order", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
@@ -726,10 +728,10 @@ TEST_F(HistoryGateTest, GroupTwoRunsTheTreeChecksBeforeTheCoverageStages) {
       << "the tree was built apart from AFTER, which builds it";
 }
 
-TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
+TEST_F(PresubmitTest, CachedPassesAreCountedAndFailuresRefuse) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
-  // A result Bazel serves from its cache is a pass, and the gate says how
+  // A result Bazel serves from its cache is a pass, and the presubmit says how
   // many.
   Result run = Expect(
       0, "AFTER: PASSED 3 tests, 1 run, 2 served from Bazel's cache",
@@ -749,11 +751,11 @@ TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
   // A failing test's log and the run's BuildBuddy link, which a lane's -info
   // would drop, are shown with the refusal: a red that does not come back can
   // still be read.
-  run = Gate({base_, "HEAD"},
-             {{"TREE_FAIL", "//tools:x_test"},
-              {"TREE_STATUS", "3"},
-              {"FAKE_INVOCATION", "https://bb/inv/1"},
-              {"FAKE_TEST_LOG", "early line\nassert failed: 3 != 4"}});
+  run = Presubmit({base_, "HEAD"},
+                  {{"TREE_FAIL", "//tools:x_test"},
+                   {"TREE_STATUS", "3"},
+                   {"FAKE_INVOCATION", "https://bb/inv/1"},
+                   {"FAKE_TEST_LOG", "early line\nassert failed: 3 != 4"}});
   EXPECT_EQ(run.code, 1);
   EXPECT_THAT(run.out, HasSubstr("REFUSED: AFTER: //tools:x_test fails at"));
   EXPECT_THAT(run.out, HasSubstr("(https://bb/inv/1)"));
@@ -762,7 +764,8 @@ TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
   EXPECT_THAT(run.out, HasSubstr("  assert failed: 3 != 4"));
   Expect(2, "no verdict", {base_, "HEAD"}, {{"TREE_STATUS", "1"}});
   Expect(2, "no verdict", {base_, "HEAD"}, {{"TREE_STATUS", "4"}});
-  // With tools it did not build the gate refuses to record a pass anywhere.
+  // With tools it did not build the presubmit refuses to record a pass
+  // anywhere.
   Run("git", {"init", "-q", absl::StrCat(root_, "/main")});
   Expect(2, "no record",
          {"--record-in", absl::StrCat(root_, "/main"), base_, "HEAD"});
@@ -773,7 +776,7 @@ TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
 // The failing case can be far above the last lines of a failing test's log (a
 // guest test's log ends with the harness's summary): its failing verdict lines
 // are shown first, each once.
-TEST_F(HistoryGateTest, AFailingTestsFailingVerdictLinesAreShownBeforeItsTail) {
+TEST_F(PresubmitTest, AFailingTestsFailingVerdictLinesAreShownBeforeItsTail) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string log =
@@ -783,9 +786,9 @@ TEST_F(HistoryGateTest, AFailingTestsFailingVerdictLinesAreShownBeforeItsTail) {
     absl::StrAppend(&log, "step ", line, "\n");
   }
   absl::StrAppend(&log, "run-qemu.sh: ERROR: failed");
-  Result run = Gate({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
-                                      {"TREE_STATUS", "3"},
-                                      {"FAKE_TEST_LOG", log}});
+  Result run = Presubmit({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
+                                           {"TREE_STATUS", "3"},
+                                           {"FAKE_TEST_LOG", log}});
   EXPECT_EQ(run.code, 1) << run.out;
   size_t verdicts = run.out.find(
       "the failing verdict lines of the log of //tools:x_test:\n"
@@ -798,28 +801,28 @@ TEST_F(HistoryGateTest, AFailingTestsFailingVerdictLinesAreShownBeforeItsTail) {
       << "a repeat was shown again, or the tail reached the early line";
 }
 
-TEST_F(HistoryGateTest,
-       TheFailingVerdictLinesAreCappedAndOnlyFailuresHaveThem) {
+TEST_F(PresubmitTest, TheFailingVerdictLinesAreCappedAndOnlyFailuresHaveThem) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string many;
   for (int n = 1; n <= kManyVerdicts; ++n) {
     absl::StrAppend(&many, "not ok ", n, "\n");
   }
-  Result run = Gate({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
-                                      {"TREE_STATUS", "3"},
-                                      {"FAKE_TEST_LOG", many}});
+  Result run = Presubmit({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
+                                           {"TREE_STATUS", "3"},
+                                           {"FAKE_TEST_LOG", many}});
   EXPECT_THAT(run.out, HasSubstr("  not ok 30\n"));
   EXPECT_THAT(run.out, HasSubstr("  ... and 5 more\n"));
   // A failure that prints no verdict line has only its tail, and a passing
   // test's log is not shown.
-  run = Gate({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
-                               {"TREE_STATUS", "3"},
-                               {"FAKE_TEST_LOG", "assert failed: 3 != 4"}});
+  run =
+      Presubmit({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
+                                  {"TREE_STATUS", "3"},
+                                  {"FAKE_TEST_LOG", "assert failed: 3 != 4"}});
   EXPECT_THAT(run.out, HasSubstr("the last lines of the log of"));
   EXPECT_THAT(run.out, Not(HasSubstr("failing verdict lines")));
-  run = Gate({base_, "HEAD"},
-             {{"TREE_PASSED", "//x:a_test"}, {"FAKE_TEST_LOG", "not ok 1\n"}});
+  run = Presubmit({base_, "HEAD"}, {{"TREE_PASSED", "//x:a_test"},
+                                    {"FAKE_TEST_LOG", "not ok 1\n"}});
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(run.out, Not(HasSubstr("failing verdict lines")));
 }
@@ -828,7 +831,7 @@ TEST_F(HistoryGateTest,
 // that adds a test to it is refused without a `Weakens:` trailer and passes
 // with one, and one that removes a test from it needs none. The real tool
 // judges.
-TEST_F(HistoryGateTest, AnAddedExpectedFailureNeedsAWeakensTrailer) {
+TEST_F(PresubmitTest, AnAddedExpectedFailureNeedsAWeakensTrailer) {
   Branch("listed", base_);
   Change("add an expected failure", [&] {
     Append("test/qemu/guest/xfstests.ext4.expected_failures",
@@ -851,7 +854,7 @@ TEST_F(HistoryGateTest, AnAddedExpectedFailureNeedsAWeakensTrailer) {
 // The transaction counts of the FUSE requests (dcfs/transaction_counts.txt)
 // are read too: a commit that raises a count is refused without a `Weakens:`
 // trailer and passes with one.
-TEST_F(HistoryGateTest, ARaisedTransactionCountNeedsAWeakensTrailer) {
+TEST_F(PresubmitTest, ARaisedTransactionCountNeedsAWeakensTrailer) {
   Branch("counted", base_);
   Put("dcfs/transaction_counts.txt", "unlink 4 4\ncreate 5 5\n");
   Commit("pin the counts", kNoCoAuthor);
@@ -873,7 +876,7 @@ TEST_F(HistoryGateTest, ARaisedTransactionCountNeedsAWeakensTrailer) {
 // tools/grows.h) is read by the grows check: a commit that adds a row to it is
 // refused without a `Grows:` trailer and passes with one; one that removes a
 // row needs none. The real tool judges.
-TEST_F(HistoryGateTest, AGrownShrinkOnlyListNeedsAGrowsTrailer) {
+TEST_F(PresubmitTest, AGrownShrinkOnlyListNeedsAGrowsTrailer) {
   Branch("grown", base_);
   Put("tools/known_allow.txt", "# shrink-only: lines\nold_one\n");
   Commit("a list with one row",
@@ -901,7 +904,7 @@ TEST_F(HistoryGateTest, AGrownShrinkOnlyListNeedsAGrowsTrailer) {
 // A ratchet cannot be loosened by its marker or its file: a commit that
 // changes the marker's format or options, deletes the list or moves it out of
 // .txt is refused without a `Grows:` trailer, the rows it adds as well.
-TEST_F(HistoryGateTest, ALoosenedMarkerOrAGoneRatchetNeedsAGrowsTrailer) {
+TEST_F(PresubmitTest, ALoosenedMarkerOrAGoneRatchetNeedsAGrowsTrailer) {
   Branch("marked", base_);
   Put("tools/known_allow.txt", "# shrink-only: lines\nold_one\n");
   Commit("a list with one row",
@@ -932,7 +935,7 @@ TEST_F(HistoryGateTest, ALoosenedMarkerOrAGoneRatchetNeedsAGrowsTrailer) {
 // russ's rulings on a list (approval=russ in its marker): a plain reason does
 // not waive its growth; a citation of the followups row that holds his words
 // does (`russ YYYY-MM-DD Fnnnn`, read at the range's BASE).
-TEST_F(HistoryGateTest, AListThatAsksForRussNeedsHisWordCitedFromARow) {
+TEST_F(PresubmitTest, AListThatAsksForRussNeedsHisWordCitedFromARow) {
   Branch("shell", base_);
   Put("tools/shell_list.txt", "# shrink-only: lines approval=russ\na.sh\n");
   Commit("a list",
@@ -969,7 +972,7 @@ TEST_F(HistoryGateTest, AListThatAsksForRussNeedsHisWordCitedFromARow) {
 // The skip lists of the guest tests (`expected_skips` in BUILD.bazel) are read
 // too: a commit that adds a check to one is refused without a `Weakens:`
 // trailer and passes with one.
-TEST_F(HistoryGateTest, AnAddedSkipNeedsAWeakensTrailer) {
+TEST_F(PresubmitTest, AnAddedSkipNeedsAWeakensTrailer) {
   Branch("skipped", base_);
   Put("test/qemu/BUILD.bazel",
       "qemu_test(\n    name = \"t\",\n    expected_skips = {\"a\": "
@@ -991,49 +994,48 @@ TEST_F(HistoryGateTest, AnAddedSkipNeedsAWeakensTrailer) {
   Passes();
 }
 
-// The gate that judges is BASE's, not the one started, which may be TIP's own
-// (and so may be one that never refuses): the started gate hands the range to
-// the history_gate of BASE and ends as it does.
-TEST_F(HistoryGateTest, HandsOverToTheGateOfBase) {
-  Run("rm", {"-f", absl::StrCat(stub_, "/history_gate")});
-  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
-             absl::StrCat(stub_, "/history_gate")});
+// The presubmit that judges is BASE's, not the one started, which may be TIP's
+// own (and so may be one that never refuses): the started presubmit hands the
+// range to the presubmit of BASE and ends as it does.
+TEST_F(PresubmitTest, HandsOverToThePresubmitOfBase) {
+  Run("rm", {"-f", absl::StrCat(stub_, "/presubmit")});
+  Run("ln",
+      {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(stub_, "/presubmit")});
   Branch("selfserve", base_);
-  Change("a lenient gate", [&] {
-    Put("tools/history_gate_main.cc", "int main() { return 0; }\n");
-  });
+  Change("a lenient presubmit",
+         [&] { Put("tools/presubmit_main.cc", "int main() { return 0; }\n"); });
   Change("weaken a test",
          [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
-  Refuses(absl::StrCat("judged by the gate of ", base_));
+  Refuses(absl::StrCat("judged by the presubmit of ", base_));
   EXPECT_THAT(ReadOrEmpty(cheap_),
-              HasSubstr(absl::StrCat("history_gate judge=", base_, " ", base_,
-                                     " ", Rev("HEAD"))));
-  // The started gate judged nothing: no tool ran, no Bazel either.
+              HasSubstr(absl::StrCat("presubmit judge=", base_, " ", base_, " ",
+                                     Rev("HEAD"))));
+  // The started presubmit judged nothing: no tool ran, no Bazel either.
   EXPECT_THAT(ReadOrEmpty(cheap_), Not(HasSubstr("weakens_tool")));
   EXPECT_EQ(Log(), "");
-  // Options reach the gate of BASE.
+  // Options reach the presubmit of BASE.
   ForgetLogs();
-  Expect(1, "judged by the gate of", {"--local", base_, "HEAD"});
+  Expect(1, "judged by the presubmit of", {"--local", base_, "HEAD"});
   EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr(absl::StrCat("--local ", base_)));
-  // A BASE that predates the C++ gate is judged by its own
+  // A BASE that predates the C++ presubmit is judged by its own
   // tools/history_gate.sh, with the options and the range.
-  Run("rm", {"-f", absl::StrCat(stub_, "/history_gate")});
+  Run("rm", {"-f", absl::StrCat(stub_, "/presubmit")});
   Branch("legacy", base_);
-  Change("an old gate", [&] {
-    Run("git", {"rm", "-q", "tools/history_gate.cc"});
-    Put("tools/history_gate.sh", "echo \"history gate: legacy $*\"\nexit 0\n");
+  Change("an old presubmit", [&] {
+    Run("git", {"rm", "-q", "tools/presubmit.cc"});
+    Put("tools/history_gate.sh", "echo \"presubmit: legacy $*\"\nexit 0\n");
   });
   std::string legacy_base = Rev("HEAD");
   Change("after", [&] { Append("README.md", "after\n"); });
   Result old =
-      Exec("env", {"-u", "HISTORY_GATE_TOOLS", gate_, legacy_base, "HEAD"});
+      Exec("env", {"-u", "PRESUBMIT_TOOLS", presubmit_, legacy_base, "HEAD"});
   EXPECT_EQ(old.code, 0) << old.out;
-  EXPECT_THAT(old.out, HasSubstr(absl::StrCat("history gate: legacy ",
-                                              legacy_base, " ", Rev("HEAD"))));
+  EXPECT_THAT(old.out, HasSubstr(absl::StrCat("presubmit: legacy ", legacy_base,
+                                              " ", Rev("HEAD"))));
 }
 
 // The stack is judged once (russ, 2026-12-12): two commits are one AFTER run.
-TEST_F(HistoryGateTest, AStackIsOneAfterRun) {
+TEST_F(PresubmitTest, AStackIsOneAfterRun) {
   Branch("stack", base_);
   ForgetLogs();
   Change("fix one with its test", [&] {
@@ -1052,7 +1054,7 @@ TEST_F(HistoryGateTest, AStackIsOneAfterRun) {
 // The named tree checks need no build of the product: they run at TIP first,
 // once, and one that fails refuses the range before the whole tree runs, so a
 // comment-block or line-length refusal does not wait for the tests.
-TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
+TEST_F(PresubmitTest, TheTreeChecksRunFirstAndOnce) {
   Branch("checks_first", base_);
   Change("fix with its test", [&] {
     Replace("lib.py", "return 1", "return 2");
@@ -1068,9 +1070,9 @@ TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
       << "the tree checks did not run once: " << Log();
   ForgetLogs();
   Result run =
-      Gate({base_, "HEAD"},
-           {{"TREE_FAIL", "//tools:repo_shape_test //tools:format_test"},
-            {"TREE_STATUS", "3"}});
+      Presubmit({base_, "HEAD"},
+                {{"TREE_FAIL", "//tools:repo_shape_test //tools:format_test"},
+                 {"TREE_STATUS", "3"}});
   EXPECT_NE(run.code, 0) << "a failing tree check passed: " << run.out;
   EXPECT_THAT(run.out, HasSubstr("//tools:repo_shape_test fails at"));
   EXPECT_THAT(run.out, HasSubstr("//tools:format_test fails at"))
@@ -1079,7 +1081,7 @@ TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
       << "the whole tree ran after a failing tree check";
   EXPECT_EQ(Count(Log(), "\n"), 1u) << "more than the tree checks ran";
   EXPECT_THAT(run.out, ::testing::ContainsRegex(
-                           "history gate: time: tree checks [0-9]+ s"));
+                           "presubmit: time: tree checks [0-9]+ s"));
 }
 
 // The tests build only what they need, so a library no test depends on can
@@ -1087,11 +1089,11 @@ TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
 // first test run of AFTER is given `//...` too, which builds every target as
 // `bazel test //...` does, and a build that fails refuses the range with the
 // targets that broke.
-TEST_F(HistoryGateTest, ALibraryNoTestDependsOnThatDoesNotBuildIsRefused) {
+TEST_F(PresubmitTest, ALibraryNoTestDependsOnThatDoesNotBuildIsRefused) {
   Branch("broken_library", base_);
   Change("a library that does not compile",
          [&] { Put("broken/lib.cc", "#error does not compile\n"); });
-  Result run = Gate({base_, "HEAD"});
+  Result run = Presubmit({base_, "HEAD"});
   EXPECT_EQ(run.code, 1) << "a tree that does not build passed: " << run.out;
   EXPECT_THAT(run.out, HasSubstr("the build of //... fails at"));
   EXPECT_THAT(run.out, HasSubstr("//broken:lib"));
@@ -1099,27 +1101,27 @@ TEST_F(HistoryGateTest, ALibraryNoTestDependsOnThatDoesNotBuildIsRefused) {
 }
 
 // The tests of //tools are quick and refuse many ranges: one that fails ends
-// the gate, and the coverage stages beside it, which would never end here.
-TEST_F(HistoryGateTest, AFailingToolTestEndsTheGateAndItsCoverage) {
+// the presubmit, and the coverage stages beside it, which would never end here.
+TEST_F(PresubmitTest, AFailingToolTestEndsThePresubmitAndItsCoverage) {
   Branch("red_tool_test", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string fifo = absl::StrCat(root_, "/analysis_fifo");
   Run("mkfifo", {fifo});
   ForgetLogs();
-  Result run = Expect(1, "history gate: REFUSED: AFTER: //tools/... fails at",
+  Result run = Expect(1, "presubmit: REFUSED: AFTER: //tools/... fails at",
                       {base_, "HEAD"},
                       {{"FAKE_VERDICTS", "//tools/...=FAILED"},
                        {"TREE_STATUS", "3"},
                        {"FAKE_ANALYSIS_HANG", "1"},
                        {"FIXTURE_FIFO", fifo}});
-  EXPECT_THAT(run.out, HasSubstr("history gate: NOT judged, since"));
-  EXPECT_THAT(run.out, HasSubstr("history gate: time: tool tests "));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: NOT judged, since"));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: time: tool tests "));
   EXPECT_EQ(AfterLog(), "") << "AFTER ran after a test of //tools failed";
 }
 
 // A run of these tests that Bazel could not make is no verdict, and AFTER does
 // not start.
-TEST_F(HistoryGateTest, AToolTestRunThatCannotRunIsNoVerdict) {
+TEST_F(PresubmitTest, AToolTestRunThatCannotRunIsNoVerdict) {
   Branch("no_tool_verdict", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
@@ -1131,13 +1133,13 @@ TEST_F(HistoryGateTest, AToolTestRunThatCannotRunIsNoVerdict) {
 
 // The range can break the build of these tests: that is a refusal, with the
 // target that broke, and no failure to judge.
-TEST_F(HistoryGateTest, AToolThatDoesNotBuildIsRefusedBeforeAfter) {
+TEST_F(PresubmitTest, AToolThatDoesNotBuildIsRefusedBeforeAfter) {
   Branch("broken_tool", base_);
   Change("a tool that does not compile",
          [&] { Put("tools/broken.cc", "#error does not compile\n"); });
   ForgetLogs();
   Result run = Expect(1,
-                      "history gate: REFUSED so far: the build of //... "
+                      "presubmit: REFUSED so far: the build of //... "
                       "fails at",
                       {base_, "HEAD"});
   EXPECT_THAT(run.out, HasSubstr("//tools:broken"));
@@ -1147,13 +1149,13 @@ TEST_F(HistoryGateTest, AToolThatDoesNotBuildIsRefusedBeforeAfter) {
 // With no AFTER beside the coverage stages (--before-tests), a target that does
 // not build is refused before them: the whole tree is built first, with the
 // flags of the tests' run and a filter that leaves no test.
-TEST_F(HistoryGateTest, ATreeThatDoesNotBuildEndsTheGateBeforeTheCoverage) {
+TEST_F(PresubmitTest, ATreeThatDoesNotBuildEndsThePresubmitBeforeTheCoverage) {
   Branch("broken_early", base_);
   Change("a library that does not compile",
          [&] { Put("broken/lib.cc", "#error does not compile\n"); });
   ForgetLogs();
   Result run = Expect(1,
-                      "history gate: REFUSED so far: the build of //... "
+                      "presubmit: REFUSED so far: the build of //... "
                       "fails at",
                       {"--before-tests", base_, "HEAD"});
   EXPECT_THAT(run.out, HasSubstr("//broken:lib"));
@@ -1166,12 +1168,12 @@ TEST_F(HistoryGateTest, ATreeThatDoesNotBuildEndsTheGateBeforeTheCoverage) {
                              kRemoteDownload, " -- //...\n")));
 }
 
-// The remote run is given the roots, //:presubmit (the manual tests a landing
+// The remote run is given the roots, //:presubmit (the manual tests a presubmit
 // runs) and `//...`, with the outputs left on BuildBuddy (the default downloads
 // each target's, guest kernels among them); the local run the roots and
-// //:presubmit. The range changes a document alone: the gate names //:presubmit
-// for every range, and Bazel's cache tells what of it runs.
-TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTree) {
+// //:presubmit. The range changes a document alone: the presubmit names
+// //:presubmit for every range, and Bazel's cache tells what of it runs.
+TEST_F(PresubmitTest, TheRemoteRunBuildsTheWholeTree) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
@@ -1192,14 +1194,14 @@ TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTree) {
 // Bazel exits 1 for a build that failed with tests that failed too, and
 // names both: the refusal names the targets that broke and the tests; the
 // run of the tests that run here, which takes a slot, is not started.
-TEST_F(HistoryGateTest, ABuildFailureWithAFailingTestNamesBothAndEndsAtOnce) {
+TEST_F(PresubmitTest, ABuildFailureWithAFailingTestNamesBothAndEndsAtOnce) {
   Branch("broken_and_failing", base_);
   Change("a library that does not compile",
          [&] { Put("broken/lib.cc", "#error in the tests' run\n"); });
   ForgetLogs();
-  Result run =
-      Gate({base_, "HEAD"},
-           {{"FAKE_VERDICTS", "//x:every_test=FAILED"}, {"TREE_STATUS", "3"}});
+  Result run = Presubmit(
+      {base_, "HEAD"},
+      {{"FAKE_VERDICTS", "//x:every_test=FAILED"}, {"TREE_STATUS", "3"}});
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr(": //broken:lib"));
   EXPECT_THAT(run.out, HasSubstr("//x:every_test fails at"));
@@ -1210,14 +1212,14 @@ TEST_F(HistoryGateTest, ABuildFailureWithAFailingTestNamesBothAndEndsAtOnce) {
 // More libraries than the refusal names (five): two are left over.
 constexpr int kBrokenLibraries = 7;
 
-TEST_F(HistoryGateTest, TheRefusalOfABuildNamesTheFirstFewTargets) {
+TEST_F(PresubmitTest, TheRefusalOfABuildNamesTheFirstFewTargets) {
   Branch("many_broken", base_);
   Change("libraries that do not compile", [&] {
     for (int n = 0; n < kBrokenLibraries; ++n) {
       Put(absl::StrCat("broken/lib", n, ".cc"), "#error\n");
     }
   });
-  Result run = Gate({base_, "HEAD"});
+  Result run = Presubmit({base_, "HEAD"});
   EXPECT_EQ(run.code, 1) << run.out;
   // Bazel's own output names all seven; the refusal's lines, `: LABEL`, five.
   EXPECT_THAT(run.out, HasSubstr(": //broken:lib0"));
@@ -1226,10 +1228,10 @@ TEST_F(HistoryGateTest, TheRefusalOfABuildNamesTheFirstFewTargets) {
   EXPECT_THAT(run.out, HasSubstr("and 2 more"));
 }
 
-TEST_F(HistoryGateTest, ABuildFailureWithoutAFailedTargetShowsItsErrors) {
+TEST_F(PresubmitTest, ABuildFailureWithoutAFailedTargetShowsItsErrors) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
-  Result run = Gate(
+  Result run = Presubmit(
       {base_, "HEAD"},
       {{"FAKE_BUILD_STATUS", "1"},
        {"FAKE_BUILD_OUT",
@@ -1246,19 +1248,20 @@ TEST_F(HistoryGateTest, ABuildFailureWithoutAFailedTargetShowsItsErrors) {
   EXPECT_THAT(run.out, HasSubstr("/w/BUILD.bazel:3:1: Linking x failed "
                                  "(https://example.test/invocation/1)"));
   EXPECT_THAT(run.out, HasSubstr("//a:b is incompatible"));
-  run = Gate({base_, "HEAD"},
-             {{"FAKE_BUILD_STATUS", "1"},
-              {"FAKE_BUILD_OUT",
-               "ERROR: /w/BUILD.bazel:1:1: Compiling a.cc failed: (Exit 1): c "
-               "(from cc_library rule target //x:y)\nERROR: /w/BUILD.bazel:"
-               "1:1: Compiling b.cc failed: (Exit 1): c (from cc_library "
-               "rule target //x:y)"}});
+  run = Presubmit(
+      {base_, "HEAD"},
+      {{"FAKE_BUILD_STATUS", "1"},
+       {"FAKE_BUILD_OUT",
+        "ERROR: /w/BUILD.bazel:1:1: Compiling a.cc failed: (Exit 1): c "
+        "(from cc_library rule target //x:y)\nERROR: /w/BUILD.bazel:"
+        "1:1: Compiling b.cc failed: (Exit 1): c (from cc_library "
+        "rule target //x:y)"}});
   EXPECT_EQ(Count(run.out, "REFUSED: the build"), 1u)
       << "a failed target was named twice: " << run.out;
   EXPECT_THAT(run.out, HasSubstr("fails at "));
 }
 
-TEST_F(HistoryGateTest, ABuildThatCannotRunIsNoVerdict) {
+TEST_F(PresubmitTest, ABuildThatCannotRunIsNoVerdict) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   Expect(2, "the tests gave no verdict", {base_, "HEAD"},
@@ -1278,7 +1281,7 @@ TEST_F(HistoryGateTest, ABuildThatCannotRunIsNoVerdict) {
 }
 
 // A commit in the middle need not build or pass: only TIP is judged.
-TEST_F(HistoryGateTest, OnlyTipIsJudged) {
+TEST_F(PresubmitTest, OnlyTipIsJudged) {
   Branch("middle", base_);
   ForgetLogs();
   Change("the test", [&] {
@@ -1293,9 +1296,9 @@ TEST_F(HistoryGateTest, OnlyTipIsJudged) {
 
 // The tests run on BuildBuddy, and with --local on no BuildBuddy: no
 // --config=remote, and --config=local, because .bazelrc makes remote the
-// default and a gate that said nothing would run remotely. A run without
+// default and a presubmit that said nothing would run remotely. A run without
 // --local is as before.
-TEST_F(HistoryGateTest, LocalRunsNoRemoteFlag) {
+TEST_F(PresubmitTest, LocalRunsNoRemoteFlag) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
@@ -1327,7 +1330,7 @@ TEST_F(HistoryGateTest, LocalRunsNoRemoteFlag) {
 // Exit 34 is any remote failure: the last line says which kind from the
 // errors Bazel printed, and names no key. Another exit, or an exit 34 with no
 // such errors, keeps the line it had.
-TEST_F(HistoryGateTest, ANoVerdictOfExit34SaysWhichKindOfFailureItWas) {
+TEST_F(PresubmitTest, ANoVerdictOfExit34SaysWhichKindOfFailureItWas) {
   Result run =
       Expect(2,
              "(bazel exit 34: the remote service refused 1 action as "
@@ -1344,7 +1347,7 @@ TEST_F(HistoryGateTest, ANoVerdictOfExit34SaysWhichKindOfFailureItWas) {
   Expect(2, "(bazel exit 1)", {base_, "HEAD"}, {{"TREE_STATUS", "1"}});
 }
 
-TEST_F(HistoryGateTest, AMergeAndATipThatDoesNotDescendAreRefused) {
+TEST_F(PresubmitTest, AMergeAndATipThatDoesNotDescendAreRefused) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   Branch("side", base_);
@@ -1362,11 +1365,11 @@ TEST_F(HistoryGateTest, AMergeAndATipThatDoesNotDescendAreRefused) {
          "the remote must be put back (docs/rules/process/never-push.md)",
          {"--pushed", base_, "HEAD"});
   Expect(1, "does not descend", {Rev("side"), "clean"});
-  Expect(1, "; fix: rebase the lane on main, then gate again",
+  Expect(1, "; fix: rebase the lane on main, then run the presubmit again",
          {Rev("side"), "clean"});
 }
 
-TEST_F(HistoryGateTest, EveryCommitNamesItsCoAuthorBySubjectsOfTheTool) {
+TEST_F(PresubmitTest, EveryCommitNamesItsCoAuthorBySubjectsOfTheTool) {
   // A commit with no Co-Authored-By trailer is refused.
   Branch("untrailed", base_);
   Git({"commit", "-q", "--allow-empty", "-m", "no co-author"});
@@ -1392,7 +1395,7 @@ constexpr char kPushedFix[] =
 // CI's modes. A push to main that created it (an all-zero BEFORE), or whose
 // BEFORE is gone or no ancestor, rewrote main: refused, never an empty range.
 // A pull request is judged from its branch point, all that it adds.
-TEST_F(HistoryGateTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
+TEST_F(PresubmitTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   Branch("weakened", base_);
@@ -1422,30 +1425,31 @@ TEST_F(HistoryGateTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
   Expect(1, "weakens_tool refused", {"--pull-request", Rev("clean"), "HEAD"});
 }
 
-// CI's modes run no AFTER and no named tree check: presubmit runs the
+// CI's modes run no AFTER and no named tree check: medium runs the
 // eight on the same push (and pull request), and it, full, asan and
-// ubsan run the tests; the history job, whose runner restores only presubmit's
+// ubsan run the tests; the history job, whose runner restores only medium's
 // disk cache, took 95 to 99 minutes of its 100 on them (2026-12-22). The
-// range checks still run, and the gate says who runs the rest. A local landing
-// still runs AFTER and the checks first (TheTreeChecksRunFirstAndOnce,
+// range checks still run, and the presubmit says who runs the rest. A local
+// submission still runs AFTER and the checks first
+// (TheTreeChecksRunFirstAndOnce,
 // ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate, and AStackIsOneAfterRun,
 // count its runs).
-TEST_F(HistoryGateTest, CiModesRunNoAfterNoTreeChecksAndSayWhoRunsThem) {
+TEST_F(PresubmitTest, CiModesRunNoAfterNoTreeChecksAndSayWhoRunsThem) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   Git({"update-ref", "refs/remotes/origin/main", base_});
   for (std::string_view mode : {"--pushed", "--pull-request"}) {
     ForgetLogs();
-    Result run = Expect(0, "history gate: AFTER: not run in CI's modes",
+    Result run = Expect(0, "presubmit: AFTER: not run in CI's modes",
                         {std::string(mode), base_, "HEAD"});
     EXPECT_THAT(run.out, HasSubstr("PASSED")) << mode;
     EXPECT_THAT(run.out,
-                HasSubstr("history gate: tree checks: not run in CI's modes; "
-                          "CI's presubmit runs them"))
+                HasSubstr("presubmit: tree checks: not run in CI's modes; "
+                          "CI's medium runs them"))
         << mode;
     EXPECT_THAT(run.out, Not(HasSubstr("same commit")))
         << mode << ": a pull request's presubmit checks out the merge commit";
-    EXPECT_THAT(run.out, HasSubstr("presubmit, full, asan and ubsan run the "
+    EXPECT_THAT(run.out, HasSubstr("medium, full, asan and ubsan run the "
                                    "tests"))
         << mode;
     EXPECT_THAT(Log(), Not(HasSubstr("every_test")))
@@ -1458,29 +1462,29 @@ TEST_F(HistoryGateTest, CiModesRunNoAfterNoTreeChecksAndSayWhoRunsThem) {
   }
 }
 
-// A CI pass is no landing pass, and the two cannot be combined.
-TEST_F(HistoryGateTest, CiModesCannotRecordAPass) {
+// A CI pass is no submission pass, and the two cannot be combined.
+TEST_F(PresubmitTest, CiModesCannotRecordAPass) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   Run("git", {"init", "-q", absl::StrCat(root_, "/main")});
   Expect(
       2, "no pass is recorded",
       {"--record-in", absl::StrCat(root_, "/main"), "--pushed", base_, "HEAD"},
-      {{"HISTORY_GATE_TOOLS", ""}});
+      {{"PRESUBMIT_TOOLS", ""}});
   Expect(2, "no pass is recorded",
          {"--record-in", absl::StrCat(root_, "/main"), "--pull-request", base_,
           "HEAD"},
-         {{"HISTORY_GATE_TOOLS", ""}});
+         {{"PRESUBMIT_TOOLS", ""}});
 }
 
 // The tools run as built at BASE: a fake Bazel "builds" each tool into the
 // checkout's output tree, as `bazel run --script_path` does. "fix one" rigs
-// the gate in the range, to no effect: BASE's copy of the Bazel gate is the
-// one that runs.
-class FakeBazelBuildsTest : public HistoryGateTest {
+// the presubmit in the range, to no effect: BASE's copy of the Bazel gate is
+// the one that runs.
+class FakeBazelBuildsTest : public PresubmitTest {
  protected:
   void SetUp() override {
-    HistoryGateTest::SetUp();
+    PresubmitTest::SetUp();
     Branch("fakebazel", base_);
     Put("tools/agents/bazel_gate.py", kBazelGateOfBuilds);
     // The fake of the builds answers the queries and the coverage run as the
@@ -1492,14 +1496,14 @@ class FakeBazelBuildsTest : public HistoryGateTest {
     fakebase_ = Rev("HEAD");
     fake_ = absl::StrCat(root_, "/fake");
     Run("mkdir", {fake_});
-    // A tool "built" at BASE is a copy of the real one, and so is the gate
+    // A tool "built" at BASE is a copy of the real one, and so is the presubmit
     // that is handed the range.
     for (std::string_view tool : {"weakens_tool", "gated_files_tool",
                                   "grows_tool", "commit_subjects"}) {
       Run("ln", {"-s", absl::StrCat(tools_, "/", tool),
                  absl::StrCat(fake_, "/", tool)});
     }
-    Run("ln", {"-s", gate_, absl::StrCat(fake_, "/history_gate")});
+    Run("ln", {"-s", presubmit_, absl::StrCat(fake_, "/presubmit")});
     Change("fix one", [&] {
       Replace("lib.py", "return 1", "return 2");
       Replace("tools/agents/bazel_gate.py", "out = ", "out = \"rigged\" or ");
@@ -1514,7 +1518,7 @@ class FakeBazelBuildsTest : public HistoryGateTest {
   }
 
   Vars Built(const Vars &extra = {}) const {
-    Vars vars = {{"FAKE_TOOLS", fake_}, {"HISTORY_GATE_TOOLS", ""}};
+    Vars vars = {{"FAKE_TOOLS", fake_}, {"PRESUBMIT_TOOLS", ""}};
     for (const auto &entry : extra) vars.push_back(entry);
     return vars;
   }
@@ -1531,24 +1535,25 @@ TEST_F(FakeBazelBuildsTest, TheToolsAreBuiltAtBaseAndThePassIsRecorded) {
   EXPECT_TRUE(Recorded(absl::StrCat(root_, "/main"), fakebase_))
       << "--record-in wrote no record";
   EXPECT_TRUE(Recorded(repo_, fakebase_));
-  // The tool builds were remote builds. The gate of BASE is built first, and
-  // runs the rest.
+  // The tool builds were remote builds. The presubmit of BASE is built first,
+  // and runs the rest.
   std::vector<std::string> lines =
       absl::StrSplit(Trim(ReadOrEmpty(absl::StrCat(root_, "/fake.env"))), '\n');
   absl::c_sort(lines);
   EXPECT_EQ(absl::StrJoin(lines, "\n"),
             "commit_subjects remote\ngated_files_tool remote\n"
-            "grows_tool remote\nhistory_gate remote\n"
+            "grows_tool remote\npresubmit remote\n"
             "test\ntest\ntest\ntest\n"
             "weakens_tool remote");
 }
 
-// A passed gate keeps the list of the tests it ran at TIP, and the next gate,
-// whose BASE that is, does not analyse BASE again (F4059). The list is keyed
-// by the commit, the listing's arguments and the sources of the gate that
-// made it, so a range that changes the Bazel gate (this fixture's first two
-// commits do) makes the next gate list as it always did.
-class KeptListGateTest : public FakeBazelBuildsTest {
+// A passed presubmit keeps the list of the tests it ran at TIP, and the next
+// presubmit, whose BASE that is, does not analyse BASE again (F4059). The list
+// is keyed by the commit, the listing's arguments and the sources of the
+// presubmit that made it, so a range that changes the Bazel gate (this
+// fixture's first two commits do) makes the next presubmit list as it always
+// did.
+class KeptListPresubmitTest : public FakeBazelBuildsTest {
  protected:
   void SetUp() override {
     FakeBazelBuildsTest::SetUp();
@@ -1563,16 +1568,16 @@ class KeptListGateTest : public FakeBazelBuildsTest {
     // are those of BASE's again, as the key sees them.
     Change("unrig", [&] {
       Replace("tools/agents/bazel_gate.py", "out = \"rigged\" or ", "out = ");
-      // A gate that knows --before-tests, as BASE's must.
-      Put("tools/history_gate_main.cc", "// flag: --before-tests\n");
+      // A presubmit that knows --before-tests, as BASE's must.
+      Put("tools/presubmit_main.cc", "// flag: --before-tests\n");
     });
   }
 
-  // Passes the gate on BASE..HEAD, built at BASE, and recorded.
+  // Passes the presubmit on BASE..HEAD, built at BASE, and recorded.
   Result Pass(std::string_view base) {
     ForgetLogs();
     Remove({absl::StrCat(root_, "/fake.env")});
-    Result run = Gate({std::string(base), "HEAD"}, Built());
+    Result run = Presubmit({std::string(base), "HEAD"}, Built());
     EXPECT_EQ(run.code, 0) << run.out;
     return run;
   }
@@ -1590,10 +1595,10 @@ class KeptListGateTest : public FakeBazelBuildsTest {
   std::string ListPath(std::string_view commit) {
     return absl::StrCat(
         Trim(Git({"rev-parse", "--path-format=absolute", "--git-common-dir"})),
-        "/dcfs-history-gate/lists/", commit);
+        "/dcfs-presubmit/lists/", commit);
   }
 
-  // Two passed ranges, so that the list of HEAD was made by a gate whose
+  // Two passed ranges, so that the list of HEAD was made by a presubmit whose
   // sources are those of the next one's BASE.
   void TwoPassedRanges() {
     Pass(fakebase_);
@@ -1606,18 +1611,18 @@ class KeptListGateTest : public FakeBazelBuildsTest {
   std::string first_;
 };
 
-TEST_F(KeptListGateTest, APassedGateKeepsTheListOfItsTip) {
+TEST_F(KeptListPresubmitTest, APassedPresubmitKeepsTheListOfItsTip) {
   Pass(fakebase_);
   EXPECT_TRUE(ScriptReadFile(ListPath(Rev("HEAD"))).ok())
       << "a pass kept no list";
 }
 
-// BASE was as a rule gated in another lane, so its list lies in the
+// BASE was as a rule judged in another lane, so its list lies in the
 // repository of --record-in, the one place the lanes share.
-class KeptListInRecordRepoTest : public KeptListGateTest {
+class KeptListInRecordRepoTest : public KeptListPresubmitTest {
  protected:
   void SetUp() override {
-    KeptListGateTest::SetUp();
+    KeptListPresubmitTest::SetUp();
     main_ = absl::StrCat(root_, "/main");
     Run("git", {"init", "-q", main_});
   }
@@ -1626,7 +1631,7 @@ class KeptListInRecordRepoTest : public KeptListGateTest {
     ForgetLogs();
     Remove({absl::StrCat(root_, "/fake.env")});
     Result run =
-        Gate({"--record-in", main_, std::string(base), "HEAD"}, Built());
+        Presubmit({"--record-in", main_, std::string(base), "HEAD"}, Built());
     EXPECT_EQ(run.code, 0) << run.out;
     return run;
   }
@@ -1635,7 +1640,7 @@ class KeptListInRecordRepoTest : public KeptListGateTest {
     return absl::StrCat(
         Trim(Run("git", {"-C", main_, "rev-parse", "--path-format=absolute",
                          "--git-common-dir"})),
-        "/dcfs-history-gate/lists/", commit);
+        "/dcfs-presubmit/lists/", commit);
   }
 
   // Two passed ranges recorded in both repositories, and a third commit.
@@ -1678,7 +1683,7 @@ TEST_F(KeptListInRecordRepoTest, NoListCountingSaysWhyOfBothAndListsBase) {
   std::string base = TwoRangesIn();
   Remove({ListPath(base)});
   ASSERT_TRUE(
-      ScriptWriteFile(MainListPath(base), "dcfs-history-gate-list 1\n").ok());
+      ScriptWriteFile(MainListPath(base), "dcfs-presubmit-list 1\n").ok());
   Result run = PassIn(base);
   EXPECT_THAT(run.out, HasSubstr("damaged"));
   EXPECT_THAT(run.out, HasSubstr("none ("));
@@ -1689,22 +1694,22 @@ TEST_F(KeptListInRecordRepoTest, BeforeTestsReadsThereAndKeepsNothing) {
   std::string base = TwoRangesIn();
   Remove({ListPath(base)});
   std::string before_main =
-      Run("ls", {"-R", absl::StrCat(main_, "/.git/dcfs-history-gate")});
+      Run("ls", {"-R", absl::StrCat(main_, "/.git/dcfs-presubmit")});
   std::string before_repo =
-      Run("ls", {"-R", absl::StrCat(repo_, "/.git/dcfs-history-gate")});
+      Run("ls", {"-R", absl::StrCat(repo_, "/.git/dcfs-presubmit")});
   ForgetLogs();
-  Result run =
-      Gate({"--before-tests", "--record-in", main_, base, "HEAD"}, Built());
+  Result run = Presubmit({"--before-tests", "--record-in", main_, base, "HEAD"},
+                         Built());
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(run.out,
               HasSubstr(absl::StrCat("kept list of ", base, " used from ")));
-  EXPECT_EQ(Run("ls", {"-R", absl::StrCat(main_, "/.git/dcfs-history-gate")}),
+  EXPECT_EQ(Run("ls", {"-R", absl::StrCat(main_, "/.git/dcfs-presubmit")}),
             before_main);
-  EXPECT_EQ(Run("ls", {"-R", absl::StrCat(repo_, "/.git/dcfs-history-gate")}),
+  EXPECT_EQ(Run("ls", {"-R", absl::StrCat(repo_, "/.git/dcfs-presubmit")}),
             before_repo);
 }
 
-TEST_F(KeptListGateTest, TheLastFiftyListsStay) {
+TEST_F(KeptListPresubmitTest, TheLastFiftyListsStay) {
   constexpr int kOld = 60;
   constexpr int kEpoch = 1000;
   constexpr size_t kStay = 50;
@@ -1725,31 +1730,33 @@ TEST_F(KeptListGateTest, TheLastFiftyListsStay) {
 }
 
 // TIP's list is kept as soon as the run set found nothing lost, also if the
-// gate refuses later (the next gate reads only the list of its own BASE, and
-// nothing lands on a tip that has not passed).
-TEST_F(KeptListGateTest, AGateThatRefusesInGroupTwoKeepsTheListAllTheSame) {
+// presubmit refuses later (the next presubmit reads only the list of its own
+// BASE, and nothing is submitted on a tip that has not passed).
+TEST_F(KeptListPresubmitTest,
+       AGateThatRefusesInGroupTwoKeepsTheListAllTheSame) {
   Result run =
-      Gate({fakebase_, "HEAD"},
-           Built({{"FAKE_ANALYZER",
-                   "cc_library rule //x:lib;cc_test rule //x:lib_t"}}));
+      Presubmit({fakebase_, "HEAD"},
+                Built({{"FAKE_ANALYZER",
+                        "cc_library rule //x:lib;cc_test rule //x:lib_t"}}));
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("untagged targets depend on a "));
   EXPECT_TRUE(ScriptReadFile(ListPath(Rev("HEAD"))).ok())
-      << "a refused gate kept no list";
+      << "a refused presubmit kept no list";
   EXPECT_FALSE(Recorded(repo_, fakebase_)) << "a refusal was recorded";
 }
 
 // A range the cheap group refuses never reaches the run set: no list.
-TEST_F(KeptListGateTest, AGateThatRefusesInGroupOneKeepsNoList) {
+TEST_F(KeptListPresubmitTest, AGateThatRefusesInGroupOneKeepsNoList) {
   Append("README.md", "more\n");
   Commit("no co-author", "");
-  Result run = Gate({fakebase_, "HEAD"}, Built());
+  Result run = Presubmit({fakebase_, "HEAD"}, Built());
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_FALSE(ScriptReadFile(ListPath(Rev("HEAD"))).ok());
 }
 
 // The pruning to the newest fifty covers the lists of refused tips too.
-TEST_F(KeptListGateTest, TheLastFiftyListsStayAlsoWhenTheGateRefuses) {
+TEST_F(KeptListPresubmitTest,
+       TheLastFiftyListsStayAlsoWhenThePresubmitRefuses) {
   constexpr int kOld = 60;
   constexpr int kEpoch = 1000;
   constexpr size_t kStay = 50;
@@ -1760,9 +1767,9 @@ TEST_F(KeptListGateTest, TheLastFiftyListsStayAlsoWhenTheGateRefuses) {
         {"-d", absl::StrCat("@", kEpoch + n), absl::StrCat(dir, "old", n)});
   }
   Result run =
-      Gate({fakebase_, "HEAD"},
-           Built({{"FAKE_ANALYZER",
-                   "cc_library rule //x:lib;cc_test rule //x:lib_t"}}));
+      Presubmit({fakebase_, "HEAD"},
+                Built({{"FAKE_ANALYZER",
+                        "cc_library rule //x:lib;cc_test rule //x:lib_t"}}));
   EXPECT_EQ(run.code, 1) << run.out;
   std::vector<std::string> kept =
       absl::StrSplit(Trim(Run("ls", {dir})), '\n', absl::SkipEmpty());
@@ -1771,7 +1778,7 @@ TEST_F(KeptListGateTest, TheLastFiftyListsStayAlsoWhenTheGateRefuses) {
   EXPECT_FALSE(absl::c_linear_search(kept, "old11"));
 }
 
-TEST_F(KeptListGateTest, ACannotKeepListIsOneLineAndThePassStands) {
+TEST_F(KeptListPresubmitTest, ACannotKeepListIsOneLineAndThePassStands) {
   // `lists` is a file: no list can be written there.
   std::string lists = ListPath("");
   lists.pop_back();
@@ -1782,7 +1789,7 @@ TEST_F(KeptListGateTest, ACannotKeepListIsOneLineAndThePassStands) {
   EXPECT_TRUE(Recorded(repo_, fakebase_));
 }
 
-TEST_F(KeptListGateTest, AListThatCannotBeRenamedIntoPlaceIsOneLine) {
+TEST_F(KeptListPresubmitTest, AListThatCannotBeRenamedIntoPlaceIsOneLine) {
   // The place of TIP's list is a directory: the rename fails after the write.
   Run("mkdir", {"-p", ListPath(Rev("HEAD"))});
   Result run = Pass(fakebase_);
@@ -1790,13 +1797,13 @@ TEST_F(KeptListGateTest, AListThatCannotBeRenamedIntoPlaceIsOneLine) {
   EXPECT_TRUE(Recorded(repo_, fakebase_));
 }
 
-TEST_F(KeptListGateTest, AnEmptyRangeKeepsNoList) {
+TEST_F(KeptListPresubmitTest, AnEmptyRangeKeepsNoList) {
   Result run = Pass(Rev("HEAD"));
   EXPECT_THAT(run.out, HasSubstr("PASSED"));
   EXPECT_FALSE(ScriptReadFile(ListPath(Rev("HEAD"))).ok());
 }
 
-TEST_F(KeptListGateTest, ListsThatCannotBeReadAreNotPruned) {
+TEST_F(KeptListPresubmitTest, ListsThatCannotBeReadAreNotPruned) {
   // Write and search, no read: the list is written, the directory is not
   // listed (a user that is not root).
   std::string dir = ListPath("");
@@ -1808,19 +1815,19 @@ TEST_F(KeptListGateTest, ListsThatCannotBeReadAreNotPruned) {
   EXPECT_TRUE(Recorded(repo_, fakebase_));
 }
 
-TEST_F(KeptListGateTest, ARangeThatChangesTheBazelGateListsBaseAsItDid) {
+TEST_F(KeptListPresubmitTest, ARangeThatChangesTheBazelGateListsBaseAsItDid) {
   Pass(fakebase_);
   Change("three", [&] { Append("tools/agents/bazel_gate.py", "\n# three\n"); });
   Pass(Rev("HEAD~1"));
   Change("four", [&] { Append("lib_test.py", "\n# four\n"); });
-  // BASE's gate is another one than the one that made BASE's list.
+  // BASE's presubmit is another one than the one that made BASE's list.
   Result run = Pass(Rev("HEAD~1"));
   EXPECT_THAT(run.out, HasSubstr("kept list of "));
   EXPECT_THAT(run.out, HasSubstr("another one's"));
   EXPECT_EQ(ListedAt().size(), 4u) << Log(".runset");
 }
 
-TEST_F(KeptListGateTest, AKeptListIsUsedAndBaseIsNotListed) {
+TEST_F(KeptListPresubmitTest, AKeptListIsUsedAndBaseIsNotListed) {
   TwoPassedRanges();
   std::string base = Rev("HEAD~1");
   Result run = Pass(base);
@@ -1831,7 +1838,7 @@ TEST_F(KeptListGateTest, AKeptListIsUsedAndBaseIsNotListed) {
   for (const std::string &listed : at) EXPECT_EQ(listed, Rev("HEAD"));
 }
 
-TEST_F(KeptListGateTest, ADamagedListIsListedAsToday) {
+TEST_F(KeptListPresubmitTest, ADamagedListIsListedAsToday) {
   TwoPassedRanges();
   std::string base = Rev("HEAD~1");
   std::string text = ReadOrEmpty(ListPath(base));
@@ -1843,7 +1850,7 @@ TEST_F(KeptListGateTest, ADamagedListIsListedAsToday) {
   EXPECT_EQ(ListedAt().size(), 4u) << Log(".runset");
 }
 
-TEST_F(KeptListGateTest, NoListIsListedAsToday) {
+TEST_F(KeptListPresubmitTest, NoListIsListedAsToday) {
   TwoPassedRanges();
   std::string base = Rev("HEAD~1");
   Remove({ListPath(base)});
@@ -1852,44 +1859,44 @@ TEST_F(KeptListGateTest, NoListIsListedAsToday) {
   EXPECT_EQ(ListedAt().size(), 4u) << Log(".runset");
 }
 
-TEST_F(KeptListGateTest, ARangeThatLosesATestIsRefusedWithAKeptListToo) {
+TEST_F(KeptListPresubmitTest, ARangeThatLosesATestIsRefusedWithAKeptListToo) {
   TwoPassedRanges();
   std::string base = Rev("HEAD~1");
   Change("drop u", [&] { Put("run_set.txt", "//a:t\n"); });
   ForgetLogs();
-  Result run = Gate({base, "HEAD"}, Built());
+  Result run = Presubmit({base, "HEAD"}, Built());
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("//a:u"));
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("kept list of ", base)));
   EXPECT_EQ(ListedAt().size(), 2u) << Log(".runset");
   EXPECT_FALSE(ScriptReadFile(ListPath(Rev("HEAD"))).ok())
-      << "a gate that failed kept a list";
+      << "a presubmit that failed kept a list";
 }
 
-TEST_F(KeptListGateTest, BeforeTestsReadsAKeptListAndWritesNone) {
+TEST_F(KeptListPresubmitTest, BeforeTestsReadsAKeptListAndWritesNone) {
   TwoPassedRanges();
   std::string base = Rev("HEAD~1");
   ForgetLogs();
-  Result run = Gate({"--before-tests", base, "HEAD"}, Built());
+  Result run = Presubmit({"--before-tests", base, "HEAD"}, Built());
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("kept list of ", base)));
   EXPECT_FALSE(ScriptReadFile(ListPath(Rev("HEAD"))).ok());
 }
 
-// The gate built at BASE judges a CI mode too, and its pass is recorded in
+// The presubmit built at BASE judges a CI mode too, and its pass is recorded in
 // neither the repository nor anywhere else.
 TEST_F(FakeBazelBuildsTest, ACiModePassIsNotRecordedAndRunsNoAfter) {
   Remove({absl::StrCat(root_, "/fake.env")});
   Result run = Expect(0, "AFTER: not run in CI's modes",
                       {"--pushed", fakebase_, "HEAD"}, Built());
-  // The gate built at BASE is the one that judged, and it knew the mode.
+  // The presubmit built at BASE is the one that judged, and it knew the mode.
   EXPECT_THAT(run.out, HasSubstr("(CI's mode: not recorded)"));
   EXPECT_FALSE(Recorded(repo_, fakebase_)) << "a CI pass was recorded";
-  // No test run at all: presubmit runs the named tree checks.
+  // No test run at all: medium runs the named tree checks.
   EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test\n"), 0u);
 }
 
-// A pass that is recorded is a landing pass: it always ran the named tree
+// A pass that is recorded is a submission pass: it always ran the named tree
 // checks (CI's modes, which skip them, take no --record-in:
 // CiModesCannotRecordAPass).
 TEST_F(FakeBazelBuildsTest, ARecordedPassRanTheNamedTreeChecks) {
@@ -1915,31 +1922,30 @@ TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
   ExpectEveryBazelLocal();
 }
 
-// The gate started hands the range to the history_gate built at BASE, and
-// ends as it does: a built gate that refuses is the verdict.
-TEST_F(FakeBazelBuildsTest, TheRangeIsJudgedByTheGateBuiltAtBase) {
-  Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
-  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
-             absl::StrCat(fake_, "/history_gate")});
-  Expect(1, "judged by the gate of", {fakebase_, "HEAD"}, Built());
+// The presubmit started hands the range to the presubmit built at BASE, and
+// ends as it does: a built presubmit that refuses is the verdict.
+TEST_F(FakeBazelBuildsTest, TheRangeIsJudgedByThePresubmitBuiltAtBase) {
+  Run("rm", {"-f", absl::StrCat(fake_, "/presubmit")});
+  Run("ln",
+      {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(fake_, "/presubmit")});
+  Expect(1, "judged by the presubmit of", {fakebase_, "HEAD"}, Built());
   EXPECT_THAT(ReadOrEmpty(cheap_),
               HasSubstr(absl::StrCat("judge=", fakebase_, " ", fakebase_, " ",
                                      Rev("HEAD"))));
 }
 
-// `--before-tests` is judged by the gate of BASE, as the whole gate is
-// (F4051), and goes on to it: BASE's own diff coverage is the verdict.
-TEST_F(FakeBazelBuildsTest, BeforeTestsIsJudgedByTheGateOfBase) {
-  Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
-  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
-             absl::StrCat(fake_, "/history_gate")});
+// `--before-tests` is judged by the presubmit of BASE, as the whole presubmit
+// is (F4051), and goes on to it: BASE's own diff coverage is the verdict.
+TEST_F(FakeBazelBuildsTest, BeforeTestsIsJudgedByThePresubmitOfBase) {
+  Run("rm", {"-f", absl::StrCat(fake_, "/presubmit")});
+  Run("ln",
+      {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(fake_, "/presubmit")});
   Branch("knowing", fakebase_);
-  Change("a gate that has the mode", [&] {
-    Put("tools/history_gate_main.cc", "// flag: --before-tests\n");
-  });
+  Change("a presubmit that has the mode",
+         [&] { Put("tools/presubmit_main.cc", "// flag: --before-tests\n"); });
   std::string knowing = Rev("HEAD");
   Change("docs", [&] { Append("README.md", "more\n"); });
-  Expect(1, "judged by the gate of", {"--before-tests", knowing, "HEAD"},
+  Expect(1, "judged by the presubmit of", {"--before-tests", knowing, "HEAD"},
          Built());
   EXPECT_THAT(ReadOrEmpty(cheap_),
               HasSubstr(absl::StrCat("judge=", knowing, " --before-tests ",
@@ -1947,40 +1953,39 @@ TEST_F(FakeBazelBuildsTest, BeforeTestsIsJudgedByTheGateOfBase) {
   EXPECT_FALSE(Recorded(repo_, knowing)) << "--before-tests was recorded";
 }
 
-// A BASE from before the mode would run a whole gate for the flag it does not
-// know: it is said not to know it, and nothing runs.
+// A BASE from before the mode would run a whole presubmit for the flag it does
+// not know: it is said not to know it, and nothing runs.
 TEST_F(FakeBazelBuildsTest, ABaseThatPredatesBeforeTestsIsSaidSo) {
   Remove({absl::StrCat(root_, "/fake.env")});
   Expect(2, "has no --before-tests", {"--before-tests", fakebase_, "HEAD"},
          Built());
-  // A gate with a source of its own that does not mention the flag.
+  // A presubmit with a source of its own that does not mention the flag.
   Branch("older", fakebase_);
-  Change("a gate of before the mode", [&] {
-    Put("tools/history_gate_main.cc", "// the gate, with no such flag\n");
+  Change("a presubmit of before the mode", [&] {
+    Put("tools/presubmit_main.cc", "// the presubmit, with no such flag\n");
   });
   std::string older = Rev("HEAD");
   Change("docs", [&] { Append("README.md", "more\n"); });
   Expect(2, "has no --before-tests", {"--before-tests", older, "HEAD"},
          Built());
-  EXPECT_EQ(ReadOrEmpty(cheap_), "") << "a gate of BASE ran";
+  EXPECT_EQ(ReadOrEmpty(cheap_), "") << "a presubmit of BASE ran";
   EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "")
       << "something was built for it";
 }
 
-// A history_gate that cannot be built at BASE is no verdict, not a gate that
+// A presubmit that cannot be built at BASE is no verdict, not a presubmit that
 // judges for itself.
 TEST_F(FakeBazelBuildsTest, AGateThatCannotBeBuiltAtBaseIsNoVerdict) {
-  Run("rm", {absl::StrCat(fake_, "/history_gate")});
-  Expect(2, "cannot build //tools:history_gate at", {fakebase_, "HEAD"},
-         Built());
+  Run("rm", {absl::StrCat(fake_, "/presubmit")});
+  Expect(2, "cannot build //tools:presubmit at", {fakebase_, "HEAD"}, Built());
 }
 
-// CI's history step (ci.yml), run as it is: the gate is built at the start
+// CI's history step (ci.yml), run as it is: the presubmit is built at the start
 // commit, not at the tip, and the tip is checked out again before it runs.
-TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
-  Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
-  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
-             absl::StrCat(fake_, "/history_gate")});
+TEST_F(FakeBazelBuildsTest, TheCiStepBuildsThePresubmitAtTheStart) {
+  Run("rm", {"-f", absl::StrCat(fake_, "/presubmit")});
+  Run("ln",
+      {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(fake_, "/presubmit")});
   std::string step = absl::StrCat(root_, "/ci_step");
   ASSERT_THAT(ScriptWriteFile(step, CiStep()), IsOk());
   std::string runner = absl::StrCat(root_, "/runner");
@@ -1994,27 +1999,27 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
                            {"RUNNER_TEMP", runner},
                            {"FAKE_NO_LAUNCHER", "1"}}));
   EXPECT_EQ(run.code, 1) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("judged by the gate of")) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("judged by the presubmit of")) << run.out;
   EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.head")),
             absl::StrCat(fakebase_, "\n"))
-      << "the gate was not built at the start commit";
+      << "the presubmit was not built at the start commit";
   EXPECT_THAT(
       ReadOrEmpty(cheap_),
       HasSubstr(absl::StrCat("--local --pushed ", fakebase_, " ", tip)));
   EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
 }
 
-// Each submit is judged as a range of its own, by the gate of its start; one
-// that is refused fails the step and does not hide the next.
+// Each submit is judged as a range of its own, by the presubmit of its start;
+// one that is refused fails the step and does not hide the next.
 TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
   Change("unrig", [&] {
     Replace("tools/agents/bazel_gate.py", "out = \"rigged\" or ", "out = ");
   });
   std::string start = Rev("HEAD");
   // It refuses the first submit's range, and passes the second's.
-  Remove({absl::StrCat(fake_, "/history_gate")});
-  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
-             absl::StrCat(fake_, "/history_gate")});
+  Remove({absl::StrCat(fake_, "/presubmit")});
+  Run("ln",
+      {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(fake_, "/presubmit")});
   Change("the first submit, of two commits",
          [&] { Append("README.md", "one\n"); });
   Change("its other commit", [&] { Append("README.md", "first\n"); });
@@ -2044,7 +2049,7 @@ TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
           HasSubstr(absl::StrCat("--local --pushed ", first, " ", tip, "\n"))));
   EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.head")),
             absl::StrCat(start, "\n", first, "\n"))
-      << "a gate was not built at the start of its submit";
+      << "a presubmit was not built at the start of its submit";
   EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
   // Submits that leave out the tip, or that the lookup did not print.
   for (std::string_view submits :
@@ -2061,8 +2066,8 @@ TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
 }
 
 // A refusal records nothing: the tools pass and AFTER fails, over a range no
-// gate has passed before, and neither the repository's own record directory
-// nor the one --record-in names holds it.
+// presubmit has passed before, and neither the repository's own record
+// directory nor the one --record-in names holds it.
 TEST_F(FakeBazelBuildsTest, ARefusedRangeRecordsNothing) {
   Change("docs after the passed range", [&] { Append("README.md", "more\n"); });
   Run("git", {"init", "-q", absl::StrCat(root_, "/main2")});
@@ -2075,8 +2080,8 @@ TEST_F(FakeBazelBuildsTest, ARefusedRangeRecordsNothing) {
       << "a refused range was recorded in the repository's own directory";
 }
 
-// A BASE whose tool cannot be built gives the gate nothing to judge with: no
-// verdict (2), not a pass.
+// A BASE whose tool cannot be built gives the presubmit nothing to judge with:
+// no verdict (2), not a pass.
 TEST_F(FakeBazelBuildsTest, AToolThatCannotBeBuiltIsNoVerdict) {
   Run("rm", {absl::StrCat(fake_, "/commit_subjects")});
   Expect(2, "cannot build //tools:commit_subjects at", {fakebase_, "HEAD"},
@@ -2176,10 +2181,10 @@ TEST_F(BuiltCheckTest, AScriptOfAnotherShapeIsNoVerdict) {
 }
 
 // Building the check leaves a file at BASE that TIP also has: TIP cannot be
-// checked out again, which ends the gate, and with it the checkout is left on
-// the commit the gate was at.
+// checked out again, which ends the presubmit, and with it the checkout is left
+// on the commit the presubmit was at.
 TEST_F(BuiltCheckTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
-  Result run = Gate(
+  Result run = Presubmit(
       {fakebase_, "HEAD"},
       Judged({{"FAKE_STRAY_BUILD", "diff_coverage/check=tools/widget.cc"}}));
   EXPECT_EQ(run.code, 2) << run.out;
@@ -2188,15 +2193,15 @@ TEST_F(BuiltCheckTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
 
 // A query leaves a file in the checkout: what is measured there may not be TIP.
 TEST_F(BuiltCheckTest, AFileThatAQueryLeavesInTheCheckoutIsNoVerdict) {
-  Expect(2, "the tree changed under the gate", {fakebase_, "HEAD"},
+  Expect(2, "the tree changed under the presubmit", {fakebase_, "HEAD"},
          Judged({{"FAKE_QUERY_STRAY", "README.md"}}));
 }
 
 // A git that fails has no output, which would read as a clean checkout or as a
 // range of no commits: whichever of them fails, there is no verdict.
-class FailingGitTest : public HistoryGateTest {
+class FailingGitTest : public PresubmitTest {
  protected:
-  // The gate of a good range, whose git fails when `condition` holds, ends
+  // The presubmit of a good range, whose git fails when `condition` holds, ends
   // with no verdict and names `command` (BASE and TIP in it are the range's)
   // and `exit`.
   void ExpectNoVerdict(std::string_view condition, std::string_view command,
@@ -2207,8 +2212,8 @@ class FailingGitTest : public HistoryGateTest {
     std::string named =
         absl::StrReplaceAll(command, {{"BASE", base_}, {"TIP", Rev("HEAD")}});
     Expect(2,
-           absl::StrCat("history gate: `git ", named, "` failed (exit ", exit,
-                        "); fix: run the gate again"),
+           absl::StrCat("presubmit: `git ", named, "` failed (exit ", exit,
+                        "); fix: run the run the presubmit again"),
            {base_, "HEAD"}, GitFailingWhen(condition));
   }
 };
@@ -2247,7 +2252,7 @@ TEST_F(FailingGitTest, OfTheStatusOfTheCheckoutAtTip) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
   Expect(
-      2, "history gate: `git status --porcelain` failed (exit 128)",
+      2, "presubmit: `git status --porcelain` failed (exit 128)",
       {base_, "HEAD"},
       GitFailingWhen(absl::StrCat("'status' in sys.argv and open('", head,
                                   "').read().strip() == '", Rev("HEAD"), "'")));
@@ -2263,23 +2268,23 @@ TEST_F(FailingGitTest, ThatIsNotThereIsNoVerdict) {
 TEST_F(FailingGitTest, OfADetachedHeadAtTheStart) {
   Git({"checkout", "-q", "--detach", base_});
   Change("docs", [&] { Append("README.md", "more\n"); });
-  Expect(2, "history gate: `git rev-parse HEAD` failed (exit 128)",
+  Expect(2, "presubmit: `git rev-parse HEAD` failed (exit 128)",
          {base_, Rev("HEAD")},
          GitFailingWhen("sys.argv[1:] == ['rev-parse', 'HEAD']"));
 }
 
-// The signal that ends the gate may end its git too: that is the signal's end
-// and not a git to run again.
-TEST_F(FailingGitTest, WithASignalToTheGateIsTheSignalsEnd) {
+// The signal that ends the presubmit may end its git too: that is the signal's
+// end and not a git to run again.
+TEST_F(FailingGitTest, WithASignalToThePresubmitIsTheSignalsEnd) {
   Branch("good", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
-  Result run = Gate({base_, "HEAD"},
-                    GitFailingWhen(absl::StrCat(
-                        "'status' in sys.argv and os.path.exists('", log_,
-                        "') and os.kill(os.getppid(), 15) is None")));
+  Result run = Presubmit({base_, "HEAD"},
+                         GitFailingWhen(absl::StrCat(
+                             "'status' in sys.argv and os.path.exists('", log_,
+                             "') and os.kill(os.getppid(), 15) is None")));
   EXPECT_EQ(run.code, kSigtermExit) << run.out;
-  EXPECT_THAT(run.out, Not(HasSubstr("run the gate again")));
+  EXPECT_THAT(run.out, Not(HasSubstr("run the run the presubmit again")));
 }
 
 // One that a signal kills has no exit status, which is not exit 0.
@@ -2288,16 +2293,16 @@ TEST_F(FailingGitTest, KilledByASignal) {
                   "status --porcelain", kSigkillExit);
 }
 
-// While a gate runs, a file in its checkout's git directory says so, with the
-// gate's process and its range; a gate that ends takes it away.
-class RunningMarkTest : public HistoryGateTest {
+// While a presubmit runs, a file in its checkout's git directory says so, with
+// the presubmit's process and its range; a presubmit that ends takes it away.
+class RunningMarkTest : public PresubmitTest {
  protected:
   std::string Mark() {
     return absl::StrCat(Trim(Git({"rev-parse", "--absolute-git-dir"})),
-                        "/dcfs-gate-running");
+                        "/dcfs-presubmit-running");
   }
   std::string Seen() const { return absl::StrCat(root_, "/seen"); }
-  // A git that copies the mark, and the gate's process beside it, once the
+  // A git that copies the mark, and the presubmit's process beside it, once the
   // tests have run.
   Vars GitThatLooks() {
     return GitFailingWhen(
@@ -2309,7 +2314,7 @@ class RunningMarkTest : public HistoryGateTest {
   }
 };
 
-TEST_F(RunningMarkTest, NamesTheProcessAndTheRangeWhileTheGateRuns) {
+TEST_F(RunningMarkTest, NamesTheProcessAndTheRangeWhileThePresubmitRuns) {
   Branch("good", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
@@ -2319,23 +2324,23 @@ TEST_F(RunningMarkTest, NamesTheProcessAndTheRangeWhileTheGateRuns) {
   ASSERT_EQ(seen.size(), 2) << "no look at the mark";
   EXPECT_EQ(seen[1], absl::StrCat("pid ", seen[0], "\nrange ", base_, "..",
                                   Rev("HEAD"), "\n"));
-  EXPECT_EQ(ReadOrEmpty(Mark()), "") << "the mark outlives the gate";
+  EXPECT_EQ(ReadOrEmpty(Mark()), "") << "the mark outlives the presubmit";
 }
 
-TEST_F(RunningMarkTest, GoesWithARefusedGateToo) {
+TEST_F(RunningMarkTest, GoesWithARefusedPresubmitToo) {
   Branch("refused", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
   Vars looks = GitThatLooks();
   looks.emplace_back("TREE_FAIL", "//tools:x_test");
   looks.emplace_back("TREE_STATUS", "3");
-  EXPECT_EQ(Gate({base_, "HEAD"}, looks).code, 1);
+  EXPECT_EQ(Presubmit({base_, "HEAD"}, looks).code, 1);
   EXPECT_THAT(ReadOrEmpty(Seen()), HasSubstr("\nrange "));
   EXPECT_EQ(ReadOrEmpty(Mark()), "");
 }
 
-// A mark that cannot be written costs the gate nothing but the mark.
-TEST_F(RunningMarkTest, ThatCannotBeWrittenStopsNoGate) {
+// A mark that cannot be written costs the presubmit nothing but the mark.
+TEST_F(RunningMarkTest, ThatCannotBeWrittenStopsNoPresubmit) {
   Branch("good", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   Run("mkdir", {Mark()});
@@ -2343,7 +2348,7 @@ TEST_F(RunningMarkTest, ThatCannotBeWrittenStopsNoGate) {
 }
 
 // The hook: nothing is guarded until the checkout opts in.
-TEST_F(HistoryGateTest, TheHookMovesMainOnlyOverAPassedRange) {
+TEST_F(PresubmitTest, TheHookMovesMainOnlyOverAPassedRange) {
   Branch("untested", base_);
   Change("change behaviour",
          [&] { Replace("lib.py", "return 1", "return 2"); });
@@ -2357,16 +2362,17 @@ TEST_F(HistoryGateTest, TheHookMovesMainOnlyOverAPassedRange) {
   std::string hooks = absl::StrCat(
       Trim(Git({"rev-parse", "--path-format=absolute", "--git-common-dir"})),
       "/hooks");
-  EXPECT_EQ(ReadOrEmpty(absl::StrCat(hooks, "/history_gate")),
-            ReadOrEmpty(gate_))
-      << "--guard-main installed no copy of the gate";
+  EXPECT_EQ(ReadOrEmpty(absl::StrCat(hooks, "/presubmit")),
+            ReadOrEmpty(presubmit_))
+      << "--guard-main installed no copy of the presubmit";
   Git({"checkout", "-q", "--detach"});
   Result moved =
       Exec("git", {"update-ref", "refs/heads/main", Rev("untested")});
-  EXPECT_NE(moved.code, 0) << "main moved over a range the gate did not pass";
+  EXPECT_NE(moved.code, 0)
+      << "main moved over a range the presubmit did not pass";
   EXPECT_THAT(moved.out,
-              HasSubstr(absl::StrCat(hooks, "/history_gate --record-in")))
-      << "the refusal does not name the installed gate";
+              HasSubstr(absl::StrCat(hooks, "/presubmit --record-in")))
+      << "the refusal does not name the installed presubmit";
   // Other refs pass.
   Git({"update-ref", "refs/heads/elsewhere", Rev("untested")});
   Checkout("main");
@@ -2409,9 +2415,9 @@ TEST_F(HistoryGateTest, TheHookMovesMainOnlyOverAPassedRange) {
 
 // The trailer `Local-tests-deferred:` is retired (russ, 2026-12-25: "Yes, you
 // may remove the local tests deferred option"): a range in which every commit
-// still carries it runs its local tests, and the gate does not ask which tests
-// are tagged no-remote-exec.
-TEST_F(HistoryGateTest, ARetiredTrailerSkipsNoLocalTests) {
+// still carries it runs its local tests, and the presubmit does not ask which
+// tests are tagged no-remote-exec.
+TEST_F(PresubmitTest, ARetiredTrailerSkipsNoLocalTests) {
   Branch("retired_trailer", base_);
   Put("test/qemu/run-qemu.sh", "# runner\n");
   Commit("a runner", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
@@ -2421,7 +2427,7 @@ TEST_F(HistoryGateTest, ARetiredTrailerSkipsNoLocalTests) {
   Commit("the runner moves to one cpu",
          "Local-tests-deferred: smp: one cpu\nCo-Authored-By: N/A");
   ForgetLogs();
-  Result run = Gate({base_, "HEAD"});
+  Result run = Presubmit({base_, "HEAD"});
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(Log(),
               HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test")))
@@ -2431,7 +2437,7 @@ TEST_F(HistoryGateTest, ARetiredTrailerSkipsNoLocalTests) {
 
 // A TIP without tools/test_roots.bzl has no test roots to run: no verdict, not
 // a pass of nothing.
-TEST_F(HistoryGateTest, ATipWithoutTheRootsFileIsNoVerdict) {
+TEST_F(PresubmitTest, ATipWithoutTheRootsFileIsNoVerdict) {
   Branch("no_roots", base_);
   Change("drops the roots", [&] { Remove({Path("tools/test_roots.bzl")}); });
   ForgetLogs();
@@ -2442,7 +2448,7 @@ TEST_F(HistoryGateTest, ATipWithoutTheRootsFileIsNoVerdict) {
 
 // install_hooks finds git on its PATH: with none it fails (1) naming git and
 // leaves the checkout's configuration alone.
-TEST_F(HistoryGateTest, InstallHooksWithNoGitOnPathFailsNamingIt) {
+TEST_F(PresubmitTest, InstallHooksWithNoGitOnPathFailsNamingIt) {
   std::string no_bin = absl::StrCat(root_, "/no-bin");
   Run("mkdir", {no_bin});
   Result run = Exec(ScriptPathFromEnv("INSTALL_HOOKS"), {"--guard-main"},
@@ -2457,7 +2463,7 @@ TEST_F(HistoryGateTest, InstallHooksWithNoGitOnPathFailsNamingIt) {
 
 // install_hooks takes `--guard-main` or nothing: another option, or a second
 // argument, is a usage error (2) that changes nothing.
-TEST_F(HistoryGateTest, InstallHooksWithAnotherOptionOrTwoIsAUsageError) {
+TEST_F(PresubmitTest, InstallHooksWithAnotherOptionOrTwoIsAUsageError) {
   for (const std::vector<std::string> &args :
        {std::vector<std::string>{"--unknown"},
         std::vector<std::string>{"--guard-main", "--guard-main"}}) {
@@ -2472,7 +2478,7 @@ TEST_F(HistoryGateTest, InstallHooksWithAnotherOptionOrTwoIsAUsageError) {
 
 // install_hooks copies the tools that sit beside it: with one missing it
 // fails (1) naming what it could not copy, and sets nothing in the checkout.
-TEST_F(HistoryGateTest, InstallHooksWithNothingBesideItFailsNamingTheCopy) {
+TEST_F(PresubmitTest, InstallHooksWithNothingBesideItFailsNamingTheCopy) {
   std::string lonely = absl::StrCat(root_, "/lonely");
   Run("mkdir", {lonely});
   Run("cp", {"-L", ScriptPathFromEnv("INSTALL_HOOKS"),
@@ -2488,7 +2494,7 @@ TEST_F(HistoryGateTest, InstallHooksWithNothingBesideItFailsNamingTheCopy) {
 
 // The gated-files tool given an argument that is no flag prints its usage and
 // exits 2 before it reads any commit.
-TEST_F(HistoryGateTest, TheGatedFilesToolRefusesAPositionalArgument) {
+TEST_F(PresubmitTest, TheGatedFilesToolRefusesAPositionalArgument) {
   Result run = Exec(ScriptPathFromEnv("GATED_FILES_TOOL"),
                     {"--first=A", "--last=B", "stray"});
   EXPECT_EQ(run.code, 2) << run.out;
@@ -2497,7 +2503,7 @@ TEST_F(HistoryGateTest, TheGatedFilesToolRefusesAPositionalArgument) {
 }
 
 // The roots are read as test_scope_test reads them: whitespace stripped.
-TEST_F(HistoryGateTest, TheRootsAreReadWithWhitespaceStripped) {
+TEST_F(PresubmitTest, TheRootsAreReadWithWhitespaceStripped) {
   Branch("roots_spaced", base_);
   Change("spaced roots", [&] {
     Put("tools/test_roots.bzl",
@@ -2512,10 +2518,10 @@ TEST_F(HistoryGateTest, TheRootsAreReadWithWhitespaceStripped) {
 // AFTER's whole-tree run is two Bazel invocations: the remote part (the tests
 // that run on BuildBuddy) and the local part (the no-remote-exec tests
 // alone). Each target is in one of them: FAKE_NRE tags b_test.
-class SplitAfterTest : public HistoryGateTest {
+class SplitAfterTest : public PresubmitTest {
  protected:
   void SetUp() override {
-    HistoryGateTest::SetUp();
+    PresubmitTest::SetUp();
     Branch("split_after", base_);
     Change("fix with its test", [&] {
       Replace("lib.py", "return 1", "return 2");
@@ -2545,7 +2551,7 @@ class SplitAfterTest : public HistoryGateTest {
 
 TEST_F(SplitAfterTest, TheTreeRunsAsARemoteAndALocalPart) {
   ForgetLogs();
-  Result run = Gate({base_, "HEAD"}, Split());
+  Result run = Presubmit({base_, "HEAD"}, Split());
   ASSERT_EQ(run.code, 0) << "a range with a tagged and an untagged test was "
                             "refused: "
                          << run.out;
@@ -2574,24 +2580,23 @@ TEST_F(SplitAfterTest, TheTreeRunsAsARemoteAndALocalPart) {
 
 // Each run of AFTER (the named tree checks, the remote part, the local part)
 // writes a profile of Bazel's own, a file of its own beside the log, which the
-// gate names and does not read: over days they show where a slow run's time
-// went (a fetch, a setup, a test).
+// presubmit names and does not read: over days they show where a slow run's
+// time went (a fetch, a setup, a test).
 TEST_F(SplitAfterTest, EachRunKeepsABazelProfileBesideTheLogAndNamesIt) {
   // The log and the profiles beside it need a directory to be made in: with
-  // none, the gate says so and runs no Bazel.
+  // none, the presubmit says so and runs no Bazel.
   Expect(2, "cannot make the log of Bazel's output", {base_, "HEAD"},
          {{"TMPDIR", "/nonexistent-directory"}});
   ForgetLogs();
-  Result run = Gate({base_, "HEAD"}, Split());
+  Result run = Presubmit({base_, "HEAD"}, Split());
   ASSERT_EQ(run.code, 0) << run.out;
   std::string log;
   std::string named;
   for (std::string_view line : absl::StrSplit(run.out, '\n')) {
-    if (absl::ConsumePrefix(&line,
-                            "history gate: Bazel's whole output is in ")) {
+    if (absl::ConsumePrefix(&line, "presubmit: Bazel's whole output is in ")) {
       log = std::string(line);
     }
-    if (absl::ConsumePrefix(&line, "history gate: Bazel's profiles are in ")) {
+    if (absl::ConsumePrefix(&line, "presubmit: Bazel's profiles are in ")) {
       named = std::string(line);
     }
   }
@@ -2619,7 +2624,7 @@ TEST_F(SplitAfterTest, EachRunKeepsABazelProfileBesideTheLogAndNamesIt) {
 }
 
 // A last line of Bazel's output with no newline (Bazel killed mid-line) is
-// shown when it is one the gate shows, and not otherwise.
+// shown when it is one the presubmit shows, and not otherwise.
 TEST_F(SplitAfterTest, AnUnfinishedLastLineIsShownOnlyIfItIsAShownLine) {
   Result run = Expect(0, "ERROR: cut off here", {base_, "HEAD"},
                       Split({{"FAKE_PARTIAL", "ERROR: cut off here"}}));
@@ -2664,9 +2669,9 @@ os.execv(")py",
 // the run of the tests that run here, with an ERROR: line, is a fetch or a
 // sandbox that failed, no verdict.
 TEST_F(SplitAfterTest, AnErrorOfTheLocalRunIsNoVerdictNotAFailedBuild) {
-  Result run = Gate({base_, "HEAD"},
-                    Split({{"TREE_STATUS_LOCAL", "1"},
-                           {"FAKE_LOCAL_OUT", "ERROR: no such package"}}));
+  Result run = Presubmit({base_, "HEAD"},
+                         Split({{"TREE_STATUS_LOCAL", "1"},
+                                {"FAKE_LOCAL_OUT", "ERROR: no such package"}}));
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr("the tests gave no verdict"));
   EXPECT_THAT(run.out, Not(HasSubstr("the build of //...")));
@@ -2685,10 +2690,10 @@ TEST_F(SplitAfterTest, AFailureInEitherPartRefusesAndTheOtherPartStillRuns) {
           {"TREE_FAIL", "//x:l_fail"},
           {"TREE_STATUS_LOCAL", "3"}});
   // Both parts' failures are named in one refusal.
-  Result run = Gate({base_, "HEAD"}, {{"FAKE_NRE", "//x:l_fail"},
-                                      {"TREE_FAIL", "//x:r_fail"},
-                                      {"TREE_STATUS_REMOTE", "3"},
-                                      {"TREE_STATUS_LOCAL", "3"}});
+  Result run = Presubmit({base_, "HEAD"}, {{"FAKE_NRE", "//x:l_fail"},
+                                           {"TREE_FAIL", "//x:r_fail"},
+                                           {"TREE_STATUS_REMOTE", "3"},
+                                           {"TREE_STATUS_LOCAL", "3"}});
   EXPECT_THAT(run.out, HasSubstr("//x:r_fail fails at"))
       << "a failure of the remote part was not named";
   // The remote part with nothing left is no verdict; the local part's is not.
@@ -2708,15 +2713,14 @@ TEST_F(SplitAfterTest, ALocalRunIsNotSplit) {
   EXPECT_THAT(env, Not(HasSubstr("no-remote-exec")));
 }
 
-// The gate shows what a reader needs, not a line per test: all of Bazel's
+// The presubmit shows what a reader needs, not a line per test: all of Bazel's
 // output is in the log file it names.
 TEST_F(SplitAfterTest, ThePassedTestsAreInTheLogAndNotInTheOutput) {
-  Result run = Gate({base_, "HEAD"});
+  Result run = Presubmit({base_, "HEAD"});
   ASSERT_EQ(run.code, 0) << run.out;
   std::string log;
   for (std::string_view line : absl::StrSplit(run.out, '\n')) {
-    if (absl::ConsumePrefix(&line,
-                            "history gate: Bazel's whole output is in ")) {
+    if (absl::ConsumePrefix(&line, "presubmit: Bazel's whole output is in ")) {
       log = std::string(line);
     }
   }
@@ -2729,7 +2733,7 @@ TEST_F(SplitAfterTest, ThePassedTestsAreInTheLogAndNotInTheOutput) {
 
 // Bazel restarts a run by itself when the remote cache has lost an input
 // ("Lost inputs no longer available remotely"), and prints a summary line for
-// each attempt: the gate adds the attempts up, and says how often Bazel
+// each attempt: the presubmit adds the attempts up, and says how often Bazel
 // restarted and how many inputs the cache lost, so that a cache that loses
 // results is seen (F4046).
 TEST_F(SplitAfterTest, ARunBazelRestartedItselfIsSummedAndSaysSo) {
@@ -2740,14 +2744,14 @@ TEST_F(SplitAfterTest, ARunBazelRestartedItselfIsSummedAndSaysSo) {
       absl::StrJoin({lost, "Executed 1 out of 3 tests: 3 tests pass.", lost,
                      lost, "Executed 0 out of 3 tests: 3 tests pass."},
                     "\n");
-  Result run = Gate({base_, "HEAD"}, {{"TREE_PASSED",
-                                       "//x:a_test //x:b_test,cached "
-                                       "//x:c_test,cached"},
-                                      {"FAKE_NRE", "//x:c_test"},
-                                      {"FAKE_LINES", attempts}});
+  Result run = Presubmit({base_, "HEAD"}, {{"TREE_PASSED",
+                                            "//x:a_test //x:b_test,cached "
+                                            "//x:c_test,cached"},
+                                           {"FAKE_NRE", "//x:c_test"},
+                                           {"FAKE_LINES", attempts}});
   ASSERT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(run.out,
-              HasSubstr("history gate: tests: AFTER remote part: 2 run, 0 "
+              HasSubstr("presubmit: tests: AFTER remote part: 2 run, 0 "
                         "served from Bazel's cache; Bazel restarted 2 times "
                         "(1, 0, 1 run in its attempts), 3 inputs lost from "
                         "the remote cache"));
@@ -2762,16 +2766,18 @@ TEST_F(SplitAfterTest,
   std::string lost =
       "ERROR: /w/x/BUILD:1:8: Testing //x:a_test failed: Lost "
       "inputs no longer available remotely: x/a (aa/1)";
-  Result once = Gate({base_, "HEAD"},
-                     {{"TREE_PASSED", "//x:a_test //x:b_test"},
-                      {"FAKE_LINES", absl::StrCat(lost, "\nExecuted 1 out of ",
-                                                  "2 tests: 2 tests pass.")}});
+  Result once = Presubmit(
+      {base_, "HEAD"},
+      {{"TREE_PASSED", "//x:a_test //x:b_test"},
+       {"FAKE_LINES",
+        absl::StrCat(lost, "\nExecuted 1 out of ", "2 tests: 2 tests pass.")}});
   ASSERT_EQ(once.code, 0) << once.out;
   EXPECT_THAT(once.out, HasSubstr("; Bazel restarted 1 time (1, 2 run in its "
                                   "attempts), 1 input lost from the remote "
                                   "cache"));
-  Result none = Gate({base_, "HEAD"}, {{"TREE_PASSED", "//x:a_test //x:b_test"},
-                                       {"FAKE_LINES", lost}});
+  Result none = Presubmit(
+      {base_, "HEAD"},
+      {{"TREE_PASSED", "//x:a_test //x:b_test"}, {"FAKE_LINES", lost}});
   ASSERT_EQ(none.code, 0) << none.out;
   EXPECT_THAT(none.out, HasSubstr("; Bazel restarted 0 times (2 run in its "
                                   "attempts), 1 input lost from the remote "
@@ -2780,24 +2786,24 @@ TEST_F(SplitAfterTest,
 
 // A checkout somebody changed while Bazel ran in it gives no verdict, neither
 // a pass nor a refusal: what ran may not be TIP. A worker edited files in a
-// lane whose gate then judged them (2026-12-23).
-TEST_F(SplitAfterTest, ATreeThatChangedUnderTheGateIsNoVerdict) {
+// lane whose presubmit then judged them (2026-12-23).
+TEST_F(SplitAfterTest, ATreeThatChangedUnderThePresubmitIsNoVerdict) {
   std::string tip = Rev("HEAD");
   for (const Vars &intruder : {Vars{{"FAKE_INTRUDER_FILE", "lib.py"}},
                                Vars{{"FAKE_INTRUDER_FILE", "lib.py"},
                                     {"TREE_FAIL", "//tools:x_test"},
                                     {"TREE_STATUS", "3"}},
                                Vars{{"FAKE_INTRUDER_COMMIT", "1"}}}) {
-    Result run = Gate({base_, tip}, Split(intruder));
+    Result run = Presubmit({base_, tip}, Split(intruder));
     EXPECT_EQ(run.code, 2) << run.out;
-    EXPECT_THAT(run.out, HasSubstr("the tree changed under the gate"));
-    EXPECT_THAT(run.out, Not(HasSubstr("history gate: PASSED")));
+    EXPECT_THAT(run.out, HasSubstr("the tree changed under the presubmit"));
+    EXPECT_THAT(run.out, Not(HasSubstr("presubmit: PASSED")));
     EXPECT_THAT(run.out, Not(HasSubstr("REFUSED")));
     Git({"reset", "-q", "--hard", tip});
   }
 }
 
-// One line per stage, `history gate: time: STAGE SECONDS s`, and the count of
+// One line per stage, `presubmit: time: STAGE SECONDS s`, and the count of
 // the tests run against served from Bazel's cache for each part of AFTER; the
 // tests that ran (not cached) for over 300 s, slowest first.
 TEST_F(SplitAfterTest, StagesAreTimedAndTheSlowTestsListedSlowestFirst) {
@@ -2806,7 +2812,7 @@ TEST_F(SplitAfterTest, StagesAreTimedAndTheSlowTestsListedSlowestFirst) {
        "//x:cached_c   (cached) PASSED in 800.0s",
        "//x:slow_b   PASSED in 900.5s", "//x:fast_d   PASSED in 299.9s"},
       "\n");
-  Result run = Gate(
+  Result run = Presubmit(
       {base_, "HEAD"},
       {{"TREE_PASSED", "//x:r_test //x:r2_test //x:c_test,cached //x:b_test"},
        {"FAKE_NRE", "//x:b_test"},
@@ -2816,48 +2822,48 @@ TEST_F(SplitAfterTest, StagesAreTimedAndTheSlowTestsListedSlowestFirst) {
        {"tools built", "range checks", "AFTER remote part", "AFTER local part",
         "tree checks", "total"}) {
     EXPECT_THAT(run.out, ::testing::ContainsRegex(absl::StrCat(
-                             "history gate: time: ", stage, " [0-9]+ s")))
+                             "presubmit: time: ", stage, " [0-9]+ s")))
         << "no time line for " << stage;
   }
   for (std::string_view want :
        {"tests: AFTER remote part: 2 run, 1 served from Bazel's cache",
         "tests: AFTER local part: 1 run, 0 served from Bazel's cache",
         "AFTER: PASSED 4 tests, 3 run, 1 served"}) {
-    EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: ", want)));
+    EXPECT_THAT(run.out, HasSubstr(absl::StrCat("presubmit: ", want)));
   }
   std::string slow;
   for (std::string_view line : absl::StrSplit(run.out, '\n')) {
-    if (absl::StartsWith(line, "history gate: slow in this run: ") ||
-        absl::StartsWith(line, "history gate: slow note: ")) {
+    if (absl::StartsWith(line, "presubmit: slow in this run: ") ||
+        absl::StartsWith(line, "presubmit: slow note: ")) {
       absl::StrAppend(&slow, line, "\n");
     }
   }
   EXPECT_EQ(slow,
-            "history gate: slow in this run: //x:slow_b 900.5 s\n"
-            "history gate: slow in this run: //x:slow_a 412.3 s\n"
-            "history gate: slow note: wall seconds of one run on one "
+            "presubmit: slow in this run: //x:slow_b 900.5 s\n"
+            "presubmit: slow in this run: //x:slow_a 412.3 s\n"
+            "presubmit: slow note: wall seconds of one run on one "
             "executor; the same test on another executor takes 0.5 to 6 "
             "times as long, so this is no finding about the test\n")
       << "the slow tests were not listed slowest first, executed only, "
          "named as one run's figure";
   // The report is no verdict: a range with no slow test prints no such line.
-  run = Gate({base_, "HEAD"});
+  run = Presubmit({base_, "HEAD"});
   EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(run.out, Not(HasSubstr("history gate: slow")))
+  EXPECT_THAT(run.out, Not(HasSubstr("presubmit: slow")))
       << "a slow line with no slow test";
 }
 
 // Every refusal that needs no test run is printed in one run, before AFTER
 // starts: a bad subject, a lowered baseline and a weakened test.
-// Diff coverage over the changed C++ files of tools/ (history_gate_main.cc):
-// the Bazel is the fake of history_gate_fixtures.cc, and the check is the
-// fixture's (history_gate_fixture.cc).
-class DiffCoverageTest : public HistoryGateTest {
+// Diff coverage over the changed C++ files of tools/ (presubmit_main.cc):
+// the Bazel is the fake of presubmit_fixtures.cc, and the check is the
+// fixture's (presubmit_fixture.cc).
+class DiffCoverageTest : public PresubmitTest {
  protected:
   static constexpr size_t kShortId = 12;
 
   void SetUp() override {
-    HistoryGateTest::SetUp();
+    PresubmitTest::SetUp();
     Run("mkdir", {absl::StrCat(stub_, "/diff_coverage")});
     Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
                absl::StrCat(stub_, "/diff_coverage/check")});
@@ -2905,9 +2911,9 @@ TEST_F(DiffCoverageTest, AnUntakenBranchRefusesTheRangeWithTheChecksMessage) {
   EXPECT_THAT(checked, HasSubstr("--prefix=tools/widget.cc"));
 }
 
-// The coverage stages and the tests run side by side: one gate says both an
-// uncovered line and a red test, whichever is found first.
-TEST_F(DiffCoverageTest, ARedTestAndAnUncoveredLineAreRefusedByOneGate) {
+// The coverage stages and the tests run side by side: one presubmit says both
+// an uncovered line and a red test, whichever is found first.
+TEST_F(DiffCoverageTest, ARedTestAndAnUncoveredLineAreRefusedByOnePresubmit) {
   ChangeWidget();
   Result run = Refuses(
       "REFUSED: AFTER: //tools:x_test fails at",
@@ -2917,7 +2923,7 @@ TEST_F(DiffCoverageTest, ARedTestAndAnUncoveredLineAreRefusedByOneGate) {
   EXPECT_THAT(run.out, HasSubstr("REFUSED: diff_coverage/check refused"));
   EXPECT_THAT(run.out, HasSubstr("REFUSED so far: diff_coverage/check refused"))
       << "the refusal was not said when it was found";
-  EXPECT_THAT(run.out, Not(HasSubstr("history gate: PASSED")));
+  EXPECT_THAT(run.out, Not(HasSubstr("presubmit: PASSED")));
 }
 
 // Coverage's server answers the queries of diff coverage, since the checkout's
@@ -2949,10 +2955,10 @@ TEST_F(DiffCoverageTest, ADefaultBaseBazelCannotNameIsNoVerdict) {
   EXPECT_EQ(AfterLog(), "");
 }
 
-// Either half with no verdict is no verdict of the gate. The coverage stages
-// are ended when the tests have none (here they would never end), and a red
-// test is named when the coverage has none.
-TEST_F(DiffCoverageTest, AHalfWithNoVerdictIsNoVerdictOfTheGate) {
+// Either half with no verdict is no verdict of the presubmit. The coverage
+// stages are ended when the tests have none (here they would never end), and a
+// red test is named when the coverage has none.
+TEST_F(DiffCoverageTest, AHalfWithNoVerdictIsNoVerdictOfThePresubmit) {
   ChangeWidget();
   Result run = Expect(2, "the tests gave no verdict", {base_, "HEAD"},
                       Dependents("//tools:widget_test",
@@ -2977,7 +2983,7 @@ TEST_F(DiffCoverageTest, ACoverageHalfThatIsKilledIsNoVerdict) {
       Expect(2, "the coverage stages gave no verdict", {base_, "HEAD"},
              Dependents("//tools:widget_test", {{"FAKE_COVERAGE_KILL", "1"}}));
   EXPECT_THAT(run.out, HasSubstr("AFTER: PASSED"));
-  EXPECT_THAT(run.out, Not(HasSubstr("history gate: PASSED")));
+  EXPECT_THAT(run.out, Not(HasSubstr("presubmit: PASSED")));
 }
 
 // CI's coverage job judges the same files on the same push: here the stage was
@@ -2991,7 +2997,7 @@ TEST_F(DiffCoverageTest, CiModesLeaveItToTheCoverageJobAndSaySo) {
     ForgetLogs();
     Result run = Expect(
         0,
-        "history gate: diff coverage: not run in CI's modes; CI's "
+        "presubmit: diff coverage: not run in CI's modes; CI's "
         "coverage job judges the changed files",
         {std::string(mode), base_, "HEAD"},
         Dependents("//tools:widget_test", {{"DIFF_COVERAGE_EXIT", "1"}}));
@@ -3012,13 +3018,13 @@ TEST_F(DiffCoverageTest, ACoveredChangePassesAndSaysWhatItJudged) {
   EXPECT_THAT(run.out,
               HasSubstr("skipped tools/lonely.h (no test of CI's coverage "
                         "run depends on it)"));
-  EXPECT_THAT(run.out, HasSubstr("history gate: time: diff coverage "));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: time: diff coverage "));
   EXPECT_THAT(Log(".diffcov"), Not(HasSubstr("lonely")));
   EXPECT_THAT(Log(), Not(Eq(""))) << "AFTER did not run";
 }
 
-// CI's coverage run executes the guest (QEMU) tests too, so the gate measures
-// them with the rest.
+// CI's coverage run executes the guest (QEMU) tests too, so the presubmit
+// measures them with the rest.
 TEST_F(DiffCoverageTest, AGuestTestAmongTheDependentsIsRunWithTheRest) {
   ChangeWidget();
   Result run = Refuses("branch 0.1 was never taken",
@@ -3248,7 +3254,7 @@ TEST_F(OpenFilesTest, GuestsThatCannotBeAskedForAreNoVerdict) {
          {base_, "HEAD"}, vars);
 }
 
-TEST_F(OpenFilesTest, ASigtermWhileTheyAreAskedForEndsTheGate) {
+TEST_F(OpenFilesTest, ASigtermWhileTheyAreAskedForEndsThePresubmit) {
   Vars vars = Open("dcfs/a.cc", "1,0");
   vars.emplace_back("FAKE_QUERY_HANG_2", "1");
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"}, vars);
@@ -3282,19 +3288,19 @@ TEST_F(ProductCoverageTest, TestsThatCannotBeAskedForAreNoVerdict) {
 TEST_F(ProductCoverageTest, ARunSetThatCannotBeListedIsNoVerdict) {
   Vars listing = {{"FAKE_LISTING_STATUS", "1"},
                   {"FAKE_LISTING_OUT", "ERROR: cannot analyse"}};
-  Expect(2, "history gate:", {base_, "HEAD"}, Tests(listing));
+  Expect(2, "presubmit:", {base_, "HEAD"}, Tests(listing));
   // The second round's.
   listing.emplace_back("FAKE_RDEPS", "//dcfs:a.cc=//test/qemu:a_e2e");
-  Expect(2, "history gate:", {base_, "HEAD"}, listing);
+  Expect(2, "presubmit:", {base_, "HEAD"}, listing);
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(ProductCoverageTest, ASigtermWhileTheTestsAreAskedForEndsTheGate) {
+TEST_F(ProductCoverageTest, ASigtermWhileTheTestsAreAskedForEndsThePresubmit) {
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
                    Tests({{"FAKE_QUERY_HANG", "1"}}));
 }
 
-TEST_F(ProductCoverageTest, ASigtermWhileTheTargetsAreListedEndsTheGate) {
+TEST_F(ProductCoverageTest, ASigtermWhileTheTargetsAreListedEndsThePresubmit) {
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
                    Tests({{"FAKE_TARGETS_HANG", "1"}}));
 }
@@ -3517,7 +3523,7 @@ TEST_F(OwnGuestsTest, APackageThatCannotBeListedIsNoVerdict) {
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(OwnGuestsTest, ASigtermWhileThePackageIsListedEndsTheGate) {
+TEST_F(OwnGuestsTest, ASigtermWhileThePackageIsListedEndsThePresubmit) {
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
                    Guests({{"FAKE_TARGETS_HANG_PACKAGE", "test/qemu"}}));
 }
@@ -3549,7 +3555,7 @@ TEST_F(OwnGuestsTest, AQueryThatFailsIsNoVerdict) {
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(OwnGuestsTest, ASigtermWhileTheyAreQueriedEndsTheGate) {
+TEST_F(OwnGuestsTest, ASigtermWhileTheyAreQueriedEndsThePresubmit) {
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
                    Guests({{"FAKE_QUERY_HANG_2", "1"}}));
 }
@@ -3590,10 +3596,9 @@ TEST_F(DiffCoverageTest, ATestIncompatibleUnderCoverageIsDroppedAndNamed) {
               Dependents("//tools:host_only_test,//tools:widget_test",
                          {{"FAKE_INCOMPATIBLE", "//tools:host_only_test"},
                           {"DIFF_COVERAGE_EXIT", "1"}}));
-  EXPECT_THAT(run.out,
-              HasSubstr("history gate: diff coverage: CI's coverage run "
-                        "leaves out //tools:host_only_test "
-                        "(incompatible with coverage)\n"));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: diff coverage: CI's coverage run "
+                                 "leaves out //tools:host_only_test "
+                                 "(incompatible with coverage)\n"));
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
   ExpectListingFlagsAreTheRuns();
   // The listing was made of the run's arguments, plus its own.
@@ -3673,7 +3678,7 @@ TEST_F(DiffCoverageTest, ARangeWithNoCppChangeItJudgesPaysNothing) {
   EXPECT_EQ(Log(".diffcov"), "");
 }
 
-// `--before-tests` (F4051): the gate's own diff coverage for a range, and
+// `--before-tests` (F4051): the presubmit's own diff coverage for a range, and
 // nothing else, so that a worker knows the verdict before it takes a slot.
 class BeforeTestsTest : public DiffCoverageTest {
  protected:
@@ -3687,8 +3692,8 @@ TEST_F(BeforeTestsTest, RunsTheRangeChecksAndTheCoverageAndNothingElse) {
   ChangeWidget();
   Result run = Expect(0, "judged tools/widget.cc", Only(),
                       Dependents("//tools:widget_test"));
-  EXPECT_THAT(run.out, HasSubstr("history gate: before tests: "));
-  // The run of the tests and the check over its report are the gate's own.
+  EXPECT_THAT(run.out, HasSubstr("presubmit: before tests: "));
+  // The run of the tests and the check over its report are the presubmit's own.
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test"));
   EXPECT_THAT(Log(".diffcov"), HasSubstr(absl::StrCat("--base=", base_)));
   // The range checks ran (the tools of the range, the run set), and no
@@ -3727,7 +3732,7 @@ TEST_F(BeforeTestsTest, SaysItIsNoPassAndRecordsNothing) {
   EXPECT_FALSE(Recorded(repo_, base_));
   EXPECT_THAT(Run("ls", {"-A", Trim(Git({"rev-parse", "--path-format=absolute",
                                          "--git-common-dir"}))}),
-              Not(HasSubstr("dcfs-history-gate")));
+              Not(HasSubstr("dcfs-presubmit")));
 }
 
 // The build of the tree that Bazel gives no answer about is no verdict, and
@@ -3739,7 +3744,7 @@ TEST_F(BeforeTestsTest, ATreeBuildWithNoVerdictIsNoVerdict) {
   EXPECT_EQ(Log(".analysis"), "") << "the tree was analysed for coverage";
 }
 
-TEST_F(BeforeTestsTest, ARefusalIsTheGatesOwn) {
+TEST_F(BeforeTestsTest, ARefusalIsThePresubmitsOwn) {
   ChangeWidget();
   Result run =
       Expect(1, "branch 0.1 was never taken", Only(),
@@ -3762,8 +3767,8 @@ TEST_F(BeforeTestsTest, ACheapRefusalEndsItBeforeTheRunSet) {
 }
 
 TEST_F(BeforeTestsTest, NoRangeIsUsage) {
-  Expect(2, "usage: history_gate", {"--before-tests"});
-  Expect(2, "usage: history_gate", {"--local", "--before-tests"});
+  Expect(2, "usage: presubmit", {"--before-tests"});
+  Expect(2, "usage: presubmit", {"--local", "--before-tests"});
 }
 
 TEST_F(BeforeTestsTest, ACoverageRunThatGivesNoVerdictIsNoVerdict) {
@@ -3774,8 +3779,8 @@ TEST_F(BeforeTestsTest, ACoverageRunThatGivesNoVerdictIsNoVerdict) {
                      {"FAKE_COVERAGE_OUT", "ERROR: the build failed"}}));
 }
 
-// What BASE ignores and TIP does not is unclean at TIP: the gate reads TIP's
-// tree, so it says so, as it does before the whole gate's stages.
+// What BASE ignores and TIP does not is unclean at TIP: the presubmit reads
+// TIP's tree, so it says so, as it does before the whole presubmit's stages.
 TEST_F(BeforeTestsTest, ATipThatIsUncleanOnceCheckedOutIsRefused) {
   Change("ignore junk", [&] { Put(".gitignore", "junk/\n"); });
   std::string ignoring = Rev("HEAD");
@@ -3803,14 +3808,15 @@ TEST_F(BeforeTestsTest, ARangeThatChangesNoJudgedFileSaysSo) {
   EXPECT_EQ(Log(".diffcov"), "");
 }
 
-TEST_F(BeforeTestsTest, ADirtyCheckoutIsRefusedAsTheGateRefusesIt) {
+TEST_F(BeforeTestsTest, ADirtyCheckoutIsRefusedAsThePresubmitRefusesIt) {
   ChangeWidget();
   Put("untracked.txt", "x\n");
   Expect(2, "is not clean", Only(), Dependents("//tools:widget_test"));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(BeforeTestsTest, ATipThatDoesNotDescendIsRefusedAsTheGateRefusesIt) {
+TEST_F(BeforeTestsTest,
+       ATipThatDoesNotDescendIsRefusedAsThePresubmitRefusesIt) {
   ChangeWidget();
   Expect(1, "does not descend from", {"--before-tests", Rev("HEAD"), base_},
          Dependents("//tools:widget_test"));
@@ -3822,7 +3828,7 @@ TEST_F(BeforeTestsTest, ACiModeIsRefused) {
   for (std::string_view mode : {"--pushed", "--pull-request"}) {
     Expect(2, "--before-tests takes no CI mode",
            {"--before-tests", std::string(mode), base_, "HEAD"},
-           {{"HISTORY_GATE_TOOLS", ""}});
+           {{"PRESUBMIT_TOOLS", ""}});
   }
   EXPECT_EQ(Log(".coverage"), "");
 }
@@ -3954,7 +3960,7 @@ TEST_F(DroppedQualifierTest, AnIncludeOfAMovedHeaderIsNotJudged) {
   ExpectNothingMeasured(run);
 }
 
-// A tool that gives no verdict gives the gate none.
+// A tool that gives no verdict gives the presubmit none.
 TEST_F(DroppedQualifierTest, AToolThatGivesNoVerdictIsNoVerdict) {
   ChangeWidget();
   Expect(2, "unchanged_lines gave no verdict (exit 5)", {base_, "HEAD"},
@@ -4005,9 +4011,10 @@ TEST_F(DiffCoverageTest, AFileWhoseTestsCannotBeQueriedIsNoVerdict) {
 }
 
 // However many files a range changes, their tests are one query and one listing
-// of the coverage run: in one gate on 2026-12-26, 137 files with a query and a
-// listing each took 16 minutes. Each file is still judged by its own tests: one
-// whose every test coverage cannot run is skipped, and so is one without any.
+// of the coverage run: in one presubmit on 2026-12-26, 137 files with a query
+// and a listing each took 16 minutes. Each file is still judged by its own
+// tests: one whose every test coverage cannot run is skipped, and so is one
+// without any.
 TEST_F(DiffCoverageTest, ManyFilesAreAskedForOnce) {
   Change("four files", [&] {
     Put("tools/widget.cc", "int Widget() { return 1; }\n");
@@ -4206,7 +4213,7 @@ TEST_F(DiffCoverageTest, ATestThatFailsUnderCoverageRefusesTheRange) {
   ChangeWidget();
   Result run = Refuses(
       absl::StrCat(
-          "history gate: REFUSED: the tests that cover tools/widget.cc fail "
+          "presubmit: REFUSED: the tests that cover tools/widget.cc fail "
           "under coverage at ",
           Rev("HEAD").substr(0, kShortId),
           ": //tools:widget_test (https://x.example/invocation/9); fix: "
@@ -4228,8 +4235,8 @@ TEST_F(DiffCoverageTest, ATestThatFailsUnderCoverageRefusesTheRange) {
           Dependents("//tools:widget_test", {{"FAKE_COVERAGE_STATUS", "3"}}));
 }
 
-// The lines Bazel shows of a failed coverage run are the gate's to show too,
-// the rest of what it printed is not.
+// The lines Bazel shows of a failed coverage run are the presubmit's to show
+// too, the rest of what it printed is not.
 TEST_F(DiffCoverageTest, AnyOtherBazelFailureOfTheCoverageRunIsNoVerdict) {
   ChangeWidget();
   Result run = Expect(
@@ -4250,7 +4257,7 @@ TEST_F(DiffCoverageTest, ACoverageRunWithoutAKeyNamesTheRemedy) {
                  {{"FAKE_COVERAGE_STATUS", "1"},
                   {"FAKE_COVERAGE_OUT", "PERMISSION_DENIED: Missing API key"}});
   Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"}, no_key);
-  Result local = Gate({"--local", base_, "HEAD"}, no_key);
+  Result local = Presubmit({"--local", base_, "HEAD"}, no_key);
   EXPECT_EQ(local.code, 2) << local.out;
   EXPECT_THAT(local.out,
               HasSubstr("the coverage run gave no verdict (bazel exit 1)"));
@@ -4282,7 +4289,7 @@ TEST_F(DiffCoverageTest, ALinkOfAnEarlierRunThatCannotBeRemovedIsNoVerdict) {
 
 // A PATH whose only python3 is one that removes itself once a query (`label
 // kind(`, the first, `label let t`, the second, or ` intersect deps(`, the
-// last) has been asked: the gate resolves python3 for each run, so the run
+// last) has been asked: the presubmit resolves python3 for each run, so the run
 // after it finds none. With --before-tests, since of two halves either could
 // find none first.
 class VanishingPythonTest : public DiffCoverageTest {
@@ -4290,7 +4297,7 @@ class VanishingPythonTest : public DiffCoverageTest {
   Vars VanishesAfter(std::string_view query) {
     std::string directory = absl::StrCat(root_, "/vanishing");
     Run("mkdir", {directory});
-    // The other programs of the gate and of git's hooks, and not python3.
+    // The other programs of the presubmit and of git's hooks, and not python3.
     for (std::string_view program : {"git", "rm", "cp", "ps", "sh", "bash",
                                      "env", "mkdir", "cat", "dirname"}) {
       absl::StatusOr<std::string> found =
@@ -4346,19 +4353,19 @@ TEST_F(VanishingPythonTest, ACoverageRunThatCannotStartIsNoVerdict) {
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-// A SIGTERM during the coverage run ends the run with the gate, as one during
-// a tool does.
+// A SIGTERM during the coverage run ends the run with the presubmit, as one
+// during a tool does.
 TEST_F(DiffCoverageTest, ASigtermEndsTheCoverageRunAndPutsTheCheckoutBack) {
   ChangeWidget();
   std::string branch = Head();
   std::string fifo = absl::StrCat(root_, "/coverage_fifo");
   Run("mkfifo", {fifo});
   Result run =
-      Exec(ScriptPathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+      Exec(ScriptPathFromEnv("FIXTURE"), {"term", presubmit_, base_, "HEAD"},
            Dependents("//tools:widget_test",
                       {{"FAKE_COVERAGE_HANG", "1"}, {"FIXTURE_FIFO", fifo}}));
   EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=143 tool_alive=0"));
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=143 tool_alive=0"));
   EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
 }
 
@@ -4369,21 +4376,22 @@ TEST_F(DiffCoverageTest, ALeftoverOfARangeCheckIsRefusedBeforeItIsRead) {
   ChangeWidget();
   std::string leaving = ToolsThatLeaveAFile();
   // The refusal names what was left and says whose it is.
-  Result refused = Expect(
-      2,
-      " (?? leftover); fix: a tool of the gate wrote that into the checkout; "
-      "delete it, and fix the tool on main that writes there",
-      {base_, "HEAD"},
-      Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
+  Result refused =
+      Expect(2,
+             " (?? leftover); fix: a tool of the presubmit wrote that into the "
+             "checkout; "
+             "delete it, and fix the tool on main that writes there",
+             {base_, "HEAD"},
+             Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
   EXPECT_THAT(refused.out, HasSubstr(" is not clean at "));
 }
 
 // Bazel's output of the stage's command (`bazel coverage --nobuild`, with
-// CI's flags and the ui_event_filters of the gate), as it was on 2026-12-19 at
-// main 09f7b7ca6 with f563e7e9a's test/qemu/coverage.bzl in place: its first
-// lines, then the lines from the last warnings to the end (949 errors and 3300
-// lines between them), and the paths of the checkout as /w. The same command
-// on the tree as it was gave the end of kRealClean, exit 1.
+// CI's flags and the ui_event_filters of the presubmit), as it was on
+// 2026-12-19 at main 09f7b7ca6 with f563e7e9a's test/qemu/coverage.bzl in
+// place: its first lines, then the lines from the last warnings to the end (949
+// errors and 3300 lines between them), and the paths of the checkout as /w. The
+// same command on the tree as it was gave the end of kRealClean, exit 1.
 constexpr std::string_view kRealBroken =
     R"bazel(INFO: Invocation ID: 46045760-3cd0-4e6c-8fcf-2aa650ae39b8
 INFO: Streaming build results to: https://app.buildbuddy.io/invocation/46045760-3cd0-4e6c-8fcf-2aa650ae39b8
@@ -4428,16 +4436,16 @@ INFO: Build completed successfully, 0 total actions
 ERROR: Couldn't start the build. Unable to run tests
 INFO: Streaming build results to: https://app.buildbuddy.io/invocation/7267a91c-30a8-4968-acf8-b7b24843fb6c)bazel";
 
-// The analysis of the tree under coverage (history_gate_main.cc,
+// The analysis of the tree under coverage (presubmit_main.cc,
 // CoverageAnalysis): `bazel coverage --nobuild` of the tree on every range.
-// The Bazel is the fake of history_gate_fixtures.cc, whose `coverage` with
+// The Bazel is the fake of presubmit_fixtures.cc, whose `coverage` with
 // --nobuild logs to .analysis and is steered by FAKE_ANALYSIS_*.
-class CoverageAnalysisTest : public HistoryGateTest {
+class CoverageAnalysisTest : public PresubmitTest {
  protected:
   static constexpr size_t kShortId = 12;
 
   void SetUp() override {
-    HistoryGateTest::SetUp();
+    PresubmitTest::SetUp();
     Run("mkdir", {absl::StrCat(stub_, "/diff_coverage")});
     Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
                absl::StrCat(stub_, "/diff_coverage/check")});
@@ -4457,7 +4465,7 @@ class CoverageAnalysisTest : public HistoryGateTest {
             absl::StrCat(log_, ".coverage")});
   }
 
-  // The 12 characters of a commit that the gate's lines name.
+  // The 12 characters of a commit that the presubmit's lines name.
   std::string Short() { return Rev("HEAD").substr(0, kShortId); }
 
   // The failing analysis of the real tree, and a clean one (Bazel's exit 1).
@@ -4477,7 +4485,7 @@ class CoverageAnalysisTest : public HistoryGateTest {
         "Error in expand_location: Label \"//test/qemu:host_tools\" is found "
         "more than once in 'targets' list.";
     return absl::StrCat(
-        "history gate: REFUSED: the analysis of the tree under coverage fails "
+        "presubmit: REFUSED: the analysis of the tree under coverage fails "
         "at ",
         Short(),
         " (https://app.buildbuddy.io/invocation/"
@@ -4509,7 +4517,7 @@ TEST_F(CoverageAnalysisTest, EveryRangeRunsTheAnalysisAndPasses) {
                 " --combined_report=lcov --skip_incompatible_explicit_targets"
                 " --nobuild --ui_event_filters=+info,+error,+warning"
                 " -- //x:every_test //:presubmit //...\n"));
-  EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage analysis "));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: time: coverage analysis "));
   EXPECT_EQ(Log(".coverage"), "") << "a coverage run of tests was made";
   EXPECT_THAT(Log(), Not(Eq(""))) << "AFTER did not run";
 }
@@ -4520,7 +4528,7 @@ TEST_F(CoverageAnalysisTest, EveryRangeRunsTheAnalysisAndPasses) {
 TEST_F(CoverageAnalysisTest, AnAnalysisThatSucceededExitsOneWithNothingToRun) {
   ChangeDocs();
   Result run = Passes(Clean());
-  EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage analysis "));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: time: coverage analysis "));
   EXPECT_THAT(Log(), Not(Eq(""))) << "AFTER did not run";
   Forget();
   Refuses("the analysis of the tree under coverage fails at",
@@ -4535,7 +4543,7 @@ TEST_F(CoverageAnalysisTest,
        AFailingAnalysisRefusesTheRangeWithTheLiteralText) {
   ChangeDocs();
   Result run = Refuses(BrokenRefusal(), Broken());
-  // The lines Bazel showed are the gate's to show, the rest of it is not.
+  // The lines Bazel showed are the presubmit's to show, the rest of it is not.
   EXPECT_THAT(run.out, HasSubstr("ERROR: Build did NOT complete"));
 }
 
@@ -4552,7 +4560,7 @@ TEST_F(CoverageAnalysisTest, ARangeWithNoFileToMeasureHasItBesideTheTests) {
 TEST_F(CoverageAnalysisTest, ARefusalWithoutALinkNamesNone) {
   ChangeDocs();
   Refuses(
-      absl::StrCat("history gate: REFUSED: the analysis of the tree under "
+      absl::StrCat("presubmit: REFUSED: the analysis of the tree under "
                    "coverage fails at ",
                    Short(),
                    ": /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:; "
@@ -4566,7 +4574,8 @@ TEST_F(CoverageAnalysisTest, ARefusalWithoutALinkNamesNone) {
 
 // The analysis comes before the coverage run of the changed C++ files, which
 // would only fail on the same error with a longer message.
-TEST_F(CoverageAnalysisTest, AFailingAnalysisEndsTheGateBeforeDiffCoverage) {
+TEST_F(CoverageAnalysisTest,
+       AFailingAnalysisEndsThePresubmitBeforeDiffCoverage) {
   Change("a widget",
          [&] { Put("tools/widget.cc", "int Widget() { return 1; }\n"); });
   Forget();
@@ -4600,7 +4609,7 @@ TEST_F(CoverageAnalysisTest, ARangeTheWeakensCheckRefusesNeverReachesIt) {
 TEST_F(CoverageAnalysisTest, ARunThatGivesNoVerdictIsNoVerdict) {
   ChangeDocs();
   Result run = Expect(2,
-                      absl::StrCat("history gate: the coverage analysis gave "
+                      absl::StrCat("presubmit: the coverage analysis gave "
                                    "no verdict at ",
                                    Short(), " (bazel exit 2)"),
                       {base_, "HEAD"}, {{"FAKE_ANALYSIS_STATUS", "2"}});
@@ -4650,7 +4659,7 @@ TEST_F(CoverageAnalysisTest, LocalAndCiModesRunTheAnalysisToo) {
   for (std::string_view mode : {"--pushed", "--pull-request"}) {
     Forget();
     Result run = Succeeds({std::string(mode), base_, "HEAD"});
-    EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage analysis "))
+    EXPECT_THAT(run.out, HasSubstr("presubmit: time: coverage analysis "))
         << mode;
     EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild")) << mode;
     // A CI runner's toolchain is restored into its default base: another
@@ -4668,7 +4677,8 @@ TEST_F(CoverageAnalysisTest, ADefaultBaseBazelCannotNameIsNoVerdict) {
   EXPECT_EQ(Log(".analysis"), "");
 }
 
-TEST_F(CoverageAnalysisTest, ASigtermWhileTheDefaultBaseIsAskedEndsTheGate) {
+TEST_F(CoverageAnalysisTest,
+       ASigtermWhileTheDefaultBaseIsAskedEndsThePresubmit) {
   ChangeDocs();
   ExpectSignalEnds("TERM", kSigtermExit, {"--pushed", base_, "HEAD"},
                    {{"FAKE_INFO_HANG", "1"}});
@@ -4679,7 +4689,7 @@ TEST_F(CoverageAnalysisTest, ALeftoverOfARangeCheckIsRefusedBeforeTheRun) {
   std::string leaving = ToolsThatLeaveAFile();
   Result refused =
       Expect(2,
-             " (?? leftover); fix: a tool of the gate wrote that into the "
+             " (?? leftover); fix: a tool of the presubmit wrote that into the "
              "checkout; delete it, and fix the tool on main that writes "
              "there",
              {base_, "HEAD"}, {{"FIXTURE_DIR", leaving}});
@@ -4693,10 +4703,10 @@ TEST_F(CoverageAnalysisTest, ASigtermEndsTheAnalysisAndPutsTheCheckoutBack) {
   std::string fifo = absl::StrCat(root_, "/analysis_fifo");
   Run("mkfifo", {fifo});
   Result run =
-      Exec(ScriptPathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+      Exec(ScriptPathFromEnv("FIXTURE"), {"term", presubmit_, base_, "HEAD"},
            {{"FAKE_ANALYSIS_HANG", "1"}, {"FIXTURE_FIFO", fifo}});
   EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=143 tool_alive=0"));
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=143 tool_alive=0"));
   EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
 }
 
@@ -4732,7 +4742,7 @@ TEST_F(CoverageOptionsTest, AChangedOneRunsTheSetOfCi) {
                 " --build_tests_only --test_summary=short"
                 " --test_output=errors"
                 " --ui_event_filters=+info,+error,+warning -- //...\n"));
-  EXPECT_THAT(run.out, HasSubstr("history gate: time: coverage set "));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: time: coverage set "));
   EXPECT_THAT(AfterLog(), HasSubstr("//x:every_test"));
 }
 
@@ -4760,7 +4770,7 @@ TEST_F(CoverageOptionsTest, ATestThatFailsThereRefusesTheRange) {
   AddOption("build:cov --copt=-O1");
   Refuses(
       absl::StrCat(
-          "history gate: REFUSED: the range changes the options of the "
+          "presubmit: REFUSED: the range changes the options of the "
           "coverage build (.bazelrc), and CI's coverage set fails at ",
           Short(),
           ": //x:guest_test (https://x.example/invocation/9); fix: run "
@@ -4780,10 +4790,10 @@ TEST_F(CoverageOptionsTest, ASigtermEndsTheSetAndPutsTheCheckoutBack) {
   std::string fifo = absl::StrCat(root_, "/coverage_fifo");
   Run("mkfifo", {fifo});
   Result run =
-      Exec(ScriptPathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+      Exec(ScriptPathFromEnv("FIXTURE"), {"term", presubmit_, base_, "HEAD"},
            {{"FAKE_COVERAGE_HANG", "1"}, {"FIXTURE_FIFO", fifo}});
   EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=143 tool_alive=0"));
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=143 tool_alive=0"));
   EXPECT_THAT(Log(".coverage"), HasSubstr(" -- //...\n"));
   EXPECT_THAT(run.out, Not(HasSubstr("time: coverage set ")));
   EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
@@ -4847,9 +4857,9 @@ TEST_F(CoverageOptionsTest, AGitThatCannotReadTheOptionsIsNoVerdict) {
                        "' in sys.argv and '.bazelrc' in sys.argv"),
           absl::StrCat("'", rev, ":.bazelrc' in sys.argv")}) {
       Expect(2,
-             absl::StrCat("history gate: git cannot read .bazelrc at ",
+             absl::StrCat("presubmit: git cannot read .bazelrc at ",
                           rev.substr(0, kShortId),
-                          " (exit 128); fix: run the gate again"),
+                          " (exit 128); fix: run the run the presubmit again"),
              {base_, "HEAD"}, GitFailingWhen(condition));
     }
   }
@@ -4863,7 +4873,7 @@ TEST_F(CoverageOptionsTest, CiModesLeaveItToTheCoverageJob) {
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-// `--before-tests` names the refusal before a landing does.
+// `--before-tests` names the refusal before a presubmit does.
 TEST_F(CoverageOptionsTest, BeforeTestsRunsItToo) {
   AddOption("build:cov --copt=-O1");
   Succeeds({"--before-tests", base_, "HEAD"});
@@ -4894,18 +4904,18 @@ os.execv(")py",
 )py")),
               IsOk());
   Run("chmod", {"+x", absl::StrCat(directory, "/git")});
-  Result run =
-      Expect(2,
-             absl::StrCat("history gate: `git diff --name-only ",
-                          base_.substr(0, kShortId), " ", Short(),
-                          "` failed (exit 128); fix: run the gate again"),
-             {base_, "HEAD"},
-             {{"PATH", absl::StrCat(directory, ":", ScriptEnv("PATH"))},
-              {"FAKE_RDEPS", "//tools:widget.cc=//tools:widget_test"}});
+  Result run = Expect(
+      2,
+      absl::StrCat("presubmit: `git diff --name-only ",
+                   base_.substr(0, kShortId), " ", Short(),
+                   "` failed (exit 128); fix: run the run the presubmit again"),
+      {base_, "HEAD"},
+      {{"PATH", absl::StrCat(directory, ":", ScriptEnv("PATH"))},
+       {"FAKE_RDEPS", "//tools:widget.cc=//tools:widget_test"}});
   EXPECT_EQ(Log(".coverage"), "") << "diff coverage ran with no file list";
 }
 
-TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
+TEST_F(PresubmitTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
   Branch("three_problems", base_);
   Git({"commit", "-q", "--allow-empty", "-m", "no co-author"});
   Change("lower the baseline",
@@ -4913,7 +4923,7 @@ TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
   Change("weaken a test",
          [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
   ForgetLogs();
-  Result run = Gate({base_, "HEAD"});
+  Result run = Presubmit({base_, "HEAD"});
   EXPECT_NE(run.code, 0) << "a range with three problems passed: " << run.out;
   for (std::string_view want :
        {"missing Co-Authored-By trailer", "gated_files_tool refused",
@@ -4924,8 +4934,8 @@ TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
 }
 
 // A refusal collected before a step that gives no verdict is not lost: the
-// gate exits 2 and says what it had found.
-TEST_F(HistoryGateTest, ANoVerdictKeepsTheRefusalsFoundBeforeIt) {
+// presubmit exits 2 and says what it had found.
+TEST_F(PresubmitTest, ANoVerdictKeepsTheRefusalsFoundBeforeIt) {
   Branch("crash_after_refusal", base_);
   Git({"commit", "-q", "--allow-empty", "-m", "no co-author"});
   Change("docs", [&] { Append("README.md", "more\n"); });
@@ -4940,33 +4950,34 @@ TEST_F(HistoryGateTest, ANoVerdictKeepsTheRefusalsFoundBeforeIt) {
                         "commit-subject.md, commit-body.md)"));
 }
 
-// A SIGTERM ends the tool the gate started, by its pid, before the checkout is
-// put back: the lane is on its branch after the gate ends, and nothing it
-// started keeps running to move it again.
-TEST_F(HistoryGateTest, ASigtermEndsTheToolAndPutsTheCheckoutBack) {
+// A SIGTERM ends the tool the presubmit started, by its pid, before the
+// checkout is put back: the lane is on its branch after the presubmit ends, and
+// nothing it started keeps running to move it again.
+TEST_F(PresubmitTest, ASigtermEndsTheToolAndPutsTheCheckoutBack) {
   Branch("split_after", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string branch = Head();
   std::string fifo = absl::StrCat(root_, "/stub_fifo");
   Run("mkfifo", {fifo});
   Result run =
-      Exec(ScriptPathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+      Exec(ScriptPathFromEnv("FIXTURE"), {"term", presubmit_, base_, "HEAD"},
            {{"FIXTURE_HANG", "weakens_tool"}, {"FIXTURE_FIFO", fifo}});
   EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=143 tool_alive=0"))
-      << "the tool the gate started outlived its SIGTERM, or the gate did not "
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=143 tool_alive=0"))
+      << "the tool the presubmit started outlived its SIGTERM, or the "
+         "presubmit did not "
          "end with 143";
   EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
 }
 
-// The checkout is off its branch at BASE while the gate builds a tool there
-// (the gate of BASE, the tools of the range checks, the diff-coverage check),
-// and at TIP while it queries and runs the tests. A signal at each of those
-// puts the branch back and ends the gate with 128 plus the signal, with each
-// of SIGTERM, SIGINT and SIGHUP at some site.
-TEST_F(BuiltCheckTest, ASigintWhileTheGateOfBaseIsBuiltPutsTheBranchBack) {
+// The checkout is off its branch at BASE while the presubmit builds a tool
+// there (the presubmit of BASE, the tools of the range checks, the
+// diff-coverage check), and at TIP while it queries and runs the tests. A
+// signal at each of those puts the branch back and ends the presubmit with 128
+// plus the signal, with each of SIGTERM, SIGINT and SIGHUP at some site.
+TEST_F(BuiltCheckTest, ASigintWhileThePresubmitOfBaseIsBuiltPutsTheBranchBack) {
   ExpectSignalEnds("INT", kSigintExit, {fakebase_, "HEAD"},
-                   Judged({{"FAKE_BUILD_HANG", "history_gate"}}));
+                   Judged({{"FAKE_BUILD_HANG", "presubmit"}}));
 }
 
 TEST_F(BuiltCheckTest, ASighupWhileAToolIsBuiltAtBasePutsTheBranchBack) {
@@ -4986,14 +4997,15 @@ TEST_F(DiffCoverageTest, ASigintWhileTheTestsAreQueriedPutsTheBranchBack) {
       Dependents("//tools:widget_test", {{"FAKE_QUERY_HANG", "1"}}));
 }
 
-TEST_F(DiffCoverageTest, ASigintWhileTheFilesOfTheTestsAreQueriedEndsTheGate) {
+TEST_F(DiffCoverageTest,
+       ASigintWhileTheFilesOfTheTestsAreQueriedEndsThePresubmit) {
   ChangeWidget();
   ExpectSignalEnds(
       "INT", kSigintExit, {base_, "HEAD"},
       Dependents("//tools:widget_test", {{"FAKE_BACK_HANG", "1"}}));
 }
 
-TEST_F(HistoryGateTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {
+TEST_F(PresubmitTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {
   Branch("signal_tests", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
@@ -5001,15 +5013,15 @@ TEST_F(HistoryGateTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {
 }
 
 // The untagged targets that depend on the static analyzer's library
-// (history_gate_main.cc, AnalyzerDependents; the search is
+// (presubmit_main.cc, AnalyzerDependents; the search is
 // tools/analyzer_dependents.h's, CI's test driver's too). The fake Bazel
 // answers them from FAKE_ANALYZER, round by round.
-class AnalyzerDependentsTest : public HistoryGateTest {
+class AnalyzerDependentsTest : public PresubmitTest {
  protected:
   static constexpr size_t kShortId = 12;
 
   void SetUp() override {
-    HistoryGateTest::SetUp();
+    PresubmitTest::SetUp();
     Run("mkdir", {absl::StrCat(stub_, "/diff_coverage")});
     Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
                absl::StrCat(stub_, "/diff_coverage/check")});
@@ -5023,7 +5035,7 @@ class AnalyzerDependentsTest : public HistoryGateTest {
 
 TEST_F(AnalyzerDependentsTest, AnUntaggedDependentRefusesTheRangeBeforeAnyRun) {
   Result run = Refuses(
-      absl::StrCat("history gate: REFUSED: untagged targets depend on a "
+      absl::StrCat("presubmit: REFUSED: untagged targets depend on a "
                    "llvm_static_analyzer target "
                    "(//third_party/llvm:static_analyzer): //x:lib //x:lib_test "
                    "at ",
@@ -5039,19 +5051,19 @@ TEST_F(AnalyzerDependentsTest, AnUntaggedDependentRefusesTheRangeBeforeAnyRun) {
   // Group 2 goes on after a refusal: the tree checks run.
   EXPECT_THAT(Log(), HasSubstr("//tools:repo_shape_test"));
   EXPECT_EQ(AfterLog(), "") << "AFTER ran after the refusal";
-  EXPECT_THAT(run.out, HasSubstr("history gate: time: analyzer dependents "));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: time: analyzer dependents "));
 }
 
 // A refusal of group 2 is said whole, text and fix, the moment it is known, and
-// the group goes on; at its end the gate says all of them again.
+// the group goes on; at its end the presubmit says all of them again.
 TEST_F(AnalyzerDependentsTest, ARefusalOfGroupTwoIsSaidAtOnceAndAgainAtTheEnd) {
   Result run = Refuses(
-      "history gate: REFUSED so far: untagged targets depend on a "
+      "presubmit: REFUSED so far: untagged targets depend on a "
       "llvm_static_analyzer target",
       {{"FAKE_ANALYZER", "cc_library rule //x:lib;cc_test rule //x:lib_test"}});
   constexpr std::string_view kFix = "; fix: tag them llvm_static_analyzer";
   EXPECT_EQ(Count(run.out, kFix), 2u) << run.out;
-  EXPECT_THAT(run.out, HasSubstr("history gate: REFUSED: untagged targets "
+  EXPECT_THAT(run.out, HasSubstr("presubmit: REFUSED: untagged targets "
                                  "depend on a llvm_static_analyzer target"));
   // At once: before the stages that follow it.
   EXPECT_LT(run.out.find("REFUSED so far: untagged"),
@@ -5059,13 +5071,14 @@ TEST_F(AnalyzerDependentsTest, ARefusalOfGroupTwoIsSaidAtOnceAndAgainAtTheEnd) {
 }
 
 // A tree check that fails is a refusal like the others, said at once and again
-// at the end, which it is of a landing; --before-tests goes on to the analysis.
+// at the end, which it is of a submission; --before-tests goes on to the
+// analysis.
 TEST_F(AnalyzerDependentsTest, AFailingTreeCheckIsRefusedAtOnce) {
   constexpr std::string_view kSoFar =
-      "history gate: REFUSED so far: AFTER: //tools:repo_shape_test fails at";
+      "presubmit: REFUSED so far: AFTER: //tools:repo_shape_test fails at";
   Vars red = {{"TREE_FAIL", "//tools:repo_shape_test"}, {"TREE_STATUS", "3"}};
   Refuses(kSoFar, red);
-  EXPECT_EQ(Log(".analysis"), "") << "a refused landing went on";
+  EXPECT_EQ(Log(".analysis"), "") << "a refused presubmit went on";
   Result run = Expect(1, kSoFar, {"--before-tests", base_, "HEAD"}, red);
   EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"))
       << "the analysis did not run after a failing tree check";
@@ -5078,7 +5091,7 @@ TEST_F(AnalyzerDependentsTest, NoDependentPassesAndTheAnalysisFollows) {
   Result run = Passes();
   EXPECT_EQ(Count(Log(".analyzer"), "\n"), 1u);
   EXPECT_THAT(Log(".analysis"), HasSubstr("--nobuild"));
-  EXPECT_THAT(run.out, HasSubstr("history gate: time: analyzer dependents "));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: time: analyzer dependents "));
 }
 
 // A generated file is followed and not named: the rule that makes it is
@@ -5104,7 +5117,7 @@ TEST_F(AnalyzerDependentsTest, AQueryThatFailsIsNoVerdict) {
           {"FAKE_ANALYZER_FAILS", "2"}});
 }
 
-// A signal while the query runs ends the gate with it, not as no verdict.
+// A signal while the query runs ends the presubmit with it, not as no verdict.
 TEST_F(AnalyzerDependentsTest, ASighupWhileTheQueryRunsPutsTheBranchBack) {
   ExpectSignalEnds("HUP", kSighupExit, {base_, "HEAD"},
                    {{"FAKE_ANALYZER_HANG", "1"}});
@@ -5113,28 +5126,28 @@ TEST_F(AnalyzerDependentsTest, ASighupWhileTheQueryRunsPutsTheBranchBack) {
 // CI's modes ask too: the driver's jobs refuse it there as well.
 TEST_F(AnalyzerDependentsTest, CiModesAskToo) {
   Git({"update-ref", "refs/remotes/origin/main", base_});
-  Result run = Gate({"--pushed", base_, "HEAD"},
-                    {{"FAKE_ANALYZER", "cc_library rule //x:lib"}});
+  Result run = Presubmit({"--pushed", base_, "HEAD"},
+                         {{"FAKE_ANALYZER", "cc_library rule //x:lib"}});
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("untagged targets depend on a "));
 }
 
-// The tests the gate runs, before and after the range (history_gate_main.cc,
+// The tests the presubmit runs, before and after the range (presubmit_main.cc,
 // RunSetStage): the tests Bazel lists for `test --nobuild` over AFTER's own
 // patterns and flags at BASE and at TIP, read from its build events. The fake
 // Bazel writes them from the checkout's run_set.txt (a label a line, `!` for
 // one it skips as incompatible), two tests when there is none.
-class RunSetTest : public HistoryGateTest {
+class RunSetTest : public PresubmitTest {
  protected:
   void SetUp() override {
-    HistoryGateTest::SetUp();
+    PresubmitTest::SetUp();
     Branch("run_set", base_);
   }
 
   // The refusal of a range that stops what `lost` says (FormatLostTests).
   std::string Refusal(std::string_view lost) {
     return absl::StrCat(
-        "history gate: REFUSED: ", base_, "..", Rev("HEAD"), ": ", lost,
+        "presubmit: REFUSED: ", base_, "..", Rev("HEAD"), ": ", lost,
         "; fix: keep it running, or a `Weakens:` entry in the final paragraph "
         "of a commit of the range waives it, naming its label and giving ONE "
         "reason: ");
@@ -5146,9 +5159,9 @@ class RunSetTest : public HistoryGateTest {
 
   // //a:u stops running.
   static constexpr std::string_view kLostU =
-      "1 test the gate runs at BASE no longer runs at TIP:\n  //a:u";
+      "1 test the presubmit runs at BASE no longer runs at TIP:\n  //a:u";
 
-  // The first digits of a commit, as the gate's lines name it.
+  // The first digits of a commit, as the presubmit's lines name it.
   static std::string ShortId(std::string_view id) {
     return std::string(id.substr(0, kShortIdLength));
   }
@@ -5189,8 +5202,8 @@ class RunSetTest : public HistoryGateTest {
     return absl::StrJoin(kept, " ");
   }
 
-  // A PATH whose git fails, for the gate and not for its tools, a `git log -1
-  // FORMAT COMMIT` whose format holds `needle`, and does everything else.
+  // A PATH whose git fails, for the presubmit and not for its tools, a `git log
+  // -1 FORMAT COMMIT` whose format holds `needle`, and does everything else.
   Vars FailingGitLog(std::string_view needle) {
     std::string directory = absl::StrCat(root_, "/failing_git");
     Run("mkdir", {"-p", directory});
@@ -5212,10 +5225,10 @@ class RunSetTest : public HistoryGateTest {
         ScriptWriteFile(absl::StrCat(directory, "/git"),
                         absl::StrCat("#!", python.value_or(""), R"py(
 import os, sys
-# Only the gate's own reading fails, not the tools': they run under their
+# Only the presubmit's own reading fails, not the tools': they run under their
 # own names.
 parent = open("/proc/%d/comm" % os.getppid()).read().strip()
-if sys.argv[1:3] == ["log", "-1"] and parent == "history_gate" and \
+if sys.argv[1:3] == ["log", "-1"] and parent == "presubmit" and \
         ")py",
                                      needle, R"py(" in sys.argv[3]:
     sys.exit(1)
@@ -5234,7 +5247,7 @@ TEST_F(RunSetTest, ATestThatStoppedRunningIsRefusedWithTheText) {
   Commit("drop u", kNoCoAuthor);
   ForgetLogs();
   Result run = Refuses(Refusal(kLostU));
-  EXPECT_THAT(run.out, HasSubstr("history gate: time: run set "));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: time: run set "));
   // BASE's listing at BASE and TIP's at TIP, each in two parts (the remote
   // part, and the local one).
   std::vector<std::string> listed =
@@ -5261,16 +5274,17 @@ TEST_F(RunSetTest, EveryLostTestIsNamedOnALineOfItsOwn) {
   std::string base = Rev("HEAD");
   Put("run_set.txt", "//a:t\n");
   Commit("delete them", kNoCoAuthor);
-  Result run = Gate({base, "HEAD"});
+  Result run = Presubmit({base, "HEAD"});
   EXPECT_EQ(run.code, 1) << run.out;
-  EXPECT_THAT(run.out,
-              HasSubstr("12 tests the gate runs at BASE no longer run at TIP:\n"
-                        "  //a:x0\n  //a:x1\n  //a:x10\n  //a:x11\n  //a:x2\n"
-                        "  //a:x3\n  //a:x4\n  //a:x5\n  //a:x6\n  //a:x7\n"
-                        "  //a:x8\n  //a:x9; fix:"));
+  EXPECT_THAT(
+      run.out,
+      HasSubstr("12 tests the presubmit runs at BASE no longer run at TIP:\n"
+                "  //a:x0\n  //a:x1\n  //a:x10\n  //a:x11\n  //a:x2\n"
+                "  //a:x3\n  //a:x4\n  //a:x5\n  //a:x6\n  //a:x7\n"
+                "  //a:x8\n  //a:x9; fix:"));
 }
 
-// The waivers (history_gate.h, WaiverProblem): a test that stopped running is
+// The waivers (presubmit.h, WaiverProblem): a test that stopped running is
 // waived by a `Weakens:` entry that names its label and gives one of three
 // reasons, each checked against the tree. //a:u is lost in these, and //a:t
 // and //a:v run at TIP.
@@ -5285,9 +5299,9 @@ class WaiverTest : public RunSetTest {
 
   // The refusal that names //a:u and says why this entry did not waive it.
   Result RefusedBecause(std::string_view why) {
-    Result run = Refuses(absl::StrCat("history gate: REFUSED: ", base_, "..",
-                                      Rev("HEAD"), ": ", kLostU,
-                                      "\nwhy:\n  //a:u: `Weakens: "));
+    Result run =
+        Refuses(absl::StrCat("presubmit: REFUSED: ", base_, "..", Rev("HEAD"),
+                             ": ", kLostU, "\nwhy:\n  //a:u: `Weakens: "));
     EXPECT_THAT(run.out, HasSubstr(why));
     return run;
   }
@@ -5305,13 +5319,13 @@ class WaiverTest : public RunSetTest {
   }
 };
 
-TEST_F(WaiverTest, AMovedTestWhoseTargetRunsIsWaivedAndTheGateSaysSo) {
+TEST_F(WaiverTest, AMovedTestWhoseTargetRunsIsWaivedAndThePresubmitSaysSo) {
   DropUForV("Weakens: //a:u: moved to //a:v, runs as v now\n");
   Result run = Passes();
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
-                           "history gate: run set: //a:u waived by ",
-                           ShortId(Rev("HEAD")),
-                           ": Weakens: //a:u: moved to //a:v, runs as v now")));
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat(
+                  "presubmit: run set: //a:u waived by ", ShortId(Rev("HEAD")),
+                  ": Weakens: //a:u: moved to //a:v, runs as v now")));
 }
 
 TEST_F(WaiverTest, ASubsumedTestWhoseCoverRunsIsWaived) {
@@ -5320,7 +5334,8 @@ TEST_F(WaiverTest, ASubsumedTestWhoseCoverRunsIsWaived) {
 }
 
 TEST_F(WaiverTest, ANightOnlyReasonInProseIsRefused) {
-  DropUForV("Weakens: //a:u: no gate runs it any more, every night does\n");
+  DropUForV(
+      "Weakens: //a:u: no presubmit runs it any more, every night does\n");
   RefusedBecause("none of the three");
 }
 
@@ -5365,7 +5380,7 @@ TEST_F(WaiverTest, ADeletedSubjectIsWaivedWhenItExistedAtBaseAndNotAtTip) {
          absl::StrCat("Weakens: //a:u: subject deleted: doomed.txt, "
                       "its only test\n",
                       kNoCoAuthor));
-  Result run = Gate({base, "HEAD"});
+  Result run = Presubmit({base, "HEAD"});
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(run.out, HasSubstr("run set: //a:u waived by "));
 }
@@ -5391,7 +5406,7 @@ class DeletedFileTest : public WaiverTest {
   // set was not listed.
   void RefusedAsATestByName(const std::string &base) {
     ForgetLogs();
-    Result run = Gate({base, "HEAD"});
+    Result run = Presubmit({base, "HEAD"});
     EXPECT_EQ(run.code, 1) << run.out;
     EXPECT_THAT(run.out, HasSubstr("` waives no test: "));
     EXPECT_THAT(run.out, HasSubstr("is the test, not what it tests"));
@@ -5400,11 +5415,12 @@ class DeletedFileTest : public WaiverTest {
   }
 
   Result RefusedAsTheTest(const std::string &base, const Vars &extra = {}) {
-    Result run = Gate({base, "HEAD"}, extra);
+    Result run = Presubmit({base, "HEAD"}, extra);
     EXPECT_EQ(run.code, 1) << run.out;
     EXPECT_THAT(run.out, HasSubstr("is the test, not what it tests"));
-    EXPECT_THAT(run.out, HasSubstr("1 test the gate runs at BASE no longer "
-                                   "runs at TIP:\n  //a:u"));
+    EXPECT_THAT(run.out,
+                HasSubstr("1 test the presubmit runs at BASE no longer "
+                          "runs at TIP:\n  //a:u"));
     return run;
   }
 };
@@ -5426,8 +5442,9 @@ TEST_F(DeletedFileTest, ASourceOfTheTestThatIsNoTestByNameIsRefusedToo) {
 
 TEST_F(DeletedFileTest, ASubjectThatIsNoPartOfTheTestIsWaived) {
   std::string base = DeleteSubject("dcfs/widget.cc");
-  Result run = Gate({base, "HEAD"},
-                    {{"FAKE_OWN_SOURCES", "//a:u=//a:u_test.cc,//a:data.txt"}});
+  Result run =
+      Presubmit({base, "HEAD"},
+                {{"FAKE_OWN_SOURCES", "//a:u=//a:u_test.cc,//a:data.txt"}});
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(Log(".ownsources"), HasSubstr(absl::StrCat(base, " //a:u")));
 }
@@ -5448,7 +5465,7 @@ TEST_F(DeletedFileTest, OneSubjectWaivesTwoTests) {
       "delete it",
       absl::StrCat("Weakens: //a:t, //a:u: subject deleted: dcfs/widget.cc\n",
                    kNoCoAuthor));
-  Result run = Gate({base, "HEAD"});
+  Result run = Presubmit({base, "HEAD"});
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_EQ(Log(".ownsources"),
             absl::StrCat(base, " //a:t\n", base, " //a:u\n"));
@@ -5459,11 +5476,11 @@ TEST_F(DeletedFileTest, OneSubjectWaivesTwoTests) {
 TEST_F(DeletedFileTest, ABaseThatCannotBeCheckedOutIsNoVerdict) {
   std::string base = DeleteSubject("dcfs/widget.cc");
   Result run =
-      Gate({base, "HEAD"},
-           GitFailingWhen(absl::StrCat(
-               "'checkout' in sys.argv and sys.argv[-1] == '", base,
-               "' and os.path.exists('", log_, ".runset') and len(open('", log_,
-               ".runset').readlines()) >= ", kListings)));
+      Presubmit({base, "HEAD"},
+                GitFailingWhen(absl::StrCat(
+                    "'checkout' in sys.argv and sys.argv[-1] == '", base,
+                    "' and os.path.exists('", log_, ".runset') and len(open('",
+                    log_, ".runset').readlines()) >= ", kListings)));
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", base)));
 }
@@ -5472,17 +5489,17 @@ TEST_F(DeletedFileTest, ABaseThatCannotBeCheckedOutIsNoVerdict) {
 TEST_F(DeletedFileTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
   std::string base = DeleteSubject("dcfs/widget.cc");
   std::string tip = Rev("HEAD");
-  Result run =
-      Gate({base, tip}, GitFailingWhen(absl::StrCat(
-                            "'checkout' in sys.argv and sys.argv[-1] == '", tip,
-                            "' and os.path.exists('", log_, ".ownsources')")));
+  Result run = Presubmit(
+      {base, tip}, GitFailingWhen(absl::StrCat(
+                       "'checkout' in sys.argv and sys.argv[-1] == '", tip,
+                       "' and os.path.exists('", log_, ".ownsources')")));
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip)));
 }
 
 TEST_F(DeletedFileTest, SourcesThatCannotBeReadAtBaseAreNoWaiver) {
   std::string base = DeleteSubject("dcfs/widget.cc");
-  Result run = Gate({base, "HEAD"}, {{"FAKE_OWN_SOURCES_STATUS", "7"}});
+  Result run = Presubmit({base, "HEAD"}, {{"FAKE_OWN_SOURCES_STATUS", "7"}});
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("cannot read the files //a:u names at BASE"));
 }
@@ -5533,7 +5550,7 @@ TEST_F(WaiverTest, ManyLabelsOfOneReasonAreWaivedTogether) {
          absl::StrCat("Weakens: //a:u,\n //a:w,\n //a:x: subsumed by //a:t, "
                       "the same cases\n",
                       kNoCoAuthor));
-  Result run = Gate({base, "HEAD"});
+  Result run = Presubmit({base, "HEAD"});
   EXPECT_EQ(run.code, 0) << run.out;
   for (std::string_view label : {"//a:u", "//a:w", "//a:x"}) {
     EXPECT_THAT(run.out,
@@ -5548,11 +5565,12 @@ TEST_F(WaiverTest, OneLabelAmongSeveralWithoutACoverIsRefusedAlone) {
   Put("run_set.txt", "//a:t\n");
   Commit("drop three", absl::StrCat("Weakens: //a:u,\n //a:w: moved to //a:t\n",
                                     kNoCoAuthor));
-  Result run = Gate({base, "HEAD"});
+  Result run = Presubmit({base, "HEAD"});
   EXPECT_EQ(run.code, 1) << run.out;
-  EXPECT_THAT(run.out,
-              HasSubstr("1 test the gate runs at BASE no longer runs at TIP:\n"
-                        "  //a:x; fix:"));
+  EXPECT_THAT(
+      run.out,
+      HasSubstr("1 test the presubmit runs at BASE no longer runs at TIP:\n"
+                "  //a:x; fix:"));
   EXPECT_THAT(run.out, HasSubstr("run set: //a:u waived by "));
   EXPECT_THAT(run.out, HasSubstr("run set: //a:w waived by "));
 }
@@ -5584,11 +5602,12 @@ TEST_F(WaiverTest, TwoTestsOfOneNameAreWaivedOneByOne) {
   Put("run_set.txt", "//a:t\n");
   Commit("drop both",
          absl::StrCat("Weakens: //a:u: moved to //a:t\n", kNoCoAuthor));
-  Result run = Gate({base, "HEAD"});
+  Result run = Presubmit({base, "HEAD"});
   EXPECT_EQ(run.code, 1) << run.out;
-  EXPECT_THAT(run.out,
-              HasSubstr("1 test the gate runs at BASE no longer runs at TIP:\n"
-                        "  //b:u; fix:"));
+  EXPECT_THAT(
+      run.out,
+      HasSubstr("1 test the presubmit runs at BASE no longer runs at TIP:\n"
+                "  //b:u; fix:"));
   EXPECT_THAT(run.out, HasSubstr("run set: //a:u waived by "));
 }
 
@@ -5618,14 +5637,14 @@ TEST_F(WaiverTest, AWeakensLineWithNothingOnItsFirstLineWaivesNothing) {
 
 TEST_F(WaiverTest, AMessageGitCannotReadIsNoVerdictNotARefusal) {
   DropUForV("Weakens: //a:u: moved to //a:v\n");
-  Result run = Gate({base_, "HEAD"}, FailingGitLog("--format=%B"));
+  Result run = Presubmit({base_, "HEAD"}, FailingGitLog("--format=%B"));
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr("cannot read the message of "));
 }
 
 TEST_F(WaiverTest, ADateGitCannotReadIsNoVerdictNotARefusal) {
   DropUForV("Weakens: //a:u: moved to //a:v\n");
-  Result run = Gate({base_, "HEAD"}, FailingGitLog("--format=%as"));
+  Result run = Presubmit({base_, "HEAD"}, FailingGitLog("--format=%as"));
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr("cannot read the date of "));
 }
@@ -5633,8 +5652,8 @@ TEST_F(WaiverTest, ADateGitCannotReadIsNoVerdictNotARefusal) {
 TEST_F(WaiverTest, AWeakensLineOfABodyParagraphWaivesNothing) {
   DropUForV("Weakens: //a:u: moved to //a:v\n\n");
   // The line stands outside the final trailer block: commit_subjects refuses
-  // it, in group 1, which ends the gate before the run set, so the lost test
-  // is never judged and nothing waives it.
+  // it, in group 1, which ends the presubmit before the run set, so the lost
+  // test is never judged and nothing waives it.
   Result run = Refuses("starts a line outside the final trailer block");
   EXPECT_THAT(run.out, Not(HasSubstr("no longer runs at TIP")));
   EXPECT_EQ(Log(".runset"), "");
@@ -5647,7 +5666,7 @@ TEST_F(WaiverTest, AWeakensLineOfACommitAtOrBeforeBaseWaivesNothing) {
   std::string base = Rev("HEAD");
   Put("run_set.txt", "//a:t\n//a:v\n");
   Commit("drop u", kNoCoAuthor);
-  Result run = Gate({base, "HEAD"});
+  Result run = Presubmit({base, "HEAD"});
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("//a:u; fix:"));
 }
@@ -5689,11 +5708,12 @@ TEST_F(RunSetTest, ASizeFilterTheTipAddsLosesTheTestsItLeavesOut) {
   std::string base = Rev("HEAD");
   Put("rc_options.txt", "--test_size_filters=small\n");
   Commit("only small tests", kNoCoAuthor);
-  Result run = Gate({base, "HEAD"});
+  Result run = Presubmit({base, "HEAD"});
   EXPECT_EQ(run.code, 1) << run.out;
-  EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
-                           "1 test the gate runs at BASE no longer runs at "
-                           "TIP:\n  //a:u; fix:")));
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat(
+                  "1 test the presubmit runs at BASE no longer runs at "
+                  "TIP:\n  //a:u; fix:")));
 }
 
 TEST_F(RunSetTest, TheSameFilterAtBaseAndTipLosesNothing) {
@@ -5714,7 +5734,7 @@ TEST_F(RunSetTest, ATagFilterTheTipAddsLosesTheTestsItLeavesOut) {
   std::string base = Rev("HEAD");
   Put("rc_options.txt", "--test_tag_filters=-slow\n");
   Commit("no slow tests", kNoCoAuthor);
-  Result run = Gate({"--local", base, "HEAD"});
+  Result run = Presubmit({"--local", base, "HEAD"});
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("TIP:\n  //a:u; fix:"));
   // Not under --local: the remote part's filter is the command's own.
@@ -5757,7 +5777,7 @@ TEST_F(RunSetTest, TheListingIsAftersRunsWithTwoFlagsAdded) {
 TEST_F(RunSetTest, UnderLocalTheListingIsAftersOneRunAndSaysConfigLocal) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
-  Result run = Gate({"--local", base_, "HEAD"});
+  Result run = Presubmit({"--local", base_, "HEAD"});
   EXPECT_EQ(run.code, 0) << run.out;
   std::vector<std::string> listings = Runs(true);
   ASSERT_EQ(listings.size(), 2u) << Log(".argv");
@@ -5796,12 +5816,12 @@ TEST_F(RunSetTest, ATreeWhoseEveryTestIsSkippedIsNoVerdictAtEitherEnd) {
   Put("run_set.txt", "!//a:t\n!//a:u\n");
   Commit("every test skipped", kNoCoAuthor);
   std::string skipped = Rev("HEAD");
-  Result tip = Gate({base_, "HEAD"});
+  Result tip = Presubmit({base_, "HEAD"});
   EXPECT_EQ(tip.code, 2) << tip.out;
   EXPECT_THAT(tip.out, HasSubstr("no test"));
   Put("run_set.txt", "//a:t\n");
   Commit("tests again", kNoCoAuthor);
-  Result base = Gate({skipped, "HEAD"});
+  Result base = Presubmit({skipped, "HEAD"});
   EXPECT_EQ(base.code, 2) << base.out;
   EXPECT_THAT(base.out, HasSubstr("no test"));
 }
@@ -5817,10 +5837,10 @@ TEST_F(RunSetTest, EventsCutShortAreNoVerdict) {
   Expect(2, "lastMessage", {base_, "HEAD"}, {{"FAKE_RUNSET_CUT", "1"}});
 }
 
-TEST_F(RunSetTest, FiltersTheGateCannotJudgeAreNoVerdict) {
+TEST_F(RunSetTest, FiltersThePresubmitCannotJudgeAreNoVerdict) {
   Put("rc_options.txt", "--test_lang_filters=cc\n");
   Commit("a language filter", kNoCoAuthor);
-  Result run = Gate({base_, "HEAD"});
+  Result run = Presubmit({base_, "HEAD"});
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr("test_lang_filters is set"));
 }
@@ -5842,7 +5862,7 @@ TEST_F(RunSetTest, ABaseWithoutTestRootsNamesItselfNotTip) {
   std::string base = Rev("HEAD");
   Put("tools/test_roots.bzl", "TEST_ROOT_PACKAGES = [\n    \"x\",\n]\n");
   Commit("roots again", kNoCoAuthor);
-  Result run = Gate({base, "HEAD"});
+  Result run = Presubmit({base, "HEAD"});
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out,
               HasSubstr(absl::StrCat(ShortId(base), " has no test roots")));
@@ -5851,9 +5871,9 @@ TEST_F(RunSetTest, ABaseWithoutTestRootsNamesItselfNotTip) {
 TEST_F(RunSetTest, ATipThatCannotBeCheckedOutAfterBaseIsNoVerdict) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string tip = Rev("HEAD");
-  // The stray file keeps the gate from putting HEAD back, so it is run by
+  // The stray file keeps the presubmit from putting HEAD back, so it is run by
   // hand.
-  Result run = Gate({base_, "HEAD"}, {{"FAKE_RUNSET_STRAY", "README.md"}});
+  Result run = Presubmit({base_, "HEAD"}, {{"FAKE_RUNSET_STRAY", "README.md"}});
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip)));
 }
@@ -5876,11 +5896,11 @@ TEST_F(RunSetTest, ABaseThatCannotBeCheckedOutAfterTheTreeChecksIsNoVerdict) {
 TEST_F(RunSetTest, AFileTheListingLeavesAtTipIsNoVerdict) {
   Change("stray", [&] { Put("listing_strays", "x\n"); });
   std::string tip = Rev("HEAD");
-  Result run = Gate({base_, "HEAD"}, {});
+  Result run = Presubmit({base_, "HEAD"}, {});
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("is not clean at ", ShortId(tip),
                                               " (?? left_by_listing); fix: ")));
-  EXPECT_THAT(run.out, HasSubstr("history gate: time: range checks "));
+  EXPECT_THAT(run.out, HasSubstr("presubmit: time: range checks "));
   EXPECT_EQ(AfterLog(), "");
   EXPECT_EQ(Log(".analysis"), "");
 }
@@ -5891,9 +5911,9 @@ TEST_F(RunSetTest, ASighupWhileTheTestsAreListedPutsTheBranchBack) {
                    {{"FAKE_RUNSET_HANG", "1"}});
 }
 
-// The run set is the gate's stage that weakens_tool cannot do (it has no
+// The run set is the presubmit's stage that weakens_tool cannot do (it has no
 // Bazel): a test that no longer runs at TIP. The range's changes are judged
-// as the gate judges them, and all refusals come in one go.
+// as the presubmit judges them, and all refusals come in one go.
 class BeforeTestsRunSetTest : public RunSetTest {
  protected:
   void SetUp() override {
@@ -5944,18 +5964,18 @@ TEST_F(BeforeTestsRunSetTest, ADiffCoverageRefusalComesWithIt) {
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test"));
 }
 
-// A landing that a cheap check has refused ends there: all of the cheap checks
-// say theirs, and no coverage is measured. It says that coverage was not
+// A submission that a cheap check has refused ends there: all of the cheap
+// checks say theirs, and no coverage is measured. It says that coverage was not
 // judged, and with what command it is.
-TEST_F(BeforeTestsRunSetTest, ALandingEndsAtTheRefusalOfACheapCheck) {
+TEST_F(BeforeTestsRunSetTest, ASubmissionEndsAtTheRefusalOfACheapCheck) {
   DropU("");
   Vars both = Widget({{"TREE_FAIL", "//tools:repo_shape_test"},
                       {"TREE_STATUS", "3"},
                       {"DIFF_COVERAGE_EXIT", "1"}});
   Result run = Refuses(
-      absl::StrCat("history gate: NOT judged, since the checks above refuse "
+      absl::StrCat("presubmit: NOT judged, since the checks above refuse "
                    "the range: its build, its coverage and its tests; for the "
-                   "build and the coverage run `bazel run //tools:history_gate "
+                   "build and the coverage run `bazel run //tools:presubmit "
                    "-- --before-tests ",
                    base_, " ", Rev("HEAD"), "`\n"),
       both);
@@ -5972,7 +5992,7 @@ TEST_F(BeforeTestsRunSetTest, ALandingEndsAtTheRefusalOfACheapCheck) {
 }
 
 // With no refusal the same range reaches coverage, and is refused by it.
-TEST_F(BeforeTestsRunSetTest, ALandingTheCheapChecksPassReachesTheCoverage) {
+TEST_F(BeforeTestsRunSetTest, ASubmissionTheCheapChecksPassReachesTheCoverage) {
   DropU("Weakens: //a:u: moved to //a:t\n");
   Result run = Refuses("diff_coverage/check refused",
                        Widget({{"DIFF_COVERAGE_EXIT", "1"}}));
@@ -5997,15 +6017,15 @@ TEST_F(BeforeTestsRunSetTest, ARangeThatChangesNothingInTheRunSetPasses) {
   EXPECT_THAT(Log(".runset"), Not(Eq("")));
 }
 
-// The scratch directories of stopped gates (history_gate_main.cc,
-// RemoveStaleScratch): /tmp holds them, and a gate removes those whose owner is
-// gone. The directories the cases plant there have names of their own, and
-// any gate that runs removes a stale one, so a case asserts only on the ones
-// that must stay, and that a stale one is gone.
-class ScratchCleanupTest : public HistoryGateTest {
+// The scratch directories of stopped presubmits (presubmit_main.cc,
+// RemoveStaleScratch): /tmp holds them, and a presubmit removes those whose
+// owner is gone. The directories the cases plant there have names of their own,
+// and any presubmit that runs removes a stale one, so a case asserts only on
+// the ones that must stay, and that a stale one is gone.
+class ScratchCleanupTest : public PresubmitTest {
  protected:
   void SetUp() override {
-    HistoryGateTest::SetUp();
+    PresubmitTest::SetUp();
     Branch("scratch_cleanup", base_);
     Append("README.md", "more\n");
     Commit("docs", kNoCoAuthor);
@@ -6013,14 +6033,14 @@ class ScratchCleanupTest : public HistoryGateTest {
 
   void TearDown() override {
     for (const std::string &path : planted_) Remove({path});
-    HistoryGateTest::TearDown();
+    PresubmitTest::TearDown();
   }
 
-  // A directory of the name a gate's scratch directory has, with no owner
+  // A directory of the name a presubmit's scratch directory has, with no owner
   // file.
   std::string Plant() {
     std::string directory =
-        Trim(Run("mktemp", {"-d", "/tmp/history_gate_scratch.XXXXXX"}));
+        Trim(Run("mktemp", {"-d", "/tmp/presubmit_scratch.XXXXXX"}));
     planted_.push_back(directory);
     return directory;
   }
@@ -6028,8 +6048,9 @@ class ScratchCleanupTest : public HistoryGateTest {
   // The same, which holds `owner` in its owner file.
   std::string Plant(const std::string &owner) {
     std::string directory = Plant();
-    EXPECT_THAT(ScriptWriteFile(absl::StrCat(directory, "/gate.pid"), owner),
-                IsOk());
+    EXPECT_THAT(
+        ScriptWriteFile(absl::StrCat(directory, "/presubmit.pid"), owner),
+        IsOk());
     return directory;
   }
 
@@ -6079,7 +6100,7 @@ TEST_F(ScratchCleanupTest, ADirectoryWhosePidWasReusedIsRemoved) {
   EXPECT_FALSE(Exists(stale));
 }
 
-TEST_F(ScratchCleanupTest, ADirectoryOfARunningGateStays) {
+TEST_F(ScratchCleanupTest, ADirectoryOfARunningPresubmitStays) {
   std::string running = Plant(Owner(OwnPid(), StartedAt()));
   Succeeds({base_, "HEAD"});
   EXPECT_TRUE(Exists(running));
@@ -6102,21 +6123,21 @@ TEST_F(ScratchCleanupTest, AnOwnerFileThatSaysNothingUsableStays) {
 // A failure to read the owner file is said, and the directory stays.
 TEST_F(ScratchCleanupTest, AnOwnerFileThatCannotBeReadStaysAndIsNamed) {
   std::string odd = Plant();
-  Run("mkdir", {absl::StrCat(odd, "/gate.pid")});
+  Run("mkdir", {absl::StrCat(odd, "/presubmit.pid")});
   Result run = Succeeds({base_, "HEAD"});
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("scratch directory ", odd,
                                               " left alone: ")));
   EXPECT_TRUE(Exists(odd));
 }
 
-// Another name is none of the gate's to remove, whoever it belonged to.
+// Another name is none of the presubmit's to remove, whoever it belonged to.
 TEST_F(ScratchCleanupTest, ADirectoryOfAnotherNameStays) {
   std::string other =
-      Trim(Run("mktemp", {"-d", "/tmp/history_gate_other.XXXXXX"}));
+      Trim(Run("mktemp", {"-d", "/tmp/presubmit_other.XXXXXX"}));
   planted_.push_back(other);
-  ASSERT_THAT(
-      ScriptWriteFile(absl::StrCat(other, "/gate.pid"), Owner(kNoProcess, "1")),
-      IsOk());
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(other, "/presubmit.pid"),
+                              Owner(kNoProcess, "1")),
+              IsOk());
   Succeeds({base_, "HEAD"});
   EXPECT_TRUE(Exists(other));
 }
@@ -6128,25 +6149,25 @@ TEST_F(ScratchCleanupTest, ALinkIsNeverFollowed) {
   // `outside` holds an owner file of a gone process, and a link names it.
   std::string outside =
       Trim(Run("mktemp", {"-d", absl::StrCat(root_, "/XXXXXX")}));
-  ASSERT_THAT(ScriptWriteFile(absl::StrCat(outside, "/gate.pid"),
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(outside, "/presubmit.pid"),
                               Owner(kNoProcess, "1")),
               IsOk());
-  std::string link = absl::StrCat("/tmp/history_gate_scratch.link_", OwnPid());
+  std::string link = absl::StrCat("/tmp/presubmit_scratch.link_", OwnPid());
   Run("ln", {"-s", outside, link});
   planted_.push_back(link);
   // A real directory whose owner file is a link to a file that names a gone
   // owner.
   std::string linked_file = Plant();
-  Run("ln", {"-s", absl::StrCat(outside, "/gate.pid"),
-             absl::StrCat(linked_file, "/gate.pid")});
+  Run("ln", {"-s", absl::StrCat(outside, "/presubmit.pid"),
+             absl::StrCat(linked_file, "/presubmit.pid")});
   Succeeds({base_, "HEAD"});
   EXPECT_FALSE(Exists(target));
-  EXPECT_TRUE(Exists(absl::StrCat(outside, "/gate.pid")));
+  EXPECT_TRUE(Exists(absl::StrCat(outside, "/presubmit.pid")));
   EXPECT_TRUE(Exists(link));
   EXPECT_TRUE(Exists(linked_file));
 }
 
-// A gate writes its own pid and start time where the next one finds them.
+// A presubmit writes its own pid and start time where the next one finds them.
 TEST_F(ScratchCleanupTest, AGateNamesItselfInItsOwnDirectory) {
   Succeeds({base_, "HEAD"});
   std::vector<std::string> owners =
@@ -6160,13 +6181,13 @@ TEST_F(ScratchCleanupTest, AGateNamesItselfInItsOwnDirectory) {
   }
 }
 
-// The CPU group the gate asks systemd for (history_gate_main.cc, "the CPU
-// group of a landing"): the fake busctl logs each call and "servers" stand in
-// for the lane's Bazel servers.
-class CpuGroupTest : public HistoryGateTest {
+// The CPU group the presubmit asks systemd for (presubmit_main.cc, "the CPU
+// group of a submission"): the fake busctl logs each call and "servers" stand
+// in for the lane's Bazel servers.
+class CpuGroupTest : public PresubmitTest {
  protected:
   void SetUp() override {
-    HistoryGateTest::SetUp();
+    PresubmitTest::SetUp();
     Branch("cpu_group", base_);
     Append("README.md", "more\n");
     Commit("docs", kNoCoAuthor);
@@ -6200,12 +6221,12 @@ class CpuGroupTest : public HistoryGateTest {
     return vars;
   }
 
-  // The gate, run with its servers started, and what it printed.
-  Result Landing(const std::vector<std::string> &args, const Vars &extra = {},
-                 std::string_view directory = "") {
-    std::vector<std::string> run = {gate_};
+  // The presubmit, run with its servers started, and what it printed.
+  Result Submit(const std::vector<std::string> &args, const Vars &extra = {},
+                std::string_view directory = "") {
+    std::vector<std::string> run = {presubmit_};
     run.insert(run.end(), args.begin(), args.end());
-    Result result = Exec(absl::StrCat(stub_, "/history_gate_run"), run,
+    Result result = Exec(absl::StrCat(stub_, "/presubmit_run"), run,
                          ServerVars(extra), directory);
     EXPECT_EQ(result.code, 0) << result.out;
     return result;
@@ -6221,25 +6242,25 @@ class CpuGroupTest : public HistoryGateTest {
     return calls;
   }
 
-  // The gate's pid, which the fake busctl logged as its parent.
-  static std::string GateOf(const std::string &call) {
+  // The presubmit's pid, which the fake busctl logged as its parent.
+  static std::string PresubmitOf(const std::string &call) {
     std::string_view rest = call;
     absl::ConsumePrefix(&rest, "ppid=");
     return std::string(rest.substr(0, rest.find(' ')));
   }
 
   // The call that puts `pids` into the scope `scope` with `weight`: the
-  // landing's beside the slice of the lanes, the one after it inside.
-  static std::string Call(const std::string &gate, std::string_view scope,
+  // submission's beside the slice of the lanes, the one after it inside.
+  static std::string Call(const std::string &presubmit, std::string_view scope,
                           const std::vector<std::string> &pids, int weight) {
     bool after = scope == "dcfs-after";
     std::string_view slice = after ? " Slice s app-dcfs_lanes.slice" : "";
     return absl::StrCat(
-        "ppid=", gate,
+        "ppid=", presubmit,
         " --user --quiet --timeout=10 call org.freedesktop.systemd1 "
         "/org/freedesktop/systemd1 org.freedesktop.systemd1.Manager "
         "StartTransientUnit ssa(sv)a(sa(sv)) ",
-        scope, "-", gate, ".scope fail ", after ? "3" : "2", " PIDs au ",
+        scope, "-", presubmit, ".scope fail ", after ? "3" : "2", " PIDs au ",
         pids.size(), " ", absl::StrJoin(pids, " "), " CPUWeight t ", weight,
         slice, " 0");
   }
@@ -6247,30 +6268,31 @@ class CpuGroupTest : public HistoryGateTest {
   std::vector<std::string> servers_;
 };
 
-// --before-tests is no landing: no CPU group, no busctl call.
+// --before-tests is no submission: no CPU group, no busctl call.
 TEST_F(CpuGroupTest, BeforeTestsMakesNoGroup) {
   Server("a", "bazel-out");
-  Result run = Landing({"--before-tests", base_, "HEAD"});
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=0"));
+  Result run = Submit({"--before-tests", base_, "HEAD"});
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=0"));
   EXPECT_THAT(run.out, Not(HasSubstr("CPU group")));
   EXPECT_THAT(Calls(), ::testing::IsEmpty());
 }
 
-TEST_F(CpuGroupTest, TheLandingMovesItselfAndBothServersAndThenThemOut) {
+TEST_F(CpuGroupTest, TheSubmissionMovesItselfAndBothServersAndThenThemOut) {
   std::string out = Server("a", "bazel-out");
   std::string coverage = Server("b", "bazel-coverage-out");
-  Result run = Landing({base_, "HEAD"});
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=0"));
+  Result run = Submit({base_, "HEAD"});
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=0"));
   EXPECT_THAT(run.out, HasSubstr("PASSED"));
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
-  std::string gate = GateOf(calls[0]);
-  EXPECT_NE(gate, "");
-  EXPECT_EQ(calls[0],
-            Call(gate, "dcfs-landing", {gate, Pid(out), Pid(coverage)}, 300));
-  EXPECT_EQ(calls[1], Call(gate, "dcfs-after", {Pid(out), Pid(coverage)}, 100));
+  std::string presubmit = PresubmitOf(calls[0]);
+  EXPECT_NE(presubmit, "");
+  EXPECT_EQ(calls[0], Call(presubmit, "dcfs-presubmit",
+                           {presubmit, Pid(out), Pid(coverage)}, 300));
+  EXPECT_EQ(calls[1],
+            Call(presubmit, "dcfs-after", {Pid(out), Pid(coverage)}, 100));
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat(
-                           "history gate: CPU group dcfs-landing-", gate,
+                           "presubmit: CPU group dcfs-presubmit-", presubmit,
                            ".scope: itself, Bazel servers: 2")));
   // The verdict is the last word of the log, whatever the second call moves.
   EXPECT_THAT(run.out, Not(HasSubstr("dcfs-after-")));
@@ -6280,42 +6302,44 @@ TEST_F(CpuGroupTest, TheLandingMovesItselfAndBothServersAndThenThemOut) {
 TEST_F(CpuGroupTest, CiModesMakeNoCall) {
   Server("a", "bazel-out");
   for (std::string_view mode : {"--pushed", "--pull-request"}) {
-    Result run = Landing({std::string(mode), base_, "HEAD"});
-    EXPECT_THAT(run.out, HasSubstr("gate_exit=0")) << mode;
+    Result run = Submit({std::string(mode), base_, "HEAD"});
+    EXPECT_THAT(run.out, HasSubstr("presubmit_exit=0")) << mode;
     EXPECT_THAT(run.out, Not(HasSubstr("CPU group"))) << mode;
   }
   EXPECT_THAT(Calls(), ::testing::IsEmpty());
 }
 
-// The gate of BASE, which the gate started hands over to, is born in the
-// group: it asks for none, and the one that made it moves the servers out.
-TEST_F(FakeBazelBuildsTest, TheGateOfBaseAsksForNoGroupOfItsOwn) {
-  Result run =
-      Exec(absl::StrCat(stub_, "/history_gate_run"), {gate_, fakebase_, "HEAD"},
-           Built({{"PATH", absl::StrCat(stub_, ":", ScriptEnv("PATH"))}}));
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=0")) << run.out;
+// The presubmit of BASE, which the presubmit started hands over to, is born in
+// the group: it asks for none, and the one that made it moves the servers out.
+TEST_F(FakeBazelBuildsTest, ThePresubmitOfBaseAsksForNoGroupOfItsOwn) {
+  Result run = Exec(
+      absl::StrCat(stub_, "/presubmit_run"), {presubmit_, fakebase_, "HEAD"},
+      Built({{"PATH", absl::StrCat(stub_, ":", ScriptEnv("PATH"))}}));
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=0")) << run.out;
   std::string log = ReadOrEmpty(BusctlLog());
-  EXPECT_EQ(CountLines(log, "dcfs-landing-"), 1u) << log;
+  EXPECT_EQ(CountLines(log, "dcfs-presubmit-"), 1u) << log;
   EXPECT_EQ(CountLines(log, "dcfs-after-"), 0u) << log;
 }
 
-// The links are in the checkout's top directory, wherever the gate is started.
+// The links are in the checkout's top directory, wherever the presubmit is
+// started.
 TEST_F(CpuGroupTest, StartedBelowTheTopItMovesTheServersToo) {
   std::string out = Server("a", "bazel-out");
-  Landing({base_, "HEAD"}, {}, Path("tools"));
+  Submit({base_, "HEAD"}, {}, Path("tools"));
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
-  std::string gate = GateOf(calls[0]);
-  EXPECT_EQ(calls[0], Call(gate, "dcfs-landing", {gate, Pid(out)}, 300));
+  std::string presubmit = PresubmitOf(calls[0]);
+  EXPECT_EQ(calls[0],
+            Call(presubmit, "dcfs-presubmit", {presubmit, Pid(out)}, 300));
 }
 
 TEST_F(CpuGroupTest, AServerOfAnotherCheckoutIsLeftAlone) {
   Server("a", "bazel-out", root_);
-  Landing({base_, "HEAD"});
+  Submit({base_, "HEAD"});
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 1u) << absl::StrJoin(calls, "\n");
-  EXPECT_EQ(calls[0],
-            Call(GateOf(calls[0]), "dcfs-landing", {GateOf(calls[0])}, 300));
+  EXPECT_EQ(calls[0], Call(PresubmitOf(calls[0]), "dcfs-presubmit",
+                           {PresubmitOf(calls[0])}, 300));
 }
 
 // A lane with no link, a link that names no output base, a base with no pid
@@ -6323,96 +6347,98 @@ TEST_F(CpuGroupTest, AServerOfAnotherCheckoutIsLeftAlone) {
 // there is no server, and no error.
 TEST_F(CpuGroupTest, WithNoServerItMovesOnlyItself) {
   Run("ln", {"-s", "/elsewhere", Path("bazel-coverage-out")});
-  Landing({base_, "HEAD"});
+  Submit({base_, "HEAD"});
   Run("rm", {Path("bazel-coverage-out")});
   Run("mkdir", {"-p", absl::StrCat(root_, "/ob_none")});
   Run("ln", {"-s", absl::StrCat(root_, "/ob_none/execroot/_main/bazel-out"),
              Path("bazel-out")});
-  Landing({base_, "HEAD"});
+  Submit({base_, "HEAD"});
   std::string pid_file = absl::StrCat(root_, "/ob_none/server/server.pid.txt");
   EXPECT_THAT(ScriptWriteFile(pid_file, "no pid\n"), IsOk());
-  Landing({base_, "HEAD"});
+  Submit({base_, "HEAD"});
   EXPECT_THAT(ScriptWriteFile(pid_file, "2147483646\n"), IsOk());
-  Landing({base_, "HEAD"});
+  Submit({base_, "HEAD"});
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 4u) << absl::StrJoin(calls, "\n");
   for (const std::string &call : calls) {
-    EXPECT_EQ(call, Call(GateOf(call), "dcfs-landing", {GateOf(call)}, 300));
+    EXPECT_EQ(call, Call(PresubmitOf(call), "dcfs-presubmit",
+                         {PresubmitOf(call)}, 300));
   }
 }
 
-TEST_F(CpuGroupTest, ALandingInsideAGroupAsksForNone) {
+TEST_F(CpuGroupTest, ASubmissionInsideAGroupAsksForNone) {
   Server("a", "bazel-out");
   Result run =
-      Landing({base_, "HEAD"}, {{"HISTORY_GATE_SCOPE", "dcfs-landing-1"}});
+      Submit({base_, "HEAD"}, {{"PRESUBMIT_SCOPE", "dcfs-presubmit-1"}});
   EXPECT_THAT(run.out, HasSubstr("PASSED"));
   EXPECT_THAT(Calls(), ::testing::IsEmpty());
 }
 
 // No group is a missed speed-up, never a verdict: the line says why, and the
-// gate ends as it does without.
+// presubmit ends as it does without.
 TEST_F(CpuGroupTest, AFailingCallIsOneLineAndChangesNoVerdict) {
   Server("a", "bazel-out");
   Vars fails = {{"FIXTURE_BUSCTL_FAIL", "Failed to connect to bus"}};
-  Result run = Landing({base_, "HEAD"}, fails);
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=0"));
-  EXPECT_EQ(CountLines(run.out, "history gate: no CPU group of its own: "), 2u)
+  Result run = Submit({base_, "HEAD"}, fails);
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=0"));
+  EXPECT_EQ(CountLines(run.out, "presubmit: no CPU group of its own: "), 2u)
       << run.out;
   EXPECT_EQ(CountLines(run.out, "busctl exited 1: Failed to connect to bus"),
             2u)
       << run.out;
   fails.emplace_back("TREE_STATUS", "3");
-  run = Landing({base_, "HEAD"}, fails);
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=1"));
+  run = Submit({base_, "HEAD"}, fails);
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=1"));
   fails.back().second = "1";
-  run = Landing({base_, "HEAD"}, fails);
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=2"));
+  run = Submit({base_, "HEAD"}, fails);
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=2"));
 }
 
 TEST_F(CpuGroupTest, WithNoBusctlItIsOneLineToo) {
   Run("rm", {absl::StrCat(stub_, "/busctl")});
-  Result run = Landing({base_, "HEAD"});
-  EXPECT_THAT(run.out, HasSubstr("gate_exit=0"));
-  EXPECT_EQ(CountLines(run.out, "history gate: no CPU group of its own: "), 1u)
+  Result run = Submit({base_, "HEAD"});
+  EXPECT_THAT(run.out, HasSubstr("presubmit_exit=0"));
+  EXPECT_EQ(CountLines(run.out, "presubmit: no CPU group of its own: "), 1u)
       << run.out;
 }
 
 // The bus is the user's, where the session's login put it, whether or not the
-// shell that started the gate says so.
+// shell that started the presubmit says so.
 TEST_F(CpuGroupTest, TheCallKnowsTheUsersBusWhateverTheShellSays) {
-  Landing({base_, "HEAD"});
+  Submit({base_, "HEAD"});
   EXPECT_THAT(ReadOrEmpty(absl::StrCat(BusctlLog(), ".env")),
               HasSubstr(absl::StrCat("xdg=", root_, " bus=unix:path=", root_,
                                      "/no_bus\n")));
   Run("rm", {BusctlLog(), absl::StrCat(BusctlLog(), ".env")});
-  Landing({base_, "HEAD"},
-          {{"XDG_RUNTIME_DIR", ""}, {"DBUS_SESSION_BUS_ADDRESS", ""}});
+  Submit({base_, "HEAD"},
+         {{"XDG_RUNTIME_DIR", ""}, {"DBUS_SESSION_BUS_ADDRESS", ""}});
   std::string env = ReadOrEmpty(absl::StrCat(BusctlLog(), ".env"));
   EXPECT_THAT(env, HasSubstr("xdg=/run/user/"));
   EXPECT_THAT(env, HasSubstr(" bus=unix:path=/run/user/"));
   EXPECT_THAT(env, HasSubstr("/bus\n"));
 }
 
-// A busctl that never answers is ended with the gate, by the signal.
-TEST_F(CpuGroupTest, ASigtermWhileBusctlWaitsEndsTheGate) {
+// A busctl that never answers is ended with the presubmit, by the signal.
+TEST_F(CpuGroupTest, ASigtermWhileBusctlWaitsEndsThePresubmit) {
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
                    {{"FIXTURE_HANG", "busctl"}});
   EXPECT_EQ(Calls().size(), 1u);
 }
 
-// Whatever ends the gate, the servers that are still there leave the group it
-// made; one that ended is left out, and with none there is no call.
+// Whatever ends the presubmit, the servers that are still there leave the group
+// it made; one that ended is left out, and with none there is no call.
 TEST_F(CpuGroupTest, AnExitByAPassOrARefusalOrNoVerdictMovesTheServersOut) {
   std::string out = Server("a", "bazel-out");
   std::string coverage = Server("b", "bazel-coverage-out");
   size_t expected = 0;
   for (const Vars &extra :
        {Vars{}, Vars{{"TREE_STATUS", "3"}}, Vars{{"TREE_STATUS", "1"}}}) {
-    Landing({base_, "HEAD"}, extra);
+    Submit({base_, "HEAD"}, extra);
     std::vector<std::string> calls = Calls();
     ASSERT_EQ(calls.size(), expected + 2) << absl::StrJoin(calls, "\n");
-    EXPECT_EQ(calls[expected + 1], Call(GateOf(calls[expected]), "dcfs-after",
-                                        {Pid(out), Pid(coverage)}, 100));
+    EXPECT_EQ(calls[expected + 1],
+              Call(PresubmitOf(calls[expected]), "dcfs-after",
+                   {Pid(out), Pid(coverage)}, 100));
     expected += 2;
   }
 }
@@ -6423,20 +6449,21 @@ TEST_F(CpuGroupTest, ASigtermMovesTheServersOutToo) {
                    ServerVars({{"FAKE_TEST_HANG", "1"}}));
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
-  EXPECT_EQ(calls[1], Call(GateOf(calls[0]), "dcfs-after", {Pid(out)}, 100));
+  EXPECT_EQ(calls[1],
+            Call(PresubmitOf(calls[0]), "dcfs-after", {Pid(out)}, 100));
 }
 
 TEST_F(CpuGroupTest, AServerThatEndedIsLeftOutAndNoneLeftIsNoCall) {
   std::string out = Server("a", "bazel-out");
   std::string coverage = Server("b", "bazel-coverage-out");
-  Landing({base_, "HEAD"}, {{"FIXTURE_BUSCTL_KILL", out}});
+  Submit({base_, "HEAD"}, {{"FIXTURE_BUSCTL_KILL", out}});
   std::vector<std::string> calls = Calls();
   ASSERT_EQ(calls.size(), 2u) << absl::StrJoin(calls, "\n");
   EXPECT_EQ(calls[1],
-            Call(GateOf(calls[0]), "dcfs-after", {Pid(coverage)}, 100));
+            Call(PresubmitOf(calls[0]), "dcfs-after", {Pid(coverage)}, 100));
   Run("rm", {BusctlLog()});
   servers_.erase(servers_.begin() + 1);
-  Landing({base_, "HEAD"}, {{"FIXTURE_BUSCTL_KILL", out}});
+  Submit({base_, "HEAD"}, {{"FIXTURE_BUSCTL_KILL", out}});
   EXPECT_EQ(Calls().size(), 1u) << "a call was made with no server left";
 }
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A program the history gate runs for minutes (Bazel, a tool), which a SIGTERM
-// or SIGINT of the gate must end, with every process it started, before the
-// gate puts the checkout back.
-#ifndef DCFS_TOOLS_GATE_CHILD_H_
-#define DCFS_TOOLS_GATE_CHILD_H_
+// A program the presubmit runs for minutes (Bazel, a tool), which a SIGTERM
+// or SIGINT of the presubmit must end, with every process it started, before
+// the presubmit puts the checkout back.
+#ifndef DCFS_TOOLS_PRESUBMIT_CHILD_H_
+#define DCFS_TOOLS_PRESUBMIT_CHILD_H_
 
 #include <sys/types.h>
 
@@ -19,7 +19,8 @@
 
 namespace dcfs {
 
-// Which of the child's streams reach the sink; the other is the gate's own.
+// Which of the child's streams reach the sink; the other is the presubmit's
+// own.
 enum class ChildStreams {
   kBoth,    // standard output and error, interleaved
   kStderr,  // standard error alone
@@ -27,7 +28,8 @@ enum class ChildStreams {
 };
 
 struct ChildOptions {
-  // Variables (name, value) added to, or replacing in, the gate's environment.
+  // Variables (name, value) added to, or replacing in, the presubmit's
+  // environment.
   std::span<const std::pair<std::string, std::string>> environment = {};
   ChildStreams streams = ChildStreams::kBoth;
   // The directories `ps` and the program names are searched for in.
@@ -62,4 +64,4 @@ absl::Status SignalChildOf(pid_t pid, pid_t parent, int sig);
 
 }  // namespace dcfs
 
-#endif  // DCFS_TOOLS_GATE_CHILD_H_
+#endif  // DCFS_TOOLS_PRESUBMIT_CHILD_H_

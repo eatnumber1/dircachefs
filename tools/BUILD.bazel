@@ -436,7 +436,7 @@ SHIPPED_BINARIES = [
     "//tools:gated_files_tool",
     "//tools:graph_diff_tool",
     "//tools:grows_tool",
-    "//tools:history_gate",
+    "//tools:presubmit",
     "//tools:install_hooks",
     "//tools:last_judged",
     "//tools:man_source",
@@ -924,8 +924,8 @@ py_test(
 # they read, the paths they resolve): every file is a declared input, Abseil's
 # and SQLite's included, so unlike :repo_shape_test this one runs on an
 # executor and is cached until one of them changes. One check read them in
-# 85 s of a loaded machine, in every gate, as part of :repo_shape_test; here it
-# takes 3 s (2026-12-23).
+# 85 s of a loaded machine, in every presubmit, as part of :repo_shape_test;
+# here it takes 3 s (2026-12-23).
 py_test(
     name = "shipped_sources_test",
     size = "small",
@@ -1148,7 +1148,7 @@ cc_binary(
     data = [
         ":commit_subjects",
         ":grows_tool",
-        ":history_gate",
+        ":presubmit",
         ":weakens_tool",
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -1177,7 +1177,7 @@ py_test(
         "githooks/reference-transaction",
         ":commit_subjects",
         ":grows_tool",
-        ":history_gate",
+        ":presubmit",
         ":install_hooks",
         ":weakens_tool",
     ],
@@ -1219,7 +1219,7 @@ cc_library(
 )
 
 # The commit-message check (commit_subjects.h) and its command, which the
-# history gate and the commit-msg hook run.
+# presubmit and the commit-msg hook run.
 cc_library(
     name = "commit_subjects_lib",
     srcs = ["commit_subjects.cc"],
@@ -1235,7 +1235,7 @@ cc_library(
     ],
 )
 
-# What the commit-msg hook asks of the history gate's tools
+# What the commit-msg hook asks of the presubmit's tools
 # (commit_subjects_hook.h).
 cc_library(
     name = "commit_subjects_hook",
@@ -1377,7 +1377,7 @@ cc_test(
 
 # The commit a CI step judges from: the last run of main that passed the step
 # (tools/last_judged.h). The command is the glue for the coverage job's diff
-# check and the history job's gate.
+# check and the history job's presubmit.
 cc_library(
     name = "last_judged_lib",
     srcs = ["last_judged.cc"],
@@ -1890,7 +1890,7 @@ cc_test(
     ],
 )
 
-# How a `Weakens:` line names a test target by its label, for the gate and
+# How a `Weakens:` line names a test target by its label, for the presubmit and
 # the weakens check (test_label.h).
 cc_library(
     name = "test_label",
@@ -1899,12 +1899,12 @@ cc_library(
     deps = ["@absl//absl/strings"],
 )
 
-# The history gate (history_gate.h, history_gate_main.cc): what its command
+# The presubmit (presubmit.h, presubmit_main.cc): what its command
 # reads out of the files and of Bazel's output.
 cc_library(
-    name = "history_gate_lib",
-    srcs = ["history_gate.cc"],
-    hdrs = ["history_gate.h"],
+    name = "presubmit_lib",
+    srcs = ["presubmit.cc"],
+    hdrs = ["presubmit.h"],
     deps = [
         ":command_runner",
         ":test_label",
@@ -1924,10 +1924,10 @@ cc_library(
 )
 
 cc_test(
-    name = "history_gate_lib_test",
+    name = "presubmit_lib_test",
     size = "small",
     timeout = "short",
-    srcs = ["history_gate_lib_test.cc"],
+    srcs = ["presubmit_lib_test.cc"],
     data = [
         "testdata/after_attempts/bazel_9_2_0_lost_inputs.log",
         "testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl",
@@ -1943,7 +1943,7 @@ cc_test(
         "RUN_SET_FILTER_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_test_filters.jsonl)",
     },
     deps = [
-        ":history_gate_lib",
+        ":presubmit_lib",
         ":test_environment",
         ":weakens",
         "//bedrock:status",
@@ -1959,11 +1959,11 @@ cc_test(
     ],
 )
 
-# A program the gate runs, ended with its processes by a signal.
+# A program the presubmit runs, ended with its processes by a signal.
 cc_library(
-    name = "gate_child",
-    srcs = ["gate_child.cc"],
-    hdrs = ["gate_child.h"],
+    name = "presubmit_child",
+    srcs = ["presubmit_child.cc"],
+    hdrs = ["presubmit_child.h"],
     deps = [
         ":process_runner",
         "//bedrock:backing_syscalls",
@@ -1981,13 +1981,13 @@ cc_library(
 )
 
 cc_test(
-    name = "gate_child_test",
+    name = "presubmit_child_test",
     size = "small",
     timeout = "short",
-    srcs = ["gate_child_test.cc"],
+    srcs = ["presubmit_child_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":gate_child",
+        ":presubmit_child",
         "//bedrock:syscalls",
         "//bedrock:syscalls_process",
         "@absl//absl/status",
@@ -1999,7 +1999,7 @@ cc_test(
 )
 
 # The lines of a range that change no behaviour (unchanged_lines.h): what the
-# history gate's choice of files and the diff-coverage check's judgement of
+# presubmit's choice of files and the diff-coverage check's judgement of
 # lines both read, so that they agree.
 cc_library(
     name = "unchanged_lines_lib",
@@ -2058,25 +2058,16 @@ cc_test(
     ],
 )
 
-# The name that //tools:history_gate gets when the gate becomes the presubmit
-# (russ, 2026-12-26). It is here before the rename, because the check of a
-# range builds its judge at the range's base, by the name that the tip's
-# workflow says.
-alias(
-    name = "presubmit",
-    actual = ":history_gate",
-)
-
 cc_binary(
-    name = "history_gate",
-    srcs = ["history_gate_main.cc"],
+    name = "presubmit",
+    srcs = ["presubmit_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
         ":analyzer_dependents",
         ":command_runner",
         "//bedrock:environment",
-        ":gate_child",
-        ":history_gate_lib",
+        ":presubmit_child",
+        ":presubmit_lib",
         ":process_runner",
         ":unchanged_lines_lib",
         ":weakens",
@@ -2102,21 +2093,21 @@ cc_binary(
     ],
 )
 
-# The fake Bazel gate the self-check of the history gate commits into its
+# The fake Bazel gate the self-check of the presubmit commits into its
 # scratch repository (a string: the tree's Python is frozen).
 cc_library(
-    name = "history_gate_fixtures",
+    name = "presubmit_fixtures",
     testonly = True,
-    srcs = ["history_gate_fixtures.cc"],
-    hdrs = ["history_gate_fixtures.h"],
+    srcs = ["presubmit_fixtures.cc"],
+    hdrs = ["presubmit_fixtures.h"],
 )
 
-# The tools the self-check of the history gate puts in place of the real ones
-# (history_gate_fixture.cc).
+# The tools the self-check of the presubmit puts in place of the real ones
+# (presubmit_fixture.cc).
 cc_binary(
-    name = "history_gate_fixture",
+    name = "presubmit_fixture",
     testonly = True,
-    srcs = ["history_gate_fixture.cc"],
+    srcs = ["presubmit_fixture.cc"],
     deps = [
         "//bedrock:environment",
         "//bedrock:backing_syscalls",
@@ -2136,10 +2127,10 @@ cc_binary(
     ],
 )
 
-# Self-check of the history gate and the hook that guards main, in scratch git
+# Self-check of the presubmit and the hook that guards main, in scratch git
 # repositories (git is on the host only, like commit_subjects_test).
 cc_test(
-    name = "history_gate_test",
+    name = "presubmit_test",
     size = "small",
     # A hang guard: the shell test it replaced took 15 s alone, killed at the
     # short limit's 60 s on a loaded machine (2026-12-12). Its cases are
@@ -2148,13 +2139,13 @@ cc_test(
     # under asan (2026-12-20).
     shard_count = 8,
     timeout = "long",
-    srcs = ["history_gate_test.cc"],
+    srcs = ["presubmit_test.cc"],
     data = [
         ":commit_subjects",
         ":gated_files_tool",
         ":grows_tool",
-        ":history_gate",
-        ":history_gate_fixture",
+        ":presubmit",
+        ":presubmit_fixture",
         ":install_hooks",
         ":unchanged_lines",
         ":weakens_tool",
@@ -2164,10 +2155,10 @@ cc_test(
     env = {
         "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
         "COMMIT_SUBJECTS": "$(rootpath :commit_subjects)",
-        "FIXTURE": "$(rootpath :history_gate_fixture)",
+        "FIXTURE": "$(rootpath :presubmit_fixture)",
         "GATED_FILES_TOOL": "$(rootpath :gated_files_tool)",
         "GROWS_TOOL": "$(rootpath :grows_tool)",
-        "HISTORY_GATE": "$(rootpath :history_gate)",
+        "PRESUBMIT": "$(rootpath :presubmit)",
         "HOOK": "$(rootpath githooks/reference-transaction)",
         "INSTALL_HOOKS": "$(rootpath :install_hooks)",
         "UNCHANGED_LINES": "$(rootpath :unchanged_lines)",
@@ -2176,7 +2167,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":command_runner",
-        ":history_gate_fixtures",
+        ":presubmit_fixtures",
         ":process_runner",
         ":script_test",
         "//bedrock/testonly:assert_ok_and_assign",
@@ -2275,7 +2266,7 @@ cc_test(
     ],
 )
 
-# The jobs of a push run what the history gate and the test driver leave to
+# The jobs of a push run what the presubmit and the test driver leave to
 # them; //tools/ci_workflow:ci_workflow_test has the workflows' other rules.
 cc_test(
     name = "ci_push_jobs_test",
@@ -2287,13 +2278,13 @@ cc_test(
         "//:.github/workflows/ci.yml",
         "BUILD.bazel",
         "ci_test_driver.cc",
-        "history_gate_main.cc",
+        "presubmit_main.cc",
     ],
     env = {
         "BAZELRC": "$(rootpath //:.bazelrc)",
         "CI_WORKFLOW": "$(rootpath //:.github/workflows/ci.yml)",
         "DRIVER_SOURCE": "$(rootpath ci_test_driver.cc)",
-        "GATE_SOURCE": "$(rootpath history_gate_main.cc)",
+        "PRESUBMIT_SOURCE": "$(rootpath presubmit_main.cc)",
         "TOOLS_BUILD": "$(rootpath BUILD.bazel)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -2307,7 +2298,7 @@ cc_test(
 )
 
 # The untagged targets that depend on the static analyzer's library: CI's
-# driver and the history gate refuse them with this one search.
+# driver and the presubmit refuse them with this one search.
 cc_library(
     name = "analyzer_dependents",
     srcs = ["analyzer_dependents.cc"],
@@ -3389,7 +3380,7 @@ cc_test(
 )
 
 # What a line of a test's log says about its verdict (verdict_lines.h), for
-# the noisy job below and the history gate, which shows a failing test's
+# the noisy job below and the presubmit, which shows a failing test's
 # failing verdict lines.
 cc_library(
     name = "verdict_lines",
@@ -3524,7 +3515,7 @@ cc_library(
 
 # A manual test that holds an exact pin (exact_list, uml_expect,
 # expect_distinct_states, a baseline list its guest script reads) must be run
-# by the history gate (//:presubmit) or a CI job, or be a row of
+# by the presubmit (//:presubmit) or a CI job, or be a row of
 # unrun_exact_pins.txt (F4028).
 # Reads the guest scripts (:guest_test_sources) from its runfiles.
 cc_test(
@@ -3969,7 +3960,7 @@ cc_test(
         "//tools/style_matchers:fixture_sources",
         "//tools/style_matchers:matcher_findings",
         # Not read: a fixture that does not compile fails here, not first in
-        # the gate's build of //...
+        # the presubmit's build of //...
         "//tools/style_matchers:matcher_fixtures",
         "//tools/style_matchers:matchers",
         "//tools/style_matchers:query_forms",
@@ -4327,7 +4318,7 @@ genrule(
 
 # The test_suites of test/qemu and what each holds (supported_filesystems_test:
 # a suite without `manual` is expanded by `bazel test //...`, so a manual
-# target it holds runs in every landing).
+# target it holds runs in every submission).
 genquery(
     name = "qemu_suites",
     expression = "kind('test_suite rule', deps(//test/qemu:every_suite)) " +
@@ -4340,7 +4331,7 @@ genquery(
 )
 
 # README.md's "Supported file systems" line, the one list of file systems of
-# test/qemu/filesystems.bzl and the targets a landing or the nightly runs
+# test/qemu/filesystems.bzl and the targets a submission or the nightly runs
 # name the same file systems (row F3064).
 cc_test(
     name = "supported_filesystems_test",
@@ -4364,7 +4355,7 @@ cc_test(
             for index, suite in enumerate(DAILY_TEST_ROOTS)
         ]),
         "FILESYSTEMS_BZL": "$(rootpath //test/qemu:filesystems.bzl)",
-        "LANDING_TESTS": "$(rootpath :test_list)",
+        "PRESUBMIT_TESTS": "$(rootpath :test_list)",
         "README": "$(rootpath //:README.md)",
         "TEST_GRAPH": "$(rootpath :test_graph)",
     },
@@ -5311,7 +5302,7 @@ qemu_cc_test(
 # cases it deletes and the expected values it changes, and the slice is
 # refused unless each such commit carries a `Weakens:` trailer with a reason.
 # The table of test inputs a cmdline may change (weakens_input_keys.txt) is
-# turned into a C++ array at build time: the history gate runs the base's build
+# turned into a C++ array at build time: the presubmit runs the base's build
 # of the tool on a range, so the table in force is the base's, and a table
 # that does not fit fails the build with the generator's refusal.
 cc_library(
@@ -5415,7 +5406,7 @@ qemu_cc_test(
 )
 
 # The `Weakens:` lines of a commit message, read one way for the weakens check
-# and the history gate (weakens_lines.h).
+# and the presubmit (weakens_lines.h).
 cc_library(
     name = "weakens_lines",
     srcs = ["weakens_lines.cc"],
@@ -5930,9 +5921,9 @@ cc_test(
 
 # The graph of the tests as `bazel query --output=streamed_jsonproto` prints
 # it, for graph_diff_graph_test: the same query as :test_graph_query, with
-# --noproto:flatten_selects so that a select() keeps its conditions (the gate's
-# query for tools/graph_diff.h must use the same options), and with only the
-# attributes the parser reads (tools/graph_query.bzl).
+# --noproto:flatten_selects so that a select() keeps its conditions (the
+# presubmit's query for tools/graph_diff.h must use the same options), and with
+# only the attributes the parser reads (tools/graph_query.bzl).
 genquery(
     name = "test_graph_jsonproto_query",
     expression = "filter('^//', deps(set(%s)))" % " ".join(
@@ -6466,11 +6457,11 @@ cc_test(
 # filegroups and aliases (:test_graph, tools/tree_checks.h), is in TREE_CHECKS or
 # has a row and a reason in tools/tree_wide_tests.txt. What it protects: such a
 # test's result is changed by files all over the tree and its cache key by most
-# commits, so the suite collects them to run together before a gate; the line
-# sits where the distribution breaks (788 of 2059 tests at two packages, 7 at
-# three, 2026-12-17). Put a test in the suite when its result depends on files
-# across the tree (it walks, globs or collects them); list it when it reads
-# only the files it names.
+# commits, so the suite collects them to run together before a presubmit; the
+# line sits where the distribution breaks (788 of 2059 tests at two packages, 7
+# at three, 2026-12-17). Put a test in the suite when its result depends on
+# files across the tree (it walks, globs or collects them); list it when it
+# reads only the files it names.
 
 # TREE_CHECKS is that set, kept complete by :tree_checks_tree_test: a test
 # that meets the criterion and is not listed fails it, as does an entry that
@@ -6533,7 +6524,7 @@ TREE_CHECKS = [
 
 # And the one that judges the whole tree with no declared input to find it by:
 # it opens every tracked file in the checkout. Left out, what it finds came up
-# only at the end of a gate (2026-12-24).
+# only at the end of a presubmit (2026-12-24).
 test_suite(
     name = "tree_checks",
     # Manual, as //tools/licence_use:tree_test needs Clang's libraries: `...`

@@ -17,10 +17,10 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 // The jobs of a push whose builds the presubmit made. The sanitizers' are not
-// made there, and `history` runs its gate with --config=local.
+// made there, and `history` runs its presubmit with --config=local.
 TEST(TakeBuildsTest, EachJobWhoseBuildsThePresubmitMadeTakesThem) {
   EXPECT_THAT(JobsThatTakeBuilds(WorkflowOf(kCi)),
-              ElementsAre("kernels", "presubmit", "coverage", "static-analyzer",
+              ElementsAre("kernels", "medium", "coverage", "static-analyzer",
                           "clang-tidy", "full", "xfstests", "kernels-push"));
   EXPECT_THAT(TakeBuildsProblems(WorkflowOf(kCi)), IsEmpty());
 }

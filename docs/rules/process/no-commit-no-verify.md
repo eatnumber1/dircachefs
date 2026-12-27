@@ -4,7 +4,7 @@ kind: local
 mechanized: //tools/agents:bash_guard_test
 audience: [author, orchestrator]
 strength: rule
-purpose: The gate runs the hook's check again, so a skipped hook only moves the refusal to after the tests.
+purpose: The presubmit runs the hook's check again, so a skipped hook only moves the refusal to after the tests.
 who: [everyone]
 applies_when: The commit-msg hook refuses your commit.
 section: no-commit-no-verify
@@ -20,6 +20,6 @@ An agent must not run `git commit` or `git merge` with `--no-verify`.
 
 <!-- background -->
 
-The hook runs `//tools:commit_subjects` on the message, and the history gate
+The hook runs `//tools:commit_subjects` on the message, and the presubmit
 runs it again on the range. `tools/agents/bash_guard.py` refuses the
 option (Mechanization, 2026-12-26).

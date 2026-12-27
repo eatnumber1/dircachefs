@@ -183,7 +183,7 @@ TEST(CiTestDriverTest, AnIncompatibleTestOfATagWithoutManualIsLeftOut) {
 // The three long tests of the table (tools/ci_test_weights.h) sit at positions
 // 0, 3 and 6 of the sorted listing: dealt by position they would all be shard
 // 0's (966 s of 972), dealt by weight each shard gets one. The run before
-// this change dealt presubmit's shards 2253 s, 3590 s and 2606 s (serial test
+// this change dealt medium's shards 2253 s, 3590 s and 2606 s (serial test
 // time, run 50861432183).
 TEST(CiTestDriverShardTest, LongTestsAreSpreadOverTheShardsByTheirSeconds) {
   constexpr int kShards = 3;
@@ -370,7 +370,7 @@ TEST(CiTestDriverShardTest, KernelVariantsAreDealtBySecondsOverTwoShards) {
 
 // Each CI shard has a disk cache of its own, so a test that changes shards is
 // built and run again there. Dealt by position, one added test moved half of
-// presubmit's shard 1 (of run 51200366265's 639 targets 337 were the run
+// medium's shard 1 (of run 51200366265's 639 targets 337 were the run
 // before's) and it took 110 minutes, not 36.
 TEST(CiTestDriverShardTest, AnAddedTestLeavesTheOthersInTheirShards) {
   constexpr int kTests = 500;

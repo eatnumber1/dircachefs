@@ -379,8 +379,8 @@ the fault tests (`fault_*`, `enospc_*`), `power.sh`, `release_leak_test`,
 
 Self-check, in both directions (the gate style of the table below):
 
-- `noisy_kernel_test` (manual: the push gate runs the quiet default and must
-  not see it) passes only when the guest is noisy and fails without the
+- `noisy_kernel_test` (manual: the push presubmit runs the quiet default and
+  must not see it) passes only when the guest is noisy and fails without the
   knob; its inverse `quiet_kernel_test` (tag `quiet-only`, which the noisy job
   leaves out with `--test_tag_filters=-quiet-only`) passes only when it is
   quiet and fails under the knob. The noisy job runs `noisy_kernel_test`
@@ -428,7 +428,7 @@ lacked, and exits 1, which fails the job. A flaky test, whose runs differ
 because some failed, fails the job this way too; a test that merely failed
 in all three runs is still only a finding. The fix for a difference is one
 test per interleaving, each with its own cache key. A noisy run's logs are
-compared only with each other, never with the normal gate's.
+compared only with each other, never with the normal presubmit's.
 
 ### Mixed-fault sequences
 
@@ -497,7 +497,7 @@ keeps its `size`, its tier, and Bazel's separate `timeout` class is set per
 test from the measurement. A time limit guards against a hang and tests no
 correctness; it decides how long a hang costs. The class of a test is its
 entry in `guest_limits.bzl` (`GUEST_LIMITS`), beside the measurement the
-class comes from: the uncached runs of seven days of the gate's logs, the
+class comes from: the uncached runs of seven days of the presubmit's logs, the
 median and the longest of their durations, and the date. The class is the
 smallest whose guest limit is at least twice the longest run, so a healthy
 test passes whatever its worst day, short of a load spike of more than
@@ -505,7 +505,7 @@ twice that. The macros set `timeout` from the table and refuse a call that
 sets its own; a test that is in neither table is refused at load, with what
 to add. Bazel's `timeout` cannot be a `select`, so one class serves every
 build, so a class holds for the slowest build any of us runs: each row's
-longest run is the longest over the plain gate logs and one run each of the
+longest run is the longest over the plain presubmit logs and one run each of the
 asan, ubsan and coverage builds (coverage runs only
 small and medium tests; the others are sized from the rest), and the row
 names the build that gave it.
@@ -1101,11 +1101,11 @@ reference. The test jobs run the same scripts as a development machine, each
 through `bazel run //tools:ci_test_driver` (`tools/ci_test_driver.cc`), which
 lists the tests of a size or tag and runs them with `--shard=I/N`:
 
-- `fast` (small tier), `presubmit` (small and medium, three shards), `full`
+- `fast` (small tier), `medium` (small and medium, three shards), `full`
   (large and enormous, three shards), `asan` and `ubsan` (every tier under the
   sanitizer, three shards each) and `xfstests` (one runner,
   `--tag=xfstests`). The other jobs: `history` (the history
-  gate over the pushed range), `coverage` (the coverage gate and the diff
+  presubmit over the pushed range), `coverage` (the coverage gate and the diff
   coverage check), `reproducible`, `mutation-changed`, `osv`, and the weekly
   `noisy`, `sanitizers-weekly` and `xfstests-sanitizers-weekly`.
   `docs/testing.md`, "Test tiers and where they run", has the table.
@@ -1263,7 +1263,7 @@ gate is disabled.
 | syscall-trace goldens and budgets (26.3, 26.4: the reducer, the golden comparison, the budget comparison) | `//test/qemu:strace_lib_test` (the real `guest/strace_lib.sh` over canned strace output, including a golden that differs and an interruption point's `poll` of `/dev/fuse`) |
 | runtime invariant checks (26.2: each invariant the checker enforces) | `//dcfs:dir_cache_fs_test`'s `DirCacheFSDeathTest.*` (each breaks one invariant on purpose and expects the abort naming it) and `InvariantChecksReportAsAStatus` |
 | run-qemu.sh invariant-violation verdict (26.2) | `//test/qemu:run_qemu_verdict_test` (a canned `DCFS-INVARIANT-VIOLATION` line fails the run; the words mid-line do not) |
-| fast and presubmit tiers boot the checking build (26.2) | `//test/qemu:invariant_checks_on_test` (a small test whose daemon must say `invariant checks: on`) |
+| fast and medium tiers boot the checking build (26.2) | `//test/qemu:invariant_checks_on_test` (a small test whose daemon must say `invariant checks: on`) |
 | interruption points (Phase 22: an interrupted request replies `EINTR` at its next interruption point) | `//dcfs:dir_cache_fs_test`'s cancellation tests (a fake interruption source, and a forged `FUSE_INTERRUPT` read by the real `SessionLoop`) and `//test/qemu:cancel_test`; without the interruption points the harness tests fail, and `cancel_test`'s interrupted listing took 12.1 s after the signal (the population's 13.6-19.5 s in `cancel_inventory_test`) |
 | fault sweep: every backing call site a short workload reaches, failed once (26.6) | `//dcfs:dir_cache_fs_fault_sites_test`'s `FaultSitesTest.SweepReportsABrokenInvariant` (an iteration that breaks an invariant is reported, naming the site it failed) |
 | slopes: every operation class's steps, transactions, WAL fsyncs and backing syscalls at N = 100 and 1000 bounded by a * N + b (26.4b) | `//dcfs:dir_cache_fs_slope_test`'s `SlopeTest.AnExtraCostPerOperationIsCaught` (two more statement steps per create exceed the bound) |
@@ -2276,7 +2276,8 @@ slower, whole-daemon tests: they boot `//dcfs:main_static` and
 parameter. They're tagged `e2e` (not `qemu` -- that distinction is gone now
 that everything is QEMU) plus the
 resource tags in "Test tiers" (no longer `exclusive`), and run as part of
-a plain `bazel test //...`; `--config=fast`/`presubmit` select tiers.
+a plain `bazel test //...`; `--config=fast` and
+`--test_size_filters=small,medium` select tiers.
 
 ```
 bazel test //test/qemu:boot_test

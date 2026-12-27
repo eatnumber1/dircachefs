@@ -25,7 +25,7 @@ index_text: A tool that changes the repository or main lives in tools/ and is re
 A tool that changes the repository or `main` lives in `tools/` and is
 reviewed; a scratch script only reads. When a reviewed tool does not fit,
 file a follow-up and ask, never build a parallel one. The incident that set
-this: the orchestrator landed steps all day with a private squash script,
+this: the orchestrator submitted steps all day with a private squash script,
 `land2.sh` in its job scratch, instead of the reviewed merge tool, and
 lost 25.162's code half. Enforcement of the merge path is 25.173's hook
 (F139) (russ, 2026-10-24: "I've been noticing this issue where we have a

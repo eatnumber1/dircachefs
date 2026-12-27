@@ -20,9 +20,9 @@
 # budget, a shard), a word added, dropped or renamed.
 # The table is compiled into the tool (tools/weakens_input_keys_gen.cc turns it
 # into a C++ array, and a line that does not fit fails the build), so the
-# history gate judges a range with the table of its base. Adding a line is a judgement the one review reads in
-# the diff, not a shrink-only list: read the guest script, and say in `why`
-# what you read.
+# presubmit judges a range with the table of its base. Adding a line is a
+# judgement the one review reads in the diff, not a shrink-only list: read the
+# guest script, and say in `why` what you read.
 # Rule: docs/rules/process/test-weakening.md.
 # shrink-only: no
 stress_ops | grows | fsstress operations per process (guest/stress.sh, read only in random mode; fsstress -n, an int): more is a larger workload under the same checks

@@ -39,7 +39,7 @@ constexpr auto kNoKernelStep = std::to_array<std::string_view>({
     // at once.
     "static-analyzer",
     "clang-tidy",
-    // Its gate judges the commits of the range by their own trees, whose
+    // Its presubmit judges the commits of the range by their own trees, whose
     // kernels need not be this tree's.
     "history",
 });

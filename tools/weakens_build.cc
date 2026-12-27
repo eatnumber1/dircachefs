@@ -32,9 +32,9 @@ namespace {
 // The rule: in a test rule, a removed element of `srcs` or `data` (a case or
 // the data a test checks) not added back, an added tag, compatibility
 // constraint, arg, env entry, copt or define, and a shard_count line (the
-// test may leave the gate or check less) are findings; a change of the wiring
-// (`deps`, `hdrs`, `visibility`, `linkopts`, or an element added to `srcs` or
-// `data`) is not.
+// test may leave the presubmit or check less) are findings; a change of the
+// wiring (`deps`, `hdrs`, `visibility`, `linkopts`, or an element added to
+// `srcs` or `data`) is not.
 constexpr std::string_view kWiring[] = {"deps", "hdrs", "visibility",
                                         "linkopts"};
 
@@ -433,7 +433,7 @@ bool IsExclusionList(const Place &place) {
 
 // Whether `literal`, added to `attribute` of a test rule and not removed
 // from the same attribute of the same target (`paired`), narrows what the test
-// runs or checks, or takes it out of the gate.
+// runs or checks, or takes it out of the presubmit.
 bool IsJudgedAddition(const Place &place, bool paired) {
   std::string_view attribute = place.attribute;
   if (paired) return false;

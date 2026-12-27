@@ -9,5 +9,5 @@
 # Format: target | approver and date | reason. The target is the test's
 # label as the graph spells it (//package:name).
 # "unreviewed, seeded 2026-12-10" marks a row that was on main when the check
-# landed and that russ has not yet ruled on.
+# submitted and that russ has not yet ruled on.
 # shrink-only: bars:1

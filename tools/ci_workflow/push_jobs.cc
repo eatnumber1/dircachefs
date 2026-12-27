@@ -60,7 +60,7 @@ constexpr auto kJudges = std::to_array<Judge>({
      .fallback = "30e22cf623153dab24d5d397299dc0339d27d235"},
     {.job = "history",
      .marker = "history-judged",
-     .verdict_step = "gate",
+     .verdict_step = "presubmit",
      .fallback = "05d6d33c0c14520f6ef3b83e51ce41a3d5137937"},
 });
 
@@ -72,14 +72,13 @@ std::vector<std::string> LabelsIn(std::string_view text) {
 // The lines of .bazelrc that filter the tests of every run.
 Problems FilterProblems(std::string_view bazelrc) {
   static const absl::NoDestructor<RE2> kEveryRun(
-      R"(^(test|build|common)(:fast|:presubmit)?\s)");
+      R"(^(test|build|common)(:fast)?\s)");
   static const absl::NoDestructor<RE2> kFilter(
       R"(--test_(tag|size|timeout|lang)_filters\b)");
   Problems problems;
   for (std::string_view line : absl::StrSplit(bazelrc, '\n')) {
     Require(!Matches(line, *kEveryRun) || !Matches(line, *kFilter) ||
-                line == "test:fast --test_size_filters=small" ||
-                line == "test:presubmit --test_size_filters=small,medium",
+                line == "test:fast --test_size_filters=small",
             absl::StrCat(".bazelrc filters the tests of every run: ", line),
             problems);
   }
@@ -104,9 +103,9 @@ std::optional<std::string> RuleText(std::string_view build,
   return std::nullopt;
 }
 
-// Why `presubmit` would not run the rule of `label`.
+// Why `medium` would not run the rule of `label`.
 Problems LabelProblems(std::string_view build, std::string_view label) {
-  // The tags of the tests that the driver leaves out of `presubmit`.
+  // The tags of the tests that the driver leaves out of `medium`.
   constexpr auto kLeftOutTags = std::to_array<std::string_view>(
       {"manual", "xfstests", "llvm_static_analyzer"});
   static const absl::NoDestructor<RE2> kSize(
@@ -119,7 +118,7 @@ Problems LabelProblems(std::string_view build, std::string_view label) {
   if (!rule.has_value()) return {absl::StrCat("no rule for ", label)};
   Problems problems;
   Require(Matches(*rule, *kSize),
-          absl::StrCat(label, " is not small or medium, which presubmit needs"),
+          absl::StrCat(label, " is not small or medium, which medium needs"),
           problems);
   for (std::string_view tag : kLeftOutTags) {
     Require(!absl::StrContains(*rule, absl::StrCat("\"", tag, "\"")),
@@ -169,8 +168,7 @@ bool MayRunOnAPush(const WorkflowJob &job) {
   return !runs.ok() || *runs;
 }
 
-Problems PresubmitJobProblems(const Workflow &ci, std::string_view bazelrc) {
-  static const absl::NoDestructor<RE2> kFlags(R"((?m)^test:presubmit (.*)$)");
+Problems PresubmitJobProblems(const Workflow &ci) {
   constexpr std::string_view kCommand =
       "\n        run: exec python3 -I tools/agents/bazel_gate.py bazel run "
       "//tools:ci_test_driver -- --sizes=small,medium "
@@ -179,22 +177,19 @@ Problems PresubmitJobProblems(const Workflow &ci, std::string_view bazelrc) {
   for (std::string_view event : kChangeEvents) {
     for (std::string_view result : {"success", "failure"}) {
       Require(RunsOn(ci, "kernels", "skipped", event) &&
-                  RunsOn(ci, "presubmit", result, event),
-              absl::StrCat("presubmit does not run on ", event, " (kernels ",
+                  RunsOn(ci, "medium", result, event),
+              absl::StrCat("medium does not run on ", event, " (kernels ",
                            result, ")"),
               problems);
     }
   }
-  std::string_view block = JobBlock(ci, "presubmit");
+  std::string_view block = JobBlock(ci, "medium");
   Require(absl::StrContains(block, kCommand),
-          "presubmit has no unfiltered `ci_test_driver -- "
+          "medium has no unfiltered `ci_test_driver -- "
           "--sizes=small,medium --shard=I/3` step",
           problems);
   Require(absl::StrContains(block, "\n        shard: [0, 1, 2]\n"),
-          "presubmit's matrix is not the three shards 0, 1, 2", problems);
-  Require(AllGroups(bazelrc, *kFlags) ==
-              std::vector<std::string>{"--test_size_filters=small,medium"},
-          "--config=presubmit is not small and medium", problems);
+          "medium's matrix is not the three shards 0, 1, 2", problems);
   return problems;
 }
 
@@ -247,7 +242,7 @@ Problems SubmitProblems(const WorkflowStep &lookup,
                                                        ".outputs.submits")),
           "history: the submits are not the lookup's", problems);
   Require(absl::StrContains(verdict.script, "for tip in $SUBMITS; do"),
-          "history: the gate does not run on each submit", problems);
+          "history: the presubmit does not run on each submit", problems);
   Require(
       absl::StrContains(verdict.script, R"([[ " $SUBMITS" == *" $TIP" ]] ||)"),
       "history: the last submit may end before the tip", problems);
@@ -308,11 +303,11 @@ Problems VerdictProblems(const Workflow &ci, const Judge &judge,
 
 }  // namespace
 
-std::vector<std::string> AfterExtraLabels(std::string_view gate_source) {
+std::vector<std::string> AfterExtraLabels(std::string_view presubmit_source) {
   static const absl::NoDestructor<RE2> kList(
       R"((?s)kAfterExtra\s*=\s*std::to_array<std::string_view>\(\s*\{)"
       R"((.*?)\}\);)");
-  return LabelsIn(FirstGroup(gate_source, *kList).value_or(""));
+  return LabelsIn(FirstGroup(presubmit_source, *kList).value_or(""));
 }
 
 LeftOut DriverLeftOut(std::string_view driver_source) {
@@ -344,14 +339,13 @@ std::vector<std::string> DriverLeftOutTags(std::string_view driver_source) {
 }
 
 Problems TreeCheckProblems(const Workflow &ci, const TreeCheckRun &run) {
-  if (FindJob(ci, "presubmit") == nullptr ||
-      FindJob(ci, "kernels") == nullptr) {
-    return {"no presubmit or kernels job"};
+  if (FindJob(ci, "medium") == nullptr || FindJob(ci, "kernels") == nullptr) {
+    return {"no medium or kernels job"};
   }
   Problems problems = FilterProblems(run.bazelrc);
   Append(LeftOutProblems(run), problems);
   Require(!run.labels.empty(), "no label of kAfterExtra was read", problems);
-  Append(PresubmitJobProblems(ci, run.bazelrc), problems);
+  Append(PresubmitJobProblems(ci), problems);
   for (const std::string &label : run.labels) {
     Append(LabelProblems(run.build, label), problems);
   }
@@ -365,7 +359,7 @@ Problems TestSizeProblems(const Workflow &ci,
                                              "enormous"};
   Problems problems;
   absl::btree_set<std::string> covered;
-  for (std::string_view job : {"presubmit", "full"}) {
+  for (std::string_view job : {"medium", "full"}) {
     std::vector<std::string> ran = AllGroups(JobBlock(ci, job), *kSizes);
     Require(!ran.empty(), absl::StrCat("job ", job, " names no --sizes"),
             problems);
@@ -404,11 +398,11 @@ Problems TestSizeProblems(const Workflow &ci,
 
 Problems UntestedBuildProblems(const Workflow &ci) {
   const WorkflowStep *build =
-      OnlyStep(ci, "presubmit", [](const WorkflowStep &step) {
+      OnlyStep(ci, "medium", [](const WorkflowStep &step) {
         return step.name == "Build what no test needs (shard 0)";
       });
   if (build == nullptr) {
-    return {"presubmit has no step that builds what no test needs"};
+    return {"medium has no step that builds what no test needs"};
   }
   Problems problems;
   Require(absl::StrContains(build->condition, "matrix.shard == 0"),
@@ -556,12 +550,12 @@ Problems GateWithoutExec(const Workflow &workflow) {
 
 Problems GuardOrderProblems(const Workflow &ci) {
   auto place = [&ci](std::string_view name) {
-    return OnlyStep(ci, "presubmit", [name](const WorkflowStep &step) {
+    return OnlyStep(ci, "medium", [name](const WorkflowStep &step) {
       return step.name == name;
     });
   };
   const WorkflowStep *guard = place("Guard against a host Android SDK");
-  if (guard == nullptr) return {"no guard step in presubmit"};
+  if (guard == nullptr) return {"no guard step in medium"};
   Problems problems;
   for (std::string_view name :
        {"Restore the repository cache", "Restore the extracted LLVM toolchain",

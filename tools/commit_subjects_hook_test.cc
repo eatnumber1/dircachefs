@@ -208,7 +208,7 @@ TEST_F(CommitSubjectsHookTest, ARefusalOnHeadAndOnItsParentIsARefusal) {
       absl::StrCat("grows_tool --workspace=", work_, " --first=", kOnParent)));
 }
 
-TEST_F(CommitSubjectsHookTest, ARefusalOnlyOnHeadIsAnAmendTheGateAccepts) {
+TEST_F(CommitSubjectsHookTest, ARefusalOnlyOnHeadIsAnAmendThePresubmitAccepts) {
   Tool("grows_tool", kOnHead, Exit(kRefused, "stale Grows:\n"));
   Tool("grows_tool", kOnParent, Exit(0));
   Tool("weakens_tool", kOnHead, Exit(0));
@@ -378,9 +378,9 @@ TEST_F(CommitSubjectsHookTest, TheParentCommitMayFailToBuildToo) {
   EXPECT_THAT(verdict.warnings, SizeIs(1));
 }
 
-// What the gate accepts and the commit alone does not: the branch judged as
-// one range (BranchAccepts in commit_subjects_hook.cc).
-TEST_F(CommitSubjectsHookTest, ABranchTheGateAcceptsIsNoRefusal) {
+// What the presubmit accepts and the commit alone does not: the branch judged
+// as one range (BranchAccepts in commit_subjects_hook.cc).
+TEST_F(CommitSubjectsHookTest, ABranchThePresubmitAcceptsIsNoRefusal) {
   RefusedBothWays();
   runner_.Say("git merge-base origin/main HEAD", Exit(0, "b\n"));
   runner_.Say("git rev-list --reverse b..HEAD", Exit(0, "o1\no2\n"));
@@ -411,7 +411,7 @@ TEST_F(CommitSubjectsHookTest, ABranchThatAlsoRefusesLeavesTheRefusal) {
 }
 
 TEST_F(CommitSubjectsHookTest, ACommitFirstOnItsBranchIsJudgedAlone) {
-  // An empty range, with main known and fresh: the gate's own judgement of
+  // An empty range, with main known and fresh: the presubmit's own judgement of
   // one commit is the refusal.
   RefusedBothWays();
   CommitToolsVerdict verdict = CheckCommitTools(runner_, input_);

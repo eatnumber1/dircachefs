@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The fake `tools/agents/bazel_gate.py` the self-check of the history gate
-// commits into its scratch repository (tools/history_gate_test.cc): Python,
-// because the gate runs it as `python3 -I tools/agents/bazel_gate.py`, and in
-// a string, because the tree's Python is frozen
+// The fake `tools/agents/bazel_gate.py` the self-check of the presubmit
+// commits into its scratch repository (tools/presubmit_test.cc): Python,
+// because the presubmit runs it as `python3 -I tools/agents/bazel_gate.py`, and
+// in a string, because the tree's Python is frozen
 // (docs/rules/style/freeze-python.md).
-#ifndef DCFS_TOOLS_HISTORY_GATE_FIXTURES_H_
-#define DCFS_TOOLS_HISTORY_GATE_FIXTURES_H_
+#ifndef DCFS_TOOLS_PRESUBMIT_FIXTURES_H_
+#define DCFS_TOOLS_PRESUBMIT_FIXTURES_H_
 
 #include <string_view>
 
@@ -25,4 +25,4 @@ extern const std::string_view kBazelGateOfBuilds;
 
 }  // namespace dcfs
 
-#endif  // DCFS_TOOLS_HISTORY_GATE_FIXTURES_H_
+#endif  // DCFS_TOOLS_PRESUBMIT_FIXTURES_H_

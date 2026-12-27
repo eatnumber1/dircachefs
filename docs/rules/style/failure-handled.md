@@ -54,7 +54,7 @@ kernel facts test."
 What the check reads: `LogIfFailed` takes a non-empty string literal. The
 exception, when its form comes, asks for all three grounds, each checked: a
 proof that the call cannot fail under any configuration of our code (the
-label of a target that runs before a landing or every night), a promise that
+label of a target that runs before a submission or every night), a promise that
 a newer kernel keeps it so (a man page and section, or a kernel file with its
 version and no line), and the kernel-facts test that pins it on every kernel
 we claim. A call of our own function needs the proof alone.

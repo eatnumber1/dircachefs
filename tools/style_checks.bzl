@@ -373,7 +373,8 @@ def _shadow(r, build):
 
     These are analysis shadows for the style checks, not real build targets,
     but they are cc_libraries like any other: `bazel build //...` and the
-    gate's AFTER compile them in a plain build, with the sanitizer's flags."""
+    presubmit's AFTER compile them in a plain build, with the sanitizer's
+    flags."""
     name = r["name"] + "_style_shadow"
     attrs = {a: r[a] for a in _SHADOW_ATTRS if r.get(a)}
     copts = attrs.get("copts", [])

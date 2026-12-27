@@ -8,13 +8,13 @@ per test from the measurement, twice its worst passing run. This supersedes
 his 2026-12-11 "One generous limit".
 
 GUEST_LIMITS maps the label of a test to (class, runs, median s, max s, date,
-build): the uncached runs of the gate's logs in the seven days to the date, the
-median and the longest of their durations over the builds, and the build that
-gave the longest (plain, from the gate's logs; asan, ubsan, msan or coverage,
-from one run of the build on the date, with the timeout lifted so that a slow
-test shows its time). A GitHub runner can be slower than both, up to five times
-(2026-12-23), so an entry whose limit is under twice the longest run of CI's
-jobs takes that run, its date and its build. Bazel's `timeout` is not
+build): the uncached runs of the presubmit's logs in the seven days to the date,
+the median and the longest of their durations over the builds, and the build
+that gave the longest (plain, from the presubmit's logs; asan, ubsan, msan or
+coverage, from one run of the build on the date, with the timeout lifted so that
+a slow test shows its time). A GitHub runner can be slower than both, up to five
+times (2026-12-23), so an entry whose limit is under twice the longest run of
+CI's jobs takes that run, its date and its build. Bazel's `timeout` is not
 configurable, so one class serves every build and is sized from the slowest. A
 test that a build does not run (incompatible, or large or enormous for
 coverage) is sized from the builds that ran it. The class is the smallest

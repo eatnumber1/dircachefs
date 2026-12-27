@@ -4115,7 +4115,7 @@ TRACE_DAEMON_WRAPS = {
 # checker, which aborts the daemon when an invariant fails, and the cost
 # counter (step 26.4b). //test/qemu's
 # :initramfs_checked uses it, which every small and medium qemu_test boots
-# (the fast and presubmit tiers); the large and enormous ones boot the plain
+# (the fast and medium tiers); the large and enormous ones boot the plain
 # :main_static.
 # The libc calls whose counts dcfs/testonly/io_counts.cc keeps (IO_COUNTS in
 # its header): the linker sends each reference to its __wrap_ twin.

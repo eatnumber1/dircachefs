@@ -2,11 +2,12 @@
 // Enable tracked hooks locally; run with `bazel run //tools:install_hooks`.
 // `-- --guard-main`, in the main checkout only, also makes
 // tools/githooks/reference-transaction refuse to move main over a range the
-// history gate (tools/history_gate_main.cc) has not passed. Then the hooks run
+// presubmit (tools/presubmit_main.cc) has not passed. Then the hooks run
 // from copies in GIT_COMMON_DIR/hooks, which a tip's work tree cannot replace
 // before main moves (the hook's header says why and how they are refreshed),
-// and the gate there is the binary built here: it runs BASE's own gate on a
-// range, so a copy that is older than main is still the right judge.
+// and the presubmit there is the binary built here: it runs BASE's own
+// presubmit on a range, so a copy that is older than main is still the right
+// judge.
 
 // The commit-msg hook runs the commit_subjects binary this puts in
 // GIT_COMMON_DIR/dcfs-hooks, in every checkout it installs the hooks in, and
@@ -62,8 +63,8 @@ absl::StatusOr<std::string> Git(std::string_view path,
   return std::string(absl::StripAsciiWhitespace(run.output));
 }
 
-// Puts a copy of `from` at `to` in one rename: a gate that is running keeps
-// its own file.
+// Puts a copy of `from` at `to` in one rename: a presubmit that is running
+// keeps its own file.
 absl::Status Install(std::string_view path, const std::string &from,
                      const std::string &to) {
   std::string staged = absl::StrCat(to, ".new");
@@ -93,14 +94,15 @@ absl::Status Install(std::string_view path, bool guard_main,
   std::string hooks = absl::StrCat(common, "/hooks");
   RETURN_IF_ERROR(Run(path, {"mkdir", "-p", hooks}));
   RETURN_IF_ERROR(Run(path, {"cp", "-R", "tools/githooks/.", hooks + "/"}));
-  RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/history_gate"),
-                          absl::StrCat(hooks, "/history_gate")));
-  // The shell gate this binary replaced: a copy left here would still run for
+  RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/presubmit"),
+                          absl::StrCat(hooks, "/presubmit")));
+  // The programs this binary replaced: a copy left here would still run for
   // whoever types its old path.
-  absl::Status removed =
-      syscalls::unlink(absl::StrCat(hooks, "/history_gate.sh"));
-  if (absl::IsNotFound(removed)) removed = absl::OkStatus();
-  RETURN_IF_ERROR(removed);
+  for (std::string_view old : {"history_gate", "history_gate.sh"}) {
+    absl::Status removed = syscalls::unlink(absl::StrCat(hooks, "/", old));
+    if (absl::IsNotFound(removed)) removed = absl::OkStatus();
+    RETURN_IF_ERROR(removed);
+  }
   RETURN_IF_ERROR(Run(path, {"git", "config", "--local", "--type=bool",
                              "dcfs.guardMain", "true"}));
   // pack-refs (which `git gc` runs) prunes main's loose ref in a transaction

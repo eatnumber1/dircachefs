@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "tools/gate_child.h"
+#include "tools/presubmit_child.h"
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
 #include <bits/types/sigset_t.h>
@@ -55,7 +55,7 @@ constexpr size_t kSignalEntry = 1;
 // bash(1), "Exit Status": 128+N for a fatal signal N.
 constexpr int kSignalStatusBase = 128;
 
-// In the child: its streams become `fd`, the signals the gate blocks are
+// In the child: its streams become `fd`, the signals the presubmit blocks are
 // unblocked again, the environment is set and the program runs.
 [[noreturn]] void ExecChild(std::string_view program,
                             std::span<const std::string> argv,
@@ -64,7 +64,7 @@ constexpr int kSignalStatusBase = 128;
   sigset_t all;
   sigfillset(&all);
   LogIfFailed(syscalls::pthread_sigmask(SIG_UNBLOCK, all),
-              "the program runs with the gate's signals blocked");
+              "the program runs with the presubmit's signals blocked");
   bool out = options.streams != ChildStreams::kStderr;
   bool err = options.streams != ChildStreams::kStdout;
   if ((out && !syscalls::dup2(fd, STDOUT_FILENO).ok()) ||

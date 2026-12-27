@@ -2,7 +2,7 @@
 // That a hosted runner has room for a build. A cold build alone filled its
 // disk and died before the trim and the save (run 40426289656). The runner
 // image ships toolchains that no build of ours uses: .github/ci/prepare.sh
-// deletes them, and `presubmit` reports the disk at each stage.
+// deletes them, and `medium` reports the disk at each stage.
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -109,7 +109,7 @@ std::optional<size_t> PlaceOf(const std::vector<std::string> &names,
 TEST(RunnerDiskTest, PresubmitReportsTheDiskAtEachStage) {
   Workflow ci = WorkflowOf(kCi);
   std::vector<std::string> names;
-  for (const WorkflowStep *step : JobSteps(ci, "presubmit")) {
+  for (const WorkflowStep *step : JobSteps(ci, "medium")) {
     names.push_back(step->name);
   }
   std::vector<size_t> places;

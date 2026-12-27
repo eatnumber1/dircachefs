@@ -133,7 +133,7 @@ struct WeakensFinding {
   // finding whose case the slice's base lacks: the slice added it.
   std::string test_case = {};
   // For a kDeletedTest of a target named in a BUILD file: its label,
-  // //PACKAGE:NAME, which the history gate asks for in a `Weakens:` line when
+  // //PACKAGE:NAME, which the presubmit asks for in a `Weakens:` line when
   // the test ran at BASE and does not at TIP (tools/test_label.h). Empty when
   // the call has no name attribute: a macro names what it builds.
   std::string label = {};
@@ -150,7 +150,7 @@ struct WeakensWaived {
   std::string reason;  // that reason, when `by` is set
   std::string names;   // what the reason names: the file or the test
   // For a deleted target whose waiver does not name its label: the label the
-  // gate will ask for. A waiver that holds only warns; one the diff shows
+  // presubmit will ask for. A waiver that holds only warns; one the diff shows
   // whole (a native rule with a literal name) does not hold.
   std::string missing_label = {};
 };
@@ -188,7 +188,7 @@ struct WeakensOptions {
 };
 
 // A `Weakens:` line that is written as a waiver of a lost test and that the
-// history gate cannot use, whatever the tests that run (weakens_waiver.h).
+// presubmit cannot use, whatever the tests that run (weakens_waiver.h).
 struct WeakensUnusable {
   std::string commit;
   std::string text;
@@ -202,7 +202,8 @@ struct WeakensReport {
   std::string first = {};  // full commit ids
   std::string last;
   std::vector<WeakensCommit> commits = {};  // the commits that have findings
-  // The waivers of the slice's messages that can waive no test in the gate.
+  // The waivers of the slice's messages that can waive no test in the
+  // presubmit.
   std::vector<WeakensUnusable> unusable = {};
 
   bool Accepted() const;

@@ -358,9 +358,9 @@ TEST(ManualTestsAccountedTest, ARowForATestThatRunsAnyWayIsStale) {
               ElementsAre(::testing::HasSubstr("delete the row")));
 }
 
-// The manual tests that a landing is to run and the suite //:presubmit does not
-// hold, one line each: every manual test of formal/ and its packages (a model
-// that takes minutes), and every kernel variant of the push set
+// The manual tests that a submission is to run and the suite //:presubmit does
+// not hold, one line each: every manual test of formal/ and its packages (a
+// model that takes minutes), and every kernel variant of the push set
 // (test/qemu/kernel_variants.bzl, PUSH_TAG).
 std::vector<std::string> PresubmitProblems(
     const absl::btree_map<std::string, GuestRule> &rules) {
@@ -373,7 +373,7 @@ std::vector<std::string> PresubmitProblems(
         !held.contains(label)) {
       problems.push_back(absl::StrCat(
           label,
-          " is a manual test that a landing runs, and //:presubmit does not "
+          " is a manual test that a presubmit runs, and //:presubmit does not "
           "hold it; fix: add it, or a suite that holds it, to //:presubmit "
           "(BUILD.bazel)"));
     }
@@ -426,7 +426,7 @@ TEST(ManualTestsAccountedTest, EveryManualTestOfTheTreeRuns) {
   EXPECT_EQ(absl::StrJoin(problems, "\n"), "");
 }
 
-// The tree: a landing runs every manual test that it is to run.
+// The tree: a presubmit runs every manual test that it is to run.
 TEST(ManualTestsAccountedTest, ThePresubmitSuiteOfTheTreeIsWhole) {
   absl::btree_map<std::string, GuestRule> rules =
       dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));

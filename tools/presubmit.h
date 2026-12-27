@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The history gate (docs/plan/notes/rule-mechanization/README.md, plan item
+// The presubmit (docs/plan/notes/rule-mechanization/README.md, plan item
 // 1): the protections of AGENTS.md that compare a change with main, which no
-// hermetic Bazel test can see. tools/history_gate_main.cc is its command; the
+// hermetic Bazel test can see. tools/presubmit_main.cc is its command; the
 // pure parts of it are here.
-#ifndef DCFS_TOOLS_HISTORY_GATE_H_
-#define DCFS_TOOLS_HISTORY_GATE_H_
+#ifndef DCFS_TOOLS_PRESUBMIT_H_
+#define DCFS_TOOLS_PRESUBMIT_H_
 
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -27,13 +27,14 @@
 
 namespace dcfs {
 
-// The scratch directory of a gate is /tmp/history_gate_scratch.XXXXXX. The
-// gate writes its pid and the start time of its process (field 22 of
+// The scratch directory of a presubmit is /tmp/presubmit_scratch.XXXXXX. The
+// presubmit writes its pid and the start time of its process (field 22 of
 // /proc/PID/stat, in clock ticks since boot) into kScratchOwnerFile in it, so
-// that a later gate can tell a directory of a gate that is gone (killed, and so
-// never cleaned up) from that of one that runs: the pid alone is reused.
-inline constexpr std::string_view kScratchPrefix = "history_gate_scratch.";
-inline constexpr std::string_view kScratchOwnerFile = "gate.pid";
+// that a later presubmit can tell a directory of a presubmit that is gone
+// (killed, and so never cleaned up) from that of one that runs: the pid alone
+// is reused.
+inline constexpr std::string_view kScratchPrefix = "presubmit_scratch.";
+inline constexpr std::string_view kScratchOwnerFile = "presubmit.pid";
 
 struct ScratchOwner {
   pid_t pid = 0;
@@ -52,27 +53,27 @@ std::optional<ScratchOwner> ParseScratchOwner(std::string_view text);
 // spaces and parentheses itself, so the fields are counted after the last `)`.
 std::optional<std::string> StartTimeOfStat(std::string_view stat_text);
 
-// The text a gate of `pid` writes into kScratchOwnerFile, given the text of its
-// /proc/PID/stat: "" if that has no start time, which names no owner.
+// The text a presubmit of `pid` writes into kScratchOwnerFile, given the text
+// of its /proc/PID/stat: "" if that has no start time, which names no owner.
 std::string ScratchOwnerText(pid_t pid, std::string_view stat_text);
 
 // Whether `found` (an lstat, so a symlink is none) is a directory of `user`:
-// the only kind of scratch directory a gate removes.
+// the only kind of scratch directory a presubmit removes.
 bool IsOwnDirectory(const struct stat &found, uid_t user);
 
-// Whether a scratch directory, `found` by an lstat, is one a stopped gate of
-// `user` left: its own directory, whose owner file (`owner_text`, asked only
+// Whether a scratch directory, `found` by an lstat, is one a stopped presubmit
+// of `user` left: its own directory, whose owner file (`owner_text`, asked only
 // then) names a process that is gone (`stat_text`, the text of its
 // /proc/PID/stat, is not found), or one whose start time is not the owner's:
-// its pid was reused. A file that says nothing usable names no stopped gate;
-// any other failure to look is the answer.
+// its pid was reused. A file that says nothing usable names no stopped
+// presubmit; any other failure to look is the answer.
 absl::StatusOr<bool> ScratchIsStale(
     const absl::StatusOr<struct stat> &found, uid_t user,
     absl::FunctionRef<absl::StatusOr<std::string>()> owner_text,
     absl::FunctionRef<absl::StatusOr<std::string>(pid_t)> stat_text);
 
-// Whether the gate measures the coverage of a change to `path` itself: a C++
-// source or header, or a C guest helper, under tools/ (the check reads no
+// Whether the presubmit measures the coverage of a change to `path` itself: a
+// C++ source or header, or a C guest helper, under tools/ (the check reads no
 // other kind), not under tools/agents/ (it has its own records) nor
 // tools/kernel_bugs/ (hand-run reproducers, in no coverage object); and a C++
 // source or header under bench/ (F4042).
@@ -126,9 +127,9 @@ std::vector<std::vector<std::string>> CoverageBatches(
     size_t first_size);
 
 // Whether a changed file may bring tests of its own to the first round
-// (Gate::SelectProductTests): a source of a test, a .cc, .c or .sh file, and
-// not a file of dcfs/ (every guest depends on those) nor of tools/ (judged by
-// its own tests). A header, a BUILD file, a .bzl file or a data file such as
+// (Presubmit::SelectProductTests): a source of a test, a .cc, .c or .sh file,
+// and not a file of dcfs/ (every guest depends on those) nor of tools/ (judged
+// by its own tests). A header, a BUILD file, a .bzl file or a data file such as
 // test_needs.txt is read by hundreds of guests, which the first round would
 // bring in a bound's worth, or none.
 bool BringsOwnTests(std::string_view path);
@@ -170,11 +171,11 @@ std::vector<std::string> ReadRoots(std::string_view text);
 
 // The Bazel summary line of the tests a run executed (`Executed 11 out of
 // 1453 tests: ...`) in `output`: {run, total}; nothing if it has none.
-struct GateCounts {
+struct PresubmitCounts {
   int run = 0;
   int total = 0;
 };
-std::optional<GateCounts> ExecutedCounts(std::string_view output);
+std::optional<PresubmitCounts> ExecutedCounts(std::string_view output);
 
 // What Bazel did in `output` when it restarted the run by itself, as it does
 // when the remote cache has lost an input (`ERROR: ...: Lost inputs no longer
@@ -215,7 +216,7 @@ std::string InvocationLink(std::string_view output);
 
 // The last 20 lines of the log of `target` (the last attempt) in `output`,
 // between a `Test output for` line and a rule of = signs, as the lines the
-// gate shows; empty if there is none.
+// presubmit shows; empty if there is none.
 std::vector<std::string> LogTail(std::string_view target,
                                  std::string_view output);
 
@@ -278,7 +279,7 @@ struct WaiverFacts {
 // (//x:t is in TIP's run set); `subject deleted: PATH[, WHY]` (PATH exists at
 // BASE, not at TIP, and is no test: no test file, none of the files `label`
 // names as its own at BASE); `russ YYYY-MM-DD: "words"` (a real date not after
-// `date`, the commit's, and words). What the gate cannot know is
+// `date`, the commit's, and words). What the presubmit cannot know is
 // the reviewer's.
 std::string WaiverProblem(std::string_view reason, std::string_view label,
                           std::string_view date, const WaiverFacts &facts);
@@ -302,8 +303,8 @@ WaiverJudgement JudgeLostTest(std::string_view label,
 std::string FormatWaiverRefusal(const std::vector<std::string> &unwaived,
                                 const std::vector<std::string> &problems);
 
-// `N tests the gate runs at BASE no longer run at TIP:` and each label on a
-// line of its own, all of them: a deleted package names every test.
+// `N tests the presubmit runs at BASE no longer run at TIP:` and each label on
+// a line of its own, all of them: a deleted package names every test.
 std::string FormatLostTests(const std::vector<std::string> &lost);
 
 // What the script of `bazel run --script_path` gives env(1) before the
@@ -329,11 +330,11 @@ std::vector<std::string> TransientScopeArguments(std::string_view name,
                                                  int cpu_weight,
                                                  std::string_view slice);
 
-// The list of the tests a passed gate kept for the commit it judged (TIP), so
-// that the next gate, whose BASE that commit is, does not analyse the tree
-// again: the roots and the tests of that listing, under the lines of the key
-// they depend on (the commit, the listing's arguments and filters, and the
-// sources of the gate that made it).
+// The list of the tests a passed presubmit kept for the commit it judged (TIP),
+// so that the next presubmit, whose BASE that commit is, does not analyse the
+// tree again: the roots and the tests of that listing, under the lines of the
+// key they depend on (the commit, the listing's arguments and filters, and the
+// sources of the presubmit that made it).
 struct KeptList {
   std::vector<std::string> roots;
   absl::btree_set<std::string> tests;
@@ -369,4 +370,4 @@ std::vector<std::string> ListsToPrune(
 
 }  // namespace dcfs
 
-#endif  // DCFS_TOOLS_HISTORY_GATE_H_
+#endif  // DCFS_TOOLS_PRESUBMIT_H_

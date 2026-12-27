@@ -101,8 +101,8 @@ tests dcfs under them, not against them.
 - One daemon per cache database (an `flock`), run as root.
 - Linux 6.9 or later (`FS_IOC_GETFSUUID`, FUSE passthrough); the minimum
   supported kernel is 6.12 LTS (`docs/design.md`, "Test against the minimum
-  supported kernel"). Development and the local gate run on the 6.18 build of
-  `third_party/linux`; every QEMU guest test also has a variant on the 6.12
+  supported kernel"). Development and the local presubmit run on the 6.18 build
+  of `third_party/linux`; every QEMU guest test also has a variant on the 6.12
   and one on the newest stable release, which only CI runs
   ([Other kernels](#other-kernels)).
 - The backing filesystem keeps its promises: `fsync` makes the file or the
@@ -182,15 +182,15 @@ shards, the full SibylFS shards, the `xfstests_dev*` targets,
 `sync_point_cost_test` and the TLC bisections and combined runs under
 `//formal`).
 
-The history gate prints `history gate: slow in this run:` lines for tests that
+The presubmit prints `presubmit: slow in this run:` lines for tests that
 ran over 300 s. Each is the wall time of one run on whichever remote executor
-took the test, which varied 0.45 to 6.1 times between two gates of
+took the test, which varied 0.45 to 6.1 times between two presubmits of
 2026-12-17 (F1567), so it is advice about that run and says nothing about the
-test. The gate cannot normalize it: a guest's `CALIBRATION` line is in the
+test. The presubmit cannot normalize it: a guest's `CALIBRATION` line is in the
 test log, which `--test_output=errors` does not print for a passing test.
 
-A landing started by hand gives itself, and the Bazel servers of its lane, a
-CPU group of its own while it runs (`dcfs-landing-PID.scope`, weight 300, one
+A presubmit started by hand gives itself, and the Bazel servers of its lane, a
+CPU group of its own while it runs (`dcfs-presubmit-PID.scope`, weight 300, one
 `busctl` call to the user's systemd), so that the dozen other Bazel commands of
 this machine do not starve it; when it ends, the servers that live on go to a
 group of weight 100 in the slice all lanes share. With the same three commits
@@ -198,22 +198,22 @@ at a load of 70 to 90 the run set took 67 s instead of 295 s, the coverage
 analysis 236 s instead of 360 s and the diff coverage 304 s instead of 499 s
 (2026-12-24, with weight 1000). It changes speed only: a call that fails is one
 line, and no verdict reads it. CI's modes ask for none
-(`tools/history_gate_main.cc`, "CPU group").
+(`tools/presubmit_main.cc`, "CPU group").
 
 | Where | What runs | Source |
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--test_size_filters=small,medium` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
-| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, the manual ones of `//:presubmit` (`BUILD.bazel`: the models that take minutes and the push set of the kernel variants) among them, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
+| Before main moves | the presubmit (`.git/hooks/presubmit`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, the manual ones of `//:presubmit` (`BUILD.bazel`: the models that take minutes and the push set of the kernel variants) among them, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change is submitted"; `tools/presubmit_main.cc` |
 | CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `docs/ci.md`; `.github/workflows/ci.yml` |
 | Mutation rotation | a seventh of all mutants a night | `mutation.yml` |
 | By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |
 
 CI runs on pushes to main, on pull requests and on a weekly schedule
-(`ci.yml`, `on:`). What gates a change is the history gate that runs on
-russ's machine before main moves (`AGENTS.md`, "How a change lands"); CI is
-the check of what got pushed, and a red run on a merged commit is fixed
+(`ci.yml`, `on:`). What decides on a change is the presubmit that runs on
+russ's machine before main moves (`AGENTS.md`, "How a change is submitted"); CI
+is the check of what got pushed, and a red run on a merged commit is fixed
 first (`AGENTS.md`, "A broken main"). In this document
-"gate" means what turns that gate or a CI run red. `--config=fast` runs none
+"gate" means what turns the presubmit or a CI run red. `--config=fast` runs none
 of the main protocol configurations of the model: every one is medium or
 large.
 
@@ -255,7 +255,7 @@ host tool. No guest is built on Alpine or musl.
 
 ### Other kernels
 
-Develop on 6.18: the local gate and every test you run while working use it
+Develop on 6.18: the local presubmit and every test you run while working use it
 alone (russ, 2026-12-22: "run only against 6.18 in normal development, and use
 CI to detect regressions against other kernel versions"). Each QEMU guest test
 has a variant on 6.12.122 (`NAME_6_12`) and one on 7.3.9 (`NAME_latest`),
@@ -264,7 +264,7 @@ all of them are `manual`, so no `bazel test //...` runs one. CI runs them by
 tag, `ci_test_driver --tag=T --include-manual`: `dcfs-kernel-push`, the push
 set (the `PUSH` table, chosen by what differs between kernels, and every
 kernel facts variant), on every push to main, and `dcfs-kernel-6-12` and
-`dcfs-kernel-7-3`, every variant, nightly. The history gate runs the push set
+`dcfs-kernel-7-3`, every variant, nightly. The presubmit runs the push set
 too, as part of `//:presubmit`, and Bazel's cache serves what the range does not
 reach. It runs no other variant, so a guest test outside the set that fails on
 another kernel alone is found by the night. A variant that does not
@@ -736,7 +736,7 @@ through dcfs and directly on the same filesystem. Both runs must fail exactly
 the checks listed for the filesystem
 (`test/qemu/guest/pjdfstest.<fs>.backing_failures`): 28 on ext4, 30 on xfs and
 32 on btrfs (pjdfstest TODOs for documented Linux behaviour). Medium tier since
-F304 (122 to 213 s a shard on QEMU, four tests at a time), so in presubmit; the
+F304 (122 to 213 s a shard on QEMU, four tests at a time), so in medium; the
 `chown` shards run on UML with time travel; the xfs and btrfs QEMU shards are
 skipped in CI on runners without KVM.
 
@@ -793,8 +793,8 @@ passthrough file is an `O_DIRECT` open of the backing file
 leaves the backing file direct, and inotify sees changes made through the mount,
 a passthrough write raises `IN_MODIFY` on both, a backing change raises no event
 on the mount. Each runs the same steps natively and through dcfs and compares.
-The tests run in the default gate (russ, 2026-12-21), on pinned kernels, so a
-result is cached until a test, a helper, dcfs code or a kernel changes; the
+The tests run in the default presubmit (russ, 2026-12-21), on pinned kernels, so
+a result is cached until a test, a helper, dcfs code or a kernel changes; the
 weekly `noisy` job runs them again with `DCFS_NOISY=1`, where a test failure
 exits 0 as a finding (`.github/ci/noisy.sh`). The `latest` series is a pinned
 release too (`MODULE.bazel`, `linux_latest_tarball`): a newer kernel arrives
@@ -915,7 +915,7 @@ Limits: kernel-blocked syscalls are uninterruptible until coroutines or
 io_uring (documented, `docs/plan/README.md` row 22). `cancel_test`'s verdict is
 a count of backing reads, under the virtual clock. Step 22.7
 (a lookup resolves one name instead of populating the directory, as the backing
-does) is decided in `docs/design.md` but queued; until it lands the first
+does) is decided in `docs/design.md` but queued; until it is submitted the first
 lookup in a directory populates it.
 
 ## Sanitizers
@@ -945,8 +945,8 @@ stage it strip them; the guest reads none): the host symbolizes an offset
 against the binary the copy was made from, which has them and the same build
 ID, and file and line come from there. For the daemon that is
 `//test/qemu:guest_main_static_unstripped`, and for the
-sanitized daemon of `:initramfs_sanitized` (the one ASan guest the plain gate
-runs) `//test/qemu:guest_main_static_sanitized_unstripped`
+sanitized daemon of `:initramfs_sanitized` (the one ASan guest the plain
+presubmit runs) `//test/qemu:guest_main_static_sanitized_unstripped`
 (`guest_image_symbols_test` and `guest_image_symbols_sanitized_test`).
 ThreadSanitizer and valgrind are not used. TSan would matter only once there
 are threads to race, which the single-threaded daemon does not have.
@@ -986,7 +986,7 @@ diff itself and writes nothing into the checkout; the report costs a
 `bazel coverage` run (40:50 with the test cache off and the build cache
 warm, `docs/plan/notes/F277c-diff-coverage-cost-2026-10-30.md`), the check
 seconds. The commands are in `tools/agents/README.md`
-("diff_coverage_check"). The history gate also runs it, over the tests of the
+("diff_coverage_check"). The presubmit also runs it, over the tests of the
 `tools/` files a range changes, before main moves (`docs/coverage.md`, "Diff
 coverage"), and analyses the whole tree under `bazel coverage --nobuild`
 ("The analysis of the tree"). It is self-checked
@@ -1179,7 +1179,7 @@ These are rules, enforced partly by tooling and partly by review, from
   deterministically (coroutine-only interleavings, a real power loss), the
   closest honest test is written and its limits stated (`docs/design.md`,
   "Test-first"). This is a rule checked by review; no tool verifies that a
-  test failed first (russ, 2026-12-14, deleted the gate's proof).
+  test failed first (russ, 2026-12-14, deleted the presubmit's proof).
 - **Never weaken a test** to make it faster or to make it pass (`AGENTS.md`,
   "Test weakening"). Gates that could rot into vacuous passes
   carry self-checks (above).
@@ -1189,10 +1189,10 @@ These are rules, enforced partly by tooling and partly by review, from
   (`AGENTS.md`, "One review"). Docs, the plan and follow-up
   rows are not reviewed. The ledgers of older reviews are under
   `docs/plan/review-findings/` and `docs/plan/audits/`.
-- **A history gate before main moves.** It judges the range once: the range
+- **A presubmit before main moves.** It judges the range once: the range
   checks, then every test of the tree at the tip through Bazel, a cached pass
-  counting; the weakening check stays (`docs/rules/process/landing.md`). It does not prove
-  test-first: that is the review's question (russ, 2026-12-14).
+  counting; the weakening check stays (`docs/rules/process/submitting.md`). It
+  does not prove test-first: that is the review's question (russ, 2026-12-14).
 - **The model is kept in step with the code.** A protocol change updates the
   TLA+ model in the same change
   ([protocol change updates the model](/docs/rules/style/protocol-change-updates-model.md)).
@@ -1200,7 +1200,7 @@ These are rules, enforced partly by tooling and partly by review, from
   test produces, something the model does not allow; other models' validators
   run on harness traces only (see the formal-model section).
 - **CI.** CI runs on pushes to main, on pull requests and weekly; the
-  history gate that runs before main moves is what gates a change, and a
+  presubmit that runs before main moves is what decides on a change, and a
   red run on a merged commit is fixed first (`AGENTS.md`).
 
 ## Known gaps and open risks
@@ -1248,10 +1248,10 @@ or unmodelled and the planned step that would address it, if there is one.
   code; the concurrent behaviours (coroutines, io_uring) exist only in the
   model and the forged-request harness. No race detector runs.
 - Every test runs on 6.18, the default kernel, in development and in the
-  local gate. Each QEMU guest test also has a variant on 6.12 (the minimum
+  local presubmit. Each QEMU guest test also has a variant on 6.12 (the minimum
   supported kernel) and one on the newest stable release
-  (`test/qemu/kernel_variants.bzl`), of which the local gate runs the push set
-  alone: CI runs that set on every push to main and every variant nightly
+  (`test/qemu/kernel_variants.bzl`), of which the local presubmit runs the push
+  set alone: CI runs that set on every push to main and every variant nightly
   ([Other kernels](#other-kernels)). Kernels between two
   tested ones are assumed to work (`docs/design.md`, "Kernels between two
   tested kernels are assumed to work"). The trace tests, and the UML and
@@ -1321,8 +1321,8 @@ or unmodelled and the planned step that would address it, if there is one.
 
 - Test-first and the review are enforced by a reader, not a tool.
 - The planned dependency-injection step (25.41) and the shell-to-C++
-  port of guest tests (plan M2) are open; until they land, many guest tests
-  are shell scripts of the older style.
+  port of guest tests (plan M2) are open; until they are submitted, many guest
+  tests are shell scripts of the older style.
 - `bazel test //tools:repo_shape_test` sees only what Bazel's sandbox sees;
   untracked files in the workspace are not part of the sandbox's inputs. The
   check that sees untracked files is `python3 -I tools/repo_shape.py` run from

@@ -126,7 +126,7 @@ TEST_F(CommitSubjectsTest, AWrongNumberOfArgumentsIsAUsageError) {
 }
 
 // The commit-msg hook's mode: the message checks, then the tools of the
-// history gate (none is installed where this runs, so they are named).
+// presubmit (none is installed where this runs, so they are named).
 TEST_F(CommitSubjectsTest, TheHookModeRefusesABadMessage) {
   ScriptOutcome run =
       RunOver("--commit-msg", Message(Filler(kMaxColumns + 1), "Body."));
@@ -219,8 +219,9 @@ TEST_F(CommitSubjectsTest, SomeLongBodyLinesAreExempt) {
 }
 
 // A known trailer key that starts a line outside the final trailer block is
-// refused, naming the key: the gate reads these keys from the last paragraph
-// only (git interpret-trailers --parse), so one elsewhere would be ignored.
+// refused, naming the key: the presubmit reads these keys from the last
+// paragraph only (git interpret-trailers --parse), so one elsewhere would be
+// ignored.
 TEST_F(CommitSubjectsTest, AKnownKeyOutsideTheFinalTrailerBlockIsRefused) {
   for (std::string_view key : {"Weakens", "Russ-approved"}) {
     RejectsMessage(

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # CI: the whole test suite, in three jobs of increasing size (the tiers of
 # test/qemu/README.md) and two sanitizer suites (`asan`, `ubsan`) that run in
-# parallel with the last tier, `full`; those four jobs and `presubmit` are
+# parallel with the last tier, `full`; those four jobs and `medium` are
 # matrices of three shards each (//tools:ci_test_driver --shard=I/3). The xfstests generic tests
 # (step 17.1) are a job of their own, `xfstests`, and are left out of those
 # three. Every dcfs test, unit tests included,
@@ -17,7 +17,7 @@
 # critical path) in its summary.
 #
 # Developed with nektos/act before publication: see docs/ci.md and
-# third_party/act/README.md (`bazel run //third_party/act -- -j presubmit`).
+# third_party/act/README.md (`bazel run //third_party/act -- -j medium`).
 #
 # Kernel matrix: not yet. The tests boot our own kernel (//test/env:kernel,
 # series 6.18, built from kernel.org's release by third_party/linux); testing
@@ -30,7 +30,7 @@
 # repository: "Quota"). Bazel's disk cache, the compiled files and the test
 # results, is a workflow artifact, which does not count towards those 10 GB:
 # every job restores it with .github/actions/disk-cache-restore and the jobs
-# that save it (`presubmit` and `full` per shard, `clang-tidy`,
+# that save it (`medium` and `full` per shard, `clang-tidy`,
 # `manual-nightly (plain)`) use .github/actions/disk-cache-save, so there is
 # one implementation of each. The
 # disk cache is content addressed, so a pin change invalidates only the actions
@@ -57,11 +57,12 @@
 # streams the zip, because a runner has ~14 GB free.
 #
 # Disk: a hosted runner had ~14 GB free, and run 40426289656 filled it in a cold
-# presubmit shard (the test step died with "No space left on device" before the trim).
-# prepare.sh deletes the preinstalled Android SDK, .NET, GHC and CodeQL on
-# a hosted runner with under 60 GB free (they had 85 on 2026-12-26), and every job prints `df` and the sizes of the output base, the
-# extracted LLVM, the disk cache and the repository caches after the restores,
-# after the test and before the trim (their sizes are not measured yet).
+# medium shard (the test step died with "No space left on device" before the
+# trim). prepare.sh deletes the preinstalled Android SDK, .NET, GHC and CodeQL
+# on a hosted runner with under 60 GB free (they had 85 on 2026-12-26), and
+# every job prints `df` and the sizes of the output base, the extracted LLVM,
+# the disk cache and the repository caches after the restores, after the test
+# and before the trim (their sizes are not measured yet).
 #
 # Quota: GitHub keeps 10 GB of caches per repository and evicts the least
 # recently accessed beyond it. Until 2026-12-25 a push saved 5 GB of disk caches
@@ -74,7 +75,7 @@
 # tools/ci_workflow/cache_budget.h holds at least 1 GB below the quota. The premise
 # that keeps them alive: keys carry the commit or the pins, so every push adds
 # entries and GitHub evicts the least recently accessed across all of them; the
-# fixed caches survive only because every push's `kernels` and presubmit jobs
+# fixed caches survive only because every push's `kernels` and medium jobs
 # restore (touch) the kernel, LLVM and repository caches, and the test pins
 # that. Only a push saves a cache or an artifact (`github.event_name ==
 # 'push'`); the nightly's artifact is the one other save. The repository cache
@@ -197,7 +198,7 @@
 # 51916027541), the figure of tools/ci_workflow/cache_budget.h's budget.
 #
 # The extracted toolchain (step 26.16b): unpacking @dcfs_llvm took 3 to 8
-# minutes in every Bazel job of run 37973594236 (fast 199 s, presubmit 456 s,
+# minutes in every Bazel job of run 37973594236 (fast 199 s, medium 456 s,
 # coverage 263 s, about 250 s in each shard's `cquery`, 9 shards; see
 # docs/plan/notes/ci-profile-2026-10-09.md). Bazel's repo contents cache
 # cannot hold it (only http_archive repositories become entries there), so the
@@ -231,9 +232,10 @@
 # --test_tag_filters=llvm_static_analyzer`: --build_tag_filters does not narrow
 # tests, so with --build_tests_only it built every small and medium test (24 GB).
 # Measured with zstd -3 in a scratch output base: 3,271 actions, 2.98 GB of
-# files, 0.458 GB compressed; the job saved 0.81 GB on 2026-12-25. `history` has no such step: its gate runs
-# `bazel coverage` with --nobuild, and builds only for a range that changes a
-# tools/ source, so a cache has no place before it (see tools/history_gate_main.cc).
+# files, 0.458 GB compressed; the job saved 0.81 GB on 2026-12-25. `history` has
+# no such step: its presubmit runs `bazel coverage` with --nobuild, and builds
+# only for a range that changes a tools/ source, so a cache has no place before
+# it (see tools/presubmit_main.cc).
 #
 # The repository cache (bazel-repo-v2-<hash of the lock>) leaves out the LLVM
 # release archive (1,939 MB of the 3,679 MB of bazel-repo-, 2026-12-22; the
@@ -307,10 +309,10 @@ on:
   # The schedule exists only for what changes without a commit: OSV
   # advisories, the weekly sanitizer runs (step 5.13: expensive sanitizer variants
   # deferred from per-push CI), and the noisy run (step 26.14e: a weekly search for
-  # races, which needs no commit either). The push gate's test jobs are
+  # races, which needs no commit either). The push presubmit's test jobs are
   # skipped on it.
   # Two crons, told apart by `github.event.schedule`: the weekly one above
-  # (Mondays) runs those jobs and the push gate's jobs stay skipped; the
+  # (Mondays) runs those jobs and the push presubmit's jobs stay skipped; the
   # nightly one runs only the kernel variants (`kernels-nightly`,
   # `kernels-sanitizers-nightly`) and the
   # manual tests (`manual-nightly` the guests, `formal-nightly` the models), and
@@ -441,7 +443,7 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
 
-  presubmit:
+  medium:
     # Small and medium tests, in three shards (//tools:ci_test_driver
     # --shard=I/3: a deterministic partition of the suite's test targets, as
     # in `full`; about 496 targets each, within 6% in measured time).
@@ -559,14 +561,14 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bazel-profile-presubmit-${{ matrix.shard }}
+          name: bazel-profile-medium-${{ matrix.shard }}
           path: ci-profile
           if-no-files-found: ignore
       - name: Upload test logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-logs-presubmit-${{ matrix.shard }}
+          name: test-logs-medium-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Leave the LLVM release archive out of the repository cache
@@ -660,7 +662,7 @@ jobs:
       # job saves nothing (the six jobs that do save, 14 keys of up to 4 GiB
       # of files each per commit, see "Quota" at the top, may already exceed
       # GitHub's 10 GB; the compressed size is not measured);
-      # it starts from presubmit's tools and externals and compiles our code
+      # it starts from medium's tools and externals and compiles our code
       # again.
       # Step 26.16b: the extracted @dcfs_llvm (see the top of this file).
       - name: Restore the extracted LLVM toolchain
@@ -683,7 +685,7 @@ jobs:
           key: bazel-clang-cov-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', '.bazelrc', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-clang-cov-v2-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -956,13 +958,13 @@ jobs:
     # The style checks (//tools:style_checks_test: clang-tidy and our matchers
     # over every C++ file of ours), the one test tagged `clang_tidy`, which no
     # shard runs (tools/ci_test_driver.cc). A changed header lints every file
-    # that includes it: 17,776 s of processor time in presubmit's shard 0 of run
+    # that includes it: 17,776 s of processor time in medium's shard 0 of run
     # 51950273377, which took 115 minutes and had waited 32 for a runner; about
     # 0 when nothing changed. It needs no kernel, so it starts at once.
     if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     # Twice a lint of nearly every file: over 139 minutes, not yet at its end,
-    # when run 51971046650 stopped presubmit's shard 0 at its limit.
+    # when run 51971046650 stopped medium's shard 0 at its limit.
     timeout-minutes: 300
     env:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/clang-tidy.json.gz
@@ -1096,21 +1098,21 @@ jobs:
           key: ${{ steps.repocache.outputs.cache-primary-key }}
 
   history:
-    # The history gate (tools/history_gate_main.cc) over the pushed range: the
+    # The presubmit (tools/presubmit_main.cc) over the pushed range: the
     # coverage baseline never drops and the gated lists change only with
     # russ's approval (gated_files_tool), and no test is weakened without a
     # `Weakens:` trailer (weakens_tool). Diff coverage is the coverage job's.
-    # It runs neither the whole tree's tests (the gate's AFTER, in CI's modes
-    # --pushed and --pull-request): presubmit, full, asan and ubsan run them,
+    # It runs neither the whole tree's tests (the presubmit's AFTER, in CI's
+    # modes --pushed and --pull-request): medium, full, asan and ubsan run them,
     # and on this one runner with no remote cache they did not finish (run
     # 49463938087: 75 of 1487 tests in 40 minutes), nor the eight tree checks
-    # (kAfterExtra): presubmit runs them on the same push and pull request
+    # (kAfterExtra): medium runs them on the same push and pull request
     # (tools/ci_push_jobs_test.cc, TreeChecksTest), while here, with
-    # presubmit's disk cache alone, they rebuilt 4,321 actions of
+    # medium's disk cache alone, they rebuilt 4,321 actions of
     # style_checks_test and took 5690 s of the 5805 s of run 51099173520.
-    # On a push presubmit checks out github.sha, which is the tip judged here;
+    # On a push `medium` checks out github.sha, which is the tip judged here;
     # on a pull request it checks out GitHub's merge commit, and this job
-    # judges the head commit. The same gate runs before
+    # judges the head commit. The same presubmit runs before
     # main moves on russ's machine (tools/githooks/reference-transaction), with
     # AFTER; this job is the check of what got pushed. A pull request, a new branch (an all-zero `before`)
     # or a `before` this clone lacks is judged from where the tip left main;
@@ -1119,10 +1121,10 @@ jobs:
     runs-on: ubuntu-24.04
     # Only to end a hang. The range starts at the last commit this job passed,
     # so a job cut off by its limit makes the next range longer: the limit
-    # leaves room. The gate leaves diff coverage to the coverage job in CI's
-    # modes, and a range takes minutes; the gate that judges is the one of the
-    # range's start, and one from before 2026-12-23 still runs it (4551 of
-    # the 4649 s of run 51236694270, 63 commits).
+    # leaves room. The presubmit leaves diff coverage to the coverage job in
+    # CI's modes, and a range takes minutes; the presubmit that judges is the
+    # one of the range's start, and one from before 2026-12-23 still runs it
+    # (4551 of the 4649 s of run 51236694270, 63 commits).
     timeout-minutes: 300
     permissions:
       contents: read
@@ -1154,30 +1156,30 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
-      # The range starts at the last commit of main this gate passed (the
+      # The range starts at the last commit of main this presubmit passed (the
       # artifact `history-judged` of its run), not at the previous push, so a
       # cancelled or red run's range is judged by the next (tools/last_judged.h).
-      # `submits` are the commits main had after each merge since then: the gate
-      # judges each submit as the merge queue did. Judged as one range, a
-      # submit that cites a row of an earlier one was refused, and so was each
-      # later run (run 52063397351).
+      # `submits` are the commits main had after each merge since then: the
+      # presubmit judges each submit as the merge queue did. Judged as one
+      # range, a submit that cites a row of an earlier one was refused, and so
+      # was each later run (run 52063397351).
       # A pull request keeps its own base. With no such run: 05d6d33c0, whose
       # history job passed before the marker was (run 51236694270).
-      - name: Find the last judged commit (history gate)
+      - name: Find the last judged commit (presubmit)
         id: base
         if: ${{ github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I tools/agents/bazel_gate.py bazel run //tools:last_judged -- --branch=main --marker=history-judged --head=${{ github.sha }} --fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 --submits >>"$GITHUB_OUTPUT"
-      - name: History gate over the pushed range
+      - name: Presubmit over the pushed range
         run: |
           # --pushed and --pull-request pick the base (the script says how);
-          # the gate runs in this checkout, whose output base the caches
+          # the presubmit runs in this checkout, whose output base the caches
           # above restore.
           if [[ $PULL_REQUEST == true ]]; then mode=--pull-request; else mode=--pushed; fi
           start=$BEFORE
@@ -1191,49 +1193,50 @@ jobs:
           [[ " $SUBMITS" == *" $TIP" ]] || { echo "history: the submits do not end at the tip" >&2; exit 1; }
           # On main, origin/main is the tip: never let the tip judge itself.
           [[ $start != "$TIP" ]] || { echo "history: the range starts at its tip" >&2; exit 1; }
-          # The gate that runs is the start's: built from the start commit,
+          # The presubmit that runs is the start's: built from the start commit,
           # then the tip is checked out again. A tip may not choose what
           # judges it.
           # GitHub has KVM and no BuildBuddy key (russ, 2026-12-11), so the
-          # gate runs --local: every test here, the guest tests on KVM
+          # presubmit runs --local: every test here, the guest tests on KVM
           # (prepare.sh above). A script_path run builds it without holding
-          # Bazel's lock, which the gate's own Bazel commands need.
+          # Bazel's lock, which the presubmit's own Bazel commands need.
           # A refused submit does not hide what is wrong with the next.
           failed=0
           for tip in $SUBMITS; do
             echo "history: judging $start..$tip"
             git checkout -q --detach "$start"
-            python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
+            python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/presubmit" //tools:presubmit
             git checkout -q --detach "$tip"
-            "$RUNNER_TEMP/history_gate" --local "$mode" "$start" "$tip" || failed=1
+            "$RUNNER_TEMP/presubmit" --local "$mode" "$start" "$tip" || failed=1
             start=$tip
           done
           exit "$failed"
-        id: gate
+        id: presubmit
         env:
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.base.outputs.base }}
           SUBMITS: ${{ steps.base.outputs.submits }}
-      - name: Mark this commit judged (history gate)
-        if: ${{ github.event_name == 'push' && steps.gate.outcome == 'success' }}
+      - name: Mark this commit judged (presubmit)
+        if: ${{ github.event_name == 'push' && steps.presubmit.outcome == 'success' }}
         run: echo "$TIP" >"$RUNNER_TEMP/history-judged.txt"
       - name: Upload the history marker
-        if: ${{ github.event_name == 'push' && steps.gate.outcome == 'success' }}
+        if: ${{ github.event_name == 'push' && steps.presubmit.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: history-judged
           path: ${{ runner.temp }}/history-judged.txt
 
   full:
-    # The large and enormous tiers (small and medium ran in `presubmit`), in three shards
-    # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
-    # test targets; the shards run in turn, beside the other suites).
+    # The large and enormous tiers (small and medium ran in `medium`), in three
+    # shards (//tools:ci_test_driver --shard=I/3: a deterministic partition of
+    # the suite's test targets; the shards run in turn, beside the other
+    # suites).
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       # One shard after another, as in the sanitizer jobs: with every shard at
       # once a push held all of the 20 runners that GitHub gives the account,
       # and the merge queue waited (kRunnersOfAPush, tools/ci_workflow/).
-      # `presubmit` keeps its three: it is the longest, up to 146 minutes a
+      # `medium` keeps its three: it is the longest, up to 146 minutes a
       # shard (run 52017320812).
       max-parallel: 1
       matrix:
@@ -1353,7 +1356,7 @@ jobs:
             ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
             ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
-      # Runs in a cancelled job too: see the same step in `presubmit`.
+      # Runs in a cancelled job too: see the same step in `medium`.
       - name: Save the Bazel disk cache
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -1415,7 +1418,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -1513,7 +1516,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -1619,7 +1622,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -1723,7 +1726,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -1954,7 +1957,7 @@ jobs:
     # (//tools:ci_test_driver --shard=I/3).
     #
     # A failed test here is a finding, not a red push: nothing `needs` this
-    # job, it is not part of the push gate, and .github/ci/noisy.sh exits 0
+    # job, it is not part of the push presubmit, and .github/ci/noisy.sh exits 0
     # when tests failed. A finding is closed by a deterministic test that
     # reproduces it, never by a run that is green again (russ, 2026-12-24: "It
     # can stay. Every failure in it needs a deterministic test added that
@@ -1972,7 +1975,7 @@ jobs:
     # accurate." A flaky test (some runs failed) differs from itself too, so
     # it fails the job. The fix is a test per interleaving, each with its own
     # cache key. Runs are compared only with each other, never with the
-    # normal gate's.
+    # normal presubmit's.
     #
     # Time (estimates from the 26.16 profiles and the limits of `full` and
     # `asan`; no noisy run has happened yet, so the first one corrects them):
@@ -2029,7 +2032,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (the same shard's of `full`, or presubmit's first for asan, read-only)
+      - name: Restore the Bazel disk cache (the same shard's of `full`, or medium's first for asan, read-only)
         # The builds are the ones those jobs made (the knob changes the test
         # environment, not an action's inputs), so their disk caches hold
         # everything but the test results. Nothing is saved: the next run
@@ -2115,7 +2118,7 @@ jobs:
     # comment): 45 to 130 minutes, plus a cold start of up to 45 (fetch 24 +
     # build 20): 175 at
     # most. Limit 240, under the 360-minute job limit; four runners.
-    # Nothing is saved: like the other weekly jobs it restores presubmit's disk
+    # Nothing is saved: like the other weekly jobs it restores medium's disk
     # cache read-only (only a push saves, see the budget at the top).
     if: ${{ github.event.schedule == '17 5 * * 1' || (github.event_name == 'workflow_dispatch' && inputs.sibylfs) }}
     runs-on: ubuntu-24.04
@@ -2151,7 +2154,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -2236,7 +2239,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -2333,7 +2336,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -2379,8 +2382,8 @@ jobs:
   kernels-sanitizers-nightly:
     # The push set of the 6.12 and 7.3 variants (dcfs-kernel-push) under ASan
     # and UBSan, every night and on demand (workflow_dispatch with `kernels`).
-    # The local gate and the per-push sanitizer jobs run 6.18 alone, and what
-    # another kernel makes dcfs do is run under them only here:
+    # The local presubmit and the per-push sanitizer jobs run 6.18 alone, and
+    # what another kernel makes dcfs do is run under them only here:
     # shutdown_through_dcfs_test_btrfs_latest is the one test of a btrfs
     # backing that is stopped (Linux 7.1 and later). One job a sanitizer, four
     # guests at a time: about 2,080 s of guest time in the plain build
@@ -2420,7 +2423,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -2515,10 +2518,10 @@ jobs:
           restore-keys: |
             bazel-llvm-
       # `plain` is the build whose manual tests run nowhere else: it also
-      # restores and saves an artifact of its own, laid over presubmit's, which
+      # restores and saves an artifact of its own, laid over medium's, which
       # holds those tests' compiled files and results (a night's run adds them
       # to what the last push left).
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         id: cache
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
@@ -2550,7 +2553,7 @@ jobs:
       - name: Test (${{ matrix.build }})
         id: test
         run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --targets=//test/qemu:daily_manual_tests $BUILD_CONFIG --local_test_jobs=4 --test_output=errors
-      # Runs in a cancelled job too (see `presubmit`). Only `plain` saves, and
+      # Runs in a cancelled job too (see `medium`). Only `plain` saves, and
       # only a run of main: the tool takes no artifact of another branch.
       - name: Save the Bazel disk cache
         if: ${{ always() && matrix.build == 'plain' && inputs.cold != true && github.ref == 'refs/heads/main' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
@@ -2619,7 +2622,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -2686,7 +2689,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -2767,7 +2770,7 @@ jobs:
           key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
           restore-keys: |
             bazel-llvm-
-      - name: Restore the Bazel disk cache (presubmit's, read-only)
+      - name: Restore the Bazel disk cache (medium's, read-only)
         if: ${{ inputs.cold != true }}
         uses: ./.github/actions/disk-cache-restore
         with:
@@ -2814,7 +2817,7 @@ jobs:
     # that is not there costs its own badge or table only.
     if: ${{ !cancelled() && !startsWith(github.head_ref, 'mergify/merge-queue/') }}
     needs:
-      - presubmit
+      - medium
       - coverage
       - static-analyzer
       - clang-tidy

@@ -109,7 +109,7 @@ def memory_test(name, target, plain, sanitized):
 
     `name` is the plain build's analysis test and `<name>_<build>` the others,
     each re-analysing the target under that build's flags, so a build that is
-    not the invoking one (the gate builds plain only) is still checked.
+    not the invoking one (the presubmit builds plain only) is still checked.
     Explicit BUILD calls let the history checker credit each test separately.
     The unit fixture stays in this package because production units are
     private.

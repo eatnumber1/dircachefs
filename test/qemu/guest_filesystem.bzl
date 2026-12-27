@@ -49,7 +49,7 @@ def guest_filesystem(name, daemons, images = {}, limits = None):
 def fs_build(fs, size):
     """The daemon build a test of tier `size` runs when it names none.
 
-    The fast and presubmit tiers (small, medium) run the checked build, where
+    The fast and medium tiers (small, medium) run the checked build, where
     the file system has one, and the others the plain one.
     """
     if size in ("small", "medium") and "checked" in fs.daemons:

@@ -14,7 +14,7 @@ index_text: Keep build and test output out of the context window: lanes run Baze
 ---
 
 An agent must run Bazel with `--config=agent`. When an agent debugs a change,
-the agent must not build the whole tree. Before the history gate, an agent
+the agent must not build the whole tree. Before the presubmit, an agent
 must run `//tools:tree_checks`. A worker must report a summary instead of raw
 output.
 
@@ -34,9 +34,9 @@ shared on 2026-10-18.
   the affected packages plus `//tools/...`, and
   `--test_size_filters=small,medium` for the affected targets); the coverage
   run is CI's unless the brief asks. That is the loop and the report, not what
-  lands a change: the history gate runs every test of the tree at the tip, with
+  submits a change: the presubmit runs every test of the tree at the tip, with
   no hand-picked targets ([how a range is
-  submitted](/docs/rules/process/landing.md);
+  submitted](/docs/rules/process/submitting.md);
   [broken main](/docs/rules/process/broken-main-blocks-merges.md)). The README
   test-tier rows describe the tiers, not this loop
   ([`test/qemu/README.md`](/test/qemu/README.md#test-tiers)).
@@ -47,7 +47,7 @@ shared on 2026-10-18.
   `//tools:style_checks_test`). The repo-wide style test runs once before
   reporting, not after each edit: uncached it cost 8 to 10 minutes, and the
   17.2e final round ran it about 12 times in its edit loop.
-- Before the gate, run `bazel test //tools:tree_checks`: it runs every test
+- Before the presubmit, run `bazel test //tools:tree_checks`: it runs every test
   that judges the whole tree (style, format, repo shape, raw syscalls, the
   users lists, the test graph), including those a brief does not name, and a
   test of that kind that is missing from it fails

@@ -660,8 +660,8 @@ TEST(Weakens, AWeakensLineOutsideTheLastParagraphIsNamedAsNotRead) {
   EXPECT_THAT(text, HasSubstr("russ for a test under dcfs/"));
 }
 
-// The gate judges a range as one (russ, 2026-12-12: "A full stack should be
-// tests-first, not each commit"): the reason may sit on any commit of the
+// The presubmit judges a range as one (russ, 2026-12-12: "A full stack should
+// be tests-first, not each commit"): the reason may sit on any commit of the
 // range, but it covers another commit's findings only where it names their
 // file or test.
 std::string FirstMessage(std::string_view reason) {
@@ -788,10 +788,10 @@ TEST(Weakens, ABuildFileIsNamedByPathAndATargetByItsName) {
           .Accepted());
 }
 
-// The gate asks each test target that ran at BASE and not at TIP by its label
-// (//PACKAGE:NAME) in a `Weakens:` line: a finding of a deleted target shows
-// the label and the line to add has it, a reason that names it waives, and
-// one that waives without it is warned about, or refused when the rule is a
+// The presubmit asks each test target that ran at BASE and not at TIP by its
+// label (//PACKAGE:NAME) in a `Weakens:` line: a finding of a deleted target
+// shows the label and the line to add has it, a reason that names it waives,
+// and one that waives without it is warned about, or refused when the rule is a
 // native one the diff shows whole.
 constexpr char kDeletedNativeDiff[] =
     "diff --git a/tools/BUILD.bazel b/tools/BUILD.bazel\n"
@@ -845,24 +845,25 @@ TEST(Weakens, AReasonThatNamesTheLabelNamesTheTest) {
 }
 
 // A macro may add suffixes (_uml, _ext4, _test_uml) or build the name in a
-// comprehension, so what the gate asks for is not known at commit time: a
+// comprehension, so what the presubmit asks for is not known at commit time: a
 // warning, and the reason waives as it does.
 TEST(Weakens, AReasonWithoutTheLabelWaivesAMacroTargetWithAWarning) {
   WeakensReport report =
       LabelRange(kDeletedTargetDiff, "Weakens: the test moved");
   EXPECT_TRUE(report.Accepted());
-  EXPECT_THAT(FormatWeakensReport(report),
-              HasSubstr("warning: the gate will ask for //tools:foo_test"));
+  EXPECT_THAT(
+      FormatWeakensReport(report),
+      HasSubstr("warning: the presubmit will ask for //tools:foo_test"));
 }
 
 // A native test rule with a literal name at the top of the file is the
-// target the gate lists: refused at once, with the label to name.
+// target the presubmit lists: refused at once, with the label to name.
 TEST(Weakens, AReasonWithoutTheLabelRefusesANativeRuleAtOnce) {
   WeakensReport report =
       LabelRange(kDeletedNativeDiff, "Weakens: the test moved");
   EXPECT_FALSE(report.Accepted());
   std::string text = FormatWeakensReport(report);
-  EXPECT_THAT(text, HasSubstr("the gate will ask for //tools:foo_test"));
+  EXPECT_THAT(text, HasSubstr("the presubmit will ask for //tools:foo_test"));
   EXPECT_THAT(text, HasSubstr("Weakens: tools/BUILD.bazel //tools:foo_test: "
                               "WHY"));
   // Naming the label, on this commit or another, accepts it.
@@ -905,7 +906,7 @@ TEST(Weakens, ARuleInsideACallOrOneStillAtTheTipIsOnlyWarnedAbout) {
   WeakensReport warned = LabelRange(comprehension, "Weakens: the test moved");
   EXPECT_TRUE(warned.Accepted());
   EXPECT_THAT(FormatWeakensReport(warned), HasSubstr("warning"));
-  // The target is still in the file at the last commit: the gate loses
+  // The target is still in the file at the last commit: the presubmit loses
   // nothing, so it asks nothing.
   WeakensReport kept =
       LabelRange(kDeletedNativeDiff, "Weakens: the test moved", "1.0: base\n",
@@ -1441,10 +1442,10 @@ ScriptedRunner WithEntries(std::string diff,
   return TwoCommits(std::move(diff), std::move(message));
 }
 
-// The history gate takes a waiver of a lost test in its own grammar only, so
+// The presubmit takes a waiver of a lost test in its own grammar only, so
 // one that breaks the grammar is refused here, where the commit-msg hook
 // looks, whether the diff has a finding or none.
-TEST(Weakens, AWaiverThatTheGateCannotUseIsRefused) {
+TEST(Weakens, AWaiverThatThePresubmitCannotUseIsRefused) {
   for (std::string_view entry :
        {"//dcfs:foo_test: subsumed by //dcfs:bar_test.",
         "//dcfs:foo_test: subject deleted: dcfs/foo_test.cc",
@@ -1481,7 +1482,7 @@ TEST(Weakens, AnUnusableWaiverNamesItsCommit) {
                     Not(HasSubstr("`Weakens: //dcfs:a_test: "))));
 }
 
-TEST(Weakens, AWaiverInTheGrammarOfTheGateIsAccepted) {
+TEST(Weakens, AWaiverInTheGrammarOfThePresubmitIsAccepted) {
   for (std::string_view entry :
        {"//dcfs:foo_test: subsumed by //dcfs:bar_test, the same cases",
         "//dcfs:foo_test: subject deleted: dcfs/foo.cc",
@@ -4356,7 +4357,7 @@ TEST(WeakensBuild, AnArgumentValueChangedIsAFinding) {
               SizeIs(1));
 }
 
-TEST(WeakensBuild, ATagThatTakesTheTestOutOfTheGateIsAFinding) {
+TEST(WeakensBuild, ATagThatTakesTheTestOutOfThePresubmitIsAFinding) {
   EXPECT_THAT(BuildChange(TargetWith("['x']", "['x', 'manual']"),
                           "@@ -7 +7 @@\n-    tags = ['x'],\n"
                           "+    tags = ['x', 'manual'],\n"),

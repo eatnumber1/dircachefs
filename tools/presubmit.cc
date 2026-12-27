@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "tools/history_gate.h"
+#include "tools/presubmit.h"
 
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -40,11 +40,11 @@
 namespace dcfs {
 namespace {
 
-// How many lines of a failing test's log the gate shows: chosen, enough for
-// the assertion that failed and what led to it.
+// How many lines of a failing test's log the presubmit shows: chosen, enough
+// for the assertion that failed and what led to it.
 constexpr size_t kLogTailLines = 20;
-// How many failing verdict lines of a log the gate shows: chosen, a page of
-// them, so that a test that fails many cases still names the first ones.
+// How many failing verdict lines of a log the presubmit shows: chosen, a page
+// of them, so that a test that fails many cases still names the first ones.
 constexpr size_t kVerdictLines = 30;
 // Seconds over which a test is listed as slow: a report only, chosen.
 constexpr double kSlowSeconds = 300;
@@ -303,7 +303,7 @@ TestAttempts AttemptsOf(std::string_view output) {
     if (absl::StartsWith(line, "ERROR: ") && absl::StrContains(line, kLost)) {
       ++attempts.lost_inputs;
     }
-    std::optional<GateCounts> counts = ExecutedCounts(line);
+    std::optional<PresubmitCounts> counts = ExecutedCounts(line);
     if (!counts.has_value()) continue;
     attempts.run.push_back(counts->run);
     attempts.total = counts->total;
@@ -311,12 +311,12 @@ TestAttempts AttemptsOf(std::string_view output) {
   return attempts;
 }
 
-std::optional<GateCounts> ExecutedCounts(std::string_view output) {
-  std::optional<GateCounts> found;
+std::optional<PresubmitCounts> ExecutedCounts(std::string_view output) {
+  std::optional<PresubmitCounts> found;
   for (std::string_view line : Lines(output)) {
     // `Executed N out of M test(s)...`
     if (!absl::ConsumePrefix(&line, "Executed ")) continue;
-    GateCounts counts;
+    PresubmitCounts counts;
     std::string_view run = line.substr(0, line.find(' '));
     if (!absl::SimpleAtoi(run, &counts.run)) continue;
     line.remove_prefix(run.size());
@@ -952,7 +952,7 @@ absl::StatusOr<absl::btree_set<std::string>> TestsRunInEvents(
     if (!FilterOf(*read, name).empty()) {
       return absl::InvalidArgumentError(
           absl::StrCat(name,
-                       " is set: the gate does not judge which tests it "
+                       " is set: the presubmit does not judge which tests it "
                        "leaves out"));
     }
   }
@@ -962,7 +962,7 @@ absl::StatusOr<absl::btree_set<std::string>> TestsRunInEvents(
     return absl::InvalidArgumentError(absl::StrCat(
         "test_tag_filters names '", attribute,
         "', a value of a test's attributes that the events do not list: the "
-        "gate does not judge which tests it leaves out"));
+        "presubmit does not judge which tests it leaves out"));
   }
   absl::StatusOr<absl::btree_set<std::string>> sizes =
       SizesOf(FilterOf(*read, "test_size_filters"));
@@ -997,7 +997,7 @@ std::string MovedProblem(std::string_view form, std::string_view rest,
   if (!facts.tip_run.contains(x.word)) {
     return absl::StrCat(x.word,
                         " is not in the run set at TIP (a test of the tree "
-                        "that no gate runs, or none)");
+                        "that no presubmit runs, or none)");
   }
   return "";
 }
@@ -1108,8 +1108,8 @@ std::optional<std::vector<std::string>> ScriptEnvironment(
 std::string FormatLostTests(const std::vector<std::string> &lost) {
   return absl::StrCat(lost.size(),
                       lost.size() == 1
-                          ? " test the gate runs at BASE no longer runs"
-                          : " tests the gate runs at BASE no longer run",
+                          ? " test the presubmit runs at BASE no longer runs"
+                          : " tests the presubmit runs at BASE no longer run",
                       " at TIP:\n  ", absl::StrJoin(lost, "\n  "));
 }
 
@@ -1125,7 +1125,7 @@ std::vector<std::string> TransientScopeArguments(std::string_view name,
                                                  int cpu_weight,
                                                  std::string_view slice) {
   // How long busctl waits for the reply: the call returns before the move is
-  // done, and a user manager that does not answer must not hold the gate.
+  // done, and a user manager that does not answer must not hold the presubmit.
   std::vector<std::string> arguments = {"--user",
                                         "--quiet",
                                         "--timeout=10",
@@ -1157,7 +1157,7 @@ std::vector<std::string> TransientScopeArguments(std::string_view name,
 }
 
 namespace {
-constexpr std::string_view kKeptHeader = "dcfs-history-gate-list 1";
+constexpr std::string_view kKeptHeader = "dcfs-presubmit-list 1";
 constexpr std::string_view kKeptEnd = "end";
 
 void AppendPart(std::string *absl_nonnull out, std::string_view name,

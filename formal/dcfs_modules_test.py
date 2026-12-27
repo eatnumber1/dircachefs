@@ -14,7 +14,7 @@ Checks that:
    same chain), so it holds no list of its own.
 4. Every _tlc_test lists, in `srcs`, each module its spec EXTENDS or
    INSTANCEs, through the whole closure, so that a changed module takes every
-   test of it out of Bazel's cache (the history gate's //:presubmit).
+   test of it out of Bazel's cache (the presubmit's //:presubmit).
 """
 
 import ast
@@ -547,7 +547,7 @@ def module_of(label):
 def check_tlc_closure(query_xml, modules):
     """Every _tlc_test lists, as `spec` or in `srcs`, every module of the tree
     that its spec reaches through EXTENDS and INSTANCE (the standard modules
-    are not in `modules`). The history gate reruns the tests Bazel's rdeps of
+    are not in `modules`). The presubmit reruns the tests Bazel's rdeps of
     a changed module finds, so a module left out is a test that would not
     rerun. `modules` maps a module name to its text."""
     problems = []
@@ -886,7 +886,7 @@ class RealChainTest(unittest.TestCase):
 
 class TlcClosureTest(unittest.TestCase):
     """A model's targets list every module it needs, so that Bazel's cache
-    serves no test of a module that changed (the history gate's
+    serves no test of a module that changed (the presubmit's
     //:presubmit)."""
 
     MODULES = {

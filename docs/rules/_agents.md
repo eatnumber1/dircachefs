@@ -38,12 +38,12 @@ workers and the cloud threads.
 <!-- rule: process/warm-lanes-only -->
 <!-- rule: process/bazel-output-bases -->
 
-## How a change lands
+## How a change is submitted
 
 <!-- rule: agents/cd-into-lane -->
 <!-- rule: process/stay-in-lane -->
 <!-- rule: process/one-review -->
-<!-- rule: process/landing -->
+<!-- rule: process/submitting -->
 <!-- rule: process/coauthor-trailer -->
 <!-- rule: process/main-checkout-never-dirty -->
 

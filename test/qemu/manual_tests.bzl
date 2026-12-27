@@ -110,7 +110,7 @@ def manual_guest_tests_suite(name, visibility):
 def postsubmit_tests_suite(name):
     """A manual test_suite of the manual tests tagged `postsubmit`.
 
-    The tag only takes a test out of a landing's run; this suite is what
+    The tag only takes a test out of a presubmit's run; this suite is what
     runs them, beside the daily suites (row F1525), so a test tagged
     `postsubmit` joins the run without a list. Put it just above the
     manual_guest_tests_suite call: it reads the targets of the package so
@@ -135,7 +135,7 @@ def postsubmit_tests_suite(name):
 def kernel_push_tests_suite(name, visibility):
     """A manual test_suite of the kernel variants of the push set.
 
-    The history gate runs it (//:presubmit), and CI selects the same tests by
+    The presubmit runs it (//:presubmit), and CI selects the same tests by
     the tag. Put it just above the manual_guest_tests_suite call: it reads the
     targets of the package so far.
 
@@ -158,8 +158,8 @@ def kernel_push_tests_suite(name, visibility):
 def daily_manual_tests_suite(name, not_daily, suites = [], visibility = None):
     """A manual test_suite of the manual tests that are to run once a day.
 
-    A manual test runs in no gate; the ones a landing must be followed by
-    are tagged `postsubmit` (postsubmit_tests_suite runs those), and the rest
+    A manual test runs in no presubmit; the ones a submission must be followed
+    by are tagged `postsubmit` (postsubmit_tests_suite runs those), and the rest
     ran nowhere (row F1525: three of them were red for weeks, unseen). This
     is the rest, less `not_daily`:
     one label for a daily run. A variant on a series kernel is in neither

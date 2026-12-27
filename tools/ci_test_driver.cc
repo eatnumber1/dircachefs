@@ -602,7 +602,7 @@ class HostQuery {
 
 // The exit status of a run that must not go on because an untagged target
 // depends on the analyzer's library, or on a target that does (the search is
-// tools/analyzer_dependents.h's, the history gate's too), or none to go on.
+// tools/analyzer_dependents.h's, the presubmit's too), or none to go on.
 std::optional<int> RefuseUntaggedDependents(const Options &options,
                                             CiHost &host) {
   if (options.tag == kStaticAnalyzerTag) return std::nullopt;

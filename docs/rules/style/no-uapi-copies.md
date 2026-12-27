@@ -67,8 +67,8 @@ beside it would come too
 header's `xfs_fid_t` is the `XFS_IOC_PATH_TO_HANDLE` format, not the layout
 of an exported handle, and does not decode one. Such a value or
 layout may be defined once (a repo_shape check that one header alone defines
-these names is row F1095; until it lands, review applies it), cited where it
-is defined as
+these names is row F1095; until it is submitted, review applies it), cited where
+it is defined as
 [kernel citation form](/docs/rules/style/kernel-citation-form.md) says (the
 exact release read, the path and the symbol), and checked by a guest test
 against the running kernel at test time. For a file-handle value or layout,

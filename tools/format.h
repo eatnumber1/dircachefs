@@ -29,7 +29,7 @@ absl::StatusOr<std::vector<std::string>> TrackedFilesToFormat(
 
 // Those of the checkout `root` that differ from the commit of main its branch
 // began at, new ones that are not added yet too: main's own are formatted, as
-// the history gate runs //tools:format_test. All of them if what formats them
+// the presubmit runs //tools:format_test. All of them if what formats them
 // differs too, or if the checkout knows no origin/main.
 absl::StatusOr<std::vector<std::string>> ChangedFilesToFormat(
     CommandRunner &runner, std::string_view root);

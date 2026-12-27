@@ -300,7 +300,7 @@ std::string ScheduledRunText(std::string_view ci, bool nightly) {
 
 std::string RunnerOf(const std::string &label, const GuestRule &rule,
                      std::string_view ci, const Suites &suites, bool nightly) {
-  if (rule.kind == "_tlc_test") return "the history gate (//:presubmit)";
+  if (rule.kind == "_tlc_test") return "the presubmit (//:presubmit)";
   // Tags, labels and suites alike are looked for in the jobs a schedule or a
   // push runs, not in one only a person starts.
   std::string runs = ScheduledRunText(ci, nightly);

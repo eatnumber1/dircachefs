@@ -1463,7 +1463,7 @@ def _fs_variants_impl(ctx):
     asserts.equals(env, None, fs_variants_refusal("a", ["ext4", "xfs"], "ext4"))
     asserts.equals(
         env,
-        "a is general and has moved, and has no ext4 target for a landing; " +
+        "a is general and has moved, and has no ext4 target for submission; " +
         "fix: declare the family with a ext4 target, or move it to " +
         "STAYING_FAMILIES; see test/qemu/filesystems.bzl",
         fs_variants_refusal("a", ["xfs", "btrfs"], "ext4"),

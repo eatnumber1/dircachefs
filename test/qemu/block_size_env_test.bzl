@@ -3,8 +3,8 @@
 
 qemu_test and qemu_cc_test give the sh_test the env entry DCFS_BLOCK_SIZE
 that scripts/run-qemu.sh turns into the virtio-blk disks' block size. The
-native btrfs xfstests shards are manual and no gate runs them, so this is the
-check that fails when the wiring goes. Same shape as memory_test.bzl.
+native btrfs xfstests shards are manual and no presubmit runs them, so this is
+the check that fails when the wiring goes. Same shape as memory_test.bzl.
 """
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")

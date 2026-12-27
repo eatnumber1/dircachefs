@@ -89,7 +89,7 @@ build --disk_cache=~/.cache/bazel-disk-cache
 build --experimental_disk_cache_gc_max_size=40G
 # A test's runfiles tree is made on this disk only for what runs here (a local
 # test, `bazel run`): a remote test gets its files from the executor's own
-# tree. A lane that ran a landing made 1,664 of them that took over 100 ms
+# tree. A lane that ran a submission made 1,664 of them that took over 100 ms
 # each, 1,204 s in all, in the hour before 02:38 on 2026-12-24.
 build --nobuild_runfile_links
 
@@ -248,9 +248,8 @@ build:agent --show_result=0
 test:agent --test_summary=terse
 
 # Test tiers (phase 6.1): a test's Bazel `size` is its tier. Plain
-# `bazel test //...` runs every tier; these select the cheaper ones.
+# `bazel test //...` runs every tier; this selects the cheapest.
 test:fast --test_size_filters=small
-test:presubmit --test_size_filters=small,medium
 
 build:asan --strip=never
 build:asan --copt -fsanitize=address
@@ -378,11 +377,11 @@ common:remote --build_metadata=DISABLE_COMMIT_STATUS_REPORTING=true
 # does travel is compressed (5.2 GB became 2.1).
 common:remote --remote_download_outputs=minimal
 # An output that stayed remote can be gone from the cache when an action needs
-# it (35 gates met it from 2026-12-13 to 23). Bazel then ends the build with
-# that action failed and starts it again; with this it makes the output again
-# in the same build. It needs a cache that answers with an action's result only
-# while its files are there, as BuildBuddy does: one that keeps the result fails
-# the build ("lost input too many times").
+# it (35 presubmits met it from 2026-12-13 to 23). Bazel then ends the build
+# with that action failed and starts it again; with this it makes the output
+# again in the same build. It needs a cache that answers with an action's result
+# only while its files are there, as BuildBuddy does: one that keeps the result
+# fails the build ("lost input too many times").
 common:remote --rewind_lost_inputs
 common:remote --remote_download_regex=.*/(testlogs|_coverage)/.*
 common:remote --remote_download_regex=.*/bin/(dcfs/main|man/dcfs\\.8|tools/release/bundle(/.*)?)$
@@ -401,11 +400,11 @@ common --remote_default_exec_properties=container-image=docker://gcr.io/flame-pu
 # Nothing meters a run (tools/agents/bazel_gate.py checks disk space and
 # supervises; it limits nothing), so this config sets its own limits: many
 # remote actions, two tagged tests at a time on this machine. The executors
-# stall at times, with an empty queue: 2026-12-23 a gate with up to 124 at once
-# had a file fetch of 60 s and lost a test of 4 s to its limit of 60 s, but
+# stall at times, with an empty queue: 2026-12-23 a presubmit with up to 124 at
+# once had a file fetch of 60 s and lost a test of 4 s to its limit of 60 s, but
 # runs of 7 and 65 actions had setups of 16 to 26 s too. Whether more at once
-# makes it worse is not known; 128 gained a minute or two a gate, and a false
-# red costs one.
+# makes it worse is not known; 128 gained a minute or two a presubmit, and a
+# false red costs one.
 common:remote --jobs=64
 common:remote --local_test_jobs=2
 # Every remote test runs under //tools:stage, which stages its runfiles as

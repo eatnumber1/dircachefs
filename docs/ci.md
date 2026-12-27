@@ -7,10 +7,10 @@ and the two sanitizer suites:
 
 | Job | Runs | Needs |
 |---|---|---|
-| `presubmit` | the small and medium tests, in 3 shards | `kernels` |
+| `medium` | the small and medium tests, in 3 shards | `kernels` |
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `kernels` |
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `kernels` |
-| `history` | the history gate (`//tools:history_gate`) over each submit since the last commit this job passed (`tools/last_judged.h`), built at the submit's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
+| `history` | the presubmit (`//tools:presubmit`) over each submit since the last commit this job passed (`tools/last_judged.h`), built at the submit's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
 | `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `kernels` |
 | `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
 | `asan` | `bazel test --config=asan` over every tier, in 3 shards | `kernels` |
@@ -33,7 +33,7 @@ them.
 `.github/workflows/presubmit.yml` has one job, whose check is called
 `//:presubmit` on GitHub. It decides whether a pull request may be submitted. It
 runs the presubmit that also judges a submission by hand
-(`tools/history_gate_main.cc`), whole: the checks of the range, the coverage of
+(`tools/presubmit_main.cc`), whole: the checks of the range, the coverage of
 the changed lines and every test, over the commits that the pull request adds to
 main. So it runs more than a target of that name does. Its builds and tests run
 on BuildBuddy (`--config=remote`), so what an earlier presubmit, lane or pull
@@ -90,9 +90,10 @@ The job needs the secret `BUILDBUDDY_API_KEY` of the repository
 cache and run actions. Only `.github/actions/buildbuddy-key` gets it, which
 writes it to `~/.bazelrc`. GitHub gives no secret to a pull request from a fork:
 the job fails there at its first step. GitHub counts a skipped job as passed, so
-the job has no condition, and its check is not called plain `presubmit`: the job
-`presubmit` of ci.yml is skipped for a branch of this repository. To submit a
-pull request from a fork, push its commits to a branch of this repository.
+the job has no condition, and its check is not called plain "presubmit":
+ci.yml had a job of that name until 2026-12-27, and a branch from before still
+has it, skipped. To submit a pull request from a fork, push its commits to a
+branch of this repository.
 `//tools/ci_workflow:ci_workflow_test` holds the workflow and the key's use to
 this.
 
@@ -103,11 +104,11 @@ branch of this repository, with the key.
 
 On a push, these jobs take from BuildBuddy what the presubmit built there
 (`--config=remote_cache` in `.bazelrc`) and run their tests themselves:
-`kernels`, `presubmit`, `coverage`, `static-analyzer`, `clang-tidy`, `full`,
+`kernels`, `medium`, `coverage`, `static-analyzer`, `clang-tidy`, `full`,
 `xfstests` and `kernels-push`. Without the secret, or when BuildBuddy no longer
 has a result, a job builds it, as before; a `cold` run builds everything. The
 sanitizers' jobs build themselves, since the presubmit does not build them, and
-so does `history`; they read the disk cache that `presubmit`'s first shard
+so does `history`; they read the disk cache that `medium`'s first shard
 saves. That cache serves them because of three options that `.bazelrc` explains
 (`tools/ci_workflow/build_cache.h` holds them). Each job downloads what its
 tests need.
@@ -133,10 +134,10 @@ tests (`HOST_ONLY_COMPATIBLE`, `test/qemu/README.md`), which leaves 215 test
 targets (2026-10-17:
 `bazel run //tools:ci_test_driver -- --config=asan --shard=I/3 --list`), 72, 72
 and 71 per shard. `full`'s 56 large and enormous targets are 19, 19 and 18 per
-shard (small and medium are `presubmit`'s). The same command without
+shard (small and medium are `medium`'s). The same command without
 `--config=asan` prints which targets a shard holds.
 
-`presubmit` is three shards because one job did not fit its limit: run
+`medium` is three shards because one job did not fit its limit: run
 49463938087 (2026-12-15) had 1458 of its 1487 tests done when the 150 minute
 limit cancelled it (and a cancelled job saves no cache, so the next push
 starts as cold). It spent 3 minutes setting up and about 46 building before
@@ -196,7 +197,7 @@ shard; neither is done until a `cold` run measures the shards.
 - **Where the time goes.** Every job that runs Bazel at length writes its JSON
   trace profile (`--profile`) and uploads it, success or failure, as the
   `bazel-profile-<job>[-<shard>]` artifact: `coverage`, `osv` (its fetch),
-  `reproducible` (one profile per build), each shard of `presubmit`, `full`,
+  `reproducible` (one profile per build), each shard of `medium`, `full`,
   `asan` and `ubsan` and each backing file system of `xfstests`. The test jobs
   add Bazel's compact execution log (`<job>.execlog.zst`; 0.9 MB for a warm
   small-tier run, not measured cold). The nightly mutation rotation starts a
@@ -239,7 +240,7 @@ be iterated on before anything is pushed. `act` and the runner image are
 pinned (`third_party/act/README.md`):
 
 ```bash
-bazel run //third_party/act -- -j presubmit   # also full
+bazel run //third_party/act -- -j medium   # also full
 ```
 
 The job container gets `/dev/kvm`, so the QEMU tests run there as on a

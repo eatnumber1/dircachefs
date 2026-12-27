@@ -45,7 +45,7 @@ constexpr int kKernelsAtOnce = 2;
 // 50861432183 had them all wait 164 minutes for another job's tests, 49.5 of
 // them its kernel build.
 constexpr auto kAfterKernelsJobs = std::to_array<std::string_view>(
-    {"asan", "full", "kernels-push", "msan", "presubmit", "ubsan", "xfstests"});
+    {"asan", "full", "kernels-push", "medium", "msan", "ubsan", "xfstests"});
 
 struct JobRule {
   std::string_view job;

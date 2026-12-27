@@ -13,11 +13,11 @@ load("//test/qemu:refusals.bzl", "fs_families_refusal", "fs_variants_refusal")
 
 SUPPORTED_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
 
-# The file system a landing runs a general family on (row F3064): ext4, made
+# The file system a presubmit runs a general family on (row F3064): ext4, made
 # without a journal. "General" here means no more than this: ext4 without a
 # journal takes dcfs's generic sync scheme, and in all else dcfs treats it as
 # ext4. It does not stand for an unknown file system.
-LANDING_FILESYSTEM = "ext4"
+PRESUBMIT_FILESYSTEM = "ext4"
 
 # File systems that some test target is for and that are not supported (yet):
 # their targets are named <name>_<file system> like the others, and a target
@@ -30,8 +30,8 @@ UNSUPPORTED_FILESYSTEMS = []
 # without: a family on two or more file systems that is in none of the three
 # is refused at load, and so is a name here that is no such family.
 #
-# GENERAL: the checks are the same on every file system. A landing runs it on
-# LANDING_FILESYSTEM only, and every night runs it on all of them.
+# GENERAL: the checks are the same on every file system. A presubmit runs it on
+# PRESUBMIT_FILESYSTEM only, and every night runs it on all of them.
 GENERAL_FAMILIES = [
     "xfstests_generic_531_test",
     "bench_smoke_test", "credentials_test", "cut_removal_test",
@@ -64,7 +64,7 @@ GENERAL_FAMILIES = [
 ]
 
 # Those of GENERAL_FAMILIES not moved yet: they still run on every file system
-# before a landing. Each move takes its names out of this list; the last move
+# before a submission. Each move takes its names out of this list; the last move
 # takes the list itself.
 NOT_YET_MOVED = [
     
@@ -94,7 +94,7 @@ NOT_YET_MOVED = [
     
 ]
 
-# STAYS: a landing runs it on every file system it has, because of the reason
+# STAYS: a presubmit runs it on every file system it has, because of the reason
 # it is under.
 STAYING_FAMILIES = {
     # asserts how many reads and writes the backing disk saw, or what the
@@ -144,22 +144,23 @@ STAYING_FAMILIES = {
         "deployment_test", "kernel_facts_shutdown_test",
         "shutdown_through_dcfs_test",
     ],
-    # has no ext4 target: moving it would leave nothing before a landing
+    # has no ext4 target: moving it would leave nothing before a submission
     "no ext4 target exists": [
         "rename_observer_test", "time_travel_mounted_test",
     ],
 }
 
-# Targets of a general family that a landing runs all the same, as "family:file
-# system": generic/585 on btrfs is a past case of dcfs's (FAMILIES.tsv, R13),
-# which only that file system caught; and only btrfs takes a negative offset of
-# lseek(2) for the start, a branch of DirCacheFS::Lseek of its own.
-LANDING_EXCEPTIONS = [
+# Targets of a general family that a presubmit runs all the same, as
+# "family:file system": generic/585 on btrfs is a past case of dcfs's
+# (FAMILIES.tsv, R13), which only that file system caught; and only btrfs takes
+# a negative offset of lseek(2) for the start, a branch of DirCacheFS::Lseek of
+# its own.
+PRESUBMIT_EXCEPTIONS = [
     "sparse_copy_declined_test:btrfs",
     "xfstests_generic_585_test:btrfs",
 ]
 
-# NIGHTLY: a manual family (long or heavy): no landing runs it, every night
+# NIGHTLY: a manual family (long or heavy): no presubmit runs it, every night
 # runs it on all of them.
 NIGHTLY_FAMILIES = [
     "fault_ace_mixed_long_test", "stress_long_test", "stress_random_test",
@@ -189,23 +190,23 @@ NIGHTLY_FAMILIES = [
     "xfstests_slow_generic_750_test",
 ]
 
-# The tags of a target that runs at night only (every non-landing target of a
+# The tags of a target that runs at night only (every non-submission target of a
 # general family that has moved). The daily suite holds all manual tests, so
 # the tag is for a reader and for a query.
 NIGHTLY_TAGS = ["manual", "fs-nightly"]
 
-# mke2fs's options for the ext4 a landing runs a general family on.
+# mke2fs's options for the ext4 a presubmit runs a general family on.
 NO_JOURNAL_MKFS = "-O ^has_journal"
 
 def is_moved(family):
-    """Whether a general family has moved: a landing runs only its ext4."""
+    """Whether a general family has moved: a presubmit runs only its ext4."""
     return family in GENERAL_FAMILIES and family not in NOT_YET_MOVED
 
 def suite_tags(filesystem):
     """The tags of the suite of a family's targets on a file system.
 
-    A landing runs a moved family on LANDING_FILESYSTEM only, so the suite of
-    any other file system holds night targets (manual), and `bazel test
+    A presubmit runs a moved family on PRESUBMIT_FILESYSTEM only, so the suite
+    of any other file system holds night targets (manual), and `bazel test
     //...` expands a suite that is not manual to the manual targets it holds:
     that suite is manual too, and stays runnable by name.
 
@@ -215,13 +216,13 @@ def suite_tags(filesystem):
     Returns:
         The suite's tags.
     """
-    return [] if filesystem == LANDING_FILESYSTEM else ["manual"]
+    return [] if filesystem == PRESUBMIT_FILESYSTEM else ["manual"]
 
 def fs_variants(family, filesystems, moved = None):
     """The targets of a family: [(name suffix, file system, journal, tags)].
 
     A family that is not moved has one target per file system. A moved
-    general family has the landing's (ext4 without a journal, named
+    general family has the presubmit's (ext4 without a journal, named
     <name>_ext4) and, manual and at night, ext4 with a journal
     (<name>_ext4_journal) and the others.
 
@@ -232,23 +233,23 @@ def fs_variants(family, filesystems, moved = None):
             is_moved says so.
 
     Returns:
-        A list of (name suffix, file system, journal, tags), the landing's
+        A list of (name suffix, file system, journal, tags), the presubmit's
         first.
     """
     if moved == None:
         moved = is_moved(family)
     if not moved:
         return [(fs, fs, True, []) for fs in filesystems]
-    refusal = fs_variants_refusal(family, filesystems, LANDING_FILESYSTEM)
+    refusal = fs_variants_refusal(family, filesystems, PRESUBMIT_FILESYSTEM)
     if refusal:
         fail(refusal)
-    variants = [(LANDING_FILESYSTEM, LANDING_FILESYSTEM, False, [])]
-    journal = LANDING_FILESYSTEM + "_journal"
-    variants.append((journal, LANDING_FILESYSTEM, True, NIGHTLY_TAGS))
+    variants = [(PRESUBMIT_FILESYSTEM, PRESUBMIT_FILESYSTEM, False, [])]
+    journal = PRESUBMIT_FILESYSTEM + "_journal"
+    variants.append((journal, PRESUBMIT_FILESYSTEM, True, NIGHTLY_TAGS))
     for fs in filesystems:
-        if fs == LANDING_FILESYSTEM:
+        if fs == PRESUBMIT_FILESYSTEM:
             continue
-        if "%s:%s" % (family, fs) in LANDING_EXCEPTIONS:
+        if "%s:%s" % (family, fs) in PRESUBMIT_EXCEPTIONS:
             variants.append((fs, fs, True, []))
         else:
             variants.append((fs, fs, True, NIGHTLY_TAGS))

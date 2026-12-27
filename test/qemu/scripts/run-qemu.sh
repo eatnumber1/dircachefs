@@ -1386,7 +1386,7 @@ if [ -n "$KERNEL_FAIL" ] && grep -q -a -E "$KERNEL_FAIL" "$LOG"; then
 	result "FAIL (kernel failure in the guest; see $LOG)"
 	exit 1
 fi
-# Step 26.2: the testonly checking build of dcfs (the fast and presubmit
+# Step 26.2: the testonly checking build of dcfs (the fast and medium
 # tiers' guests run it) writes a violated invariant to the console as a
 # DCFS-INVARIANT-VIOLATION line before it aborts
 # (dcfs/testonly/invariant_checker.h). That fails the run whatever the

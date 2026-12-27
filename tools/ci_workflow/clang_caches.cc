@@ -281,10 +281,10 @@ Problems AnalyzerProblems(const Workflow &ci) {
             problems);
   }
   // A job of every push that built the analyzer would compile it from source
-  // on every run. coverage builds it with a cache of its own, and presubmit
+  // on every run. coverage builds it with a cache of its own, and medium
   // leaves the tag out of what it builds.
   constexpr auto kMayName = std::to_array<std::string_view>(
-      {"static-analyzer", "coverage", "presubmit"});
+      {"static-analyzer", "coverage", "medium"});
   for (const WorkflowJob &job : ci.jobs) {
     Require(
         absl::c_linear_search(kMayName, job.name) ||

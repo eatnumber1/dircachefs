@@ -8,8 +8,8 @@ in MODULE.bazel, with the tla2tools.jar pinned there too.
 TLC runs in a build action, and the test only judges what it printed. The
 action's inputs are the model, its configuration, TLC and the JDK, and no
 program of ours: a change of //bedrock or of the judge runs no model again
-(russ, 2026-12-26, on what holds up landings; the model tests held up 8 of 27
-gates that day, by 90 minutes, with no model changed).
+(russ, 2026-12-26, on what holds up submissions; the model tests held up 8 of 27
+presubmits that day, by 90 minutes, with no model changed).
 
 A test either expects TLC to find no error (the default), or, with
 `expect_violation`, expects TLC to report exactly that violation: the

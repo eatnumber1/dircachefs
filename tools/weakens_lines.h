@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The `Weakens:` lines of a commit message: the one reader of the weakens
-// check (tools/weakens.h, WeakensWaiver) and of the history gate's run-set
-// stage (tools/history_gate_main.cc), which must not disagree about what a
+// check (tools/weakens.h, WeakensWaiver) and of the presubmit's run-set
+// stage (tools/presubmit_main.cc), which must not disagree about what a
 // commit says.
 #ifndef DCFS_TOOLS_WEAKENS_LINES_H_
 #define DCFS_TOOLS_WEAKENS_LINES_H_

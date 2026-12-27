@@ -121,7 +121,7 @@ RULE_SUMMARY = {
         "edit with the Edit tool.",
     "rule-no-commit-no-verify":
         "Never `git commit --no-verify` (or `-n`) or `git merge "
-        "--no-verify`: the history gate runs the commit-msg hook's check "
+        "--no-verify`: the presubmit runs the commit-msg hook's check "
         "again; change the message to what it asks for.",
     "rule-name-the-stash":
         "Name the entry that `git stash drop` or `git stash pop` takes "
@@ -1255,7 +1255,7 @@ def check_commit_no_verify(simple):
     return refuse(
         "rule-no-commit-no-verify",
         "`git %s` here skips the commit-msg hook, whose check the "
-        "history gate runs again on the message." % subcommand,
+        "presubmit runs again on the message." % subcommand,
         "run it without --no-verify (or -n) and change the message to what "
         "the hook asks for; a hook that is wrong or broken goes to "
         "Mechanization.")

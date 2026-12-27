@@ -26,7 +26,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - A range is a pull request that the merge queue tests and submits; anyone
   queues it once a reviewer has accepted it.
-  [process](/docs/rules/process/landing.md)
+  [process](/docs/rules/process/submitting.md)
 - No change introduces a file that independent changes routinely all edit (russ,
   2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical
   heuristic that prevents us introducing such confict-files."; the rule is
@@ -169,7 +169,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   tests") in a diff and refuses the commit unless it carries a Weakens: trailer
   with a reason; the reviewer judges the reason; a real loosening of a dcfs test
   goes to russ, who is also asked where AGENTS.md says so. A test that stops
-  running is refused by the gate unless a Weakens entry names its label and
+  running is refused by the presubmit unless a Weakens entry names its label and
   gives one of three reasons, each checked: moved to or subsumed by a test in
   the run set at TIP, subject deleted (a path at BASE and not at TIP, no part of
   the test), or russ's dated words.

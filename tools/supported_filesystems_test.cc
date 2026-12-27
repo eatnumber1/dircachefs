@@ -2,8 +2,8 @@
 // The file systems dcfs is supported on are one list (row F3064):
 // SUPPORTED_FILESYSTEMS of test/qemu/filesystems.bzl, from which every macro
 // of test/qemu takes its file systems. README.md's line "Supported file
-// systems: ..." names exactly those, each has a test target that a landing or
-// the nightly runs, and a target for a file system that is neither supported
+// systems: ..." names exactly those, each has a test target that a submission
+// or the nightly runs, and a target for a file system that is neither supported
 // nor declared in UNSUPPORTED_FILESYSTEMS is refused: README names as
 // supported exactly what the matrix runs.
 #include <cstddef>
@@ -127,7 +127,7 @@ std::vector<std::string> Problems(std::string_view readme, std::string_view bzl,
     if (!run.contains(fs)) {
       problems.push_back(absl::StrCat(
           fs,
-          " is supported and no target of a landing or the nightly is "
+          " is supported and no target of a submission or the nightly is "
           "named for it; fix: a family on ",
           fs,
           ", or take it off the "
@@ -174,7 +174,7 @@ std::optional<std::pair<std::string, std::string>> FamilyOf(
 }
 
 // A moved general family (GENERAL_FAMILIES less NOT_YET_MOVED) is run before
-// a landing on ext4 without a journal and at night on all the others: its
+// a submission on ext4 without a journal and at night on all the others: its
 // <name>_ext4 has no journal and is no manual test, every other target of it
 // is manual and in the daily suite, and its <name>_ext4_journal exists. A
 // family whose night is missing a target would go unrun.
@@ -187,17 +187,18 @@ std::optional<std::string> TargetProblem(const std::string &label,
   bool no_journal = absl::c_any_of(rule.args, [](const std::string &arg) {
     return absl::StrContains(arg, "^has_journal");
   });
-  // A target a landing runs is on ext4 without a journal: the family's
+  // A target a presubmit runs is on ext4 without a journal: the family's
   // <name>_ext4, or another of its own (a smoke test under TCG).
-  bool is_ext4_landing = label == absl::StrCat("//test/qemu:", family, "_ext4");
+  bool is_ext4_submission =
+      label == absl::StrCat("//test/qemu:", family, "_ext4");
   if (!manual && no_journal && absl::StrContains(label, "_ext4")) {
     return std::nullopt;
   }
-  if (is_ext4_landing) {
+  if (is_ext4_submission) {
     return absl::StrCat(
-        label, " is the landing's ext4 of a moved family and ",
+        label, " is the presubmit's ext4 of a moved family and ",
         manual ? "is manual" : "has a journal",
-        "; fix: it is run before a landing on ext4 without a journal "
+        "; fix: it is run before a submission on ext4 without a journal "
         "(NO_JOURNAL_MKFS on its backing disk)");
   }
   if (manual &&
@@ -205,7 +206,7 @@ std::optional<std::string> TargetProblem(const std::string &label,
     return std::nullopt;
   }
   return absl::StrCat(
-      label, " is a target of a moved family that no landing runs and ",
+      label, " is a target of a moved family that no presubmit runs and ",
       manual ? "no night runs (a scheduled job's suite or tag)"
              : "is not manual",
       "; fix: tag it manual so that daily_manual_tests holds it, or give it "
@@ -235,7 +236,7 @@ absl::btree_set<std::string> ExpandedBy(
 
 // `bazel test //...` expands a test_suite that is not manual to the tests it
 // holds, whatever their own tags: a manual night target of a moved family
-// that such a suite holds is run before every landing, on every file system
+// that such a suite holds is run before every submission, on every file system
 // (F3064). `suites` are the test_suites of the tree, by label.
 std::vector<std::string> SuiteProblems(
     const absl::btree_map<std::string, GuestRule> &rules,
@@ -254,7 +255,7 @@ std::vector<std::string> SuiteProblems(
         continue;
       }
       problems.push_back(absl::StrCat(
-          suite, " is not manual, so a landing expands it and runs ", member,
+          suite, " is not manual, so a presubmit expands it and runs ", member,
           ", a night target of a moved family; fix: tag the suite manual (it "
           "stays runnable by name), or take the target out of it"));
     }
@@ -278,7 +279,7 @@ std::vector<std::string> MovedProblems(
     if (absl::StrContains(label, "_ext4_journal")) {
       has_journal_target.insert(parsed->first);
     }
-    // A landing runs it all the same (LANDING_EXCEPTIONS): <family>:<fs>.
+    // A presubmit runs it all the same (PRESUBMIT_EXCEPTIONS): <family>:<fs>.
     if (exceptions.contains(absl::StrCat(parsed->first, ":", parsed->second)) &&
         !absl::c_linear_search(rule.tags, "manual")) {
       continue;
@@ -371,10 +372,11 @@ TEST(MovedFamiliesTest,
   dcfs::Suites daily = DailySuite({"//test/qemu:a_test_ext4_journal"});
   // The push job's --tag=xfstests selects no manual test: only a suite or a
   // tag with --include-manual makes a manual target run.
-  EXPECT_THAT(MovedProblems(family({"manual", "xfstests"}), kCi, daily,
-                            {"a_test"}, fss),
-              ElementsAre(HasSubstr("a_test_xfs is a target of a moved family "
-                                    "that no landing runs and no night runs")));
+  EXPECT_THAT(
+      MovedProblems(family({"manual", "xfstests"}), kCi, daily, {"a_test"},
+                    fss),
+      ElementsAre(HasSubstr("a_test_xfs is a target of a moved family "
+                            "that no presubmit runs and no night runs")));
   EXPECT_THAT(
       MovedProblems(family({"manual", "by-hand"}), kCi, daily, {"a_test"}, fss),
       ElementsAre(HasSubstr("a_test_xfs is a target of a moved family")));
@@ -426,7 +428,7 @@ TEST(MovedFamiliesTest,
                           HasSubstr("a_test_xfs is a target")));
 }
 
-TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
+TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeASubmissionAndEveryNight) {
   std::vector<std::string> fss = {"ext4", "xfs", "btrfs"};
   absl::btree_map<std::string, GuestRule> rules = {
       {"//test/qemu:a_test_ext4",
@@ -441,7 +443,7 @@ TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
       DailySuite({"//test/qemu:a_test_ext4_journal", "//test/qemu:a_test_xfs",
                   "//test/qemu:a_test_btrfs"});
   EXPECT_THAT(MovedProblems(rules, kCi, daily, {"a_test"}, fss), IsEmpty());
-  // Another target of its own that a landing runs, on ext4 without a journal
+  // Another target of its own that a presubmit runs, on ext4 without a journal
   // (a smoke test under TCG), is no problem; the same with a journal is.
   absl::btree_map<std::string, GuestRule> with_tcg = rules;
   with_tcg["//test/qemu:a_test_ext4_tcg"] =
@@ -450,10 +452,10 @@ TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
   with_tcg["//test/qemu:a_test_ext4_tcg"] = Target({}, {"'vdb:ext4:64M'"});
   EXPECT_THAT(MovedProblems(with_tcg, kCi, daily, {"a_test"}, fss),
               ElementsAre(HasSubstr("a_test_ext4_tcg is a target of a moved "
-                                    "family that no landing runs and is not "
+                                    "family that no presubmit runs and is not "
                                     "manual")));
-  // A landing runs a_test on btrfs all the same, when LANDING_EXCEPTIONS says
-  // so; otherwise it is a target no landing should run.
+  // A presubmit runs a_test on btrfs all the same, when PRESUBMIT_EXCEPTIONS
+  // says so; otherwise it is a target no submission should run.
   absl::btree_map<std::string, GuestRule> with_btrfs = rules;
   with_btrfs["//test/qemu:a_test_btrfs"] = Target({});
   EXPECT_THAT(
@@ -461,34 +463,35 @@ TEST(MovedFamiliesTest, AMovedFamilyIsRunBeforeALandingAndEveryNight) {
       IsEmpty());
   EXPECT_THAT(MovedProblems(with_btrfs, kCi, daily, {"a_test"}, fss),
               ElementsAre(HasSubstr("a_test_btrfs is a target of a moved "
-                                    "family that no landing runs and is not "
+                                    "family that no presubmit runs and is not "
                                     "manual")));
   // b_test has not moved: nothing is asked of it.
   EXPECT_THAT(MovedProblems(rules, kCi, daily, {}, fss), IsEmpty());
   // A target no suite holds, one whose kernel tag no job selects, one that is
-  // not manual, a landing ext4 with a journal, a manual landing, and a
+  // not manual, a submission ext4 with a journal, a manual submission, and a
   // family with no ext4 with a journal.
   EXPECT_THAT(MovedProblems(rules, kCi,
                             DailySuite({"//test/qemu:a_test_ext4_journal",
                                         "//test/qemu:a_test_xfs"}),
                             {"a_test"}, fss),
               ElementsAre(HasSubstr("a_test_btrfs is a target of a moved "
-                                    "family that no landing runs and no "
+                                    "family that no presubmit runs and no "
                                     "night runs")));
   absl::btree_map<std::string, GuestRule> bad = rules;
   bad["//test/qemu:a_test_xfs_6_12"] = Target({"manual", "dcfs-kernel-7-3"});
   EXPECT_THAT(MovedProblems(bad, kCi, daily, {"a_test"}, fss),
               ElementsAre(HasSubstr("a_test_xfs_6_12 is a target of a moved "
-                                    "family that no landing runs and no "
+                                    "family that no presubmit runs and no "
                                     "night runs")));
   bad = rules;
   bad["//test/qemu:a_test_xfs"] = Target({});
   bad["//test/qemu:a_test_ext4"] = Target({}, {"'vdb:ext4:64M'"});
-  EXPECT_THAT(MovedProblems(bad, kCi, daily, {"a_test"}, fss),
-              ElementsAre(HasSubstr("a_test_ext4 is the landing's ext4 of a "
-                                    "moved family and has a journal"),
-                          HasSubstr("a_test_xfs is a target of a moved family "
-                                    "that no landing runs and is not manual")));
+  EXPECT_THAT(
+      MovedProblems(bad, kCi, daily, {"a_test"}, fss),
+      ElementsAre(HasSubstr("a_test_ext4 is the presubmit's ext4 of a "
+                            "moved family and has a journal"),
+                  HasSubstr("a_test_xfs is a target of a moved family "
+                            "that no presubmit runs and is not manual")));
   bad = rules;
   bad["//test/qemu:a_test_ext4"] =
       Target({"manual"}, {"'vdb:ext4:64M:-O ^has_journal'"});
@@ -550,10 +553,10 @@ std::string Slurp(std::string_view variable) {
   return text.value_or("");
 }
 
-// The tree: the targets a landing runs and those the daily suite holds.
+// The tree: the targets a presubmit runs and those the daily suite holds.
 TEST(SupportedFilesystemsTest, TheTreeNamesExactlyWhatItRuns) {
   std::vector<std::string> labels;
-  for (std::string_view variable : {"LANDING_TESTS", "DAILY_TESTS"}) {
+  for (std::string_view variable : {"PRESUBMIT_TESTS", "DAILY_TESTS"}) {
     for (std::string_view label :
          absl::StrSplit(Slurp(variable), '\n', absl::SkipEmpty())) {
       labels.emplace_back(label);
@@ -573,8 +576,8 @@ GuestRule Suite(std::vector<std::string> tests,
 }
 
 // `bazel test //...` expands a suite that is not manual to the manual tests it
-// holds, and a landing runs them: the guard read the tags of the rules and not
-// what the landing expands to.
+// holds, and a presubmit runs them: the guard read the tags of the rules and
+// not what the presubmit expands to.
 TEST(MovedFamiliesTest, ASuiteWithoutManualThatHoldsANightTargetIsRefused) {
   std::vector<std::string> fss = {"ext4", "xfs", "btrfs"};
   absl::btree_map<std::string, GuestRule> rules = {
@@ -595,17 +598,19 @@ TEST(MovedFamiliesTest, ASuiteWithoutManualThatHoldsANightTargetIsRefused) {
   EXPECT_THAT(
       MovedProblems(rules, kCi, daily, moved, fss, {}, suites),
       ElementsAre(AllOf(
-          HasSubstr("//test/qemu:a_test_xfs_suite is not manual, so a landing "
-                    "expands it and runs //test/qemu:a_test_xfs, a night "
-                    "target of a moved family"),
+          HasSubstr(
+              "//test/qemu:a_test_xfs_suite is not manual, so a presubmit "
+              "expands it and runs //test/qemu:a_test_xfs, a night "
+              "target of a moved family"),
           HasSubstr("fix: tag the suite manual"))));
-  // A manual suite, the landing's ext4 target, a target of another family
+  // A manual suite, the presubmit's ext4 target, a target of another family
   // (c_test has not moved) and a non-manual target are no problem.
-  suites = {{"//test/qemu:manual_suite",
-             Suite({"//test/qemu:a_test_xfs"}, {"manual"})},
-            {"//test/qemu:landing_suite", Suite({"//test/qemu:a_test_ext4"})},
-            {"//test/qemu:other_suite", Suite({"//test/qemu:c_test_xfs"})},
-            {"//test/qemu:plain_suite", Suite({"//test/qemu:b_test_xfs"})}};
+  suites = {
+      {"//test/qemu:manual_suite",
+       Suite({"//test/qemu:a_test_xfs"}, {"manual"})},
+      {"//test/qemu:submission_suite", Suite({"//test/qemu:a_test_ext4"})},
+      {"//test/qemu:other_suite", Suite({"//test/qemu:c_test_xfs"})},
+      {"//test/qemu:plain_suite", Suite({"//test/qemu:b_test_xfs"})}};
   EXPECT_THAT(MovedProblems(rules, kCi, daily, moved, fss, {}, suites),
               IsEmpty());
   // A suite that holds a suite expands it, whatever the inner one's tags.
@@ -614,12 +619,12 @@ TEST(MovedFamiliesTest, ASuiteWithoutManualThatHoldsANightTargetIsRefused) {
       {"//test/qemu:inner", Suite({"//test/qemu:a_test_xfs"}, {"manual"})}};
   EXPECT_THAT(
       MovedProblems(rules, kCi, daily, moved, fss, {}, suites),
-      ElementsAre(HasSubstr("//test/qemu:outer is not manual, so a landing "
+      ElementsAre(HasSubstr("//test/qemu:outer is not manual, so a presubmit "
                             "expands it and runs //test/qemu:a_test_xfs")));
 }
 
 TEST(MovedFamiliesTest,
-     EveryMovedFamilyOfTheTreeIsRunBeforeALandingAndEveryNight) {
+     EveryMovedFamilyOfTheTreeIsRunBeforeASubmissionAndEveryNight) {
   std::string bzl = Slurp("FILESYSTEMS_BZL");
   std::vector<std::string> general = ListOf(bzl, "GENERAL_FAMILIES");
   std::vector<std::string> not_yet = ListOf(bzl, "NOT_YET_MOVED");
@@ -642,7 +647,7 @@ TEST(MovedFamiliesTest,
   }
   absl::btree_map<std::string, GuestRule> rules =
       dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
-  std::vector<std::string> exceptions = ListOf(bzl, "LANDING_EXCEPTIONS");
+  std::vector<std::string> exceptions = ListOf(bzl, "PRESUBMIT_EXCEPTIONS");
   EXPECT_THAT(MovedProblems(rules, Slurp("CI_YML"), suites, moved,
                             ListOf(bzl, "SUPPORTED_FILESYSTEMS"),
                             absl::btree_set<std::string>(exceptions.begin(),

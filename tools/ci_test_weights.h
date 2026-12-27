@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What CI's shards are balanced by: how long each long test ran on CI (seconds;
-// 20 s or more) in presubmit of run 51925610261 (the first at -O2) or, if not
+// 20 s or more) in medium of run 51925610261 (the first at -O2) or, if not
 // there, of 51998646401 or 51342403807; the mean of its sanitizer times if over
 // 300 s and twice the plain time: it decides how long those jobs last. A model
 // check of `full` takes the whole runner. nfs_removal_path_replace_test was
@@ -426,7 +426,7 @@ inline constexpr std::pair<std::string_view, int> kTestSeconds[] = {
     {"//test/qemu:wipe_test", 597},
     {"//tools:banned_symbols_test", 22},
     {"//tools:format_test", 26},
-    {"//tools:history_gate_test", 508},
+    {"//tools:presubmit_test", 508},
     {"//tools:style_checks_test", 31},
 };
 

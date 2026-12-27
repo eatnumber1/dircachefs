@@ -22,7 +22,7 @@ the main checkout. Integration must move the main checkout by fast-forward.
 <!-- background -->
 
 The merge queue moves main on GitHub ([how a range
-is submitted](/docs/rules/process/landing.md)). Integration brings the main
+is submitted](/docs/rules/process/submitting.md)). Integration brings the main
 checkout after it, and writes nothing else there:
 
 ```bash

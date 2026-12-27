@@ -43,7 +43,7 @@ constexpr std::array<HookTool, 2> kTools = {{
 constexpr char kInstall[] = "bazel run //tools:install_hooks";
 
 // The ref that names main in a lane, a clone of the main checkout: the one
-// the history gate reads (tools/history_gate_main.cc).
+// the presubmit reads (tools/presubmit_main.cc).
 constexpr char kMainRef[] = "origin/main";
 
 // The place of weakens_tool in kTools.
@@ -141,7 +141,7 @@ void Judge(CommandRunner &runner, const CommitToolsInput &input,
         run.ok() ? absl::StrCat("exit ", run->exit_code, ": ",
                                 FirstLine(run->output))
                  : run.status().ToString(),
-        "); the history gate decides; run: ", kInstall));
+        "); the presubmit decides; run: ", kInstall));
   }
 }
 
@@ -245,7 +245,7 @@ std::vector<const HookTool *> ReadyTools(CommandRunner &runner,
 bool CannotTell(CommitToolsVerdict *verdict, std::string_view why) {
   verdict->warnings.push_back(
       absl::StrCat("commit-msg: cannot tell what main is (", why,
-                   "); the history gate decides"));
+                   "); the presubmit decides"));
   return true;
 }
 
@@ -254,7 +254,7 @@ bool CannotTell(CommitToolsVerdict *verdict, std::string_view why) {
 // on 2026-12-22) and a range that long always holds some `Weakens:` line,
 // which would waive any refusal. Only a local origin is fetched, the main
 // checkout a lane was cloned from: the main checkout's own origin is GitHub,
-// and a commit hook does not go to the network. FETCH_HEAD, which landing
+// and a commit hook does not go to the network. FETCH_HEAD, which submission
 // scripts use, is not written. Empty when origin/main is now known, else why
 // it cannot be.
 std::string RefreshMain(CommandRunner &runner) {
@@ -277,14 +277,14 @@ std::string RefreshMain(CommandRunner &runner) {
 }
 
 // Whether weakens_tool, judging the whole branch the commit on `parent` ends
-// as the history gate judges the range, accepts it: there a test case an
+// as the presubmit judges the range, accepts it: there a test case an
 // earlier commit of the branch added and this one drops is no finding, and a
 // `Weakens:` reason of any commit of the range waives the findings it names.
 // The branch starts after the merge base of `parent` and the refreshed
 // kMainRef. An empty range, the commit being the first of its branch, is no
-// branch to judge: the refusal stands (false), as the gate's own judgement of
-// one commit does. A merge base or range git cannot give is main not known: a
-// warning, and accepted.
+// branch to judge: the refusal stands (false), as the presubmit's own judgement
+// of one commit does. A merge base or range git cannot give is main not known:
+// a warning, and accepted.
 bool BranchAccepts(CommandRunner &runner, const CommitToolsInput &input,
                    const std::string &tree, const std::string &parent,
                    CommitToolsVerdict *verdict) {
@@ -304,9 +304,9 @@ bool BranchAccepts(CommandRunner &runner, const CommitToolsInput &input,
   absl::StatusOr<std::string> commit =
       BuildCommit(runner, tree, parent, input.message);
   if (!commit.ok()) {
-    verdict->warnings.push_back(absl::StrCat(
-        "commit-msg: cannot build the commit to check (",
-        commit.status().ToString(), "); the history gate decides"));
+    verdict->warnings.push_back(
+        absl::StrCat("commit-msg: cannot build the commit to check (",
+                     commit.status().ToString(), "); the presubmit decides"));
     return true;
   }
   std::vector<ToolReport> refused;
@@ -357,7 +357,7 @@ bool Refusals(CommandRunner &runner, const CommitToolsInput &input,
   if (!written.ok() || written->exit_code != 0) {
     verdict->warnings.emplace_back(
         "commit-msg: git write-tree failed, so the Weakens: and Grows: "
-        "checks are skipped; the history gate decides");
+        "checks are skipped; the presubmit decides");
     return false;
   }
   std::string tree = Trimmed(written);

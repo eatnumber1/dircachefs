@@ -98,8 +98,8 @@ exactly the thin kernel boundary.
   constructs descriptors bound to itself and sees every close.
 - Each binary's `main` constructs one `RealSyscalls` and passes it
   down; there are no globals and no default instance.
-- Not yet true of the code: until step 25.41 lands, the code still has the
-  old shape (lowercase `syscalls::` free functions, `-Wl,--wrap` fakes)
+- Not yet true of the code: until step 25.41 is submitted, the code still has
+  the old shape (lowercase `syscalls::` free functions, `-Wl,--wrap` fakes)
   under the `Backing*` functions (25.57), and that step moves it.
 - History: russ, 2026-10-19: "The root of the problem is that we've added
   too many features to what are supposed to be \"thin\" syscall

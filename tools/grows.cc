@@ -245,7 +245,8 @@ constexpr std::array<std::string_view, 9> kFindingFixes = {
     "add the marker line for the list's FORMAT, or take out of its header "
     "the words that say it only shrinks",
     "name the list's PATH and a reason, `Grows: PATH REASON`, on one line the "
-    "gate reads whole (`is over N columns` gives its limit); a russ list cites "
+    "presubmit reads whole (`is over N columns` gives its limit); a russ list "
+    "cites "
     "`russ YYYY-MM-DD Fnnnn`",
     "take the `Grows:` line out of the message: the list did not grow",
     "write the marker back as it was, or waive the change with a `Grows:` "

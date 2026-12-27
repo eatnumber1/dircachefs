@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The one check that decides whether a pull request may be submitted: the
-# presubmit (tools/history_gate_main.cc), whole, over the commits that the pull
+# presubmit (tools/presubmit_main.cc), whole, over the commits that the pull
 # request adds to main, with its builds and tests on BuildBuddy (docs/ci.md,
 # "The presubmit").
 #
@@ -30,9 +30,9 @@ permissions:
 
 jobs:
   presubmit:
-    # What GitHub's ruleset and .mergify.yml ask for. Not plain `presubmit`: ci.yml
-    # has a job of that name, which is skipped for a pull request from a branch
-    # here, and GitHub counts a skipped check as passed.
+    # What GitHub's ruleset and .mergify.yml ask for. Not plain `presubmit`:
+    # ci.yml had a job of that name, and on a branch from before 2026-12-27 it
+    # is skipped, which GitHub counts as passed.
     name: //:presubmit
     runs-on: ubuntu-24.04
     # Only to end a hang.
@@ -104,7 +104,7 @@ jobs:
         env:
           BASE: ${{ steps.range.outputs.base }}
       - name: Build the base's presubmit
-        run: python3 -I tools/agents/bazel_gate.py bazel run --config=remote --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate -- "$BASE" "$TIP"
+        run: python3 -I tools/agents/bazel_gate.py bazel run --config=remote --script_path="$RUNNER_TEMP/presubmit" //tools:presubmit -- "$BASE" "$TIP"
         env:
           BASE: ${{ steps.range.outputs.base }}
           TIP: ${{ steps.range.outputs.tip }}
@@ -113,4 +113,4 @@ jobs:
         env:
           TIP: ${{ steps.range.outputs.tip }}
       - name: The presubmit, with every test
-        run: exec "$RUNNER_TEMP/history_gate"
+        run: exec "$RUNNER_TEMP/presubmit"

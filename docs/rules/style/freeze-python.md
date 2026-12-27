@@ -10,7 +10,7 @@ layout: bullet
 title: Python is frozen
 index: style
 index_order: 645
-index_text: Python is frozen: no new Python tool, existing tools may grow (russ, 2026-10-25); by Main's reading, a list of the Python files only shrinks as ports land.
+index_text: Python is frozen: no new Python tool, existing tools may grow (russ, 2026-10-25); by Main's reading, a list of the Python files only shrinks as ports are submitted.
 ---
 
 An author must not add a Python tool. An existing Python tool may grow.
@@ -26,8 +26,8 @@ reading, 2026-11-14, not russ's words): its tests may grow too, and
 `tools/repo_shape_python_files.txt` lists every tracked `.py` file outside
 the unmodified carried copies (the project-owned Python under `third_party/`
 included) and every `py_binary` and `py_library` target as of the freeze,
-and only shrinks: a port that lands removes its lines. The check sees only
-the tree, not its history: a line added to that list is a new tool, and a
+and only shrinks: a port that is submitted removes its lines. The check sees
+only the tree, not its history: a line added to that list is a new tool, and a
 reviewer refuses it (the history check is row F953). A new `.py` file fails
 unless a listed file imports it, directly or through other files it lets in
 (by path: a name that is only a standard-library module or an imported

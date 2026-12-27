@@ -31,7 +31,7 @@ process (its waves and file ownership table) is in `history.md`.
 
 <!-- rules: broken-main-blocks-merges -->
 
-<!-- rules: landing -->
+<!-- rules: submission -->
 
 <!-- rules: one-review -->
 

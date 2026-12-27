@@ -36,8 +36,8 @@ the date where there is one and a link to the section that holds its reasoning.
   [style 2](/docs/rules/style/deciding-measures.md)
 - Shard with Bazel's `shard_count` (russ, 2026-10-18, step 5.12).
   [style 2](/docs/rules/style/shard-count.md)
-- The kernel-facts pins run in the default gate (russ, 2026-12-21).
-  [style 2](/docs/rules/style/kernel-facts-in-gate.md)
+- The kernel-facts pins run in the default presubmit (russ, 2026-12-21).
+  [style 2](/docs/rules/style/kernel-facts-in-presubmit.md)
 - Every kernel invariant dcfs relies on is pinned by a native
   `kernel_facts_test` case citing the kernel path:symbol at the version read
   (russ, 2026-10-18: "add a test").

@@ -28,7 +28,7 @@ fi
 # space to Bazel. GitHub sets RUNNER_ENVIRONMENT=github-hosted on its own
 # runners only, so `act` and a developer's machine keep their files. Deleting
 # their 22 GB takes a minute or more, so it happens only below 60 GB free: the
-# runners had 85 on 2026-12-26, and a presubmit shard used 32.
+# runners had 85 on 2026-12-26, and a medium shard used 32.
 if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
 	df -h / || true
 	if [ "$(df --output=avail -k / | tail -n 1)" -lt $((60 * 1024 * 1024)) ]; then
@@ -105,12 +105,12 @@ echo "$HOME/.local/bin" >>"$GITHUB_PATH"
 # Which jobs save a disk cache, and how big, is in the budget table at the top
 # of tools/ci_workflow/cache_budget.h (a test fails if one push's artifacts can
 # exceed the declared bound). The disk caches are workflow artifacts, not part
-# of the cache quota. presubmit's shards save one each (2 GiB of files,
-# trimmed), full's 1 GiB each; every other job restores presubmit's first
+# of the cache quota. medium's shards save one each (2 GiB of files,
+# trimmed), full's 1 GiB each; every other job restores medium's first
 # shard's read-only.
 DISK_CACHE_MAX_GIB=4
 # The trim before a save may be tighter than Bazel's own limit above: a job
-# whose disk cache is one of many (presubmit's and full's shards) sets
+# whose disk cache is one of many (medium's and full's shards) sets
 # DCFS_SAVED_DISK_CACHE_GIB, so that the artifacts of one push stay within the
 # declared bound (tools/ci_workflow/cache_budget.h has the budget).
 SAVED_DISK_CACHE_GIB=${DCFS_SAVED_DISK_CACHE_GIB:-$DISK_CACHE_MAX_GIB}

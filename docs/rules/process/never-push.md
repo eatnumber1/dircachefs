@@ -24,7 +24,7 @@ Integration must not push a tag without the approval of russ.
 <!-- background -->
 
 **Nobody pushes `main`: the merge queue moves it** ([how a range
-is submitted](/docs/rules/process/landing.md)). russ approved this rule and
+is submitted](/docs/rules/process/submitting.md)). russ approved this rule and
 that one on 2026-12-26: to "Approve these landing rules for when Mergify is on?", russ
 chose "Approve as written", and then opened pushing, pull requests and the
 queue to every agent (below). Until then Integration pushed `main` by

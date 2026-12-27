@@ -164,28 +164,28 @@ jobs:
       # Presubmit runs in three shards (its matrix `shard: [0, 1, 2]`), each
       # saving a disk cache of the results of its own tests, so the baseline
       # of a shard here would run again whatever the shards it did not
-      # restore ran. One restore step per presubmit shard, all into the same
+      # restore ran. One restore step per medium shard, all into the same
       # directory: the disk cache is content addressed, so the union is a
       # valid cache, and each restore adds to what is there. Each takes the
-      # newest artifact of that presubmit shard (.github/actions/
-      # disk-cache-restore). A fourth presubmit shard needs a fourth step:
+      # newest artifact of that medium shard (.github/actions/
+      # disk-cache-restore). A fourth medium shard needs a fourth step:
       # tools/ci_workflow/rotation.cc reads the matrix and fails
       # without it.
-      - name: Restore the Bazel disk cache (presubmit shard 0, read-only)
+      - name: Restore the Bazel disk cache (medium shard 0, read-only)
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
-      - name: Restore the Bazel disk cache (presubmit shard 1, read-only)
+      - name: Restore the Bazel disk cache (medium shard 1, read-only)
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-1
-      - name: Restore the Bazel disk cache (presubmit shard 2, read-only)
+      - name: Restore the Bazel disk cache (medium shard 2, read-only)
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-2
       # The kernels the killers boot: mutate.py builds in a scratch output
       # base, and a build step of this job would reach neither it nor the
-      # disk cache it uses, so the kernel cache (presubmit's key, restored
+      # disk cache it uses, so the kernel cache (medium's key, restored
       # and never saved here) is hard-linked into the disk cache, where the
       # baseline finds the kernels as cache hits instead of building them
       # (35 to 56 minutes of baseline in run 51371972206). The key is one

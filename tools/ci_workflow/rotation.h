@@ -13,7 +13,7 @@
 namespace dcfs {
 
 // What is wrong with the rotation. Its shards restore the disk cache of each
-// presubmit shard of `ci`, which is ci.yml.
+// medium shard of `ci`, which is ci.yml.
 Problems RotationProblems(const Workflow &rotation, const Workflow &ci);
 
 }  // namespace dcfs

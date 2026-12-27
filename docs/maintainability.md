@@ -207,13 +207,13 @@ Source: [`.clang-tidy`](../.clang-tidy),
 ### How it runs
 
 - **Where.** `//tools:style_checks_test` is a `small` Bazel test, so it runs
-  in CI's `presubmit` job and in every local
+  in CI's `medium` job and in every local
   `bazel test --config=fast //tools/...`. It reads the output of Bazel
   *actions* (`tools/style_checks.bzl`): the pinned LLVM's `clang-tidy`, with
   the matchers of `tools/style_matchers` as its custom checks (one run per
   source file, F4044; clang-query ran them in a second pass before), runs per
   source file over the real compile command, in the sandbox, cached by
-  content. A no-op rerun is seconds. At landing, a change
+  content. A no-op rerun is seconds. At submission, a change
   to a core header cost 9 minutes cold and a no-op 26 s (`docs/plan/log.md`, the 25.21 merge entry,
   2026-10-10); that figure is from before later steps changed the scope and
   the check set, and was not re-measured for this document.
@@ -366,7 +366,7 @@ is not a trend of one quantity: checks were also added and fixed in between.
   `//tools:format_test` (size `small`) runs it in `--dry-run -Werror` mode
   over every tracked `.c`, `.cc` and `.h` file except the unmodified
   third-party copies of `tools/carried_copies.txt` and the known-bad fixtures,
-  so it runs in CI's `presubmit` job. Its self-check formats a
+  so it runs in CI's `medium` job. Its self-check formats a
   committed unformatted file (`tools/format_bad_fixture.cc`) and expects
   failure.
 - A mechanical reformat commit uses the `style:` subject prefix and is listed
@@ -666,10 +666,10 @@ step 5; [`.claude/agents/`](../.claude/agents/);
 3. For steps touching the write-through protocol, identity or crash handling,
    the Opus-level `dcfs-reviewer` also reviews: invariants, races, crash
    safety, test quality.
-4. To land, the session rebases, runs the history gate (the range checks and
+4. To submit, the session rebases, runs the presubmit (the range checks and
    every test of the tree at the tip) and fast-forwards `main` (`AGENTS.md`,
-   "How a change lands"). Since 2026-12-10 a code change gets one review of
-   its diff, by one reader, who also checks that each behaviour change has a
+   "How a change is submitted"). Since 2026-12-10 a code change gets one review
+   of its diff, by one reader, who also checks that each behaviour change has a
    test that fails without it; steps 2 and 3 describe the earlier practice.
 5. Every gate a step adds must carry a self-check with a known-bad fixture; a
    gate without one is itself a review finding.
@@ -717,7 +717,7 @@ weight the review of risky code. The dead-code category (5) is why a
   fix begins with a test that fails on the current code, and the failure is
   quoted in the commit body under a "Failing first" heading (style 7).
   The one review of a change checks that each behaviour change has a test
-  that fails without it (russ, 2026-12-14); the history gate runs every test
+  that fails without it (russ, 2026-12-14); the presubmit runs every test
   at the tip. The quote in the body is left to the reviewers.
 - **Commit bodies** wrap at 72, say why, and their final trailer block
   includes a `Co-Authored-By` trailer naming the model that wrote the commit
@@ -1106,7 +1106,7 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 42 | Behave like the backing; cite sources; differential test | review; `docs/testing.md` | V, P (citation checker, 25.39) |
 | 43 | Bounded memory | review | V, P (26.41) |
 | 44 | File names are bytes | review; tests (phase 9) | V |
-| 45 | Commit subject starts with a plan step | `//tools:commit_subjects`, the history gate | E |
+| 45 | Commit subject starts with a plan step | `//tools:commit_subjects`, the presubmit | E |
 | 46 | Commit body, trailer, test-first quote | `//tools:commit_subjects` for the columns and an agent commit's trailer; review for the rest | V |
 | 47 | Tips of the Week numbers are real | `//tools:totw_citations_test` | E |
 | 48 | Licence headers; third-party READMEs | repo_shape rules 12, 1 | E |

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The programs the self-check of the history gate puts in place of its tools
-// (tools/history_gate_test.cc), by the name it is run as:
+// The programs the self-check of the presubmit puts in place of its tools
+// (tools/presubmit_test.cc), by the name it is run as:
 
 //   weakens_tool, gated_files_tool, grows_tool, commit_subjects: log their
 //     name to $FIXTURE_LOG, then run
@@ -9,22 +9,25 @@
 //     writes its pid to the fifo $FIXTURE_FIFO and never ends);
 //   check (the diff-coverage check): logs its arguments to $TREE_LOG.diffcov
 //     and exits $DIFF_COVERAGE_EXIT, after a line of a refusal's message;
-//   history_gate: the gate of BASE the started gate hands over to: it logs its
-//     arguments and $HISTORY_GATE_JUDGE to $FIXTURE_LOG and refuses (exit 1),
+//   presubmit: the presubmit of BASE the started presubmit hands over to: it
+//   logs its
+//     arguments and $PRESUBMIT_JUDGE to $FIXTURE_LOG and refuses (exit 1),
 //     unless the BASE of its range is $FIXTURE_PASS;
-//   term GATE ARGS...: runs the gate, sends it SIGTERM ($FIXTURE_SIGNAL: INT
+//   term PRESUBMIT ARGS...: runs the presubmit, sends it SIGTERM
+//   ($FIXTURE_SIGNAL: INT
 //     or HUP) once the hanging tool has written its pid, and prints how the
-//     gate ended and whether the tool is still there;
-//   history_gate_run GATE ARGS...: runs the gate and prints how it ended;
-//   busctl: appends `ppid=PID ARGUMENTS` to $FIXTURE_BUSCTL_LOG (and the bus
+//     presubmit ended and whether the tool is still there;
+//   presubmit_run PRESUBMIT ARGS...: runs the presubmit and prints how it
+//   ended; busctl: appends `ppid=PID ARGUMENTS` to $FIXTURE_BUSCTL_LOG (and the
+//   bus
 //     it was told of to $FIXTURE_BUSCTL_LOG.env); on its first call it hangs
 //     like a tool if $FIXTURE_HANG is busctl, and kills the process whose pid
 //     is in the file $FIXTURE_BUSCTL_KILL; says $FIXTURE_BUSCTL_FAIL on
 //     standard error and exits 1 if that is set.
-// `term` and `history_gate_run` first start the "servers" $FIXTURE_SERVERS
-// names, `DIR|FILE` each, separated by `;`: a process (history_gate_serve)
-// that waits in DIR, its pid written to FILE; they are killed when the gate
-// has ended.
+// `term` and `presubmit_run` first start the "servers" $FIXTURE_SERVERS
+// names, `DIR|FILE` each, separated by `;`: a process (presubmit_serve)
+// that waits in DIR, its pid written to FILE; they are killed when the
+// presubmit has ended.
 
 #include <fcntl.h>
 // WEXITSTATUS and WIFSIGNALED: misc-include-cleaner attributes the POSIX
@@ -76,8 +79,8 @@ constexpr int kNoVerdict = 5;
 constexpr mode_t kFileMode = 0644;
 constexpr int kNotExecuted = 127;
 constexpr int kSignalStatusBase = 128;
-// Where `term` finds the gate in its arguments.
-constexpr size_t kGateArgument = 2;
+// Where `term` finds the presubmit in its arguments.
+constexpr size_t kPresubmitArgument = 2;
 
 namespace syscalls = dcfs::syscalls;
 using Environment = absl::flat_hash_map<std::string, std::string>;
@@ -153,7 +156,7 @@ int DiffCoverageCheck(const Environment &environment,
   return code;
 }
 
-// Kills `pid` and returns once it has exited, so that the gate's next look
+// Kills `pid` and returns once it has exited, so that the presubmit's next look
 // finds it gone.
 void KillAndWait(pid_t pid) {
   dcfs::FileDescriptor gone = syscalls::pidfd_open(pid).value();
@@ -175,7 +178,7 @@ int Busctl(const Environment &environment,
          absl::StrCat("xdg=", Get(environment, "XDG_RUNTIME_DIR"), " bus=",
                       Get(environment, "DBUS_SESSION_BUS_ADDRESS"), "\n"))
       .IgnoreError();
-  // A first call that never answers: the gate ends it with the signal.
+  // A first call that never answers: the presubmit ends it with the signal.
   bool hang = first && Get(environment, "FIXTURE_HANG") == "busctl";
   if (hang) return Tool("busctl", environment, argv);
   std::string failure = Get(environment, "FIXTURE_BUSCTL_FAIL");
@@ -197,7 +200,7 @@ int Busctl(const Environment &environment,
 std::vector<pid_t> StartServers(const Environment &environment) {
   std::vector<pid_t> pids;
   std::string self = syscalls::readlink("/proc/self/exe").value();
-  std::vector<std::string> serve = {"history_gate_serve"};
+  std::vector<std::string> serve = {"presubmit_serve"};
   std::vector<std::string> envp;
   for (const auto &[name, value] : environment) {
     envp.push_back(absl::StrCat(name, "=", value));
@@ -230,30 +233,31 @@ int Handover(const Environment &environment,
              const std::vector<std::string> &argv) {
   std::string log = Get(environment, "FIXTURE_LOG");
   Append(log, absl::StrCat(
-                  "history_gate judge=", Get(environment, "HISTORY_GATE_JUDGE"),
-                  " ", absl::StrJoin(argv.begin() + 1, argv.end(), " "), "\n"))
+                  "presubmit judge=", Get(environment, "PRESUBMIT_JUDGE"), " ",
+                  absl::StrJoin(argv.begin() + 1, argv.end(), " "), "\n"))
       .IgnoreError();
   // The arguments end with BASE and TIP.
   if (argv.size() > 2 &&
       argv[argv.size() - 2] == Get(environment, "FIXTURE_PASS")) {
     return 0;
   }
-  absl::FPrintF(stderr, "history gate: REFUSED: judged by the gate of %s\n",
-                Get(environment, "HISTORY_GATE_JUDGE"));
+  absl::FPrintF(stderr, "presubmit: REFUSED: judged by the presubmit of %s\n",
+                Get(environment, "PRESUBMIT_JUDGE"));
   return 1;
 }
 
-// Runs the gate (argv[2] and the arguments after it), sends it SIGTERM once
-// the hanging tool has written its pid, and says how the gate ended and
-// whether the tool is still there.
+// Runs the presubmit (argv[2] and the arguments after it), sends it SIGTERM
+// once the hanging tool has written its pid, and says how the presubmit ended
+// and whether the tool is still there.
 absl::Status Term(const Environment &environment,
                   const std::vector<std::string> &argv) {
   std::string fifo = Get(environment, "FIXTURE_FIFO");
   std::vector<pid_t> servers = StartServers(environment);
-  ASSIGN_OR_RETURN(pid_t gate, syscalls::fork());
-  if (gate == 0) {
-    std::vector<std::string> args(argv.begin() + kGateArgument, argv.end());
-    syscalls::execv(argv[kGateArgument], args).IgnoreError();
+  ASSIGN_OR_RETURN(pid_t presubmit, syscalls::fork());
+  if (presubmit == 0) {
+    std::vector<std::string> args(argv.begin() + kPresubmitArgument,
+                                  argv.end());
+    syscalls::execv(argv[kPresubmitArgument], args).IgnoreError();
     syscalls::_exit(kNotExecuted);
   }
   ASSIGN_OR_RETURN(dcfs::FileDescriptor in, syscalls::open(fifo, O_RDONLY));
@@ -266,34 +270,35 @@ absl::Status Term(const Environment &environment,
   std::string named = Get(environment, "FIXTURE_SIGNAL");
   if (named == "INT") number = SIGINT;
   if (named == "HUP") number = SIGHUP;
-  syscalls::kill(gate, number).IgnoreError();
+  syscalls::kill(presubmit, number).IgnoreError();
   int status = 0;
-  RETURN_IF_ERROR(syscalls::waitpid(gate, &status, 0).status());
+  RETURN_IF_ERROR(syscalls::waitpid(presubmit, &status, 0).status());
   bool alive = syscalls::kill(tool, 0).ok();
   if (alive) RETURN_IF_ERROR(syscalls::kill(tool, SIGKILL));
   EndServers(servers);
-  absl::FPrintF(stdout, "gate_exit=%d tool_alive=%d\n",
+  absl::FPrintF(stdout, "presubmit_exit=%d tool_alive=%d\n",
                 WIFSIGNALED(status) ? kSignalStatusBase + WTERMSIG(status)
                                     : WEXITSTATUS(status),
                 alive ? 1 : 0);
   return absl::OkStatus();
 }
 
-// Runs the gate (argv[1] and the arguments after it) and says how it ended.
-int RunGate(const Environment &environment,
-            const std::vector<std::string> &argv) {
+// Runs the presubmit (argv[1] and the arguments after it) and says how it
+// ended.
+int RunPresubmit(const Environment &environment,
+                 const std::vector<std::string> &argv) {
   std::vector<pid_t> servers = StartServers(environment);
   std::vector<std::string> args(argv.begin() + 1, argv.end());
   std::vector<std::string> envp;
   for (const auto &[name, value] : environment) {
     envp.push_back(absl::StrCat(name, "=", value));
   }
-  pid_t gate = syscalls::posix_spawn(args[0], {}, args, envp).value();
+  pid_t presubmit = syscalls::posix_spawn(args[0], {}, args, envp).value();
   int status = 0;
-  syscalls::waitpid(gate, &status, 0).IgnoreError();
+  syscalls::waitpid(presubmit, &status, 0).IgnoreError();
   EndServers(servers);
-  absl::FPrintF(stdout, "gate_exit=%d gate_signal=%d\n", WEXITSTATUS(status),
-                WTERMSIG(status));
+  absl::FPrintF(stdout, "presubmit_exit=%d presubmit_signal=%d\n",
+                WEXITSTATUS(status), WTERMSIG(status));
   return 0;
 }
 
@@ -312,17 +317,19 @@ int main(int argc, char **argv) {
   std::string_view full = args.front();
   std::string_view name = full.substr(full.rfind('/') + 1);
   if (name == "check") return DiffCoverageCheck(*environment, args);
-  if (name == "history_gate") return Handover(*environment, args);
+  if (name == "presubmit") return Handover(*environment, args);
   if (name == "busctl") return Busctl(*environment, args);
-  if (name == "history_gate_run") return RunGate(*environment, args);
+  if (name == "presubmit_run") return RunPresubmit(*environment, args);
   // A server: waits where it was started, for the wrapper to kill it.
   // NOLINTBEGIN(google-readability-braces-around-statements): the closing
   // brace of a loop that never ends is a line no profile can count.
-  if (name == "history_gate_serve")
+  if (name == "presubmit_serve")
     while (true) syscalls::pause().IgnoreError();
   // NOLINTEND(google-readability-braces-around-statements)
-  if (name == "history_gate_fixture") {
-    if (args.size() <= kGateArgument || args[1] != "term") return kNoVerdict;
+  if (name == "presubmit_fixture") {
+    if (args.size() <= kPresubmitArgument || args[1] != "term") {
+      return kNoVerdict;
+    }
     absl::Status ended = Term(*environment, args);
     if (!ended.ok()) {
       absl::FPrintF(stderr, "term: %s\n", ended.ToString());

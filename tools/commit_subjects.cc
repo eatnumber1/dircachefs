@@ -24,7 +24,7 @@
 namespace dcfs {
 namespace {
 
-// The trailer keys the history gate (tools/history_gate.cc) and this check
+// The trailer keys the presubmit (tools/presubmit.cc) and this check
 // read.
 constexpr std::array<std::string_view, 3> kTrailerKeys = {
     "Weakens", "Russ-approved", "Co-Authored-By"};
@@ -137,7 +137,7 @@ std::optional<std::string> ReadTrailers(const CommitMessage &message,
 }
 
 // A known trailer key that starts a line outside the final trailer block is
-// ignored by the gate, which reads them from that block only.
+// ignored by the presubmit, which reads them from that block only.
 std::vector<Refusal> CheckKeys(const CommitMessage &message,
                                std::string_view trailers,
                                std::string_view subject_line) {

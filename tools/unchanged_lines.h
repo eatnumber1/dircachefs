@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The lines of a change that change no behaviour (docs/coverage.md, "Diff
-// coverage"): the one computation that the history gate's choice of files and
+// coverage"): the one computation that the presubmit's choice of files and
 // tests and the diff-coverage check's judgement of lines both read, through
 // tools/unchanged_lines_main.cc.
 #ifndef DCFS_TOOLS_UNCHANGED_LINES_H_

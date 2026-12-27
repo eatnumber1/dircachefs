@@ -484,7 +484,7 @@ void AddedFindings(Kind kind, const FileDiff &file,
       out.push_back(Loosening(
           file, is, at->second, &is,
           "a changed reason of a not-run entry: the runner holds the reason, "
-          "and a good reason leaves the test out of a landing's shards"));
+          "and a good reason leaves the test out of a presubmit's shards"));
     }
   }
 }

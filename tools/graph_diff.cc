@@ -517,7 +517,7 @@ absl::StatusOr<Elements> ExpandUnderConditions(
 constexpr std::string_view kWaiver = "say why in a `Weakens: REASON` trailer";
 
 // The tags whose gain makes a test run less, or less strictly: `manual` and
-// `postsubmit` take it out of a landing's run, `flaky` lets it fail,
+// `postsubmit` take it out of a presubmit's run, `flaky` lets it fail,
 // `external`, `local` and `no-sandbox` let it read what Bazel does not fence.
 // The tags that only change where a test runs (exclusive, the cache and
 // network ones, no-remote-exec: tools/cache_trust_allow.txt) are not here;

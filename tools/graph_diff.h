@@ -2,7 +2,7 @@
 // The build-graph half of the test-weakening check (followup F1603): what
 // the tip of a range loosens in the tests of the base's graph, both read from
 // `bazel query --noimplicit_deps --output=streamed_jsonproto
-// --noproto:flatten_selects "filter('^//', deps(set(ROOTS)))"`. The gate's
+// --noproto:flatten_selects "filter('^//', deps(set(ROOTS)))"`. The presubmit's
 // query must use these options, the ones of //tools:test_graph_jsonproto_query:
 // flattened, a select() is one list of every branch and nothing is judged by
 // condition. A test is a rule whose class ends in `_test`, or a test_suite;
@@ -41,7 +41,7 @@
 // test/qemu/BUILD.bazel), Bazel lets the most specific win when several
 // match, and a change in another element that bites only when two conditions
 // of one select hold together is not compared. Reading the config_settings'
-// refinement is a condition of wiring the tool into the gate (row F1603).
+// refinement is a condition of wiring the tool into the presubmit (row F1603).
 // args are not compared so: their elements are joined in order into one list,
 // so an element's change shows under its own conditions whatever the others
 // hold, while a value of these four sets can hide behind another element

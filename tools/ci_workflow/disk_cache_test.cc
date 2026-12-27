@@ -32,7 +32,7 @@ constexpr std::string_view kSaveAction = "SAVE_ACTION";
 constexpr std::string_view kRestoreAction = "RESTORE_ACTION";
 
 // The files with the disk-cache steps, and how many of them save: ci.yml's
-// presubmit, full and clang-tidy on a push, and manual-nightly at night.
+// medium, full and clang-tidy on a push, and manual-nightly at night.
 struct SavingFile {
   std::string_view variable;
   size_t saves;
@@ -44,7 +44,7 @@ constexpr auto kFiles = std::to_array<SavingFile>({
 });
 
 constexpr std::string_view kGood = R"(jobs:
-  presubmit:
+  medium:
     permissions:
       contents: read
       actions: read
@@ -443,7 +443,7 @@ TEST(DiskCacheRightsTest, PlantedViolationsAreRejected) {
             .new_text = "        continue-on-error: true\n"
                         "        uses: ./.github/actions/disk-cache-restore\n"},
        })) {
-    EXPECT_THAT(DiskCacheRightsProblems(CiEditedFrom("presubmit", edit),
+    EXPECT_THAT(DiskCacheRightsProblems(CiEditedFrom("medium", edit),
                                         /*has_cold=*/true),
                 Not(IsEmpty()))
         << edit.old_text;
@@ -462,15 +462,14 @@ TEST(DiskCacheRightsTest, EveryJobThatRestoresOrSavesIsListed) {
   Workflow ci = WorkflowOf(kCi);
   EXPECT_THAT(
       JobsOf(DiskCacheRestores(ci)),
-      UnorderedElementsAre("presubmit", "full", "coverage", "history",
-                           "xfstests", "asan", "ubsan", "msan", "noisy",
-                           "sibylfs-weekly", "kernels-push", "kernels-nightly",
-                           "kernels-sanitizers-nightly", "manual-nightly",
-                           "formal-nightly", "sanitizers-weekly",
-                           "xfstests-sanitizers-weekly", "clang-tidy"));
-  EXPECT_THAT(JobsOf(DiskCacheSaves(ci)),
-              UnorderedElementsAre("clang-tidy", "full", "manual-nightly",
-                                   "presubmit"));
+      UnorderedElementsAre(
+          "medium", "full", "coverage", "history", "xfstests", "asan", "ubsan",
+          "msan", "noisy", "sibylfs-weekly", "kernels-push", "kernels-nightly",
+          "kernels-sanitizers-nightly", "manual-nightly", "formal-nightly",
+          "sanitizers-weekly", "xfstests-sanitizers-weekly", "clang-tidy"));
+  EXPECT_THAT(
+      JobsOf(DiskCacheSaves(ci)),
+      UnorderedElementsAre("clang-tidy", "full", "manual-nightly", "medium"));
   for (std::string_view variable : {kRotation, kBackfill}) {
     for (const WorkflowStep &step : WorkflowOf(variable).steps) {
       EXPECT_FALSE(absl::StartsWith(step.uses, "actions/cache") &&

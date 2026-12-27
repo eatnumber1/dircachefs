@@ -36,7 +36,7 @@ class GitHooksTest(unittest.TestCase):
         self.git("remote", "add", "origin", str(self.repo), check=True)
         source = Path(__file__).absolute().parent
         # The installer is a binary, and puts the commit_subjects and
-        # history_gate binaries that sit beside it where the hooks look.
+        # presubmit binaries that sit beside it where the hooks look.
         self.installer = str(source / "install_hooks")
         for path in ("tools/githooks/commit-msg",
                      "tools/githooks/reference-transaction"):
@@ -203,7 +203,7 @@ class GitHooksTest(unittest.TestCase):
 
     def main_with_a_passed_branch(self):
         """A repository on main whose branch `feature` adds `feature.txt`
-        and has the history gate's record, with the guard on. Returns the
+        and has the presubmit's record, with the guard on. Returns the
         tip of main (OLD) and of `feature` (NEW)."""
         message = "25.140: tools: c\n\nBody.\n\nCo-Authored-By: N/A\n"
         # The copied hooks are the scratch repository's own, not dirt.
@@ -220,7 +220,7 @@ class GitHooksTest(unittest.TestCase):
         self.git("switch", "-q", "main", check=True)
         old = self.git("rev-parse", "main", check=True).stdout.strip()
         new = self.git("rev-parse", "feature", check=True).stdout.strip()
-        record = self.repo / ".git/dcfs-history-gate/passed" / (
+        record = self.repo / ".git/dcfs-presubmit/passed" / (
             "%s..%s" % (old, new))
         record.parent.mkdir(parents=True)
         record.touch()
@@ -238,7 +238,7 @@ class GitHooksTest(unittest.TestCase):
         """main_with_a_passed_branch without the record, and `feature` as main
         in another repository, which is origin."""
         old, new = self.main_with_a_passed_branch()
-        (self.repo / ".git/dcfs-history-gate/passed" /
+        (self.repo / ".git/dcfs-presubmit/passed" /
          ("%s..%s" % (old, new))).unlink()
         github = tempfile.TemporaryDirectory(prefix="github ")
         self.addCleanup(github.cleanup)
@@ -251,7 +251,7 @@ class GitHooksTest(unittest.TestCase):
         result = self.git("merge", "--ff-only", target)
         if new is None:
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("the history gate has not passed", result.stderr)
+            self.assertIn("the presubmit has not passed", result.stderr)
             self.assertIn("nor did a fetch find it on origin/main",
                           result.stderr)
         else:
@@ -261,7 +261,8 @@ class GitHooksTest(unittest.TestCase):
             new or old)
 
     def test_main_follows_what_a_fetch_found_on_origin(self):
-        # The merge queue lands on GitHub, so no gate here records its pass.
+        # The merge queue submits on GitHub, so no presubmit here records its
+        # pass.
         for fetch in (("fetch", "-q", "origin"),
                       ("fetch", "-q", "origin", "main"),
                       ("fetch",), ("fetch", "--prune", "origin")):
@@ -271,7 +272,7 @@ class GitHooksTest(unittest.TestCase):
                 self.git(*fetch, check=True)
                 self.assert_main_moves("origin/main", old, new)
 
-    def test_a_local_commit_on_top_of_origin_needs_the_gate(self):
+    def test_a_local_commit_on_top_of_origin_needs_the_presubmit(self):
         old, _ = self.main_whose_branch_is_on_github()
         self.git("fetch", "-q", "origin", check=True)
         self.git("switch", "-q", "feature", check=True)
@@ -307,7 +308,7 @@ class GitHooksTest(unittest.TestCase):
                      check=True).stdout, "update by push\n")
         result = self.git("merge", "--ff-only", "origin/main")
         self.assertNotEqual(result.returncode, 0)
-        advice = re.search(r"if it landed on GitHub, `([^`]*)`",
+        advice = re.search(r"if it was submitted on GitHub, `([^`]*)`",
                            result.stderr)
         self.assertIsNotNone(advice, result.stderr)
         self.git("stash", check=True)
@@ -348,9 +349,9 @@ class GitHooksTest(unittest.TestCase):
 
     def test_dirty_checkout_without_a_record_is_told_to_stash(self):
         # The record check refuses first; its advice must not throw the
-        # dirt away either (landing.md: `git stash`, check, drop).
+        # dirt away either (submitting.md: `git stash`, check, drop).
         old, new = self.main_with_a_passed_branch()
-        (self.repo / ".git/dcfs-history-gate/passed" /
+        (self.repo / ".git/dcfs-presubmit/passed" /
          ("%s..%s" % (old, new))).unlink()
         (self.repo / "stray.txt").write_text("stray\n", encoding="utf-8")
         result = self.git("merge", "--ff-only", "feature")
@@ -380,7 +381,7 @@ class GitHooksTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(
             "(main only fast-forwards); fix: rebase the lane on main, then "
-            "gate again", result.stderr)
+            "run the presubmit again", result.stderr)
         self.assertEqual(
             self.git("rev-parse", "main", check=True).stdout.strip(), old)
 
@@ -435,18 +436,20 @@ class GitHooksTest(unittest.TestCase):
         self.assertEqual(
             self.git("rev-parse", "main", check=True).stdout.strip(), new)
 
-    def test_a_guarded_install_removes_the_old_shell_gate(self):
-        # The shell gate is gone from the tree: a copy left in the hooks
-        # would run the old script for whoever still types its path.
+    def test_a_guarded_install_removes_the_old_programs(self):
+        # A copy left in the hooks would run for whoever still types its path.
         common = self.git("rev-parse", "--path-format=absolute",
                           "--git-common-dir", check=True).stdout.strip()
-        old = os.path.join(common, "hooks", "history_gate.sh")
-        os.makedirs(os.path.dirname(old), exist_ok=True)
-        with open(old, "w") as stale:
-            stale.write("")
+        hooks = os.path.join(common, "hooks")
+        os.makedirs(hooks, exist_ok=True)
+        olds = [os.path.join(hooks, name)
+                for name in ("history_gate", "history_gate.sh")]
+        for old in olds:
+            with open(old, "w") as stale:
+                stale.write("")
         subprocess.run([self.installer, "--guard-main"], cwd=self.repo,
                        env=self.environ, check=True)
-        self.assertFalse(os.path.exists(old))
+        self.assertEqual([old for old in olds if os.path.exists(old)], [])
         # Installing again, with nothing to remove, still succeeds.
         subprocess.run([self.installer, "--guard-main"], cwd=self.repo,
                        env=self.environ, check=True)
@@ -475,7 +478,7 @@ class GitHooksTest(unittest.TestCase):
                 mock.patch.object(tempfile, "tempdir", None):
             self.assert_installer_fails_outside_a_checkout()
 
-    # The commit-msg hook also runs the history gate's Weakens: and Grows:
+    # The commit-msg hook also runs the presubmit's Weakens: and Grows:
     # checks over the commit as it will be (commit_subjects_hook.h).
 
     GOOD = "25.1: %s\n\nBody.\n\nCo-Authored-By: N/A\n"
@@ -561,7 +564,7 @@ class GitHooksTest(unittest.TestCase):
     def test_an_amend_that_drops_a_test_the_commit_added_is_accepted(self):
         # The hook cannot see an amend: it judges the commit against HEAD,
         # where the test is a deleted one, and again against HEAD~1, where
-        # the commit adds the file (what the history gate will see).
+        # the commit adds the file (what the presubmit will see).
         self.write("tools/a_test.py", "x = 1\n")
         self.git("add", "tools/a_test.py", check=True)
         self.git("commit", "-q", "-F", "-", input=self.GOOD % "base",
@@ -610,7 +613,7 @@ class GitHooksTest(unittest.TestCase):
 
     def test_a_message_only_amend_of_a_grows_commit_is_accepted(self):
         # Against HEAD the list did not grow, so the trailer is stale; the
-        # gate judges it against HEAD~1, where it grew.
+        # presubmit judges it against HEAD~1, where it grew.
         self.assertEqual(self.list_commit("a\n").returncode, 0)
         result = self.list_commit(
             "a\nb\n", trailers="Grows: tools/x_list.txt a reason\n")
@@ -696,7 +699,7 @@ class GitHooksTest(unittest.TestCase):
         self.git("switch", "-q", "-c", "work", check=True)
 
     def test_a_case_an_earlier_commit_of_the_branch_added_is_no_refusal(self):
-        # The gate judges the branch as one range: a test case the branch
+        # The presubmit judges the branch as one range: a test case the branch
         # added is no finding when a later commit drops it, as it is not
         # when the commit is judged alone against its parent.
         self.commit_files({"tools/base.py": "x = 1\n"}, "base")

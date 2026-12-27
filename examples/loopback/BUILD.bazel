@@ -254,7 +254,7 @@ qemu_cc_test(
     ],
     rootfs = "//test/qemu:xfstests_rootfs",
     shard_count = 8,
-    # 17 minutes, and every landing already runs xfstests on dcfs: daily.
+    # 17 minutes, and every submission already runs xfstests on dcfs: daily.
     tags = ["manual"],
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",

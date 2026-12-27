@@ -46,15 +46,15 @@ new home. [details](/docs/rules/process/moved-names-redecided.md)
 - When a commit deletes the last check of a kind, russ must judge the `Weakens`
   line.
 - When a commit deletes product behaviour, russ must judge the `Weakens` line.
-- When a commit removes a test from the history gate, the `Weakens` line must
+- When a commit removes a test from the presubmit, the `Weakens` line must
   name the replacement, the deleted subject or the ruling of russ.
 - When a commit grows a shrink-only list, the commit must carry a `Grows` line. [details](/docs/rules/process/test-weakening.md)
 
 An agent must not edit a file in the main checkout. Only Integration may move
 the main checkout. Integration must move the main checkout by fast-forward. [details](/docs/rules/process/main-checkout-never-dirty.md)
 
-- An agent must not land an ungated range.
-- The history gate must run each test that does not carry the `manual` tag.
+- An agent must not submit an unverified range.
+- The presubmit must run each test that does not carry the `manual` tag.
 - When a test fails on main, an agent must first fix the test. [details](/docs/rules/process/broken-main-blocks-merges.md)
 
 - A change must be a single commit on main.
@@ -66,14 +66,14 @@ the main checkout. Integration must move the main checkout by fast-forward. [det
 - Before an agent queues a change of the presubmit check, a reviewer must
   accept the change of the presubmit check.
 - An author must not accept the change of the presubmit check of the author.
-- Only russ may approve a submission without the merge queue. [details](/docs/rules/process/landing.md)
+- Only russ may approve a submission without the merge queue. [details](/docs/rules/process/submitting.md)
 
 - A reviewer must read each code change once.
 - A reviewer must report each defect of behaviour or a test.
 - A reviewer must not report a defect of wording.
 - A reviewer must check whether each behaviour change has a failing test.
 - When an author fixes a finding, the reviewer must read the fix alone.
-- An author may land a document or a follow-up row without a review. [details](/docs/rules/process/one-review.md)
+- An author may submit a document or a follow-up row without a review. [details](/docs/rules/process/one-review.md)
 
 - Before an author adds a procedure, the author must delete an old procedure.
 - Work on dcfs, a test or a model should come before work on a tool.
@@ -191,7 +191,7 @@ process. An agent must signal a process by the PID of the process. [details](/do
   Integration must not delete the output base. [details](/docs/rules/process/bazel-output-bases.md)
 
 - An agent must run Bazel with `--config=agent`. When an agent debugs a change,
-  the agent must not build the whole tree. Before the history gate, an agent
+  the agent must not build the whole tree. Before the presubmit, an agent
   must run `//tools:tree_checks`. A worker must report a summary instead of raw
   output. [details](/docs/rules/process/quiet-output.md)
 - A text may use a masculine pronoun for russ. A reviewer must not report a
@@ -213,10 +213,10 @@ write outside the scratch directory. [details](/docs/rules/process/host-acceptan
 
 ## The formal model (russ, 2026-10-29)
 
-- A model in `formal/` must cover each stateful component. A component must not
-  land before the model of the component. A trace test must check each model
-  against the real code. `tools/repo_shape_models.txt` must list each stateful
-  component. [details](/docs/rules/process/formal-model-everything.md)
+- A model in `formal/` must cover each stateful component. An author must not
+  submit a component before the model of the component. A trace test must check
+  each model against the real code. `tools/repo_shape_models.txt` must list each
+  stateful component. [details](/docs/rules/process/formal-model-everything.md)
 
 ## Designs start from intent (russ, 2026-10-29)
 

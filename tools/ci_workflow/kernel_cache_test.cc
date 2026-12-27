@@ -159,7 +159,7 @@ TEST(KernelCacheTest, EveryTestJobIsSeen) {
   EXPECT_THAT(
       jobs,
       UnorderedElementsAre(
-          "presubmit", "coverage", "full", "xfstests", "asan", "ubsan", "msan",
+          "medium", "coverage", "full", "xfstests", "asan", "ubsan", "msan",
           "noisy", "sanitizers-weekly", "xfstests-sanitizers-weekly",
           "sibylfs-weekly", "kernels-push", "kernels-nightly",
           "kernels-sanitizers-nightly", "manual-nightly", "formal-nightly"));
@@ -181,7 +181,7 @@ TEST(KernelCacheTest, TheWorkflowCachesTheKernels) {
 
 TEST(KernelCacheTest, TheTestOnlyConfigsAreReadFromBazelrc) {
   absl::btree_set<std::string> only = TestOnlyConfigs(FileOf(kBazelrc));
-  EXPECT_THAT(only, IsSupersetOf({"fast", "presubmit"}));
+  EXPECT_THAT(only, Contains("fast"));
   EXPECT_THAT(only, Not(Contains("asan")));
   EXPECT_THAT(only, Not(Contains("ubsan")));
 }

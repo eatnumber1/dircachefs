@@ -1270,20 +1270,21 @@ def fs_family_of(name, filesystems):
                 family = family[:-len(suffix)]
     return (family, fs)
 
-def fs_variants_refusal(family, filesystems, landing):
-    """Why a general family that moved cannot have its landing target, or None.
+def fs_variants_refusal(family, filesystems, submission):
+    """Why a general family that moved cannot have its submission target, or
+    None.
 
     Args:
         family: the family's name.
         filesystems: the file systems it has.
-        landing: the file system a landing runs a general family on.
+        submission: the file system a presubmit runs a general family on.
     """
-    if landing not in filesystems:
+    if submission not in filesystems:
         return refusal(
-            ("%s is general and has moved, and has no %s target for a " +
-             "landing") % (family, landing),
+            ("%s is general and has moved, and has no %s target for " +
+             "submission") % (family, submission),
             ("declare the family with a %s target, or move it to " +
-             "STAYING_FAMILIES") % landing,
+             "STAYING_FAMILIES") % submission,
             "test/qemu/filesystems.bzl",
         )
     return None
@@ -1343,10 +1344,10 @@ def fs_families_refusal(names, filesystems, general, not_yet, staying, nightly):
         return refusal(
             "; ".join(problems),
             ("add each undeclared family to GENERAL_FAMILIES (its checks " +
-             "are the same on every file system: a landing runs it on " +
+             "are the same on every file system: a presubmit runs it on " +
              "ext4 without a journal, every night on all), or under its " +
              "reason in STAYING_FAMILIES (it needs every file system " +
-             "before a landing: say why), or to NIGHTLY_FAMILIES (manual); " +
+             "before submission: say why), or to NIGHTLY_FAMILIES (manual); " +
              "take a stale name out; name a test of two file systems with " +
              "one, <name>_<file system>"),
             "test/qemu/filesystems.bzl",

@@ -26,10 +26,10 @@ constexpr std::string_view kKeyInput =
 constexpr auto kPrintingFlags =
     std::to_array<std::string_view>({"--announce_rc", "--subcommands"});
 // The flags with which the presubmit does not run every test on BuildBuddy.
-constexpr auto kPartialGate = std::to_array<std::string_view>(
+constexpr auto kPartialPresubmit = std::to_array<std::string_view>(
     {"--local", "--pull-request", "--pushed", "--before-tests"});
 // Where the output base of the coverage stages' server (BothHalves in
-// tools/history_gate_main.cc) has its repositories.
+// tools/presubmit_main.cc) has its repositories.
 constexpr std::string_view kCoverageExternal =
     "${DCFS_BAZEL_EXTERNAL%/external}-coverage/external";
 // The whole script of submit-label.yml. A missing label is no error.
@@ -63,8 +63,8 @@ Problems PresubmitProblems(const Workflow &presubmit) {
   const WorkflowJob *job = FindJob(presubmit, kJob);
   if (job == nullptr) return {"no job presubmit"};
   Problems problems;
-  // ci.yml's job `presubmit` is skipped for our own branches, and its check has
-  // that name.
+  // On a branch from before 2026-12-27, ci.yml has a job `presubmit`, which is
+  // skipped, and its check has that name.
   Require(absl::StrContains(job->block, "\n    name: //:presubmit\n"),
           "the job's check is not named //:presubmit", problems);
   Require(job->condition.empty(),
@@ -80,8 +80,7 @@ Problems PresubmitProblems(const Workflow &presubmit) {
           "the first step does not fail for a pull request from a fork",
           problems);
   std::erase_if(steps, [](const WorkflowStep *absl_nonnull step) {
-    return !absl::StrContains(step->script,
-                              R"(exec "$RUNNER_TEMP/history_gate")");
+    return !absl::StrContains(step->script, R"(exec "$RUNNER_TEMP/presubmit")");
   });
   if (steps.size() != 1) {
     problems.emplace_back("the job has not one step that runs the presubmit");
@@ -89,15 +88,14 @@ Problems PresubmitProblems(const Workflow &presubmit) {
   }
   // Under .bazelrc's --run_under the script of --script_path drops its own
   // arguments, so the build has to put the range into it.
-  Require(
-      absl::StrContains(job->block, R"(//tools:history_gate -- "$BASE" "$TIP")"
-                                    "\n"),
-      "the presubmit is not built with the range", problems);
+  Require(absl::StrContains(job->block, R"(//tools:presubmit -- "$BASE" "$TIP")"
+                                        "\n"),
+          "the presubmit is not built with the range", problems);
   Require(absl::StripAsciiWhitespace(steps.front()->script) ==
-              R"(exec "$RUNNER_TEMP/history_gate")",
+              R"(exec "$RUNNER_TEMP/presubmit")",
           "the presubmit's script is given arguments, which it drops",
           problems);
-  for (std::string_view flag : kPartialGate) {
+  for (std::string_view flag : kPartialPresubmit) {
     Require(!absl::StrContains(CodeLines(job->block), flag),
             absl::StrCat("with ", flag, " the presubmit is not whole"),
             problems);

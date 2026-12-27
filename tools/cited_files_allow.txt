@@ -17,10 +17,10 @@ test/tester.tcl | a file of SQLite's own source tree
 test/non_root_module/README.md | in a module of its own, which the list of the tree leaves out
 third_party/libfuse/0001-attr-generation.patch | deleted; the licence rules tell of it
 third_party/qemu/0001-add-dcfs-device-config.patch | deleted; the licence rules tell of it
-tools/a/b/c.cc | an example's name (tools/history_gate.h)
+tools/a/b/c.cc | an example's name (tools/presubmit.h)
 tools/agents/config | deleted; docs/rules/style/reachable-cause.md tells of it
 tools/agents/x_test.py | an example's name (docs/rules/process/no-direct-test-run.md)
 tools/cc_toolchain_probe.txt | an output of the build, not a source
-tools/history_gate.sh | in trees older than the C++ gate, which the gate still reads
+tools/history_gate.sh | in trees older than the C++ presubmit, which the presubmit still reads
 tools/licenses_violations.txt | deleted; docs/rules/licenses/gpl-no-linking.md tells of it
 tools/testing/selftests/ftrace/test.d/kprobe/kprobe_args_vfs.tc | a file of Linux's source tree

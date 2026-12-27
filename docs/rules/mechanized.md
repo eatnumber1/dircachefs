@@ -24,8 +24,8 @@
 | [Type Names](/docs/rules/google/cpp-type-names.md) | `//tools:style_checks_test` |
 | [From a header under the LGPL, only what its licence leaves unrestricted](/docs/rules/licenses/lgpl-header-layouts.md) | `//tools/licence_use:tree_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
-| [A broken main](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
-| [Coverage baseline](/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
+| [A broken main](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:presubmit_test` |
+| [Coverage baseline](/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:presubmit_test` |
 | [Kill only your own processes](/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
 | [The main checkout](/docs/rules/process/main-checkout-never-dirty.md) | `//tools:githooks_test` |
 | [Name the stash you drop](/docs/rules/process/name-the-stash.md) | `//tools/agents:bash_guard_test` |
@@ -58,7 +58,7 @@
 | [Include blocks](/docs/rules/style/include-blocks.md) | `//tools:format_test` |
 | [How to cite the kernel](/docs/rules/style/kernel-citation-form.md) | `repo_shape:kernel_citation_form`, `repo_shape:kernel_fact_pins`, `//tools:kernel_pins_test` |
 | [Locals are non-const by default](/docs/rules/style/locals-non-const.md) | `style_matcher:const_local_value` |
-| [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:diff_coverage_test`, `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
+| [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md) | `//tools/diff_coverage:diff_coverage_test`, `//tools:coverage_gate_test`, `//tools:gated_files_test`, `//tools:presubmit_test` |
 | [A new guest script is thin glue](/docs/rules/style/new-guest-script-thin-glue.md) | `repo_shape:guest_shell_lines`, `repo_shape:new_guest_script_thin_glue` |
 | [No binary blobs](/docs/rules/style/no-binary-blobs.md) | `repo_shape:approved_binaries` |
 | [No char * for strings](/docs/rules/style/no-char-pointer-strings.md) | `style_matcher:char_pointer_string` |

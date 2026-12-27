@@ -2,7 +2,7 @@
 // The waivers of a test that stopped running: how a `Weakens:` line of a
 // commit gives one, and what its words alone show to be wrong with it. The
 // weakens check (weakens.h), and so the commit-msg hook, refuses those; the
-// history gate (history_gate.h, JudgeLostTest) reads the same grammar and
+// presubmit (presubmit.h, JudgeLostTest) reads the same grammar and
 // judges the rest against the tests that run.
 #ifndef DCFS_TOOLS_WEAKENS_WAIVER_H_
 #define DCFS_TOOLS_WEAKENS_WAIVER_H_
@@ -45,7 +45,7 @@ struct UnusableWaiver {
 };
 
 // The entries that are misplaced (MisplacedWaiver), and those whose reason is
-// one of the three of WaiverProblem (history_gate.h) but breaks its
+// one of the three of WaiverProblem (presubmit.h) but breaks its
 // form, or gives a test file as the subject: no list of tests is needed to say
 // so. Judged only where the words are surely a waiver's (`moved to` a label,
 // `russ` and a year), since prose of a living test may begin alike; and not
@@ -70,8 +70,8 @@ struct NamedInReason {
 NamedInReason NamedWord(std::string_view rest);
 
 // The problems of how the three reasons are written, `rest` being what follows
-// the form's words; empty when there is none. The gate asks more of a reason
-// than these (WaiverProblem).
+// the form's words; empty when there is none. The presubmit asks more of a
+// reason than these (WaiverProblem).
 std::string MovedFormProblem(std::string_view form, std::string_view rest);
 // Or of a path that is a test by its name alone.
 std::string DeletedFormProblem(std::string_view rest);

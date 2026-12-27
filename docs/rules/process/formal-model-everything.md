@@ -13,10 +13,10 @@ index_order: 45
 index_with: protocol-change-updates-model
 ---
 
-A model in `formal/` must cover each stateful component. A component must not
-land before the model of the component. A trace test must check each model
-against the real code. `tools/repo_shape_models.txt` must list each stateful
-component.
+A model in `formal/` must cover each stateful component. An author must not
+submit a component before the model of the component. A trace test must check
+each model against the real code. `tools/repo_shape_models.txt` must list each
+stateful component.
 
 <!-- background -->
 

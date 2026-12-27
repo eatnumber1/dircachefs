@@ -418,7 +418,7 @@ rules that have one are in
 
 - [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
-- [How a range is submitted](/docs/rules/process/landing.md)
+- [How a range is submitted](/docs/rules/process/submitting.md)
 - [One review](/docs/rules/process/one-review.md)
 - [Little process](/docs/rules/process/little-process.md)
 
@@ -679,7 +679,8 @@ rules that have one are in
 - [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md)
 - [Test tiers](/docs/rules/style/test-tiers.md)
 - [Shard with shard_count](/docs/rules/style/shard-count.md)
-- [Kernel-facts pins run in the gate](/docs/rules/style/kernel-facts-in-gate.md)
+- [Kernel-facts pins run in the
+  presubmit](/docs/rules/style/kernel-facts-in-presubmit.md)
 - [Kernel invariants are pinned by a
   test](/docs/rules/style/kernel-invariants-pinned.md)
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md)

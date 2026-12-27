@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What the commit-msg hook asks of the history gate's tools: a commit the
-// gate would refuse for its `Weakens:` or `Grows:` lines is refused when it
-// is made, with the tool's own report (docs/rules/process/test-weakening.md;
+// What the commit-msg hook asks of the presubmit's tools: a commit the
+// presubmit would refuse for its `Weakens:` or `Grows:` lines is refused when
+// it is made, with the tool's own report (docs/rules/process/test-weakening.md;
 // russ, 2026-12-18: "Fix the weakens trailer so it's only needed on
 // weakening tests"). tools/commit_subjects_main.cc runs it as
 // `commit_subjects --commit-msg`; a CommandRunner runs git and the tools, so
@@ -24,7 +24,7 @@ struct CommitToolsVerdict {
   std::string reports;
   std::vector<Refusal> refusals;
   // One line each: a tool that is missing, stale or could not judge. None
-  // blocks the commit; the gate still decides.
+  // blocks the commit; the presubmit still decides.
   std::vector<std::string> warnings;
 };
 

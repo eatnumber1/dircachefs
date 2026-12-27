@@ -27,7 +27,7 @@ Both are declared here and in `MODULE.bazel`; neither is a host install.
 ## Running a job
 
 ```
-bazel run //third_party/act -- -j presubmit     # or full
+bazel run //third_party/act -- -j medium     # or full
 bazel run //third_party/act -- --list
 ```
 
@@ -36,7 +36,7 @@ group):
 
 ```
 bazel build //third_party/act
-bazel-bin/third_party/act/act -j presubmit
+bazel-bin/third_party/act/act -j medium
 ```
 
 Everything after `--` goes to act. The launcher (`tools/act_launcher.cc`, the

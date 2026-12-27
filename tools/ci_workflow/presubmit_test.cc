@@ -23,9 +23,9 @@ constexpr std::string_view kKeyAction = "KEY_ACTION";
 constexpr std::string_view kMergify = "MERGIFY";
 constexpr std::string_view kLabelWorkflow = "LABEL_WORKFLOW";
 constexpr std::string_view kRunsThePresubmit =
-    R"(exec "$RUNNER_TEMP/history_gate")";
+    R"(exec "$RUNNER_TEMP/presubmit")";
 constexpr std::string_view kGivesTheRange =
-    R"(//tools:history_gate -- "$BASE" "$TIP")";
+    R"(//tools:presubmit -- "$BASE" "$TIP")";
 
 Workflow PresubmitEdited(const Edit &edit) {
   return ParseWorkflow(Edited(FileOf(kPresubmit), edit));
@@ -96,7 +96,7 @@ TEST(PresubmitTest, APresubmitThatIsNotWholeIsRejected) {
   for (std::string_view flag :
        {"--local", "--pull-request", "--pushed", "--before-tests"}) {
     std::string build =
-        absl::StrCat("//tools:history_gate -- ", flag, R"( "$BASE" "$TIP")");
+        absl::StrCat("//tools:presubmit -- ", flag, R"( "$BASE" "$TIP")");
     EXPECT_THAT(PresubmitProblems(PresubmitEdited(
                     {.old_text = kGivesTheRange, .new_text = build})),
                 ElementsAre(HasSubstr("the range"), HasSubstr(flag)));
@@ -106,7 +106,7 @@ TEST(PresubmitTest, APresubmitThatIsNotWholeIsRejected) {
 TEST(PresubmitTest, APresubmitWithoutTheRangeIsRejected) {
   EXPECT_THAT(
       PresubmitProblems(PresubmitEdited(
-          {.old_text = kGivesTheRange, .new_text = "//tools:history_gate"})),
+          {.old_text = kGivesTheRange, .new_text = "//tools:presubmit"})),
       ElementsAre(HasSubstr("not built with the range")));
   EXPECT_THAT(
       PresubmitProblems(PresubmitEdited(

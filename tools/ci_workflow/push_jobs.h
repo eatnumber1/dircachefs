@@ -14,10 +14,10 @@
 
 namespace dcfs {
 
-// The labels of kAfterExtra in the source of the history gate: the checks of
-// the tree that `presubmit` runs and the job `history` leaves out (they took
+// The labels of kAfterExtra in the source of the presubmit: the checks of
+// the tree that `medium` runs and the job `history` leaves out (they took
 // 5690 s of its 5805 s).
-std::vector<std::string> AfterExtraLabels(std::string_view gate_source);
+std::vector<std::string> AfterExtraLabels(std::string_view presubmit_source);
 
 // The lists of labels that the test driver leaves out of some of its runs,
 // by the lists' names in its source; nullopt for a list that is not there.
@@ -29,7 +29,7 @@ LeftOut DriverLeftOut(std::string_view driver_source);
 // or none if its source does not have the query that this check reads.
 std::vector<std::string> DriverLeftOutTags(std::string_view driver_source);
 
-// What decides whether `presubmit` runs a check of the tree.
+// What decides whether `medium` runs a check of the tree.
 struct TreeCheckRun {
   std::string bazelrc = {};
   // tools/BUILD.bazel.
@@ -38,10 +38,10 @@ struct TreeCheckRun {
   LeftOut left_out = {};
 };
 
-// Why `presubmit` would not run every label on a push and a pull request.
+// Why `medium` would not run every label on a push and a pull request.
 Problems TreeCheckProblems(const Workflow &ci, const TreeCheckRun &run);
 
-// Why a test would be run by no job of a push: `presubmit` runs the small
+// Why a test would be run by no job of a push: `medium` runs the small
 // and medium tests, `full` the large and enormous ones, and each tag that
 // the driver leaves out (`left_out_tags`) has a job of its own.
 Problems TestSizeProblems(const Workflow &ci,
@@ -51,15 +51,15 @@ Problems TestSizeProblems(const Workflow &ci,
 Problems UntestedBuildProblems(const Workflow &ci);
 
 // What is wrong with the bases that the coverage job's diff check and the
-// history job's gate judge from: the last commit of main whose own step
+// history job's presubmit judge from: the last commit of main whose own step
 // passed (tools/last_judged.h). CI runs one push at a time and a newer push
 // cancels the pending one, so with `github.event.before` the range of a
-// cancelled run was never judged (run 51236694270). The history gate judges
+// cancelled run was never judged (run 51236694270). The presubmit judges
 // each submit since that commit on its own.
 Problems JudgedBaseProblems(const Workflow &ci);
 
 // The events of a change on which the coverage job does not run. The history
-// gate leaves diff coverage to it on both (Gate::DiffCoverage).
+// presubmit leaves diff coverage to it on both (Presubmit::DiffCoverage).
 std::vector<std::string> EventsWithoutCoverage(const Workflow &ci);
 
 // The most runners that a run of a push holds at once, beside the job
@@ -88,7 +88,7 @@ Problems ReportsProblems(const Workflow &ci);
 // so the test run of a cancelled job would go on as an orphan.
 Problems GateWithoutExec(const Workflow &workflow);
 
-// What is wrong with the place of `presubmit`'s guard against a host Android
+// What is wrong with the place of `medium`'s guard against a host Android
 // SDK. It fetches every repository of the module graph, so it runs after the
 // restores that hold those downloads.
 Problems GuardOrderProblems(const Workflow &ci);

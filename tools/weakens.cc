@@ -2228,7 +2228,7 @@ using Destinations = absl::flat_hash_map<std::string, Destination>;
 // The functions that the files of `built` (the paths of the files a test
 // builds) add: the new statements of each, to judge the lost statements of
 // the function's old copy against. Until the graph check of row F1603 is
-// wired into the gate, a file is built when its name is in the `srcs` of a
+// wired into the presubmit, a file is built when its name is in the `srcs` of a
 // test rule at the tip (BuiltSources); that check replaces this text one.
 Destinations MovesOf(const std::vector<FileDiff> &files,
                      const std::vector<Reading> &readings,
@@ -3378,9 +3378,9 @@ absl::StatusOr<TreeFiles> FilesOf(CommandRunner &runner,
 
 // Whether the deleted target of `finding` is a native test rule written out
 // whole: at the top of the file (a call inside a list comprehension is
-// indented) with a literal name. What the gate lists as lost is then the
+// indented) with a literal name. What the presubmit lists as lost is then the
 // label itself. A macro (`qemu_cc_test`) may add suffixes (_uml, _ext4,
-// _test_uml) or build its names in a comprehension: what the gate will ask
+// _test_uml) or build its names in a comprehension: what the presubmit will ask
 // for cannot be known at commit time, and neither can whether the test ran at
 // BASE (a `manual` tag keeps it out).
 bool IsNativeRule(const WeakensFinding &finding) {
@@ -3402,10 +3402,10 @@ bool LabelNamed(const Said &said, std::string_view label) {
   });
 }
 
-// Judges the deleted targets of `report` that a reason waives: the gate asks
-// for each test target that ran at BASE and not at TIP by its label in a
+// Judges the deleted targets of `report` that a reason waives: the presubmit
+// asks for each test target that ran at BASE and not at TIP by its label in a
 // `Weakens:` line of the range. A target still in its BUILD file at the last
-// commit is no loss. When no reason of the range names the label, the gate
+// commit is no loss. When no reason of the range names the label, the presubmit
 // will ask for it: a warning, and for a native rule the waiver does not hold.
 absl::Status CheckLabels(CommandRunner &runner, const Said &said,
                          WeakensReport &report) {
@@ -3555,9 +3555,9 @@ absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
                               HasLineStarting(message, "Weakens:");
     report.commits.push_back(std::move(commit));
   }
-  // The gate judges the range as one (russ, 2026-12-12: "A full stack should
-  // be tests-first, not each commit"): the reason may sit on any commit of
-  // it, but it covers another commit's findings only where it names their
+  // The presubmit judges the range as one (russ, 2026-12-12: "A full stack
+  // should be tests-first, not each commit"): the reason may sit on any commit
+  // of it, but it covers another commit's findings only where it names their
   // file or their test.
   if (!report.Accepted() || HasLabel(report)) {
     RETURN_IF_ERROR(CoverByOtherCommits(runner, ids, report));
@@ -3614,14 +3614,14 @@ std::string FormatFinding(const WeakensFinding &finding) {
 // the others).
 constexpr int kLoosenedShownPerFile = 20;
 
-// What waives finding `at` of `commit`, and what the gate will still ask for,
-// as the lines under the finding.
+// What waives finding `at` of `commit`, and what the presubmit will still ask
+// for, as the lines under the finding.
 std::string WaiverNote(const WeakensCommit &commit, size_t at) {
   std::string text;
   if (at < commit.waived.size() && !commit.waived[at].missing_label.empty()) {
     absl::StrAppend(
         &text, "    ", commit.IsWaived(at) ? "warning: " : "",
-        "the gate will ask for ", commit.waived[at].missing_label,
+        "the presubmit will ask for ", commit.waived[at].missing_label,
         " named in a `Weakens:` line of the range if the test ran at BASE "
         "and does not at TIP: the reason does not name it",
         commit.IsWaived(at) ? " (a macro may build other names)" : "", "\n");

@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The history gate (tools/history_gate.h): the protections of AGENTS.md that
+// The presubmit (tools/presubmit.h): the protections of AGENTS.md that
 // compare a change with main, which no hermetic Bazel test can see.
 
-//   history_gate [--local] [--record-in REPO] BASE TIP
-//   history_gate [--local] --pushed BEFORE TIP        (CI, a push)
-//   history_gate [--local] --pull-request BEFORE TIP  (CI, a pull request)
-//   history_gate [--local] [--record-in REPO] --before-tests BASE TIP
+//   presubmit [--local] [--record-in REPO] BASE TIP
+//   presubmit [--local] --pushed BEFORE TIP        (CI, a push)
+//   presubmit [--local] --pull-request BEFORE TIP  (CI, a pull request)
+//   presubmit [--local] [--record-in REPO] --before-tests BASE TIP
 //                                          (what precedes the tests)
 
 // Bazel runs on BuildBuddy (.bazelrc's --config=remote) unless --local says
 // to run it all here (every invocation then carries --config=local, which
 // beats a remote default of the machine's own rc): a runner without a
 // BuildBuddy key (GitHub's) has KVM for the guest tests instead (russ,
-// 2026-12-11). Run remotely with no key, the gate says so (no verdict, exit 2).
+// 2026-12-11). Run remotely with no key, the presubmit says so (no verdict,
+// exit 2).
 
 // CI's modes pick BASE. A pull request, a new branch (an all-zero BEFORE) or a
 // BEFORE the clone lacks is judged from where TIP left origin/main (`git
@@ -25,7 +26,7 @@
 // minute or two, and the uncovered lines before the long run):
 //
 // Group 1, over BASE..TIP, once, not once per commit; they all run, every
-// refusal is said, and if there is one the gate ends there, before the run
+// refusal is said, and if there is one the presubmit ends there, before the run
 // set:
 //   - the tools built at BASE;
 //   - //tools:commit_subjects: every commit names its co-author (a
@@ -44,11 +45,11 @@
 // Group 2, at TIP, in the order that brings the verdicts soonest. A refusal,
 // here and in the groups after, is said whole, text and fix, the moment it is
 // known (`REFUSED so far:`: a session starts mending at the first it sees), the
-// stages of the group go on, and the gate ends after the group with all its
-// refusals once more, and a line that says the range's build, coverage and
-// tests were not judged: they take minutes, and one landing runs at a time.
+// stages of the group go on, and the presubmit ends after the group with all
+// its refusals once more, and a line that says the range's build, coverage and
+// tests were not judged: they take minutes, and one presubmit runs at a time.
 // Only --before-tests goes on to the coverage stages. A stage with
-// no verdict (exit 2) ends the gate at once, as does a tree that the tree
+// no verdict (exit 2) ends the presubmit at once, as does a tree that the tree
 // checks cannot build:
 //   - the untagged targets that depend on the static analyzer's library
 //     (tools/analyzer_dependents.h, F4024), as CI's test driver refuses them:
@@ -64,9 +65,9 @@
 //
 // The coverage stages and group 3 then run side by side, since each has a Bazel
 // server of its own (BothHalves): the first in a process forked for them, whose
-// refusals join the gate's when it ends. The range passes only if both do, and
-// a refusal of one does not stop the other. CI's modes and --before-tests have
-// the coverage stages alone (CoverageAlone),
+// refusals join the presubmit's when it ends. The range passes only if both do,
+// and a refusal of one does not stop the other. CI's modes and --before-tests
+// have the coverage stages alone (CoverageAlone),
 // after a build of every target of the tree (not in CI's modes), which
 // otherwise is AFTER's to do.
 //
@@ -100,65 +101,66 @@
 //     that Bazel never caches (tagged external) and those that need an action
 //     of minutes (tagged slow-build), which are left to AFTER. They
 //     are quick and refuse many ranges, so one that fails, or does not build,
-//     ends the gate at once, and the coverage stages with it. They run beside
-//     these, on the server of AFTER, which then finds them in Bazel's cache: a
-//     range that passes hardly waits for them;
+//     ends the presubmit at once, and the coverage stages with it. They run
+//     beside these, on the server of AFTER, which then finds them in Bazel's
+//     cache: a range that passes hardly waits for them;
 //   - AFTER (not in CI's modes, see below): at TIP, `bazel test
 //     --keep_going` of the test roots (tools/test_roots.bzl), `//:presubmit`
 //     and `//...`. `//:presubmit` is the suite of the manual tests, which
-//     `//...` leaves out, that a landing runs too (BUILD.bazel says which):
+//     `//...` leaves out, that a presubmit runs too (BUILD.bazel says which):
 //     every range names it, and Bazel's cache serves those that nothing changed
 //     (russ, 2026-12-26, on the check of the changed model files that stood
 //     here: "can we use the bazel cache instead?"). They are in the run set, so
 //     one that leaves the suite is a test that stops running. The
 //     tests build only what they need, so a library no test depends on could
 //     break the build unseen (3d568d441's did), and `//...` builds every
-//     target as CI's presubmit does (it leaves out the targets tagged
+//     target as CI's medium does (it leaves out the targets tagged
 //     manual); a build failure refuses the range, naming the first few
 //     targets. Every test passes, and a result Bazel serves
 //     from its cache counts (russ, 2026-12-12: "Also, cached passes count").
-//     The gate is only as green as main (russ, 2026-12-12: "I'll take your
+//     The presubmit is only as green as main (russ, 2026-12-12: "I'll take your
 //     recommendation."): a test that fails intermittently on main is a red
 //     test on main and is fixed first.
 
 // Whether each behaviour change has a test that fails without it is not the
-// gate's to judge (russ, 2026-12-14: "Test-first becomes a review question:
-// one reader checks that each behaviour change has a test that fails without
-// it. Running every test on the tip and the weakening check stay.").
+// presubmit's to judge (russ, 2026-12-14: "Test-first becomes a review
+// question: one reader checks that each behaviour change has a test that fails
+// without it. Running every test on the tip and the weakening check stay.").
 // CI's modes (--pushed and --pull-request) run everything above except diff
 // coverage, which CI's coverage job runs over all changed files on the same
 // push (and pull request), AFTER and the named checks of kAfterExtra, which
-// presubmit runs there (tools/ci_push_jobs_test.cc pins that every one is
-// in its run); presubmit, full, asan and ubsan run the tests, on runners
+// medium runs there (tools/ci_push_jobs_test.cc pins that every one is
+// in its run); medium, full, asan and ubsan run the tests, on runners
 // with a cache. One runner with none got 75 of 1487 tests in 40 minutes (run
 // 49463938087, cancelled at its limit), and the checks took 5690 s of the
-// 5805 s of run 51099173520 (history's runner restores presubmit's disk cache
-// alone, so it rebuilt style_checks_test's 4,321 actions). The gate says both
-// were not run. On a push presubmit checks out the commit the gate judges as
-// TIP (github.sha); on a pull request, GitHub's merge commit, not the head. A
-// range passed so is no landing pass: it is never recorded, and --record-in
-// is refused with the modes. The mode is what skips AFTER, not a flag, so no
-// landing can skip it; the gate of BASE is handed the mode with the range.
-// `--before-tests` (F4051, F4055) is a tool, not a step of a landing: it runs
-// groups 1 and 2 over BASE..TIP in the lane (the tools built at BASE, the range
-// checks, the run set, the analyzer's dependents, the tree checks, the analysis
-// of the tree and diff coverage: the same code as the gate's stages), so that
-// a worker knows what the gate would refuse before it takes a slot. No AFTER
-// and no CPU group, since it is no landing. It records nothing and says so: its
-// closing line is no "PASSED" (the main checkout's guard reads that); CI's
-// modes are refused with it, and
-// --record-in only says where to read the kept lists of passed gates (F4059),
-// which it never writes. The gate that judges is BASE's, as for the whole gate,
-// so the verdict is BASE's own; a BASE whose gate does not know the flag would
-// run a whole gate for it, so that is said and nothing runs. Exit status as the
-// gate's. A gate with no verdict (exit 2) ends at once.
+// 5805 s of run 51099173520 (history's runner restores medium's disk cache
+// alone, so it rebuilt style_checks_test's 4,321 actions). The presubmit says
+// both were not run. On a push `medium` checks out the commit the presubmit
+// judges as TIP (github.sha); on a pull request, GitHub's merge commit, not the
+// head. A range passed so is no submission pass: it is never recorded, and
+// --record-in is refused with the modes. The mode is what skips AFTER, not a
+// flag, so no submission can skip it; the presubmit of BASE is handed the mode
+// with the range. `--before-tests` (F4051, F4055) is a tool, not a step of a
+// submission: it runs groups 1 and 2 over BASE..TIP in the lane (the tools
+// built at BASE, the range checks, the run set, the analyzer's dependents, the
+// tree checks, the analysis of the tree and diff coverage: the same code as the
+// presubmit's stages), so that a worker knows what the presubmit would refuse
+// before it takes a slot. No AFTER and no CPU group, since it is no submission.
+// It records nothing and says so: its closing line is no "PASSED" (the main
+// checkout's guard reads that); CI's modes are refused with it, and
+// --record-in only says where to read the kept lists of passed presubmits
+// (F4059), which it never writes. The presubmit that judges is BASE's, as for
+// the whole presubmit, so the verdict is BASE's own; a BASE whose presubmit
+// does not know the flag would run a whole presubmit for it, so that is said
+// and nothing runs. Exit status as the presubmit's. A presubmit with no verdict
+// (exit 2) ends at once.
 
 // AFTER's whole-tree test run is two Bazel invocations (russ, 2026-12-12, the
 // design note of that date, section 7): the tests that run on BuildBuddy
 // (--test_tag_filters=-no-remote-exec), a remote run that runs nothing here;
 // and then the no-remote-exec tests alone, which run here. Neither waits for
-// another landing: the wrapper (tools/agents/bazel_gate.py) queues nothing.
-// With --local there is one invocation. Each stage prints `history gate: time:
+// another submission: the wrapper (tools/agents/bazel_gate.py) queues nothing.
+// With --local there is one invocation. Each stage prints `presubmit: time:
 // STAGE N s`; the times are a report: no verdict reads them, and nothing here
 // waits on a
 
@@ -166,31 +168,32 @@
 
 // It runs in the checkout it is started in (a lane, or CI's checkout): no new
 // clone or worktree (AGENTS.md), and that checkout's Bazel output base stays
-// warm. The checkout must be clean; the gate checks out other commits there
-// and puts HEAD back when it ends. The gate that judges is BASE's, not the
-// one started, which may be TIP's own: the started gate builds
-// //tools:history_gate at BASE and runs it (a BASE that predates it, with
+// warm. The checkout must be clean; the presubmit checks out other commits
+// there and puts HEAD back when it ends. The presubmit that judges is BASE's,
+// not the one started, which may be TIP's own: the started presubmit builds
+// //tools:presubmit at BASE and runs it (a BASE that predates it, with
 // tools/history_gate.sh, is judged by that script). The tools are built at
 // BASE too, so a change cannot loosen its own checker. A pass is recorded as
-// GIT_COMMON_DIR/dcfs-history-gate/passed/BASE..TIP (full ids), and with
+// GIT_COMMON_DIR/dcfs-presubmit/passed/BASE..TIP (full ids), and with
 
 // `--record-in REPO` in REPO's too: tools/githooks/reference-transaction reads
 // it in the main checkout before main moves. The self-check
-// (//tools:history_gate_test) sets HISTORY_GATE_TOOLS to a directory holding
+// (//tools:presubmit_test) sets PRESUBMIT_TOOLS to a directory holding
 // the tools, so that no Bazel builds them.
 
-// CPU group (default mode only): so that a landing is not starved by the
-// dozen Bazel commands of this machine, the gate asks the user's systemd once
-// (`busctl`, StartTransientUnit) for a scope dcfs-landing-PID.scope, weight
-// 300, holding itself and the lane's running Bazel servers (the output bases
-// of the links bazel-out and bazel-coverage-out, by Bazel's pid file, and only
-// a server whose working directory is the checkout). Whatever ends the gate,
-// the servers still alive then go to dcfs-after-PID.scope, weight 100, in the
-// slice where tools/agents/bazel_gate.py starts every lane's client. A call
-// that fails is one line, and no verdict reads it. The gate of BASE, which it
-// hands over to, is told by HISTORY_GATE_SCOPE and asks for none.
+// CPU group (default mode only): so that a submission is not starved by the
+// dozen Bazel commands of this machine, the presubmit asks the user's systemd
+// once (`busctl`, StartTransientUnit) for a scope dcfs-presubmit-PID.scope,
+// weight 300, holding itself and the lane's running Bazel servers (the output
+// bases of the links bazel-out and bazel-coverage-out, by Bazel's pid file, and
+// only a server whose working directory is the checkout). Whatever ends the
+// presubmit, the servers still alive then go to dcfs-after-PID.scope, weight
+// 100, in the slice where tools/agents/bazel_gate.py starts every lane's
+// client. A call that fails is one line, and no verdict reads it. The presubmit
+// of BASE, which it hands over to, is told by PRESUBMIT_SCOPE and asks for
+// none.
 
-// Exit status: 0 passed, 1 refused, 2 no verdict (the gate could not run).
+// Exit status: 0 passed, 1 refused, 2 no verdict (the presubmit could not run).
 
 #include <fcntl.h>
 
@@ -258,8 +261,8 @@
 #include "bedrock/syscalls_process.h"
 #include "tools/analyzer_dependents.h"
 #include "tools/command_runner.h"
-#include "tools/gate_child.h"
-#include "tools/history_gate.h"
+#include "tools/presubmit.h"
+#include "tools/presubmit_child.h"
 #include "tools/process_runner.h"
 #include "tools/unchanged_lines.h"
 #include "tools/weakens_lines.h"
@@ -270,8 +273,8 @@ namespace {
 using Pairs = std::vector<std::pair<std::string, std::string>>;
 namespace syscalls = dcfs::syscalls;
 
-// What the gate runs at TIP before the whole tree, and not again: the checks
-// that read the whole tree, named so that they run even if TIP tags them
+// What the presubmit runs at TIP before the whole tree, and not again: the
+// checks that read the whole tree, named so that they run even if TIP tags them
 // manual, and without the tag filter of the remote part (they are all tagged
 // no-remote-exec). A refusal is a verdict too: they
 // test with the flags of tree_flags.
@@ -282,16 +285,17 @@ constexpr auto kAfterExtra = std::to_array<std::string_view>(
      "//tools:test_scope_test", "//tools:totw_citations_test"});
 // The tests of //tools, which run before the others: no list of those a range
 // reaches, since Bazel serves the others from its cache. On 2026-12-26
-// each took 40 s at most, but for the gate's own test (105 s), and they had
-// refused 5 of the 14 gates that ended so in a day, after 374 to 2117 s.
+// each took 40 s at most, but for the presubmit's own test (105 s), and they
+// had refused 5 of the 14 presubmits that ended so in a day, after 374 to 2117
+// s.
 constexpr char kToolTests[] = "//tools/...";
-// The tools the gate builds at BASE, and the tool of the range checks that
+// The tools the presubmit builds at BASE, and the tool of the range checks that
 // refuses with exit 3 (the others refuse with 1).
 constexpr auto kBuiltTools = std::to_array<std::string_view>(
     {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects"});
 constexpr int kToolRefusal = 3;
 // What a refusal of a push to main says: CI runs --pushed only on a push that
-// already landed, so only russ can put main back (never-push.md).
+// is already submitted, so only russ can put main back (never-push.md).
 constexpr char kPushedFix[] =
     "tell russ; only he pushes, and main on the remote must be put back "
     "(docs/rules/process/never-push.md)";
@@ -339,13 +343,13 @@ constexpr size_t kOptionWithValue = 2;
 constexpr size_t kRangeArguments = 2;
 // The length of `cd ` in Bazel's script.
 constexpr size_t kCdPrefix = 3;
-// Modes of what the gate writes: rwxr-xr-x for a directory or a program,
+// Modes of what the presubmit writes: rwxr-xr-x for a directory or a program,
 // rw-r--r-- for a file, as git creates them.
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kFileMode = 0644;
-// Where a gate's scratch directory is made, and where the stale ones are.
+// Where a presubmit's scratch directory is made, and where the stale ones are.
 constexpr std::string_view kScratchRoot = "/tmp";
-// bash(1), "Exit Status": 128+N for a fatal signal N; the gate ends 143 on
+// bash(1), "Exit Status": 128+N for a fatal signal N; the presubmit ends 143 on
 // SIGTERM, 130 on SIGINT and 129 on SIGHUP.
 constexpr int kSignalStatusBase = 128;
 // A program that could not be run, as a shell reports it (bash(1), "Exit
@@ -353,25 +357,25 @@ constexpr int kSignalStatusBase = 128;
 constexpr int kNotRun = 127;
 // What a shell adds to the number of the signal that ended a program.
 constexpr int kKilledBySignal = 128;
-// The file in a checkout's git directory while a gate runs there.
-constexpr char kRunningMark[] = "dcfs-gate-running";
-// The environment variables the gate hands to the gate that judges.
-constexpr char kJudgeVariable[] = "HISTORY_GATE_JUDGE";
-constexpr char kHeadVariable[] = "HISTORY_GATE_HEAD";
-constexpr char kCheckoutVariable[] = "HISTORY_GATE_CHECKOUT";
-constexpr char kStartVariable[] = "HISTORY_GATE_T0";
-constexpr char kToolsVariable[] = "HISTORY_GATE_TOOLS";
-// Set in what the gate starts, to the name of the CPU group it made: a gate it
-// hands over to is born in that group and asks for none.
-constexpr char kScopeVariable[] = "HISTORY_GATE_SCOPE";
-// The CPU weights of the landing's group and of the one the lane's servers
+// The file in a checkout's git directory while a presubmit runs there.
+constexpr char kRunningMark[] = "dcfs-presubmit-running";
+// The environment variables the presubmit hands to the presubmit that judges.
+constexpr char kJudgeVariable[] = "PRESUBMIT_JUDGE";
+constexpr char kHeadVariable[] = "PRESUBMIT_HEAD";
+constexpr char kCheckoutVariable[] = "PRESUBMIT_CHECKOUT";
+constexpr char kStartVariable[] = "PRESUBMIT_T0";
+constexpr char kToolsVariable[] = "PRESUBMIT_TOOLS";
+// Set in what the presubmit starts, to the name of the CPU group it made: a
+// presubmit it hands over to is born in that group and asks for none.
+constexpr char kScopeVariable[] = "PRESUBMIT_SCOPE";
+// The CPU weights of the presubmit's group and of the one the lane's servers
 // leave it for (systemd.resource-control(5): 1 to 10000, 100 the default).
-// The landing's is in the user manager's app.slice beside the slice of all
-// lanes, whose weight is the default: a landing gets three quarters of what
+// The presubmit's is in the user manager's app.slice beside the slice of all
+// lanes, whose weight is the default: a submission gets three quarters of what
 // the two use and the lanes a quarter. At 1000 the lanes would get an
 // eleventh, and Bazel's client kills a server that does not answer for 20 s
 // (measured with Bazel 9.2.0; --connect_timeout_secs does not change it).
-constexpr int kLandingCpuWeight = 300;
+constexpr int kPresubmitCpuWeight = 300;
 constexpr int kAfterCpuWeight = 100;
 // The slice of the lanes (tools/agents/bazel_gate.py, lanes_slice).
 constexpr std::string_view kLanesSlice = "app-dcfs_lanes.slice";
@@ -393,15 +397,15 @@ constexpr size_t kMostRangeTests = 40;
 constexpr size_t kFirstBatchGuests = 40;
 // How many actions the remote part of AFTER, or the tree build without it, has
 // at BuildBuddy at once; .bazelrc's 64 is for every other command. It decides
-// cost only: AFTER is the gate's longest part. A test that a stalled executor
-// makes red at this number and not at 64 is the sign to go back to 64.
+// cost only: AFTER is the presubmit's longest part. A test that a stalled
+// executor makes red at this number and not at 64 is the sign to go back to 64.
 constexpr char kAfterJobs[] = "--jobs=100";
-// What ends a refusal in the file the coverage stages leave for the gate, and
-// what ends that file: no refusal holds a NUL.
+// What ends a refusal in the file the coverage stages leave for the presubmit,
+// and what ends that file: no refusal holds a NUL.
 constexpr char kRefusalEnd = '\0';
 constexpr char kJudgedEnd[] = "judged";
 constexpr char kUsage[] =
-    "usage: history_gate [--local] [--record-in REPO] [--before-tests]"
+    "usage: presubmit [--local] [--record-in REPO] [--before-tests]"
     " [--pushed|--pull-request] BASE TIP";
 
 void Say(std::string_view line) {
@@ -410,8 +414,8 @@ void Say(std::string_view line) {
   static_cast<void>(std::fflush(stdout));
 }
 
-// One write a line, however long: the two halves of the gate (BothHalves) say
-// theirs on the same descriptor.
+// One write a line, however long: the two halves of the presubmit (BothHalves)
+// say theirs on the same descriptor.
 void Warn(std::string_view line) {
   absl::FPrintF(stderr, "%s", absl::StrCat(line, "\n"));
 }
@@ -486,14 +490,15 @@ std::int64_t Monotonic() {
   return now.ok() ? now->tv_sec : 0;
 }
 
-// Seconds since the epoch, for the time a gate started and a pass was made.
+// Seconds since the epoch, for the time a presubmit started and a pass was
+// made.
 std::int64_t Realtime() {
   absl::StatusOr<struct timespec> now = syscalls::clock_gettime(CLOCK_REALTIME);
   return now.ok() ? now->tv_sec : 0;
 }
 
 void StageTime(std::string_view stage, std::int64_t seconds) {
-  Say(absl::StrCat("history gate: time: ", stage, " ", seconds, " s"));
+  Say(absl::StrCat("presubmit: time: ", stage, " ", seconds, " s"));
 }
 
 // What the Bazel runs of `outputs` did: every attempt's tests added up, the
@@ -553,14 +558,13 @@ int ServedFromCache(const TestsCounted &counts) {
 void ShowFailureLog(const std::string &target, const std::string &output) {
   std::vector<std::string> verdicts = dcfs::FailingVerdicts(target, output);
   if (!verdicts.empty()) {
-    Warn(absl::StrCat("history gate: the failing verdict lines of the log of ",
+    Warn(absl::StrCat("presubmit: the failing verdict lines of the log of ",
                       target, ":"));
     for (const std::string &line : verdicts) Warn(absl::StrCat("  ", line));
   }
   std::vector<std::string> tail = dcfs::LogTail(target, output);
   if (tail.empty()) return;
-  Warn(
-      absl::StrCat("history gate: the last lines of the log of ", target, ":"));
+  Warn(absl::StrCat("presubmit: the last lines of the log of ", target, ":"));
   for (const std::string &line : tail) Warn(absl::StrCat("  ", line));
 }
 
@@ -568,7 +572,7 @@ void ShowFailureLog(const std::string &target, const std::string &output) {
 // listing of tests) that ended with `code` and printed `output` succeeded:
 // Bazel exits 1 after one that did, with nothing to run (`ERROR: Couldn't
 // start the build. Unable to run tests` since Bazel 8, 2026-12-19). The one
-// predicate of CoverageAnalysis and Gate::ListTests.
+// predicate of CoverageAnalysis and Presubmit::ListTests.
 bool ListingSucceeded(int code, const std::string &output) {
   if (code == 0) return true;
   std::vector<std::string> failed = dcfs::FailedBuilds(output);
@@ -634,27 +638,26 @@ struct CoveredSoFar {
   absl::Status trouble;
 };
 
-class Gate {
+class Presubmit {
  public:
-  Gate(absl::flat_hash_map<std::string, std::string> environment,
-       dcfs::FileDescriptor signals)
+  Presubmit(absl::flat_hash_map<std::string, std::string> environment,
+            dcfs::FileDescriptor signals)
       : environment_(std::move(environment)), signals_(std::move(signals)) {
     path_ = Env("PATH");
   }
-  Gate(const Gate &) = delete;
-  Gate &operator=(const Gate &) = delete;
-  Gate(Gate &&) = delete;
-  Gate &operator=(Gate &&) = delete;
+  Presubmit(const Presubmit &) = delete;
+  Presubmit &operator=(const Presubmit &) = delete;
+  Presubmit(Presubmit &&) = delete;
+  Presubmit &operator=(Presubmit &&) = delete;
 
   // Ends the run: HEAD back where it was, and the scratch directory and the
-  // mark of a running gate removed.
-  ~Gate() {
+  // mark of a running presubmit removed.
+  ~Presubmit() {
     if (!head_.empty()) {
       std::string_view name = head_;
       absl::ConsumePrefix(&name, "refs/heads/");
       if (Git({"checkout", "-q", std::string(name)}).code != 0) {
-        Warn(
-            absl::StrCat("history gate: cannot put ", wt_, " back on ", head_));
+        Warn(absl::StrCat("presubmit: cannot put ", wt_, " back on ", head_));
       }
     }
     if (!scratch_.empty()) {
@@ -667,7 +670,7 @@ class Gate {
     }
     if (!mark_.empty()) {
       dcfs::LogIfFailed(dcfs::OkIfErrno(syscalls::unlink(mark_), ENOENT),
-                        "the mark of a gate that has ended stays");
+                        "the mark of a presubmit that has ended stays");
     }
   }
 
@@ -685,7 +688,7 @@ class Gate {
   }
 
   // Runs git with the arguments, standard output captured, standard error the
-  // gate's own.
+  // presubmit's own.
   GitResult Git(std::vector<std::string> args) const {
     args.insert(args.begin(), "git");
     absl::StatusOr<std::string> git = dcfs::ResolveProgram("git", path_);
@@ -711,7 +714,7 @@ class Gate {
       if (SignalPending()) return Interrupted();
       return Die(absl::StrCat("`git ", absl::StrJoin(args, " "),
                               "` failed (exit ", run.code,
-                              "); fix: run the gate again"));
+                              "); fix: run the run the presubmit again"));
     }
     *text = Trimmed(run.out);
     return true;
@@ -726,16 +729,16 @@ class Gate {
 
   // A refusal that stops the run (exit 1).
   bool Refuse(std::string_view reason) {
-    Warn(absl::StrCat("history gate: REFUSED: ", reason));
+    Warn(absl::StrCat("presubmit: REFUSED: ", reason));
     exit_ = 1;
     return false;
   }
 
   // No verdict (exit 2): what is found so far is said too.
   bool Die(std::string_view reason) {
-    Warn(absl::StrCat("history gate: ", reason));
+    Warn(absl::StrCat("presubmit: ", reason));
     for (const std::string &refusal : refusals_) {
-      Warn(absl::StrCat("history gate: also refused: ", refusal));
+      Warn(absl::StrCat("presubmit: also refused: ", refusal));
     }
     exit_ = 2;
     return false;
@@ -762,7 +765,7 @@ class Gate {
     return false;
   }
 
-  // Seconds since the first gate of this run started.
+  // Seconds since the first presubmit of this run started.
   std::int64_t SinceStart() const { return Realtime() - start_; }
 
   bool Parse(const std::vector<std::string> &args);
@@ -845,7 +848,7 @@ class Gate {
                       std::string_view which,
                       std::vector<std::string> *absl_nonnull tests);
   std::optional<std::string> PackageOf(const std::string &file) const;
-  // The files of a range's diff coverage, by what the gate does with each.
+  // The files of a range's diff coverage, by what the presubmit does with each.
   struct Selection {
     // Every file the range adds or changes.
     std::vector<std::string> changed;
@@ -918,7 +921,7 @@ class Gate {
                          std::string *absl_nonnull base);
   bool BothHalves();
   static absl::StatusOr<CoverageChild> StartCoverage();
-  bool RunAsCoverageChild(pid_t gate);
+  bool RunAsCoverageChild(pid_t presubmit);
   bool JoinCoverage(const CoverageChild &child);
   bool TakeCoverage();
   std::string CoverageRefusals() const;
@@ -1003,7 +1006,8 @@ class Gate {
 
   // The command line.
   bool local_ = false;
-  // --before-tests: what the gate judges before its tests, and nothing else.
+  // --before-tests: what the presubmit judges before its tests, and nothing
+  // else.
   bool before_tests_ = false;
   std::string record_arg_;
   std::string record_dir_;
@@ -1011,7 +1015,7 @@ class Gate {
   // The --output_base coverage names in CI's modes (CoverageAnalysis); here
   // the wrapper gives it one of its own.
   std::string coverage_base_;
-  // In a landing, the --output_base of coverage's own server; and, in the
+  // In a submission, the --output_base of coverage's own server; and, in the
   // process of the coverage stages once the analysis has started that server,
   // the one its queries name.
   std::string coverage_server_;
@@ -1022,7 +1026,7 @@ class Gate {
   std::string base_;
   std::string tip_;
   std::string wt_;
-  // The commit the gate checked out last, "" before the first.
+  // The commit the presubmit checked out last, "" before the first.
   std::string at_;
   // The labels of the targets of each package that the queries have listed.
   // Boxed: PackageTargets hands out a pointer into it, and a btree moves
@@ -1032,16 +1036,16 @@ class Gate {
       targets_;
   std::string common_;
   std::string head_;
-  // The file that says a gate runs in this checkout; empty in the process of
-  // the coverage stages.
+  // The file that says a presubmit runs in this checkout; empty in the process
+  // of the coverage stages.
   std::string mark_;
   std::string scratch_;
   std::string tools_;
-  // What env(1) is given for each tool the gate built (ScriptEnvironment).
+  // What env(1) is given for each tool the presubmit built (ScriptEnvironment).
   absl::btree_map<std::string, std::vector<std::string>> tool_environment_;
   bool prepared_ = false;
-  // The CPU group this gate made (EnterCpuGroup), "" if it made none, and the
-  // top of the checkout whose servers it holds.
+  // The CPU group this presubmit made (EnterCpuGroup), "" if it made none, and
+  // the top of the checkout whose servers it holds.
   std::string scope_;
   std::string lane_;
   std::vector<std::string> commits_;
@@ -1073,13 +1077,12 @@ class Gate {
 
 // `--record-in REPO`, at `args[at]`: where the pass is recorded besides this
 // repository.
-bool Gate::ParseRecordIn(const std::vector<std::string> &args, size_t at) {
+bool Presubmit::ParseRecordIn(const std::vector<std::string> &args, size_t at) {
   if (at + 1 >= args.size()) return Die(kUsage);
   if (!Env(kToolsVariable).empty()) {
-    return Die(
-        "HISTORY_GATE_TOOLS judges with tools it did not build: no record");
+    return Die("PRESUBMIT_TOOLS judges with tools it did not build: no record");
   }
-  // Absolute: the gate of BASE starts in the checkout, not where this did.
+  // Absolute: the presubmit of BASE starts in the checkout, not where this did.
   absl::StatusOr<std::string> absolute = syscalls::realpath(args[at + 1]);
   if (!absolute.ok()) {
     return Die(absl::StrCat("no repository at ", args[at + 1], ": ",
@@ -1102,8 +1105,8 @@ bool IsOption(std::string_view argument) {
 }
 
 // Reads the options from `*at` on, which it moves past them.
-bool Gate::ParseOptions(const std::vector<std::string> &args,
-                        size_t *absl_nonnull at) {
+bool Presubmit::ParseOptions(const std::vector<std::string> &args,
+                             size_t *absl_nonnull at) {
   while (*at < args.size() && IsOption(args[*at])) {
     if (args[*at] == "--record-in") {
       if (!ParseRecordIn(args, *at)) return false;
@@ -1116,7 +1119,7 @@ bool Gate::ParseOptions(const std::vector<std::string> &args,
   return true;
 }
 
-bool Gate::Parse(const std::vector<std::string> &args) {
+bool Presubmit::Parse(const std::vector<std::string> &args) {
   size_t at = 0;
   if (!ParseOptions(args, &at)) return false;
   if (at < args.size() &&
@@ -1135,7 +1138,7 @@ bool Gate::Parse(const std::vector<std::string> &args) {
 
 // What --before-tests takes beside itself: --local, and --record-in to read
 // the kept lists there (it records and keeps nothing), and no CI mode.
-bool Gate::BeforeTestsOptions() {
+bool Presubmit::BeforeTestsOptions() {
   if (!mode_.empty()) {
     return Die(absl::StrCat("--before-tests takes no CI mode: ", mode_,
                             " runs the coverage job's own judgement"));
@@ -1144,7 +1147,7 @@ bool Gate::BeforeTestsOptions() {
 }
 
 // Resolves BASE and TIP, with CI's modes.
-bool Gate::Resolve() {
+bool Presubmit::Resolve() {
   std::optional<std::string> tip = RevParse(tip_arg_ + "^{commit}");
   if (!tip) return Die(absl::StrCat("no commit ", tip_arg_));
   tip_ = *tip;
@@ -1181,10 +1184,10 @@ bool Gate::Resolve() {
   return true;
 }
 
-// Not again where it is already: the two halves of the gate share the checkout,
-// and git lets one process at a time write its index. (Who else moved it is
-// StillTip's to find.)
-bool Gate::Checkout(std::string_view commit) {
+// Not again where it is already: the two halves of the presubmit share the
+// checkout, and git lets one process at a time write its index. (Who else moved
+// it is StillTip's to find.)
+bool Presubmit::Checkout(std::string_view commit) {
   if (at_ == commit) return true;
   if (Git({"checkout", "-q", "--detach", std::string(commit)}).code != 0) {
     return Die(absl::StrCat("cannot check out ", commit));
@@ -1193,10 +1196,10 @@ bool Gate::Checkout(std::string_view commit) {
   return true;
 }
 
-// BASE's Bazel gate, through which the gate queries and runs the tests at TIP,
-// and how to read the test roots (ReadRoots): its Python, copied out of BASE's
-// tree.
-void Gate::CopyAgents() {
+// BASE's Bazel gate, through which the presubmit queries and runs the tests at
+// TIP, and how to read the test roots (ReadRoots): its Python, copied out of
+// BASE's tree.
+void Presubmit::CopyAgents() {
   MakeDirectories(absl::StrCat(scratch_, "/agents"));
   GitResult listed = Git({"ls-tree", "--name-only", base_, "tools/agents/"});
   for (const std::string &name : SplitLines(listed.out)) {
@@ -1210,9 +1213,9 @@ void Gate::CopyAgents() {
   }
 }
 
-// The checkout must be clean: the gate checks out other commits in it. Notes
-// where HEAD was, makes the scratch directory and checks out BASE.
-bool Gate::Prepare() {
+// The checkout must be clean: the presubmit checks out other commits in it.
+// Notes where HEAD was, makes the scratch directory and checks out BASE.
+bool Presubmit::Prepare() {
   if (prepared_) return true;
   GitResult top = Git({"rev-parse", "--show-toplevel"});
   if (top.code != 0) return Die("no work tree here");
@@ -1226,7 +1229,7 @@ bool Gate::Prepare() {
     return Die(absl::StrCat("the checkout ", wt_,
                             " is not clean; fix: commit "
                             "or stash what it holds (untracked files count), "
-                            "then gate again"));
+                            "then run the presubmit again"));
   }
   head_ = Env(kHeadVariable);
   if (head_.empty()) {
@@ -1269,8 +1272,8 @@ std::string ToolTarget(std::string_view name) {
 }
 
 // Runs `bazel run --script_path=SCRIPT //tools:NAME` through BASE's wrapper,
-// its output the gate's own standard error.
-bool Gate::BazelRun(std::string_view name, std::string_view script) {
+// its output the presubmit's own standard error.
+bool Presubmit::BazelRun(std::string_view name, std::string_view script) {
   std::string target = ToolTarget(name);
   std::string failure = absl::StrCat("cannot build ", target, " at ", base_);
   absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
@@ -1306,7 +1309,7 @@ std::string ScriptBin(std::string_view text, std::string_view name) {
 }
 
 // Copies the binary of `name` and its runfiles out of `bin`, for ToolCommand.
-bool Gate::CopyTool(std::string_view name, const std::string &bin) {
+bool Presubmit::CopyTool(std::string_view name, const std::string &bin) {
   std::string target = ToolTarget(name);
   // The directory of a name with one (`diff_coverage/check`), with its slash.
   size_t slash = name.rfind('/');
@@ -1342,7 +1345,7 @@ bool Gate::CopyTool(std::string_view name, const std::string &bin) {
 // output base, which may rebuild the tools there; so each binary and its
 // runfiles are copied out (cp -L follows the runfiles' symlinks), and
 // ToolCommand starts the copy. A script of another shape is no verdict.
-bool Gate::BuildTool(std::string_view name) {
+bool Presubmit::BuildTool(std::string_view name) {
   std::string script = absl::StrCat(
       scratch_, "/", absl::StrReplaceAll(name, {{"/", "_"}}), ".bazel");
   if (!BazelRun(name, script)) return false;
@@ -1366,12 +1369,12 @@ bool Gate::BuildTool(std::string_view name) {
 // The command that runs the tool `name`, which its arguments follow: the one a
 // self-check brought, or env(1), which starts the copy in its runfiles with
 // what Bazel's script gives env(1) (BuildTool).
-std::vector<std::string> Gate::ToolCommand(std::string_view name) const {
+std::vector<std::string> Presubmit::ToolCommand(std::string_view name) const {
   if (!Env(kToolsVariable).empty()) return {absl::StrCat(tools_, "/", name)};
   std::string tool = absl::StrCat(tools_, "/bin/tools/", name);
   std::vector<std::string> command = {"/usr/bin/env", "-C",
                                       absl::StrCat(tool, ".runfiles/_main")};
-  // BuildTool has run: nothing else gives the gate a tool of its own.
+  // BuildTool has run: nothing else gives the presubmit a tool of its own.
   for (const std::string &word : tool_environment_.at(std::string(name))) {
     command.push_back(word);
   }
@@ -1381,7 +1384,7 @@ std::vector<std::string> Gate::ToolCommand(std::string_view name) const {
 
 // Builds the tool `name` at BASE and puts TIP back (a self-check brings its
 // own tools).
-bool Gate::BuildAtBase(std::string_view name) {
+bool Presubmit::BuildAtBase(std::string_view name) {
   if (!Env(kToolsVariable).empty()) return true;
   return Checkout(base_) && BuildTool(name) && Checkout(tip_);
 }
@@ -1390,9 +1393,10 @@ bool Gate::BuildAtBase(std::string_view name) {
 // tool's own working directory is not); its refusal code is `refusal_code`,
 // any other failure is no verdict. The tool's messages are shown when it ends;
 // with `output`, its standard output is collected there instead (and its
-// messages are the gate's own as they come).
-bool Gate::RunBuiltTool(std::string_view name, std::vector<std::string> args,
-                        int refusal_code, bool *refused, std::string *output) {
+// messages are the presubmit's own as they come).
+bool Presubmit::RunBuiltTool(std::string_view name,
+                             std::vector<std::string> args, int refusal_code,
+                             bool *refused, std::string *output) {
   std::string errors;
   std::string *sink = output == nullptr ? &errors : output;
   args.insert(args.begin(), absl::StrCat("--workspace=", wt_));
@@ -1424,14 +1428,14 @@ bool Gate::RunBuiltTool(std::string_view name, std::vector<std::string> args,
 // A remote run on a machine with no BuildBuddy key fails every action with
 // "PERMISSION_DENIED: Missing API key" in Bazel's output: say what to do,
 // instead of "no verdict". False once it has said so.
-bool Gate::NoKey(std::string_view output) {
+bool Presubmit::NoKey(std::string_view output) {
   if (!local_ && absl::StrContains(output, "Missing API key")) {
     return Die("no BuildBuddy key: run with --local");
   }
   return true;
 }
 
-// The suite of the manual tests that a landing runs (BUILD.bazel).
+// The suite of the manual tests that a presubmit runs (BUILD.bazel).
 constexpr std::string_view kPresubmitSuite = "//:presubmit";
 
 // The suites whose tests AFTER runs: the test roots of `text`, the contents of
@@ -1443,7 +1447,7 @@ std::vector<std::string> RootSuites(std::string_view text) {
   return roots;
 }
 
-bool Gate::ReadRoots(const std::string &commit) {
+bool Presubmit::ReadRoots(const std::string &commit) {
   absl::StatusOr<std::string> text = ReadFile("tools/test_roots.bzl");
   roots_ = text.ok() ? RootSuites(*text) : std::vector<std::string>();
   if (roots_.empty()) {
@@ -1458,7 +1462,7 @@ bool Gate::ReadRoots(const std::string &commit) {
 
 // The tools of the range checks over the range: the commit messages, then the
 // baseline, the weakened tests and the grown lists over the commits.
-bool Gate::RunRangeTools() {
+bool Presubmit::RunRangeTools() {
   bool refused = false;
   if (!RunBuiltTool("commit_subjects", {absl::StrCat(base_, "..", tip_)},
                     kSubjectsRefusal, &refused)) {
@@ -1489,9 +1493,9 @@ bool Gate::RunRangeTools() {
 
 // Every refusal that needs no test run, together, before the expensive
 // stages; the last one ends the run.
-void Gate::FlushRefusals() {
+void Presubmit::FlushRefusals() {
   for (size_t n = 0; n + 1 < refusals_.size(); ++n) {
-    Warn(absl::StrCat("history gate: REFUSED: ", refusals_[n]));
+    Warn(absl::StrCat("presubmit: REFUSED: ", refusals_[n]));
   }
   StageTime("total", SinceStart());
   Refuse(refusals_.back());
@@ -1499,14 +1503,14 @@ void Gate::FlushRefusals() {
 
 // What the stages took, and the tests of each part that ran for long: a report
 // only, which no verdict reads.
-void Gate::ReportTimes() {
+void Presubmit::ReportTimes() {
   auto counts_line = [](std::string_view stage,
                         const std::vector<std::string> &outputs) {
     std::optional<TestsCounted> counts = CountTests(outputs);
     if (!counts.has_value()) return;
-    Say(absl::StrCat("history gate: tests: ", stage, ": ", counts->run,
-                     " run, ", ServedFromCache(*counts),
-                     " served from Bazel's cache", RestartNote(*counts, true)));
+    Say(absl::StrCat("presubmit: tests: ", stage, ": ", counts->run, " run, ",
+                     ServedFromCache(*counts), " served from Bazel's cache",
+                     RestartNote(*counts, true)));
   };
   if (ran_remote_) {
     StageTime("AFTER remote part", secs_remote_);
@@ -1517,31 +1521,31 @@ void Gate::ReportTimes() {
     counts_line("AFTER local part", outs_local_);
   }
   // The wall time of one run on whichever executor took the test: the same
-  // test took 0.5 to 6 times as long on another (F1567), and the gate sees no
-  // calibration of a passing test's guest, so the lines say what they are.
+  // test took 0.5 to 6 times as long on another (F1567), and the presubmit sees
+  // no calibration of a passing test's guest, so the lines say what they are.
   bool any_slow = false;
   for (const std::string &slow : dcfs::SlowTests(Outputs())) {
     size_t space = slow.find(' ');
-    Say(absl::StrCat("history gate: slow in this run: ", slow.substr(0, space),
+    Say(absl::StrCat("presubmit: slow in this run: ", slow.substr(0, space),
                      " ", slow.substr(space + 1), " s"));
     any_slow = true;
   }
   if (any_slow) {
-    Say("history gate: slow note: wall seconds of one run on one executor; "
+    Say("presubmit: slow note: wall seconds of one run on one executor; "
         "the same test on another executor takes 0.5 to 6 times as long, so "
         "this is no finding about the test");
   }
 }
 
 // The output of every part of AFTER that ran.
-std::vector<std::string> Gate::Outputs() const {
+std::vector<std::string> Presubmit::Outputs() const {
   std::vector<std::string> all = outs_remote_;
   all.insert(all.end(), outs_local_.begin(), outs_local_.end());
   return all;
 }
 
 // A refusal of AFTER: every failure so far, once, after what the stages took.
-void Gate::RefuseFailures() {
+void Presubmit::RefuseFailures() {
   ReportTimes();
   for (const std::string &failure : failures_) {
     if (!absl::c_linear_search(refusals_, failure)) {
@@ -1557,7 +1561,7 @@ void Gate::RefuseFailures() {
 // `checks` (the named tree checks, not timed as a part), `tools` (the tests of
 // //tools, nor are they) or `build` (no test:
 // the targets are built as `remote` or `whole` builds them).
-std::vector<std::string> Gate::AfterFlags(
+std::vector<std::string> Presubmit::AfterFlags(
     std::string_view mode, const std::vector<std::string> &build_flags) const {
   std::vector<std::string> use = tree_flags_;
   use.insert(use.end(), build_flags.begin(), build_flags.end());
@@ -1592,14 +1596,14 @@ std::vector<std::string> Gate::AfterFlags(
 
 // The arguments of `bazel test` through BASE's wrapper for one AFTER run (see
 // AfterFlags).
-std::vector<std::string> Gate::BazelTestArguments(
+std::vector<std::string> Presubmit::BazelTestArguments(
     std::string_view mode, const std::vector<std::string> &targets,
     const std::vector<std::string> &build_flags) const {
   std::vector<std::string> argv = {
       "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"), "bazel",
       "test", "--keep_going",
       // --test_summary=short on every run: a lane's user.bazelrc says terse,
-      // which prints no line for a passing test, and the gate reads PASSED
+      // which prints no line for a passing test, and the presubmit reads PASSED
       // lines. It also says -info, which drops a failing test's log (an INFO
       // event, "From Testing") and the BuildBuddy link: +info keeps both in
       // the whole output.
@@ -1613,17 +1617,17 @@ std::vector<std::string> Gate::BazelTestArguments(
   return argv;
 }
 
-// What the gate makes of the output of a Bazel run as it arrives: all of it
-// in the log file and in `output`, and the lines a reader needs on standard
+// What the presubmit makes of the output of a Bazel run as it arrives: all of
+// it in the log file and in `output`, and the lines a reader needs on standard
 // error.
-void Gate::ShowRunLine(std::string_view line) {
+void Presubmit::ShowRunLine(std::string_view line) {
   if (dcfs::IsShownLine(line) && !absl::StrContains(line, kNoTestTargets)) {
     Warn(line);
   }
 }
 
-void Gate::TakeOutput(std::string_view chunk, std::string *output,
-                      std::string *partial) {
+void Presubmit::TakeOutput(std::string_view chunk, std::string *output,
+                           std::string *partial) {
   output->append(chunk);
   if (log_fd_.valid()) {
     dcfs::LogIfFailed(dcfs::BackingWrite(log_fd_, chunk.data(), chunk.size()),
@@ -1641,7 +1645,7 @@ void Gate::TakeOutput(std::string_view chunk, std::string *output,
 // The failures of a run that exited 3 (Bazel's tests failed): each target
 // Bazel's summary names, with the run's BuildBuddy link, and the tail of its
 // log.
-void Gate::TakeFailures(const std::string &output) {
+void Presubmit::TakeFailures(const std::string &output) {
   std::vector<std::string> failed = dcfs::FailedTargets(output);
   if (failed.empty()) failed.emplace_back("a test of the tree");
   std::string link = dcfs::InvocationLink(output);
@@ -1657,7 +1661,7 @@ void Gate::TakeFailures(const std::string &output) {
 // targets Bazel names, with the run's BuildBuddy link, and how many more.
 // False if Bazel names none: the wrapper exits 1 too, for its own refusals,
 // and a refusal of the range must come from the build.
-bool Gate::TakeBuildFailures(const std::string &output) {
+bool Presubmit::TakeBuildFailures(const std::string &output) {
   std::vector<std::string> failed = dcfs::FailedBuilds(output);
   std::erase(failed, kNoTestTargets);
   if (failed.empty()) return false;
@@ -1678,8 +1682,8 @@ bool Gate::TakeBuildFailures(const std::string &output) {
 }
 
 // What a finished AFTER run took, and its output, kept by the part it was.
-void Gate::TakeTime(std::string_view mode, std::int64_t seconds,
-                    const std::string &output) {
+void Presubmit::TakeTime(std::string_view mode, std::int64_t seconds,
+                         const std::string &output) {
   if (mode == "remote") {
     secs_remote_ += seconds;
     outs_remote_.push_back(output);
@@ -1705,10 +1709,11 @@ std::string ExitReason(int code, const std::string &output) {
   return absl::StrCat("bazel exit ", code, kinds.empty() ? "" : ": ", kinds);
 }
 
-// What a finished AFTER run's exit status says: a pass, failures the gate
+// What a finished AFTER run's exit status says: a pass, failures the presubmit
 // names (true: the caller refuses them), or no verdict.
-bool Gate::TakeExit(std::string_view mode, int code, const std::string &output,
-                    const std::string &no_verdict, bool builds) {
+bool Presubmit::TakeExit(std::string_view mode, int code,
+                         const std::string &output,
+                         const std::string &no_verdict, bool builds) {
   if (code == 0) return true;
   // Bazel exits 1 for a build that failed, whichever tests failed too (it
   // names both): only a run given `//...` or `//tools/...` can fail the range's
@@ -1739,8 +1744,8 @@ bool Gate::TakeExit(std::string_view mode, int code, const std::string &output,
 // other failure is no verdict. Every run keeps going, so one attempt caches
 // every pass and names every failure. A summary line this cannot read can only
 // refuse, never pass.
-bool Gate::AfterRun(std::string_view mode,
-                    const std::vector<std::string> &targets) {
+bool Presubmit::AfterRun(std::string_view mode,
+                         const std::vector<std::string> &targets) {
   std::int64_t started = Monotonic();
   std::vector<std::string> argv = BazelTestArguments(mode, targets);
   // A profile of this run, which Bazel writes and nothing here reads, after
@@ -1777,7 +1782,7 @@ bool Gate::AfterRun(std::string_view mode,
                   }));
 }
 
-bool Gate::AtTip() {
+bool Presubmit::AtTip() {
   if (!Checkout(tip_)) return false;
   // A judged run's leftovers would be read in place of TIP's tree.
   std::string leftovers;
@@ -1786,7 +1791,8 @@ bool Gate::AtTip() {
     return Die(absl::StrCat(
         "the checkout ", wt_, " is not clean at ", Short(tip_), " (",
         absl::StrJoin(absl::StrSplit(leftovers, '\n', absl::SkipEmpty()), ", "),
-        "); fix: a tool of the gate wrote that into the checkout; delete it, "
+        "); fix: a tool of the presubmit wrote that into the checkout; delete "
+        "it, "
         "and fix the tool on main that writes there"));
   }
   return ReadRoots(tip_);
@@ -1796,7 +1802,7 @@ bool Gate::AtTip() {
 // there. If somebody else worked in it, what Bazel judged may not be TIP: no
 // verdict, whether it passed or failed. (A change that was undone before the
 // run's end is not seen.)
-bool Gate::StillTip() {
+bool Presubmit::StillTip() {
   std::string head;
   std::string changed;
   if (!GitText({"rev-parse", "HEAD"}, &head) ||
@@ -1805,25 +1811,25 @@ bool Gate::StillTip() {
   }
   if (head == tip_ && changed.empty()) return true;
   return Die(absl::StrCat(
-      "the tree changed under the gate: ", wt_, " was at ", Short(tip_),
+      "the tree changed under the presubmit: ", wt_, " was at ", Short(tip_),
       " and is at ", Short(head), " (",
       absl::StrJoin(absl::StrSplit(changed, '\n', absl::SkipEmpty()), ", "),
-      "); fix: let nobody work in a checkout while its gate runs; put the "
-      "tree right and run the gate again"));
+      "); fix: let nobody work in a checkout while its presubmit runs; put the "
+      "tree right and run the run the presubmit again"));
 }
 
-// The repositories a gate that records writes in: the lane's own and the one
-// --record-in names.
-std::vector<std::string> Gate::RecordRepos() const {
+// The repositories a presubmit that records writes in: the lane's own and the
+// one --record-in names.
+std::vector<std::string> Presubmit::RecordRepos() const {
   std::vector<std::string> repos = {common_};
   if (!record_dir_.empty()) repos.push_back(record_dir_);
   return repos;
 }
 
-bool Gate::Record() {
+bool Presubmit::Record() {
   if (!Env(kToolsVariable).empty()) {
-    Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_,
-                     " (HISTORY_GATE_TOOLS: not recorded)"));
+    Say(absl::StrCat("presubmit: PASSED ", base_, "..", tip_,
+                     " (PRESUBMIT_TOOLS: not recorded)"));
     return true;
   }
   std::string stamp = absl::StrCat(
@@ -1832,30 +1838,32 @@ bool Gate::Record() {
                        absl::UTCTimeZone()),
       "\n");
   for (const std::string &repo : RecordRepos()) {
-    std::string dir = absl::StrCat(repo, "/dcfs-history-gate/passed");
+    std::string dir = absl::StrCat(repo, "/dcfs-presubmit/passed");
     MakeDirectories(dir);
     if (!WriteFile(absl::StrCat(dir, "/", base_, "..", tip_), stamp, kFileMode)
              .ok()) {
       return Die(absl::StrCat("cannot record the pass in ", dir));
     }
   }
-  Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_));
+  Say(absl::StrCat("presubmit: PASSED ", base_, "..", tip_));
   return true;
 }
 
 // The refusals that need no history: TIP descends from BASE with no merge
 // commit between. Reads the commits of the range.
-bool Gate::CheckRange() {
+bool Presubmit::CheckRange() {
   if (Git({"merge-base", "--is-ancestor", base_, tip_}).code != 0) {
-    return Refuse(absl::StrCat(tip_arg_, " does not descend from ", base_arg_,
-                               "; fix: rebase the lane on main, then gate "
-                               "again"));
+    return Refuse(
+        absl::StrCat(tip_arg_, " does not descend from ", base_arg_,
+                     "; fix: rebase the lane on main, then run the presubmit "
+                     "again"));
   }
   std::string range = absl::StrCat(base_, "..", tip_);
   std::string merges;
   if (!GitText({"rev-list", "--min-parents=2", range}, &merges)) return false;
   if (!merges.empty()) {
-    // CI's --pushed judges a range that already landed: only russ can fix it.
+    // CI's --pushed judges a range that is already submitted: only russ can fix
+    // it.
     std::string_view fix =
         mode_ == "--pushed"
             ? kPushedFix
@@ -1870,16 +1878,16 @@ bool Gate::CheckRange() {
 }
 
 // The file of Bazel's profile of the AFTER run MODE, beside the log.
-std::string Gate::ProfilePath(std::string_view mode) const {
+std::string Presubmit::ProfilePath(std::string_view mode) const {
   return absl::StrCat(log_path_, ".", mode, ".profile.gz");
 }
 
 // The log file Bazel's whole output goes to: all of it, and only what a reader
 // needs to find a refusal is shown.
-bool Gate::OpenLog(const std::vector<std::string> &modes) {
+bool Presubmit::OpenLog(const std::vector<std::string> &modes) {
   std::string tmpdir = Env("TMPDIR");
   std::string pattern =
-      absl::StrCat(tmpdir.empty() ? "/tmp" : tmpdir, "/history_gate.XXXXXX");
+      absl::StrCat(tmpdir.empty() ? "/tmp" : tmpdir, "/presubmit.XXXXXX");
   absl::StatusOr<dcfs::FileDescriptor> log = syscalls::mkstemp(pattern);
   if (!log.ok()) {
     return Die(absl::StrCat("cannot make the log of Bazel's output: ",
@@ -1887,20 +1895,20 @@ bool Gate::OpenLog(const std::vector<std::string> &modes) {
   }
   log_fd_ = *std::move(log);
   log_path_ = pattern;
-  Say(absl::StrCat("history gate: Bazel's whole output is in ", pattern));
+  Say(absl::StrCat("presubmit: Bazel's whole output is in ", pattern));
   // Bazel's own profile of each run, one file a run, never read here: the
   // time of a slow run (an input fetch, a setup) is in them.
   std::vector<std::string> profiles;
   profiles.reserve(modes.size());
   for (const std::string &mode : modes) profiles.push_back(ProfilePath(mode));
-  Say(absl::StrCat("history gate: Bazel's profiles are in ",
+  Say(absl::StrCat("presubmit: Bazel's profiles are in ",
                    absl::StrJoin(profiles, " ")));
   return true;
 }
 
 // The log Bazel's output of the tree checks and AFTER goes to, and the modes
 // of their runs.
-std::vector<std::string> Gate::LogModes() const {
+std::vector<std::string> Presubmit::LogModes() const {
   std::string first_mode = local_ ? "whole" : "remote";
   if (before_tests_) return {"checks", "build"};
   std::vector<std::string> modes = {"checks", "tools", first_mode};
@@ -1912,16 +1920,17 @@ std::vector<std::string> Gate::LogModes() const {
 // of the product and take a minute or so, so they run before the coverage
 // stages, which take longest. A check that fails is a refusal, said at once
 // like the others, and the group goes on; a tree they cannot be built from is
-// no verdict, and ends the gate: nothing after it can be judged. Every Bazel
-// command goes through tools/agents/bazel_gate.py, which starts it at once.
-bool Gate::TreeChecks() {
+// no verdict, and ends the presubmit: nothing after it can be judged. Every
+// Bazel command goes through tools/agents/bazel_gate.py, which starts it at
+// once.
+bool Presubmit::TreeChecks() {
   if (!mode_.empty()) {
-    // CI's modes run neither the named tree checks nor the tests. presubmit
+    // CI's modes run neither the named tree checks nor the tests. medium
     // runs the eight checks on the same push and pull request (a runner with
-    // presubmit's disk cache only rebuilt nearly all of style_checks_test
+    // medium's disk cache only rebuilt nearly all of style_checks_test
     // here: 5690 s of the 5805 s of run 51099173520), and it, full, asan and
     // ubsan run the tests.
-    Say("history gate: tree checks: not run in CI's modes; CI's presubmit "
+    Say("presubmit: tree checks: not run in CI's modes; CI's medium "
         "runs them");
     return true;
   }
@@ -1939,7 +1948,7 @@ bool Gate::TreeChecks() {
 // AFTER's first run and no test. A build that fails is a refusal. Only where no
 // AFTER runs beside the coverage stages (CoverageAlone), whose run of `//...`
 // says the same.
-bool Gate::TreeBuild() {
+bool Presubmit::TreeBuild() {
   if (!mode_.empty()) return true;
   if (!AfterRun("build", {"//..."})) return false;
   StageTime("tree build", secs_build_);
@@ -1951,9 +1960,9 @@ bool Gate::TreeBuild() {
 // AFTER: the test roots as one run, or as the remote and the local part, once
 // the tree checks of group 2 have passed. Every Bazel command goes through
 // tools/agents/bazel_gate.py, which starts it at once.
-bool Gate::After() {
+bool Presubmit::After() {
   if (!mode_.empty()) {
-    Say("history gate: AFTER: not run in CI's modes; presubmit, full, asan "
+    Say("presubmit: AFTER: not run in CI's modes; medium, full, asan "
         "and ubsan run the tests");
     return true;
   }
@@ -1980,12 +1989,12 @@ bool Gate::After() {
   // 1453 tests: ...`): the rest were served from its cache, or skipped.
   std::optional<TestsCounted> counts = CountTests(Outputs());
   if (counts.has_value()) {
-    Say(absl::StrCat("history gate: AFTER: PASSED ", counts->total, " tests, ",
+    Say(absl::StrCat("presubmit: AFTER: PASSED ", counts->total, " tests, ",
                      counts->run, " run, ", ServedFromCache(*counts),
                      " served from Bazel's cache",
                      RestartNote(*counts, false)));
   } else {
-    Say("history gate: AFTER: PASSED (Bazel gave no count of the tests it "
+    Say("presubmit: AFTER: PASSED (Bazel gave no count of the tests it "
         "ran)");
   }
   return true;
@@ -2003,7 +2012,7 @@ std::vector<std::string> NonBlankLines(std::string_view text) {
 // as it is; nothing if Bazel failed. A query's expression, its one argument
 // that is no option, goes to Bazel in a file: a set of the tests of a widely
 // used file is longer than the 128 KiB that execve(2) takes in one argument.
-absl::StatusOr<std::string> Gate::BazelOutput(
+absl::StatusOr<std::string> Presubmit::BazelOutput(
     std::vector<std::string> args) const {
   absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
   if (!python.ok()) return python.status();
@@ -2033,7 +2042,7 @@ absl::StatusOr<std::string> Gate::BazelOutput(
                                 .path = path_};
   ASSIGN_OR_RETURN(dcfs::ChildResult run,
                    dcfs::RunWatched(*python, argv, options, signals_, collect));
-  // The signal stays on its descriptor: the gate ends at its next look.
+  // The signal stays on its descriptor: the presubmit ends at its next look.
   if (run.interrupted) return absl::CancelledError("a signal ended the run");
   if (run.exit_code != 0) {
     return absl::InternalError(absl::StrCat("bazel exit ", run.exit_code));
@@ -2044,14 +2053,14 @@ absl::StatusOr<std::string> Gate::BazelOutput(
 // The files the range adds or changes (a deleted one has nothing to cover). A
 // git that fails to list them is no verdict: the range would read as changing
 // nothing.
-bool Gate::ChangedFiles(std::vector<std::string> *absl_nonnull files) {
+bool Presubmit::ChangedFiles(std::vector<std::string> *absl_nonnull files) {
   GitResult names =
       Git({"-c", "core.quotePath=false", "diff", "--name-only", "--no-renames",
            "--diff-filter=AM", base_, tip_, "--"});
   if (names.code != 0) {
     return Die(absl::StrCat("`git diff --name-only ", Short(base_), " ",
                             Short(tip_), "` failed (exit ", names.code,
-                            "); fix: run the gate again"));
+                            "); fix: run the run the presubmit again"));
   }
   *files = SplitLines(names.out);
   return true;
@@ -2059,7 +2068,7 @@ bool Gate::ChangedFiles(std::vector<std::string> *absl_nonnull files) {
 
 // The labels of the targets of `package` at the checkout (those a source file
 // is named by included), asked once.
-absl::StatusOr<const absl::btree_set<std::string> *> Gate::PackageTargets(
+absl::StatusOr<const absl::btree_set<std::string> *> Presubmit::PackageTargets(
     const std::string &package) const {
   auto known = targets_.find(package);
   if (known == targets_.end()) {
@@ -2078,10 +2087,10 @@ absl::StatusOr<const absl::btree_set<std::string> *> Gate::PackageTargets(
 }
 
 // The tests that depend on one of `labels`, by one query; `which` tests these
-// are, for the reason when it fails. False once the gate ended.
-bool Gate::DependentTests(const std::vector<std::string> &labels,
-                          std::string_view which,
-                          std::vector<std::string> *absl_nonnull tests) {
+// are, for the reason when it fails. False once the presubmit ended.
+bool Presubmit::DependentTests(const std::vector<std::string> &labels,
+                               std::string_view which,
+                               std::vector<std::string> *absl_nonnull tests) {
   absl::StatusOr<std::string> found =
       BazelOutput({"query", "--output=label",
                    absl::StrCat("kind('.*_test rule', rdeps(//..., set(",
@@ -2099,7 +2108,7 @@ bool Gate::DependentTests(const std::vector<std::string> &labels,
 // BUILD file ("" is the root), or none (Bazel cannot be asked which tests
 // depend on a file in no package). A directory below the root with a
 // MODULE.bazel is another module, whose packages are none of this one's.
-std::optional<std::string> Gate::PackageOf(const std::string &file) const {
+std::optional<std::string> Presubmit::PackageOf(const std::string &file) const {
   std::optional<std::string> nearest;
   std::string directory = file;
   while (!directory.empty()) {
@@ -2119,10 +2128,10 @@ std::optional<std::string> Gate::PackageOf(const std::string &file) const {
 
 // Runs `bazel coverage` of `tests` (CI's tiers, CI's report) with the `flags`
 // besides; `output` is its output and `code` its exit. False once the run
-// ended the gate. The one place that knows the flags of CI's coverage run.
-bool Gate::RunCoverage(const std::vector<std::string> &tests,
-                       const std::vector<std::string> &flags,
-                       std::string *output, int *code) {
+// ended the presubmit. The one place that knows the flags of CI's coverage run.
+bool Presubmit::RunCoverage(const std::vector<std::string> &tests,
+                            const std::vector<std::string> &flags,
+                            std::string *output, int *code) {
   return RunBazelWatched(CoverageArguments(tests, flags), kCoverageNoVerdict,
                          output, code);
 }
@@ -2130,7 +2139,7 @@ bool Gate::RunCoverage(const std::vector<std::string> &tests,
 // The command of CI's coverage run through BASE's wrapper, for `tests` with
 // the `flags` besides: the run (RunCoverage) and the listing of what it would
 // run (CoverageRunSet) are both made from it, so they cannot differ.
-std::vector<std::string> Gate::CoverageArguments(
+std::vector<std::string> Presubmit::CoverageArguments(
     const std::vector<std::string> &tests,
     const std::vector<std::string> &flags) const {
   std::vector<std::string> argv = {
@@ -2153,11 +2162,11 @@ std::vector<std::string> Gate::CoverageArguments(
 }
 
 // Runs `argv` (a Bazel command through BASE's wrapper), keeping its output
-// in `output` and its exit in `code`. False once the run ended the gate: it
-// could not start (`no_verdict` says what gave no verdict) or a signal came.
-bool Gate::RunBazelWatched(const std::vector<std::string> &argv,
-                           std::string_view no_verdict, std::string *output,
-                           int *code) {
+// in `output` and its exit in `code`. False once the run ended the presubmit:
+// it could not start (`no_verdict` says what gave no verdict) or a signal came.
+bool Presubmit::RunBazelWatched(const std::vector<std::string> &argv,
+                                std::string_view no_verdict,
+                                std::string *output, int *code) {
   absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
   absl::StatusOr<dcfs::ChildResult> run =
@@ -2177,9 +2186,9 @@ bool Gate::RunBazelWatched(const std::vector<std::string> &argv,
 
 // A test of `tests` failed under coverage (Bazel's exit 3, `output` is its
 // output): the range is refused, with the tests that failed.
-void Gate::RefuseFailedCoverage(const std::vector<std::string> &judged,
-                                const std::vector<std::string> &tests,
-                                const std::string &output) {
+void Presubmit::RefuseFailedCoverage(const std::vector<std::string> &judged,
+                                     const std::vector<std::string> &tests,
+                                     const std::string &output) {
   std::vector<std::string> failed = dcfs::FailedTargets(output);
   if (failed.empty()) failed = tests;
   for (const std::string &line : SplitLines(output)) {
@@ -2202,9 +2211,9 @@ void Gate::RefuseFailedCoverage(const std::vector<std::string> &judged,
 // range, since AFTER runs the default build only and nothing else runs the
 // test under coverage) or the tiers left no test (exit 4: left to AFTER and
 // CI). Any other exit is no verdict.
-bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
-                           const std::vector<std::string> &tests,
-                           std::string *report) {
+bool Presubmit::MeasureCoverage(const std::vector<std::string> &judged,
+                                const std::vector<std::string> &tests,
+                                std::string *report) {
   std::string output;
   int code = 0;
   // An earlier run's link would lead to that run's report.
@@ -2221,7 +2230,7 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
     return true;
   }
   if (code == kBazelNoTests) {
-    Say("history gate: diff coverage: no report (bazel exit 4): left to AFTER "
+    Say("presubmit: diff coverage: no report (bazel exit 4): left to AFTER "
         "and CI");
     return true;
   }
@@ -2242,9 +2251,10 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &judged,
 
 // The check's own run over `judged` and the `report` of their tests, its
 // findings in `verdict`. False when it gives no verdict.
-bool Gate::JudgeCoverage(const std::vector<std::string> &judged,
-                         const std::string &report, bool *absl_nonnull refused,
-                         std::string *absl_nonnull verdict) {
+bool Presubmit::JudgeCoverage(const std::vector<std::string> &judged,
+                              const std::string &report,
+                              bool *absl_nonnull refused,
+                              std::string *absl_nonnull verdict) {
   std::vector<std::string> args = {absl::StrCat("--base=", base_),
                                    absl::StrCat("--head=", tip_),
                                    absl::StrCat("--lcov=", report)};
@@ -2260,9 +2270,9 @@ bool Gate::JudgeCoverage(const std::vector<std::string> &judged,
 // Whether, of the changed lines that `report` leaves uncovered, one is in dcfs/
 // (`uncovered`). The second round covers no other: the tests of a tool are all
 // in the first. False when the check gives no verdict.
-bool Gate::ProductUncovered(const std::vector<std::string> &judged,
-                            const std::string &report,
-                            bool *absl_nonnull uncovered) {
+bool Presubmit::ProductUncovered(const std::vector<std::string> &judged,
+                                 const std::string &report,
+                                 bool *absl_nonnull uncovered) {
   std::vector<std::string> product;
   absl::c_copy_if(judged, std::back_inserter(product), dcfs::IsProductFile);
   *uncovered = true;
@@ -2274,7 +2284,7 @@ bool Gate::ProductUncovered(const std::vector<std::string> &judged,
 // The batches of the second round: `run` in the order of
 // dcfs::CoverageBatches, by the medians of test/qemu/guest_limits.bzl. A table
 // that cannot be read leaves the order to the labels: cost only.
-std::vector<std::vector<std::string>> Gate::BatchesOfRoundTwo(
+std::vector<std::vector<std::string>> Presubmit::BatchesOfRoundTwo(
     const std::vector<std::string> &run) {
   dcfs::BatchOrder order;
   order.range_own = range_own_;
@@ -2282,7 +2292,7 @@ std::vector<std::vector<std::string>> Gate::BatchesOfRoundTwo(
   if (limits.ok()) {
     order.seconds = dcfs::MeasuredSeconds(*limits);
   } else {
-    Say(absl::StrCat("history gate: diff coverage: no guest_limits.bzl (",
+    Say(absl::StrCat("presubmit: diff coverage: no guest_limits.bzl (",
                      limits.status().ToString(), "): the batches go by label"));
   }
   return dcfs::CoverageBatches(run, order, kFirstBatchGuests);
@@ -2291,10 +2301,10 @@ std::vector<std::vector<std::string>> Gate::BatchesOfRoundTwo(
 // Adds the report `part` of a batch to `covered` (the text of the reports so
 // far) and writes it all to `report`, where the next judgement reads it. A
 // report that cannot be read or written is the same refusal to judge. False
-// once the gate ended.
-bool Gate::JoinBatchReport(const std::string &part,
-                           CoveredSoFar *absl_nonnull covered,
-                           std::string *absl_nonnull report) {
+// once the presubmit ended.
+bool Presubmit::JoinBatchReport(const std::string &part,
+                                CoveredSoFar *absl_nonnull covered,
+                                std::string *absl_nonnull report) {
   absl::StatusOr<std::string> text =
       part.empty() ? absl::StatusOr<std::string>(std::string())
                    : ReadFile(part);
@@ -2319,8 +2329,8 @@ bool Gate::JoinBatchReport(const std::string &part,
 
 // Moves to `guests` those of `others` that depend on a file of dcfs/ that
 // `verdict` leaves a line of open: no other test's program holds the line. A
-// file no target names has none. False once the gate ended.
-bool Gate::TakeGuestsOfOpenFiles(
+// file no target names has none. False once the presubmit ended.
+bool Presubmit::TakeGuestsOfOpenFiles(
     const std::vector<std::string> &judged, const std::string &verdict,
     std::vector<std::string> *absl_nonnull others,
     std::vector<std::string> *absl_nonnull guests) {
@@ -2349,7 +2359,7 @@ bool Gate::TakeGuestsOfOpenFiles(
       });
   guests->assign(taken.begin(), taken.end());
   others->erase(taken.begin(), taken.end());
-  Say(absl::StrCat("history gate: diff coverage: a changed line is open in ",
+  Say(absl::StrCat("presubmit: diff coverage: a changed line is open in ",
                    absl::StrJoin(open, ", "), ": ", guests->size(), " of the ",
                    all, " other tests can cover it"));
   return true;
@@ -2357,18 +2367,18 @@ bool Gate::TakeGuestsOfOpenFiles(
 
 // Measures `run` in batches (BatchesOfRoundTwo), each report added to those
 // before it, until no changed line or branch of dcfs/ is open: `end` says what
-// is left. False once the gate ended.
-bool Gate::MeasureBatches(const std::vector<std::string> &judged,
-                          const std::vector<std::string> &run,
-                          CoveredSoFar *absl_nonnull covered,
-                          std::string *absl_nonnull report,
-                          BatchEnd *absl_nonnull end,
-                          bool *absl_nonnull refused,
-                          std::string *absl_nonnull verdict) {
+// is left. False once the presubmit ended.
+bool Presubmit::MeasureBatches(const std::vector<std::string> &judged,
+                               const std::vector<std::string> &run,
+                               CoveredSoFar *absl_nonnull covered,
+                               std::string *absl_nonnull report,
+                               BatchEnd *absl_nonnull end,
+                               bool *absl_nonnull refused,
+                               std::string *absl_nonnull verdict) {
   std::vector<std::vector<std::string>> batches = BatchesOfRoundTwo(run);
   size_t measured = 0;
   for (size_t n = 0; n < batches.size(); ++n) {
-    Say(absl::StrCat("history gate: diff coverage: batch ", n + 1, " of ",
+    Say(absl::StrCat("presubmit: diff coverage: batch ", n + 1, " of ",
                      batches.size(), ": ", batches[n].size(), " guests"));
     if (!MeasureBatch(judged, batches[n], covered, report, end, refused,
                       verdict)) {
@@ -2378,7 +2388,7 @@ bool Gate::MeasureBatches(const std::vector<std::string> &judged,
     if (*end == BatchEnd::kProductOpen) continue;
     if (*end == BatchEnd::kProductClosed && measured < run.size()) {
       Say(absl::StrCat(
-          "history gate: diff coverage: no changed line or "
+          "presubmit: diff coverage: no changed line or "
           "branch of dcfs/ is open after batch ",
           n + 1, ": the other ", run.size() - measured, " guests are not run"));
     }
@@ -2393,13 +2403,14 @@ bool Gate::MeasureBatches(const std::vector<std::string> &judged,
 // show can open a line of one more file, whose guests are measured then: a
 // report still refused has seen every guest that can cover the line. A guest
 // that fails only in the coverage build and is not run does not refuse the
-// range: the gate's plain run and CI's nightly coverage job judge it. `report`
-// is empty when a test that failed has refused it. False once the gate ended.
-bool Gate::SecondRound(const std::vector<std::string> &judged,
-                       std::vector<std::string> others,
-                       std::string *absl_nonnull report,
-                       bool *absl_nonnull refused,
-                       std::string *absl_nonnull verdict) {
+// range: the presubmit's plain run and CI's nightly coverage job judge it.
+// `report` is empty when a test that failed has refused it. False once the
+// presubmit ended.
+bool Presubmit::SecondRound(const std::vector<std::string> &judged,
+                            std::vector<std::string> others,
+                            std::string *absl_nonnull report,
+                            bool *absl_nonnull refused,
+                            std::string *absl_nonnull verdict) {
   CoveredSoFar covered;
   if (!report->empty()) {
     covered.text = ReadFile(*report);
@@ -2416,7 +2427,7 @@ bool Gate::SecondRound(const std::vector<std::string> &judged,
     std::vector<std::string> dropped;
     if (!CoverageRunSet(guests, &run, &dropped)) return false;
     Say(
-        absl::StrCat("history gate: diff coverage: dcfs's own tests leave a "
+        absl::StrCat("presubmit: diff coverage: dcfs's own tests leave a "
                      "changed line uncovered: measuring the ",
                      run.size(), " others CI's coverage run holds"));
     if (!MeasureBatches(judged, run, &covered, report, &end, refused,
@@ -2431,13 +2442,14 @@ bool Gate::SecondRound(const std::vector<std::string> &judged,
 // `report`, and the check judges all of it (`refused`, `verdict`). `end` says
 // what it leaves. The guests cover lines of dcfs/ alone, so an open line of a
 // tool asks for no next batch: the range is refused for it at once. `report` is
-// empty when a test of the batch failed. False once the gate ended.
-bool Gate::MeasureBatch(const std::vector<std::string> &judged,
-                        const std::vector<std::string> &batch,
-                        CoveredSoFar *absl_nonnull covered,
-                        std::string *absl_nonnull report,
-                        BatchEnd *absl_nonnull end, bool *absl_nonnull refused,
-                        std::string *absl_nonnull verdict) {
+// empty when a test of the batch failed. False once the presubmit ended.
+bool Presubmit::MeasureBatch(const std::vector<std::string> &judged,
+                             const std::vector<std::string> &batch,
+                             CoveredSoFar *absl_nonnull covered,
+                             std::string *absl_nonnull report,
+                             BatchEnd *absl_nonnull end,
+                             bool *absl_nonnull refused,
+                             std::string *absl_nonnull verdict) {
   size_t refusals = refusals_.size();
   std::string part;
   if (!MeasureCoverage(judged, batch, &part)) return false;
@@ -2458,10 +2470,10 @@ bool Gate::MeasureBatch(const std::vector<std::string> &judged,
 
 // The check of CI's coverage job, over `judged` and the combined report of
 // their `tests`, and of `others` too if those leave a line of dcfs/ uncovered:
-// its refusal refuses the range, its no verdict is the gate's.
-bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
-                             std::vector<std::string> tests,
-                             const std::vector<std::string> &others) {
+// its refusal refuses the range, its no verdict is the presubmit's.
+bool Presubmit::CheckDiffCoverage(const std::vector<std::string> &judged,
+                                  std::vector<std::string> tests,
+                                  const std::vector<std::string> &others) {
   absl::c_sort(tests);
   tests.erase(std::ranges::unique(tests).begin(), tests.end());
   std::string report;
@@ -2506,7 +2518,7 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
 // asks too (tools/unchanged_lines.h): `files` has a row for each file with a
 // hunk. The tool is built at BASE like the others (a self-check brings its
 // own); its failure is no verdict.
-bool Gate::UnchangedLines(
+bool Presubmit::UnchangedLines(
     absl::btree_map<std::string, dcfs::AddedLines> *files) {
   std::string rows;
   bool refused = false;
@@ -2521,10 +2533,10 @@ bool Gate::UnchangedLines(
 }
 
 // Of `labels`, files of tools/ or of bench/, those that one of `tests` depends
-// on. False once the gate ended.
-bool Gate::FilesOfTests(const std::vector<std::string> &labels,
-                        const std::vector<std::string> &tests,
-                        absl::btree_set<std::string> *absl_nonnull files) {
+// on. False once the presubmit ended.
+bool Presubmit::FilesOfTests(const std::vector<std::string> &labels,
+                             const std::vector<std::string> &tests,
+                             absl::btree_set<std::string> *absl_nonnull files) {
   if (tests.empty()) return true;
   absl::StatusOr<std::string> found = BazelOutput(
       {"query", "--output=label",
@@ -2545,12 +2557,13 @@ bool Gate::FilesOfTests(const std::vector<std::string> &labels,
 // CI's coverage run depends on, with those tests, and skips the others. CI's
 // coverage job (tools/ci_coverage.h) runs `bazel coverage
 // //...` over the small and medium tests, guests
-// included: the gate runs those same tests, so its report holds what CI's holds
-// for the file, and a file none of whose tests CI runs has no record there
-// either. However many the files are, Bazel is asked for the tests that depend
-// on them, for those of these that the run holds (CoverageRunSet), and for the
-// files that these depend on: once each. False once the gate ended.
-bool Gate::SelectToolTests(
+// included: the presubmit runs those same tests, so its report holds what CI's
+// holds for the file, and a file none of whose tests CI runs has no record
+// there either. However many the files are, Bazel is asked for the tests that
+// depend on them, for those of these that the run holds (CoverageRunSet), and
+// for the files that these depend on: once each. False once the presubmit
+// ended.
+bool Presubmit::SelectToolTests(
     const absl::btree_map<std::string, std::string> &files,
     Selection *absl_nonnull chosen) {
   if (files.empty()) return true;
@@ -2566,7 +2579,7 @@ bool Gate::SelectToolTests(
   if (!tests.empty() && !CoverageRunSet(tests, &run, &dropped)) return false;
   if (!dropped.empty()) {
     Say(
-        absl::StrCat("history gate: diff coverage: CI's coverage run leaves "
+        absl::StrCat("presubmit: diff coverage: CI's coverage run leaves "
                      "out ",
                      absl::StrJoin(dropped, ", ")));
   }
@@ -2587,9 +2600,9 @@ bool Gate::SelectToolTests(
 // Sorts `file` into `chosen`: skipped, among the files whose tests are asked
 // for together (SelectProductTests, SelectToolTests), or judged with none: no
 // package or target names it. Bazel fails a query of a source file that no
-// target names, so it is told by the package's targets. False once the gate has
-// ended: these cannot be queried, or a signal came.
-bool Gate::SelectFile(
+// target names, so it is told by the package's targets. False once the
+// presubmit has ended: these cannot be queried, or a signal came.
+bool Presubmit::SelectFile(
     const std::string &file,
     const absl::btree_map<std::string, dcfs::AddedLines> &rows,
     Selection *chosen) {
@@ -2634,9 +2647,9 @@ bool Gate::SelectFile(
 
 // The labels of the files the range adds or changes that bring tests of their
 // own (BringsOwnTests) and that a Bazel target names; those no target names
-// have none. False once the gate ended.
-bool Gate::OwnFileLabels(const std::vector<std::string> &changed,
-                         std::vector<std::string> *absl_nonnull labels) {
+// have none. False once the presubmit ended.
+bool Presubmit::OwnFileLabels(const std::vector<std::string> &changed,
+                              std::vector<std::string> *absl_nonnull labels) {
   for (const std::string &file : changed) {
     if (!dcfs::BringsOwnTests(file)) continue;
     std::optional<std::string> package = PackageOf(file);
@@ -2657,10 +2670,10 @@ bool Gate::OwnFileLabels(const std::vector<std::string> &changed,
 // Of `others`, the tests that depend on a file the range itself adds or
 // changes outside dcfs/ and tools/, a .cc, .c or .sh file (BringsOwnTests): its
 // own guests, mostly. One query asks for them all; a file that no Bazel target
-// names has none. False once the gate ended.
-bool Gate::RangeOwnTests(const std::vector<std::string> &changed,
-                         const std::vector<std::string> &others,
-                         std::vector<std::string> *absl_nonnull brought) {
+// names has none. False once the presubmit ended.
+bool Presubmit::RangeOwnTests(const std::vector<std::string> &changed,
+                              const std::vector<std::string> &others,
+                              std::vector<std::string> *absl_nonnull brought) {
   std::vector<std::string> labels;
   if (!OwnFileLabels(changed, &labels)) return false;
   if (labels.empty()) return true;
@@ -2677,8 +2690,8 @@ bool Gate::RangeOwnTests(const std::vector<std::string> &changed,
 // The tests of the changed files of dcfs/, in the two rounds of RoundsOf:
 // nearly every guest test depends on each of the files, so one query asks for
 // all of them. The first round is narrowed to CI's coverage run here, the
-// second only once it is needed (SecondRound). False once the gate ended.
-bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
+// second only once it is needed (SecondRound). False once the presubmit ended.
+bool Presubmit::SelectProductTests(Selection *absl_nonnull chosen) {
   if (chosen->product.empty()) return true;
   std::vector<std::string> found;
   if (!DependentTests(chosen->product_labels, "of the changed files of dcfs/",
@@ -2698,7 +2711,7 @@ bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
   // hundreds) are the first batches of the second round instead.
   range_own_.clear();
   if (brought.size() > kMostRangeTests) {
-    Say(absl::StrCat("history gate: diff coverage: ", brought.size(),
+    Say(absl::StrCat("presubmit: diff coverage: ", brought.size(),
                      " guests depend on the files the range itself changes, "
                      "more than ",
                      kMostRangeTests, ": the first batches of round two"));
@@ -2722,9 +2735,8 @@ bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
     note = absl::StrCat("; the range's own guests in round one: ", guests,
                         " of ", brought.size());
   }
-  Say(absl::StrCat(
-      "history gate: diff coverage: dcfs's own tests: ", own.size(),
-      " in CI's coverage run, ", dropped.size(), " not", note));
+  Say(absl::StrCat("presubmit: diff coverage: dcfs's own tests: ", own.size(),
+                   " in CI's coverage run, ", dropped.size(), " not", note));
   chosen->judged.insert(chosen->judged.end(), chosen->product.begin(),
                         chosen->product.end());
   chosen->tests.insert(chosen->tests.end(), own.begin(), own.end());
@@ -2733,8 +2745,8 @@ bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
 }
 
 // The tests of the files that SelectFile put aside: those of tools/, of bench/
-// and of dcfs/. False once the gate ended.
-bool Gate::SelectTests(Selection *absl_nonnull chosen) {
+// and of dcfs/. False once the presubmit ended.
+bool Presubmit::SelectTests(Selection *absl_nonnull chosen) {
   for (const auto *files : {&chosen->tools, &chosen->bench}) {
     if (!SelectToolTests(*files, chosen)) return false;
   }
@@ -2743,25 +2755,25 @@ bool Gate::SelectTests(Selection *absl_nonnull chosen) {
 
 // A range that changes no file diff coverage judges pays nothing; alone, the
 // mode says so.
-bool Gate::NoFileJudged() const {
+bool Presubmit::NoFileJudged() const {
   if (before_tests_) {
-    Say("history gate: diff coverage: the range changes no file that diff "
+    Say("presubmit: diff coverage: the range changes no file that diff "
         "coverage judges");
   }
   return true;
 }
 
 // Diff coverage (the header): the check of CI's coverage job, early, for the
-// changed files whose every dependent test the gate can run, and which have a
-// line that changes behaviour (tools/unchanged_lines.h: not only a dropped
-// qualifier of a retired namespace, a reflow or a comment). The tests of the
-// others are not run for them; the check reads the same lines itself.
-bool Gate::DiffCoverage() {
+// changed files whose every dependent test the presubmit can run, and which
+// have a line that changes behaviour (tools/unchanged_lines.h: not only a
+// dropped qualifier of a retired namespace, a reflow or a comment). The tests
+// of the others are not run for them; the check reads the same lines itself.
+bool Presubmit::DiffCoverage() {
   if (!mode_.empty()) {
     // The coverage job judges every changed C++ file, these among them, from
     // the last commit it passed at, on the same push and pull request. Here it
     // was 4551 of the 4649 s of run 51236694270.
-    Say("history gate: diff coverage: not run in CI's modes; CI's coverage "
+    Say("presubmit: diff coverage: not run in CI's modes; CI's coverage "
         "job judges the changed files");
     return true;
   }
@@ -2796,8 +2808,7 @@ bool Gate::DiffCoverage() {
   if (!skipped.empty()) {
     parts.push_back(absl::StrCat("skipped ", absl::StrJoin(skipped, ", ")));
   }
-  Say(absl::StrCat("history gate: diff coverage: ",
-                   absl::StrJoin(parts, "; ")));
+  Say(absl::StrCat("presubmit: diff coverage: ", absl::StrJoin(parts, "; ")));
   judged.insert(judged.end(), unpackaged.begin(), unpackaged.end());
   bool done = judged.empty() ||
               CheckDiffCoverage(judged, std::move(chosen.tests), chosen.others);
@@ -2807,7 +2818,7 @@ bool Gate::DiffCoverage() {
 
 // What AFTER runs the tests of, and the analysis of the tree under coverage
 // reads: the test roots and `//...` (see After).
-std::vector<std::string> Gate::TreeTargets() const {
+std::vector<std::string> Presubmit::TreeTargets() const {
   std::vector<std::string> targets = roots_;
   targets.emplace_back("//...");
   return targets;
@@ -2816,7 +2827,7 @@ std::vector<std::string> Gate::TreeTargets() const {
 // The flags of a coverage run of tests (diff coverage's), and of the listing
 // that tells what it would run, besides CI's own (CoverageArguments): the
 // tests'. The one list, so that the listing and the run cannot differ.
-std::vector<std::string> Gate::CoverageTestFlags() {
+std::vector<std::string> Presubmit::CoverageTestFlags() {
   std::vector<std::string> flags = {"--test_summary=short",
                                     "--test_output=errors",
                                     "--ui_event_filters=+info,+error,+warning"};
@@ -2828,10 +2839,10 @@ std::vector<std::string> Gate::CoverageTestFlags() {
 // (CoverageRunQuery); of those, Bazel's own listing of the coverage run
 // (ListTests, with CoverageArguments(candidates, flags) as the run itself has
 // them) leaves out what coverage cannot run: a test it skips as incompatible.
-// False once the gate ended.
-bool Gate::CoverageRunSet(const std::vector<std::string> &candidates,
-                          std::vector<std::string> *run,
-                          std::vector<std::string> *dropped) {
+// False once the presubmit ended.
+bool Presubmit::CoverageRunSet(const std::vector<std::string> &candidates,
+                               std::vector<std::string> *run,
+                               std::vector<std::string> *dropped) {
   absl::StatusOr<std::string> kept =
       BazelOutput({"query", "--output=label",
                    CoverageRunQuery(absl::StrCat(
@@ -2840,7 +2851,7 @@ bool Gate::CoverageRunSet(const std::vector<std::string> &candidates,
     if (SignalPending()) return Interrupted();
     return Die(absl::StrCat(
         "the tests that CI's coverage run holds cannot be listed at TIP (",
-        kept.status().ToString(), "); fix: run the gate again"));
+        kept.status().ToString(), "); fix: run the run the presubmit again"));
   }
   std::vector<std::string> sized = NonBlankLines(*kept);
   for (const std::string &target : candidates) {
@@ -2868,9 +2879,9 @@ bool Gate::CoverageRunSet(const std::vector<std::string> &candidates,
 // The untagged targets that depend on the static analyzer's library (the
 // header): a refusal with the names, as CI's test driver gives it; its search
 // is tools/analyzer_dependents.h's. The CI driver refuses them in every one of
-// its jobs, which the gate's pass did not foresee on 2026-12-22: it ran only
-// there. A query that fails is no verdict.
-bool Gate::AnalyzerDependents() {
+// its jobs, which the presubmit's pass did not foresee on 2026-12-22: it ran
+// only there. A query that fails is no verdict.
+bool Presubmit::AnalyzerDependents() {
   std::int64_t started = Monotonic();
   auto query = [this](std::span<const std::string> arguments) {
     return BazelOutput(
@@ -2880,10 +2891,10 @@ bool Gate::AnalyzerDependents() {
       dcfs::FindUntaggedDependents(query);
   if (!named.ok()) {
     if (SignalPending()) return Interrupted();
-    return Die(
-        absl::StrCat("the untagged targets that depend on the static "
-                     "analyzer cannot be listed at TIP (",
-                     named.status().ToString(), "); fix: run the gate again"));
+    return Die(absl::StrCat(
+        "the untagged targets that depend on the static "
+        "analyzer cannot be listed at TIP (",
+        named.status().ToString(), "); fix: run the run the presubmit again"));
   }
   StageTime("analyzer dependents", Monotonic() - started);
   if (named->empty()) return true;
@@ -2902,7 +2913,7 @@ bool Gate::AnalyzerDependents() {
 // Bazel exits 1 for an analysis that failed, and the stage ends the run with
 // its refusal; any other failure is no verdict. It runs in CI's modes and with
 // --local as diff coverage does.
-bool Gate::CoverageAnalysis() {
+bool Presubmit::CoverageAnalysis() {
   std::int64_t started = Monotonic();
   if (!mode_.empty()) {
     // A runner's toolchain is restored into its default base, and it runs one
@@ -2949,9 +2960,9 @@ bool Gate::CoverageAnalysis() {
 }
 
 // The options of the coverage build in .bazelrc at `rev`, none if it has no
-// such file. False once a failure ended the gate.
-bool Gate::CoverageOptionsAt(const std::string &rev,
-                             std::vector<std::string> *absl_nonnull options) {
+// such file. False once a failure ended the presubmit.
+bool Presubmit::CoverageOptionsAt(
+    const std::string &rev, std::vector<std::string> *absl_nonnull options) {
   GitResult names = Git({"ls-tree", "--name-only", rev, "--", ".bazelrc"});
   GitResult text = {.code = 0, .out = ""};
   if (names.code == 0 && !names.out.empty()) {
@@ -2960,15 +2971,15 @@ bool Gate::CoverageOptionsAt(const std::string &rev,
   if (names.code != 0 || text.code != 0) {
     return Die(absl::StrCat("git cannot read .bazelrc at ", Short(rev),
                             " (exit ", std::max(names.code, text.code),
-                            "); fix: run the gate again"));
+                            "); fix: run the run the presubmit again"));
   }
   *options = dcfs::CoverageOptions(text.out);
   return true;
 }
 
 // Whether the range changes an option that only the coverage build has. False
-// once a failure ended the gate.
-bool Gate::CoverageOptionsChanged(bool *absl_nonnull changed) {
+// once a failure ended the presubmit.
+bool Presubmit::CoverageOptionsChanged(bool *absl_nonnull changed) {
   std::vector<std::string> before;
   std::vector<std::string> after;
   if (!CoverageOptionsAt(base_, &before) || !CoverageOptionsAt(tip_, &after)) {
@@ -2982,7 +2993,7 @@ bool Gate::CoverageOptionsChanged(bool *absl_nonnull changed) {
 // them, for a range that changes the options they are built with. A test that
 // fails and a target that does not build there refuse the range; any other
 // exit is no verdict. CI's modes leave it to the coverage job.
-bool Gate::CoverageSet() {
+bool Presubmit::CoverageSet() {
   if (!mode_.empty()) return true;
   bool changed = false;
   if (!CoverageOptionsChanged(&changed)) return false;
@@ -3000,7 +3011,7 @@ bool Gate::CoverageSet() {
 // What a coverage set that ended with `code` and printed `output` says: the
 // targets that did not build and the tests that failed refuse the range. False
 // once there is no verdict: Bazel names none.
-bool Gate::TakeCoverageSet(int code, const std::string &output) {
+bool Presubmit::TakeCoverageSet(int code, const std::string &output) {
   for (const std::string &line : SplitLines(output)) {
     if (dcfs::IsShownLine(line)) Warn(line);
   }
@@ -3031,7 +3042,7 @@ bool Gate::TakeCoverageSet(int code, const std::string &output) {
 // Group 2 (the header): the analyzer's dependents, the tree checks and the run
 // set. A refusal is said whole when it is found and the group goes on, so
 // that the session has every refusal of it.
-bool Gate::Group2() {
+bool Presubmit::Group2() {
   // The quickest first: the analyzer's dependents are a query or three, the
   // tree checks and the run set a minute or so each, and the tree checks
   // refuse more ranges.
@@ -3053,7 +3064,7 @@ bool Gate::Group2() {
 // after a set that failed, whose tests hold its own. False once there is no
 // verdict; a
 // refusal is in refusals_.
-bool Gate::CoverageStages() {
+bool Presubmit::CoverageStages() {
   size_t before = refusals_.size();
   if (!CoverageAnalysis()) return false;
   ReportNew();
@@ -3073,8 +3084,8 @@ bool Gate::CoverageStages() {
 // The coverage stages with no AFTER beside them: in CI's modes and with
 // --before-tests, which say the refusals of group 2 and these together. A tree
 // that does not build has no coverage to read, and nothing else would say so
-// here: the build goes first. The refusals so far end the gate.
-bool Gate::CoverageAlone() {
+// here: the build goes first. The refusals so far end the presubmit.
+bool Presubmit::CoverageAlone() {
   size_t before = refusals_.size();
   if (!TreeBuild()) return false;
   ReportNew();
@@ -3085,8 +3096,8 @@ bool Gate::CoverageAlone() {
 }
 
 // The tests of //tools at TIP, ahead of the others (the header). False if one
-// refused the range, which ends the gate, or once there is no verdict.
-bool Gate::ToolTests() {
+// refused the range, which ends the presubmit, or once there is no verdict.
+bool Presubmit::ToolTests() {
   if (!mode_.empty()) return true;
   if (!AfterRun("tools", {kToolTests})) return false;
   StageTime("tool tests", secs_tools_);
@@ -3098,7 +3109,7 @@ bool Gate::ToolTests() {
 // Group 3: the tests of //tools and the tests.
 // False once there is no verdict or a test of //tools refused; any other
 // refusal is in refusals_.
-bool Gate::TestStages() {
+bool Presubmit::TestStages() {
   if (!ToolTests()) return false;
   return After();
 }
@@ -3106,7 +3117,7 @@ bool Gate::TestStages() {
 // The tools diff coverage runs, built at BASE like the others, for a range that
 // changes a file it judges; before the stages that read TIP, since the build
 // checks BASE out.
-bool Gate::BuildCoverageTools() {
+bool Presubmit::BuildCoverageTools() {
   // CI's modes run no diff coverage.
   if (!mode_.empty()) return true;
   std::vector<std::string> changed;
@@ -3117,8 +3128,8 @@ bool Gate::BuildCoverageTools() {
 
 // The output base Bazel gives the checkout. False once it cannot say, which
 // is no verdict (`no_verdict` says of what).
-bool Gate::DefaultOutputBase(std::string_view no_verdict,
-                             std::string *absl_nonnull base) {
+bool Presubmit::DefaultOutputBase(std::string_view no_verdict,
+                                  std::string *absl_nonnull base) {
   absl::StatusOr<std::string> named = BazelOutput({"info", "output_base"});
   if (named.ok()) {
     *base = Trimmed(*named);
@@ -3131,23 +3142,24 @@ bool Gate::DefaultOutputBase(std::string_view no_verdict,
 // The coverage stages and the tests, side by side: each has a Bazel server of
 // its own, and the longer one is what they take. The range passes only if both
 // do. A refusal of one lets the other go on, so that the session has the red
-// tests and the uncovered lines of one gate; a half with no verdict ends the
-// gate when the tests are it, and is waited for when the coverage is. A test of
-// //tools that fails ends both.
-bool Gate::BothHalves() {
+// tests and the uncovered lines of one presubmit; a half with no verdict ends
+// the presubmit when the tests are it, and is waited for when the coverage is.
+// A test of //tools that fails ends both.
+bool Presubmit::BothHalves() {
   // The name bazel_gate.py gives the base (apart). It is not read from the link
   // to the base: an analysis alone makes none.
   std::string base;
   if (!DefaultOutputBase(kCoverageNoVerdict, &base)) return false;
   coverage_server_ = absl::StrCat("--output_base=", base, "-coverage");
-  pid_t gate = syscalls::getpid();
+  pid_t presubmit = syscalls::getpid();
   absl::StatusOr<CoverageChild> child = StartCoverage();
   if (!child.ok()) return Die(child.status().ToString());
-  if (child->pid == 0) return RunAsCoverageChild(gate);
+  if (child->pid == 0) return RunAsCoverageChild(presubmit);
   if (!TestStages()) {
     // ESRCH: it ended by itself.
     dcfs::LogIfFailed(
-        dcfs::OkIfErrno(dcfs::SignalChildOf(child->pid, gate, SIGTERM), ESRCH),
+        dcfs::OkIfErrno(dcfs::SignalChildOf(child->pid, presubmit, SIGTERM),
+                        ESRCH),
         "the coverage stages run to their end");
     dcfs::LogIfFailed(syscalls::waitpid(child->pid, nullptr, 0),
                       "the coverage stages are not waited for");
@@ -3160,13 +3172,13 @@ bool Gate::BothHalves() {
 }
 
 // Where the process of the coverage stages leaves its refusals.
-std::string Gate::CoverageRefusals() const {
+std::string Presubmit::CoverageRefusals() const {
   return absl::StrCat(scratch_, "/coverage_refusals");
 }
 
 // Starts the process of the coverage stages, a fork: it knows all that the
 // stages before have found. Returns in both, with pid 0 in the new one.
-absl::StatusOr<Gate::CoverageChild> Gate::StartCoverage() {
+absl::StatusOr<Presubmit::CoverageChild> Presubmit::StartCoverage() {
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) return CoverageChild{};
   ASSIGN_OR_RETURN(dcfs::FileDescriptor ended, syscalls::pidfd_open(pid));
@@ -3175,17 +3187,18 @@ absl::StatusOr<Gate::CoverageChild> Gate::StartCoverage() {
 
 // The process of the coverage stages. A verdict is a file with its refusals and
 // kJudgedEnd last; with none it writes nothing, and has said why. It ends with
-// `gate`, by whose SIGTERM the Bazel it waits for ends too (RunWatched). It
-// unwinds (false) as every end of the gate does, but what that puts back and
-// removes (the checkout, the CPU group, the scratch directory) is the gate's.
-bool Gate::RunAsCoverageChild(pid_t gate) {
+// `presubmit`, by whose SIGTERM the Bazel it waits for ends too (RunWatched).
+// It unwinds (false) as every end of the presubmit does, but what that puts
+// back and removes (the checkout, the CPU group, the scratch directory) is the
+// presubmit's.
+bool Presubmit::RunAsCoverageChild(pid_t presubmit) {
   head_.clear();
   scope_.clear();
   mark_.clear();
   dcfs::LogIfFailed(syscalls::prctl<PR_SET_PDEATHSIG>(SIGTERM),
-                    "the coverage stages outlive a gate that is killed");
-  // The gate may have ended before the call above.
-  bool judged = syscalls::getppid() == gate && CoverageStages();
+                    "the coverage stages outlive a presubmit that is killed");
+  // The presubmit may have ended before the call above.
+  bool judged = syscalls::getppid() == presubmit && CoverageStages();
   if (judged) {
     std::string verdict;
     for (const std::string &refusal : refusals_) {
@@ -3201,7 +3214,7 @@ bool Gate::RunAsCoverageChild(pid_t gate) {
 
 // Waits for the process of the coverage stages, or for a signal, which ends it
 // too.
-bool Gate::JoinCoverage(const CoverageChild &child) {
+bool Presubmit::JoinCoverage(const CoverageChild &child) {
   syscalls::PollEntry entries[] = {{.fd = child.ended, .events = POLLIN},
                                    {.fd = signals_, .events = POLLIN}};
   absl::StatusOr<int> ready = syscalls::poll(entries, absl::InfiniteDuration());
@@ -3220,10 +3233,10 @@ bool Gate::JoinCoverage(const CoverageChild &child) {
 }
 
 // What the process of the coverage stages found: its refusals, which it has
-// said, join the gate's. Only its whole file is a verdict: one that is missing
-// or cut (it was killed, a stage had no verdict) never passes for a verdict
-// without a refusal.
-bool Gate::TakeCoverage() {
+// said, join the presubmit's. Only its whole file is a verdict: one that is
+// missing or cut (it was killed, a stage had no verdict) never passes for a
+// verdict without a refusal.
+bool Presubmit::TakeCoverage() {
   absl::StatusOr<std::string> file = ReadFile(CoverageRefusals());
   std::string_view found;
   if (file.ok()) found = *file;
@@ -3243,9 +3256,9 @@ bool Gate::TakeCoverage() {
 // Says the refusals found since the last call, whole (text and fix), the
 // moment they are known: a session starts mending at the first it sees. The
 // group goes on, and FlushRefusals repeats them at its end.
-void Gate::ReportNew() {
+void Presubmit::ReportNew() {
   for (; reported_ < refusals_.size(); ++reported_) {
-    Warn(absl::StrCat("history gate: REFUSED so far: ", refusals_[reported_]));
+    Warn(absl::StrCat("presubmit: REFUSED so far: ", refusals_[reported_]));
   }
 }
 
@@ -3263,8 +3276,9 @@ absl::StatusOr<absl::btree_set<std::string>> ReadListing(
 // analysis decides what is a test and what it skips as incompatible with the
 // platform (TestsInEvents). `where` names the checkout in a refusal. An
 // analysis, or an event file, that fails is no verdict.
-bool Gate::ListTests(std::vector<std::string> argv, const std::string &where,
-                     absl::btree_set<std::string> *tests, bool filtered) {
+bool Presubmit::ListTests(std::vector<std::string> argv,
+                          const std::string &where,
+                          absl::btree_set<std::string> *tests, bool filtered) {
   // A name no earlier listing used: a file an earlier listing of the same
   // checkout left would be read as this one's if Bazel wrote none.
   std::string events =
@@ -3308,7 +3322,7 @@ bool Gate::ListTests(std::vector<std::string> argv, const std::string &where,
 // line, each with its commit and the commit's own date (the author's), read as
 // the weakens check reads them (weakens_lines.h). A message or a date git
 // cannot read is no verdict.
-bool Gate::WeakensLines(
+bool Presubmit::WeakensLines(
     std::vector<std::pair<std::string, dcfs::WeakensEntry>> *lines) {
   for (const std::string &commit : commits_) {
     GitResult message = Git({"log", "-1", "--format=%B", commit});
@@ -3334,15 +3348,15 @@ bool Gate::WeakensLines(
 
 // Whether AFTER runs the tests in two parts: the remote one, and the local one
 // for the tests tagged no-remote-exec. Not with --local (one run).
-bool Gate::SplitRun() const { return !local_; }
+bool Presubmit::SplitRun() const { return !local_; }
 
-// The tests AFTER would run at the checkout, as this gate run would run
+// The tests AFTER would run at the checkout, as this presubmit run would run
 // them: each of its parts listed with its own arguments (the same functions
 // that build them, BazelTestArguments over TreeTargets and the roots) and its
 // own filters, whose effect the events do not tell (TestsRunInEvents). The
 // self-check compares the arguments.
-bool Gate::ListRun(const std::string &commit,
-                   absl::btree_set<std::string> *run) {
+bool Presubmit::ListRun(const std::string &commit,
+                        absl::btree_set<std::string> *run) {
   std::string first_mode = local_ ? "whole" : "remote";
   absl::btree_set<std::string> part;
   if (!ListTests(BazelTestArguments(first_mode, TreeTargets()), Short(commit),
@@ -3360,24 +3374,24 @@ bool Gate::ListRun(const std::string &commit,
   return true;
 }
 
-// The sources whose blobs at the judging commit (BASE's) tell which gate made
-// a list: what builds the listing's arguments and reads its events. An
+// The sources whose blobs at the judging commit (BASE's) tell which presubmit
+// made a list: what builds the listing's arguments and reads its events. An
 // untracked rc file or the machine is not in the key; TIP's list is kept only
 // after it was compared with BASE's, so a checkout whose rc drops a test is
-// refused at that gate.
+// refused at that presubmit.
 constexpr std::array<std::string_view, 12> kKeptSources = {
-    "tools/history_gate_main.cc", "tools/history_gate.cc",
-    "tools/history_gate.h",       "tools/test_roots.bzl",
+    "tools/presubmit_main.cc",    "tools/presubmit.cc",
+    "tools/presubmit.h",          "tools/test_roots.bzl",
     "tools/agents/bazel_gate.py", ".bazelrc",
     "tools/test_label.cc",        "tools/test_label.h",
     "tools/verdict_lines.cc",     "tools/verdict_lines.h",
     "tools/command_runner.cc",    "tools/command_runner.h"};
 
 // The lines of the key of the list of `commit`, which `roots` are the test
-// roots of: the commit, the blobs of the gate's sources at BASE, how the run is
-// split and filtered, and the exact arguments of the listings.
-std::vector<std::string> Gate::ListKey(const std::string &commit,
-                                       const std::vector<std::string> &roots) {
+// roots of: the commit, the blobs of the presubmit's sources at BASE, how the
+// run is split and filtered, and the exact arguments of the listings.
+std::vector<std::string> Presubmit::ListKey(
+    const std::string &commit, const std::vector<std::string> &roots) {
   std::vector<std::string> key = {absl::StrCat("commit ", commit)};
   for (std::string_view path : kKeptSources) {
     GitResult blob =
@@ -3404,29 +3418,30 @@ std::vector<std::string> Gate::ListKey(const std::string &commit,
 
 // Why the kept list in `repo` does not count, or empty and `tests` set when
 // it does: the file is whole and its key is `key`.
-std::string Gate::TryKeptList(
+std::string Presubmit::TryKeptList(
     const std::string &repo, const std::vector<std::string> &key,
     absl::btree_set<std::string> *absl_nonnull tests) {
   absl::StatusOr<std::string> text =
-      ReadFile(absl::StrCat(repo, "/dcfs-history-gate/lists/", base_));
+      ReadFile(absl::StrCat(repo, "/dcfs-presubmit/lists/", base_));
   if (!text.ok()) return absl::StrCat("none (", text.status().ToString(), ")");
   std::optional<dcfs::ParsedKept> parsed = dcfs::ParseKeptListAnyKey(*text);
   if (!parsed.has_value()) return "damaged";
   if (parsed->key != key) {
-    return "another one's (its commit, the listing's arguments or the gate's "
+    return "another one's (its commit, the listing's arguments or the "
+           "presubmit's "
            "sources differ)";
   }
   *tests = std::move(parsed->list.tests);
   return "";
 }
 
-// BASE's list as the gate of an earlier pass kept it: in the repository of
-// --record-in first (BASE was as a rule gated in another lane, and that is
+// BASE's list as the presubmit of an earlier pass kept it: in the repository of
+// --record-in first (BASE was as a rule judged in another lane, and that is
 // where its pass was recorded), then in this one's. A list that is missing,
-// damaged or another gate's falls through to the next, and then BASE is listed
-// as it always was: one line says where a list was found or why none counted,
-// and no refusal and no verdict comes from a part of a list.
-bool Gate::UseKeptList(absl::btree_set<std::string> *absl_nonnull tests) {
+// damaged or another presubmit's falls through to the next, and then BASE is
+// listed as it always was: one line says where a list was found or why none
+// counted, and no refusal and no verdict comes from a part of a list.
+bool Presubmit::UseKeptList(absl::btree_set<std::string> *absl_nonnull tests) {
   GitResult source =
       Git({"show", absl::StrCat(base_, ":tools/test_roots.bzl")});
   // The roots are part of the key (the listings' arguments name them).
@@ -3437,14 +3452,14 @@ bool Gate::UseKeptList(absl::btree_set<std::string> *absl_nonnull tests) {
   for (const std::string &repo : repos) {
     std::string reason = TryKeptList(repo, key, tests);
     if (reason.empty()) {
-      Say(absl::StrCat("history gate: run set: kept list of ", base_,
+      Say(absl::StrCat("presubmit: run set: kept list of ", base_,
                        " used from ", repo, "; BASE is not analysed"));
       return true;
     }
     absl::StrAppend(&why, why.empty() ? "" : "; ", repo, ": ", reason);
   }
-  Say(absl::StrCat("history gate: run set: no kept list of ", base_,
-                   " counted (", why, "); listing BASE"));
+  Say(absl::StrCat("presubmit: run set: no kept list of ", base_, " counted (",
+                   why, "); listing BASE"));
   return false;
 }
 
@@ -3485,10 +3500,10 @@ absl::StatusOr<std::string> ProcessStat(pid_t pid) {
   return ReadFile(absl::StrCat("/proc/", pid, "/stat"));
 }
 
-// The gate's pid and its start time, written into its scratch directory for
-// the gates that come after it (RemoveStaleScratch). Without them the
-// directory is never taken for a stopped gate's.
-void Gate::WriteScratchOwner() const {
+// The presubmit's pid and its start time, written into its scratch directory
+// for the presubmits that come after it (RemoveStaleScratch). Without them the
+// directory is never taken for a stopped presubmit's.
+void Presubmit::WriteScratchOwner() const {
   pid_t pid = syscalls::getpid();
   absl::StatusOr<std::string> stat = ProcessStat(pid);
   dcfs::LogIfFailed(stat,
@@ -3496,13 +3511,14 @@ void Gate::WriteScratchOwner() const {
   dcfs::LogIfFailed(
       WriteFile(absl::StrCat(scratch_, "/", dcfs::kScratchOwnerFile),
                 dcfs::ScratchOwnerText(pid, stat.value_or("")), kFileMode),
-      "the scratch directory stays for ever if this gate is killed");
+      "the scratch directory stays for ever if this presubmit is killed");
 }
 
-// Says in the checkout's git directory that a gate runs here, for anybody who
-// enters the checkout: work in it would void the verdict (StillTip). A gate
-// that is killed leaves the file, so one whose process is gone says nothing.
-void Gate::MarkRunning() {
+// Says in the checkout's git directory that a presubmit runs here, for anybody
+// who enters the checkout: work in it would void the verdict (StillTip). A
+// presubmit that is killed leaves the file, so one whose process is gone says
+// nothing.
+void Presubmit::MarkRunning() {
   GitResult found = Git({"rev-parse", "--absolute-git-dir"});
   std::string mark = absl::StrCat(Trimmed(found.out), "/", kRunningMark);
   absl::Status written =
@@ -3510,15 +3526,16 @@ void Gate::MarkRunning() {
                 absl::StrCat("pid ", syscalls::getpid(), "\nrange ", base_,
                              "..", tip_, "\n"),
                 kFileMode);
-  dcfs::LogIfFailed(written, "nothing says that a gate runs in this checkout");
+  dcfs::LogIfFailed(written,
+                    "nothing says that a presubmit runs in this checkout");
   if (written.ok()) mark_ = std::move(mark);
 }
 
-// A gate that is killed leaves its scratch directory behind (88 of them had
-// piled up in /tmp on 2026-12-24): at its start a gate removes the directories
-// of that name that ScratchIsStale names, with `rm -rf`, which never follows a
-// link out of one. Its own is never among them.
-void Gate::RemoveStaleScratch() const {
+// A presubmit that is killed leaves its scratch directory behind (88 of them
+// had piled up in /tmp on 2026-12-24): at its start a presubmit removes the
+// directories of that name that ScratchIsStale names, with `rm -rf`, which
+// never follows a link out of one. Its own is never among them.
+void Presubmit::RemoveStaleScratch() const {
   absl::StatusOr<std::vector<std::string>> names = NamesIn(kScratchRoot);
   dcfs::LogIfFailed(names, "stale scratch directories are not looked for");
   absl::StatusOr<std::string> rm = dcfs::ResolveProgram("rm", path_);
@@ -3541,7 +3558,7 @@ void Gate::RemoveStaleScratch() const {
     if (!stale.ok()) {
       // No owner file is the common case, and no failure.
       if (!absl::IsNotFound(stale.status())) {
-        Warn(absl::StrCat("history gate: scratch directory ", directory,
+        Warn(absl::StrCat("presubmit: scratch directory ", directory,
                           " left alone: ", stale.status()));
       }
       continue;
@@ -3557,9 +3574,9 @@ void Gate::RemoveStaleScratch() const {
 // Writes TIP's list beside the passed record in `repo`, whole or not at all (a
 // temporary file, then a rename), and prunes the oldest beyond kKeptLists. A
 // failure is one line: the pass stands without it.
-void Gate::KeepList(const std::string &repo) {
+void Presubmit::KeepList(const std::string &repo) {
   if (tip_list_.empty()) return;
-  std::string dir = absl::StrCat(repo, "/dcfs-history-gate/lists");
+  std::string dir = absl::StrCat(repo, "/dcfs-presubmit/lists");
   MakeDirectories(dir);
   std::string path = absl::StrCat(dir, "/", tip_);
   std::string temporary = absl::StrCat(path, ".tmp.", syscalls::getpid());
@@ -3571,14 +3588,14 @@ void Gate::KeepList(const std::string &repo) {
     // ENOENT: the write failed before the file was there.
     dcfs::LogIfFailed(dcfs::OkIfErrno(syscalls::unlink(temporary), ENOENT),
                       "the temporary list stays");
-    Warn(absl::StrCat("history gate: cannot keep the list of ", tip_, " in ",
-                      dir));
+    Warn(
+        absl::StrCat("presubmit: cannot keep the list of ", tip_, " in ", dir));
     return;
   }
   absl::StatusOr<std::vector<std::string>> names = NamesIn(dir);
   if (!names.ok()) {
-    Warn(absl::StrCat("history gate: cannot prune the kept lists in ", dir,
-                      ": ", names.status().ToString()));
+    Warn(absl::StrCat("presubmit: cannot prune the kept lists in ", dir, ": ",
+                      names.status().ToString()));
     return;
   }
   std::vector<std::pair<std::string, int64_t>> lists;
@@ -3596,35 +3613,36 @@ void Gate::KeepList(const std::string &repo) {
 }
 
 // BASE's tests: from its kept list, or by analysing BASE.
-bool Gate::ListBase(absl::btree_set<std::string> *absl_nonnull tests) {
+bool Presubmit::ListBase(absl::btree_set<std::string> *absl_nonnull tests) {
   return UseKeptList(tests) ||
          (Checkout(base_) && ReadRoots(base_) && ListRun(base_, tests));
 }
 
 // TIP's list is kept as soon as it has been compared with BASE's and no test
-// is lost (a waived loss is no refusal), also if the gate refuses later: the
-// list says what Bazel lists at TIP, which no stage after the run set changes,
-// and a list of a tip that never passes hurts nobody: the next gate reads only
-// the list of its own BASE, and nothing lands on a tip that has not passed
-// (the guard of main's checkout reads the passed record, which only Record
-// writes). A gate that records only: not --before-tests, not CI's modes, not
-// one run with HISTORY_GATE_TOOLS. A pass confirms it and writes nothing more.
-// The pruning to the newest kKeptLists covers these lists too.
-void Gate::KeepTipList() {
+// is lost (a waived loss is no refusal), also if the presubmit refuses later:
+// the list says what Bazel lists at TIP, which no stage after the run set
+// changes, and a list of a tip that never passes hurts nobody: the next
+// presubmit reads only the list of its own BASE, and nothing is submitted on a
+// tip that has not passed (the guard of main's checkout reads the passed
+// record, which only Record writes). A presubmit that records only: not
+// --before-tests, not CI's modes, not one run with PRESUBMIT_TOOLS. A pass
+// confirms it and writes nothing more. The pruning to the newest kKeptLists
+// covers these lists too.
+void Presubmit::KeepTipList() {
   if (before_tests_ || !mode_.empty() || !Env(kToolsVariable).empty()) return;
   for (const std::string &repo : RecordRepos()) KeepList(repo);
 }
 
-// The tests the gate runs: a test of what AFTER would run at BASE that it does
-// not run at TIP stopped running, whatever replaced it (a deletion, a rename,
-// a `manual` tag, an incompatibility, a filter), and is refused unless a
-// `Weakens:` entry of the range names its label and gives one of the three
-// reasons that hold (history_gate.h, WaiverProblem). A test BASE skipped as
+// The tests the presubmit runs: a test of what AFTER would run at BASE that it
+// does not run at TIP stopped running, whatever replaced it (a deletion, a
+// rename, a `manual` tag, an incompatibility, a filter), and is refused unless
+// a `Weakens:` entry of the range names its label and gives one of the three
+// reasons that hold (presubmit.h, WaiverProblem). A test BASE skipped as
 // incompatible was never run, and a test added is no loss. BASE's listing (a
-// kept one, if BASE's gate passed with one) is made where BASE is checked out,
-// after the tools are built, and TIP's where TIP is, which AFTER and the
+// kept one, if BASE's presubmit passed with one) is made where BASE is checked
+// out, after the tools are built, and TIP's where TIP is, which AFTER and the
 // coverage analysis then find loaded.
-bool Gate::RunSetStage() {
+bool Presubmit::RunSetStage() {
   if (commits_.empty()) return true;
   std::int64_t started = Monotonic();
   absl::btree_set<std::string> base_tests;
@@ -3648,7 +3666,7 @@ bool Gate::RunSetStage() {
 // it in the graph (its srcs, its guest script, its data), as paths. BASE is
 // checked out for the first query; `*at_base` says whether that worked,
 // nothing before it.
-absl::StatusOr<std::vector<std::string>> Gate::OwnSources(
+absl::StatusOr<std::vector<std::string>> Presubmit::OwnSources(
     std::string_view label, std::optional<bool> *absl_nonnull at_base) {
   if (!at_base->has_value()) *at_base = Checkout(base_);
   if (!**at_base) {
@@ -3669,10 +3687,10 @@ absl::StatusOr<std::vector<std::string>> Gate::OwnSources(
 }
 
 // The tests BASE ran that TIP does not, each judged against the `Weakens:`
-// entries of the range (history_gate.h, JudgeLostTest); the refusal names the
+// entries of the range (presubmit.h, JudgeLostTest); the refusal names the
 // ones no entry waives, and why each entry that names one does not.
-bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
-                       const absl::btree_set<std::string> &tip_tests) {
+bool Presubmit::JudgeLosses(const absl::btree_set<std::string> &base_tests,
+                            const absl::btree_set<std::string> &tip_tests) {
   std::vector<std::pair<std::string, dcfs::WeakensEntry>> weakens;
   if (!WeakensLines(&weakens)) return false;
   std::vector<dcfs::WeakensEntry> entries;
@@ -3703,7 +3721,7 @@ bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
       }
       continue;
     }
-    Say(absl::StrCat("history gate: run set: ", lost, " waived by ",
+    Say(absl::StrCat("presubmit: run set: ", lost, " waived by ",
                      Short(weakens[*judged.waived_by].first),
                      ": Weakens: ", weakens[*judged.waived_by].second.text));
   }
@@ -3720,9 +3738,9 @@ bool Gate::JudgeLosses(const absl::btree_set<std::string> &base_tests,
 
 // Group 1: the tools built at BASE and the range checks (commit_subjects,
 // gated_files, weakens, grows), which
-// all run; every refusal is said and the gate ends there. False once the gate
-// has ended.
-bool Gate::CheckTheRange() {
+// all run; every refusal is said and the presubmit ends there. False once the
+// presubmit has ended.
+bool Presubmit::CheckTheRange() {
   std::int64_t tools_start = Monotonic();
   if (Env(kToolsVariable).empty()) {
     for (std::string_view name : kBuiltTools) {
@@ -3734,7 +3752,7 @@ bool Gate::CheckTheRange() {
   if (!RunRangeTools()) return false;
   StageTime("range checks", Monotonic() - range_start);
   // Group 1 is cheap and every refusal of it is found: they are all said, and
-  // the gate ends here, before the run set.
+  // the presubmit ends here, before the run set.
   if (!refusals_.empty()) {
     FlushRefusals();
     return false;
@@ -3743,26 +3761,26 @@ bool Gate::CheckTheRange() {
 }
 
 // The stages that come before those of the coverage, and what these need.
-bool Gate::BeforeCoverage() {
+bool Presubmit::BeforeCoverage() {
   return CheckRange() && Prepare() && CheckTheRange() && Group2() &&
          BuildCoverageTools();
 }
 
-// Ends a landing that group 2 or a test of //tools has refused: the refusals
+// Ends a submission that group 2 or a test of //tools has refused: the refusals
 // once more, and what
 // was not judged, so that nobody takes them for all there is.
-bool Gate::EndEarly() {
+bool Presubmit::EndEarly() {
   Warn(absl::StrCat(
-      "history gate: NOT judged, since the checks above refuse the range: its "
+      "presubmit: NOT judged, since the checks above refuse the range: its "
       "build, its coverage and its tests; for the build and the coverage run "
-      "`bazel run //tools:history_gate -- ",
+      "`bazel run //tools:presubmit -- ",
       kBeforeTestsFlag, " ", base_, " ", tip_, "`"));
   FlushRefusals();
   return false;
 }
 
-// Judges BASE..TIP: this process is BASE's own gate.
-bool Gate::Judge() {
+// Judges BASE..TIP: this process is BASE's own presubmit.
+bool Presubmit::Judge() {
   if (!BeforeCoverage()) return false;
   bool alone = !mode_.empty();
   if (!alone && !refusals_.empty()) return EndEarly();
@@ -3770,55 +3788,59 @@ bool Gate::Judge() {
   if (alone ? !TestStages() : !BothHalves()) return false;
   StageTime("total", SinceStart());
   if (!mode_.empty()) {
-    // Without AFTER the range is not passed for a landing: no record.
-    Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_,
+    // Without AFTER the range is not passed for a submission: no record.
+    Say(absl::StrCat("presubmit: PASSED ", base_, "..", tip_,
                      " (CI's mode: not recorded)"));
     return true;
   }
   return Record();
 }
 
-// This gate is BASE's: it judges the range, or only what precedes its tests.
-bool Gate::JudgeHere() { return before_tests_ ? JudgeBeforeTests() : Judge(); }
+// This presubmit is BASE's: it judges the range, or only what precedes its
+// tests.
+bool Presubmit::JudgeHere() {
+  return before_tests_ ? JudgeBeforeTests() : Judge();
+}
 
-// The gate's groups 1 and 2 as a tool (--before-tests): this process is BASE's
-// own gate. Group 1 (the range checks), which ends it on a refusal, and group 2
-// (the run set, the tree checks, the analyzer's dependents, the analysis of
-// the tree and diff coverage), whose refusals come together; AFTER is
-// left out, and nothing is recorded.
-bool Gate::JudgeBeforeTests() {
+// The presubmit's groups 1 and 2 as a tool (--before-tests): this process is
+// BASE's own presubmit. Group 1 (the range checks), which ends it on a refusal,
+// and group 2 (the run set, the tree checks, the analyzer's dependents, the
+// analysis of the tree and diff coverage), whose refusals come together; AFTER
+// is left out, and nothing is recorded.
+bool Presubmit::JudgeBeforeTests() {
   if (!BeforeCoverage() || !CoverageAlone()) return false;
   StageTime("total", SinceStart());
   Say(absl::StrCat(
-      "history gate: before tests: ", base_, "..", tip_,
+      "presubmit: before tests: ", base_, "..", tip_,
       ": judged the range checks, the run set, the tree checks, the "
       "analysis of the tree and diff coverage; not judged AFTER; no refusal; "
       "no pass of the range, nothing recorded"));
   return true;
 }
 
-// Whether BASE's gate knows --before-tests: it would otherwise run the whole
-// gate. Said when it does not, and then nothing has run.
-bool Gate::BaseKnowsBeforeTests() {
+// Whether BASE's presubmit knows --before-tests: it would otherwise run the
+// whole presubmit. Said when it does not, and then nothing has run.
+bool Presubmit::BaseKnowsBeforeTests() {
   GitResult source =
-      Git({"show", absl::StrCat(base_, ":tools/history_gate_main.cc")});
+      Git({"show", absl::StrCat(base_, ":tools/presubmit_main.cc")});
   if (source.code == 0 && absl::StrContains(source.out, kBeforeTestsFlag)) {
     return true;
   }
-  return Die(absl::StrCat("the gate of ", base_, " has no ", kBeforeTestsFlag,
-                          " and would run a whole gate; fix: rebase the lane "
-                          "on main, then run it again"));
+  return Die(
+      absl::StrCat("the presubmit of ", base_, " has no ", kBeforeTestsFlag,
+                   " and would run a whole presubmit; fix: rebase the lane "
+                   "on main, then run it again"));
 }
 
-// Runs another gate (BASE's) on the same range and ends as it does. `head` is
-// where this checkout was.
-bool Gate::Delegate(std::vector<std::string> command,
-                    const std::vector<std::string> &args,
-                    const std::string &head) {
+// Runs another presubmit (BASE's) on the same range and ends as it does. `head`
+// is where this checkout was.
+bool Presubmit::Delegate(std::vector<std::string> command,
+                         const std::vector<std::string> &args,
+                         const std::string &head) {
   Pairs environment = {{kJudgeVariable, base_},
                        {kStartVariable, absl::StrCat(start_)}};
   if (!head.empty()) environment.emplace_back(kHeadVariable, head);
-  // ToolCommand runs the gate from the runfiles of its binary.
+  // ToolCommand runs the presubmit from the runfiles of its binary.
   environment.emplace_back(kCheckoutVariable, wt_);
   if (!scope_.empty()) environment.emplace_back(kScopeVariable, scope_);
   std::string program = command.back();
@@ -3839,17 +3861,17 @@ bool Gate::Delegate(std::vector<std::string> command,
   return false;
 }
 
-// A BASE that predates this gate is judged by its own tools/history_gate.sh,
-// which does the rest as it always did.
-bool Gate::RunLegacy() {
+// A BASE that predates this presubmit is judged by its own
+// tools/history_gate.sh, which does the rest as it always did.
+bool Presubmit::RunLegacy() {
   GitResult script =
       Git({"show", absl::StrCat(base_, ":tools/history_gate.sh")});
   if (script.code != 0) {
     return Die(absl::StrCat(base_,
-                            " has no tools/history_gate.cc nor "
+                            " has no tools/presubmit.cc nor "
                             "tools/history_gate.sh to judge with"));
   }
-  std::string pattern = "/tmp/history_gate_legacy.XXXXXX";
+  std::string pattern = "/tmp/presubmit_legacy.XXXXXX";
   absl::StatusOr<dcfs::FileDescriptor> file = syscalls::mkstemp(pattern);
   absl::StatusOr<std::string> bash = dcfs::ResolveProgram("bash", path_);
   if (!file.ok() || !bash.ok() ||
@@ -3869,8 +3891,9 @@ bool Gate::RunLegacy() {
   return done;
 }
 
-// The gate that judges is BASE's, not the one started, which may be TIP's own.
-bool Gate::Handover() {
+// The presubmit that judges is BASE's, not the one started, which may be TIP's
+// own.
+bool Presubmit::Handover() {
   if (Env(kJudgeVariable) == base_) return JudgeHere();
   std::vector<std::string> args;
   if (local_) args.emplace_back("--local");
@@ -3879,34 +3902,34 @@ bool Gate::Handover() {
     args.emplace_back("--record-in");
     args.push_back(record_arg_);
   }
-  // The mode goes on: BASE's gate runs no AFTER in CI's modes either. BASE
+  // The mode goes on: BASE's presubmit runs no AFTER in CI's modes either. BASE
   // is then the resolved range's, which each mode resolves to itself.
   if (!mode_.empty()) args.push_back(mode_);
   args.push_back(base_);
   args.push_back(tip_);
   std::string tools = Env(kToolsVariable);
   if (!tools.empty()) {
-    // The self-check's own gate of BASE, if it brings one.
-    std::string judge = absl::StrCat(tools, "/history_gate");
+    // The self-check's own presubmit of BASE, if it brings one.
+    std::string judge = absl::StrCat(tools, "/presubmit");
     return IsExecutable(judge) ? Delegate({judge}, args, "") : JudgeHere();
   }
   if (before_tests_ && !BaseKnowsBeforeTests()) return false;
-  if (Git({"cat-file", "-e", absl::StrCat(base_, ":tools/history_gate.cc")})
+  if (Git({"cat-file", "-e", absl::StrCat(base_, ":tools/presubmit.cc")})
           .code != 0) {
     return RunLegacy();
   }
-  if (!Prepare() || !BuildTool("history_gate")) return false;
-  return Delegate(ToolCommand("history_gate"), args, head_);
+  if (!Prepare() || !BuildTool("presubmit")) return false;
+  return Delegate(ToolCommand("presubmit"), args, head_);
 }
 
 // One `busctl` call: the user's systemd makes the transient scope `name` of
-// `pids` (history_gate_main.cc's header, "CPU group"). The reply comes before
+// `pids` (presubmit_main.cc's header, "CPU group"). The reply comes before
 // the move is done, which is no matter. A signal that arrives meanwhile ends
 // the call (RunWatched); the caller looks for it.
-absl::Status Gate::StartScope(std::string_view name,
-                              std::span<const pid_t> pids, int cpu_weight,
-                              std::string_view slice) {
-  // With HISTORY_GATE_TOOLS the self-check's own busctl, never the real one.
+absl::Status Presubmit::StartScope(std::string_view name,
+                                   std::span<const pid_t> pids, int cpu_weight,
+                                   std::string_view slice) {
+  // With PRESUBMIT_TOOLS the self-check's own busctl, never the real one.
   ASSIGN_OR_RETURN(
       std::string busctl,
       dcfs::ResolveProgram(
@@ -3935,32 +3958,31 @@ absl::Status Gate::StartScope(std::string_view name,
          << Trimmed(said.text.substr(0, said.text.find('\n')));
 }
 
-// Only in the gate's default mode, which CI's runners have no use for, and
-// only in the gate that is started: the one it hands over to is born inside.
-// False when a signal ended the call.
-bool Gate::EnterCpuGroup() {
+// Only in the presubmit's default mode, which CI's runners have no use for, and
+// only in the presubmit that is started: the one it hands over to is born
+// inside. False when a signal ended the call.
+bool Presubmit::EnterCpuGroup() {
   if (!mode_.empty() || before_tests_ || !Env(kScopeVariable).empty()) {
     return true;
   }
-  scope_ = absl::StrCat("dcfs-landing-", syscalls::getpid(), ".scope");
+  scope_ = absl::StrCat("dcfs-presubmit-", syscalls::getpid(), ".scope");
   lane_ = Trimmed(Git({"rev-parse", "--show-toplevel"}).out);
   std::vector<pid_t> pids = {syscalls::getpid()};
   std::vector<pid_t> servers = LaneServers(lane_);
   pids.insert(pids.end(), servers.begin(), servers.end());
-  absl::Status moved = StartScope(scope_, pids, kLandingCpuWeight, "");
+  absl::Status moved = StartScope(scope_, pids, kPresubmitCpuWeight, "");
   if (SignalPending()) return Interrupted();
-  Say(moved.ok()
-          ? absl::StrCat("history gate: CPU group ", scope_,
-                         ": itself, Bazel servers: ", servers.size())
-          : absl::StrCat("history gate: no CPU group of its own: ", moved));
+  Say(moved.ok() ? absl::StrCat("presubmit: CPU group ", scope_,
+                                ": itself, Bazel servers: ", servers.size())
+                 : absl::StrCat("presubmit: no CPU group of its own: ", moved));
   return true;
 }
 
-// However the gate ends, the servers that live on (the coverage one may have
-// started meanwhile) leave for a group of the default weight, so that the
-// lane's later work does not keep the share. The landing's group ends with its
-// last process.
-void Gate::LeaveCpuGroup() {
+// However the presubmit ends, the servers that live on (the coverage one may
+// have started meanwhile) leave for a group of the default weight, so that the
+// lane's later work does not keep the share. The presubmit's group ends with
+// its last process.
+void Presubmit::LeaveCpuGroup() {
   if (scope_.empty()) return;
   std::vector<pid_t> servers = LaneServers(lane_);
   if (servers.empty()) return;
@@ -3968,10 +3990,10 @@ void Gate::LeaveCpuGroup() {
   absl::Status moved = StartScope(after, servers, kAfterCpuWeight, kLanesSlice);
   // Silent when it went well: the verdict is the last word of the log.
   if (moved.ok()) return;
-  Say(absl::StrCat("history gate: no CPU group of its own: ", moved));
+  Say(absl::StrCat("presubmit: no CPU group of its own: ", moved));
 }
 
-int Gate::Run(const std::vector<std::string> &args) {
+int Presubmit::Run(const std::vector<std::string> &args) {
   if (!absl::SimpleAtoi(Env(kStartVariable), &start_)) start_ = Realtime();
   std::string checkout = Env(kCheckoutVariable);
   if (!checkout.empty() && !syscalls::chdir(checkout).ok()) {
@@ -3992,25 +4014,24 @@ int main(int argc, char **argv) {
   absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
       dcfs::ReadEnvironment();
   if (!environment.ok()) {
-    absl::FPrintF(stderr, "history_gate: %s\n",
-                  environment.status().ToString());
+    absl::FPrintF(stderr, "presubmit: %s\n", environment.status().ToString());
     return 2;
   }
-  // `bazel run` starts the gate in its own runfiles and names the invoking
-  // checkout here: the gate judges that checkout. The variable is inherited,
-  // so it counts only when the gate is in its runfiles; else it was set for
-  // an outer run, and the gate judges where it was started.
+  // `bazel run` starts the presubmit in its own runfiles and names the invoking
+  // checkout here: the presubmit judges that checkout. The variable is
+  // inherited, so it counts only when the presubmit is in its runfiles; else it
+  // was set for an outer run, and the presubmit judges where it was started.
   auto invoked = environment->find("BUILD_WORKING_DIRECTORY");
   absl::StatusOr<std::string> self = syscalls::readlink("/proc/self/exe");
   absl::StatusOr<std::string> here = syscalls::getcwd();
   if (invoked != environment->end() && !invoked->second.empty() && self.ok() &&
       here.ok() && *here == absl::StrCat(*self, ".runfiles/_main") &&
       !syscalls::chdir(invoked->second).ok()) {
-    absl::FPrintF(stderr, "history_gate: cannot enter %s\n", invoked->second);
+    absl::FPrintF(stderr, "presubmit: cannot enter %s\n", invoked->second);
     return 2;
   }
   // SIGTERM, SIGINT and SIGHUP are read from a descriptor, never handled
-  // asynchronously: the gate looks at it while a program runs, so that its
+  // asynchronously: the presubmit looks at it while a program runs, so that its
   // processes are ended before the checkout is put back, and the destructor
   // that puts it back runs on the way out of main.
   sigset_t mask;
@@ -4020,12 +4041,12 @@ int main(int argc, char **argv) {
   sigaddset(&mask, SIGHUP);
   absl::StatusOr<dcfs::FileDescriptor> signals = syscalls::signalfd(mask);
   if (!signals.ok() || !syscalls::pthread_sigmask(SIG_BLOCK, mask).ok()) {
-    absl::FPrintF(stderr, "history_gate: cannot watch for signals\n");
+    absl::FPrintF(stderr, "presubmit: cannot watch for signals\n");
     return 2;
   }
-  Gate gate(*std::move(environment), *std::move(signals));
+  Presubmit presubmit(*std::move(environment), *std::move(signals));
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
-  return gate.Run(
+  return presubmit.Run(
       std::vector<std::string>(argv_span.begin() + 1, argv_span.end()));
 }

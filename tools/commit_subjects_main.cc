@@ -135,7 +135,7 @@ int main(int argc, char **argv) {
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string_view> args(argv_span.begin(), argv_span.end());
-  // The tool's `--workspace=DIR` first (the history gate runs it from the
+  // The tool's `--workspace=DIR` first (the presubmit runs it from the
   // runfiles of Bazel's script, which is not the checkout).
   std::string_view workspace;
   if (args.size() == kWithWorkspace && args[1].starts_with("--workspace=")) {

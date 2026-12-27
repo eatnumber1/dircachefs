@@ -1,8 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Main moves only over a range the history gate passed (tools/history_gate*), or
+# Main moves only over a range the presubmit passed (tools/presubmit*), or
 # to a commit that a fetch found on origin/main, where GitHub's ruleset lets in
-# only what passed the same gate there (docs/ci.md, "The presubmit"),
+# only what passed the same presubmit there (docs/ci.md, "The presubmit"),
 # in a checkout that opted in: `bazel run //tools:install_hooks -- --guard-main`
 # sets `dcfs.guardMain`, which only the main checkout sets (lanes are clones
 # with configs of their own). Every other ref, and every checkout without it,
@@ -11,13 +11,13 @@
 # There the hooks run from copies in GIT_COMMON_DIR/hooks, not from the work
 # tree: `git merge --ff-only` writes the tip's files before main moves, so a
 # hook read from the work tree would be the tip's own, and a tip could switch
-# the guard off. The gate binary is installed there too (by install_hooks),
-# and the refusal names that copy: a gate started from a lane at TIP would be
-# TIP's own. The hooks are refreshed from main's new tree only once main has
-# moved ("committed"), that is over a range the gate passed or to what was
-# fetched from GitHub's main; the gate binary
-# is not tracked, and it builds BASE's own gate to judge, so an old copy judges
-# as well as a new one.
+# the guard off. The presubmit binary is installed there too (by install_hooks),
+# and the refusal names that copy: a presubmit started from a lane at TIP would
+# be TIP's own. The hooks are refreshed from main's new tree only once main has
+# moved ("committed"), that is over a range the presubmit passed or to what was
+# fetched from GitHub's main; the presubmit binary
+# is not tracked, and it builds BASE's own presubmit to judge, so an old copy
+# judges as well as a new one.
 #
 # githooks(5), reference-transaction: git runs the hook with the state
 # ("prepared", "committed", "aborted") and one `OLD NEW REFNAME` line per
@@ -25,9 +25,9 @@
 # and there the refs are locked. An all-zero OLD is a forced update or a
 # creation: `git rev-parse` of the ref tells them apart.
 #
-# The hook runs no Bazel. The gate takes minutes (it runs every test at the
+# The hook runs no Bazel. The presubmit takes minutes (it runs every test at the
 # tip, some in QEMU guests) and git holds main's lock all that while, so another fast-forward fails on the lock instead of waiting. So the
-# gate runs first, in a lane, outside any transaction, and records its pass
+# presubmit runs first, in a lane, outside any transaction, and records its pass
 # here (`--record-in`); the hook only looks for the record of exactly
 # OLD..NEW.
 set -euo pipefail
@@ -55,8 +55,9 @@ fi
 # `git merge --ff-only` updates the work tree and the index before main
 # (measured with git 2.43.0), so a refused fast-forward leaves NEW's files
 # staged on OLD. A reset would also throw away whatever else is in the
-# checkout, and that may be someone's work, so the advice is docs/rules/process/landing.md's:
-# `git stash` it all, check that it is only the change, drop it.
+# checkout, and that may be someone's work, so the advice is
+# docs/rules/process/submitting.md's: `git stash` it all, check that it is only
+# the change, drop it.
 refuse() {
   echo "reference-transaction: refused to move main: $*" >&2
   echo "reference-transaction: to put the checkout back at main, \`git" \
@@ -69,7 +70,7 @@ refuse() {
 # does a fetch with a refspec, from anywhere (`git fetch ../lane x:refs/...`).
 # Only the fetches that take origin's own main count. That
 # keeps out a mistake, not somebody who writes the reflog's line themselves,
-# who could as well write the gate's record.
+# who could as well write the presubmit's record.
 fetched_from_origin() {
   local origin=refs/remotes/origin/main
   local flags='( (-q|--quiet|-p|--prune|--ff-only))*'
@@ -78,7 +79,7 @@ fetched_from_origin() {
     && [[ $(git log -g -1 --format=%gs "${origin}" --) =~ ${plain} ]]
 }
 
-record_dir="${common}/dcfs-history-gate/passed"
+record_dir="${common}/dcfs-presubmit/passed"
 while read -r old new ref; do
   [[ ${ref} == refs/heads/main ]] || continue
   if [[ ${new} =~ ^0+$ ]]; then
@@ -90,13 +91,13 @@ while read -r old new ref; do
   [[ ${old} == "${new}" ]] && continue
   git merge-base --is-ancestor "${old}" "${new}" \
     || refuse "${new} does not descend from ${old} (main only" \
-      "fast-forwards); fix: rebase the lane on main, then gate again"
+      "fast-forwards); fix: rebase the lane on main, then run the presubmit again"
   [[ -e ${record_dir}/${old}..${new} ]] || fetched_from_origin "${new}" \
-    || refuse "the history gate has not passed ${old}..${new}," \
-      "nor did a fetch find it on origin/main; fix: if it landed on" \
+    || refuse "the presubmit has not passed ${old}..${new}," \
+      "nor did a fetch find it on origin/main; fix: if it was submitted on" \
       "GitHub, \`git update-ref -d refs/remotes/origin/main && git fetch" \
       "origin\` (a fetch that changes nothing leaves no trace), else in a" \
-      "lane at ${new}, run ${common}/hooks/history_gate" \
+      "lane at ${new}, run ${common}/hooks/presubmit" \
       "--record-in $(git rev-parse --show-toplevel) ${old} ${new} first"
   # Nothing but the fast-forward is written in the main checkout
   # (rule-main-checkout-never-dirty): a work tree and index that equal NEW
@@ -108,6 +109,6 @@ while read -r old new ref; do
     && [[ -z $(git ls-files --others --exclude-standard) ]] \
     || refuse "the main checkout is not clean: besides ${new}'s files it" \
       "holds edits, staged changes or untracked files (\`git status\`);" \
-      "fix: work in a lane and land only by \`git merge --ff-only\`; see" \
+      "fix: work in a lane and submit only by \`git merge --ff-only\`; see" \
       "docs/rules/process/main-checkout-never-dirty.md"
 done <<<"${updates}"

@@ -14,7 +14,7 @@ layout: block
 title: Test weakening
 index: process
 index_order: 800
-index_text: The history check lists every deleted test case, every assertion statement that is gone from the function that had it and every expected value changed in a looser assertion (a change from one exact expectation to another is none; russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening tests") in a diff and refuses the commit unless it carries a Weakens: trailer with a reason; the reviewer judges the reason; a real loosening of a dcfs test goes to russ, who is also asked where AGENTS.md says so. A test that stops running is refused by the gate unless a Weakens entry names its label and gives one of three reasons, each checked: moved to or subsumed by a test in the run set at TIP, subject deleted (a path at BASE and not at TIP, no part of the test), or russ's dated words.
+index_text: The history check lists every deleted test case, every assertion statement that is gone from the function that had it and every expected value changed in a looser assertion (a change from one exact expectation to another is none; russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening tests") in a diff and refuses the commit unless it carries a Weakens: trailer with a reason; the reviewer judges the reason; a real loosening of a dcfs test goes to russ, who is also asked where AGENTS.md says so. A test that stops running is refused by the presubmit unless a Weakens entry names its label and gives one of three reasons, each checked: moved to or subsumed by a test in the run set at TIP, subject deleted (a path at BASE and not at TIP, no part of the test), or russ's dated words.
 ---
 
 - An author must not weaken a test for speed or a pass.
@@ -30,7 +30,7 @@ index_text: The history check lists every deleted test case, every assertion sta
 - When a commit deletes the last check of a kind, russ must judge the `Weakens`
   line.
 - When a commit deletes product behaviour, russ must judge the `Weakens` line.
-- When a commit removes a test from the history gate, the `Weakens` line must
+- When a commit removes a test from the presubmit, the `Weakens` line must
   name the replacement, the deleted subject or the ruling of russ.
 - When a commit grows a shrink-only list, the commit must carry a `Grows` line.
 
@@ -40,7 +40,7 @@ index_text: The history check lists every deleted test case, every assertion sta
 a test or check, or narrowing it to fewer builds, needs no ruling from russ
 when its `Weakens:` line names the check that subsumes it and shows one of:
 the same verdict by construction (the remaining check runs the same code on
-the same inputs at least as often in the gate); the same verdict by
+the same inputs at least as often in the presubmit); the same verdict by
 measurement (every run on record agrees, and a deliberate break the removed
 check catches is caught by the remaining one too); or its subject deleted in
 the same range. A kind is a build, a file system, a kernel or a tool.
@@ -224,7 +224,7 @@ check that a moved case's destination is built by a test counts a
   second literal of a split cmdline; row F1603 will read it as the test's
   args). The table is turned into a C++ array when the tool is built, and
   a line that does not fit `key | direction | why`, an unknown direction
-  or a key twice fails that build, so the history gate judges a range with
+  or a key twice fails that build, so the presubmit judges a range with
   its base's table. A line of it claims that a change in its direction
   cannot make the test check less (a larger workload under the same
   checks, or more cases beside the same ones); adding a line is a
@@ -271,23 +271,23 @@ A dcfs test is any test that checks dcfs's behaviour, wherever it lives, the
 guest tests and the models of dcfs's own protocol among them, not the
 tooling's.
 
-The check is `//tools:weakens_tool`, which the history gate
-(`//tools:history_gate`) runs over the range.
+The check is `//tools:weakens_tool`, which the presubmit
+(`//tools:presubmit`) runs over the range.
 
-**A test that stops running.** The gate's run-set stage (`RunSetStage`,
-`tools/history_gate_main.cc`, row F1603) lists the tests its AFTER would run
+**A test that stops running.** The presubmit's run-set stage (`RunSetStage`,
+`tools/presubmit_main.cc`, row F1603) lists the tests its AFTER would run
 at BASE and at TIP, and refuses a range in which a test listed at BASE is not
 listed at TIP: deleted, renamed, made incompatible, tagged `manual` (a night
 only run is no run) or filtered out. A `Weakens:` entry of a commit of the
 range waives it only when it names its label and gives ONE of three
-reasons, each checked by the gate:
+reasons, each checked by the presubmit:
 
 - `Weakens: //a:t: moved to //x:t[, WHY]` or `subsumed by //x:t[, WHY]`:
   `//x:t` is in TIP's run set, not merely in the tree;
 - `Weakens: //a:t: subject deleted: PATH[, WHY]`: `PATH` exists at BASE and
   not at TIP, and is no part of the test: no test file (`IsTestFile`,
   `tools/weakens.cc`) and none of the files the lost test names as its own at
-  BASE (its srcs, guest script, data), which the gate reads by a query at
+  BASE (its srcs, guest script, data), which the presubmit reads by a query at
   BASE. Deleting the test's own source is no subject: "that is the test, not
   what it tests";
 - `Weakens: //a:t: russ YYYY-MM-DD: "his words"`: a real date, not after the
@@ -305,7 +305,7 @@ Weakens: //a:t,
 
 Any other line (prose, a night-only reason, a line on a single case or file)
 waives no test; the refusal names the test, says why a line that names it
-does not hold, and says the three forms. What the gate cannot know (that
+does not hold, and says the three forms. What the presubmit cannot know (that
 `//x:t` covers the same, that a quote is russ's) is the reviewer's judgement.
 
 - Only test files count (`IsTestFile`, `tools/weakens.cc`): test sources
@@ -344,7 +344,7 @@ the tree at the range's last commit has that base name, so `BUILD.bazel` names
 none) or its test (the whole `Suite.Case` or `Class::Function`, or a target
 name of more than one word that is no macro's name; the case or the function
 alone, `Works` or `Write`, and a macro's name, `qemu_cc_test`, are ordinary
-words), each as a whole word: the gate judges the range
+words), each as a whole word: the presubmit judges the range
 as one (russ, 2026-12-12: "A full stack should be tests-first, not each
 commit"), so a reason may sit on any commit of it, but it has to say what it
 is about. `Weakens: none` followed by nothing, or by punctuation or a dash
@@ -356,17 +356,17 @@ with a reason in place of WHY, are the form for a finding that is no
 weakening. The report names each finding and what waived it: its own
 commit's reason, or the other commit's reason that names the file or the
 test. A deleted test target of a BUILD file shows its label,
-`//PACKAGE:NAME`, and a reason that names the label names the test: the gate's
-run-set stage asks for each test that ran at BASE and not at TIP by its label
-in a `Weakens:` line (tools/test_label.h is the one matching code). A reason
-that waives such a target without naming its label is warned about (the gate
-will ask for the label), and refused at once when the rule is a native test
-rule (`cc_test`, `py_test`, `sh_test`, `java_test`) written at the top of its
-file with a literal name and still gone at the range's last commit; a macro
+`//PACKAGE:NAME`, and a reason that names the label names the test: the
+presubmit's run-set stage asks for each test that ran at BASE and not at TIP by
+its label in a `Weakens:` line (tools/test_label.h is the one matching code). A
+reason that waives such a target without naming its label is warned about (the
+presubmit will ask for the label), and refused at once when the rule is a native
+test rule (`cc_test`, `py_test`, `sh_test`, `java_test`) written at the top of
+its file with a literal name and still gone at the range's last commit; a macro
 (`qemu_cc_test`) may add suffixes or build its names in a comprehension, so
-what the gate will ask for is not known at commit time. A native test tagged
-`manual` has to be named too, though the gate, which never ran it, would not
-ask. Exit 3: the report
+what the presubmit will ask for is not known at commit time. A native test
+tagged `manual` has to be named too, though the presubmit, which never ran it,
+would not ask. Exit 3: the report
 names each finding (commit, file, line,
 old and new text) without a waiver, and prints for each uncovered file the
 line to add, `Weakens: FILE TEST: WHY`, with the file and the test filled in;
@@ -393,7 +393,7 @@ Changing a hang guard is not a weakening (russ, 2026-12-11: "A hang guard
 is not a weakened test since a timeout does not test correctness.").
 
 **Lists that only shrink** (the grows check, `tools/grows.cc`, run by the
-history gate beside this one). About thirty lists of the tree are ratchets
+presubmit beside this one). About thirty lists of the tree are ratchets
 (`tools/style_checks_allow.txt`, the `tools/repo_shape_*.txt` lists, ...): a
 test checks each against the tree, so the list says what violations exist,
 and a commit that adds a row to one admits a new violation. A commit that
@@ -440,7 +440,7 @@ the words are russ's and allow the growth is the reviewer's judgment, against
 the row and its source, as the reviewer judges a `Weakens:` reason. The lists
 that ask for it are the ones whose marker says so.
 
-The gate judges each commit with the tool it built at BASE, so the check
+The presubmit judges each commit with the tool it built at BASE, so the check
 bites for a range whose BASE has it.
 
 Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it

@@ -54,7 +54,7 @@ Each exclusion names the row that lifts it.
   code); the QEMU guests of the same tests run. The UML targets are
   incompatible under msan (`test/qemu/host_only.bzl`), so the exact-number
   rows of `cancel_test_uml` and `cancel_inventory_test_uml` have no msan rows
-  and nothing is measured. The history gate runs a build named `msan`
+  and nothing is measured. The presubmit runs a build named `msan`
   (`kPerBuilds`) only for a file that has rows for it.
 - xfstests shard 5 on ext4 and btrfs (F1490): 3542 s against the guest's 3540 s
   under MSan (xfs shard 5: 2664 s), busy and not hung. The test is too slow for

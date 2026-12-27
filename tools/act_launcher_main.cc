@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // nektos/act with this repository's settings (third_party/act/README.md):
 //
-//   bazel run //third_party/act -- -j presubmit
+//   bazel run //third_party/act -- -j medium
 //
 // The arguments go to act, whose exit code this ends with, or 2 when act could
 // not be started. Docker on this machine may be a production system: act only
@@ -129,7 +129,7 @@ absl::Status Run(const std::string &self, std::span<const std::string> args) {
       .act = act,
       .image = std::string(absl::StripAsciiWhitespace(image)),
       .state = VariableOr("DCFS_ACT_STATE", absl::StrCat(repository, "/.act")),
-      // chosen: 6 GiB, what a presubmit job needs with room to spare.
+      // chosen: 6 GiB, what a medium job needs with room to spare.
       .memory = VariableOr("DCFS_ACT_MEMORY", "6g"),
       .ci_bazelrc = !dcfs::ScriptEnv("DCFS_CI_BAZELRC").empty()};
   RETURN_IF_ERROR(dcfs::syscalls::chdir(repository));

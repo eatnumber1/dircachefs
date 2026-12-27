@@ -408,7 +408,7 @@ the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
   A guest test must not have an explicit timeout. An author must choose the
   size of a test by the measured duration. [details](/docs/rules/style/test-tiers.md)
 - A sharded test must use `shard_count`. [details](/docs/rules/style/shard-count.md)
-- The history gate must run each kernel-facts test. [details](/docs/rules/style/kernel-facts-in-gate.md)
+- The presubmit must run each kernel-facts test. [details](/docs/rules/style/kernel-facts-in-presubmit.md)
 - A kernel-facts test must check each kernel fact that dcfs needs. [details](/docs/rules/style/kernel-invariants-pinned.md)
 - The verdict of a test must not depend on the load or the speed of the host. A
   test must decide from a count of events or an event. A test may use a time

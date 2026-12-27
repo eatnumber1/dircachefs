@@ -59,7 +59,7 @@ verb create creates
 verb depend depends
 verb fail fails
 verb fix fixes
-verb land lands
+verb submit submits
 verb log logs
 verb lower lowers
 verb print prints

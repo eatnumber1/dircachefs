@@ -4,7 +4,7 @@
 // that says `Pinned: Suite.Case` rests on a case that exists, that runs
 // without dcfs (no test target that holds it reaches a label of
 // tools/kernel_fact_dcfs.txt, by any edge of //tools:test_graph), and that
-// runs on every kernel of test/env/kernel.bzl, before a landing or every
+// runs on every kernel of test/env/kernel.bzl, before a submission or every
 // night. The form half, which asks that a comment have a form, is
 // tools/repo_shape.py (kernel_fact_pins).
 #ifndef DCFS_TOOLS_KERNEL_PINS_H_
@@ -56,7 +56,7 @@ struct KernelPinWorld {
   absl::btree_set<std::string> dcfs;
   Kernels kernels;
   // The labels of the manual tests something runs every night: a target that
-  // is manual and not among them runs neither before a landing nor nightly.
+  // is manual and not among them runs neither before a submission nor nightly.
   absl::btree_set<std::string> run_every_night;
 };
 

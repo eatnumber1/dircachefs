@@ -64,7 +64,7 @@ product source (`dcfs/*.cc`, `*.h`, `*.sql`; no test, nothing under
 `testonly/`, nothing under `released_schemas/`, whose frozen copies of
 `schema.sql` may not be edited) that cites a kernel file carries `Pinned: Suite.Case` (a case
 that runs the fact without dcfs, in a test target that reaches none of the
-daemon's labels, on every kernel we claim, before a landing or at night) or
+daemon's labels, on every kernel we claim, before a submission or at night) or
 `Read, not pinned: WHAT` (what goes wrong if the kernel changes, or `nothing
 rests on it` for a block that only explains). The reference stays: russ,
 2026-12-25: "If the kernel reference is helpful for understanding, I'd like it
@@ -76,4 +76,4 @@ list that only shrinks; several blocks of one fact each carry the bare
 the list. `//tools:kernel_pins_test` reads the build graph: the case exists,
 a target that holds it reaches no label of `tools/kernel_fact_dcfs.txt`
 by any edge of `//tools:test_graph`, and such a target runs on each kernel of
-`KERNEL_RELEASES`, before a landing or every night.
+`KERNEL_RELEASES`, before a submission or every night.
