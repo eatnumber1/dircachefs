@@ -3177,6 +3177,62 @@ TEST_F(NfsFactsTest, AnAclOfTheServersIsThePosixOneLessItsMasksBits) {
               testing::ElementsAreArray(list(kReadExecute, ACL_EXECUTE)));
 }
 
+// A new ACL gives the file the mode that has the ACL's mask for the group
+// (fs/posix_acl.c:posix_acl_equiv_mode). The client that sets it asks for that
+// unless it has a delegation of the file: then it asks for no more than what it
+// has marked, and the set does not mark the mode
+// (fs/nfs/nfs4proc.c:__nfs4_proc_set_acl, nfs4_bitmap_copy_adjust). A chown to
+// the same owner has it ask, always (nfs4_do_setattr).
+TEST_F(NfsDelegationFactsTest, AChownHasTheClientAskForTheModeOfANewAcl) {
+  constexpr char kList[] = "system.nfs4_acl";
+  std::string listed = absl::StrCat(ServerDir(), "/listed");
+  std::string on_server = absl::StrCat(ServerDir(), "/f");
+  for (const std::string &path :
+       {listed, on_server, absl::StrCat(ServerDir(), "/unopened")}) {
+    ASSERT_THAT(MakeOwned(path, 0600), IsOk());
+  }
+  ASSERT_THAT(
+      BackingSetxattr(listed, "system.posix_acl_access",
+                      PosixAcl({{.tag = ACL_USER_OBJ, .perm = kReadWrite},
+                                {.tag = ACL_USER, .perm = ACL_READ, .id = 3000},
+                                {.tag = ACL_GROUP_OBJ, .perm = 0},
+                                {.tag = ACL_MASK, .perm = ACL_READ},
+                                {.tag = ACL_OTHER, .perm = 0}}),
+                      0),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
+  std::string list(kXattrBuffer, 0);
+  ASSERT_OK_AND_ASSIGN(size_t size,
+                       BackingGetxattr(absl::StrCat(nfs, "/listed"), kList,
+                                       list.data(), list.size()));
+  list.resize(size);
+
+  std::string file = absl::StrCat(nfs, "/f");
+  auto mode_of = [](const std::string &path) {
+    return ModeOf(BackingStatx(DirFd::Cwd(), path, 0, STATX_MODE));
+  };
+  // The client gets a delegation by its open.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::Cwd(), file, O_RDWR));
+  ASSERT_OK_AND_ASSIGN(struct statx stx,
+                       BackingStatx(DirFd::Cwd(), on_server, 0, STATX_INO));
+  EXPECT_THAT(ServerDelegated(stx.stx_ino), IsOkAndHolds(true));
+  EXPECT_EQ(mode_of(file), "600");
+  ASSERT_THAT(BackingSetxattr(file, kList, BlobOf(list), 0), IsOk());
+  EXPECT_EQ(mode_of(file), "600");
+  ASSERT_THAT(
+      BackingFchownat(DirFd::Cwd(), file, kOwnerUid, static_cast<gid_t>(-1), 0),
+      IsOk());
+  EXPECT_EQ(mode_of(file), "640");
+  EXPECT_EQ(mode_of(on_server), "640");
+
+  // A file that nobody has opened has none, and the set is enough.
+  std::string unopened = absl::StrCat(nfs, "/unopened");
+  EXPECT_EQ(mode_of(unopened), "600");
+  ASSERT_THAT(BackingSetxattr(unopened, kList, BlobOf(list), 0), IsOk());
+  EXPECT_EQ(mode_of(unopened), "640");
+}
+
 // The calls made between one Note and the next, by the step it names.
 class StepCounter {
  public:

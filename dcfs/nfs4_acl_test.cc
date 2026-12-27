@@ -144,6 +144,19 @@ TEST(Nfs4AclTest, AListThatSaysWhatTheModeSaysIsNone) {
             "");
 }
 
+TEST(Nfs4AclTest, TheModeOfAnAclHasItsMaskForTheGroup) {
+  std::vector<Ace> aces = {{.who = "OWNER@", .rights = kRead | kWrite},
+                           {.who = "3000", .rights = kRead},
+                           {.who = "GROUP@", .rights = 0},
+                           {.who = "EVERYONE@", .rights = 0}};
+  ASSERT_OK_AND_ASSIGN(std::string posix, PosixAclOf(Xdr(aces), false));
+  EXPECT_TRUE(ModeIsOfAcl(posix, S_IFREG | 0640));
+  for (mode_t other : {0600U, 0440U, 0660U, 0644U, 0650U}) {
+    EXPECT_FALSE(ModeIsOfAcl(posix, S_IFREG | other)) << other;
+  }
+  EXPECT_FALSE(ModeIsOfAcl("", S_IFREG | 0640)) << "a server without ACLs";
+}
+
 // user:3000:---, the others may read: bob is refused and nobody else.
 TEST(Nfs4AclTest, OneUserRefusedIsOneUserRefused) {
   std::vector<Ace> aces = {{.who = "OWNER@", .rights = kRead | kWrite},
