@@ -121,6 +121,11 @@ constexpr bool kReplaces = true;
 [[maybe_unused]] constexpr bool kNoSyscall =
     kEndsAtALookup || (kExchange && !kReplaces);
 
+// Whether that the source cannot be read is for a run of its own.
+constexpr bool kSourceHasARun =
+    kExchange ? !kSameObject
+              : kReplaces && !kSameObject && !kFails && !kNotOpened;
+
 // What the two names hold.
 constexpr InodeId kReplaced = kReplaces ? kIds[kDestination] : 0;
 void AnyNames() {
@@ -152,7 +157,7 @@ void AnyObjects() {
   }
   // The last that is read into the vector, and one that is read apart.
   replaced.unreadable = Either("unreadable");
-  if (!kExchange || kSameObject) source.unreadable = Either("unreadable");
+  if (!kSourceHasARun) source.unreadable = Either("unreadable");
 }
 
 // The rarest that a run is for: an object replaced for good, where there is
