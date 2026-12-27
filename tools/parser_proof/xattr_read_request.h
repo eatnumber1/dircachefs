@@ -242,6 +242,11 @@ inline void ForEachFailure(ReadCase c,
     }
     c.failing_read = ReadStep::kNone;
   }
+  c.object = Object::kStub;
+  for (Step step : {Step::kGetAttr, Step::kNoRow, Step::kReply}) {
+    c.failing = step;
+    prove(c);
+  }
 }
 
 // Every way in which a server may come to decide, and a failure of each.

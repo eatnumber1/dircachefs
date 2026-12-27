@@ -5,12 +5,12 @@
 // backing filesystem, the server's decision and the reply
 // (xattr_read_stubs.cc, xattr_request_stubs.cc).
 //
-// Proved, for an ACL, the ACL that dcfs makes on NFS, a user.* xattr, on a
-// filesystem whose server decides and on a local one, one that the mount has no
-// support for, an xattr that the server derives, and any other; for a file that
-// is open in dcfs or not, a removed object and a stub; for an xattr that is
-// there or not, known to the cache or not, or that changes while it is read;
-// for any size; and for a failure of any one step:
+// Proved, for each of the two ACLs, the ACL that dcfs makes on NFS, a user.*
+// xattr, on a filesystem whose server decides and on a local one, one that the
+// mount has no support for, an xattr that the server derives, and any other;
+// for a file that is open in dcfs or not, a removed object and a stub; for an
+// xattr that is there or not, known to the cache or not, or that changes while
+// it is read; for any size; and for a failure of any one step:
 // - the caller is told what the backing filesystem has, as getxattr(2) says it:
 //   the length for size 0, ERANGE for too little room, else the bytes, and
 //   ENODATA where there is none, or EOPNOTSUPP without support; and once a step
@@ -24,8 +24,8 @@
 //   the kernel's copy was dropped, also where that cannot be said;
 // - what the cache knows is not read again; what is read is read of this
 //   object, through the descriptor that dcfs has;
-// - of a removed object nothing is asked of the database, and of a stub its row
-//   alone.
+// - of a removed object nothing is asked of the database but, for an ACL,
+//   whether it is outside every mountpoint's name, and of a stub its row alone.
 //
 // Not covered: whom a server lets read, and what a mode says of an ACL
 // (nfs4_acl_test.cc); what is recorded of a read (harness_xattr_refresh.cc);
@@ -55,6 +55,7 @@ namespace {
 // The run takes one of these (NAME), as harness_xattr_request.cc does.
 enum class Name {
   kAcl,
+  kDefaultAcl,
   kMadeAcl,
   kUserOfServer,
   kUnsupported,
@@ -73,6 +74,8 @@ std::string_view NameOf(Name name) {
     case Name::kAcl:
     case Name::kMadeAcl:
       return kAccessAcl;
+    case Name::kDefaultAcl:
+      return "system.posix_acl_default";
     case Name::kUserOfServer:
     case Name::kUnsupported:
       return "user.name";
@@ -140,8 +143,9 @@ void ProveRequest(const ReadCase &c) {
   if (c.guarded) ctx.mountpoints.names.insert(std::string(kFills, 'm'));
   ctx.filesystem.nfs4_acls =
       kName == Name::kMadeAcl || kName == Name::kUserOfServer;
+  // (As an NFS mount does; of the ACLs only the made one is on one.)
   ctx.filesystem.checks_the_requester =
-      !c.local && (kName == Name::kUserOfServer || kName == Name::kUnsupported);
+      !c.local && kName != Name::kAcl && kName != Name::kDefaultAcl;
   if (kName == Name::kDerived) ctx.filesystem.derived_xattrs = "system.nfs4_";
   if (kName == Name::kUnsupported) ctx.unsupported_xattrs = {"user."};
 
@@ -162,7 +166,7 @@ void Prove() {
   ProveRequest({.object = Object::kStub});
   ForEachFailure({.cache = Cache::kDoesNot}, ProveRequest);
   ForEachFailure({.cache = Cache::kKnows}, ProveRequest);
-  if (kName == Name::kAcl) {
+  if (kName == Name::kAcl || kName == Name::kDefaultAcl) {
     for (bool known_outside : {false, true}) {
       ForEachObject({.guarded = true, .known_outside = known_outside},
                     ProveRequest);
@@ -171,6 +175,18 @@ void Prove() {
   }
   if (kName == Name::kMadeAcl) {
     ForEachObject({.mode_says_all = true}, ProveRequest);
+    // (Not for every size: that takes crux far longer.)
+    for (Object object : {Object::kClosed, Object::kRemoved}) {
+      for (bool known_outside : {false, true}) {
+        ProveRequest({.object = object,
+                      .guarded = true,
+                      .known_outside = known_outside});
+      }
+      ProveRequest({.object = object,
+                    .cache = Cache::kDoesNot,
+                    .failing_read = ReadStep::kKnownOutside,
+                    .guarded = true});
+    }
   }
   if (kName == Name::kUserOfServer) {
     ForEachRoom({.local = true}, ProveRequest);

@@ -4868,6 +4868,31 @@ XATTR_READ_DEPS = XATTR_REQUEST_DEPS + [
 ]
 
 call_proof(
+    name = "xattr_get_default_acl",
+    source = "proof_only/harness_xattr_get_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kDefaultAcl"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_READ_REPLACED,
+    stubs = XATTR_READ_STUBS,
+    deps = XATTR_READ_DEPS,
+    # (The names of the mountpoints are a B-tree.)
+    asserts = False,
+    plants = [
+        (
+            "the_access_acl_alone_dropped",
+            "not-dropped",
+            "  if (absl::StartsWith(name, kAclXattrPrefix) && " +
+            "!IsKnownOutside(id)) {\n",
+            "  if (absl::StartsWith(name, kAclXattrPrefix) && name == " +
+            "kAclAccessXattr &&\n" +
+            "      !IsKnownOutside(id)) {\n",
+        ),
+    ],
+)
+
+call_proof(
     name = "xattr_get_acl",
     source = "proof_only/harness_xattr_get_request.cc",
     src = "dir_cache_fs.cc",
@@ -4913,7 +4938,38 @@ call_proof(
     replaced = XATTR_READ_REPLACED,
     stubs = XATTR_READ_STUBS,
     deps = XATTR_READ_DEPS,
+    # (The names of the mountpoints are a B-tree.)
+    asserts = False,
     plants = [
+        (
+            "dropped_after_the_made_one",
+            "not-dropped",
+            "  if (absl::StartsWith(name, kAclXattrPrefix) && " +
+            "!IsKnownOutside(id)) {\n" +
+            "    DropKernelAttrs(std::to_array({id}), \"Getxattr\");\n" +
+            "  }\n" +
+            "  if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {\n" +
+            "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
+            "  }\n",
+            "  if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {\n" +
+            "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
+            "  }\n" +
+            "  if (absl::StartsWith(name, kAclXattrPrefix) && " +
+            "!IsKnownOutside(id)) {\n" +
+            "    DropKernelAttrs(std::to_array({id}), \"Getxattr\");\n" +
+            "  }\n",
+        ),
+        (
+            "the_server_asked",
+            "asked-for-nothing",
+            "  if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {\n" +
+            "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
+            "  }\n",
+            "  if (ctx_.filesystem.nfs4_acls && name == kAclAccessXattr) {\n" +
+            "    RETURN_IF_ERROR(AskToRead(req, id, row.attr));\n" +
+            "    return ReplyAcl(req, id, size, row.attr.st.st_mode);\n" +
+            "  }\n",
+        ),
         (
             "what_the_mode_says_told",
             "errno",
@@ -5068,6 +5124,12 @@ call_proof(
     deps = XATTR_READ_DEPS,
     plants = [
         (
+            "the_server_asked",
+            "asked-for-nothing",
+            "  if (IsUserXattr(name) && !IsUnsupportedXattr(ctx_, name)) {\n",
+            "  if (!IsUnsupportedXattr(ctx_, name)) {\n",
+        ),
+        (
             "as_any_other",
             "cache-asked-of-a-derived-xattr",
             "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
@@ -5106,6 +5168,30 @@ call_proof(
     stubs = XATTR_READ_STUBS,
     deps = XATTR_READ_DEPS,
     plants = [
+        (
+            "the_server_asked",
+            "asked-for-nothing",
+            "  if (IsUserXattr(name) && !IsUnsupportedXattr(ctx_, name)) {\n",
+            "  if (!IsUnsupportedXattr(ctx_, name)) {\n",
+        ),
+        (
+            "a_missing_stub_told_as_another_error",
+            "error",
+            "      return ErrnoToStatus(ESTALE, absl::StrCat(\"No boundary " +
+            "stub for nodeid \",",
+            "      return ErrnoToStatus(ENOENT, absl::StrCat(\"No boundary " +
+            "stub for nodeid \",",
+        ),
+        (
+            "another_error_told",
+            "error",
+            "  RETURN_IF_ERROR(value.status());\n" +
+            "  if (value->has_value()) {\n" +
+            "    return XattrBytes{",
+            "  if (!value.ok()) return absl::UnavailableError(\"\");\n" +
+            "  if (value->has_value()) {\n" +
+            "    return XattrBytes{",
+        ),
         (
             "too_little_room",
             "errno",
@@ -5242,6 +5328,17 @@ call_proof(
             "std::span(*xattrs).first(xattrs->size() / 2)).status());\n",
         ),
         (
+            "a_snapshot_of_its_own",
+            "recorded-without-the-snapshot",
+            "  AnswerUnrecorded(ctx, id, \"xattrs\",\n" +
+            "                   FillXattrs(ctx, snapshot, id, " +
+            "*xattrs).status());\n",
+            "  static_cast<void>(snapshot);\n" +
+            "  AnswerUnrecorded(ctx, id, \"xattrs\",\n" +
+            "                   FillXattrs(ctx, FillSnapshot{}, id, " +
+            "*xattrs).status());\n",
+        ),
+        (
             "a_late_snapshot",
             "snapshot-after-the-read",
             "  FillSnapshot snapshot = BeginFill(ctx);\n" +
@@ -5313,6 +5410,16 @@ call_proof(
     stubs = XATTR_READ_STUBS,
     deps = XATTR_READ_DEPS,
     plants = [
+        (
+            "another_error_told",
+            "error",
+            "  ASSIGN_OR_RETURN(names, ListXattrs(ctx_, id));\n",
+            "  absl::StatusOr<std::optional<std::vector<std::string>>> known " +
+            "=\n" +
+            "      ListXattrs(ctx_, id);\n" +
+            "  if (!known.ok()) return absl::UnavailableError(\"\");\n" +
+            "  names = *std::move(known);\n",
+        ),
         (
             "a_failure_of_the_cache_passed_over",
             "answer",
