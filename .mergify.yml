@@ -11,7 +11,6 @@
 # while the first is still being tested, and BuildBuddy's cache serves what the
 # two have in common.
 merge_queue:
-  mode: serial
   # Each check uses most of the executors for a while, so the check of a third
   # pull request would wait for them.
   max_parallel_checks: 2
