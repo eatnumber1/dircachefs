@@ -47,6 +47,11 @@ bool Either(const void *absl_nonnull name) {
 uint32_t Any32(const void *absl_nonnull name) {
   return static_cast<uint32_t>(CrucibleInt64(name));
 }
+uint32_t Any32UpTo(const void *absl_nonnull name, uint32_t most) {
+  uint32_t value = Any32(name);
+  Assume(value <= most);
+  return value;
+}
 uint64_t Any64(const void *absl_nonnull name) {
   return static_cast<uint64_t>(CrucibleInt64(name));
 }
@@ -110,6 +115,11 @@ absl::Status ErrnoToStatus(int error_number, std::string_view) {
 absl::StatusOr<int> GetErrnoFromStatus(const absl::Status &status) {
   if (status.ok()) return 0;
   return status.raw_code() - dcfs::kErrnoBase;
+}
+
+// As it is, but that the errno is where OfErrno puts it.
+int StatusToErrno(const absl::Status &status) {
+  return status.ok() ? 0 : status.raw_code() - dcfs::kErrnoBase;
 }
 
 }  // namespace bedrock
