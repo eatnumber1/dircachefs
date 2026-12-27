@@ -280,15 +280,17 @@
 //test/qemu:copy_test_xfs | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
 //test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cpus_test | second_cpu | the test is that the guest reports 2 online CPUs
-//test/qemu:crash_test_btrfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
+//test/qemu:crash_test_btrfs | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:crash_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:crash_test_ext4 | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
-//test/qemu:crash_test_xfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
+//test/qemu:crash_test_ext4 | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:crash_test_traced | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:crash_test_xfs | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:crash_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:create_test_btrfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
+//test/qemu:create_test_btrfs | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:create_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:create_test_ext4 | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
-//test/qemu:create_test_xfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
+//test/qemu:create_test_ext4 | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:create_test_traced | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:create_test_xfs | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:create_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:credentials_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:credentials_test_ext4 | ext4_acl | guest/credentials_test.cc sets system.posix_acl_access on an ext4 file
@@ -1349,10 +1351,11 @@
 //test/qemu:power_cut_pairs_test_xfs_latest | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:power_cut_pairs_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:power_cut_pairs_test_xfs_latest | scsi | the modules bundle has virtio_scsi
-//test/qemu:power_test_btrfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
+//test/qemu:power_test_btrfs | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:power_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:power_test_ext4 | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
-//test/qemu:power_test_xfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
+//test/qemu:power_test_ext4 | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:power_test_traced | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:power_test_xfs | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:power_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pynfs_0_test_uml | module_nfsd | the modules bundle has nfsd
 //test/qemu:pynfs_0_test_uml | module_nfsv4 | the modules bundle has nfsv4
@@ -1675,12 +1678,12 @@
 //test/qemu:time_travel_schedule_write_first_test_uml | virtio_disk_names | guest/time_travel_schedule_test.cc:69 names a disk by its kernel name in sysfs
 //test/qemu:time_travel_unseeded_random_test_uml | io_counters | guest/time_travel_random_test.cc:73 reads a block device's stat file
 //test/qemu:time_travel_unseeded_random_test_uml | virtio_disk_names | guest/time_travel_random_test.cc:73 names a disk by its kernel name in sysfs
-//test/qemu:trace_crash_test | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_crash_test_uml | io_counters | guest/crash.sh:240 reads the disk's sectors read
-//test/qemu:trace_create_test | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_create_test_uml | io_counters | guest/create.sh:308 reads the disk's sectors read
-//test/qemu:trace_power_test | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_power_test_uml | io_counters | guest/power.sh:127 reads the disk's sectors read
+//test/qemu:trace_crash_test | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_crash_test_uml | io_counters | guest/crash_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_create_test | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_create_test_uml | io_counters | guest/create_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_power_test | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_power_test_uml | io_counters | guest/power_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_rename_test | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:trace_rename_test_uml | io_counters | guest/rename.sh:85 reads the disk's sectors read
 //test/qemu:trace_setattr_test | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict

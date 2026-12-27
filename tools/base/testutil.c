@@ -179,7 +179,7 @@
  *       the fd, until killed. A shell cannot do this: every way of writing
  *       to a file from the shell closes some descriptor for it afterwards
  *       (a child's exit, a builtin's redirection being undone), and on FUSE
- *       every such close sends a FLUSH -- this is how crash.sh gets writes
+ *       every such close sends a FLUSH -- this is how a test gets writes
  *       the daemon has not been told about by any flush or release.
  *   testutil sql <db-path> <query>
  *       Opens dcfs's cache database read-only (a WAL reader: the daemon may

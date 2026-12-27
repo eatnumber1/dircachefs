@@ -21,30 +21,30 @@
 # shrink.
 # shrink-only: no
 
-crash kind Trace valid 6 events 245
-crash kind RevalTrace valid 14 events 36
-crash kind LifetimeTrace valid 17 events 152
-crash kind IdentTrace valid 17 events 221
-crash cut dir cross-directory-rename: a rename across directories at / #1 after 88
+crash kind Trace valid 6 events 241
+crash kind RevalTrace valid 18 events 46
+crash kind LifetimeTrace valid 17 events 161
+crash kind IdentTrace valid 17 events 234
+crash cut dir cross-directory-rename: a rename across directories at / #1 after 82
 crash cut dir cross-directory-rename: a rename across directories at ? #1 after 50
 crash cut dir dir-itself: a mutation of the directory itself at /d/sub #1 after 2
-crash cut dir link: a link into the directory at /d2 #1 after 16
+crash cut dir link: a link into the directory at /d2 #1 after 14
 
-create kind Trace valid 4 events 238
+create kind Trace valid 4 events 226
 create kind RevalTrace valid 2 events 4
-create kind LifetimeTrace valid 8 events 91
-create kind IdentTrace valid 8 events 97
-create cut dir link: a link into the directory at / #1 after 78
+create kind LifetimeTrace valid 8 events 79
+create kind IdentTrace valid 8 events 85
+create cut dir link: a link into the directory at / #1 after 74
 
 lifecycle kind Trace valid 12 events 231
 lifecycle kind RevalTrace valid 1 events 2
 lifecycle kind LifetimeTrace valid 29 events 120
 lifecycle kind IdentTrace valid 29 events 123
 
-power kind Trace valid 5 events 299
-power kind RevalTrace valid 2 events 4
-power kind LifetimeTrace valid 12 events 104
-power kind IdentTrace valid 12 events 125
+power kind Trace valid 5 events 303
+power kind RevalTrace valid 8 events 15
+power kind LifetimeTrace valid 12 events 113
+power kind IdentTrace valid 12 events 135
 
 rename kind Trace valid 9 events 431
 rename kind RevalTrace valid 4 events 8

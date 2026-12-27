@@ -5502,7 +5502,7 @@ test_suite(
 # Two kernel facts the daemon's exact waits rest on (guest/kernel_facts_fuse_test.cc):
 # a directory opened by file handle after a restart makes the kernel look up
 # the root, which it never forgets while mounted (`lookup_nodes` stays at 1;
-# guest/crash.sh waits for that with Main's next landing); and one RELEASE
+# guest/crash_test.cc waits for that with Main's next landing); and one RELEASE
 # follows each OPEN or CREATE the daemon replied OK to, none a refused one.
 # In the default gate.
 kernel_facts_test(
@@ -6626,15 +6626,6 @@ qemu_test_matrix(
 )
 
 qemu_test_matrix(
-    name = "create_test",
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/create.sh",
-    mem = MEM_BIG_MODULES,
-    size = "small",
-    other_size = "medium",
-)
-
-qemu_test_matrix(
     name = "rename_test",
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/rename.sh",
@@ -6651,27 +6642,6 @@ qemu_test_matrix(
     # The shared sanitizer budget plus write's larger ordinary working set;
     # README.md "Sanitizer memory budget" (not a reduced quarantine).
     asan_mem = 768,
-    size = "small",
-    other_size = "medium",
-)
-
-qemu_test_matrix(
-    name = "crash_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/crash.sh",
-    size = "small",
-    other_size = "medium",
-)
-
-# Step 4.10: the durable dirty set -- recovery after an unclean shutdown in
-# which the backing filesystem lost the last mutations, sync points, and
-# clean-shutdown detection.
-qemu_test_matrix(
-    name = "power_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/power.sh",
     size = "small",
     other_size = "medium",
 )
@@ -10023,29 +9993,11 @@ genrule(
 # shutdown, and lifecycle.sh uses no /cache/dcfs.db: they name no root.
 # Sizes: the run of 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md).
 TRACED_GUEST_SCRIPTS = {
-    "crash": dict(
-        disks = ["vdb:ext4:320M"],
-        root = "e2e:/cache/dcfs.db@1",
-        root_cuts = ["cross-directory-rename"],
-        size = "small",
-    ),
-    "power": dict(
-        disks = ["vdb:ext4:320M"],
-        root = "e2e:/cache/dcfs.db@1",
-        root_cuts = [],
-        size = "medium",
-    ),
     "rename": dict(
         disks = ["vdb:ext4:320M"],
         root = "e2e:/cache/dcfs.db@1",
         root_cuts = ["link"],
         size = "medium",
-    ),
-    "create": dict(
-        disks = ["vdb:ext4:320M"],
-        root = "e2e:/cache/dcfs.db@1",
-        root_cuts = ["link"],
-        size = "small",
     ),
     "write": dict(
         disks = ["vdb:ext4:320M"],
@@ -10235,6 +10187,138 @@ tla_trace_test(
     root = "e2e:/cache/dcfs.db@1",
     unit = True,
 )
+
+# The suites that are C++ tests: a library each, which runs as its own targets
+# and, with the traced daemon in the image, as trace_<suite>_test and its twin
+# on UML (as TRACED_GUEST_SCRIPTS). alwayslink, or the linker drops a test that
+# nothing refers to.
+_TRACED_TEST_DEPS = [
+    ":daemon_costs",
+    ":dcfs_mount",
+    ":guest",
+    "//bedrock:backing_syscalls",
+    "//bedrock:syscalls",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//bedrock/testonly:files",
+    "@absl//absl/base:nullability",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@googletest//:gtest",
+]
+
+TRACED_GUEST_TESTS = {
+    "crash": dict(
+        deps = [
+            ":exported_handle",
+            "@absl//absl/algorithm:container",
+            "@absl//absl/time",
+        ],
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = ["cross-directory-rename"],
+        size = "small",
+    ),
+    "create": dict(
+        deps = [
+            "//bedrock:status",
+            "//bedrock:syscalls_process",
+            "@absl//absl/strings:str_format",
+        ],
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = ["link"],
+        size = "small",
+    ),
+    "power": dict(
+        deps = [],
+        root = "e2e:/cache/dcfs.db@1",
+        root_cuts = [],
+        size = "medium",
+    ),
+}
+
+[
+    cc_library(
+        name = suite + "_test_lib",
+        testonly = 1,
+        srcs = ["guest/%s_test.cc" % suite],
+        deps = _TRACED_TEST_DEPS + spec["deps"],
+        alwayslink = True,
+    )
+    for suite, spec in TRACED_GUEST_TESTS.items()
+]
+
+[
+    qemu_cc_test(
+        name = "%s_test_%s" % (suite, suffix),
+        size = "small" if fstype == "ext4" else "medium",
+        srcs = [],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+        mem = MEM_BIG_MODULES,
+        tags = fs_tags,
+        deps = [
+            ":%s_test_lib" % suite,
+            "@googletest//:gtest_main",
+        ],
+    )
+    for suite in TRACED_GUEST_TESTS
+    for suffix, fstype, journal, fs_tags in fs_variants(
+        suite + "_test",
+        SUPPORTED_FILESYSTEMS,
+    )
+]
+
+[
+    alias(
+        name = suite + "_test",
+        actual = ":%s_test_ext4" % suite,
+    )
+    for suite in TRACED_GUEST_TESTS
+]
+
+[
+    qemu_cc_test(
+        name = suite + "_test_traced",
+        kernel_series = "a driver that only builds the image of a trace test",
+        size = "small",
+        srcs = [],
+        data = ["//tools/base:testutil"],
+        dcfs = "//dcfs:main_static_traced",
+        disks = [("vdb", "ext4", "320M")],
+        tags = ["manual"],
+        deps = [
+            ":%s_test_lib" % suite,
+            "@googletest//:gtest_main",
+        ],
+    )
+    for suite in TRACED_GUEST_TESTS
+]
+
+[
+    tla_trace_test(
+        name = "trace_%s_test%s" % (suite, "_uml" if uml else ""),
+        size = spec["size"],
+        cut_list = "trace_cuts.txt",
+        cut_list_suite = suite,
+        daemon = True,
+        disks = ["vdb:ext4:320M"],
+        exact_list = "trace_exact.txt" if uml else None,
+        initramfs = ":%s_test_traced.cpio.gz" % suite,
+        lock = True,
+        root = spec["root"],
+        root_cuts = spec["root_cuts"],
+        uml = uml,
+        unit = True,
+    )
+    for suite, spec in TRACED_GUEST_TESTS.items()
+    for uml in [
+        False,
+        True,
+    ]
+]
 
 # The per-test cost lines of an xfstests shard (XfstestsCostLine: wall time,
 # the daemon's CPU, the disks' I/O) of a dcfs run and of a native run side by
@@ -16306,7 +16390,7 @@ guest_margin_test(
         "//test/qemu:boot_test\t256\t1\tinitramfs_checked\t" +
         "modules_ext4_fuse_sd_mod_virtio_blk_virtio_scsi.cpio.gz\t" +
         "scripts_boot.cpio.gz\t-",
-        "//test/qemu:trace_power_test\t256\t1\tinitramfs_traced\t" +
+        "//test/qemu:trace_rename_test\t256\t1\tinitramfs_traced\t" +
         "modules_ext4_fuse_virtio_blk.cpio.gz\t-\t-",
     ],
 )
