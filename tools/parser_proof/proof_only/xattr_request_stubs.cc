@@ -289,6 +289,10 @@ Found FindOpen(const void *absl_nonnull, const InodeId &id) {
 // (A stub is refused a change before its row is asked for.)
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId id) {
   Check(g_request.stub && IsStub(id), "row-of-a-stub");
+  if (Fails(Step::kNoRow)) {
+    return absl::Status(absl::StatusCode::kNotFound, "");
+  }
+  if (Fails(Step::kGetAttr)) return Cannot();
   SubvolumeRow row;
   row.attr.btime = absl::UnixEpoch();
   row.attr.times = StatxTimeSet{};
