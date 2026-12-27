@@ -46,6 +46,7 @@ load("//tools:wrap_binaries.bzl", "wrap_manifest")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
+load("//test/qemu:unsanitized.bzl", "unsanitized")
 
 tree_files()
 
@@ -1683,6 +1684,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -1812,6 +1814,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -2561,6 +2564,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -2587,6 +2591,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -5423,6 +5428,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -5580,6 +5586,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -5766,6 +5773,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -5920,6 +5928,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6056,6 +6065,15 @@ cc_binary(
     ],
 )
 
+# The same without ThreadSanitizer, as a traced guest's test runs it on the
+# host (//test/qemu:host_sh_launcher_of_a_test).
+unsanitized(
+    name = "trace_validate_tool_of_a_test",
+    testonly = True,
+    files = ":trace_validate_tool",
+    visibility = ["//formal:__pkg__"],
+)
+
 qemu_cc_test(
     name = "trace_validate_test",
     size = "small",
@@ -6088,6 +6106,7 @@ _ONLY_USED_CODE = select({
     "//tools/build_settings:asan_build": [],
     "//tools/build_settings:ubsan_build": [],
     "//tools/build_settings:msan_build": [],
+    "//tools/build_settings:tsan_build": [],
     "//conditions:default": [
         "-Wl,--gc-sections",
         "-Wl,--strip-all",
@@ -6404,6 +6423,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6819,6 +6839,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": [
             "-Wl,--gc-sections",
             "-Wl,--strip-all",
@@ -6844,6 +6865,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -6868,6 +6890,7 @@ cc_test(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,

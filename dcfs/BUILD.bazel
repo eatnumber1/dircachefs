@@ -7,6 +7,7 @@ load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/dedup:functions.bzl", "defined_functions_here")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools/warnings:flags_test.bzl", "flags_test")
+load("//test/qemu:host_only.bzl", "SHORT_OF_TSAN_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_cc_test", "wrapped_qemu_cc_test")
@@ -2534,6 +2535,7 @@ wrapped_qemu_cc_test(
         "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:coverage_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
@@ -2642,6 +2644,7 @@ wrapped_qemu_cc_test(
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_crash_sites_test",
     wrappers = "scenario",
+    target_compatible_with = SHORT_OF_TSAN_COMPATIBLE,
     size = "medium",
     shard_count = 4,
     # Under ASan a shard peaks at 635 MiB in use (at -m 1088, 2026-12-19:
@@ -4205,6 +4208,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -4230,6 +4234,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -4268,6 +4273,7 @@ TRACE_DAEMON_WRAPS = {
             "//tools/build_settings:asan_build": [],
             "//tools/build_settings:ubsan_build": [],
             "//tools/build_settings:msan_build": [],
+            "//tools/build_settings:tsan_build": [],
             "//conditions:default": ["fully_static_link"],
         }),
         linkopts = ["-Wl,--wrap=" + symbol for symbol in symbols],
@@ -4295,6 +4301,7 @@ IO_COUNTS_WRAPS = select({
     "//tools/build_settings:asan_build": [],
     "//tools/build_settings:ubsan_build": [],
     "//tools/build_settings:msan_build": [],
+    "//tools/build_settings:tsan_build": [],
     "//conditions:default": [
         "-Wl,--wrap=" + call
         for call in [
@@ -4321,6 +4328,7 @@ cc_test(
         "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     deps = [
@@ -4353,6 +4361,7 @@ cc_test(
         "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
         "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:tsan_build": ["@platforms//:incompatible"],
         "//conditions:default": [],
     }),
     deps = [
@@ -4381,6 +4390,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkstatic = True,
@@ -4392,6 +4402,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["//dcfs/testonly:io_counts_wraps"],
     }),
 )
@@ -4407,6 +4418,7 @@ cc_binary(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
     linkopts = [
@@ -4507,9 +4519,30 @@ qemu_cc_test(
     deps = ["@googletest//:gtest_main"],
 )
 
+# TSan's self-check: a guest's test fails on a data race, and a forked child has
+# one thread (--config=tsan only).
+qemu_cc_test(
+    name = "tsan_runtime_test",
+    size = "small",
+    srcs = ["tsan_runtime_test.cc"],
+    kernel_series = "it checks a sanitizer's runtime, not a kernel",
+    target_compatible_with = select({
+        "//tools/build_settings:tsan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A sanitizer build's guest says so on its command line, which is how
-# run-qemu.sh leaves the run out of the I/O budgets (step 26.37). Only under
-# --config=asan and --config=ubsan.
+# run-qemu.sh leaves the run out of the I/O budgets (step 26.37). Only under a
+# sanitizer's configuration.
 qemu_cc_test(
     name = "sanitizer_cmdline_test",
     size = "small",
@@ -4519,6 +4552,7 @@ qemu_cc_test(
         "//tools/build_settings:asan_build": [],
         "//tools/build_settings:ubsan_build": [],
         "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [

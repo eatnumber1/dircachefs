@@ -137,6 +137,7 @@ std::vector<CiCase> CiCases() {
   cases.push_back(Make("whole_suite_asan_with_kvm", {"--config=asan"}, true));
   cases.push_back(Make("whole_suite_ubsan_with_kvm", {"--config=ubsan"}, true));
   cases.push_back(Make("whole_suite_msan_with_kvm", {"--config=msan"}, true));
+  cases.push_back(Make("whole_suite_tsan_with_kvm", {"--config=tsan"}, true));
   cases.push_back(Make("whole_suite_ubsan_weekly_with_kvm",
                        {"--config=ubsan", "--weekly"}, true));
   cases.push_back(Make("whole_suite_list_with_kvm", {"--list"}, true));
