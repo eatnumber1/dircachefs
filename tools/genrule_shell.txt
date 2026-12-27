@@ -7,12 +7,4 @@
 //third_party/linux|uml_kernel
 //third_party/lkl:arch_lkl
 //tools/fuse_extract|linux_prepared_tree_run
-//tools/style_matchers:query_forms
 //tools:cc_toolchain_probe
-run_shell in test/qemu/optimized.bzl
-run_shell in test/qemu/unsanitized.bzl
-run_shell in third_party/debian/debian.bzl
-run_shell in tools/release/bundle.bzl
-run_shell in tools/sqlite_proof/snapshot_proof.bzl
-run_shell in tools/style_checks.bzl
-run_shell in tools/warnings/no_exceptions_test.bzl

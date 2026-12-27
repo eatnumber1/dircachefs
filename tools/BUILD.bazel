@@ -458,6 +458,7 @@ SHIPPED_BINARIES = [
     "//third_party/linux:need_fragment",
     "//tools:atime_results",
     "//tools:buildbuddy_log",
+    "//tools:captured_run",
     "//tools:ci_kernel_key",
     "//tools:ci_test_driver",
     "//tools:coverage_gate_tool",
@@ -2533,6 +2534,60 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+    ],
+)
+
+# Runs a program for a rule that wants its output in a file, or takes its exit
+# status for an answer (captured_run.h).
+cc_library(
+    name = "captured_run_lib",
+    srcs = ["captured_run.cc"],
+    hdrs = ["captured_run.h"],
+    deps = [
+        ":text_files",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "captured_run",
+    srcs = ["captured_run_main.cc"],
+    visibility = [
+        "//tools/sqlite_proof:__pkg__",
+        "//tools/warnings:__pkg__",
+    ],
+    deps = [
+        ":captured_run_lib",
+        "@bedrock//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "captured_run_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["captured_run_test.cc"],
+    data = [":captured_run"],
+    env = {"CAPTURED_RUN": "$(rootpath :captured_run)"},
+    deps = [
+        ":captured_run_lib",
+        ":script_test",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -5619,6 +5674,7 @@ cc_library(
     hdrs = ["process_runner.h"],
     visibility = [
         "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
         "//tools/agents:__pkg__",
         "//tools/diff_coverage:__pkg__",
         "//tools/mutation:__pkg__",

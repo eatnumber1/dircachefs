@@ -158,9 +158,14 @@ def _proof_module_impl(ctx):
     dumps = []
     for fill in _FILLS:
         dump = ctx.actions.declare_file(ctx.label.name + ".dump" + fill)
-        ctx.actions.run_shell(
-            command = '"$1" "$2" > "$3"',
-            arguments = [ctx.executable.native.path, fill, dump.path],
+        ctx.actions.run(
+            executable = ctx.executable._captured_run,
+            arguments = [
+                "--output=" + dump.path,
+                "--",
+                ctx.executable.native.path,
+                fill,
+            ],
             outputs = [dump],
             tools = [ctx.attr.native[DefaultInfo].files_to_run],
             mnemonic = "ProofSetup",
@@ -185,6 +190,11 @@ _proof_module = rule(
     implementation = _proof_module_impl,
     attrs = _TOOLS | {
         "native": attr.label(executable = True, cfg = "target"),
+        "_captured_run": attr.label(
+            default = "//tools:captured_run",
+            executable = True,
+            cfg = "exec",
+        ),
         "text": attr.label(providers = [_ProofTextInfo]),
     },
 )

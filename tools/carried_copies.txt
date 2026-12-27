@@ -98,6 +98,9 @@ third_party/debian/tree_links_main.cc | ours | - | - | -
 third_party/debian/tree_links_test.cc | ours | - | - | -
 third_party/debian/tree_shape_test.cc | ours | - | - | -
 third_party/debian/trixie_lists_test.cc | ours | - | - | -
+third_party/debian/unpack_tree.cc | ours | - | - | -
+third_party/debian/unpack_tree.h | ours | - | - | -
+third_party/debian/unpack_tree_test.cc | ours | - | - | -
 third_party/debian/version_check_test.cc | ours | - | - | -
 third_party/google_styleguide/headings_test.cc | ours | - | - | -
 third_party/sqlite_src/gen_sources.cc | ours | - | - | -

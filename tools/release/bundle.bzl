@@ -22,21 +22,9 @@ def _bundle_impl(ctx):
         text_files.append(f)
         text_args.append("%s=%s" % (name, f.path))
     out = ctx.actions.declare_directory(ctx.label.name)
-    ctx.actions.run_shell(
-        tools = [ctx.executable._assemble],
-        # The directory is laid out by the tool, then SHA256SUMS lists its
-        # files in byte order of their names (the C locale) with sha256sum(1).
-        command = """
-set -eu
-assemble="$1"
-shift
-"$assemble" "$@"
-cd "$DIRECTORY"
-LC_ALL=C sha256sum -- * > SHA256SUMS.new
-mv SHA256SUMS.new SHA256SUMS
-""",
-        env = {"DIRECTORY": out.path},
-        arguments = [ctx.executable._assemble.path] + [
+    ctx.actions.run(
+        executable = ctx.executable._assemble,
+        arguments = [
             "--out_dir=" + out.path,
             "--binary=" + stripped.path,
             "--linked_deps=" + ctx.file.linked_deps.path,
