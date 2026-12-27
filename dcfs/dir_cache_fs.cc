@@ -78,6 +78,7 @@
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
+#include "dcfs/sorted_keys.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/time_convert.h"
 #include "fusewire/fuse_request.h"
@@ -93,29 +94,6 @@ namespace {
 // libfuse's FUSE_BACKING_STACKED_OVER (include/fuse_common.h, libfuse
 // 3.18.2): a backing that is itself one layer over another.
 constexpr int kBackingStackedOver = 1;
-
-// The keys of the hash table `table` (a set's elements, a map's keys), in
-// ascending order. Where a walk of the table writes the cache database or
-// calls the backing filesystem, it takes the keys from here: an absl hash
-// table is seeded with the address of a static (absl/hash/internal/hash.h,
-// MixingHashState::Seed, of `kSeed`), so its own order changes with ASLR and
-// with the binary's layout, and the order of those writes must not. A copy
-// and a sort per walk: the walks are a shutdown's and a sweep's, not a
-// request's.
-template <typename Table>
-std::vector<typename Table::key_type> SortedKeys(const Table &table) {
-  std::vector<typename Table::key_type> keys;
-  keys.reserve(table.size());
-  for (const auto &entry : table) {
-    if constexpr (requires { entry.first; }) {
-      keys.push_back(entry.first);
-    } else {
-      keys.push_back(entry);
-    }
-  }
-  absl::c_sort(keys);
-  return keys;
-}
 
 // Steps the lifetime table `table` with `input` and returns its effects.
 // Step refuses an input only while a hold it asked for (OpenHold) is not

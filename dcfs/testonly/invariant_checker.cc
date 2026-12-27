@@ -35,6 +35,7 @@
 #include "dcfs/fixed_string.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/sorted_keys.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "dcfs/testonly/invariant_rules.h"
@@ -66,27 +67,6 @@ inline constexpr auto kCheckerSql = FixedString("/*invariant-checker*/ ");
 inline constexpr auto kDirtyKind = FixedString(
     "CASE WHEN needs = 3 THEN 3 WHEN reason = 'mutation' THEN 0 "
     "WHEN reason = 'atime' THEN 1 ELSE 2 END");
-
-// The keys of the hash table `table` (a set's elements, a map's keys), in
-// ascending order. The checker's walks issue its SQL in this order: an absl
-// hash table is seeded with the address of a static, so its own order
-// follows the binary's layout, and the checker's reads would then fill
-// SQLite's page cache differently in two builds of the same daemon. The
-// same helper is dir_cache_fs.cc's SortedKeys, kept in step with it.
-template <typename Table>
-std::vector<typename Table::key_type> SortedKeys(const Table &table) {
-  std::vector<typename Table::key_type> keys;
-  keys.reserve(table.size());
-  for (const auto &entry : table) {
-    if constexpr (requires { entry.first; }) {
-      keys.push_back(entry.first);
-    } else {
-      keys.push_back(entry);
-    }
-  }
-  absl::c_sort(keys);
-  return keys;
-}
 
 // The ids that `for_all` passes to its argument, in ascending order: the
 // bookkeeping's own walks follow its hash tables, which are not in order.

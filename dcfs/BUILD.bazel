@@ -2395,6 +2395,13 @@ qemu_cc_test(
 )
 
 cc_library(
+    name = "sorted_keys",
+    visibility = ["//dcfs/testonly:__pkg__"],
+    hdrs = ["sorted_keys.h"],
+    deps = ["@absl//absl/algorithm:container"],
+)
+
+cc_library(
     name = "dir_cache_fs",
     visibility = [
         "//dcfs/testonly:__pkg__",
@@ -2416,6 +2423,7 @@ cc_library(
       ":interruption_point",
       ":protocol_events",
       ":rename_plan",
+      ":sorted_keys",
       ":spinup_monitor",
       "@bedrock//bedrock:escape",
       ":backing",
