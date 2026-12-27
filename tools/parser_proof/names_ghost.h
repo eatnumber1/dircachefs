@@ -16,6 +16,7 @@
 
 #include "absl/base/nullability.h"
 #include "absl/status/status.h"
+#include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
@@ -153,6 +154,8 @@ struct Names {
   // idmapped SOURCE alone (OwnerMayShowOtherwise): the kernel is then to keep
   // no attributes of it.
   bool owner_may_change = false;
+  // Whether another request recorded a new symlink with its target meanwhile.
+  bool target_cached = false;
   // Whether one of the directories cannot be opened for it: a run apart too.
   // And whether that has come to pass.
   bool not_opened = false;
@@ -177,6 +180,11 @@ struct Names {
   // The sets of dcfs that the object at kDestination was taken from before the
   // reply: DirCacheFS::tmpfiles_ (it has no name) and refused_deletes_.
   std::array<const void *absl_nullable, 2> taken_from = {};
+  // Who asks (its uid), and the mode and the device number that a new object is
+  // asked for with.
+  uint32_t caller = 0;
+  uint32_t mode = 0;
+  uint32_t device = 0;
 };
 extern Names g_names __asm__("proof_names_ghost");
 
@@ -209,9 +217,9 @@ absl::Status NoRow();
 bool Fails(const void *absl_nonnull name);
 void CheckMayRun();
 absl::Status FailedStatement();
-// Phase 2 of a request that makes an object of the name `name`: it is there, or
-// the errno says why not.
-absl::Status MakeObject(std::string_view name);
+// Phase 2 of a request of `caller` that makes an object of the name `name`: it
+// is there, or the errno says why not.
+absl::Status MakeObject(const Credentials &caller, std::string_view name);
 // The reply of `entry`, which is sent once, and what it says is so.
 absl::Status ReplyWithEntry(const EntryReply &entry);
 // The number that the kernel has for the file of a passthrough open.
