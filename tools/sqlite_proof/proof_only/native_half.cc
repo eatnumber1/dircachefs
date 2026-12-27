@@ -157,7 +157,9 @@ void *absl_nonnull NativeMalloc(size_t size) {
   // starts at the same distance from a multiple of 256 (or, for a string of two
   // bytes, of 65536) in each, it is at one offset too, and ProofHalf takes the
   // string for an address. The kernel moves a run by whole pages, so without
-  // more that is so by chance. Here each fill has a distance of its own.
+  // more that is so by chance. Here each fill has a distance of its own. What
+  // is
+  // left of an address of a global is not helped: that still has the chance.
   constexpr size_t kApart = 256;
   size_t distance = alignof(Block) * (g_fill % (kApart / alignof(Block)));
   size_t whole = distance + sizeof(Block) + size;

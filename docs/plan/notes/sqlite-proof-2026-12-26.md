@@ -21,11 +21,13 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `set_negative_cached` | each of those two names | the same, of the other one | 34 s, 3.5 GB |
 | `set_negative_fails` | one system call that fails with EIO, or none | all or nothing: OK and absent, or an error and as it was; the other name is as it was | 43 s, 6.8 GB |
 | `get_attr`, `get_attr_and_handle`, `present_name` | nodeid; one system call that fails with EIO, or none | a row that is there is answered as it is; NotFound (or no name) only where there is none; any other error only if a call failed | 17 s, 3.4 GB; the last 10 s, 2.2 GB |
+| `mark_attrs_unknown` | nodeid | `MarkAttrsUnknown` says OK only of a row that is there, and NotFound only where there is none; that row's attributes are then not current; else `GetAttr` says of every row what it did | 36 s, 6.9 GB |
+| `mark_attrs_unknown_fails` | one system call that fails with EIO, or none, for one file | the same, but `GetAttr` is asked of that file and its directory alone; any other error only if a call failed | 28 s, 7.0 GB |
 
-The last three are what the stand-ins of `tools/parser_proof` say of these
-reads. The connection that they ask has read nothing since the last change, so
-its reads come from the files. `present_name` leaves out inode 2, whose name of
-two bytes crux cannot see moved (`cache_world.h`).
+The last five are what the stand-ins of `tools/parser_proof` say of these
+functions. The connection that the three reads ask has read nothing since the
+last change, so its reads come from the files. `present_name` leaves out inode
+2, whose name of two bytes crux cannot see moved (`cache_world.h`).
 
 Each answer after a write is asked of the connection that wrote and of a second
 one, whose own page cache is not told: it has what it says from the write-ahead
@@ -34,14 +36,15 @@ log. No fault was found, in dcfs or in SQLite.
 Breaks planted in dcfs and in a copy of SQLite are found, one at least for each
 check. In dcfs: a nodeid cut to a byte, a failed step taken for done, a name
 written as another, another name forgotten, an error where no call failed, a
-failed call said to be no row, two columns read for others, and a row without
-its handle answered. SQLite says of a read that fails with EIO that the
-database is corrupt (`SQLITE_CORRUPT`), so the failed call said to be no row is
-broken in dcfs's code for that. A failed step taken for done is not found in the
-reads, and does no harm there: `ReadRow` asks `sqlite3_reset` too, which says it
-again. In SQLite: a comparison of keys that reads one byte of two, a row in
-conflict left as it was, a failed commit reported as done, and, for one nodeid
-of the 2^64, a read and a write one byte past a block of the heap.
+failed call said to be no row, two columns read for others, a mark that counts a
+link too or is of another row or of none, and a row without its handle answered.
+SQLite says of a read that fails with EIO that the database is corrupt
+(`SQLITE_CORRUPT`), so the failed call said to be no row is broken in dcfs's
+code for that. A failed step taken for done is not found in the reads, and does
+no harm there: `ReadRow` asks `sqlite3_reset` too, which says it again. In
+SQLite: a comparison of keys that reads one byte of two, a row in conflict left
+as it was, a failed commit reported as done, and, for one nodeid of the 2^64, a
+read and a write one byte past a block of the heap.
 
 ## How
 
@@ -98,6 +101,11 @@ of the 2^64, a read and a write one byte past a block of the heap.
   taken, six writes to the log, two locks given back. No read is among them, for
   the setup left the pages in memory, no truncation or sync, for a commit at
   synchronous=NORMAL makes none, and no checkpoint is due.
+- The calls that `mark_attrs_unknown_fails` can fail are six (measured): two
+  locks taken, two writes to the log, two locks given back. No read, truncation
+  or sync is among them, for the same reasons.
+- Of `MarkAttrsUnknown` nothing is said of what `GetAttr` does not read: the
+  handle, the other columns of the row, the names and the other tables.
 - A failure is EIO with nothing done. A write of Linux may also put down a part
   of its bytes, or say ENOSPC after that, for which SQLite has another path, and
   a lock may say EAGAIN.
