@@ -9,11 +9,13 @@
 #define TEST_QEMU_DISK_HISTORY_H_
 
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "absl/container/btree_map.h"
@@ -61,7 +63,13 @@ struct Extent {
   uint64_t end = 0;
   size_t entry = 0;
   uint64_t offset = 0;
-  friend auto operator<=>(const Extent &, const Extent &) = default;
+  // Written out: the coverage report derives a branch count below zero from the
+  // defaulted one, and refuses the test.
+  friend auto operator<=>(const Extent &a, const Extent &b) {
+    return std::tie(a.end, a.entry, a.offset) <=>
+           std::tie(b.end, b.entry, b.offset);
+  }
+  friend bool operator==(const Extent &, const Extent &) = default;
 };
 // What a disk holds, by first sector. No two extents overlap; what none has is
 // as it was before the log began.
