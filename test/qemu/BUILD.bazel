@@ -3623,7 +3623,8 @@ qemu_cc_test(
     data = ["//tools/base:testutil"],
     dcfs = True,
     disks = [
-        ("vdb", "ext4", "128M"),
+        # With no journal, where a sync point clears its rows at once.
+        fs_disk(("vdb", "ext4", "128M"), False),
         ("vdc", "ext4", "64M"),
     ],
     deps = [
