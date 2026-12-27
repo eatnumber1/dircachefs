@@ -17,7 +17,6 @@ exports_files([
     ".github/actions/buildbuddy-key/action.yml",  # //tools/ci_workflow
     ".github/actions/disk-cache-restore/action.yml",  # //tools/ci_workflow
     ".github/actions/disk-cache-save/action.yml",  # //tools/ci_workflow
-    ".github/ci/filter_lcov.sh",  # .github/ci/coverage.sh
     ".github/ci/noisy.sh",  # //tools:noisy_verdicts_test
     ".github/ci/prepare.sh",
     ".github/workflows/ci.yml",  # //tools/ci_workflow, history_gate_test, noisy_verdicts_test

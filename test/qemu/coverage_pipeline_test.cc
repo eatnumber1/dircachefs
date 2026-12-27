@@ -2,9 +2,9 @@
 // The coverage pipeline of the guest tests, on the host: an instrumented
 // program runs, its profiles go through scripts/cov-lcov.sh as run-qemu.sh
 // sends a guest's, and the lcov shows the function that ran with hits and the
-// one that did not with none (scripts/check-lcov.sh --zero). A report that is
+// one that did not with none. A report that is
 // empty, or that leaves out what was not run or could not be read, is refused.
-// Environment: COV_LCOV, CHECK_LCOV, LLVM_PROFDATA, LLVM_COV, BUSYBOX,
+// Environment: COV_LCOV, LLVM_PROFDATA, LLVM_COV, BUSYBOX,
 // COV_FIXTURE and COV_FORK_FIXTURE name the files; HOST_SH_LAUNCHER runs a
 // script with the declared host tools (DCFS_HOST_TOOLS) as its whole PATH.
 #include <string>
@@ -68,10 +68,6 @@ class CoveragePipelineTest : public testing::Test {
         "COV_LCOV", {ScriptPathFromEnv("LLVM_PROFDATA"), llvm_cov_, directory_,
                      Lcov(), ScriptPathFromEnv(object)});
   }
-  static ScriptOutcome Check(std::vector<std::string> arguments) {
-    return RunHostScript("CHECK_LCOV", std::move(arguments));
-  }
-
   std::string Lcov() const { return directory_ + "/out.lcov"; }
   std::string LcovText() const {
     absl::StatusOr<std::string> text = ScriptReadFile(Lcov());
@@ -94,45 +90,10 @@ class CovFixtureTest : public CoveragePipelineTest {
 TEST_F(CovFixtureTest, WhatRanHasHitsAndWhatDidNotHasNone) {
   ScriptOutcome made = Export("COV_FIXTURE");
   ASSERT_EQ(made.exit_code, 0) << made.output;
-  std::string source(kSource);
-  ScriptOutcome uncovered = Check({Lcov(), source, "--zero", "Uncovered"});
-  EXPECT_EQ(uncovered.exit_code, 0) << uncovered.output << LcovText();
-  ScriptOutcome covered = Check({Lcov(), source, "--zero", "Covered"});
-  EXPECT_NE(covered.exit_code, 0);
-  EXPECT_THAT(covered.output,
-              HasSubstr("function Covered has 1 hits, expected 0"));
-  ScriptOutcome missing = Check({Lcov(), "no/such/file.cc"});
-  EXPECT_NE(missing.exit_code, 0);
-  EXPECT_THAT(missing.output, HasSubstr("no SF:no/such/file.cc record"));
-}
-
-TEST_F(CovFixtureTest, TheCheckRefusesAnEmptyReport) {
-  ASSERT_THAT(ScriptWriteFile(Lcov(), ""), IsOk());
-  ScriptOutcome outcome = Check({Lcov(), std::string(kSource)});
-  EXPECT_NE(outcome.exit_code, 0);
-  EXPECT_THAT(outcome.output, HasSubstr("is empty or missing"));
-}
-
-TEST_F(CovFixtureTest, TheCheckRefusesASourceThatDidNotRun) {
-  std::string source(kSource);
-  ASSERT_THAT(ScriptWriteFile(Lcov(), absl::StrCat("SF:", source,
-                                                   "\nFNDA:0,Other\nLH:0\n"
-                                                   "end_of_record\n")),
-              IsOk());
-  ScriptOutcome none = Check({Lcov(), source});
-  EXPECT_NE(none.exit_code, 0);
-  EXPECT_THAT(none.output, HasSubstr("has no executed line"));
-}
-
-TEST_F(CovFixtureTest, TheCheckRefusesAFunctionTheReportLacks) {
-  std::string source(kSource);
-  ASSERT_THAT(ScriptWriteFile(Lcov(), absl::StrCat("SF:", source,
-                                                   "\nFNDA:0,Other\nLH:1\n"
-                                                   "end_of_record\n")),
-              IsOk());
-  ScriptOutcome absent = Check({Lcov(), source, "--zero", "Uncovered"});
-  EXPECT_NE(absent.exit_code, 0);
-  EXPECT_THAT(absent.output, HasSubstr("function Uncovered is not in the"));
+  std::string lcov = LcovText();
+  EXPECT_THAT(lcov, HasSubstr(absl::StrCat("SF:", kSource, "\n")));
+  EXPECT_THAT(lcov, ContainsRegex("\nFNDA:1,[^\n]*Covered"));
+  EXPECT_THAT(lcov, ContainsRegex("\nFNDA:0,[^\n]*Uncovered"));
 }
 
 // Busybox under the name `false` fails and prints nothing.

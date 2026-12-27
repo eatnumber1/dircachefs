@@ -126,9 +126,6 @@ std::vector<CiCase> CiCases() {
                        false, "ci-profile/job.json.gz"));
   cases.push_back(Make("targets_fail", {"--targets=//t:all_manual"}));
   cases.back().canned.test_status = kTestExit;
-  cases.push_back(Make("keep_logs_and_accelerator",
-                       {"--keep-logs=coverage", "--accelerator"}));
-  cases.push_back(Make("keep_logs", {"--keep-logs=coverage"}));
   cases.push_back(
       Make("print_queries_no_sizes", {"--print-queries", "--sizes="}));
   cases.push_back(Make("whole_suite_without_kvm", {"--config=fast"}));

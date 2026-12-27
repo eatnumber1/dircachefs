@@ -443,7 +443,7 @@ jobs:
     # Limit = 2x the estimate (run 49463938087, 2026-12-15, one job of 1487 tests, cancelled at its 150 minute limit with 1458 done: set-up 3 min, build and analysis until the tests flow about 46 min, then 13.2 tests a minute at two test jobs, 105 min for the 1383 left; a shard's tests are a third of that, 35 min, 86 min with the cold part, or 91 with the cache saves, so 172 min doubled, 180 min as in `full`)
     timeout-minutes: 180
     env:
-      # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
+      # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -608,7 +608,7 @@ jobs:
     # 50696102686. Cold: 60 + 123 = 183 min; twice that exceeds the cap.
     timeout-minutes: 350
     env:
-      # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
+      # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/coverage.json.gz
     if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
@@ -713,7 +713,7 @@ jobs:
           path: ~/.cache/bazel-clang-cache
           key: ${{ steps.clangcache.outputs.cache-primary-key }}
       - name: Test
-        run: ./.github/ci/coverage.sh --test_size_filters=small,medium
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --coverage --test_size_filters=small,medium
       # Step 25.39a: every line and branch this push or pull request adds or
       # touches has a hit in the report just made, or is listed in
       # docs/coverage.md (tools/diff_coverage/BUILD.bazel). The diff is of the
@@ -1016,7 +1016,7 @@ jobs:
     # Limit = 2x the cold estimate (2026-10-07: fetch 24 min, two cold builds of 6 to 12 min, and the second build's own contents cache (a second 13 GB extraction, about 10 min): about 60 min)
     timeout-minutes: 120
     env:
-      # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
+      # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/reproducible.json.gz
     if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
@@ -1215,7 +1215,7 @@ jobs:
     # Limit = 2x the cold estimate (the cold part is measured: fetch 24 min + build 20 min = 45 min; the tests are the serial sum of the shard's measured times (46, 52 and 55 min) divided by 1.5 for two guests at a time: 31-37 min, 80 min in all, step 11.2's ACE targets included; a `cold` run has not measured a shard)
     timeout-minutes: 180
     env:
-      # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
+      # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/full-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
@@ -1341,7 +1341,7 @@ jobs:
     # Limit = 1.6x the upper estimate (2026-10-09: the cold part is fetch 24 min + build 20 min = 45 min; a file system's six shards took 11 to 21 minutes each, 4.5 hours of guest time in all, measured with six guests at once on a 4-core host at load average 9-19, so 2 guests at a time on a runner that has nothing else should take 8 to 15 minutes each: 3 rounds, 25 to 45 minutes, 70 to 90 minutes with the cold part and 63 + 45 = 110 minutes if the contention were what was measured; no `cold` run has measured it on a runner)
     timeout-minutes: 180
     env:
-      # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
+      # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
@@ -1439,7 +1439,7 @@ jobs:
     # Limit = 1.5x the estimate (2026-10-08: the cold part is fetch 24 min + build 20 min = 45 min, measured; the tests are the serial sum of the shard's measured plain times (61, 62 and 46 min) times 2.5 to 3 for ASan, except step 11.2's ACE and kill tests, which measured the same under ASan as plain (fault_ace_fs_test_xfs 227 s under ASan, 199-247 s plain: their time is VM boots and mounts, not dcfs), divided by 1.5 for two guests at a time: 89-105, 96-114 and 71-84 min, so 116-159 min with the cold part; the limit keeps the margin of a noisy runner)
     timeout-minutes: 240
     env:
-      # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
+      # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/asan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
@@ -1545,7 +1545,7 @@ jobs:
     # Limit = 1.7x the estimate (cold part fetch 24 min + build 20 min = 45 min, measured; the tests about 1.5 times the plain serial sums, 61, 62 and 46 min, divided by 1.5: 60 min; 105 min in all)
     timeout-minutes: 180
     env:
-      # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
+      # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/ubsan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
@@ -1649,7 +1649,7 @@ jobs:
     # Limit = 1.7x the estimate (cold part fetch 24 min + build 20 min = 45 min, measured; the tests about 1.5 times the plain serial sums, 61, 62 and 46 min, divided by 1.5: 60 min; 105 min in all)
     timeout-minutes: 180
     env:
-      # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
+      # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/msan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.

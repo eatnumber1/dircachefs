@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -42,10 +41,6 @@ constexpr int kCommandNotRun = 127;
 // A line of the driver's log that the job logs read as evidence keeps the
 // name of the script this replaced.
 constexpr std::string_view kLogPrefix = "test.sh: ";
-
-// The Bazel client: every one goes through the gate, which is always on.
-constexpr std::string_view kGate[] = {"python3", "-I",
-                                      "tools/agents/bazel_gate.py", "bazel"};
 
 // In 28 CI runs these sanitizer runs never caught a bug and cost about 150
 // busy minutes per run: the weekly workflow runs them (--weekly).
@@ -105,8 +100,6 @@ struct Options {
   bool list = false;
   bool weekly = false;
   bool include_manual = false;
-  bool accelerator = false;
-  std::string keep_logs;
   std::vector<std::string> targets;
   std::vector<std::string> bazel_args;
   std::vector<std::string> config_args;  // the build options among them
@@ -115,7 +108,6 @@ struct Options {
 // Whether `arg` is one of the driver's switches, which then is on.
 bool TakeSwitch(std::string_view arg, Options &options) {
   bool *option = nullptr;
-  if (arg == "--accelerator") option = &options.accelerator;
   if (arg == "--list") option = &options.list;
   if (arg == "--print-queries") option = &options.print_queries;
   if (arg == "--weekly") option = &options.weekly;
@@ -136,8 +128,6 @@ bool TakeValue(std::string_view arg, Options &options) {
     options.tag = arg;
   } else if (absl::ConsumePrefix(&arg, "--targets=")) {
     options.targets = absl::StrSplit(arg, ',', absl::SkipEmpty());
-  } else if (absl::ConsumePrefix(&arg, "--keep-logs=")) {
-    options.keep_logs = arg;
   } else {
     return false;
   }
@@ -220,20 +210,11 @@ std::vector<std::string> ExcludedLabels(const Options &options,
   return excluded;
 }
 
-std::vector<std::string> Argv(std::span<const std::string_view> prefix,
-                              std::vector<std::string> rest) {
-  std::vector<std::string> argv(prefix.begin(), prefix.end());
-  argv.insert(argv.end(), std::make_move_iterator(rest.begin()),
-              std::make_move_iterator(rest.end()));
-  return argv;
-}
-
 // The output of a Bazel command of the listing, or why it failed. A command
 // that ran and failed is Aborted: Bazel said why on standard error.
 absl::StatusOr<std::string> Capture(CiHost &host,
                                     std::vector<std::string> command) {
-  ASSIGN_OR_RETURN(CiProcessResult result,
-                   host.Run(Argv(kGate, std::move(command)), true));
+  ASSIGN_OR_RETURN(CiProcessResult result, host.Run(CiGateArgv(command), true));
   if (result.exit_code != 0) {
     return AbortedErrorBuilder() << "exit " << result.exit_code;
   }
@@ -514,24 +495,6 @@ std::optional<int> ChooseShard(const Options &options, std::string_view shard,
   return std::nullopt;
 }
 
-// The options of `bazel test` that write the profile: where CI wants it.
-// Fails when the directory of the profile cannot be made.
-absl::StatusOr<std::vector<std::string>> ProfileArgs(std::string_view profile,
-                                                     CiHost &host) {
-  std::string directory = std::filesystem::path(profile).parent_path().string();
-  RETURN_IF_ERROR(host.MakeDirectories(directory.empty() ? "." : directory));
-  // The label and primary output let tools/ci_profile.cc tell a third-party
-  // action from ours. The compact execution log (zstd; 0.9 MB for a fast-tier
-  // run) shows what each spawn ran and whether it hit the cache.
-  std::string_view base = profile;
-  absl::ConsumeSuffix(&base, ".json.gz");
-  return std::vector<std::string>{
-      absl::StrCat("--profile=", profile), "--generate_json_trace_profile",
-      "--experimental_profile_include_target_label",
-      "--experimental_profile_include_primary_output",
-      absl::StrCat("--execution_log_compact_file=", base, ".execlog.zst")};
-}
-
 // The name of the directory that keeps a failed run's logs: the arguments
 // with every character but a letter, a digit or a newline an underscore (the
 // shell's `tr -c 'A-Za-z0-9\n' _`), or "all" without arguments. Of a name
@@ -552,12 +515,6 @@ std::string LogLabel(std::span<const std::string> args) {
   return std::string(label);
 }
 
-void KeepLogs(std::string_view label, CiHost &host) {
-  if (absl::Status kept = host.KeepTestLogs(label); !kept.ok()) {
-    host.Err(absl::StrCat(kLogPrefix, kept.ToString(), "\n"));
-  }
-}
-
 // `bazel test` of `targets`, and when it fails the logs of the run kept.
 int RunTest(std::span<const std::string> args, const Options &options,
             const CiEnvironment &environment,
@@ -566,7 +523,7 @@ int RunTest(std::span<const std::string> args, const Options &options,
   std::vector<std::string> test = {"test", "--keep_going"};
   if (!environment.profile.empty()) {
     absl::StatusOr<std::vector<std::string>> profile =
-        ProfileArgs(environment.profile, host);
+        CiProfileArgs(environment.profile, host);
     if (!profile.ok()) {
       host.Err(absl::StrCat(kLogPrefix, profile.status().ToString(), "\n"));
       return 1;
@@ -584,7 +541,7 @@ int RunTest(std::span<const std::string> args, const Options &options,
   test.insert(test.end(), options.bazel_args.begin(), options.bazel_args.end());
   test.emplace_back("--");
   test.insert(test.end(), targets.begin(), targets.end());
-  absl::StatusOr<CiProcessResult> ran = host.Run(Argv(kGate, test), false);
+  absl::StatusOr<CiProcessResult> ran = host.Run(CiGateArgv(test), false);
   int status = kCommandNotRun;
   if (ran.ok()) {
     status = ran->exit_code;
@@ -596,7 +553,7 @@ int RunTest(std::span<const std::string> args, const Options &options,
     // configuration, and bazel-testlogs only follows the latest). A `bazel
     // test` that could not start counts: the logs of an earlier run of the
     // job are still there.
-    KeepLogs(LogLabel(args), host);
+    CiKeepLogs(LogLabel(args), host);
   }
   host.Err(absl::StrCat(host.AcceleratorLine(), "\n"));
   return status;
@@ -626,8 +583,7 @@ class HostQuery {
   explicit HostQuery(CiHost &host) : host_(host) {}
 
   absl::StatusOr<std::string> operator()(std::span<const std::string> args) {
-    absl::StatusOr<CiProcessResult> queried = host_.Run(
-        Argv(kGate, std::vector<std::string>(args.begin(), args.end())), true);
+    absl::StatusOr<CiProcessResult> queried = host_.Run(CiGateArgv(args), true);
     if (!queried.ok()) return queried.status();
     if (queried->exit_code != 0) {
       exit_code_ = queried->exit_code;
@@ -680,16 +636,6 @@ std::vector<std::string> WholeSuite(const std::vector<std::string> &excluded) {
   return targets;
 }
 
-// Whether this invocation is only about the last one's tests: it has then kept
-// their logs or said their accelerator.
-bool ReportsOnly(const Options &options, CiHost &host) {
-  if (!options.keep_logs.empty()) KeepLogs(options.keep_logs, host);
-  if (options.accelerator) {
-    host.Out(absl::StrCat(host.AcceleratorLine(), "\n"));
-  }
-  return options.accelerator || !options.keep_logs.empty();
-}
-
 void PrintQueries(const Options &options, CiHost &host) {
   for (const std::string &size : SizeList(options)) {
     host.Out(absl::StrCat(Query(options, size), "\n"));
@@ -698,10 +644,39 @@ void PrintQueries(const Options &options, CiHost &host) {
 
 }  // namespace
 
+std::vector<std::string> CiGateArgv(std::span<const std::string> args) {
+  std::vector<std::string> argv = {"python3", "-I",
+                                   "tools/agents/bazel_gate.py", "bazel"};
+  argv.insert(argv.end(), args.begin(), args.end());
+  return argv;
+}
+
+absl::StatusOr<std::vector<std::string>> CiProfileArgs(std::string_view profile,
+                                                       CiHost &host) {
+  size_t slash = profile.rfind('/');
+  RETURN_IF_ERROR(host.MakeDirectories(
+      slash == std::string_view::npos ? "." : profile.substr(0, slash)));
+  // The label and primary output let tools/ci_profile.cc tell a third-party
+  // action from ours. The compact execution log (zstd; 0.9 MB for a fast-tier
+  // run) shows what each spawn ran and whether it hit the cache.
+  std::string_view base = profile;
+  absl::ConsumeSuffix(&base, ".json.gz");
+  return std::vector<std::string>{
+      absl::StrCat("--profile=", profile), "--generate_json_trace_profile",
+      "--experimental_profile_include_target_label",
+      "--experimental_profile_include_primary_output",
+      absl::StrCat("--execution_log_compact_file=", base, ".execlog.zst")};
+}
+
+void CiKeepLogs(std::string_view label, CiHost &host) {
+  if (absl::Status kept = host.KeepTestLogs(label); !kept.ok()) {
+    host.Err(absl::StrCat(kLogPrefix, kept.ToString(), "\n"));
+  }
+}
+
 int DriveCiTest(std::span<const std::string> args,
                 const CiEnvironment &environment, CiHost &host) {
   Options options = ParseOptions(args);
-  if (ReportsOnly(options, host)) return 0;
   if (!options.targets.empty()) {
     return RunTest(args, options, environment, options.targets, false, host);
   }

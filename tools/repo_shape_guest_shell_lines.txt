@@ -86,7 +86,6 @@ test/qemu/guest/systemd_run.sh 30
 test/qemu/guest/write.sh 525
 test/qemu/identity_oracle_test.sh 95
 test/qemu/ram_disks_lib_test.sh 46
-test/qemu/scripts/check-lcov.sh 37
 test/qemu/scripts/cov-lcov.sh 43
 test/qemu/scripts/mkinitramfs.sh 183
 test/qemu/scripts/run-qemu.sh 825

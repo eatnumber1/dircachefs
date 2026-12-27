@@ -131,7 +131,8 @@ std::string FastJob() {
 
 std::string CoverageJob() {
   return SavingJob("coverage", " --config=coverage_build", "coverage",
-                   "./.github/ci/coverage.sh --test_size_filters=small,medium");
+                   "bazel run //tools:ci_test_driver -- --coverage "
+                   "--test_size_filters=small,medium");
 }
 
 std::string GoodWorkflow() {

@@ -90,24 +90,31 @@ TEST(CiTestDriverMain, AWorkspaceThatCannotBeEnteredExitsOneNamingIt) {
   EXPECT_THAT(result.output, Not(HasSubstr("usage:")));
 }
 
-// What coverage.sh runs at its end.
+// With no Bazel to run, the logs are those of the job's last run.
 TEST(CiTestDriverMain, TheLogsOfTheWorkspaceAreKeptAndCounted) {
   ASSERT_OK_AND_ASSIGN(std::string workspace,
                        syscalls::mkdtemp("/tmp/workspace.XXXXXX"));
   std::string test = workspace + "/bazel-testlogs/t";
   ASSERT_THAT(MakeDirectoryPath(test), IsOk());
   ASSERT_THAT(WriteStringToFile(test + "/test.log", "PASS\n"), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      CommandResult result,
-      Tool({"PATH=/bin", "BUILD_WORKSPACE_DIRECTORY=" + workspace},
-           {"--keep-logs=coverage", "--accelerator"}));
-  EXPECT_EQ(result.exit_code, 0) << result.output;
-  EXPECT_EQ(result.output,
-            "accelerator: 1 of 1 test logs show no TCG fallback (KVM), 0 ran "
-            "under TCG\n");
-  EXPECT_THAT(ReadFileToString(workspace + "/ci-test-logs/coverage/t/test.log"),
-              IsOkAndHolds("PASS\n"));
+  ASSERT_OK_AND_ASSIGN(CommandResult result,
+                       Tool({"PATH=/nonexistent-ci-path",
+                             "BUILD_WORKSPACE_DIRECTORY=" + workspace},
+                            {"--targets=//t"}));
+  EXPECT_EQ(result.exit_code, 127) << result.output;
+  EXPECT_THAT(result.output,
+              HasSubstr("accelerator: 1 of 1 test logs show no TCG fallback"));
+  EXPECT_THAT(
+      ReadFileToString(workspace + "/ci-test-logs/__targets___t/t/test.log"),
+      IsOkAndHolds("PASS\n"));
   RemoveAll(workspace);
+}
+
+TEST(CiTestDriverMain, CoverageIsADriverOfItsOwn) {
+  ASSERT_OK_AND_ASSIGN(CommandResult result,
+                       Tool({"PATH=/nonexistent-ci-path"}, {"--coverage"}));
+  EXPECT_EQ(result.exit_code, 1) << result.output;
+  EXPECT_THAT(result.output, HasSubstr("coverage: "));
 }
 
 constexpr char kSignalChild[] = "/test/data/ci_signal_child";
