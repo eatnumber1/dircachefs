@@ -38,7 +38,7 @@ struct CallsGhost {
   bool refused = false;
   bool as_caller = false;
 
-  // The calls made, and the error that one of them ended with.
+  // The calls made, and the errno that one of them ended with.
   int calls = 0;
   int error = 0;
 

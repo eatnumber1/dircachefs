@@ -102,10 +102,6 @@ uint32_t AnyCommand() {
   return cmd;
 }
 
-int CodeOf(int error) {
-  return error == 0 ? 0 : ErrnoToStatus(error, "").raw_code();
-}
-
 Forwarded Expected() {
   switch (kKind) {
     case Kind::kReads:
@@ -127,19 +123,22 @@ Forwarded Expected() {
 void CheckRefusal(int told) {
   Check(told != 0, "done-but-not-asked");
   Check(!g_data.marked, "marked-for-nothing");
+  // One call for each name: of two in two branches the compiler makes one,
+  // whose name is a choice, and crux cannot read it.
+  int expected = EOPNOTSUPP;
   if (g_data.refused != 0) {
-    Check(told == g_data.refused, "another-errno-of-a-refusal");
-  } else if (g_ioctl.read_error != 0) {
-    int expected = g_ioctl.read_error == CodeOf(ENOSYS) ? CodeOf(ENOTTY)
-                                                        : g_ioctl.read_error;
-    Check(told == expected, "stop-with-no-flag-read");
-  } else {
+    expected = g_data.refused;
+  } else if (g_ioctl.read_error == 0) {
     int wanted = std::bit_cast<int>(g_ioctl.input);
     Check(g_ioctl.compared &&
               ((wanted ^ g_ioctl.current_flags) & FS_CASEFOLD_FL) != 0,
           "refused-for-nothing");
-    Check(told == CodeOf(EOPNOTSUPP), "another-errno-of-a-refusal");
   }
+  Check((g_data.refused == 0 && g_ioctl.read_error != 0) || told == expected,
+        "another-errno-of-a-refusal");
+  int unread = g_ioctl.read_error == ENOSYS ? ENOTTY : g_ioctl.read_error;
+  Check(g_data.refused != 0 || g_ioctl.read_error == 0 || told == unread,
+        "stop-with-no-flag-read");
 }
 
 // The bytes told of an ioctl of the filesystem that failed: none where it wrote
@@ -159,8 +158,7 @@ void CheckForwarded(int told) {
   if (kKind == Kind::kStops) {
     bool readable = g_ioctl.sys_admin && g_ioctl.read_error == 0;
     Check(g_ioctl.flag_sent == readable, "flag-sent");
-    int unreadable = static_cast<int>(absl::StatusCode::kOutOfRange);
-    Check(g_ioctl.read_error == 0 || g_ioctl.read_error == unreadable,
+    Check(g_ioctl.read_error == 0 || g_ioctl.no_such_page,
           "asked-though-not-read");
   }
   if (g_data.error != 0) {
@@ -168,7 +166,7 @@ void CheckForwarded(int told) {
     Check(g_data.replies == 0, "reply-to-a-failure");
     return;
   }
-  Check(told == CodeOf(g_ioctl.result), "another-errno");
+  Check(told == g_ioctl.result, "another-errno");
   size_t size = g_ioctl.out_size;
   if (g_ioctl.result != 0) size = ToldOfAFailure();
   if (kKind == Kind::kStops) size = 0;
@@ -214,14 +212,13 @@ void Prove() {
   Check(g_data.replies == 1 || !answer.ok(), "no-reply");
   Check(!g_data.replied_in_flight, "reply-with-the-mutation-in-flight");
   CheckTheRowIsTrue();
-  int told =
-      g_data.replies == 0 ? answer.raw_code() : CodeOf(g_data.reply_errno);
+  int told = g_data.replies == 0 ? StatusToErrno(answer) : g_data.reply_errno;
   constexpr bool kSameInCompat =
       kKind == Kind::kFilesystem || kKind == Kind::kStops;
   if (kKind == Kind::kNone ||
       ((flags & FUSE_IOCTL_COMPAT) != 0 && !kSameInCompat)) {
     Check(!g_data.asked && !g_ioctl.compared, "forwarded-though-not-listed");
-    Check(told == CodeOf(ENOTTY), "not-enotty");
+    Check(told == ENOTTY, "not-enotty");
   } else if (g_data.asked) {
     CheckForwarded(told);
   } else {

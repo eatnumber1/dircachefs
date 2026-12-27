@@ -21,6 +21,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/xattr_change_ghost.h"
 #include "tools/parser_proof/xattr_ghost.h"
 
@@ -29,11 +30,6 @@ namespace dcfs {
 XattrChange g_xattr_change;
 
 namespace {
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
 
 absl::Status TheError() { return ErrnoToStatus(g_xattr.error, ""); }
 
@@ -125,7 +121,7 @@ RawFdOr OpenTheNode(Context &, InodeId id, int flags) {
   Check(id == kXattrInode, "inode");
   Check(flags == (O_PATH | O_NOFOLLOW), "node-flags");
   Check(!g_xattr.as_caller, "reached-as-the-caller");
-  if (XattrCallFails()) return {Inlined(TheError().raw_code()), -1};
+  if (XattrCallFails()) return {Inlined(TheError()), -1};
   // (Again, once the first is closed: the harnesses' "left-open".)
   Check(!g_xattr_change.opened[kPathFd] || g_xattr_change.closed[kPathFd],
         "opened-twice");
@@ -145,7 +141,7 @@ RawFdOr OpenThePath(DirFd dir, std::string_view path, int flags, mode_t) {
   Check(S_ISREG(g_xattr_change.type) || S_ISDIR(g_xattr_change.type),
         "reopened-a-special-file");
   CheckTheDaemons();
-  if (XattrCallFails()) return {Inlined(TheError().raw_code()), -1};
+  if (XattrCallFails()) return {Inlined(TheError()), -1};
   g_xattr_change.opened[kReopenedFd] = true;
   return {Inlined(0), static_cast<int>(kReopenedFd)};
 }
@@ -167,7 +163,7 @@ RawStatx TypeOfTheObject(DirFd dir, std::string_view path, int flags,
   RawStatx raw = {.status = Inlined(0), .value = {}};
   raw.value.stx_mode = static_cast<uint16_t>(
       g_xattr_change.type | (Any32("permissions") & ~unsigned{S_IFMT}));
-  if (XattrCallFails()) raw.status = Inlined(TheError().raw_code());
+  if (XattrCallFails()) raw.status = Inlined(TheError());
   return raw;
 }
 

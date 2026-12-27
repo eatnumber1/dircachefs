@@ -33,6 +33,7 @@
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
@@ -115,7 +116,7 @@ void Prove() {
 
   if (g.refused) {
     Check(!answer.ok(), "answer-though-refused");
-    Check(answer.raw_code() == g.refusal, "answer-errno");
+    Check(CarriedErrno(answer) == g.refusal, "answer-errno");
   }
 #ifdef VACUITY_ACCEPT
   if (answer.ok()) Check(false, "vacuity-accept");

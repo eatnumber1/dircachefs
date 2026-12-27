@@ -100,6 +100,7 @@ cc_library(
     visibility = ["//tools/sqlite_proof:__pkg__"],
     deps = [
         ":io_ghost",
+        ":raw_answer",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -649,6 +650,7 @@ cc_library(
         "@bedrock//bedrock:capability_set",
         "@bedrock//bedrock:credentials",
         "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@llvm-raw//:c++_proof",
     ],
@@ -1054,6 +1056,7 @@ cc_library(
     deps = [
         ":cache_ghost",
         ":io_ghost",
+        ":raw_answer",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
@@ -1228,6 +1231,7 @@ cc_library(
     srcs = ["proof_only/removal_stubs.cc"],
     deps = [
         ":io_ghost",
+        ":raw_answer",
         ":removal_ghost",
         "//dcfs:backing",
         "//dcfs:context",
@@ -1242,6 +1246,7 @@ cc_library(
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
         "@fusewire//fusewire:fuse_request",
@@ -1524,6 +1529,7 @@ cc_library(
     ],
     deps = [
         ":io_ghost",
+        ":raw_answer",
         ":release_ghost",
         "//dcfs:backing",
         "//dcfs:context",
@@ -1837,6 +1843,7 @@ cc_library(
     ],
     deps = [
         ":io_ghost",
+        ":raw_answer",
         ":release_ghost",
         "//dcfs:backing",
         "//dcfs:context",
@@ -4181,6 +4188,7 @@ cc_library(
     srcs = ["proof_only/xattr_change_stubs.cc"],
     deps = [
         ":io_ghost",
+        ":raw_answer",
         ":xattr_change_ghost",
         ":xattr_ghost",
         "//dcfs:context",
@@ -5394,6 +5402,7 @@ cc_library(
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
         "@fusewire//fusewire:fuse_request",
@@ -6700,6 +6709,7 @@ cc_library(
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:clock_reading",
         "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@fusewire//fusewire:fuse_request",
     ],
@@ -7882,6 +7892,7 @@ cc_library(
     deps = [
         ":durable_ghost",
         ":io_ghost",
+        ":raw_answer",
         "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -7891,6 +7902,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/time",
         "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
     ],
 )
@@ -7928,6 +7940,7 @@ DURABLE_STUBS = [
 ]
 
 DURABLE_DEPS = [
+    "@bedrock//bedrock:status",
     ":durable_ghost",
     "@bedrock//bedrock:clock_reading",
     "//dcfs:backing_filesystem",
@@ -8135,7 +8148,7 @@ call_proof(
         ":durable_stubs",
         "@bedrock//bedrock/proof:log_stubs",
     ],
-    deps = DURABLE_DEPS,
+    deps = DURABLE_DEPS + [":raw_answer"],
 )
 
 call_proof(
@@ -8420,6 +8433,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":open_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:interruption_point",
@@ -8448,6 +8462,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":open_ghost",
+        ":raw_answer",
         ":release_counts_ghost",
         "//dcfs:backing",
         "//dcfs:context",
@@ -8472,6 +8487,7 @@ cc_library(
         ":forget_ghost",
         ":io_ghost",
         ":open_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
@@ -9883,6 +9899,7 @@ cc_library(
         ":io_ghost",
         ":make_ghost",
         ":open_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
@@ -11360,6 +11377,7 @@ cc_library(
     srcs = ["proof_only/sync_object_stubs.cc"],
     deps = [
         ":io_ghost",
+        ":raw_answer",
         ":sync_object_ghost",
         ":sync_point_ghost",
         "//dcfs:backing",
@@ -11570,6 +11588,7 @@ cc_library(
     srcs = ["proof_only/sync_turn_stubs.cc"],
     deps = [
         ":io_ghost",
+        ":raw_answer",
         ":sync_point_ghost",
         ":sync_turn_ghost",
         "//dcfs:metadata_cache",
@@ -12318,6 +12337,7 @@ cc_library(
     deps = [
         ":id_set_ghost",
         ":io_ghost",
+        ":raw_answer",
         ":sync_walk_ghost",
         "//dcfs:backing",
         "//dcfs:context",
@@ -12508,6 +12528,7 @@ cc_library(
 cc_library(
     name = "raw_answer",
     hdrs = ["proof_only/raw_answer.h"],
+    deps = ["@absl//absl/status"],
 )
 
 cc_library(
@@ -13646,6 +13667,7 @@ cc_library(
     deps = [
         ":data_ghost",
         ":io_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:interruption_point",
@@ -14938,6 +14960,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":names_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:interruption_point",
@@ -14953,6 +14976,7 @@ cc_library(
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
         "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/proof:crucible",
         "@fusewire//fusewire:fuse_request",
@@ -14989,6 +15013,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":names_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -15009,6 +15034,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":names_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -17221,6 +17247,7 @@ cc_library(
         ":identity_ghost",
         ":io_ghost",
         ":names_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:metadata_cache",
@@ -17528,6 +17555,7 @@ cc_library(
     deps = [
         ":io_ghost",
         ":parent_ghost",
+        ":raw_answer",
         "//dcfs:backing",
         "//dcfs:backing_filesystem",
         "//dcfs:context",

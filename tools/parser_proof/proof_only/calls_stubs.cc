@@ -21,6 +21,7 @@
 #include "bedrock/credentials.h"
 #include "bedrock/fd.h"
 #include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "dcfs/as_caller.h"
 #include "tools/parser_proof/calls_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
@@ -46,7 +47,7 @@ void CheckMayCall(const FileDescriptor &fd) {
 
 absl::Status AnyFailure() {
   absl::Status failed = AnyErrno();
-  g_calls.error = failed.raw_code();
+  g_calls.error = CarriedErrno(failed);
   return failed;
 }
 

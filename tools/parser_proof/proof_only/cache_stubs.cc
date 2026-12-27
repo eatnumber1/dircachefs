@@ -22,6 +22,7 @@
 #include "dcfs/sqlite.h"
 #include "tools/parser_proof/cache_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -153,16 +154,13 @@ RawStatx AnyStatx(DirFd, std::string_view, int, unsigned int) __asm__(
     "_ZN7bedrock12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11ch"
     "ar_traitsIcEEEEij");
 RawStatx AnyStatx(DirFd, std::string_view, int, unsigned int) {
-  constexpr auto kInlined = [](int code) {
-    return (static_cast<uintptr_t>(code) << 2) + 1;
-  };
   // A statx may wait for a disk: none in a transaction.
   Check(g_cache.transactions == 0, "statx-in-a-transaction");
   Check(!g_cache.asked, "a-second-statx");
   g_cache.asked = true;
-  RawStatx raw = {.status = kInlined(0), .value = g_cache.stx};
+  RawStatx raw = {.status = Inlined(0), .value = g_cache.stx};
   if (Either("statx")) {
-    raw.status = kInlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
   } else {
     g_cache.answered = true;
   }

@@ -244,7 +244,7 @@ void OwnCommit(bool durable) {
 // The status of a read alone.
 uintptr_t ReadStatus(const void *absl_nonnull name) {
   CheckMayRun();
-  return Inlined(Fails(name) ? FailedStatement().raw_code() : 0);
+  return Inlined(Fails(name) ? FailedStatement() : absl::OkStatus());
 }
 
 StartRow &RowOf(InodeId id) { return g_start.db.rows[StartIndex(id)]; }
@@ -328,7 +328,7 @@ RawAttr AnyAttr(Context &, InodeId id) {
   if (!RowOf(id).there) raw.status = Inlined(kNoRow);
   if (Fails("getattr")) {
     g_start.row_not_read = true;
-    raw.status = Inlined(FailedStatement().raw_code());
+    raw.status = Inlined(FailedStatement());
   }
   return raw;
 }
@@ -383,10 +383,10 @@ RawStatx ReadByHandle(Context &, InodeId id) {
   raw.value.stx_ino = static_cast<uint64_t>(id);
   raw.value.stx_nlink = g_start.objects[i].links;
   if (!row.there) {
-    raw.status = Inlined(NoRow().raw_code());
+    raw.status = Inlined(NoRow());
   } else if (Fails("read")) {
-    raw.status = Inlined(AnyErrno().raw_code());
-    if (Either("without-its-row")) raw.status = Inlined(NoRow().raw_code());
+    raw.status = Inlined(AnyErrno());
+    if (Either("without-its-row")) raw.status = Inlined(NoRow());
     for (StartRow &any : g_start.db.rows) MayForgetOrAdopt(any);
     CheckNothingOwedIsLost();
   }
@@ -411,7 +411,7 @@ RawCopy AnyCopy(Context &, InodeId id) {
   raw.value->valid = row.copied;
   raw.value->backing_ino = static_cast<uint64_t>(id);
   if (!row.held) raw.value.reset();
-  if (Fails("held-copy")) raw.status = Inlined(FailedStatement().raw_code());
+  if (Fails("held-copy")) raw.status = Inlined(FailedStatement());
   return raw;
 }
 
@@ -967,7 +967,7 @@ Raw<struct statvfs> AnyStatvfs(const FileDescriptor &) {
   vfs.f_flag = g_start.read_only || gone_read_only ? ST_RDONLY : 0;
   bool fails = Fails("fstatvfs");
   if (gone_read_only || fails) g_start.synced = false;
-  return {Inlined(fails ? AnyErrno().raw_code() : 0), vfs};
+  return {Inlined(fails ? AnyErrno() : absl::OkStatus()), vfs};
 }
 Raw<const FileDescriptor *absl_nonnull> SourceMount(
     const void *absl_nonnull) __asm__("_ZNK4dcfs8MountFds3GetEv");

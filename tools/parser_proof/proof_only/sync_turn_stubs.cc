@@ -11,21 +11,13 @@
 #include "absl/status/statusor.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/sync_point_ghost.h"
 #include "tools/parser_proof/sync_turn_ghost.h"
 
 namespace dcfs {
 
 SyncTurnGhost g_turn;
-
-namespace {
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
-
-}  // namespace
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names.
 
@@ -59,7 +51,7 @@ void Turn(RawTurn *absl_nonnull answer, const void *absl_nonnull,
   }
   g_turn.failed = Either("turn-fails");
   if (g_turn.failed) {
-    answer->status = Inlined(AnyErrno().raw_code());
+    answer->status = Inlined(AnyErrno());
     return;
   }
   g_turn.given = Either("turn");
