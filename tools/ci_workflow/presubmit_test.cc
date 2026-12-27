@@ -114,12 +114,10 @@ TEST(PresubmitTest, APresubmitThatNeedNotRunOrPassIsRejected) {
                           HasSubstr("one step that runs the presubmit")));
 }
 
-// submit-label.yml is not among them: it needs `pull_request_target`, and
-// LabelTest keeps every secret out of it.
 TEST(KeyTest, NoWorkflowGivesTheKeyAway) {
   for (std::string_view workflow :
        {kPresubmit, kCi, std::string_view("ROTATION_WORKFLOW"),
-        std::string_view("BACKFILL_WORKFLOW")}) {
+        std::string_view("BACKFILL_WORKFLOW"), kLabelWorkflow}) {
     EXPECT_THAT(KeyProblems(WorkflowOf(workflow)), IsEmpty()) << workflow;
   }
   EXPECT_THAT(KeyActionProblems(FileOf(kKeyAction)), IsEmpty());
@@ -233,9 +231,9 @@ TEST(LabelTest, ABrokenLabelWorkflowIsRejected) {
     std::string_view problem;
   };
   for (const Case &broken : {
-           // A branch could change what `pull_request` runs.
-           Case{.edit = {.old_text = "  pull_request_target:\n",
-                         .new_text = "  pull_request:\n"},
+           // GitHub does not start it in a public repository.
+           Case{.edit = {.old_text = "  pull_request:\n",
+                         .new_text = "  pull_request_target:\n"},
                 .problem = "at each push"},
            Case{.edit = {.old_text = "[synchronize]", .new_text = "[opened]"},
                 .problem = "at each push"},
