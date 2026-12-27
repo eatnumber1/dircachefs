@@ -421,6 +421,7 @@ constexpr auto kLanguageOptions = std::to_array<OptionLine>({
     {"-fms-extensions",
      "anonymous tagged members, and nodes and attributes, "
      "listed or not"},
+    {"-fms-anonymous-structs", "anonymous tagged members, listed or not"},
     {"-fexperimental-late-parse-attributes", "an attribute, listed or not"},
     {"-fdefer-ts", "DeferStmt is not listed"},
     {"-ffp-contract", "no floating type is listed"},

@@ -14,6 +14,7 @@ tree_files()
 # See README.md. The repository is @dcfs_llvm (llvm.bzl, MODULE.bazel).
 exports_files([
     "extract.py",
+    "libc_settings.bzl",
     "llvm.bzl",
     "overlay.bzl",
 ])

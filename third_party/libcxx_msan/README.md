@@ -8,7 +8,7 @@ uninitialised. This directory builds libc++ and libc++abi that way, for
 
 ## What it is
 
-- The source is `@llvm-raw`, llvm-project 22.1.8, the tarball `MODULE.bazel`
+- The source is `@llvm-raw`, llvm-project 23.1.8, the tarball `MODULE.bazel`
   pins (sha256 there) and the one the toolchain's own release comes from, so
   the instrumented library is the same version as the headers every target
   compiles against. It is no new third-party source: `tools/sbom/pins.json`

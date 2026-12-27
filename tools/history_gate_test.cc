@@ -509,7 +509,7 @@ os.execv(")py",
 
   // The remote and local parts of the roots, and the checks, as the gate runs
   // them: the arguments after the commit and tree.
-  static std::string RunPrefix() {
+  static std::string_view RunPrefix() {
     return " --keep_going --test_summary=short --test_output=errors"
            " --ui_event_filters=+info,+error,+warning --config=remote";
   }

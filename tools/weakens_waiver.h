@@ -55,7 +55,7 @@ std::vector<UnusableWaiver> UnusableWaivers(
     const std::vector<WeakensEntry> &entries);
 
 // The words of a refusal that say how to waive a test, the grammar exactly.
-std::string WaiverGrammar();
+std::string_view WaiverGrammar();
 
 // Whether `word` is a label: `//pkg:name`, one colon, a name after it.
 bool IsLabel(std::string_view word);

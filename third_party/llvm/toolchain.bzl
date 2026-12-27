@@ -19,7 +19,7 @@ def _toolchain_impl(module_ctx):
     llvm_toolchain(
         name = "llvm_toolchain",
         cxx_standard = {"": "c++20"},
-        llvm_version = "22.1.8",
+        llvm_version = "23.1.8",
         stdlib = {"": "builtin-libc++"},
         sysroot = {"linux-x86_64": _SYSROOT},
         toolchain_roots = {"": _TOOLCHAIN_ROOT},

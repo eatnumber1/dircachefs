@@ -75,8 +75,9 @@ std::string AskedOf(const RawFuse &fuse, size_t from, std::string_view name) {
       if (lookup->name == name) asked.emplace_back("look");
     } else if (const auto *mknod = std::get_if<MknodRequest>(&request.body)) {
       if (mknod->name == name) asked.emplace_back("make");
-    } else if (const auto *create = std::get_if<CreateRequest>(&request.body)) {
-      if (create->name == name) asked.emplace_back("make");
+    } else if (const auto *create = std::get_if<CreateRequest>(&request.body);
+               create != nullptr && create->name == name) {
+      asked.emplace_back("make");
     }
   }
   return absl::StrJoin(asked, " ");

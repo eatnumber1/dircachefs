@@ -112,7 +112,7 @@ TEST(ExpectedSkipsArgsTest, EachFixtureIsCompatibleWithNoPlatform) {
   EXPECT_TRUE(absl::StrContains(initramfs, ":expected_skips_fixture_never"))
       << initramfs;
   for (std::string_view name : {"SH_COMPAT", "SH_UML_COMPAT"}) {
-    std::string compat = TestEnvironmentValue(std::string(name));
+    std::string compat = TestEnvironmentValue(name);
     EXPECT_TRUE(absl::StrContains(compat, "platforms//:incompatible"))
         << name << ": " << compat;
   }

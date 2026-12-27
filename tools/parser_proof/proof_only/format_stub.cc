@@ -16,6 +16,7 @@ NoText(const void *absl_nullable, size_t, const void *absl_nullable, size_t) __a
     "_ZN4absl12lts_2026081719str_format_"
     "internal10FormatPackENS1_21UntypedFormatSpecImplENS0_"
     "4SpanIKNS1_13FormatArgImplEEE");
+// NOLINTNEXTLINE(modernize-use-string-view): the type that its symbol returns
 std::string NoText(const void *absl_nullable, size_t, const void *absl_nullable,
                    size_t) {
   return "";

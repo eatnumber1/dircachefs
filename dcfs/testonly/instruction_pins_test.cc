@@ -285,13 +285,13 @@ TEST(InstructionPinsTest, TheTestsOwnHooksAndTrampolinesAreNotCounted) {
 TEST(InstructionPinsTest, EditingAHookDoesNotMoveTheCount) {
   // The hook of kDumpWithHooks with 100 more instructions of its own, both
   // times the loop calls it: the same count.
-  std::string heavier = absl::StrReplaceAll(std::string(kDumpWithHooks),
-                                            {{"9 20\n", "9 120\n"},
-                                             {"7 30\n", "7 130\n"},
-                                             {"13 30\n", "13 130\n"},
-                                             {"21 220\n", "21 420\n"},
-                                             {"12 120\n", "12 320\n"},
-                                             {"8 85\n", "8 185\n"}});
+  std::string heavier =
+      absl::StrReplaceAll(kDumpWithHooks, {{"9 20\n", "9 120\n"},
+                                           {"7 30\n", "7 130\n"},
+                                           {"13 30\n", "13 130\n"},
+                                           {"21 220\n", "21 420\n"},
+                                           {"12 120\n", "12 320\n"},
+                                           {"8 85\n", "8 185\n"}});
   ASSERT_OK_AND_ASSIGN(OperationProfile before,
                        ParseCallgrindDump(kDumpWithHooks, Code()));
   ASSERT_OK_AND_ASSIGN(OperationProfile after,

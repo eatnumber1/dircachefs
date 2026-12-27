@@ -447,7 +447,7 @@ absl::StatusOr<SyncCounts> ParseSyncTrace(std::string_view trace,
   int line_number = 0;
   for (std::string_view line : absl::StrSplit(trace, '\n')) {
     ++line_number;
-    if (line.empty() || line.starts_with("#")) continue;
+    if (line.empty() || line.starts_with('#')) continue;
     ASSIGN_OR_RETURN(auto event, ParseEvent(line, bdi),
                      _.SetAppend()
                          << " at trace line " << line_number << ": " << line);
@@ -581,7 +581,7 @@ absl::StatusOr<SyncBio> ParseSyncBio(std::string_view payload) {
   if (words.size() != kFields || words[kPlus] != "+" ||
       !absl::SimpleAtoi(words[kSector], &sector) ||
       !absl::SimpleAtoi(words[kSectors], &sectors) ||
-      !words[kComm].starts_with("[") || !words[kComm].ends_with("]")) {
+      !words[kComm].starts_with('[') || !words[kComm].ends_with(']')) {
     return InvalidArgumentErrorBuilder() << "malformed bio: " << payload;
   }
   SyncBio result;

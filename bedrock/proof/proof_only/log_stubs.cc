@@ -11,8 +11,9 @@
 
 namespace bedrock {
 
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, as
-// the symbols they override (the `__asm__` of each).
+// The linker resolves these names, as the symbols they override (the `__asm__`
+// of each), and each returns the type that its symbol returns.
+// NOLINTBEGIN(misc-use-internal-linkage,modernize-use-string-view)
 void LogStartInfo(void *absl_nonnull, const void *absl_nonnull, int) __asm__(
     "_ZN4absl12lts_2026081712log_internal10LogMessageC1EPKciNS2_7InfoTagE");
 void LogStartInfo(void *absl_nonnull, const void *absl_nonnull, int) {}
@@ -70,6 +71,6 @@ std::string EscapedName(std::string_view) { return {}; }
 // An errno's name, for a line.
 const void *absl_nonnull ErrnoText(int) __asm__("strerrorname_np");
 const void *absl_nonnull ErrnoText(int) { return ""; }
-// NOLINTEND(misc-use-internal-linkage)
+// NOLINTEND(misc-use-internal-linkage,modernize-use-string-view)
 
 }  // namespace bedrock

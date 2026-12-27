@@ -733,8 +733,8 @@ absl::StatusOr<absl::btree_set<std::string>> ReadTodo() {
   std::string current;
   for (std::string_view raw : absl::StrSplit(*content, '\n')) {
     std::string_view line = absl::StripAsciiWhitespace(raw);
-    if (line.empty() || line.starts_with("#")) continue;
-    if (line.starts_with("|")) {
+    if (line.empty() || line.starts_with('#')) continue;
+    if (line.starts_with('|')) {
       todo.insert(Normalize(current));
       current.clear();
       continue;
@@ -1737,7 +1737,7 @@ Numbers ParseComplexityList(std::string_view text) {
   Numbers rows;
   for (std::string_view raw : absl::StrSplit(text, '\n')) {
     std::string_view line = absl::StripAsciiWhitespace(raw);
-    if (line.empty() || line.starts_with("#")) continue;
+    if (line.empty() || line.starts_with('#')) continue;
     size_t bar = line.rfind('|');
     int value = 0;
     if (bar != std::string_view::npos &&

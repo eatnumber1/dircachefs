@@ -279,7 +279,7 @@ class Scenario {
   const std::string &Atime() const { return backing_.Atime(); }
   // "uml-tt" (a UML guest in virtual time), "uml" or "qemu": by the kernel's
   // command line and the disk's name (ubd under UML, vd under virtio-blk).
-  std::string Platform() const {
+  std::string_view Platform() const {
     std::string cmdline = ReadFileToString("/proc/cmdline").value_or("");
     if (absl::StrContains(cmdline, "time-travel=")) return "uml-tt";
     return backing_.Name().starts_with("ubd") ? "uml" : "qemu";

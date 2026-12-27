@@ -23,14 +23,14 @@ import extract
 
 TEMPLATE = None  # the text of BUILD.llvm_repo.tpl, filled in main()
 
-PREFIX = "LLVM-22.1.8-Linux-X64"
+PREFIX = "LLVM-23.1.8-Linux-X64"
 
 # toolchains_llvm 1.11.1, toolchain/internal/configure.bzl `_toolchain_tools`
 # (symlinked into the generated repository's bin/), and the tools the repo
 # BUILD file's fixed srcs and our own targets use (the template is read for
 # the rest).
 KNOWN_NEEDED = [
-    "bin/clang", "bin/clang-22", "bin/clang++", "bin/clang-cpp",
+    "bin/clang", "bin/clang-23", "bin/clang++", "bin/clang-cpp",
     "bin/clangd", "bin/clang-format", "bin/clang-tidy", "bin/clang-query",
     "bin/clang-apply-replacements", "bin/clang-include-cleaner",
     "bin/clang-scan-deps", "bin/ld.lld", "bin/ld64.lld", "bin/lld",
@@ -41,31 +41,31 @@ KNOWN_NEEDED = [
     "lib/x86_64-unknown-linux-gnu/libc++.a",
     "lib/x86_64-unknown-linux-gnu/libc++abi.a",
     "lib/x86_64-unknown-linux-gnu/libunwind.a",
-    "lib/clang/22/lib/x86_64-unknown-linux-gnu/libclang_rt.builtins.a",
-    "lib/clang/22/lib/x86_64-unknown-linux-gnu/libclang_rt.asan.a",
-    "lib/clang/22/include/stddef.h", "include/c++/v1/vector",
+    "lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.builtins.a",
+    "lib/clang/23/lib/x86_64-unknown-linux-gnu/libclang_rt.asan.a",
+    "lib/clang/23/include/stddef.h", "include/c++/v1/vector",
     "include/x86_64-unknown-linux-gnu/c++/v1/__config_site",
-    "lib/libclang-cpp.so.22.1", "share/clang/clang-format-diff.py",
+    "lib/libclang-cpp.so.23.1", "share/clang/clang-format-diff.py",
 ]
 
 # Never needed: all in the release, all skipped.
 KNOWN_SKIPPED = [
-    "bin/flang-22", "bin/mlir-opt", "bin/lldb", "bin/opt", "bin/llc",
+    "bin/flang-23", "bin/mlir-opt", "bin/lldb", "bin/opt", "bin/llc",
     "bin/llvm-ml", "bin/llvm-bolt", "bin/clang-repl",
     "lib/libLLVMSupport.a", "lib/libclangAST.a", "lib/libMLIRIR.a",
-    "lib/liblldb.so.22.1.8", "lib/libclang.so.22.1.8",
-    "lib/libLTO.so.22.1", "lib/cmake/llvm/LLVMConfig.cmake",
+    "lib/liblldb.so.23.1.8", "lib/libclang.so.23.1.8",
+    "lib/libLTO.so.23.1", "lib/cmake/llvm/LLVMConfig.cmake",
     "include/llvm/ADT/StringRef.h", "include/clang/Basic/LLVM.h",
 ]
 
 # (link, target): kept links, and one whose target is skipped.
 LINKS = [
-    ("bin/clang", "clang-22"), ("bin/clang++", "clang"),
+    ("bin/clang", "clang-23"), ("bin/clang++", "clang"),
     ("bin/ld.lld", "lld"), ("bin/llvm-readelf", "llvm-readobj"),
-    ("lib/libclang-cpp.so", "libclang-cpp.so.22.1"),
+    ("lib/libclang-cpp.so", "libclang-cpp.so.23.1"),
 ]
 DANGLING_LINKS = [("bin/llvm-ml64", "llvm-ml"),
-                  ("lib/libclang.so", "libclang.so.22.1.8")]
+                  ("lib/libclang.so", "libclang.so.23.1.8")]
 
 
 def template_paths():
@@ -73,7 +73,7 @@ def template_paths():
     a Linux build uses (not the Darwin ones, nor the optional libclang)."""
     paths = set()
     for path in re.findall(r'"((?:bin|lib|share)/[^"*]*)"', TEMPLATE):
-        path = path.replace("{LLVM_VERSION}", "22")
+        path = path.replace("{LLVM_VERSION}", "23")
         if "darwin" in path or path.endswith(".dylib"):
             continue
         if path.startswith("lib/libclang.so"):
@@ -106,7 +106,7 @@ class ExtractLlvmTest(unittest.TestCase):
         self.out = os.path.join(self.tmp.name, "out")
         os.mkdir(self.out)
         files = set(KNOWN_NEEDED) | set(KNOWN_SKIPPED) | template_paths()
-        # The template also names directories (include/c++, lib/clang/22/lib):
+        # The template also names directories (include/c++, lib/clang/23/lib):
         # the files below them make them.
         files = {f for f in files
                  if not any(g.startswith(f + "/") for g in files)}
@@ -155,7 +155,7 @@ class ExtractLlvmTest(unittest.TestCase):
         # bin/ml -> llvm-ml64 -> llvm-ml (skipped): llvm-ml64 is not skipped
         # itself, so only the walk after the extraction sees the chain dangle.
         chain = os.path.join(self.tmp.name, "chain.tar.xz")
-        build_release(chain, ["bin/clang-22", "bin/llvm-ml"],
+        build_release(chain, ["bin/clang-23", "bin/llvm-ml"],
                       [("bin/llvm-ml64", "llvm-ml"),
                        ("bin/ml", "llvm-ml64")])
         with self.assertRaisesRegex(extract.ExtractError, "bin/ml"):
@@ -164,12 +164,12 @@ class ExtractLlvmTest(unittest.TestCase):
     def test_a_hard_link_outside_the_prefix_fails(self):
         hard = os.path.join(self.tmp.name, "hard.tar.xz")
         with tarfile.open(hard, "w:xz") as tar:
-            info = tarfile.TarInfo(f"{PREFIX}/bin/clang-22")
+            info = tarfile.TarInfo(f"{PREFIX}/bin/clang-23")
             info.size = 1
             tar.addfile(info, io.BytesIO(b"x"))
             info = tarfile.TarInfo(f"{PREFIX}/bin/clang")
             info.type = tarfile.LNKTYPE
-            info.linkname = "OTHER/bin/clang-22"
+            info.linkname = "OTHER/bin/clang-23"
             tar.addfile(info)
         with self.assertRaisesRegex(extract.ExtractError, "hard link"):
             extract.extract_llvm(hard, PREFIX, self.out)

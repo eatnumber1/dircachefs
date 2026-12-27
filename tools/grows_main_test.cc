@@ -147,7 +147,7 @@ TEST_F(MainTest, AnAcceptedRangeExitsZeroAndPrintsTheReport) {
 }
 
 TEST_F(MainTest, AGrownListWithoutATrailerExitsThree) {
-  ASSERT_THAT(WriteExecutable(kNames, std::string(kAddedList)), IsOk());
+  ASSERT_THAT(WriteExecutable(kNames, kAddedList), IsOk());
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
   EXPECT_EQ(result.exit_code, 3) << result.output;
   EXPECT_THAT(result.output, HasSubstr("grows: REJECTED"));

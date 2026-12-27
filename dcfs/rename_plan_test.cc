@@ -5,7 +5,7 @@
 // do about it.
 #include "dcfs/rename_plan.h"
 
-#include <linux/fs.h>
+#include <linux/fs.h>  // NOLINT(misc-include-cleaner): stdio.h has RENAME_* too
 
 #include <cstdint>
 #include <optional>

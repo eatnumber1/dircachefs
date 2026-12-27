@@ -58,7 +58,7 @@ absl::Status SetOption(std::string_view line,
   absl::btree_map<std::string_view, std::vector<std::string> *absl_nonnull>
       lists = {
           {"expect_output", &options->expect_output},
-      };
+  };
   absl::btree_map<std::string_view, std::string *absl_nonnull> strings = {
       {"tlc_output", &options->tlc_output},
       {"expect_violation", &options->expect_violation},

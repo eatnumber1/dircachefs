@@ -6,6 +6,7 @@
 // whose writes the test loses; the cache is on vdb.
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -56,7 +57,7 @@ class ForgetPowerLossTest : public FailingDiskTest {
   // No commit of its own, but those that the scenario asks for: an answer that
   // a fault makes wrong is wrong in every run.
   absl::Status MountIt() const {
-    std::string options = MountOptions(fstype_);
+    std::string_view options = MountOptions(fstype_);
     if (fstype_ == "ext4") options = "commit=3600";
     if (fstype_ == "xfs") {
       // The most it takes (Documentation/admin-guide/xfs.rst): two hours.

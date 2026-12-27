@@ -152,7 +152,7 @@ TEST(OverlayTest, BuildsTheX86BackendOnly) {
 
 TEST(OverlayTest, ItsOptionalDependenciesAreSwitchedOff) {
   // The flags of the overlay (utils/bazel/llvm-project-overlay at
-  // llvmorg-22.1.8): `pfm` of llvm/BUILD.bazel ("Usage:
+  // llvmorg-23.1.8): `pfm` of llvm/BUILD.bazel ("Usage:
   // `--@llvm-project//llvm:pfm=<disable|external|system>`"), and the
   // bool_flags of third-party/BUILD.bazel.
   EXPECT_THAT(Text("OVERLAY"), HasSubstr(R"(

@@ -120,7 +120,7 @@ dynamically.
 | SQLite | 3.53.4 | public domain (SPDX `blessing`) | `sqlite3.h`, `sqlite3.c`: "The author disclaims copyright to this source code. In place of a legal notice, here is a blessing"; the BCR archive has no LICENSE file | one object |
 | SipHash (`siphash`) | commit 32d067603b93 | CC0-1.0, elected; MIT and Apache-2.0 WITH LLVM-exception are offered too | `LICENSE_CC0`, and `siphash.c`: "the author(s) have dedicated all copyright and related and neighboring rights to this software to the public domain worldwide"; `third_party/siphash/README.md` | one object, in `//dcfs:sip_hash`; the shipped binary does not link it yet (row F3137) |
 | glibc | 2.41-12+deb13u6 (`libc6-dev` of the Debian 13 sysroot, which only builds dcfs) | LGPL-2.1-or-later; one htl file LGPL-3+; some files under LGPL-2.1+ with a link exception; BSD and others per file | `sysroot/usr/share/doc/libc6-dev/copyright` (DEP-5): "Files: * / Copyright: 1991-2025 Free Software Foundation, Inc. / License: LGPL-2.1+"; "License: LGPL-2.1+-with-link-exception"; "Files: sysdeps/htl/raise.c ... License: LGPL-3+" | dynamically in `main` (the host's glibc), plus the startfiles `Scrt1.o`, `crti.o` and `crtn.o` linked statically into it (`tools/sysroot_objects.txt`); `libc.a` only in `main_static` and the other fully static binaries, which are `testonly` and not shipped (F1627) |
-| LLVM libc++, libc++abi, libunwind, compiler-rt builtins | 22.1.8 | Apache-2.0 WITH LLVM-exception; libc++, libc++abi, libunwind and compiler-rt each carry a legacy dual licence (UIUC "BSD-like" or MIT, the user's choice; each one's `LICENSE.TXT` says "dual licensed") | `include/c++/v1/vector`: "Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions ... SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception"; upstream `llvmorg-22.1.8` `compiler-rt/LICENSE.TXT` and `libunwind/LICENSE.TXT`: "The LLVM Project is under the Apache License v2.0 with LLVM Exceptions"; "The libunwind library is dual licensed under both the University of Illinois "BSD-Like" license and the MIT license ... you may choose to use it under either license". The v0.1.0 release bundle carries the five `LICENSE.TXT` texts | static archives in both binaries |
+| LLVM libc++, libc++abi, libunwind, compiler-rt builtins | 23.1.8 | Apache-2.0 WITH LLVM-exception; libc++, libc++abi, libunwind and compiler-rt each carry a legacy dual licence (UIUC "BSD-like" or MIT, the user's choice; each one's `LICENSE.TXT` says "dual licensed") | `include/c++/v1/vector`: "Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions ... SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception"; upstream `llvmorg-23.1.8` `compiler-rt/LICENSE.TXT` and `libunwind/LICENSE.TXT`: "The LLVM Project is under the Apache License v2.0 with LLVM Exceptions"; "The libunwind library is dual licensed under both the University of Illinois "BSD-Like" license and the MIT license ... you may choose to use it under either license". The v0.1.0 release bundle carries the five `LICENSE.TXT` texts | static archives in both binaries |
 | Linux UAPI headers (`linux-libc-dev` 6.12.107-1 of the sysroot) | 6.12.107 | `GPL-2.0 WITH Linux-syscall-note` | `sysroot/usr/include/linux/fs.h` line 1; its `copyright`: "Files: * ... License: GPL-2" | compile-time headers only; the syscall note exists for programs that include them |
 
 Build configuration only, no code in the binaries: `bazel_tools`, `platforms`,
@@ -166,8 +166,8 @@ licence file was read there.
 
 | Input | Version | Licence as read | Where stated | Use |
 |---|---|---|---|---|
-| LLVM release (clang, lld, clang-tidy, llvm-nm, ...) | 22.1.8 (`LLVM-22.1.8-Linux-X64.tar.xz`) | Apache-2.0 WITH LLVM-exception | the headers carry the SPDX line (section 1); no LICENSE.TXT in the tarball | build tool; the runtime parts it supplies are in section 1 |
-| Toolchain runtime libraries (the `runtime_debs` of `llvm_distribution`, a set of its own, not the trixie rootfs packages of section 4 although some names coincide; they are bookworm `.deb`s and did not move with the rootfs: libgcc-s1 and libstdc++6 12.2.0-14+deb12u1 of gcc-12, libicu72, libxml2, liblzma5, zlib1g) | as pinned in `MODULE.bazel` | **unverified**: these debs are not read (libgcc-s1 and libstdc++6 have no `copyright` file of their own; GCC's runtime is GPL-3.0-or-later WITH GCC-exception-3.1 upstream, not read here) | | shared libraries the pinned clang needs to run: build tool only, never linked into dcfs |
+| LLVM release (clang, lld, clang-tidy, llvm-nm, ...) | 23.1.8 (`LLVM-23.1.8-Linux-X64.tar.xz`) | Apache-2.0 WITH LLVM-exception | the headers carry the SPDX line (section 1); no LICENSE.TXT in the tarball | build tool; the runtime parts it supplies are in section 1 |
+| Toolchain runtime libraries (the `runtime_debs` of `llvm_distribution`, a set of its own, not the trixie rootfs packages of section 4 although some names coincide; they are bookworm `.deb`s and did not move with the rootfs: libgcc-s1 and libstdc++6 12.2.0-14+deb12u1 of gcc-12 and zlib1g) | as pinned in `MODULE.bazel` | **unverified**: these debs are not read (libgcc-s1 and libstdc++6 have no `copyright` file of their own; GCC's runtime is GPL-3.0-or-later WITH GCC-exception-3.1 upstream, not read here) | | shared libraries the pinned clang needs to run: build tool only, never linked into dcfs |
 | Python | 3.12 (python-build-standalone, via rules_python) | PSF-2.0 | `lib/python3.12/LICENSE.txt` ("A. HISTORY OF THE SOFTWARE", the PSF licence); the libraries bundled into the standalone build are **unverified** | build tool and the tests' Python (standard library only: every `import` in `*.py` is the standard library) |
 | JDK (`remotejdk21_linux`) | Azul Zulu 21.0.9+10 (`release`: `IMPLEMENTOR="Azul Systems, Inc."`) | GPL-2.0 WITH Classpath-exception | `legal/java.base/LICENSE` (GPL v2), `ASSEMBLY_EXCEPTION`, `ADDITIONAL_LICENSE_INFO` | runs TLC only; never distributed |
 | bazel_lib tool binaries (uutils coreutils, zstd, bsdtar) | per bazel_lib | uutils coreutils MIT (`coreutils/LICENSE`, "Copyright (c) uutils developers"); zstd and bsdtar **unverified** (the fetched directories hold the binary only) | | build tools |
@@ -382,9 +382,8 @@ What changed since bookworm (the 150 `.deb`s the bookworm audit counted,
   OpenSSL exception left with that package.
 
 The toolchain's `runtime_debs` (the `llvm_distribution` pins of
-`MODULE.bazel`: gcc-12's libgcc-s1 and libstdc++6 12.2.0-14+deb12u1, icu's
-libicu72 72.1-3+deb12u1, libxml2 2.9.14+dfsg-1.3~deb12u6, liblzma5
-5.4.1-1+deb12u2 and zlib1g) are bookworm packages and did not move; section
+`MODULE.bazel`: gcc-12's libgcc-s1 and libstdc++6 12.2.0-14+deb12u1
+and zlib1g) are bookworm packages and did not move; section
 3 describes them and they stay unread.
 
 Debian trixie sets for the test environments (F1338 S1: `trixie_host`,
@@ -569,7 +568,7 @@ what is not linked), and `//tools/release:bundle_test` checks the files, the
 sums, that the binary is stripped, needs glibc `kGlibcFloor` at most and prints
 its version. Where the texts come from: abseil-cpp's and gloop's `LICENSE` and
 the five LLVM `LICENSE.TXT`s from the pinned archives (LLVM's from the source
-archive `llvm-project-22.1.8.src` of the same tag, so no `http_file` was
+archive `llvm-project-23.1.8.src` of the same tag, so no `http_file` was
 needed), Debian's `libc6-dev` copyright file from the sysroot's package,
 `fuse.h` (the header carries its BSD text) from its pin, dcfs's own `LICENSE`
 from the tree; glibc's `COPYING.LIB` is the one text fetched for the purpose

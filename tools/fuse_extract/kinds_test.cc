@@ -372,7 +372,8 @@ std::vector<std::string> KernelFlags() {
 TEST(KindsTest, AKindWhoseLineIsGoneIsRefused) {
   std::vector<std::unique_ptr<clang::ASTUnit>> units;
   units.push_back(Parse(kEveryKind, KernelFlags()));
-  units.push_back(Parse("void plain(char c) {}", {"-std=gnu11"}));
+  units.push_back(
+      Parse("void plain(char c) {}", {"-std=gnu11", "-fms-anonymous-structs"}));
   for (const std::unique_ptr<clang::ASTUnit> &unit : units) {
     ASSERT_NE(unit, nullptr);
     EXPECT_EQ(UnlistedIn(*unit, EngineKinds()), std::nullopt);
