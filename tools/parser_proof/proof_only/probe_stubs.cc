@@ -178,7 +178,7 @@ Raw<struct statvfs> SourceStatvfs(const FileDescriptor &) {
 }
 
 // What the proof of StartRun shows: the rows it forgot are in its lists, each
-// once and in inode order, and unknown.
+// once and in inode order, and unknown, and so are the names.
 Raw<RowsToRecover>
 Started(Context &ctx, std::string_view, uint64_t, bool) __asm__(
     "_ZN4dcfs8StartRunERNS_7ContextENSt3__117basic_string_viewIcNS2_11char_"
@@ -198,6 +198,7 @@ Raw<RowsToRecover> Started(Context &ctx, std::string_view, uint64_t, bool) {
     if (shape.owed == Owed::kAccessed) rows.accessed.push_back(id);
     if (shape.dead_held) ctx.dead_held.insert(id);
   }
+  if (g_probe.db.lost_name) rows.names[kRootInode].emplace_back("n");
   rows.last_run_died = g_probe.last_run_died;
   g_probe.started = true;
   return {ReadStatus("start"), std::move(rows)};
@@ -277,22 +278,14 @@ Raw<std::optional<uint64_t>> LinksByHandle(Context &, InodeId id) {
   return {Inlined(AnyErrno().raw_code()), std::nullopt};
 }
 
-Raw<std::vector<NamedIn>> UnknownNames(Context &) __asm__(
-    "_ZN4dcfs26ListUnknownNamesInListingsERNS_7ContextE");
-Raw<std::vector<NamedIn>> UnknownNames(Context &) {
-  std::vector<NamedIn> names;
-  if (g_probe.db.lost_name) {
-    names.push_back({.parent = kRootInode, .name = "n"});
-  }
-  uintptr_t status = ReadStatus("unknown-names");
-  if (status != Inlined(0)) g_probe.names_unread = true;
-  return {status, std::move(names)};
-}
-
 Raw<bool> AnyChildrenComplete(Context &, InodeId dir) __asm__(
     "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl");
 Raw<bool> AnyChildrenComplete(Context &, InodeId dir) {
   uintptr_t status = ReadStatus("children");
+  if (dir == kRootInode) {
+    if (status != Inlined(0)) g_probe.db.lost_name_doubted = true;
+    return {status, g_probe.db.lost_name_listed};
+  }
   if (!RowOf(dir).there) status = Inlined(NoRow().raw_code());
   if (status != Inlined(0)) AskedOf(dir).listing = true;
   return {status, RowOf(dir).listing_whole};
@@ -420,17 +413,26 @@ void SortPlaced(Placed *absl_nonnull first, Placed *absl_nonnull last,
 
 // NOLINTEND(misc-use-internal-linkage)
 
-absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
-                                              std::string_view) {
+// The directory cannot be opened, the name cannot be read, or it is recorded.
+absl::StatusOr<ResolvedNames> ResolveNames(Context &ctx, InodeId parent,
+                                           std::span<const std::string> names,
+                                           bool) {
   CheckMayAskTheBacking();
   CheckRereading(ctx);
   Check(parent == kRootInode, "name-of-another-directory");
+  Check(g_probe.db.lost_name_listed || g_probe.db.lost_name_doubted,
+        "name-of-an-incomplete-listing");
+  Check(names.size() == 1 && names[0] == "n", "another-name");
+  ResolvedNames resolved;
   if (g_probe.name == LostName::kUnreadable) {
     g_probe.names_unread = true;
-    return AnyErrno();
+    if (Either("directory-not-opened")) return AnyErrno();
+    resolved.stopped = AnyErrno();
+    return resolved;
   }
   FindTheLostName();
-  return LookupResult{};
+  resolved.results.emplace_back();
+  return resolved;
 }
 
 // The names of dcfs.mountpoints have no part here: there are none.
