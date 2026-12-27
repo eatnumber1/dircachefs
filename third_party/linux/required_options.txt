@@ -66,7 +66,7 @@ CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=builtin
 # (test/qemu/qemu_test.bzl, test/qemu/scripts/run-qemu.sh).
 CONFIG_VIRTIO_BLK=y
 # nfs_test's loopback networking inside the Debian chroot
-# (test/qemu/guest/nfs.sh) needs a network stack; kept as virtio-net even
+# (test/qemu/guest/nfs_test.cc) needs a network stack; kept as virtio-net even
 # though nothing today attaches a virtio-net device, matching the existing
 # kernel baseline this fragment replaces.
 CONFIG_VIRTIO_NET=y
@@ -222,9 +222,8 @@ CONFIG_SECCOMP_FILTER=y
 # `bool ... if EXPERT` symbols default to y in a normal kernel but tinyconfig
 # (allnoconfig) turns them off, silently. Each is enabled because something
 # in the guests needs it:
-# timer_create/setitimer/alarm: GNU `timeout` (nfs.sh's `timeout 10 mount
-# -t nfs4` in the Debian chroot), systemd, sleep-based test helpers. Without
-# it a hung mount never times out.
+# timer_create/setitimer/alarm: GNU `timeout`, systemd, sleep-based test
+# helpers. Without it `timeout` never ends what it runs.
 CONFIG_POSIX_TIMERS=y
 # kcmp(2): systemd (its README lists CONFIG_KCMP), fd comparison in tests.
 CONFIG_KCMP=y

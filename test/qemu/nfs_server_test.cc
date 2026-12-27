@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Guest checks of the commands the cthon04 NFS cells start their server and
-// client with (guest/nfs_server.h): StartNfsd passes rpc.nfsd guest/nfs.sh's
-// grace, lease and thread count with only the cell's NFS version on and returns
-// its failure, rpc.mountd gets the same version flags, and mount(8) the cell's
-// version with locking on.
+// client with (guest/nfs_server.h): StartNfsd passes rpc.nfsd the
+// grace, lease and thread count of nfs_server.h with only the cell's NFS
+// version on and returns its failure, rpc.mountd gets the same version flags,
+// and mount(8) the cell's version with locking on.
 #include "test/qemu/guest/nfs_server.h"
 
 #include "absl/status/status.h"
@@ -23,9 +23,8 @@ using ::testing::HasSubstr;
 // starts a server: /bin/echo, which prints its arguments and exits
 // 0, or /bin/false, which exits 1.
 //
-// Grace 10 s, lease 30 s and 8 threads are those of test/qemu/guest/nfs.sh
-// (NFSD_TIMES and its thread count; its comment: the 90 s defaults of
-// rpc.nfsd(8) made the first OPEN wait the whole grace period).
+// Grace 10 s and lease 30 s: with the 90 s defaults of rpc.nfsd(8) the first
+// OPEN waits the whole grace period.
 TEST(NfsdStartTest, NfsV4KeepsGraceLeaseAndThreads) {
   EXPECT_THAT(StartNfsd({"/bin/echo"}, NfsVersion::kV4),
               IsOkAndHolds("--grace-time 10 --lease-time 30 --no-nfs-version 3 "

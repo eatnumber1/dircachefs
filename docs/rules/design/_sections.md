@@ -894,8 +894,8 @@ does not show that.
   attributes unknown. On an NFS client a parent's `open_by_handle_at` can
   succeed from the client's inode cache (`nfs_fh_to_dentry` finds the inode
   with `nfs_ilookup` and asks the server nothing) while the identity statx
-  after it gets a transient `ESTALE` (the export not loaded yet, which
-  nfs.sh saw; a `mountpoint` export whose filesystem is unmounted). So
+  after it gets a transient `ESTALE` (the export not loaded yet, which an early
+  `nfs_test` saw; a `mountpoint` export whose filesystem is unmounted). So
   `OpenNode` sends that statx's `ESTALE` through the same check. Its own
   `ESTALE` means that the row went, unless the object has no cached name to
   check (`MayBeGone`). A parent counts as "that directory is gone" only once

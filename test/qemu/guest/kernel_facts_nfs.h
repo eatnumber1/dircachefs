@@ -2,8 +2,8 @@
 #ifndef TEST_QEMU_GUEST_KERNEL_FACTS_NFS_H_
 #define TEST_QEMU_GUEST_KERNEL_FACTS_NFS_H_
 
-// What the two NFS kernel-facts tests share: the guest's NFS server stack, and
-// the parts of a mount's block of /proc/self/mountstats they read.
+// What the NFS kernel-facts tests and nfs_test share: the guest's NFS server
+// stack, and the parts of a mount's block of /proc/self/mountstats they read.
 
 #include <fcntl.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
@@ -142,7 +142,7 @@ inline absl::StatusOr<uint64_t> SillyRenamesThrough(
 
 // The guest's NFS server and the userland it needs, for the whole test
 // binary: the Debian image entered, rpcbind, idmapd, nfsd and mountd running,
-// as Cthon04Test::StartServer leaves them (nfs.sh's comments say why each).
+// as Cthon04Test::StartServer leaves them (its comments say why each).
 // rpc.statd is not started: no case here locks.
 class NfsStack {
  public:

@@ -377,8 +377,8 @@ class NfsServing : public Serving {
       EXPECT_THAT(InDebian({"/usr/sbin/exportfs", "-u", export_path}), IsOk());
     };
 
-    // Locking stays on: the cells test locks, on the same NFSv4.0 mount
-    // guest/nfs.sh uses, not 4.1 or 4.2
+    // Locking stays on: the cells test locks, on an NFSv4.0 mount, as
+    // guest/nfs_test.cc's, not 4.1 or 4.2
     // (third_party/cthon04/README.md's locking reasoning).
     RETURN_IF_ERROR(InDebian(
         Command("/bin/mount", NfsMountArgs(version_, export_path, kNfs))));
@@ -453,12 +453,13 @@ class Cthon04Test : public testing::Test {
   }
 
   // What nothing in the guest sets up (no systemd) and nfsd needs, then the
-  // daemons, with only `version` on, for nfsd and for mountd. guest/nfs.sh's
-  // comments explain rpcbind, idmapd, nfsd and mountd; here rpcbind stays
-  // in the foreground too. rpc.statd is this test's own: nfs.sh serves only
-  // NFSv4, while an NFSv3 client's lock asks statd to monitor the server and
-  // fails with ENOLCK when it cannot (fs/lockd/clntproc.c:nlmclnt_lock, Linux
-  // v6.18.0).
+  // daemons, with only `version` on, for nfsd and for mountd. rpc.nfsd and
+  // exportfs talk to the kernel through its "nfsd" file system. The kernel asks
+  // rpc.mountd whether a client may use an export, and rpc.idmapd for the names
+  // of NFSv4's owners, through rpc_pipefs: without it a client's first request
+  // waits forever. rpc.mountd registers with rpcbind. An NFSv3 client's lock
+  // asks rpc.statd to monitor the server and fails with ENOLCK when it cannot
+  // (fs/lockd/clntproc.c:nlmclnt_lock, Linux v6.18.0).
   absl::Status StartServer(NfsVersion version,
                            int lease_seconds = kDefaultLeaseSeconds) {
     RETURN_IF_ERROR(AddRpcUser());

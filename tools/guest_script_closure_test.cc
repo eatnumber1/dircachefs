@@ -137,7 +137,7 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
 // One script of few users: guest/pynfs.sh is in the lists of the tests that
 // run it, whichever file system they boot, and of no other test.
 TEST_F(GuestScriptClosure, EveryUmlGuestWithScriptsIsChecked) {
-  std::string label = "//test/qemu:nfs_test_uml";
+  std::string label = "//test/qemu:pynfs_0_test_uml";
   EXPECT_THAT(tests_, ::testing::Contains(label))
       << label << " has a scripts archive and is no QEMU target: its "
       << "closure must be checked as a QEMU target's is";

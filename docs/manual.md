@@ -593,7 +593,8 @@ If you export a bind mount of the dcfs mount point instead, it keeps the dead
 mount alive and has to be made again too:
 
 1. Unexport the bind directory (`sudo exportfs -u <client>:<bind-path>`).
-2. Unmount the bind mount (`sudo umount <bind-path>`).
+2. Unmount the bind mount (`sudo umount -l <bind-path>`: nfsd holds what a
+   client read of it for a while, and a plain `umount` says `target is busy`).
 3. Stop dcfs (`sudo umount <dcfs-mount>`).
 4. Start dcfs (`sudo mount <dcfs-mount>`).
 5. Remount the bind mount (`sudo mount --bind <dcfs-mount> <bind-path>`).
