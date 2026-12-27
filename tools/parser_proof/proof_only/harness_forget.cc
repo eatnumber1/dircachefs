@@ -35,14 +35,16 @@
 // a removed object is not a written file too (RetiredInMemory, BeginWriting,
 // NoteRowBack).
 //
-// Not covered: LifetimeTable itself (its stub counts); two inodes in one
-// ForgetMulti; a batch that gives back less than the kernel has, or that names
-// the inode again after its last lookup; a file kept for a dead connection
-// (EndWrittenHold then keeps its row); an inode that a failed last release left
-// in Context::open_files, which stays there; what else a last FORGET lets go
-// (placeholders_, walks_, bad_time_warned_, Context::keeps_atime,
-// Context::owner_is_mapped); DESTROY; another id than this one, whose hash crux
-// would have to follow; that each stub is what its function does.
+// Not covered: a file on NFS whose last name became one of the client's own
+// (Context::hidden_files); LifetimeTable itself (its stub counts); two inodes
+// in one ForgetMulti; a batch that gives back less than the kernel has, or that
+// names the inode again after its last lookup; a file kept for a dead
+// connection (EndWrittenHold then keeps its row); an inode that a failed last
+// release left in Context::open_files, which stays there; what else a last
+// FORGET lets go (placeholders_, walks_, bad_time_warned_,
+// Context::keeps_atime, Context::owner_is_mapped); DESTROY; another id than
+// this one, whose hash crux would have to follow; that each stub is what its
+// function does.
 
 #include <linux/stat.h>
 
