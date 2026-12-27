@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <sys/types.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -41,6 +42,7 @@
 #include "bedrock/fusectl.h"
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/fsck_source.h"
 #include "dcfs/held_mounts.h"
 #include "dcfs/instance_lock.h"
@@ -448,7 +450,8 @@ void SayNamelessRows(const SourceComparison &found, const SourceToCompare &what,
 
 // Deletes the cache database at `path`, whose lock the caller holds.
 absl::Status DeleteDatabase(const std::string &path) {
-  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+  for (std::string_view suffix : std::to_array<std::string_view>(
+           {"", "-wal", "-shm", CacheMark::kSuffix})) {
     absl::Status removed =
         BackingUnlinkat(DirFd::kCwd, absl::StrCat(path, suffix), 0);
     if (!removed.ok() && StatusToErrno(removed) != ENOENT) {

@@ -174,7 +174,7 @@ bool StartDcfs(const std::string &name, const std::string &src,
   std::string mnt = Cfg().mnt_dir + "/" + name;
   std::string db = Cfg().cache_dir + "/" + name + ".db";
   if (fresh_db) {
-    for (const char *suffix : {"", "-wal", "-shm"}) {
+    for (const char *suffix : {"", "-wal", "-shm", "-recorded"}) {
       BackingUnlinkat(DirFd::kCwd, db + suffix, 0).IgnoreError();
     }
   }

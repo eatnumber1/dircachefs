@@ -8,6 +8,7 @@
 
 #include <fcntl.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -20,6 +21,7 @@
 #include "absl/time/time.h"
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
@@ -166,6 +168,19 @@ class NamedRequest {
   Storage<FuseRequest> request_;
 };
 
+// The cache's mark, of which only Remove, a stub (open_stubs.cc), and IsGone
+// are called: that reads a zero, false, and decides only what is logged.
+union Mark {
+  Mark() : zeros() {}
+  Mark(const Mark &) = delete;
+  Mark &operator=(const Mark &) = delete;
+  Mark(Mark &&) = delete;
+  Mark &operator=(Mark &&) = delete;
+  ~Mark() {}
+  std::array<std::byte, sizeof(CacheMark)> zeros;
+  CacheMark value;
+};
+
 class Kernel final : public KernelCache {
  public:
   absl::Status DropAttributes(uint64_t inode) override;
@@ -189,6 +204,8 @@ struct Before {
   bool exists = false;
   // Its hold has a row.
   bool held = false;
+  // No read moves an access time: noatime, where the mount decides.
+  bool reads_move_nothing = false;
   KernelHeld kernel;
 };
 
@@ -238,6 +255,10 @@ inline Before AnyFile(Context &ctx, DirCacheFS &fs,
   g_open.exists = Either("exists");
   g_open.held = g_open.exists && Either("held");
   if (g_open.exists && (writes || before.removed)) Assume(g_open.held);
+  g_open.mutation_row = g_open.exists && Either("mutation-row");
+  g_open.mark_gone = Either("mark-gone");
+  before.reads_move_nothing =
+      ctx.atime == AtimePolicy::kNever && ctx.filesystem.mount_flags_rule_atime;
   before.exists = g_open.exists;
   before.held = g_open.held;
   before.kernel = g_open.kernel;
@@ -254,7 +275,10 @@ class World {
         .db = db_.value, .mounts = mounts_.value, .rng = numbers_.value};
     ctx().kernel_cache = &kernel_;
     ctx().events = &events_;
+    ctx().mark = &mark_.value;
     ctx().now = [] { return absl::UnixEpoch(); };
+    if (Either("noatime")) ctx().atime = AtimePolicy::kNever;
+    ctx().filesystem.mount_flags_rule_atime = Either("mount-flags-rule");
     ctx().filesystem.flushes_at_close = Either("flushes");
     ctx().filesystem.has_inode_flags = Either("flags");
     new (&options_.value) DirCacheFS::Options();
@@ -277,6 +301,7 @@ class World {
   Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts_;
   Storage<absl::BitGen> numbers_;
   Storage<Context> ctx_;
+  Mark mark_;
   Kernel kernel_;
   ProtocolEvents events_;
   Storage<DirCacheFS::Options> options_;

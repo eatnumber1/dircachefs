@@ -1640,9 +1640,9 @@ class DaemonSession {
     return ForgetInAStoppedCache(cache_db, ForgetCleanShutdown, RowKey{});
   }
 
-  // The cache directory emptied: the database with its -wal and -shm.
+  // The cache directory emptied: the database and what is beside it.
   absl::Status WipeCache() {
-    for (std::string_view suffix : {"", "-wal", "-shm"}) {
+    for (std::string_view suffix : {"", "-wal", "-shm", "-recorded"}) {
       absl::Status removed = BackingUnlinkat(
           DirFd::kCwd, absl::StrCat(world_, "/cache.db", suffix), 0);
       if (!removed.ok() && !absl::IsNotFound(removed)) return removed;
@@ -1904,11 +1904,16 @@ absl::StatusOr<RunReport> ForgetHarness::RunPowerLossAt(
   // The daemon wants a cache that no one else may read, as its own is; the one
   // of a mount in this process is as the umask made it.
   constexpr mode_t kOwnerOnly = 0600;
-  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+  for (std::string_view suffix : {"", "-wal", "-shm", "-recorded"}) {
     absl::Status owned = BackingFchmodat(
         DirFd::kCwd, absl::StrCat(aside, "/cache.db", suffix), kOwnerOnly, 0);
     if (!owned.ok() && !absl::IsNotFound(owned)) return owned;
   }
+  // Without its mark the daemon would believe no file's row, and none that is
+  // wrong would show.
+  RETURN_IF_ERROR(
+      BackingFstatat(DirFd::kCwd, absl::StrCat(aside, "/cache.db-recorded"))
+          .status());
   RETURN_IF_ERROR(power.boot());
   ASSIGN_OR_RETURN(
       std::unique_ptr<DaemonMount> daemon,

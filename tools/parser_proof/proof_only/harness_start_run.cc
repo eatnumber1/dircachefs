@@ -45,6 +45,11 @@
 // - on another boot or mount no row goes because it says that its file has no
 //   link: it is asked again, since the removal may be undone.
 
+// And of the cache's mark (dcfs/cache_mark.h), there or not: without it the
+// attributes of every regular file are forgotten and the source's sync is owed,
+// in one commit, and while a connection of an earlier run lives no file's
+// attributes are trusted (Context::files_unseen). With it nothing of that is.
+
 // START says how the last run ended, FIRST and SECOND which rows it left, NAMES
 // which names there are and IDS how ids are mapped (the shape of the lists has
 // to be fixed for crux); BUILD.bazel has the combinations.
@@ -72,6 +77,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "dcfs/backing.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
@@ -198,13 +204,19 @@ void CheckTheDirtyRow(const StartRow &before, const StartRow &row,
   Check(!started || kStart == Start::kDied, "carried-across-more-than-a-death");
 }
 
+// Whether nothing makes the start doubt a row that was `before`.
+bool IsBystander(const StartRow &before, const StartObject &object) {
+  // Another instance may have brought a removed file's link back.
+  bool doubted = before.unnamed && !g_start.same_instance_before;
+  bool unrecorded = !g_start.mark_there && object.regular;
+  return !before.dirty && !before.held && !doubted && !unrecorded &&
+         !g_start.failed && !g_start.ids_forgotten;
+}
+
 void CheckStarted(const Context &ctx, InodeId id, const StartRow &before,
                   const StartRow &row, const StartObject &object) {
   if (!row.there) return;
-  // Another instance may have brought a removed file's link back.
-  bool doubted = before.unnamed && !g_start.same_instance_before;
-  if (!before.dirty && !before.held && !doubted && !g_start.failed &&
-      !g_start.ids_forgotten) {
+  if (IsBystander(before, object)) {
     Check(row.known == before.known, "bystander-forgotten");
   }
   Check(!row.known || row.fresh, "old-attributes-served");
@@ -263,6 +275,12 @@ void CheckTheStart(const Context &ctx, const RowsToRecover &rows,
         "ids-forgotten");
   Check(g_start.db.ids == IdsRecord::kThis, "ids-not-recorded");
   Check(ctx.unnamed_rows == before.unnamed_rows, "unnamed-rows-forgotten");
+  bool mark_gone = !g_start.mark_there;
+  Check(g_start.files_forgotten == mark_gone, "files-forgotten");
+  Check(g_start.db.sync_owed == (before.sync_owed || mark_gone),
+        "sync-not-owed");
+  Check(ctx.files_unseen == (mark_gone && kStart == Start::kDead),
+        "files-unseen");
   Check(rows.last_run_died == (!before.clean && kStart != Start::kRebooted),
         "last-run-died");
   for (size_t i = 0; i < kStartRows; ++i) {
@@ -290,6 +308,8 @@ void Prove() {
   if (g_start.ids == Ids::kOther || g_start.ids == Ids::kOtherMap) {
     g_start.db.ids = IdsRecord::kAnother;
   }
+  g_start.mark_there = Either("mark-there");
+  g_start.db.sync_owed = Either("sync-owed");
   AssumeNothingOwedIsLost();
   g_start.names = Names::NAMES;
   g_start.read_only = Either("read-only");
@@ -311,6 +331,9 @@ void Prove() {
   new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
 
+  // Only IsThere is called of it, a stub.
+  Storage<CacheMark> mark;
+  ctx.value.mark = &mark.value;
   ctx.value.source_read_only_at_start = g_start.read_only;
   ctx.value.overflow_ids = {.uid = kUnmappedUid, .gid = kUnmappedGid};
   if (g_start.names == Names::kSame || g_start.names == Names::kAdded) {

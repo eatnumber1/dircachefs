@@ -390,6 +390,16 @@ absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
 }
 }  // namespace
 
+namespace {
+
+// Whether `id` is held without the row that says so: its own may say that its
+// attributes are known, and they are not (formal/full_cache.tla, FromRow).
+bool IsHeldUnmarked(const Context &ctx, InodeId id) {
+  return ctx.unmarked_holds != nullptr && ctx.unmarked_holds->contains(id);
+}
+
+}  // namespace
+
 absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetAttr, id));
   CachedAttr attr;
@@ -398,6 +408,7 @@ absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id) {
                      return DecodeAttr(row, 0, attr);
                    }));
   if (!found) return NoInode(id);
+  if (IsHeldUnmarked(ctx, id)) attr.valid = false;
   return attr;
 }
 
@@ -687,7 +698,7 @@ absl::Status ListDir(Context &ctx, InodeId dir, int64_t cursor,
                   row.Column<int64_t>(2), std::nullopt};
       // attrs_valid (NULL for a stub: false).
       ASSIGN_OR_RETURN(bool valid, row.ColumnInRange<bool>(3));
-      if (valid) {
+      if (valid && !IsHeldUnmarked(ctx, entry.child)) {
         CachedAttr attr;
         RETURN_IF_ERROR(DecodeAttr(row, 3, attr));
         entry.attr = attr;
@@ -835,6 +846,7 @@ absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id) {
         return absl::OkStatus();
       }));
   if (!found) return NoInode(id);
+  if (IsHeldUnmarked(ctx, id)) result.attr.valid = false;
   return result;
 }
 
@@ -2024,8 +2036,8 @@ bool HasHiddenNameMark(const Context &ctx, InodeId id) {
 
 bool IsKept(const Context &ctx, InodeId id) {
   return (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
-         (ctx.unmarked_holds != nullptr && ctx.unmarked_holds->contains(id)) ||
-         ctx.dead_held.contains(id) || HasHiddenNameMark(ctx, id);
+         IsHeldUnmarked(ctx, id) || ctx.dead_held.contains(id) ||
+         HasHiddenNameMark(ctx, id);
 }
 
 void NoteMutationRow(Context &ctx) {
@@ -3171,6 +3183,12 @@ absl::Status ReviseNeeds(Context &ctx, LastRun last, bool same_instance) {
 absl::Status ForgetEveryOwner(Context &ctx) {
   RETURN_IF_ERROR(Execute(ctx, kSqlForgetAllAttributes).status());
   return Execute(ctx, kSqlForgetAllXattrValues).status();
+}
+
+absl::Status ForgetEveryFilesAttrs(Context &ctx) {
+  return Execute(ctx, kSqlForgetFilesAttributes, static_cast<int64_t>(S_IFMT),
+                 static_cast<int64_t>(S_IFREG))
+      .status();
 }
 
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx, bool dead_open) {

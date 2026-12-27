@@ -737,6 +737,9 @@ inline constexpr std::string_view kSqlRecoverInvalidateInodesAtime =
 // All that a mount's id mapping changes (cache::ForgetEveryOwner).
 inline constexpr std::string_view kSqlForgetAllAttributes =
     "UPDATE inodes SET attrs_valid = 0";
+// cache::ForgetEveryFilesAttrs, of the regular files.
+inline constexpr std::string_view kSqlForgetFilesAttributes =
+    "UPDATE inodes SET attrs_valid = 0 WHERE (mode & ?) = ?";
 inline constexpr std::string_view kSqlForgetAllXattrValues =
     "UPDATE xattrs SET state = 'unknown', value = NULL, recorded = 0 "
     "WHERE state = 'present'";
@@ -1088,6 +1091,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlRecoverForgetStoredXattr,
     kSqlRecoverResetXattrs,
     kSqlForgetAllAttributes,
+    kSqlForgetFilesAttributes,
     kSqlForgetAllXattrValues,
     kSqlRecoverResetSymlinks,
     kSqlNextWithUnknownNames,

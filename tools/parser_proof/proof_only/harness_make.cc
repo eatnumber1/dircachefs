@@ -6,7 +6,9 @@
 
 // Proved, whatever fails:
 // - The database never says other than the backing filesystem has, at each
-//   commit and when the syscall is made.
+//   commit and when the syscall is made. (Except of a file created for reading,
+//   while it is open and that is not recorded: its attributes may stay known.
+//   DirCacheFS::HoldForReading has what tells the next start.)
 // - The syscall is made as the caller (its uid), with the mode and the device
 //   number that it asks for.
 // - No row that this request inserts for the new object is committed but with

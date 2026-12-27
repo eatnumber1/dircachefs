@@ -297,12 +297,49 @@ absl::Status MarkHeld(Context &ctx, InodeId id, sqlite3::Durability) {
   g_open.held_as_open = held.ok() && g_open.exists;
   return held;
 }
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name.
+// absl::StatusOr<bool> as it lies in memory, with a value beside an error too,
+// which the compiler reads before it knows of the error (io_stubs.cc, RawStat).
+struct RawMark {
+  uintptr_t status = 0;
+  bool value = false;
+  RawMark() = default;
+  RawMark(const RawMark &) = default;
+  RawMark(RawMark &&) = default;
+  RawMark &operator=(const RawMark &) = default;
+  RawMark &operator=(RawMark &&) = default;
+  // NOLINTNEXTLINE(modernize-use-equals-default): it must not be trivial.
+  ~RawMark() {}
+};
+RawMark MutationMarkOf(Context &, InodeId id) __asm__(
+    "_ZN4dcfs15HasMutationMarkERNS_7ContextEl");
+RawMark MutationMarkOf(Context &, InodeId id) {
+  Check(id == g_open.id, "mutation-mark-inode");
+  RawMark raw;
+  // A status's code as it lies in memory (absl/status/status.h).
+  raw.status = 1;
+  raw.value = g_open.mutation_row;
+  if (OpenFails("has-mutation-mark")) {
+    raw.status = (static_cast<uintptr_t>(AnyErrno().raw_code()) << 2) + 1;
+  }
+  return raw;
+}
+// NOLINTEND(misc-use-internal-linkage)
 absl::Status MarkWrittenHeld(Context &ctx, InodeId id) {
   return HoldInode(ctx, id);
 }
 absl::Status EndHold(Context &, InodeId) {
   if (OpenFails("end-hold")) return AnyErrno();
   g_open.held = false;
+  return absl::OkStatus();
+}
+
+// NOLINTNEXTLINE(misc-use-internal-linkage): the linker resolves the name.
+absl::Status RemoveMark(void *absl_nonnull) __asm__(
+    "_ZN4dcfs9CacheMark6RemoveEv");
+absl::Status RemoveMark(void *absl_nonnull) {
+  if (OpenFails("remove-mark")) return AnyErrno();
+  g_open.mark_gone = true;
   return absl::OkStatus();
 }
 
@@ -316,6 +353,7 @@ absl::StatusOr<Mutation> BeginWrites(Context &ctx, InodeId id,
   }
   if (!g_open.exists) return absl::Status(absl::StatusCode::kNotFound, "");
   g_open.marked = true;
+  g_open.mutation_row = true;
   g_open.held = true;
   return BeginMutation(
       ctx, {}, [] { return absl::OkStatus(); }, DirtyNeeds::kWritten);
@@ -376,6 +414,11 @@ void *absl_nonnull LogChars(void *absl_nonnull message,
                             const char *absl_nonnull const &) {
   return message;
 }
+
+// Whether a line that comes every so many seconds comes now: it reads a clock.
+bool LogNow(void *absl_nonnull state, double seconds) __asm__(
+    "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd");
+bool LogNow(void *absl_nonnull, double) { return Either("log-now"); }
 
 // A static of a function, made once: there is one thread.
 int GuardAcquireOnce(const uint8_t *absl_nonnull guard) __asm__(

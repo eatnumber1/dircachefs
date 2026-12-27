@@ -2311,6 +2311,21 @@ file", `formal/dcfs.tla`):
   the next start. A hold whose `held_inodes` row cannot be written keeps
   its dirty row through every sync point until a later reconcile writes
   it (`Context::unmarked_holds`): a failed step never ends the hold.
+- **An open for reading that cannot be recorded** (the cache's disk is full; row
+  F3122; `formal/full_cache.tla`) is answered all the same
+  (`DirCacheFS::HoldForReading`). The file joins `Context::unmarked_holds`, and
+  while it is there no answer comes from its row (`GetAttr`, `ListDir`). The
+  next start has to learn of it without a row, so first the mark goes
+  (`CacheMark`, a file `-recorded` beside the database, made while there was
+  space), durably: a removal needs no free block. If it cannot go, the open
+  fails. Where no read moves an access time (`ReadsMoveNoAtime`: the source's
+  mount has `noatime`) the row stays right, and so the mark stays. Once every
+  such file has its row durably, the mark is made again
+  (`DirCacheFS::RemakeMark`). A start that finds none (`ForgetUnrecordedReads`)
+  takes no file's attributes for known and syncs the backing before it records
+  any; while a dead connection lives, whose programs may read files that nobody
+  recorded, it records none (`Context::files_unseen`), and it syncs again when
+  the last has gone.
 - **The dead connection** (row F1630, option 1; `dcfs_steps.tla`'s
   `DeadOpenRow`, `DeadGone`, `StopKeepsF`; russ, 2026-12-19). A program
   that held a file open when a run stopped or crashed goes on reading and
@@ -4514,8 +4529,9 @@ worse than none; deleting it costs a cold start, once, which the helper says on
 stderr. So with `-a`, `-p` or `-y` a database that fails SQLite's
 `integrity_check`, is no database, has no readable schema version or one below
 1, holds a flag dcfs never writes, or marks a clean shutdown with a writer's row
-(a `held_inodes` row with a mutation's row) is deleted (with its `-wal` and
-`-shm`), status 1; with `-n`, or no mode flag (nobody to ask), it is reported,
+(a `held_inodes` row with a mutation's row) is deleted (with its `-wal`,
+`-shm` and mark), status 1; with `-n`, or no mode flag (nobody to ask), it is
+reported,
 status 4. Three things are never deleted: a database a running daemon holds (the
 daemon's `flock`; status 8, never waited for: no timer), one that could not be
 checked, and one a *newer* dcfs wrote (schema version above this build's: not

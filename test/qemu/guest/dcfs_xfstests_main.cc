@@ -232,7 +232,7 @@ class Guest {
   absl::Status NewScratch() {
     if (!native_) {
       RETURN_IF_ERROR(Umount(kScratchBacking));
-      for (std::string_view suffix : {"", "-wal", "-shm"}) {
+      for (std::string_view suffix : {"", "-wal", "-shm", "-recorded"}) {
         RemoveAll(absl::StrCat("/cache/backing_scratch_fs.db", suffix));
       }
     }
