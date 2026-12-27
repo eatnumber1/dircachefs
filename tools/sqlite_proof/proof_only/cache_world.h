@@ -108,6 +108,29 @@ inline constexpr std::array<WorldRow, 4> kWorldRows = {{
      .name = "a-file-of-twenty-two-b"},
 }};
 
+// What a name leads to that is another subvolume's root: a row that AddStub
+// makes.
+inline constexpr WorldRow kStub = {
+    .id = -5,
+    .valid = true,
+    .backing_ino = static_cast<uint64_t>(-5),
+    .fuse_gen = 50,
+    .mode = 040711,
+    .nlink = 1,
+    .uid = 51,
+    .gid = 52,
+    .rdev = 53,
+    .size = 54,
+    .blocks = 55,
+    .blksize = 56,
+    .times = {.atime = {.tv_sec = 61, .tv_nsec = 62},
+              .mtime = {.tv_sec = 63, .tv_nsec = 64},
+              .ctime = {.tv_sec = 65, .tv_nsec = 66},
+              .btime = {.tv_sec = 67, .tv_nsec = 68}},
+    .parent = 3,
+    .name = "a-stub-of-twenty-two-b"};
+absl::Status AddStub(Context &ctx);
+
 // The one inode that is held: for writing, so with no copy of its attributes.
 inline constexpr InodeId kHeld = 2;
 

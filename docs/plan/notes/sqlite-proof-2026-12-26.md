@@ -55,9 +55,11 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `count_link_off_fails` | one system call that fails with EIO, or none, for one file | the same, of that file and its directory alone; an error only if a call failed, and then the row is as it was | 29 s, 7.8 GB |
 | `fill_xattrs`, `fill_xattrs_with_none`, `fill_xattrs_withheld` | one system call that fails with EIO, or none, for one file; two xattrs, none, or a capability that is not to be kept | `FillXattrs` says that it filled only once the file's set is recorded whole: what was given has its value, any other is known not to be there, and the capability in the last case is not known; an error only if a call failed, and then all is as it was | 89 s, 14.5 GB; 155 s, 14.0 GB; 105 s, 14.5 GB |
 | `fill_xattrs_refused` | the same, for a file that has changed since the set was read, or that a dead mount may write | it says that it did not fill, and all is as it was | 88 s, 14.2 GB |
+| `mark_atime_dirty`, `mark_atime_dirty_again`, `mark_atime_dirty_after_a_store` | one system call that fails with EIO, or none, for a file that is not dirty, for an inode that is, and for a file that waits for its fsync | after `MarkAtimeDirty` the first has a dirty row that is no mutation's, and those of the others are as they were; what was read of it before can no longer be recorded, and no sync point is asked for but one for access times; without OK all is as it was | 19 s, 3.8 GB; 28 s, 3.8 GB; 22 s, 3.7 GB |
+| `xattrs_recorded_whole`, `get_subvolume` | nodeid; one system call that fails with EIO, or none | `XattrsRecordedWhole` says of which file the set is known whole; `GetSubvolume` answers the row of another subvolume's root as it is, and NotFound only where there is none; any other error only if a call failed | 10 s, 2.3 GB; 27 s, 3.7 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last seventy-four are what the stand-ins of `tools/parser_proof` say of these
+The last seventy-nine are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -97,14 +99,16 @@ one that was not written taken for written, or one written though an error is
 said, a version, a root or a row to ask about read as another, or one left out,
 a link not counted off, or off another row, or below none, a set of xattrs not
 recorded as whole, with one left out, with an old one, with a value of another,
-or of a file that changed since, and a row without its handle answered. SQLite
-says of a read that fails with EIO that the database is corrupt
-(`SQLITE_CORRUPT`), so the failed call said to be no row is broken in dcfs's
-code for that. A failed step taken for done is not found in the reads, and does
-no harm there: `ReadRow` asks `sqlite3_reset` too, which says it again. In
-SQLite: a comparison of keys that reads one byte of two, a row in conflict left
-as it was, a failed commit reported as done, and, for one nodeid of the 2^64, a
-read and a write one byte past a block of the heap.
+or of a file that changed since, an access time marked as a store or with a sync
+point asked for, or with what was read before still recorded, a stub's parent
+read as another, and a row without its handle answered. SQLite says of a read
+that fails with EIO that the database is corrupt (`SQLITE_CORRUPT`), so the
+failed call said to be no row is broken in dcfs's code for that. A failed step
+taken for done is not found in the reads, and does no harm there: `ReadRow` asks
+`sqlite3_reset` too, which says it again. In SQLite: a comparison of keys that
+reads one byte of two, a row in conflict left as it was, a failed commit
+reported as done, and, for one nodeid of the 2^64, a read and a write one byte
+past a block of the heap.
 
 ## How
 
@@ -249,6 +253,13 @@ read and a write one byte past a block of the heap.
   whose set is recorded whole before, of an inode without a row, of a mutation
   in flight, of a capability that is withheld though none is given, or of the
   rules for mountpoint names.
+- Of `MarkAtimeDirty` nothing is said of a row of a failure or of a new object's
+  directory, of a call in an open transaction, as it is made, of whether a row
+  that stays still says that it is of a store, or of `MarkAtimeRow` alone, which
+  moves no guard. Of `XattrsRecordedWhole` nothing is said there of a set with a
+  name that is not known, but by `fill_xattrs_withheld`. Of `GetSubvolume`
+  nothing is said of two rows of one stub, of which it answers the newer, or of
+  one without a time of birth.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld`, `EndHold` and `EndWrittenHold`
   are called: they are proved alone.

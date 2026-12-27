@@ -420,6 +420,36 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
             ],
         ),
         (
+            "xattrs_recorded_whole",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "another_nodeid_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "Query(ctx, kSqlXattrsRecordedWhole, id,",
+                    "Query(ctx, kSqlXattrsRecordedWhole, id & 0xff,",
+                )),
+            ],
+        ),
+        (
+            "get_subvolume",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "a_parent_beside_the_right_one",
+                    "//dcfs:metadata_cache.cc",
+                    "row.Column<int64_t>(kSubvolumeParent);",
+                    "row.Column<int64_t>(kSubvolumeParent) + 1;",
+                )),
+                ("an-error-with-no-failure", (
+                    "no_row_is_an_error_of_its_own",
+                    "//dcfs:metadata_cache.cc",
+                    "NotFoundErrorBuilder() << \"No boundary stub \"",
+                    "InternalErrorBuilder() << \"No boundary stub \"",
+                )),
+            ],
+        ),
+        (
             "get_xattr",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
@@ -1245,7 +1275,21 @@ _MARK_STORE = """return Execute(ctx, kSqlMarkUnseenStore, id,
 _MARK_STORE_AS_A_FAILURE = """return Execute(ctx, kSqlMarkSyncFailed, id,
                  static_cast<int64_t>(++ctx.dirty.seq), 0)"""
 
-# The end of an object's fsync.
+_MARK_ATIME = "RETURN_IF_ERROR(Execute(ctx, kSqlMarkAtimeDirty, id,"
+
+_MARK_ATIME_ALL = _MARK_ATIME + """
+                          static_cast<int64_t>(++ctx.dirty.seq))"""
+
+_MARK_ATIME_AS_A_MUTATION = """RETURN_IF_ERROR(Execute(ctx, kSqlInsertDirty, id,
+                          static_cast<int64_t>(++ctx.dirty.seq), 1)"""
+
+_MOVES_THE_GUARD = """  Touch(ctx.fills, id);
+  return absl::OkStatus();
+}
+
+absl::Status HoldInode("""
+
+# The end of an object's fsync, and what else marks one inode dirty.
 [
     snapshot_proof(
         name = name,
@@ -1362,6 +1406,72 @@ _MARK_STORE_AS_A_FAILURE = """return Execute(ctx, kSqlMarkSyncFailed, id,
                     "its-dirty-row",
                     _MARK_STORE,
                     _MARK_STORE_AS_A_FAILURE,
+                ),
+            ],
+        ),
+        (
+            "mark_atime_dirty",
+            ["MARK_ATIME"],
+            [
+                (
+                    "as_a_mutation",
+                    "its-reason",
+                    _MARK_ATIME_ALL,
+                    _MARK_ATIME_AS_A_MUTATION,
+                ),
+                (
+                    "as_an_unseen_store",
+                    "its-dirty-row",
+                    _MARK_ATIME,
+                    _MARK_ATIME.replace("AtimeDirty", "UnseenStore"),
+                ),
+                (
+                    "a_sync_point_asked_for",
+                    "a-sync-point-is-due",
+                    "ctx.dirty.atime = true;",
+                    "ctx.dirty.atime = ctx.dirty.any = true;",
+                ),
+                (
+                    "its_guard_not_moved",
+                    "whether-its-guard-moved",
+                    _MOVES_THE_GUARD,
+                    _MOVES_THE_GUARD.replace("  Touch(ctx.fills, id);\n", ""),
+                ),
+                (
+                    "a_failure_told_early",
+                    "whether-a-time-is-to-be-synced",
+                    _MARK_ATIME,
+                    "ctx.dirty.atime = true;\n  " + _MARK_ATIME,
+                ),
+            ],
+        ),
+        (
+            "mark_atime_dirty_after_a_store",
+            [
+                "MARK_ATIME",
+                "STORE_BEFORE",
+            ],
+            [
+                (
+                    "a_mutation_from_then_on",
+                    "its-reason",
+                    _MARK_ATIME_ALL,
+                    _MARK_ATIME_AS_A_MUTATION,
+                ),
+            ],
+        ),
+        (
+            "mark_atime_dirty_again",
+            [
+                "DIRTY_BEFORE",
+                "MARK_ATIME",
+            ],
+            [
+                (
+                    "taken_for_a_store",
+                    "its-dirty-row",
+                    _MARK_ATIME,
+                    _MARK_ATIME.replace("AtimeDirty", "UnseenStore"),
                 ),
             ],
         ),

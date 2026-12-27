@@ -21,7 +21,7 @@
 namespace dcfs {
 namespace {
 
-#ifdef GET_XATTR
+#if defined(GET_XATTR) || defined(XATTRS_RECORDED_WHOLE)
 constexpr InodeId kKnownToHaveNone = 3;
 #endif
 
@@ -64,6 +64,21 @@ absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
 bool MayBeNotFound(const WorldRow *absl_nullable row) {
   return row == nullptr || row->id == kKnownToHaveNone;
 }
+#elif defined(XATTRS_RECORDED_WHOLE)
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable) {
+  absl::StatusOr<bool> whole = XattrsRecordedWhole(BehindWorld(), id);
+  if (!whole.ok()) return whole.status();
+  return *whole == (id == kKnownToHaveNone);
+}
+bool MayBeNotFound(const WorldRow *absl_nullable) { return false; }
+#elif defined(GET_SUBVOLUME)
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
+  absl::StatusOr<SubvolumeRow> read = GetSubvolume(BehindWorld(), id);
+  if (!read.ok()) return read.status();
+  return row != nullptr && read->id == row->id && read->parent == row->parent &&
+         read->name == row->name && Is(read->attr, *row, /*marked=*/false);
+}
+bool MayBeNotFound(const WorldRow *absl_nullable row) { return row == nullptr; }
 #elif defined(IS_HELD)
 absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable) {
   absl::StatusOr<bool> held = IsHeld(BehindWorld(), id);
@@ -73,17 +88,30 @@ absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable) {
 bool MayBeNotFound(const WorldRow *absl_nullable) { return false; }
 #endif
 
+// The row that is asked for. A stub's is made here, since each proof of what
+// deletes a directory would pay for it.
+const WorldRow *absl_nullable RowAsked(InodeId id) {
+#ifdef GET_SUBVOLUME
+  Check(AddStub(World()).ok(), "the-stub-before");
+  return id == kStub.id ? &kStub : nullptr;
+#else
+  return RowOf(id);
+#endif
+}
+
 // Not covered: another errno than EIO, a read that gives fewer bytes than there
 // are, more than one call that fails, memory that runs out, a row with values
-// that dcfs never writes, and a read in an open transaction, which a failed one
-// may end.
+// that dcfs never writes, a second row of one stub, or one with no
+// time of birth, a set with a name that is
+// not known (but by harness_fill_xattrs.cc), and a read in an open transaction,
+// which a failed one may end.
 void Prove() {
   InodeId id = CrucibleInt64("id");
 #ifdef PRESENT_NAME
   // Its name is too short for crux (cache_world.h).
   CrucibleAssume(static_cast<uint8_t>(id != 2), "", 0);
 #endif
-  const WorldRow *absl_nullable row = RowOf(id);
+  const WorldRow *absl_nullable row = RowAsked(id);
   g_os.fail_at = CrucibleInt64("the call that fails");
   CrucibleAssume(static_cast<uint8_t>(g_os.fail_at >= 0), "", 0);
   g_os.armed = true;
