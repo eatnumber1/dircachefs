@@ -665,45 +665,10 @@ source directory. To start with a cold cache, delete it as
 
 ### Checking a dcfs filesystem
 
-`fsck.dcfs` is what `fsck(8)` runs for a `dcfs` fstab line (install it like the
-other helpers, [Installing](#installing)); `fsck -A` runs it for a
-non-zero sixth field, systemd does not (see [Running under
-systemd](#running-under-systemd): use `0` there and run it by hand). It checks
-the cache database:
-
-1. **The backing filesystem**: dcfs serves a directory, so there is no device
-   to check; it notes that and goes on.
-2. **The cache database**: that no daemon holds it (reported, never waited
-   for), SQLite's `integrity_check`, the schema version, that every stored flag
-   is 0 or 1, and that a clean-shutdown flag goes with no file held open for
-   writing. A dirty set left by a crash or by a clean shutdown is not an error:
-   the next mount recovers or keeps it. A cache that is corrupt is **rebuilt,
-   not repaired**: with `-a`, `-p` or `-y` the file (with its `-wal` and `-shm`)
-   is deleted and one line on the standard error says that the next mount starts
-   cold; with `-n`, or with no mode flag, it is only reported.
-   Before a repair, unmount every dcfs mount of the source, or
-   reboot, as before any deletion of the database
-   ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)).
-   A cache that could not be checked for another reason (its disk did not
-   read, too little memory, somebody else has it locked) is never deleted:
-   the line says what it was (status 8). Mend that and check it again. If the
-   disk has a bad sector there, so that dcfs does not start and each check
-   says the same, delete the cache by hand
-   ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)):
-   that loses no file of the source.
-   While an earlier dcfs mount of the source still lives, which a program's
-   open file keeps, a repair deletes nothing and says so (status 4).
-   A cache of an older schema gets one line, that the next mount brings it up
-   to this version's, or, one from before 0.3.0, that it starts it cold.
-   A cache a newer dcfs wrote is not corrupt and never deleted. No
-   cache file is nothing to check.
-
-The exit status is `fsck(8)`'s: 0 no errors, 1 errors corrected (the cache was
-rebuilt), 4 errors left uncorrected, 8 operational error (a database a daemon
-holds or that could not be checked, no fstab line, no `cache_db`), 16
-usage, 32 cancelled; several are added together.
-
-By hand, with the filesystem unmounted:
+`fsck.dcfs` checks the cache database. It does not check the backing filesystem:
+dcfs serves a directory, so there is no device. `fsck(8)` runs it for a `dcfs`
+line of fstab. Unmount the filesystem first, since a running instance holds its
+database (status 8):
 
 ```bash
 sudo fsck /data                  # the line in /etc/fstab, interactively where the type asks
@@ -712,16 +677,33 @@ sudo fsck /data -- -y            # repair; a corrupt cache is deleted
 sudo fsck.dcfs -n -o cache_db=/var/lib/dcfs/data.db /srv/raw/data
 ```
 
-`fsck.dcfs` finds dcfs's options in the line through `findmnt --fstab` (from
-util-linux), looking for the device `fsck` gives it; `-o OPTIONS` gives them
-instead, for a device with no fstab line. A running instance holds its
-database: unmount it first (`-n` still only reports that, status 8).
+`fsck.dcfs` finds the options in the fstab line of the source it is given; `-o`
+gives them for a source with no line.
+
+- **A corrupt cache is deleted, not repaired**, with `-a`, `-p` or `-y`, and the
+  next mount starts cold. With `-n`, or with none of these, it is only reported.
+  Before a repair, unmount every dcfs mount of the source, or reboot. While an
+  earlier mount of it still lives, which a program's open file keeps, a repair
+  deletes nothing and says so (status 4).
+- **A cache that could not be checked is never deleted** (status 8): its disk
+  did not read, memory was short, or somebody else has it locked. Mend that and
+  check again. If the disk has a bad sector there, delete the cache by hand
+  ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)); that
+  loses no file of the source.
+- **No error** is what an unclean stop left (the next mount recovers it), a
+  cache of an older version (the next mount brings it up to date or, if it is
+  from before 0.3.0, starts cold), and no cache at all. One of a newer version
+  is reported (status 4) and never deleted.
+
+The exit status is `fsck(8)`'s: 0 no errors, 1 errors corrected (the cache was
+deleted), 4 errors left uncorrected, 8 operational error (the database is in use
+or could not be checked, no fstab line, no `cache_db`), 16 usage, 32 cancelled;
+several are added together.
 
 ### Wiping the cache of one instance
 
-Each instance has its own database, so wiping one touches nothing else.
-Unmount the instance (and anything mounted inside it: `umount -R /data/sub`),
-delete the database with its `-wal` and `-shm` files, and mount it again:
+Unmount every dcfs mount of the source, without `-l`, and what is mounted inside
+it. Delete the database with its `-wal` and `-shm` files, and mount again:
 
 ```bash
 sudo umount -R /data/sub
@@ -729,73 +711,54 @@ sudo rm -f /var/lib/dcfs/sub.db{,-wal,-shm}
 sudo mount /data/sub
 ```
 
-Unmount every dcfs mount of the source first, without `-l`, or reboot. The
-database also records the FUSE connections of its earlier mounts: after
-`umount -l`, or once a daemon has died, a program that held a file open can
-go on writing it through the old mount. A new cache does not know of that
-mount, and can go on serving the size and times from before such a write.
+Nothing is lost on the backing filesystem, and no other instance is touched. The
+first listing of each directory reads the backing disk again. NFS clients get
+`ESTALE` for the handles they hold (`EBADF` for some open files), never a
+different file; run `sudo exportfs -f` after the mount if the instance is
+exported.
 
-For that reason dcfs refuses to start a cold cache in place of one from before
-0.3.0 (the first start after that upgrade) while such a mount lives. A
-mount detached with `umount -l` is in no mount table, and `stat` of a file
-on it fails with `ENOTCONN`, so `lsof` and `fuser` may name nobody; the
-refusal names the programs itself. It gives the connection's number in
-`/sys/fs/fuse/connections` and then one line for each program found, with
-all it holds, as in:
+The access times that dcfs stamped for directories and symlinks go with the
+cache: `stat` then shows the backing filesystem's own, which may be older. dcfs
+keeps them only in its cache because writing them to the backing filesystem
+would wake its disk in daily use.
+
+**If a daemon has died or a mount was detached with `umount -l`**, reboot, or
+end the programs that still use the old mount, before you delete the database.
+Such a program can go on writing a file through the old mount. The database
+knows of that mount; a new one does not, and dcfs could serve the size and times
+from before such a write.
+
+For the same reason dcfs refuses to replace a cache from before 0.3.0 while such
+a mount lives. `lsof` and `fuser` may find nobody, so the refusal names the
+programs (ten at most, and how many more there are) and what each one holds:
 
 ```text
 PID 123 (name): an open file, its working directory
 ```
 
-A program may hold an open file, a mapping, its working directory, its root
-directory or a mount namespace that still has the mount. The refusal lists
-ten programs and says how many more there are. It looks in `/proc`, asking
-the kernel about each program's descriptors, mappings, working and root
-directories and mount table, which sends no request to the dead mount's
-daemon. It says so when it finds no program. Stop the programs it names,
-or end their mount namespace, and start again. It cannot see a program in
-another PID namespace, a mount namespace kept alive only by a bind mount or
-an open namespace file, a file descriptor in flight on a socket, or a
-working directory that only one thread of a program has. `fsck.dcfs`
-refuses a repair while the mount lives, as above, and names the
-connection but no programs.
-
-The access times that dcfs stamped for directories and symlinks go with the
-cache: `stat` then shows the backing filesystem's own, which may be older.
-dcfs keeps them only in its cache because writing them to the backing
-filesystem would spin its disk up in daily use.
-
-The next start has a cold cache: the first listing of each directory reads
-the backing disk again. Nothing is lost on the backing filesystem. NFS
-clients holding handles from before the wipe get `ESTALE` (`EBADF`
-from a held-open file once their state recovery has run), never a
-different file; after the mount run `sudo exportfs -f` if the instance is
-exported. A running instance holds its database open and locked, so wipe it
-only while it is unmounted.
+Stop them and start again. A program in another PID namespace is not found, nor
+a mount namespace that only a bind mount or an open file keeps, a descriptor in
+flight on a socket, or the working directory of a single thread. `fsck.dcfs`
+refuses a repair in this case too, but names no programs.
 
 ### After an out-of-band change
 
 dcfs assumes nothing else changes the backing tree. If something did (a restore,
-an administrator working on the raw filesystem, another machine writing to an
-NFS export), dcfs notices only what a request it makes anyway reveals, logs a
-WARNING saying `out-of-band change on the backing filesystem (unsupported)` and
-adopts what it sees. Anything it answers from the cache alone stays stale, and
-the kernel keeps serving the attributes and names it already holds until it
-evicts them, which may be never: they do not expire. A restart does not make
-dcfs re-read: a cleanly stopped instance trusts its database.
+an administrator working on the raw filesystem), dcfs notices only what a
+request it makes anyway reveals. It then logs a WARNING saying
+`out-of-band change on the backing filesystem (unsupported)` and adopts what it
+sees. Everything else stays stale, in dcfs's cache and in the kernel's, and a
+restart does not help: a cleanly stopped instance trusts its database.
 
-To be sure, stop the change from recurring, then wipe that instance's cache
-as above. Unmounting also drops the kernel's caches for it. If the change
-was one you can name (a few files), the warnings in the log list the inodes
-dcfs adopted; wiping is still the only way to know that it saw everything.
+So stop the change from recurring, and then wipe that instance's cache as above.
+The warnings list the inodes that dcfs adopted, but only a wipe makes sure of
+everything.
 
 ### Upgrading dcfs
 
-A running dcfs keeps running the binary it started from, so installing a
-new one changes nothing for the mounts that exist: the upgrade takes effect
-for an instance when that instance is unmounted and mounted again.
-`mount -o remount` is not that: it only toggles the dcfs mount's read-only
-state (see [Remounting](#remounting)) and leaves the daemon in place.
+A new version takes effect for an instance when it is unmounted and mounted
+again; `mount -o remount` leaves the running daemon in place. The links in
+`/sbin` need no change.
 
 ```bash
 sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs.new
@@ -804,26 +767,20 @@ sudo umount -R /data
 sudo mount -a      # or per instance, parents first
 ```
 
-`/sbin/mount.dcfs`, `/sbin/mount.fuse.dcfs`, `/sbin/umount.fuse.dcfs`,
-`/sbin/fsck.dcfs` (and `/sbin/umount.fuse`, if you chose it) are symbolic links
-to the binary (see [Installing](#installing)) and need no change.
-Unmounting shuts the daemon down cleanly (see "Shutdown, crashes and
-restarts"), so the cache is kept, by a version with a newer schema than the
-database's too, which brings the database up to its own at the first start, in
-one transaction. That is so from 0.3.0 on: over a cache of 0.2 a newer version
-starts a cold cache in its place (a WARNING says so), but refuses to start
-while an earlier dcfs mount of the source still lives, which a program's open
-file keeps after a dead daemon or `umount -l`.
-After the first start of a newer version over a cache of 0.3.0, dcfs keeps
-every name and listing, but reads the owner, mode, size and xattrs of each file
-again when they are next used: 0.3.0 did not record how the source's mount maps
-user and group ids.
-A version refuses a database whose schema is newer than it knows (after a
-downgrade, delete the database as
-[Wiping the cache of one instance](#wiping-the-cache-of-one-instance) says).
-Exported instances need `sudo exportfs -f` afterwards (see "Exporting over
-NFS"). Programs using the mount have to be stopped, or the unmount fails with
-`EBUSY`.
+Programs that use the mount have to be stopped, or the unmount fails with
+`EBUSY`. Exported instances need `sudo exportfs -f` afterwards (see "Exporting
+over NFS").
+
+The cache is kept: a newer version brings the database up to date at its first
+start. There are three exceptions:
+
+- **From before 0.3.0** the newer version starts with a cold cache, and a
+  WARNING says so. It refuses to start while an earlier dcfs mount of the source
+  still lives (see "Wiping the cache of one instance").
+- **From 0.3.0** it keeps every name and listing, but reads the owner, mode,
+  size and xattrs of each file again when they are next used.
+- **Going back to an older version**, delete the database first: a version
+  refuses a database that is newer than it knows.
 
 ### What the log messages mean
 
