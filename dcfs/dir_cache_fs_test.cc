@@ -11650,7 +11650,14 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
   EXPECT_EQ(Send(FUSE_STATFS, mp, "").error, 0);
   EXPECT_EQ(Mkdir(static_cast<InodeId>(mp), "x").first.error, -EROFS);
   auto dir = static_cast<InodeId>(mp);
-  EXPECT_THAT(List(dir, false), IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  // A listing goes on from the offset it got to, and so ends.
+  for (bool plus : {false, true}) {
+    SCOPED_TRACE(plus);
+    EXPECT_THAT(List(dir, plus), IsOkAndHolds(ElementsAre(".", "..")));
+    EXPECT_THAT(List(dir, plus, 1), IsOkAndHolds(ElementsAre("..")));
+    EXPECT_THAT(List(dir, plus, 2), IsOkAndHolds(IsEmpty()));
+  }
+  EXPECT_EQ(Lookup(dir, "..").second.nodeid, uint64_t{kRootInode});
   EXPECT_EQ(Unlink(dir, "x").error, -EROFS);
   Created unnamed = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(unnamed.reply.error, 0);
