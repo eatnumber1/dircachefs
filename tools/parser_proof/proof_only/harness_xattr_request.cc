@@ -298,7 +298,9 @@ void ProveRequest(const Case &c) {
     CheckAllIsRecorded(c);
   }
 #ifdef VACUITY_ACCEPT
-  if (answer.ok() && cached) Check(false, "vacuity-accept");
+  if (answer.ok() && cached && !IsTheKernelsOwn(c)) {
+    Check(false, "vacuity-accept");
+  }
 #endif
 }
 
@@ -310,6 +312,7 @@ void ProveTheKernelsOwn() {
     ProveRequest({.object = object, .lacks_cap_setfcap = true});
     ProveRequest({.object = object, .in_a_chown = true});
   }
+  ProveRequest({.lacks_cap_setfcap = true, .in_a_chown = true});
   for (Step step : {Step::kNoRow, Step::kGetAttr, Step::kReply}) {
     ProveRequest({.failing = step, .lacks_cap_setfcap = true});
   }

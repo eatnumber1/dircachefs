@@ -4631,6 +4631,23 @@ call_proof(
             " CAP_SETFCAP))) {\n",
         ),
         (
+            "a_removal_without_cap_setfcap_in_a_chown_made",
+            "removed-for-the-kernel",
+            " CAP_SETFCAP) ||\n" +
+            "       req.CallerIsShownInAChownOfNobodyNew(",
+            " CAP_SETFCAP) !=\n" +
+            "       req.CallerIsShownInAChownOfNobodyNew(",
+        ),
+        (
+            "the_attributes_forgotten_for_the_kernel",
+            "forgotten-for-the-kernel",
+            "    NoteXattrRemoved(id, name);\n" +
+            "    return req.ReplyErrno(EOPNOTSUPP);\n",
+            "    NoteXattrRemoved(id, name);\n" +
+            "    MarkAttrsUnknown(ctx_, id).IgnoreError();\n" +
+            "    return req.ReplyErrno(EOPNOTSUPP);\n",
+        ),
+        (
             "the_kernel_told_of_a_removal",
             "answer-to-the-kernel",
             "    NoteXattrRemoved(id, name);\n" +
