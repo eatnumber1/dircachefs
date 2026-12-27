@@ -8007,6 +8007,20 @@ call_proof(
             "written_.Contains(id)) {\n",
         ),
         (
+            "refused_delete_let_go",
+            "closed-too-early",
+            "  if (DropLookups(lookups_, id, nlookup)) {\n",
+            "  if (DropLookups(lookups_, id, nlookup) || " +
+            "refused_deletes_.contains(id)) {\n",
+        ),
+        (
+            "lost_name_let_go",
+            "lost-name-gone",
+            "  if (DropLookups(lookups_, id, nlookup)) {\n",
+            "  if (DropLookups(lookups_, id, nlookup) || " +
+            "written_.LostAName(id)) {\n",
+        ),
+        (
             "record_let_go",
             "record-gone",
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
@@ -8042,6 +8056,31 @@ call_proof(
             "    walks_",
             "    placeholders_.erase(id);\n" +
             "    walks_",
+        ),
+        (
+            "refused_deletes_descriptor_left",
+            "descriptor-left",
+            "    refused->second.reset();\n",
+            "",
+        ),
+        (
+            "refused_delete_forgotten",
+            "refused-delete-forgotten",
+            "    refused->second.reset();\n",
+            "    refused_deletes_.erase(refused);\n",
+        ),
+        (
+            "unread_removal_left",
+            "descriptor-left",
+            "  unread_removals_.erase(id);\n" +
+            "  auto it = removed_.Find(id);\n",
+            "  auto it = removed_.Find(id);\n",
+        ),
+        (
+            "lost_name_left",
+            "lost-name-left",
+            "      written_.Take(id);  // Its LoseName, if any.\n",
+            "",
         ),
         (
             "written_file_left",
