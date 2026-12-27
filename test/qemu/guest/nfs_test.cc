@@ -3,7 +3,6 @@
 // loopback: what a client sees of it, what it costs the disk, and what a
 // restart of the daemon below the export does to the client. The other tests
 // of file handles have no server between them and dcfs.
-#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/magic.h>
 // include-cleaner looks for SIGTERM in <signal.h>, not <csignal>.
@@ -204,7 +203,7 @@ class NfsTest : public testing::Test {
   }
 
   // NFSv4.0, whose client confirms its id again after a server's restart
-  // (SETCLIENTID_CONFIRM), which AnOpenFileIsStaleAfterTheCacheIsWiped counts.
+  // (SETCLIENTID_CONFIRM), which AnOpenFileOutlivesAWipedCache counts.
   static absl::Status MountNfs(std::string_view path, std::string_view at) {
     return InDebian(
         Command("/bin/mount",
@@ -337,9 +336,9 @@ TEST_F(NfsTest, ABindMountIsExportedAgainAfterARestart) {
   EXPECT_THAT(BackingUmount2(bind, MNT_DETACH), IsOk());
 }
 
-// The one handle that no restart keeps: its generation was the lost
-// database's.
-TEST_F(NfsTest, AnOpenFileIsStaleAfterTheCacheIsWiped) {
+// A handle is the source's inode number and generation, so the next daemon
+// finds its file though the database is lost (docs/design.md, "Identity").
+TEST_F(NfsTest, AnOpenFileOutlivesAWipedCache) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
                        BackingOpenat(DirFd::kCwd, OverNfs(kAName), O_RDONLY));
   ASSERT_OK_AND_ASSIGN(int64_t confirms, NfsClientCalls("SETCLIENTID_CONFIRM"));
@@ -359,26 +358,16 @@ TEST_F(NfsTest, AnOpenFileIsStaleAfterTheCacheIsWiped) {
   ASSERT_THAT(DropCaches(source_), IsOk());
 
   // An open waits until the client has recovered its state from the restart
-  // (fs/nfs/nfs4state.c:nfs4_wait_clnt_recover). Whether it then succeeds is
-  // not the subject: the handle of the root was the lost database's too.
-  LogIfFailed(ReadFileToString(OverNfs("/file_0.txt")), "nothing: the wait");
+  // (fs/nfs/nfs4state.c:nfs4_wait_clnt_recover).
+  EXPECT_THAT(ReadFileToString(OverNfs("/file_0.txt")),
+              IsOkAndHolds("tree content 0"));
   EXPECT_THAT(NfsClientCalls("SETCLIENTID_CONFIRM"),
               IsOkAndHolds(confirms + 1));
-  EXPECT_THAT(KernelLog(),
-              IsOkAndHolds(HasSubstr(
-                  "recovery failed for open file /a.txt, error = -116")));
 
   ASSERT_OK_AND_ASSIGN(int64_t reads, NfsClientCalls("READ"));
-  ASSERT_OK_AND_ASSIGN(int64_t getattrs, NfsClientCalls("GETATTR"));
-  ASSERT_OK_AND_ASSIGN(uint64_t disk, DiskReads());
-  int error = StatusToErrno(ReadAllFromBacking(held).status());
-  // The failed recovery leaves the open file bad. A read of it says ESTALE
-  // where the client asks for the attributes first and EBADF where it does not
-  // (fs/nfs/inode.c:__nfs_revalidate_inode, pagelist.c:nfs_page_create).
-  ASSERT_OK_AND_ASSIGN(int64_t getattrs_after, NfsClientCalls("GETATTR"));
-  EXPECT_EQ(error, getattrs_after > getattrs ? ESTALE : EBADF);
-  EXPECT_THAT(NfsClientCalls("READ"), IsOkAndHolds(reads));
-  EXPECT_THAT(DiskReads(), IsOkAndHolds(disk));
+  EXPECT_THAT(ReadAllFromBacking(held), IsOkAndHolds(kAContents));
+  // Not from the client's cache.
+  EXPECT_THAT(NfsClientCalls("READ"), IsOkAndHolds(Gt(reads)));
 
   ASSERT_THAT(held.Close(), IsOk());
   ASSERT_THAT(InDebian({"/bin/umount", std::string(kNfs)}), IsOk());
