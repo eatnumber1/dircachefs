@@ -186,19 +186,19 @@ TEST_F(FixtureTest, TaggedScriptReadingForceTcgPasses) {
 }
 
 TEST_F(FixtureTest, HelperThatDefinesTheSwitchIsNotARead) {
-  EXPECT_THAT(Check({{"a.sh", ". \"$(dirname \"$0\")/strace_lib.sh\"\n"},
-                     {"test/qemu/guest/strace_lib.sh",
-                      "accel() { echo \"$DCFS_ACCEL\"; }\n"}},
-                    ShCase()),
-              IsEmpty());
+  EXPECT_THAT(
+      Check({{"a.sh", ". \"$(dirname \"$0\")/init\"\n"},
+             {"test/qemu/guest/init", "accel() { echo \"$DCFS_ACCEL\"; }\n"}},
+            ShCase()),
+      IsEmpty());
 }
 
 TEST_F(FixtureTest, ATestSpecificFileNamedLikeADefiningOneIsRead) {
-  EXPECT_THAT(Check({{"a.sh", ". \"$(dirname \"$0\")/strace_lib.sh\"\n"},
-                     {"strace_lib.sh", "echo \"$DCFS_ACCEL\"\n"}},
+  EXPECT_THAT(Check({{"a.sh", ". \"$(dirname \"$0\")/init\"\n"},
+                     {"init", "echo \"$DCFS_ACCEL\"\n"}},
                     ShCase()),
               ElementsAre(absl::StrCat(
-                  "//t:a_test lacks the tag no-remote-exec: t/strace_lib.sh:1 "
+                  "//t:a_test lacks the tag no-remote-exec: t/init:1 "
                   "reads DCFS_ACCEL",
                   kUntaggedFix)));
 }

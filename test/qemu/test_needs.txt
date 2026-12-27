@@ -1655,7 +1655,7 @@
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs
 //test/qemu:sync_point_cost_test | virtio_disk_names | guest/sync_point_cost_test.cc:496 names a disk by its kernel name in sysfs
 //test/qemu:sync_timer_test_uml | module_xfs | the modules bundle has xfs
-//test/qemu:syscall_traces_test | fuse_passthrough | guest/syscall_traces.sh:286 expects a write trace with no read or write line, which holds only when the writes bypass dcfs
+//test/qemu:syscall_traces_test | fuse_passthrough | guest/syscall_traces_test.cc expects a write trace with no read or write line, which holds only when the writes bypass dcfs
 //test/qemu:tcg_boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:tcg_boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:tcg_boot_test | scsi | the modules bundle has virtio_scsi

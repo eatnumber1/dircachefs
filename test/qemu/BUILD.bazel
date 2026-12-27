@@ -165,7 +165,6 @@ ASAN_CANCEL_MEM = 1216
 exports_files([
     "guest/cost_lib.sh",
     "guest/init",
-    "guest/strace_lib.sh",
     "scripts/mkinitramfs.sh",
     "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",
@@ -262,16 +261,7 @@ stripped(
         "//test/env:flock_root",  # busybox has no flock: usr/bin/flock
         ":guest_bin/drop_caches",  # guest/lib.sh's drop_caches
     ] +
-           GUEST_IMAGE_SCRIPTS + [
-        "guest/syscall_budgets.txt",
-        "guest/sync_point.golden",
-        "guest/syscall_traces_chmod.golden",
-        "guest/syscall_traces_create.golden",
-        "guest/syscall_traces_fsync.golden",
-        "guest/syscall_traces_lookup.golden",
-        "guest/syscall_traces_touch.golden",
-        "guest/syscall_traces_write.golden",
-    ],
+           GUEST_IMAGE_SCRIPTS,
     outs = [name + ".cpio.gz"],
     testonly = 1,
     visibility = ["//visibility:public"],
@@ -2993,7 +2983,7 @@ host_sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# The fakes of harness_waits_test: pidof, killall, tar, strace and the like,
+# The fakes of harness_waits_test: pidof, killall, tar and the like,
 # chosen by the name they are run as.
 cc_binary(
     name = "fake_tools",
@@ -3010,10 +3000,9 @@ cc_binary(
     ],
 )
 
-# What the guest's strace_op and guest/init wait on (strace's attach line, the
-# instrumented processes' exit before the profiles are read, the root
-# partition's node, the console's drain before the reboot), each run with the
-# event held back until the code is waiting for it.
+# What guest/init waits on (the instrumented processes' exit before the profiles
+# are read, the root partition's node, the console's drain before the reboot),
+# each run with the event held back until the code is waiting for it.
 cc_test(
     name = "harness_waits_test",
     size = "small",
@@ -3024,7 +3013,6 @@ cc_test(
         ":flight_recorder",
         "guest/init",
         "guest/lib.sh",
-        "guest/strace_lib.sh",
         "//tools/base:testutil",
     ],
     env = {
@@ -3032,7 +3020,6 @@ cc_test(
         "FLIGHT_RECORDER": "$(rootpath :flight_recorder)",
         "INIT": "$(rootpath guest/init)",
         "LIB": "$(rootpath guest/lib.sh)",
-        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
         "TESTUTIL": "$(rootpath //tools/base:testutil)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -5172,6 +5159,7 @@ cc_library(
     # Its users carry //tools/base:testutil as data: testutil barrier sends the
     # STATFS and waits on the counters file.
     deps = [
+        "//bedrock:environment",
         "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:files",
@@ -5199,6 +5187,7 @@ qemu_cc_test(
         ":daemon_costs",
         ":guest",
         "//bedrock:syscalls",
+        "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
@@ -7199,6 +7188,7 @@ cc_library(
     hdrs = ["guest/cut_removal.h"],
     visibility = ["//visibility:private"],
     deps = [
+        ":attached_strace",
         ":cthon04_fixture",
         ":guest",
         "//bedrock:backing_syscalls",
@@ -9364,7 +9354,6 @@ filegroup(
     srcs = [
         "guest/cost_lib.sh",
         "guest/ram_disks_lib.sh",
-        "guest/strace_lib.sh",
     ],
     visibility = ["//tools:__pkg__"],  # host_sh_structure_test
 )
@@ -9382,7 +9371,6 @@ cc_test(
         ":host_tools",
         "guest/cost_lib.sh",
         "guest/ram_disks_lib.sh",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
         "testdata/machine_shebang_cases.tsv",
     ],
@@ -9391,7 +9379,6 @@ cc_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "RAM_DISKS_LIB": "$(rootpath guest/ram_disks_lib.sh)",
         "SHEBANG_CASES": "$(rootpath testdata/machine_shebang_cases.tsv)",
-        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
         "HOST_SCRIPTS": " ".join([
             "$(rootpaths :host_entry_scripts)",
             "$(rootpaths :host_library_scripts)",
@@ -9443,7 +9430,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9472,7 +9458,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9610,7 +9595,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9643,7 +9627,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     # The noisy job exports this to every test; the fixture must not pass it
@@ -9682,7 +9665,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9712,7 +9694,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -9764,7 +9745,6 @@ cc_test(
         ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -10761,66 +10741,96 @@ cc_test(
     ],
 )
 
-# Step 26.3: golden backing-syscall traces per operation, from strace on the
-# daemon (guest/syscall_traces.sh, guest/strace_lib.sh). Also run under
-# `bazel coverage` (7.2): the instrumented daemon writes its profile to /cov in
-# the guest, not to the backing tree, so the traces are unchanged (the
-# presubmit coverage run had it green).
-qemu_test(
-    name = "syscall_traces_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/syscall_traces.sh",
-    # The checking build (step 26.4b): its cost counter, which leaves the
-    # checker's own statements out, gives the statement budgets their counts.
-    size = "small",
+# The syscalls of a running daemon, as strace shows them, and their budgets.
+cc_library(
+    name = "daemon_calls",
+    testonly = 1,
+    srcs = ["guest/daemon_calls.cc"],
+    hdrs = ["guest/daemon_calls.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
 )
 
-# Step 26.3: self-check of the syscall-trace gate: the real
-# guest/strace_lib.sh reducer and golden comparison over canned strace
-# output, including a golden that differs.
 cc_test(
-    name = "strace_lib_test",
+    name = "daemon_calls_test",
     size = "small",
     timeout = "short",
-    srcs = ["strace_lib_test.cc"],
-    data = [
-        "guest/lib.sh",
-        "guest/strace_lib.sh",
-        "//test/env:busybox",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "LIB_SH": "$(rootpath guest/lib.sh)",
-        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
-    },
+    srcs = ["guest/daemon_calls_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":busybox_shell",
-        ":test_environment_value",
-        "//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
+        ":daemon_calls",
         "@googletest//:gtest_main",
     ],
 )
 
-# The comparison of a count with its budget (guest/strace_lib.sh's
-# strace_budget_compare, which run-qemu.sh holds a COST line to): a budgeted
-# count that was not measured, printed `?`, fails it.
-cc_test(
-    name = "strace_budget_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["strace_budget_test.cc"],
-    data = ["guest/strace_lib.sh"],
-    env = {"STRACE_LIB": "$(rootpath guest/strace_lib.sh)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+cc_library(
+    name = "attached_strace",
+    testonly = 1,
+    srcs = ["guest/attached_strace.cc"],
+    hdrs = ["guest/attached_strace.h"],
+    visibility = ["//visibility:private"],
     deps = [
-        ":spawn",
-        ":test_environment_value",
+        ":cthon04_fixture",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:ret_check",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+# The syscalls on the backing filesystem of one operation, in order
+# (README.md, "Syscall traces").
+qemu_cc_test(
+    name = "syscall_traces_test",
+    size = "small",
+    srcs = ["guest/syscall_traces_test.cc"],
+    data = [
+        "guest/sync_point.golden",
+        "guest/syscall_budgets.txt",
+        "guest/syscall_traces_chmod.golden",
+        "guest/syscall_traces_create.golden",
+        "guest/syscall_traces_fsync.golden",
+        "guest/syscall_traces_lookup.golden",
+        "guest/syscall_traces_touch.golden",
+        "guest/syscall_traces_write.golden",
+        "//tools/base:testutil",
+    ],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    strace = True,
+    deps = [
+        ":attached_strace",
+        ":daemon_calls",
+        ":daemon_costs",
+        ":dcfs_mount",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -10997,7 +11007,6 @@ qemu_cc_test(
         ":guest",
         ":kernel_release",
         ":reclaim",
-        "//bedrock:environment",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
@@ -14764,9 +14773,9 @@ memory_test(
 
 memory_test(
     name = "memory_selection_test_e2e",
-    target = ":syscall_traces_test",
-    plain = 256,
-    sanitized = 704,
+    target = ":ram_disks_test",
+    plain = 384,
+    sanitized = 640,
 )
 
 memory_test(
@@ -16455,9 +16464,9 @@ guest_margin_test(
     name = "guest_margin_test",
     floor_mb = 8.0,
     pins = [
-        "//test/qemu:syscall_traces_test\t256\t1\tinitramfs_checked\t" +
-        "modules_ext4_fuse_virtio_blk.cpio.gz\t" +
-        "scripts_syscall_traces.cpio.gz\t-",
+        "//test/qemu:expected_skips_fixture_test\t256\t1\t" +
+        "initramfs_checked\tmodules_ext4_fuse_virtio_blk.cpio.gz\t" +
+        "scripts_sqlite_durability.cpio.gz\t-",
         "//test/qemu:trace_rename_test\t256\t1\tinitramfs_traced\t" +
         "modules_ext4_fuse_virtio_blk.cpio.gz\t-\t-",
     ],

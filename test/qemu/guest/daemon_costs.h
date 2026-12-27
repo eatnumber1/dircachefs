@@ -42,6 +42,16 @@ inline constexpr bool kDaemonCounts = false;
 inline constexpr bool kDaemonCounts = true;
 #endif
 
+// Whether this build is the one that counts are held in: the plain one, and
+// not a sanitizer's or the coverage one (russ, 2026-12-20).
+absl::StatusOr<bool> CountsAreJudged();
+
+// Waits, with no timer, until every request the daemon has been sent has been
+// counted and ended, the work after its reply too (testutil barrier: a STATFS,
+// which the kernel never answers from a cache and the single-threaded checking
+// daemon ends in request order).
+absl::Status Barrier(const DaemonCounters &daemon);
+
 // Waits until the daemon has ended a RELEASE for every OPEN, CREATE and TMPFILE
 // and a RELEASEDIR for every OPENDIR it replied since it started (testutil
 // waithandles). A close sends its release in the background
@@ -96,6 +106,9 @@ inline constexpr int kForgetBarriers = 9;
 // STATFS of `mountpoint` in the place of each barrier. The kernel never answers
 // one itself, and dcfs replies to it after what it read before.
 absl::Status ForgetsRead(std::string_view mountpoint);
+
+// The counter `name` in the text of a counters file. An error if it has none.
+absl::StatusOr<int64_t> CounterIn(std::string_view text, std::string_view name);
 
 // The daemon's counter `name` (a line of its counters file:
 // dcfs/testonly/cost_counter.cc), after a barrier (as CostsOf's, a STATFS).

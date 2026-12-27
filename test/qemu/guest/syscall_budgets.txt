@@ -1,21 +1,17 @@
-# Budgets for guest/syscall_traces.sh (step 26.4): the most calls each
-# operation may make, per kind, as observed by strace on the daemon
-# (backing, procfd, sync: fsync/fdatasync/syncfs of any kind, the cache
-# database's WAL fsyncs included) and by the daemon's own --v=2 log
-# (sql_stmts: statement steps; sql_txns: outermost BEGINs).
-# A count above its budget fails the test. Raising one is a deliberate edit
-# of this file whose commit says why; lowering one after an improvement is
-# welcome. Format: OP KIND MAX. See test/qemu/README.md, "Syscall traces".
+# The most calls that each operation of guest/syscall_traces_test.cc may make:
+# OPERATION COUNTED MOST. strace on the daemon counts the calls on the backing
+# filesystem (backing, procfd) and the fsync, fdatasync and syncfs of any file
+# (sync), the cache database's WAL fsyncs too; the checking daemon counts the
+# steps of its SQLite statements (sql_stmts) and its outermost transactions
+# (sql_txns). Raising one is a deliberate edit whose commit says why
+# (test/qemu/README.md, "Syscall traces").
 # Budgets guarded by the weakens check (tools/weakens_lists.cc).
 # shrink-only: no
 
-# F3156: 11 before; the listing asks its open directory for chattr +A.
 cold-lookup backing 12
 cold-lookup procfd 2
 cold-lookup sync 0
-# Step 23.11: 37 before; the read of the directory's mutation mark at the
-# listing's first inserted row (born dirty under a marked directory).
-cold-lookup sql_stmts 38
+cold-lookup sql_stmts 34
 cold-lookup sql_txns 1
 
 warm-lookup backing 0
@@ -33,124 +29,83 @@ cached-stat sql_txns 0
 warm-readdir backing 0
 warm-readdir procfd 0
 warm-readdir sync 0
-warm-readdir sql_stmts 13
+warm-readdir sql_stmts 10
 warm-readdir sql_txns 0
 
-create backing 21
+create backing 20
 create procfd 5
-# Step 23.11: sync 2 and sql_stmts 119 before; the new row is born durably
-# dirty, so BeginWriting's phase 1 commits without a WAL fsync (and without
-# its insert and the synced commit's two PRAGMAs).
 create sync 1
-create sql_stmts 116
-create sql_txns 10
+create sql_stmts 65
+create sql_txns 4
 
+# The FORGET ends the file's written hold in the transaction of its fill
+# (RecordWrittenForgotten).
 forget-written backing 2
 forget-written procfd 0
 forget-written sync 0
-# 1 statement and no transaction before: the record then stayed current
-# from the last release. A mapping may outlive the open, so the record is
-# unknown until the last FORGET, whose fill records it current
-# (DirCacheFS::ReconcileWritten, formal/kcache.tla's unknown_until_forget).
-# Row F3014: 8 before. The FORGET ends the file's written hold in one
-# transaction with the fill (RecordWrittenForgotten): the row marked an
-# unseen store's (INSERT INTO dirty), the fill's own transaction now a
-# savepoint inside it (SAVEPOINT and RELEASE), the hold's end (DELETE
-# FROM held_inodes). And one SELECT: whether an unchanged file's capability
-# is recorded absent, so that it needs no mark (ReconcileWritten).
 forget-written sql_stmts 13
 forget-written sql_txns 1
 
 unlink backing 12
 unlink procfd 1
 unlink sync 1
-unlink sql_stmts 41
-unlink sql_txns 4
+unlink sql_stmts 33
+unlink sql_txns 2
 
 mkdir backing 10
 mkdir procfd 2
 mkdir sync 0
-mkdir sql_stmts 51
-mkdir sql_txns 3
+mkdir sql_stmts 44
+mkdir sql_txns 2
 
 rename backing 14
 rename procfd 1
 rename sync 1
-rename sql_stmts 66
-rename sql_txns 4
+rename sql_stmts 49
+rename sql_txns 2
 
-# F3096: 8 before; the close of the open that asks the backing whether the
-# file may be written, now that the shared descriptor is O_RDONLY.
 write backing 9
 write procfd 4
 write sync 1
-write sql_stmts 66
-write sql_txns 6
+write sql_stmts 29
+write sql_txns 2
 
-# Step 25.28b: 12 backing, 76 statements and 8 transactions before (the
-# sync point's syncfs and fstatfs, its snapshot and ClearDirty).
-# 10 before: the open's two GETATTRs of wr, written above, each a statx of
-# its held O_PATH descriptor (see fsync sql_stmts below).
+# The backing fsync, and the cache's durable point, since something committed
+# after the last one.
 fsync backing 12
 fsync procfd 3
-# Step 25.28b: exactly what it makes, so that an added barrier fails here
-# too: the backing fsync and the cache's durable point (an fsync of its
-# WAL), since something committed after the last one. (2 before too: the
-# backing fsync and the sync point's syncfs.)
 fsync sync 2
-# 64 before: wr was written above and the kernel has not forgotten it, so its
-# attributes are replied with a zero timeout (DirCacheFS::MayStoreUnseen) and
-# the open's two GETATTRs ask, each reading its row.
-fsync sql_stmts 69
-fsync sql_txns 7
+fsync sql_stmts 27
+fsync sql_txns 2
 
-# Step 25.28b: an FSYNC with nothing committed since the last durable point:
-# the backing fsync alone.
-# 8 before: the open's two GETATTRs ask, as in fsync above, each a statx of
-# the O_PATH descriptor held since the write's close.
-# Row F1630 (unknown on read): every cold read-only open commits its hold
-# (the held_inodes row and the attributes unknown, cache::HoldInode) and the
-# last release commits its record (FillReleasedAttrs), so the FSYNC between
-# them finds a commit since the last durable point and makes it durable: a
-# WAL fsync (sync 1 before), and the two transactions (0 and 7 before).
-# Row F3014: 24 statements measured before (25 is main's ceiling). wr is
-# a written file (its last FORGET has not come), but its set was recorded
-# whole at its writer's last release, so this read-only last release
-# reads no xattr (ReadReleasedXattrs); it only asks whether the set is
-# recorded whole (XattrsRecordedWhole, one SELECT): 25.
-fsync-clean backing 10
+# Every cold open commits its hold, so this FSYNC too makes the cache durable.
+fsync-clean backing 9
 fsync-clean procfd 1
 fsync-clean sync 2
 fsync-clean sql_stmts 25
 fsync-clean sql_txns 2
 
-chmod backing 19
-chmod procfd 5
+chmod backing 18
+chmod procfd 4
 chmod sync 1
-chmod sql_stmts 35
-chmod sql_txns 3
+chmod sql_stmts 30
+chmod sql_txns 2
 
-read backing 7
+read backing 6
 read procfd 1
 read sync 0
-# Row F1630: the last release reads its hold's copy of the attributes to
-# decide whether its record is clean (cache::HeldCopy; 21 before).
 read sql_stmts 22
 read sql_txns 2
 
-held-stat backing 8
+held-stat backing 7
 held-stat procfd 1
 held-stat sync 0
-# As read's (21 before).
 held-stat sql_stmts 22
 held-stat sql_txns 2
 
-# The periodic sync point on ext4, with two written files' rows: the STATFS it
-# follows; for each file its open (by its handle, reopened to be read), its data
-# written out, and the read-only guard's fstatfs; one fsync of the root and the
-# guard again; and the cache's durable point (an fsync of its WAL).
+# One fsync of the root, and the cache's durable point.
 sync-point backing 17
 sync-point procfd 2
 sync-point sync 2
-sync-point sql_stmts 27
+sync-point sql_stmts 17
 sync-point sql_txns 0

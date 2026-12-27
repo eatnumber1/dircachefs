@@ -21,8 +21,6 @@ test/qemu/guest/ramdisk_lib.sh
 test/qemu/guest/rename.sh
 test/qemu/guest/sqlite_durability.sh
 test/qemu/guest/sqlite_durability_lib.sh
-test/qemu/guest/strace_lib.sh
-test/qemu/guest/syscall_traces.sh
 test/qemu/guest/systemd_install.sh
 test/qemu/guest/systemd_run.sh
 test/qemu/ram_disks_lib_test.sh

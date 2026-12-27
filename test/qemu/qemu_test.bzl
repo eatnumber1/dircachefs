@@ -565,7 +565,7 @@ def uml_test_target(
             (time_travel_request_log_refusal).
         sanitizers: the target also runs in the ASan and UBSan builds: a shell
             test's kernel command line says which sanitizer its daemon has
-            (for guest/strace_lib.sh, which a C++ test does not use).
+            (DCFS_SANITIZER, which a C++ test does not use).
         expect: the label of the file of expected numbers, or None
             (uml_expect_args): the runner checks boot 1's measurements
             against the rows of this build.

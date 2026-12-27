@@ -1111,9 +1111,9 @@ the current tree and no baseline file of survivors.
 The aim is a mechanical bumper around performance regressions that does not
 move with host load (russ, 2026-10-17). A test is held to what it costs, not
 how long it took (`test/qemu/README.md`, "Budgets in three parts"). The budget
-file, `syscall_budgets.txt`, is in `test/qemu/guest/` and is enforced through
-`strace_budget_compare` (`guest/strace_lib.sh`), with self-checks
-(`run_qemu_cost_test`, `strace_lib_test`, `cost_report_test`).
+file, `syscall_budgets.txt`, is in `test/qemu/guest/` and is enforced by
+`BudgetProblems` (`guest/daemon_calls.h`), with self-checks
+(`run_qemu_cost_test`, `daemon_calls_test`, `cost_report_test`).
 
 | Budget | File | What it holds | Tolerance |
 |---|---|---|---|

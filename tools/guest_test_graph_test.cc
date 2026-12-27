@@ -138,10 +138,10 @@ class ScriptTest : public ::testing::Test {
       ASSERT_THAT(dcfs::BackingMkdirat(DirFd::kCwd, dir, kDirectoryMode),
                   absl_testing::IsOk());
     }
-    ASSERT_THAT(dcfs::WriteStringToFile(
-                    guest_ + "/a.sh",
-                    ". ./missing.sh\n. lib.sh\n. strace_lib.sh\necho done\n"),
-                absl_testing::IsOk());
+    ASSERT_THAT(
+        dcfs::WriteStringToFile(
+            guest_ + "/a.sh", ". ./missing.sh\n. lib.sh\n. init\necho done\n"),
+        absl_testing::IsOk());
     ASSERT_THAT(dcfs::WriteStringToFile(guest_ + "/lib.sh", "echo lib\n"),
                 absl_testing::IsOk());
     rules_ = ReadGuestGraph(

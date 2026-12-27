@@ -16,7 +16,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/environment.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
@@ -60,12 +59,6 @@ absl::Status MakeTree(const std::string &root) {
     }
   }
   return absl::OkStatus();
-}
-
-// Whether this build is the one that counts are judged in.
-absl::StatusOr<bool> CountsAreJudged() {
-  ASSIGN_OR_RETURN(auto environment, ReadEnvironment());
-  return kDaemonCounts && !environment.contains("DCFS_COVERAGE");
 }
 
 class RequestCountsTest : public ::testing::Test {
