@@ -9,10 +9,10 @@ the vacuity runs and one canary for each planted break.
 """
 
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//bedrock/proof:bitcode.bzl", "bitcode")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load("//bedrock/proof:crux.bzl", "TARGETS", "crux_module", "crux_run")
-load("//bedrock/proof:verdict_test.bzl", "plant_source")
+load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 # SQLite's code as it is written, not as -O2 leaves it: that joins fields into
@@ -265,6 +265,7 @@ def _run(
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
         ],
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
@@ -283,18 +284,6 @@ def _run(
         ":" + name + "_module",
         config = "crux.conf",
         tags = ["resources:memory:%d" % memory_mb],
-    )
-
-def _verdict_test(name, run, args):
-    cc_test(
-        name = name,
-        size = "small",
-        timeout = "short",
-        args = [args[0], "$(rootpath :%s_crux.txt)" % run] + args[1:],
-        data = [":" + run + "_crux.txt"],
-        tags = ["slow-build"],
-        deps = ["//bedrock/proof:verdict_main_lib"],
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
 def snapshot_proof(
@@ -331,7 +320,7 @@ def snapshot_proof(
         asserts = asserts,
         fill_locals = fill_locals,
     )
-    _verdict_test(name + "_proof_test", name, ["valid"])
+    verdict_test(name + "_proof_test", name, ["valid"])
     for side in vacuity:
         run = "%s_vacuity_%s" % (name, side)
         _run(
@@ -342,7 +331,7 @@ def snapshot_proof(
             asserts = asserts,
             fill_locals = fill_locals,
         )
-        _verdict_test(run + "_test", run, ["found", "vacuity-" + side])
+        verdict_test(run + "_test", run, ["found", "vacuity-" + side])
     for plant, what, src, old, new in plants:
         run = "%s_plant_%s" % (name, plant)
         of_sqlite = src == "@sqlite//:sqlite3.c"
@@ -361,6 +350,7 @@ def snapshot_proof(
                 name = run + "_plant_lib",
                 srcs = [run + "_plant.c"],
                 copts = SQLITE_COPTS,
+                tags = NOT_BUILT_NATIVELY,
                 target_compatible_with = HOST_ONLY_COMPATIBLE,
             )
             _run(
@@ -377,6 +367,7 @@ def snapshot_proof(
                 name = run + "_plant_lib",
                 srcs = [":" + run + "_plant"],
                 deps = [src.removesuffix(".cc")],
+                tags = NOT_BUILT_NATIVELY,
                 target_compatible_with = HOST_ONLY_COMPATIBLE,
             )
             _run(
@@ -388,4 +379,4 @@ def snapshot_proof(
                 asserts = asserts,
                 fill_locals = fill_locals,
             )
-        _verdict_test(run + "_canary_test", run, ["found", what])
+        verdict_test(run + "_canary_test", run, ["found", what])

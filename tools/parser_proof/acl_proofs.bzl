@@ -14,7 +14,7 @@ pointer for a number, which crux cannot.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
-load("//bedrock/proof:bitcode.bzl", "bitcode", "replaced_names")
+load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load("//bedrock/proof:crux.bzl", "crux_module", "crux_run")
 load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
@@ -43,6 +43,7 @@ def _code(name, plant):
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
         ],
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
 
@@ -58,6 +59,7 @@ def _run(name, source, code, defines, stubs, deps, keep = None):
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
         ] + deps,
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
