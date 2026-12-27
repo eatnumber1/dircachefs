@@ -82,7 +82,9 @@ struct Listing {
   // Its ".." is itself: only a filesystem's root is its own parent, and a
   // directory's ".." is not the mount's but the filesystem's.
   // Pinned: CloneFactsTest.OnlyAFilesystemsRootIsItsOwnParent
-  bool IsOwnParent() const { return self == parent; }
+  // `ino` is the directory's: a filesystem may list numbers that are none, "."
+  // and ".." with the same one.
+  bool IsOwnParent(uint64_t ino) const { return self == ino && parent == ino; }
 
   std::vector<ListedName> names;
   // The inode numbers of "." and "..". They differ where a listing has neither.
@@ -543,7 +545,7 @@ absl::Status Comparison::ReadDirectory(DirectoryToRead dir) {
     return absl::OkStatus();
   }
   if (dir.row == kRootInode) {
-    is_whole_ = listing->IsOwnParent() ||
+    is_whole_ = listing->IsOwnParent(stx->stx_ino) ||
                 ctx_.filesystem.subvolume_root_ino == stx->stx_ino;
   }
   if (dir.row.has_value()) {
