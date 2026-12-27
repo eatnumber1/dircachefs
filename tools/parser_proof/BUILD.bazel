@@ -2923,7 +2923,7 @@ MOUNTINFO_PLANTS = {
             "noatime_not_kept",
             "flags",
             "{\"noatime\", MS_NOATIME}",
-            "{\"noatim\", MS_NOATIME}",
+            "{\"noatime\", 0}",
         ),
         (
             "nodiratime_not_kept",
