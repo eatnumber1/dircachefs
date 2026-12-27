@@ -7,7 +7,7 @@ the harnesses say what is proved.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("//bedrock/proof:bitcode.bzl", "bitcode")
+load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
 load("//bedrock/proof:crux.bzl", "crux_module", "crux_run")
 load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
@@ -34,6 +34,7 @@ def _run(
             _GLUE_HEADERS[calls],
             stand_ins or ":" + calls,
         ],
+        tags = NOT_BUILT_NATIVELY,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     bitcode(
@@ -114,6 +115,7 @@ def stand_in_canary(
             name = name + "_plant_lib",
             srcs = [":" + name + "_plant"],
             deps = [":%s_header" % calls],
+            tags = NOT_BUILT_NATIVELY,
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
     _run(name, kernel, calls, stand_ins, defines, keep = what)

@@ -6,6 +6,7 @@
 # prebuilt tools of the tests (MODULE.bazel, with hashes); they run on Linux
 # x86-64, and elsewhere (arm64) the proofs are skipped as incompatible.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
@@ -62,28 +63,9 @@ cc_library(
     ],
 )
 
-# The main of the proof and canary tests: judges a crux output by the arguments.
-cc_library(
-    name = "verdict_main_lib",
-    testonly = True,
-    srcs = ["verdict_main.cc"],
-    alwayslink = True,
-    visibility = [
-        "//fusewire:__subpackages__",
-        "//tools:__subpackages__",
-    ],
-    deps = [
-        ":verdict",
-        "//bedrock:span_of",
-        "//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-# The lines of a crux output that the verdict reads, for a canary whose run
-# prints its whole memory (crux.bzl, crux_run's keep).
+# Judges a crux output by the arguments: what every proof and canary test runs
+# (verdict_test.bzl). It also prints the lines that the verdict reads, for a
+# canary whose run prints its whole memory (crux.bzl, crux_run's keep).
 cc_binary(
     name = "verdict_keep",
     testonly = True,
@@ -173,6 +155,7 @@ cc_library(
         "//tools:__subpackages__",
     ],
     deps = ["@absl//absl/base:nullability"],
+    tags = NOT_BUILT_NATIVELY,
 )
 
 # Every C++ source of this package, for //tools:approved_macros_test;
