@@ -47,7 +47,7 @@ TEST(NoRemoteExecBudgetsTest, EverySmpTestIsTagged) {
          "declare the test through qemu_test, qemu_cc_test or "
          "qemu_test_matrix, which add the tag for needs = [\"smp\"], and give "
          "it a line in tools/cache_trust_allow.txt by a `Grows:` trailer that "
-         "Integration judges; a test declared otherwise takes the tag itself, "
+         "the reviewer judges; a test declared otherwise takes the tag itself, "
          "with a comment naming why, and the same line (test/qemu/README.md, "
          "\"Under --config=remote\")";
 }
