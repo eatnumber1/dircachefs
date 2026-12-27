@@ -3106,8 +3106,10 @@ absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
 
 namespace {
 
-// LookAtSide of a directory of which nothing is known.
+// LookAtSide of an inode that is not marked.
 absl::Status SettleSide(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(std::optional<mode_t> mode, ModeIfNotKnownOutside(ctx, id));
+  if (!mode.has_value() || !S_ISDIR(*mode)) return absl::OkStatus();
   if (ctx.mountpoints.Guarded()) {
     ASSIGN_OR_RETURN(bool below, FindSide(ctx, id));
     if (below) return absl::OkStatus();
@@ -3152,8 +3154,6 @@ absl::Status LookAtSide(Context &ctx, InodeId id) {
   if (!mountpoints.MarksFirstRecords() || mountpoints.Below(id)) {
     return absl::OkStatus();
   }
-  ASSIGN_OR_RETURN(std::optional<mode_t> mode, ModeIfNotKnownOutside(ctx, id));
-  if (!mode.has_value() || !S_ISDIR(*mode)) return absl::OkStatus();
   absl::Status settled = SettleSide(ctx, id);
   if (settled.ok()) return settled;
   mountpoints.unsettled.insert(id);

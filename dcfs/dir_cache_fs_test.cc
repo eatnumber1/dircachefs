@@ -29908,6 +29908,22 @@ TEST_F(NamesBelowTest, ADirectoryWhoseSideCannotBeToldIsServedUnrecorded) {
   EXPECT_EQ(Cached(e_, "g").first, LookupResult::Kind::kFound);
 }
 
+// So is one of which the cache itself cannot be asked where it is: a start that
+// reads again what it forgot records nothing of it.
+TEST_F(NamesBelowTest, ADirectoryThatTheCacheCannotPlaceIsNotRecorded) {
+  ASSERT_THAT(MarkDirty(ctx_, {{sub_}}), IsOk());
+  start_fails_in_ = {kSqlModeIfNotKnownOutside};
+  start_fails_at_ = 1;
+  ASSERT_NO_FATAL_FAILURE(StartAgain({"mp"}, Stop::kCrash));
+  ASSERT_TRUE(start_failed_);
+  EXPECT_FALSE(Known(sub_));
+  EXPECT_THAT(ChildrenComplete(ctx_, sub_), IsOkAndHolds(false));
+  EXPECT_EQ(Cached(sub_, "old").first, LookupResult::Kind::kUnknown);
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, sub_));
+  EXPECT_FALSE(attr.valid);
+  EXPECT_THAT(ListXattrs(ctx_, sub_), IsOkAndHolds(std::nullopt));
+}
+
 // A damaged cache whose names lead round in a ring is an error, not a request
 // without an end.
 TEST_F(NamesBelowTest, AWayThatLeadsBackIsAnError) {
