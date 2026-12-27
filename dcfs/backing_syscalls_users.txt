@@ -9,6 +9,8 @@
 //dcfs:clone_source
 //dcfs:clone_source_test_bin
 //dcfs:device_id
+//dcfs:disk_counters
+//dcfs:disk_counters_test
 //dcfs:file_handle
 //dcfs:xfs_generation
 
@@ -44,6 +46,7 @@
 
 # the mount.dcfs wrapper (step 15.2): remount mounts, the startup channel reads the daemon's report, fsck (step 15.5) opens the cache database to lock and delete it (the umount helper's fusectl directory uses syscalls.h's by-path calls, which have no Backing* twin: 25.9b)
 //dcfs:remount
+//dcfs:stats
 //dcfs:startup_channel
 //dcfs:fsck
 # F3220: fsck.dcfs --with-source reads the whole source: openat, getdents64, statx and readlinkat of every name
@@ -81,6 +84,9 @@
 //third_party/debian:rootfs_tree
 
 # the C++ guest tests (step 25.34): the helpers read and write files through the mount, and the ports do the removed-object syscalls; since step 26.46 every guest test is in the universe (//test/qemu:every_test)
+//test/qemu:avoided_spinups_btrfs_test_bin
+//test/qemu:avoided_spinups_ext4_test_bin
+//test/qemu:avoided_spinups_xfs_test_bin
 //test/qemu:btrfs_compression_test_bin
 //test/qemu:caller_capabilities_test_bin
 //test/qemu:clock_fails_test_bin

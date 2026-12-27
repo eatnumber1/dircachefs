@@ -66,8 +66,8 @@ bool PeriodicSync::SyncDue(const DirtyBounds &old) const {
          due(ctx_.dirty.atime_seq, old.atime);
 }
 
-bool PeriodicSync::RunDueSyncPoint(absl::FunctionRef<void()> as_one_begins) {
-  ClockReading now = ctx_.now();
+bool PeriodicSync::RunDueSyncPoint(ClockReading now,
+                                   absl::FunctionRef<void()> as_one_begins) {
   if (!now.ok()) {
     // No request may fail over it, and the rows stay. No timer is set: the
     // next request asks again.

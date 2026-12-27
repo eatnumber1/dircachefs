@@ -2500,6 +2500,7 @@ ARGUMENT_PARSERS = {
     "ParseHelperArgsImpl": "mount.dcfs",
     "ParseUmountArgs": "umount.fuse.dcfs",
     "ParseFsckArgs": "fsck.dcfs",
+    "ParseStatsArgs": "dcfs",
 }
 SHORT_ARGUMENT_RE = re.compile(
     r"\bcase\s*'(\w)'\s*:|\bflag\s*==\s*'(\w)'")

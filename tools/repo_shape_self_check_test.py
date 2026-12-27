@@ -4596,9 +4596,15 @@ class ApprovedSettingsTest(unittest.TestCase):
                                   "Args ParseFsckArgs(Span args) {\n"
                                   '  if (arg == "-V") {\n'
                                   "  }\n"
+                                  "}\n",
+                                  "dcfs/stats.cc":
+                                  "Args ParseStatsArgs(Span args) {\n"
+                                  '  if (arg == "--format") {\n'
+                                  "  }\n"
                                   "}\n"})
         self.assertEqual(
-            ["dcfs/fsck.cc:2: reads the setting `arg fsck.dcfs -V`",
+            ["dcfs/stats.cc:2: reads the setting `arg dcfs --format`",
+             "dcfs/fsck.cc:2: reads the setting `arg fsck.dcfs -V`",
              "dcfs/mount_dcfs.cc:3: reads the setting `arg mount.dcfs -f`",
              "dcfs/mount_dcfs.cc:8: reads the setting "
              "`arg umount.fuse.dcfs --lazy`",

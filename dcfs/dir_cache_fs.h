@@ -44,6 +44,7 @@
 #include "dcfs/periodic_sync.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
+#include "dcfs/spinup_monitor.h"
 #include "dcfs/written_files.h"
 #include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
@@ -321,6 +322,9 @@ class DirCacheFS : private Bookkeeping {
     periodic_sync_.UseSyncTimer(std::move(set));
   }
   void OnSyncTimer() { periodic_sync_.OnSyncTimer(); }
+  // What `dcfs stats` reports (dcfs/spinup_monitor.h): fuse_dispatch.cc tells
+  // it of each request, RunDueSyncPoint of the work after one.
+  SpinupMonitor &spinups() { return spinups_; }
   absl::Status SyncNow();
   // At the end of every request (see fuse_dispatch.cc), and before an entry
   // reply hands a nodeid out: lets go the removed record of each nodeid
@@ -1682,6 +1686,7 @@ class DirCacheFS : private Bookkeeping {
   // logged: a failure again is not (each end check tries it again).
   absl::flat_hash_set<int64_t> late_close_warned_;
   PeriodicSync periodic_sync_;
+  SpinupMonitor spinups_;
   // When a request last reached the backing filesystem; InfinitePast before
   // the first (the start's own reads are not requests).
   absl::Time last_backing_access_ = absl::InfinitePast();

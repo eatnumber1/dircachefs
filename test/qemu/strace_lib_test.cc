@@ -29,6 +29,7 @@ using ::dcfs::TestEnvironmentValue;
 
 using ::testing::Eq;
 using ::testing::HasSubstr;
+using ::testing::Not;
 
 // A trace of every kind of syscall the reducer classifies.
 constexpr char kRaw[] =
@@ -181,6 +182,25 @@ TEST_F(StraceLibTest, EverySyscallIsClassified) {
                  "write(log)\n"
                  "fsync(cache)\n"
                  "syncfs(backing)\n"));
+}
+
+// The I/O counters of a disk are no backing file; any other call on one, or a
+// read of another file below /sys, still counts as one.
+TEST_F(StraceLibTest, ADisksCountersAreAKindOfTheirOwn) {
+  Write("stat",
+        "520   pread64(9</sys/devices/pci0000:00/virtio2/block/vdc/stat>, "
+        "\"  5\"..., 512, 0) = 153\n"
+        "520   close(9</sys/devices/pci0000:00/virtio2/block/vdc/stat>) = 0\n"
+        "520   pread64(9</sys/devices/pci0000:00/virtio2/block/vdc/dev>, "
+        "\"254:32\\n\", 512, 0) = 7\n"
+        "520   pread64(9</d1/stat>, \"x\", 512, 0) = 1\n");
+  EXPECT_THAT(Run("strace_reduce /src/t /cache <stat"),
+              Eq("pread64(diskstat)\n"
+                 "close(backing)\n"
+                 "pread64(backing)\n"
+                 "pread64(backing)\n"));
+  EXPECT_THAT(Run("strace_reduce /src/t /cache <stat | strace_backing"),
+              Not(HasSubstr("diskstat")));
 }
 
 // dcfs reads SOURCE through a clone of its mount, whose objects strace -y
