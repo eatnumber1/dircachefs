@@ -9,7 +9,7 @@ load(
     "HOST_ONLY_CC_COMPATIBLE",
     "HOST_ONLY_COMPATIBLE",
 )
-load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
+load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
@@ -31,7 +31,7 @@ cc_library(
     srcs = ["module_text.cc"],
     hdrs = ["module_text.h"],
     deps = [
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_map",
@@ -68,7 +68,7 @@ cc_library(
     hdrs = ["snapshot_text.h"],
     deps = [
         ":module_text",
-        "//bedrock:status",
+        "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -88,7 +88,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":snapshot_text",
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -104,9 +104,9 @@ cc_binary(
     deps = [
         ":module_text",
         ":snapshot_text",
-        "//bedrock:span_of",
-        "//bedrock:status",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -125,7 +125,7 @@ cc_test(
     env = {"PREPARE_MODULE": "$(rootpath :prepare_module)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -155,7 +155,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":heap_block",
-        "//bedrock/proof:crucible",
+        "@bedrock//bedrock/proof:crucible",
         "@absl//absl/base:nullability",
     ],
 )
@@ -183,7 +183,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:sqlite",
-        "//bedrock/proof:crucible",
+        "@bedrock//bedrock/proof:crucible",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
@@ -196,7 +196,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:sqlite",
-        "//bedrock/proof:crucible",
+        "@bedrock//bedrock/proof:crucible",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],
@@ -215,9 +215,9 @@ cc_library(
         "//dcfs:mount_fds",
         "//dcfs:sql_statements",
         "//dcfs:sqlite",
-        "//bedrock:span_of",
-        "//bedrock:status",
-        "//bedrock/proof:crucible",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/proof:crucible",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
@@ -238,7 +238,7 @@ replacement(
 
 replacement(
     name = "log_replacement",
-    lib = "//bedrock/proof:log_stubs",
+    lib = "@bedrock//bedrock/proof:log_stubs",
 )
 
 # That crux with this package's settings finds an access outside an allocation.

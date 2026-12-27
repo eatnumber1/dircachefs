@@ -93,7 +93,7 @@ TEST_F(ApprovedMacrosTest, EveryMacroOfTheTreeIsApprovedAndEveryNameIsDefined) {
 }
 
 TEST_F(ApprovedMacrosTest, ADriftedConfigurationIsReportedAndWrittenAnew) {
-  std::string drifted = absl::StrReplaceAll(config_, {{"RET_CHECK_OK|", ""}});
+  std::string drifted = absl::StrReplaceAll(config_, {{"|LOG|", "|"}});
   EXPECT_THAT(ConfigProblems(macros_, drifted),
               ElementsAre(AllOf(StartsWith(absl::StrCat(
                                     ".clang-tidy: ", kIgnored, " is not '^(")),
@@ -112,25 +112,11 @@ TEST_F(ApprovedMacrosTest, TheListNamesWhatItIsMeantTo) {
     EXPECT_EQ(Find(name)->kind, MacroKind::kThirdParty) << name;
   }
   // The private helper of a macro has our prefix.
-  ASSERT_NE(Find("DCFS_ASSERT_OK_AND_ASSIGN_IMPL"), nullptr);
-  EXPECT_EQ(Find("DCFS_ASSERT_OK_AND_ASSIGN_IMPL")->kind, MacroKind::kPrefixed);
+  ASSERT_NE(Find("DCFS_BACKSTOP"), nullptr);
+  EXPECT_EQ(Find("DCFS_BACKSTOP")->kind, MacroKind::kPrefixed);
   // What a function can express is no macro.
   EXPECT_THAT(macros_, Not(Contains(Named("DCFS_INJECT"))));
   EXPECT_THAT(macros_, Not(Contains(Named("EXPECT_HELPER"))));
-}
-
-TEST_F(ApprovedMacrosTest, OnlyWhatMacroUsageReportsHasAnAllowance) {
-  // It skips a body with # or ## and a constant that is no literal.
-  for (std::string_view name :
-       {"RET_CHECK", "DCFS_RET_CHECK_OP_", "DCFS_RET_CHECK_ELSE_BLOCKER_",
-        "DCFS_CONCAT_INNER"}) {
-    ASSERT_NE(Find(name), nullptr) << name;
-    EXPECT_THAT(Find(name)->allowance, IsEmpty()) << name;
-  }
-  for (std::string_view name : {"RET_CHECK_EQ", "ASSERT_OK_AND_ASSIGN"}) {
-    ASSERT_NE(Find(name), nullptr) << name;
-    EXPECT_THAT(Find(name)->allowance, Not(IsEmpty())) << name;
-  }
 }
 
 TEST_F(ApprovedMacrosTest, OneRunOfClangTidyChecksAFile) {

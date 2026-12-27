@@ -106,12 +106,6 @@ class ClassMembers {
 
 int ClassMembers::pool_ = 0;
 
-// Approved macros that macro-usage allows (a name that mirrors a
-// Google-internal one, a helper that pastes) and the file's own header guard,
-// which is exempt without a list entry.
-#define CONCAT(left, right) ((left) + (right))
-#define RET_CHECK_EQ(left, right) ((left) == (right))
-
 template <typename T>
 concept GoodConcept = std::is_object_v<T>;
 
@@ -127,9 +121,9 @@ struct GoodTemplateTemplateParameter {
 };
 
 [[maybe_unused]] int UsesAll() {
-  return kGlobal + kGlobalConst + RET_CHECK_EQ(1, 1) + CONCAT(1, 1) +
-         GoodTemplate<GoodAlias>{1}.member + GoodUnion{2}.member +
-         ClassMembers::kClassConstant + ClassMembers().Value();
+  return kGlobal + kGlobalConst + GoodTemplate<GoodAlias>{1}.member +
+         GoodUnion{2}.member + ClassMembers::kClassConstant +
+         ClassMembers().Value();
 }
 
 // The same code as tidy_bad.cc's magic numbers, with named constants (a const

@@ -10,9 +10,9 @@ the vacuity runs and one canary for each planted break.
 
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
-load("//bedrock/proof:crux.bzl", "TARGETS", "crux_module", "crux_run")
-load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
+load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode")
+load("@bedrock//bedrock/proof:crux.bzl", "TARGETS", "crux_module", "crux_run")
+load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
 # SQLite's code as it is written, not as -O2 leaves it: that joins fields into
@@ -219,8 +219,8 @@ def _snapshot_module(name):
         linkopts = ["-Wl,-z,muldefs"],
         deps = [
             ":heap_block",
-            "//bedrock:span_of",
-            "//bedrock/proof:crucible",
+            "@bedrock//bedrock:span_of",
+            "@bedrock//bedrock/proof:crucible",
             "@absl//absl/base:nullability",
             "@absl//absl/strings",
             "@absl//absl/strings:str_format",
@@ -289,7 +289,7 @@ def _run(
             ":os_ghost",
             "//dcfs:metadata_cache",
             "//dcfs:migrate",
-            "//bedrock/proof:crucible",
+            "@bedrock//bedrock/proof:crucible",
             "@absl//absl/status:statusor",
             "@llvm-raw//:c++_proof",
         ],

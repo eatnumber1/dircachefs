@@ -68,18 +68,3 @@ tools/release_build.bzl | -Wno-profile-instr-unprofiled | the binaries built as 
 dcfs/testonly/io_counts_vfs.cc | #pragma clang diagnostic push | one declaration | the SQLite shim is installed before main, which is the shipped one
 dcfs/testonly/io_counts_vfs.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | the SQLite shim is installed before main, which is the shipped one
 dcfs/testonly/io_counts_vfs.cc | #pragma clang diagnostic pop | one declaration | the SQLite shim is installed before main, which is the shipped one
-bedrock/testonly/own_filter.cc | #pragma clang diagnostic push | one declaration | a gtest Environment is registered before gtest_main's main
-bedrock/testonly/own_filter.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | a gtest Environment is registered before gtest_main's main
-bedrock/testonly/own_filter.cc | #pragma clang diagnostic pop | one declaration | a gtest Environment is registered before gtest_main's main
-bedrock/testonly/wrapper_calls.cc | #pragma clang diagnostic push | one declaration | a gtest Environment is registered before gtest_main's main
-bedrock/testonly/wrapper_calls.cc | #pragma clang diagnostic ignored "-Wglobal-constructors" | one declaration | a gtest Environment is registered before gtest_main's main
-bedrock/testonly/wrapper_calls.cc | #pragma clang diagnostic pop | one declaration | a gtest Environment is registered before gtest_main's main
-bedrock/syscalls_process.cc | #pragma clang diagnostic push | one declaration | the name is libc's _Exit, which -Wreserved-identifier cannot know
-bedrock/syscalls_process.cc | #pragma clang diagnostic ignored "-Wreserved-identifier" | one declaration | the name is libc's _Exit, which -Wreserved-identifier cannot know
-bedrock/syscalls_process.cc | #pragma clang diagnostic pop | one declaration | the name is libc's _Exit, which -Wreserved-identifier cannot know
-bedrock/syscalls_process.h | #pragma clang diagnostic push | one declaration | the name is libc's _Exit, which -Wreserved-identifier cannot know
-bedrock/syscalls_process.h | #pragma clang diagnostic ignored "-Wreserved-identifier" | one declaration | the name is libc's _Exit, which -Wreserved-identifier cannot know
-bedrock/syscalls_process.h | #pragma clang diagnostic pop | one declaration | the name is libc's _Exit, which -Wreserved-identifier cannot know
-bedrock/syscalls.h | #pragma clang diagnostic push | one declaration | linux_dirent64::d_name is the kernel's flexible array member
-bedrock/syscalls.h | #pragma clang diagnostic ignored "-Wc99-extensions" | one declaration | linux_dirent64::d_name is the kernel's flexible array member
-bedrock/syscalls.h | #pragma clang diagnostic pop | one declaration | linux_dirent64::d_name is the kernel's flexible array member

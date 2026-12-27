@@ -452,7 +452,7 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
       this rule's outputs, so it links its test from a library that is
       analysed here;
     - a target whose only sources are copies with a planted defect
-      (plant_source, //bedrock/proof:verdict_test.bzl): the source is analysed
+      (plant_source, @bedrock//bedrock/proof:verdict_test.bzl): the source is analysed
       where it is built, and a finding in what the plant changes has no reader
       (//tools:proof_libraries_test);
     - a target with the same `srcs` (the same `hdrs`, if it has no `srcs`)

@@ -8,7 +8,7 @@ calls and a glue of this package by the kernel's own build, to LLVM's text
 the glue's definitions over the kernel's.
 """
 
-load("//bedrock/proof:crux.bzl", "TARGETS")
+load("@bedrock//bedrock/proof:crux.bzl", "TARGETS")
 load("//third_party/linux:linux.bzl", "linux_kernel")
 load("//tools/parser_proof:linked_licences.bzl", "KERNEL_CODE")
 
@@ -33,7 +33,7 @@ CREDENTIAL_SOURCES = [
     "arch/lkl/lib/string",
 ]
 
-# As dcfs's bitcode (bedrock/proof/bitcode.bzl): no jump tables and no
+# As dcfs's bitcode (@bedrock//bedrock/proof:bitcode.bzl): no jump tables and no
 # speculation. The kernel's short wchar_t would be a module flag at odds with
 # the C library's, and no debug records are read.
 _FLAGS = ("-fno-short-wchar -g0 -fno-jump-tables " +

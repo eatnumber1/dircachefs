@@ -43,8 +43,8 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         ":notice",
-        "//bedrock/testonly:files",
-        "//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
+        "@bedrock//bedrock:status",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
@@ -67,9 +67,9 @@ cc_test(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":header_uses_lib",
-        "//bedrock:subprocess",
-        "//bedrock/testonly:assert_ok_and_assign",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
         "//third_party/llvm:clang_tooling",
         "//tools:test_environment",
         "@absl//absl/functional:function_ref",
@@ -92,7 +92,7 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":header_uses_lib",
-        "//bedrock:span_of",
+        "@bedrock//bedrock:span_of",
         "//third_party/llvm:clang_tooling",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
@@ -206,7 +206,7 @@ cc_test(
     target_compatible_with = NOT_SANITIZER_COMPATIBLE,
     deps = [
         ":policy",
-        "//bedrock/testonly:files",
+        "@bedrock//bedrock/testonly:files",
         "//tools:refusal",
         "//tools:test_environment",
         "@absl//absl/container:btree",
