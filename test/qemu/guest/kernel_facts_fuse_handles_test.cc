@@ -599,5 +599,34 @@ TEST(FuseAclTest, AnAclIsKeptUnlessInvalidatedWhileItIsRead) {
   EXPECT_EQ(requests_of_two_reads("g"), 2);
 }
 
+// The root's ACL is never kept, though its attributes are: the root's inode is
+// made before the reply to INIT says that the daemon supports ACLs, and is
+// marked for ever (fs/fuse/inode.c:fuse_init_inode, fs/posix_acl.c:
+// __forget_cached_acl; Linux 6.12.122, 6.18.68 and 7.3.9). What that costs is
+// row F3213.
+TEST(FuseAclTest, TheAclOfTheRootIsNeverKept) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RawFuse> fuse,
+      RawFuse::Mount("root_acl", {.posix_acl = true, .getattr_lasts = true}));
+  auto requests_of_two_reads = [&](std::string_view name) {
+    size_t mark = fuse->LogSize();
+    for (int i = 0; i < 2; ++i) {
+      absl::Status got = fuse->Serve([&] {
+        char buffer[1];
+        return BackingGetxattr(fuse->In(name), "system.posix_acl_access",
+                               buffer, sizeof(buffer))
+            .status();
+      });
+      EXPECT_EQ(StatusToErrno(got), ENODATA) << got;
+    }
+    return absl::c_count_if(
+        fuse->Decoded(mark), [](const DecodedRequest &request) {
+          return std::holds_alternative<GetxattrRequest>(request.body);
+        });
+  };
+  EXPECT_EQ(requests_of_two_reads("f"), 1);
+  EXPECT_EQ(requests_of_two_reads("."), 2);
+}
+
 }  // namespace
 }  // namespace dcfs
