@@ -203,7 +203,7 @@ line, and no verdict reads it. CI's modes ask for none
 | Where | What runs | Source |
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
-| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, the manual ones of `//:presubmit` (`BUILD.bazel`: the models that take minutes) among them, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
+| Before main moves | the history gate (`.git/hooks/history_gate`): the range checks (commit subjects, the coverage baseline and gated lists, `Weakens:` trailers, the diff coverage of `tools/` changes, the untagged dependents of the static analyzer, the analysis of the tree under `bazel coverage --nobuild`), then every test of the tree at the tip through Bazel, the manual ones of `//:presubmit` (`BUILD.bazel`: the models that take minutes and the push set of the kernel variants) among them, remotely under `//tools:stage` (a result Bazel serves from its cache is a pass) | `AGENTS.md`, "How a change lands"; `tools/history_gate_main.cc` |
 | CI (GitHub Actions) | every job, per push and weekly, with what each runs and needs | `docs/ci.md`; `.github/workflows/ci.yml` |
 | Mutation rotation | a seventh of all mutants a night | `mutation.yml` |
 | By name only | the `manual` targets: `bazel query 'attr(tags, manual, tests(//...))'` | |
@@ -264,13 +264,10 @@ all of them are `manual`, so no `bazel test //...` runs one. CI runs them by
 tag, `ci_test_driver --tag=T --include-manual`: `dcfs-kernel-push`, the push
 set (the `PUSH` table, chosen by what differs between kernels, and every
 kernel facts variant), on every push to main, and `dcfs-kernel-6-12` and
-`dcfs-kernel-7-3`, every variant, nightly. The history gate also runs, beside
-its tests, the variants of each guest test whose own source (a source or data
-file under `test/` or `dcfs/testonly/`, not a BUILD file, `.bzl` or `.md`) the
-range changed or added; those of a `manual` test, which no gate runs, it leaves
-to the night by name; a file that more than 40 variants depend on runs none,
-and the gate prints it with the command to run them by hand
-(`tools/history_gate_main.cc`, "kernel variants"). A variant that does not
+`dcfs-kernel-7-3`, every variant, nightly. The history gate runs the push set
+too, as part of `//:presubmit`, and Bazel's cache serves what the range does not
+reach. It runs no other variant, so a guest test outside the set that fails on
+another kernel alone is found by the night. A variant that does not
 exist is in `NOT_ON` with its reason (`kernel_not_on.txt`, which only shrinks), and one
 that is off by `kernel_series = "reason"` is in `kernel_series_off.txt`, which
 only shrinks too.
@@ -279,8 +276,7 @@ If a change is about what another kernel does (a fix for 6.12's flusher, a
 kernel fact that moved), run the variants it is about, by name, with the
 kernel of each in the commit message (for example
 `bazel test //test/qemu:handle_open_test_6_12`), never a whole kernel tag.
-Anything else is left to CI, which finds a regression on another kernel after
-the push.
+Anything else is left to the push set and the night.
 
 **Filesystems under test.** Disks are made by Debian's `mke2fs`, `mkfs.xfs` and
 `mkfs.btrfs`, so every e2e test of the matrix macros runs on ext4, xfs and btrfs
@@ -1251,9 +1247,8 @@ or unmodelled and the planned step that would address it, if there is one.
 - Every test runs on 6.18, the default kernel, in development and in the
   local gate. Each QEMU guest test also has a variant on 6.12 (the minimum
   supported kernel) and one on the newest stable release
-  (`test/qemu/kernel_variants.bzl`), in the local gate only for a test whose
-  own source the range changed: CI runs the push set on every push to main and
-  every variant nightly
+  (`test/qemu/kernel_variants.bzl`), of which the local gate runs the push set
+  alone: CI runs that set on every push to main and every variant nightly
   ([Other kernels](#other-kernels)). Kernels between two
   tested ones are assumed to work (`docs/design.md`, "Kernels between two
   tested kernels are assumed to work"). The trace tests, and the UML and

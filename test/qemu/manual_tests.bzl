@@ -132,6 +132,29 @@ def postsubmit_tests_suite(name):
         tests = sorted(tests),
     )
 
+def kernel_push_tests_suite(name, visibility):
+    """A manual test_suite of the kernel variants of the push set.
+
+    The history gate runs it (//:presubmit), and CI selects the same tests by
+    the tag. Put it just above the manual_guest_tests_suite call: it reads the
+    targets of the package so far.
+
+    Args:
+        name: the suite's name.
+        visibility: its visibility.
+    """
+    native.test_suite(
+        name = name,
+        tags = ["manual"],
+        tests = sorted([
+            ":" + rule["name"]
+            for rule in native.existing_rules().values()
+            if rule["kind"].endswith("_test") and
+               PUSH_TAG in rule.get("tags", [])
+        ]),
+        visibility = visibility,
+    )
+
 def daily_manual_tests_suite(name, not_daily, suites = [], visibility = None):
     """A manual test_suite of the manual tests that are to run once a day.
 

@@ -2139,9 +2139,9 @@ jobs:
     # (test/qemu/kernel_variants.bzl, PUSH, with a reason each, and the kernel
     # facts variants): the first notice that a change breaks a kernel that
     # development does not run (russ, 2026-12-22); `kernels-nightly` runs the
-    # rest. About 565 s of guest time on the executors for both kernels, four
-    # guests at a time; most of the job is its set-up and the guest images.
-    # The limit only ends a hung job.
+    # rest. About 2,080 s of guest time on the executors for both kernels, four
+    # guests at a time (218 tests, 2026-12-26); the rest of the job is its
+    # set-up and the guest images. The limit only ends a hung job.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: kernels
     runs-on: ubuntu-24.04
@@ -2320,8 +2320,8 @@ jobs:
     # another kernel makes dcfs do is run under them only here:
     # shutdown_through_dcfs_test_btrfs_latest is the one test of a btrfs
     # backing that is stopped (Linux 7.1 and later). One job a sanitizer, four
-    # guests at a time: about 710 s of guest time in the plain build
-    # (2026-12-22, on the executors), some two to three times that here. The
+    # guests at a time: about 2,080 s of guest time in the plain build
+    # (2026-12-26, on the executors), some two to three times that here. The
     # limit only ends a hung job.
     if: ${{ github.event.schedule == '11 8 * * *' || (github.event_name == 'workflow_dispatch' && inputs.kernels) }}
     runs-on: ubuntu-24.04

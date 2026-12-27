@@ -39,9 +39,9 @@ that can change its outcome, and no others, because the build graph decides
 Since 2026-12-12 the gate runs every test of the tree at the tip, not only
 the affected ones, and a pass that Bazel serves from its cache counts
 ([how a range lands](/docs/rules/process/landing.md)); the manual tests stay
-out, but for those of `//:presubmit` (the models that take minutes, served from
-the cache until a file of theirs changes) and the kernel variants that the range
-affects. The
-large tests run too, unlike under the ruling of 2026-10-29 ("Don't run large
+out, but for those of `//:presubmit` (the models that take minutes and the push
+set of the kernel variants), which the cache serves until a file of theirs
+changes.
+The large tests run too, unlike under the ruling of 2026-10-29 ("Don't run large
 tests at every merge"), which is older: AFTER filters no size
 (`tools/history_gate_main.cc`). Only the coverage stage leaves them out.
