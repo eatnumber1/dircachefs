@@ -210,6 +210,9 @@ TEST(AvoidedSpinupsTest, TheReportIsWhatTheDiskDid) {
   ASSERT_THAT(Mkdir("/tmp/avoided-cache"), IsOk());
   ASSERT_THAT(disk.Quiesce(), IsOk());
   ASSERT_OK_AND_ASSIGN(absl::Duration started, Elapsed());
+  // Each step sets the clock to a whole second. This one is so that the first
+  // step of the run with dcfs takes off no part of a second from before it.
+  ASSERT_THAT(StepClock(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> mount,
@@ -243,6 +246,11 @@ TEST(AvoidedSpinupsTest, TheReportIsWhatTheDiskDid) {
       without.Step("nothing", true, false, [] { return absl::OkStatus(); }),
       IsOk());
 
+  std::array<absl::Duration, kSpindowns.size()> asleep_without;
+  for (size_t which = 0; which < kSpindowns.size(); ++which) {
+    asleep_without[which] = without.Asleep(absl::Minutes(kSpindowns[which]));
+  }
+
   // The steps are not all as long in both runs, and the report has whole
   // seconds.
   ASSERT_OK_AND_ASSIGN(absl::Duration ended, Elapsed());
@@ -265,8 +273,7 @@ TEST(AvoidedSpinupsTest, TheReportIsWhatTheDiskDid) {
                 absl::ToDoubleSeconds(asleep_with[which]), slack);
     ASSERT_OK_AND_ASSIGN(asleep, Reported(report, kAsleep, minutes, kWithout));
     EXPECT_NEAR(static_cast<double>(asleep),
-                absl::ToDoubleSeconds(without.Asleep(absl::Minutes(minutes))),
-                slack);
+                absl::ToDoubleSeconds(asleep_without[which]), slack);
   }
   // There is something to report.
   EXPECT_LT(with.spinups(), without.spinups());
