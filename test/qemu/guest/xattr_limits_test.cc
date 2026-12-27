@@ -28,6 +28,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -92,9 +93,9 @@ class XattrLimitsTest : public ::testing::Test {
         << "temp dir is on filesystem type " << fstype_;
 
     ASSERT_OK_AND_ASSIGN(State().mount,
-                         DcfsMount::Start({.source = State().src,
-                                           .mountpoint = State().mnt,
-                                           .cache_db = "/cache/dcfs.db"}));
+                         StartDcfsMount({.source = State().src,
+                                         .mountpoint = State().mnt,
+                                         .cache_db = "/cache/dcfs.db"}));
   }
 
   static void TearDownTestSuite() {
@@ -107,7 +108,7 @@ class XattrLimitsTest : public ::testing::Test {
     std::string backing_dir;
     std::string src;
     std::string mnt;
-    std::unique_ptr<DcfsMount> absl_nullable mount;
+    std::unique_ptr<DaemonMount> absl_nullable mount;
   };
   static SuiteState &State() {
     static absl::NoDestructor<SuiteState> state;

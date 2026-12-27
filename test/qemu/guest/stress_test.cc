@@ -33,6 +33,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 #include "test/qemu/guest/stress_checks.h"
@@ -113,9 +114,9 @@ class StressTest : public ::testing::Test {
   }
 
   absl::Status Start() {
-    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = source_,
-                                               .mountpoint = std::string(kMnt),
-                                               .cache_db = "/tmp/cache.db"}));
+    ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = source_,
+                                             .mountpoint = std::string(kMnt),
+                                             .cache_db = "/tmp/cache.db"}));
     return absl::OkStatus();
   }
 
@@ -197,7 +198,7 @@ class StressTest : public ::testing::Test {
   }
 
   std::string source_ = absl::StrCat(TestTmp(), "/src");
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // Three times: as fsx and fsstress left it, when the kernel's caches, whose

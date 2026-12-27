@@ -24,6 +24,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -51,10 +52,10 @@ TEST(DaemonCostsTest, WaitForReleasesFailsWhenTheDaemonEnds) {
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/f"), "data"), IsOk());
   ASSERT_THAT(CountInto(counters), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = cached,
-                        .cache_db = absl::StrCat(cache_dir, "/db")}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src,
+                      .mountpoint = cached,
+                      .cache_db = absl::StrCat(cache_dir, "/db")}));
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
   // An OPEN whose RELEASE has not come: the file stays open.
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
@@ -89,10 +90,10 @@ TEST(DaemonCostsTest, WaitForForgetsFailsWhenTheDaemonEnds) {
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/f"), "data"), IsOk());
   ASSERT_THAT(CountInto(counters), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = cached,
-                        .cache_db = absl::StrCat(cache_dir, "/db")}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src,
+                      .mountpoint = cached,
+                      .cache_db = absl::StrCat(cache_dir, "/db")}));
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
                        syscalls::open(absl::StrCat(cached, "/f"), O_RDONLY));

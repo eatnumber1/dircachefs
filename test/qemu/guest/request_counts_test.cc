@@ -22,6 +22,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_release.h"
 #include "test/qemu/guest/reclaim.h"
@@ -74,9 +75,9 @@ class RequestCountsTest : public ::testing::Test {
     ASSERT_THAT(WriteFile(absl::StrCat(source_, "/cat.txt"), "contents\n"),
                 IsOk());
     ASSERT_OK_AND_ASSIGN(
-        mount_, DcfsMount::Start({.source = source_,
-                                  .mountpoint = std::string(kMnt),
-                                  .cache_db = absl::StrCat("/cache/", name_)}));
+        mount_, StartDcfsMount({.source = source_,
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat("/cache/", name_)}));
     ASSERT_OK_AND_ASSIGN(daemon_.pid, mount_->Running());
     ASSERT_THAT(ListTree(kMnt).status(), IsOk());
     ASSERT_THAT(ReadFileToString(absl::StrCat(kMnt, "/cat.txt")).status(),
@@ -115,7 +116,7 @@ class RequestCountsTest : public ::testing::Test {
   std::string source_ = absl::StrCat(TestTmp(), "/", name_);
   DaemonCounters daemon_ = {.counters = absl::StrCat("/tmp/", name_),
                             .mount = std::string(kMnt)};
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // One lookup, of the directory: the entries come with their attributes. Linux

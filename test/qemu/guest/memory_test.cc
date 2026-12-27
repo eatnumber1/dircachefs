@@ -38,6 +38,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/memory_verdicts.h"
 #include "test/qemu/guest/reclaim.h"
@@ -126,9 +127,9 @@ class MemoryTest : public ::testing::Test {
   // mount, restart.
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(mount_,
-                         DcfsMount::Start({.source = Source(),
-                                           .mountpoint = std::string(kMnt),
-                                           .cache_db = "/cache/memory.db"}));
+                         StartDcfsMount({.source = Source(),
+                                         .mountpoint = std::string(kMnt),
+                                         .cache_db = "/cache/memory.db"}));
   }
 
   // no-reclaim: the kernel's own reclaim sends FORGETs that no test asked for.
@@ -162,7 +163,7 @@ class MemoryTest : public ::testing::Test {
     return absl::OkStatus();
   }
 
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // The verdict `name` of `measures`.

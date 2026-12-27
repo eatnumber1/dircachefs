@@ -33,6 +33,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -164,9 +165,9 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
 
     ASSERT_THAT(CountInto(counters_file_), IsOk());
     ASSERT_OK_AND_ASSIGN(mount_,
-                         DcfsMount::Start({.source = Src(),
-                                           .mountpoint = cached_,
-                                           .cache_db = cache_dir + "/db"}));
+                         StartDcfsMount({.source = Src(),
+                                         .mountpoint = cached_,
+                                         .cache_db = cache_dir + "/db"}));
     // Warm: every directory listed, every name stat'ed.
     ASSERT_THAT(ListAll(), IsOk());
     ASSERT_THAT(StatAll(OrdinaryFiles()), IsOk());
@@ -243,7 +244,7 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
   std::string base_;
   std::string cached_;
   std::string counters_file_;
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
 };
 
 // The control for every zero below: the counter sees a read of the backing

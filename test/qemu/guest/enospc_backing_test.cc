@@ -33,6 +33,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fill_filesystem.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
@@ -117,10 +118,9 @@ class EnospcBackingTest : public ::testing::Test {
   }
 
   absl::Status Start() {
-    ASSIGN_OR_RETURN(mount_,
-                     DcfsMount::Start({.source = source_,
-                                       .mountpoint = std::string(kMnt),
-                                       .cache_db = "/cache/enospc.db"}));
+    ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = source_,
+                                             .mountpoint = std::string(kMnt),
+                                             .cache_db = "/cache/enospc.db"}));
     return absl::OkStatus();
   }
 
@@ -142,7 +142,7 @@ class EnospcBackingTest : public ::testing::Test {
   }
 
   std::string source_ = absl::StrCat(TestTmp(), "/src");
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 TEST_F(EnospcBackingTest, WhatFailsForWantOfSpaceIsNotServed) {

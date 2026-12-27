@@ -46,6 +46,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/spinup_actions.h"
 #include "test/qemu/guest/spinup_disk.h"
@@ -215,10 +216,10 @@ TEST(AvoidedSpinupsTest, TheReportIsWhatTheDiskDid) {
   ASSERT_THAT(StepClock(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = std::string(kSource),
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = "/tmp/avoided-cache/dcfs.db"}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = std::string(kSource),
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = "/tmp/avoided-cache/dcfs.db"}));
   History with(disk, kMnt);
   ASSERT_THAT(with.Steps("b"), IsOk());
   // Asking a day on, with nothing in the kernel's memory, uses no disk.

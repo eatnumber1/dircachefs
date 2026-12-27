@@ -24,6 +24,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -52,10 +53,10 @@ TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {
   std::string src = absl::StrCat(TestTmp(), "/src");
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(CountInto(std::string(kCounters)), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = src,
-                                         .mountpoint = std::string(kMnt),
-                                         .cache_db = "/cache/dcfs.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = src,
+                                       .mountpoint = std::string(kMnt),
+                                       .cache_db = "/cache/dcfs.db"}));
   ASSERT_OK_AND_ASSIGN(pid_t daemon, mount->Running());
   ASSERT_THAT(Mkdir(Mnt("d")), IsOk());
   ASSERT_THAT(WriteFile(Mnt("d/f"), "f\n"), IsOk());

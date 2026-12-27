@@ -35,6 +35,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 #include "test/qemu/guest/slow_backing.h"
@@ -147,9 +148,9 @@ class CancelInventoryTest : public ::testing::Test {
     Timed(step, [&]() -> absl::Status {
       ASSIGN_OR_RETURN(
           mount_,
-          DcfsMount::Start({.source = std::string(kSource),
-                            .mountpoint = std::string(kMnt),
-                            .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
+          StartDcfsMount({.source = std::string(kSource),
+                          .mountpoint = std::string(kMnt),
+                          .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
       return absl::OkStatus();
     });
     ASSERT_NE(mount_, nullptr);
@@ -205,7 +206,7 @@ class CancelInventoryTest : public ::testing::Test {
   }
 
   DaemonCounters daemon_ = {.counters = "", .mount = std::string(kMnt)};
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 TEST_F(CancelInventoryTest, EveryPathThatWaitsOnTheBacking) {

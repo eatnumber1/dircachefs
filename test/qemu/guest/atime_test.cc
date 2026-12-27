@@ -36,6 +36,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 
@@ -141,9 +142,9 @@ class AtimeTest : public ::testing::Test {
   // mount, restart-mount.
   absl::Status Start() {
     ASSIGN_OR_RETURN(
-        mount_, DcfsMount::Start({.source = source_,
-                                  .mountpoint = "/mnt",
-                                  .cache_db = absl::StrCat("/cache/", name_)}));
+        mount_, StartDcfsMount({.source = source_,
+                                .mountpoint = "/mnt",
+                                .cache_db = absl::StrCat("/cache/", name_)}));
     ASSIGN_OR_RETURN(daemon_.pid, mount_->Running());
     return ListTree("/mnt").status();
   }
@@ -172,7 +173,7 @@ class AtimeTest : public ::testing::Test {
   std::string source_ = absl::StrCat(TestTmp(), "/", name_);
   DaemonCounters daemon_ = {.counters = absl::StrCat("/tmp/", name_),
                             .mount = "/mnt"};
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // open-no-read-*, read-*, noatime-flag-*, o-noatime-*, mmap-*, lsattr-*, and

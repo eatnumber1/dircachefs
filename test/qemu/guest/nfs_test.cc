@@ -45,6 +45,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/disk_requests.h"
 #include "test/qemu/guest/guest.h"
@@ -172,9 +173,9 @@ class NfsTest : public testing::Test {
   }
 
   absl::Status StartDaemon() {
-    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = source_,
-                                               .mountpoint = Outside(export_),
-                                               .cache_db = db_}));
+    ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = source_,
+                                             .mountpoint = Outside(export_),
+                                             .cache_db = db_}));
     return absl::OkStatus();
   }
 
@@ -228,7 +229,7 @@ class NfsTest : public testing::Test {
   std::string db_;
   std::string export_;  // in the image
   std::string disk_;
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 TEST_F(NfsTest, AListingIsTheSources) {

@@ -18,6 +18,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -32,10 +33,10 @@ TEST(InvariantChecksOnTest, ADaemonOfASmallTestChecksItself) {
   ASSERT_THAT(Mkdir(source), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(source, "/f"), "x\n"), IsOk());
   // mount.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = source,
-                                         .mountpoint = "/mnt",
-                                         .cache_db = "/cache/dcfs.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = source,
+                                       .mountpoint = "/mnt",
+                                       .cache_db = "/cache/dcfs.db"}));
   // checking-build.
   EXPECT_THAT(mount->Log(), IsOkAndHolds(HasSubstr("invariant checks: on")))
       << "the daemon of a small test is not the checking build: "

@@ -22,6 +22,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/pjdfstest.h"
 #include "test/qemu/guest/trim_label_probes.h"
@@ -68,10 +69,10 @@ TEST_P(DcfsPjdfstestTest, TheBackingFailsTheListedChecks) {
 TEST_P(DcfsPjdfstestTest, DcfsFailsTheChecksThatTheBackingFails) {
   std::string mount = absl::StrCat(TestTmp(), "/mount");
   ASSERT_THAT(Mkdir(mount), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start({.source = source_,
-                                         .mountpoint = mount,
-                                         .cache_db = "/cache/dcfs.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount({.source = source_,
+                                       .mountpoint = mount,
+                                       .cache_db = "/cache/dcfs.db"}));
   std::string directory = absl::StrCat(mount, "/work");
   ASSERT_THAT(Mkdir(directory), IsOk());
   absl::StatusOr<PjdfstestFailures> failures = Run(directory);

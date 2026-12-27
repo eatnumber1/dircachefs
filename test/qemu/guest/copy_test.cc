@@ -37,6 +37,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -167,9 +168,9 @@ class CopyTest : public ::testing::Test {
     ASSERT_THAT(Mkdir(source_), IsOk());
     ASSERT_THAT(CountInto(daemon_.counters), IsOk());
     ASSERT_OK_AND_ASSIGN(
-        mount_, DcfsMount::Start({.source = source_,
-                                  .mountpoint = "/mnt",
-                                  .cache_db = absl::StrCat("/cache/", name_)}));
+        mount_, StartDcfsMount({.source = source_,
+                                .mountpoint = "/mnt",
+                                .cache_db = absl::StrCat("/cache/", name_)}));
     ASSERT_OK_AND_ASSIGN(daemon_.pid, mount_->Running());
   }
 
@@ -213,7 +214,7 @@ class CopyTest : public ::testing::Test {
   std::string source_ = absl::StrCat(beside_, "/src");
   DaemonCounters daemon_ = {.counters = absl::StrCat("/tmp/", name_),
                             .mount = "/mnt"};
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // copy-file-range, -content, -shares-extents, -size, -mtime.

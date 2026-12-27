@@ -24,6 +24,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/names_corpus.h"
 
@@ -53,10 +54,10 @@ class NamesTest : public ::testing::Test {
 
   // mount; again, restart-mount.
   absl::Status Start(std::vector<std::string> flags = {}) {
-    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = source_,
-                                               .mountpoint = std::string(kMnt),
-                                               .cache_db = cache_ + "/dcfs.db",
-                                               .flags = std::move(flags)}));
+    ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = source_,
+                                             .mountpoint = std::string(kMnt),
+                                             .cache_db = cache_ + "/dcfs.db",
+                                             .flags = std::move(flags)}));
     return absl::OkStatus();
   }
 
@@ -74,7 +75,7 @@ class NamesTest : public ::testing::Test {
       ::testing::UnitTest::GetInstance()->current_test_info()->name();
   std::string source_ = absl::StrCat(TestTmp(), "/", name_);
   std::string cache_ = absl::StrCat("/cache/", name_);
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // backing-create, backing-verify, pre-verify, pre-matches-backing, pre-remove.

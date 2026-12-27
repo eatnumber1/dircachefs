@@ -26,6 +26,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -89,9 +90,9 @@ class CachePermissionsTest : public ::testing::Test {
   }
 
   absl::Status Start(const std::string &database) {
-    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = source_,
-                                               .mountpoint = "/mnt",
-                                               .cache_db = database}));
+    ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = source_,
+                                             .mountpoint = "/mnt",
+                                             .cache_db = database}));
     return absl::OkStatus();
   }
 
@@ -121,7 +122,7 @@ class CachePermissionsTest : public ::testing::Test {
   std::string source_ = absl::StrCat(TestTmp(), "/", name_);
   std::string directory_ = absl::StrCat("/cache/", name_);
   std::string database_ = absl::StrCat(directory_, "/dcfs.db");
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // case1-*.

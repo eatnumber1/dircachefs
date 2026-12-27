@@ -39,6 +39,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -180,10 +181,10 @@ TEST(CountersMoveTest, EveryCounterOfADaemonMoves) {
   ASSERT_THAT(Mkdir(kMnt), IsOk());
   ASSERT_THAT(Mkdir("/tmp/cache"), IsOk());
   ASSERT_THAT(CountInto(std::string(kCounters)), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = src,
-                                         .mountpoint = std::string(kMnt),
-                                         .cache_db = "/tmp/cache/db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = src,
+                                       .mountpoint = std::string(kMnt),
+                                       .cache_db = "/tmp/cache/db"}));
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
   DaemonCounters daemon = {.counters = std::string(kCounters),
                            .mount = std::string(kMnt),
