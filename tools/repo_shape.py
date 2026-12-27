@@ -101,14 +101,6 @@ Each function takes the root of a source tree and returns a list of problems
   test of one, and a py_binary or py_library target is listed too; a listed
   tool may grow, and the list only shrinks
   (docs/rules/style/freeze-python.md);
-- rule_links: every link of a rule file (docs/rules/<topic>/*.md) to this
-  repository names a file that exists;
-- rule_waits: every row a rule file's `waits_for:` names is an open row of
-  docs/plan/followups/. It does not see a promise the prose alone makes;
-- followup_defects: every row file of docs/plan/followups/ has the form its
-  README gives, and an open row one owner who exists;
-- agents_md_rules_say_when: every rule file AGENTS.md links has
-  `applies_when` in its front matter, so docs/rules/when.md lists it;
 - refusal_clause: every function named *_refusal of the refusals file of each
   package in REFUSAL_PACKAGES returns None or a
   refusal(what, fix, rule) call, whose rule is a string literal naming a
@@ -381,7 +373,6 @@ def unmodified_copies(root):
 
 
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
-LINK_DEFINITION_RE = re.compile(r"^\s*\[[^\]]+\]:\s")
 
 
 def tracked_files(root, tracked):
@@ -2020,108 +2011,6 @@ def parse_front_matter(text):
     return fields, body[1:] if body.startswith("\n") else body
 
 
-def rule_files(root):
-    """(path, text, fields) of every rule file, a docs/rules/<topic>/*.md not
-    starting with `_`, as //tools:rules_gen reads them; `fields` is empty
-    for one it cannot parse, which is rules_gen's to report."""
-    for topic in rule_topics(root):
-        directory = os.path.join(root, RULES_DIR, topic)
-        for name in sorted(listdir(directory)):
-            if not name.endswith(".md") or name.startswith("_"):
-                continue
-            path = "%s/%s/%s" % (RULES_DIR, topic, name)
-            text = read(root, path)
-            try:
-                fields, _ = parse_front_matter(text)
-            except ValueError:
-                fields = {}
-            yield path, text, fields
-
-
-# A fenced code block, whose text is no link, and the target of a reference
-# link's definition: `[name]: target`.
-FENCED_BLOCK_RE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
-LINK_DEFINITION_RE = re.compile(r"^\[[^\]]+\]:\s+(\S+)", re.MULTILINE)
-
-
-def rule_links(root):
-    """Every link of a rule file to this repository names a file that exists,
-    so a rule that is renamed or deleted fails the build where another still
-    points at it. A URL and an in-page `#anchor` are not checked, and an
-    anchor after a path is dropped."""
-    problems = []
-    for path, text, _ in rule_files(root):
-        # Blanked, not removed, so that the line numbers stay.
-        text = FENCED_BLOCK_RE.sub(
-            lambda m: "\n" * m.group(0).count("\n"), text)
-        for match in itertools.chain(MARKDOWN_LINK_RE.finditer(text),
-                                     LINK_DEFINITION_RE.finditer(text)):
-            target = match.group(1)
-            if (target.startswith("#") or
-                    re.match(r"[a-z][a-z0-9+.-]*:", target)):
-                continue
-            target = target.split("#", 1)[0]
-            target = os.path.normpath(
-                target.lstrip("/") if target.startswith("/")
-                else os.path.join(os.path.dirname(path), target))
-            if not exists(os.path.join(root, target)):
-                line = text.count("\n", 0, match.start(1)) + 1
-                problems.append(problem(
-                    "%s:%d" % (path, line),
-                    "links %s, which does not exist" % target,
-                    "link the file's new path, or drop the link",
-                    MECHANIZE_RULE))
-    return problems
-
-
-def agents_md_rules_say_when(root):
-    """Every rule file AGENTS.md links says when it applies: each session
-    starts at AGENTS.md, and docs/rules/when.md lists only such rules.
-    //tools:rules_gen checks the field, and that `purpose` and `who` come
-    with it."""
-    agents = os.path.join(root, "AGENTS.md")
-    if not isfile(agents):
-        return []
-    with open(agents, encoding="utf-8") as f:
-        linked = {target.split("#", 1)[0].lstrip("/")
-                  for target in MARKDOWN_LINK_RE.findall(f.read())}
-    return [problem(path, "has no applies_when, and AGENTS.md links it",
-                    "add purpose, who and applies_when to its front matter "
-                    "(tools/rules_gen.h says what each holds)",
-                    MECHANIZE_RULE)
-            for path, _, fields in rule_files(root)
-            if path in linked and "applies_when" not in fields]
-
-
-def rule_waits(root):
-    """Each row a rule file's `waits_for:` names is an open row of
-    docs/plan/followups/ (F4031): a rule says there that its text changes
-    when the row's work lands, so a row closed under it would leave a
-    promise nobody keeps. Not seen: a rule whose prose waits for a row that
-    `waits_for:` does not name."""
-    rows = {row["id"]: row for row in followup_rows(root)[0]}
-    problems = []
-    for path, _, fields in rule_files(root):
-        if "waits_for" not in fields:
-            continue
-        if not fields["waits_for"]:
-            problems.append(problem(
-                path, "waits_for: is an empty list",
-                "name the rows, or drop the line", MECHANIZE_RULE))
-        for name in fields["waits_for"]:
-            if name not in rows:
-                what = "which is no file of docs/plan/followups/"
-            elif not followups.is_open(rows[name]):
-                what = "which is closed"
-            else:
-                continue
-            problems.append(problem(
-                path, "waits_for names %s, %s" % (name, what),
-                "make the rule say what holds now and drop the row, or "
-                "reopen the row if its work is still owed", MECHANIZE_RULE))
-    return problems
-
-
 def mechanized_label_problem(root, graph, label):
     """(what, fix) if `label` names no check, else None. A `//pkg:target` is
     a test rule of `graph` (Bazel names every test rule class `*_test`)."""
@@ -2622,7 +2511,6 @@ def waiting_loops(root, tracked=None):
 
 
 FOLLOWUPS_DIR = followups.FOLLOWUPS_DIR_PATH
-FOLLOWUPS_README = FOLLOWUPS_DIR + "/README.md"
 FOLLOWUPS_NO_ROWS = ("README.md", "BUILD.bazel")
 
 
@@ -2635,19 +2523,6 @@ def followup_rows(root):
     return followups.parse_files(
         {name: text for name, text in files.items()
          if name not in FOLLOWUPS_NO_ROWS})
-
-
-def followup_defects(root):
-    """Each file of docs/plan/followups/ but its README and BUILD file is a
-    row tools/agents/followups.py can read, and an open row has one owner who
-    exists (F4086)."""
-    problems = []
-    for found in followup_rows(root)[1]:
-        name, what = found.split(": ", 1)
-        problems.append(problem(
-            "%s/%s" % (FOLLOWUPS_DIR, name), what,
-            "write the row as %s says" % FOLLOWUPS_README, MECHANIZE_RULE))
-    return problems
 
 
 def xfstests_slow_shards(root):
@@ -4054,11 +3929,6 @@ def python_frozen(root, tracked=None):
     return problems
 
 
-# A Markdown inline link's target: `[text](target)`, the text possibly
-# spanning lines.
-MARKDOWN_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
-
-
 REFUSALS_BZL = "test/qemu/refusals.bzl"
 # The packages whose refusals are forced through refusal(): (the directory
 # of the .bzl files whose fail() is read, the package's refusals file). The
@@ -4486,10 +4356,7 @@ CHECKS = (
     explicit_test_tier, style_findings_last, xfstests_slow_shards,
     guest_limit_table, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
-    python_frozen, rule_links, rule_waits,
-    followup_defects,
-    agents_md_rules_say_when,
-    waiting_loops,
+    python_frozen, waiting_loops,
     refusal_clause,
     fail_takes_refusals, repository_rules_reproducible,
     code_after_main)

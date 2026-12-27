@@ -4,7 +4,8 @@
 One file per row (F12.tsv for F12) holds that row's one line. read_dir reads
 the directory, parse_files turns the files into rows and the defects of the
 set, and is_open says whether a row is open. tools/repo_shape.py is the user:
-followup_defects reports the defects, and other checks ask for open rows.
+one_copy_of_each_library asks for open rows. //tools/repo_shape:followup_rows
+reads the rows for the checks that are C++, followup_defects among them.
 
 A trigger is one of three forms, each optionally followed by a parenthesised
 note, or free text:

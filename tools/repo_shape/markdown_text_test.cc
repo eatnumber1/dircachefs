@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/repo_shape/markdown_text.h"
 
+#include <optional>
+
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -100,6 +102,21 @@ TEST(CountFirstPersonLines, PassesOverQuotesCodeAndOtherWords) {
 TEST(MarkdownLinks, SaysTheLineOfEachTarget) {
   EXPECT_THAT(MarkdownLinks("[a](b.md) [c\nd](/e#f)\n[g] (h)\n"),
               ElementsAre(FieldsAre("b.md", 1), FieldsAre("/e#f", 2)));
+}
+
+TEST(LinkedPath, StartsAtTheFileOrAtTheRoot) {
+  EXPECT_EQ(LinkedPath("docs/a.md", "b.md"), "docs/b.md");
+  EXPECT_EQ(LinkedPath("docs/rules/a.md", ".././c/b.md#x"), "docs/c/b.md");
+  EXPECT_EQ(LinkedPath("docs/a.md", "/tools/x.cc#L1"), "tools/x.cc");
+  EXPECT_EQ(LinkedPath("a.md", "docs/"), "docs");
+  EXPECT_EQ(LinkedPath("a.md", "../b.md"), "../b.md");
+  EXPECT_EQ(LinkedPath("a.md", "../../b.md"), "../../b.md");
+}
+
+TEST(LinkedPath, IsNoneForAUrlAndAnAnchor) {
+  EXPECT_EQ(LinkedPath("a.md", "https://example.com/x"), std::nullopt);
+  EXPECT_EQ(LinkedPath("a.md", "mailto:x"), std::nullopt);
+  EXPECT_EQ(LinkedPath("a.md", "#here"), std::nullopt);
 }
 
 }  // namespace

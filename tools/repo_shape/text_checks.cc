@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -237,20 +238,15 @@ std::vector<Refusal> ApprovedBinaries(const SourceTree &tree) {
 }
 
 std::vector<Refusal> AgentsMdLinks(const SourceTree &tree) {
-  static const absl::NoDestructor<RE2> kScheme("^[a-z][a-z0-9+.-]*:");
+  constexpr Literal kAgents("AGENTS.md");
   std::vector<Refusal> refusals;
   for (const MarkdownLink &link :
-       MarkdownLinks(tree.Text("AGENTS.md").value_or(""))) {
-    if (link.target.starts_with('#') ||
-        RE2::PartialMatch(link.target, *kScheme)) {
-      continue;
-    }
-    std::string_view path = link.target.substr(0, link.target.find('#'));
-    absl::ConsumePrefix(&path, "/");
-    if (tree.IsFile(path)) continue;
+       MarkdownLinks(tree.Text(kAgents.view()).value_or(""))) {
+    std::optional<std::string> path = LinkedPath(kAgents.view(), link.target);
+    if (!path.has_value() || tree.IsFile(*path)) continue;
     refusals.emplace_back(
-        Phrase::About(absl::StrCat("AGENTS.md:", link.line), "links ", path,
-                      ", which does not exist"),
+        Phrase::About(absl::StrCat(kAgents.view(), ":", link.line), "links ",
+                      *path, ", which does not exist"),
         Phrase("link the file's new path, or drop the link"),
         Rule("docs/rules/_agents.md"));
   }

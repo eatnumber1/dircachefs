@@ -4,6 +4,8 @@
 #define DCFS_TOOLS_REPO_SHAPE_MARKDOWN_TEXT_H_
 
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -43,6 +45,12 @@ struct MarkdownLink {
 };
 
 std::vector<MarkdownLink> MarkdownLinks(std::string_view text);
+
+// The path from the root of the tree that the link to `target` in the file
+// `from` names, without its `#anchor`: a target that starts with `/` starts at
+// the root. nullopt for a URL and for an anchor of `from` itself.
+std::optional<std::string> LinkedPath(std::string_view from,
+                                      std::string_view target);
 
 }  // namespace dcfs
 

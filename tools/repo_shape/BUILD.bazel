@@ -76,6 +76,7 @@ cc_library(
         ":cxx_checks",
         ":licence_checks",
         ":list_checks",
+        ":rule_checks",
         ":shell_checks",
         ":source_tree",
         ":testonly_friends",
@@ -189,6 +190,22 @@ cc_library(
 )
 
 cc_library(
+    name = "followup_rows",
+    testonly = True,
+    srcs = ["followup_rows.cc"],
+    hdrs = ["followup_rows.h"],
+    deps = [
+        ":source_tree",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@re2",
+    ],
+)
+
+cc_library(
     name = "git_files",
     testonly = True,
     srcs = ["git_files.cc"],
@@ -267,6 +284,26 @@ cc_library(
         ":source_tree",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "rule_checks",
+    testonly = True,
+    srcs = ["rule_checks.cc"],
+    hdrs = ["rule_checks.h"],
+    deps = [
+        ":followup_rows",
+        ":markdown_text",
+        ":source_tree",
+        "//tools:refusal",
+        "//tools:rule_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@re2",
     ],
@@ -545,6 +582,21 @@ cc_test(
 )
 
 cc_test(
+    name = "followup_rows_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["followup_rows_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":followup_rows",
+        ":source_tree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "git_files_test",
     size = "small",
     timeout = "short",
@@ -628,6 +680,23 @@ cc_test(
         "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "rule_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":rule_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

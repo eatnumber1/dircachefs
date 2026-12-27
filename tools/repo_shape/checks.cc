@@ -9,6 +9,7 @@
 #include "tools/repo_shape/cxx_checks.h"
 #include "tools/repo_shape/licence_checks.h"
 #include "tools/repo_shape/list_checks.h"
+#include "tools/repo_shape/rule_checks.h"
 #include "tools/repo_shape/shell_checks.h"
 #include "tools/repo_shape/source_tree.h"
 #include "tools/repo_shape/testonly_friends.h"
@@ -22,6 +23,8 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
        .refusals = AbslPrefixedStatusMacros(tree)},
       {.name = "absl_std_aliases", .refusals = AbslStdAliases(tree)},
       {.name = "agents_md_links", .refusals = AgentsMdLinks(tree)},
+      {.name = "agents_md_rules_say_when",
+       .refusals = AgentsMdRulesSayWhen(tree)},
       {.name = "carried_copies", .refusals = CarriedCopies(tree)},
       {.name = "comment_names", .refusals = CommentNames(tree)},
       {.name = "debug_logging", .refusals = DebugLogging(tree)},
@@ -32,6 +35,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "filesystem_choices", .refusals = FilesystemChoices(tree)},
       {.name = "first_person_in_docs", .refusals = FirstPersonInDocs(tree)},
       {.name = "fixed_arrays", .refusals = FixedArrays(tree)},
+      {.name = "followup_defects", .refusals = FollowupDefects(tree)},
       {.name = "guest_scripts_used", .refusals = GuestScriptsUsed(tree)},
       {.name = "guest_shell_lines", .refusals = GuestShellLines(tree)},
       {.name = "guest_sleeps", .refusals = GuestSleeps(tree)},
@@ -51,6 +55,8 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "nodiscard_on_status", .refusals = NodiscardOnStatus(tree)},
       {.name = "project_prefix", .refusals = ProjectPrefix(tree)},
       {.name = "repo_line_citations", .refusals = RepoLineCitations(tree)},
+      {.name = "rule_links", .refusals = RuleLinks(tree)},
+      {.name = "rule_waits", .refusals = RuleWaits(tree)},
       {.name = "scan_covers_cxx", .refusals = ScanCoversCxx(tree)},
       {.name = "shell_absent_defaults", .refusals = ShellAbsentDefaults(tree)},
       {.name = "shrink_only_markers", .refusals = ShrinkOnlyMarkers(tree)},

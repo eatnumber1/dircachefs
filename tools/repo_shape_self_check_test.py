@@ -2851,19 +2851,6 @@ MUTATIONS = {
         'cc_library(name = "b")\n'),
     "python_frozen": lambda root: write(
         root, "tools/agents/new_tool.py", "print(1)\n"),
-    "rule_links": lambda root: write(
-        root, "docs/rules/style/mutant.md",
-        "---\nid: rule-mutant\nmechanized: none\n---\n\n[x](/gone.md)\n"),
-    "agents_md_rules_say_when": lambda root: (
-        write(root, "docs/rules/style/mutant.md",
-              "---\nid: rule-mutant\nmechanized: none\n---\n\nx\n"),
-        write(root, "AGENTS.md", "1. X ([x](docs/rules/style/mutant.md)).\n")),
-    "rule_waits": lambda root: write(
-        root, "docs/rules/style/mutant.md",
-        "---\nid: rule-mutant\nmechanized: none\nwaits_for: F99\n---\n\nx\n"),
-    "followup_defects": lambda root: write(
-        root, "docs/plan/followups/F3.tsv",
-        "F3\t2026-11-01\tnobody\tfree text\twhat\topen\n"),
     "waiting_loops": lambda root: write(
         root, "tools/loop.py", "while True:\n    time.sleep(1)\n"),
 
@@ -3541,125 +3528,6 @@ def mechanized_rule_file(mechanized):
             % mechanized)
 
 
-class RuleFileLinksTest(unittest.TestCase):
-    """repo_shape.rule_links and repo_shape.rule_waits: a rule file links
-    only files that exist, and waits only for rows that are open (F4031)."""
-
-    def setUp(self):
-        self._dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._dir.cleanup)
-        self.root = self._dir.name
-        self.row("F10", "open (reopened)")
-        self.row("F11", "deleted (stale)")
-
-    def row(self, name, status):
-        write(self.root, "docs/plan/followups/%s.tsv" % name,
-              "%s\t2026-12-22\tx\tnow\ttext\t%s\n" % (name, status))
-
-    def rule(self, body="Text.", waits=None, path="docs/rules/style/a.md"):
-        write(self.root, path, "---\nid: rule-a\nmechanized: none\n%s---\n\n%s\n"
-              % ("waits_for: %s\n" % waits if waits else "", body))
-
-    def test_links_to_files_that_exist_pass(self):
-        write(self.root, "docs/rules/style/b.md", "b\n")
-        self.rule("[b](/docs/rules/style/b.md#x), [b](b.md), "
-                  "[web](https://example.com/x), [here](#here)\n\n"
-                  "[ref]: /docs/rules/style/b.md\n\n"
-                  "```\n[code](/gone.md)\n```")
-        self.assertEqual([], repo_shape.rule_links(self.root))
-
-    def test_a_link_to_a_missing_rule_is_refused(self):
-        self.rule("One.\n\nSee [gone](/docs/rules/process/gone.md).")
-        found = repo_shape.rule_links(self.root)
-        self.assertEqual(1, len(found), found)
-        self.assertIn("docs/rules/style/a.md:8: links "
-                      "docs/rules/process/gone.md, which does not exist",
-                      found[0])
-
-    def test_a_missing_relative_or_reference_link_is_refused(self):
-        for body in ("[gone](gone.md)", "[g][g]\n\n[g]: gone.md"):
-            with self.subTest(body=body):
-                self.rule(body)
-                found = repo_shape.rule_links(self.root)
-                self.assertEqual(1, len(found), found)
-                self.assertIn("docs/rules/style/gone.md", found[0])
-
-    def test_a_template_is_not_a_rule_file(self):
-        self.rule("[gone](/gone.md)", waits="F11",
-                  path="docs/rules/style/_sections.md")
-        self.assertEqual([], repo_shape.rule_links(self.root))
-        self.assertEqual([], repo_shape.rule_waits(self.root))
-
-    def test_a_rule_agents_md_links_says_when_it_applies(self):
-        self.rule()
-        write(self.root, "AGENTS.md", "1. A ([a](docs/rules/style/a.md)).\n")
-        found = repo_shape.agents_md_rules_say_when(self.root)
-        self.assertEqual(1, len(found), found)
-        self.assertIn("docs/rules/style/a.md: has no applies_when", found[0])
-        write(self.root, "docs/rules/style/a.md",
-              "---\nid: rule-a\napplies_when: You write.\n---\n\nText.\n")
-        self.assertEqual([], repo_shape.agents_md_rules_say_when(self.root))
-
-    def test_a_rule_may_wait_for_an_open_row(self):
-        self.rule(waits="[F10]")
-        self.assertEqual([], repo_shape.rule_waits(self.root))
-
-    def test_a_rule_that_waits_for_a_closed_row_is_refused(self):
-        self.rule(waits="[F10, F11]")
-        found = repo_shape.rule_waits(self.root)
-        self.assertEqual(1, len(found), found)
-        self.assertIn("docs/rules/style/a.md: waits_for names F11, which is "
-                      "closed", found[0])
-
-    def test_closing_the_row_refuses_the_rule_that_waits(self):
-        self.rule(waits="F10")
-        self.row("F10", "done")
-        self.assertEqual(1, len(repo_shape.rule_waits(self.root)))
-
-    def test_a_rule_that_waits_for_no_row_is_refused(self):
-        for waits, expected in (("F99", "F99, which is no file of"),
-                                ("[]", "an empty list")):
-            with self.subTest(waits=waits):
-                self.rule(waits=waits)
-                found = repo_shape.rule_waits(self.root)
-                self.assertEqual(1, len(found), found)
-                self.assertIn(expected, found[0])
-
-
-class FollowupDefectsTest(unittest.TestCase):
-    """repo_shape.followup_defects: what tools/agents/followups.py finds
-    wrong with a row file is a problem of the tree (F4086)."""
-
-    def setUp(self):
-        self._dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._dir.cleanup)
-        self.root = self._dir.name
-
-    def row(self, owner, status):
-        write(self.root, "docs/plan/followups/F1.tsv",
-              "F1\t2026-12-26\t%s\tnow\ttext%s\n" % (owner, status))
-
-    def test_a_tree_without_the_directory_passes(self):
-        self.assertEqual([], repo_shape.followup_defects(self.root))
-
-    def test_the_readme_and_the_build_file_are_no_rows(self):
-        self.row("Product", "\topen")
-        for name in ("README.md", "BUILD.bazel"):
-            write(self.root, "docs/plan/followups/" + name, "x\ny\n")
-        self.assertEqual([], repo_shape.followup_defects(self.root))
-
-    def test_a_defect_is_refused_with_its_file(self):
-        for owner, status, expected in (
-                ("Main", "\topen", "owner 'Main' of an open row"),
-                ("Product", "", "5 fields, want 6")):
-            with self.subTest(owner=owner):
-                self.row(owner, status)
-                found = repo_shape.followup_defects(self.root)
-                self.assertEqual(1, len(found), found)
-                self.assertTrue(found[0].startswith(
-                    "docs/plan/followups/F1.tsv: " + expected), found)
-
-
 class MechanizedLabelsTest(unittest.TestCase):
     """repo_shape.mechanized_labels: every check a rule file's `mechanized:`
     names exists: a `//pkg:target` is a test of //tools:test_graph, a
@@ -3691,7 +3559,7 @@ class MechanizedLabelsTest(unittest.TestCase):
     def test_labels_that_name_existing_checks_pass(self):
         self.assertEqual([], self.problems({
             "docs/rules/style/a.md": "//t:real_test",
-            "docs/rules/style/b.md": "repo_shape:rule_links",
+            "docs/rules/style/b.md": "repo_shape:python_frozen",
             "docs/rules/style/c.md": "style_matcher:real_matcher",
             "docs/rules/process/d.md": "none",
             "docs/rules/process/e.md":
@@ -3740,7 +3608,7 @@ class MechanizedLabelsTest(unittest.TestCase):
     def test_a_list_is_checked_item_by_item(self):
         problems = self.problems({"docs/rules/agents/a.md":
                                   "[//t:real_test, //t:gone_test, "
-                                  "repo_shape:rule_links, repo_shape:gone]"})
+                                  "repo_shape:python_frozen, repo_shape:gone]"})
         self.assertEqual(2, len(problems), problems)
         self.assertIn("names //t:gone_test", problems[0])
         self.assertIn("names repo_shape:gone", problems[1])

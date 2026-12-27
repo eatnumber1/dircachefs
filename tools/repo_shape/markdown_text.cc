@@ -196,4 +196,24 @@ std::vector<MarkdownLink> MarkdownLinks(std::string_view text) {
   return links;
 }
 
+std::optional<std::string> LinkedPath(std::string_view from,
+                                      std::string_view target) {
+  static const absl::NoDestructor<RE2> kElsewhere("^(?:#|[a-z][a-z0-9+.-]*:)");
+  if (RE2::PartialMatch(target, *kElsewhere)) return std::nullopt;
+  std::vector<std::string_view> path;
+  if (!target.starts_with('/')) {
+    path = absl::StrSplit(from, '/');
+    path.pop_back();
+  }
+  for (std::string_view part :
+       absl::StrSplit(target.substr(0, target.find('#')), '/')) {
+    if (part == ".." && !path.empty() && path.back() != "..") {
+      path.pop_back();
+    } else if (!part.empty() && part != ".") {
+      path.push_back(part);
+    }
+  }
+  return absl::StrJoin(path, "/");
+}
+
 }  // namespace dcfs
