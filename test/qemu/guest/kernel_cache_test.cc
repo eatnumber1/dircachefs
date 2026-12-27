@@ -28,6 +28,7 @@
 #include <linux/capability.h>
 #include <linux/stat.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 
 #include <cerrno>
 #include <ctime>
@@ -58,6 +59,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
 
 constexpr std::string_view kHoldDir = "/tmp/hold";
 // chosen: the mode of a created test file.
@@ -278,6 +280,38 @@ TEST(KernelCacheTest, ACreateWhoseProbeFailedShowsTheNameAndItsParent) {
   EXPECT_EQ(after.stx_mtime.tv_nsec, made.stx_mtime.tv_nsec);
   EXPECT_THAT(served.mount->Unmount(), IsOk())
       << served.mount->Log().value_or("");
+}
+
+// A symlink on the backing filesystem of a name that the kernel holds as
+// absent: a create of the name follows it as the program does.
+TEST(KernelCacheTest, ACreateOfANameThatIsASymlinkFollowsIt) {
+  ASSERT_OK_AND_ASSIGN(Served served,
+                       Serve("symlink", [](const std::string &src) {
+                         return WriteFile(absl::StrCat(src, "/old"), "data");
+                       }));
+  for (std::string target : {"old", "new"}) {
+    SCOPED_TRACE(target);
+    std::string name = absl::StrCat("/to_", target);
+    std::string through_dcfs = absl::StrCat(served.mnt, name);
+    ASSERT_THAT(Statx(through_dcfs, STATX_INO),
+                StatusIs(absl::StatusCode::kNotFound));
+    ASSERT_THAT(BackingSymlinkat(target, DirFd::kCwd,
+                                 absl::StrCat(served.source, name)),
+                IsOk());
+
+    absl::StatusOr<FileDescriptor> created = BackingOpenat(
+        DirFd::kCwd, through_dcfs, O_CREAT | O_TRUNC | O_WRONLY, kFileMode);
+
+    EXPECT_THAT(created, IsOk());
+    for (const std::string &tree : {served.mnt, served.source}) {
+      ASSERT_OK_AND_ASSIGN(
+          struct statx made,
+          Statx(absl::StrCat(tree, "/", target), STATX_TYPE | STATX_SIZE));
+      EXPECT_TRUE(S_ISREG(made.stx_mode));
+      EXPECT_EQ(made.stx_size, 0u);
+    }
+  }
+  EXPECT_THAT(served.mount->Unmount(), IsOk());
 }
 
 // setattr_error: a truncate by a caller without CAP_FSETID of a setuid file
