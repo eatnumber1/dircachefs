@@ -2,13 +2,12 @@
 //
 // What the stand-ins of //tools/parser_proof say of the reads of a row, over
 // the real SQLite: for every nodeid (but inode 2 for PRESENT_NAME), and while
-// any one of the system calls that SQLite makes for it fails with EIO, or none.
-// A run is of one read of dcfs/metadata_cache.cc: IS_HELD, GET_ATTR,
-// GET_ATTR_AND_HANDLE or PRESENT_NAME. A row that is there is answered as it
-// is. Without one the answer is NotFound, or no name. An error is of a call
-// that failed, and is never NotFound, which dcfs takes to say that there is no
-// row. The connection has read nothing since the last change, so that it reads
-// the files. The rows are those of cache_world.cc.
+// any one system call fails with EIO, or none. A run is of one read of
+// dcfs/metadata_cache.cc (the macros). A row that is there is answered as it
+// is. Without one the answer is NotFound, or no name; NotFound is also said of
+// an xattr that is known to be absent. An error is of a call that failed, and
+// is never NotFound, which dcfs takes to say that there is none. The connection
+// has read nothing since the last change, so that it reads the files.
 #include <cstdint>
 
 #include "absl/base/nullability.h"
@@ -21,6 +20,10 @@
 
 namespace dcfs {
 namespace {
+
+#ifdef GET_XATTR
+constexpr InodeId kKnownToHaveNone = 3;
+#endif
 
 // Read: whether the answer for `id` is what `row` says, which is null if there
 // is none. MayBeNotFound: whether NotFound is that.
@@ -51,6 +54,16 @@ absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
          (*name)->name == row->name;
 }
 bool MayBeNotFound(const WorldRow *absl_nullable) { return false; }
+#elif defined(GET_XATTR)
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
+  auto value = GetXattr(BehindWorld(), id, kChangedByWrites.front());
+  if (!value.ok()) return value.status();
+  if (row == nullptr || row->id == kKnownToHaveNone) return false;
+  return row->id == kRootInode ? !value->has_value() : *value == "\x01";
+}
+bool MayBeNotFound(const WorldRow *absl_nullable row) {
+  return row == nullptr || row->id == kKnownToHaveNone;
+}
 #elif defined(IS_HELD)
 absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable) {
   absl::StatusOr<bool> held = IsHeld(BehindWorld(), id);
