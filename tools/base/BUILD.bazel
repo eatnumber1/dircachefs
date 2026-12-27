@@ -62,7 +62,6 @@ cc_binary(
     # guest, so every initramfs that qemu_cc_test builds (any package) has it.
     visibility = ["//visibility:public"],
     deps = [
-        ":nfs_stock_trace",
         ":progress",
         ":waitexit",
         "//test/qemu:judge_summary_main",
@@ -75,6 +74,7 @@ cc_library(
     testonly = True,
     srcs = ["nfs_stock_trace.cc"],
     hdrs = ["nfs_stock_trace.h"],
+    visibility = ["//test/qemu:__pkg__"],
     deps = [
         "//bedrock:backing_syscalls",
         "//bedrock:status",

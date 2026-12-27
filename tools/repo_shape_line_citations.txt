@@ -6,7 +6,7 @@
 # shrink-only: count
 docs/abseil-utilities.md 20
 docs/maintainability.md 18
-docs/plan/log.md 22
+docs/plan/log.md 21
 docs/plan/notes/24.10-integration-2026-10-26.md 1
 docs/plan/notes/25.44-survey-2026-10-24.md 26
 docs/plan/notes/25.69-survey-2026-10-24.md 17
