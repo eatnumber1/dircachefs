@@ -1,6 +1,6 @@
-// Fixture for operators_test.py (plan step 26.5d): one small function per
+// Fixture for cpp_mutants_test.cc (plan step 26.5d): one small function per
 // operator case. The test compiles it with the pinned clang (-ast-dump=json,
-// the command mutate.py uses on dcfs/) and runs the operators on the result.
+// the command the tester uses on dcfs/) and runs the operators on the result.
 // Nothing here is linked or run, so the absl and logging pieces are stubs
 // with the names and types the operators look for.
 
@@ -15,7 +15,7 @@ class Status {
 };
 
 Status OkStatus();
-Status InternalError(const char* message);
+Status InternalError(const char *message);
 
 template <typename T>
 class StatusOr {
@@ -29,16 +29,16 @@ class StatusOr {
 #include "fixture_macros.h"
 
 struct Stream {
-  Stream& operator<<(int value);
-  Stream& operator<<(const char* value);
-  Stream& operator<<(bool value);
+  Stream &operator<<(int value);
+  Stream &operator<<(const char *value);
+  Stream &operator<<(bool value);
 };
 
 struct CheckStream {
   explicit CheckStream(bool ok);
-  CheckStream& operator<<(int value);
-  CheckStream& operator<<(const char* value);
-  CheckStream& operator<<(bool value);
+  CheckStream &operator<<(int value);
+  CheckStream &operator<<(const char *value);
+  CheckStream &operator<<(bool value);
 };
 
 enum class Kind { kFound, kNegative };
@@ -78,7 +78,7 @@ int ConstantsOutsideArithmetic(int a) {
   return table[a];
 }
 
-void Statements(Mutation& m, int a) {
+void Statements(Mutation &m, int a) {
   m.End();
   a = 5;
   ++a;
@@ -86,11 +86,11 @@ void Statements(Mutation& m, int a) {
   (void)m.Mark(a);
 }
 
-void Unbraced(Mutation& m, bool a) {
+void Unbraced(Mutation &m, bool a) {
   if (a) m.End();
 }
 
-absl::Status Marks(Mutation& m) {
+absl::Status Marks(Mutation &m) {
   absl::Status status = m.Mark(1);
   absl::Status begun = BeginThing();
   return status;
@@ -124,8 +124,7 @@ void Logging(int a, int b) {
 }
 
 void LoggingMultiline(int a, int b) {
-  LOG(INFO) << "a is "
-            << (a < b);
+  LOG(INFO) << "a is " << (a < b);
   a = a + 1;
 }
 
@@ -138,18 +137,16 @@ struct Printable {
 
 // A temporary builder, as `NotFoundErrorBuilder() << "..."` is.
 struct MessageBuilder {
-  MessageBuilder& operator<<(int value);
-  MessageBuilder& operator<<(const char* value);
-  MessageBuilder& operator<<(bool value);
+  MessageBuilder &operator<<(int value);
+  MessageBuilder &operator<<(const char *value);
+  MessageBuilder &operator<<(bool value);
   operator absl::Status() const;
 };
 MessageBuilder MakeBuilder();
 
-absl::Status Messages(int a) {
-  return MakeBuilder() << "count " << (a < 3);
-}
+absl::Status Messages(int a) { return MakeBuilder() << "count " << (a < 3); }
 
-absl::Status FromMacro(Mutation& m) {
+absl::Status FromMacro(Mutation &m) {
   RETURN_IF_ERROR(BeginThing());
   return absl::OkStatus();
 }

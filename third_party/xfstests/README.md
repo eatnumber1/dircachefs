@@ -90,8 +90,9 @@ image (`qemu_test`'s `rootfs`). Every part comes through Bazel:
   and `lsattr`, bc, perl, fio, xfsprogs (`xfs_io` and the `mkfs`/`xfs_db`
   family), btrfs-progs and the libraries they link. They are listed by name,
   not resolved with their dependencies, because `xfsprogs-extra` depends on
-  python3 (24 MB, for `xfs_scrub_all`); `//test/qemu:xfstests_runtime_test`
-  checks that every library the programs need is in the list;
+  python3 (24 MB, for `xfs_scrub_all`);
+  `//third_party/debian:trixie_xfstests_closure_test` checks that every
+  library the programs need is in the list;
 - **xfstests' own files** from the `@xfstests` pin: `check`, `common/`,
   `tests/generic/` (with the `group.list` that `tools/mkgroupfile` would write,
   made from each test's `_begin_fstest` line), the scripts of `src/`, and the

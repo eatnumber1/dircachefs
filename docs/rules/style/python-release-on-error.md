@@ -35,5 +35,5 @@ reading, message 677).
 
 Mechanized: not yet. Row F1099 is a check for a release call under such a
 narrower handler that then raises; it covers one shape of the rule, so
-`mechanized:` stays `none` (`tools/rules_gen.py`), the rule stays in the
+`mechanized:` stays `none` (`tools/rules_gen.h`), the rule stays in the
 reviewer indexes, and this paragraph names the check once it lands.

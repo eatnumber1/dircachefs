@@ -1,7 +1,7 @@
 # The TLA+ modules the mutation tester mutates (plan step 12.13). The MC*
 # harness modules and the known_bugs/limitations variants are not listed: a
-# mutant there changes a test, not the model. `mutate.py generate --lang tla
-# --module PATH` takes one.
+# mutant there changes a test, not the model. `mutate generate --lang=tla
+# --modules=PATH` takes one.
 # The modules the mutation tester mutates: configuration.
 # shrink-only: no
 

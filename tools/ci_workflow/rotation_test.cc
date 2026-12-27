@@ -44,19 +44,19 @@ struct BadRotation {
 
 TEST_F(RotationTest, AChoiceByChanceOrByAClockIsRejected) {
   constexpr std::string_view kGroup =
-      R"(--group "$GROUP/7" --out mutants.json)";
+      R"(--group="$GROUP/7" --out=mutants.json)";
   constexpr std::string_view kSeeded =
-      R"(--group "$GROUP/7" --seed ${{ github.run_number }} --out mutants.json)";
+      R"(--group="$GROUP/7" --seed=${{ github.run_number }} --out=mutants.json)";
   EXPECT_THAT(With({kGroup, kSeeded}), Contains(HasSubstr("uses --seed")));
   EXPECT_THAT(With({kGroup, kSeeded}), Contains(HasSubstr("uses run_number")));
   for (std::string_view flag :
-       {"--max-mutants", "--per-function", "--sample", "--all"}) {
-    std::string generate = absl::StrCat("generate --lang tla ", flag, " 9\n");
-    EXPECT_THAT(With({"generate --lang tla\n", generate}),
+       {"--max_mutants", "--per_function", "--sample", "--all"}) {
+    std::string generate = absl::StrCat("generate --lang=tla ", flag, "=9 ");
+    EXPECT_THAT(With({"generate --lang=tla ", generate}),
                 Contains(HasSubstr(absl::StrCat("uses ", flag))));
   }
-  EXPECT_THAT(With({"run --tier small", "run --tier small --time-budget 300"}),
-              Contains(HasSubstr("uses --time-budget")));
+  EXPECT_THAT(With({"run --tier=small", "run --tier=small --time_budget=300"}),
+              Contains(HasSubstr("uses --time_budget")));
 }
 
 TEST_F(RotationTest, ABadWorkflowIsRejected) {
@@ -93,11 +93,12 @@ TEST_F(RotationTest, ABadWorkflowIsRejected) {
       {.edit = {.old_text = "            bazel-kernels-v2-plain-\n",
                 .new_text = "            bazel-kernels-v2-other-\n"},
        .problem = "newest plain kernels"},
-      {.edit = {.old_text = "--trim-disk-cache ~/.cache/bazel-disk-cache",
+      {.edit = {.old_text =
+                    R"(--trim_disk_cache="$HOME/.cache/bazel-disk-cache")",
                 .new_text = ""},
        .problem = "leaves what its mutants built"},
-      {.edit = {.old_text = "--manifest-out rotation-cpp",
-                .new_text = "--summary-out rotation-cpp"},
+      {.edit = {.old_text = "--manifest_out=rotation-cpp",
+                .new_text = "--summary_out=rotation-cpp"},
        .problem = "manifest"},
       {.edit = {.old_text = "max-parallel: 6", .new_text = "max-parallel: 8"},
        .problem = "max-parallel"},
@@ -162,8 +163,8 @@ TEST_F(RotationTest, ALanguageWithNoShardIsRejected) {
 
 TEST_F(RotationTest, AReportThatDoesNotCompareIsRejected) {
   EXPECT_THAT(ProblemsOf(absl::StrReplaceAll(
-                  text_, {{"mutate.py rotation", "mutate.py report"}})),
-              Contains(HasSubstr("`mutate.py rotation`")));
+                  text_, {{"mutate -- rotation", "mutate -- report"}})),
+              Contains(HasSubstr("`mutate rotation`")));
 }
 
 TEST_F(RotationTest, APresubmitShardThatIsNotRestoredIsRejected) {

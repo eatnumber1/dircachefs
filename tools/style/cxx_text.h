@@ -16,6 +16,9 @@ namespace dcfs {
 // or a name found in it is code, at its offset in `text`.
 std::string CodeText(std::string_view text);
 
+// `text` with every comment blanked and the newlines and the literals kept.
+std::string WithoutComments(std::string_view text);
+
 struct CxxComment {
   int line = 0;  // the first line, from 1
   std::string text;

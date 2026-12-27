@@ -52,7 +52,7 @@ absl::StatusOr<TlcRun> ParseTlcRun(std::string_view text);
 struct TlcVerdict {
   bool passed = false;
   // What the test says after TLC's own output, whole lines. A failure's reason
-  // is the last of them. tools/mutation/mutate.py reads these texts.
+  // is the last of them. //tools/mutation:mutate reads these texts.
   std::string report = {};
 };
 

@@ -328,7 +328,7 @@ Problems JobOrderProblems(const Workflow &workflow) {
 
 Problems ScheduleProblems(const Workflow &workflow) {
   static const absl::NoDestructor<RE2> kMutants(
-      R"((?m)^  mutation[A-Za-z0-9_-]*:$|mutate\.py)");
+      R"((?m)^  mutation[A-Za-z0-9_-]*:$|mutation:mutate)");
   static const absl::NoDestructor<RE2> kCrons(R"re(\n    - cron: "([^"]+)")re");
   Problems problems;
   Require(!Matches(workflow.text, *kMutants),

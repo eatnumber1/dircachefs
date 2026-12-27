@@ -6,7 +6,7 @@
 # (the operator's label, as `SURVIVOR` lines print it), `before` and `after`
 # (the text, whitespace-insensitive; `after` is empty for a deletion),
 # never a line number; `nth` says which of several identical mutants of
-# one function (counted in source order; omitted: all of them). Every entry needs a `reason` (mutate_test.py
+# one function (counted in source order; omitted: all of them). Every entry needs a `reason` (the tool
 # rejects one without). An entry that no longer matches any mutant is
 # harmless; delete it when its code goes.
 # Each row admits a mutant no test kills; growth needs a Grows: reason.
