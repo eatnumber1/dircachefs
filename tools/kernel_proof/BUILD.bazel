@@ -193,6 +193,12 @@ cc_library(
     ],
 )
 
+# Mistakes are planted in them there.
+exports_files(
+    ["name_calls.cc"],
+    visibility = ["//tools/parser_proof:__pkg__"],
+)
+
 cc_library(
     name = "name_glue_header",
     hdrs = ["name_glue.h"],
