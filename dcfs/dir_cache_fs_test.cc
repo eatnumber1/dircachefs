@@ -5916,10 +5916,12 @@ TEST_F(GoneRowsTest, ANewObjectWithTheNumberIsAnother) {
 // A name the start looked up and could not record stays unknown, though it was
 // found absent: it counts as not read, and no request was answered.
 TEST_F(GoneRowsTest, ANameTheRereadCannotRecordCountsAsNotRead) {
+  WriteFile(Path("missing"));
   SetUpTree();
+  ASSERT_OK_AND_ASSIGN(InodeId missing, Id("missing"));
   ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
-  std::vector<std::string> names = {"missing"};
-  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, names), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, {{missing}}), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("missing"), 0), IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_absent BEFORE UPDATE ON "
                        "dentries WHEN NEW.state = 'absent' "
                        "BEGIN SELECT RAISE(FAIL, 'refused'); END"),
@@ -21651,6 +21653,137 @@ TEST_F(RereadTest, AModifiedFileCostsItsOwnProbe) {
   EXPECT_EQ(StartMade("getdents64"), 0);
   EXPECT_THAT(IsDirComplete(ctx_, listed_), IsOkAndHolds(true));
   ExpectNamedAndStattedFromTheCache("f0", files_[0]);
+}
+
+// A name that was unknown before the recovery is nobody's loss: an interrupted
+// listing leaves tens of thousands so (F3068), and a start that probed them
+// would read a disk for names that nobody asks for. The recovery's own is
+// probed alone.
+TEST_F(RereadTest, ANameUnknownBeforeTheRecoveryIsLeftUnknown) {
+  std::vector<std::string> before = {"f1", "f2", "f3"};
+  ASSERT_THAT(MarkUnknown(ctx_, listed_, before), IsOk());
+  MarkMutated(files_[0]);
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(StartMade("ProbeChild"), 1);
+  for (const std::string &name : before) {
+    EXPECT_THAT(CachedLookup(ctx_, listed_, name),
+                IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+  }
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
+}
+
+// The names of a directory that a recovery lost are recorded in one commit: a
+// commit for each writes some ten pages to the cache's log, and a run that
+// ended without a sync can have written to thousands of files.
+TEST_F(RereadTest, TheLostNamesOfADirectoryTakeOneCommit) {
+  auto commits_of_a_start = [&] {
+    int commits = 0;
+    sqlite3_commit_hook(
+        HarnessDb(),
+        [](void *absl_nonnull count) {
+          ++*static_cast<int *>(count);
+          return 0;
+        },
+        &commits);
+    StartAgainOverAnotherInstance();
+    sqlite3_commit_hook(HarnessDb(), nullptr, nullptr);
+    return commits;
+  };
+  MarkMutated(files_[0]);
+  int for_one = commits_of_a_start();
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  for (InodeId id : files_) MarkMutated(id);
+  EXPECT_EQ(commits_of_a_start(), for_one);
+  EXPECT_EQ(StartMade("ProbeChild"), kFiles);
+  for (size_t i = 0; i < kFiles; ++i) {
+    ExpectNamedAndStattedFromTheCache(absl::StrCat("f", i), files_[i]);
+  }
+}
+
+// A damaged row of a directory, which does not say whether its listing is
+// complete, keeps back neither the start nor the names that the recovery lost.
+TEST_F(RereadTest, ADamagedDirectoryKeepsNoLostNameBack) {
+  MarkMutated(files_[0]);
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "UPDATE directories SET children_complete = 2 WHERE inode = ",
+                  listed_)),
+              IsOk());
+  checker_->RecordViolations(true);  // The damaged row is its finding.
+  StartAgainOverAnotherInstance();
+  EXPECT_THAT(IsDirComplete(ctx_, listed_), Not(IsOk()));
+  EXPECT_THAT(CachedLookup(ctx_, listed_, "f0"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  ASSERT_THAT(MarkDirComplete(ctx_, listed_, false), IsOk());
+}
+
+// Makes the second name that a start resolves unreadable.
+class FailTheSecondNameOfAStart : public ProtocolEvents {
+ public:
+  void ListResolves(Context & /*ctx*/, Ino /*dir*/,
+                    std::string_view name) override {
+    if (++names_ != 2) return;
+    StatxFailure() = EIO;
+    failed = name;
+  }
+  void ListChecked(Context & /*ctx*/, Ino /*dir*/, bool /*complete*/) override {
+    StatxFailure() = 0;
+  }
+  std::string failed;
+
+ private:
+  int names_ = 0;
+};
+
+// A lost name that cannot be read keeps none of the others back: it alone stays
+// unknown, with one line in the log.
+TEST_F(RereadTest, ALostNameThatCannotBeReadKeepsNoOtherBack) {
+  for (InodeId id : files_) MarkMutated(id);
+  FailTheSecondNameOfAStart fail;
+  observers_->Add(&fail);
+  AllLogCapture log;
+  StartAgainOverAnotherInstance();
+  observers_->Remove(&fail);
+  ASSERT_THAT(fail.failed, Not(IsEmpty()));
+  EXPECT_EQ(StartMade("ProbeChild"), kFiles);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      absl::StrCat("could not re-read the name ", fail.failed)),
+            1);
+  for (size_t i = 0; i < kFiles; ++i) {
+    std::string name = absl::StrCat("f", i);
+    EXPECT_THAT(CachedLookup(ctx_, listed_, name),
+                IsOkAndHolds(IsLookup(name == fail.failed
+                                          ? LookupResult::Kind::kUnknown
+                                          : LookupResult::Kind::kFound)))
+        << name;
+  }
+}
+
+// Nor does a directory that cannot be opened: its names stay unknown, and the
+// start goes on.
+TEST_F(RereadTest, LostNamesOfAnUnreadableDirectoryStayUnknown) {
+  WriteFile(Path("other"));
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId other, Id("other"));
+  MarkMutated(files_[0]);
+  MarkMutated(files_[1]);
+  MarkMutated(other);
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("listed"), DirFd::Cwd(),
+                               Path("moved"), 0),
+              IsOk());
+  for (size_t i = 0; i < kFiles; ++i) {
+    ASSERT_THAT(
+        BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("moved/f", i)), 0),
+        IsOk());
+  }
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("moved/link"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("moved"), AT_REMOVEDIR),
+              IsOk());
+  AllLogCapture log;
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kWarning, "could not re-read the names"), 1);
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "other"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
 }
 
 // The kernel asks dcfs at each read of a symlink, and at each walk through one

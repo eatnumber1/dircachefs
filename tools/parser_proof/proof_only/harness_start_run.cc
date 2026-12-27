@@ -14,6 +14,9 @@
 // - each row that the recovery made unknown, and each that was held when it
 //   ran, is in the lists that it returns, for the probe and the re-read, once,
 //   and none that it carries is;
+// - the names that the recovery makes unknown are read before it, for what it
+//   is told of an earlier run's connection, and are in what it returns; none
+//   is after a start that recovers nothing;
 
 // - no dirty row goes or gets a weaker reason, and one is carried only after a
 //   clean stop, or if it was and the daemon died alone, on the same boot and
@@ -50,8 +53,9 @@
 // connection of an earlier run lives (crux cannot follow absl's set when it
 // grows); that the last run left nothing owed unsaid, which the proofs of the
 // requests and of the stop have to show; what each statement does (the stubs
-// say it by hand); and, which the stubs leave out, the failures that
-// ReviseNeeds finds were not told and RowsToRecover::listed.
+// say it by hand), which names the recovery makes unknown among them; and,
+// which the stubs leave out, the failures that ReviseNeeds finds were not told
+// and RowsToRecover::listed.
 
 // Nor, of the names: more than one, one that is a subvolume's, more than the
 // first object below one, an update with no row below the root, and a record
@@ -243,6 +247,14 @@ void CheckTheStart(const Context &ctx, const RowsToRecover &rows,
   Check(g_start.durable, "start-not-durable");
   Check(g_start.db.held_mount == (kStart != Start::kRebooted), "held-mount");
   CheckTheNames(ctx);
+  bool recovers = kStart != Start::kTrusted;
+  Check(rows.names.size() == (recovers ? 1 : 0), "lost-names-not-given-back");
+  if (recovers && rows.names.size() == 1) {
+    const auto &[dir, names] = *rows.names.begin();
+    Check(dir == kLostNameIn && names.size() == 1 && names[0].size() == 1 &&
+              names[0][0] == kLostName,
+          "another-lost-name");
+  }
   // A database that no run has used has nothing to forget.
   Check(g_start.ids_forgotten ==
             (before.boot != LastSeen::kNone && !g_start.ids_vouched_before),

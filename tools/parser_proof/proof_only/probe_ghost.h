@@ -49,8 +49,9 @@ struct ProbeRow {
   bool listing_whole = false;
 };
 
-// A name in a complete listing of the root that StartRun made unknown: none, or
-// one that a lookup can read or not.
+// A name in a listing of the root that StartRun made unknown: none, or one that
+// a probe can read or not. (That listing may have to be read again, and then
+// the name is not asked for.)
 enum class LostName : uint8_t { kNone, kReadable, kUnreadable };
 
 inline constexpr size_t kProbeRows = 2;
@@ -58,8 +59,11 @@ inline constexpr std::array<InodeId, kProbeRows> kProbeIds = {3, 7};
 
 struct ProbeDatabase {
   std::array<ProbeRow, kProbeRows> rows;
-  // Whether the lost name is still unknown.
+  // Whether the lost name is still unknown, in a listing that is complete.
   bool lost_name = false;
+  bool lost_name_listed = false;
+  // Whether that could not be read: then the name may be asked for.
+  bool lost_name_doubted = false;
 };
 
 // What was asked of a row, whatever the answer.
@@ -93,8 +97,8 @@ struct ProbeGhost {
   bool last_run_died = false;
   bool each_object = false;
   bool directories_marked = false;
-  // Whether the list of the lost names, or one, could not be read, and whether
-  // the backing filesystem was asked for anything.
+  // Whether the lost name could not be read, and whether the backing filesystem
+  // was asked for anything.
   bool names_unread = false;
   bool backing_asked = false;
 };
