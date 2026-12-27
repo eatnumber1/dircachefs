@@ -113,8 +113,7 @@ TEST(DestroyTest, AShutdownAsksTwiceOfEachWrittenFileAndReadsNothing) {
   EXPECT_THAT(mount->Reap(), IsOkAndHolds(0));
   EXPECT_THAT(CostCgroupReadRequests("vdb"), IsOkAndHolds(reads));
   // shutdown-reconciles-each-file-once.
-  ASSERT_OK_AND_ASSIGN(std::string counters,
-                       ReadFileToString(std::string(kCounters)));
+  ASSERT_OK_AND_ASSIGN(std::string counters, ReadFileToString(kCounters));
   ASSERT_OK_AND_ASSIGN(Costs costs, CostsIn(counters));
   EXPECT_EQ(costs[std::string(kBackingCalls)],
             static_cast<uint64_t>(calls) + (2 * kFiles));

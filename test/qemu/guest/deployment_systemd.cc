@@ -429,7 +429,7 @@ void CheckBusy(Report &report, std::string_view root) {
 // lines (an absent line is not a clean end): the clean reboot of boot 1 left
 // "shutdown: clean" and this boot's start found it ("ended cleanly"); the
 // power cut of boot 2 left neither, and this boot's start said so.
-std::string YesNo(bool value) { return value ? "yes" : "no"; }
+std::string_view YesNo(bool value) { return value ? "yes" : "no"; }
 
 absl::Status PreviousEndWas(int boot) {
   ASSIGN_OR_RETURN(std::string now,

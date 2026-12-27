@@ -12,7 +12,7 @@ fetch the source and run llvm_configure in an output base that has not done
 so (third_party/llvm/README.md, "The source overlay").
 
 The settings are the ones the overlay's BUILD files document, read at
-llvmorg-22.1.8 (utils/bazel/llvm-project-overlay): `llvm_enable_zlib` and
+llvmorg-23.1.8 (utils/bazel/llvm-project-overlay): `llvm_enable_zlib` and
 `llvm_enable_zstd`, bool_flags of third-party/BUILD.bazel, and `pfm`,
 llvm/BUILD.bazel's string_flag ("Usage: `--@llvm-project//llvm:pfm=<disable|
 external|system>`").

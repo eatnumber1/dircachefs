@@ -466,8 +466,8 @@ TEST_F(TrimDiskCacheTest, TreeFieldsThatAreNoFilesArePassedOver) {
 // A length that never ends, and a wire type no field of the messages has,
 // make a result unreadable.
 TEST_F(TrimDiskCacheTest, AMalformedLengthOrWireTypeDropsTheAction) {
-  Action('A', std::string("\x12\xff"), 0);
-  Action('B', std::string("\x0b"), 1);
+  Action('A', "\x12\xff", 0);
+  Action('B', "\x0b", 1);
   ASSERT_THAT(Trim(kLarge), IsOk());
   EXPECT_FALSE(Has("ac", 'A') || Has("ac", 'B'));
 }

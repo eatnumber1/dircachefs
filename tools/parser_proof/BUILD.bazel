@@ -2964,7 +2964,7 @@ text_proof(
     plants = [
         (
             "one_that_is_not_dcfss_passed_over",
-            "native",
+            "verdict",
             "  split.native_options.push_back(option);\n",
             "",
         ),
@@ -3266,7 +3266,7 @@ HELPER_ARGS_PLANTS = {
         ),
         (
             "a_flag_in_its_argument",
-            "options",
+            "namespace",
             "return arg.substr(j + 1);",
             "return arg.substr(j);",
         ),
@@ -3638,9 +3638,9 @@ XATTR_STUBS = [
      "r_traitsIcEEEES4_Pvm"),
     ("_ZN7bedrock16BackingListxattrENSt3__117basic_string_viewIcNS0_11ch" +
      "ar_traitsIcEEEEPcm"),
-    ("_ZNSt3__111__introsortINS_17_ClassicAlgPolicyERNS_6__lessIvvEEPNS_" +
-     "12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1_S" +
-     "C_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
+    ("_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__le" +
+     "ssIvvEEPNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEE" +
+     "Lb0EEEvT1_SC_T0_NS_15iterator_traitsISC_E15difference_typeEb"),
 ]
 
 call_proof(
@@ -10651,8 +10651,9 @@ PROBE_STUBS = [
     "_ZN4dcfs8StartRunERNS_7ContextENSt3__117basic_string_viewIcNS2_11cha" +
     "r_traitsIcEEEEmb",
     "_ZN7bedrock8syscalls3dupERKNS_14FileDescriptorE",
-    "_ZNSt3__111__introsortINS_17_ClassicAlgPolicyERNS_6__lessIvvEEPNS_4p" +
-    "airImlEELb0EEEvT1_S8_T0_NS_15iterator_traitsIS8_E15difference_typeEb",
+    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__less" +
+    "IvvEEPNS_4pairImlEELb0EEEvT1_S8_T0_NS_15iterator_traitsIS8_E15differ" +
+    "ence_typeEb",
 ]
 
 PROBE_DEPS = [

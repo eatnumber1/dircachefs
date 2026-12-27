@@ -210,7 +210,7 @@ TEST(FlightProbeTest, KprobeOnVfsRenameFiresOncePerRename) {
                      "flight_probe_vfsren"));
   int hits = 0;
   for (std::string_view line : absl::StrSplit(trace, '\n')) {
-    if (!line.starts_with("#") &&
+    if (!line.starts_with('#') &&
         absl::StrContains(line, "flight_probe_vfsren") &&
         absl::StrContains(line, "old=\"f\"")) {
       ++hits;

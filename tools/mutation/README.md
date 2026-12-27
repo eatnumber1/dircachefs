@@ -20,7 +20,7 @@ protocol paths of `dcfs/dir_cache_fs.cc` (every function that calls a
 Release, the sync and reconcile helpers) and `dcfs/fuse_dispatch.cc` (the
 request handlers with frames of their own). The sites come from clang's own AST
 (`-ast-dump=json`,
-the pinned clang 22, the file's compile command from `bazel aquery`), so macros
+the pinned clang 23, the file's compile command from `bazel aquery`), so macros
 and templates are not guessed at by a regex; a node of a header taken for one
 of the main file is dropped (`sane()`).
 
@@ -672,7 +672,7 @@ a Ubuntu 26.04 `.deb`), but it does not fit: it instruments the program under
 test and runs it on the host with the mutant switched on by an environment
 variable, and our killers run dcfs and the tests inside a QEMU guest (the
 instrumented binary would have to be mutated, and selected, inside the guest
-from outside), its LLVM 22.1.2 plugin does not match the pinned clang 22.1.8
+from outside), its LLVM 22.1.2 plugin does not match the pinned clang 23.1.8
 (a pass plugin must be built against the same LLVM), and it is a `.deb`, not
 something Bazel fetches and verifies by sha256 on this host. A source-level
 mutator that drives `bazel test` is the fit. (Dextool needs a D toolchain.)

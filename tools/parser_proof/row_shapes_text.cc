@@ -100,7 +100,7 @@ absl::StatusOr<Fields> ReadFields(std::string_view line,
 // row or a row that names no opcode; an error for a row that would hide a
 // shape.
 absl::StatusOr<std::optional<DerivedRow>> ReadRow(std::string_view line) {
-  if (line.starts_with("#")) return std::nullopt;
+  if (line.starts_with('#')) return std::nullopt;
   std::vector<std::string_view> fields = absl::StrSplit(line, " | ");
   if (!fields[0].ends_with(" derived")) return std::nullopt;
   ASSIGN_OR_RETURN(Fields read, ReadFields(line, fields));

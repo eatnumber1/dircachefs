@@ -934,8 +934,8 @@ absl::Status ProveCommit(const Side &side) {
 // Whether the atime of a directory or symlink moved since the answer `before`
 // had: the clocks of two runs differ, so a run is compared on that, not on the
 // values.
-std::string MoveWord(const Answers &before, const std::string &key,
-                     const std::string &value) {
+std::string_view MoveWord(const Answers &before, const std::string &key,
+                          const std::string &value) {
   auto was = before.find(key);
   if (was == before.end()) return "first";
   return was->second == value ? "same" : "moved";
@@ -1259,7 +1259,7 @@ class AtimeJudge {
  private:
   static bool IgnoresNative(const std::string &native_move) {
     return native_move == "first" || native_move.empty() ||
-           native_move.starts_with("<");
+           native_move.starts_with('<');
   }
 
   // The last atime dcfs gave, by label.

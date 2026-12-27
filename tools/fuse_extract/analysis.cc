@@ -53,7 +53,9 @@
 #include "clang/Basic/SourceManager.h"
 #include "clang/Frontend/ASTUnit.h"
 #include "clang/Tooling/Tooling.h"
+#include "llvm/ADT/SmallString.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/Path.h"
 #include "tools/fuse_extract/kinds.h"
 
 namespace dcfs {
@@ -577,8 +579,11 @@ std::string Where(const clang::Decl *absl_nonnull d, std::string_view root) {
   if (!root.empty() && absl::ConsumePrefix(&file, root)) {
     absl::ConsumePrefix(&file, "/");
   }
+  // Clang 23 names a header that is included as "./x.h" so, where 22 did not.
+  llvm::SmallString<0> plain(file);
+  llvm::sys::path::remove_dots(plain);
   const auto *named = llvm::dyn_cast<clang::NamedDecl>(d);
-  return absl::StrCat(file, ":",
+  return absl::StrCat(plain.str().str(), ":",
                       named == nullptr ? "-" : named->getNameAsString());
 }
 

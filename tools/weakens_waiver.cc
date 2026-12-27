@@ -216,7 +216,7 @@ std::vector<UnusableWaiver> UnusableWaivers(
   return unusable;
 }
 
-std::string WaiverGrammar() {
+std::string_view WaiverGrammar() {
   return "a `Weakens:` entry in the final paragraph of a commit of the range "
          "waives it, naming its label and giving ONE reason: "
          "`Weakens: //a:t: moved to //x:t[, WHY]` or `subsumed by //x:t[, "

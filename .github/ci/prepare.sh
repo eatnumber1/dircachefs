@@ -50,7 +50,7 @@ fi
 # Not here any more (step 7.1b): build-essential (the glibc headers and static
 # libraries and the Linux UAPI headers are a pinned Debian sysroot of
 # @dcfs_llvm; the compiler is the pinned clang, and gcc and ld are never used)
-# and libxml2 (@dcfs_llvm ships the shared libraries the pinned LLVM binaries
+# and zlib (@dcfs_llvm ships the shared libraries the pinned LLVM binaries
 # need). What the build still takes from the host's C library is its glibc 2.36
 # or newer, at run time (ubuntu-24.04 has 2.39; third_party/llvm/README.md).
 HOST_PACKAGES="cpio python3 coreutils curl xz-utils git"

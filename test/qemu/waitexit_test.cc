@@ -168,6 +168,7 @@ TEST(WaitexitTest, NotReadyPollRetriesAndReadableReturnsZero) {
   EXPECT_EQ(rc, 0);
   EXPECT_EQ(g_pidfd_open_calls, 1);
   EXPECT_EQ(g_last_pid, 12345);
+  EXPECT_EQ(g_last_flags, 0U);
   EXPECT_EQ(g_poll_calls, 2);
 
   ResetFakes();

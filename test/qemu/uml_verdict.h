@@ -43,8 +43,8 @@ std::optional<char> UmlRootfsLetter(const std::vector<UmlDisk> &disks,
 // "" when `disk` can be made with the --mkfs-xfs-options the runner was given
 // (xfs_mkfs_options.bzl, a comma list): an xfs disk without them would be a
 // plain xfs, which lacks the features dcfs's tests need and fails nothing.
-std::string XfsOptionsRefusal(const UmlDisk &disk,
-                              std::string_view mkfs_xfs_options);
+std::string_view XfsOptionsRefusal(const UmlDisk &disk,
+                                   std::string_view mkfs_xfs_options);
 
 // The kernel word that gives UML the disk vd<letter> from `image` as a ubd
 // device ("ubd1=image" for 'b'), or nothing under time-travel=ext, whose disks
@@ -55,8 +55,8 @@ std::optional<std::string> UmlUbdWord(bool time_travel_ext, char letter,
 
 // "" when the options of a shell test are consistent: --rootfs and --append
 // are for a test with a script (--e2e), else why not.
-std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
-                                bool has_append);
+std::string_view ShellOptionsRefusal(bool has_script, bool has_rootfs,
+                                     bool has_append);
 
 // The words a shell test adds to the guest's kernel command line, in
 // run-qemu.sh's order: dcfs_test=<script> (when there is a script),
@@ -239,7 +239,7 @@ std::string UmlExpectationProblem(std::string_view file_name,
 // The line a noisy run prints in place of the rows' verdict, "" for a quiet
 // one: UmlExpectationProblem with `noisy` judges no rows, which are the quiet
 // kernel's.
-std::string UmlRowsNotJudgedNote(bool noisy);
+std::string_view UmlRowsNotJudgedNote(bool noisy);
 
 // "" when several boots that each passed agree, else the first difference,
 // worded as the runner's failure: with `compare_requests` (the host logged
@@ -294,8 +294,8 @@ std::string UmlHangReason(const UmlVerdict &verdict, bool expect_hang,
 
 // "" when uml_runner's --schedule (`schedule`, empty for none) means
 // something: only a time-travel=ext guest has a controller to schedule.
-std::string UmlScheduleOptionsRefusal(bool time_travel_ext,
-                                      std::string_view schedule);
+std::string_view UmlScheduleOptionsRefusal(bool time_travel_ext,
+                                           std::string_view schedule);
 
 // "" when uml_runner's --time-travel-request-log (`value`, empty for none)
 // means something: it is "1", and only a time-travel=ext guest has a host
@@ -308,9 +308,9 @@ std::string UmlRequestLogOptionRefusal(bool time_travel_ext,
 // mean something, else why not: they go together, and the numbers are
 // checked against the request log of a guest booted more than once
 // (`request_log`, `boots`), so that what is checked is a deterministic guest's.
-std::string UmlExpectOptionsRefusal(std::string_view expect,
-                                    std::string_view build, bool request_log,
-                                    int boots);
+std::string_view UmlExpectOptionsRefusal(std::string_view expect,
+                                         std::string_view build,
+                                         bool request_log, int boots);
 
 // What the host of one boot is started with.
 struct UmlHostCommand {
@@ -341,13 +341,14 @@ std::vector<std::string> UmlTimeTravelHostArguments(
 // something, else why not: both are for a time-travel=ext guest only, they
 // exclude each other, and --unseeded checks that boots differ so it needs
 // `boots` of 2 or more.
-std::string UmlSeedOptionsRefusal(bool time_travel_ext, std::string_view seed,
-                                  bool unseeded, int boots);
+std::string_view UmlSeedOptionsRefusal(bool time_travel_ext,
+                                       std::string_view seed, bool unseeded,
+                                       int boots);
 
 // For a guest with no seed (its randomness is the host's): "" when some
 // boot's TT-LOG lines differ from the first boot's (the lines are the same
 // count and there are some), else why the boots do not show it.
-std::string UmlUnseededBootsProblem(
+std::string_view UmlUnseededBootsProblem(
     const std::vector<std::vector<std::string>> &logs);
 
 // Whether DCFS_NOISY=1 is set (`get` is getenv): the weekly noisy run. UML

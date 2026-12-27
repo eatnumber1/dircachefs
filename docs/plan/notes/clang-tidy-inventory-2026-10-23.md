@@ -4,7 +4,7 @@ Plan step 25.73 (russ, 2026-10-20: "do an inventory of all clang-tidy checks
 and turn them on if appropriate for our project"). Slice 25.73a is this table
 and the checks that report nothing on today's tree.
 
-The pinned clang-tidy 22.1.8 (`@dcfs_llvm//:bin/clang-tidy`) lists 604
+The pinned clang-tidy 23.1.8 (`@dcfs_llvm//:bin/clang-tidy`) lists 602
 checks:
 
     clang-tidy --list-checks -checks='*'
@@ -24,9 +24,9 @@ States:
   `//tools:style_checks_test`) are fixed, in a later slice.
 - `off`: not appropriate for dcfs, with the reason.
 
-Counts: 604 listed; 320 enabled before slice 25.73a; 343 enabled after 25.73b's
-five checks; 335 enabled now (17 named, 318 by glob); 0 to enable with
-findings; 269 off with a reason.
+Counts: 602 listed with LLVM 23.1.8 (604 with 22.1.8); 320 enabled before
+slice 25.73a; 343 enabled after 25.73b's five checks; 348 enabled now (18
+named, 330 by glob); 0 to enable with findings; 254 off with a reason.
 
 Slice 25.72a (russ, 2026-10-20: "turn on
 cppcoreguidelines-avoid-magic-numbers with the smaller list (0, 1, and 2)")
@@ -97,6 +97,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `bugprone-argument-comment` | enabled by glob |  |
 | `bugprone-assert-side-effect` | enabled by glob |  |
 | `bugprone-assignment-in-if-condition` | enabled by glob |  |
+| `bugprone-assignment-in-selection-statement` | enabled by glob |  |
 | `bugprone-bad-signal-to-kill-thread` | enabled by glob |  |
 | `bugprone-bitwise-pointer-cast` | enabled by glob |  |
 | `bugprone-bool-pointer-implicit-conversion` | enabled by glob |  |
@@ -137,6 +138,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `bugprone-misplaced-operator-in-strlen-in-alloc` | enabled by glob |  |
 | `bugprone-misplaced-pointer-arithmetic-in-alloc` | enabled by glob |  |
 | `bugprone-misplaced-widening-cast` | enabled by glob |  |
+| `bugprone-missing-end-comparison` | enabled by glob |  |
 | `bugprone-move-forwarding-reference` | enabled by glob |  |
 | `bugprone-multi-level-implicit-pointer-conversion` | enabled by glob |  |
 | `bugprone-multiple-new-in-one-expression` | enabled by glob |  |
@@ -157,11 +159,13 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `bugprone-return-const-ref-from-parameter` | enabled by glob |  |
 | `bugprone-shared-ptr-array-mismatch` | enabled by glob |  |
 | `bugprone-signal-handler` | enabled by glob |  |
+| `bugprone-signed-bitwise` | off | The new name of hicpp-signed-bitwise, which was never on: syscall flags, mode bits and errno values are int in the kernel interface. |
 | `bugprone-signed-char-misuse` | enabled by glob |  |
 | `bugprone-sizeof-container` | enabled by glob |  |
 | `bugprone-sizeof-expression` | enabled by glob |  |
 | `bugprone-spuriously-wake-up-functions` | enabled by glob |  |
 | `bugprone-standalone-empty` | enabled by glob |  |
+| `bugprone-std-exception-baseclass` | off | The new name of hicpp-exception-baseclass, which was never on: dcfs uses no exceptions. |
 | `bugprone-std-namespace-modification` | enabled by glob |  |
 | `bugprone-string-constructor` | enabled by glob |  |
 | `bugprone-string-integer-assignment` | enabled by glob |  |
@@ -187,11 +191,13 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `bugprone-unchecked-string-to-number-conversion` | enabled by glob |  |
 | `bugprone-undefined-memory-manipulation` | enabled by glob |  |
 | `bugprone-undelegated-constructor` | enabled by glob |  |
+| `bugprone-unhandled-code-paths` | off | The new name of hicpp-multiway-paths-covered, which was never on: -Wswitch and docs/rules/style/exhaustive-switches.md cover a switch that misses a case. |
 | `bugprone-unhandled-exception-at-new` | enabled by glob |  |
 | `bugprone-unhandled-self-assignment` | enabled by glob |  |
 | `bugprone-unintended-char-ostream-output` | enabled by glob |  |
 | `bugprone-unique-ptr-array-mismatch` | enabled by glob |  |
 | `bugprone-unsafe-functions` | enabled by glob |  |
+| `bugprone-unsafe-to-allow-exceptions` | enabled by glob |  |
 | `bugprone-unused-local-non-trivial-variable` | enabled by glob |  |
 | `bugprone-unused-raii` | enabled by glob |  |
 | `bugprone-unused-return-value` | enabled by glob |  |
@@ -218,6 +224,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `cert-err60-cpp` | enabled by glob |  |
 | `cert-err61-cpp` | enabled by glob |  |
 | `cert-exp42-c` | enabled by glob |  |
+| `cert-exp45-c` | off | The same check as bugprone-assignment-in-selection-statement, which is on. |
 | `cert-fio38-c` | enabled by glob |  |
 | `cert-flp30-c` | enabled by glob |  |
 | `cert-flp37-c` | enabled by glob |  |
@@ -239,6 +246,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `cert-sig30-c` | enabled by glob |  |
 | `cert-str34-c` | enabled by glob |  |
 | `clang-analyzer-apiModeling.Errno` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
+| `clang-analyzer-apiModeling.OpaqueSTLFunctionsModeling` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-apiModeling.TrustNonnull` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-apiModeling.TrustReturnsNonnull` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-apiModeling.google.GTest` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
@@ -248,7 +256,6 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `clang-analyzer-core.CallAndMessage` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-core.DivideZero` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-core.DynamicTypePropagation` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
-| `clang-analyzer-core.FixedAddressDereference` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-core.NonNullParamChecker` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-core.NonnilStringConstants` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-core.NullDereference` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
@@ -283,6 +290,8 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `clang-analyzer-nullability.NullablePassedToNonnull` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-nullability.NullableReturnedFromNonnull` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-optin.core.EnumCastOutOfRange` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
+| `clang-analyzer-optin.core.FixedAddressDereference` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
+| `clang-analyzer-optin.core.UnconditionalVAArg` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-optin.cplusplus.UninitializedObject` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-optin.cplusplus.VirtualCall` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-optin.mpi.MPI-Checker` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
@@ -363,6 +372,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `clang-analyzer-unix.cstring.CStringModeling` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-unix.cstring.NotNullTerminated` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-unix.cstring.NullArg` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
+| `clang-analyzer-unix.cstring.UninitializedRead` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-webkit.NoUncountedMemberChecker` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-webkit.RefCntblBaseVirtualDtor` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
 | `clang-analyzer-webkit.UncountedLambdaCapturesChecker` | off | The path-sensitive analyzer takes minutes per test file (fsck_test.cc 120 s, dir_cache_fs_test.cc over 20 min), too slow for a test of tier small. |
@@ -377,6 +387,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `cppcoreguidelines-avoid-non-const-global-variables` | off | The findings are absl flags and the globals the --wrap fakes of tests read; a C symbol cannot take context. |
 | `cppcoreguidelines-avoid-reference-coroutine-parameters` | enabled |  |
 | `cppcoreguidelines-c-copy-assignment-signature` | off | alias of misc-unconventional-assign-operator, enabled |
+| `cppcoreguidelines-explicit-constructor` | off | The same check as google-explicit-constructor, which is on. |
 | `cppcoreguidelines-explicit-virtual-functions` | off | alias of modernize-use-override, enabled |
 | `cppcoreguidelines-init-variables` | enabled |  |
 | `cppcoreguidelines-interfaces-global-init` | enabled |  |
@@ -441,39 +452,9 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `google-runtime-int` | enabled by glob |  |
 | `google-runtime-operator` | enabled by glob |  |
 | `google-upgrade-googletest-case` | enabled by glob |  |
-| `hicpp-avoid-c-arrays` | off | Alias of modernize-avoid-c-arrays (off, see its reason). |
-| `hicpp-avoid-goto` | off | Alias of cppcoreguidelines-avoid-goto (off, see its reason). |
-| `hicpp-braces-around-statements` | off | Alias of readability-braces-around-statements (off). |
-| `hicpp-deprecated-headers` | off | Alias of modernize-deprecated-headers (enabled). |
-| `hicpp-exception-baseclass` | off | dcfs uses no exceptions. |
-| `hicpp-explicit-conversions` | off | Alias of google-explicit-constructor (enabled). |
-| `hicpp-function-size` | off | Alias of readability-function-size (enabled). |
-| `hicpp-ignored-remove-result` | off | Alias of bugprone-unused-return-value (enabled). |
-| `hicpp-invalid-access-moved` | off | Alias of bugprone-use-after-move (enabled). |
-| `hicpp-member-init` | off | Alias of cppcoreguidelines-pro-type-member-init (enabled). |
-| `hicpp-move-const-arg` | off | Alias of performance-move-const-arg (enabled). |
-| `hicpp-multiway-paths-covered` | off | No rule of ours against a switch with one or two paths; a switch on an errno or enum reads well. |
-| `hicpp-named-parameter` | off | Alias of readability-named-parameter (off). |
-| `hicpp-new-delete-operators` | off | Alias of misc-new-delete-overloads (enabled). |
-| `hicpp-no-array-decay` | off | Alias of cppcoreguidelines-pro-bounds-array-to-pointer-decay (off). |
-| `hicpp-no-assembler` | off | Safety-critical-code rule; the findings are macro expansions, the tree has no assembler. |
-| `hicpp-no-malloc` | off | Alias of cppcoreguidelines-no-malloc (off, see its reason). |
-| `hicpp-noexcept-move` | off | Alias of performance-noexcept-move-constructor (enabled). |
-| `hicpp-signed-bitwise` | off | Syscall flags, mode bits and errno values are int in the kernel interface; the syscall layer masks them. |
-| `hicpp-special-member-functions` | off | Alias of cppcoreguidelines-special-member-functions (enabled). |
-| `hicpp-static-assert` | off | Alias of misc-static-assert (enabled). |
-| `hicpp-undelegated-constructor` | off | Alias of bugprone-undelegated-constructor (enabled). |
-| `hicpp-uppercase-literal-suffix` | off | Alias of readability-uppercase-literal-suffix (off). |
-| `hicpp-use-auto` | off | Alias of modernize-use-auto (off). |
-| `hicpp-use-emplace` | off | Alias of modernize-use-emplace (enabled). |
-| `hicpp-use-equals-default` | off | Alias of modernize-use-equals-default (enabled). |
-| `hicpp-use-equals-delete` | off | Alias of modernize-use-equals-delete (enabled). |
-| `hicpp-use-noexcept` | off | Alias of modernize-use-noexcept (enabled). |
-| `hicpp-use-nullptr` | off | Alias of modernize-use-nullptr (enabled). |
-| `hicpp-use-override` | off | Alias of modernize-use-override (enabled). |
-| `hicpp-vararg` | off | Alias of cppcoreguidelines-pro-type-vararg (off). |
 | `linuxkernel-must-check-errs` | off | Linux kernel coding rules; dcfs is a userspace daemon. |
 | `llvm-else-after-return` | off | Same finding as readability-else-after-return, enabled. |
+| `llvm-formatv-string` | off | LLVM's own rules; dcfs is not LLVM code. |
 | `llvm-header-guard` | off | LLVM's header guard form; Google style and the DCFS_ macro rule fix ours. |
 | `llvm-include-order` | off | LLVM's include order; Google's is enforced by google-build and style 1. |
 | `llvm-namespace-comment` | off | Same finding as google-readability-namespace-comments, enabled. |
@@ -481,9 +462,12 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `llvm-prefer-register-over-unsigned` | off | LLVM project's own style; ours is Google style (docs/style.md). |
 | `llvm-prefer-static-over-anonymous-namespace` | off | LLVM project's own style; ours is Google style (docs/style.md). |
 | `llvm-qualified-auto` | off | Same finding as readability-qualified-auto, enabled. |
+| `llvm-redundant-casting` | off | LLVM's own rules; dcfs is not LLVM code. |
 | `llvm-twine-local` | off | LLVM project's own style; ours is Google style (docs/style.md). |
+| `llvm-type-switch-case-types` | off | LLVM's own rules; dcfs is not LLVM code. |
 | `llvm-use-new-mlir-op-builder` | off | LLVM project's own style; ours is Google style (docs/style.md). |
 | `llvm-use-ranges` | off | Same finding as modernize-use-ranges, which is off for style 1.2. |
+| `llvm-use-vector-utils` | off | LLVM's own rules; dcfs is not LLVM code. |
 | `llvmlibc-callee-namespace` | off | LLVM libc project rules; dcfs is not part of it. |
 | `llvmlibc-implementation-in-namespace` | off | LLVM libc project rules; dcfs is not part of it. |
 | `llvmlibc-inline-function-decl` | off | LLVM libc project rules; dcfs is not part of it. |
@@ -493,6 +477,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `misc-const-correctness` | off | Google style does not require const locals; the check wants every local const. |
 | `misc-coroutine-hostile-raii` | enabled by glob |  |
 | `misc-definitions-in-headers` | enabled by glob |  |
+| `misc-explicit-constructor` | off | The new name of google-explicit-constructor, which stays on under its own; with both, one finding is counted twice. |
 | `misc-header-include-cycle` | enabled by glob |  |
 | `misc-include-cleaner` | enabled by glob |  |
 | `misc-misleading-bidirectional` | enabled by glob |  |
@@ -507,6 +492,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `misc-predictable-rand` | enabled by glob |  |
 | `misc-redundant-expression` | enabled by glob |  |
 | `misc-static-assert` | enabled by glob |  |
+| `misc-static-initialization-cycle` | enabled by glob |  |
 | `misc-throw-by-value-catch-by-reference` | enabled by glob |  |
 | `misc-unconventional-assign-operator` | enabled by glob |  |
 | `misc-uniqueptr-reset-release` | enabled by glob |  |
@@ -554,9 +540,12 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `modernize-use-ranges` | off | style 1.2 uses absl::c_* container algorithms, not std::ranges. |
 | `modernize-use-scoped-lock` | enabled by glob |  |
 | `modernize-use-starts-ends-with` | enabled by glob |  |
+| `modernize-use-std-bit` | enabled by glob |  |
 | `modernize-use-std-format` | off | style 1.2 formats with absl::StrFormat, StrCat and PrintF, not std::format. |
 | `modernize-use-std-numbers` | enabled by glob |  |
 | `modernize-use-std-print` | enabled by glob |  |
+| `modernize-use-string-view` | enabled by glob |  |
+| `modernize-use-structured-binding` | enabled by glob |  |
 | `modernize-use-trailing-return-type` | off | Google style writes the return type first. |
 | `modernize-use-transparent-functors` | enabled by glob |  |
 | `modernize-use-uncaught-exceptions` | enabled by glob |  |
@@ -576,7 +565,7 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `openmp-use-default-none` | off | OpenMP; dcfs does not use it. |
 | `performance-avoid-endl` | enabled by glob |  |
 | `performance-enum-size` | off | no rule of ours; shrinking an enum's underlying type changes layout for no measured gain. |
-| `performance-faster-string-find` | enabled by glob |  |
+| `performance-faster-string-find` | off | The old name of performance-prefer-single-char-overloads, which is on. |
 | `performance-for-range-copy` | enabled by glob |  |
 | `performance-implicit-conversion-in-loop` | enabled by glob |  |
 | `performance-inefficient-algorithm` | enabled by glob |  |
@@ -589,11 +578,15 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `performance-noexcept-destructor` | enabled by glob |  |
 | `performance-noexcept-move-constructor` | enabled by glob |  |
 | `performance-noexcept-swap` | enabled by glob |  |
+| `performance-prefer-single-char-overloads` | enabled by glob |  |
+| `performance-string-view-conversions` | enabled by glob |  |
 | `performance-trivially-destructible` | enabled by glob |  |
 | `performance-type-promotion-in-math-fn` | enabled by glob |  |
 | `performance-unnecessary-copy-initialization` | enabled by glob |  |
 | `performance-unnecessary-value-param` | enabled by glob |  |
+| `performance-use-std-move` | enabled by glob |  |
 | `portability-avoid-pragma-once` | enabled by glob |  |
+| `portability-no-assembler` | off | The new name of hicpp-no-assembler, which was never on: the findings are macro expansions, the tree has no assembler. |
 | `portability-restrict-system-includes` | enabled by glob |  |
 | `portability-simd-intrinsics` | enabled by glob |  |
 | `portability-std-allocator-const` | enabled by glob |  |
@@ -636,9 +629,12 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `readability-redundant-declaration` | enabled by glob |  |
 | `readability-redundant-function-ptr-dereference` | enabled by glob |  |
 | `readability-redundant-inline-specifier` | enabled by glob |  |
+| `readability-redundant-lambda-parameter-list` | enabled by glob |  |
 | `readability-redundant-member-init` | off | It calls the `= {}` redundant by which an aggregate's field says it may be left out of a designated initializer (-Wmissing-designated-field-initializers). |
+| `readability-redundant-nested-if` | enabled by glob |  |
 | `readability-redundant-parentheses` | enabled by glob |  |
 | `readability-redundant-preprocessor` | enabled by glob |  |
+| `readability-redundant-qualified-alias` | enabled by glob |  |
 | `readability-redundant-smartptr-get` | enabled by glob |  |
 | `readability-redundant-string-cstr` | enabled by glob |  |
 | `readability-redundant-string-init` | enabled by glob |  |
@@ -650,6 +646,8 @@ noexcept-swap and use-default-member-init. Each primary is `enabled by glob`.
 | `readability-static-definition-in-anonymous-namespace` | enabled by glob |  |
 | `readability-string-compare` | enabled by glob |  |
 | `readability-suspicious-call-argument` | enabled by glob |  |
+| `readability-trailing-comma` | off | New in 23. A comma after the last entry of each list of more than one line is no rule of ours, and it asks for 1,301 of them (F4104). |
+| `readability-trivial-switch` | off | Split from hicpp-multiway-paths-covered, which was never on: a switch on an errno or enum with one or two cases reads well. |
 | `readability-uniqueptr-delete-release` | enabled by glob |  |
 | `readability-uppercase-literal-suffix` | off | Google style has no rule on the case of a literal suffix. |
 | `readability-use-anyofallof` | enabled by glob |  |

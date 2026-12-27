@@ -651,7 +651,7 @@ std::string TraceRecorder::CutJson(Ino dir, std::string_view why) {
                       ",\"path\":", JsonStr(dirs_.at(dir).path), "}");
 }
 
-std::string TraceRecorder::Origin() {
+std::string_view TraceRecorder::Origin() {
   // What made a directory row appear, from the callback that saw it first:
   // the trace's start, a mkdir's phase 3 (RecordNewChild, whose End
   // follows at once), a listing's or resolve's commit (RecordChild),
@@ -691,7 +691,7 @@ void TraceRecorder::After(Context &ctx) {
     dirs_[dir] = Dir{.path = PathOf(ctx, dir)};
     State now = SnapshotState(ctx, dir);
     const std::string db = now.Json();
-    const std::string origin = Origin();
+    const std::string_view origin = Origin();
     // A row a listing or resolve inserted is born dirty iff its parent has
     // a mutation's mark (step 23.11, RecordChild): whether it has, read
     // from the parent's own row (the mark cannot have changed since the

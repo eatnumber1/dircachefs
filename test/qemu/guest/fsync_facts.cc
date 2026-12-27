@@ -61,7 +61,7 @@ absl::StatusOr<std::string> VariantFilesystem() {
   }
 }
 
-std::string MountOptions(std::string_view filesystem) {
+std::string_view MountOptions(std::string_view filesystem) {
   return filesystem == "btrfs" ? "commit=3600" : "";
 }
 

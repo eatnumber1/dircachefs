@@ -451,9 +451,9 @@ cc_test(
     env = {
         # The pinned compiler's own version string (third_party/llvm/
         # README.md, "Pin": the release tag's upstream commit).
-        "UML_COMPILER": "clang version 22.1.8 " +
+        "UML_COMPILER": "clang version 23.1.8 " +
                         "(https://github.com/llvm/llvm-project " +
-                        "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)",
+                        "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)",
         "UML_INIT": "$(rootpath :uml_smoke_init)",
         "UML_KERNEL": "$(rootpath :uml_6_18)",
         "UML_RELEASE": "6.18.68",

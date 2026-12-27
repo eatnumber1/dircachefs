@@ -32719,9 +32719,9 @@ class CrashIteration : public FaultIteration {
             {"write-no-release", &CrashIteration::WriteNoRelease},
             {"fails-in-child", &CrashIteration::FailsInTheChild},
             {"autocommit-write", &CrashIteration::AutocommitWrite},
-        };
+    };
     if (auto it = kMethods->find(workload); it != kMethods->end()) {
-      (this->*(it->second))();
+      (this->*it->second)();
     } else {
       Run(workload);
     }

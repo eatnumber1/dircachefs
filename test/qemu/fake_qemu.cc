@@ -70,8 +70,8 @@ bool AppendShellEnvironment(const std::string &path,
                             const dcfs::Environment &environment) {
   std::vector<std::string> lines;
   for (std::string_view name : {"PATH", "SHELL"}) {
-    lines.push_back(absl::StrCat(
-        name, "=", environment.Get(std::string(name)).value_or("(unset)")));
+    lines.push_back(
+        absl::StrCat(name, "=", environment.Get(name).value_or("(unset)")));
   }
   return AppendArguments(
       path, std::vector<std::string_view>(lines.begin(), lines.end()));

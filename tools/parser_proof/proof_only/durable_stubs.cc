@@ -198,8 +198,9 @@ uintptr_t Inlined(const absl::Status &status) {
 
 }  // namespace
 
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
-// are given by `__asm__`.
+// The linker resolves the names that are given by `__asm__`, and each returns
+// the type that its symbol returns.
+// NOLINTBEGIN(misc-use-internal-linkage,modernize-use-string-view)
 
 // absl::StatusOr<struct statvfs> as it lies in memory (io_stubs.cc, RawStat).
 struct RawStatvfs {
@@ -258,7 +259,7 @@ int GuardAcquire(const uint8_t *absl_nonnull guard) {
 }
 void GuardRelease(uint8_t *absl_nonnull guard) __asm__("__cxa_guard_release");
 void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
-// NOLINTEND(misc-use-internal-linkage)
+// NOLINTEND(misc-use-internal-linkage,modernize-use-string-view)
 
 // Pinned: BtrfsAbortFactsTest.StartSyncAndStatvfsSayStoppedWaitSyncDoesNot
 absl::StatusOr<uint64_t> StartFilesystemCommit(const FileDescriptor &fd) {

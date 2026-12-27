@@ -4291,6 +4291,17 @@ int number = __extension__ 1;
                   "analysis does not list: unary operator __extension__"))));
 }
 
+// The kernel's trace headers include themselves as "./fuse_trace.h".
+TEST(AnalysisTest, ARowNamesItsFileWithoutDots) {
+  std::vector<SourceFile> files = {
+      {.name = "fs/fuse/./fixture.c", .code = "int number = __extension__ 1;"}};
+  EXPECT_THAT(RowsOfUnits(files, {"-std=gnu11"}, "", {}),
+              IsOkAndHolds(UnorderedElementsAre(Refused(
+                  "number",
+                  "it is not analysed: `__extension__ 1` is of a kind the "
+                  "analysis does not list: unary operator __extension__"))));
+}
+
 // An `_Atomic int` is signed: compared with an unsigned constant a negative
 // value is a large one, so the guard is not the field's value.
 TEST(AnalysisTest, AnAtomicFieldGivesNoGuard) {

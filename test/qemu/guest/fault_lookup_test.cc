@@ -411,8 +411,7 @@ std::string MkdirOverAMount(std::string_view path) {
 }
 
 absl::Status MountOnTop(std::string_view path) {
-  RETURN_IF_ERROR(
-      BackingMount("tmpfs", std::string(path), "tmpfs", 0, nullptr));
+  RETURN_IF_ERROR(BackingMount("tmpfs", path, "tmpfs", 0, nullptr));
   return WriteFile(absl::StrCat(path, "/", kOnTop));
 }
 

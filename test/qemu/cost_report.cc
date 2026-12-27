@@ -146,7 +146,7 @@ absl::Status PrintDaemonCounts(std::string_view cmdline) {
   }
   // A guest that asked for the counters and has none fails (init's
   // `cost_report || rc=1`), after the rest of the report is printed.
-  std::string verdict = dcfs::MissingCountersVerdict(cmdline, count);
+  std::string_view verdict = dcfs::MissingCountersVerdict(cmdline, count);
   if (verdict.empty()) return absl::OkStatus();
   absl::PrintF("%s\n", verdict);
   return dcfs::FailedPreconditionErrorBuilder() << "no counters file";

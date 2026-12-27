@@ -114,7 +114,7 @@ std::optional<std::string> AssignedName(std::string_view code) {
     ++end;
   }
   std::string_view rest = absl::StripLeadingAsciiWhitespace(code.substr(end));
-  if (end == 0 || !rest.starts_with("=") || rest.starts_with("==")) {
+  if (end == 0 || !rest.starts_with('=') || rest.starts_with("==")) {
     return std::nullopt;
   }
   return std::string(code.substr(0, end));
@@ -191,7 +191,7 @@ class BuildLines {
     size_t inside = openers.size();
     std::string_view call = own.text;
     for (size_t i = openers.size(); i-- > 0;) {
-      if (openers[i].ends_with("(")) {
+      if (openers[i].ends_with('(')) {
         inside = i + 1;
         call = openers[i];
         break;
@@ -646,7 +646,7 @@ std::optional<LabelSpan> ScanPackageLabel(std::string_view repo,
   size_t package_end = SkipWhile(line, package_begin, IsNameChar);
   std::string_view package =
       line.substr(package_begin, package_end - package_begin);
-  if (line.substr(package_end).starts_with(":")) {
+  if (line.substr(package_end).starts_with(':')) {
     size_t name_end = SkipWhile(line, package_end + 1, IsNameChar);
     std::string_view name =
         line.substr(package_end + 1, name_end - package_end - 1);
@@ -736,7 +736,7 @@ bool IsPlainStringArgument(std::string_view after) {
   after = absl::StripLeadingAsciiWhitespace(after);
   if (!absl::ConsumePrefix(&after, "\"\"")) return false;
   after = absl::StripLeadingAsciiWhitespace(after);
-  return after.starts_with(",") || after.starts_with(")");
+  return after.starts_with(',') || after.starts_with(')');
 }
 
 // The identifier at `text[at]`, or empty.
@@ -882,13 +882,13 @@ std::optional<KeyedLine> SplitKey(std::string_view text) {
   size_t open = text.find_first_of("\"'");
   if (open == std::string_view::npos) return std::nullopt;
   std::string_view prefix = absl::StripAsciiWhitespace(text.substr(0, open));
-  if (!prefix.empty() && !prefix.ends_with("{")) return std::nullopt;
+  if (!prefix.empty() && !prefix.ends_with('{')) return std::nullopt;
   size_t close = text.find(text[open], open + 1);
   if (close == std::string_view::npos) return std::nullopt;
   std::string_view key = text.substr(open + 1, close - open - 1);
   std::string_view rest = text.substr(close + 1);
   if (key.empty() || SkipWhile(key, 0, IsNameChar) != key.size() ||
-      !absl::StripLeadingAsciiWhitespace(rest).starts_with(":")) {
+      !absl::StripLeadingAsciiWhitespace(rest).starts_with(':')) {
     return std::nullopt;
   }
   return KeyedLine{.prefix = prefix, .key = key, .rest = rest};
@@ -1032,8 +1032,8 @@ class Matcher {
     bool names_new = false;
     for (const std::string &source :
          CallSources(file_.new_contents, now.new_line)) {
-      if (source.starts_with(":") || source.starts_with("//") ||
-          source.starts_with("@")) {
+      if (source.starts_with(':') || source.starts_with("//") ||
+          source.starts_with('@')) {
         continue;
       }
       Read state = ReadState(source, key);
@@ -1103,8 +1103,8 @@ class Matcher {
     bool missing = false;
     for (const std::string &source :
          CallSources(file_.new_contents, now.new_line)) {
-      if (source.starts_with(":") || source.starts_with("//") ||
-          source.starts_with("@")) {
+      if (source.starts_with(':') || source.starts_with("//") ||
+          source.starts_with('@')) {
         continue;
       }
       std::string path =

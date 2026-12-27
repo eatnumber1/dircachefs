@@ -429,7 +429,7 @@ class TraceRecorder final : public ProtocolEvents {
   void After(Context &ctx);
   // How a directory row first seen at this callback came to be (a begin
   // line's "origin": existing, mkdir, listing, parent, or other).
-  std::string Origin();
+  std::string_view Origin();
   std::vector<Ino> AllDirs(Context &ctx);
   // A run's line (restart, recover, start_run; written for every
   // directory, its trace's or not) carried `dir`'s state now: the state

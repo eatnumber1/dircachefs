@@ -167,7 +167,7 @@ build --linkopt -Wl,--fatal-warnings
 - Two exceptions for external code that prints warnings anyway are named in
   `.bazelrc` with their reasons (liburing's `-Wno-unused-parameter`,
   google_benchmark's `-Wno-thread-safety-analysis`).
-- The toolchain is a pinned LLVM 22.1.8 with a pinned Debian sysroot
+- The toolchain is a pinned LLVM 23.1.8 with a pinned Debian sysroot
   (`BAZEL_DO_NOT_DETECT_CPP_TOOLCHAIN=1`); a host compiler is never used, and
   `//tools:toolchain_test`, `toolchain_hermetic_test` and its self-check
   check that.
@@ -257,7 +257,7 @@ Source: [`.clang-tidy`](../.clang-tidy),
     `__wrap_open` and `__real_open`): `bugprone-reserved-identifier`,
     `cert-dcl37-c`, `cert-dcl51-cpp`.
   - Tool or test-framework noise: `abseil-unchecked-statusor-access` (crashes
-    clang-tidy 22.1.8 in dataflow analysis of `absl::StatusOr`),
+    clang-tidy 23.1.8 in dataflow analysis of `absl::StatusOr`),
     `bugprone-throwing-static-initialization`, `cert-err58-cpp` (gtest's
     `TEST()` registrations).
 - **Options.** `readability-function-cognitive-complexity` has
@@ -615,7 +615,7 @@ Short, because it is largely infrastructure.
   snapshot by hashed lock files (`third_party/debian/README.md`).
   `MODULE.bazel.lock` is read in `--lockfile_mode=error`, so it is never
   rewritten silently.
-- **Hermetic toolchain.** LLVM 22.1.8 and a Debian sysroot are fetched and
+- **Hermetic toolchain.** LLVM 23.1.8 and a Debian sysroot are fetched and
   pinned (`third_party/llvm`); `//tools:toolchain_test`,
   `toolchain_hermetic_test` and its self-check verify there is no host
   compiler, libc or header in the build. The host still provides a glibc able

@@ -303,8 +303,7 @@ TEST_F(RemountReadOnlyDurableTest,
                                                 HasSubstr("left read-only")));
   EXPECT_THAT(ReadOnly(kMnt), IsOkAndHolds(true))
       << "a remount over a read-only backing put the mount back read-write";
-  absl::Status synced =
-      IoctlSync(std::string(kMnt), {.uid = 0, .gid = 0, .groups = {}});
+  absl::Status synced = IoctlSync(kMnt, {.uid = 0, .gid = 0, .groups = {}});
   EXPECT_EQ(StatusToErrno(synced), EROFS) << synced;
   ASSERT_THAT(RemountBacking(*disk_, false), IsOk());
   ASSERT_THAT(RunHelper("remount,rw"), IsOk());
@@ -332,9 +331,7 @@ TEST_F(RemountReadOnlyDurableTest, ABackingReadOnlyFromTheStartIsRemounted) {
     if (refused) {
       EXPECT_EQ(StatusToErrno(Mkdir(Served("/new"))), EROFS);
     }
-    EXPECT_THAT(
-        IoctlSync(std::string(kMnt), {.uid = 0, .gid = 0, .groups = {}}),
-        IsOk());
+    EXPECT_THAT(IoctlSync(kMnt, {.uid = 0, .gid = 0, .groups = {}}), IsOk());
     ASSERT_THAT(RunHelper("remount,ro"), IsOk());
     ASSERT_THAT(RunHelper("remount,rw"), IsOk());
   }

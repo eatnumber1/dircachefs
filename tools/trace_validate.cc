@@ -608,7 +608,7 @@ absl::Status SetOption(std::string_view line, TraceValidateOptions *options,
     }
     *flags.at(key) = value == "true";
   } else if (auto found = strings.find(key); found != strings.end()) {
-    *found->second = value;
+    *found->second = std::move(value);
   } else {
     return InvalidArgumentErrorBuilder() << "unknown key: " << key;
   }

@@ -4,7 +4,7 @@
 // plugin, and it runs: the libraries of //third_party/llvm:static_analyzer
 // link, the analyzer is driven by tooling::runToolOnCodeWithArgs, and a
 // path-sensitive checker reads the value the program state binds to an
-// argument. Read at llvmorg-22.1.8: clang/unittests/StaticAnalyzer/
+// argument. Read at llvmorg-23.1.8: clang/unittests/StaticAnalyzer/
 // CheckerRegistration.h (AnalysisASTConsumer::AddCheckerRegistrationFn,
 // CreateAnalysisConsumer, CheckersAndPackages) and
 // clang/include/clang/StaticAnalyzer/Core/CheckerRegistry.h (addChecker).

@@ -233,7 +233,7 @@ std::string TarRunning(const std::string &command) {
 
 // A script that has install -s run strip (by PATH), and exits 127 when the
 // failure is that no strip is found: any other outcome ran something.
-std::string InstallStripping() {
+std::string_view InstallStripping() {
   return "d=$(mktemp -d) && cd $d && echo x >f && x=$(install -s f g 2>&1); "
          "case $x in *strip*'No such file'*) exit 127;; esac";
 }
@@ -271,7 +271,7 @@ const absl::btree_map<std::string, std::string> &ExecCapable() {
           {"timeout", "timeout 5 od -h"},
           {"find", FindRunning("od -h")},
           {"sh", "sh -c 'od -h'"},
-          {"install", InstallStripping()},
+          {"install", std::string(InstallStripping())},
           {"tar", TarRunning("od -h")},
           {"xargs", "echo x | xargs od -h"},
           {"nohup", "nohup od -h"},
