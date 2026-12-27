@@ -637,6 +637,18 @@ Raw<RowsToRecover> RecoveredRows(Context &) {
   }
   return {ReadStatus("list-rows"), std::move(rows)};
 }
+// The names that RecoverDirty is about to make unknown: always one, for which
+// ones they are is its statement's to say.
+Raw<NamesByDirectory> LostNames(Context &, bool dead_open) __asm__(
+    "_ZN4dcfs17ListNamesToForgetERNS_7ContextEb");
+Raw<NamesByDirectory> LostNames(Context &, bool dead_open) {
+  Check(!g_start.recovered, "lost-names-read-too-late");
+  g_start.lost_names_read = true;
+  g_start.lost_names_of_dead = dead_open;
+  NamesByDirectory names;
+  names[kLostNameIn].emplace_back(1, kLostName);
+  return {ReadStatus("list-names"), std::move(names)};
+}
 Raw<std::vector<HeldRow>> HeldRows(Context &) __asm__(
     "_ZN4dcfs8ListHeldERNS_7ContextE");
 Raw<std::vector<HeldRow>> HeldRows(Context &) {
@@ -704,6 +716,8 @@ void Recover(StartRow &row) {
 }  // namespace
 
 absl::StatusOr<int64_t> RecoverDirty(Context &, bool dead_open) {
+  Check(g_start.lost_names_read && g_start.lost_names_of_dead == dead_open,
+        "lost-names-not-read");
   g_start.recovered = true;
   if (Fails("recover")) return AnyErrno();
   for (size_t i = 0; i < kStartRows; ++i) {

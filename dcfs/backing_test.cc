@@ -1126,6 +1126,16 @@ TEST_F(RootCheckTest, ARootRowThatCannotBeQueriedIsAnError) {
                                 HasSubstr("no such column: ctime_ns")));
 }
 
+// The names that a recovery forgets are read before it forgets any.
+TEST_F(BackingTest, StartRunNeedsTheNamesThatItForgets) {
+  ASSERT_THAT(db_.Exec("ALTER TABLE dentries RENAME TO moved"), IsOk());
+  EXPECT_THAT(StartRun(ctx_, "boot-1", kMountId),
+              StatusIs(absl::StatusCode::kInternal,
+                       HasSubstr("no such table: dentries")));
+  ASSERT_THAT(db_.Exec("ALTER TABLE moved RENAME TO dentries"), IsOk());
+  EXPECT_THAT(StartRun(ctx_, "boot-1", kMountId), IsOk());
+}
+
 TEST_F(BackingTest, StartRunRecoversTheDirtySetAfterAnUncleanShutdown) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_OK_AND_ASSIGN(InodeId dir, Id("dir"));

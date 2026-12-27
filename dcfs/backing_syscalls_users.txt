@@ -239,6 +239,11 @@
 //test/qemu:kernel_facts_nfs_lib
 //test/qemu:kernel_facts_nfs_parent_test_bin
 //test/qemu:kernel_facts_nfs_stack
+# F3120: directories read with getdents64 while names change, on a disk that an NFS server serves too
+//test/qemu:kernel_facts_listing_lib
+//test/qemu:kernel_facts_nfs_listing_test_bin
+//test/qemu:kernel_facts_served_disk
+//test/qemu:listing_under_change
 //test/qemu:nfs_acl_test_bin
 //test/qemu:nfs_automount_test_bin
 //test/qemu:nfs_listing_test_bin

@@ -726,6 +726,12 @@
 //test/qemu:kernel_facts_lease_test_xfs_latest | fuse_passthrough | guest/kernel_facts_lease_test.cc expects a mapping to hold the backing file, which passthrough makes it do
 //test/qemu:kernel_facts_lease_test_xfs_latest | io_counters | guest/kernel_facts_lease_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_lease_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_listing_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_listing_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_listing_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_listing_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_listing_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_listing_test_xfs_latest | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_mapping_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_mapping_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_mapping_test_btrfs_latest | module_btrfs | the modules bundle has btrfs
@@ -780,6 +786,36 @@
 //test/qemu:kernel_facts_nfs_cpus_test_latest | nfs_server | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_cpus_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_cpus_test_latest | second_cpu | the test reads the count on the other CPU than the unlink
+//test/qemu:kernel_facts_nfs_listing_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_nfs_listing_test | module_lockd | the modules bundle has lockd
+//test/qemu:kernel_facts_nfs_listing_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_listing_test | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:kernel_facts_nfs_listing_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:kernel_facts_nfs_listing_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_nfs_listing_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_listing_test | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_nfs_listing_test | nfs_server | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_listing_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_lockd | the modules bundle has lockd
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_nfsd | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | nfs_server | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_listing_test_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_listing_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_nfs_listing_test_latest | module_lockd | the modules bundle has lockd
+//test/qemu:kernel_facts_nfs_listing_test_latest | module_nfsd | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_listing_test_latest | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:kernel_facts_nfs_listing_test_latest | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:kernel_facts_nfs_listing_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_nfs_listing_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_nfs_listing_test_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_nfs_listing_test_latest | nfs_server | the modules bundle has nfsd
+//test/qemu:kernel_facts_nfs_listing_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_parent_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_nfs_parent_test | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_parent_test | module_nfsd | the modules bundle has nfsd

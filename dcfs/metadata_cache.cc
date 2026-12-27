@@ -2421,6 +2421,18 @@ absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx) {
   return rows;
 }
 
+absl::StatusOr<NamesByDirectory> ListNamesToForget(Context &ctx,
+                                                   bool dead_open) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlNamesToForget,
+                                           static_cast<int64_t>(dead_open)));
+  NamesByDirectory names;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
+    names[row.Column<int64_t>(0)].push_back(row.Column<std::string>(1));
+    return absl::OkStatus();
+  }));
+  return names;
+}
+
 SyncSnapshot BeginSync(Context &ctx) {
   SyncSnapshot snapshot{
       .fills = BeginFill(ctx), .seq = ctx.dirty.seq, .open_for_write = {}};
@@ -2854,17 +2866,6 @@ absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &ctx,
     return absl::OkStatus();
   }));
   return rows;
-}
-
-absl::StatusOr<std::vector<NamedIn>> ListUnknownNamesInListings(Context &ctx) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlUnknownNamesInListings));
-  std::vector<NamedIn> names;
-  RETURN_IF_ERROR(stmt->ForEachRow([&](Statement &row) {
-    names.push_back(NamedIn{.parent = row.Column<int64_t>(0),
-                            .name = row.Column<std::string>(1)});
-    return absl::OkStatus();
-  }));
-  return names;
 }
 
 absl::StatusOr<std::vector<InodeId>> ListHeldMutationRows(Context &ctx) {
