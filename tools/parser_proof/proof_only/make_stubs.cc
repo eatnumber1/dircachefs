@@ -29,31 +29,18 @@
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/make_ghost.h"
 #include "tools/parser_proof/open_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
 MakeGhost g_make;
 
-// An answer in a StatusOr as it lies in memory.
-template <typename T>
-// NOLINTNEXTLINE(misc-use-internal-linkage): the stubs' names are external.
-struct Raw {
-  uintptr_t status;
-  T value;
-};
-
 namespace {
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
 
 template <typename T>
 Raw<T> Answer(const void *absl_nonnull name, const T &value) {
-  Raw<T> raw = {.status = Inlined(0), .value = value};
-  if (OpenFails(name)) raw.status = Inlined(AnyErrno().raw_code());
-  return raw;
+  if (OpenFails(name)) return {Inlined(AnyErrno()), value};
+  return {Inlined(0), value};
 }
 
 // The new file has its row, and no hold's yet (but that of an open one that a
@@ -89,9 +76,9 @@ Raw<NewChild> MakeChild(void *absl_nonnull, InodeId, std::string_view,
                         const FuseRequest *absl_nullable, bool writable) {
   g_make.said_writable = writable;
   if (OpenFails("create")) {
-    return {.status = Inlined(AnyErrno().raw_code()), .value = {}};
+    return {Inlined(AnyErrno()), {}};
   }
-  return {.status = Inlined(0), .value = Made()};
+  return {Inlined(0), Made()};
 }
 Raw<CachedAttr> RowOfParent(void *absl_nonnull, InodeId) __asm__(
     "_ZN4dcfs10DirCacheFS11RequireAttrEl");
@@ -144,9 +131,9 @@ Raw<NewChild> RecordUnnamed(Context &, const int &fd) {
   CheckIsOpen(fd);
   g_make.said_writable = true;
   if (OpenFails("record-unnamed")) {
-    return {.status = Inlined(AnyErrno().raw_code()), .value = {}};
+    return {Inlined(AnyErrno()), {}};
   }
-  return {.status = Inlined(0), .value = Made()};
+  return {Inlined(0), Made()};
 }
 // NOLINTEND(misc-use-internal-linkage)
 

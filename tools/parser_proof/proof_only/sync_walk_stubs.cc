@@ -18,6 +18,7 @@
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/id_set_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/sync_walk_ghost.h"
 
 namespace dcfs {
@@ -58,11 +59,6 @@ namespace {
 
 bool Fails(Asks what, InodeId id) {
   return what == g_walk.failing && id == g_walk.failing_for;
-}
-
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
 }
 
 }  // namespace
@@ -121,7 +117,7 @@ void CachedParent(RawParent *absl_nonnull answer, void *absl_nonnull,
     int error = static_cast<int>(Any32("statement-errno"));
     // (No row: ENOENT. No statement fails with ESTALE.)
     Assume(error > 0 && error < ESTALE);
-    answer->status = Inlined(ErrnoToStatus(error, "").raw_code());
+    answer->status = Inlined(ErrnoToStatus(error, ""));
   }
 }
 
@@ -145,7 +141,7 @@ void Parent(RawAnswer *absl_nonnull answer, void *absl_nonnull, InodeId id,
     // OpenNode has forgotten the row of one whose handle says ESTALE and that
     // is known to be gone (dcfs/backing.cc, ForgetIfGone).
     g_walk.gone = StatusToErrno(failed) == ESTALE && !g_walk.may_be_gone;
-    answer->status = Inlined(failed.raw_code());
+    answer->status = Inlined(failed);
     return;
   }
   if (!Either("row-made")) return;
@@ -170,7 +166,7 @@ void Since(RawAnswer *absl_nonnull answer, void *absl_nonnull, InodeId id) {
   }
   if (Fails(Asks::kDirtySince, id)) {
     g_walk.statement_failed = true;
-    answer->status = Inlined(AnyErrno().raw_code());
+    answer->status = Inlined(AnyErrno());
   }
 }
 

@@ -47,6 +47,7 @@
 #include "tools/parser_proof/identity_ghost.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 
 namespace dcfs {
 
@@ -100,7 +101,7 @@ absl::Status ErrorOf(size_t level) {
     return stale;
   }
   absl::Status error = AnyErrno();
-  Assume(error.raw_code() != stale.raw_code());
+  Assume(CarriedErrno(error) != ESTALE);
   return error;
 }
 // Whether a call that asks about `level` fails.
@@ -450,19 +451,11 @@ absl::StatusOr<FileHandle> FileHandle::FromDirEntry(const FileDescriptor &dir,
   bool there = IsInItsDirectory(level, dir);
   if (Either("handle-of-entry")) {
     absl::Status error = AnyErrno();
-    Assume(!there || error.raw_code() != ErrnoToStatus(ENOENT, "").raw_code());
+    Assume(!there || CarriedErrno(error) != ENOENT);
     return error;
   }
   return HandleThatIs(there || Either("same-handle"), level);
 }
-
-namespace {
-
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
-
-}  // namespace
 
 // NOLINTBEGIN(misc-use-internal-linkage): a stand-in, linked by its name.
 // absl::StatusOr<struct statx> as it lies in memory (io_stubs.cc, RawStat).
@@ -491,7 +484,7 @@ RawStatx AnyStatx(DirFd fd, std::string_view path, int flags, unsigned int) {
   raw.value.stx_btime.tv_nsec =
       any_time ? Any32("nanoseconds") : is.btime_nanoseconds;
   raw.value.stx_mask = reported ? STATX_BTIME : 0;
-  if (Fails(level, "statx")) raw.status = Inlined(ErrorOf(level).raw_code());
+  if (Fails(level, "statx")) raw.status = Inlined(ErrorOf(level));
   return raw;
 }
 // NOLINTEND(misc-use-internal-linkage)

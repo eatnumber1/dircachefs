@@ -35,6 +35,7 @@
 #include "fusewire/proc_dir.h"
 #include "tools/parser_proof/cache_invariant.h"
 #include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/proof_only/raw_answer.h"
 #include "tools/parser_proof/removal_ghost.h"
 
 namespace dcfs {
@@ -186,11 +187,6 @@ void CheckMayRead() {
   Check(g_removal.transactions == 0, "statx-in-a-transaction");
 }
 
-// A status's code as it lies in memory (absl/status/status.h).
-constexpr uintptr_t Inlined(int code) {
-  return (static_cast<uintptr_t>(code) << 2) + 1;
-}
-
 // The child's slots in dcfs's tables: its id, then the kernel's lookups of it,
 // or its BackingFile, which begins with its FileDescriptor, a number (the rest
 // zero: no registration, no writer).
@@ -304,7 +300,7 @@ RawAttr AnyAttr(Context &, InodeId id) {
   if (Fails("getattr")) {
     absl::Status failed =
         g_removal.transactions > 0 ? FailedStatement() : AnyErrno();
-    raw.status = Inlined(failed.raw_code());
+    raw.status = Inlined(failed);
   }
   return raw;
 }
@@ -336,7 +332,7 @@ RawLookup NameLookup(Context &, InodeId parent, std::string_view) {
   raw.value.id = 0;
   if (Fails("lookup")) {
     MayForget(parent);
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
     raw.value.kind = Kind::kUnknown;
     return raw;
   }
@@ -490,7 +486,7 @@ RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
   RawStatx raw = {.status = Inlined(0), .value = StatxOf(id)};
   if (Fails("statx")) {
     if (!fd.has_value()) MayForget(id);
-    raw.status = Inlined(AnyErrno().raw_code());
+    raw.status = Inlined(AnyErrno());
   }
   return raw;
 }
@@ -510,8 +506,8 @@ RawRemovedRead RemovedStatx(Context &, InodeId id) {
     raw.value.stx.reset();
     raw.value.stale = true;
   }
-  if (Fails("read-removed")) raw.status = Inlined(AnyErrno().raw_code());
-  if (!g_removal.db.child_row) raw.status = Inlined(NoRow().raw_code());
+  if (Fails("read-removed")) raw.status = Inlined(AnyErrno());
+  if (!g_removal.db.child_row) raw.status = Inlined(NoRow());
   return raw;
 }
 
