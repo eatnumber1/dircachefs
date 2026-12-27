@@ -13849,14 +13849,10 @@ call_proof(
             "asked-before-phase-1",
             "  std::optional<Mutation> mutation;\n" +
             "  if (!removed) {\n" +
-            "    ASSIGN_OR_RETURN(\n" +
-            "        Mutation begun,\n" +
-            "        BeginAttrChange(ctx_, id, {.changed = side_effects",
+            "    SideEffectXattrs xattrs = {.changed = side_effects",
             "  std::optional<Mutation> mutation;\n" +
             "  if (!removed && arg != 0) {\n" +
-            "    ASSIGN_OR_RETURN(\n" +
-            "        Mutation begun,\n" +
-            "        BeginAttrChange(ctx_, id, {.changed = side_effects",
+            "    SideEffectXattrs xattrs = {.changed = side_effects",
         ),
         (
             "interrupt_passed_over",
