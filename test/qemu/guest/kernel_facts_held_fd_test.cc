@@ -52,6 +52,9 @@
 
 #include <fcntl.h>
 #include <linux/stat.h>
+// include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdio.h>
 
 #include <array>
 #include <cerrno>
@@ -137,6 +140,41 @@ TEST(HeldDescriptorFactsTest, AHeldDirectoryThatWasRemovedIsENOENT) {
       StatusToErrno(
           BackingGetdents64(held, records.data(), records.size()).status()),
       ENOENT);
+}
+
+// A directory's link count tells one that was removed from one that was moved,
+// by a descriptor held on it: 0 after an rmdir or a rename over it, and never 0
+// while it has a name, wherever that is. dcfs tells by it whether a directory
+// below a name of dcfs.mountpoints is gone (row F3232).
+TEST(HeldDescriptorFactsTest, OnlyARemovedDirectorysLinkCountIsZero) {
+  std::string top = absl::StrCat(TestTmp(), "/link_counts");
+  ASSERT_THAT(Mkdir(top), IsOk());
+  auto held = [&](std::string_view name) {
+    std::string dir = absl::StrCat(top, "/", name);
+    EXPECT_THAT(Mkdir(dir), IsOk());
+    return BackingOpenat(DirFd::kCwd, dir, O_PATH | O_DIRECTORY);
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor removed, held("removed"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor replaced, held("replaced"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor moved, held("moved"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor exchanged, held("exchanged"));
+  ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, top + "/removed", AT_REMOVEDIR),
+              IsOk());
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, top + "/exchanged", DirFd::kCwd,
+                               top + "/replaced", RENAME_EXCHANGE),
+              IsOk());
+  ASSERT_THAT(BackingRenameat2(DirFd::kCwd, top + "/moved", DirFd::kCwd,
+                               top + "/exchanged", 0),
+              IsOk());
+  auto links = [](const FileDescriptor &fd) -> absl::StatusOr<uint32_t> {
+    ASSIGN_OR_RETURN(struct statx stx,
+                     BackingStatx(fd, "", AT_EMPTY_PATH, STATX_NLINK));
+    return stx.stx_nlink;
+  };
+  EXPECT_THAT(links(removed), IsOkAndHolds(0U));
+  EXPECT_THAT(links(replaced), IsOkAndHolds(0U));
+  EXPECT_THAT(links(moved), IsOkAndHolds(Not(0U)));
+  EXPECT_THAT(links(exchanged), IsOkAndHolds(Not(0U)));
 }
 
 TEST(HeldDescriptorFactsTest, FstatAndStatxOfAHeldFileReadNothing) {

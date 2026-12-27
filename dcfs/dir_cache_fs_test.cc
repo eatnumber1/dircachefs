@@ -30891,6 +30891,105 @@ TEST_F(FailedReadTest, AFailedStatementKeepsWhatReachesTheReplacedFile) {
   EXPECT_GT(failing, 1);
 }
 
+// How a request takes the name of a directory below a mountpoint name.
+struct Taking {
+  bool by_a_rename;
+  // Whether a native program puts another there just before the call.
+  bool swapped;
+  // Whether the kernel holds the directory.
+  bool held;
+};
+
+class DirectoryBelowTest : public FailedReadTest {
+ protected:
+  int Rmdir(std::string_view name) {
+    return Send(FUSE_RMDIR, static_cast<uint64_t>(below_.deep), NameBody(name))
+        .error;
+  }
+  std::string PathBelow(std::string_view name) const {
+    return Path(absl::StrCat("mp/a/b/", name));
+  }
+  // Takes the name "to" of a new directory. False if the request has no
+  // `failing`th read.
+  bool TakeADirectory(const Taking &how, int failing) {
+    for (std::string_view dir : {"from", "to", "other"}) {
+      EXPECT_THAT(BackingMkdirat(DirFd::Cwd(), PathBelow(dir), 0755), IsOk());
+    }
+    auto [lookup, entry] = Lookup(below_.deep, "to");
+    EXPECT_EQ(lookup.error, 0);
+    auto to = static_cast<InodeId>(entry.nodeid);
+    if (!how.held) Forget(to, 1);
+    std::string_view call = how.by_a_rename ? "renameat2" : "unlinkat";
+    AtBackingCall swap(call, [&](int /*n*/) {
+      if (!how.swapped) return;
+      EXPECT_THAT(
+          BackingRenameat2(DirFd::Cwd(), PathBelow("other"), DirFd::Cwd(),
+                           PathBelow("to"), RENAME_EXCHANGE),
+          IsOk());
+    });
+    observers_->Add(&swap);
+    bool failed = ServeWithAFailedRead(call, failing, [&] {
+      if (!how.by_a_rename) return Rmdir("to");
+      return Rename(below_.deep, "from", below_.deep, "to").error;
+    });
+    observers_->Remove(&swap);
+    EXPECT_EQ(swap.count(), 1);
+    if (how.swapped) {
+      ExpectLivesOn(to, entry.attr.ino);
+    } else {
+      ExpectLinks(to, 0);
+    }
+    RemoveTheRest();
+    if (how.held) Forget(to, 1);
+    EXPECT_NE(Getattr(to).first.error, 0);
+    return failed;
+  }
+
+ private:
+  // The directory that is at "other" now.
+  void ExpectLivesOn(InodeId id, ino_t ino) {
+    EXPECT_THAT(GetAttr(ctx_, id).status(), IsOk());
+    auto [reply, attr] = Getattr(id);
+    EXPECT_EQ(reply.error, 0);
+    EXPECT_EQ(attr.ino, ino);
+    EXPECT_THAT(InoAt(below_, "other"), IsOkAndHolds(ino));
+    EXPECT_EQ(Find(below_.deep, "other"), id);
+    Forget(id, 1);
+  }
+  // The next removals, through dcfs and natively.
+  void RemoveTheRest() {
+    EXPECT_EQ(Rmdir("other"), 0);
+    for (std::string_view dir : {"from", "to"}) {
+      absl::Status removed =
+          BackingUnlinkat(DirFd::Cwd(), PathBelow(dir), AT_REMOVEDIR);
+      EXPECT_THAT(StatusToErrno(removed), testing::AnyOf(0, ENOENT));
+    }
+  }
+};
+
+// A native program put another directory at the name just before the call, and
+// the one dcfs knows there lives on (row F3232): its row stays, whether dcfs
+// could read it or not. One that is gone is gone, and there for who holds it.
+TEST_F(DirectoryBelowTest, ItIsGoneOnlyIfTheBackingSaysSo) {
+  for (const Taking &how :
+       {Taking{.by_a_rename = true, .swapped = true, .held = true},
+        Taking{.by_a_rename = true, .swapped = true, .held = false},
+        Taking{.by_a_rename = true, .swapped = false, .held = true},
+        Taking{.by_a_rename = false, .swapped = true, .held = true},
+        Taking{.by_a_rename = false, .swapped = true, .held = false},
+        Taking{.by_a_rename = false, .swapped = false, .held = true}}) {
+    SCOPED_TRACE(absl::StrCat(how.by_a_rename ? "rename" : "rmdir",
+                              how.swapped ? ", swapped" : "",
+                              how.held ? ", held" : ""));
+    // Each read after the call fails in turn, until there is no such read.
+    int failing = 1;
+    while (TakeADirectory(how, failing)) {
+      ASSERT_FALSE(HasFailure()) << "failing read " << failing;
+      ++failing;
+    }
+  }
+}
+
 // The kernel sends ACCESS only when default_permissions is not in effect
 // (fuse_permission, fs/fuse/dir.c). dcfs checks no permissions itself, so
 // one arriving is denied, loudly: ENOSYS would make the kernel allow every

@@ -629,10 +629,11 @@ class DirCacheFS : private Bookkeeping {
   void RecordCrossing(const RenameCall &rename, const RenamePlan &plan,
                       std::optional<FileDescriptor> held_dst,
                       Mutation &mutation);
-  // Its record of `id`, which it replaced, after `ended`, its mutation. `held`
-  // is its descriptor (HoldForRemoval).
-  void RecordReplaced(InodeId id, std::optional<FileDescriptor> held,
-                      std::string_view op, const Mutation &ended);
+  // Its record of `id`, which it replaced in `parent`, after `ended`, its
+  // mutation. `held` is its descriptor (HoldForRemoval).
+  void RecordReplaced(InodeId id, InodeId parent,
+                      std::optional<FileDescriptor> held, std::string_view op,
+                      const Mutation &ended);
 
   // Replies the positive entry `entry` and, once the kernel has accepted
   // it, counts the lookup it now holds (lookups_). Every reply that hands
@@ -1206,8 +1207,9 @@ class DirCacheFS : private Bookkeeping {
   // or with nlink 0 and no dcfs open), its attributes recorded (a dcfs open
   // keeps the row until Release retires it once the last open closes with
   // nlink 0; or links remain), or, if it could not be read, one link counted
-  // off. kNothing: ReadRemoval did not run, or nothing could be read where the
-  // row's count may be from after the removal (RecordReplaced).
+  // off. kNothing: ReadRemoval did not run, or nothing could be read and the
+  // row's count says nothing: it may be from after the removal
+  // (RecordReplaced), or is a directory's.
   struct Removal {
     enum class Fate { kNothing, kRetire, kAttrs, kCountOff };
     InodeId id = 0;
@@ -1222,20 +1224,22 @@ class DirCacheFS : private Bookkeeping {
     // Whether its handle no longer decoded (ReadRemovedAttrs).
     bool stale = false;
   };
-  // Decides `removal`'s fate from its reads, with the mutation in flight.
-  // A failed read is logged.
-  void ReadRemoval(Removal &removal, bool is_dir, std::string_view op);
+  // Decides the fate of `removal`, whose name was in `parent`, from its reads,
+  // with the mutation in flight. A failed read is logged.
+  void ReadRemoval(Removal &removal, InodeId parent, bool is_dir,
+                   std::string_view op);
   // What ReadRemoval has from the reads alone: false, with the fate still
   // kNothing, if there is no answer.
-  bool ReadRemoved(Removal &removal, bool is_dir, std::string_view op);
+  bool ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
+                   std::string_view op);
   // Inside phase 3's transaction: the row deleted or its attributes
   // recorded, as `removal` says (a Phase3Step).
   absl::Status RecordRemoval(const Mutation &mutation, Removal &removal,
                              std::string_view op);
   // After phase 3's transaction, committed (`recorded`) or not: a retired
   // row's in-memory state (RetiredInMemory). A delete that the database
-  // refused is kept in refused_deletes_, and the ones kept before are tried
-  // again.
+  // refused is kept in refused_deletes_, an object that could not be read in
+  // unread_removals_, and the ones kept before are tried again.
   void SettleRemoval(Removal &removal, bool recorded);
   // Reads the objects of unread_removals_ again, then tries the deletes of
   // refused_deletes_ again, each once: at the next removal and at the stop.
@@ -1726,7 +1730,7 @@ class DirCacheFS : private Bookkeeping {
   // which are dirty (dcfs/backing.cc, ProbeRecoveredRows).
   absl::flat_hash_map<InodeId, std::optional<FileDescriptor>> refused_deletes_;
   // Objects one of whose names is gone, which nobody could read since
-  // (RecordReplaced), each by the descriptor held on it: whether it has another
+  // (Removal's kNothing), each by the descriptor held on it: whether it has a
   // name is read at the next retry (RetryRefusedDeletes). Until then the
   // descriptor keeps the object for its row's handle. The last FORGET drops it.
   absl::flat_hash_map<InodeId, FileDescriptor> unread_removals_;

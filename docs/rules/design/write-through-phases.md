@@ -246,8 +246,11 @@ attributes are read from that descriptor and the row is kept until the
 last release,
 which deletes it if the link count is then 0; otherwise the row is deleted
 if the backing object is gone or has no links left. A removed directory's
-row is deleted at once. Attributes with `nlink` 0 are never recorded as
-current, so a crash cannot leave a row serving a deleted file as current.
+row is deleted at once; but below a name of `dcfs.mountpoints`, where a
+native program may have put another at the name just before, only if the
+directory is read and has no links left. Attributes with `nlink` 0 are never
+recorded as current, so a crash cannot leave a row serving a deleted file as
+current.
 
 **Removed objects the kernel still references.** The kernel can keep a
 nodeid after its object is removed: a process's working directory, an

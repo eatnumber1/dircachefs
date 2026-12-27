@@ -1047,12 +1047,15 @@ absl::StatusOr<RemovedRead> ReadThrough(Context &ctx, InodeId id,
 
 }  // namespace
 
-bool DirCacheFS::ReadRemoved(Removal &removal, bool is_dir,
+bool DirCacheFS::ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
                              std::string_view op) {
   // A directory has exactly one link that matters here and no open-file
   // state in dcfs (Opendir keeps nothing), so the backing rmdir removed it
-  // for good; its (necessarily empty) children cascade away with it.
-  if (is_dir) {
+  // for good; its (necessarily empty) children cascade away with it. Below a
+  // mountpoint name a native program may have put another at the name just
+  // before, so it is read as a file is: its link count is 0 only if it is gone.
+  // Pinned: HeldDescriptorFactsTest.OnlyARemovedDirectorysLinkCountIsZero
+  if (is_dir && !ctx_.mountpoints.Below(parent)) {
     removal.fate = Removal::Fate::kRetire;
     return true;
   }
@@ -1090,9 +1093,11 @@ bool DirCacheFS::ReadRemoved(Removal &removal, bool is_dir,
   return false;
 }
 
-void DirCacheFS::ReadRemoval(Removal &removal, bool is_dir,
+void DirCacheFS::ReadRemoval(Removal &removal, InodeId parent, bool is_dir,
                              std::string_view op) {
-  if (ReadRemoved(removal, is_dir, op)) return;
+  if (ReadRemoved(removal, parent, is_dir, op)) return;
+  // A directory's count is not of its names. A leftover row is harmless.
+  if (is_dir) return;
   // Not read: its handle no longer decodes, which says nothing by itself
   // (xfs and btrfs answer ESTALE for an inode they cannot read), or the read
   // failed. The removal took one link all the same, and the row's count is
@@ -1128,6 +1133,10 @@ absl::Status DirCacheFS::RecordRemoval(const Mutation &mutation,
 
 void DirCacheFS::SettleRemoval(Removal &removal, bool recorded) {
   RetryRefusedDeletes();
+  if (removal.fate == Removal::Fate::kNothing && removal.held.has_value()) {
+    unread_removals_.insert_or_assign(removal.id, *std::move(removal.held));
+    return;
+  }
   if (removal.fate != Removal::Fate::kRetire) return;
   if (!recorded || !removal.retired) {
     refused_deletes_.insert_or_assign(removal.id, std::move(removal.held));
@@ -3311,7 +3320,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   ReadAttrs(parent, std::nullopt, kOp, reads);
   bool was_held = held.has_value();
   Removal removal{.id = child.id, .held = std::move(held)};
-  ReadRemoval(removal, is_dir, kOp);
+  ReadRemoval(removal, parent, is_dir, kOp);
   absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
     if (mutation.Owns(parent)) {
       RETURN_IF_ERROR(Phase3Step(
@@ -3433,13 +3442,14 @@ void DirCacheFS::RecordRename(const RenameCall &rename, const RenamePlan &plan,
   bool dst_was_held = held_dst.has_value();
   Removal removal{.id = rename.dst, .held = std::move(held_dst)};
   if (plan.replaced) {
-    // A replaced directory can only have been empty, and is gone for good;
-    // a file follows Unlink's row-lifetime rule.
+    // As in Unlink: a replaced directory can only have been empty, and is
+    // gone for good, but where native programs change names too.
     if (absl::StatusOr<CachedAttr> dst_attr = RequireAttr(rename.dst);
         !dst_attr.ok()) {
       LogPhase3Failure(kOp, dst_attr.status());
     } else {
-      ReadRemoval(removal, S_ISDIR(dst_attr->st.st_mode), kOp);
+      ReadRemoval(removal, rename.newparent, S_ISDIR(dst_attr->st.st_mode),
+                  kOp);
     }
   }
   absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
@@ -3494,10 +3504,12 @@ void DirCacheFS::RecordCrossing(const RenameCall &rename,
   }
   // A replaced object that its name still has was not: both names were its.
   if (!plan.replaced || found == rename.dst) return;
-  RecordReplaced(rename.dst, std::move(held_dst), kOp, mutation);
+  RecordReplaced(rename.dst, rename.newparent, std::move(held_dst), kOp,
+                 mutation);
 }
 
-void DirCacheFS::RecordReplaced(InodeId id, std::optional<FileDescriptor> held,
+void DirCacheFS::RecordReplaced(InodeId id, InodeId parent,
+                                std::optional<FileDescriptor> held,
                                 std::string_view op, const Mutation &ended) {
   bool was_held = held.has_value();
   Removal removal{.id = id, .held = std::move(held)};
@@ -3511,14 +3523,11 @@ void DirCacheFS::RecordReplaced(InodeId id, std::optional<FileDescriptor> held,
   // already (RecordCrossing's look-up lists the directory, with another link of
   // the file), or a native program may have made another name of the file
   // below. The attributes stay unknown, and a leftover row is harmless.
-  const bool read = ReadRemoved(removal, S_ISDIR(row->st.st_mode), op);
+  ReadRemoved(removal, parent, S_ISDIR(row->st.st_mode), op);
   absl::Status recorded =
       ctx_.db.Transaction([&] { return RecordRemoval(ended, removal, op); });
   LogPhase3Failure(op, recorded);
   SettleRemoval(removal, recorded.ok());
-  if (!read && removal.held.has_value()) {
-    unread_removals_.insert_or_assign(id, *std::move(removal.held));
-  }
   NoteLifetime(id, LifetimeStep::kRemoved, was_held ? 1 : 0);
   // One that has other links, or is open: `ended` records nothing more.
   if (removal.fate == Removal::Fate::kAttrs) {
