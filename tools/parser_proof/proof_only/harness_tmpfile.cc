@@ -13,13 +13,10 @@
 //   reply was sent;
 // - of a failed one nothing is left: no open, no handle, no registration, no
 //   descriptor, no hold, no written and no unnamed file, and no row, unless the
-//   delete of that is refused;
+//   delete of that is refused, which is then tried again
+//   (DirCacheFS::refused_deletes_);
 // - dcfs has open the descriptor that the opens share and at most one to write
 //   with, and nothing else: none is lost and none is closed twice.
-//
-// A refused delete of the row of a failed O_TMPFILE is logged and not tried
-// again: the row, with its hold's, stays until the next start
-// (F3243).
 //
 // Assumed: the file's id is new, so dcfs has nothing of it before.
 //
@@ -53,6 +50,7 @@ void CheckReplied(DirCacheFS &fs, const SharedFd &now) {
   Check(OpenForWrite(fs).contains(kId), "open-for-write");
   Check(Written(fs).Contains(kId), "not-a-written-file");
   Check(fs.IsUnnamedTmpfile(kId), "not-an-unnamed-file");
+  Check(!RefusedDeletes(fs).contains(kId), "to-be-deleted");
 }
 
 void CheckFailed(DirCacheFS &fs, const SharedFd &now) {
@@ -63,6 +61,8 @@ void CheckFailed(DirCacheFS &fs, const SharedFd &now) {
   Check(!Written(fs).Contains(kId), "failed-ones-written-file");
   Check(!fs.IsUnnamedTmpfile(kId), "failed-ones-unnamed-file");
   Check(!g_open.exists || g_make.delete_refused, "failed-ones-row");
+  Check(RefusedDeletes(fs).contains(kId) == g_open.exists,
+        "refused-delete-not-kept");
 }
 
 void Prove() {
