@@ -192,6 +192,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:context",
+        "//dcfs:device_id",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
@@ -387,6 +388,18 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
     )
     for name, plants in [
         (
+            "is_held",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "another_nodeid_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "Query(ctx, kSqlIsHeld, id)",
+                    "Query(ctx, kSqlIsHeld, id & 0xff)",
+                )),
+            ],
+        ),
+        (
             "get_attr",
             [
                 ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
@@ -507,6 +520,987 @@ snapshot_proof(
     source = "proof_only/harness_mark_unknown.cc",
     vacuity = ["accept", "refuse"],
 )
+
+# What a body said, once the connection of the proof, which inserts no row, has
+# marked the rows of both bodies: the setup marks one.
+_SAID = "body_status.Update(undo_failed_);"
+
+_SAID_AND_FAILS = _SAID + """
+  if (depth %s 0 && LastInsertRowId() == 0 && TotalChanges() > 2) {
+    body_status.Update(absl::InternalError(""));
+  }"""
+
+_UNWIND = """absl::Status status) {
+  if (absl::Status undone"""
+
+_UNWOUND = """  return status;
+}
+
+int64_t Connection::LastInsertRowId"""
+
+_ROLL_BACK = "RETURN_IF_ERROR(Run(absl::StrCat(\"ROLLBACK TO SAVEPOINT sp_\"," + \
+             " depth)));"
+
+snapshot_proof(
+    name = "transaction",
+    memory_mb = 7500,
+    plants = [
+        (
+            "an_inner_one_kept",
+            "the-inner-row",
+            "//dcfs:sqlite.cc",
+            _ROLL_BACK,
+            "",
+        ),
+        (
+            "an_error_of_its_own",
+            "another-error",
+            "//dcfs:sqlite.cc",
+            "UnwindFailedTransaction(depth, std::move(body_status));",
+            "UnwindFailedTransaction(depth, absl::InternalError(\"\"));",
+        ),
+        (
+            "an_error_after_both_bodies",
+            "an-error-with-no-failure",
+            "//dcfs:sqlite.cc",
+            _SAID,
+            _SAID_AND_FAILS % "==",
+        ),
+        (
+            "an_error_of_the_inner_one",
+            "the-inner-one",
+            "//dcfs:sqlite.cc",
+            _SAID,
+            _SAID_AND_FAILS % ">",
+        ),
+        (
+            "a_refusal_left_open",
+            "left-open",
+            "//dcfs:sqlite.cc",
+            _UNWIND,
+            _UNWIND.replace(
+                "{",
+                "{\n  if (absl::IsAborted(status)) return status;",
+            ),
+        ),
+        (
+            "a_refusal_is_ok",
+            "ok-of-no-body",
+            "//dcfs:sqlite.cc",
+            _UNWOUND,
+            "  if (absl::IsAborted(status)) return absl::OkStatus();\n" +
+            _UNWOUND,
+        ),
+        (
+            "a_refusal_committed",
+            "nothing-after-an-error",
+            "//dcfs:sqlite.cc",
+            """if (depth == 0) return Run("ROLLBACK");""",
+            """if (depth == 0) return Run("COMMIT");""",
+        ),
+    ],
+    source = "proof_only/harness_transaction.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+snapshot_proof(
+    name = "transaction_fails",
+    defines = ["A_CALL_FAILS"],
+    memory_mb = 8000,
+    plants = [
+        (
+            "a_failed_read_is_done",
+            "a-change-after-a-failed-read",
+            "//dcfs:sqlite.cc",
+            "if (rc == SQLITE_DONE) return false;",
+            "if (rc == SQLITE_DONE || rc == SQLITE_CORRUPT) return false;",
+        ),
+        (
+            "a_failed_commit_is_done",
+            "the-outer-row",
+            "//dcfs:sqlite.cc",
+            "if (commit_status.ok()) return absl::OkStatus();",
+            "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
+        ),
+    ],
+    source = "proof_only/harness_transaction.cc",
+    vacuity = ["accept", "refuse", "goes_on"],
+)
+
+snapshot_proof(
+    name = "transaction_ends",
+    defines = [
+        "A_CALL_FAILS",
+        "ENDS_IT",
+    ],
+    memory_mb = 8000,
+    plants = [
+        (
+            "the_end_not_seen",
+            "a-statement-after-the-end",
+            "//dcfs:sqlite.cc",
+            "if (savepoint_depth_ > 0 && !InTransaction()) {",
+            "if (savepoint_depth_ > 99 && !InTransaction()) {",
+        ),
+    ],
+    source = "proof_only/harness_transaction.cc",
+    vacuity = ["accept", "refuse", "ends"],
+)
+
+_REQUIRE = """RETURN_IF_ERROR(RequireInode(ctx, id));
+    ctx.events->InodeForgetting(ctx, id);"""
+
+_DELETE = """(if a directory) cascade.
+    return Execute(ctx, kSqlDeleteInode, id).status();"""
+
+snapshot_proof(
+    name = "invalidate_inode",
+    memory_mb = 15000,
+    plants = [
+        (plant, what, "//dcfs:metadata_cache.cc", old, new)
+        for plant, what, old, new in [
+            (
+                "no_row_is_gone",
+                "gone-though-not-there",
+                _REQUIRE,
+                "",
+            ),
+            (
+                "a_row_is_not_found",
+                "not-found-though-there",
+                _REQUIRE,
+                "if (id == 2) return NoInode(id);\n" + _REQUIRE,
+            ),
+            (
+                "an_error_of_its_own",
+                "an-error-with-no-failure",
+                _REQUIRE,
+                "if (id == 2) return absl::InternalError(\"\");\n" + _REQUIRE,
+            ),
+            (
+                "a_row_kept",
+                "its-row",
+                _DELETE,
+                "\nreturn absl::OkStatus();",
+            ),
+            (
+                "another_row_gone",
+                "another-row",
+                _DELETE,
+                _DELETE.replace("Inode, id)", "Inode, id == 4 ? 2 : id)"),
+            ),
+            (
+                "an_absent_name_forgotten",
+                "an-absent-name",
+                _DELETE,
+                _DELETE.replace("return Exec", """RETURN_IF_ERROR(
+        Execute(ctx, kSqlNegativeDentriesToUnknown, 1).status());
+    return Exec"""),
+            ),
+            (
+                "its_name_absent",
+                "its-names",
+                _DELETE,
+                _DELETE.replace("return Exec", "RETURN_IF_ERROR(Exec")
+                    .replace("status();", "status());") + """
+    if (id != 2) return absl::OkStatus();
+    return SetNegative(ctx, 1, "ab");""",
+            ),
+            (
+                "another_name_absent",
+                "another-name",
+                _DELETE,
+                _DELETE.replace("return Exec", "RETURN_IF_ERROR(Exec")
+                    .replace("status();", "status());") + """
+    if (id != 4) return absl::OkStatus();
+    return SetNegative(ctx, 1, "ab");""",
+            ),
+        ]
+    ],
+    source = "proof_only/harness_invalidate.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+snapshot_proof(
+    name = "invalidate_inode_fails",
+    defines = ["A_CALL_FAILS"],
+    memory_mb = 15000,
+    plants = [
+        (
+            "a_failed_call_is_not_found",
+            "not-found-though-there",
+            "//dcfs:sqlite.cc",
+            "SQLITE_READONLY:\n      return absl::StatusCode::kUnavailable;",
+            "SQLITE_READONLY:\n      return absl::StatusCode::kNotFound;",
+        ),
+        (
+            "a_failed_commit_is_done",
+            "its-row",
+            "//dcfs:sqlite.cc",
+            "if (commit_status.ok()) return absl::OkStatus();",
+            "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
+        ),
+    ],
+    source = "proof_only/harness_invalidate.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+_DELETED = "\n  deleted();"
+
+snapshot_proof(
+    name = "delete_inode_early_calls",
+    defines = [
+        "A_CALL_FAILS",
+        "DELETE_INODE",
+        "EARLY_CALLS",
+    ],
+    memory_mb = 15000,
+    source = "proof_only/harness_invalidate.cc",
+    vacuity = ["refuse"],
+)
+
+snapshot_proof(
+    name = "delete_inode",
+    defines = [
+        "A_CALL_FAILS",
+        "DELETE_INODE",
+    ],
+    memory_mb = 15000,
+    plants = [
+        (plant, what, "//dcfs:metadata_cache.cc", old, new)
+        for plant, what, old, new in [
+            (
+                "not_told",
+                "told",
+                _DELETED,
+                "\n  if (id != 2) deleted();",
+            ),
+            (
+                "told_too_early",
+                "told-before-the-end",
+                _REQUIRE,
+                _REQUIRE + "\n    if (id == 2) deleted();",
+            ),
+            (
+                "its_hold_kept",
+                "its-hold",
+                _DELETE,
+                "\nreturn absl::OkStatus();",
+            ),
+        ]
+    ],
+    source = "proof_only/harness_invalidate.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+_BODY = "RETURN_IF_ERROR(body());"
+
+_COMMITTED = "RETURN_IF_ERROR(committed);"
+
+_INSERT = "return known ? raise() : InsertDirty(ctx, ids, needs);"
+
+_MARKS_BOTH = """RETURN_IF_ERROR(MarkMutated(ctx, parent));
+    return MarkMutated(ctx, child);"""
+
+_REGISTER = "RegisterMutation(ctx, ids, mutation.ids_);"
+
+snapshot_proof(
+    name = "begin_mutation",
+    memory_mb = 15000,
+    plants = [
+        (plant, what, "//dcfs:metadata_cache.cc", old, new)
+        for plant, what, old, new in [
+            (
+                "no_sync",
+                "ok-before-the-sync",
+                "known ? sqlite3::Durability::kNormal",
+                "!ids.empty() ? sqlite3::Durability::kNormal",
+            ),
+            (
+                "no_body",
+                "its-name",
+                _BODY,
+                "RETURN_IF_ERROR(ids.empty() ? body() : absl::OkStatus());",
+            ),
+            (
+                "a_row_not_marked",
+                "its-rows",
+                _MARKS_BOTH,
+                "return MarkMutated(ctx, child);",
+            ),
+            (
+                "one_not_dirty",
+                "its-dirty-rows",
+                _INSERT,
+                _INSERT.replace("ctx, ids,", "ctx, ids.first(1),"),
+            ),
+            (
+                "one_not_in_flight",
+                "not-in-flight",
+                _REGISTER,
+                _REGISTER.replace("ids,", "ids.first(1),"),
+            ),
+            (
+                "an_error_of_its_own",
+                "an-error-with-no-failure",
+                _COMMITTED,
+                _COMMITTED + "\nif (ids[0] == 3) return NoInode(3);",
+            ),
+            (
+                "in_flight_too_early",
+                "in-flight-after-an-error",
+                _COMMITTED,
+                "if (ids[0] == 3) ++ctx.fills.inflight[3];\n" + _COMMITTED,
+            ),
+            (
+                "no_sync_point_asked_for",
+                "no-sync-point-is-due",
+                "if (!kept) NoteMutationRow(ctx);",
+                "if (kept) NoteMutationRow(ctx);",
+            ),
+            (
+                "durable_too_early",
+                "durable-after-an-error",
+                _COMMITTED,
+                "ctx.dirty.durable.try_emplace(ids[0], needs);\n" + _COMMITTED,
+            ),
+        ]
+    ],
+    source = "proof_only/harness_mutation.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+snapshot_proof(
+    name = "begin_mutation_early_calls",
+    defines = ["EARLY_CALLS"],
+    memory_mb = 15000,
+    source = "proof_only/harness_mutation.cc",
+    vacuity = ["refuse"],
+)
+
+snapshot_proof(
+    name = "begin_mutation_again_early_calls",
+    defines = [
+        "DIRTY_BEFORE",
+        "EARLY_CALLS",
+    ],
+    memory_mb = 15000,
+    source = "proof_only/harness_mutation.cc",
+    vacuity = ["refuse"],
+)
+
+snapshot_proof(
+    name = "begin_mutation_again",
+    defines = ["DIRTY_BEFORE"],
+    memory_mb = 15000,
+    plants = [
+        (
+            "a_row_not_marked",
+            "its-rows",
+            "//dcfs:metadata_cache.cc",
+            _MARKS_BOTH,
+            "return MarkMutated(ctx, child);",
+        ),
+        (
+            "a_failed_commit_is_done",
+            "its-name",
+            "//dcfs:sqlite.cc",
+            "if (commit_status.ok()) return absl::OkStatus();",
+            "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
+        ),
+    ],
+    source = "proof_only/harness_mutation.cc",
+    vacuity = ["accept", "refuse", "unsynced"],
+)
+
+_A_FAILED_COMMIT_IS_DONE = (
+    "a_failed_commit_is_done",
+    "a-hold",
+    "//dcfs:sqlite.cc",
+    "if (commit_status.ok()) return absl::OkStatus();",
+    "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
+)
+
+# SQLite says SQLITE_IOERR of a write that fails with EIO.
+_A_FAILED_WRITE_IS_NOT_FOUND = (
+    "a_failed_write_is_not_found",
+    "an-error-with-no-failure",
+    "//dcfs:sqlite.cc",
+    "SQLITE_READONLY:\n      return absl::StatusCode::kUnavailable;",
+    "SQLITE_READONLY:\n      return absl::StatusCode::kNotFound;",
+)
+
+# A hold's statement, by its name in dcfs/metadata_cache.cc.
+_HOLD = "ASSIGN_OR_RETURN(int64_t changed, Execute(ctx, kSqlHoldInode, id));"
+
+_HOLD_BEGINS = """return ctx.db.Transaction([&]() -> absl::Status {
+    // The copy first"""
+
+_HOLD_MARKS = """if (changed == 0) return absl::OkStatus();
+    return MarkAttrsUnknown(ctx, id);"""
+
+_MARK = "[&] { return Execute(ctx, kSqlMarkHeld, id).status(); }, durability);"
+
+_MARK_WRITTEN = "return Execute(ctx, kSqlMarkWrittenHeld, id).status();"
+
+_END = "return Execute(ctx, kSqlEndHold, id).status();"
+
+# The holds of open files. The setup makes and ends those of inode 2.
+[
+    snapshot_proof(
+        name = name,
+        defines = [name.upper()],
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_hold.cc",
+        vacuity = ["accept"],
+    )
+    for name, plants in {
+        "end_hold": [
+            (
+                "another_one_ended",
+                "a-hold",
+                _END,
+                _END.replace("id)", "id == 2 ? 3 : id)"),
+            ),
+        ],
+        "hold_inode": [
+            (
+                "no_copy_made",
+                "a-copy",
+                _HOLD,
+                _HOLD.replace("kSqlHoldInode", "kSqlMarkHeld"),
+            ),
+            (
+                "its_attributes_kept",
+                "its-row",
+                _HOLD_MARKS,
+                _HOLD_MARKS.replace("MarkAttrsUnknown", "RequireInode"),
+            ),
+            (
+                "an_error_of_its_own",
+                "an-error-with-no-failure",
+                _HOLD_MARKS,
+                "if (id == 4) return absl::InternalError(\"\");\n" +
+                _HOLD_MARKS,
+            ),
+        ],
+        "mark_held": [
+            (
+                "for_writing",
+                "a-hold",
+                _MARK,
+                _MARK.replace("kSqlMarkHeld", "kSqlMarkWrittenHeld"),
+            ),
+        ],
+        "mark_written_held": [
+            (
+                "a_copy_made",
+                "a-copy",
+                _MARK_WRITTEN,
+                _MARK_WRITTEN.replace("kSqlMarkWrittenHeld", "kSqlHoldInode"),
+            ),
+        ],
+    }.items()
+]
+
+[
+    snapshot_proof(
+        name = name + "_fails",
+        defines = [
+            name.upper(),
+            "A_CALL_FAILS",
+        ],
+        memory_mb = 7500,
+        plants = plants,
+        source = "proof_only/harness_hold.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, plants in {
+        "end_hold": [_A_FAILED_WRITE_IS_NOT_FOUND],
+        "hold_inode": [
+            _A_FAILED_COMMIT_IS_DONE,
+            (
+                "no_transaction",
+                "a-hold",
+                "//dcfs:metadata_cache.cc",
+                _HOLD_BEGINS,
+                _HOLD_BEGINS.replace(
+                    "return ctx.db.Transaction(",
+                    "auto run = [](absl::FunctionRef<absl::Status()> body) " +
+                    "{ return body(); };\n  return run(",
+                ),
+            ),
+        ],
+        "mark_held": [_A_FAILED_COMMIT_IS_DONE],
+        "mark_written_held": [_A_FAILED_WRITE_IS_NOT_FOUND],
+    }.items()
+]
+
+# The same of an inode that is held already, with a copy.
+[
+    snapshot_proof(
+        name = name + "_copied",
+        defines = [
+            name.upper(),
+            "A_CALL_FAILS",
+            "COPY_BEFORE",
+        ],
+        memory_mb = 15000,
+        plants = [
+            (plant, "a-copy", "//dcfs:metadata_cache.cc", old, new)
+            for plant, old, new in plants
+        ],
+        source = "proof_only/harness_hold.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, plants in {
+        "end_hold": [],
+        "hold_inode": [],
+        "mark_held": [
+            (
+                "the_copy_dropped",
+                _MARK,
+                _MARK.replace("kSqlMarkHeld", "kSqlMarkWrittenHeld"),
+            ),
+        ],
+        "mark_written_held": [
+            (
+                "the_copy_left",
+                _MARK_WRITTEN,
+                _MARK_WRITTEN.replace(
+                    "kSqlMarkWrittenHeld",
+                    "\"UPDATE held_inodes SET written = 1 WHERE inode = ?\"",
+                ),
+            ),
+        ],
+    }.items()
+]
+
+_REMEMBERED = "ctx.dirty.unrecorded_failures.insert(id);"
+
+_CLEARED = "RETURN_IF_ERROR(ClearCovered(ctx, std::span(&id, 1)));"
+
+_MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
+
+# The end of an object's fsync.
+[
+    snapshot_proof(
+        name = name,
+        asserts = "MARK_FAILED" not in defines and
+                  "FAILED_BEFORE" not in defines,
+        defines = defines,
+        memory_mb = 7500,
+        plants = [
+            (
+                plant,
+                what,
+                "//dcfs:metadata_cache.cc",
+                old,
+                new,
+            )
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_sync_object.cc",
+        # Without a call none fails.
+        vacuity = ["accept"] +
+                  (["refuse"] if "CHANGED_SINCE" not in defines else []),
+    )
+    for name, defines, plants in [
+        (
+            "mark_sync_failed",
+            ["MARK_FAILED"],
+            [
+                (
+                    "not_remembered",
+                    "what-is-to-be-marked",
+                    _REMEMBERED,
+                    "",
+                ),
+                (
+                    "another_one_marked",
+                    "another-dirty-row",
+                    _MARK_FAILED,
+                    _MARK_FAILED.replace("id,", "id == 4 ? 1 : id,"),
+                ),
+            ],
+        ),
+        (
+            "mark_sync_failed_dirty",
+            [
+                "DIRTY_BEFORE",
+                "MARK_FAILED",
+            ],
+            [
+                (
+                    "no_errno",
+                    "its-dirty-row",
+                    "static_cast<int64_t>(++ctx.dirty.seq), untold)",
+                    "static_cast<int64_t>(++ctx.dirty.seq), untold * 0)",
+                ),
+                (
+                    "another_errno",
+                    "its-dirty-row",
+                    "static_cast<int64_t>(++ctx.dirty.seq), untold)",
+                    "static_cast<int64_t>(++ctx.dirty.seq), " +
+                    "untold != 0 ? 5 : 0)",
+                ),
+                (
+                    "the_opens_not_told",
+                    "what-the-opens-are-told",
+                    "ctx.dirty.write_errors[id].Fail(error);",
+                    "ctx.dirty.write_errors[id].Fail(error * 0);",
+                ),
+            ],
+        ),
+        (
+            "clear_synced",
+            ["DIRTY_BEFORE"],
+            [
+                (
+                    "nothing_cleared",
+                    "its-dirty-row",
+                    _CLEARED,
+                    "if (id == 5) " + _CLEARED,
+                ),
+                (
+                    "taken_for_changed",
+                    "nothing-changed-it",
+                    "if (!NoMutationSince(ctx, before.fills, id)) return",
+                    "if (id == 2 || !NoMutationSince(ctx, before.fills, id))" +
+                    " return",
+                ),
+                (
+                    "still_known",
+                    "still-known-as-durable",
+                    "for (InodeId id : ids) ctx.dirty.durable.erase(id);",
+                    "",
+                ),
+                (
+                    "an_error_of_its_own",
+                    "an-error-with-no-failure",
+                    _CLEARED,
+                    _CLEARED + " if (id == 2) return NoInode(id);",
+                ),
+            ],
+        ),
+        (
+            "clear_synced_changed",
+            [
+                "CHANGED_SINCE",
+                "DIRTY_BEFORE",
+            ],
+            [
+                (
+                    "cleared",
+                    "nothing-changed-it",
+                    "if (!NoMutationSince(ctx, before.fills, id)) return " +
+                    "false;",
+                    "if (id == 5 && !NoMutationSince(ctx, before.fills, id)) " +
+                    "return false;",
+                ),
+            ],
+        ),
+        (
+            "clear_synced_failed",
+            [
+                "DIRTY_BEFORE",
+                "FAILED_BEFORE",
+            ],
+            [
+                (
+                    "a_failure_cleared",
+                    "its-dirty-row",
+                    "Execute(ctx, kSqlClearSynced, id)",
+                    "Execute(ctx, \"DELETE FROM dirty WHERE inode = ?\", id)",
+                ),
+            ],
+        ),
+    ]
+]
+
+_FORGETS_CHANGED = (
+    "for (std::string_view name : xattrs.changed) " +
+    "RETURN_IF_ERROR(forget(name));"
+)
+
+_MARKS_WRITTEN = """RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+        return MarkWrittenHeld(ctx, id);"""
+
+_NEEDS_WRITTEN = """return MarkWrittenHeld(ctx, id);
+      },
+      DirtyNeeds::kWritten);"""
+
+# The phase 1 of a writable open.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_begin_writes.cc",
+        vacuity = vacuity,
+    )
+    for name, defines, vacuity, plants in [
+        (
+            "begin_writes",
+            ["LATE_CALLS"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "its_attributes_kept",
+                    "its-row",
+                    _MARKS_WRITTEN,
+                    "return MarkWrittenHeld(ctx, id);",
+                ),
+                (
+                    "held_for_reading",
+                    "its-hold",
+                    _MARKS_WRITTEN,
+                    _MARKS_WRITTEN.replace("MarkWrittenHeld", "MarkHeld"),
+                ),
+                (
+                    "its_capability_kept",
+                    "its-capability",
+                    _FORGETS_CHANGED,
+                    "if (id != 4) " + _FORGETS_CHANGED,
+                ),
+                (
+                    "dirty_as_a_change",
+                    "its-dirty-row",
+                    _NEEDS_WRITTEN,
+                    _NEEDS_WRITTEN.replace("::kWritten", "::kChanged"),
+                ),
+            ],
+        ),
+        (
+            "begin_writes_early_calls",
+            ["EARLY_CALLS"],
+            ["refuse"],
+            [],
+        ),
+        (
+            "begin_writes_copied",
+            [
+                "COPY_BEFORE",
+                "LATE_CALLS",
+            ],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "the_copy_left",
+                    "its-hold",
+                    _MARK_WRITTEN,
+                    _MARK_WRITTEN.replace(
+                        "kSqlMarkWrittenHeld",
+                        "\"UPDATE held_inodes SET written = 1 " +
+                        "WHERE inode = ?\"",
+                    ),
+                ),
+            ],
+        ),
+        (
+            "begin_writes_copied_early_calls",
+            [
+                "COPY_BEFORE",
+                "EARLY_CALLS",
+            ],
+            ["refuse"],
+            [],
+        ),
+        (
+            "begin_writes_again",
+            ["DIRTY_BEFORE"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "not_raised",
+                    "its-dirty-row",
+                    "durable->second >= now) {",
+                    "durable->second >= DirtyNeeds::kChanged) {",
+                ),
+                (
+                    "raised_too_early",
+                    "durable-after-an-error",
+                    _COMMITTED,
+                    "if (known) ctx.dirty.durable[ids[0]] = needs;\n" +
+                    _COMMITTED,
+                ),
+            ],
+        ),
+        (
+            "begin_writes_no_row",
+            ["NO_ROW"],
+            ["refuse"],
+            [
+                (
+                    "begun",
+                    "begun-without-a-row",
+                    "RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));\n" +
+                    "        " + _MARKS_WRITTEN,
+                    "if (id == 5) return MarkWrittenHeld(ctx, id);\n" +
+                    "RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));\n" +
+                    _MARKS_WRITTEN,
+                ),
+                (
+                    "another_error",
+                    "not-not-found",
+                    _FORGETS_CHANGED,
+                    "if (absl::IsNotFound(RequireInode(ctx, id))) " +
+                    "return absl::InternalError(\"\");\n" + _FORGETS_CHANGED,
+                ),
+            ],
+        ),
+    ]
+]
+
+_READ_ROW = "if (has_row) return read_row(*stmt);"
+
+_COMMIT_IS_OK = "if (commit_status.ok()) return absl::OkStatus();"
+
+# What a start reads and writes of the last one.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000 if name == "last_start_never" else 7500,
+        plants = [
+            (
+                plant,
+                what,
+                # Transaction's own code is there.
+                "//dcfs:" +
+                ("sqlite.cc" if old == _COMMIT_IS_OK else "migrate.cc"),
+                old,
+                new,
+            )
+            for plant, what, old, new in plants
+        ],
+        source = source,
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for source, name, defines, plants in [
+        (
+            "proof_only/harness_last_start.cc",
+            "last_start",
+            [],
+            [
+                (
+                    "the_boot_for_the_mapping",
+                    "the-value",
+                    "db, kSqlGetSourceIdMap,",
+                    "db, kSqlGetBootId,",
+                ),
+                # The version, which the setup reads three times.
+                (
+                    "a_row_missed",
+                    "an-error-with-no-failure",
+                    _READ_ROW,
+                    "static int reads = 0;\n" +
+                    _READ_ROW.replace(
+                        "has_row",
+                        "has_row && (sizeof(T) != 8 || ++reads <= 3)",
+                    ),
+                ),
+            ],
+        ),
+        (
+            "proof_only/harness_last_start.cc",
+            "last_start_never",
+            ["NEVER_STARTED"],
+            [
+                (
+                    "no_mount_is_mount_0",
+                    "the-value",
+                    ": std::nullopt;\n      });",
+                    ": std::optional<uint64_t>(0);\n      });",
+                ),
+            ],
+        ),
+    ] + [
+        (
+            "proof_only/harness_note_start.cc",
+            name,
+            [name.upper()],
+            plants,
+        )
+        for name, plants in {
+            "forget_source_id_map": [
+                (
+                    "an_empty_one_kept",
+                    "the-last-start",
+                    "db.Prepared(kSqlForgetSourceIdMap)",
+                    "db.Prepared(\"UPDATE cache_state SET source_id_map = ''" +
+                    " WHERE id = 1\")",
+                ),
+            ],
+            "set_boot_id": [
+                (
+                    "an_error_of_its_own",
+                    "an-error-with-no-failure",
+                    "stmt->Bind(1, boot_id)",
+                    "boot_id.starts_with('f') ? absl::InternalError(\"\") : " +
+                    "stmt->Bind(1, boot_id)",
+                ),
+            ],
+            "set_clean_shutdown": [
+                (
+                    "another_column_set",
+                    "the-last-start",
+                    "db.Prepared(kSqlSetCleanShutdown)",
+                    "db.Prepared(kSqlSetSyncOwed)",
+                ),
+            ],
+            "set_closed_mountpoints": [],
+            "set_mount_id": [
+                (
+                    "done_again_after_an_error",
+                    "the-last-start",
+                    _COMMIT_IS_OK,
+                    _COMMIT_IS_OK + """
+    if (depth == 0) {
+      RETURN_IF_ERROR(UnwindFailedTransaction(depth, absl::OkStatus()));
+      RETURN_IF_ERROR(RunTransaction(body));
+      return commit_status;
+    }""",
+                ),
+            ],
+            "set_source_id_map": [],
+            "set_sync_owed": [
+                (
+                    "a_failed_commit_is_done",
+                    "the-last-start",
+                    _COMMIT_IS_OK,
+                    _COMMIT_IS_OK.replace("ok())", "ok() || depth == 0)"),
+                ),
+            ],
+        }.items()
+    ]
+]
 
 filegroup(
     name = "all_cxx_sources",

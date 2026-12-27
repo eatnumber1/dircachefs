@@ -3,12 +3,12 @@
 // What the stand-ins of //tools/parser_proof say of the reads of a row, over
 // the real SQLite: for every nodeid (but inode 2 for PRESENT_NAME), and while
 // any one of the system calls that SQLite makes for it fails with EIO, or none.
-// A run is of one read of dcfs/metadata_cache.cc: GET_ATTR, GET_ATTR_AND_HANDLE
-// or PRESENT_NAME. A row that is there is answered as it is. Without one the
-// answer is NotFound, or no name. An error is of a call that failed, and is
-// never NotFound, which dcfs takes to say that there is no row. The connection
-// has read nothing since the last change, so that it reads the files. The rows
-// are those of cache_world.cc.
+// A run is of one read of dcfs/metadata_cache.cc: IS_HELD, GET_ATTR,
+// GET_ATTR_AND_HANDLE or PRESENT_NAME. A row that is there is answered as it
+// is. Without one the answer is NotFound, or no name. An error is of a call
+// that failed, and is never NotFound, which dcfs takes to say that there is no
+// row. The connection has read nothing since the last change, so that it reads
+// the files. The rows are those of cache_world.cc.
 #include <cstdint>
 
 #include "absl/base/nullability.h"
@@ -28,14 +28,14 @@ namespace {
 absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
   absl::StatusOr<CachedAttr> attr = GetAttr(BehindWorld(), id);
   if (!attr.ok()) return attr.status();
-  return row != nullptr && Is(*attr, *row);
+  return row != nullptr && Is(*attr, *row, /*marked=*/false);
 }
 bool MayBeNotFound(const WorldRow *absl_nullable row) { return row == nullptr; }
 #elif defined(GET_ATTR_AND_HANDLE)
 absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
   absl::StatusOr<AttrAndHandle> read = GetAttrAndHandle(BehindWorld(), id);
   if (!read.ok()) return read.status();
-  return row != nullptr && Is(read->attr, *row) &&
+  return row != nullptr && Is(read->attr, *row, /*marked=*/false) &&
          read->handle.handle_type == 1 && read->handle.bytes.size() == 1 &&
          read->handle.bytes.front() == row->handle;
 }
@@ -49,6 +49,13 @@ absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable row) {
   if (row == nullptr || row->parent == 0) return !name->has_value();
   return name->has_value() && (*name)->parent == row->parent &&
          (*name)->name == row->name;
+}
+bool MayBeNotFound(const WorldRow *absl_nullable) { return false; }
+#elif defined(IS_HELD)
+absl::StatusOr<bool> Read(InodeId id, const WorldRow *absl_nullable) {
+  absl::StatusOr<bool> held = IsHeld(BehindWorld(), id);
+  if (!held.ok()) return held.status();
+  return *held == (id == kHeld);
 }
 bool MayBeNotFound(const WorldRow *absl_nullable) { return false; }
 #endif

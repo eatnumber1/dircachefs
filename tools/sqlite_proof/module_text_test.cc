@@ -59,6 +59,13 @@ TEST(TextForCruxTest, UnsetPartsAreAnyValue) {
               IsOkAndHolds(HasSubstr("insertelement <2 x i64> undef, i64 1")));
 }
 
+TEST(TextForCruxTest, AShiftOfAByteAloneMayLoseBits) {
+  EXPECT_THAT(Body("  %b = lshr exact i8 %a, 1"),
+              IsOkAndHolds(HasSubstr("  %b = lshr i8 %a, 1\n")));
+  EXPECT_THAT(Body("  %b = lshr exact i64 %a, 3"),
+              IsOkAndHolds(HasSubstr("  %b = lshr exact i64 %a, 3\n")));
+}
+
 TEST(TextForCruxTest, BundlesAndBarriersGo) {
   EXPECT_THAT(
       Body(R"(  call void @llvm.assume(i1 true) [ "align"(ptr %p, i64 8) ])"),
@@ -152,6 +159,23 @@ TEST(TextForCruxTest, OrdersOfAddressesAreAsked) {
                 HasSubstr("%b = call i1 @proof_address_above(ptr %q, ptr %p)"),
                 HasSubstr("%c = call i1 @proof_address_above(ptr %p, ptr %q)"),
                 HasSubstr("%d = icmp ugt i64 %x, %n"))));
+}
+
+TEST(TextForCruxTest, CopiesThatMayBeOfNothingAreAsked) {
+  constexpr std::string_view kOfEight =
+      "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %q, i64 8, i1 false)";
+  EXPECT_THAT(
+      Body(absl::StrCat("  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %p, "
+                        "ptr %q, i64 %n, i1 false), !dbg !7\n"
+                        "  tail call void @llvm.memmove.p0.p0.i64(ptr %p, "
+                        "ptr @c, i64 %n, i1 false)\n",
+                        kOfEight)),
+      IsOkAndHolds(AllOf(
+          HasSubstr("  call void @proof_memcpy(ptr align 1 %p, ptr %q, "
+                    "i64 %n, i1 false), !dbg !7\n"),
+          HasSubstr("  tail call void @proof_memmove(ptr %p, ptr @c, i64 %n, "
+                    "i1 false)\n"),
+          HasSubstr(kOfEight))));
 }
 
 // The function that answers has the order that crux is asked.
