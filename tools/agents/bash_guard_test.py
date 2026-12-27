@@ -208,6 +208,7 @@ REFUSED = [
     ("git merge --no-verify topic", NO_VERIFY),
     ("git add x && GIT_EDITOR=true timeout 5 git commit -n", NO_VERIFY),
     ("bash -c 'git commit -n -m x'", NO_VERIFY),
+    ("git commit -m '' -n", NO_VERIFY),
     ("echo x | xargs git commit -n -m", NO_VERIFY),
     ("git commit -F - --no-verify <<'EOF'\nit's\nEOF", NO_VERIFY),
     # The stash entry that happens to be the newest.
@@ -224,6 +225,31 @@ REFUSED = [
     ("git stash -u && git stash pop 0", NAME_STASH),
     ("git stash save x && make && git stash drop 'stash@{0}'", NAME_STASH),
     ("bash -c 'git stash && git stash pop 0'", NAME_STASH),
+    # Beside a comment, which ends with its line, and a `#` that begins none.
+    ("ls # note\nsed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("ls # it's\nsed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("# it's <<EOF\ncat <<EOF\nit's\nEOF\nsed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("ls;# note\nsed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("echo a#b && sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("echo $# && sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("echo a\\\n#b && sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("echo a\\;#b && sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    # Beside a redirect that touches another operator.
+    ("diff <(sed -i s/a/b/ x.cc) y", SED_IN_PLACE),
+    ("ls | tee >(sed -i s/a/b/ x.cc)", SED_IN_PLACE),
+    ("ls > >(sed -i s/a/b/ x.cc)", SED_IN_PLACE),
+    ("cat < <(sed -i s/a/b/ x.cc)", SED_IN_PLACE),
+    ("diff <(cat <(ls) (ls); sed -i s/a/b/ x.cc) y", SED_IN_PLACE),
+    ("diff <(ls) <(ls); sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    # Which leaves the command around it whole.
+    (GATE + "test //x <(ls) | tail -5 && git push", PIPE_BAZEL),
+    (GATE + "test //x | tail -5 >(tee x) && git push", PIPE_BAZEL),
+    (GATE + "test //x | grep -f <(ls | cat) && git push", PIPE_BAZEL),
+    ("(" + GATE + "test //x | tail -5 <(ls)) &&\n git push", PIPE_BAZEL),
+    ("diff <(" + GATE + "test //x | tail && ls) y", PIPE_BAZEL),
+    ("ls\n>x sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("(ls)>x sed; (ls)&>x; sed -i s/a/b/ x.cc", SED_IN_PLACE),
+    ("ls &&>x sed -i s/a/b/ x.cc", SED_IN_PLACE),
 ]
 
 # (command, dirty), run in the lane: all allowed.
@@ -324,6 +350,10 @@ ALLOWED = [
     ("find . -name sed -exec grep -i a {} +", False),
     ("find . -exec sed -n 1p {} \\; -iname x", False),
     ("cat <<EOF\nsed -i s/a/b/ x.cc\nEOF", False),
+    # A comment is no command.
+    ("ls # sed -i s/a/b/ x.cc", False),
+    ("# sed -i s/a/b/ x.cc\nls", False),
+    ("ls && # sed -i s/a/b/ x.cc\n  # sed -i s/a/b/ x.cc\nls", False),
     # A commit whose hook runs: the option's letters in a value, a path or
     # another option.
     ("git commit -m 'no --no-verify and no -n'", False),
