@@ -725,11 +725,12 @@ has it, and compared with that mode when it is used (`ModeSaysAll`), as the
 mode may be older. Attributes that are marked unknown make nothing sure, nor
 does an owner whom the client cannot map (`nobody`). A file's ACL is read and
 recorded with its xattrs if it has a `user.*` one, else at the first such
-question. `nfs4_acl_test` tries every ACL of up to three entries with every
-mode, whatever groups the server knows. All of it rests on a uid meaning the
-same user on both sides, and 0 root: `sec=sys`, `no_root_squash` and no
-`all_squash`, which the start has to check (step 10 of row F1628) before NFS is
-allowed. An open of a file is always asked about, as the client sends the
+question. The proofs of `//tools/parser_proof:acl_sure` cover the ACLs of up to
+three entries with every mode, whatever groups the server knows
+(`harness_acl_access.cc` there says what they leave out). All of it rests on a
+uid meaning the same user on both sides, and 0 root: `sec=sys`, `no_root_squash`
+and no `all_squash`, which the start has to check (step 10 of row F1628) before
+NFS is allowed. An open of a file is always asked about, as the client sends the
 server an `OPEN` then anyway, and so is a `link(2)`.
 
 What the kernel says yes to without a request to dcfs stays the kernel's

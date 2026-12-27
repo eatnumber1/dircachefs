@@ -349,78 +349,7 @@ TEST(Nfs4AclTest, NobodyGetsInWhomTheServerRefuses) {
 // --- What the server need not be asked ---------------------------------------
 
 constexpr uid_t kOwner = 1000;
-constexpr uid_t kUser = 7;  // whom an ACE of "7" names
 constexpr uid_t kStranger = 4000;
-
-// Whether a server with `aces` lets `uid` read a file of `owner`'s, if it takes
-// `asker`'s groups for theirs: its own, which nobody here knows.
-bool ServerLetsRead(const std::vector<Ace> &aces, uid_t uid, uid_t owner,
-                    Asker asker) {
-  asker.user = uid == kUser;
-  std::vector<Ace> as_asked = aces;
-  // ServerAllows is of one who is not the owner.
-  for (Ace &ace : as_asked) {
-    if (ace.who == "OWNER@" && uid == owner) ace.who = "EVERYONE@";
-  }
-  return ServerAllows(as_asked, asker);
-}
-
-// Every ACL of up to `longest` entries of Kinds().
-std::vector<std::vector<Ace>> AclsUpTo(size_t longest) {
-  std::vector<std::vector<Ace>> acls = {{}};
-  size_t begin = 0;
-  for (size_t length = 0; length < longest; ++length) {
-    for (size_t end = acls.size(); begin < end; ++begin) {
-      for (const Ace &kind : Kinds()) {
-        std::vector<Ace> longer = acls[begin];
-        longer.push_back(kind);
-        acls.push_back(std::move(longer));
-      }
-    }
-  }
-  return acls;
-}
-
-// A user who would read an object, and what the cache has of it.
-struct Reading {
-  uid_t uid = 0;
-  uid_t owner = 0;
-  mode_t mode = 0;
-};
-
-std::vector<Reading> Readings() {
-  std::vector<Reading> readings;
-  for (mode_t mode : {0U, 0400U, 0040U, 0004U, 0440U, 0404U, 0044U, 0444U}) {
-    for (uid_t uid : {kOwner, kUser, kStranger}) {
-      for (uid_t owner : {kOwner, kUser}) {
-        readings.push_back({.uid = uid, .owner = owner, .mode = mode});
-      }
-    }
-  }
-  return readings;
-}
-
-// Of every ACL of up to three entries, every mode that the cache may have,
-// older than the ACL or not, and whatever groups the server takes a user to be
-// in: if its yes is sure, it is one.
-TEST(ServerSurelyLetsReadTest, WhatIsSureIsWhatTheServerSays) {
-  int64_t sure = 0;
-  int64_t wrong = 0;
-  for (const std::vector<Ace> &aces : AclsUpTo(3)) {
-    ASSERT_OK_AND_ASSIGN(std::string posix, PosixAclOf(Xdr(aces), false));
-    for (const Reading &r : Readings()) {
-      if (!ServerSurelyLetsRead(r.uid, r.owner, S_IFREG | r.mode, posix)) {
-        continue;
-      }
-      ++sure;
-      wrong += absl::c_count_if(Askers(), [&](const Asker &asker) {
-        return !ServerLetsRead(aces, r.uid, r.owner, asker);
-      });
-    }
-  }
-  EXPECT_EQ(wrong, 0);
-  EXPECT_GT(sure, 0);
-}
 
 // What the server decides by is the mode, or an ACL that says the same:
 // nobody's right that hangs on a group is sure, the owner's and everybody's
