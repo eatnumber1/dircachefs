@@ -388,11 +388,6 @@ not do. The [manual](manual.md) says how to run it.
   fails in a listing, it cannot check whether such a name is its own, so a file
   of yours whose name begins like that is missing from the listing, unless the
   cache already knows it.
-- **Over NFS, a listing on a failing disk can miss a name without an error.** If
-  the disk fails while dcfs reads a directory for an NFS client and works again
-  before the client's next request, the client may not be told of a name that
-  dcfs had to skip. The file is there and opens by its name, and a new listing
-  from dcfs shows it.
 - **A failed ext4 journal commit can go unseen by a program's sync.** When
   ext4's journal cannot write a commit (an I/O error), jbd2 aborts the journal,
   and ext4 notices only at its next change. Exactly one later `syncfs` on the

@@ -178,6 +178,7 @@ listing_forget_deletes | //dcfs:metadata_cache_test MetadataCacheTest.AReaderMis
 listing_gives_unknown | //dcfs:metadata_cache_test MetadataCacheTest.ListDirOrderSurvivesStateChanges
 listing_loses_place | //dcfs:dir_cache_fs_test InterruptedReadingTest.EachRequestGoesOnWithIt
 listing_part_is_whole | //dcfs:dir_cache_fs_test InterruptedInTurnTest.EachRequestRecordsWhatItProbed
+listing_passed_over_stay | //dcfs:dir_cache_fs_test ListingPartsTest.APartOnAFailingDiskHidesNoNameFromTheNextOpen
 listing_passes_unknown | //dcfs:dir_cache_fs_test ListingPartsTest.AnInterruptedListingStopsAtTheFirstUnknownName
 listing_probes_on | //dcfs:dir_cache_fs_test ListingPartsTest.AnOpenDirectoryMeetsOneFailure
 listing_prunes_unlisted | //dcfs:dir_cache_fs_test InterruptedReadingTest.AChangeOfNamesLeavesIt

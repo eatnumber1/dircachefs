@@ -15046,7 +15046,7 @@ TEST_F(ListingAtimeTest, AListingWithOneUnknownNameMovesTheRowAlone) {
 // The names read for a listing alone, after a failed read of an inode.
 TEST_F(ListingAtimeTest, AReadingOfTheNamesMovesNone) {
   StartOverOldDirectory();
-  ASSERT_OK_AND_ASSIGN(DirectoryReading reading, ReadNamesAlone(ctx_, d_));
+  ASSERT_OK_AND_ASSIGN(DirectoryReading reading, ReadNamesAlone(ctx_, d_, 0));
   EXPECT_THAT(reading.end, IsOk());
   EXPECT_EQ(reading.names.size(), 1u);
   EXPECT_TRUE(reading.names.contains("f"));
@@ -15057,7 +15057,7 @@ TEST_F(ListingAtimeTest, AReadingOfTheNamesSaysThatTheDirectoryIsGone) {
   StartOverOldDirectory();
   ASSERT_THAT(syscalls::unlink(Path("d/f")), IsOk());
   ASSERT_THAT(syscalls::rmdir(Path("d")), IsOk());
-  EXPECT_THAT(ReadNamesAlone(ctx_, d_), Not(IsOk()));
+  EXPECT_THAT(ReadNamesAlone(ctx_, d_, 0), Not(IsOk()));
 }
 
 // A part of a listing after the first, as a program asks for it: relatime moves
@@ -31015,6 +31015,63 @@ class ListingPartsTest : public DirCacheFSTest {
         IsOk());
     ASSERT_THAT(MarkDirComplete(ctx_, d_, false), IsOk());
   }
+  // Lists d anew, with its rows in the reverse of the directory's own order.
+  void ReverseRows() {
+    Unlist();
+    ASSERT_THAT(List(d_, false), IsOk());
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "UPDATE dentries SET rowid = (SELECT 2 * MAX(rowid) FROM "
+                    "dentries) - rowid WHERE parent = ",
+                    d_)),
+                IsOk());
+    ASSERT_OK_AND_ASSIGN(whole_, List(d_, false));
+  }
+  // The part of a listing after `offset`, by an open of its own, from a disk
+  // that fails the first probe and, after `read` names, "." and ".." counted,
+  // the reading of them.
+  absl::StatusOr<ListingPart> PartOfNames(bool plus, size_t read,
+                                          off_t offset = 0) {
+    // What getdents64 writes for a name of Build's.
+    constexpr size_t kRecord = 3 * sizeof(uint64_t);
+    NameToHandleFailure() = EIO;
+    NamesUnreadable() = UnreadableNames::kAfterTheFirst;
+    ShortGetdents() = kRecord * (kDots + kNames - read);
+    absl::StatusOr<ListingPart> part = ListPart(d_, plus, offset);
+    NameToHandleFailure() = 0;
+    NamesUnreadable() = UnreadableNames::kNone;
+    ShortGetdents() = 0;
+    return part;
+  }
+  // The names of `part` and of every one after it, each by an open of its own.
+  absl::StatusOr<std::vector<std::string>> WithTheRest(bool plus,
+                                                       ListingPart part) {
+    std::vector<std::string> given = part.names;
+    while (!part.names.empty()) {
+      ASSIGN_OR_RETURN(part, ListPart(d_, plus, part.next));
+      absl::c_copy(part.names, std::back_inserter(given));
+    }
+    // (The dots are not in question: nfsd has its own.)
+    std::erase_if(given, [](const std::string &name) {
+      return name == "." || name == "..";
+    });
+    return given;
+  }
+  // The rows of d, by their cursors.
+  absl::StatusOr<std::vector<std::pair<int64_t, std::string>>> Rows() {
+    std::vector<std::pair<int64_t, std::string>> rows;
+    RETURN_IF_ERROR(ListDir(ctx_, d_, 0,
+                            [&](std::string_view name, InodeId /*child*/,
+                                int64_t cursor) -> absl::StatusOr<bool> {
+                              rows.emplace_back(cursor, name);
+                              return true;
+                            }));
+    ASSIGN_OR_RETURN(std::vector<UnknownRow> unknown,
+                     ListUnknownRows(ctx_, d_, 0, kNames));
+    for (const UnknownRow &row : unknown) {
+      rows.emplace_back(row.cursor, row.name);
+    }
+    return rows;
+  }
   // The cache cannot write the name's row.
   void Damage(std::string_view name) {
     ASSERT_THAT(db_.Exec(absl::StrCat(
@@ -31633,6 +31690,105 @@ TEST_F(ListingPartsTest, TheNamesBeforeAnErrorAreGivenAndThenTheError) {
                   IsOkAndHolds(::testing::UnorderedElementsAreArray(whole_)));
     }
   }
+}
+
+// nfsd opens the directory again for each part of a client's listing. If a part
+// was read from a disk that failed amid the names, and the disk works again
+// before the next part, the client still gets every name, or an error.
+TEST_F(ListingPartsTest, APartOnAFailingDiskHidesNoNameFromTheNextOpen) {
+  Build();
+  for (bool plus : {false, true}) {
+    // How many names the disk still gave: each number of them.
+    for (size_t read = 1; read < kDots + kNames; ++read) {
+      for (bool known : {false, true}) {
+        SCOPED_TRACE(
+            absl::StrCat("plus ", plus, ", read ", read, ", known ", known));
+        ReverseRows();
+        Lose(known ? std::vector<std::string>{Name(0)} : From(kDots));
+        ASSERT_OK_AND_ASSIGN(ListingPart part, PartOfNames(plus, read));
+        ASSERT_OK_AND_ASSIGN(std::vector<std::string> given,
+                             WithTheRest(plus, std::move(part)));
+        EXPECT_THAT(given, ::testing::UnorderedElementsAreArray(From(kDots)));
+      }
+    }
+  }
+}
+
+// Nor is a name given twice, if it is a later part that the disk fails.
+TEST_F(ListingPartsTest, ALaterPartOnAFailingDiskGivesEachNameOnce) {
+  Build();
+  for (bool plus : {false, true}) {
+    for (size_t read = 1; read < kDots + kNames; ++read) {
+      SCOPED_TRACE(absl::StrCat("plus ", plus, ", read ", read));
+      ReverseRows();
+      Lose({Name(2)});
+      interrupts_.at = 1;  // The first part ends before the lost name.
+      ASSERT_OK_AND_ASSIGN(ListingPart first, ListPart(d_, plus, 0));
+      interrupts_.at = 0;
+      ASSERT_THAT(first.names, ElementsAreArray(First(kDots + 2)));
+      absl::StatusOr<ListingPart> cut = PartOfNames(plus, read, first.next);
+      // With no name of it after the offset, the client gets the error, and
+      // asks again from there.
+      if (cut.ok()) {
+        absl::c_copy(cut->names, std::back_inserter(first.names));
+        first.next = cut->next;
+      } else {
+        EXPECT_EQ(ErrnoOf(cut.status()), EIO);
+      }
+      ASSERT_OK_AND_ASSIGN(
+          std::vector<std::string> rest,
+          WithTheRest(plus, {.names = {"."}, .next = first.next}));
+      absl::c_copy(rest, std::back_inserter(first.names));
+      EXPECT_THAT(first.names, ::testing::UnorderedElementsAreArray(whole_));
+    }
+  }
+}
+
+// A row is written only if a name that was read is behind it: on a disk that
+// goes on failing, each listing would else write the whole directory's.
+TEST_F(ListingPartsTest, AFailingDiskMovesNoRowThatIsNotPassedOver) {
+  Build();
+  ReverseRows();
+  Lose({Name(0)});
+  ASSERT_OK_AND_ASSIGN(auto rows, Rows());
+  NameToHandleFailure() = EIO;
+  NamesUnreadable() = UnreadableNames::kAll;
+  EXPECT_EQ(ErrnoOf(List(d_, false).status()), EIO);
+  NamesUnreadable() = UnreadableNames::kNone;
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows)) << "no name was read";
+  // One name at least, and all but two at most.
+  constexpr size_t kRead = kDots + 1;
+  ASSERT_THAT(PartOfNames(false, kRead), IsOk());
+  ASSERT_OK_AND_ASSIGN(auto moved, Rows());
+  EXPECT_NE(moved, rows);
+  ASSERT_THAT(PartOfNames(false, kRead), IsOk());
+  EXPECT_THAT(Rows(), IsOkAndHolds(moved)) << "the same names were read";
+}
+
+// If the cache cannot write that, the client is told: no name was given.
+TEST_F(ListingPartsTest, APartWhoseRowsCannotMoveFails) {
+  Build();
+  ReverseRows();
+  Lose({Name(0)});
+  Damage(Name(1));
+  EXPECT_THAT(PartOfNames(false, kDots + 1), Not(IsOk()));
+  ASSERT_THAT(db_.Exec(absl::StrCat("DROP TRIGGER damaged_", Name(1))), IsOk());
+  EXPECT_THAT(List(d_, false), IsOkAndHolds(ElementsAreArray(whole_)));
+}
+
+// Nor if it cannot read which rows those are.
+TEST_F(ListingPartsTest, APartWhoseUnknownRowsCannotBeReadFails) {
+  Build();
+  ReverseRows();
+  int runs = 0;
+  for (bool failed = true; failed; ++runs) {
+    Lose({Name(0)});
+    FailsAStatement failure(db_, runs + 1, {kSqlUnknownRows});
+    absl::Status part = PartOfNames(false, kDots + 1).status();
+    failed = failure.failed();
+    EXPECT_EQ(part.ok(), !failed) << runs;
+  }
+  EXPECT_GT(runs, 2);  // Before the reading, and after it.
 }
 
 // btrfs gives "." and ".." of a directory that it cannot read, and then the
