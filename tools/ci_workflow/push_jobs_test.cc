@@ -288,6 +288,39 @@ TEST(ReportsTest, ABrokenJobIsRejected) {
   }
 }
 
+TEST(BadgesTest, TheJobWithWriteAccessRunsNothingOfTheRepository) {
+  EXPECT_THAT(BadgesProblems(WorkflowOf(kCi)), IsEmpty());
+}
+
+TEST(BadgesTest, ABrokenJobIsRejected) {
+  struct BadBadges {
+    Edit edit;
+    std::string_view problem;
+  };
+  for (const BadBadges &bad : std::to_array<BadBadges>({
+           {.edit = {.old_text = "          ref: badges\n", .new_text = ""},
+            .problem = "checks out more than the branch badges"},
+           {.edit = {.old_text = "cp badges-in/*.json",
+                     .new_text = "cp -r badges-in/."},
+            .problem = "copies more than the JSON files"},
+           {.edit = {.old_text = "git add", .new_text = "./badges.sh"},
+            .problem = "is not one line of cp, echo or git"},
+           {.edit = {.old_text = "        if: steps.staged.outputs.changed "
+                                 "!= ''\n",
+                     .new_text = ""},
+            .problem = "runs with nothing changed"},
+           {.edit = {.old_text = "actions/checkout@", .new_text = "actions/x@"},
+            .problem = "not one checkout, one copy, one commit and one push"},
+           {.edit = {.old_text = "cp badges-in/", .new_text = "git add "},
+            .problem = "not one checkout, one copy, one commit and one push"},
+           {.edit = {.old_text = "git push", .new_text = "git fetch"},
+            .problem = "not one checkout, one copy, one commit and one push"},
+       })) {
+    EXPECT_THAT(BadgesProblems(CiEditedFrom("badges", bad.edit)),
+                ElementsAre(HasSubstr(bad.problem)));
+  }
+}
+
 TEST(DriverExecTest, EveryTestDriverStepBecomesTheDriver) {
   for (std::string_view variable : {kCi, kRotation, kBackfill}) {
     EXPECT_THAT(DriverWithoutExec(WorkflowOf(variable)), IsEmpty()) << variable;

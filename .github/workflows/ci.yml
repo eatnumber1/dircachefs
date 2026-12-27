@@ -3009,10 +3009,11 @@ jobs:
 
   badges:
     # Step 26.28: the README's coverage badge from this run (the job
-    # `reports`) committed to the `badges` branch (.github/ci/badges.sh). Main
-    # only: a branch's run must not move them. The one job with write access
-    # to the repository; a producer that did not run leaves its badge as it
-    # is. Other jobs are read-only (the workflow's `contents: read`).
+    # `reports`) committed to the `badges` branch, where shields.io reads it.
+    # Main only: a branch's run must not move it. The one job with write
+    # access to the repository, so it runs nothing out of it; a producer that
+    # did not run leaves its badge as it is. Other jobs are read-only (the
+    # workflow's `contents: read`).
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event.schedule != '11 8 * * *' }}
     needs: reports
     runs-on: ubuntu-24.04
@@ -3024,13 +3025,37 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: badges
+          path: badges-branch
       # download-artifact has no "no match" switch: with no badge artifact
-      # (no producer ran) the step may fail, and badges.sh then has nothing to
-      # do and says so.
+      # (no producer ran) the step may fail, and nothing is then committed.
       - continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: badge-json
           path: badges-in
-      - name: Commit the changed badges to the badges branch
-        run: ./.github/ci/badges.sh "$GITHUB_RUN_ID" badges-in
+      - name: Copy the new badges
+        if: hashFiles('badges-in/*.json') != ''
+        run: cp badges-in/*.json badges-branch/
+      - name: Stage them
+        working-directory: badges-branch
+        run: git add .
+      - name: See whether one changed
+        id: staged
+        working-directory: badges-branch
+        run: echo "changed=$(git diff --cached --shortstat)" >>"$GITHUB_OUTPUT"
+      - name: Commit the changed badges
+        if: steps.staged.outputs.changed != ''
+        working-directory: badges-branch
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          MESSAGE: "badges: ${{ github.run_id }}"
+        run: git commit --message="$MESSAGE"
+      - name: Push them to the badges branch
+        if: steps.staged.outputs.changed != ''
+        working-directory: badges-branch
+        run: git push origin HEAD:refs/heads/badges

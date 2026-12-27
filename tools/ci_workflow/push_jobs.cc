@@ -16,6 +16,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -654,6 +655,44 @@ Problems ReportsProblems(const Workflow &ci) {
           "reports may write to the repository", problems);
   Require(!absl::StrContains(CodeLines(JobBlock(ci, "badges")), "bazel"),
           "job badges, which may write, runs Bazel", problems);
+  return problems;
+}
+
+Problems BadgesProblems(const Workflow &workflow) {
+  static const absl::NoDestructor<RE2> kOwnTools(
+      R"(^\s*(cp|echo|git) [^\n]*$)");
+  constexpr std::string_view kCopy = "cp badges-in/*.json badges-branch/";
+  Problems problems;
+  int checkouts = 0;
+  int copies = 0;
+  int writes = 0;
+  for (const WorkflowStep *step : JobSteps(workflow, "badges")) {
+    std::string what = absl::StrCat("badges, step '", step->name, "': ");
+    if (absl::StartsWith(step->uses, "actions/checkout@")) {
+      ++checkouts;
+      Require(absl::StrContains(step->body, "\n          ref: badges\n"),
+              absl::StrCat(what, "checks out more than the branch badges"),
+              problems);
+    }
+    if (step->script.empty()) continue;
+    std::string_view script = absl::StripAsciiWhitespace(step->script);
+    Require(Matches(script, *kOwnTools),
+            absl::StrCat(what, "is not one line of cp, echo or git"), problems);
+    if (absl::StartsWith(script, "cp ")) {
+      ++copies;
+      Require(script == kCopy,
+              absl::StrCat(what, "copies more than the JSON files"), problems);
+    }
+    if (absl::StartsWith(script, "git commit ") ||
+        absl::StartsWith(script, "git push ")) {
+      ++writes;
+      Require(step->condition == "steps.staged.outputs.changed != ''",
+              absl::StrCat(what, "runs with nothing changed"), problems);
+    }
+  }
+  Require(checkouts == 1 && copies == 1 && writes == 2,
+          "badges: not one checkout, one copy, one commit and one push",
+          problems);
   return problems;
 }
 

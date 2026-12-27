@@ -20,7 +20,7 @@ and the two sanitizer suites:
 | `sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): `idle_long_test`, pjdfstest and `bench_full_test` under ASan and UBSan, left out of the per-push sanitizer jobs | |
 | `xfstests-sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): the xfstests shards under ASan and UBSan on each backing file system | |
 | `reports` | a table of each job's Bazel profile in the summary, and the coverage badge's JSON | every job that uploads a profile, and `coverage` |
-| `badges` | main only: commits the JSON of the README's coverage badge to the `badges` branch (`.github/ci/badges.sh`) | `reports` |
+| `badges` | main only: commits the JSON of the README's coverage badge to the `badges` branch | `reports` |
 
 These jobs run for a push to main, by the schedules, and for a pull request
 from a fork. For a pull request from a branch of this repository, the merge
