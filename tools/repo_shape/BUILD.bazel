@@ -84,6 +84,7 @@ cc_library(
         ":rule_checks",
         ":shell_checks",
         ":source_tree",
+        ":style_call_checks",
         ":test_tier_checks",
         ":testonly_friends",
         ":text_checks",
@@ -474,6 +475,28 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/types:span",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "style_call_checks",
+    testonly = True,
+    srcs = ["style_call_checks.cc"],
+    hdrs = ["style_call_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":known_counts",
+        ":source_tree",
+        ":starlark",
+        "//tools:refusal",
+        "//tools/style:tidy_output",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@re2",
     ],
 )
@@ -987,6 +1010,23 @@ cc_test(
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "style_call_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["style_call_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":source_tree",
+        ":style_call_checks",
+        "//tools:refusal_testonly",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",

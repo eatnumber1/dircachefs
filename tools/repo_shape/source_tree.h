@@ -71,6 +71,14 @@ bool IsCxxFile(std::string_view path);
 // The last component of `path`.
 std::string_view BaseName(std::string_view path);
 
+// The path of the BUILD.bazel of `package`, a directory or empty for the root.
+std::string BuildFileOf(std::string_view package);
+
+// The package that `path` is in: the directory of the nearest BUILD.bazel at it
+// or above it, which is empty for the root.
+std::optional<std::string_view> NearestPackage(const SourceTree &tree,
+                                               std::string_view path);
+
 }  // namespace dcfs
 
 #endif  // DCFS_TOOLS_REPO_SHAPE_SOURCE_TREE_H_

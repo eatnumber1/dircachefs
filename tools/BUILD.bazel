@@ -6849,6 +6849,7 @@ TREE_CHECKS = [
     "//tools/repo_shape:repository_rule_checks_test",
     "//tools/repo_shape:rule_checks_test",
     "//tools/repo_shape:shell_checks_test",
+    "//tools/repo_shape:style_call_checks_test",
     "//tools/repo_shape:test_tier_checks_test",
     "//tools/repo_shape:testonly_friends_test",
     "//tools/repo_shape:text_checks_test",

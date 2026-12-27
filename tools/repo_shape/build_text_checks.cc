@@ -43,23 +43,6 @@ std::string_view ScannedGroups(const SourceTree &tree) {
                  "_CXX_SOURCES = [", "\n]");
 }
 
-std::string BuildFileOf(std::string_view package) {
-  return package.empty() ? "BUILD.bazel"
-                         : absl::StrCat(package, "/BUILD.bazel");
-}
-
-// The directory of the nearest BUILD.bazel at `path` or above it, which is
-// empty for the root.
-std::optional<std::string_view> PackageOf(const SourceTree &tree,
-                                          std::string_view path) {
-  while (!path.empty()) {
-    size_t slash = path.rfind('/');
-    path = path.substr(0, slash == std::string_view::npos ? 0 : slash);
-    if (tree.IsFile(BuildFileOf(path))) return path;
-  }
-  return std::nullopt;
-}
-
 // Why the scan does not read `path`, a file of `package`, or empty.
 std::string WhyNotScanned(const SourceTree &tree, std::string_view path,
                           std::string_view package,
@@ -230,7 +213,7 @@ std::vector<Refusal> ScanCoversCxx(const SourceTree &tree) {
         absl::StrContains(path, "/style_matchers/")) {
       continue;
     }
-    std::optional<std::string_view> package = PackageOf(tree, path);
+    std::optional<std::string_view> package = NearestPackage(tree, path);
     if (!package.has_value()) continue;
     std::string why = WhyNotScanned(tree, path, *package, scanned_groups);
     if (why.empty()) continue;

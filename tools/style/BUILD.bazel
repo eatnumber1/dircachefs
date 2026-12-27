@@ -182,7 +182,10 @@ cc_library(
     name = "tidy_output",
     srcs = ["tidy_output.cc"],
     hdrs = ["tidy_output.h"],
-    visibility = ["//tools:__pkg__"],
+    visibility = [
+        "//tools:__pkg__",
+        "//tools/repo_shape:__pkg__",
+    ],
     deps = [
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
