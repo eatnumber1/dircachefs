@@ -51,7 +51,7 @@ export DCFS_COUNTERS_FILE=/tmp/counters
 HOLDERS=""
 HOLD_N=0
 
-# See readonly.sh for why every cleanup command here is `|| true`-guarded.
+# See lib.sh for why every cleanup command here is `|| true`-guarded.
 cleanup() {
 	rc=$?
 	for pid in $HOLDERS; do

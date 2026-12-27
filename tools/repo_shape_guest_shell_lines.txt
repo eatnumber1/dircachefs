@@ -59,7 +59,6 @@ test/qemu/guest/pynfs.sh 5
 test/qemu/guest/ram_disks.sh 97
 test/qemu/guest/ram_disks_lib.sh 47
 test/qemu/guest/ramdisk_lib.sh 63
-test/qemu/guest/readonly.sh 177
 test/qemu/guest/rename.sh 383
 test/qemu/guest/request_counts.sh 83
 test/qemu/guest/request_lib.sh 8

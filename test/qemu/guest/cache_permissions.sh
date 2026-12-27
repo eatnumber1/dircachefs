@@ -57,7 +57,7 @@ LOG5=/tmp/dcfs-5.log
 DAEMON_PID=""
 MOUNTED=0
 
-# See readonly.sh for why every cleanup command here is `|| true`-guarded.
+# See lib.sh for why every cleanup command here is `|| true`-guarded.
 cleanup() {
 	rc=$?
 	if [ "$rc" -ne 0 ] || [ "$FAILED" -ne 0 ]; then

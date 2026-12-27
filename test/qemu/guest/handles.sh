@@ -50,7 +50,7 @@ C_CONTENT="dcfs_handle_c_recycled"
 DAEMON_PID=""
 MOUNTED=0
 
-# See readonly.sh for why every command here is `|| true`-guarded: this
+# See lib.sh for why every command here is `|| true`-guarded: this
 # must run to completion (and dump every daemon log on any failure)
 # regardless of how the script is exiting.
 cleanup() {

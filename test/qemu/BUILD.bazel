@@ -3626,26 +3626,41 @@ qemu_test(
     size = "small",
 )
 
-# Step 5.2: readonly_test runs on ext4, xfs and btrfs (qemu_test_matrix
-# below generates readonly_test_ext4/_xfs/_btrfs plus a plain
-# "readonly_test" alias to the ext4 variant) -- see guest/readonly.sh's own
-# fstype branches and README.md's "tested on" line. vdb is 320M (not the
-# smaller size pre-5.2 ext4-only test used): mkfs.xfs refuses to format
-# anything under 300MB ("Filesystem must be larger than 300MB"), and
-# qemu_test_matrix varies vdb's fstype across every generated variant, so
-# every matrix test's vdb needs to already clear that floor even for its
-# ext4/btrfs variants.
-qemu_test_matrix(
-    name = "readonly_test",
+# Metadata served from the cache. vdb is 320M on each file system because
+# mkfs.xfs makes none below 300MB.
+[qemu_cc_test(
+    name = "readonly_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/readonly_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
     disks = [
-        ("vdb", "ext4", "320M"),
+        fs_disk(("vdb", fstype, "320M"), journal),
         ("vdc", "ext4", "64M"),
     ],
-    guest_script = "guest/readonly.sh",
     mem = MEM_BIG_MODULES,
-    size = "small",
-    other_size = "medium",
-)
+    tags = fs_tags,
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//dcfs/testonly:error_lines",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "readonly_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # The plain names of the tests that each file system has: the ext4 one, as
 # qemu_test_matrix names it.
@@ -3657,6 +3672,7 @@ qemu_test_matrix(
     "names_random_test",
     "names_test",
     "passthrough_test",
+    "readonly_test",
 ]]
 
 # File contents served by FUSE passthrough.

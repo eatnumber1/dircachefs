@@ -159,7 +159,8 @@ list_names() {
 # start_daemon (trap 'daemon_cleanup "$LOG"' EXIT): when the script is leaving
 # with a failure, the daemon's log; then the unmount, if $MOUNTED, and the
 # daemon's end, if it still runs. Every command is `|| true`-guarded: this must
-# run to completion whatever state the script is in (readonly.sh says why).
+# run to completion whatever state the script is in, an exit by the `set -e` of
+# init's `sh -e` included, and a failure in it must not hide the first one.
 daemon_cleanup() {
 	dc_rc=$?
 	if [ "$dc_rc" -ne 0 ] || [ "$FAILED" -ne 0 ]; then
