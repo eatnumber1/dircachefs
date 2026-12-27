@@ -110,6 +110,7 @@ ObjectSnapshot AnyNames() {
 void AnyObject(uint64_t began) {
   g_object.clock = Any64("clock");
   g_object.last_change = Any64("last-change");
+  g_object.table_clock = Any64("table-clock");
   constexpr uint64_t kFar = uint64_t{1} << 63;
   Assume(g_object.clock < kFar);
   Assume(g_object.last_change <= g_object.clock && began <= g_object.clock);
@@ -141,6 +142,7 @@ struct Expected {
 void CheckRow(const DirtyRow &row, const Expected &expected, bool covered) {
   Check(covered == (expected.wanted && row.mode == 0), "outlived-row");
   if (!expected.wanted) Check(!g_object.asked, "touched-though-undue");
+  Check(g_object.opens <= 1, "a-second-open");
   if (g_object.asked) {
     Check(S_ISREG(row.mode), "fsynced-though-no-file");
     Check(expected.names_durable, "fsynced-before-its-names");

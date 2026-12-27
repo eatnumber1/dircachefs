@@ -5429,6 +5429,291 @@ call_proof(
     ],
 )
 
+# A call through a pointer to a member function (member_call_stubs.cc).
+cc_library(
+    name = "member_call_stubs",
+    srcs = ["proof_only/member_call_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# The symbol that member_call_stubs.cc defines.
+MEMBER_CALL_STUBS = [
+    "_ZN4absl12lts_2026081719functional_internal12InvokeObjectIRNSt3__114__" +
+    "bind_front_tIMN4dcfs9SyncPointEFNS0_8StatusOrINS6_6LookedEEERNS5_" +
+    "7ContextERKNS5_8DirtyRowEEJPS6_NS3_17reference_wrapperISA_EEEEES9_JSE_" +
+    "EEET0_NS1_7VoidPtrEDpNS1_8ForwardTIT1_E4typeE",
+]
+
+# A whole sync point of one commit (sync_commit_stubs.cc).
+cc_library(
+    name = "sync_commit_ghost",
+    hdrs = ["sync_commit_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "sync_commit_stubs",
+    srcs = ["proof_only/sync_commit_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_commit_ghost",
+        ":sync_object_ghost",
+        ":sync_point_ghost",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The symbols that sync_commit_stubs.cc defines.
+SYNC_COMMIT_STUBS = [
+    "_ZN4dcfs10DirtySinceERNS_7ContextEl",
+    "_ZN4dcfs11StretchPastERNS_7ContextEli",
+    "_ZN4dcfs12ClearCoveredERNS_7ContextENSt3__14spanIKlLm184467440737095516" +
+    "15EEE",
+    "_ZN4dcfs12HasNewObjectERNS_7ContextERKNS_12DirtyStretchE",
+    "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
+    "_ZN4dcfs14ListCoveredNewERNS_7ContextERKNS_12DirtyStretchEm",
+    "_ZN4dcfs14RecordFailuresERNS_7ContextE",
+    "_ZN7bedrock15BackingWriteOutERKNS_14FileDescriptorE",
+    "_ZN4dcfs15ClearCoveredNewERNS_7ContextERKNS_12DirtyStretchEmNSt3__14sp" +
+    "anIKlLm18446744073709551615EEE",
+    "_ZN4dcfs15NoMutationSinceERKNS_7ContextENS_12FillSnapshotEl",
+    "_ZN4dcfs16LookForHeldTimesERNS_7ContextE",
+    "_ZN4dcfs22FilesystemHasNotFailedERNS_7ContextE",
+    "_ZN4dcfs6IsKeptERKNS_7ContextEl",
+    "_ZN4dcfs8ParentOfERNS_7ContextElNSt3__18optionalINS_17InterruptionPoint" +
+    "EEE",
+    "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9CommitAllERNS_7ContextE",
+    "_ZN4dcfs9HoldersOfERNS_7ContextEl",
+    "_ZN4dcfs9NextDirtyERNS_7ContextERKNS_12DirtyStretchENS_9DirtyKindE",
+]
+
+# The planted mistakes, by the kind of row that finds them.
+SYNC_COMMIT_PLANTS = {
+    "btrfs_written": [
+        (
+            "nobody_asks_whether_the_commit_failed",
+            "cleared-though-it-may-have-failed",
+            "      RETURN_IF_ERROR(FilesystemHasNotFailed(ctx));\n",
+            "",
+        ),
+        (
+            "a_written_file_with_no_fsync_after",
+            "cleared-without-its-fsync",
+            "           ? Part::kWrittenFiles\n",
+            "           ? Part::kVerdict\n",
+        ),
+        (
+            "a_file_that_did_not_open",
+            "cleared-without-its-fsync",
+            "  if (!synced) tried_.insert(row.id);\n" +
+            "  return Looked::kSynced;",
+            "  if (!synced && row.id == 0) tried_.insert(row.id);\n" +
+            "  return Looked::kSynced;",
+        ),
+        (
+            "a_failed_file",
+            "cleared-though-failed",
+            "  if (!synced) tried_.insert(row.id);\n" +
+            "  return Looked::kSynced;",
+            "  if (!synced) covered_.push_back(row.id);\n" +
+            "  return Looked::kSynced;",
+        ),
+        (
+            "two_commits",
+            "a-second-commit",
+            "      GoTo(Part::kCommitted);\n",
+            "      GoTo(Part::kCommit);\n",
+        ),
+    ],
+    "ext4_directory": [
+        (
+            "a_snapshot_from_after_the_commit",
+            "cleared-changed-since-the-commit",
+            "  RETURN_IF_ERROR(CommitAll(ctx));\n",
+            "  RETURN_IF_ERROR(CommitAll(ctx));\n" +
+            "  began_ = BeginObjectSync(ctx);\n",
+        ),
+        (
+            "a_commits_failure_passed_over",
+            "cleared-before-the-commit",
+            "  RETURN_IF_ERROR(CommitAll(ctx));\n",
+            "  CommitAll(ctx).IgnoreError();\n",
+        ),
+        (
+            "a_proof_from_before_the_commit",
+            "cleared-though-it-may-have-failed",
+            "  committed_at_ = BeginFill(ctx);\n",
+            "",
+        ),
+        (
+            "a_commit_for_nothing",
+            "a-commit-with-nothing-due",
+            "      if (due_) next = Part::kCommit;\n",
+            "      next = Part::kCommit;\n",
+        ),
+        (
+            "a_commit_for_what_is_written_to",
+            "a-commit-with-nothing-due",
+            "  bool due = Due(row) && !IsKept(ctx, row.id);\n",
+            "  bool due = Due(row);\n",
+        ),
+        (
+            "a_row_cleared_again",
+            "cleared-twice",
+            "  cleared_ += static_cast<int64_t>(covered_.size());\n",
+            "  RETURN_IF_ERROR(ClearCovered(ctx, covered_));\n" +
+            "  cleared_ += static_cast<int64_t>(covered_.size());\n",
+        ),
+        (
+            "a_row_not_counted",
+            "count",
+            "  cleared_ += static_cast<int64_t>(covered_.size());\n",
+            "",
+        ),
+        (
+            "an_access_time_left",
+            "due-but-left",
+            "  if (Committed(ctx, row)) covered_",
+            "  if (Committed(ctx, row) && row.reason != " +
+            "DirtyReason::kAtime) covered_",
+        ),
+        (
+            "no_end_after_the_proof",
+            "the-point-ends",
+            "      next = Part::kCommitted;\n",
+            "      next = Part::kProof;\n",
+        ),
+    ],
+    "ext4_changed": [
+        (
+            "a_changed_file_written_between_the_walk_and_the_commit",
+            "cleared-though-its-data-is-not-out",
+            "own_call_first ? walked_from_ : began_;",
+            "own_call_first ? began_ : began_;",
+        ),
+    ],
+    "ext4_written": [
+        (
+            "an_end_without_a_proof",
+            "ended-without-a-proof",
+            "      if (!Proved(ctx)) return Looked::kNothingLeft;\n",
+            "      if (!Proved(ctx)) return GoTo(Part::kEnd);\n",
+        ),
+        (
+            "the_data_not_written",
+            "cleared-though-its-data-is-not-out",
+            "  ASSIGN_OR_RETURN(bool written, WriteData(ctx, row));\n",
+            "  bool written = true;\n",
+        ),
+        (
+            "a_file_written_between_its_own_call_and_the_commit",
+            "cleared-though-its-data-is-not-out",
+            "own_call_first ? walked_from_ : began_;",
+            "own_call_first ? began_ : began_;",
+        ),
+        (
+            "a_file_whose_data_failed",
+            "cleared-though-its-data-is-not-out",
+            "  if (!written) {\n" +
+            "    tried_.insert(row.id);\n" +
+            "  }\n",
+            "  if (!written) LOG(INFO) << \"not written\";\n",
+        ),
+        (
+            "the_data_of_one_not_due",
+            "touched-though-undue",
+            "  if (!due) {\n" +
+            "    tried_.insert(row.id);\n" +
+            "    return Pass(row);\n" +
+            "  }\n",
+            "",
+        ),
+    ],
+    "ext4_held_times": [
+        (
+            "times_left_in_memory",
+            "cleared-without-its-fsync",
+            "(row.needs == DirtyNeeds::kWritten || times_held_back_)",
+            "row.needs == DirtyNeeds::kWritten",
+        ),
+        (
+            "a_file_changed_between_its_own_fsync_and_the_commit",
+            "cleared-without-its-fsync",
+            "own_call_first ? walked_from_ : began_;",
+            "own_call_first ? began_ : began_;",
+        ),
+        (
+            "the_data_alone_for_held_times",
+            "cleared-without-its-fsync",
+            "return fsyncs ? FsyncFd(fd, /*datasync=*/false) : " +
+            "BackingWriteOut(fd);",
+            "return BackingWriteOut(fd);",
+        ),
+    ],
+}
+
+# By whether the filesystem tells that a commit failed (btrfs; else ext4), and
+# by the row's kind; with files' times in memory alone, where that matters; and
+# with other requests between the walk and the commit.
+[
+    call_proof(
+        name = "sync_commit_" + name,
+        source = "proof_only/harness_sync_commit.cc",
+        src = "sync_point.cc",
+        defines = [
+            "TELLS=" + tells,
+            "MODE=" + mode,
+            "NEEDS=" + needs,
+            "HOLDS_TIMES=" + holds_times,
+            "BETWEEN=" + between,
+        ],
+        stubs = [
+            "//bedrock/proof:log_stubs",
+            ":member_call_stubs",
+            ":sync_commit_stubs",
+            ":sync_object_stubs",
+        ],
+        replaced = LOG_STUBS + MEMBER_CALL_STUBS + SYNC_COMMIT_STUBS +
+                   SYNC_OBJECT_STUBS,
+        deps = [
+            ":sync_commit_ghost",
+            ":sync_object_ghost",
+            ":sync_point_ghost",
+            "//dcfs:backing_filesystem",
+            "//dcfs:context",
+            "//dcfs:metadata_cache",
+            "//dcfs:sqlite",
+            "//dcfs:sync_point",
+            "@absl//absl/random",
+        ],
+        plants = SYNC_COMMIT_PLANTS.get(name, []),
+    )
+    for name, tells, mode, needs, holds_times, between in [
+        ("btrfs_written", "true", "S_IFREG", "kWritten", "false", "false"),
+        ("btrfs_changed", "true", "S_IFREG", "kChanged", "false", "false"),
+        ("btrfs_created", "true", "S_IFREG", "kCreated", "false", "false"),
+        ("btrfs_directory", "true", "S_IFDIR", "kChanged", "false", "false"),
+        ("ext4_written", "false", "S_IFREG", "kWritten", "false", "false"),
+        ("ext4_changed", "false", "S_IFREG", "kChanged", "false", "true"),
+        ("ext4_created", "false", "S_IFREG", "kCreated", "false", "false"),
+        ("ext4_directory", "false", "S_IFDIR", "kChanged", "false", "false"),
+        ("ext4_held_times", "false", "S_IFREG", "kChanged", "true", "false"),
+    ]
+]
+
 # Which directory a sync point syncs first (sync_walk_stubs.cc).
 cc_library(
     name = "sync_walk_ghost",
