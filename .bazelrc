@@ -340,6 +340,14 @@ build:coverage_build --copt=-fprofile-update=atomic
 # not what is instrumented.
 build:coverage_build --per_file_copt=external/.*@-fno-profile-instr-generate,-fno-coverage-mapping
 
+# Records the profile of the release build (tools/release_build.bzl says how):
+# the coverage pipeline above, with what that build compiles: no asserts, which
+# would change the code a counter is matched to, and SQLite's and Abseil's
+# functions counted too.
+coverage:record_profile --copt=-DNDEBUG
+coverage:record_profile --per_file_copt=external/.*@-fprofile-instr-generate
+coverage:record_profile --test_env=DCFS_KEEP_PROFRAW=1
+
 # Coverage with sanitizers (step 7.2/7.4):
 coverage:asan --config=asan
 coverage:ubsan --config=ubsan
@@ -392,7 +400,7 @@ common:remote --remote_download_outputs=minimal
 # the build ("lost input too many times").
 common:remote --rewind_lost_inputs
 common:remote --remote_download_regex=.*/(testlogs|_coverage)/.*
-common:remote --remote_download_regex=.*/bin/(dcfs/main|man/dcfs\\.8|tools/release/bundle(/.*)?)$
+common:remote --remote_download_regex=.*/bin/(dcfs/(dcfs|main)|man/dcfs\\.8|tools/release/bundle(/.*)?)$
 common:remote --remote_cache_compression
 common:remote --remote_executor=grpcs://remote.buildbuddy.io
 # The pinned clang needs glibc 2.34 or later; BuildBuddy's default executor

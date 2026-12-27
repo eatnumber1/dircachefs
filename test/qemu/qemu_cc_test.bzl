@@ -281,8 +281,8 @@ def qemu_cc_test(
             three, named vda, vdb, vdc in order; one unformatted vda when
             there are none) served in virtual time by
             uml_time_travel_host.
-        optimized: the guest runs the test binary built with `-c opt` (the
-            release's code), whatever the invocation (optimized.bzl).
+        optimized: the guest runs the test binary built with `-c opt`,
+            whatever the invocation (optimized.bzl).
         time_travel_schedule: with time_travel = "ext", the order the
             guest's disk requests complete in, as `order N before M` rules
             (";" between rules): request N, counted from boot from 0 across

@@ -30,6 +30,7 @@ load(
     "TOOLCHAIN_BIN_TOOLS",
 )
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:release_build_test.bzl", "release_build_test")
 load("//tools:staged_test.bzl", "staged_test")
 load("//tools:test_roots.bzl", "DAILY_TEST_ROOTS", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
 load(
@@ -3149,6 +3150,16 @@ cc_test(
         "@googletest//:gtest_main",
         "@re2",
     ],
+)
+
+# The binary that is installed and released has LTO, the recorded profile and
+# no asserts (release_build.bzl).
+release_build_test(
+    name = "release_build_test",
+    size = "small",
+    timeout = "short",
+    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
+    target_under_test = "//dcfs:dcfs",
 )
 
 # ---- Step 26.12: reproducible build -------------------------------------

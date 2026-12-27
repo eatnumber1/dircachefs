@@ -103,7 +103,8 @@ via the compiler doing dynamic linking of glibc, is license-exempt".
 `main_static` adds `-static` (the target
 has `features = ["fully_static_link"]`) and takes glibc 2.41's `libc.a` and crt
 files from the Debian sysroot, so its file contains glibc. It is `testonly` and
-not shipped (F1627); the README's install line installs `main`.
+not shipped (F1627); the README's install line installs `//dcfs:dcfs`,
+which is `main` built with LTO and a profile (`tools/release_build.bzl`).
 
 So `main_static`, which is not distributed, contains LGPL-2.1 code (glibc) in
 a static link; a distributed `main` contains no LGPL-2.1 library in a static
@@ -551,7 +552,7 @@ until then.
 
 **The release bundle** (`//tools/release:bundle`, built optimized whatever the
 command line says) is a directory of exactly the published files: `dcfs` (the
-toolchain's `llvm-strip` of the optimized `//dcfs:main`), its manual page
+toolchain's `llvm-strip` of `//dcfs:dcfs`), its manual page
 `dcfs.8`, `THIRD_PARTY_NOTICES.md`, `dcfs-<version>.shipped.cdx.json`,
 `dcfs-<version>.shipped-debs.cdx.json`, `linked_deps.txt` and `SHA256SUMS` over
 those and nothing else, so that `sha256sum -c SHA256SUMS` passes in a directory
