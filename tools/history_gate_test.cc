@@ -2909,7 +2909,9 @@ TEST_F(DiffCoverageTest, TheQueriesBesideTheTestsGoToCoveragesServer) {
   Passes(Dependents("//tools:widget_test"));
   int queries = 0;
   for (std::string_view line : absl::StrSplit(Log(".argv"), '\n')) {
-    if (!absl::StrContains(line, "rdeps(//..., //tools:widget.cc)")) continue;
+    if (!absl::StrContains(line, "rdeps(//..., set(//tools:widget.cc))")) {
+      continue;
+    }
     ++queries;
     EXPECT_THAT(line,
                 HasSubstr("--output_base=/the/default/base-coverage query "));
@@ -2989,7 +2991,8 @@ TEST_F(DiffCoverageTest, ACoveredChangePassesAndSaysWhatItJudged) {
   Result run = Passes(Dependents("//tools:widget_test"));
   EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
   EXPECT_THAT(run.out,
-              HasSubstr("skipped tools/lonely.h (no test depends on it)"));
+              HasSubstr("skipped tools/lonely.h (no test of CI's coverage "
+                        "run depends on it)"));
   EXPECT_THAT(run.out, HasSubstr("history gate: time: diff coverage "));
   EXPECT_THAT(Log(".diffcov"), Not(HasSubstr("lonely")));
   EXPECT_THAT(Log(), Not(Eq(""))) << "AFTER did not run";
@@ -3537,8 +3540,8 @@ TEST_F(DiffCoverageTest, ATestThatCoverageSkipsIsNotMeasured) {
   Result run = Passes(Dependents(
       "//tools:only_test", {{"FAKE_COVERAGE_DROPPED", "//tools:only_test"},
                             {"DIFF_COVERAGE_EXIT", "1"}}));
-  EXPECT_THAT(run.out, HasSubstr("skipped tools/widget.cc (no test of it runs "
-                                 "in CI's coverage run)"));
+  EXPECT_THAT(run.out, HasSubstr("skipped tools/widget.cc (no test of CI's "
+                                 "coverage run depends on it)"));
   EXPECT_EQ(Log(".coverage"), "");
   Refuses("branch 0.1 was never taken",
           Dependents("//tools:only_test,//tools:widget_test",
@@ -3569,8 +3572,8 @@ TEST_F(DiffCoverageTest, ATestIncompatibleUnderCoverageIsDroppedAndNamed) {
                          {{"FAKE_INCOMPATIBLE", "//tools:host_only_test"},
                           {"DIFF_COVERAGE_EXIT", "1"}}));
   EXPECT_THAT(run.out,
-              HasSubstr("history gate: diff coverage: tools/widget.cc: CI's "
-                        "coverage run leaves out //tools:host_only_test "
+              HasSubstr("history gate: diff coverage: CI's coverage run "
+                        "leaves out //tools:host_only_test "
                         "(incompatible with coverage)\n"));
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
   ExpectListingFlagsAreTheRuns();
@@ -3589,8 +3592,8 @@ TEST_F(DiffCoverageTest, ATestIncompatibleUnderCoverageIsDroppedAndNamed) {
   run = Passes(Dependents("//tools:host_only_test",
                           {{"FAKE_INCOMPATIBLE", "//tools:host_only_test"},
                            {"DIFF_COVERAGE_EXIT", "1"}}));
-  EXPECT_THAT(run.out, HasSubstr("skipped tools/widget.cc (no test of it runs "
-                                 "in CI's coverage run)"));
+  EXPECT_THAT(run.out, HasSubstr("skipped tools/widget.cc (no test of CI's "
+                                 "coverage run depends on it)"));
   EXPECT_THAT(run.out, HasSubstr("CI's coverage run leaves out "
                                  "//tools:host_only_test (incompatible with "
                                  "coverage)"));
@@ -3972,9 +3975,60 @@ TEST_F(DiffCoverageTest, WithLocalBazelRunsHere) {
 // A file in a package whose tests cannot be queried is no verdict, not a pass.
 TEST_F(DiffCoverageTest, AFileWhoseTestsCannotBeQueriedIsNoVerdict) {
   ChangeWidget();
-  Expect(2, "tools/widget.cc: its tests cannot be queried", {base_, "HEAD"},
-         Dependents("//tools:widget_test", {{"FAKE_QUERY_STATUS", "7"}}));
-  EXPECT_EQ(Log(".coverage"), "");
+  for (std::string_view query : {"FAKE_QUERY_STATUS", "FAKE_BACK_STATUS"}) {
+    Expect(2,
+           "the tests of the changed files of tools/ and bench/ cannot be "
+           "queried",
+           {base_, "HEAD"},
+           Dependents("//tools:widget_test", {{std::string(query), "7"}}));
+    EXPECT_EQ(Log(".coverage"), "") << query;
+  }
+}
+
+// However many files a range changes, their tests are one query and one listing
+// of the coverage run: in one gate on 2026-12-26, 137 files with a query and a
+// listing each took 16 minutes. Each file is still judged by its own tests: one
+// whose every test coverage cannot run is skipped, and so is one without any.
+TEST_F(DiffCoverageTest, ManyFilesAreAskedForOnce) {
+  Change("four files", [&] {
+    Put("tools/widget.cc", "int Widget() { return 1; }\n");
+    Put("tools/part.cc", "int Part() { return 1; }\n");
+    Put("tools/lonely.cc", "int Lonely() { return 1; }\n");
+    Put("tools/host.cc", "int Host() { return 1; }\n");
+  });
+  ForgetLogs();
+  Result run = Passes(
+      {{"FAKE_RDEPS",
+        "//tools:widget.cc=//tools:both_test,//tools:widget_test "
+        "//tools:part.cc=//tools:both_test //tools:host.cc=//tools:host_test"},
+       {"FAKE_INCOMPATIBLE", "//tools:host_test"}});
+  EXPECT_EQ(Count(Log(".rdeps"), "\n"), 1u) << Log(".rdeps");
+  EXPECT_EQ(Count(Log(".listing"), "\n"), 1u) << Log(".listing");
+  EXPECT_THAT(run.out, HasSubstr("judged tools/part.cc, tools/widget.cc; "));
+  EXPECT_THAT(run.out, HasSubstr("tools/host.cc (no test of CI's coverage"));
+  EXPECT_THAT(run.out, HasSubstr("tools/lonely.cc (no test of CI's coverage"));
+  EXPECT_THAT(Log(".coverage"),
+              HasSubstr(" -- //tools:both_test //tools:widget_test\n"));
+  std::string checked = Log(".diffcov");
+  EXPECT_THAT(checked, HasSubstr("--prefix=tools/part.cc"));
+  EXPECT_THAT(checked, HasSubstr("--prefix=tools/widget.cc"));
+  EXPECT_THAT(checked, Not(HasSubstr("--prefix=tools/host.cc")));
+}
+
+// A guest that counts for a tool does not count for a file of bench/ changed
+// beside it (TestsThatCover): the two are asked for apart.
+TEST_F(DiffCoverageTest, AGuestOfAToolIsNoTestOfABenchFile) {
+  Change("a tool and a benchmark", [&] {
+    Put("tools/widget.cc", "int Widget() { return 1; }\n");
+    Put("bench/BUILD.bazel", "# a package\n");
+    Put("bench/speed.cc", "int Speed() { return 1; }\n");
+  });
+  ForgetLogs();
+  Result run = Passes({{"FAKE_RDEPS",
+                        "//tools:widget.cc=//test/qemu:a_e2e_test "
+                        "//bench:speed.cc=//test/qemu:a_e2e_test"}});
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc; skipped "
+                                 "bench/speed.cc (no test of CI's coverage"));
 }
 
 // A file in no Bazel package (a fixture under a directory with no BUILD file)
@@ -4187,12 +4241,13 @@ TEST_F(DiffCoverageTest, ALinkOfAnEarlierRunThatCannotBeRemovedIsNoVerdict) {
 }
 
 // A PATH whose only python3 is one that removes itself once a query (`label
-// kind(`, the first, or `label let t`, the second) has been asked: the gate
-// resolves python3 for each run, so the run after it finds none. With
-// --before-tests, since of two halves either could find none first.
+// kind(`, the first, `label let t`, the second, or ` intersect deps(`, the
+// last) has been asked: the gate resolves python3 for each run, so the run
+// after it finds none. With --before-tests, since of two halves either could
+// find none first.
 class VanishingPythonTest : public DiffCoverageTest {
  protected:
-  Vars VanishesAfter(std::string_view query, std::string_view command = "") {
+  Vars VanishesAfter(std::string_view query) {
     std::string directory = absl::StrCat(root_, "/vanishing");
     Run("mkdir", {directory});
     // The other programs of the gate and of git's hooks, and not python3.
@@ -4216,8 +4271,7 @@ option = "--query_file="
 said = " ".join(open(a[len(option):]).read() if a.startswith(option) else a
                 for a in sys.argv[1:])
 if ")py",
-                                 query, R"py(" in said and ")py", command,
-                                 R"py(" in said:
+                                 query, R"py(" in said:
     os.remove(sys.argv[0])
 os.execv(")py",
                                  python.value_or(""), R"py(", [")py",
@@ -4248,8 +4302,7 @@ TEST_F(VanishingPythonTest, ACoverageListingThatCannotStartIsNoVerdict) {
 TEST_F(VanishingPythonTest, ACoverageRunThatCannotStartIsNoVerdict) {
   ChangeWidget();
   Expect(2, "the coverage run gave no verdict (NOT_FOUND",
-         {"--before-tests", base_, "HEAD"},
-         VanishesAfter("--build_event_json_file", "coverage"));
+         {"--before-tests", base_, "HEAD"}, VanishesAfter(" intersect deps("));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
@@ -4888,6 +4941,13 @@ TEST_F(DiffCoverageTest, ASigintWhileTheTestsAreQueriedPutsTheBranchBack) {
   ExpectSignalEnds(
       "INT", kSigintExit, {base_, "HEAD"},
       Dependents("//tools:widget_test", {{"FAKE_QUERY_HANG", "1"}}));
+}
+
+TEST_F(DiffCoverageTest, ASigintWhileTheFilesOfTheTestsAreQueriedEndsTheGate) {
+  ChangeWidget();
+  ExpectSignalEnds(
+      "INT", kSigintExit, {base_, "HEAD"},
+      Dependents("//tools:widget_test", {{"FAKE_BACK_HANG", "1"}}));
 }
 
 TEST_F(HistoryGateTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {

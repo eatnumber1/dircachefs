@@ -179,7 +179,10 @@ the host tests and the guest tests named `bench_*` only: `dcfs_bench` is carried
 in the initramfs of every guest test, which makes about 760 of them depend on
 it, and the others run at most its helper subcommands (`mktree`, `dm-delay`),
 which the host tests and `bench.sh` cover (F4042). A line of a helper that is
-refused here needs a host test. The gate runs `bazel coverage` of their union
+refused here needs a host test. However many files the range changes, Bazel is
+asked once for these tests, once for those the run holds and once for the files
+that those depend on; a query and a listing for each file took 16 minutes for
+137 files on 2026-12-26. The gate runs `bazel coverage` of their union
 with the flags of `.github/ci/coverage.sh`, then this check, BASE's version,
 over those files alone: the same tests, tiers and check as CI's. A file none of
 whose tests CI would run (no test, or only `HOST_ONLY_COMPATIBLE` ones) has no

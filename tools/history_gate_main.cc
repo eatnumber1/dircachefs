@@ -350,8 +350,8 @@ constexpr char kNoTestTargets[] =
 // The tool that tells which added lines change no behaviour, built at BASE
 // when a range needs it (it gives no refusal: any failure is no verdict).
 constexpr char kUnchangedTool[] = "unchanged_lines";
-// What DiffCoverageSkip answers for a file that no Bazel target names.
-constexpr char kNoTarget[] = "no Bazel target names it";
+// Which tests SelectToolTests asks for, in the reason when Bazel fails.
+constexpr char kToolFiles[] = "of the changed files of tools/ and bench/";
 constexpr int kNoRefusal = -1;
 constexpr int kSubjectsRefusal = 1;
 // What Bazel exits with when a test failed, and when a tag filter left no test
@@ -875,9 +875,9 @@ class Gate {
                      std::vector<std::string> *absl_nonnull brought);
   absl::StatusOr<const absl::btree_set<std::string> *> PackageTargets(
       const std::string &package) const;
-  absl::StatusOr<std::string> DiffCoverageSkip(
-      const std::string &file, const std::string &package,
-      std::vector<std::string> *tests) const;
+  bool DependentTests(const std::vector<std::string> &labels,
+                      std::string_view which,
+                      std::vector<std::string> *absl_nonnull tests);
   std::optional<std::string> PackageOf(const std::string &file) const;
   // The files of a range's diff coverage, by what the gate does with each.
   struct Selection {
@@ -892,10 +892,17 @@ class Gate {
     std::vector<std::string> product;
     std::vector<std::string> product_labels;
     std::vector<std::string> others;
+    // The files of tools/ and of bench/ by their labels (SelectToolTests).
+    absl::btree_map<std::string, std::string> tools;
+    absl::btree_map<std::string, std::string> bench;
   };
-  bool SelectProductFile(const std::string &file, const std::string &package,
-                         Selection *absl_nonnull chosen);
+  bool FilesOfTests(const std::vector<std::string> &labels,
+                    const std::vector<std::string> &tests,
+                    absl::btree_set<std::string> *absl_nonnull files);
+  bool SelectToolTests(const absl::btree_map<std::string, std::string> &files,
+                       Selection *absl_nonnull chosen);
   bool SelectProductTests(Selection *absl_nonnull chosen);
+  bool SelectTests(Selection *absl_nonnull chosen);
   // The tests whose own sources the range changes or adds, of the second
   // round: the first of its batches (dcfs::CoverageBatches).
   std::vector<std::string> range_own_;
@@ -964,8 +971,6 @@ class Gate {
   std::vector<std::string> CoverageArguments(
       const std::vector<std::string> &tests,
       const std::vector<std::string> &flags) const;
-  bool NarrowToCoverageRun(const std::string &file,
-                           std::vector<std::string> *tests);
   bool Group2();
   bool BeforeCoverage();
   bool CoverageStages();
@@ -2225,32 +2230,22 @@ absl::StatusOr<const absl::btree_set<std::string> *> Gate::PackageTargets(
   return known->second.get();
 }
 
-// Why the gate leaves `file` to CI, empty if it judges it, with the tests of
-// CI's coverage run that depend on it in `tests`. CI's coverage job
-// (.github/ci/coverage.sh --config=presubmit) runs `bazel coverage //...`
-// over the small and medium tests (.bazelrc, `test:presubmit`): a test tagged
-// manual is no part of `//...`, a test incompatible with a coverage build
-// (host_only.bzl, a HOST_ONLY_COMPATIBLE test) is skipped, and guest tests
-// run like the rest. The gate runs those same tests, so its report holds what
-// CI's holds for the file; a file none of whose tests CI runs has no record
-// there either, and is left to CI. A query that fails is the error: the file's
-// tests are not known.
-absl::StatusOr<std::string> Gate::DiffCoverageSkip(
-    const std::string &file, const std::string &package,
-    std::vector<std::string> *tests) const {
-  std::string label = dcfs::SourceLabel(package, file);
-  // Bazel fails a query of a source file that no target names (`no such
-  // target ... however, a source file of this name exists`): such a file has no
-  // test to ask about, and is told from the others by the package's targets.
-  ASSIGN_OR_RETURN(const absl::btree_set<std::string> *known,
-                   PackageTargets(package));
-  if (!known->contains(label)) return std::string(kNoTarget);
-  std::string depends =
-      absl::StrCat("kind('.*_test rule', rdeps(//..., ", label, "))");
-  ASSIGN_OR_RETURN(std::string found,
-                   BazelOutput({"query", "--output=label", depends}));
-  *tests = dcfs::TestsThatCover(file, NonBlankLines(found));
-  return tests->empty() ? "no test depends on it" : "";
+// The tests that depend on one of `labels`, by one query; `which` tests these
+// are, for the reason when it fails. False once the gate ended.
+bool Gate::DependentTests(const std::vector<std::string> &labels,
+                          std::string_view which,
+                          std::vector<std::string> *absl_nonnull tests) {
+  absl::StatusOr<std::string> found =
+      BazelOutput({"query", "--output=label",
+                   absl::StrCat("kind('.*_test rule', rdeps(//..., set(",
+                                absl::StrJoin(labels, " "), ")))")});
+  if (!found.ok()) {
+    if (SignalPending()) return Interrupted();
+    return Die(absl::StrCat("the tests ", which,
+                            " cannot be queried: ", found.status().ToString()));
+  }
+  *tests = NonBlankLines(*found);
+  return true;
 }
 
 // The Bazel package of `file` at TIP: its nearest ancestor directory with a
@@ -2490,18 +2485,10 @@ bool Gate::TakeGuestsOfOpenFiles(
     auto label = product_labels_.find(file);
     if (label != product_labels_.end()) labels.push_back(label->second);
   }
-  absl::StatusOr<std::string> found =
-      BazelOutput({"query", "--output=label",
-                   absl::StrCat("kind('.*_test rule', rdeps(//..., set(",
-                                absl::StrJoin(labels, " "), ")))")});
-  if (!found.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(
-        absl::StrCat("the tests of the files with an open line cannot be "
-                     "queried: ",
-                     found.status().ToString()));
+  std::vector<std::string> lines;
+  if (!DependentTests(labels, "of the files with an open line", &lines)) {
+    return false;
   }
-  std::vector<std::string> lines = NonBlankLines(*found);
   absl::btree_set<std::string> dependents(lines.begin(), lines.end());
   size_t all = others->size();
   auto taken = std::ranges::stable_partition(
@@ -2681,50 +2668,75 @@ bool Gate::UnchangedLines(
   return true;
 }
 
-// Narrows `tests`, those that depend on `file`, to the ones CI's coverage run
-// holds (CoverageRunSet), and says which it leaves out and why. False once the
-// gate ended.
-bool Gate::NarrowToCoverageRun(const std::string &file,
-                               std::vector<std::string> *tests) {
+// Of `labels`, files of tools/ or of bench/, those that one of `tests` depends
+// on. False once the gate ended.
+bool Gate::FilesOfTests(const std::vector<std::string> &labels,
+                        const std::vector<std::string> &tests,
+                        absl::btree_set<std::string> *absl_nonnull files) {
+  if (tests.empty()) return true;
+  absl::StatusOr<std::string> found = BazelOutput(
+      {"query", "--output=label",
+       absl::StrCat("set(", absl::StrJoin(labels, " "), ") intersect deps(set(",
+                    absl::StrJoin(tests, " "), "))")});
+  if (!found.ok()) {
+    if (SignalPending()) return Interrupted();
+    return Die(absl::StrCat("the tests ", kToolFiles,
+                            " cannot be queried: ", found.status().ToString()));
+  }
+  for (std::string &label : NonBlankLines(*found)) {
+    files->insert(std::move(label));
+  }
+  return true;
+}
+
+// Judges those of `files` (of tools/, or of bench/; by label) that a test of
+// CI's coverage run depends on, with those tests, and skips the others. CI's
+// coverage job (.github/ci/coverage.sh --config=presubmit) runs `bazel coverage
+// //...` over the small and medium tests (.bazelrc, `test:presubmit`), guests
+// included: the gate runs those same tests, so its report holds what CI's holds
+// for the file, and a file none of whose tests CI runs has no record there
+// either. However many the files are, Bazel is asked for the tests that depend
+// on them, for those of these that the run holds (CoverageRunSet), and for the
+// files that these depend on: once each. False once the gate ended.
+bool Gate::SelectToolTests(
+    const absl::btree_map<std::string, std::string> &files,
+    Selection *absl_nonnull chosen) {
+  if (files.empty()) return true;
+  std::vector<std::string> labels;
+  labels.reserve(files.size());
+  for (const auto &[label, file] : files) labels.push_back(label);
+  std::vector<std::string> found;
+  if (!DependentTests(labels, kToolFiles, &found)) return false;
+  std::vector<std::string> tests =
+      dcfs::TestsThatCover(files.begin()->second, found);
   std::vector<std::string> run;
   std::vector<std::string> dropped;
-  if (!CoverageRunSet(*tests, &run, &dropped)) return false;
+  if (!tests.empty() && !CoverageRunSet(tests, &run, &dropped)) return false;
   if (!dropped.empty()) {
-    Say(absl::StrCat("history gate: diff coverage: ", file,
-                     ": CI's coverage run leaves out ",
+    Say(
+        absl::StrCat("history gate: diff coverage: CI's coverage run leaves "
+                     "out ",
                      absl::StrJoin(dropped, ", ")));
   }
-  *tests = std::move(run);
+  absl::btree_set<std::string> covered;
+  if (!FilesOfTests(labels, run, &covered)) return false;
+  for (const auto &[label, file] : files) {
+    if (covered.contains(label)) {
+      chosen->judged.push_back(file);
+    } else {
+      chosen->skipped.push_back(
+          absl::StrCat(file, " (no test of CI's coverage run depends on it)"));
+    }
+  }
+  chosen->tests.insert(chosen->tests.end(), run.begin(), run.end());
   return true;
 }
 
-// Puts `file`, of dcfs/ and in `package`, among the files whose tests are asked
-// for together, or, if no target names it, among those judged with none. False
-// once the gate ended.
-bool Gate::SelectProductFile(const std::string &file,
-                             const std::string &package,
-                             Selection *absl_nonnull chosen) {
-  absl::StatusOr<const absl::btree_set<std::string> *> known =
-      PackageTargets(package);
-  if (!known.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(absl::StrCat(
-        file, ": its tests cannot be queried: ", known.status().ToString()));
-  }
-  std::string label = dcfs::SourceLabel(package, file);
-  if (!(*known)->contains(label)) {
-    chosen->unpackaged.push_back(file);
-    return true;
-  }
-  chosen->product.push_back(file);
-  product_labels_[file] = label;
-  chosen->product_labels.push_back(std::move(label));
-  return true;
-}
-
-// Sorts `file` into `chosen`: skipped, judged with its tests, or judged with
-// none (no package or target names it). False once the gate has ended: its
-// tests cannot be queried, or a signal came.
+// Sorts `file` into `chosen`: skipped, among the files whose tests are asked
+// for together (SelectProductTests, SelectToolTests), or judged with none: no
+// package or target names it. Bazel fails a query of a source file that no
+// target names, so it is told by the package's targets. False once the gate has
+// ended: these cannot be queried, or a signal came.
 bool Gate::SelectFile(
     const std::string &file,
     const absl::btree_map<std::string, dcfs::AddedLines> &rows,
@@ -2747,30 +2759,24 @@ bool Gate::SelectFile(
     chosen->unpackaged.push_back(file);
     return true;
   }
-  if (dcfs::IsProductFile(file)) {
-    return SelectProductFile(file, *package, chosen);
-  }
-  std::vector<std::string> own;
-  absl::StatusOr<std::string> why = DiffCoverageSkip(file, *package, &own);
-  if (!why.ok()) {
+  absl::StatusOr<const absl::btree_set<std::string> *> known =
+      PackageTargets(*package);
+  if (!known.ok()) {
     if (SignalPending()) return Interrupted();
     return Die(absl::StrCat(
-        file, ": its tests cannot be queried: ", why.status().ToString()));
+        file, ": its tests cannot be queried: ", known.status().ToString()));
   }
-  if (*why == kNoTarget) {
+  std::string label = dcfs::SourceLabel(*package, file);
+  if (!(*known)->contains(label)) {
     chosen->unpackaged.push_back(file);
-    return true;
+  } else if (dcfs::IsProductFile(file)) {
+    chosen->product.push_back(file);
+    product_labels_[file] = label;
+    chosen->product_labels.push_back(std::move(label));
+  } else {
+    (absl::StartsWith(file, "bench/") ? chosen->bench : chosen->tools)
+        .emplace(std::move(label), file);
   }
-  if (why->empty() && !NarrowToCoverageRun(file, &own)) return false;
-  if (why->empty() && own.empty()) {
-    why = std::string("no test of it runs in CI's coverage run");
-  }
-  if (!why->empty()) {
-    chosen->skipped.push_back(absl::StrCat(file, " (", *why, ")"));
-    return true;
-  }
-  chosen->judged.push_back(file);
-  chosen->tests.insert(chosen->tests.end(), own.begin(), own.end());
   return true;
 }
 
@@ -2806,18 +2812,11 @@ bool Gate::RangeOwnTests(const std::vector<std::string> &changed,
   std::vector<std::string> labels;
   if (!OwnFileLabels(changed, &labels)) return false;
   if (labels.empty()) return true;
-  absl::StatusOr<std::string> found =
-      BazelOutput({"query", "--output=label",
-                   absl::StrCat("kind('.*_test rule', rdeps(//..., set(",
-                                absl::StrJoin(labels, " "), ")))")});
-  if (!found.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(
-        absl::StrCat("the tests the range's own files bring cannot be "
-                     "queried: ",
-                     found.status().ToString()));
+  std::vector<std::string> found;
+  if (!DependentTests(labels, "the range's own files bring", &found)) {
+    return false;
   }
-  for (const std::string &test : NonBlankLines(*found)) {
+  for (const std::string &test : found) {
     if (absl::c_linear_search(others, test)) brought->push_back(test);
   }
   return true;
@@ -2829,18 +2828,12 @@ bool Gate::RangeOwnTests(const std::vector<std::string> &changed,
 // second only once it is needed (SecondRound). False once the gate ended.
 bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
   if (chosen->product.empty()) return true;
-  absl::StatusOr<std::string> found = BazelOutput(
-      {"query", "--output=label",
-       absl::StrCat("kind('.*_test rule', rdeps(//..., set(",
-                    absl::StrJoin(chosen->product_labels, " "), ")))")});
-  if (!found.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(
-        absl::StrCat("the tests of the changed files of dcfs/ cannot be "
-                     "queried: ",
-                     found.status().ToString()));
+  std::vector<std::string> found;
+  if (!DependentTests(chosen->product_labels, "of the changed files of dcfs/",
+                      &found)) {
+    return false;
   }
-  dcfs::CoverageRounds rounds = dcfs::RoundsOf(NonBlankLines(*found));
+  dcfs::CoverageRounds rounds = dcfs::RoundsOf(found);
   // The guests of the range's own files go to the first round, which then
   // measures what the range itself tests; the second does not measure them
   // again.
@@ -2887,6 +2880,15 @@ bool Gate::SelectProductTests(Selection *absl_nonnull chosen) {
   return true;
 }
 
+// The tests of the files that SelectFile put aside: those of tools/, of bench/
+// and of dcfs/. False once the gate ended.
+bool Gate::SelectTests(Selection *absl_nonnull chosen) {
+  for (const auto *files : {&chosen->tools, &chosen->bench}) {
+    if (!SelectToolTests(*files, chosen)) return false;
+  }
+  return SelectProductTests(chosen);
+}
+
 // A range that changes no file diff coverage judges pays nothing; alone, the
 // mode says so.
 bool Gate::NoFileJudged() const {
@@ -2924,7 +2926,7 @@ bool Gate::DiffCoverage() {
   for (const std::string &file : files) {
     if (!SelectFile(file, rows, &chosen)) return false;
   }
-  if (!SelectProductTests(&chosen)) return false;
+  if (!SelectTests(&chosen)) return false;
   std::vector<std::string> &judged = chosen.judged;
   std::vector<std::string> &skipped = chosen.skipped;
   std::vector<std::string> &unpackaged = chosen.unpackaged;
