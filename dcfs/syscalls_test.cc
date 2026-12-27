@@ -756,6 +756,23 @@ TEST(SyscallsCredentialsTest, SetfsgidSetsAndFsgidReadsBack) {
   EXPECT_EQ(syscalls::fsgid(), 0u);
 }
 
+// The kernel's calls report no refusal: without the capability the id stays as
+// it was, which must not pass for a change.
+TEST(SyscallsCredentialsTest, AnIdThatDidNotTakeIsEperm) {
+  constexpr uid_t kUid = 1234;  // chosen: none of the thread's
+  constexpr gid_t kGid = 2345;  // chosen: none of the thread's
+  std::thread([] {
+    ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets sets, syscalls::capget());
+    sets.effective.Remove(CAP_SETUID);
+    sets.effective.Remove(CAP_SETGID);
+    ASSERT_THAT(syscalls::capset(sets), IsOk());
+    EXPECT_EQ(StatusToErrno(syscalls::setfsuid(kUid)), EPERM);
+    EXPECT_EQ(syscalls::fsuid(), 0U);
+    EXPECT_EQ(StatusToErrno(syscalls::setfsgid(kGid)), EPERM);
+    EXPECT_EQ(syscalls::fsgid(), 0U);
+  }).join();
+}
+
 TEST(SyscallsCredentialsTest, TheQuerySentinelIsNotAnId) {
   EXPECT_EQ(StatusToErrno(syscalls::setfsuid(static_cast<uid_t>(-1))), EINVAL);
   EXPECT_EQ(StatusToErrno(syscalls::setfsgid(static_cast<gid_t>(-1))), EINVAL);

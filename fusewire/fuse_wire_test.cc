@@ -312,6 +312,47 @@ TEST(FuseWireDecodeTest, NamedValidBitsAreTheKernelsBitsOfTheChanges) {
   EXPECT_EQ(NamedValidBits(unnamed), 0u);
 }
 
+// A field whose flag is not set is not read: the kernel leaves what it likes
+// there.
+TEST(FuseWireDecodeTest, AFieldWithoutItsFlagIsNoneOfTheRequest) {
+  fuse_getattr_in getattr = {};
+  getattr.fh = kFh;
+  std::string message = Message(FUSE_GETATTR, Raw(getattr));
+  EXPECT_EQ(DecodeAs<GetattrRequest>(message).fh, std::nullopt);
+  getattr.getattr_flags = FUSE_GETATTR_FH;
+  message = Message(FUSE_GETATTR, Raw(getattr));
+  EXPECT_EQ(DecodeAs<GetattrRequest>(message).fh, kFh);
+
+  fuse_setattr_in setattr = {};
+  setattr.fh = kFh;
+  message = Message(FUSE_SETATTR, Raw(setattr));
+  EXPECT_EQ(DecodeAs<SetattrRequest>(message).fh, std::nullopt);
+  setattr.valid = FATTR_FH;
+  message = Message(FUSE_SETATTR, Raw(setattr));
+  EXPECT_EQ(DecodeAs<SetattrRequest>(message).fh, kFh);
+
+  fuse_init_in init = {};
+  init.flags = FUSE_ASYNC_READ;
+  init.flags2 = 1;
+  message = Message(FUSE_INIT, Raw(init));
+  absl::StatusOr<DecodedRequest> decoded =
+      Decode(message, SessionState::kAwaitingInit);
+  ASSERT_THAT(decoded, IsOk());
+  EXPECT_EQ(std::get<InitRequest>(decoded->body).offer.flags,
+            uint64_t{FUSE_ASYNC_READ});
+}
+
+// A copy's length is cut to what its reply can count: a narrow one's alone.
+TEST(FuseWireDecodeTest, OnlyANarrowCopyIsCutToItsRepliesCount) {
+  fuse_copy_file_range_in copy = {};
+  copy.len = kLarge;
+  std::string in = Raw(copy);
+  std::string narrow = Message(FUSE_COPY_FILE_RANGE, in);
+  EXPECT_EQ(DecodeAs<CopyFileRangeRequest>(narrow).length, kNarrowCopyLimit);
+  std::string wide = Message(FUSE_COPY_FILE_RANGE_64, in);
+  EXPECT_EQ(DecodeAs<CopyFileRangeRequest>(wide).length, kLarge);
+}
+
 // ---- Timeouts and errors ----
 
 TEST(FuseWireTimeoutTest, ConvertsExactly) {
