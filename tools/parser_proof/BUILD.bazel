@@ -6041,6 +6041,115 @@ SYNC_COMMIT_PLANTS = {
     ]
 ]
 
+# What a sync point of one commit leaves to a later one (sync_left_stubs.cc).
+cc_library(
+    name = "sync_left_ghost",
+    hdrs = ["sync_left_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "sync_left_stubs",
+    srcs = ["proof_only/sync_left_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":sync_left_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+call_proof(
+    name = "sync_left",
+    source = "proof_only/harness_sync_left.cc",
+    src = "sync_point.cc",
+    stubs = [":sync_left_stubs"],
+    # The symbol that sync_left_stubs.cc defines.
+    replaced = [
+        "_ZN4dcfs15FindOldestDirtyERNS_7ContextERKNS_11DirtyBoundsE",
+    ],
+    deps = [
+        ":sync_left_ghost",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//dcfs:sync_point",
+        "@absl//absl/random",
+    ],
+    plants = [
+        (
+            "an_unseen_stores_row_noted",
+            "an-unseen-store-drives",
+            "  if (row.reason == DirtyReason::kStore) return;\n",
+            "",
+        ),
+        (
+            "a_row_that_the_commit_covered",
+            "a-covered-row-drives",
+            "  return due_ ? left : older(left, left_others_);",
+            "  return older(left, left_others_);",
+        ),
+        (
+            "an_access_times_seq_for_a_mutations",
+            "nobodys-seq",
+            "OldestDirty{.mutation = of(a.mutation, b.mutation),",
+            "OldestDirty{.mutation = of(a.mutation, b.atime),",
+        ),
+        (
+            "the_younger_of_two",
+            "a-newer-row-forgotten",
+            "std::max(x, y) : std::min(x, y);",
+            "std::max(x, y) : std::max(x, y);",
+        ),
+        (
+            "the_last_row_noted_in_place_of_the_oldest",
+            "a-left-row-forgotten",
+            "  if (seq == 0 || row.seq < seq) seq = row.seq;",
+            "  seq = row.seq;",
+        ),
+        (
+            "a_file_with_its_own_call_forgotten",
+            "a-left-row-forgotten",
+            "  left = older(left, left_written_);\n",
+            "",
+        ),
+        (
+            "a_file_with_held_times_taken_for_covered",
+            "a-left-row-forgotten",
+            "(row.needs == DirtyNeeds::kWritten || times_held_back_);",
+            "row.needs == DirtyNeeds::kWritten;",
+        ),
+        (
+            "nothing_left_without_a_commit",
+            "a-left-row-forgotten",
+            "  return due_ ? left : older(left, left_others_);",
+            "  return left;",
+        ),
+        (
+            "rows_made_since_the_commit_alone",
+            "since-another-moment",
+            "FindOldestDirty(ctx, {.mutation = walked_from_.seq,",
+            "FindOldestDirty(ctx, {.mutation = began_.seq,",
+        ),
+        (
+            "a_statements_failure_passed_over",
+            "a-statements-failure",
+            "  ASSIGN_OR_RETURN(OldestDirty left,\n" +
+            "                   FindOldestDirty(ctx, " +
+            "{.mutation = walked_from_.seq,\n" +
+            "                                         " +
+            ".atime = walked_from_.seq}));\n",
+            "  absl::StatusOr<OldestDirty> found =\n" +
+            "      FindOldestDirty(ctx, {.mutation = walked_from_.seq,\n" +
+            "                            .atime = walked_from_.seq});\n" +
+            "  if (!found.ok()) return OldestDirty{};\n" +
+            "  OldestDirty left = *found;\n",
+        ),
+    ],
+)
+
 # Which directory a sync point syncs first (sync_walk_stubs.cc).
 cc_library(
     name = "sync_walk_ghost",
