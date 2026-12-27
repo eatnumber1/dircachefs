@@ -5819,8 +5819,6 @@ call_proof(
         (
             "no_room_no_error",
             "errno",
-            "  if (size != 0 && acl.size() > size) return " +
-            "req.ReplyErrno(ERANGE);\n" +
             "  return ReplyXattr(req, size, acl.size(), acl);\n",
             "  if (size == 0) return req.ReplyXattrSize(acl.size());\n" +
             "  return req.ReplyBuf(acl);\n",

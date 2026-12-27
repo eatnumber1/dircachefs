@@ -17985,6 +17985,18 @@ class Nfs4AclsTest : public DirCacheFSTest {
   }
 };
 
+// As getxattr(2): a buffer that the ACL just fits gets it, a smaller one
+// ERANGE.
+TEST_F(Nfs4AclsTest, AnAclThatDoesNotFitIsERANGE) {
+  MakeFile("f", kAllRead);
+  FakeNfs4Acl() = Nfs4AclRefusing({kRefused});
+  StartOnNfs();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kOneUsersBytes).payload.size(),
+            kOneUsersBytes);
+  EXPECT_EQ(Getxattr(f, kPosixAcl, kOneUsersBytes - 1).error, -ERANGE);
+}
+
 // The kernel is given the ACL when it asks for it, which no listxattr shows,
 // and the mode as it is.
 TEST_F(Nfs4AclsTest, TheKernelIsGivenTheAclItAsksFor) {
