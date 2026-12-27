@@ -8140,6 +8140,42 @@ call_proof(
             "      refused_deletes_.insert_or_assign(id, std::nullopt);\n",
         ),
         (
+            "earlier_refusal_dropped",
+            "row-of-no-link",
+            "  backing_files_.erase(backing_it);\n" +
+            "  ctx_.events->FileReleased",
+            "  backing_files_.erase(backing_it);\n" +
+            "  refused_deletes_.erase(id);\n" +
+            "  ctx_.events->FileReleased",
+        ),
+        (
+            "earlier_refusals_descriptor_closed",
+            "earlier-refusal",
+            "  backing_files_.erase(backing_it);\n" +
+            "  ctx_.events->FileReleased",
+            "  backing_files_.erase(backing_it);\n" +
+            "  if (auto refused = refused_deletes_.find(id);\n" +
+            "      refused != refused_deletes_.end()) {\n" +
+            "    refused->second.reset();\n" +
+            "  }\n" +
+            "  ctx_.events->FileReleased",
+        ),
+        (
+            "unread_removal_dropped",
+            "unread-removal",
+            "  backing_files_.erase(backing_it);\n" +
+            "  ctx_.events->FileReleased",
+            "  backing_files_.erase(backing_it);\n" +
+            "  unread_removals_.erase(id);\n" +
+            "  ctx_.events->FileReleased",
+        ),
+        (
+            "row_of_a_linked_file_deleted",
+            "row-of-a-link",
+            "    delete_row = released.stx_nlink == 0 || has_no_name;\n",
+            "    delete_row = released.stx_nlink < 2 || has_no_name;\n",
+        ),
+        (
             "made_delete_tried_again",
             "deleted-yet-refused",
             "  refused_deletes_.erase(id);\n" +
