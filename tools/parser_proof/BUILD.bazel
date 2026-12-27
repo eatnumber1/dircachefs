@@ -3559,6 +3559,202 @@ UMOUNT_ARGS_PLANTS = {
     for part in range(4)
 ]
 
+# The planted breaks of each part of the texts.
+MOUNTINFO_PLANTS = {
+    0: [
+        (
+            "noatime_not_kept",
+            "flags",
+            "{\"noatime\", MS_NOATIME}",
+            "{\"noatim\", MS_NOATIME}",
+        ),
+        (
+            "nodiratime_not_kept",
+            "flags",
+            "{\"nodiratime\", MS_NODIRATIME}",
+            "{\"nodiratime\", 0}",
+        ),
+        (
+            "a_later_ro_of_the_mount",
+            "mount-read-only",
+            "options.substr(0, options.find(',')) == \"ro\"",
+            "absl::StrContains(options, \"ro\")",
+        ),
+        (
+            "a_later_ro_of_the_superblock",
+            "superblock-read-only",
+            "super.substr(0, super.find(',')) == \"ro\"",
+            "absl::StrContains(super, \"ro\")",
+        ),
+    ],
+    1: [
+        (
+            "the_first_line_there",
+            "id",
+            "    if (mount.has_value() &&\n",
+            "    if (!found.has_value() && mount.has_value() &&\n",
+        ),
+        (
+            "the_device_of_any_type",
+            "device-of-ours",
+            "entry->fstype != \"fuse.dcfs\"",
+            "entry->fstype.empty()",
+        ),
+        (
+            "the_flags_of_any_type",
+            "flags-of-ours",
+            "line->type != \"fuse.dcfs\"",
+            "line->type.empty()",
+        ),
+        (
+            "relatime_not_kept",
+            "flags",
+            "{\"relatime\", MS_RELATIME}",
+            "{\"relatime\", 0}",
+        ),
+        (
+            "nosymfollow_not_kept",
+            "flags",
+            "{\"nosymfollow\", MS_NOSYMFOLLOW}",
+            "{\"nosymfollow\", 0}",
+        ),
+        (
+            "the_source_for_the_options",
+            "superblock-read-only",
+            "super = line->superblock_options;",
+            "super = line->source;",
+        ),
+    ],
+    2: [
+        (
+            "a_device_where_none_is",
+            "device-of-none",
+            "  if (!entry.has_value() || entry->fstype != \"fuse.dcfs\") " +
+            "return std::nullopt;\n",
+            "  if (!entry.has_value()) return \"\";\n" +
+            "  if (entry->fstype != \"fuse.dcfs\") return std::nullopt;\n",
+        ),
+        (
+            "flags_where_no_mount_is",
+            "flags-of-none",
+            "  if (!line.has_value() || line->type != ",
+            "  if (!line.has_value()) return MS_REMOUNT;\n" +
+            "  if (line->type != ",
+        ),
+        (
+            "no_superblock_is_read_only",
+            "superblock-of-none",
+            "  if (!line.has_value()) return false;\n" +
+            "  // They start with \"ro\" or \"rw\" (show_mountinfo,",
+            "  if (!line.has_value()) return true;\n" +
+            "  // They start with \"ro\" or \"rw\" (show_mountinfo,",
+        ),
+        (
+            "an_escaped_mount_point",
+            "found",
+            "UnescapeMountinfoPath(mount->mount_point)",
+            "mount->mount_point",
+        ),
+        (
+            "any_mount_point",
+            "none",
+            "UnescapeMountinfoPath(mount->mount_point) == mountpoint",
+            "(UnescapeMountinfoPath(mount->mount_point) == mountpoint ||\n" +
+            "         !mountinfo.empty())",
+        ),
+        (
+            "the_device_for_the_id",
+            "id",
+            "std::string(line->mount_id)",
+            "std::string(line->device)",
+        ),
+        (
+            "the_id_for_the_device",
+            "device",
+            "std::string(line->device)",
+            "std::string(line->mount_id)",
+        ),
+        (
+            "nosuid_not_kept",
+            "flags",
+            "{\"nosuid\", MS_NOSUID}",
+            "{\"nosuid\", 0}",
+        ),
+        (
+            "nodev_not_kept",
+            "flags",
+            "{\"nodev\", MS_NODEV}",
+            "{\"nodev\", 0}",
+        ),
+        (
+            "noexec_not_kept",
+            "flags",
+            "{\"noexec\", MS_NOEXEC}",
+            "{\"noexec\", 0}",
+        ),
+        (
+            "strictatime_not_kept",
+            "flags",
+            "  if ((flags & (MS_NOATIME | MS_RELATIME)) == 0) flags " +
+            "|= MS_STRICTATIME;\n",
+            "",
+        ),
+        (
+            "read_only_not_asked_for",
+            "flags",
+            "  if (read_only) flags |= MS_RDONLY;\n",
+            "  static_cast<void>(read_only);\n",
+        ),
+        (
+            "no_remount",
+            "flags",
+            "MS_REMOUNT | KeptPerMountFlags(",
+            "0UL | KeptPerMountFlags(",
+        ),
+        (
+            "nothing_is_read_only",
+            "none-read-only",
+            "  if (!line.has_value()) return false;\n" +
+            "  // They start with \"ro\" or \"rw\" (show_mountinfo's",
+            "  if (!line.has_value()) return true;\n" +
+            "  // They start with \"ro\" or \"rw\" (show_mountinfo's",
+        ),
+    ],
+    3: [
+        (
+            "the_source_for_the_type",
+            "type",
+            "std::string(line->type)",
+            "std::string(line->source)",
+        ),
+    ],
+}
+
+[
+    text_proof(
+        name = "mountinfo_%d" % part,
+        source = "proof_only/harness_mountinfo.cc",
+        defines = [
+            "PART=%d" % part,
+            "PARTS=4",
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOVED_STRINGS_STUBS,
+        lib = "//dcfs:mount_dcfs",
+        plants = MOUNTINFO_PLANTS.get(part, []),
+        rewrite = ANY_STACK_REWRITE,
+        src = "//dcfs:mount_dcfs.cc",
+        strategy = "split-dfs",
+        deps = [
+            ":words_harness",
+            "//bedrock:mountinfo",
+            "//bedrock/proof:crucible",
+            "//dcfs:mounts_below",
+        ],
+    )
+    for part in range(4)
+]
+
 text_proof(
     name = "maps_line",
     source = "proof_only/harness_maps_line.cc",
