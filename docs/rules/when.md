@@ -24,17 +24,17 @@ the rules that say when they apply are here.
 - You are about to edit a file from a shell command:
   [No sed in place](/docs/rules/agents/no-sed-in-place.md)
 - You are about to push, open a pull request, send mail or publish anything:
-  [Only Integration pushes and publishes](/docs/rules/process/never-push.md)
+  [Who pushes and publishes](/docs/rules/process/never-push.md)
 - You are about to run a Docker command:
   [Docker is production](/docs/rules/process/docker-is-production.md)
 - You are about to stop or signal a process:
   [Kill only your own processes](/docs/rules/process/kill-only-your-own.md)
 - You are about to use pkill or pgrep:
   [No pkill of yourself](/docs/rules/agents/no-pkill-self.md)
+- You bring the main checkout up to date or work near it:
+  [The main checkout](/docs/rules/process/main-checkout-never-dirty.md)
 - You build, test, generate or run anything in the repository:
   [Everything goes through Bazel](/docs/rules/style/everything-through-bazel.md)
-- You commit to main or work near the main checkout:
-  [The main checkout](/docs/rules/process/main-checkout-never-dirty.md)
 - You create, download or edit a file:
   [Write in your lane](/docs/rules/process/stay-in-lane.md)
 - You delete, loosen, narrow or skip a test, or change a value it expects:

@@ -10,48 +10,55 @@ applies_when: You are about to push, open a pull request, send mail or publish a
 section: never-push
 order: 10
 layout: bullet
-title: Only Integration pushes and publishes
+title: Who pushes and publishes
 index: process
 index_order: 280
-index_text: Only the Integration session pushes and publishes (russ, 2026-12-22); confirm destructive actions first.
+index_text: Only the merge queue moves main; every agent pushes its own branches and opens pull requests; only Integration publishes a release; confirm destructive actions first.
 ---
 
-Only Integration may push main. Only Integration may publish. Integration
-must push main by fast-forward. Only Integration or a cloud thread may push a
-branch. Integration must not push a branch by force. Integration must not push
-a tag without the approval of russ. A cloud thread must not push the branch of
-another session. A cloud thread must not open a pull request.
+Only the merge queue may move main. An agent must not push main by force. An
+agent may push a branch. An agent must not push the branch of another session.
+An agent may open a pull request. Only Integration may publish a release.
+Integration must not push a tag without the approval of russ.
 
 <!-- background -->
 
-**Only the Integration session pushes and publishes** (russ, 2026-12-22, on
-the older ban on all pushing: "that's a stale rule. Main can now push and
-publish"). Main is the name that Integration had until russ renamed the role
-on 2026-12-26. Workers and every other session on this machine do not push:
-they hand Integration what is ready.
+**Nobody pushes `main`: the merge queue moves it** ([how a range
+lands](/docs/rules/process/landing.md)). russ approved this rule and that one
+on 2026-12-26: to "Approve these landing rules for when Mergify is on?", russ
+chose "Approve as written", and then opened pushing, pull requests and the
+queue to every agent (below). Until then Integration pushed `main` by
+fast-forward (russ, 2026-12-22: "that's a stale rule. Main can now push and
+publish"; Main was Integration's name then).
 
-Integration pushes `main` to `origin` by fast-forward, never with force, and
-no tag but a release's, on russ's word. It may push any other branch as well
-(russ, 2026-12-26, asked whether it may push branches for cloud threads to
-go on with: "yes, Integration can push any branch. amend the rule"; until
-then it was `main` alone). It reads such a branch first, never pushes it
-with force, and pushes to no other remote. It uses the repository's deploy
+A ruleset on GitHub enforces it: it lets through only the queue, and only what
+passed the check `landing` (`docs/ci.md`, "Landing"). russ had chosen no
+ruleset on 2026-12-20, when nothing but Integration moved `main`; the queue
+needs one, which russ adds when turning the queue on. Nothing on GitHub
+checks that a reviewer accepted a pull request before it was queued, since
+every agent writes there as russ: that holds only as a rule.
+
+Every agent, on russ's machine or in the cloud, pushes its own branches, by
+force too, and opens the pull requests for them (russ, 2026-12-26, on a draft
+that kept this to Integration and the cloud threads: "I don't think we have to
+restrict it to integration or a cloud thread. Local ones can too"; "Nobody may
+push main by force. Other branches are ok"; "anyone can open a PR"). A cloud
+thread's branches begin with `claude/`.
+
+The branch of another session is not yours to push, since a push there can
+drop that session's commits; to go on with its work, start a branch of your
+own from it. Integration is no exception (russ, 2026-12-26: "a session may
+push its own branch. Why would Integration need to push it?"). Nobody pushes
+to another remote. A push from russ's machine uses the repository's deploy
 key, named on the command, so no configuration changes and russ's own pushes
-keep his key:
+keep russ's key:
 
 ```bash
 GIT_SSH_COMMAND='ssh -i ~/.ssh/dcfs_deploy -o IdentitiesOnly=yes' \
-    git push origin main
+    git push origin BRANCH
 ```
 
-A cloud thread pushes too, but only branches of its own whose names begin
-with `claude/`: never `main`, and it opens no pull request (russ, 2026-12-26,
-asked "Let cloud threads push their own branches to GitHub?", chose "Yes,
-branches only"). It has no lane to hand its work over in. Integration fetches
-such a branch by its name into a lane; there it is reviewed, gated and landed
-like any other. The repository is public, so what must not be in a push to
-`main` must not be in such a branch either.
-
-Nothing on GitHub enforces the limits (russ chose no ruleset, 2026-12-20), so
-they hold only as this rule: before a push, Integration checks that
-`origin/main` is an ancestor of `main`.
+The repository is public, so what must not be on `main` must not be in a
+branch or a pull request either. No tag is pushed but a release's, on russ's
+word. To publish a release is to push its tag and put its files on GitHub's
+releases page.

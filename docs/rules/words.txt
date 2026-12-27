@@ -379,6 +379,8 @@ term known birth time
 term known generation
 term KVM
 term label
+term landing
+term landing check : check
 term lane
 term language
 term larger design
@@ -441,6 +443,7 @@ term mechanism
 term member
 term member pointer
 term memory
+term merge queue
 term message
 term meter
 term metric
@@ -958,6 +961,7 @@ verb prove proves
 verb publish publishes
 verb push pushes
 verb qualify qualifies
+verb queue queues
 verb quote quotes
 verb raise raises
 verb reach reaches

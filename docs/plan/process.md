@@ -35,7 +35,11 @@ When a commit moves a name, the reviewer must check whether the name fits the
 new home. [details](/docs/rules/process/moved-names-redecided.md)
 - An author must not weaken a test for speed or a pass.
 - When a commit weakens a test, the commit must carry a `Weakens` line.
-- Integration must judge each `Weakens` line.
+- A reviewer must judge each `Weakens` line.
+- A reviewer must judge each `Grows` line.
+- An author must not judge the `Weakens` line of the author.
+- An author must not judge the `Grows` line of the author.
+- When russ judges a `Weakens` line, the `Weakens` line must quote russ.
 - When a commit loosens a dcfs test, russ must judge the `Weakens` line.
 - When a commit deletes an unsubsumed check of a surviving subject, russ must
   judge the `Weakens` line.
@@ -46,23 +50,23 @@ new home. [details](/docs/rules/process/moved-names-redecided.md)
   name the replacement, the deleted subject or the ruling of russ.
 - When a commit grows a shrink-only list, the commit must carry a `Grows` line. [details](/docs/rules/process/test-weakening.md)
 
-An agent must not edit a file in the main checkout. An agent must land a range
-by fast-forward. [details](/docs/rules/process/main-checkout-never-dirty.md)
+An agent must not edit a file in the main checkout. Only Integration may move
+the main checkout. Integration must move the main checkout by fast-forward. [details](/docs/rules/process/main-checkout-never-dirty.md)
 
 - An agent must not land an ungated range.
 - The history gate must run each test that does not carry the `manual` tag.
 - When a test fails on main, an agent must first fix the test. [details](/docs/rules/process/broken-main-blocks-merges.md)
 
 - A change must be a single commit on main.
-- An author must rebase a range on main before the history gate.
-- When another range moves main, the author must repeat the history gate.
-- A session may run the history gate without a turn.
-- Before a session runs the history gate, the session must announce the range
-  to each session.
-- After a session moves main, the session must announce the new tip to each
-  session.
-- A session may land a range of another session.
-- A worker must not move main. [details](/docs/rules/process/landing.md)
+- An author must land a range through the merge queue.
+- The merge queue must not land a range that fails the landing check.
+- Before an agent queues a code change, a reviewer must accept the code
+  change.
+- An agent may queue a pull request.
+- Before an agent queues a change of the landing check, a reviewer must accept
+  the change of the landing check.
+- An author must not accept the change of the landing check of the author.
+- Only russ may approve a landing without the merge queue. [details](/docs/rules/process/landing.md)
 
 - A reviewer must read each code change once.
 - A reviewer must report each defect of behaviour or a test.
@@ -150,11 +154,10 @@ the reason. [details](/docs/rules/process/every-bazel-client-through-the-gate.md
 - An agent must not change `~/Sources/linux` without the approval of russ. An
   agent must not change `~/Sources/fuse-generation-qemu` without the approval
   of russ. [details](/docs/rules/process/dont-modify-linux.md)
-- Only Integration may push main. Only Integration may publish. Integration
-  must push main by fast-forward. Only Integration or a cloud thread may push a
-  branch. Integration must not push a branch by force. Integration must not push
-  a tag without the approval of russ. A cloud thread must not push the branch of
-  another session. A cloud thread must not open a pull request. [details](/docs/rules/process/never-push.md)
+- Only the merge queue may move main. An agent must not push main by force. An
+  agent may push a branch. An agent must not push the branch of another session.
+  An agent may open a pull request. Only Integration may publish a release.
+  Integration must not push a tag without the approval of russ. [details](/docs/rules/process/never-push.md)
 - Before an agent takes a destructive action, russ must approve the destructive
   action. [details](/docs/rules/process/confirm-destructive.md)
 - An agent must not use a foreign container. An agent must not change a foreign

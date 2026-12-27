@@ -724,9 +724,9 @@ weight the review of risky code. The dead-code category (5) is why a
   (style 7). `//tools:commit_subjects` checks the 72 columns and, in an
   agent commit, that the trailer is in the final trailer block, as
   `git interpret-trailers --parse` reads it.
-- **Never push** is an agent rule; the orchestrator merges into `main` by
-  fast-forward from a lane clone, and only Integration pushes `main` to
-  `origin`, by fast-forward (russ, 2026-12-20).
+- **Who pushes** is an agent rule: the merge queue alone moves `main`, and
+  every agent pushes its own branches
+  (docs/rules/process/never-push.md).
 - **The plan and the log are the design history.** `docs/plan/phases/` (one
   file per phase, with each step's text, rulings and "As built" notes),
   `docs/plan/log.md` (4,235 lines of dated entries, including merge records
