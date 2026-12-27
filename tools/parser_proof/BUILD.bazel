@@ -7913,6 +7913,307 @@ START_PLANTS = {
     for rows, (first, second) in left.items()
 ]
 
+# The rest of a start: the probe and the re-read of what StartRun forgot.
+cc_library(
+    name = "probe_ghost",
+    hdrs = ["proof_only/probe_ghost.h"],
+    deps = ["//dcfs:metadata_cache"],
+)
+
+cc_library(
+    name = "probe_stubs",
+    srcs = ["proof_only/probe_stubs.cc"],
+    deps = [
+        "//bedrock/proof:crucible",
+        ":io_ghost",
+        ":probe_ghost",
+        ":raw_answer",
+        "//bedrock:clock_reading",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:backing_filesystem",
+        "//dcfs:context",
+        "//dcfs:file_handle",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+# The symbols that log_stubs.cc and probe_stubs.cc define.
+PROBE_STUBS = [
+    name
+    for name in REMOVAL_STUBS
+    if "log_internal" in name or "EscapeBytes" in name
+] + [
+    "_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringModeE",
+    "_ZN4dcfs10ForgetNameERNS_7ContextElNSt3__117basic_string_viewIcNS2_1" +
+    "1char_traitsIcEEEE",
+    "_ZN4dcfs10ListXattrsERNS_7ContextEl",
+    "_ZN4dcfs10LookAtSideERNS_7ContextEl",
+    "_ZN4dcfs11UpsertInodeERNS_7ContextERKNS_10FileHandleERK5statxmNS_4Bo" +
+    "rnE",
+    "_ZN4dcfs12BackingNlinkERNS_7ContextEl",
+    "_ZN4dcfs12CachedLookupERNS_7ContextElNSt3__117basic_string_viewIcNS2" +
+    "_11char_traitsIcEEEE",
+    "_ZN7bedrock12FileClockNowEv",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    "_ZN4dcfs13IsDirCompleteERNS_7ContextEl",
+    "_ZN4dcfs13RefreshXattrsERNS_7ContextEl",
+    "_ZN7bedrock15BackingFstatvfsERKNS_14FileDescriptorE",
+    "_ZN4dcfs15EnsureDirectoryERNS_7ContextEl",
+    "_ZN4dcfs15InvalidateInodeERNS_7ContextEl",
+    "_ZN4dcfs16ChildrenCompleteERNS_7ContextEl",
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewI" +
+    "cNS2_11char_traitsIcEEEE",
+    "_ZN4dcfs17PopulateDirectoryERNS_7ContextEl",
+    "_ZN4dcfs18RowOfBackingObjectERNS_7ContextERKNS_10FileHandleEmRK5statx",
+    "_ZN4dcfs21MarkDirectoriesFailedERNS_7ContextE",
+    "_ZN4dcfs26ListUnknownNamesInListingsERNS_7ContextE",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    "_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+    "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE",
+    "_ZN4dcfs8InitRootERNS_7ContextEN7bedrock14FileDescriptorE",
+    "_ZN4dcfs8StartRunERNS_7ContextENSt3__117basic_string_viewIcNS2_11cha" +
+    "r_traitsIcEEEEmb",
+    "_ZN7bedrock8syscalls3dupERKNS_14FileDescriptorE",
+    "_ZNSt3__111__introsortINS_17_ClassicAlgPolicyERNS_6__lessIvvEEPNS_4p" +
+    "airImlEELb0EEEvT1_S8_T0_NS_15iterator_traitsIS8_E15difference_typeEb",
+]
+
+PROBE_DEPS = [
+    ":probe_ghost",
+    "//dcfs:context",
+    "//dcfs:sqlite",
+    "@absl//absl/random",
+]
+
+# Why each of two rows is asked about, what its handle answers, whether a
+# connection of an earlier run may have it open and where it is to
+# dcfs.mountpoints (proof_only/probe_ghost.h, ProbeShape), and whether the
+# cache lost track of a name.
+PROBES = {
+    "nothing": (
+        "Owed::kNothing, Reached::kObject",
+        "Owed::kNothing, Reached::kObject",
+        "kReadable",
+    ),
+    "reached": (
+        "Owed::kListed, Reached::kObject",
+        "Owed::kMutated, Reached::kObject",
+        "kNone",
+    ),
+    "gone": (
+        "Owed::kMutated, Reached::kGone",
+        "Owed::kAccessed, Reached::kObject",
+        "kNone",
+    ),
+    "another": (
+        "Owed::kAccessed, Reached::kObject",
+        "Owed::kMutated, Reached::kAnother",
+        "kNone",
+    ),
+    "stale": (
+        "Owed::kMutated, Reached::kNothing",
+        "Owed::kListed, Reached::kObject",
+        "kNone",
+    ),
+    "stale_twice": (
+        "Owed::kListed, Reached::kNothing",
+        "Owed::kMutated, Reached::kNothingNoRow",
+        "kNone",
+    ),
+    "failed": (
+        "Owed::kMutated, Reached::kFailure",
+        "Owed::kMutated, Reached::kNoRow",
+        "kNone",
+    ),
+    "below": (
+        "Owed::kListed, Reached::kObject, false, Side::kBelow",
+        "Owed::kMutated, Reached::kObject",
+        "kNone",
+    ),
+    "name_read": (
+        "Owed::kListed, Reached::kObject",
+        "Owed::kAccessed, Reached::kObject",
+        "kReadable",
+    ),
+    "name_unread": (
+        "Owed::kMutated, Reached::kNothing",
+        "Owed::kAccessed, Reached::kFailure",
+        "kUnreadable",
+    ),
+    "dead_stale": (
+        "Owed::kMutated, Reached::kNothing, true",
+        "Owed::kMutated, Reached::kObject",
+        "kNone",
+    ),
+    "dead_reached": (
+        "Owed::kMutated, Reached::kObject, true",
+        "Owed::kMutated, Reached::kFailure",
+        "kNone",
+    ),
+    "dead_accessed": (
+        "Owed::kAccessed, Reached::kObject, true",
+        "Owed::kListed, Reached::kObject",
+        "kNone",
+    ),
+}
+
+# In the run named, each is found by what it breaks.
+PROBE_PLANTS = {
+    "nothing": [
+        (
+            "read_only_misread",
+            "read-only-not-known",
+            "  ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;",
+            "  ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) == 0;",
+        ),
+        (
+            "always_rereads",
+            "asked-though-nothing-owed",
+            "  if (recovered) {\n    ctx.rereading = true;",
+            "  if (recovered || rows.mutated.empty()) {\n    ctx.rereading = true;",
+        ),
+        (
+            "directories_not_marked",
+            "directory-errors-forgotten",
+            "if (rows.last_run_died && FsyncTellsOnce(ctx, S_IFDIR)) {",
+            "if (!rows.last_run_died && FsyncTellsOnce(ctx, S_IFDIR)) {",
+        ),
+    ],
+    "reached": [
+        (
+            "live_row_forgotten",
+            "row-gone-of-a-live-object",
+            "if (nlink.has_value() && *nlink > 0) return RowProbe::kAlive;",
+            "if (!nlink.has_value() && *nlink > 0) return RowProbe::kAlive;",
+        ),
+        (
+            "side_not_asked",
+            "listed-before-its-side",
+            "    failed += RereadFailed(id, \"side\", LookAtSide(ctx, id));\n",
+            "",
+        ),
+        (
+            "listing_not_read",
+            "listing-not-read",
+            "    if (!absl::c_binary_search(rows.listed, id)) continue;",
+            "    if (absl::c_binary_search(rows.listed, id)) continue;",
+        ),
+        (
+            "attributes_not_read",
+            "attributes-not-read-again",
+            "failed += RereadAttrs(ctx, id) + RereadXattrs(ctx, id);",
+            "failed += RereadXattrs(ctx, id);",
+        ),
+        (
+            "xattrs_not_read",
+            "xattrs-not-read-again",
+            "failed += RereadAttrs(ctx, id) + RereadXattrs(ctx, id);",
+            "failed += RereadAttrs(ctx, id) +\n" +
+            "              (id == 0 ? RereadXattrs(ctx, id) : 0);",
+        ),
+        (
+            "still_rereading",
+            "rereading-left",
+            "    ctx.rereading = false;\n  }\n",
+            "  }\n",
+        ),
+    ],
+    "below": [
+        (
+            "listed_below",
+            "listed-though-below",
+            "    if (ctx.mountpoints.Below(id)) continue;\n    failed +=",
+            "    failed +=",
+        ),
+    ],
+    "gone": [
+        (
+            "gone_row_left",
+            "row-left-of-a-gone-object",
+            "    RETURN_IF_ERROR(ForgetStale(ctx, id));\n" +
+            "    return RowProbe::kGone;",
+            "    return RowProbe::kGone;",
+        ),
+    ],
+    "another": [
+        (
+            "ordered_after_the_probe",
+            "ordered-too-late",
+            "  OrderByPlace(ctx, rows.accessed);\n" +
+            "  std::vector<InodeId> alive = " +
+            "ProbeRecoveredRows(ctx, rows.mutated);\n",
+            "  std::vector<InodeId> alive = " +
+            "ProbeRecoveredRows(ctx, rows.mutated);\n" +
+            "  OrderByPlace(ctx, rows.accessed);\n",
+        ),
+        (
+            "accessed_not_read",
+            "attributes-not-read-again",
+            "    if (ctx.dead_held.contains(id)) continue;\n" +
+            "    failed += RereadAttrs(ctx, id);",
+            "    if (!ctx.dead_held.contains(id)) continue;\n" +
+            "    failed += RereadAttrs(ctx, id);",
+        ),
+    ],
+    "stale": [
+        (
+            "stale_taken_as_gone",
+            "row-gone-of-a-live-object",
+            "  RETURN_IF_ERROR(row);\n  return RowProbe::kUnknown;",
+            "  RETURN_IF_ERROR(ForgetStale(ctx, id));\n" +
+            "  return RowProbe::kUnknown;",
+        ),
+    ],
+    "name_read": [
+        (
+            "lost_name_not_asked",
+            "name-not-read-again",
+            "  int64_t failed = RereadNames(ctx);\n  for (InodeId id : alive)",
+            "  int64_t failed = alive.empty() ? RereadNames(ctx) : 0;\n" +
+            "  for (InodeId id : alive)",
+        ),
+    ],
+    "dead_reached": [
+        (
+            "held_file_read_again",
+            "read-again-though-held",
+            "    if (ctx.dead_held.contains(id)) continue;\n" +
+            "    failed += RereadAttrs(ctx, id) + ",
+            "    failed += RereadAttrs(ctx, id) + ",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = "probe_" + name,
+        source = "proof_only/harness_probe.cc",
+        src = "backing.cc",
+        defines = [
+            "'FIRST={" + first + "}'",
+            "'SECOND={" + second + "}'",
+            "LOST_NAME=" + lost,
+        ],
+        stubs = [
+            "//bedrock/proof:log_stubs",
+            ":probe_stubs",
+        ],
+        replaced = PROBE_STUBS,
+        deps = PROBE_DEPS,
+        plants = PROBE_PLANTS.get(name, []),
+        asserts = False,
+    )
+    for name, (first, second, lost) in PROBES.items()
+]
+
 cc_library(
     name = "replaced_names_test_lib",
     testonly = True,
