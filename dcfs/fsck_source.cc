@@ -985,10 +985,10 @@ absl::StatusOr<SourceComparison> CompareWithSource(
     const SourceToCompare &what,
     absl::FunctionRef<void(std::string_view)> say) {
   RETURN_IF_ERROR(RequireFullPrivileges("fsck.dcfs --with-source"));
-  ASSIGN_OR_RETURN(sqlite3::Connection db,
-                   (sqlite3::ConnectionFactory{.path = what.cache_db,
-                                               .flags = SQLITE_OPEN_READONLY}
-                        .Open()));
+  // The caller has looked for a rollback journal (CheckCacheDatabase).
+  sqlite3::ConnectionFactory look = {
+      .path = what.cache_db, .flags = SQLITE_OPEN_READWRITE, .only_look = true};
+  ASSIGN_OR_RETURN(sqlite3::Connection db, look.Open());
   ASSIGN_OR_RETURN(int64_t version, GetSchemaVersion(db));
   if (version != kSchemaVersion) {
     return FailedPreconditionErrorBuilder()
@@ -1029,8 +1029,11 @@ absl::StatusOr<SourceComparison> CompareWithSource(
   if (!gone.empty()) found.deletion = MakeDurable(ctx.filesystem, source);
   if (!found.deletion.ok()) gone = {};
   if (found.repairable == 0 && gone.empty()) return found;
-  absl::StatusOr<sqlite3::Connection> writer =
-      sqlite3::ConnectionFactory{.path = what.cache_db}.Open();
+  // The look holds the database against every other connection.
+  RETURN_IF_ERROR(db.Close());
+  sqlite3::ConnectionFactory repair = {.path = what.cache_db,
+                                       .only_user = true};
+  absl::StatusOr<sqlite3::Connection> writer = repair.Open();
   if (writer.ok()) {
     found.repair = MakeUnknown(*writer, comparison.repairs(), gone, guarded);
     found.cache_storage = writer->StorageFailure();

@@ -8,6 +8,7 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>  // IWYU pragma: keep (struct stat)
+#include <sys/wait.h>
 
 #include <array>
 #include <cerrno>
@@ -61,6 +62,8 @@ struct CacheDisk {
 
 class FullCacheReadTest : public ::testing::TestWithParam<CacheDisk> {
  protected:
+  static constexpr int kSpares = 40;
+
   void SetUp() override {
     for (const std::string &dir : {source_, mnt_, cache_}) {
       ASSERT_THAT(Mkdir(dir), IsOk());
@@ -146,6 +149,28 @@ class FullCacheReadTest : public ::testing::TestWithParam<CacheDisk> {
     ASSERT_THAT(BackingFsync(fill), IsOk());
     ExpectCacheIsFull();
   }
+
+  // The same, but for files that FreeSpare removes one by one. By then
+  // everything that dcfs wrote is on the disk: what it writes next may need a
+  // new block.
+  void FillCacheButSpares() {
+    // chosen: two blocks each, together more than a change needs.
+    constexpr size_t kSpareBytes = 8192;
+    for (int i = 0; i < kSpares; ++i) {
+      ASSERT_THAT(WriteFile(Spare(i), std::string(kSpareBytes, 's')), IsOk());
+    }
+    ASSERT_NO_FATAL_FAILURE(FillCache());
+  }
+
+  void FreeSpare(int i) {
+    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, Spare(i), 0), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor dir,
+        BackingOpenat(DirFd::kCwd, cache_, O_RDONLY | O_DIRECTORY));
+    ASSERT_THAT(BackingSyncfs(dir), IsOk());
+  }
+
+  std::string Spare(int i) const { return absl::StrCat(cache_, "/spare", i); }
 
   // A change is refused: it has to be recorded before it is made.
   void ExpectCacheIsFull() {
@@ -281,10 +306,9 @@ TEST_P(FullCacheReadTest, AStartSaysThatTheDiskIsFull) {
                        HasSubstr("database or disk is full")));
 }
 
-// fsck cannot look at a killed daemon's cache with the disk full, and says so:
-// the cache is no worse for it, and stays, also where fsck may delete.
+// fsck needs no space to look at a killed daemon's cache.
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
-TEST_P(FullCacheReadTest, FsckKeepsACacheThatItCannotCheck) {
+TEST_P(FullCacheReadTest, FsckChecksACacheOnAFullDisk) {
   ASSERT_NO_FATAL_FAILURE(FillCache());
   ASSERT_THAT(mount_->Crash(), IsOk());
   mount_.reset();
@@ -293,32 +317,68 @@ TEST_P(FullCacheReadTest, FsckKeepsACacheThatItCannotCheck) {
                                    source_};
   ASSERT_OK_AND_ASSIGN(ProgramRun fsck,
                        RunProgram(kDcfsBinary, argv, Capture::kOutput));
-  EXPECT_EQ(fsck.wait_status, W_EXITCODE(8, 0)) << fsck.output;
-  EXPECT_THAT(fsck.output, HasSubstr("could not be checked"));
+  EXPECT_EQ(fsck.wait_status, W_EXITCODE(0, 0)) << fsck.output;
   ASSERT_NO_FATAL_FAILURE(FreeCache());
   ASSERT_NO_FATAL_FAILURE(Start());
 }
 
-// A little space at a time, and a change at each, with everything that dcfs
-// wrote on the disk before it: what it writes next may need a new block.
+// Nor to look at the cache that an unmount left, as at a boot.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FullCacheReadTest, FsckChecksAStoppedCacheOnAFullDisk) {
+  ASSERT_NO_FATAL_FAILURE(FillCache());
+  ASSERT_THAT(mount_->Unmount(), IsOk());
+  mount_.reset();
+  std::vector<std::string> argv = {"fsck.dcfs", "-n", "-o",
+                                   absl::StrCat("cache_db=", cache_, "/db"),
+                                   source_};
+  ASSERT_OK_AND_ASSIGN(ProgramRun fsck,
+                       RunProgram(kDcfsBinary, argv, Capture::kOutput));
+  EXPECT_EQ(fsck.wait_status, W_EXITCODE(0, 0)) << fsck.output;
+}
+
+// Nor to compare it with its source, when there is nothing to repair.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FullCacheReadTest, FsckComparesACacheOnAFullDiskWithItsSource) {
+  ASSERT_NO_FATAL_FAILURE(FillCache());
+  ASSERT_THAT(mount_->Crash(), IsOk());
+  mount_.reset();
+  for (std::string repairs : {"-n", "-y"}) {
+    std::vector<std::string> argv = {"fsck.dcfs",
+                                     repairs,
+                                     "--with-source",
+                                     "-o",
+                                     absl::StrCat("cache_db=", cache_, "/db"),
+                                     source_};
+    ASSERT_OK_AND_ASSIGN(ProgramRun fsck,
+                         RunProgram(kDcfsBinary, argv, Capture::kOutput));
+    EXPECT_EQ(fsck.wait_status, W_EXITCODE(0, 0)) << fsck.output;
+  }
+}
+
+// A check with a little more space before each of its runs.
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(FullCacheReadTest, FsckWithLittleSpaceEndsWithAVerdict) {
+  ASSERT_NO_FATAL_FAILURE(FillCacheButSpares());
+  ASSERT_THAT(mount_->Crash(), IsOk());
+  mount_.reset();
+  std::vector<std::string> argv = {"fsck.dcfs", "-n", "-o",
+                                   absl::StrCat("cache_db=", cache_, "/db"),
+                                   source_};
+  for (int round = 0; round < kSpares; ++round) {
+    ASSERT_NO_FATAL_FAILURE(FreeSpare(round));
+    ASSERT_OK_AND_ASSIGN(ProgramRun fsck,
+                         RunProgram(kDcfsBinary, argv, Capture::kOutput));
+    ASSERT_EQ(fsck.wait_status, W_EXITCODE(0, 0))
+        << "round " << round << ": " << fsck.output;
+  }
+}
+
+// A little more space at a time, and a change at each.
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(FullCacheReadTest, AChangeWithLittleSpaceIsRefusedOrMade) {
-  // chosen: two blocks a round, up to more than a change needs.
-  constexpr size_t kStep = 8192;
-  constexpr int kRounds = 40;
-  auto spare = [this](int round) {
-    return absl::StrCat(cache_, "/spare", round);
-  };
-  for (int round = 0; round < kRounds; ++round) {
-    ASSERT_THAT(WriteFile(spare(round), std::string(kStep, 's')), IsOk());
-  }
-  ASSERT_NO_FATAL_FAILURE(FillCache());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor dir,
-      BackingOpenat(DirFd::kCwd, cache_, O_RDONLY | O_DIRECTORY));
-  for (int round = 0; round < kRounds; ++round) {
-    ASSERT_THAT(BackingUnlinkat(DirFd::kCwd, spare(round), 0), IsOk());
-    ASSERT_THAT(BackingSyncfs(dir), IsOk());
+  ASSERT_NO_FATAL_FAILURE(FillCacheButSpares());
+  for (int round = 0; round < kSpares; ++round) {
+    ASSERT_NO_FATAL_FAILURE(FreeSpare(round));
     std::string name = absl::StrCat("/new", round);
     absl::Status made = Mkdir(absl::StrCat(mnt_, name));
     ASSERT_THAT(mount_->Alive(), IsOk())

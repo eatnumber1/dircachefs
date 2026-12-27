@@ -445,6 +445,13 @@ struct ConnectionFactory {
   // and another program could copy the log into the database under this
   // connection.
   bool only_user = false;
+  // As only_user, for a look that changes nothing in the database: a statement
+  // that writes fails, a database in another journal mode is refused and not
+  // converted, and the log is left as found (LeaveWalAsFound). A rollback
+  // journal beside the database is the caller's to look for: SQLite plays it
+  // back. (A connection
+  // of SQLITE_OPEN_READONLY cannot take the lock that only_user needs.)
+  bool only_look = false;
 
   // Opens `path` via sqlite3_open_v2 (always OR'd with SQLITE_OPEN_NOMUTEX
   // and SQLITE_OPEN_EXRESCODE) and applies dcfs's standard pragmas:

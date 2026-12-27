@@ -4471,7 +4471,9 @@ it. Only what says damage is damage (`SaysDamage`): a lock, too little memory or
 a disk that does not read says nothing of the database (status 8). SQLite calls
 a read that got `EIO` malformed too, or has it among `integrity_check`'s
 findings, so before a cache counts as corrupt the helper reads its file and its
-`-wal` whole. The database is opened read-only, so a check changes nothing, and
+`-wal` whole. The database is opened for a look
+(`ConnectionFactory::only_look`: its log's index in memory, nothing written, no
+space needed), so a check changes nothing, and
 a missing file is nothing to check (a check never creates one).
 
 *Against the source* (row F3220, `dcfs/fsck_source.h`). `--with-source` compares

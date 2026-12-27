@@ -328,6 +328,53 @@ TEST(ConnectionTest, AnOldShmFileMisleadsNobody) {
   ASSERT_NO_FATAL_FAILURE(expect_rows(later, 2));
 }
 
+// A look reads what a crash left in the log, and changes neither file.
+TEST(ConnectionTest, ALookChangesNothing) {
+  std::string path = TestTmpFile("only_look.sqlite");
+  std::vector<std::string> files = {path, absl::StrCat(path, "-wal")};
+  ConnectionFactory look = {
+      .path = path, .flags = SQLITE_OPEN_READWRITE, .only_look = true};
+  {
+    ConnectionFactory only = {.path = path, .only_user = true};
+    ASSERT_OK_AND_ASSIGN(Connection crashed, only.Open());
+    ASSERT_THAT(crashed.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    ASSERT_THAT(crashed.LeaveWalAsFound(), IsOk());
+    ASSERT_THAT(crashed.Close(), IsOk());
+  }
+  std::vector<std::string> before;
+  for (const std::string &file : files) {
+    ASSERT_OK_AND_ASSIGN(before.emplace_back(), ReadFileToString(file));
+  }
+  {
+    ASSERT_OK_AND_ASSIGN(Connection conn, look.Open());
+    EXPECT_THAT(conn.Exec("SELECT x FROM t"), IsOk());
+    EXPECT_THAT(conn.Exec("INSERT INTO t VALUES (1)"), Not(IsOk()));
+    EXPECT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(path, "-shm")),
+                StatusIs(absl::StatusCode::kNotFound));
+    ASSERT_THAT(conn.Close(), IsOk());
+  }
+  for (size_t i = 0; i < files.size(); ++i) {
+    EXPECT_THAT(ReadFileToString(files[i]), IsOkAndHolds(before[i]));
+  }
+}
+
+// Nor does it put a database of another journal mode in WAL mode.
+TEST(ConnectionTest, ALookRefusesAnotherJournalMode) {
+  std::string path = TestTmpFile("only_look_delete.sqlite");
+  {
+    ASSERT_OK_AND_ASSIGN(Connection conn,
+                         ConnectionFactory{.path = path}.Open());
+    ASSERT_THAT(conn.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    ASSERT_THAT(conn.Exec("PRAGMA journal_mode=DELETE"), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(std::string before, ReadFileToString(path));
+  ConnectionFactory look = {
+      .path = path, .flags = SQLITE_OPEN_READWRITE, .only_look = true};
+  EXPECT_THAT(look.Open(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                    HasSubstr("in WAL mode")));
+  EXPECT_THAT(ReadFileToString(path), IsOkAndHolds(before));
+}
+
 TEST(ConnectionTest, CheckpointWithReaderIsUnavailable) {
   std::string path = TestTmpFile("checkpoint_reader.sqlite");
   ASSERT_OK_AND_ASSIGN(Connection conn, ConnectionFactory{.path = path}.Open());
