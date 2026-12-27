@@ -23,3 +23,12 @@ queue_rules:
       - base = main
       - -draft
       - check-success = landing
+    # What has to pass where the queue tested the pull request, before it lands.
+    # The ruleset on main asks for `landing` too (docs/ci.md, "Landing"). This
+    # list keeps that in the repository, where a test reads it, whatever
+    # GitHub's settings say. It equals queue_conditions: two different lists are
+    # a two-step CI, which Mergify's Open Source plan does not have.
+    merge_conditions:
+      - base = main
+      - -draft
+      - check-success = landing

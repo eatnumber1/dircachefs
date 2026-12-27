@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/ci_workflow/workflow.h"
@@ -157,10 +158,22 @@ TEST(QueueTest, ABrokenQueueIsRejected) {
   EXPECT_THAT(QueueProblems(Edited(mergify, {.old_text = "method: rebase",
                                              .new_text = "method: squash"})),
               ElementsAre(HasSubstr("merge_method: rebase")));
-  EXPECT_THAT(
-      QueueProblems(Edited(mergify, {.old_text = "check-success = landing",
-                                     .new_text = "check-success = osv"})),
-      ElementsAre(HasSubstr("check-success = landing")));
+  // The first list lets a pull request in, the second lets it land: what has
+  // to pass there is the check of what main will hold.
+  for (std::string_view list : {"queue_conditions", "merge_conditions"}) {
+    std::string conditions =
+        absl::StrCat("    ", list,
+                     ":\n      - base = main\n      - -draft\n"
+                     "      - check-success = landing\n");
+    EXPECT_THAT(QueueProblems(
+                    Edited(mergify, {.old_text = conditions, .new_text = ""})),
+                ElementsAre(HasSubstr(list)));
+    EXPECT_THAT(QueueProblems(Edited(
+                    mergify, {.old_text = conditions,
+                              .new_text = absl::StrReplaceAll(
+                                  conditions, {{"= landing", "= osv"}})})),
+                ElementsAre(HasSubstr(list)));
+  }
   EXPECT_THAT(QueueProblems("queue_rules:\n"), ElementsAre("no queue"));
 }
 

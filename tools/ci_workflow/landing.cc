@@ -10,7 +10,6 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "tools/ci_workflow/workflow.h"
 
@@ -136,13 +135,20 @@ Problems QueueProblems(std::string_view mergify) {
   Problems problems;
   for (std::string_view queue : queues) {
     std::string_view name = queue.substr(0, queue.find('\n'));
-    for (std::string_view line :
-         {std::string_view("\n    merge_method: rebase\n"),
-          std::string_view("\n      - base = main\n"),
-          std::string_view("\n      - check-success = landing\n")}) {
-      Require(absl::StrContains(absl::StrCat(queue, "\n"), line),
-              absl::StrCat("the queue ", name, " lacks the line",
-                           absl::StrReplaceAll(line, {{"\n", " "}})),
+    std::string text = absl::StrCat(queue, "\n");
+    Require(absl::StrContains(text, "\n    merge_method: rebase\n"),
+            absl::StrCat("the queue ", name, " lacks merge_method: rebase"),
+            problems);
+    // The first list lets a pull request in, the second lets it land. Without
+    // the second only GitHub's settings would ask for the check before the
+    // merge, and no test reads those.
+    for (std::string_view list : {"queue_conditions", "merge_conditions"}) {
+      Require(absl::StrContains(
+                  text, absl::StrCat("\n    ", list,
+                                     ":\n      - base = main\n      - -draft\n"
+                                     "      - check-success = landing\n")),
+              absl::StrCat("the queue ", name, " does not ask for landing in ",
+                           list),
               problems);
     }
   }

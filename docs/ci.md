@@ -47,6 +47,16 @@ since, Mergify joins main, the pull requests ahead of it in the queue and this
 one in a draft pull request, and waits for `landing` there. It lands the commits
 by a rebase: each keeps its message, but its id changes.
 
+A ruleset on `main` keeps everyone else out: it restricts updates, and only
+Mergify's app may bypass it, in the mode `exempt` (as Mergify's [page on
+rulesets](https://docs.mergify.com/merge-queue/github-rulesets/) advises). The
+required check `landing` alone would not do, since GitHub also takes a direct
+push of a commit that has passed. No deploy key and no role is on the bypass
+list. `.mergify.yml` names `landing` twice, to enter the queue and to land, so
+the queue asks for it whatever GitHub's settings say. The ruleset covers `main`
+only: other branches, `badges` among them, and release tags are pushed as
+before.
+
 The job needs the secret `BUILDBUDDY_API_KEY` of the repository
 (Settings, Secrets and variables, Actions), a BuildBuddy key that may write the
 cache and run actions. Only `.github/actions/buildbuddy-key` gets it, which

@@ -29,7 +29,8 @@ Problems KeyProblems(const Workflow &workflow);
 Problems KeyActionProblems(std::string_view action);
 
 // What is wrong with the text of .mergify.yml: each queue must wait for the
-// job `landing`, and land each commit as it is, in one line.
+// job `landing` before a pull request enters and before it lands, and land each
+// commit as it is, in one line.
 Problems QueueProblems(std::string_view mergify);
 
 }  // namespace dcfs
