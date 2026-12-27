@@ -4,6 +4,8 @@
 
 #include <sys/types.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -44,6 +46,32 @@ absl::StatusOr<std::optional<std::vector<uint32_t>>> ParseNsPids(
 // fs/proc/array.c (Linux v7.3-rc7)).
 // Pinned: FuseUnderNfsdFactsTest.AFailedCreateLeavesTheNameAbsentForClients
 absl::StatusOr<bool> IsKernelThreadStat(std::string_view stat);
+
+// Whether `stat`, as above, is a task's whose syscall file shows the call that
+// it makes. A kernel thread makes none, and a worker of an io_uring or of vhost
+// (PF_IO_WORKER and PF_USER_WORKER, include/linux/sched.h) shows for life the
+// registers that its creator had (kernel/fork.c:copy_process (Linux
+// v7.3-rc7)).
+// Pinned: CallerSyscallFactsTest.AnIoUringWorkerIsTheOneItsFlagsName
+absl::StatusOr<bool> ShowsItsOwnSyscallStat(std::string_view stat);
+
+// How many registers a system call takes its arguments from, on every machine.
+inline constexpr size_t kSyscallArguments = 6;
+
+// A system call that a task waits in: its number, in the table of the ABI by
+// which the task made it, which is not said, and its arguments. -1 of a task
+// that waits in none, as in a page fault.
+struct ProcSyscall {
+  int64_t number = -1;
+  std::array<uint64_t, kSyscallArguments> args = {};
+};
+
+// What `text`, the contents of a task's syscall file, says
+// (fs/proc/base.c:proc_pid_syscall (Linux v7.3-rc7)); nullopt for "running", a
+// task that has not gone to sleep.
+// Pinned: CallerSyscallFactsTest.TheCallerOfASetattrIsShownInItsCall
+absl::StatusOr<std::optional<ProcSyscall>> ParseProcSyscall(
+    std::string_view text);
 
 // Whether `outer_id` is an id of the reader's user namespace that the map
 // `map_text` (a uid_map or gid_map file's contents: lines of "inside outside

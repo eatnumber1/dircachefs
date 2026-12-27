@@ -11,6 +11,7 @@
 #include <linux/limits.h>
 #include <linux/mount.h>
 #include <linux/openat2.h>
+#include <linux/perf_event.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <poll.h>
@@ -516,6 +517,19 @@ absl::StatusOr<size_t> process_vm_readv(pid_t pid, std::span<char> local,
                                              remote, ", ", local.size(), ")"));
   }
   return static_cast<size_t>(n);
+}
+
+absl::StatusOr<FileDescriptor> perf_event_open(struct perf_event_attr attr,
+                                               pid_t tid) {
+  attr.size = sizeof(attr);
+  constexpr int kAnyCpu = -1;
+  constexpr int kNoGroup = -1;
+  int fd = static_cast<int>(::syscall(SYS_perf_event_open, &attr, tid, kAnyCpu,
+                                      kNoGroup, PERF_FLAG_FD_CLOEXEC));
+  if (fd == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("perf_event_open(", tid, ")"));
+  }
+  return FdAccess::Wrap(fd);
 }
 
 size_t page_size() {

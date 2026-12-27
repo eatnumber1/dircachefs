@@ -428,6 +428,20 @@ cc_test(
 # What /proc says of the thread that sent a request: its credentials, its
 # user namespace, its id maps and its mount table.
 cc_library(
+    name = "chown_calls",
+    srcs = [
+        "chown_calls.cc",
+        "chown_calls_i386.cc",
+    ],
+    hdrs = ["chown_calls.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
+    deps = ["//bedrock:proc_status"],
+)
+
+cc_library(
     name = "proc_dir",
     srcs = ["proc_dir.cc"],
     hdrs = ["proc_dir.h"],
@@ -437,7 +451,9 @@ cc_library(
         "//tools/parser_proof:__pkg__",
     ],
     deps = [
+        ":chown_calls",
         "//bedrock:backing_syscalls",
+        "//bedrock:context_switches",
         "//bedrock:proc_status",
         "//bedrock:ret_check",
         "//bedrock:status",

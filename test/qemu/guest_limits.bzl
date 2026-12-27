@@ -313,6 +313,7 @@ GUEST_LIMITS = {
     "//test/qemu:cut_removal_test_ext4_journal": ("moderate", 2, 18.5, 18.6, "2026-12-25", "plain"),
     "//test/qemu:cut_removal_test_xfs": ("moderate", 2, 19.3, 20.0, "2026-12-25", "plain"),
     "//test/qemu:cut_removal_test_btrfs": ("moderate", 2, 24.6, 24.9, "2026-12-25", "plain"),
+    "//test/qemu:perf_switch_events_test_uml": ("short", 1, 1.0, 1.0, "2026-12-27", "plain"),
     "//test/qemu:removal_power_loss_test_ext4": ("moderate", 1, 10.7, 10.7, "2026-12-25", "plain"),
     "//test/qemu:removal_power_loss_test_ext4_journal": ("moderate", 1, 16.3, 16.3, "2026-12-25", "plain"),
     "//test/qemu:removal_power_loss_test_xfs": ("moderate", 1, 8.8, 8.8, "2026-12-25", "plain"),

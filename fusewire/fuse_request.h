@@ -191,6 +191,20 @@ class FuseRequest {
   bool CallerIsShownWithout(const ProcDir &proc, int capability, uid_t file_uid,
                             gid_t file_gid) const;
 
+  // Whether `proc` shows that the caller's effective set lacks `capability`,
+  // whatever user namespace it is of. False where /proc does not show the
+  // request's own credentials, as for CallerIsShownWithout.
+  bool CallerIsShownWithoutAnywhere(const ProcDir &proc, int capability) const;
+
+  // Whether `proc` shows that the request is of a chown(2), or one of its
+  // family, that names neither an owner nor a group
+  // (ProcDir::IsInAChownOfNobodyNew): what tells its SETATTR from the one that
+  // the kernel sends before a write. False where `proc` cannot say (logged): a
+  // caller outside dcfs's pid namespace, or one that a security module hides.
+  // Does not consume the request; must be called before a Reply*, since the
+  // caller leaves its call then.
+  bool CallerIsShownInAChownOfNobodyNew(const ProcDir &proc) const;
+
   // CAP_FOWNER and CAP_FSETID, as far as the caller holds them in a user
   // namespace of its own, not dcfs's, that maps an inode's owner `file_uid`,
   // and for CAP_FSETID its group `file_gid`: for a chmod, what the kernel

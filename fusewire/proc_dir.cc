@@ -6,6 +6,7 @@
 #include <sys/statfs.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -24,11 +25,13 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/backing_syscalls.h"
+#include "bedrock/context_switches.h"
 #include "bedrock/fd.h"
 #include "bedrock/proc_status.h"
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
+#include "fusewire/chown_calls.h"
 
 namespace dcfs {
 namespace {
@@ -135,6 +138,27 @@ absl::StatusOr<ProcCredentials> ProcDir::ReadCredentials(pid_t tid) const {
 absl::StatusOr<bool> ProcDir::IsKernelThread(pid_t tid) const {
   ASSIGN_OR_RETURN(std::string stat, ReadFile(TaskEntry(tid, "stat")));
   return IsKernelThreadStat(stat);
+}
+
+absl::StatusOr<bool> ProcDir::IsInAChownOfNobodyNew(pid_t tid) const {
+  ASSIGN_OR_RETURN(std::string stat, ReadFile(TaskEntry(tid, "stat")));
+  ASSIGN_OR_RETURN(bool shown, ShowsItsOwnSyscallStat(stat));
+  if (!shown) return false;
+  std::optional<ContextSwitches> switches;
+  while (true) {
+    ASSIGN_OR_RETURN(std::string text, ReadFile(TaskEntry(tid, "syscall")));
+    ASSIGN_OR_RETURN(std::optional<ProcSyscall> call, ParseProcSyscall(text));
+    if (call.has_value()) return IsAChownOfNobodyNew(*call);
+    // It is looked at again once the event is open: a switch from then on ends
+    // the wait. A thread that exits is still shown for a while, as "running".
+    if (switches.has_value()) {
+      ASSIGN_OR_RETURN(bool lives, switches->Await());
+      if (!lives) return ErrnoToStatus(ESRCH, "a caller that exits");
+    } else {
+      ASSIGN_OR_RETURN(ContextSwitches opened, ContextSwitches::Open(tid));
+      switches.emplace(std::move(opened));
+    }
+  }
 }
 
 absl::StatusOr<bool> ProcDir::SharesMyUserNamespace(pid_t tid) const {

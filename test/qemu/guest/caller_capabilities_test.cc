@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
 
 #include <algorithm>
@@ -56,6 +57,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
+#include "bedrock/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/acl_naming.h"
@@ -223,10 +225,9 @@ class SpareMount {
 // which setattr_prepare refuses a non-owner (fs/attr.c) before it removes
 // the capability. Through the mount
 // fuse_setattr drops that mode change first (fs/fuse/dir.c), so
-// setattr_prepare removes the capability with a REMOVEXATTR, and the SETATTR
-// that follows fails with EPERM (all Linux v7.3-rc7): a price (dcfs(8),
-// "Setuid, setgid and file capabilities").
-TEST(CallerCapabilitiesTest, ANonOwnersChownStripsTheCapabilityThenFails) {
+// setattr_prepare removes the capability with a REMOVEXATTR (all Linux
+// v7.3-rc7), which dcfs puts off to the SETATTR that follows.
+TEST(CallerCapabilitiesTest, ANonOwnersChownFailsAndLeavesTheCapability) {
   for (const std::string &path :
        {Path(Native(), "capchown"), Path(kMnt, "capchown")}) {
     ASSERT_THAT(MakeFile(path, 0, 2000, 04666), IsOk());
@@ -242,8 +243,8 @@ TEST(CallerCapabilitiesTest, ANonOwnersChownStripsTheCapabilityThenFails) {
                         " ", ModeAndCapability(path));
   };
   EXPECT_EQ(chown_as_bob(Path(Native(), "capchown")), "EPERM 4666 cap");
-  EXPECT_EQ(chown_as_bob(Path(kMnt, "capchown")), "EPERM 4666 ENODATA");
-  EXPECT_EQ(ModeAndCapability(Path(Src(), "capchown")), "4666 ENODATA");
+  EXPECT_EQ(chown_as_bob(Path(kMnt, "capchown")), "EPERM 4666 cap");
+  EXPECT_EQ(ModeAndCapability(Path(Src(), "capchown")), "4666 cap");
 }
 
 // The root of a child user namespace passes the root check, but its
@@ -320,6 +321,19 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesADaemonWithoutEveryCapability) {
         IsOkAndHolds(HasSubstr(
             absl::StrCat("lacks ", dropped.name, " (effective, permitted)"))));
   }
+}
+
+// Nor without the event by which dcfs waits for a caller to sleep in its system
+// call (ContextSwitches), as a kernel without CONFIG_PERF_EVENTS answers.
+TEST(CallerCapabilitiesTest, MountDcfsRefusesAKernelWithoutPerfEvents) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
+                       SpareMount::Make("noperf"));
+  EXPECT_THAT(InChild([&]() -> absl::StatusOr<std::string> {
+                RETURN_IF_ERROR(RefuseSyscall(SYS_perf_event_open, std::nullopt,
+                                              ENOSYS, 0));
+                return StartOutcome(spare->spec());
+              }),
+              IsOkAndHolds(HasSubstr("CONFIG_PERF_EVENTS")));
 }
 
 // The root of a user namespace that maps a file's owner (0) and group (2000),

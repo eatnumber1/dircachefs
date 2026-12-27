@@ -22,6 +22,7 @@ exports_files([
     "0007-um-ext-syscall-counts-in-the-dump.patch",
     "0008-um-ext-bound-on-calls-without-a-step.patch",
     "0009-um-fixed-fpu-room.patch",
+    "0010-um-software-perf-events.patch",
     "linux.bzl",
     "required_options.txt",
 ])
@@ -44,7 +45,8 @@ uml_kernel(
     # count of kernel/user switches. 0007: the hang dump says, per task, how
     # many system calls it made since virtual time last moved. 0008: a task
     # that makes four million with none is given a tick and says so. 0009: a
-    # task has the same room for the host's FPU state on every host.
+    # task has the same room for the host's FPU state on every host. 0010: perf_event_open,
+    # for software events.
     patches = [
         "0001-um-stub-static-stack.patch",
         "0002-um-seeded-random.patch",
@@ -55,6 +57,7 @@ uml_kernel(
         "0007-um-ext-syscall-counts-in-the-dump.patch",
         "0008-um-ext-bound-on-calls-without-a-step.patch",
         "0009-um-fixed-fpu-room.patch",
+        "0010-um-software-perf-events.patch",
     ],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],

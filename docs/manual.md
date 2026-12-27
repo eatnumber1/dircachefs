@@ -16,11 +16,15 @@ For whoever runs dcfs. The man page dcfs(8) is made from this page, from
   do without (see [Limitations](limitations.md)).
   - `CONFIG_FUSE_PASSTHROUGH` lets the kernel read and write a file's data on
     the backing filesystem directly. Without it dcfs does that itself.
+  - `CONFIG_PERF_EVENTS`, which distribution kernels have, is required: dcfs
+    uses it to tell a `chown` from a write, and does not start without it.
   - `CONFIG_CROSS_MEMORY_ATTACH` is needed only to forward `FS_IOC_SHUTDOWN`,
     which fails with `ENOTTY` without it, and with `EPERM` where a security
     module refuses dcfs the call (Yama's `ptrace_scope` 3).
   - In a container, the seccomp filter must allow `fchmodat2(2)`, as Docker's
-    current default does. Otherwise every `chmod` through dcfs fails.
+    current default does. Otherwise every `chmod` through dcfs fails. It must
+    allow `perf_event_open(2)` too, or dcfs does not start; Docker's default
+    does for a container with `CAP_SYS_ADMIN`.
 - **The FUSE control filesystem.** dcfs mounts it for itself, where no mount
   table shows it, and does not start if that fails. The daemon does not need
   `/sys/fs/fuse/connections`; the unmount helper does (see

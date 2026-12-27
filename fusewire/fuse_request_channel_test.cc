@@ -112,6 +112,8 @@ struct FakeChannel {
   // `mode_capabilities_over` or root's)'s result in `shown_without`.
   std::optional<int> read_shown_without;
   std::optional<bool> shown_without;
+  // CallerIsShownWithoutAnywhere's, of the same capability.
+  std::optional<bool> shown_without_anywhere;
   // If set, FakeGetattr runs it after Caller() and before
   // CallerHasCapFsetid().
   absl::AnyInvocable<void()> between_reads;
@@ -164,6 +166,8 @@ void FakeGetattr(FakeChannel *channel, FuseRequest &fr) {
         channel->mode_capabilities_over.value_or(std::pair<uid_t, gid_t>(0, 0));
     channel->shown_without = fr.CallerIsShownWithout(
         channel->proc_dir, *channel->read_shown_without, owner, group);
+    channel->shown_without_anywhere = fr.CallerIsShownWithoutAnywhere(
+        channel->proc_dir, *channel->read_shown_without);
   }
   if (channel->reply_attr_then_fail) {
     struct stat st = {};
@@ -386,6 +390,8 @@ TEST(FuseRequestChannelTest, ANamespacesModeCapabilitiesGoByTheIdsItMaps) {
     RunGetattr(channel);
     EXPECT_THAT(channel.shown_without, testing::Optional(!want.Has(CAP_FOWNER)))
         << ids.first << ":" << ids.second;
+    EXPECT_THAT(channel.shown_without_anywhere, testing::Optional(false))
+        << "held in its own namespace, whatever that maps";
     EXPECT_THAT(channel.mode_capabilities,
                 testing::Optional(testing::Property(&CapabilitySet::ToKernel,
                                                     want.ToKernel())))
@@ -428,6 +434,8 @@ TEST(FuseRequestChannelTest, OnlyItsOwnCredentialsShowACallerWithout) {
     channel.request_uid = uid;
     RunGetattr(channel);
     EXPECT_THAT(channel.shown_without, testing::Optional(want))
+        << pid << " " << uid;
+    EXPECT_THAT(channel.shown_without_anywhere, testing::Optional(want))
         << pid << " " << uid;
   }
   EXPECT_THAT(capture.lines, testing::IsEmpty())
@@ -630,6 +638,7 @@ TEST(FuseRequestChannelTest, ACallerThatExitedHasNoGroupsNorCapFsetid) {
   EXPECT_THAT(channel.cap_fsetid_over,
               testing::Optional(absl_testing::IsOkAndHolds(false)));
   EXPECT_THAT(channel.shown_without, testing::Optional(false));
+  EXPECT_THAT(channel.shown_without_anywhere, testing::Optional(false));
   EXPECT_THAT(channel.cap_fsetid,
               testing::Optional(absl_testing::IsOkAndHolds(false)));
   EXPECT_THAT(
