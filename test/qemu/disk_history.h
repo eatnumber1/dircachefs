@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "absl/container/btree_map.h"
@@ -61,7 +62,14 @@ struct Extent {
   uint64_t end = 0;
   size_t entry = 0;
   uint64_t offset = 0;
-  friend auto operator<=>(const Extent &, const Extent &) = default;
+  // Neither is defaulted: docs/coverage.md, "A defaulted operator<=>".
+  friend auto operator<=>(const Extent &a, const Extent &b) {
+    return std::tie(a.end, a.entry, a.offset) <=>
+           std::tie(b.end, b.entry, b.offset);
+  }
+  friend bool operator==(const Extent &a, const Extent &b) {
+    return (a <=> b) == 0;
+  }
 };
 // What a disk holds, by first sector. No two extents overlap; what none has is
 // as it was before the log began.
