@@ -1279,7 +1279,7 @@ bool IsGrown(std::string_view from, std::string_view to) {
 
 // Whether `element` is a name the guests read as one list element: letters,
 // digits and `_ - . :`, no `=` or space that would make it a word of its own
-// (fault_ace.sh and pynfs_runner.cc split the value at commas only).
+// (pynfs_runner.cc splits the value at commas only).
 bool IsListElement(std::string_view element) {
   return !element.empty() && std::ranges::all_of(element, [](char c) {
     return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_' ||

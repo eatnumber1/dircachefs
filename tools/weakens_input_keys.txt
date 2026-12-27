@@ -27,7 +27,4 @@
 # shrink-only: no
 stress_ops | grows | fsstress operations per process (guest/stress_test.cc; fsstress -n, an int): more is a larger workload under the same checks
 stress_fsx_ops | grows | fsx operations (guest/stress_test.cc; fsx -N): likewise
-dcfs_ace_kinds | gains | guest/fault_ace.sh runs `kind_<name>` for each element of KINDS in turn (`for kind in $KINDS`), each a set of sequences of its own: a known kind runs its sequences and the list only selects kinds; an unknown element fails the test (`command -v "kind_$kind" || fail`), so no element is ignored. An element is a plain name: no `=` or space
-dcfs_ace_sequences | gains | guest/fault_ace.sh mixed_sequences replays each comma-separated element as one sequence (`for ms_seq in $(cmdline dcfs_ace_sequences)`), none filtered: a known sequence runs, an element is `op:event:event:event`, no `=` or space
-dcfs_ace_count | grows | guest/fault_ace.sh mixed_sequences draws the sample with one awk stream: `srand(seed)`, then `for (i = 0; i < n; i++)` prints a sequence of `o[int(rand() * no) + 1]` and three events from `e[...]`; the seed and the lists are the same, so a larger n keeps the first n sequences and adds more
 dcfs_pynfs_codes | gains | third_party/pynfs/pynfs_runner.cc CmdlineCodes splits the word at commas and SelectPynfsRequest passes every element on; RunDifferentialTest runs each requested code or flag's tests in the plain and the dcfs phase, and none is subtracted: an element is a code or flag, no `=` or space
