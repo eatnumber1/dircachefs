@@ -85,6 +85,11 @@ struct XattrRequestGhost {
   bool may_record_capability = true;
   bool cap_fsetid = false;
   bool namespaced_cap_fsetid = false;
+  // What /proc shows of the caller: that it lacks CAP_SETFCAP, and that it is
+  // in a chown of nobody new. Of either the removal of the capability is the
+  // kernel's own, before a change that may yet be refused.
+  bool lacks_cap_setfcap = false;
+  bool in_a_chown = false;
   uid_t owner = 0;
   gid_t group = 0;
   // What the backing filesystem has once it was changed.
