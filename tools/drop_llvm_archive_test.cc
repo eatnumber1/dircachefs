@@ -96,9 +96,11 @@ class DropLlvmArchiveTest : public ::testing::Test {
   static ScriptOutcome Run(const std::string &workspace,
                            const std::string &home) {
     std::vector<std::pair<std::string, std::string>> environment = {
-        {"HOME", home}, {"BUILD_WORKSPACE_DIRECTORY", workspace}};
+        {"HOME", home}};
+    std::vector<std::string> arguments;
+    if (!workspace.empty()) arguments.push_back(workspace);
     absl::StatusOr<ScriptOutcome> run =
-        RunScript(ScriptPathFromEnv("DROP_LLVM_ARCHIVE"), {},
+        RunScript(ScriptPathFromEnv("DROP_LLVM_ARCHIVE"), arguments,
                   {.environment = environment});
     EXPECT_THAT(run, IsOk());
     return run.ok() ? *run : ScriptOutcome{.exit_code = -1};
@@ -133,10 +135,10 @@ TEST_F(DropLlvmArchiveTest, FailsWithoutTheModuleFile) {
   EXPECT_THAT(outcome.output, HasSubstr("MODULE.bazel"));
 }
 
-TEST_F(DropLlvmArchiveTest, WithoutBazelRunItSaysHowToRunIt) {
+TEST_F(DropLlvmArchiveTest, WithoutACheckoutOrAHomeItSaysHowToRunIt) {
   for (const ScriptOutcome &outcome : {Run("", home_), Run(home_, "")}) {
     EXPECT_EQ(outcome.exit_code, 2);
-    EXPECT_THAT(outcome.output, HasSubstr("bazel run"));
+    EXPECT_THAT(outcome.output, HasSubstr("drop_llvm_archive WORKSPACE"));
   }
 }
 
