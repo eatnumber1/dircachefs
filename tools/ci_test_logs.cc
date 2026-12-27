@@ -3,9 +3,7 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <sys/types.h>
 
-#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,9 +17,8 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
-#include "bedrock/subprocess.h"
-#include "bedrock/syscalls.h"
 #include "tools/directories.h"
+#include "tools/text_files.h"
 
 namespace dcfs {
 namespace {
@@ -60,12 +57,6 @@ absl::Status FilesUnder(const std::string &root,
   return first;
 }
 
-absl::StatusOr<std::string> Contents(const std::string &file) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   syscalls::open(file, O_RDONLY | O_CLOEXEC));
-  return ReadAll(fd);
-}
-
 std::string_view NameOf(std::string_view path) {
   return path.substr(path.rfind('/') + 1);
 }
@@ -77,19 +68,9 @@ bool IsKept(std::string_view path) {
 }
 
 absl::Status Copy(const std::string &from, const std::string &to) {
-  ASSIGN_OR_RETURN(std::string contents, Contents(from));
+  ASSIGN_OR_RETURN(std::string contents, ReadTextFile(from));
   RETURN_IF_ERROR(MakeDirectoryPath(to.substr(0, to.rfind('/'))));
-  constexpr mode_t kFileMode = 0644;
-  ASSIGN_OR_RETURN(
-      FileDescriptor file,
-      syscalls::open(to, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, kFileMode));
-  std::string_view rest = contents;
-  while (!rest.empty()) {
-    ASSIGN_OR_RETURN(size_t written,
-                     BackingWrite(file, rest.data(), rest.size()));
-    rest.remove_prefix(written);
-  }
-  return absl::OkStatus();
+  return WriteTextFile(to, contents, OldText::kReplaced);
 }
 
 }  // namespace
@@ -116,7 +97,8 @@ std::string AcceleratorOf(const std::string &testlogs) {
   for (const std::string &file : files) {
     if (NameOf(file) != "test.log") continue;
     ++total;
-    absl::StatusOr<std::string> log = Contents(absl::StrCat(testlogs, file));
+    absl::StatusOr<std::string> log =
+        ReadTextFile(absl::StrCat(testlogs, file));
     listed.Update(log.status());
     if (log.ok() && absl::StrContains(*log, kFellBack)) ++emulated;
   }

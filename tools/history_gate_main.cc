@@ -577,7 +577,7 @@ bool ListingSucceeded(int code, const std::string &output) {
 }
 
 // The query of the tests among `set` (a query expression) that CI's coverage
-// run (.github/ci/coverage.sh --test_size_filters=small,medium) holds by size
+// run (tools/ci_coverage.h; its small and medium tests) holds by size
 // and tag: not a large or enormous one (`--test_size_filters`), not one tagged
 // manual (which a wildcard leaves out). The listing of the build
 // events does not show these (a large test is configured and not skipped, and
@@ -2164,8 +2164,8 @@ std::vector<std::string> Gate::CoverageArguments(
   if (!coverage_base_.empty()) argv.push_back(coverage_base_);
   argv.emplace_back("coverage");
   for (const std::string &flag : tree_flags_) argv.push_back(flag);
-  // The flags of CI's coverage.sh, then the caller's, and the tests it
-  // selects.
+  // The flags of the coverage job, then the caller's, and the
+  // tests it selects.
   for (std::string_view flag :
        {"--keep_going", "--test_size_filters=small,medium",
         "--combined_report=lcov", "--skip_incompatible_explicit_targets"}) {
@@ -2568,13 +2568,13 @@ bool Gate::FilesOfTests(const std::vector<std::string> &labels,
 
 // Judges those of `files` (of tools/, or of bench/; by label) that a test of
 // CI's coverage run depends on, with those tests, and skips the others. CI's
-// coverage job (.github/ci/coverage.sh --test_size_filters=small,medium) runs
-// `bazel coverage //...` over the small and medium tests, guests included: the
-// gate runs those same tests, so its report holds what CI's holds for the file,
-// and a file none of whose tests CI runs has no record there either. However
-// many the files are, Bazel is asked for the tests that depend on them, for
-// those of these that the run holds (CoverageRunSet), and for the files that
-// these depend on: once each. False once the gate ended.
+// coverage job (tools/ci_coverage.h) runs `bazel coverage
+// //...` over the small and medium tests, guests
+// included: the gate runs those same tests, so its report holds what CI's holds
+// for the file, and a file none of whose tests CI runs has no record there
+// either. However many the files are, Bazel is asked for the tests that depend
+// on them, for those of these that the run holds (CoverageRunSet), and for the
+// files that these depend on: once each. False once the gate ended.
 bool Gate::SelectToolTests(
     const absl::btree_map<std::string, std::string> &files,
     Selection *absl_nonnull chosen) {
@@ -3003,7 +3003,7 @@ bool Gate::CoverageOptionsChanged(bool *absl_nonnull changed) {
   return true;
 }
 
-// CI's coverage set (the header): the tests of .github/ci/coverage.sh, all of
+// CI's coverage set (the header): the tests of tools/ci_coverage.h, all of
 // them, for a range that changes the options they are built with. A test that
 // fails and a target that does not build there refuse the range; any other
 // exit is no verdict. CI's modes leave it to the coverage job.
