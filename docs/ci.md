@@ -109,10 +109,9 @@ These jobs take from BuildBuddy what the presubmit built there
 `xfstests`, `kernels-push`, and the nightly and weekly jobs that run tests.
 Without the secret, or when BuildBuddy no longer has a result, a job builds it;
 a `cold` run builds everything. The sanitizers' jobs take what the daily sweep
-built there. `history` builds itself; it reads the disk cache that `presubmit`'s first shard saves.
-That cache serves it because of three options that `.bazelrc` explains
-(`tools/ci_workflow/build_cache.h` holds them). Each job downloads what its
-tests need.
+built there. `history` builds itself; it reads the disk cache that `presubmit`'s
+first shard saves, which holds only what that job built or used. A job downloads
+only what runs in it (`tools/ci_workflow/build_cache.h`).
 
 `asan`, `ubsan`, `msan`, `xfstests` and `kernels-push` save the results of their
 tests, and no build, for the next push: a test whose inputs have not changed is

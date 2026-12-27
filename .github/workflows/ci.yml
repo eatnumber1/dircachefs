@@ -1414,7 +1414,7 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests --remote_download_outputs=minimal --experimental_inmemory_dotd_files
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -1530,7 +1530,7 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=asan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3 --remote_download_outputs=minimal --experimental_inmemory_dotd_files
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -1654,7 +1654,7 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=ubsan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3 --remote_download_outputs=minimal --experimental_inmemory_dotd_files
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -1776,7 +1776,7 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=msan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=msan --shard=${{ matrix.shard }}/3 --remote_download_outputs=minimal --experimental_inmemory_dotd_files
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=msan --shard=${{ matrix.shard }}/3
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -2269,7 +2269,7 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-push --include-manual --local_test_jobs=4 --remote_download_outputs=minimal --experimental_inmemory_dotd_files
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-push --include-manual --local_test_jobs=4
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
