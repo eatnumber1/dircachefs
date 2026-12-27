@@ -1588,7 +1588,7 @@ test's `disks` with the guest's RAM instead of image files:
 `run-qemu.sh --ram-disks <fstools.cpio.gz>` makes no image, attaches no
 drive and passes `dcfs_ramdisks=vdb:ext4:335544320,vdc:ext4:67108864` on the
 kernel command line (sizes in bytes: `run-qemu.sh` is the one place a "320M"
-is read); the archive (`scripts/mkfstools.py`: mke2fs, mkfs.xfs,
+is read); the archive (`fstools_archive.h`: mke2fs, mkfs.xfs,
 mkfs.btrfs, their loader and libraries, the checked-in `mke2fs.conf`;
 2 MB) is appended to the initramfs. `guest/init` then makes each disk
 (`guest/ramdisk_lib.sh`) before the script starts: a sparse file in a tmpfs

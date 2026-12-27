@@ -9,8 +9,6 @@ formal/dcfs_modules_test.py
 formal/spec_check/spec_check.py
 formal/spec_check/spec_check_self_check_test.py
 formal/spec_check/spec_check_test.py
-test/qemu/scripts/mkfstools.py
-test/qemu/scripts/mkfstools_test.py
 test/qemu/scripts/mkxfstests_rootfs.py
 test/qemu/stress_phases_test.py
 test/qemu/xfstests_runtime_test.py
@@ -49,8 +47,6 @@ tools/rules_gen_test.py
 tools/sbom/sbom.py
 tools/testonly/pinned_guides_fixture.py
 //formal/spec_check:spec_check_lib
-//test/qemu:mkfstools
-//test/qemu:mkfstools_bin
 //test/qemu:mkxfstests_rootfs
 //third_party/llvm:extract_lib
 //tools/agents:bash_guard_lib

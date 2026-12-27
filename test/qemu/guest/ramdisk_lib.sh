@@ -15,7 +15,7 @@
 # read differently.
 
 # The mkfs tools, their loader and libraries: the archive run-qemu.sh appended
-# (scripts/mkfstools.py). They are linked against glibc, so they run through its
+# (fstools_archive.h). They are linked against glibc, so they run through its
 # loader, as debian_tool runs them on the host.
 RAM_DISK_FSTOOLS=/opt/fstools
 
