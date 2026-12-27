@@ -3052,13 +3052,20 @@ host_sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Step 23: `dcfs --help` and `dcfs --version` work under the installed name
-# -- see guest/help.sh.
-qemu_test(
+# `dcfs --help` and `dcfs --version` work under the installed name.
+qemu_cc_test(
     name = "help_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/help.sh",
     size = "small",
+    srcs = ["guest/help_test.cc"],
+    dcfs = True,
+    deps = [
+        ":guest",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 11.1: the fault-injection helper (guest/fault_lib.sh) over a disk: each
@@ -6264,30 +6271,74 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
-# Step 4.14: regression test for 2a4f672 (Release() leaking the backing fd
-# and passthrough registration when its attribute refresh failed): failed
-# cache writes at the last close and at the last FORGET, which now records
-# the attributes, leak no descriptor -- see guest/release_leak.sh for how the
-# failure is forced (a real SQLITE_BUSY from //tools/base:testutil's
-# "sqlite-lock" subcommand).
-qemu_test(
-    name = "release_leak_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/release_leak.sh",
-    size = "medium",
+# Whether the kernel reclaimed memory during the test.
+cc_library(
+    name = "reclaim",
+    testonly = 1,
+    srcs = ["guest/reclaim.cc"],
+    hdrs = ["guest/reclaim.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
 )
 
-# Step 4.14: regression test for 49a9b9c (Readdir/Readdirplus bounded to
-# the reply buffer instead of pulling every remaining directory entry from
-# the cache on every call) -- see guest/readdir_boundary.sh.
-qemu_test(
-    name = "readdir_boundary_test",
-    disks = [("vdb", "ext4", "128M")],
-    guest_script = "guest/readdir_boundary.sh",
-    # The plain dcfs that ships, as when its listing was timed (step 26.2).
-    plain_dcfs = True,
-    asan_mem = ASAN_BIG_DCFS_MEM,
+# A written file's last close and last FORGET leak no descriptor when their
+# writes to the cache database fail.
+qemu_cc_test(
+    name = "release_leak_test",
     size = "medium",
+    srcs = ["guest/release_leak_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//dcfs:sqlite",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A directory that no READDIR or READDIRPLUS reply can hold is listed with each
+# entry once.
+qemu_cc_test(
+    name = "readdir_boundary_test",
+    size = "medium",
+    srcs = ["guest/readdir_boundary_test.cc"],
+    asan_mem = ASAN_BIG_DCFS_MEM,
+    dcfs = True,
+    disks = [("vdb", "ext4", "128M")],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 4.7: backing operations run with the FUSE caller's filesystem
@@ -7925,19 +7976,53 @@ qemu_test(
     size = "medium",
 )
 
-# Step 9: file names are bytes. names_test runs the whole name corpus
-# (guest/names.sh, tools/base/testutil.c's names-* subcommands) on each backing
-# filesystem; names_random_test creates 1,000 seeded random names, half in
-# each direction.
-qemu_test_matrix(
-    name = "names_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/names.sh",
-    asan_mem = ASAN_BIG_DCFS_MEM,
-    size = "medium",
-    other_size = "medium",
+# File names are bytes. names_test runs the whole name corpus
+# (tools/base/testutil.c's names-* subcommands) on each backing filesystem;
+# names_random_test creates 1,000 seeded random names, half in each direction.
+cc_library(
+    name = "names_corpus",
+    testonly = 1,
+    srcs = ["guest/names_corpus.cc"],
+    hdrs = ["guest/names_corpus.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
 )
+
+[qemu_cc_test(
+    name = "names_test_" + suffix,
+    size = "medium",
+    srcs = ["guest/names_test.cc"],
+    asan_mem = ASAN_BIG_DCFS_MEM,
+    cov_objects = ["//tools/base:testutil"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = [
+        ":guest",
+        ":names_corpus",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "names_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # Phase 10: the idle test (backing device I/O counters stay at zero while a
 # warm dcfs does only what a quiet server does) and the memory test (RSS
@@ -8057,15 +8142,30 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
-qemu_test_matrix(
-    name = "names_random_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/names_random.sh",
-    asan_mem = ASAN_BIG_DCFS_MEM,
+[qemu_cc_test(
+    name = "names_random_test_" + suffix,
     size = "medium",
-    other_size = "medium",
-)
+    srcs = ["guest/names_random_test.cc"],
+    asan_mem = ASAN_BIG_DCFS_MEM,
+    cov_objects = ["//tools/base:testutil"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = [
+        ":guest",
+        ":names_corpus",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "names_random_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # A dynamically linked program (the toolchain links dynamically unless a
 # target asks for fully_static_link), for mkinitramfs_test.
@@ -9871,7 +9971,7 @@ cc_test(
 ) for case, target, objects in [
     (
         "checked",
-        ":invariant_checks_on_test",
+        ":lifecycle_test",
         [
             "//dcfs:main_static_checked",
             "//tools/base:fhtest",
@@ -9920,15 +10020,26 @@ cc_test(
     ),
 ]]
 
-# Step 26.2: self-check of the runtime invariant checks' tier selection: a
-# small test (so it boots :initramfs_checked, as every fast- and
-# presubmit-tier guest does) whose daemon must say at startup that its
-# checks are on (guest/invariant_checks_on.sh).
-qemu_test(
+# Self-check of the runtime invariant checks' tier selection: a small test (so
+# its daemon is the checking build, as that of every fast- and presubmit-tier
+# guest is) whose daemon must say at startup that its checks are on.
+qemu_cc_test(
     name = "invariant_checks_on_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/invariant_checks_on.sh",
     size = "small",
+    srcs = ["guest/invariant_checks_on_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 26.4b: FUSE requests per user-level operation (guest/request_counts.sh,

@@ -153,7 +153,6 @@ TEST(TestutilSeedfileTest, ATextThatIsNoNumberIsRefused) {
       {"runascap", "N", "1", "1", "-", "--", "/bin/true"},
       {"dropcap", "N", "--", "/bin/true"},
       {"setflags", file, "N"},
-      {"mkfiles", std::string(TestTmp()), "p", "s", "N"},
       {"names-random", std::string(TestTmp()), "N", "0"},
       {"names-random", std::string(TestTmp()), "1", "N"},
       {"writehold", file, "append", "N"},

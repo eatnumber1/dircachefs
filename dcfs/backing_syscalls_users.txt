@@ -168,6 +168,9 @@
 //test/qemu:kernel_facts_mapping_lib
 //test/qemu:stop_proof_lib
 //test/qemu:removed_test_lib
+//test/qemu:invariant_checks_on_test_bin
+//test/qemu:readdir_boundary_test_bin
+//test/qemu:release_leak_test_bin
 //test/qemu:scsi_disks_test_bin
 //test/qemu:setid_diff_lib_chown
 //test/qemu:setid_diff_lib_copy_file_range

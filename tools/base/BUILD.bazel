@@ -39,7 +39,7 @@ cc_binary(
 # xattr syscalls/fallocate(2), which busybox has no applets for at all;
 # forcing a real SQLITE_BUSY out of dcfs's own cache database, which no
 # busybox applet can even see the shape of -- see testutil.c's
-# "sqlite-lock" subcommand, used by //test/qemu:release_leak_test).
+# "sqlite-lock" subcommand, used by //test/qemu:rename_test_ext4).
 # Statically linked like //dcfs:main_static, for the same reason: the QEMU
 # initramfs has no dynamic loader or shared libc. Same --config=asan/
 # --config=ubsan select() as //dcfs:main_static and qemu_cc_test.bzl, and
