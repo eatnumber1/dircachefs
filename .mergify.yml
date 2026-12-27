@@ -24,11 +24,14 @@ merge_protections_settings:
   #
   # After a push, submit-label.yml takes the label off. The queue waits until
   # it has, and also if it failed (or was cancelled or timed out), since the
-  # label is then still on.
+  # label is then still on. It also waits while `//:presubmit` runs: a check
+  # belongs to a commit, so one that passed before, in this pull request or
+  # another, might otherwise count until the new run ends.
   auto_merge_conditions:
     - label = submit
     - -check-pending = take-off
     - -check-failure = take-off
+    - -check-pending = //:presubmit
 
 queue_rules:
   - name: default

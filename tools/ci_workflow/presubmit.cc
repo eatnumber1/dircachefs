@@ -176,14 +176,17 @@ Problems QueueProblems(std::string_view mergify) {
   Problems problems;
   // Mergify joins the list's entries with "and", so more of them only narrow
   // it. After a push the label is wrong until the job take-off has run, and
-  // stays if the job fails.
+  // stays if the job fails. The presubmit may have passed on the same commit
+  // before, so it must not be running again.
   Require(absl::StrContains(code,
                             "\nmerge_protections_settings:\n"
                             "  auto_merge_conditions:\n    - label = submit\n"
                             "    - -check-pending = take-off\n"
-                            "    - -check-failure = take-off\n"),
-          "auto_merge_conditions does not ask for label = submit and for "
-          "take-off to be neither pending nor failed",
+                            "    - -check-failure = take-off\n"
+                            "    - -check-pending = //:presubmit\n"),
+          "auto_merge_conditions does not ask for label = submit, for "
+          "take-off to be neither pending nor failed, and for //:presubmit "
+          "not to be pending",
           problems);
   for (std::string_view key : {"autoqueue", "pull_request_rules"}) {
     Require(!absl::StrContains(code, key),
