@@ -5,7 +5,7 @@
 // tree-wide checks run at TIP, and the hook moves main only over a range the
 // gate passed. The Bazel the gate runs is a fake (history_gate_bazel.cc).
 
-#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <string>
@@ -514,31 +514,6 @@ class HistoryGateTest : public ::testing::Test {
   std::string base_;
 };
 
-// The columns ci.yml indents the lines of a `run: |` block by.
-constexpr size_t kStepIndent = 10;
-
-// The history job's step: the shell of ci.yml's `run:`, dedented.
-std::string CiStep() {
-  absl::StatusOr<std::string> ci = ScriptReadFile(ScriptPathFromEnv("CI_YML"));
-  if (!ci.ok()) {
-    ADD_FAILURE() << ci.status();
-    return "";
-  }
-  constexpr std::string_view kHeader =
-      "- name: History gate over the pushed range\n        run: |\n";
-  size_t at = ci->find(kHeader);
-  if (at == std::string::npos) return "";
-  std::string step;
-  std::string indent(kStepIndent, ' ');
-  for (std::string_view line : absl::StrSplit(
-           std::string_view(*ci).substr(at + kHeader.size()), '\n')) {
-    if (!line.empty() && !absl::StartsWith(line, indent)) break;
-    absl::StrAppend(&step, line.substr(std::min(line.size(), indent.size())),
-                    "\n");
-  }
-  return step;
-}
-
 TEST_F(HistoryGateTest, TheScratchRepoRunsNoBackgroundGitWork) {
   EXPECT_EQ(Run("git", {"-C", repo_, "config", "--get", "maintenance.auto"}),
             "false\n");
@@ -560,7 +535,6 @@ TEST_F(HistoryGateTest, ADirtyCheckoutIsRefusedBeforeAnyCheckRuns) {
 TEST_F(HistoryGateTest, CiRunsTheGateLocalOnAPreparedRunner) {
   ASSERT_OK_AND_ASSIGN(std::string ci,
                        ScriptReadFile(ScriptPathFromEnv("CI_YML")));
-  EXPECT_THAT(CiStep(), HasSubstr("--local \"$mode\" \"$start\" \"$tip\""));
   std::string_view history = ci;
   history = history.substr(history.find("\n  history:"));
   history = history.substr(0, history.find("\n  full:"));
@@ -1506,17 +1480,6 @@ class FakeBazelBuildsTest : public HistoryGateTest {
     return vars;
   }
 
-  // Built, with a `bazel` first on PATH that is the checkout's tools/bazel, as
-  // Bazelisk makes it.
-  Vars BuiltOverBazelisk(const Vars &extra) {
-    std::string directory = absl::StrCat(root_, "/bazelisk");
-    Run("mkdir", {"-p", directory});
-    Run("ln", {"-sf", Path("tools/bazel"), absl::StrCat(directory, "/bazel")});
-    Vars vars = Built(extra);
-    vars.emplace_back("PATH", absl::StrCat(directory, ":", ScriptEnv("PATH")));
-    return vars;
-  }
-
   std::string fakebase_;
   std::string fake_;
 };
@@ -1973,24 +1936,24 @@ TEST_F(FakeBazelBuildsTest, AGateThatCannotBeBuiltAtBaseIsNoVerdict) {
          Built());
 }
 
-// CI's history step (ci.yml), run as it is: the gate is built at the start
-// commit, not at the tip, and the tip is checked out again before it runs.
+// The program of CI's history step (tools/judge_submits.h): the gate is built
+// at the start commit, not at the tip, and the tip is checked out again before
+// it runs.
 TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
   Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
   Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
              absl::StrCat(fake_, "/history_gate")});
-  std::string step = absl::StrCat(root_, "/ci_step");
-  ASSERT_THAT(ScriptWriteFile(step, CiStep()), IsOk());
   std::string runner = absl::StrCat(root_, "/runner");
   Run("mkdir", {runner});
   std::string tip = Rev("HEAD");
-  Result run = Exec("bash", {"-e", step},
-                    BuiltOverBazelisk({{"BEFORE", fakebase_},
-                                       {"TIP", tip},
-                                       {"SUBMITS", tip},
-                                       {"PULL_REQUEST", "false"},
-                                       {"RUNNER_TEMP", runner},
-                                       {"FAKE_NO_LAUNCHER", "1"}}));
+  Result run = Exec(ScriptPathFromEnv("JUDGE_SUBMITS"), {},
+                    Built({{"BUILD_WORKSPACE_DIRECTORY", repo_},
+                           {"BEFORE", fakebase_},
+                           {"TIP", tip},
+                           {"SUBMITS", tip},
+                           {"PULL_REQUEST", "false"},
+                           {"RUNNER_TEMP", runner},
+                           {"FAKE_NO_LAUNCHER", "1"}}));
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("judged by the gate of")) << run.out;
   EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.head")),
@@ -2018,19 +1981,18 @@ TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
   std::string first = Rev("HEAD");
   Change("the second submit", [&] { Append("README.md", "second\n"); });
   std::string tip = Rev("HEAD");
-  std::string step = absl::StrCat(root_, "/ci_step");
-  ASSERT_THAT(ScriptWriteFile(step, CiStep()), IsOk());
   std::string runner = absl::StrCat(root_, "/runner");
   Run("mkdir", {runner});
   auto run_step = [&](std::string_view submits, std::string_view pull_request) {
-    return Exec("bash", {"-e", step},
-                BuiltOverBazelisk({{"BEFORE", start},
-                                   {"TIP", tip},
-                                   {"SUBMITS", std::string(submits)},
-                                   {"PULL_REQUEST", std::string(pull_request)},
-                                   {"RUNNER_TEMP", runner},
-                                   {"FIXTURE_PASS", first},
-                                   {"FAKE_NO_LAUNCHER", "1"}}));
+    return Exec(ScriptPathFromEnv("JUDGE_SUBMITS"), {},
+                Built({{"BUILD_WORKSPACE_DIRECTORY", repo_},
+                       {"BEFORE", start},
+                       {"TIP", tip},
+                       {"SUBMITS", std::string(submits)},
+                       {"PULL_REQUEST", std::string(pull_request)},
+                       {"RUNNER_TEMP", runner},
+                       {"FIXTURE_PASS", first},
+                       {"FAKE_NO_LAUNCHER", "1"}}));
   };
   Result run = run_step(absl::StrCat(first, " ", tip), "false");
   EXPECT_EQ(run.code, 1) << run.out;
@@ -2055,6 +2017,60 @@ TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
   EXPECT_THAT(ReadOrEmpty(cheap_),
               HasSubstr(absl::StrCat("--local --pull-request ", start, " ", tip,
                                      "\n")));
+}
+
+// The history step where there is no range, no start, or no gate to judge with:
+// it fails, and no gate runs. Only a pull request is judged from where it left
+// main when its start is lost.
+TEST_F(FakeBazelBuildsTest, TheCiStepWithoutAStartJudgesNothing) {
+  constexpr std::string_view kNoCommit =
+      "0000000000000000000000000000000000000000";
+  std::string runner = absl::StrCat(root_, "/runner");
+  Run("mkdir", {runner});
+  std::string tip = Rev("HEAD");
+  auto run_step = [&](std::string_view start, std::string_view pull_request) {
+    return Exec(ScriptPathFromEnv("JUDGE_SUBMITS"), {},
+                Built({{"BUILD_WORKSPACE_DIRECTORY", repo_},
+                       {"BEFORE", std::string(start)},
+                       {"TIP", tip},
+                       {"SUBMITS", tip},
+                       {"PULL_REQUEST", std::string(pull_request)},
+                       {"RUNNER_TEMP", runner},
+                       {"FAKE_NO_LAUNCHER", "1"}}));
+  };
+  Remove({absl::StrCat(fake_, "/history_gate")});
+  ForgetLogs();
+  struct Refused {
+    std::string_view start;
+    std::string_view pull_request;
+    std::string_view why;
+  };
+  for (const Refused &refused : std::to_array<Refused>({
+           {.start = kNoCommit,
+            .pull_request = "false",
+            .why = "main was created or rewritten"},
+           {.start = tip,
+            .pull_request = "false",
+            .why = "the range starts at its tip"},
+           {.start = kNoCommit,
+            .pull_request = "true",
+            .why = "has no commit in common with main"},
+           {.start = fakebase_,
+            .pull_request = "false",
+            .why = "//tools:history_gate ended with"},
+       })) {
+    Result run = run_step(refused.start, refused.pull_request);
+    EXPECT_EQ(run.code, 1) << run.out;
+    EXPECT_THAT(run.out, HasSubstr(refused.why));
+  }
+  EXPECT_EQ(ReadOrEmpty(cheap_), "") << "a gate ran";
+  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
+             absl::StrCat(fake_, "/history_gate")});
+  Run("git", {"update-ref", "refs/remotes/origin/main", fakebase_});
+  EXPECT_EQ(run_step(kNoCommit, "true").code, 1);
+  EXPECT_THAT(
+      ReadOrEmpty(cheap_),
+      HasSubstr(absl::StrCat("--local --pull-request ", fakebase_, " ", tip)));
 }
 
 // A refusal records nothing: the tools pass and AFTER fails, over a range no

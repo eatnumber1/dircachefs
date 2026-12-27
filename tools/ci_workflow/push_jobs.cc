@@ -270,16 +270,9 @@ Problems SubmitProblems(const WorkflowStep &lookup,
   Require(absl::StrContains(verdict.body, absl::StrCat("steps.", lookup.id,
                                                        ".outputs.submits")),
           "history: the submits are not the lookup's", problems);
-  Require(absl::StrContains(verdict.script, "for tip in $SUBMITS; do"),
-          "history: the gate does not run on each submit", problems);
   Require(
-      absl::StrContains(verdict.script, R"([[ " $SUBMITS" == *" $TIP" ]] ||)"),
-      "history: the last submit may end before the tip", problems);
-  Require(absl::StrContains(
-              verdict.script,
-              "--local \"$mode\" \"$start\" \"$tip\" || failed=1\n") &&
-              absl::StrContains(verdict.script, R"(exit "$failed")"),
-          "history: a refused submit does not fail the job", problems);
+      absl::EndsWith(verdict.script, "tools/bazel run //tools:judge_submits"),
+      "history: the verdict is not that of //tools:judge_submits", problems);
   return problems;
 }
 
