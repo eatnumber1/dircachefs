@@ -120,6 +120,18 @@ TEST(VerdictTest, AFunctionWithNoBodyIsAFindOnlyWhenTheCanaryNamesIt) {
   EXPECT_FALSE(Judge("merged", no_body, "").green);
 }
 
+TEST(VerdictTest, AMatcherOfGtestIsAFindOnlyWhenTheCanaryNamesIt) {
+  std::string matcher =
+      "[Crux]   internal: error: in "
+      "_ZN7testing8internal11GetTypeNameERKSt9type_info\n"
+      "[Crux] Overall status: Invalid.\n[Crux]   Total: 2\n"
+      "[Crux]   Proved: 1\n[Crux]   Disproved: 1\nexit 1\n";
+  EXPECT_TRUE(Judge("found", matcher, "matcher").green);
+  EXPECT_FALSE(Judge("found", matcher, "no-body").green);
+  EXPECT_FALSE(Judge("found", kDisproved, "matcher").green);
+  EXPECT_FALSE(Judge("merged", matcher, "").green);
+}
+
 TEST(VerdictTest, ACanaryNeedsTheCheckItExpects) {
   EXPECT_TRUE(Judge("found", kDisproved, "fh").green);
   EXPECT_FALSE(Judge("found", kDisproved, "verdict").green);

@@ -10639,6 +10639,35 @@ verdict_test(
     args = ["found", "no-body"],
 )
 
+# A check of gtest that proved_test.h does not redefine is not passed over where
+# it fails: crux stops in what prints the failure.
+[
+    [
+        call_run(
+            name = "other_checks_" + name,
+            source = "proof_only/harness_other_checks.cc",
+            defines = ["DCFS_PROOF"],
+            entry = "proof_OtherChecks_" + entry,
+            keep = what,
+            deps = [
+                ":proved_test",
+                "@googletest//:gtest",
+            ],
+        ),
+        verdict_test(
+            name = "other_checks_%s_canary_test" % name,
+            run = "other_checks_" + name,
+            args = ["found", what],
+        ),
+    ]
+    for name, entry, what in [
+        ("expect_ne", "ExpectNe", "no-body"),
+        ("expect_that", "ExpectThat", "matcher"),
+        ("assert_eq", "AssertEq", "no-body"),
+        ("add_failure", "AddFailure", "no-body"),
+    ]
+]
+
 cc_library(
     name = "linked_licences_lib",
     srcs = ["linked_licences.cc"],
