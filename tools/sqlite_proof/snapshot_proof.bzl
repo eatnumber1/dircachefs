@@ -225,6 +225,12 @@ def _snapshot_module(name):
         target_compatible_with = TARGETS + HOST_ONLY_COMPATIBLE,
     )
 
+# An error in a StatusOr leaves its value unwritten. By default clang -O2 may
+# read the value before it asks whether there is one (it joins the two
+# branches), and crux takes the read for a mistake. No instruction is worth
+# that here.
+_NO_EARLY_READ = ["-mllvm", "-bonus-inst-threshold=0"]
+
 def _run(
         name,
         source,
@@ -250,6 +256,7 @@ def _run(
         name = name + "_bc",
         dep = ":" + name + "_lib",
         overrides = [":cache_world", ":heap", ":os_stubs", sqlite],
+        flags = _NO_EARLY_READ,
         only_needed = True,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
