@@ -33,6 +33,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 #include "test/qemu/guest/slow_backing.h"
@@ -86,11 +87,10 @@ class CancelTest : public ::testing::Test {
     ASSERT_THAT(MountSlow(kDisk, kSource, kDelayMs, MakeTrees), IsOk());
     // An interrupted request is no error of dcfs's: only --v=2 logs it.
     ASSERT_OK_AND_ASSIGN(
-        mount_,
-        DcfsMount::Start({.source = std::string(kSource),
-                          .mountpoint = std::string(kMnt),
-                          .cache_db = absl::StrCat(TestTmp(), "/dcfs.db"),
-                          .flags = {"stderrthreshold=0", "v=2"}}));
+        mount_, StartDcfsMount({.source = std::string(kSource),
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat(TestTmp(), "/dcfs.db"),
+                                .flags = {"stderrthreshold=0", "v=2"}}));
   }
 
   void TearDown() override {
@@ -120,7 +120,7 @@ class CancelTest : public ::testing::Test {
     return after - before;
   }
 
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 TEST_F(CancelTest, AnInterruptedListingStopsEarlyAndLeavesNothingWrong) {

@@ -29,6 +29,7 @@
 #include "dcfs/exit_status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 // include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
@@ -85,8 +86,8 @@ TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
                     .mountpoint = std::string(kMnt),
                     .cache_db = CacheFile(""),
                     .flags = {"stderrthreshold=0"}};
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount(spec));
   // The lookup and the open commit to the cache, so the FSYNC's durable
   // point fsyncs the WAL.
   ASSERT_OK_AND_ASSIGN(
@@ -132,8 +133,8 @@ TEST(PoisonCacheTest, AFailedWalFsyncEndsTheDaemonAndTheNextStartIsFresh) {
 
   // The next start: a fresh database, as at the first mount (a fresh
   // cache_state row records a clean shutdown), serving the backing's tree.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   EXPECT_THAT(CompareTrees(kMnt, src), IsOk());
   std::string again_log = again->Log().value_or("");
   EXPECT_THAT(again_log, HasSubstr("recovery: the last run ended cleanly"));

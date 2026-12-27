@@ -23,6 +23,7 @@
 #include "dcfs/file_handle.h"
 #include "test/qemu/guest/attached_strace.h"
 #include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -75,13 +76,13 @@ class HeldRemoval {
  public:
   // Runs `removal` in `dir` of the mount `dcfs`, which is `backing_dir` on the
   // backing.
-  static absl::StatusOr<HeldRemoval> Start(const DcfsMount &dcfs,
+  static absl::StatusOr<HeldRemoval> Start(const DaemonMount &dcfs,
                                            const Removal &removal,
                                            const std::string &dir,
                                            const std::string &backing_dir);
 
-  // Kills the daemon where it is held (DcfsMount::Crash).
-  absl::Status Crash(DcfsMount &dcfs);
+  // Kills the daemon where it is held (DaemonMount::Crash).
+  absl::Status Crash(DaemonMount &dcfs);
 
  private:
   HeldRemoval() = default;

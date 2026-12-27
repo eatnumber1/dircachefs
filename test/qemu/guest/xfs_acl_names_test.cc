@@ -28,6 +28,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/posix_acl.h"
 #include "test/qemu/guest/shown_xattrs.h"
@@ -89,9 +90,9 @@ class XfsAclNamesTest : public ::testing::TestWithParam<ChangeCase> {
   }
 
   absl::Status StartDcfs() {
-    ASSIGN_OR_RETURN(dcfs_, DcfsMount::Start({.source = source_,
-                                              .mountpoint = mnt_,
-                                              .cache_db = cache_db_}));
+    ASSIGN_OR_RETURN(dcfs_, StartDcfsMount({.source = source_,
+                                            .mountpoint = mnt_,
+                                            .cache_db = cache_db_}));
     return absl::OkStatus();
   }
 
@@ -147,7 +148,7 @@ class XfsAclNamesTest : public ::testing::TestWithParam<ChangeCase> {
   std::string native_ = absl::StrCat(TestTmp(), "/native");
   std::string mnt_ = absl::StrCat(TestTmp(), "/served");
   std::string cache_db_ = absl::StrCat(TestTmp(), "/cache.db");
-  absl_nullable std::unique_ptr<DcfsMount> dcfs_;
+  absl_nullable std::unique_ptr<DaemonMount> dcfs_;
 };
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code

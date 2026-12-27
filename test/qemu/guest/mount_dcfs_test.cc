@@ -44,6 +44,7 @@
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/mount_programs.h"
 #include "test/qemu/guest/reclaim.h"
@@ -345,11 +346,11 @@ TEST_F(MountDcfsTest, AFailureOfTheDaemonIsTheWrappersOwn) {
 // with status 0 and leaves the mount dead, for an umount (russ, 2026-12-11:
 // "Yes, on a signal just leave a dead mount.").
 TEST_F(MountDcfsTest, InTheForegroundItStaysAndLeavesADeadMount) {
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> absl_nonnull mount,
-                       DcfsMount::Start({.source = std::string(kSource),
-                                         .mountpoint = std::string(kMnt),
-                                         .cache_db = CachePath(),
-                                         .flags = {"stderrthreshold=0"}}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> absl_nonnull mount,
+                       StartDcfsMount({.source = std::string(kSource),
+                                       .mountpoint = std::string(kMnt),
+                                       .cache_db = CachePath(),
+                                       .flags = {"stderrthreshold=0"}}));
   EXPECT_THAT(mount->Alive(), IsOk());
   EXPECT_THAT(mount->Log(), IsOkAndHolds(HasSubstr("starting")));
   ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());

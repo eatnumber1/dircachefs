@@ -52,6 +52,7 @@
 #include "dcfs/dcfs_ioctl_request.h"  // IWYU pragma: keep
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fault_disk.h"
 #include "test/qemu/guest/guest.h"
 
@@ -189,9 +190,9 @@ class RemountReadOnlyDurableTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
     quiet_ = std::make_unique<QuietWriteback>(std::move(quiet));
     ASSERT_OK_AND_ASSIGN(mount_,
-                         DcfsMount::Start({.source = std::string(kSrc),
-                                           .mountpoint = std::string(kMnt),
-                                           .cache_db = CacheDb()}));
+                         StartDcfsMount({.source = std::string(kSrc),
+                                         .mountpoint = std::string(kMnt),
+                                         .cache_db = CacheDb()}));
   }
 
   void TearDown() override {
@@ -270,7 +271,7 @@ class RemountReadOnlyDurableTest : public ::testing::Test {
   absl_nullable std::unique_ptr<FaultDisk> disk_;
   absl_nullable std::unique_ptr<FaultDisk> cache_disk_;
   absl_nullable std::unique_ptr<QuietWriteback> quiet_;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
   bool backing_mounted_ = false;
   bool cache_mounted_ = false;
 };
@@ -322,10 +323,9 @@ TEST_F(RemountReadOnlyDurableTest, ABackingReadOnlyFromTheStartIsRemounted) {
   ASSERT_THAT(BackingMount(disk.c_str(), kSrc, std::string(kFstype).c_str(),
                            MS_RDONLY, nullptr),
               IsOk());
-  ASSERT_OK_AND_ASSIGN(mount_,
-                       DcfsMount::Start({.source = std::string(kSrc),
-                                         .mountpoint = std::string(kMnt),
-                                         .cache_db = CacheDb()}));
+  ASSERT_OK_AND_ASSIGN(mount_, StartDcfsMount({.source = std::string(kSrc),
+                                               .mountpoint = std::string(kMnt),
+                                               .cache_db = CacheDb()}));
   for (bool refused : {false, true}) {
     SCOPED_TRACE(refused);
     if (refused) {

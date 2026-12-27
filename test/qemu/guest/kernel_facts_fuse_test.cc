@@ -34,6 +34,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -95,7 +96,7 @@ absl::StatusOr<Scenario> NewScenario(std::string_view name) {
 
 // Waits, with no timer, until the daemon's counters file says `predicate`; an
 // error at once if `daemon` ends first.
-absl::Status WaitForCounters(const Scenario &s, const DcfsMount &daemon,
+absl::Status WaitForCounters(const Scenario &s, const DaemonMount &daemon,
                              std::string_view predicate) {
   ASSIGN_OR_RETURN(pid_t pid, daemon.Running());
   return RunCommand({std::string(kTestutil), "waitcount", s.counters,
@@ -108,20 +109,20 @@ struct Restarted {
   // Parentheses: braces would be the initializer list of one byte.
   absl::FixedArray<unsigned char> handle =
       absl::FixedArray<unsigned char>(sizeof(file_handle) + kMaxHandleBytes);
-  std::unique_ptr<DcfsMount> mount;
+  std::unique_ptr<DaemonMount> mount;
 };
 
 absl::StatusOr<std::unique_ptr<Restarted>> RestartWithHandleOfD(
     const Scenario &s) {
   auto restarted = std::make_unique<Restarted>();
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> first, DcfsMount::Start(s.spec));
+  ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> first, StartDcfsMount(s.spec));
   auto *handle = reinterpret_cast<file_handle *>(restarted->handle.data());
   handle->handle_bytes = kMaxHandleBytes;
   int mount_id = 0;
   RETURN_IF_ERROR(BackingNameToHandleAt(
       DirFd::kCwd, absl::StrCat(s.spec.mountpoint, "/d"), *handle, mount_id));
   RETURN_IF_ERROR(first->Crash());
-  ASSIGN_OR_RETURN(restarted->mount, DcfsMount::Start(s.spec));
+  ASSIGN_OR_RETURN(restarted->mount, StartDcfsMount(s.spec));
   return restarted;
 }
 
@@ -239,7 +240,7 @@ TEST(KernelFactsFuseRootTest, WithNoHandleTheSameDropLeavesNoLookup) {
 // the kernel never caches, queued after the RELEASEs of the closes) is waited
 // for: the counters file then has every RELEASE and RELEASEDIR of them, while
 // fewer than max_background (12, dcfs sets none) RELEASEs are in flight.
-absl::Status WaitForTheReleases(const Scenario &s, const DcfsMount &daemon) {
+absl::Status WaitForTheReleases(const Scenario &s, const DaemonMount &daemon) {
   // O_PATH: no OPENDIR, whose RELEASEDIR would come after the barrier.
   ASSIGN_OR_RETURN(
       FileDescriptor root,
@@ -269,8 +270,8 @@ TEST(KernelFactsFuseReleaseTest, OneReleaseForEachOkOpenAndNoneForARefusedOne) {
   std::string mnt = s.spec.mountpoint;
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/f")), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(src, "/gone")), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start(s.spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount(s.spec));
   ASSERT_THAT(ExpectFreshDaemon(s), IsOk());
   // The kernel knows the names, so the opens below reach the daemon.
   for (std::string_view name : {"f", "gone", "d"}) {

@@ -30,6 +30,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -49,7 +50,7 @@ constexpr std::string_view kMnt = "/mnt";
 constexpr std::string_view kSyncLine = "sync point: cleared";
 
 // How many sync points that ran their backing half the daemon's log shows.
-absl::StatusOr<int> SyncPoints(DcfsMount &mount) {
+absl::StatusOr<int> SyncPoints(DaemonMount &mount) {
   ASSIGN_OR_RETURN(std::string log, mount.Log());
   int count = 0;
   for (size_t at = log.find(kSyncLine); at != std::string::npos;
@@ -89,11 +90,11 @@ TEST(WritebackFollowTest, TheSyncPointsFollowTheKernelsSettingsAsTheyChange) {
   ASSERT_THAT(Mkdir(src), IsOk());
   ASSERT_THAT(Mkdir(absl::StrCat(TestTmp(), "/cache")), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(TestTmp(), "/cache/dcfs.db"),
-                        .flags = {"stderrthreshold=0"}}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(TestTmp(), "/cache/dcfs.db"),
+                      .flags = {"stderrthreshold=0"}}));
 
   // A mutation's row, younger than the day: no sync point, periodic or not.
   ASSERT_THAT(Mkdir(absl::StrCat(kMnt, "/d")), IsOk());
@@ -154,10 +155,10 @@ TEST(WritebackFollowTest, AnUnreadableSettingRefusesTheStart) {
   };
   std::string src = absl::StrCat(TestTmp(), "/refused");
   ASSERT_THAT(Mkdir(src), IsOk());
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount =
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(TestTmp(), "/refused.db")});
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount =
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(TestTmp(), "/refused.db")});
   EXPECT_THAT(mount.status(), Not(IsOk()));
   EXPECT_THAT(mount.status().ToString(), HasSubstr("dirty_expire_centisecs"));
 }

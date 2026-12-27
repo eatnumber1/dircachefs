@@ -27,6 +27,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fsync_facts.h"
 #include "test/qemu/guest/guest.h"
 
@@ -122,10 +123,10 @@ TEST_F(WriteErrorTest, EachOpenIsToldAsNatively) {
   ASSERT_THAT(Mount(fs, MountOptions(fs)), IsOk());
   std::string cache = absl::StrCat(TestTmp(), "/cache");
   ASSERT_THAT(Mkdir(cache), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = mount_point_,
-                                         .mountpoint = std::string(kMnt),
-                                         .cache_db = cache + "/dcfs.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = mount_point_,
+                                       .mountpoint = std::string(kMnt),
+                                       .cache_db = cache + "/dcfs.db"}));
   auto native = [&source = mount_point_](std::string_view name) {
     return absl::StrCat(source, "/", name);
   };

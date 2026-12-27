@@ -42,6 +42,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -98,7 +99,7 @@ class StopProofTest : public ::testing::Test {
   void StartDaemon() {
     counters_.counters = absl::StrCat(TestTmp(), "/counters", ++starts_);
     ASSERT_THAT(CountInto(counters_.counters), IsOk());
-    ASSERT_OK_AND_ASSIGN(daemon_, DcfsMount::Start(spec_));
+    ASSERT_OK_AND_ASSIGN(daemon_, StartDcfsMount(spec_));
     ASSERT_OK_AND_ASSIGN(counters_.pid, daemon_->Running());
     counters_.mount = spec_.mountpoint;
   }
@@ -243,7 +244,7 @@ class StopProofTest : public ::testing::Test {
   const std::vector<std::string> names_ = {"w0", "w1", "w2", "w3", "m"};
   MountSpec spec_;
   DaemonCounters counters_;
-  std::unique_ptr<DcfsMount> daemon_;
+  std::unique_ptr<DaemonMount> daemon_;
   void *mapping_ = nullptr;
   // WriteAndHoldTheReleaseBack's sockets.
   std::optional<std::pair<FileDescriptor, FileDescriptor>> in_flight_;

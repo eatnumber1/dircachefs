@@ -71,6 +71,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_files.h"
 
@@ -654,10 +655,10 @@ TEST(FuseConnectionFactsTest, TheNameLeadsNowhereOnceTheLastMountIsGone) {
   std::string bind = Path(TestTmp(), "connection_bind");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   ASSERT_THAT(Mkdir(bind), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start({.source = Src(),
-                                         .mountpoint = mnt,
-                                         .cache_db = "/cache/connection.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount({.source = Src(),
+                                       .mountpoint = mnt,
+                                       .cache_db = "/cache/connection.db"}));
   ASSERT_OK_AND_ASSIGN(std::string mountinfo, ReadMountinfo());
   std::optional<std::string> device = MountDeviceOfFuseDcfs(mountinfo, mnt);
   if (!device.has_value()) FAIL() << mountinfo;
@@ -684,10 +685,10 @@ TEST(FuseConnectionFactsTest, TheNameLeadsNowhereOnceTheLastMountIsGone) {
   // different inode number (fs/fuse/control.c:fuse_ctl_add_dentry, get_next_ino
   // at v6.12, the same in v6.18 and v7.0), so a name that leads to the same
   // inode number is the same directory.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start({.source = Src(),
-                                         .mountpoint = mnt,
-                                         .cache_db = "/cache/connection.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount({.source = Src(),
+                                       .mountpoint = mnt,
+                                       .cache_db = "/cache/connection.db"}));
   ASSERT_OK_AND_ASSIGN(std::string mountinfo_again, ReadMountinfo());
   EXPECT_EQ(MountDeviceOfFuseDcfs(mountinfo_again, mnt), device);
   ASSERT_OK_AND_ASSIGN(struct stat renewed, syscalls::stat(name));
@@ -725,10 +726,10 @@ TEST(PassthroughCapabilityFactsTest, AWriteRemovesItThroughTheMount) {
   ASSERT_THAT(SetFileCapability(backing_file), IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
                        ListDirectory(kCounters));
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start({.source = source,
-                                         .mountpoint = mnt,
-                                         .cache_db = "/cache/capwrite.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount({.source = source,
+                                       .mountpoint = mnt,
+                                       .cache_db = "/cache/capwrite.db"}));
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                          syscalls::open(Path(mnt, "f"), O_WRONLY));
@@ -829,11 +830,11 @@ class FactsEnvironment : public ::testing::Environment {
     // (ExpectPassthroughGranted); vmodule=fuse_dispatch=2: it has a line for
     // every request (ExpectNoWriteReachedDcfs).
     ASSIGN_OR_RETURN(mount_,
-                     DcfsMount::Start({.source = Src(),
-                                       .mountpoint = std::string(kMnt),
-                                       .cache_db = "/cache/dcfs.db",
-                                       .flags = {"stderrthreshold=0",
-                                                 "vmodule=fuse_dispatch=2"}}));
+                     StartDcfsMount({.source = Src(),
+                                     .mountpoint = std::string(kMnt),
+                                     .cache_db = "/cache/dcfs.db",
+                                     .flags = {"stderrthreshold=0",
+                                               "vmodule=fuse_dispatch=2"}}));
     return absl::OkStatus();
   }
 
@@ -842,7 +843,7 @@ class FactsEnvironment : public ::testing::Environment {
     return PagesScannedIn(vmstat);
   }
 
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
   uint64_t reclaim_before_ = 0;
 };
 

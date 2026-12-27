@@ -36,6 +36,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest-spi.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fault_disk.h"
 #include "test/qemu/guest/guest.h"
 
@@ -139,7 +140,7 @@ class RenameCrashTest : public ::testing::Test {
 
   absl::Status RestartDaemon() {
     ASSIGN_OR_RETURN(
-        mount_, DcfsMount::Start(
+        mount_, StartDcfsMount(
                     {.source = std::string(kSrc),
                      .mountpoint = std::string(kMnt),
                      .cache_db = absl::StrCat(kCacheDir, "/", tag_, ".db")}));
@@ -255,7 +256,7 @@ class RenameCrashTest : public ::testing::Test {
   std::string tag_;
   absl_nullable std::unique_ptr<FaultDisk> backing_;
   absl_nullable std::unique_ptr<FaultDisk> cache_;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
   FileDescriptor event_;
   FileDescriptor gate_;
 };

@@ -34,6 +34,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -169,7 +170,7 @@ absl::StatusOr<HandleOpen> ThroughDcfs(const Case &c, const std::string &name) {
   RETURN_IF_ERROR(Mkdir(absl::StrCat("/tmp/", name, "-cache")));
   std::string counters = absl::StrCat("/tmp/", name, "-counters");
   RETURN_IF_ERROR(CountInto(counters));
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount, DcfsMount::Start(spec));
+  ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> mount, StartDcfsMount(spec));
   // The daemon holds a lookup of d alone: the case's walks look up d and a,
   // and a's last FORGET has come (testutil waitcount waits with no timer,
   // and fails if the daemon dies).

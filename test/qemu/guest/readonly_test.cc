@@ -31,6 +31,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/error_lines.h"
 #include "test/qemu/guest/guest.h"
 
@@ -84,9 +85,9 @@ class ReadonlyTest : public ::testing::Test {
   // mount, restart-mount.
   absl::Status Start() {
     ASSIGN_OR_RETURN(
-        mount_, DcfsMount::Start({.source = source_,
-                                  .mountpoint = std::string(kMnt),
-                                  .cache_db = absl::StrCat("/cache/", name_)}));
+        mount_, StartDcfsMount({.source = source_,
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat("/cache/", name_)}));
     ASSIGN_OR_RETURN(daemon_.pid, mount_->Running());
     return absl::OkStatus();
   }
@@ -140,7 +141,7 @@ class ReadonlyTest : public ::testing::Test {
   std::string source_ = absl::StrCat(TestTmp(), "/", name_);
   DaemonCounters daemon_ = {.counters = absl::StrCat("/tmp/", name_),
                             .mount = std::string(kMnt)};
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
 };
 
 // st-ino-backing, listing-matches, lookup-enoent.

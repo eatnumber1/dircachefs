@@ -52,6 +52,7 @@
 #include "dcfs/testonly/cache_rows.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 // include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
@@ -372,8 +373,8 @@ TEST(StartupWindowTest, AStartThatFailsAtItsRecoveryRefusesAndLeavesNothing) {
   MountSpec spec = {
       .source = src, .mountpoint = std::string(kMnt), .cache_db = cache};
   auto serves = [&] {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> run,
-                         DcfsMount::Start(spec));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> run,
+                         StartDcfsMount(spec));
     EXPECT_THAT(run->Unmount(), IsOk());
   };
   auto refuses = [&](std::string_view why) {

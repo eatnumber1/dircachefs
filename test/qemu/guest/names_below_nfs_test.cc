@@ -35,6 +35,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 
@@ -89,11 +90,10 @@ class NamesBelowNfsTest : public Cthon04Test {
       std::vector<std::string> flags;
       if (covered) flags.emplace_back("mountpoints=mp");
       ASSIGN_OR_RETURN(
-          dcfs_,
-          DcfsMount::Start({.source = top,
-                            .mountpoint = Outside(kMnt),
-                            .cache_db = absl::StrCat("/cache/", side.tree),
-                            .flags = std::move(flags)}));
+          dcfs_, StartDcfsMount({.source = top,
+                                 .mountpoint = Outside(kMnt),
+                                 .cache_db = absl::StrCat("/cache/", side.tree),
+                                 .flags = std::move(flags)}));
     }
     if (covered) {
       // As russ's machines do it: a directory of the disk's own over the name.

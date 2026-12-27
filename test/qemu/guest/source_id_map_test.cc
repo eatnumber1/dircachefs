@@ -37,6 +37,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/acl_naming.h"
 #include "test/qemu/guest/coarse_clock.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_files.h"
 #include "test/qemu/guest/kernel_release.h"
@@ -149,9 +150,9 @@ class SourceIdMapTest : public ::testing::Test {
     return BackingUmount2(source_, 0);
   }
   absl::Status StartDcfs() {
-    ASSIGN_OR_RETURN(dcfs_, DcfsMount::Start({.source = source_,
-                                              .mountpoint = mnt_,
-                                              .cache_db = cache_db_}));
+    ASSIGN_OR_RETURN(dcfs_, StartDcfsMount({.source = source_,
+                                            .mountpoint = mnt_,
+                                            .cache_db = cache_db_}));
     return absl::OkStatus();
   }
   absl::Status StopDcfs() {
@@ -187,7 +188,7 @@ class SourceIdMapTest : public ::testing::Test {
   std::string source_ = absl::StrCat(TestTmp(), "/source");
   std::string mnt_ = absl::StrCat(TestTmp(), "/served");
   std::string cache_db_ = absl::StrCat(TestTmp(), "/map.db");
-  absl_nullable std::unique_ptr<DcfsMount> dcfs_;
+  absl_nullable std::unique_ptr<DaemonMount> dcfs_;
   bool mounted_ = false;
 };
 

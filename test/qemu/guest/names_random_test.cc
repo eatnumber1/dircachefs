@@ -11,6 +11,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/names_corpus.h"
 
@@ -35,10 +36,10 @@ TEST(NamesRandomTest, ATreeOfRandomNamesIsTheSameBothWays) {
   ASSERT_THAT(NamesCommand("random", {direct, kDirectSeed, kNamesPerDirection}),
               IsOk());
   // mount.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = source,
-                                         .mountpoint = "/mnt",
-                                         .cache_db = "/cache/dcfs.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = source,
+                                       .mountpoint = "/mnt",
+                                       .cache_db = "/cache/dcfs.db"}));
   // direct-seen-through-dcfs.
   EXPECT_THAT(CompareNames("/mnt/direct", direct), IsOk());
 
