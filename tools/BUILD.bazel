@@ -2227,14 +2227,48 @@ cc_binary(
     ],
 )
 
-# The fake Bazel gate the self-check of the history gate commits into its
-# scratch repository (a string: the tree's Python is frozen).
-cc_library(
-    name = "history_gate_fixtures",
+# The Bazel that the self-check of the history gate commits into its scratch
+# repository, and the git and the tools it puts before the real ones.
+cc_binary(
+    name = "history_gate_bazel",
     testonly = True,
-    srcs = ["history_gate_fixtures.cc"],
-    hdrs = ["history_gate_fixtures.h"],
-    deps = ["@absl//absl/strings"],
+    srcs = ["history_gate_bazel.cc"],
+    deps = [
+        ":process_runner",
+        ":script_test",
+        "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "scripted_program",
+    testonly = True,
+    srcs = ["scripted_program.cc"],
+    deps = [
+        ":script_test",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
 )
 
 # The tools the self-check of the history gate puts in place of the real ones
@@ -2280,8 +2314,10 @@ cc_test(
         ":gated_files_tool",
         ":grows_tool",
         ":history_gate",
+        ":history_gate_bazel",
         ":history_gate_fixture",
         ":install_hooks",
+        ":scripted_program",
         ":unchanged_lines",
         ":weakens_tool",
         "//:.github/workflows/ci.yml",
@@ -2290,19 +2326,20 @@ cc_test(
     env = {
         "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
         "COMMIT_SUBJECTS": "$(rootpath :commit_subjects)",
+        "FAKE_BAZEL": "$(rootpath :history_gate_bazel)",
         "FIXTURE": "$(rootpath :history_gate_fixture)",
         "GATED_FILES_TOOL": "$(rootpath :gated_files_tool)",
         "GROWS_TOOL": "$(rootpath :grows_tool)",
         "HISTORY_GATE": "$(rootpath :history_gate)",
         "HOOK": "$(rootpath githooks/reference-transaction)",
         "INSTALL_HOOKS": "$(rootpath :install_hooks)",
+        "SCRIPTED_PROGRAM": "$(rootpath :scripted_program)",
         "UNCHANGED_LINES": "$(rootpath :unchanged_lines)",
         "WEAKENS_TOOL": "$(rootpath :weakens_tool)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":command_runner",
-        ":history_gate_fixtures",
         ":process_runner",
         ":script_test",
         "//bedrock/testonly:assert_ok_and_assign",

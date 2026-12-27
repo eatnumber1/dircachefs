@@ -3,7 +3,7 @@
 // that guards main (tools/githooks/reference-transaction), in scratch git
 // repositories: each tool refuses its own bad range, a clean range passes, the
 // tree-wide checks run at TIP, and the hook moves main only over a range the
-// gate passed. The Bazel the gate runs is a fake (history_gate_fixtures.h).
+// gate passed. The Bazel the gate runs is a fake (history_gate_bazel.cc).
 
 #include <algorithm>
 #include <cstddef>
@@ -30,7 +30,6 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
-#include "tools/history_gate_fixtures.h"
 #include "tools/process_runner.h"
 #include "tools/script_test.h"
 
@@ -101,29 +100,38 @@ std::string ReadOrEmpty(const std::string &path) {
 
 class HistoryGateTest : public ::testing::Test {
  protected:
-  // A `git` first on PATH that fails when `condition` (Python, over argv)
-  // holds and is git otherwise.
-  Vars GitFailingWhen(std::string_view condition) {
-    absl::StatusOr<std::string> git = ResolveProgram("git", ScriptEnv("PATH"));
-    absl::StatusOr<std::string> python =
-        ResolveProgram("python3", ScriptEnv("PATH"));
-    EXPECT_THAT(git, IsOk());
-    EXPECT_THAT(python, IsOk());
+  // Makes `path` a program that does `lines` (scripted_program.cc) and then
+  // runs `program`.
+  void PutScripted(const std::string &path, const std::string &program,
+                   const std::vector<std::string> &lines) {
+    EXPECT_THAT(
+        ScriptWriteFile(
+            path,
+            absl::StrCat("#!", ScriptPathFromEnv("SCRIPTED_PROGRAM"), "\nrun ",
+                         program, "\n", absl::StrJoin(lines, "\n"), "\n")),
+        IsOk());
+    Run("chmod", {"+x", path});
+  }
+
+  // A `git` first on PATH that does `lines` before it is git.
+  Vars GitThatFirst(const std::vector<std::string> &lines) {
+    std::string git = ResolveProgram("git", ScriptEnv("PATH")).value();
     std::string directory = absl::StrCat(root_, "/failing_git");
-    Run("mkdir", {"-p", directory});
-    EXPECT_THAT(ScriptWriteFile(absl::StrCat(directory, "/git"),
-                                absl::StrCat("#!", *python, R"py(
-import os, sys
-if )py",
-                                             condition, R"py(:
-    sys.exit(128)
-os.execv(")py",
-                                             *git, R"py(", [")py", *git,
-                                             R"py("] + sys.argv[1:])
-)py")),
-                IsOk());
-    Run("chmod", {"+x", absl::StrCat(directory, "/git")});
+    PutScripted(absl::StrCat(directory, "/git"), git, lines);
     return {{"PATH", absl::StrCat(directory, ":", ScriptEnv("PATH"))}};
+  }
+
+  // One that fails when all of `conditions` hold.
+  Vars GitFailingWhen(std::vector<std::string> conditions) {
+    conditions.emplace_back("exit 128");
+    return GitThatFirst(conditions);
+  }
+
+  // The scratch repository's tools/bazel, which history_gate_bazel.cc is; its
+  // second line is `kind`.
+  static std::string FakeBazel(std::string_view kind) {
+    return absl::StrCat("#!", ScriptPathFromEnv("FAKE_BAZEL"), "\n", kind,
+                        "\nout = out/bin\n");
   }
 
   void SetUp() override {
@@ -194,7 +202,7 @@ os.execv(")py",
     Put("tools/test_roots.bzl", "TEST_ROOT_PACKAGES = [\n    \"x\",\n]\n");
     // tools/ is a Bazel package (a file elsewhere in it names none).
     Put("tools/BUILD.bazel", "# a package\n");
-    Put("tools/bazel", FakeBazelOfTests());
+    Put("tools/bazel", FakeBazel("tests"));
     Run("chmod", {"+x", Path("tools/bazel")});
     Put("tools/githooks/reference-transaction",
         ReadOrEmpty(ScriptPathFromEnv("HOOK")));
@@ -441,30 +449,11 @@ os.execv(")py",
   // A directory of the range checks as scripts that each leave a file in the
   // checkout and run the real tool (FIXTURE_DIR names it).
   std::string ToolsThatLeaveAFile() {
-    absl::StatusOr<std::string> python =
-        ResolveProgram("python3", ScriptEnv("PATH"));
-    if (!python.ok()) {
-      ADD_FAILURE() << python.status();
-      return "";
-    }
     std::string leaving = absl::StrCat(root_, "/leaving");
-    Run("mkdir", {leaving});
     for (std::string_view tool : {"weakens_tool", "gated_files_tool",
                                   "grows_tool", "commit_subjects"}) {
-      std::string script = absl::StrCat(leaving, "/", tool);
-      std::string real = absl::StrCat(tools_, "/", tool);
-      EXPECT_THAT(
-          ScriptWriteFile(script, absl::StrCat("#!", *python, R"py(
-import os, sys
-for argument in sys.argv[1:]:
-    if argument.startswith("--workspace="):
-        open(argument[len("--workspace="):] + "/leftover", "w").write("x")
-os.execv(")py",
-                                               real, R"py(", [")py", real,
-                                               R"py("] + sys.argv[1:])
-)py")),
-          IsOk());
-      Run("chmod", {"+x", script});
+      PutScripted(absl::StrCat(leaving, "/", tool),
+                  absl::StrCat(tools_, "/", tool), {"leave leftover"});
     }
     return leaving;
   }
@@ -623,7 +612,8 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesToolsBazel) {
          [&] { Put("more_test.py", "def test_more(self):\n    pass\n"); });
   Change("a rename", [&] { Replace("lib.py", "value", "the_value"); });
   ForgetLogs();
-  Result run = Passes();
+  // Not the Bazel that the caller names.
+  Result run = Passes({{"BAZEL_REAL", "/the/callers"}});
   EXPECT_THAT(run.out, Not(HasSubstr("BEFORE")));
   EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects"));
   // AFTER ran once, at TIP, on TIP's tree, through BASE's tools/bazel, which
@@ -1197,7 +1187,7 @@ TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTree) {
 TEST_F(HistoryGateTest, ABuildFailureWithAFailingTestNamesBothAndEndsAtOnce) {
   Branch("broken_and_failing", base_);
   Change("a library that does not compile",
-         [&] { Put("broken/lib.cc", "#error in the tests' run\n"); });
+         [&] { Put("broken/lib.cc", "#error\n"); });
   ForgetLogs();
   Result run =
       Gate({base_, "HEAD"},
@@ -1483,7 +1473,7 @@ class FakeBazelBuildsTest : public HistoryGateTest {
   void SetUp() override {
     HistoryGateTest::SetUp();
     Branch("fakebazel", base_);
-    Put("tools/bazel", FakeBazelOfBuilds());
+    Put("tools/bazel", FakeBazel("builds"));
     // rigged/ is where the fake builds into once "fix one" rigs it.
     Put(".gitignore", "out/\nrigged/\n");
     Change("a fake Bazel", [&] {});
@@ -2203,11 +2193,11 @@ TEST_F(BuiltCheckTest, AFileThatAQueryLeavesInTheCheckoutIsNoVerdict) {
 // range of no commits: whichever of them fails, there is no verdict.
 class FailingGitTest : public HistoryGateTest {
  protected:
-  // The gate of a good range, whose git fails when `condition` holds, ends
+  // The gate of a good range, whose git fails when `conditions` hold, ends
   // with no verdict and names `command` (BASE and TIP in it are the range's)
   // and `exit`.
-  void ExpectNoVerdict(std::string_view condition, std::string_view command,
-                       int exit = kGitFailed) {
+  void ExpectNoVerdict(const std::vector<std::string> &conditions,
+                       std::string_view command, int exit = kGitFailed) {
     Branch("good", base_);
     Change("docs", [&] { Append("README.md", "more\n"); });
     ForgetLogs();
@@ -2216,34 +2206,32 @@ class FailingGitTest : public HistoryGateTest {
     Expect(2,
            absl::StrCat("history gate: `git ", named, "` failed (exit ", exit,
                         "); fix: run the gate again"),
-           {base_, "HEAD"}, GitFailingWhen(condition));
+           {base_, "HEAD"}, GitFailingWhen(conditions));
   }
 };
 
 TEST_F(FailingGitTest, OfTheStatusAtTheStart) {
-  ExpectNoVerdict("'status' in sys.argv", "status --porcelain");
+  ExpectNoVerdict({"when-word status"}, "status --porcelain");
 }
 
 TEST_F(FailingGitTest, OfTheStatusAfterTheTests) {
-  ExpectNoVerdict(
-      absl::StrCat("'status' in sys.argv and os.path.exists('", log_, "')"),
-      "status --porcelain");
+  ExpectNoVerdict({"when-word status", absl::StrCat("when-file ", log_)},
+                  "status --porcelain");
 }
 
 TEST_F(FailingGitTest, OfTheHeadAfterTheTests) {
-  ExpectNoVerdict(absl::StrCat("sys.argv[1:] == ['rev-parse', 'HEAD'] and "
-                               "os.path.exists('",
-                               log_, "')"),
-                  "rev-parse HEAD");
+  ExpectNoVerdict(
+      {"when-args rev-parse HEAD", absl::StrCat("when-file ", log_)},
+      "rev-parse HEAD");
 }
 
 TEST_F(FailingGitTest, OfTheSearchForMergeCommits) {
-  ExpectNoVerdict("'--min-parents=2' in sys.argv",
+  ExpectNoVerdict({"when-word --min-parents=2"},
                   "rev-list --min-parents=2 BASE..TIP");
 }
 
 TEST_F(FailingGitTest, OfTheListOfCommits) {
-  ExpectNoVerdict("'--reverse' in sys.argv", "rev-list --reverse BASE..TIP");
+  ExpectNoVerdict({"when-word --reverse"}, "rev-list --reverse BASE..TIP");
 }
 
 // The first look at TIP's checkout, before anything runs there.
@@ -2253,11 +2241,11 @@ TEST_F(FailingGitTest, OfTheStatusOfTheCheckoutAtTip) {
   Branch("good", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
-  Expect(
-      2, "history gate: `git status --porcelain` failed (exit 128)",
-      {base_, "HEAD"},
-      GitFailingWhen(absl::StrCat("'status' in sys.argv and open('", head,
-                                  "').read().strip() == '", Rev("HEAD"), "'")));
+  Expect(2, "history gate: `git status --porcelain` failed (exit 128)",
+         {base_, "HEAD"},
+         GitFailingWhen(
+             {"when-word status",
+              absl::StrCat("when-file-says ", Rev("HEAD"), " ", head)}));
   EXPECT_EQ(Log(), "") << "a tree that nobody looked at was tested";
 }
 
@@ -2271,8 +2259,7 @@ TEST_F(FailingGitTest, OfADetachedHeadAtTheStart) {
   Git({"checkout", "-q", "--detach", base_});
   Change("docs", [&] { Append("README.md", "more\n"); });
   Expect(2, "history gate: `git rev-parse HEAD` failed (exit 128)",
-         {base_, Rev("HEAD")},
-         GitFailingWhen("sys.argv[1:] == ['rev-parse', 'HEAD']"));
+         {base_, Rev("HEAD")}, GitFailingWhen({"when-args rev-parse HEAD"}));
 }
 
 // The signal that ends the gate may end its git too: that is the signal's end
@@ -2281,18 +2268,18 @@ TEST_F(FailingGitTest, WithASignalToTheGateIsTheSignalsEnd) {
   Branch("good", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
-  Result run = Gate({base_, "HEAD"},
-                    GitFailingWhen(absl::StrCat(
-                        "'status' in sys.argv and os.path.exists('", log_,
-                        "') and os.kill(os.getppid(), 15) is None")));
+  Result run =
+      Gate({base_, "HEAD"},
+           GitFailingWhen({"when-word status", absl::StrCat("when-file ", log_),
+                           "signal parent 15"}));
   EXPECT_EQ(run.code, kSigtermExit) << run.out;
   EXPECT_THAT(run.out, Not(HasSubstr("run the gate again")));
 }
 
 // One that a signal kills has no exit status, which is not exit 0.
 TEST_F(FailingGitTest, KilledByASignal) {
-  ExpectNoVerdict("'status' in sys.argv and os.kill(os.getpid(), 9) is None",
-                  "status --porcelain", kSigkillExit);
+  ExpectNoVerdict({"when-word status", "signal self 9"}, "status --porcelain",
+                  kSigkillExit);
 }
 
 // While a gate runs, a file in its checkout's git directory says so, with the
@@ -2307,12 +2294,8 @@ class RunningMarkTest : public HistoryGateTest {
   // A git that copies the mark, and the gate's process beside it, once the
   // tests have run.
   Vars GitThatLooks() {
-    return GitFailingWhen(
-        absl::StrCat("'status' in sys.argv and os.path.exists('", log_,
-                     "') and open('", Seen(),
-                     "', 'w').write('%d\\n' % os.getppid() + "
-                     "open('",
-                     Mark(), "').read()) < 0"));
+    return GitThatFirst({"when-word status", absl::StrCat("when-file ", log_),
+                         absl::StrCat("copy ", Mark(), " ", Seen())});
   }
 };
 
@@ -2836,7 +2819,7 @@ TEST_F(SplitAfterTest, StagesAreTimedAndTheSlowTestsListedSlowestFirst) {
 // Every refusal that needs no test run is printed in one run, before AFTER
 // starts: a bad subject, a lowered baseline and a weakened test.
 // Diff coverage over the changed C++ files of tools/ (history_gate_main.cc):
-// the Bazel is the fake of history_gate_fixtures.cc, and the check is the
+// the Bazel is the fake of history_gate_bazel.cc, and the check is the
 // fixture's (history_gate_fixture.cc).
 class DiffCoverageTest : public HistoryGateTest {
  protected:
@@ -4385,7 +4368,7 @@ INFO: Streaming build results to: https://app.buildbuddy.io/invocation/7267a91c-
 
 // The analysis of the tree under coverage (history_gate_main.cc,
 // CoverageAnalysis): `bazel coverage --nobuild` of the tree on every range.
-// The Bazel is the fake of history_gate_fixtures.cc, whose `coverage` with
+// The Bazel is the fake of history_gate_bazel.cc, whose `coverage` with
 // --nobuild logs to .analysis and is steered by FAKE_ANALYSIS_*.
 class CoverageAnalysisTest : public HistoryGateTest {
  protected:
@@ -4799,15 +4782,16 @@ TEST_F(CoverageOptionsTest, AGitThatCannotReadTheOptionsIsNoVerdict) {
   AddOption("build:cov --copt=-O1");
   std::string tip = Rev("HEAD");
   for (const std::string &rev : {base_, tip}) {
-    for (const std::string &condition :
-         {absl::StrCat("'ls-tree' in sys.argv and '", rev,
-                       "' in sys.argv and '.bazelrc' in sys.argv"),
-          absl::StrCat("'", rev, ":.bazelrc' in sys.argv")}) {
+    for (const std::vector<std::string> &conditions :
+         {std::vector<std::string>{"when-word ls-tree",
+                                   absl::StrCat("when-word ", rev),
+                                   "when-word .bazelrc"},
+          {absl::StrCat("when-word ", rev, ":.bazelrc")}}) {
       Expect(2,
              absl::StrCat("history gate: git cannot read .bazelrc at ",
                           rev.substr(0, kShortId),
                           " (exit 128); fix: run the gate again"),
-             {base_, "HEAD"}, GitFailingWhen(condition));
+             {base_, "HEAD"}, GitFailingWhen(conditions));
     }
   }
   EXPECT_EQ(Log(".coverage"), "");
@@ -4833,32 +4817,14 @@ TEST_F(CoverageAnalysisTest, AGitThatCannotListTheChangedFilesIsNoVerdict) {
   Change("a widget",
          [&] { Put("tools/widget.cc", "int Widget() { return 1; }\n"); });
   Forget();
-  absl::StatusOr<std::string> git = ResolveProgram("git", ScriptEnv("PATH"));
-  absl::StatusOr<std::string> python =
-      ResolveProgram("python3", ScriptEnv("PATH"));
-  ASSERT_THAT(git, IsOk());
-  ASSERT_THAT(python, IsOk());
-  std::string directory = absl::StrCat(root_, "/failing_git");
-  Run("mkdir", {directory});
-  ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/git"),
-                              absl::StrCat("#!", *python, R"py(
-import os, sys
-if "--diff-filter=AM" in sys.argv:
-    sys.exit(128)
-os.execv(")py",
-                                           *git, R"py(", [")py", *git,
-                                           R"py("] + sys.argv[1:])
-)py")),
-              IsOk());
-  Run("chmod", {"+x", absl::StrCat(directory, "/git")});
+  Vars vars = GitFailingWhen({"when-word --diff-filter=AM"});
+  vars.emplace_back("FAKE_RDEPS", "//tools:widget.cc=//tools:widget_test");
   Result run =
       Expect(2,
              absl::StrCat("history gate: `git diff --name-only ",
                           base_.substr(0, kShortId), " ", Short(),
                           "` failed (exit 128); fix: run the gate again"),
-             {base_, "HEAD"},
-             {{"PATH", absl::StrCat(directory, ":", ScriptEnv("PATH"))},
-              {"FAKE_RDEPS", "//tools:widget.cc=//tools:widget_test"}});
+             {base_, "HEAD"}, vars);
   EXPECT_EQ(Log(".coverage"), "") << "diff coverage ran with no file list";
 }
 
@@ -5151,8 +5117,8 @@ class RunSetTest : public HistoryGateTest {
   Vars FailingGitLog(std::string_view needle) {
     std::string directory = absl::StrCat(root_, "/failing_git");
     Run("mkdir", {"-p", directory});
-    for (std::string_view program : {"rm", "cp", "ps", "sh", "bash", "env",
-                                     "mkdir", "cat", "dirname", "python3"}) {
+    for (std::string_view program :
+         {"rm", "cp", "ps", "sh", "bash", "env", "mkdir", "cat", "dirname"}) {
       absl::StatusOr<std::string> found =
           ResolveProgram(program, ScriptEnv("PATH"));
       EXPECT_THAT(found, IsOk()) << program;
@@ -5160,28 +5126,12 @@ class RunSetTest : public HistoryGateTest {
         Run("ln", {"-sf", *found, absl::StrCat(directory, "/", program)});
       }
     }
-    absl::StatusOr<std::string> python =
-        ResolveProgram("python3", ScriptEnv("PATH"));
-    absl::StatusOr<std::string> git = ResolveProgram("git", ScriptEnv("PATH"));
-    EXPECT_THAT(python, IsOk());
-    EXPECT_THAT(git, IsOk());
-    EXPECT_THAT(
-        ScriptWriteFile(absl::StrCat(directory, "/git"),
-                        absl::StrCat("#!", python.value_or(""), R"py(
-import os, sys
-# Only the gate's own reading fails, not the tools': they run under their
-# own names.
-parent = open("/proc/%d/comm" % os.getppid()).read().strip()
-if sys.argv[1:3] == ["log", "-1"] and parent == "history_gate" and \
-        ")py",
-                                     needle, R"py(" in sys.argv[3]:
-    sys.exit(1)
-os.execv(")py",
-                                     git.value_or(""), R"py(", [")py",
-                                     git.value_or(""), R"py("] + sys.argv[1:])
-)py")),
-        IsOk());
-    Run("chmod", {"+x", absl::StrCat(directory, "/git")});
+    std::string git = ResolveProgram("git", ScriptEnv("PATH")).value();
+    // Only the gate's own reading fails, not the tools': they run under their
+    // own names.
+    PutScripted(absl::StrCat(directory, "/git"), git,
+                {"when-word log", "when-word -1", "when-parent history_gate",
+                 absl::StrCat("when-within ", needle), "exit 1"});
     return {{"PATH", directory}};
   }
 };
@@ -5452,10 +5402,10 @@ TEST_F(DeletedFileTest, OnlyATestOfBaseIsAskedForItsFilesAndOnce) {
 TEST_F(DeletedFileTest, ATipThatCannotBeCheckedOutIsNoVerdict) {
   std::string base = DeleteSubject("dcfs/widget.cc");
   std::string tip = Rev("HEAD");
-  Result run =
-      Gate({base, tip}, GitFailingWhen(absl::StrCat(
-                            "'checkout' in sys.argv and sys.argv[-1] == '", tip,
-                            "' and os.path.exists('", log_, ".ownsources')")));
+  Result run = Gate(
+      {base, tip},
+      GitFailingWhen({"when-word checkout", absl::StrCat("when-last ", tip),
+                      absl::StrCat("when-file ", log_, ".ownsources")}));
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip)));
 }
@@ -5860,8 +5810,8 @@ TEST_F(RunSetTest, ATipThatCannotBeCheckedOutAfterBaseIsNoVerdict) {
 TEST_F(RunSetTest, ABaseThatCannotBeCheckedOutIsNoVerdict) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   Expect(2, absl::StrCat("cannot check out ", base_), {base_, "HEAD"},
-         GitFailingWhen(absl::StrCat(
-             "'checkout' in sys.argv and sys.argv[-1] == '", base_, "'")));
+         GitFailingWhen(
+             {"when-word checkout", absl::StrCat("when-last ", base_)}));
   EXPECT_EQ(Log(".runset"), "") << "a tree that is not BASE's was listed";
 }
 
