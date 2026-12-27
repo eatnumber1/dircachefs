@@ -192,6 +192,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:context",
+        "//dcfs:device_id",
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
@@ -1371,6 +1372,133 @@ _NEEDS_WRITTEN = """return MarkWrittenHeld(ctx, id);
                 ),
             ],
         ),
+    ]
+]
+
+_READ_ROW = "if (has_row) return read_row(*stmt);"
+
+_COMMIT_IS_OK = "if (commit_status.ok()) return absl::OkStatus();"
+
+# What a start reads and writes of the last one.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000 if name == "last_start_never" else 7500,
+        plants = [
+            (
+                plant,
+                what,
+                # Transaction's own code is there.
+                "//dcfs:" +
+                ("sqlite.cc" if old == _COMMIT_IS_OK else "migrate.cc"),
+                old,
+                new,
+            )
+            for plant, what, old, new in plants
+        ],
+        source = source,
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for source, name, defines, plants in [
+        (
+            "proof_only/harness_last_start.cc",
+            "last_start",
+            [],
+            [
+                (
+                    "the_boot_for_the_mapping",
+                    "the-value",
+                    "db, kSqlGetSourceIdMap,",
+                    "db, kSqlGetBootId,",
+                ),
+                # The version, which the setup reads three times.
+                (
+                    "a_row_missed",
+                    "an-error-with-no-failure",
+                    _READ_ROW,
+                    "static int reads = 0;\n" +
+                    _READ_ROW.replace(
+                        "has_row",
+                        "has_row && (sizeof(T) != 8 || ++reads <= 3)",
+                    ),
+                ),
+            ],
+        ),
+        (
+            "proof_only/harness_last_start.cc",
+            "last_start_never",
+            ["NEVER_STARTED"],
+            [
+                (
+                    "no_mount_is_mount_0",
+                    "the-value",
+                    ": std::nullopt;\n      });",
+                    ": std::optional<uint64_t>(0);\n      });",
+                ),
+            ],
+        ),
+    ] + [
+        (
+            "proof_only/harness_note_start.cc",
+            name,
+            [name.upper()],
+            plants,
+        )
+        for name, plants in {
+            "forget_source_id_map": [
+                (
+                    "an_empty_one_kept",
+                    "the-last-start",
+                    "db.Prepared(kSqlForgetSourceIdMap)",
+                    "db.Prepared(\"UPDATE cache_state SET source_id_map = ''" +
+                    " WHERE id = 1\")",
+                ),
+            ],
+            "set_boot_id": [
+                (
+                    "an_error_of_its_own",
+                    "an-error-with-no-failure",
+                    "stmt->Bind(1, boot_id)",
+                    "boot_id.starts_with('f') ? absl::InternalError(\"\") : " +
+                    "stmt->Bind(1, boot_id)",
+                ),
+            ],
+            "set_clean_shutdown": [
+                (
+                    "another_column_set",
+                    "the-last-start",
+                    "db.Prepared(kSqlSetCleanShutdown)",
+                    "db.Prepared(kSqlSetSyncOwed)",
+                ),
+            ],
+            "set_closed_mountpoints": [],
+            "set_mount_id": [
+                (
+                    "done_again_after_an_error",
+                    "the-last-start",
+                    _COMMIT_IS_OK,
+                    _COMMIT_IS_OK + """
+    if (depth == 0) {
+      RETURN_IF_ERROR(UnwindFailedTransaction(depth, absl::OkStatus()));
+      RETURN_IF_ERROR(RunTransaction(body));
+      return commit_status;
+    }""",
+                ),
+            ],
+            "set_source_id_map": [],
+            "set_sync_owed": [
+                (
+                    "a_failed_commit_is_done",
+                    "the-last-start",
+                    _COMMIT_IS_OK,
+                    _COMMIT_IS_OK.replace("ok())", "ok() || depth == 0)"),
+                ),
+            ],
+        }.items()
     ]
 ]
 

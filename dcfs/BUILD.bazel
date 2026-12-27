@@ -951,6 +951,7 @@ exports_files(
 exports_files(
     [
       "metadata_cache.cc",
+      "migrate.cc",
       "sqlite.cc",
     ],
     visibility = ["//tools/sqlite_proof:__pkg__"],
@@ -1140,6 +1141,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["device_id.cc"],
     hdrs = ["device_id.h"],

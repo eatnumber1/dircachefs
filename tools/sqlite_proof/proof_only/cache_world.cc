@@ -98,6 +98,29 @@ bool BeginsWrites(Context &ctx) {
          HasCapability(ctx, kGoneAgain, /*has=*/false);
 }
 
+// Whether the row of cache_state is kLastStart then, and all that writes it is
+// prepared.
+bool StartsOnce(Context &ctx) {
+  sqlite3::Connection &db = ctx.db;
+  return ForgetLastStart(ctx).ok() && ForgetSourceIdMap(db).ok() &&
+         SetCleanShutdown(db, kLastStart.clean).ok() &&
+         SetBootId(db, kLastStart.boot.value_or("")).ok() &&
+         SetMountId(db, kLastStart.mount.value_or(0)).ok() &&
+         SetSyncOwed(db, kLastStart.owed).ok() &&
+         SetSourceIdMap(db, kLastStart.id_map.value_or("")).ok() &&
+         SetClosedMountpoints(db, kLastStart.closed).ok();
+}
+
+// Prepares what reads the row of cache_state. (That it is right is what a
+// planted break may change.)
+bool ReadsLastStart(Context &ctx) {
+  sqlite3::Connection &db = ctx.db;
+  return GetSchemaVersion(db).ok() && GetSourceIdentity(db).ok() &&
+         GetCleanShutdown(db).ok() && GetBootId(db).ok() &&
+         GetMountId(db).ok() && GetSyncOwed(db).ok() &&
+         GetSourceIdMap(db).ok() && GetClosedMountpoints(db).ok();
+}
+
 // Leaves inode kGoneAgain, which has a row that needs what no sync gives, none
 // that is dirty, and prepares what clears one and reads one.
 bool Clears(Context &ctx) {
@@ -150,13 +173,15 @@ void ProofPrefix() __asm__("proof_prefix");
 void ProofPrefix() {
   g_world = Opened();
   Check(Migrate(g_world->db,
-                RootIdentity{.backing_ino = 2,
+                RootIdentity{.source = kSource,
+                             .backing_ino = 2,
                              .backing_gen = 0,
                              .btime = std::nullopt,
                              .handle = {.handle_type = 1, .bytes = {1}}})
             .ok(),
         "setup: migrate");
   Check(g_world->db.ExecScript(kRows).ok(), "setup: rows");
+  Check(StartsOnce(g_world->ctx), "setup: a start");
   // Room for all inodes, as after a while: a table that grows takes its seed
   // from an address, which crux has no number for.
   DirtyState &dirty = g_world->ctx.dirty;
@@ -175,6 +200,7 @@ void ProofPrefix() {
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
             PresentName(behind, 1).ok() && ReadsHolds(behind),
         "setup: a row");
+  Check(ReadsLastStart(behind), "setup: a last start");
   Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
         "setup: a mark and an undo");
   Check(Holds(g_world->ctx), "setup: a hold");
@@ -194,6 +220,8 @@ void ProofPrefix() {
   Check(HasCapability(g_world->ctx, 2, /*has=*/true) &&
             HasCapability(g_reader->ctx, 2, /*has=*/true),
         "setup: a capability");
+  Check(ReadsLastStart(g_world->ctx) && ReadsLastStart(g_reader->ctx),
+        "setup: the last start of each");
   absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);
   Check(dirty_row.ok() && *dirty_row, "setup: a dirty row");
   Check(DirtyRowIs(g_world->ctx, kGoneAgain, nullptr) &&
@@ -226,6 +254,27 @@ bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row) {
          read.Column<int64_t>(1) == row->untold;
   }
   return read.Reset().ok() && is;
+}
+
+absl::Status ForgetLastStart(Context &ctx) {
+  absl::StatusOr<sqlite3::Statement *> prepared = ctx.db.Prepared(
+      "UPDATE cache_state SET boot_id = NULL, mount_id = NULL,"
+      " source_id_map = NULL WHERE id = 1");
+  if (!prepared.ok()) return prepared.status();
+  return (*prepared)->ExecuteOnce();
+}
+
+bool LastStartIs(Context &ctx, const LastStart &last) {
+  sqlite3::Connection &db = ctx.db;
+  auto is = [](const auto &read, auto expected) {
+    return read.ok() && *read == expected;
+  };
+  return is(GetSchemaVersion(db), kSchemaVersion) &&
+         is(GetSourceIdentity(db), kSource) &&
+         is(GetCleanShutdown(db), last.clean) && is(GetBootId(db), last.boot) &&
+         is(GetMountId(db), last.mount) && is(GetSyncOwed(db), last.owed) &&
+         is(GetSourceIdMap(db), last.id_map) &&
+         is(GetClosedMountpoints(db), last.closed);
 }
 
 bool HasCapability(Context &ctx, InodeId id, bool has) {
