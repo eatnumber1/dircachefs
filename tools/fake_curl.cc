@@ -3,7 +3,8 @@
 // started with (its arguments, its environment and its standard input) to
 // $TEST_TMPDIR/curl.record, and answers by the URL it finds in its standard
 // input: GetAction with $TEST_TMPDIR/actions.json (actions2.json for a request
-// with a page_token), GetFile with the request line, and, if actions2.json says
+// with a page_token), GetFile with the request line, the usage download with
+// $TEST_TMPDIR/usage.csv, and, if actions2.json says
 // ENDLESS, a next page token longer than the request's for every page after the
 // first, and a URL with "Kill" in it with a SIGKILL of itself, and a URL with
 // "Fail" in it with a hostile 403 that prints the whole of its standard input
@@ -80,6 +81,12 @@ absl::Status Run() {
           absl::StrCat(R"({"action":[],"nextPageToken":")", token, "x\"}");
     }
     absl::FPrintF(stdout, "%s\n200", actions);
+    return absl::OkStatus();
+  }
+  if (absl::StrContains(input, "/usage/download?")) {
+    ASSIGN_OR_RETURN(std::string usage,
+                     dcfs::ReadFileToString(directory + "/usage.csv"));
+    absl::FPrintF(stdout, "%s\n200", usage);
     return absl::OkStatus();
   }
   std::string data;

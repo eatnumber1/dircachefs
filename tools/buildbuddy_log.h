@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Prints a file of a remote test (its test.log, or a file of its undeclared
-// outputs) from a BuildBuddy invocation. The API key is the one in the
+// outputs) from a BuildBuddy invocation, or the organization's usage as the CSV
+// of BuildBuddy's Usage page. The API key is the one in the
 // `--remote_header` or `--bes_header` option of ~/.bazelrc, read at each run.
 // It is sent only to BuildBuddy, in curl's configuration on curl's standard
 // input: never in an argument, an environment variable or a file, and never in
@@ -25,19 +26,22 @@ namespace dcfs {
 // (without any value) if none does; the last one wins, as in Bazel.
 absl::StatusOr<std::string> ParseApiKey(std::string_view bazelrc);
 
-// curl's configuration (curl -q --config -) for one POST of `body` to `url`:
+// curl's configuration (curl -q --config -) for one POST of `body` to `url`, or
+// one GET of `url` without a body:
 // https only, no redirect, a failing status is an error and the status code
 // is written after the body, on a line of its own. An error for a key that
 // could not be written into it without quoting.
 absl::StatusOr<std::string> CurlConfig(std::string_view url,
                                        std::string_view key,
-                                       std::string_view body);
+                                       std::optional<std::string_view> body);
 
 // Where to send the calls and how.
 struct BuildBuddy {
   std::string curl;  // the path of the curl program
   std::string key;
   std::string api = "https://app.buildbuddy.io/api/v1/";
+  // What the Usage page's download button gets.
+  std::string usage = "https://app.buildbuddy.io/usage/download";
   // The environment curl runs in, less SSLKEYLOGFILE (CallApi drops it, so
   // that curl cannot write the session's TLS secrets to a file).
   absl::flat_hash_map<std::string, std::string> environment = {};
@@ -91,6 +95,13 @@ absl::StatusOr<std::string> FetchTestFile(const BuildBuddy &service,
                                           std::string_view label,
                                           std::string_view file,
                                           std::optional<int64_t> shard);
+
+// The CSV of the usage from the day `start` to the day `end`, each a
+// YYYY-MM-DD. InvalidArgument, before any call, for another text or for an
+// `end` before `start`.
+absl::StatusOr<std::string> FetchUsage(const BuildBuddy &service,
+                                       std::string_view start,
+                                       std::string_view end);
 
 }  // namespace dcfs
 
