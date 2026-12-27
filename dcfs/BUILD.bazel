@@ -978,6 +978,9 @@ BACKING_FAULT_DEPS = [
       ":context",
       "@bedrock//bedrock:credentials",
       ":exit_status",
+      ":handle_identity",
+      "//fusewire:proc_dir",
+      ":interruption_point",
       ":metadata_cache",
       ":migrate",
       ":mount_fds",
@@ -2225,10 +2228,62 @@ cc_library(
     ],
 )
 
-# testonly as long as xfsprogs' header, which is under the LGPL, is.
+cc_library(
+    name = "unmapped_mount",
+    srcs = ["unmapped_mount.cc"],
+    hdrs = ["unmapped_mount.h"],
+    deps = [
+        ":mounts_below",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "//fusewire:proc_dir",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# On an xfs, the one filesystem that needs that mount.
+qemu_cc_test(
+    name = "unmapped_mount_test",
+    size = "small",
+    srcs = ["unmapped_mount_test.cc"],
+    # The first is TEST_TMPDIR's.
+    disks = [
+        ("sda", "ext4", "32M"),
+        ("sdb", "xfs", "320M"),
+        ("sdc", "xfs", "320M"),
+    ],
+    deps = [
+        ":backing",
+        ":context",
+        ":handle_identity",
+        ":interruption_point",
+        ":metadata_cache",
+        ":migrate",
+        ":mount_fds",
+        ":protocol_events",
+        ":sqlite",
+        ":unmapped_mount",
+        "@bedrock//bedrock:backing_syscalls",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "//fusewire:proc_dir",
+        "@absl//absl/random",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "xfs_generation",
-    testonly = 1,
     srcs = ["xfs_generation.cc"],
     hdrs = ["xfs_generation.h"],
     # The kernel's own annotation, which the header uses and does not define.
@@ -4044,6 +4099,7 @@ qemu_cc_test(
       ":time_convert",
       ":context",
       ":file_handle",
+      ":handle_identity",
       ":metadata_cache",
       ":migrate",
       ":mount_fds",
@@ -4146,6 +4202,9 @@ cc_library(
       "@bedrock//bedrock:credentials",
       ":device_id",
       ":file_handle",
+      ":handle_identity",
+      ":unmapped_mount",
+      ":xfs_generation",
       "//fusewire:fuse_wire",
       "//fusewire:proc_dir",
       ":hidden_files",

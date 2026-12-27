@@ -307,6 +307,21 @@ are prose: when a change touches one of those lines, add its row here.
 | `dcfs/spinup_estimate.h` | `const Disks &) = default;` | as `const HandleIdentity &) = default;` below: SpinupEstimateTest.OtherCountsAreNotEqual compares an unequal pair, and the record of CI's run of 2026-12-27 counts nothing for it |
 | `dcfs/handle_identity.h` | `const HandleIdentity &) = default;` | the compiler counts the calls of a defaulted comparison but never its unequal side: the three unequal pairs of HandleIdentityValueTest.EachPartTellsTwoObjectsApart add calls to the record and nothing to that branch (measured with and without them, 2026-12-26) |
 | `dcfs/handle_identity.cc` | `switch (format) {` | the same of HandleFormat in MakeHandle |
+| `dcfs/backing.cc` | `ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get());` | MountFds::Get fails only before the start has set the source; no request comes before that |
+| `dcfs/backing.cc` | `ASSIGN_OR_RETURN(const FileDescriptor *asked, ToAskXfs(ctx, proc));` | IsWholeFilesystem asks after FindByNumber did, which keeps the descriptor (MountFds::SetUnmapped); FindByNumber's own failure is tested (ObjectByNumberOnXfsTest.WhenXfsCannotBeAskedItIsAnotherError) |
+| `dcfs/backing.cc` | `ASSIGN_OR_RETURN(uint64_t of_filesystem, XfsRootInode(*asked));` | the ioctl(2) fails only on a descriptor or a filesystem that XfsGeneration, on the same descriptor just before, would have failed on, which is tested |
+| `dcfs/backing.cc` | `ASSIGN_OR_RETURN(bool whole,` | the failure of one of the two calls above |
+| `dcfs/backing.cc` | `RET_CHECK(ctx.filesystem.handle_format.has_value());` | the one caller, DirCacheFS::RecordObjectOfHandle, asks first (HandleOfNoRowTest.WhereNodeidsCountUpNoInodeIsAskedFor) |
+| `dcfs/backing.cc` | `RET_CHECK_EQ(found.stx.stx_ino, wanted.ino);` | the kernel opens a handle only as the inode that its number names (kernel_facts_handle_bytes_test); a filesystem that broke this would otherwise give one object the nodeid of another |
+| `dcfs/migrate.cc` | `if (!reset.ok()) return reset;` | sqlite3_reset(3) repeats the error of the statement's last step, and that step gave the row or the end |
+| `dcfs/migrate.cc` | `RET_CHECK_EQ(sqlite3_create_function_v2(` | it fails only out of memory, or for a name or a count of arguments out of range, and both are constants |
+| `dcfs/migrate.cc` | `switch (format) {` | the switch names every HandleFormat, so -Wswitch fails the build if one is added unhandled; its no-match edge is taken only by a value outside them |
+| `dcfs/migrate.cc` | `RET_CHECK_EQ(still_on, 0);` | SQLite leaves foreign keys on only inside a transaction, and the conversion begins its own after this |
+| `dcfs/migrate.cc` | `if (status.ok()) RET_CHECK_EQ(*on, 1);` | as the row above: the transaction has ended by then |
+| `dcfs/migrate.cc` | `while (true) {` | Renumber's loop, whose false side `true` has not; it is left only by its returns |
+| `dcfs/migrate.cc` | `RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";` | SetUnnamedRows: every start reads that row before it serves, and nothing deletes it |
+| `dcfs/mounts_below.h` | `const MountedDevice &) = default;` | the compiler counts the calls of a defaulted comparison but never its unequal side, as of handle_identity.h's |
+| `dcfs/unmapped_mount.cc` | `ASSIGN_OR_RETURN(FileDescriptor context, syscalls::fsopen(mounted.fstype, 0));` | fsopen(2) of the type of a filesystem that is mounted fails only for a full descriptor table or kernel memory |
 | `dcfs/metadata_cache.cc` | `switch (kind) {` | the same of DirtyKind in StretchSql (F3061) |
 | `dcfs/fsck_source.cc` | `switch (repair.kind) {` | the same of Repair::Kind in Forget (F3220) |
 | `dcfs/fsck_source.cc` | `ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());` | the check has read the boot's id from the same /proc just before (HeldMountsOfThisBoot), so this fails only for a full descriptor table, kernel memory or a /proc of another pid namespace, which proc_dir_test covers; the error is returned as it is (F3220) |

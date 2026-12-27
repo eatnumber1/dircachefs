@@ -5951,6 +5951,7 @@ void MakeCold(SqlDb &db, const RootIdentity &root) {
   state["source_identity"] = root.source.Serialize();
   state["clean_shutdown"] = int64_t{1};
   state["sync_owed"] = int64_t{1};
+  state["unnamed_rows"] = int64_t{0};
   state["subvolume_rows_dropped"] = int64_t{0};
   state["closed_mountpoints"] = std::string();
   SqlTable &inodes = db.at("inodes");

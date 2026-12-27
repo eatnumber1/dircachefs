@@ -469,6 +469,14 @@ struct Context {
   std::optional<HiddenFiles> hidden_files = std::nullopt;
   // the `mountpoints=` names, and the nodeids found at them.
   MountpointNames mountpoints = {};
+  // Whether the cache has, or had, the row of a file that a handle reached and
+  // no name has led to yet (RecordByNumber; cache_state.unnamed_rows), where
+  // SOURCE is a directory inside its filesystem. Such a file may be outside
+  // SOURCE, where it changes with no request, so as below a mountpoint name
+  // nothing is recorded of it until the cache has a name for it (KnownOutside).
+  bool unnamed_rows = false;
+  // Whether there may be rows with that nothing recorded (KnownOutside).
+  bool MayLackSide() const { return mountpoints.Guarded() || unnamed_rows; }
   // The protocol events (dcfs/protocol_events.h): records nothing in
   // production; trace validation's recorder in the testonly builds. Never
   // null; not owned.

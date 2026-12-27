@@ -144,6 +144,16 @@ TEST_P(HandleIdentityTest, AnObjectIsOpenedByItsInodeNumber) {
 }
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(HandleIdentityTest, XfsSaysWhichInodeItsRootIs) {
+  if (GetParam().format != HandleFormat::kXfs) return;
+  ASSERT_OK_AND_ASSIGN(uint64_t root, InoOf(root_));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor below,
+      BackingOpenat(root_, "directory", O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(XfsRootInode(below), IsOkAndHolds(root));
+}
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(HandleIdentityTest, XfsHasNoGenerationOfANumberThatNoObjectHas) {
   if (GetParam().format != HandleFormat::kXfs) return;
   // More than any xfs has blocks for

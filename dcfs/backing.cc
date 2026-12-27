@@ -87,6 +87,7 @@
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/hidden_files.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -101,7 +102,9 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/time_convert.h"
+#include "dcfs/unmapped_mount.h"
 #include "dcfs/written_files.h"
+#include "dcfs/xfs_generation.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/proc_dir.h"
 
@@ -3269,6 +3272,96 @@ absl::StatusOr<FoundDirectory> RecordDirectory(Context &ctx,
   return found;
 }
 
+absl::Status NoSuchObject(InodeId id, std::string_view why) {
+  return ErrnoToStatus(ESTALE, absl::StrCat("Nodeid ", id, " ", why));
+}
+
+// A descriptor to ask xfs about an inode through: SOURCE's root, or one on
+// another mount of the filesystem where SOURCE's is idmapped, which xfs answers
+// nothing on.
+absl::StatusOr<const FileDescriptor *> ToAskXfs(Context &ctx,
+                                                const ProcDir &proc) {
+  ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get());
+  if (!ctx.mounts.source_is_idmapped()) return source;
+  if (ctx.mounts.unmapped().has_value()) return &*ctx.mounts.unmapped();
+  ASSIGN_OR_RETURN(FileDescriptor unmapped, OpenUnmapped(proc, *source));
+  return &ctx.mounts.SetUnmapped(std::move(unmapped));
+}
+
+// Whether SOURCE, whose root has the inode number `root_ino`, is the whole
+// filesystem (of btrfs, the whole subvolume): then no file of it is outside.
+absl::StatusOr<bool> IsWholeFilesystem(Context &ctx, const ProcDir &proc,
+                                       uint64_t root_ino) {
+  if (ctx.filesystem.root_ino.has_value()) {
+    return root_ino == *ctx.filesystem.root_ino;
+  }
+  ASSIGN_OR_RETURN(const FileDescriptor *asked, ToAskXfs(ctx, proc));
+  ASSIGN_OR_RETURN(uint64_t of_filesystem, XfsRootInode(*asked));
+  return root_ino == of_filesystem;
+}
+
+// What RecordByNumber found at the number.
+struct FoundByNumber {
+  FileHandle handle;
+  struct statx stx = {};
+  uint64_t backing_gen = 0;
+  // A file that may be outside SOURCE.
+  bool unnamed = false;
+};
+
+// The object that `id` names, asked of the backing: ESTALE if there is none, or
+// if it is a directory outside SOURCE.
+absl::StatusOr<FoundByNumber> FindByNumber(Context &ctx, const ProcDir &proc,
+                                           InodeId id) {
+  RET_CHECK(ctx.filesystem.handle_format.has_value());
+  HandleFormat format = *ctx.filesystem.handle_format;
+  HandleIdentity wanted = {.ino =
+                               static_cast<uint64_t>(id) - kDerivedNodeidBase};
+  ASSIGN_OR_RETURN(AttrAndHandle root, GetAttrAndHandle(ctx, kRootInode));
+  if (wanted.ino == root.attr.backing_ino) {
+    return NoSuchObject(id, "is of SOURCE's root, which has nodeid 1");
+  }
+  ASSIGN_OR_RETURN(HandleIdentity of_root, ReadHandle(format, root.handle));
+  wanted.tree_id = of_root.tree_id;
+  // No database access below.
+  BackingCall(ctx, "open_by_handle_at, statx, openat");
+  if (format == HandleFormat::kXfs) {
+    ASSIGN_OR_RETURN(const FileDescriptor *asked, ToAskXfs(ctx, proc));
+    absl::StatusOr<uint32_t> generation = XfsGeneration(*asked, wanted.ino);
+    int error = ErrnoOf(generation.status());
+    if (error == ENOENT || error == EINVAL) {
+      return NoSuchObject(
+          id, absl::StrCat("names no object: ", generation.status()));
+    }
+    ASSIGN_OR_RETURN(wanted.generation, std::move(generation));
+  }
+  ASSIGN_OR_RETURN(FileHandle made, MakeHandle(format, wanted));
+  // ESTALE if no object has the number.
+  ASSIGN_OR_RETURN(FileDescriptor fd, made.OpenQuietly(ctx.mounts, O_PATH));
+  FoundByNumber found;
+  ASSIGN_OR_RETURN(found.stx, BackingStatx(fd, "", AT_EMPTY_PATH, kAttrMask));
+  if (found.stx.stx_nlink == 0) return NoSuchObject(id, "is removed");
+  // The handle was made without the object's generation, or with one that may
+  // have changed since.
+  ASSIGN_OR_RETURN(found.handle, FileHandle::FromFd(fd));
+  ASSIGN_OR_RETURN(found.backing_gen,
+                   GenerationOf(ctx.filesystem, fd,
+                                static_cast<mode_t>(found.stx.stx_mode)));
+  RET_CHECK_EQ(found.stx.stx_ino, wanted.ino);
+  if (S_ISDIR(found.stx.stx_mode)) {
+    // Through the clone, a parent outside its root is ENOENT.
+    // Pinned: HandleBytesTest.ADirectoryOutsideABindMountHasNoParentOnIt
+    absl::Status up = BackingOpenat(fd, "..", O_PATH | O_DIRECTORY).status();
+    if (ErrnoOf(up) == ENOENT) return NoSuchObject(id, "is outside SOURCE");
+    RETURN_IF_ERROR(up);
+    return found;
+  }
+  ASSIGN_OR_RETURN(bool whole,
+                   IsWholeFilesystem(ctx, proc, root.attr.backing_ino));
+  found.unnamed = !whole;
+  return found;
+}
+
 // Whether directory `id` is at or below a mountpoint name, by its way to the
 // root as far as nothing is known of it. The directories on the way are then
 // noted. EIO if the way leads back to itself: a damaged cache.
@@ -3443,6 +3536,32 @@ absl::Status LookAtSide(Context &ctx, InodeId id) {
   if (settled.ok()) return settled;
   mountpoints.unsettled.insert(id);
   return settled;
+}
+
+absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id,
+                            InterruptionPoint interruption_point) {
+  RETURN_IF_ERROR(CheckInterrupted(ctx, interruption_point));
+  FillSnapshot snapshot = BeginFill(ctx);
+  ASSIGN_OR_RETURN(FoundByNumber found, FindByNumber(ctx, proc, id));
+  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, found.handle, found.stx,
+                                                   found.backing_gen));
+    RET_CHECK_EQ(row.id, id);
+    // Born dirty, as ParentOf's.
+    if (row.created) RETURN_IF_ERROR(MarkDirty(ctx, {{row.id}}));
+    if (found.unnamed) {
+      RETURN_IF_ERROR(ForgetSide(ctx, id));
+      return ctx.unnamed_rows ? absl::OkStatus() : SetUnnamedRows(ctx.db);
+    }
+    if (!CanFill(ctx, snapshot, id) || MayStoreUnseen(ctx, id) ||
+        !StatxTimesAreTimes(found.stx)) {
+      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+    }
+    if (!S_ISDIR(found.stx.stx_mode)) return absl::OkStatus();
+    return EnsureDirectory(ctx, id);
+  }));
+  if (found.unnamed) ctx.unnamed_rows = true;
+  return absl::OkStatus();
 }
 
 absl::StatusOr<FoundSubvolume> FindSubvolume(
@@ -5879,6 +5998,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   // Model: Crash (after an unclean shutdown) and Restart.
   ctx.events->RunStarting(ctx);
   ctx.source_mount_id = mount_id;
+  ASSIGN_OR_RETURN(ctx.unnamed_rows, GetUnnamedRows(ctx.db));
   ASSIGN_OR_RETURN(bool clean, GetCleanShutdown(ctx.db));
   ASSIGN_OR_RETURN(std::optional<std::string> last_boot_id, GetBootId(ctx.db));
   ASSIGN_OR_RETURN(std::optional<uint64_t> last_mount_id, GetMountId(ctx.db));

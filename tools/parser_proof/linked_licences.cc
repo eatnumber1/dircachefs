@@ -9,6 +9,8 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -39,6 +41,10 @@ constexpr std::string_view kEitherSide[] = {"MIT",
 constexpr std::string_view kWithTheKernel[] = {"GPL-2.0", "GPL-2.0-only",
                                                "GPL-2.0-or-later"};
 constexpr std::string_view kWithDcfs[] = {kDcfsLicence, "Apache-2.0"};
+
+// How the reason of such an exemption begins.
+constexpr std::string_view kUnrestrictedUse =
+    "LGPL-2.1, used only as section 5 of the licence leaves unrestricted";
 
 // Of a row of third_party_files.txt: the path, the licence, and the rest.
 constexpr std::size_t kColumnsRead = 3;
@@ -73,6 +79,42 @@ std::optional<std::string_view> LicenceOf(std::string_view label,
                                           : std::string_view(declared->second);
 }
 
+// Reads `decl` of licenses.json.
+absl::Status ReadDeclared(simdjson::dom::object declared,
+                          DeclaredLicences &licences) {
+  for (auto field : declared) {
+    std::string_view licence;
+    if (field.value.get(licence) != simdjson::SUCCESS) {
+      return InvalidArgumentErrorBuilder()
+             << "a `decl` of licenses.json is no string";
+    }
+    // A part of a repository, or of this one, has `//` in its key: a file of
+    // such a repository is then refused as undeclared.
+    if (!absl::StrContains(field.key, "//")) {
+      licences.repositories[field.key] = std::string(licence);
+    }
+  }
+  return absl::OkStatus();
+}
+
+// Reads `exempt` of licenses.json. Only the headers whose use is unrestricted:
+// the other exemptions are for what a shipped binary is not linked with, which
+// says nothing of a proof's module.
+absl::Status ReadUnrestricted(simdjson::dom::object exempt,
+                              DeclaredLicences &licences) {
+  for (auto field : exempt) {
+    std::string_view reason;
+    if (field.value.get(reason) != simdjson::SUCCESS) {
+      return InvalidArgumentErrorBuilder()
+             << "an `exempt` of licenses.json is no string";
+    }
+    if (absl::StartsWith(reason, kUnrestrictedUse)) {
+      licences.unrestricted.insert(std::string(field.key));
+    }
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::StatusOr<DeclaredLicences> ParseDeclaredLicences(
@@ -98,17 +140,10 @@ absl::StatusOr<DeclaredLicences> ParseDeclaredLicences(
       document["decl"].get(declared) != simdjson::SUCCESS) {
     return InvalidArgumentErrorBuilder() << "licenses.json has no `decl`";
   }
-  for (auto field : declared) {
-    std::string_view licence;
-    if (field.value.get(licence) != simdjson::SUCCESS) {
-      return InvalidArgumentErrorBuilder()
-             << "a `decl` of licenses.json is no string";
-    }
-    // A part of a repository, or of this one, has `//` in its key: a file of
-    // such a repository is then refused as undeclared.
-    if (!absl::StrContains(field.key, "//")) {
-      licences.repositories[field.key] = std::string(licence);
-    }
+  RETURN_IF_ERROR(ReadDeclared(declared, licences));
+  simdjson::dom::object exempt;
+  if (document["exempt"].get(exempt) == simdjson::SUCCESS) {
+    RETURN_IF_ERROR(ReadUnrestricted(exempt, licences));
   }
   return licences;
 }
@@ -118,6 +153,7 @@ std::vector<std::string> RefusedInModule(absl::Span<const std::string> labels,
                                          const DeclaredLicences &licences) {
   std::vector<std::string> refused;
   for (const std::string &label : labels) {
+    if (licences.unrestricted.contains(label)) continue;
     std::optional<std::string_view> licence = LicenceOf(label, licences);
     if (!licence.has_value()) {
       refused.push_back(absl::StrCat(

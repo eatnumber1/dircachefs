@@ -135,6 +135,7 @@ GUEST_LIMITS = {
     "//dcfs:trace_fault_syscall_before_phase1_test": ("moderate", 168, 6.7, 42.1, "2026-12-19", "plain"),
     "//dcfs:tsan_runtime_test": ("short", 5, 4.7, 4.8, "2026-12-27", "tsan"),
     "//dcfs:umount_helper_test": ("short", 106, 4.3, 21.7, "2026-12-19", "plain"),
+    "//dcfs:unmapped_mount_test": ("moderate", 6, 4.5, 4.9, "2026-12-27", "plain"),
     "//dcfs:written_files_test": ("moderate", 98, 12.5, 80.1, "2026-12-19", "plain"),
     "//examples/loopback:cthon04_test_local": ("moderate", 173, 6.5, 27.4, "2026-12-26", "plain"),
     "//examples/loopback:cthon04_test_nfs3": ("moderate", 175, 31.9, 48.1, "2026-12-26", "plain"),

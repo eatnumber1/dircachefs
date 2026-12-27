@@ -13060,6 +13060,7 @@ START_STUBS = [
     "_ZN7bedrock13BackingSyncfsERKNS_14FileDescriptorE",
     "_ZN4dcfs13HasDoubtedRowERNS_7ContextE",
     "_ZN4dcfs14GetSourceIdMapERNS_7sqlite310ConnectionE",
+    "_ZN4dcfs14GetUnnamedRowsERNS_7sqlite310ConnectionE",
     "_ZN4dcfs14ListHeldMountsERNS_7sqlite310ConnectionE",
     "_ZN4dcfs14MarkAtimeDirtyERNS_7ContextEl",
     "_ZN4dcfs14SetSourceIdMapERNS_7sqlite310ConnectionENSt3__117basic_st" +
@@ -17494,6 +17495,9 @@ cc_library(
         "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/types:span",
