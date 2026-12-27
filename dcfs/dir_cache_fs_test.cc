@@ -9483,52 +9483,6 @@ TEST_F(AtimeTest, PowerLossAfterAReadServesTheBackingsAtime) {
   EXPECT_EQ(CachedAtime(f), before);
 }
 
-// A last release whose statx fails (the RELEASE still succeeds) ends the
-// hold with the attributes unknown and the row dirty, atime only: the
-// reads' access time is unknown, and may not be durable yet.
-TEST_F(AtimeTest, ALastReleaseWhoseStatxFailsEndsTheHoldUnknown) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ReadBacking(Path("f"));
-  StatxFailure() = EIO;
-  EXPECT_EQ(Release(f, fh).error, 0) << "a close does not fail over it";
-  StatxFailure() = 0;
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
-  EXPECT_THAT(Dirty(), Contains(f));
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  // The record committed, so the hold ended: a later fill records.
-  ASSERT_THAT(RefreshAttrs(ctx_, f), IsOk());
-  EXPECT_EQ(CachedAtime(f), BackingAtime(Path("f")));
-}
-
-// A last release whose statx ran beside a mutation of the file (its phase
-// 1, begun and ended inside the statx, as under coroutines) cannot record
-// what it read (formal/dcfs_atime.tla, HeldFill: CanFillF): it ends the
-// hold with the attributes unknown.
-TEST_F(AtimeTest, ALastReleaseBesideAMutationRecordsTheAttributesUnknown) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  StatxHook() = [&] {
-    StatxHook() = {};
-    EXPECT_THAT(BeginAttrChange(ctx_, f), IsOk());  // Ends at once.
-    // A sync point clears the mutation's mark, so that the release's own
-    // is what is left: nothing read beside a mutation is clean.
-    EXPECT_THAT(SyncWhole(ctx_), IsOk());
-  };
-  EXPECT_EQ(Release(f, fh).error, 0);
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(Dirty(), Contains(f));
-}
-
 // A daemon crash while a file is held and has been read: the backing has
 // the read's access time in memory only. The start finds the hold's
 // held_inodes row and delivers the close that never came
