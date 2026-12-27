@@ -24,6 +24,8 @@
 #include <vector>
 
 #include "absl/container/fixed_array.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
@@ -141,13 +143,12 @@ TEST(StageParityTest, TheUserNamespaceOfTheLauncherShowsNoDifferenceInIds) {
   EXPECT_EQ(value("CapPrm:"), "0000000000000000");
 }
 
-// The tree a namespace binds is read-only and nosuid, whoever the user is;
-// a launcher that stayed on the disk has no such mount and nothing to say.
-TEST(StageParityTest, WhatTheNamespaceBindsIsReadOnlyAndNosuid) {
-  if (!TestVariable(kStagedVariable).has_value()) GTEST_SKIP();
-  ASSERT_OK_AND_ASSIGN(std::string mounts,
-                       ReadFileToString("/proc/self/mountinfo"));
-  int found = 0;
+// The options of the mounts at the execroot: of the launcher's bind, and of
+// none if it stayed on the disk.
+absl::StatusOr<std::vector<std::string>> ExecrootMountOptions() {
+  ASSIGN_OR_RETURN(std::string mounts,
+                   ReadFileToString("/proc/self/mountinfo"));
+  std::vector<std::string> found;
   for (std::string_view line :
        absl::StrSplit(mounts, '\n', absl::SkipEmpty())) {
     std::vector<std::string> words = Words(line);
@@ -156,29 +157,43 @@ TEST(StageParityTest, WhatTheNamespaceBindsIsReadOnlyAndNosuid) {
     constexpr size_t kOptions = 5;
     if (words.size() <= kOptions) continue;
     if (!absl::EndsWith(words[kMountPoint], "/execroot/_main")) continue;
-    ++found;
+    found.push_back(words[kOptions]);
+  }
+  return found;
+}
+
+// The tree a namespace binds is read-only and nosuid, whoever the user is;
+// a launcher that stayed on the disk has no such mount and nothing to say.
+TEST(StageParityTest, WhatTheNamespaceBindsIsReadOnlyAndNosuid) {
+  if (!TestVariable(kStagedVariable).has_value()) GTEST_SKIP();
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> found, ExecrootMountOptions());
+  for (std::string_view line : found) {
     std::vector<std::string> options =
-        absl::StrSplit(words[kOptions], ',', absl::SkipEmpty());
+        absl::StrSplit(line, ',', absl::SkipEmpty());
     EXPECT_THAT(options, ::testing::Contains("ro")) << line;
     EXPECT_THAT(options, ::testing::Contains("nosuid")) << line;
   }
-  EXPECT_LE(found, 1);
+  EXPECT_LE(found.size(), 1u);
 }
 
 // A test that makes a user namespace of its own, as some of ours do, still
 // can in the launcher's.
 TEST(StageParityTest, ATestCanMakeAUserNamespaceOfItsOwn) {
-  // CI's own runners may forbid it to a user that is not root: only a test the
-  // launcher staged, on an executor that allows it to root, is asked.
+  // CI's own runners may forbid it, and about 1 of 200 of BuildBuddy's
+  // executors does, to root too: only a test that the launcher put in a
+  // namespace of its own is asked.
   if (!TestVariable(kStagedVariable).has_value()) GTEST_SKIP();
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> found, ExecrootMountOptions());
+  if (found.empty()) GTEST_SKIP();
   ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
   if (child == 0) {
-    syscalls::_exit(syscalls::unshare(CLONE_NEWUSER).ok() ? 0 : 1);
+    absl::Status unshared = syscalls::unshare(CLONE_NEWUSER);
+    syscalls::_exit(unshared.ok() ? 0 : StatusToErrno(unshared));
   }
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(child, &status, 0), IsOk());
   ASSERT_TRUE(WIFEXITED(status));
-  EXPECT_EQ(WEXITSTATUS(status), 0);
+  EXPECT_EQ(WEXITSTATUS(status), 0) << "the errno of unshare(CLONE_NEWUSER)";
 }
 
 TEST(StageParityTest, TheTemporaryDirectoryIsWritable) {
