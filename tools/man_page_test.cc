@@ -41,9 +41,12 @@ constexpr std::string_view kSections[] = {
 // The logging flags and the options of the mount.dcfs wrapper, with the default
 // where the page must state it.
 constexpr std::string_view kTexts[] = {
-    "dcfs.stderrthreshold",   "dcfs.v",
-    "dcfs.context",           "dcfs.cache_db (required)",
-    "dcfs.ro (default: off)", "dcfs.foreground (default: off)",
+    "stderrthreshold (default WARNING)",
+    "v (default 0)",
+    "context (default: (none))",
+    "cache_db (required)",
+    "ro (default: off)",
+    "foreground (default: off)",
 };
 
 // What is wrong with `page`, nothing if it is good.
@@ -72,13 +75,13 @@ std::vector<std::string> Problems(std::string_view page) {
 constexpr std::string_view kGoodPage = R"(NAME
 SYNOPSIS
 OPTIONS
-  dcfs.cache_db (required)
-  dcfs.ro (default: off)
-  dcfs.foreground (default: off)
-  dcfs.context (default: (none))
+  cache_db (required)
+  ro (default: off)
+  foreground (default: off)
+  context (default: (none))
 FLAGS
-  dcfs.stderrthreshold (default WARNING): ...
-  dcfs.v (default 0): ...
+  stderrthreshold (default WARNING): ...
+  v (default 0): ...
 EXAMPLE
 THE BIND FORM AND THE NATIVE BIND RECIPE
 RUNNING UNDER SYSTEMD
@@ -99,12 +102,11 @@ TEST(ManPageTest, AMissingSectionIsAProblem) {
 }
 
 TEST(ManPageTest, AMissingFlagOrDefaultIsAProblem) {
+  EXPECT_THAT(Problems(absl::StrReplaceAll(kGoodPage, {{"v (default 0)", ""}})),
+              ElementsAre("nowhere says v (default 0)"));
   EXPECT_THAT(
-      Problems(absl::StrReplaceAll(kGoodPage, {{"dcfs.v (default 0)", ""}})),
-      ElementsAre("nowhere says dcfs.v"));
-  EXPECT_THAT(Problems(absl::StrReplaceAll(
-                  kGoodPage, {{"dcfs.ro (default: off)", "dcfs.ro"}})),
-              ElementsAre("nowhere says dcfs.ro (default: off)"));
+      Problems(absl::StrReplaceAll(kGoodPage, {{"ro (default: off)", "ro"}})),
+      ElementsAre("nowhere says ro (default: off)"));
 }
 
 TEST(ManPageTest, AnythingUnrenderedIsAProblem) {

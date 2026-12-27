@@ -296,7 +296,7 @@ TEST_F(TrimLabelTest, AReadOnlyBackingAnswersAsNatively) {
 // refuses nothing for it; natively the same view of the backing refuses it
 // with EROFS (mnt_want_write_file in ext4_ioctl_setlabel, xfs_ioc_setlabel
 // and btrfs_ioctl_set_fslabel; Linux v7.3-rc7). Each view is pinned: a
-// `mount --bind -o ro`, a mount started dcfs.ro and a mount remounted
+// `mount --bind -o ro`, a mount started `ro` and a mount remounted
 // read-only. Row F1474 is to decide the read-only state at request time.
 TEST_F(TrimLabelTest, AReadOnlyBindOfTheMountDoesNotRefuseALabelSet) {
   auto ro_view = [](std::string_view of,
@@ -322,7 +322,7 @@ TEST_F(TrimLabelTest, AReadOnlyBindOfTheMountDoesNotRefuseALabelSet) {
 }
 
 // A mount made read-only: the backing natively, and a second dcfs mount
-// started with dcfs.ro, over a directory of the same disk.
+// started with `ro`, over a directory of the same disk.
 TEST_F(TrimLabelTest, AMountStartedReadOnlyDoesNotRefuseALabelSet) {
   ASSERT_NO_FATAL_FAILURE(RemountReadOnly());
   EXPECT_EQ(SetOutcome(SetFsLabel(native_, "ro_native")), "-1 EROFS");
@@ -346,7 +346,7 @@ TEST_F(TrimLabelTest, AMountStartedReadOnlyDoesNotRefuseALabelSet) {
 }
 
 // The backing remounted read-only natively, and the dcfs mount remounted
-// read-only (what mount.dcfs does for `mount -o remount,dcfs.ro`: the
+// read-only (what mount.dcfs does for `mount -o remount,ro`: the
 // mount's MS_RDONLY, dcfs/mount_dcfs.cc).
 TEST_F(TrimLabelTest, AMountRemountedReadOnlyDoesNotRefuseALabelSet) {
   ASSERT_NO_FATAL_FAILURE(RemountReadOnly());

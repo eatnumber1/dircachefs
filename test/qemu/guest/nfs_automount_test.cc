@@ -73,7 +73,7 @@ TEST_F(NfsAutomountTest, AnotherExportBelowSourceIsAStub) {
   Context ctx{.db = db, .mounts = mounts, .rng = rng};
   ASSERT_OK_AND_ASSIGN(RootIdentity identity, ProbeRoot(ctx, root));
   ASSERT_THAT(Migrate(db, identity), IsOk());
-  // A name for dcfs.mountpoints, as one that another filesystem is on.
+  // A name for mountpoints=, as one that another filesystem is on.
   std::string names[] = {"share"};
   absl::StatusOr<MountpointsOnBacking> on_backing =
       CheckMountpointsOnBacking(ctx.filesystem, root, names);

@@ -332,7 +332,7 @@ TEST_F(ForgetCasesTest, TheLastPlaceholderForgottenGivesAnIdOutTwice) {
   EXPECT_THAT(mount_->Stop(), IsOk());
 }
 
-// cache_state.closed_mountpoints: the directories of dcfs.mountpoints that a
+// cache_state.closed_mountpoints: the directories of mountpoints= that a
 // start closed. Forgotten while dcfs is stopped, the next start closes them
 // again, and no answer changes.
 TEST_F(ForgetCasesTest, TheClosedMountpointsForgottenAreClosedAgain) {

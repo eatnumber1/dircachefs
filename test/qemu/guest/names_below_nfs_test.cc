@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What an NFS client sees of what it holds open below a name of SOURCE's root,
 // once the name is covered: by a bind on the backing itself, by
-// dcfs.mountpoints through dcfs. The client opens files and directories before,
+// mountpoints= through dcfs. The client opens files and directories before,
 // the server restarts with the name covered, and the client goes on by its
 // handles. The same steps run on the backing alone and then through dcfs, and
 // what was seen is compared. nfsd opens each handle in the kernel, by its own

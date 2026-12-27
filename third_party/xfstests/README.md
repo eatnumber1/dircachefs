@@ -98,7 +98,7 @@ image (`qemu_test`'s `rootfs`). Every part comes through Bazel:
   programs of `src/`, `src/vfs/` and `ltp/` that `BUILD.xfstests` builds
   (`helpers.bzl` lists them);
 - busybox (for the applets no Debian package supplies, `sh` among them), a
-  `mount` that gives every FUSE mount of the guest its `dcfs.cache_db`
+  `mount` that gives every FUSE mount of the guest its `cache_db`
   (named after the source directory), and `nosuid` on the backing when the
   test asks for it (`mount -t fuse.dcfs` is what
   xfstests runs for `FSTYP=fuse`, `FUSE_SUBTYP=.dcfs`; a few tests mount with

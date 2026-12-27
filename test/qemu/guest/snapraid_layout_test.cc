@@ -2,7 +2,7 @@
 // SnapRAID v15.2 beside dcfs, in the layout of russ's file server (row F1613,
 // docs/plan/followups/F1613.tsv; ~/snapraid-btrfs-and-dcfs.md). Per data
 // disk: a btrfs of its own at a raw path, dcfs serving it at another path
-// with dcfs.mountpoints=.snapraid and dcfs.mountpoints=snapraid-ignore,
+// with mountpoints=.snapraid and mountpoints=snapraid-ignore,
 // `.snapraid` an ordinary directory made through the dcfs path before the
 // binds, `snapraid-ignore` a subvolume holding the disk's content file, and
 // binds of the two raw names over their names in the dcfs mount. The parity
@@ -268,7 +268,7 @@ class SnapraidLayoutTest : public testing::Test {
   // fstab would: `.snapraid` an ordinary directory made through the first
   // run's dcfs path, the ignored subvolume natively (dcfs serves a subvolume
   // as a stub that refuses a change), then a second run with the names in
-  // dcfs.mountpoints, which needs them to be there, and the binds.
+  // mountpoints=, which needs them to be there, and the binds.
   absl::Status NewDisk(std::string_view name, std::string raw) {
     auto disk = std::make_unique<Disk>();
     disk->name = std::string(name);

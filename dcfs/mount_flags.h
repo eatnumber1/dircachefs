@@ -48,7 +48,7 @@ absl::StatusOr<MountFlags> ApplyRequest(const MountFlags &backing,
                                         const MountFlagRequest &request);
 
 // The mountflags of the dcfs mount's mount(2): MS_NOSUID, MS_NODEV and
-// MS_NOEXEC as `flags` has them, MS_RDONLY when `read_only` (dcfs.ro), and
+// MS_NOEXEC as `flags` has them, MS_RDONLY when `read_only`, and
 // nothing else (libfuse 3.18.2 gave the kernel the same word: lib/mount.c,
 // fuse_mount_sys, with every one of the three named, as dcfs named them).
 uint64_t MountFlagWord(const MountFlags &flags, bool read_only);

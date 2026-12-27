@@ -24,13 +24,13 @@
 # The daemon's startup, before fuse_session_mount (PrepareDaemon).
 # shrink-only: bars:2
 dcfs/dir_cache_fs.cc | DirCacheFS::KeepForDeadConnections | startup only, before fuse_session_mount: inotify_add_watch of the /proc/self/fd path of dcfs's own fusectl mount (inotify has no descriptor form; row F1630)
-dcfs/main.cc | PrepareDaemon | startup: opens SOURCE and stats or makes dcfs.cache_db's directory before fuse_session_mount (the rule's item 1)
-dcfs/main.cc | OpenHardenedCacheFile | startup: opens dcfs.cache_db and its -wal and -shm files (the rule's item 1)
+dcfs/main.cc | PrepareDaemon | startup: opens SOURCE and stats or makes cache_db's directory before fuse_session_mount (the rule's item 1)
+dcfs/main.cc | OpenHardenedCacheFile | startup: opens cache_db and its -wal and -shm files (the rule's item 1)
 dcfs/main.cc | ReadProcValue | startup: reads /proc/sys/kernel/random/boot_id (the rule's item 1) and /proc/sys/fs/nr_open (RaiseFileLimit)
 dcfs/main.cc | RefuseNfs | startup: RunDaemon refuses a SOURCE on NFS before it mounts: a stat of /sys/module, to tell a kernel without the NFS client's parameter from one whose /sys is not there
 dcfs/main.cc | HoldStandardNumbers | startup: DaemonMain opens /dev/null three times, before the daemon is forked
 dcfs/main.cc | HoldMountPoint | startup: the mount helper opens MOUNTPOINT (O_PATH) and checks that it is a directory, before the daemon starts; the mount is attached to the held descriptor
-dcfs/absolute_paths.cc | MakePathsAbsolute | startup: the mount helper makes SOURCE, MOUNTPOINT and dcfs.cache_db absolute (realpath of the current directory) before the daemon starts
+dcfs/absolute_paths.cc | MakePathsAbsolute | startup: the mount helper makes SOURCE, MOUNTPOINT and cache_db absolute (realpath of the current directory) before the daemon starts
 dcfs/clone_namespace.cc | InPrivateMountNamespace | startup: PrepareDaemon's clone of SOURCE, and MountFuse's mount, before it is attached: opens its own mount namespace's /proc file, / and . to return to them (the rule's item 1)
 dcfs/clone_namespace.cc | InNewNamespace | startup: in a mount namespace of its own (the clone of SOURCE's, or MountFuse's), before the mount is attached, opens its /proc file and makes / private (the rule's item 1)
 dcfs/clone_source.cc | CloneInNewNamespace | startup: in a mount namespace of its own, before fuse_session_mount, opens SOURCE again by the path /proc/self/fd shows for it (the rule's item 1)

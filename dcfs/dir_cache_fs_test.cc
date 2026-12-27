@@ -1914,7 +1914,7 @@ class DirCacheFSTest : public ::testing::Test {
       ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
       ASSERT_THAT(Migrate(db_, root), IsOk());
       ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
-      // As StartRun does: no name of dcfs.mountpoints was set before.
+      // As StartRun does: no name of mountpoints= was set before.
       ASSERT_THAT(SetClosedMountpoints(db_, "/"), IsOk());
       ASSERT_THAT(SetSourceIdMap(db_, id_map_), IsOk());
     }
@@ -6094,7 +6094,7 @@ TEST_F(GoneRowsTest, AStartThatCarriesDirtyRowsLooksForNoGoneRow) {
   // The statement steps of such a start before row F3078, and six of row
   // F3061's (one for the failures no program was told of; two looks at the
   // oldest rows, three steps each, for one at them all), and two for the names
-  // of dcfs.mountpoints that the last start had, and this one, and two for how
+  // of mountpoints= that the last start had, and this one, and two for how
   // the mounts of SOURCE that the two starts found map ids. A step more may
   // read the cache's disk, which may sleep.
   constexpr int64_t kSteps = 40;
@@ -11532,7 +11532,7 @@ TEST_F(DirCacheFSTest, TheDispatcherAnswersASessionsOwnMessageAsABug) {
       << log.Dump();
 }
 
-// A request on a name dcfs.mountpoints names, with nothing mounted over it,
+// A request on a name mountpoints= names, with nothing mounted over it,
 // reaches DirCacheFS::ServeMountpoint through the dispatcher: one its
 // handler answers (STATFS) runs that handler, and a change is refused.
 TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
@@ -18980,7 +18980,7 @@ TEST_F(DirCacheFSTest, AnAutomountPointIsAStubAnsweredFromTheCache) {
   EXPECT_THAT(served.calls, IsEmpty());
 }
 
-// The start's look at the names of dcfs.mountpoints: a directory is told by
+// The start's look at the names of mountpoints: a directory is told by
 // its handle, another filesystem's is only that, and nothing else will do.
 TEST_F(DirCacheFSTest, AMountpointsNameIsADirectory) {
   for (std::string_view name : {"plain", "share", "sub"}) {
@@ -21590,7 +21590,7 @@ TEST_F(IdMapRestartTest, OwnersAreKeptWhereTheMappingIsKnownToBeTheSame) {
 }
 
 // What the mapping does not change stays: that an object is outside every name
-// of dcfs.mountpoints, the access time that dcfs alone has, and the marks of
+// of mountpoints=, the access time that dcfs alone has, and the marks of
 // what a power loss may undo.
 TEST_F(IdMapRestartTest, ForgottenOwnersTakeNothingElseAlong) {
   constexpr int64_t kStamped = 4'000'000'000;  // chosen: later than now
@@ -29051,7 +29051,7 @@ TEST_F(FuseRequestLiveTest, ForgetOfASpentRequestLogsOnce) {
   EndSession(se);
 }
 
-// The rules for dcfs.mountpoints (formal/README.md, "The names below model"),
+// The rules for mountpoints= (formal/README.md, "The names below model"),
 // over SOURCE with "x", "only" and "sub/old" in "mp"; "y", another link of
 // "mp/x"; "z"; and "f" and "e/g" in "d". A run with no names has cached and
 // synced it all, and stopped. An NFS client's handles lead below.
@@ -30354,7 +30354,7 @@ TEST_F(NamesBelowTest, ADirectoryThatIsBeingChangedHasNoSideYet) {
   EXPECT_TRUE(Known(e_));
 }
 
-// "mp", a name of dcfs.mountpoints, and "out" each hold "a/b", with
+// "mp", a name of mountpoints=, and "out" each hold "a/b", with
 // directories "dir" and "dir2" and files "f" and "g" in it. An NFS client's
 // handles lead below "mp".
 class RenameAcrossTest : public DirCacheFSTest {

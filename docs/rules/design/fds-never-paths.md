@@ -23,7 +23,7 @@ After startup the daemon holds no path strings. This is what makes
 mounting dcfs over the directory it caches a supported configuration: once
 the mount covers the path, the path leads back into dcfs.
 
-1. At startup, before mounting, SOURCE and `dcfs.cache_db` are
+1. At startup, before mounting, SOURCE and `cache_db` are
    opened by path once, and SOURCE's mount is cloned (`CloneSource`).
    `/proc/self/mountinfo` is read in the same window, for whether SOURCE's
    own mount went read-only by itself and for its stack depth

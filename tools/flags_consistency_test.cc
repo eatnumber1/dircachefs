@@ -61,14 +61,12 @@ std::vector<std::string> Problems(std::string_view main_cc,
                          &settable_table)) {
     return {"mount_dcfs.cc has no kSettableFlags"};
   }
-  RE2 row(R"((?m)^\| `dcfs\.(\w+)`)");
+  RE2 row(R"((?m)^\| `(\w+)`)");
   Names in_flags_table = FindAll(flags_section, row);
   Names settable = FindAll(settable_table, R"re("(\w+)")re");
   // The names the wrapper compares, and those of its table.
   Names options = FindAll(mount_dcfs_cc, R"re(name == "(\w+)")re");
   options.insert(settable.begin(), settable.end());
-  // Refused, not an option.
-  options.erase("allow_other");
   if (options.empty()) return {"mount_dcfs.cc has no options"};
 
   // main.cc defines no flag today; this is the guard for the next one. The
@@ -77,7 +75,7 @@ std::vector<std::string> Problems(std::string_view main_cc,
   Names defined = FindAll(main_cc, R"(ABSL_FLAG\(\s*[^,]+,\s*(\w+),)");
   std::vector<std::string> problems;
   Require(defined, in_flags_table,
-          "in main.cc, not in the manual; fix: add a `dcfs.NAME` row to the "
+          "in main.cc, not in the manual; fix: add a `NAME` row to the "
           "Flags table in docs/manual.md",
           problems);
   Require(defined, settable,
@@ -86,9 +84,9 @@ std::vector<std::string> Problems(std::string_view main_cc,
           problems);
   Names documented = in_flags_table;
   documented.merge(FindAll(options_section, row));
-  documented.merge(FindAll(flags_section, R"((?m)^- `dcfs\.(\w+)`)"));
+  documented.merge(FindAll(flags_section, R"((?m)^- `(\w+)`)"));
   Require(options, documented,
-          "in mount_dcfs.cc, not in the manual; fix: add a `dcfs.NAME` row to "
+          "in mount_dcfs.cc, not in the manual; fix: add a `NAME` row to "
           "the Options or Flags table in docs/manual.md",
           problems);
   return problems;
@@ -107,7 +105,7 @@ std::string MainCc(const List &flags) {
 std::string Rows(const List &names) {
   std::string text;
   for (std::string_view name : names) {
-    absl::StrAppend(&text, "| `dcfs.", name, "` | string | help |\n");
+    absl::StrAppend(&text, "| `", name, "` | string | help |\n");
   }
   return text;
 }
@@ -133,7 +131,7 @@ std::string MountDcfsCc(const List &options, const List &settable) {
 TEST(FlagsConsistencyTest, FilesThatAgreeHaveNoProblem) {
   EXPECT_THAT(
       Problems(MainCc({"source", "cache_db"}), Manual({"source", "cache_db"}),
-               MountDcfsCc({"fstype", "allow_other"}, {"source", "cache_db"})),
+               MountDcfsCc({"fstype"}, {"source", "cache_db"})),
       IsEmpty());
 }
 
@@ -141,7 +139,7 @@ TEST(FlagsConsistencyTest, AFlagMissingFromTheManualIsAProblem) {
   EXPECT_THAT(Problems(MainCc({"source", "cache_db"}), Manual({"source"}),
                        MountDcfsCc({"fstype"}, {"source", "cache_db"})),
               Contains("cache_db: in main.cc, not in the manual; fix: add a "
-                       "`dcfs.NAME` row to the Flags table in docs/manual.md"));
+                       "`NAME` row to the Flags table in docs/manual.md"));
 }
 
 // The manual's Flags section also lists Abseil's logging flags, which main.cc
@@ -165,7 +163,7 @@ TEST(FlagsConsistencyTest, AWrapperOptionMissingFromTheManualIsAProblem) {
   EXPECT_THAT(Problems(MainCc({"source"}), Manual({"source"}),
                        MountDcfsCc({"fstype", "newopt"}, {"source"})),
               ElementsAre("newopt: in mount_dcfs.cc, not in the manual; fix: "
-                          "add a `dcfs.NAME` row to the Options or Flags "
+                          "add a `NAME` row to the Options or Flags "
                           "table in docs/manual.md"));
 }
 

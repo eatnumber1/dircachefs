@@ -408,7 +408,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
                                          uint64_t backing_gen,
                                          Born born = Born::kAnywhere);
 
-// Whether `id` is known to be outside every name of dcfs.mountpoints
+// Whether `id` is known to be outside every name of mountpoints=
 // (Context::mountpoints; schema.sql, inodes.nlink). False without a row.
 absl::StatusOr<bool> KnownOutside(Context &ctx, InodeId id);
 
@@ -711,7 +711,7 @@ absl::StatusOr<bool> HasRowBelowRoot(Context &ctx);
 // Whether a mutation's mark is there that the start does not carry.
 absl::StatusOr<bool> HasDoubtedRow(Context &ctx);
 
-// dcfs.mountpoints, at a start (formal/names_below.tla, rule B): the rows that
+// mountpoints=, at a start (formal/names_below.tla, rule B): the rows that
 // the cached names do not show to be outside `names` of SOURCE's root: a
 // directory that no way by names leads to from the root past `names`, and
 // anything else with more links than names in the others. A row with a

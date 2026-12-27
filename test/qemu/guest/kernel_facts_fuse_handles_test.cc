@@ -347,7 +347,7 @@ TEST_F(FuseHandlesTest, AForgottenDirectoryInALargeParentIsReadPageByPage) {
 // never: openat and open_by_handle_at add O_LARGEFILE (fs/open.c:
 // force_o_largefile; so does openat2, read there and not run here). By this
 // dcfs tells the walk that connects a
-// directory below a name of dcfs.mountpoints from a program that lists the name
+// directory below a name of mountpoints= from a program that lists the name
 // (DirCacheFS::Opendir). It is no promise of the kernel's developers. If the
 // first half changes, such a handle is ESTALE; if the second does, a program
 // sees what the native mount shows. (Linux 6.12.122, 6.18.68 and 7.3.9.)

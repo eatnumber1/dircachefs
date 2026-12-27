@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE handle_walks ----------------------------
 (***************************************************************************)
-(* A handle from below a name of dcfs.mountpoints is opened (README.md,    *)
+(* A handle from below a name of mountpoints= is opened (README.md,        *)
 (* "The handle walks model"; dcfs/handle_walks.h). One such name M and the *)
 (* objects at the names in it, which native programs move, replace and     *)
 (* link through the mount over M, with no request. To open one by its      *)

@@ -73,7 +73,7 @@ For whoever runs dcfs. The man page dcfs(8) is made from this page, from
   ioctl rather than the generic one. ZFS is not supported until OpenZFS
   implements `FS_IOC_GETFSUUID`; dcfs refuses to start on it.
 - **A cache filesystem that keeps the cache database's crash contract**
-  (the filesystem that holds `dcfs.cache_db`, not the backing pool). The
+  (the filesystem that holds `cache_db`, not the backing pool). The
   cache's recovery after a power loss rests on what its filesystem does
   with the WAL SQLite keeps (`formal/cachefs_wal.tla`, `CrashSound`; "The
   cache filesystem's WAL" in `formal/README.md`). The model holds on
@@ -154,7 +154,7 @@ mount.dcfs SOURCE MOUNTPOINT [-sfnv] [-N ns] -o OPTIONS
 dcfs is the `mount.dcfs` mount helper (the dcfs binary installed under that
 name: it dispatches on its own name, and run as `dcfs` it only has `--help` and
 `--version`): `mount(8)` runs it for a mount of type `dcfs`, as in
-`mount -t dcfs -o dcfs.cache_db=/var/lib/dcfs/media.db /srv/media /mnt/media`.
+`mount -t dcfs -o cache_db=/var/lib/dcfs/media.db /srv/media /mnt/media`.
 SOURCE is the directory to cache (a directory: a file is refused), as `mount`
 would take it; MOUNTPOINT is where dcfs appears. `mount.dcfs -V` prints the
 version. `-f` checks the options and mounts nothing; `-s`, `-n` and `-v` are
@@ -166,15 +166,15 @@ exit status, in `mount(8)`'s terms: 1 for a usage mistake or a refusal to run
 (an unknown option, not root), and 32 for a start that failed. A daemon that
 stops serving for a failure (a refused FUSE_INIT, a failed read of `/dev/fuse`,
 a failed fsync of the cache's WAL, which discards the cache) also exits with
-32. Relative paths (SOURCE, MOUNTPOINT, `dcfs.cache_db`) are resolved against
+32. Relative paths (SOURCE, MOUNTPOINT, `cache_db`) are resolved against
 the working directory at that moment. It must run as root: FUSE passthrough
 needs `CAP_SYS_ADMIN`, `open_by_handle_at` needs `CAP_DAC_READ_SEARCH`, and
 acting with each caller's credentials needs `setfsuid`, `setfsgid` and
 `setgroups`; so fstab's `user` option cannot work.
 
 A daemonized dcfs (the default) logs to syslog; see [Logging](#logging). With
-`dcfs.foreground` dcfs stays in the foreground and logs to standard error
-only. A comma ends an option, so the value of `dcfs.vmodule` cannot contain
+`foreground` dcfs stays in the foreground and logs to standard error
+only. A comma ends an option, so the value of `vmodule` cannot contain
 one. `mount.dcfs` is also installed as `mount.fuse.dcfs`, the name
 `mount(8)` looks for when it remounts a mount of type `fuse.dcfs`.
 
@@ -187,23 +187,28 @@ It spins the disks up once, and it also warms the kernel's caches.
 
 ### Options
 
-Options prefixed `dcfs.` configure dcfs (`dcfs.ro` makes the dcfs mount
-read-only). An unknown `dcfs.` option is an error. Native options are
-refused: dcfs makes no underlying mount to give them to. The exceptions are
+The options below configure dcfs. Any other is an error, a mistyped one and
+one of the filesystem that holds SOURCE (`subvol=`, `noatime`, ...) alike:
+dcfs makes no underlying mount to give it to. The exceptions are
 mount(8)'s generic flags, which make the dcfs mount stricter than the backing
 mount: `nosuid`, `nodev` and `noexec` are set on
 the dcfs mount if the backing mount has them or the line asks for them, and
-`ro` is `dcfs.ro`. A `suid`, `dev` or `exec` where the backing mount has the
-opposite is refused by name: the dcfs mount is never looser than the backing.
-A remount changes only the dcfs mount's read-only state and ignores them.
+`ro` makes it read-only. A `suid`, `dev` or `exec` where the backing mount has
+the opposite is refused by name: the dcfs mount is never looser than the
+backing. A remount changes only the dcfs mount's read-only state and ignores
+them.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `dcfs.cache_db` | (required) | The SQLite cache database. Created if missing, mode 0600 (its `-wal`/`-shm` files inherit that mode too), since it holds metadata as sensitive as the source's: every cached name, attribute, xattr and symlink target, including those of directories a reader cannot list. Its directory is created mode 0700 if missing; an existing one that is group- or world-accessible logs a warning but does not stop dcfs from starting. dcfs refuses to start if the database is a symlink or not a regular file, or if it (or an existing `-wal`/`-shm`) grants more access than the source's root directory does (owner not root or that directory's owner; group or other read/write that directory does not grant); the error names both sets of permissions. A database that passes but is looser than 0600 is tightened to 0600 with a warning. Put it on an SSD, not on the backing disks, on a local filesystem: dcfs refuses to start if SQLite cannot use WAL mode there. |
-| `dcfs.ro` | off | Mount dcfs read-only. `mount -o remount,dcfs.ro` toggles it, and `-o remount` alone makes it read-write again, without touching the underlying mount. |
-| `dcfs.foreground` | off | Stay in the foreground (debugging, tests). |
-| `dcfs.mountpoints` | (none) | A name of SOURCE's root (no `/`) where a mount, such as a bind of the raw directory, is expected; give the option once per name. dcfs serves it as an empty directory, refuses changes at or in it with `EROFS`, and never caches what may be below it. Each must be a directory on the backing at the start. See "Binding a raw directory over its name". |
-| `dcfs.context` | (none) | The SELinux label of the dcfs mount, the kernel's `context=`; dcfs quotes it for the kernel, so a label with the commas of an MLS range works if its value is in double quotes right after the `=` (`dcfs.context="system_u:object_r:t:s0:c1,c2"`; mount(8) hands such an option to the helper whole), and a quote that opens a value and is never closed is refused when the helper is run directly; mount(8) itself drops that option and the rest of the line before dcfs runs, without a word, and dcfs cannot see it. Accepted only where SELinux is an active security module: where `/sys/kernel/security/lsm` is readable and does not list it, the mount is refused with that reason; where it cannot be read, the mount is tried, and a failure says SELinux could not be confirmed. A label cannot be changed by a remount (the kernel refuses a different one), so a remount ignores `dcfs.context` with the warning below, and it takes effect only at a first mount. |
+| `cache_db` | (required) | The SQLite cache database. Created if missing, mode 0600 (its `-wal`/`-shm` files inherit that mode too), since it holds metadata as sensitive as the source's: every cached name, attribute, xattr and symlink target, including those of directories a reader cannot list. Its directory is created mode 0700 if missing; an existing one that is group- or world-accessible logs a warning but does not stop dcfs from starting. dcfs refuses to start if the database is a symlink or not a regular file, or if it (or an existing `-wal`/`-shm`) grants more access than the source's root directory does (owner not root or that directory's owner; group or other read/write that directory does not grant); the error names both sets of permissions. A database that passes but is looser than 0600 is tightened to 0600 with a warning. Put it on an SSD, not on the backing disks, on a local filesystem: dcfs refuses to start if SQLite cannot use WAL mode there. |
+| `ro` | off | Mount dcfs read-only. `mount -o remount,ro` and `mount -o remount,rw` change it later, without touching the underlying mount. Of `ro` and `rw` the last one named wins. |
+| `foreground` | off | Stay in the foreground (debugging, tests). |
+| `mountpoints` | (none) | A name of SOURCE's root (no `/`) where a mount, such as a bind of the raw directory, is expected; give the option once per name. dcfs serves it as an empty directory, refuses changes at or in it with `EROFS`, and never caches what may be below it. Each must be a directory on the backing at the start. See "Binding a raw directory over its name". |
+| `context` | (none) | The SELinux label of the dcfs mount, the kernel's `context=`; dcfs quotes it for the kernel, so a label with the commas of an MLS range works if its value is in double quotes right after the `=` (`context="system_u:object_r:t:s0:c1,c2"`; mount(8) hands such an option to the helper whole), and a quote that opens a value and is never closed is refused when the helper is run directly; mount(8) itself drops that option and the rest of the line before dcfs runs, without a word, and dcfs cannot see it. Where SELinux is off, mount(8) takes the option out before dcfs runs, as it does for every filesystem, and the mount has no label. `mount.dcfs` run directly accepts it only where SELinux is an active security module: where `/sys/kernel/security/lsm` is readable and does not list it, the mount is refused with that reason; where it cannot be read, the mount is tried, and a failure says SELinux could not be confirmed. A label cannot be changed by a remount (the kernel refuses a different one), so a remount ignores `context` with the warning below, and it takes effect only at a first mount. |
+
+Up to 0.3.0 the names of dcfs's options had a prefix (`dcfs.cache_db`,
+`dcfs.ro`). It is gone: a line that still has it is refused as one with an
+unknown option.
 
 **`allow_other` is always on.** dcfs passes `allow_other` and
 `default_permissions` to the kernel itself. FUSE's default, that only the
@@ -211,10 +216,9 @@ mounter reaches the mount, guards against an unprivileged daemon serving
 fabricated data to other users; dcfs runs as root and the kernel enforces the
 mode bits of every access (`default_permissions`), so the option only decides
 whether users other than root, and nfsd, can reach the mount at all, and a
-root-only mount is a root-only mode on the directory. `dcfs.allow_other`, and
-a bare `allow_other` in a dcfs line, are refused with exit status 1 and a
-message saying so: a line that still names it is out of date, and the error
-makes you notice.
+root-only mount is a root-only mode on the directory. `allow_other` in a dcfs
+line is refused with exit status 1 and a message saying so: a line that still
+names it is out of date, and the error makes you notice.
 
 The FUSE mount's source, as `mount`, `df` and `findmnt` show it, is SOURCE as
 `mount.dcfs` receives it, and its type is `fuse.dcfs`. That is SOURCE as
@@ -223,8 +227,8 @@ written (`/srv/media`, `/srv/raw/media`).
 ### Flags
 
 dcfs has no flags of its own; `dcfs --version` prints the version. A
-logging flag (below) is set as the option `dcfs.<flag>`, e.g.
-`dcfs.stderrthreshold=0`.
+logging flag (below) is set as an option of its name, e.g.
+`stderrthreshold=0`.
 
 How long the kernel may cache what dcfs tells it has no flag: names,
 missing names and attributes never expire. Every change goes through dcfs
@@ -274,23 +278,23 @@ sooner than the kernel would to write the same changes back by itself.
 dcfs uses Abseil logging, so Abseil's logging flags work too, as options with
 Abseil's semantics:
 
-- `dcfs.stderrthreshold` (default `WARNING`): Log lines at this level or above
-  go to standard error (in a daemon: to syslog). `dcfs.stderrthreshold=0` (or
+- `stderrthreshold` (default `WARNING`): Log lines at this level or above
+  go to standard error (in a daemon: to syslog). `stderrthreshold=0` (or
   `INFO`) adds the lifecycle lines: start with the source, cache and mount
   point, the recovery summary, each sync point with the rows it cleared and its
   duration, shutdown clean or unclean and why, and the first backing access
   after an idle period. `ERROR` hides warnings. (dcfs's default is `WARNING`
   where Abseil's is `ERROR`.)
-- `dcfs.minloglevel` (default `0`): Lines below this level (0 INFO, 1 WARNING,
+- `minloglevel` (default `0`): Lines below this level (0 INFO, 1 WARNING,
   2 ERROR, 3 FATAL) are dropped everywhere, whatever the threshold.
-- `dcfs.v` (default `0`): Enables verbose lines up to this level: `1` is one
+- `v` (default `0`): Enables verbose lines up to this level: `1` is one
   line per request that reached the backing filesystem, and why (and, on a cold
   listing, each subvolume below SOURCE that dcfs serves as an empty stub
   directory: see Limitations); `2` is every request with its reply; `3` adds
   the SQL statements. Verbose lines are INFO lines: also pass
-  `dcfs.stderrthreshold=0`.
-- `dcfs.vmodule` (default (empty)): Per source file verbosity, e.g.
-  `dcfs.vmodule=backing=2`, overriding `dcfs.v` for those files.
+  `stderrthreshold=0`.
+- `vmodule` (default (empty)): Per source file verbosity, e.g.
+  `vmodule=backing=2`, overriding `v` for those files.
 
 At the default level the daemon only logs warnings and errors: errors are what
 dcfs itself failed at (a request that failed inside dcfs, such as its cache
@@ -316,7 +320,7 @@ again).
 
 ```bash
 sudo mkdir -p /var/lib/dcfs /mnt/media
-sudo mount -t dcfs -o dcfs.cache_db=/var/lib/dcfs/media.db \
+sudo mount -t dcfs -o cache_db=/var/lib/dcfs/media.db \
     /srv/media /mnt/media
 ```
 
@@ -331,12 +335,12 @@ file for reading or writing does spin the disk up.
 
 ### Remounting
 
-`mount -o remount,ro /data` (or `remount,dcfs.ro`) makes the dcfs mount
-read-only, and `remount,rw` or a remount with neither makes it read-write
-again; of `ro`, `rw` and `dcfs.ro` the last one named wins. Through
-mount(8), which merges the matching fstab line after the options you gave,
-an fstab `dcfs.ro` therefore wins over `remount,rw` (it exits 0 and the mount
-stays read-only): use `remount,dcfs.ro=false` to make it writable. A
+`mount -o remount,ro /data` makes the dcfs mount read-only, and
+`mount -o remount,rw /data` makes it read-write again; of `ro` and `rw` the
+last one named wins. As for any filesystem, mount(8) puts the options of the
+matching fstab line before the ones you give: `remount,rw` makes a mount
+writable whose line has `ro`, and a bare `remount` makes it what the line
+says. A
 remount never changes the underlying filesystem's options and does not
 restart or reconfigure the daemon, so it keeps the mount's `nosuid`,
 `nodev`, `noexec`, `noatime` and `nodiratime` as they are and ignores the
@@ -375,15 +379,15 @@ the helper: a remount made by `mount(2)` itself (a program's own call, or
 
 - Native options in a remount (`noatime`, `vers=4.2`, ...) are ignored with a
   WARNING that names them
-  (`a remount of dcfs changes only the dcfs mount (dcfs.ro);`
-  `ignoring the underlying mount's options noatime, vers=4.2`),
+  (`a remount of dcfs changes only the dcfs mount (ro or rw);`
+  `ignoring the options noatime, vers=4.2`),
   because mount(8) may merge the options of the matching fstab line into the
   ones you gave. What mount(8) itself consumes (`rw`, `defaults`, `nofail`,
   `_netdev`, `noauto`, `auto`, the `user` family and `x-*` options) is not
   reported, and neither is `ro`, the VFS read-only flag that dcfs applies. The
   other VFS flags (`sync`, `dirsync`, `lazytime`, `mand` and their negations)
   are reported, as dcfs does not apply them.
-- The other `dcfs.` options (`dcfs.cache_db`, the logging flags) are
+- dcfs's other options (`cache_db`, the logging flags) are
   checked and ignored without a message: to change them, unmount and mount
   again.
 - A mount point that is not a dcfs mount is refused with an error and left
@@ -486,19 +490,19 @@ reached, and only a remount reconnects:
 - the socket is itself a bind mount, such as a `/dev/log` given to a
   container.
 
-`dcfs.stderrthreshold` is the one knob for both destinations: in a daemon it
+`stderrthreshold` is the one knob for both destinations: in a daemon it
 is the level at or above which a message goes to syslog (default `WARNING`,
-so only warnings and errors), and `dcfs.stderrthreshold=0` adds the INFO
-lifecycle lines. `dcfs.minloglevel` still drops everything below its level.
-`dcfs.v` and `dcfs.vmodule` only enable verbose lines, which are INFO lines,
-so they need `dcfs.stderrthreshold=0` too to be seen; at `dcfs.v=2` or more
+so only warnings and errors), and `stderrthreshold=0` adds the INFO
+lifecycle lines. `minloglevel` still drops everything below its level.
+`v` and `vmodule` only enable verbose lines, which are INFO lines,
+so they need `stderrthreshold=0` too to be seen; at `v=2` or more
 the volume is that of every request, which is a lot for syslog.
 
 Mistakes found before the daemon forks (a bad option, not root) and a
 failure to start after it are printed by `mount.dcfs` itself on its standard
 error, in the terminal or in the journal of whatever ran `mount`, and
 reported in its exit status; they are not repeated in syslog. With
-`dcfs.foreground` there is no syslog at all: the messages go to standard
+`foreground` there is no syslog at all: the messages go to standard
 error.
 
 ### The bind form and the native bind recipe
@@ -535,10 +539,10 @@ see, so it is not in `/proc/self/mountinfo`. What that means:
   `TheCloneHasTheSourcesMountFlagsAtCloneTime`,
   `ABindRemountOfTheSourceDoesNotReachTheClone`,
   `ASuperblockRemountReadOnlyReachesTheClone`).
-- `dcfs.ro` makes the dcfs mount read-only at the FUSE layer only. The backing
+- `ro` makes the dcfs mount read-only at the FUSE layer only. The backing
   directory is not made read-only: remount its mount for that.
 - Native mount options (`noatime`, `vers=4.2`, ...) are refused: dcfs makes no
-  mount to give them to. `ro` is `dcfs.ro`, and `nosuid`, `nodev` and `noexec`
+  mount to give them to. `ro`, `nosuid`, `nodev` and `noexec`
   are asked of the dcfs mount, which is never looser than the backing (see
   Options).
 
@@ -548,7 +552,7 @@ through file handles stored in the cache. So it can be mounted on SOURCE
 itself:
 
 ```bash
-sudo mount -t dcfs -o dcfs.cache_db=/var/lib/dcfs/media.db \
+sudo mount -t dcfs -o cache_db=/var/lib/dcfs/media.db \
     /srv/media /srv/media
 ```
 
@@ -569,7 +573,7 @@ both: the consumers keep `/srv/media`, which is dcfs, and the tools use
 mkdir -p /srv/raw/media
 sudo mount --bind /srv/media /srv/raw/media          # the kernel's bind
 sudo mount --make-private /srv/raw/media             # see below
-sudo mount -t dcfs -o dcfs.cache_db=/var/lib/dcfs/media.db \
+sudo mount -t dcfs -o cache_db=/var/lib/dcfs/media.db \
     /srv/media /srv/media                            # dcfs over the original
 ```
 
@@ -591,7 +595,7 @@ consumers' path, with the raw mount first:
 
 ```text
 UUID=aaaa-aaaa   /srv/raw/media  ext4  defaults                                                       0 2
-/srv/raw/media   /srv/media      dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/media,dcfs.cache_db=/var/lib/dcfs/media.db  0 0
+/srv/raw/media   /srv/media      dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/media,cache_db=/var/lib/dcfs/media.db  0 0
 ```
 
 (Mount the disk once, at the raw path; the consumers' path is dcfs's.)
@@ -610,8 +614,8 @@ parent's mount, naming the child's own device or export, not a path inside
 the parent:
 
 ```text
-/srv/raw/data  /data      dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/data,dcfs.cache_db=/var/lib/dcfs/data.db      0 0
-/srv/raw/sub   /data/sub  dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/sub,dcfs.cache_db=/var/lib/dcfs/data-sub.db  0 0
+/srv/raw/data  /data      dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/data,cache_db=/var/lib/dcfs/data.db      0 0
+/srv/raw/sub   /data/sub  dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/sub,cache_db=/var/lib/dcfs/data-sub.db  0 0
 ```
 
 The parent never sees the child, because each serves its own directory. The
@@ -647,7 +651,7 @@ xfs and btrfs).
 **Binding a raw directory over its name.** This is the way to let a tool
 change part of the backing filesystem natively: bind the raw path of a
 directory of SOURCE's root over the same name in the dcfs mount, and name it
-in `dcfs.mountpoints`. Everything below that name is then outside dcfs's
+in `mountpoints`. Everything below that name is then outside dcfs's
 cache and outside the exclusive-access requirement (see
 [Responsibilities](#responsibilities-of-the-administrator)): requests below
 the bind go to the raw directory and never reach dcfs. SnapRAID's native
@@ -657,13 +661,13 @@ SnapRAID keeps its snapshots of the subvolume in `.snapraid`, an ordinary
 directory, and `snapraid-ignore` is a subvolume it leaves out:
 
 ```text
-/srv/raw/disk1                  /srv/disk1                  dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/disk1,dcfs.cache_db=/var/lib/dcfs/disk1.db,dcfs.mountpoints=.snapraid,dcfs.mountpoints=snapraid-ignore  0 0
+/srv/raw/disk1                  /srv/disk1                  dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/disk1,cache_db=/var/lib/dcfs/disk1.db,mountpoints=.snapraid,mountpoints=snapraid-ignore  0 0
 /srv/raw/disk1/.snapraid        /srv/disk1/.snapraid        none  bind,x-systemd.requires-mounts-for=/srv/raw/disk1,nofail  0 0
 /srv/raw/disk1/snapraid-ignore  /srv/disk1/snapraid-ignore  none  bind,x-systemd.requires-mounts-for=/srv/raw/disk1,nofail  0 0
 ```
 
-`dcfs.mountpoints` takes one name of SOURCE's root (no `/`), once per name:
-mount options are split at commas, so `dcfs.mountpoints=a,b` would make `b`
+`mountpoints` takes one name of SOURCE's root (no `/`), once per name:
+mount options are split at commas, so `mountpoints=a,b` would make `b`
 a native option, which is refused. Each name must be a directory on the
 backing when dcfs starts, or dcfs refuses to start. systemd orders each
 bind after the dcfs mount, its parent path's mount, by itself. What holds,
@@ -682,7 +686,7 @@ bind) and, booted under systemd from fstab lines like those above,
   rows a request made, and no request is made below a bind. The directory's own
   times and size change, and dcfs's row for it goes stale; nothing serves that
   row.
-- **A name in `dcfs.mountpoints` is an empty directory of dcfs's own** when
+- **A name in `mountpoints` is an empty directory of dcfs's own** when
   something reaches it through dcfs: before its bind is mounted (systemd
   lists it, to check it is empty, before mounting over it at every boot),
   while the bind is missing, or through a descriptor opened on the name
@@ -721,7 +725,7 @@ bind) and, booted under systemd from fstab lines like those above,
   with a name that the last start had not forgets what its cached names do not
   show to be outside: a file with more links than cached names, and whatever no
   cached directory leads to. A start after a crash does the same. Logged at
-  INFO, `dcfs.mountpoints: N cached rows may be below a name ...`. Those that
+  INFO, `mountpoints: N cached rows may be below a name ...`. Those that
   are outside after all wake the disk once more, each when it is next used:
   **after setting a name, list the tree once** (`find MOUNTPOINT -ls`), while
   the disk is spinning anyway.
@@ -762,7 +766,7 @@ bind) and, booted under systemd from fstab lines like those above,
   directory on the backing: it forgets the cache's "absent", says so at
   INFO, and the bind can be made (`MountpointsMustExistAndAreFoundAgain`).
 
-**Without `dcfs.mountpoints`** a bound directory is served as any directory
+**Without `mountpoints`** a bound directory is served as any directory
 of SOURCE, and what reaches it is served from the cache. While the bind is
 there that is nothing, as above. If the bind is ever missing (a `nofail`
 bind line that failed, a stopped unit, an unmount) or a descriptor was
@@ -774,13 +778,13 @@ that shows btrfs snapshots pins each one's root until dcfs stops, so a
 snapshot the tool deletes after the bind is back stays allocated until then
 (`MadeBeforeTheFirstStartThenMissing`, `HeldDescriptorMadeBeforeTheFirstStart`).
 systemd's emptiness check before each bind is such a listing, at every
-boot. So name every bound directory in `dcfs.mountpoints`.
+boot. So name every bound directory in `mountpoints`.
 
 **What a btrfs subvolume below SOURCE does.** A subvolume is not a mount, so
 it is in the clone, and dcfs treats it as a **boundary** (a stub): it is
 listed, can be looked up and `stat`ed, and is a mount point for what the
 administrator binds over it, but nothing inside it is served. dcfs logs a
-line at `dcfs.v=1` (not an error, and not shown at the default level), when
+line at `v=1` (not an error, and not shown at the default level), when
 it first lists the directory that holds it (not when a warm cache already has
 the listing; `subvolume_test`: `RefusedInside`).
 Everything about a subvolume's identity is derived from it, never stored (so
@@ -806,14 +810,14 @@ and `umount` ends it.
 # (The two `nas` lines are not supported yet: see "Network backings" below.)
 # SOURCE          MOUNTPOINT     TYPE  OPTIONS                                                                                             DUMP PASS
 UUID=aaaa-aaaa    /srv/raw/data  ext4  defaults                                                                                            0 2
-/srv/raw/data     /data          dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/data,dcfs.cache_db=/var/lib/dcfs/data.db             0 0
-/srv/raw/sub      /data/sub      dcfs  nofail,dcfs.ro,dcfs.cache_db=/var/lib/dcfs/sub.db                                                          0 0
+/srv/raw/data     /data          dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/data,cache_db=/var/lib/dcfs/data.db             0 0
+/srv/raw/sub      /data/sub      dcfs  nofail,ro,cache_db=/var/lib/dcfs/sub.db                                                          0 0
 nas:/export       /srv/raw/nas   nfs   vers=4.2,_netdev,nofail                                                                             0 0
-/srv/raw/nas      /srv/nas       dcfs  nofail,_netdev,x-systemd.requires-mounts-for=/srv/raw/nas,dcfs.cache_db=/var/lib/dcfs/nas.db             0 0
-/mnt/disk         /mnt/fast      dcfs  nofail,dcfs.cache_db=/var/lib/dcfs/fast.db                                                                 0 0
+/srv/raw/nas      /srv/nas       dcfs  nofail,_netdev,x-systemd.requires-mounts-for=/srv/raw/nas,cache_db=/var/lib/dcfs/nas.db             0 0
+/mnt/disk         /mnt/fast      dcfs  nofail,cache_db=/var/lib/dcfs/fast.db                                                                 0 0
 ```
 
-- **`dcfs.cache_db` is required** on every line, one database per mount
+- **`cache_db` is required** on every line, one database per mount
   (never shared: dcfs refuses a second instance on a database that is in
   use). The database's directory is created mode 0700 if it does not exist,
   but only that one level, and on whatever filesystem holds it at that
@@ -821,7 +825,7 @@ nas:/export       /srv/raw/nas   nfs   vers=4.2,_netdev,nofail                  
 - **Options**: `defaults`, `rw`, `noauto`, `nofail`, `_netdev` and `x-*`
   options are accepted, since mount(8) adds or reads them itself; any other
   native option is an error, because dcfs makes no underlying mount to give it
-  to. `dcfs.ro` makes the dcfs mount read-only.
+  to. `ro` makes the dcfs mount read-only.
 - **The sixth field** (the fsck pass): dcfs only checks its cache database; it
   runs no checker on the backing filesystem (there is no device: dcfs serves a
   directory). **Use `0` on the dcfs line under systemd**: its generator makes
@@ -1005,7 +1009,7 @@ somebody walks into its directory. Through dcfs that directory is a stub, as a
 btrfs subvolume is: it is listed and can be `stat`ed (with the attributes the
 listing read), and everything inside it fails with `ENOTSUP`. Mount the other
 export over it, directly or as the SOURCE of a dcfs of its own, and name it in
-`dcfs.mountpoints` if it is in SOURCE's root.
+`mountpoints` if it is in SOURCE's root.
 
 What is exported below SOURCE must not change behind dcfs, as nothing else may:
 **mount and export every filesystem below SOURCE on the server before it serves
@@ -1058,7 +1062,7 @@ dcfs trusts what it has cached, so the setup has to keep it true.
   not open a cache database that another dcfs holds. Mounting dcfs over its
   source (see above) keeps local writers honest. A directory of SOURCE's
   root whose raw path is bound over its name in the dcfs mount, and named
-  in `dcfs.mountpoints`, is outside dcfs's cache, and a tool may change it
+  in `mountpoints`, is outside dcfs's cache, and a tool may change it
   natively: see "Binding a raw directory over its name" in [Instances,
   trees and boundaries](#instances-trees-and-boundaries).
 - **Out-of-band changes are unsupported.** If one happens anyway, see
@@ -1287,7 +1291,7 @@ the cache database:
 
 The exit status is `fsck(8)`'s: 0 no errors, 1 errors corrected (the cache was
 rebuilt), 4 errors left uncorrected, 8 operational error (a database a daemon
-holds or that could not be checked, no fstab line, no `dcfs.cache_db`), 16
+holds or that could not be checked, no fstab line, no `cache_db`), 16
 usage, 32 cancelled; several are added together.
 
 By hand, with the filesystem unmounted:
@@ -1296,10 +1300,10 @@ By hand, with the filesystem unmounted:
 sudo fsck /data                  # the line in /etc/fstab, interactively where the type asks
 sudo fsck /data -- -n            # report only: nothing is changed
 sudo fsck /data -- -y            # repair; a corrupt cache is deleted
-sudo fsck.dcfs -n -o dcfs.cache_db=/var/lib/dcfs/data.db /srv/raw/data
+sudo fsck.dcfs -n -o cache_db=/var/lib/dcfs/data.db /srv/raw/data
 ```
 
-`fsck.dcfs` finds the line's `dcfs.` options through `findmnt --fstab` (from
+`fsck.dcfs` finds dcfs's options in the line through `findmnt --fstab` (from
 util-linux), looking for the device `fsck` gives it; `-o OPTIONS` gives them
 instead, for a device with no fstab line. A running instance holds its
 database: unmount it first (`-n` still only reports that, status 8).
@@ -1415,7 +1419,7 @@ NFS"). Programs using the mount have to be stopped, or the unmount fails with
 ### What the log messages mean
 
 The messages an administrator can see at the default level
-(`dcfs.stderrthreshold=WARNING`), by their opening words. Errors are what
+(`stderrthreshold=WARNING`), by their opening words. Errors are what
 dcfs itself failed at; warnings are what it noticed or survived.
 
 | Message | What it means and what to do |
@@ -1424,9 +1428,9 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `... its handle now reaches a different object ...; forgetting it (ESTALE)` | The object a cached row names was replaced behind dcfs (an inode number reused). Clients holding it get `ESTALE`. Same cause and remedy as above. |
 | ERROR `refusing OP on or inside the boundary stub ...` | A process used a stub (listing or creating inside it). Same remedy. |
 | WARNING `FS_IOC_SHUTDOWN answered ENOTTY: this kernel has no process_vm_readv(2) (CONFIG_CROSS_MEMORY_ATTACH) ...` | The kernel lacks the option dcfs reads a shutdown's flag with; the ioctl is not forwarded. Build the kernel with it to forward `FS_IOC_SHUTDOWN`; nothing else needs it. |
-| WARNING `the cache database X is on an ext4 mounted data=writeback, outside the cache's crash contract ...` | ext4 may show stale blocks of a file after a crash, and recovery can keep a commit the crash had lost. Mount it `data=ordered`, or move `dcfs.cache_db`. |
-| WARNING `the cache database X is on an ext4 with no journal, outside the cache's crash contract ...` | Same risk. `tune2fs -O has_journal` on the unmounted filesystem, or move `dcfs.cache_db`. |
-| WARNING `the cache database X is on a filesystem of type T, which the cache's crash contract does not cover ...` | T is the filesystem's name where dcfs knows it (`fuse`, `nfs`, `overlayfs`, `f2fs`, `ecryptfs`), else its `f_type` in hex. Only ext4 with a journal that orders data, xfs and btrfs are modelled (tmpfs warns not at all). Move `dcfs.cache_db` to one of them. |
+| WARNING `the cache database X is on an ext4 mounted data=writeback, outside the cache's crash contract ...` | ext4 may show stale blocks of a file after a crash, and recovery can keep a commit the crash had lost. Mount it `data=ordered`, or move `cache_db`. |
+| WARNING `the cache database X is on an ext4 with no journal, outside the cache's crash contract ...` | Same risk. `tune2fs -O has_journal` on the unmounted filesystem, or move `cache_db`. |
+| WARNING `the cache database X is on a filesystem of type T, which the cache's crash contract does not cover ...` | T is the filesystem's name where dcfs knows it (`fuse`, `nfs`, `overlayfs`, `f2fs`, `ecryptfs`), else its `f_type` in hex. Only ext4 with a journal that orders data, xfs and btrfs are modelled (tmpfs warns not at all). Move `cache_db` to one of them. |
 | WARNING `the source is on a filesystem of type T, which dcfs has no choices of its own for and no tests on: it is served the generic way, ...` | At start: SOURCE is on a type other than ext4, xfs, btrfs and tmpfs (T is its name where dcfs knows it, else its `f_type` in hex). dcfs serves it with what any filesystem with a UUID and file handles must give, but has run no test on it, and a failure to write that the filesystem does not report to `fsync` cannot be seen: after a power loss the cache may name what the disk lost. Test the filesystem yourself before relying on it. |
 | WARNING `no periodic sync point, and no access time of a listing, while the time cannot be read: ...` | The kernel, or a program that supervises dcfs (seccomp, a tracer), refused it `clock_gettime(2)`. Requests are served, but listings record no access time meanwhile, and the next periodic sync point comes with the first request after the call works again. Remove what refuses the call. |
 | WARNING `could not tell whether the filesystem of the cache database X keeps the cache's crash contract: ...` | The check could not read the filesystem's facts (a call failed, or procfs or sysfs is missing); dcfs started unchecked. Check the requirement in "Requirements" by hand. |
@@ -1436,7 +1440,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `forgot N rows of objects removed by mutations the last run's end cut short` | Recovery housekeeping after a crash; informational. |
 | WARNING `recovery: kept N rows whose handles answer ESTALE: their objects are gone, or cannot be read` | At a start after a crash: dcfs cannot tell which, so these entries stay, and a file that the disk can read again later keeps its NFS handle. Of removals that the crash cut short it is no fault; else check the backing filesystem's health. |
 | WARNING `periodic sync of the backing filesystems failed, keeping N dirty rows; the last sync point that succeeded was D ago (while it fails the same way, at most one such line a minute): ...` (or `no sync point has succeeded since the start D ago`) | A sync of the backing filesystem, or of one file or directory, failed: the filesystem has errors, went read-only or is gone. Nothing is lost in dcfs (the entries stay dirty and cost a larger re-read after a crash), but nothing written through dcfs since D ago is known durable on the backing filesystem, and the dirty rows grow by one per file changed or first opened, deleted ones included (about 9 to 15 bytes each in the cache database, derived from SQLite's file format for ids below 2^28 and the row's `seq` below 2^31, not measured). Look at the kernel log. dcfs tries again after the next change; the first failure after a success, and one with another error than the last line's, is always logged; the same failure again at most once a minute. |
-| WARNING `sync point: passed over N changed objects whose handles answer ESTALE, not known to be gone (...); their rows stay (said once of each)` | dcfs cannot tell whether these files are gone, so it neither syncs nor forgets them. It costs their space in the cache; everything else was synced. It comes also of a file that was changed through dcfs below a name before it was in `dcfs.mountpoints`, and then deleted in the raw directory: that is no fault. If the files are there, check the backing filesystem's health. |
+| WARNING `sync point: passed over N changed objects whose handles answer ESTALE, not known to be gone (...); their rows stay (said once of each)` | dcfs cannot tell whether these files are gone, so it neither syncs nor forgets them. It costs their space in the cache; everything else was synced. It comes also of a file that was changed through dcfs below a name before it was in `mountpoints`, and then deleted in the raw directory: that is no fault. If the files are there, check the backing filesystem's health. |
 | WARNING `sync point: the data of inode N could not be written; its row stays dirty until the machine starts again: ...`, or `data of inode N was not written: ...; its row: ...` | A file's data (or, on a filesystem dcfs has no choices for, a directory's) did not reach the disk. In the first case dcfs's own sync was told, and tells the next `fsync` of each program that has or opens the file; in the second a program was told by its own write or `msync`, and dcfs heard of it when the file was closed. The file's size on the disk may be the old one. Look at the kernel log. |
 | WARNING `the source's mount has lazytime, or its flags cannot be read: each file that changes gets an fsync of its own at a sync point` | At start, on ext4: a commit of the journal does not write the times that `lazytime` holds back, so each changed file is synced by itself, which sends the disk more flushes. |
 | WARNING `no sync timer: ...` | The kernel gave dcfs no timer. Sync points then come only with requests, and one may wake a sleeping disk. |
@@ -1451,7 +1455,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | ERROR lines that are a bare status (`INTERNAL: ...`, `RESOURCE_EXHAUSTED: ...`), logged once by the request that failed | A request failed inside dcfs, such as the cache database or running out of descriptors; the caller got an error. Errno answers like `ENOENT`, `ESTALE` and `EINTR` are not logged. The message carries the cause. |
 | WARNING `could not raise RLIMIT_NOFILE ...` or `holding no descriptors on written files ...` | dcfs could not raise its open-file limit, or the limit is 16,384 or less, so it holds no descriptors on written files. It works, but the re-read of a written file's attributes waits for the next access and reads the disk (see the shared writable `mmap` limitation). Raise the hard open-file limit of the environment that runs `mount`. |
 | WARNING `cache database directory ... is group- or world-accessible` / `... was mode 0644; tightened to 0600` | The cache holds metadata as sensitive as the source. `chmod 700` the directory; the file is fixed by dcfs. |
-| WARNING `a remount of dcfs changes only the dcfs mount (dcfs.ro); ignoring the underlying mount's options ...` | A remount named native options; they were ignored. See [Remounting](#remounting). |
+| WARNING `a remount of dcfs changes only the dcfs mount (ro or rw); ignoring the options ...` | A remount named options that dcfs does not know; they were ignored. See [Remounting](#remounting). |
 | WARNING `pid N: supplementary groups unreadable ...; using none` | A request came from a process whose groups dcfs could not read; it was checked without them and may have got `EACCES`. At most once a minute. |
 | WARNING `pid N: capabilities unverifiable ...; using none` | A request came from a process other than root whose filesystem capabilities (such as `CAP_CHOWN` or `CAP_DAC_OVERRIDE`) dcfs could not vouch for, because the process exited first or a security module refused dcfs the look-up of its user namespace; the backing filesystem saw none of them, so the request may have got `EPERM` or `EACCES` where a native one would succeed. At most once a minute. |
 | ERROR `cannot restore root's filesystem credentials after a request, exiting at once: ...` | After acting as a caller, dcfs could not switch back to root (the kernel could not allocate the group list: memory is short). It must not touch the backing filesystem as the wrong user, so it ends at once, with exit status 32 and without a clean shutdown, leaving its mount dead (`Transport endpoint is not connected`) for you to unmount; the next start recovers the entries that were dirty. Look at the kernel log for memory pressure, then unmount the dead mount (`umount -l MOUNTPOINT` if it is busy) and mount again. |
@@ -1467,7 +1471,7 @@ common reasons:
 - `Cache database X was created for filesystem A, but SOURCE is on B; ...`,
   and `... for a different source directory ...`: the database belongs to
   another filesystem or directory
-  (wrong `dcfs.cache_db`, or the source was replaced); delete it only if the
+  (wrong `cache_db`, or the source was replaced); delete it only if the
   new source is the intended one.
 - `Cache database X was created for another NFS server or export ...`:
   SOURCE's root looks like the one the database is of, but nothing the cache
@@ -1493,4 +1497,4 @@ common reasons:
 - `... is on a filesystem whose superblock is read-only`
   `under a read-write mount`: the filesystem went read-only after an error;
   unmount, check and mount it again.
-- `dcfs.cache_db is required`.
+- `cache_db is required`.

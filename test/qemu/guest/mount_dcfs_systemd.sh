@@ -285,7 +285,7 @@ boot1() {
 	fi
 
 	# --- mount -t dcfs through mount(8) (the helper dispatch) ---
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/m1.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/m1.db" "$SRC" "$MNT"
 	pid=$(only_daemon)
 	set -- $(fs_of "$MNT")
 	if [ "$MRC" -eq 0 ] && [ -n "$pid" ] && [ "$1" = fuse.dcfs ] && [ "$2" = "$SRC" ] &&
@@ -297,7 +297,7 @@ boot1() {
 	# What libmount adds to a helper's options (rw, fstab's nofail and _netdev,
 	# defaults, noauto) is the helper's business, not an error.
 	umount "$MNT" 2>/dev/null
-	mnt -t dcfs -o "rw,nofail,_netdev,defaults,dcfs.cache_db=$CACHE/m2.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "rw,nofail,_netdev,defaults,cache_db=$CACHE/m2.db" "$SRC" "$MNT"
 	pid=$(only_daemon)
 	if [ "$MRC" -eq 0 ] && [ -n "$pid" ] && [ "$(cat "$MNT/live.txt" 2>&1)" = live ]; then
 		pass mount-passes-libmount-options
@@ -306,7 +306,7 @@ boot1() {
 	fi
 
 	# --- remount through mount(8): mount.fuse.dcfs, only the dcfs mount ---
-	mnt -o remount,dcfs.ro "$MNT"
+	mnt -o remount,ro "$MNT"
 	rc_ro=$MRC
 	out_ro=$(cat "$OUT")
 	touch "$MNT/after_ro" 2>"$OUT"
@@ -329,7 +329,7 @@ boot1() {
 	fi
 	# A native option in a remount is ignored, with a WARNING mount(8) shows
 	# on its stderr: the underlying mount is not reachable from here.
-	mnt -o remount,dcfs.ro,noatime "$MNT"
+	mnt -o remount,ro,noatime "$MNT"
 	if [ "$MRC" -eq 0 ] && grep -q '^W[0-9]' "$OUT" && grep -q 'noatime' "$OUT" &&
 		findmnt -n -o OPTIONS -M "$MNT" | grep -q -w ro; then
 		pass remount-warns-about-native-options
@@ -357,13 +357,13 @@ boot1() {
 	# (dcfs/main.cc). The administrator's umount ends it; what
 	# /run/mount/utab holds then is printed, and the point mounts and
 	# unmounts again as usual. ---
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/term.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/term.db" "$SRC" "$MNT"
 	pid=$(only_daemon)
 	kill -TERM "$pid" && wait_exit "$pid"
 	n_term=$(mount_count "$MNT")
 	ls "$MNT" >/dev/null 2>&1 || umount "$MNT" 2>"$OUT"
 	echo "utab after a SIGTERM and an umount: $(cat /run/mount/utab 2>&1)"
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/term.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/term.db" "$SRC" "$MNT"
 	set -- $(fs_of "$MNT")
 	umount "$MNT" 2>"$OUT"
 	[ -n "$pid" ] && [ "$n_term" -eq 1 ] && [ "$MRC" -eq 0 ] && [ "$1" = fuse.dcfs ] && [ "$(mount_count "$MNT")" -eq 0 ]
@@ -372,11 +372,11 @@ boot1() {
 	# --- exit statuses, as mount(8) reports them ---
 	# A usage error: the wrapper exits 1, with its one ERROR line on the
 	# stderr mount(8) passes through.
-	mnt -t dcfs -o "dcfs.bogus,dcfs.cache_db=$CACHE/bogus.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "bogus,cache_db=$CACHE/bogus.db" "$SRC" "$MNT"
 	# A start that failed after the fork leaves its daemon exiting for a moment.
 	wait_no_daemons
 	errors=$(grep -c '^E[0-9]' "$OUT")
-	if [ "$MRC" -eq 1 ] && [ "$errors" -eq 1 ] && grep -q 'dcfs.bogus' "$OUT" && [ -z "$(daemons)" ] &&
+	if [ "$MRC" -eq 1 ] && [ "$errors" -eq 1 ] && grep -q 'bogus' "$OUT" && [ -z "$(daemons)" ] &&
 		[ "$(mount_count "$MNT")" -eq 0 ]; then
 		pass exit-status-usage-error
 	else
@@ -391,7 +391,7 @@ boot1() {
 	testutil sqlite-lock "$CACHE/locked.db" 30 >/tmp/lock.fifo 2>&1 &
 	locker=$!
 	read -r locker_says </tmp/lock.fifo
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/locked.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/locked.db" "$SRC" "$MNT"
 	# A start that failed after the fork leaves its daemon exiting for a moment.
 	wait_no_daemons
 	errors=$(grep -c '^E[0-9]' "$OUT")
@@ -403,12 +403,12 @@ boot1() {
 	fi
 	kill "$locker" 2>/dev/null
 	wait "$locker" 2>/dev/null
-	# A native option dcfs cannot honor (noatime; ro is dcfs.ro now) is a usage
+	# A native option dcfs cannot honor (noatime) is a usage
 	# error.
-	mnt -t dcfs -o "noatime,dcfs.cache_db=$CACHE/noneopts.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "noatime,cache_db=$CACHE/noneopts.db" "$SRC" "$MNT"
 	# A start that failed after the fork leaves its daemon exiting for a moment.
 	wait_no_daemons
-	if [ "$MRC" -eq 1 ] && grep -q 'dcfs.ro makes the dcfs mount read-only' "$OUT" && [ -z "$(daemons)" ]; then
+	if [ "$MRC" -eq 1 ] && grep -q 'Unknown option noatime ' "$OUT" && [ -z "$(daemons)" ]; then
 		pass exit-status-bind-refuses-native
 	else
 		fail exit-status-bind-refuses-native "rc=$MRC out=$(cat "$OUT")"
@@ -426,20 +426,20 @@ boot1() {
 	# lines); nofail on a missing device is covered at boot, in boot 2.
 	cat >/etc/fstab <<EOF
 UUID=$UUID /srv/raw/data ext4 noatime 0 2
-/srv/raw/data /data dcfs x-systemd.requires-mounts-for=/srv/raw/data,dcfs.cache_db=$CACHE/data.db,dcfs.stderrthreshold=0 0 2
-$NESTED /data/sub dcfs dcfs.ro,dcfs.cache_db=$CACHE/sub.db,dcfs.stderrthreshold=0 0 0
-$SRC /mnt/live dcfs _netdev,x-systemd.requires-mounts-for=$CACHE,dcfs.cache_db=$CACHE/live.db,dcfs.stderrthreshold=0 0 0
+/srv/raw/data /data dcfs x-systemd.requires-mounts-for=/srv/raw/data,cache_db=$CACHE/data.db,stderrthreshold=0 0 2
+$NESTED /data/sub dcfs ro,cache_db=$CACHE/sub.db,stderrthreshold=0 0 0
+$SRC /mnt/live dcfs _netdev,x-systemd.requires-mounts-for=$CACHE,cache_db=$CACHE/live.db,stderrthreshold=0 0 0
 UUID=$XFS_UUID /srv/raw/xfs xfs defaults 0 0
-/srv/raw/xfs /mnt/xfs dcfs x-systemd.requires-mounts-for=/srv/raw/xfs,dcfs.cache_db=$CACHE/xfs.db,dcfs.stderrthreshold=0 0 0
+/srv/raw/xfs /mnt/xfs dcfs x-systemd.requires-mounts-for=/srv/raw/xfs,cache_db=$CACHE/xfs.db,stderrthreshold=0 0 0
 UUID=$BTRFS_UUID /srv/raw/btrfs btrfs defaults 0 0
-/srv/raw/btrfs /mnt/btrfs dcfs x-systemd.requires-mounts-for=/srv/raw/btrfs,dcfs.cache_db=$CACHE/btrfs.db,dcfs.stderrthreshold=0 0 0
+/srv/raw/btrfs /mnt/btrfs dcfs x-systemd.requires-mounts-for=/srv/raw/btrfs,cache_db=$CACHE/btrfs.db,stderrthreshold=0 0 0
 UUID=$MISSING_UUID /srv/raw/missing ext4 nofail,x-systemd.device-timeout=10min 0 0
-/srv/raw/missing /mnt/missing dcfs nofail,x-systemd.requires-mounts-for=/srv/raw/missing,dcfs.cache_db=$CACHE/missing.db 0 0
-$SRC /mnt/fail dcfs noauto,dcfs.bogus,dcfs.cache_db=$CACHE/fail.db 0 0
-/srv/rp /rp dcfs noauto,nofail,dcfs.cache_db=$CACHE/rp.db 0 0
-/srv/rc /rp/c dcfs noauto,nofail,dcfs.cache_db=$CACHE/rc.db 0 0
+/srv/raw/missing /mnt/missing dcfs nofail,x-systemd.requires-mounts-for=/srv/raw/missing,cache_db=$CACHE/missing.db 0 0
+$SRC /mnt/fail dcfs noauto,bogus,cache_db=$CACHE/fail.db 0 0
+/srv/rp /rp dcfs noauto,nofail,cache_db=$CACHE/rp.db 0 0
+/srv/rc /rp/c dcfs noauto,nofail,cache_db=$CACHE/rc.db 0 0
 /srv/ovsrc /srv/ovraw none bind,noauto,nofail 0 0
-/srv/ovraw /srv/ov dcfs noauto,nofail,x-systemd.requires-mounts-for=/srv/ovraw,dcfs.cache_db=$CACHE/ov.db 0 0
+/srv/ovraw /srv/ov dcfs noauto,nofail,x-systemd.requires-mounts-for=/srv/ovraw,cache_db=$CACHE/ov.db 0 0
 EOF
 	mkdir -p /srv/ovsrc /srv/ovraw /srv/ov
 	echo ov >/srv/ovsrc/ov.txt
@@ -478,7 +478,7 @@ EOF
 	# on a dcfs bind line runs fsck.dcfs on the directory: it says there is no
 	# device and checks the cache database. -N only lists it.
 	cp /etc/fstab /tmp/fstab.keep
-	echo "/srv/raw/data /data dcfs x-systemd.requires-mounts-for=/srv/raw/data,dcfs.cache_db=$CACHE/data.db 0 2" >/etc/fstab
+	echo "/srv/raw/data /data dcfs x-systemd.requires-mounts-for=/srv/raw/data,cache_db=$CACHE/data.db 0 2" >/etc/fstab
 	fsck -A -N >"$OUT" 2>&1
 	rc_an=$?
 	[ "$rc_an" -eq 0 ] && grep -q 'fsck.dcfs /srv/raw/data' "$OUT"
@@ -509,17 +509,17 @@ EOF
 	touch /data/sub/x 2>"$OUT"
 	grep -q 'Read-only file system' "$OUT"
 	verdict $? fstab-bind-dcfs-ro "touch said: $(cat "$OUT")"
-	# remount through mount(8) over an fstab dcfs.ro: libmount merges the line
-	# after the user's options, so the helper's last dcfs.ro is the fstab's.
-	LIBMOUNT_DEBUG=all mnt -o remount,rw /data/sub
+	# remount through mount(8) over an fstab ro, as on any file system: the
+	# line's ro holds for a bare remount, and a rw given by hand wins over it.
+	LIBMOUNT_DEBUG=all mnt -o remount /data/sub
 	grep -h 'argv\[4\]' "$OUT" | cut -c1-150 >/tmp/rw.argv
-	touch /data/sub/x2 2>/dev/null; rw_wrote=$?
-	LIBMOUNT_DEBUG=all mnt -o remount,dcfs.ro=false /data/sub
+	touch /data/sub/x2 2>/dev/null; bare_wrote=$?
+	LIBMOUNT_DEBUG=all mnt -o remount,rw /data/sub
 	grep -h 'argv\[4\]' "$OUT" | cut -c1-150 >>/tmp/rw.argv
-	touch /data/sub/x3 2>/dev/null; false_wrote=$?
-	[ "$rw_wrote$false_wrote" = 10 ]
-	verdict $? remount-fstab-dcfs-ro-beats-rw "$(cat /tmp/rw.argv)"
-	mnt -o remount,dcfs.ro /data/sub
+	touch /data/sub/x3 2>/dev/null; rw_wrote=$?
+	[ "$bare_wrote$rw_wrote" = 10 ]
+	verdict $? remount-rw-beats-fstab-ro "$bare_wrote$rw_wrote $(cat /tmp/rw.argv)"
+	mnt -o remount,ro /data/sub
 	set -- $(fs_of /mnt/live)
 	if [ "$1" = fuse.dcfs ] && [ "$2" = "$SRC" ] && [ "$(cat /mnt/live/live.txt 2>&1)" = live ]; then
 		pass fstab-bind-served
@@ -562,12 +562,12 @@ EOF
 	pid=$(only_daemon)
 	set -- $(fs_of /data)
 	if [ "$MRC" -eq 0 ] && [ -n "$pid" ] && [ "$1" = fuse.dcfs ] && [ "$2" = /srv/raw/data ] &&
-		tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q "dcfs.cache_db=$CACHE/data.db"; then
+		tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q "cache_db=$CACHE/data.db"; then
 		pass mount-mountpoint-takes-the-fstab-options
 	else
 		fail mount-mountpoint-takes-the-fstab-options "rc=$MRC type=$1 source=$2 out=$(cat "$OUT") cmdline=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>&1)"
 	fi
-	mnt -o remount,dcfs.ro /data
+	mnt -o remount,ro /data
 	if [ "$MRC" -eq 0 ] && findmnt -n -o OPTIONS -M /data | grep -q -w ro; then
 		pass remount-merges-the-fstab-options
 	else
@@ -586,9 +586,9 @@ EOF
 	# Restarting one instance without systemd: umount, then mount, at once.
 	# umount(8) runs umount.fuse.dcfs, which returns when the daemon has
 	# exited, so the new daemon finds the cache database free (step 15.6b).
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/again.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/again.db" "$SRC" "$MNT"
 	umount "$MNT"
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/again.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/again.db" "$SRC" "$MNT"
 	if [ "$MRC" -eq 0 ] && [ "$(cat "$MNT/live.txt" 2>&1)" = live ]; then
 		pass umount-then-mount-at-once
 	else
@@ -597,13 +597,13 @@ EOF
 	umount "$MNT"
 	# After a SIGKILL the mount is dead (ENOTCONN) until umount -l, and the
 	# instance then mounts again.
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/kill.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/kill.db" "$SRC" "$MNT"
 	pid=$(only_daemon)
 	kill -KILL "$pid"
 	wait_exit "$pid"
 	dead=$(ls "$MNT" 2>&1)
 	umount -l "$MNT" 2>/dev/null
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/kill.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/kill.db" "$SRC" "$MNT"
 	if echo "$dead" | grep -q 'Transport endpoint is not connected' && [ "$MRC" -eq 0 ] &&
 		[ "$(cat "$MNT/live.txt" 2>&1)" = live ] && [ "$(mount_count "$MNT")" -eq 1 ]; then
 		pass sigkill-umount-l-then-mount
@@ -623,7 +623,7 @@ EOF
 	rm -f /sbin/umount.fuse
 	: >/tmp/helper.log
 	log_helper umount.fuse.dcfs
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/h0.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/h0.db" "$SRC" "$MNT"
 	LIBMOUNT_DEBUG=all umount "$MNT" >/tmp/lm_plain.txt 2>&1
 	plain_ran=$(cat /tmp/helper.log)
 	plain_looked=$(grep -c '/sbin/umount.fuse  *\.\.\. not found' /tmp/lm_plain.txt)
@@ -633,7 +633,7 @@ EOF
 	else
 		fail plain-umount-looks-for-umount-fuse-only "helper log: $plain_ran; $(grep -i 'helper\|umount\.' /tmp/lm_plain.txt | cut -c20- | head -n 10)"
 	fi
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/h1.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/h1.db" "$SRC" "$MNT"
 	umount -c "$MNT" 2>"$OUT"
 	urc=$?
 	if [ "$urc" -eq 0 ] && [ -z "$(daemons)" ] && grep -q "^umount.fuse.dcfs .*$MNT" /tmp/helper.log; then
@@ -644,7 +644,7 @@ EOF
 	rm -f /sbin/umount.fuse.dcfs
 	log_helper umount.fuse
 	: >/tmp/helper.log
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/h2.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/h2.db" "$SRC" "$MNT"
 	umount "$MNT" 2>"$OUT"
 	urc=$?
 	if [ "$urc" -eq 0 ] && [ -z "$(daemons)" ] && grep -q "^umount.fuse .*$MNT" /tmp/helper.log; then
@@ -652,7 +652,7 @@ EOF
 	else
 		fail umount-fuse-is-the-opt-in-fallback "rc=$urc daemons=$(daemons) helper log: $(cat /tmp/helper.log) $(cat "$OUT")"
 	fi
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/h3.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/h3.db" "$SRC" "$MNT"
 	pid=$(only_daemon)
 	: >/tmp/helper.log
 	umount -N 1 "$MNT" 2>"$OUT"
@@ -701,7 +701,7 @@ EOF
 		fail systemd-child-requires-parent "$(systemctl show -p Requires -p After data-sub.mount)"
 	fi
 	# The daemon's log is in the journal, attributed to its mount unit, at the
-	# threshold the options set (dcfs.stderrthreshold=0: INFO).
+	# threshold the options set (stderrthreshold=0: INFO).
 	if journal_has "starting: source=/srv/raw/data " -t dcfs _SYSTEMD_UNIT=data.mount &&
 		journal_has "starting: source=$NESTED" -t dcfs _SYSTEMD_UNIT=data-sub.mount; then
 		pass journal-daemon-log-by-unit
@@ -770,7 +770,7 @@ EOF
 	# journal under the unit.
 	systemctl start mnt-fail.mount 2>"$OUT"
 	frc=$?
-	if [ "$frc" -ne 0 ] && [ "$(systemctl is-active mnt-fail.mount)" = failed ] && journal_has 'dcfs.bogus' -u mnt-fail.mount; then
+	if [ "$frc" -ne 0 ] && [ "$(systemctl is-active mnt-fail.mount)" = failed ] && journal_has 'bogus' -u mnt-fail.mount; then
 		pass systemd-failed-start-marks-unit-failed
 	else
 		fail systemd-failed-start-marks-unit-failed "rc=$frc state=$(systemctl is-active mnt-fail.mount) $(journalctl --no-pager -b -u mnt-fail.mount 2>&1 | tail -n 8)"
@@ -811,7 +811,7 @@ EOF
 	# path too (measured: the raw path then shows fuse.dcfs).
 	mount --bind /srv/ovsrc /srv/ovraw2
 	mount --make-private /srv/ovraw2
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/ov2.db" /srv/ovsrc /srv/ovsrc
+	mnt -t dcfs -o "cache_db=$CACHE/ov2.db" /srv/ovsrc /srv/ovsrc
 	set -- $(fs_of /srv/ovsrc)
 	over_type=$1
 	set -- $(fs_of /srv/ovraw2)
@@ -829,12 +829,12 @@ EOF
 		fail native-bind-recipe-unmounting-dcfs-brings-the-original-back "$(findmnt -R /srv 2>&1)"
 	fi
 	# At the default threshold (WARNING) the INFO narrative stays out of the
-	# journal (the fstab lines above set dcfs.stderrthreshold=0), and with the
+	# journal (the fstab lines above set stderrthreshold=0), and with the
 	# threshold set it is there.
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/quiet.db" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/quiet.db" "$SRC" "$MNT"
 	quiet_rc=$MRC
 	umount "$MNT"
-	mnt -t dcfs -o "dcfs.cache_db=$CACHE/loud.db,dcfs.stderrthreshold=0" "$SRC" "$MNT"
+	mnt -t dcfs -o "cache_db=$CACHE/loud.db,stderrthreshold=0" "$SRC" "$MNT"
 	loud_rc=$MRC
 	umount "$MNT"
 	if [ "$quiet_rc" -eq 0 ] && [ "$loud_rc" -eq 0 ] && journal_has "cache_db=$CACHE/loud.db" -t dcfs &&
