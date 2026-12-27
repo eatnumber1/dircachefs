@@ -19,9 +19,12 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "bedrock/status.h"
+#include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/version.h"
+#include "tools/process_runner.h"
 #include "tools/release/notices.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
@@ -94,10 +97,21 @@ absl::Status Run() {
       shipped_debs;
   files["linked_deps.txt"] = linked_deps;
   ASSIGN_OR_RETURN(files["dcfs.8"], ReadFileToString(absl::GetFlag(FLAGS_man)));
-  // SHA256SUMS is made by the rule with sha256sum(1), over these files.
+  std::vector<std::string> sha256sum = {"sha256sum", "--"};
   for (const auto &[name, bytes] : files) {
     RETURN_IF_ERROR(WriteStringToFile(absl::StrCat(out, "/", name), bytes));
+    sha256sum.push_back(name);
   }
+  ASSIGN_OR_RETURN(std::string program,
+                   ResolveProgram(sha256sum.front(), "/usr/bin:/bin"));
+  ASSIGN_OR_RETURN(
+      ProgramRun sums,
+      RunProgram(program, sha256sum, Capture::kStdout, {.directory = out}));
+  if (sums.wait_status != 0) {
+    return InternalErrorBuilder() << "sha256sum failed";
+  }
+  RETURN_IF_ERROR(
+      WriteStringToFile(absl::StrCat(out, "/SHA256SUMS"), sums.output));
   // chosen: rwxr-xr-x for the binary, as a release's file.
   constexpr mode_t kExecutable = 0755;
   RETURN_IF_ERROR(syscalls::chmod(absl::StrCat(out, "/dcfs"), kExecutable));

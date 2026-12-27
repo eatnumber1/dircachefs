@@ -36,35 +36,43 @@ def _no_exceptions_test_impl(ctx):
             "%s.%s.diagnostic" % (ctx.label.name, i),
         )
         status = ctx.actions.declare_file("%s.%s.status" % (ctx.label.name, i))
-        ctx.actions.run_shell(
+        ctx.actions.run(
             inputs = action.inputs,
             outputs = [diagnostic, status],
             env = action.env,
-            arguments = [diagnostic.path, status.path, ctx.attr.text] + [
+            executable = ctx.executable._captured_run,
+            arguments = [
+                "--output=" + diagnostic.path,
+                "--verdict=" + status.path,
+                "--find=" + ctx.attr.text,
+                "--",
+            ] + [
                 "/dev/null" if arg in output_paths else arg
                 for arg in action.argv
             ],
-            command = """diagnostic=$1; status=$2; text=$3; shift 3
-"$@" > "$diagnostic" 2>&1
-compiler=$?
-grep -Fq "$text" "$diagnostic"
-echo "compiler=$compiler diagnostic=$?" > "$status"
-""",
             mnemonic = "ExceptionsCompile",
         )
         verdicts.append(status)
     report = ctx.actions.declare_file(ctx.label.name + ".actual")
-    ctx.actions.run_shell(
+    ctx.actions.run(
         inputs = verdicts,
         outputs = [report],
-        arguments = [report.path] + [f.path for f in verdicts],
-        command = 'report=$1; shift; cat "$@" > "$report"',
+        executable = ctx.executable._captured_run,
+        arguments = ["--output=" + report.path, "--", "/bin/cat"] +
+                    [f.path for f in verdicts],
+        mnemonic = "ExceptionsReport",
     )
     ctx.actions.write(
         ctx.outputs.expected,
-        "compiler=1 diagnostic=0\n" * len(actions),
+        "status=1 found=true\n" * len(actions),
     )
     return [DefaultInfo(files = depset([report]))]
+
+_CAPTURED_RUN = attr.label(
+    default = "//tools:captured_run",
+    executable = True,
+    cfg = "exec",
+)
 
 _target_probe = rule(
     implementation = _no_exceptions_test_impl,
@@ -75,6 +83,7 @@ _target_probe = rule(
             aspects = [_compile_aspect],
         ),
         "text": attr.string(mandatory = True),
+        "_captured_run": _CAPTURED_RUN,
     },
 )
 
@@ -88,6 +97,7 @@ _exec_probe = rule(
             cfg = "exec",
         ),
         "text": attr.string(mandatory = True),
+        "_captured_run": _CAPTURED_RUN,
     },
 )
 
