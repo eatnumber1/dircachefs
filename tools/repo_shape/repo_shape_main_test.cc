@@ -21,6 +21,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 absl::StatusOr<ScriptOutcome> RunIn(std::string_view directory) {
   std::vector<std::pair<std::string, std::string>> environment = {
@@ -49,6 +50,24 @@ TEST(RepoShapeMain, PrintsTheProblemsOfBothKindsOfCheck) {
   EXPECT_THAT(outcome.output, HasSubstr("docs/a.md: has 1 Markdown form"));
   EXPECT_THAT(outcome.output, HasSubstr("tools/a.sh: is a new shell file"));
   EXPECT_EQ(outcome.exit_code, 1);
+}
+
+// As //tools:all_files_manifest does, while the checks that read every file
+// that git tracks do read them.
+TEST(RepoShapeMain, LeavesOutANestedModuleWhereTheDeclaredFilesDo) {
+  ASSERT_OK_AND_ASSIGN(TestRepository repository,
+                       TestRepository::Create("nested"));
+  absl::btree_map<std::string, std::string> files = CleanTree();
+  files["MODULE.bazel"] = "";
+  files["test/nested/MODULE.bazel"] = "";
+  files["test/nested/a.md"] = "* a\n";
+  files["test/nested/a.sh"] = "true\n";
+  files["test/nested_not/a.md"] = "* a\n";
+  ASSERT_THAT(repository.Commit(files), IsOk());
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, RunIn(repository.path()));
+  EXPECT_THAT(outcome.output, HasSubstr("test/nested_not/a.md: "));
+  EXPECT_THAT(outcome.output, Not(HasSubstr("test/nested/a.md: ")));
+  EXPECT_THAT(outcome.output, HasSubstr("test/nested/a.sh: "));
 }
 
 TEST(RepoShapeMain, HasNoVerdictWithoutACheckout) {
