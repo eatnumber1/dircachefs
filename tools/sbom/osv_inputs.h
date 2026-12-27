@@ -22,7 +22,8 @@ absl::StatusOr<std::vector<std::string>> IgnoreProblems(std::string_view config,
                                                         absl::CivilDay today);
 
 // The pins of `shipped` whose tag is not at their commit upstream, or is not
-// there. `runner` runs git, which asks each repository.
+// there. A pin without a tag has nothing to ask for. `runner` runs git, which
+// asks each repository.
 absl::StatusOr<std::vector<std::string>> TagProblems(
     CommandRunner &runner,
     const absl::btree_map<std::string, ShippedPin> &shipped);

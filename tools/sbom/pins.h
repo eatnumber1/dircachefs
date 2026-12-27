@@ -17,9 +17,12 @@ struct ShippedPin {
   std::string name;  // the module's, unless the entry gives another
   std::string version;
   std::string repo;
-  std::string tag;
+  std::string tag;  // of an http_archive, empty if no release is the commit
   std::string commit;
   std::string osv;  // whether OSV has records of it: records, no-records
+  // An http_archive of MODULE.bazel, not a module. The version is then its
+  // strip_prefix's.
+  bool http_archive = false;
 };
 
 // A pin that only tests and tools use.

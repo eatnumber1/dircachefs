@@ -127,8 +127,10 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<InitChoice> Init(const InitOffer &offer);
   void Destroy();
   // The failure of the cache's storage its connection holds
-  // (sqlite3::Connection::StorageFailure): OK while there is none.
-  absl::Status CacheFailure() const { return ctx_.db.StorageFailure(); }
+  // (sqlite3::Connection::StorageFailure), or that of the hidden names' notes
+  // beside it, without which no removal can be done as it should: OK while
+  // there is none.
+  absl::Status CacheFailure() const;
 
   // Row F1630, option 1: the FUSE connections of earlier runs of this cache
   // that the start found alive (main.cc's LiveDeadConnections), each a
@@ -144,7 +146,7 @@ class DirCacheFS : private Bookkeeping {
   // This run's own connection's number, once mounted (main.cc): a tracked
   // dead connection that shows it has gone (ConnectionLives), and its
   // held_mounts row is this run's own.
-  void NoteOwnConnection(uint32_t number) { own_connection_ = number; }
+  void NoteOwnConnection(uint32_t number);
   // Before Destroy, once this mount's superblock is proven gone
   // (dcfs/superblock_probe.h): no file is open and nothing is mapped through
   // it, whatever RELEASE never came (EndOpensNoProgramHas).
@@ -327,6 +329,13 @@ class DirCacheFS : private Bookkeeping {
   // One step of it at a time, requests served between two (SyncPoint):
   // whether there is more to do.
   bool RunDueSyncPoint();
+  // Whether a removed file has a hidden name, which goes with the kernel's
+  // FORGET of the file: that moves the directory's change time, so no request
+  // that began after the FORGET may be served before it (formal/
+  // nfs_removal.tla, rule 6).
+  bool AwaitsForgets() const {
+    return ctx_.hidden_files.has_value() && ctx_.hidden_files->HasNames();
+  }
   // The sync timer (docs/rules/style/no-timers.md; russ, 2026-12-23: "Yes, I
   // approve that one timer."): `set` makes OnSyncTimer be called once, that
   // long from then, in place of any time set before, and RunDueSyncPoint after
@@ -686,6 +695,81 @@ class DirCacheFS : private Bookkeeping {
   // its one until the last FORGET, whatever the removal then answers.
   std::optional<FileDescriptor> HoldForRemoval(InodeId id);
 
+  // The unlinkat of `name`, `child`'s; or where the server forgets a file with
+  // its last name, the rename to a hidden name that keeps it, with a descriptor
+  // on that in `held` (`before`: its row from before phase 1).
+  absl::Status RemoveName(const Credentials &caller, InodeId parent,
+                          std::string_view name, InodeId child, bool is_dir,
+                          absl::optional_ref<const FileLosingName> file,
+                          std::optional<FileDescriptor> &held);
+  // `remove`, a call that removes `directory`, which `parent` holds. If the
+  // server says that it is not empty, over the hidden names of removed files
+  // alone, those go or move to `parent`, and it is called again
+  // (formal/nfs_removal.tla, rule 14).
+  absl::Status RemoveDirectory(
+      InodeId parent, absl::optional_ref<const FileLosingName> directory,
+      absl::FunctionRef<absl::Status()> remove);
+  // Whether nothing is left in it: false if it has another name.
+  absl::StatusOr<bool> EmptyOfHiddenNames(HiddenFiles &hidden_files,
+                                          InodeId parent,
+                                          const FileLosingName &directory);
+  // The renameat2 of a rename as `plan` says, whose new name is `dst`'s; the
+  // same for a file that it replaces.
+  absl::Status RenameName(const Credentials &caller, const RenamedNames &names,
+                          unsigned int flags, const RenamePlan &plan,
+                          absl::optional_ref<const FileLosingName> dst,
+                          std::optional<FileDescriptor> &held_dst);
+  // `id`, which has a name in `directory`, for RemoveName and RenameName,
+  // before phase 1: nullopt if it has no row, or no removed file is hidden
+  // here.
+  std::optional<FileLosingName> BeforeRemoval(InodeId directory, InodeId id);
+  // A descriptor on a hidden name of `file`, in `held`, if it has one and the
+  // kernel has the nodeid.
+  void HoldByHiddenName(const HiddenFiles &hidden_files,
+                        const FileLosingName &file,
+                        std::optional<FileDescriptor> &held);
+
+  // Before phase 1 of a change that a program makes to `names`: an error if a
+  // directory of them has no row (RequireAttr) or if dcfs could not give back a
+  // name that it took in it. The hidden names that wait for such a change go,
+  // and one that a program names itself gives way: the program is to find
+  // nothing by it, and must not replace the file.
+  struct NameToChange {
+    InodeId directory = 0;
+    std::string_view name;
+  };
+  absl::Status PrepareNames(std::initializer_list<NameToChange> names);
+  absl::Status GiveWay(HiddenFiles &hidden_files, const NameToChange &name);
+  // After it, or a set of a modification time: the directories' times are of
+  // that change.
+  void NamesChanged(std::initializer_list<InodeId> directories);
+  // The hidden names of the file `ino`, which no program has any more, go. No
+  // program changed their directories, whose times move (formal/nfs_removal.
+  // tla, rules 5 and 7).
+  void RemoveHiddenNames(uint64_t ino);
+  // After a call that removes a name in `directory`, of one of `files`, or
+  // that failed: whether the NFS client has kept the file by a name of its own
+  // (HiddenFiles::Suspect).
+  void AskForNameOfClient(InodeId directory, std::span<const InodeId> files);
+  // Those that runs before this one left on this boot, once none of their
+  // connections lives.
+  bool HasPriorHiddenNames() const;
+  void EndPriorHiddenNames();
+  // DESTROY's: with the mount gone, no program has any file, and the hidden
+  // names go. Else they stay for the next start. The directories get their
+  // times back.
+  void LeaveHiddenNames();
+  // One of them. If it cannot be removed, it waits.
+  void RemoveHiddenName(HiddenFiles &hidden_files,
+                        const HiddenFiles::HiddenName &hidden);
+  // `change`, a rename or a removal of `hidden` in its directory that no
+  // program asked for: the directory gets its modification time back.
+  absl::Status ChangeHiddenName(HiddenFiles &hidden_files,
+                                const HiddenFiles::HiddenName &hidden,
+                                absl::FunctionRef<absl::Status()> change);
+  absl::Status TryRemoveHiddenName(HiddenFiles &hidden_files,
+                                   const HiddenFiles::HiddenName &hidden);
+
   // The EntryReply for `id`: current cached attributes (refreshed
   // first if not valid), nodeid = id, generation = the row's fuse_gen, and
   // timeouts from opts_. See RequireAttr() for the NotFound -> ESTALE
@@ -726,6 +810,16 @@ class DirCacheFS : private Bookkeeping {
   // wake the server's disk: not asked if its yes is sure
   // (ServerSurelyLetsRead).
   absl::Status AskToRead(FuseRequest &req, InodeId id, const CachedAttr &attr);
+
+  // Whether the kernel, by the mode and the ACL that dcfs gives it of `dir`,
+  // lets nobody walk through it whom the server refuses
+  // (KernelSearchesAsServer): false too where the cache cannot say.
+  bool KernelSearchesRightly(InodeId dir);
+
+  // Whether the server refuses `req`'s caller, a LOOKUP's, the walk to `name`
+  // in `dir`, where the kernel may not know it: then `req` is replied.
+  absl::StatusOr<bool> RefusesTheWalk(FuseRequest &req, InodeId dir,
+                                      std::string_view name);
 
   // Getxattr of the ACL that the kernel checks by, of an object whose mode the
   // kernel was told as `mode`: ENODATA if that says as much (ModeSaysAll).
@@ -853,10 +947,17 @@ class DirCacheFS : private Bookkeeping {
   bool IsKnownOutside(InodeId id) const;
   // How long the kernel may keep the name of `entry` in directory `dir`: its
   // own timeout, but 0 for one that may be below a mountpoint name, or go
-  // there.
-  absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry) const;
+  // there, and for each in a directory where the kernel may let in one whom
+  // the server refuses (KernelSearchesRightly).
+  absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry);
+  // The same, of a `dir` of which KernelSearchesRightly is known.
+  absl::Duration NameTimeoutIn(InodeId dir, const EntryReply &entry,
+                               bool searched_rightly) const;
   // The same for "there is no such name".
-  absl::Duration NegativeTimeoutIn(InodeId dir) const;
+  absl::Duration NegativeTimeoutIn(InodeId dir);
+  // Of the entry `name`, or of its absence: none for a name of the form of the
+  // NFS client's own.
+  absl::Duration EntryTimeoutFor(std::string_view name) const;
 
   // WithStatx of inode `id`'s row, logging a time that is no time
   // (LogBadTimes); the reply carries it as reported, uncached.
@@ -1009,6 +1110,14 @@ class DirCacheFS : private Bookkeeping {
   absl::Status DropAfterChange(InodeId id, std::string_view op,
                                absl::Status status) const;
 
+  // Whether a call that was to make `name` in `parent`, and returned `failed`,
+  // made it, where a server does such calls (Context::hidden_files): then the
+  // kernel must drop its negative entry of the name, and what it has of
+  // `parent`, which this drops. That, and any time kept for `parent`, goes also
+  // where it is not known, or EEXIST may be the answer to a call sent twice.
+  bool MadeAllTheSame(InodeId parent, std::string_view name,
+                      const absl::Status &failed);
+
   // A link of `src` as `newname` in `newparent` that happened but whose
   // entry cannot be replied, for `why`: EEXIST, after a drop of src's
   // attributes.
@@ -1147,7 +1256,9 @@ class DirCacheFS : private Bookkeeping {
   // again the attributes that phase 1 made unknown: `parent`'s and, of a link,
   // those of `linked`, if it has a row. An interrupt of the resolve takes the
   // place of `failed`, and leaves the name unknown. If the name is not found
-  // absent, and `asked_again` is given, what AskedAgain says.
+  // absent, and `asked_again` is given, what AskedAgain says. Where a server
+  // made it (MadeAllTheSame) and nobody makes the call again, EEXIST
+  // (CreatedButNotCompleted).
   absl::Status AnswerToFailedMake(const FuseRequest *absl_nullable asked_again,
                                   InodeId parent, std::string_view name,
                                   absl::Status failed,
@@ -1179,7 +1290,23 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<LookupResult> ReresolveName(InodeId parent,
                                              std::string_view name);
 
-  // After that, for every name: reads the attributes of `parents` again, which
+  // Before that, as it reads attributes: the answer to a removal or a rename
+  // that failed as `failed`. Where a server may have done it
+  // (Context::hidden_files), and one of `entries`, which the kernel has, is not
+  // known to be right still, the time kept for its directory goes, and the
+  // answer is EINTR: on that the kernel looks the names up again, but for one
+  // that it knows to be of no file (fs/fuse/dir.c: fuse_unlink, fuse_rmdir,
+  // fuse_rename_common).
+  // Pinned: FusePresentNameFactsTest.EintrAndEnoentMakeTheKernelAskAgain
+  struct KernelEntry {
+    InodeId directory = 0;
+    std::string_view name;
+    LookupResult is;
+  };
+  absl::Status AnswerToFailedChange(absl::Status failed,
+                                    std::initializer_list<KernelEntry> entries);
+
+  // Then, for every name: reads the attributes of `parents` again, which
   // phase 1 made unknown too. The kernel has dropped its own of them, so that
   // the next stat would otherwise come here, and wake the disk. Best effort.
   void RefreshAfterFailure(std::span<const InodeId> parents);
@@ -1215,6 +1342,13 @@ class DirCacheFS : private Bookkeeping {
                            std::span<const AttrsRead> reads,
                            std::string_view op);
 
+  // The most links that a removal of a name of `id` can have left: on NFS one
+  // less than the row has. A count that is read after it may have a name that
+  // the NFS client gave the file instead (formal/nfs_removal.tla, rule 9).
+  uint32_t MostLinksAfterRemoval(InodeId id) const;
+  // Whether a removal left the row of `id` no link.
+  bool HasNoName(InodeId id) const;
+
   // What phase 3 makes of an object one of whose names a backing unlink or
   // rename-over removed (the row-lifetime rule), read before the
   // transaction (ReadRemoval): its row retired (a directory, or a file gone
@@ -1243,9 +1377,10 @@ class DirCacheFS : private Bookkeeping {
   void ReadRemoval(Removal &removal, InodeId parent, bool is_dir,
                    std::string_view op);
   // What ReadRemoval has from the reads alone: false, with the fate still
-  // kNothing, if there is no answer.
+  // kNothing, if there is no answer. A count above `most_links` is taken for
+  // that.
   bool ReadRemoved(Removal &removal, InodeId parent, bool is_dir,
-                   std::string_view op);
+                   std::string_view op, uint32_t most_links);
   // Inside phase 3's transaction: the row deleted or its attributes
   // recorded, as `removal` says (a Phase3Step).
   absl::Status RecordRemoval(const Mutation &mutation, Removal &removal,
@@ -1296,6 +1431,9 @@ class DirCacheFS : private Bookkeeping {
   // the object, which has a name. `hold` is the row's (kNone at a last
   // FORGET: ReinstatedHold).
   void ForgetRecord(InodeId id, ReinstatedHold hold);
+  // The same at a last FORGET, where the hidden names that kept the file go
+  // with its record.
+  void ForgetRemovedFile(InodeId id);
   // DESTROY's: the kernel lets go of every nodeid with no FORGET, so each
   // removed record goes as at its last one (ForgetRecord), in nodeid order
   // (EraseInOrder's), before FinishRun; the row it gives back stays dirty

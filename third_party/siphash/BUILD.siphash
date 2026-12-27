@@ -11,6 +11,9 @@ cc_library(
     hdrs = ["siphash.h"],
     # Third-party upstream code: not held to this project's -Werror.
     copts = ["-w"],
+    # Without its assert, which cannot fail (README.md): nothing in dcfs aborts
+    # on purpose (//tools:banned_symbols_test).
+    local_defines = ["NDEBUG"],
     visibility = ["//visibility:public"],
 )
 

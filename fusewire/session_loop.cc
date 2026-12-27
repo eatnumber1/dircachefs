@@ -23,6 +23,7 @@
 #include <utility>
 #include <variant>
 
+#include "absl/algorithm/container.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/inlined_vector.h"
 #include "absl/functional/overload.h"
@@ -86,6 +87,12 @@ absl::Status CheckWhole(size_t n) {
   return ProducedErrnoToStatus(
       EIO, absl::StrCat("a read of /dev/fuse of ", n,
                         " bytes, shorter than a request's header"));
+}
+
+bool IsForget(const std::string &message) {
+  absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
+  return header.ok() &&
+         (header->opcode == FUSE_FORGET || header->opcode == FUSE_BATCH_FORGET);
 }
 
 }  // namespace
@@ -187,6 +194,7 @@ absl::Status SessionLoop::ServeNext() {
   if (!queued_.empty()) {
     std::string next = std::move(queued_.front());
     queued_.pop_front();
+    ServeForgetsBefore(next);
     ServeMessage(next);
     return absl::OkStatus();
   }
@@ -219,6 +227,7 @@ absl::Status SessionLoop::ServeNext() {
   RETURN_IF_ERROR(CheckWhole(*read));
   std::span<const char> message = std::span(buffer_).first(*read);
   absl::StatusOr<RequestHeader> header = DecodeRequestHeader(message);
+  ServeForgetsBefore(message);
   ServeMessage(message);
   if (!header.ok() || header->opcode != FUSE_INIT) return absl::OkStatus();
   // An INIT that left the session awaiting one ends it with EPROTO, as
@@ -515,22 +524,47 @@ void SessionLoop::Drain() {
     if ((*ready & POLLIN) == 0) return;
     std::optional<std::span<const char>> message = ReadToDrain();
     if (!message.has_value()) return;
-    absl::StatusOr<DecodedRequest> decoded = Decode(*message);
-    if (decoded.ok()) {
-      if (const auto *interrupt =
-              std::get_if<InterruptRequest>(&decoded->body)) {
-        MarkInterrupted(interrupt->target);
-        continue;
-      }
-      // In the table from now: an INTERRUPT of it, read by a later drain,
-      // marks it before it is served.
-      unanswered_.try_emplace(decoded->header.unique, false);
-    }
+    if (TakeInterrupt(*message)) continue;
     // Served after the current request (Run), refused there if it is
     // malformed: a copy of its bytes, since the next drain reuses
     // drain_buffer_.
     queued_.emplace_back(message->begin(), message->end());
     return;
+  }
+}
+
+bool SessionLoop::TakeInterrupt(std::span<const char> message) {
+  absl::StatusOr<DecodedRequest> decoded = Decode(message);
+  // Its serving refuses one that is malformed.
+  if (decoded.ok()) {
+    if (const auto *interrupt = std::get_if<InterruptRequest>(&decoded->body)) {
+      MarkInterrupted(interrupt->target);
+      return true;
+    }
+    // In the table from now: an INTERRUPT of it, read by a later drain, marks
+    // it before it is served.
+    unanswered_.try_emplace(decoded->header.unique, false);
+  }
+  return false;
+}
+
+void SessionLoop::ServeForgetsBefore(std::span<const char> message) {
+  // An INTERRUPT of `message` itself may be there too.
+  if (state_ != SessionState::kInitialized || !handler_.ForgetsFirst() ||
+      TakeInterrupt(message)) {
+    return;
+  }
+  // What the device has comes after what was read ahead, and the serving of a
+  // FORGET may read ahead too.
+  while (std::optional<std::span<const char>> next = ReadToDrain()) {
+    if (!TakeInterrupt(*next)) queued_.emplace_back(next->begin(), next->end());
+  }
+  while (true) {
+    auto forget = absl::c_find_if(queued_, IsForget);
+    if (forget == queued_.end()) return;
+    std::string taken = std::move(*forget);
+    queued_.erase(forget);
+    ServeMessage(taken);
   }
 }
 

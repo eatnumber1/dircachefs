@@ -79,6 +79,7 @@ absl::StatusOr<std::vector<std::string>> TagProblems(
     const absl::btree_map<std::string, ShippedPin> &shipped) {
   std::vector<std::string> problems;
   for (const auto &[module, pin] : shipped) {
+    if (pin.tag.empty()) continue;  // the archive's URL names the commit
     ASSIGN_OR_RETURN(std::string commit, TagCommit(runner, pin.repo, pin.tag));
     if (commit.empty()) {
       problems.push_back(

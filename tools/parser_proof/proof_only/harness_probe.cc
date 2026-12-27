@@ -43,6 +43,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/sqlite.h"
+#include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/probe_ghost.h"
 
@@ -139,7 +140,7 @@ void Prove() {
   new (&mounts.value) Mounts();
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
-  new (&ctx.value)
+  new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
 
   constexpr uint64_t kMount = 5;

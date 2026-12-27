@@ -30,6 +30,7 @@
 #include <sys/wait.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdint>
@@ -138,6 +139,10 @@ struct FaultState {
   // `capget_calls_before_errno` calls, which succeed.
   int capget_errno = 0;
   int capget_calls_before_errno = 0;
+  // getrandom: if nonzero, fails every call with this errno (EINTR, early in a
+  // boot).
+  int getrandom_errno = 0;
+
   // Every capget call so far.
   int capget_calls = 0;
 
@@ -189,6 +194,12 @@ struct FaultState {
 FaultState &GetFaultState() {
   static FaultState *state = new FaultState();
   return *state;
+}
+
+// What a libc call returns that failed with `error`.
+int FailsWith(int error) {
+  errno = error;
+  return -1;
 }
 
 // The text `stmt` was prepared from, or "" if SQLite kept none.
@@ -404,6 +415,22 @@ int __wrap_getgroups(int size, gid_t *list) {
   return __real_getgroups(size, list);
 }
 
+ssize_t __real_getrandom(void *absl_nonnull buf, size_t size, unsigned flags);
+decltype(__real_getrandom) __wrap_getrandom;
+
+ssize_t __wrap_getrandom(void *absl_nonnull buf, size_t size, unsigned flags) {
+  if (int err = dcfs::GetFaultState().getrandom_errno; err != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "getrandom"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return dcfs::FailsWith(err);
+  }
+  return __real_getrandom(buf, size, flags);
+}
+
 int __real_capget(cap_user_header_t header, cap_user_data_t data);
 decltype(__real_capget) __wrap_capget;
 
@@ -421,8 +448,7 @@ int __wrap_capget(cap_user_header_t header, cap_user_data_t data) {
             "__dcfs_wrapper_calls_"
             "capget"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    errno = err;
-    return -1;
+    return dcfs::FailsWith(err);
   }
   return __real_capget(header, data);
 }
@@ -554,6 +580,16 @@ TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
                        ::testing::AllOf(
                            ::testing::HasSubstr("PATH_MAX"),
                            ::testing::Not(::testing::HasSubstr("0 bytes")))));
+}
+
+// Not with bytes that the kernel may not write: the vDSO's getrandom writes
+// them itself, and the process gets a SIGSEGV.
+TEST_F(BackingFaultTest, GetrandomSaysTheKernelsError) {
+  std::array<uint8_t, sizeof(uint64_t)> bytes = {};
+  GetFaultState().getrandom_errno = EINTR;
+  absl::Status filled = syscalls::getrandom(bytes);
+  GetFaultState().getrandom_errno = 0;
+  EXPECT_EQ(StatusToErrno(filled), EINTR) << filled;
 }
 
 // The startup check reads the same capabilities: where capget(2) fails, it

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/statusor.h"
@@ -33,6 +34,10 @@ struct FileHandle {
       bytes;  // struct file_handle::f_handle, handle_bytes long
 
   friend bool operator==(const FileHandle &, const FileHandle &) = default;
+  template <typename H>
+  friend H AbslHashValue(H h, const FileHandle &handle) {
+    return H::combine(std::move(h), handle.handle_type, handle.bytes);
+  }
 
   // Builds a FileHandle for the object `fd` itself names. `fd` may be an
   // O_PATH descriptor (name_to_handle_at with AT_EMPTY_PATH operates on

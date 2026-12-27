@@ -7,6 +7,9 @@
 //
 // An NFS client may only rename a file that is open where its name is taken
 // (.nfsXXXX), and count its link still: here a name taken is a link less.
+
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <linux/stat.h>
 // RENAME_*: include-cleaner attributes them to this C header.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
@@ -23,6 +26,7 @@
 #include <string_view>
 #include <utility>
 
+#include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -206,6 +210,21 @@ void CheckIsOpen(InodeId id, const FileDescriptor &fd) {
         "read-other-descriptor");
 }
 
+namespace {
+class Unwritten final : public ReplySink {
+ public:
+  absl::Status Write(std::span<const struct iovec>) override {
+    Check(false, "written");
+    return absl::OkStatus();
+  }
+};
+
+}  // namespace
+ReplySink &NoSink() {
+  static absl::NoDestructor<Unwritten> sink;
+  return *sink;
+}
+
 absl::Status NamesKernel::DropAttributes(uint64_t ino) {
   // Dropped before what follows is recorded, the kernel could be given the old
   // attributes again; after a failure nothing is.
@@ -354,21 +373,37 @@ void MayRecord(size_t directory) {
 
 }  // namespace
 
+// absl::StatusOr<LookupResult> as it lies in memory (RawAttr).
+// NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): AnyLookup sets it.
+struct RawLookup {
+  uintptr_t status;
+  LookupResult value;
+};
+RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) __asm__(
+    "_ZN4dcfs16LookupOrPopulateERNS_7ContextElNSt3__117basic_string_viewIcNS2_"
+    "11char_traitsIcEEEE");
 // The name is what the backing filesystem has, or an error. What it reads
 // besides (the whole directory, PopulateDirectory) it may record or not, before
 // an error too.
-absl::StatusOr<LookupResult> LookupOrPopulate(Context &, InodeId parent,
-                                              std::string_view name) {
+RawLookup AnyLookup(Context &, InodeId parent, std::string_view name) {
   size_t at = NameOf(parent, name);
   Check(!g_names.in_flight && g_names.transactions == 0, "lookup-early");
   MayRecord(g_names.directory[at]);
   CheckTheNamesAreTrue();
+  InodeId holds = g_names.holds[at];
+  RawLookup raw;
+  // Any value, the padding too: a request copies the whole result. An error has
+  // the name's value as well, so that crux knows the id after it.
+  CrucibleHavocMemory(&raw, sizeof(raw));
+  raw.status = Inlined(0);
+  raw.value.kind = holds == 0 ? Kind::kNegative : Kind::kFound;
+  raw.value.id = holds;
   if (Either("lookup")) {
     MayForget(parent);
-    return AnyErrno();
+    raw.status = Inlined(AnyErrno().raw_code());
+    return raw;
   }
-  InodeId holds = g_names.holds[at];
-  if (holds == 0) return LookupResult{.kind = Kind::kNegative};
+  if (holds == 0) return raw;
   // A refusal before the syscall, or none, is the run's (names_ghost.h).
   bool refused = g_names.asked && Either("refused-again");
   if (!g_names.asked && g_names.ends_at_a_lookup) {
@@ -376,9 +411,10 @@ absl::StatusOr<LookupResult> LookupOrPopulate(Context &, InodeId parent,
     Assume(refused || (at == 0 && !g_names.one_name));
   }
   if (refused) {
-    return LookupResult{.kind = Kind::kRefused, .id = -1};
+    raw.value.kind = Kind::kRefused;
+    raw.value.id = -1;
   }
-  return LookupResult{.kind = Kind::kFound, .id = holds};
+  return raw;
 }
 
 // Phase 1: durable before it returns, or nothing of it.

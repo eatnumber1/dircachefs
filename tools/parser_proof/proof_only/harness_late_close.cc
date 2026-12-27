@@ -34,6 +34,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
+#include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/proof_only/start_ghost.h"
 
@@ -128,7 +129,7 @@ void Prove() {
   Storage<std::remove_reference_t<decltype(Context::mounts)>> mounts;
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
-  new (&ctx.value)
+  new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
 
   absl::Status answer = LateClose(ctx.value, id, rebooted);

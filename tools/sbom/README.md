@@ -104,8 +104,10 @@ git ls-remote <repo> 'refs/tags/<tag>' 'refs/tags/<tag>^{}'   # the ^{} line, if
 then put `version` (the resolved BCR module version), `repo`, `tag`,
 `commit` and `osv` (`records` if `https://api.osv.dev/v1/query` with
 `{"commit": ...}` for some older commit of that repository reports advisories,
-else `no-records`) under `shipped`. `sbom osv` (below; the
-`osv` job runs it) checks every pinned tag against upstream.
+else `no-records`) under `shipped`. For an `http_archive` that is linked, add
+`"http_archive": true`; `version` is the commit then, and there is no `tag` if
+no release is that commit. `sbom osv` (below; the `osv` job runs it) checks
+every pinned tag against upstream.
 
 Why commits: OSV holds C/C++ advisories as `GIT` ranges over a repository's
 commits, and has no package ecosystem to match a purl against (a

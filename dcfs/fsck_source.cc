@@ -450,7 +450,7 @@ absl::StatusOr<SourceComparison> Comparison::Run(const FileHandle &root,
   ASSIGN_OR_RETURN(int64_t rows, CountInodes(ctx_));
   most_repairs_ = MostRepairs(rows);
   SeeFirst(kRootInode);
-  ASSIGN_OR_RETURN(struct statx stx, StatFd(source_));
+  ASSIGN_OR_RETURN(struct statx stx, StatFd(ctx_, source_));
   RETURN_IF_ERROR(
       OrDiffers(path, CompareObject(kRootInode, path, source_, stx)));
   unread_directories_.push_back(
@@ -538,7 +538,7 @@ absl::Status Comparison::ReadDirectory(DirectoryToRead dir) {
     Unread(dir.path, fd.status());
     return absl::OkStatus();
   }
-  absl::StatusOr<struct statx> stx = StatFd(*fd);
+  absl::StatusOr<struct statx> stx = StatFd(ctx_, *fd);
   absl::StatusOr<Listing> listing = ReadNames(*fd);
   if (!stx.ok() || !listing.ok()) {
     Unread(dir.path, stx.ok() ? listing.status() : stx.status());

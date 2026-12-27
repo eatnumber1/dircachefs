@@ -20,6 +20,7 @@
 #include "bedrock/fd.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "fusewire/fuse_request.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/kernel_cache.h"
 
@@ -189,6 +190,9 @@ struct Names {
   bool undoing = false;
 };
 extern Names g_names __asm__("proof_names_ghost");
+
+// What a request would send its reply to: the stubs of the replies send none.
+ReplySink &NoSink();
 
 // The kernel's cache, whose attributes of an object a request drops.
 class NamesKernel final : public KernelCache {

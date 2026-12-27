@@ -166,9 +166,28 @@ TEST(Nfs4AclTest, ANameMayBeAnybody) {
   EXPECT_EQ(Translated({{.who = " 5"},
                         {.who = "+5"},
                         {.who = "99999999999"},
+                        {.who = "4294967295"},
                         {.who = "OWNER@"}},
                        S_IFREG | 0400),
             "");
+}
+
+// The id -1 is nobody's, and an entry of it has the kernel refuse a whole ACL,
+// and with it everybody but the owner: whom it names is not known, and those
+// beside it keep what they have.
+TEST(Nfs4AclTest, AnIdThatNoAclCanHoldIsAName) {
+  EXPECT_EQ(Translated({{.who = "4294967295"},
+                        {.who = "3000"},
+                        {.who = "65534"},
+                        {.who = "4294967294"},
+                        {.who = "OWNER@"}},
+                       S_IFREG | 0440),
+            "u::r--,u:3000:r--,u:65534:r--,u:4294967294:r--,g::---,m::r--,"
+            "o::---");
+  EXPECT_EQ(
+      Translated({{.allows = false, .who = "4294967295"}, {.who = "EVERYONE@"}},
+                 kUsualMode),
+      "u::---,g::---,m::---,o::---");
 }
 
 // Who may write into a directory may remove there; one who may only append may
@@ -344,6 +363,148 @@ TEST(Nfs4AclTest, NobodyGetsInWhomTheServerRefuses) {
   }
   EXPECT_GT(verdicts.let_in, 0);
   EXPECT_GT(verdicts.refused, 0);
+}
+
+// --- Where the server is asked who may search --------------------------------
+
+// `aces` with the right to search in place of the one to read.
+std::vector<Ace> OfSearch(std::vector<Ace> aces) {
+  for (Ace &ace : aces) ace.rights = kExecute;
+  return aces;
+}
+
+// `posix` with each right to search shown as one to read, for ListAllows.
+std::vector<PosixEntry> SearchAsRead(std::vector<PosixEntry> posix) {
+  for (PosixEntry &entry : posix) {
+    entry.permissions = (entry.permissions & ACL_EXECUTE) != 0 ? ACL_READ : 0;
+  }
+  return posix;
+}
+
+constexpr mode_t kAllSearch = S_IXUSR | S_IXGRP | S_IXOTH;
+
+struct Search {
+  int64_t rightly = 0;  // directories of which the kernel is said to be right
+  int64_t asked = 0;    // and the others
+  int64_t wrongly =
+      0;  // let in by a kernel said to be right, not by the server
+};
+
+// Whether the kernel lets in one whom a server with `aces` refuses: the owner,
+// or one of `askers`, by `mode` and what dcfs makes of the ACL.
+bool LetsInARefusedOne(const std::vector<Ace> &aces,
+                       const std::vector<Asker> &askers,
+                       const std::vector<PosixEntry> &posix, mode_t mode) {
+  constexpr unsigned kExecuteToRead = 2;
+  // A group with any right at all has the kernel ask for the ACL.
+  mode_t as_read =
+      (mode & kAllSearch) << kExecuteToRead | (mode & (S_IWGRP | S_IFMT));
+  std::vector<Ace> to_owner = aces;
+  for (Ace &ace : to_owner) {
+    if (ace.who == "OWNER@") ace.who = "EVERYONE@";
+  }
+  return absl::c_any_of(askers, [&](const Asker &asker) {
+    return (KernelAllows(posix, as_read, asker) &&
+            !ServerAllows(aces, asker)) ||
+           ((mode & S_IXUSR) != 0 && !ServerAllows(to_owner, asker));
+  });
+}
+
+// Adds to `search` what `aces` makes of a directory, with every mode that the
+// kernel may have with it.
+void Judge(const std::vector<Ace> &aces, const std::vector<Asker> &askers,
+           Search &search) {
+  ASSERT_OK_AND_ASSIGN(std::string acl, PosixAclOf(Xdr(aces), true));
+  for (mode_t mode : {0000U, 0100U, 0010U, 0001U, 0110U, 0101U, 0011U, 0111U,
+                      0020U, 0120U, 0021U, 0121U}) {
+    if (!KernelSearchesAsServer(1, 1, S_IFDIR | mode, acl)) {
+      ++search.asked;
+      continue;
+    }
+    ++search.rightly;
+    std::vector<PosixEntry> posix;
+    if (!ModeSaysAll(acl, mode)) posix = SearchAsRead(Decode(acl));
+    if (LetsInARefusedOne(aces, askers, posix, S_IFDIR | mode)) {
+      ++search.wrongly;
+    }
+  }
+}
+
+// Every list of up to three entries, with every mode that the kernel may have
+// with it, and everybody who may ask.
+TEST(KernelSearchesAsServerTest, WhereItIsSaidToItLetsInNobodyElse) {
+  constexpr size_t kLongest = 3;
+  std::vector<Ace> kinds = Kinds();
+  std::vector<Asker> askers = Askers();
+  Search search;
+  std::vector<std::vector<Ace>> lists = {{}};
+  for (size_t length = 0; length <= kLongest; ++length) {
+    std::vector<std::vector<Ace>> longer;
+    for (const std::vector<Ace> &aces : lists) {
+      Judge(OfSearch(aces), askers, search);
+      for (const Ace &kind : kinds) {
+        longer.push_back(aces);
+        longer.back().push_back(kind);
+      }
+    }
+    lists = std::move(longer);
+  }
+  EXPECT_EQ(search.wrongly, 0);
+  EXPECT_GT(search.rightly, 0);
+  EXPECT_GT(search.asked, 0);
+}
+
+// The usual directories cost no question: the mode says all.
+TEST(KernelSearchesAsServerTest, AModeAloneIsTheServersAnswer) {
+  constexpr uid_t kSomebody = 1000;
+  constexpr uint32_t kNobody = 65534;
+  for (mode_t mode : {0755U, 0750U, 0700U, 0701U, 0711U, 0000U}) {
+    ASSERT_OK_AND_ASSIGN(
+        std::string same,
+        PosixAclOf(Xdr({{.who = "OWNER@",
+                         .rights = (mode & S_IXUSR) != 0 ? kExecute : 0},
+                        {.who = "GROUP@",
+                         .rights = (mode & S_IXGRP) != 0 ? kExecute : 0},
+                        {.allows = false,
+                         .who = "GROUP@",
+                         .rights = (mode & S_IXGRP) != 0 ? 0 : kExecute},
+                        {.who = "EVERYONE@",
+                         .rights = (mode & S_IXOTH) != 0 ? kExecute : 0}}),
+                   true));
+    for (const std::string &acl : {std::string(), same}) {
+      SCOPED_TRACE(absl::StrCat(mode, " ", Text(acl)));
+      EXPECT_TRUE(
+          KernelSearchesAsServer(kSomebody, kSomebody, S_IFDIR | mode, acl));
+      // An owner or a group that is shown as nobody may be anybody, which does
+      // not matter where everybody may search.
+      bool all = (mode & kAllSearch) == kAllSearch;
+      EXPECT_EQ(KernelSearchesAsServer(kNobody, kSomebody, S_IFDIR | mode, acl),
+                all);
+      EXPECT_EQ(KernelSearchesAsServer(kSomebody, kNobody, S_IFDIR | mode, acl),
+                all);
+    }
+  }
+}
+
+// A mode that gives the group nothing, by which alone the kernel then judges.
+TEST(KernelSearchesAsServerTest, NotWhereTheKernelDoesNotSeeTheList) {
+  auto searches = [](std::string_view who, mode_t mode) {
+    absl::StatusOr<std::string> acl =
+        PosixAclOf(Xdr({{.who = "OWNER@", .rights = kExecute},
+                        {.allows = false, .who = who, .rights = kExecute},
+                        {.who = "GROUP@", .rights = 0},
+                        {.who = "EVERYONE@", .rights = kExecute}}),
+                   true);
+    EXPECT_THAT(acl, IsOk());
+    return acl.ok() && KernelSearchesAsServer(1, 1, S_IFDIR | mode, *acl);
+  };
+  EXPECT_FALSE(searches("3000", 0701));
+  EXPECT_TRUE(searches("3000", 0711)) << "the kernel asks for the ACL";
+  EXPECT_TRUE(searches("3000", 0700)) << "which lets in the owner alone";
+  for (std::string_view name : {"4294967295", "bob@example.org"}) {
+    EXPECT_FALSE(searches(name, 0701)) << name;
+    EXPECT_TRUE(searches(name, 0611)) << name << ": all but the owner refused";
+  }
 }
 
 // --- What the server need not be asked ---------------------------------------

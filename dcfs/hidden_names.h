@@ -47,6 +47,10 @@ struct HiddenNameFile {
 std::string MakeHiddenName(const HiddenNameKey &key, const HiddenNameFile &file,
                            uint64_t random);
 
+// Whether `name` begins as every hidden name does: if not, it is none, whatever
+// its file is.
+bool MayBeHiddenName(std::string_view name);
+
 // Whether MakeHiddenName made `name` of `file`.
 bool IsHiddenName(const HiddenNameKey &key, std::string_view name,
                   const HiddenNameFile &file);

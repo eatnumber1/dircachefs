@@ -571,7 +571,7 @@ TEST_F(BackingTest, ReadSymlinkFdReadsALinkThatReportsSizeZero) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
       BackingOpenat(DirFd::kCwd, "/proc/self", O_PATH | O_NOFOLLOW));
-  ASSERT_OK_AND_ASSIGN(struct statx stx, StatFd(link));
+  ASSERT_OK_AND_ASSIGN(struct statx stx, StatFd(ctx_, link));
   ASSERT_EQ(stx.stx_size, 0u);
   EXPECT_THAT(ReadSymlinkFd(link),
               IsOkAndHolds(absl::StrCat(syscalls::getpid())));
@@ -678,6 +678,17 @@ TEST_F(BackingTest, AttrsOfAFileOpenForWriteStayUnknown) {
   EXPECT_THAT(GetAttr(ctx_, file),
               IsOkAndHolds(testing::Field(&CachedAttr::valid, true)));
   ctx_.open_for_write = nullptr;
+}
+
+// A descriptor whose statx fails tells nothing, and the row stays as it is.
+TEST_F(BackingTest, AttrsThatCannotBeReadChangeNothing) {
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, file));
+  EXPECT_EQ(StatusToErrno(RefreshAttrsFromFd(ctx_, file, FileDescriptor())),
+            EBADF);
+  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, file));
+  EXPECT_EQ(after.valid, before.valid);
+  EXPECT_EQ(after.st.st_size, before.st.st_size);
 }
 
 // --- Out-of-band change detection (step 4.6) ---------------------------------
