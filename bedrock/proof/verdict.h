@@ -19,8 +19,9 @@ namespace bedrock {
 //   found: a canary (proofs.bzl). The tool disproved the check `what` names:
 //     the tag of a `check` of a harness, or `memory` for its error on a read
 //     outside an allocation, `memory-store` for that on a write, or `no-body`
-//     for its error on a call of a function that nothing defines; and met no
-//     other internal error.
+//     for its error on a call of a function that nothing defines, or `matcher`
+//     for that in gtest's text of a failed EXPECT_THAT; and met no other
+//     internal error.
 //   empty: a proof of nothing (a false assumption). Green if `valid` is red.
 
 // What Judge says of a run.

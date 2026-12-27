@@ -101,6 +101,10 @@ std::string_view OwnErrorOf(std::string_view what) {
   if (what == "no-body") {
     return "[Crux]     No implementation or override found for pointer";
   }
+  // It stops in what gtest prints of the value that a matcher refused.
+  if (what == "matcher") {
+    return "[Crux]   internal: error: in _ZN7testing8internal11GetTypeName";
+  }
   return "";
 }
 
