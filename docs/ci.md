@@ -10,7 +10,7 @@ and the two sanitizer suites:
 | `presubmit` | `bazel test --config=presubmit //...` (small and medium), in 3 shards | `kernels` |
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `kernels` |
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `kernels` |
-| `history` | the history gate (`//tools:history_gate`) over the pushed range, built at the range's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
+| `history` | the history gate (`//tools:history_gate`) over each submit since the last commit this job passed (`tools/last_judged.h`), built at the submit's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
 | `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `kernels` |
 | `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
 | `asan` | `bazel test --config=asan` over every tier, in 3 shards | `kernels` |

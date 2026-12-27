@@ -1382,7 +1382,10 @@ cc_library(
     hdrs = ["last_judged.h"],
     deps = [
         ":command_runner",
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@simdjson",
@@ -1396,6 +1399,7 @@ cc_binary(
         "//bedrock:environment",
         ":last_judged_lib",
         ":process_runner",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1412,6 +1416,7 @@ cc_test(
     deps = [
         ":command_runner",
         ":last_judged_lib",
+        "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",

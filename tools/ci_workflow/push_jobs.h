@@ -54,7 +54,8 @@ Problems UntestedBuildProblems(const Workflow &ci);
 // history job's gate judge from: the last commit of main whose own step
 // passed (tools/last_judged.h). CI runs one push at a time and a newer push
 // cancels the pending one, so with `github.event.before` the range of a
-// cancelled run was never judged (run 51236694270).
+// cancelled run was never judged (run 51236694270). The history gate judges
+// each submit since that commit on its own.
 Problems JudgedBaseProblems(const Workflow &ci);
 
 // The events of a change on which the coverage job does not run. The history

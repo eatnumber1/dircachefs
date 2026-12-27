@@ -50,8 +50,8 @@ TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
             .new_text = "github.event.before }}"},
            {.old_text = "--marker=history-judged",
             .new_text = "--marker=diff-coverage-judged"},
-           {.old_text =
-                "--fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 >>",
+           {.old_text = "--fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 "
+                        "--submits >>",
             .new_text = "--fallback= >>"},
            {.old_text = "      actions: read\n    steps:",
             .new_text = "    steps:"},
@@ -83,6 +83,37 @@ TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
     EXPECT_THAT(JudgedBaseProblems(CiEditedFrom("coverage", edit)),
                 Not(IsEmpty()))
         << edit.old_text;
+  }
+}
+
+TEST(JudgedBaseTest, HistoryJudgesEachSubmit) {
+  struct BadHistory {
+    Edit edit;
+    std::string_view problem;
+  };
+  for (const BadHistory &bad : std::to_array<BadHistory>({
+           {.edit = {.old_text = " --submits", .new_text = ""},
+            .problem = "history: the lookup lacks --submits"},
+           {.edit = {.old_text = "steps.base.outputs.submits", .new_text = "x"},
+            .problem = "history: the submits are not the lookup's"},
+           {.edit = {.old_text = "for tip in $SUBMITS; do",
+                     .new_text = "for tip in $TIP; do"},
+            .problem = "history: the gate does not run on each submit"},
+           {.edit = {.old_text = R"("$start" "$tip" || failed=1)",
+                     .new_text = R"("$start" "$tip" || true)"},
+            .problem = "history: a refused submit does not fail the job"},
+           {.edit = {.old_text = R"("$start" "$tip")",
+                     .new_text = R"("$BEFORE" "$TIP")"},
+            .problem = "history: a refused submit does not fail the job"},
+           {.edit = {.old_text = R"(exit "$failed")", .new_text = "exit 0"},
+            .problem = "history: a refused submit does not fail the job"},
+           {.edit = {.old_text = R"([[ " $SUBMITS" == *" $TIP" ]])",
+                     .new_text = "true"},
+            .problem = "history: the last submit may end before the tip"},
+       })) {
+    EXPECT_THAT(JudgedBaseProblems(CiEditedFrom("history", bad.edit)),
+                ElementsAre(bad.problem))
+        << bad.edit.old_text;
   }
 }
 

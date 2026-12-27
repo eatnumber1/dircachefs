@@ -223,6 +223,31 @@ Problems LookupProblems(const Judge &judge, const WorkflowStep &lookup) {
   return problems;
 }
 
+// What is wrong with how the history job judges each submit since the last
+// judged commit as a range of its own (SubmitsSince in tools/last_judged.h).
+Problems SubmitProblems(const WorkflowStep &lookup,
+                        const WorkflowStep &verdict) {
+  // The start's own gate, or the script of an old start.
+  static const absl::NoDestructor<RE2> kGateRun(
+      R"re((--local "\$mode" "\$start" "\$tip" \|\| failed=1)\n)re");
+  constexpr size_t kGateRuns = 2;
+  Problems problems;
+  Require(absl::StrContains(lookup.script, " --submits"),
+          "history: the lookup lacks --submits", problems);
+  Require(absl::StrContains(verdict.body, absl::StrCat("steps.", lookup.id,
+                                                       ".outputs.submits")),
+          "history: the submits are not the lookup's", problems);
+  Require(absl::StrContains(verdict.script, "for tip in $SUBMITS; do"),
+          "history: the gate does not run on each submit", problems);
+  Require(
+      absl::StrContains(verdict.script, R"([[ " $SUBMITS" == *" $TIP" ]] ||)"),
+      "history: the last submit may end before the tip", problems);
+  Require(AllGroups(verdict.script, *kGateRun).size() == kGateRuns &&
+              absl::StrContains(verdict.script, R"(exit "$failed")"),
+          "history: a refused submit does not fail the job", problems);
+  return problems;
+}
+
 // What is wrong with the step that judges, and with the marker it leaves.
 Problems VerdictProblems(const Workflow &ci, const Judge &judge,
                          const WorkflowStep &lookup) {
@@ -234,6 +259,9 @@ Problems VerdictProblems(const Workflow &ci, const Judge &judge,
     return {absl::StrCat(judge.job, ": no step with id ", judge.verdict_step)};
   }
   Problems problems;
+  if (judge.job == "history") {
+    Append(SubmitProblems(lookup, *verdict), problems);
+  }
   Require(absl::StrContains(verdict->body,
                             absl::StrCat("steps.", lookup.id, ".outputs.base")),
           absl::StrCat(judge.job, ": the base is not the lookup's"), problems);

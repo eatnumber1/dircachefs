@@ -569,7 +569,7 @@ TEST_F(HistoryGateTest, ADirtyCheckoutIsRefusedBeforeAnyCheckRuns) {
 TEST_F(HistoryGateTest, CiRunsTheGateLocalOnAPreparedRunner) {
   ASSERT_OK_AND_ASSIGN(std::string ci,
                        ScriptReadFile(ScriptPathFromEnv("CI_YML")));
-  EXPECT_THAT(CiStep(), HasSubstr("--local \"$mode\" \"$BEFORE\" \"$TIP\""));
+  EXPECT_THAT(CiStep(), HasSubstr("--local \"$mode\" \"$start\" \"$tip\""));
   std::string_view history = ci;
   history = history.substr(history.find("\n  history:"));
   history = history.substr(0, history.find("\n  full:"));
@@ -1989,6 +1989,7 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
   Result run = Exec("bash", {"-e", step},
                     Built({{"BEFORE", fakebase_},
                            {"TIP", tip},
+                           {"SUBMITS", tip},
                            {"PULL_REQUEST", "false"},
                            {"RUNNER_TEMP", runner},
                            {"FAKE_NO_LAUNCHER", "1"}}));
@@ -2019,12 +2020,60 @@ TEST_F(FakeBazelBuildsTest, TheCiStepRunsTheScriptOfAnOldStart) {
   Result run = Exec("bash", {"-e", step},
                     Built({{"BEFORE", start},
                            {"TIP", tip},
+                           {"SUBMITS", tip},
                            {"PULL_REQUEST", "false"},
                            {"RUNNER_TEMP", runner}}));
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(run.out, HasSubstr(absl::StrCat("legacy --local --pushed ", start,
                                               " ", tip)));
   EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
+}
+
+// Each submit is judged as a range of its own, by the gate of its start; one
+// that is refused fails the step and does not hide the next.
+TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
+  Change("an old gate that refuses", [&] {
+    Run("git", {"rm", "-q", "tools/history_gate.cc"});
+    Put("tools/history_gate.sh", "echo \"first gate $*\"\nexit 1\n");
+  });
+  std::string start = Rev("HEAD");
+  Change("the first submit, of two commits",
+         [&] { Put("tools/history_gate.sh", "echo \"second gate $*\"\n"); });
+  Change("its other commit", [&] { Append("README.md", "first\n"); });
+  std::string first = Rev("HEAD");
+  Change("the second submit", [&] { Append("README.md", "second\n"); });
+  std::string tip = Rev("HEAD");
+  std::string step = absl::StrCat(root_, "/ci_step");
+  ASSERT_THAT(ScriptWriteFile(step, CiStep()), IsOk());
+  std::string runner = absl::StrCat(root_, "/runner");
+  Run("mkdir", {runner});
+  auto run_step = [&](std::string_view submits, std::string_view pull_request) {
+    return Exec("bash", {"-e", step},
+                Built({{"BEFORE", start},
+                       {"TIP", tip},
+                       {"SUBMITS", std::string(submits)},
+                       {"PULL_REQUEST", std::string(pull_request)},
+                       {"RUNNER_TEMP", runner}}));
+  };
+  Result run = run_step(absl::StrCat(first, " ", tip), "false");
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out,
+              AllOf(HasSubstr(absl::StrCat("first gate --local --pushed ",
+                                           start, " ", first, "\n")),
+                    HasSubstr(absl::StrCat("second gate --local --pushed ",
+                                           first, " ", tip, "\n"))));
+  EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
+  // Submits that leave out the tip, or that the lookup did not print.
+  for (std::string_view submits :
+       {std::string_view(first), std::string_view()}) {
+    Result lost = run_step(submits, "false");
+    EXPECT_EQ(lost.code, 1) << lost.out;
+    EXPECT_THAT(lost.out, HasSubstr("the submits do not end at the tip"));
+  }
+  // A pull request has no lookup, and is one range.
+  EXPECT_THAT(run_step("", "true").out,
+              HasSubstr(absl::StrCat("first gate --local --pull-request ",
+                                     start, " ", tip, "\n")));
 }
 
 // A refusal records nothing: the tools pass and AFTER fails, over a range no
