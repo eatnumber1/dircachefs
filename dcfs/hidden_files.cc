@@ -5,21 +5,37 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
+#include "dcfs/silly_renames.h"
 #include "dcfs/sqlite.h"
 
 namespace dcfs {
+
+absl::StatusOr<HiddenFiles> HiddenFiles::Open(
+    sqlite3::Connection notes, std::string_view boot_id,
+    FileDescriptor mountstats,
+    absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key) {
+  ASSIGN_OR_RETURN(HiddenNameNotes opened,
+                   HiddenNameNotes::Open(std::move(notes), new_key));
+  ASSIGN_OR_RETURN(SillyRenames renames,
+                   SillyRenames::Make(std::move(mountstats)));
+  return HiddenFiles(std::move(opened), boot_id, std::move(renames));
+}
 
 absl::Status HiddenFiles::BeginRun(std::optional<std::string> cache_boot_id) {
   ASSIGN_OR_RETURN(before_,
