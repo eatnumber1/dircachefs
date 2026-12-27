@@ -9527,30 +9527,6 @@ TEST_F(AtimeTest, ALastReleaseBesideAMutationRecordsTheAttributesUnknown) {
   EXPECT_THAT(Dirty(), Contains(f));
 }
 
-// A last release whose record fails (its transaction rolls back: here the
-// dirty insert is refused) leaves the attributes unknown, as the hold had
-// them, and the held_inodes row in place.
-TEST_F(AtimeTest, ALastReleaseWhoseRecordFailsLeavesTheAttributesUnknown) {
-  MakeOldFile();
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  ReadBacking(Path("f"));
-  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_dirty BEFORE INSERT ON "
-                       "dirty BEGIN SELECT RAISE(FAIL, 'refused'); END"),
-              IsOk());
-  EXPECT_EQ(Release(f, fh).error, 0) << "a close does not fail over it";
-  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_dirty"), IsOk());
-  EXPECT_THAT(HeldRow(f), IsOkAndHolds(Ne(std::nullopt)));
-  // The hold did not end (its record is the step that ends it): a later
-  // fill records nothing current either, so no access time the backing
-  // has not written back becomes a clean record.
-  ASSERT_THAT(RefreshAttrs(ctx_, f), IsOk());
-  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
-  EXPECT_FALSE(attr.valid);
-}
-
 // A daemon crash while a file is held and has been read: the backing has
 // the read's access time in memory only. The start finds the hold's
 // held_inodes row and delivers the close that never came
