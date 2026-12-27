@@ -1312,8 +1312,7 @@ SQL_GROUPS = {
 
 # The groups with a target for each of so many parts (SqlPart), each of which
 # runs a share of every entry's mutants, and part 0 alone its baseline too:
-# targets, not shards of one, so that CI deals them over its runners. They are
-# "eternal": a sanitizer's build takes several times as long.
+# targets, not shards of one, so that CI deals them over its runners.
 SQL_GROUP_PARTS = {
     "recover": 4,
     "start": 4,
@@ -1332,7 +1331,10 @@ SQL_GROUP_TARGETS = [
 # The exhaustive tests of the functions that run statements with logic
 # (sql_simple_test.cc says which statements), a target for each group of
 # entries, so that none is long; and one for the tests of the check itself,
-# which is told the targets, to say that each group has all its parts.
+# which is told the targets, to say that each group has all its parts. All are
+# "eternal": msan's build took up to 871 s for a group of one part, and was
+# stopped at 900 s twice; one test took 2.3 times as long on another of
+# GitHub's runners (five runs, 2026-12-27).
 [
     wrapped_cc_test(
         name = name,
@@ -1361,7 +1363,7 @@ SQL_GROUP_TARGETS = [
     for name, timeout, source, defines, wrappers, shards in [
         (
             target,
-            "eternal" if parts > 1 else "long",
+            "eternal",
             "sql_exhaustive_group_test.cc",
             [
                 'DCFS_SQL_GROUP=\\"%s\\"' % group,
@@ -1375,7 +1377,7 @@ SQL_GROUP_TARGETS = [
     ] + [
         (
             "sql_exhaustive_check_test",
-            "long",
+            "eternal",  # up to 690 s under msan
             "sql_exhaustive_check_test.cc",
             ['DCFS_SQL_TARGETS=\\"%s\\"' % ",".join([
                 "%s:%d/%d" % (group, part, parts)
@@ -1439,7 +1441,7 @@ cc_test(
 cc_test(
     name = "matching_rows_test",
     size = "medium",
-    timeout = "long",
+    timeout = "eternal",  # up to 758 s under msan
     srcs = ["matching_rows_test.cc"],
     deps = [
         "//bedrock/testonly:assert_ok_and_assign",
