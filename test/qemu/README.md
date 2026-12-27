@@ -1247,6 +1247,7 @@ gate is disabled.
 | banned symbols in `//dcfs:main_static` (26.8; the crash symbols since 25.9b) | `//tools:banned_symbols_self_check_test` (the real checker and deny list over a program that calls `realpath`; an allow line's `via` silences only the functions it names, and never a reference from data) |
 | the ASan build reports and dies (C++ runtime linked, 7.1) | `//dcfs:asan_runtime_test` (only under `--config=asan`: alloc-dealloc-mismatch must kill the process) |
 | the UBSan build reports and dies (7.4) | `//dcfs:ubsan_runtime_test` (only under `--config=ubsan`: a signed overflow, a misaligned load and a vptr misuse must each kill the process; the vptr one failed to die until `-fsanitize=vptr` was named) |
+| a sanitizer build checks the bounds of a `std::span` (25.113) | `//dcfs:sanitizer_hardening_test` (only under `--config=asan`, `--config=ubsan` and `--config=msan`: a read and a prefix past a span, inside its buffer, must each die with the sanitizer's report of the trap) |
 | a sanitizer build's guest says so on its command line, which leaves the run out of the budgets (26.37) | `//dcfs:sanitizer_cmdline_test` (only under `--config=asan` and `--config=ubsan`: `/proc/cmdline` has the `dcfs_sanitizer=` word of the sanitizer the binary was built with) |
 | the fault-injection harness injects (11.1) | `//test/qemu:fault_selftest_test` (each mode of `guest/fault_lib.sh` on a filesystem over the wrapped disk; with `fault_table` answering `healthy` for every mode, 6 of its checks and the checks of all three failure tests below fail) |
 | a power cut's first boot has a verdict (11.2) | `//test/qemu:run_qemu_verdict_test` (fake QEMUs: no marker, the marker only inside another line, a failed check, an oops on the console, a `KERNEL-OOPS:` or `MEM-OOM:` line (the guest prints the kernel log's failures and OOM-killer lines itself before the marker, from `guest/lib.sh`, whose OOM pattern the test checks is `guest/init`'s; the kernel-failure pattern is `kernel_oops`'s, checked by `//test/qemu:kernel_oops_test`), an invariant violation, a QEMU that ended on its own: each fails; QEMU must die of our SIGKILL, status 137) |
@@ -2214,8 +2215,14 @@ linked test binary's shared-library closure (and ELF interpreter) into the
 initramfs instead, from the toolchain's glibc sysroot (`DCFS_SYSROOT` and
 `DCFS_READELF`, set by the genrules through `guest_libs.bzl`). ASan needs `ptrace` to symbolize leak reports, which the
 guest doesn't have configured; `guest/init` sets
-`ASAN_OPTIONS=detect_leaks=0` (only if unset) so that limitation doesn't
-fail every ASan build.
+`ASAN_OPTIONS=detect_leaks=0:handle_sigill=1` (only if unset) so that limitation
+doesn't fail every ASan build. `handle_sigill=1`, in each sanitizer's options:
+the three sanitizer builds define
+`_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST`, so that a read past a
+`std::span` traps even where it stays inside the buffer, and the sanitizer
+prints the trap's stack (`//dcfs:sanitizer_hardening_test`). The plain build and
+the release have no such check (russ, 2026-12-22: "We shouldn't ship those
+bounds checks in the release binary.").
 
 `--config=ubsan` is `-fsanitize=undefined -fsanitize=vptr` with
 `-fno-sanitize-recover=all` (any report kills the process, so the test fails)
@@ -2229,7 +2236,8 @@ and SQLite rely on; `-Weverything` finds our own conversions at compile time),
 `float-divide-by-zero` (defined by IEEE 754), `local-bounds` (traps without a
 message; `array-bounds` in `undefined` reports), `nullability` (we have no
 annotations). `guest/init` sets
-`UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1` (only if unset); the guest
+`UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:handle_sigill=1` (only if
+unset); the guest
 has no llvm-symbolizer, so a stack is addresses and module offsets, while the
 report's first line names the source file, line and column from the compiler's
 own data. The whole suite passes under it with no report in our code, Abseil or

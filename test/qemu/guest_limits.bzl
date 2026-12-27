@@ -848,6 +848,7 @@ GUEST_LIMITS = {
     "//dcfs:dir_cache_fs_trace_d_test": ("long", 42, 61.95, 128.7, "2026-12-26", "coverage"),
     "//dcfs:dir_cache_fs_wrappers_test": ("short", 45, 3.9, 8, "2026-12-26", "plain"),
     "//dcfs:sanitizer_cmdline_test": ("moderate", 14, 1.65, 2.8, "2026-12-26", "msan"),
+    "//dcfs:sanitizer_hardening_test": ("short", 15, 5.3, 8.8, "2026-12-27", "msan"),
     "//dcfs:ubsan_runtime_test": ("moderate", 5, 1.6, 2.3, "2026-12-26", "ubsan"),
     "//test/qemu:bench_full_test": ("eternal", 11, 189.4, 326.1, "2026-12-26", "msan"),
     "//test/qemu:bench_readdir_test": ("moderate", 11, 7.2, 17.5, "2026-12-26", "msan"),
