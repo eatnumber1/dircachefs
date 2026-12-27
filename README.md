@@ -151,6 +151,8 @@ them, [`docs/ci.md`](docs/ci.md) what CI runs, and
 
 - [`docs/manual.md`](docs/manual.md): running dcfs; with
   [`docs/limitations.md`](docs/limitations.md) the source of dcfs(8).
+- [`docs/nfs-source.md`](docs/nfs-source.md): what NFS as a source, which is
+  not supported yet, will need.
 - [`docs/design.md`](docs/design.md): the detailed design.
 - [`docs/runbook-file-server.md`](docs/runbook-file-server.md): installing
   and running dcfs on russ's btrfs file server, from install to recovery.
