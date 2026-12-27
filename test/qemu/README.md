@@ -2512,7 +2512,7 @@ ext4, xfs and btrfs.
   with ESTALE or EBADF, with no backing I/O, and a new mount works. On btrfs, a
   subvolume of the source is a stub over NFS and nothing in it can be read.
 
-- `pynfs_test` (`guest/pynfs.sh`; UML with `time_travel = "ext"` only, the
+- `pynfs_test` (`/opt/pynfs/runner`; UML with `time_travel = "ext"` only, the
   shards are `pynfs_<n>_test_uml`, no QEMU run since 2026-12-19: the suite's
   waits for the grace period and the leases, 325 s of the 668 s, are jumps of
   the guest's clock, and each shard takes about 10 s of wall time; two boots

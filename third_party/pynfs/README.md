@@ -125,8 +125,7 @@ commits, and the tag pynfs-0.5 is not in the old repository. (Checked
 //third_party/debian:rootfs_pynfs is the Debian rootfs with the whole
 @pynfs tree (BUILD.pynfs's :all), the runner, baseline.txt and the test
 list (locking_tests.txt, the runner's default request) laid under
-/opt/pynfs; //test/qemu:pynfs_test's guests boot it with the thin guest script
-test/qemu/guest/pynfs.sh. python3 and python3-ply are in MODULE.bazel's
+/opt/pynfs; //test/qemu:pynfs_test's guests boot it and run the runner. python3 and python3-ply are in MODULE.bazel's
 apt.install: the interpreter and the parser generator the runner runs the
 suite's generation with. The runner takes codes and flags as arguments
 (see "The differential"), so another target can name its own list against

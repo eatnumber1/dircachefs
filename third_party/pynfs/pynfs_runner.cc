@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The pynfs differential runner (F1131): the design is
 // third_party/pynfs/README.md ("The differential"), this file its
-// mechanics. It runs in //test/qemu:pynfs_test's guest (exec'd by the thin
-// glue test/qemu/guest/pynfs.sh) and, as guest/init's test itself, in
-// //examples/loopback's: /dev/vdb is the ext4 backing, /opt/pynfs
-// the pinned @pynfs tree with this binary and baseline.txt beside it. The
-// suite is driven only through pynfs's own testserver.py, plus three short
-// Python scripts this file passes to python3 -c: the XDR generation, the
-// results reader and the vocabulary query (no Python file of our own; the
-// one shell file, guest/pynfs.sh, is the thin glue that execs this binary).
+// mechanics. It runs, as guest/init's test itself, in the guests of
+// //test/qemu:pynfs_test and //examples/loopback: /dev/vdb is the ext4 backing,
+// /opt/pynfs the pinned @pynfs tree with this binary and baseline.txt beside
+// it. The suite is driven only through pynfs's own testserver.py, plus three
+// short Python scripts this file passes to python3 -c: the XDR generation, the
+// results reader and the vocabulary query (no Python file of our own).
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
