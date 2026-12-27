@@ -36244,12 +36244,12 @@ TEST_F(ReleaseRecordsXattrsTest, ALastReleaseAfterAFailedRecordReadsAgain) {
   ExpectXattrsFromTheCache(f);
 }
 
-// A last release reads no xattr where it could record none: its statx
-// failed (no link count to go by), the file has no link left (its row goes
-// with this release: RetireRemoved), or its row is gone (invalidated while
-// open). Each is a written file whose set is not recorded (its writable
-// open's phase 1 forgot the capability), so only these guards keep the
-// read away.
+// A last release reads no xattr where it could record none: the file has no
+// link left (its row goes with this release: RetireRemoved), or its row is
+// gone (invalidated while open). Each is a written file whose set is not
+// recorded (its writable open's phase 1 forgot the capability), so only these
+// guards keep the read away. (Nor where its statx failed: proved,
+// tools/parser_proof/proof_only/harness_release_record.cc.)
 class ReleaseReadsNoXattrsTest : public DirCacheFSTest {
  protected:
   // "f" written this run and opened for writing, its writer still open.
@@ -36275,17 +36275,6 @@ void ReleaseReadsNoXattrsTest::ExpectReleaseReadsNoXattrs(InodeId f,
   EXPECT_EQ(Release(f, fh).error, 0);
   EXPECT_THAT(Calls().listxattr, IsEmpty());
   EXPECT_THAT(Calls().getxattr, IsEmpty());
-}
-
-TEST_F(ReleaseReadsNoXattrsTest, AReadersWhoseStatxFails) {
-  uint64_t rw_fh = 0;
-  InodeId f = OpenWriter(rw_fh);
-  auto [ro, ro_fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(ro.error, 0);
-  ASSERT_EQ(Release(f, rw_fh).error, 0);  // Not the last: reads nothing.
-  StatxFailure() = EIO;
-  ExpectReleaseReadsNoXattrs(f, ro_fh);
-  StatxFailure() = 0;
 }
 
 TEST_F(ReleaseReadsNoXattrsTest, AReadersOfAFileWithNoLinkLeft) {
