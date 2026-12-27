@@ -105,7 +105,7 @@ build --nobuild_runfile_links
 # regexes cannot contain `@` (the filter ends at the first one): `\\x40` is it
 # (the rc file parser takes one backslash away). Our code builds with
 # -Weverything (phase 7.3), less the deny-list below: one flag a line, each
-# with its reason, and each named in SUPPRESSION_ENTRIES (tools/repo_shape.py).
+# with its reason, and each with a row in tools/warning_suppressions.txt.
 # And every error at once, not clang's first 20: a new warning or a rename finds
 # more, and a --copt on the command line for it, another configuration, threw
 # the server's analysis away (52 times in nine hours of 2026-12-24).

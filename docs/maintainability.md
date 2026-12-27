@@ -393,7 +393,7 @@ function that takes the tree root and returns problems.
 `//tools:repo_shape_self_check_test` runs them on fabricated trees to show
 each one fails. Both are `small`. The rules move to the C++ of
 `tools/repo_shape/`, each with its tests beside it: those of the text, the
-shell, the C++ code and the comments have, rows 1 to 11 below.
+shell, the C++ code, the comments and the licences have, rows 1 to 12 below.
 
 Eleven rules run together (`all_problems`), plus the SPDX check, which the
 test calls separately:

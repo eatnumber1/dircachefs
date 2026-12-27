@@ -14,6 +14,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/refusal_testonly.h"
+#include "tools/repo_shape/clean_tree_testonly.h"
 #include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {
@@ -23,21 +24,18 @@ using ::testing::ContainerEq;
 using ::testing::IsEmpty;
 using ::testing::Not;
 
-// The lists that the checks compare the tree with, all empty, a function of the
-// tests, and `files`.
+// CleanTree, with a package, a function of the tests, and `files`.
 SourceTree Tree(SourceTree::Files files) {
-  for (std::string_view list :
-       {"absl_macros",        "comment_blocks",    "errno",
-        "filesystem_choices", "first_person",      "fixed_arrays",
-        "guest_shell",        "guest_shell_lines", "kernel_citations",
-        "kernel_pins",        "line_citations",    "long_lines",
-        "markdown_form",      "non_ascii",         "shell_absent_defaults",
-        "shell_files",        "shell_shebangs",    "sleeps",
-        "split_spans",        "step_numbers",      "unseeded"}) {
-    files.try_emplace(absl::StrCat("tools/repo_shape_", list, ".txt"),
-                      "# none\n");
-  }
-  files["dcfs/testonly/peek.h"] = "namespace dcfs {\nint Peek(int);\n}\n";
+  constexpr std::string_view kLicence =
+      "SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n";
+  files.try_emplace("bench/BUILD.bazel", absl::StrCat("# ", kLicence));
+  files.try_emplace(
+      "dcfs/testonly/peek.h",
+      absl::StrCat("// ", kLicence, "namespace dcfs {\nint Peek(int);\n}\n"));
+  files.try_emplace(
+      "tools/comment_names_outside.txt",
+      "# Names in the header.\n# shrink-only: no\nPolyForm\tthe licence\n");
+  for (const auto &[path, text] : CleanTree()) files.try_emplace(path, text);
   absl::btree_set<std::string> binaries;
   for (const auto &[path, unused] : files) {
     if (path.ends_with(".bin")) binaries.insert(path);
@@ -82,6 +80,9 @@ absl::btree_map<std::string, Fault> Faults() {
        {.path = "AGENTS.md", .text = "[gone](docs/gone.md)\n"}},
       {"approved_binaries", {.path = "blob/a.bin", .text = "x"}},
       {"ascii_only", {.path = "dcfs/a.cc", .text = "// \xe2\x80\x94\n"}},
+      {"carried_copies",
+       {.path = "tools/a.c",
+        .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"}},
       {"comment_names",
        {.path = "dcfs/a.cc", .text = "// Asks the GoneThing.\n"}},
       {"debug_logging",
@@ -116,6 +117,8 @@ absl::btree_map<std::string, Fault> Faults() {
        {.path = "dcfs/a.h", .text = "// only in tests\n"}},
       {"no_testonly_friends",
        {.path = "dcfs/a.h", .text = "class A { friend int Peek(int); };\n"}},
+      {"no_alpine_labels",
+       {.path = "test/BUILD.bazel", .text = "# @alpine_qemu\n"}},
       {"node_hash_without_reason",
        {.path = "dcfs/a.cc", .text = "absl::node_hash_map<int, int> by_id;\n"}},
       {"nodiscard_on_status",
@@ -123,9 +126,12 @@ absl::btree_map<std::string, Fault> Faults() {
       {"project_prefix", {.path = "dcfs/a.h", .text = "DcfsThing f();\n"}},
       {"repo_line_citations",
        {.path = "dcfs/a.cc", .text = "// dcfs/a.cc:1\n"}},
+      {"scan_covers_cxx", {.path = "bench/a.cc", .text = ""}},
       {"shell_absent_defaults",
        {.path = "test/qemu/guest/a.sh", .text = "n=$(count) || echo 0\n"}},
       {"shell_in_the_tree", {.path = "tools/a.sh", .text = ""}},
+      {"shrink_only_markers", {.path = "tools/a.txt", .text = "a row\n"}},
+      {"spdx_licenses", {.path = "bench/a.py", .text = "x = 1\n"}},
       {"split_code_spans", {.path = "docs/a.md", .text = "a `b\nc` d\n"}},
       {"step_numbers_in_comments",
        {.path = "dcfs/a.cc", .text = "// Added for step 23.2.\n"}},
@@ -136,6 +142,8 @@ absl::btree_map<std::string, Fault> Faults() {
         .text = "#pragma clang unsafe_buffer_usage begin\n"}},
       {"unseeded_random",
        {.path = "dcfs/a_test.cc", .text = "absl::BitGen rng;\n"}},
+      {"warning_suppressions",
+       {.path = "tools/a.bzl", .text = "x = [\"-w\"]\n"}},
   };
 }
 

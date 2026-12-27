@@ -230,25 +230,6 @@ def good_tree(root):
     write(root, "OPENCODE.md", "# OpenCode\n")
     add_model_registry(root)
     add_one_copy(root)
-    mark_fixture_lists(root)
-
-
-def mark_fixture_lists(root):
-    """Say of each list the fixture tree holds, as the real tree's lists do,
-    that it is no ratchet (shrink_only_markers). At the end of the file, so
-    that no row or line number moves."""
-    for directory, _, names in os.walk(root):
-        for name in names:
-            path = os.path.join(directory, name)
-            if not name.endswith(".txt") or (
-                    os.path.relpath(path, root).startswith("docs")):
-                continue
-            with open(path, encoding="utf-8") as f:
-                text = f.read()
-            if text.startswith("#") and "# shrink-only:" not in text:
-                with open(path, "a", encoding="utf-8") as f:
-                    f.write("# A fixture list, no ratchet.\n"
-                            "# shrink-only: no\n")
 
 
 def rule_file(name, mechanized="none", audience="[author, style-review]",
@@ -622,171 +603,6 @@ class LtpOverlayTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         for field in ("the fcntl15 MAP entry is not closed", "fix:"):
             self.assertIn(field, problems[0])
-
-
-class RepoShapeSelfCheckTest(unittest.TestCase):
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.root = self.dir.name
-        good_tree(self.root)
-
-    def tearDown(self):
-        self.dir.cleanup()
-
-    def spdx_problems(self, files, third_party=()):
-        """Runs spdx_licenses over fixture files (the keys are the tracked
-        list) with the fixture licence tables."""
-        write(self.root, "tools/licenses_allowed.txt",
-              "# id | reason\n"
-              "PolyForm-Noncommercial-1.0.0 | ours\n"
-              "MIT | copied permissive code, listed in "
-              "third_party_files.txt\n"
-              "BSD-3-Clause | copied permissive code, listed in "
-              "third_party_files.txt\n"
-              "GPL-2.0-only | test-only patches to GPL code, listed with role "
-              "test-only\n"
-              "MIT OR GPL-2.0 | a BPF program of ours that calls GPL-only "
-              "helpers\n"
-              "(GPL-2.0-only WITH Linux-syscall-note) OR MIT | an "
-              "expression with parentheses\n")
-        write(self.root, "tools/third_party_files.txt",
-              "# path | licence | role | provenance\n" + "".join(third_party))
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.spdx_licenses(self.root, tracked=sorted(files))
-
-    def test_spdx_file_without_a_header_is_reported(self):
-        problems = self.spdx_problems({"dcfs/x.cc": "int x;\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/x.cc: has no SPDX-License-Identifier", problems[0])
-
-    def test_spdx_polyform_header_passes_unlisted(self):
-        self.assertEqual([], self.spdx_problems(
-            {"dcfs/x.cc": "// SPDX-License-Identifier: "
-                          "PolyForm-Noncommercial-1.0.0\nint x;\n"}))
-
-    def test_spdx_unlisted_mit_is_reported(self):
-        problems = self.spdx_problems(
-            {"dcfs/x.cc": "// SPDX-License-Identifier: MIT\nint x;\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/x.cc: is MIT but is not listed", problems[0])
-
-    def test_spdx_listed_mit_passes(self):
-        self.assertEqual([], self.spdx_problems(
-            {"dcfs/m.cc": "// SPDX-License-Identifier: MIT\n"},
-            third_party=["dcfs/m.cc | MIT | shipped | copied from x\n"]))
-
-    def test_spdx_header_is_on_line_two_after_a_shebang(self):
-        problems = self.spdx_problems({
-            "tools/x.sh": "#!/bin/sh\n# SPDX-License-Identifier: "
-                          "PolyForm-Noncommercial-1.0.0\n",
-            "tools/z.sh": "#!/bin/sh\n# no licence\n# SPDX-License-Identifier: "
-                          "PolyForm-Noncommercial-1.0.0\n",
-        })
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/z.sh: has no SPDX-License-Identifier", problems[0])
-
-    def test_spdx_listed_bsd_passes(self):
-        self.assertEqual([], self.spdx_problems(
-            {"dcfs/b.cc": "// SPDX-License-Identifier: BSD-3-Clause\n"},
-            third_party=[
-                "dcfs/b.cc | BSD-3-Clause | shipped | copied from x\n"]))
-
-    def test_spdx_unlisted_bsd_is_reported(self):
-        problems = self.spdx_problems(
-            {"dcfs/b.cc": "// SPDX-License-Identifier: BSD-3-Clause\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/b.cc: is BSD-3-Clause but is not listed",
-                      problems[0])
-
-    def test_spdx_listing_must_name_the_header_licence(self):
-        problems = self.spdx_problems(
-            {"dcfs/b.cc": "// SPDX-License-Identifier: BSD-3-Clause\n"},
-            third_party=["dcfs/b.cc | ISC | shipped | copied from x\n"])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/b.cc: is BSD-3-Clause, listed as ISC",
-                      problems[0])
-
-    def test_spdx_gpl_listed_test_only_passes(self):
-        self.assertEqual([], self.spdx_problems(
-            {"tools/g.c": "/* SPDX-License-Identifier: GPL-2.0-only */\n"},
-            third_party=["tools/g.c | GPL-2.0-only | test-only | a patch\n"]))
-
-    def test_spdx_gpl_listed_as_shipped_is_reported(self):
-        problems = self.spdx_problems(
-            {"tools/g.c": "/* SPDX-License-Identifier: GPL-2.0-only */\n"},
-            third_party=["tools/g.c | GPL-2.0-only | shipped | a patch\n"])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("GPL-2.0-only and must have role test-only", problems[0])
-
-    def test_spdx_an_expression_with_a_gpl_id_listed_as_build_is_reported(self):
-        # Any GPL or LGPL id of the expression needs role test-only, not
-        # only its first.
-        bpf = "/* SPDX-License-Identifier: MIT OR GPL-2.0 */\n"
-        problems = self.spdx_problems(
-            {"test/qemu/b.c": bpf},
-            third_party=["test/qemu/b.c | MIT OR GPL-2.0 | build | ours\n"])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("MIT OR GPL-2.0 and must have role test-only",
-                      problems[0])
-
-    def test_spdx_a_gpl_id_in_parentheses_listed_as_build_is_reported(self):
-        # SPDX groups with parentheses; a GPL id inside one still needs
-        # role test-only.
-        licence = "(GPL-2.0-only WITH Linux-syscall-note) OR MIT"
-        problems = self.spdx_problems(
-            {"tools/p.c": "/* SPDX-License-Identifier: %s */\n" % licence},
-            third_party=["tools/p.c | %s | build | copied\n" % licence])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("%s and must have role test-only" % licence,
-                      problems[0])
-
-    def test_spdx_a_listed_dual_licence_expression_passes(self):
-        # russ's ruling, 2026-12-04, row F1380: test/qemu/cost_bpf.c is
-        # "MIT OR GPL-2.0", the licence it declares to the kernel. The
-        # gate reads the whole expression, not its first id, and a stray
-        # MIT elsewhere still fails.
-        bpf = "/* SPDX-License-Identifier: MIT OR GPL-2.0 */\n"
-        row = "test/qemu/b.c | MIT OR GPL-2.0 | test-only | ours\n"
-        self.assertEqual([], self.spdx_problems(
-            {"test/qemu/b.c": bpf}, third_party=[row]))
-        problems = self.spdx_problems(
-            {"test/qemu/b.c": bpf,
-             "dcfs/x.cc": "// SPDX-License-Identifier: MIT\nint x;\n"},
-            third_party=[row])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/x.cc: is MIT but is not listed", problems[0])
-
-    def test_spdx_a_dual_licence_listed_as_its_first_id_is_reported(self):
-        problems = self.spdx_problems(
-            {"test/qemu/b.c": "// SPDX-License-Identifier: MIT OR GPL-2.0\n"},
-            third_party=["test/qemu/b.c | MIT | test-only | ours\n"])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("is MIT OR GPL-2.0, listed as MIT", problems[0])
-
-    def test_spdx_licence_not_in_the_allowed_list_is_reported(self):
-        problems = self.spdx_problems(
-            {"dcfs/a.cc": "// SPDX-License-Identifier: AGPL-3.0-only\n"},
-            third_party=["dcfs/a.cc | AGPL-3.0-only | test-only | x\n"])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("under AGPL-3.0-only, which "
-                      "tools/licenses_allowed.txt does not allow", problems[0])
-
-    def test_spdx_checks_only_the_covered_files(self):
-        problems = self.spdx_problems({
-            "docs/x.md": "no header\n",
-            "tools/style_matchers/bad.cc": "no header\n",
-            "tools/mutation/fixture.cc": "no header\n",
-            "dcfs/testdata/y.cc": "no header\n",
-            "BUILD": "no header\n",
-            "test/qemu/guest/init": "no header\n",
-            "tools/z.py": "no header\n",
-        })
-        self.assertEqual(3, len(problems), problems)
-        self.assertIn("BUILD: has no", problems[0])
-        self.assertIn("test/qemu/guest/init: has no", problems[1])
-        self.assertIn("tools/z.py: has no", problems[2])
 
 
 class ParsedOncePerFileTest(unittest.TestCase):
@@ -1465,60 +1281,6 @@ class ShrinkOnlyMarkersTest(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
-    def problems(self, files):
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.shrink_only_markers(self.root,
-                                              tracked=sorted(files))
-
-    def test_a_list_with_no_marker_is_reported(self):
-        problems = self.problems({"tools/a.txt": "# a list\nrow\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/a.txt", problems[0])
-        self.assertIn("# shrink-only:", problems[0])
-
-    def test_a_marked_list_is_clean(self):
-        for marker in ("lines", "word", "count", "bar-count", "bars:2",
-                       "lines prefix=x approval=russ"):
-            with self.subTest(marker=marker):
-                self.assertEqual([], self.problems({"tools/a.txt": (
-                    "# a list\n# shrink-only: %s\nrow\n" % marker)}))
-
-    def test_no_with_a_reason_above_it_is_clean(self):
-        self.assertEqual([], self.problems({"tools/a.txt": (
-            "# a list\n# Not a ratchet: the rows are compared for equality.\n"
-            "# shrink-only: no\nrow\n")}))
-
-    def test_no_without_a_reason_comment_is_reported(self):
-        problems = self.problems({"tools/a.txt": (
-            "# a list\n\n# shrink-only: no\nrow\n")})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("reason", problems[0])
-
-    def test_an_unreadable_marker_is_reported(self):
-        for marker in ("# shrink-only: sometimes", "# shrink-only:",
-                       "# shrink-only: lines bogus=1", "#shrink-only: lines",
-                       "#  shrink-only: lines"):
-            with self.subTest(marker=marker):
-                problems = self.problems({"tools/a.txt": (
-                    "# a list\n%s\nrow\n" % marker)})
-                self.assertEqual(1, len(problems), problems)
-
-    def test_a_new_list_with_no_leading_comment_is_reported(self):
-        # Its first line is a row, so grows' header heuristic and the marker
-        # check would both pass it over.
-        problems = self.problems({"tools/new.txt": "row 1\nrow 2\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/new.txt", problems[0])
-        self.assertIn("leading comment", problems[0])
-
-    def test_the_word_autogenerated_in_a_row_does_not_excuse_a_list(self):
-        for text in ("tools/autogenerated_x.cc\nrow\n",
-                     "# a list\nautogenerated row\n"):
-            with self.subTest(text=text):
-                self.assertEqual(1, len(self.problems(
-                    {"tools/new.txt": text})))
-
     def test_every_named_headerless_list_is_a_file_of_the_tree(self):
         # A name whose file is gone excludes nothing and hides a list that
         # reappears under it.
@@ -1526,71 +1288,6 @@ class ShrinkOnlyMarkersTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(os.path.isfile(
                     os.path.join(REAL["root"], path)))
-
-    def test_the_named_lists_without_a_comment_are_not_read(self):
-        for path in repo_shape.HEADERLESS_LISTS:
-            with self.subTest(path=path):
-                self.assertEqual([], self.problems({path: "row 1\n"}))
-
-    def test_a_named_list_that_has_a_comment_is_stale(self):
-        for path in repo_shape.HEADERLESS_LISTS:
-            with self.subTest(path=path):
-                problems = [p for p in self.problems(
-                    {path: "# a list\n# shrink-only: lines\nrow\n"})
-                            if p.startswith(path)]
-                self.assertEqual(1, len(problems), problems)
-                self.assertIn("HEADERLESS_LISTS", problems[0])
-
-    def test_bars_beyond_what_grows_reads_are_reported(self):
-        # tools/grows.cc reads bars:1 to bars:kMostKeyFields only.
-        for marker, count in (("bars:1", 0), ("bars:9", 0), ("bars:10", 1),
-                              ("bars:99", 1), ("bars:0", 1),
-                              ("bars:01", 1)):
-            with self.subTest(marker=marker):
-                self.assertEqual(count, len(self.problems({
-                    "tools/a.txt": "# a list\n# shrink-only: %s\nrow\n" %
-                    marker})))
-
-    def test_the_most_bars_is_the_one_grows_reads(self):
-        grows = repo_shape.read(REAL["root"], "tools", "grows.cc")
-        most = int(re.search(r"kMostKeyFields = (\d+);", grows).group(1))
-        for count, clean in ((most, True), (most + 1, False)):
-            with self.subTest(count=count):
-                self.assertEqual(clean, not self.problems({
-                    "tools/a.txt": "# a list\n# shrink-only: bars:%d\n"
-                    "row\n" % count}))
-
-    def test_two_markers_are_reported(self):
-        problems = self.problems({"tools/a.txt": (
-            "# a list\n# shrink-only: lines\n# shrink-only: word\n")})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("two", problems[0])
-
-    def test_only_the_named_directories_hold_unread_test_input(self):
-        for directory in repo_shape.UNLISTED_DIRECTORIES:
-            with self.subTest(directory=directory):
-                self.assertEqual([], self.problems({
-                    directory + "/a.txt": "# c\nrow\n"}))
-        # A name that only looks like one is a list the tree is held to.
-        for path in ("tools/ratchet_fixtures/new.txt", "tools/testdata/a.txt",
-                     "dcfs/captures/a.txt", "tools/badges/testdata2/a.txt"):
-            with self.subTest(path=path):
-                self.assertEqual(1, len(self.problems(
-                    {path: "# c\nrow\n"})))
-
-    def test_what_cannot_carry_a_header_or_is_not_ours_is_not_read(self):
-        # The stated classes: other than under docs/, a fixture, test data
-        # or captured output; a file with no leading comment; a generated one.
-        for path, text in {
-                "docs/plan/notes/x/captures/a.txt": "# c\nrow\n",
-                "tools/testdata/clang_tidy_inventory/a.txt": "# c\nrow\n",
-                "tools/toolchain_fixtures/a.txt": "# c\nrow\n",
-                "dcfs/coverage_baseline.txt": "lines 97.69\n",
-                "tools/lock.txt": "#\n# This file is autogenerated by x\n",
-                "tools/a.md": "# c\n"}.items():
-            with self.subTest(path=path):
-                self.assertEqual([], self.problems({path: text}))
-
 
 class TestTierTest(unittest.TestCase):
     """explicit_test_tier: every test target declares a size and a timeout
@@ -2418,20 +2115,11 @@ class CliFixture:
             write(self.root, "tools/" + name, "# known\n")
         write(self.root, "tools/repo_shape_style_uncovered.txt",
               "# known\nthird_party/ltp/BUILD.bazel gap owned by row F1\n")
-        write(self.root, "tools/licenses_allowed.txt",
-              "# fixture list\n# shrink-only: lines\n" + OURS + "\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
         write(self.root, "tools/approved_binaries.txt", "# none\n")
         write(self.root, "tools/carried_copies.txt",
               "# known\n"
               "third_party/ltp/pkg_config_stub.cc | ours | - | - | -\n")
-        mark_fixture_lists(self.root)
-        for path in sorted(self.files()):
-            if repo_shape.spdx_wanted(path):
-                with open(os.path.join(self.root, path), "r+") as f:
-                    text = f.read()
-                    f.seek(0)
-                    f.write("# " + SPDX + "\n" + text)
 
     def files(self):
         for base, _, names in os.walk(self.root):
@@ -2457,8 +2145,7 @@ class CliFixture:
             capture_output=True, text=True, check=False)
         return done.returncode, done.stdout
 
-    def run_cli(self):
-        mark_fixture_lists(self.root)  # the test may have rewritten a list
+    def run_cli(self):  # the test may have rewritten a list
         self.init_git()
         return self.run_shape()
 
@@ -2545,24 +2232,13 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         write(self.root, "dcfs/build/other.cc", "void f() {}\n")
         self.assertEqual((0, ""), self.run_shape())
 
-    def test_an_untracked_file_without_spdx_fails(self):
+    def test_an_untracked_file_is_read(self):
         self.init_git()
-        write(self.root, "dcfs/untracked.cc", "void f() {}\n")
+        write(self.root, "dcfs/untracked.py",
+              "import time\n\nwhile True:\n    time.sleep(1)\n")
         code, out = self.run_shape()
-        self.assertEqual((1, [
-            "dcfs/untracked.cc: has no SPDX-License-Identifier on line 1 "
-            "(line 2 after a shebang); fix: add the header, as "
-            "docs/licenses.md (step 7.8) says: ours is "
-            "PolyForm-Noncommercial-1.0.0, and code imported from "
-            "elsewhere keeps its original licence, with a row in "
-            "tools/third_party_files.txt; see "
-            "docs/rules/licenses/spdx-licenses.md"]),
-                         (code, out.splitlines()))
-
-
-GROUP = ('filegroup(name = "all_cxx_sources", srcs = glob(%s))\n')
-TOOLS_BUILD = ('py_test(\n    name = "approved_macros_test",\n    data = [\n'
-               '%s    ],\n)\n')
+        self.assertEqual(1, code)
+        self.assertIn("dcfs/untracked.py:3: loop sleeps (a timer); fix: ", out)
 
 
 GATE_RULE = "docs/rules/process/parallelism-and-budget.md"
@@ -3121,69 +2797,6 @@ class RealOneCopyTest(unittest.TestCase):
         self.assertEqual("outside", universe["toolchain-deb:gcc-12"])
 
 
-class ScanSourcesTest(unittest.TestCase):
-    """The scan of macro definitions (//tools:approved_macros_test) reads the
-    C++ of every package through its all_cxx_sources group."""
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.root = self.dir.name
-        good_tree(self.root)
-        write(self.root, "dcfs/BUILD.bazel", GROUP % '["**/*.cc", "**/*.h"]')
-        write(self.root, "tools/BUILD.bazel",
-              TOOLS_BUILD % '        "//dcfs:all_cxx_sources",\n'
-              '        "//bench:all_cxx_sources",\n')
-
-    def tearDown(self):
-        self.dir.cleanup()
-
-    def test_a_covered_tree_is_good(self):
-        self.assertEqual([], repo_shape.scan_covers_cxx(self.root))
-
-    def test_a_package_without_the_group_is_reported(self):
-        write(self.root, "bench/BUILD.bazel", "")
-        write(self.root, "bench/b.cc")
-        problems = repo_shape.scan_covers_cxx(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("bench/b.cc", problems[0])
-        self.assertIn("all_cxx_sources", problems[0])
-
-    def test_a_new_subpackage_is_reported(self):
-        write(self.root, "dcfs/sub/BUILD.bazel", "")
-        write(self.root, "dcfs/sub/c.h")
-        problems = repo_shape.scan_covers_cxx(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/sub/c.h", problems[0])
-
-    def test_a_subdirectory_the_glob_does_not_reach_is_reported(self):
-        write(self.root, "bench/BUILD.bazel", GROUP % '["*.cc"]')
-        write(self.root, "bench/inner/d.cc")
-        problems = repo_shape.scan_covers_cxx(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("bench/inner/d.cc", problems[0])
-        self.assertIn("**", problems[0])
-
-    def test_a_group_the_test_does_not_read_is_reported(self):
-        write(self.root, "test/qemu/BUILD.bazel", GROUP % '["*.cc"]')
-        write(self.root, "test/qemu/t.cc")
-        problems = repo_shape.scan_covers_cxx(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("//test/qemu:all_cxx_sources", problems[0])
-
-    def test_a_glob_that_misses_the_extension_is_reported(self):
-        write(self.root, "bench/BUILD.bazel", GROUP % '["*.cc"]')
-        write(self.root, "bench/only.h")
-        problems = repo_shape.scan_covers_cxx(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("bench/only.h", problems[0])
-        self.assertIn("*.h", problems[0])
-
-    def test_the_matchers_fixtures_are_not_scanned(self):
-        write(self.root, "tools/style_matchers/BUILD.bazel", "")
-        write(self.root, "tools/style_matchers/x_bad.cc")
-        self.assertEqual([], repo_shape.scan_covers_cxx(self.root))
-
-
 # Every check's messages state the problem, give one fix line and name the
 # anchor of the rule they enforce (steps 25.68 and 25.68b).
 # Checks that take git's list of tracked files as a keyword.
@@ -3227,10 +2840,6 @@ MUTATIONS = {
                      "region two becomes re-lockable in the DUP and OPEN "
                      "cases); flock03 (a forked child).\n"),
     ),
-    "spdx_licenses": lambda root: write(root, "dcfs/nospdx.cc"),
-    "warning_suppressions": lambda root: write(
-        root, "dcfs/BUILD.bazel",
-        'cc_library(name = "x", copts = ["-Wno-foo"])\n'),
     "code_after_main": lambda root: write(
         root, "tools/late_test.py",
         'if __name__ == "__main__":\n    main()\n\n\nclass T:\n    pass\n'),
@@ -3255,22 +2864,11 @@ MUTATIONS = {
     "followup_defects": lambda root: write(
         root, "docs/plan/followups/F3.tsv",
         "F3\t2026-11-01\tnobody\tfree text\twhat\topen\n"),
-    "no_alpine_labels": lambda root: write(
-        root, "t/BUILD.bazel", 'cc_test(name = "t", data = ["@alpine_x//:x"])\n'),
-    "carried_copies": lambda root: write(root, "tools/unlisted.c"),
     "waiting_loops": lambda root: write(
         root, "tools/loop.py", "while True:\n    time.sleep(1)\n"),
 
 
-    "scan_covers_cxx": lambda root: (
-        write(root, "dcfs/BUILD.bazel", "cc_library(name = 'x')\n"),
-        write(root, "dcfs/q.cc")),
-    "shrink_only_markers": lambda root: write(
-        root, "tools/unmarked.txt", "# a list\nrow\n"),
 }
-
-HASH = hashlib.sha256(b"int main(void) { return 0; }\n").hexdigest()
-
 
 SETTINGS_HEADER = "# setting | approver and date | reason\n"
 MOUNT_PARSER = '''
@@ -4189,142 +3787,6 @@ class MechanizedLabelsTest(unittest.TestCase):
         self.assertTrue(problems)
         self.assertEqual([], [p for p in problems
                               if " which is no test target" not in p])
-
-
-class CarriedCopiesTest(unittest.TestCase):
-    """Step 25.63: tools/carried_copies.txt, docs/style.md
-    rule-carried-third-party."""
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.root = self.dir.name
-
-    def tearDown(self):
-        self.dir.cleanup()
-
-    def inventory(self, rows, files, tracked=None):
-        """repo_shape.carried_copies over a fixture tree: `rows` are the
-        manifest's data rows, `files` the tracked files and their text."""
-        write(self.root, "tools/carried_copies.txt",
-              "# path | status | upstream | pin | sha256\n" +
-              "".join(row + "\n" for row in rows))
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.carried_copies(
-            self.root, tracked=sorted(files) if tracked is None else tracked)
-
-    def unmodified_row(self, path="tools/up.c", sha256=HASH):
-        return ("%s | unmodified | example/up.c of github.com/x/y | "
-                "commit 0123abc | %s" % (path, sha256))
-
-    def test_a_listed_unmodified_copy_with_its_hash_passes(self):
-        self.assertEqual([], self.inventory(
-            [self.unmodified_row()],
-            {"tools/up.c": "int main(void) { return 0; }\n"}))
-
-    def test_an_unmodified_copy_with_one_changed_byte_fails_the_hash_check(
-            self):
-        problems = self.inventory(
-            [self.unmodified_row()],
-            {"tools/up.c": "int main(void) { return 1; }\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/up.c: is listed unmodified but its sha256 is ",
-                      problems[0])
-        self.assertIn("rules/style/carried-third-party.md", problems[0])
-
-    def test_a_modified_copy_is_not_held_to_a_hash(self):
-        self.assertEqual([], self.inventory(
-            ["tools/up.c | modified | example/up.c of github.com/x/y | "
-             "commit 0123abc | " + HASH],
-            {"tools/up.c": "int main(void) { return 1; }\n"}))
-
-    def test_a_c_file_without_a_row_is_reported(self):
-        problems = self.inventory([], {"tools/new.c": "int x;\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/new.c: is a C or C++ source file with no "
-                      "row in tools/carried_copies.txt", problems[0])
-
-    def test_cxx_and_headers_under_tools_and_test_qemu_need_no_row(self):
-        self.assertEqual([], self.inventory([], {
-            "tools/new.cc": "int x;\n", "tools/new.h": "int x;\n",
-            "test/qemu/guest/new.cc": "int x;\n",
-            "test/qemu/guest/new.h": "int x;\n"}))
-
-    def test_a_cxx_source_or_header_under_third_party_needs_a_row(self):
-        problems = self.inventory(
-            [], {"third_party/x/new.cc": "int x;\n",
-                 "third_party/x/new.h": "int x;\n"})
-        self.assertEqual(2, len(problems), problems)
-        self.assertIn("third_party/x/new.cc: is a C or C++ source file",
-                      problems[0])
-        self.assertIn("third_party/x/new.h: is a C or C++ source file",
-                      problems[1])
-
-    def test_a_c_file_under_test_qemu_without_a_row_is_reported(self):
-        problems = self.inventory([], {"test/qemu/new.c": "int x;\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("test/qemu/new.c: is a C or C++ source file",
-                      problems[0])
-
-    def test_a_c_file_of_ours_is_listed_as_ours(self):
-        self.assertEqual([], self.inventory(
-            ["tools/ours.c | ours | - | - | -"], {"tools/ours.c": "int x;\n"}))
-
-    def test_c_files_outside_the_inventoried_trees_are_not_asked_for(self):
-        self.assertEqual([], self.inventory(
-            [], {"dcfs/x.c": "int x;\n", "docs/x.c": "int x;\n"}))
-
-    def test_a_row_for_a_file_that_is_gone_is_reported(self):
-        problems = self.inventory([self.unmodified_row()], {})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/up.c: is listed in tools/carried_copies.txt but "
-                      "is not a tracked file", problems[0])
-
-    def test_a_row_with_an_unknown_status_is_reported(self):
-        problems = self.inventory(
-            ["tools/up.c | vendored | x | y | " + HASH],
-            {"tools/up.c": "int x;\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("status 'vendored'", problems[0])
-
-    def test_a_carried_row_without_its_upstream_fields_is_reported(self):
-        for row in ("tools/up.c | unmodified | - | commit 0123abc | " + HASH,
-                    "tools/up.c | unmodified | x | - | " + HASH,
-                    "tools/up.c | modified | x | y | not-a-hash"):
-            with self.subTest(row=row):
-                problems = self.inventory(
-                    [row], {"tools/up.c": "int main(void) { return 0; }\n"})
-                self.assertEqual(1, len(problems), problems)
-                self.assertIn("tools/up.c: ", problems[0])
-
-    def test_a_missing_manifest_is_reported(self):
-        problems = repo_shape.carried_copies(self.root, tracked=[])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/carried_copies.txt: is missing", problems[0])
-
-    def spdx_problems(self, rows, files):
-        write(self.root, "tools/licenses_allowed.txt",
-              "# fixture list\n# shrink-only: lines\n"
-              "PolyForm-Noncommercial-1.0.0 | ours\n")
-        write(self.root, "tools/third_party_files.txt", "# none\n")
-        write(self.root, "tools/carried_copies.txt",
-              "".join(row + "\n" for row in rows))
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.spdx_licenses(self.root, tracked=sorted(files))
-
-    def test_an_unmodified_copy_is_exempt_from_the_spdx_check(self):
-        self.assertEqual([], self.spdx_problems(
-            [self.unmodified_row()],
-            {"tools/up.c": "int main(void) { return 0; }\n"}))
-
-    def test_a_modified_copy_gets_the_spdx_check(self):
-        problems = self.spdx_problems(
-            ["tools/up.c | modified | x | y | " + HASH],
-            {"tools/up.c": "int main(void) { return 1; }\n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/up.c: has no SPDX-License-Identifier",
-                      problems[0])
 
 
 REAL = {}  # the workspace, from the anchor= argument (as repo_shape_test)
@@ -5375,48 +4837,6 @@ def main():
     unittest.main(argv=[sys.argv[0]] + rest)
 
 
-class NoAlpineLabelsTest(unittest.TestCase):
-    """no_alpine_labels: a build file naming an Alpine repository or package
-    fails, so Alpine stays gone (F1338 S11)."""
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.root = self.dir.name
-
-    def problems(self, path, text):
-        write(self.root, path, text)
-        return repo_shape.no_alpine_labels(self.root, [path])
-
-    def test_a_repository_label_in_a_build_file_fails(self):
-        problems = self.problems("t/BUILD.bazel", 'data = ["@alpine_qemu//:q"]\n')
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("t/BUILD.bazel:1: names an Alpine", problems[0])
-
-    def test_the_package_label_in_a_bzl_file_fails(self):
-        self.assertEqual(1, len(self.problems(
-            "t/x.bzl", 'load("//third_party/alpine:alpine.bzl", "p")\n')))
-
-    def test_the_module_file_is_read(self):
-        self.assertEqual(1, len(self.problems(
-            "MODULE.bazel", 'alpine_package = use_repo_rule("@alpine_x//:y")\n')))
-
-    def test_a_use_repo_of_an_alpine_name_fails(self):
-        self.assertEqual(1, len(self.problems(
-            "MODULE.bazel", 'use_repo(ext, "alpine_x")\n')))
-
-    def test_an_alpine_url_under_any_name_fails(self):
-        self.assertEqual(1, len(self.problems(
-            "MODULE.bazel",
-            'http_file(name = "x", urls = '
-            '["https://dl-cdn.alpinelinux.org/alpine/x.apk"])\n')))
-
-    def test_a_debian_label_and_other_files_pass(self):
-        self.assertEqual([], self.problems(
-            "t/BUILD.bazel", 'data = ["//test/env:qemu_system"]\n'))
-        self.assertEqual([], self.problems("t/x.cc", '"@alpine_x//:x"\n'))
-
-
 class CodeAfterMainTest(unittest.TestCase):
     """The `if __name__ == "__main__":` block is the last of a Python file: a
     test class after it is never run."""
@@ -5440,103 +4860,6 @@ class CodeAfterMainTest(unittest.TestCase):
         for text in ("class T:\n    pass\n\n\n" + self.BLOCK,
                      self.BLOCK + "# a comment\n", "x = 1\n", ""):
             self.assertEqual([], self.problems(text), text)
-
-
-class WarningSuppressionsTest(unittest.TestCase):
-    """A warning is suppressed at the narrowest scope that works
-    (docs/rules/style/suppress-narrowly.md)."""
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.root = self.dir.name
-        self.addCleanup(self.dir.cleanup)
-
-    def problems(self, files, entries=()):
-        for path, text in files.items():
-            write(self.root, path, text)
-        with mock.patch.object(repo_shape, "SUPPRESSION_ENTRIES", entries):
-            return repo_shape.warning_suppressions(self.root,
-                                                   tracked=sorted(files))
-
-    def test_a_pragma_in_our_code_is_refused_with_its_fix(self):
-        for text in ('#pragma clang diagnostic ignored "-Wfoo"\n',
-                     '  #  pragma GCC diagnostic push\n',
-                     '#pragma GCC system_header\n',
-                     '#pragma clang system_header\n',
-                     '#define QUIET _Pragma("clang diagnostic push")\n',
-                     '_Pragma ( "GCC diagnostic ignored \\"-Wx\\"")\n'):
-            found = self.problems({"dcfs/a.cc": "int x;\n" + text})
-            self.assertEqual(1, len(found), text)
-            self.assertIn("dcfs/a.cc:2", found[0])
-            self.assertIn("SUPPRESSION_ENTRIES", found[0])
-            self.assertIn("docs/rules/style/suppress-narrowly.md", found[0])
-
-    def test_a_pragma_in_a_string_or_a_comment_is_not_one(self):
-        self.assertEqual([], self.problems({
-            "dcfs/a.cc": '"#pragma clang diagnostic ignored \\"-Wx\\"\\n"\n'
-                         '// #pragma GCC diagnostic ignored "-Wx"\n'}))
-
-    def test_a_no_flag_or_dash_w_in_a_build_file_is_refused(self):
-        for path, text in (
-                ("dcfs/BUILD.bazel", '    copts = ["-Wno-foo"],\n'),
-                ("tools/x.bzl", '    "-w",\n'),
-                (".bazelrc", "build --copt=-Wno-foo\n"),
-                (".bazelrc", "build --per_file_copt=.*,-external/.*@-w\n")):
-            found = self.problems({path: text})
-            self.assertEqual(1, len(found), (path, text))
-            self.assertIn(path + ":1", found[0])
-
-    def test_a_comment_or_another_flag_is_not_a_suppression(self):
-        self.assertEqual([], self.problems({
-            "dcfs/BUILD.bazel": '# -Wno-foo goes away\n'
-                                'copts = ["-Werror", "-Wall", "-wrapv"],\n'
-                                'x = 1  # -w means off\n'}))
-
-    def test_code_that_is_not_ours_is_not_judged(self):
-        self.assertEqual([], self.problems({
-            "third_party/cthon04/BUILD.cthon04": 'copts = ["-w"],\n',
-            "third_party/x/BUILD.bazel": 'copts = ["-Wno-foo"],\n',
-            ".bazelrc": "build --per_file_copt=google_benchmark[+]/@-Wno-bar\n"
-                        "build --per_file_copt=[+]liburing/@-Wno-bar\n"}))
-
-    def test_an_entry_allows_its_line_and_a_stale_one_is_refused(self):
-        entries = (("tools/BUILD.bazel", "-Wno-foo", "target t", "why"),)
-        self.assertEqual([], self.problems(
-            {"tools/BUILD.bazel": 'copts = ["-Wno-foo"],\n'}, entries))
-        found = self.problems({"tools/BUILD.bazel": 'copts = [],\n'},
-                              entries)
-        self.assertEqual(1, len(found))
-        self.assertIn("tools/BUILD.bazel", found[0])
-        self.assertIn("suppresses nothing", found[0])
-
-    def test_an_entry_allows_its_flag_and_no_other_on_the_line(self):
-        entries = (("tools/BUILD.bazel", "-Wno-foo", "target t", "why"),)
-        for copts in ('["-Wno-foo", "-Wno-bar"]', '["-w", "-Wno-foo"]',
-                      '["-Wno-foo", "-Wno-foo-too"]'):
-            found = self.problems(
-                {"tools/BUILD.bazel": "copts = %s,\n" % copts}, entries)
-            self.assertEqual(1, len(found), copts)
-            self.assertIn("tools/BUILD.bazel:1", found[0])
-
-    def test_an_entry_allows_one_line_only(self):
-        entries = ((".bazelrc", "-Wno-foo", "one line", "why"),)
-        found = self.problems(
-            {".bazelrc": "build --copt=-Wno-foo\ntest --copt=-Wno-foo\n"},
-            entries)
-        self.assertEqual(1, len(found))
-        self.assertIn(".bazelrc:2", found[0])
-
-    def test_an_entry_of_a_file_that_is_not_there_is_not_judged(self):
-        self.assertEqual([], self.problems(
-            {"dcfs/a.cc": "int x;\n"},
-            (("tools/gone.cc", "#pragma", "scope", "why"),)))
-
-    def test_an_entry_of_a_file_gone_from_this_repository_is_refused(self):
-        found = self.problems(
-            {"tools/repo_shape.py": "", "dcfs/a.cc": "int x;\n"},
-            (("tools/gone.cc", "#pragma", "scope", "why"),))
-        self.assertEqual(1, len(found))
-        self.assertIn("tools/gone.cc", found[0])
 
 
 if __name__ == "__main__":

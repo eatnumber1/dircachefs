@@ -176,6 +176,7 @@ cc_library(
     name = "sha256",
     srcs = ["sha256.cc"],
     hdrs = ["sha256.h"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     # The wrapper of LLVM's library exports no headers of its own.
     features = ["-layering_check"],
     deps = [
