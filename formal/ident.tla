@@ -17,7 +17,8 @@
 (* for that nodeid makes the kernel mark that inode bad (fuse_iget): its   *)
 (* users get EIO, not ESTALE. Requests on an inode carry only the nodeid. *)
 (*                                                                         *)
-(* dcfs today (Target = FALSE; docs/design.md "Identity model"): a        *)
+(* Counted ids (Target = FALSE; docs/design.md "Identity model"; every     *)
+(* filesystem but ext4, xfs and btrfs): a                                  *)
 (* nodeid is a row id (AUTOINCREMENT), its generation a random number     *)
 (* drawn when the row is made (UpsertInode); a row records the     *)
 (* backing object's inode number, generation (FS_IOC_GETVERSION, 0 if it  *)
@@ -31,7 +32,7 @@
 (* After an unclean shutdown, the start probes the rows of the dirty set  *)
 (* by handle (ProbeRecoveredRows).                                         *)
 (*                                                                         *)
-(* Phase 14's target (Target = TRUE; the plan's phase 14): the nodeid     *)
+(* Phase 14's ids (Target = TRUE; ext4, xfs and btrfs): the nodeid         *)
 (* is the backing inode number, the generation the backing generation     *)
 (* from the handle; rows are keyed by inode number; LOOKUP(nodeid, ".")   *)
 (* without a row opens the inode by number (any generation) and replies   *)
@@ -175,13 +176,13 @@ CONSTANTS
     InitMnt,       \* the host's mount at each name at the start (or None)
     Evidence,     \* what identifies an object besides its inode number:
                    \* a subset of {"handle_gen", "getversion", "btime"}
-    MaxRowId,      \* rows' nodeids are 1..MaxRowId (today)
+    MaxRowId,      \* rows' nodeids are 1..MaxRowId (counted)
     MaxMints,      \* bound on random generations drawn
     MaxHandles,    \* bound on the NFS client's handles
     MaxCrashes,    \* bound on daemon crashes
     MaxPowerLosses, \* bound on power losses
     MaxWipes,      \* bound on cache wipes
-    Target,        \* Phase 14's identity instead of today's
+    Target,        \* Phase 14's ids instead of counted ones
     OutOfBand,     \* the backing directory changes behind dcfs's back
     ProbeByName,   \* a probe's reads each resolve the name (not the code)
     ProbeOrder,    \* ... "handle_first" (the code's order) or "gen_first"

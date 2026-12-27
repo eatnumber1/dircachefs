@@ -259,8 +259,7 @@ pool itself reads some. The `find` command itself is not tested.
   `TEST` checks an NFS write shows in both views.
 - **Keep `/var/lib/dcfs` out of backups and restores.** A restored database
   describes a pool that has moved on. Back up the pool, never the cache.
-  Losing the cache costs a cold cache and stale NFS handles, never data
-  (README, introduction).
+  Losing the cache costs a cold cache, never data (README, introduction).
 - **Subvolume create and delete through dcfs fail with `ENOTTY`** (F1545).
   Make and delete them on `/mnt/btrfs`. A subvolume made in a directory
   dcfs has already listed is unseen until a cache wipe; one made in a
@@ -331,9 +330,7 @@ exportfs -f
 
 `umount -l` because the dead mount is busy. dcfs does not unmount itself.
 `exportfs -f` because nfsd's cache holds the old mount and answers `EIO`
-until it is flushed. NFS clients keep their handles through a restart on
-the same database; after a crash the rows since the last sync point are
-lost and those handles get `ESTALE`.
+until it is flushed. NFS clients keep their handles, after a crash too.
 
 ### Access through the mount hangs
 
@@ -398,9 +395,8 @@ unmounted with `umount -l` after a dead daemon included: end the programs
 that still hold files open on it, or reboot. The new cache does not know
 of that mount and would miss what they write (manual).
 
-NFS clients holding handles get `ESTALE` (`EBADF` on a file held open);
-they never get another file. Nothing is lost on the pool. Then warm the
-cache again (step 5). Not tested.
+NFS clients keep their handles. Nothing is lost on the pool. Then warm the
+cache again (step 5). Not tested here.
 
 `fsck.dcfs -n -o cache_db=/var/lib/dcfs/btrfs.db /mnt/btrfs` checks
 the database while unmounted (manual "Checking a dcfs filesystem"; not
@@ -413,9 +409,7 @@ run did not end cleanly, logs a WARNING ("did not shut down cleanly", with
 the count of dirty cache entries it recovered), and forgets what it cached
 about entries changed since dcfs last synced the backing filesystem (about
 the last half minute of use); it reads them again before it serves the
-mount. Rows recorded after the cache database's last durable
-commit are lost with their NFS handles (`ESTALE`); a handle for a file that
-existed before then still opens it. `TEST` boot 3 checks all of it: the
+mount. NFS handles still open their files. `TEST` boot 3 checks all of it: the
 unclean-end line is in the journal and the clean-end line is not, a handle
 saved before the cut still opens the file, and what NFS wrote and synced is
 there. What the cut does to a write nothing synced is printed, not judged. Do

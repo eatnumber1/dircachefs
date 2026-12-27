@@ -11,8 +11,8 @@
 # so a defect can leave the list by a mark turned into ReadAgain (the read of
 # the change holds that).
 # shrink-only: bars:4 approval=russ
-H1 | defect | inodes.id |
-H1 | defect | inodes.fuse_gen |
+H1 | allowed | inodes.id | of the other filesystems
+H1 | allowed | inodes.fuse_gen | of the other filesystems
 H1b | defect | subvolumes.id | of a placeholder's
 H1b | defect | subvolumes.fuse_gen | of a placeholder's
 H2 | allowed | inodes.atime_s | of directories and symlinks, which dcfs stamps
