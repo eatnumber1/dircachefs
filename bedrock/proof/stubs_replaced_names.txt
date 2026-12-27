@@ -1,11 +1,8 @@
-# What proof_only/stubs.cc and a harness's own `main` replace in the bitcode of
-# a proof: symbols that both sides define. The replaced_names_test of each proof
-# of a call (tools/parser_proof/proofs.bzl) keeps this list, with the list of
-# that proof's other stubs, equal to what the bitcode has.
+# What proof_only/stubs.cc replaces in the bitcode of a proof: symbols that both
+# sides define. The replaced_names_test of each proof of a call
+# (tools/parser_proof/proofs.bzl) keeps this list, with the list of that proof's
+# other stubs, equal to what the bitcode has.
 # shrink-only: no
-
-# The harness's own.
-main
 
 # stubs.cc: texts, which nothing decides by.
 _ZN4absl12lts_2026081716numbers_internal15FastIntToBufferEiPc
