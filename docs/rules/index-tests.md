@@ -10,32 +10,33 @@ the date where there is one and a link to the section that holds its reasoning.
 `AGENTS.md` says which indexes to read for which task.
 
 - Test first: write the test, show it failing on the current code, then fix;
-  never weaken a test to make it pass.
-  [style 2](/docs/rules/style/test-first.md),
-  [design](/docs/rules/design/design-test-first.md)
+  never weaken a test to make it pass. [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-first.md),
+  [design](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/design-test-first.md)
 - Every test of dcfs runs in a QEMU guest as root; only checks that need neither
   run on the host. [style 2](/docs/rules/style/tests-in-qemu.md)
 - Fakes, not mocks; test-only code lives in `*_test.cc` or `testonly/`, and
-  syscall fault injection uses link-time `--wrap` fakes.
-  [style 2](/docs/rules/style/fakes-not-mocks.md)
+  syscall fault injection uses link-time `--wrap` fakes. [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/fakes-not-mocks.md)
 - A test helper does not reuse a production struct (orchestrator ruling,
-  2026-10-18). [style 2](/docs/rules/style/test-helper-structs.md)
+  2026-10-18). [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-helper-structs.md)
 - Tests may crash on what is not under test, but ASSERT/EXPECT only the property
-  under test (russ, 2026-10-09/11).
-  [style 1.6b](/docs/rules/style/tests-may-crash.md)
+  under test (russ, 2026-10-09/11). [style
+  1.6b](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/tests-may-crash.md)
 - Test sizes are tiers: every test declares `size` and `timeout`; `small` runs
   constantly, `medium` before submitting, `large` and `enormous` in CI.
   [style 2](/docs/rules/style/test-tiers.md)
 - A test's verdict does not depend on host load or speed (russ, 2026-10-17: "in
-  general for all our tests I'm interested in them being load-agnostic").
-  [style 2](/docs/rules/style/load-agnostic-tests.md)
+  general for all our tests I'm interested in them being load-agnostic"). [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/load-agnostic-tests.md)
 - A measure that decides a design or gates a merge is an exact count that host
   load cannot move; wall-clock time is reported, never decides (russ,
   2026-11-07, on 25.28f.1: "Remember, it must not be load dependent"; for which
-  reports: "Only deciding measures").
-  [style 2](/docs/rules/style/deciding-measures.md)
-- Shard with Bazel's `shard_count` (russ, 2026-10-18, step 5.12).
-  [style 2](/docs/rules/style/shard-count.md)
+  reports: "Only deciding measures"). [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/deciding-measures.md)
+- Shard with Bazel's `shard_count` (russ, 2026-10-18, step 5.12). [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/shard-count.md)
 - The kernel-facts pins run in the default gate (russ, 2026-12-21).
   [style 2](/docs/rules/style/kernel-facts-in-gate.md)
 - Every kernel invariant dcfs relies on is pinned by a native
@@ -44,26 +45,29 @@ the date where there is one and a link to the section that holds its reasoning.
   [style 2](/docs/rules/style/kernel-invariants-pinned.md)
 - Test conventions: googletest fixtures, extend an existing test or write a new
   one by cost, matchers over booleans.
-  [style 2](/docs/rules/style/googletest.md),
-  [style 2](/docs/rules/style/extend-or-new-test.md),
-  [style 2](/docs/rules/style/matchers-over-booleans.md)
+  [style 2](/docs/rules/style/googletest.md), [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/extend-or-new-test.md),
+  [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/matchers-over-booleans.md)
 - A test ported from a script is named by a behavior sentence (orchestrator
-  ruling, 2026-10-18). [style 2](/docs/rules/style/ported-test-names.md)
+  ruling, 2026-10-18). [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ported-test-names.md)
 - Review is the bottleneck, so tests are placed in CI waves by what they catch
   before review (russ, 2026-10-18).
   [process](/docs/rules/process/review-is-bottleneck.md)
 - Conventions derived from the tree, not ratified rules: these texts had no
   marker, date or ruling before the split, so none is russ's ratified wording:
   [Test against the minimum
-  kernel](/docs/rules/style/test-against-minimum-kernel.md),
-  [EXPECT, not ASSERT](/docs/rules/style/expect-not-assert.md), [Test a debug
-  string by its fields](/docs/rules/style/test-strings-by-fields.md),
+  kernel](/docs/rules/style/test-against-minimum-kernel.md), [EXPECT, not
+  ASSERT](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/expect-not-assert.md),
+  [Test a debug string by its
+  fields](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-strings-by-fields.md),
   [The forged-request harness](/docs/rules/style/forged-request-harness.md),
   [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md).
 - A behaviour is tested one way: two tests that cover the same behaviour are
   deduplicated, and a suite that fully subsumes another is not run beside it
-  (russ, 2026-12-11).
-  [style 2](/docs/rules/style/test-each-behaviour-one-way.md)
+  (russ, 2026-12-11). [style
+  2](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - Killing the machine (the QEMU or User-Mode Linux process) is the one
   definition of power failure for dcfs; a test whose disk discards writes while
   the guest runs stops dcfs cleanly first (russ, 2026-12-11).

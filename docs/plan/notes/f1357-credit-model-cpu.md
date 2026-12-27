@@ -9,7 +9,7 @@ it passing in 68.2 s to 287.6 s (both 2026-11-21) and timing out at 300.5 s
 (2026-11-22) and 300.1 s (2026-12-04).
 
 Fewer sequences or shorter walks would weaken the test to make it faster,
-which the [test-first rule](/docs/rules/style/test-first.md) forbids, so the
+which the [test-first rule](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-first.md) forbids, so the
 same work is split across Bazel's shards rather than reduced.
 
 ## The change

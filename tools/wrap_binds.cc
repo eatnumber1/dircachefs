@@ -13,7 +13,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "tools/refusal.h"
+#include "groundrules/refusal.h"
 
 namespace dcfs {
 namespace {

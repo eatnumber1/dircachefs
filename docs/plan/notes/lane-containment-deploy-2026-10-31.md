@@ -588,7 +588,7 @@ bubblewrap; logs in the lane's `.review/exp*.log`, not kept.
 19. **A sandboxed worker has `/dev/kvm`.** The default flip passed no
     `--devices`, so a sandboxed worker's tests ran their guests under TCG and
     timed out (the S4 mutation run), against
-    [bazel-kvm](/docs/rules/process/bazel-kvm.md). `lane_sandbox_flags` now
+    [bazel-kvm](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/bazel-kvm.md). `lane_sandbox_flags` now
     passes `--devices=/dev/kvm` when the host has the character device (the
     caller injects the check, `is_device`); the launcher's
     `NoDeviceIsBoundUnlessItIsListed` is unchanged. The bind makes no

@@ -10,8 +10,10 @@ rules that have one are in
 
 ## Working on agents' habits
 
-- [Run in your lane](/docs/rules/agents/cd-into-lane.md)
-- [Read the docs](/docs/rules/agents/read-the-docs.md)
+- [Run in your
+  lane](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/cd-into-lane.md)
+- [Read the
+  docs](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/agents/read-the-docs.md)
 
 ## Goals and non-goals
 
@@ -96,7 +98,8 @@ rules that have one are in
 
 ## Test-first
 
-- [Test-first](/docs/rules/design/design-test-first.md)
+-
+  [Test-first](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/design-test-first.md)
 
 ## Runtime invariant checks
 
@@ -114,14 +117,14 @@ rules that have one are in
 ## Syscall fault injection stays link-time (russ, 2026-10-16)
 
 - [Syscall fault injection stays
-  link-time](/docs/rules/design/link-time-fault-injection.md)
+  link-time](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/link-time-fault-injection.md)
 
 ## General design guidance
 
 - [Reuse the paths you have; don't restate another component's
-  rules](/docs/rules/design/reuse-existing-paths.md)
+  rules](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/reuse-existing-paths.md)
 - [Forward compatibility is a
-  tiebreaker](/docs/rules/design/forward-compatibility-tiebreaker.md)
+  tiebreaker](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/design/forward-compatibility-tiebreaker.md)
 - [dcfs is as knobless as possible](/docs/rules/design/knobless.md)
 
 ## Google C++ Style Guide
@@ -410,48 +413,68 @@ rules that have one are in
 ## Obligations if a dcfs binary is shipped
 
 - [No AGPL, GPL or LGPL is linked into a shipped
-  binary](/docs/rules/licenses/gpl-no-linking.md)
+  binary](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/licenses/gpl-no-linking.md)
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
 ## A step, start to finish
 
-- [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
-- [Test weakening](/docs/rules/process/test-weakening.md)
+- [Numbered, trusted
+  lanes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/numbered-trusted-lanes.md)
+- [Test
+  weakening](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/test-weakening.md)
 - [How a range is submitted](/docs/rules/process/landing.md)
-- [One review](/docs/rules/process/one-review.md)
-- [Little process](/docs/rules/process/little-process.md)
+- [One
+  review](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/one-review.md)
+- [Merge without
+  approval](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/merge-without-approval.md)
+- [Little
+  process](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/little-process.md)
 
 ## Docs are code
 
-- [No file every change must edit](/docs/rules/process/no-conflict-files.md)
+- [No file every change must
+  edit](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-conflict-files.md)
 
 ## Running tests
 
-- [Bazel with KVM](/docs/rules/process/bazel-kvm.md)
+- [No host
+  programs](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-host-programs.md)
+- [Bazel is tools/bazel](/docs/rules/process/tools-bazel.md)
+- [Bazel with
+  KVM](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/bazel-kvm.md)
+- [Build on
+  BuildBuddy](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/build-on-buildbuddy.md)
 
 ## Standing instructions from russ (as of 2026-10-05)
 
 - [Dont modify linux](/docs/rules/process/dont-modify-linux.md)
 - [Who pushes and publishes](/docs/rules/process/never-push.md)
-- [Confirm destructive](/docs/rules/process/confirm-destructive.md)
-- [Docker is production](/docs/rules/process/docker-is-production.md)
+- [Confirm
+  destructive](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/confirm-destructive.md)
+- [Docker is
+  production](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/docker-is-production.md)
 
 ## Rules for every agent
 
-- [Two failures stop](/docs/rules/process/two-failures-stop.md)
-- [Report only observed](/docs/rules/process/report-only-observed.md)
-- [Chesterton's fence](/docs/rules/process/chesterton-fence.md)
-- [Write in your lane](/docs/rules/process/stay-in-lane.md)
+- [Two failures
+  stop](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/two-failures-stop.md)
+- [Report only
+  observed](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/report-only-observed.md)
+- [Chesterton's
+  fence](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/chesterton-fence.md)
+- [Write in your
+  lane](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/stay-in-lane.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
-- [Pronouns](/docs/rules/process/russ-pronouns.md)
+-
+  [Pronouns](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/russ-pronouns.md)
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
 - [Test the production path in the cheapest
-  environment](/docs/rules/process/cheapest-environment.md)
+  environment](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/cheapest-environment.md)
 - [The simplest design that proves the
-  property](/docs/rules/process/simplest-design-proves-property.md)
+  property](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/simplest-design-proves-property.md)
 - [Host acceptance checks for properties only the maintainer's host
   has](/docs/rules/process/host-acceptance-check.md)
 
@@ -462,68 +485,89 @@ rules that have one are in
 
 ## Designs start from intent (russ, 2026-10-29)
 
-- [Design from the intent](/docs/rules/process/design-from-intent.md)
+- [Design from the
+  intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md)
 
 ## Checks that give no answer (russ, 2026-10-24, 2026-10-30)
 
-- [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
+- [A check that fails gives no
+  answer](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/fail-no-answer.md)
 
 ## What russ asked for in conversation
 
 - [Non-reproducible failures
-  ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
-- [Keys stay on this machine](/docs/rules/process/keys-stay-on-this-machine.md)
+  ratchet](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/nonreproducible-failure-ratchet.md)
+- [Keys stay on this
+  machine](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/keys-stay-on-this-machine.md)
 - [Default to the repository](/docs/rules/process/default-to-the-repo.md)
-- [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
+- [Coauthor
+  trailer](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/coauthor-trailer.md)
 
 ## Host installs (russ, 2026-10-24)
 
-- [Host installs](/docs/rules/process/no-host-installs.md)
+- [Host
+  installs](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-host-installs.md)
 
 ## Repository-changing tools (russ, 2026-10-24)
 
-- [Repository tools](/docs/rules/process/repository-tools.md)
+- [Repository
+  tools](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/repository-tools.md)
 
 ## dcfs style guide
 
-- [Google's rulings are law](/docs/rules/style/google-is-law.md)
+- [Google's rulings are
+  law](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/google-is-law.md)
 
 ## Precedence, and the Abseil Tips of the Week
 
 - [Precedence, and the Abseil Tips of the
-  Week](/docs/rules/style/precedence-abseil-tips.md)
+  Week](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/precedence-abseil-tips.md)
 
 ## 1.1 Enforced mechanically
 
-- [A mechanical reformat commit](/docs/rules/style/reformat-commit.md)
+- [A mechanical reformat
+  commit](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reformat-commit.md)
 - [A check works from the authoritative
-  model](/docs/rules/style/authoritative-model.md)
-- [Include what you use, enforced](/docs/rules/style/include-what-you-use.md)
+  model](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/authoritative-model.md)
+- [Include what you use,
+  enforced](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/include-what-you-use.md)
 - [No copies of UAPI definitions](/docs/rules/style/no-uapi-copies.md)
 - [Kernel headers match the tested
   kernel](/docs/rules/style/kernel-headers-match-test-kernel.md)
-- [Warnings are errors](/docs/rules/style/warnings-are-errors.md)
-- [Move logic to compile time](/docs/rules/style/compile-time-logic.md)
-- [Prefer consteval or constexpr](/docs/rules/style/prefer-consteval.md)
+- [Warnings are
+  errors](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/warnings-are-errors.md)
+- [Move logic to compile
+  time](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/compile-time-logic.md)
+- [Prefer consteval or
+  constexpr](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prefer-consteval.md)
 - [Every number cites its
-  source](/docs/rules/style/numbers-cite-their-source.md)
-- [Mechanize every rule you can](/docs/rules/style/mechanize-rules.md)
+  source](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/numbers-cite-their-source.md)
+- [Mechanize every rule you
+  can](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/mechanize-rules.md)
 
 ## 1.2 Narrowing Google's rules
 
-- [Function names](/docs/rules/style/function-names.md)
-- [Macros are discouraged](/docs/rules/style/macros-discouraged.md)
-- [Abseil time types](/docs/rules/style/absl-time.md)
+- [Function
+  names](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/function-names.md)
+- [Macros are
+  discouraged](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/macros-discouraged.md)
+- [Abseil time
+  types](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/absl-time.md)
 - [Reach for Abseil before writing a
-  helper](/docs/rules/style/reach-for-abseil.md)
+  helper](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reach-for-abseil.md)
 - [Composition over
-  inheritance](/docs/rules/style/composition-over-inheritance.md)
-- [Where test-only code goes](/docs/rules/style/test-only-code-location.md)
-- [Module layout](/docs/rules/style/module-layout.md)
-- [No exceptions](/docs/rules/style/no-exceptions.md)
+  inheritance](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/composition-over-inheritance.md)
+- [Where test-only code
+  goes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-only-code-location.md)
+- [Module
+  layout](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/module-layout.md)
+- [No
+  exceptions](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-exceptions.md)
 - [Integer types](/docs/rules/style/integer-types.md)
-- [Ownership](/docs/rules/style/ownership.md)
-- [TODO names what it waits for](/docs/rules/style/todo-topic.md)
+-
+  [Ownership](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ownership.md)
+- [TODO names what it waits
+  for](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/todo-topic.md)
 - [ReadOne is for unique lookups
   only](/docs/rules/style/readone-unique-lookups.md)
 
@@ -536,57 +580,65 @@ rules that have one are in
 ## 1.4 Enums
 
 - [Express invariants in types, not
-  comments](/docs/rules/style/types-over-comments.md)
-- [Parse, don't validate](/docs/rules/style/parse-dont-validate.md)
+  comments](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/types-over-comments.md)
+- [Parse, don't
+  validate](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/parse-dont-validate.md)
 
 ## 1.5 `syscalls.h`
 
-- [One thin wrapper per syscall](/docs/rules/style/syscall-wrappers.md)
-- [Prefer pidfds over pids](/docs/rules/style/pidfds-over-pids.md)
+- [One thin wrapper per
+  syscall](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/syscall-wrappers.md)
+- [Prefer pidfds over
+  pids](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/pidfds-over-pids.md)
 
 ## 1.6 Errors
 
 - [Error handling on one page](/docs/rules/style/error-handling-one-page.md)
 - [No Backing class](/docs/rules/style/no-backing-class.md)
 - [Propagate with the short Abseil
-  macros](/docs/rules/style/propagate-with-macros.md)
-- [Status message accumulation](/docs/rules/style/status-messages.md)
+  macros](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/propagate-with-macros.md)
+- [Status message
+  accumulation](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/status-messages.md)
 - [A Status is never dropped from a
-  message](/docs/rules/style/status-never-dropped.md)
+  message](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/status-never-dropped.md)
 
 ## 1.6b No intentional crashes
 
 - [Tests may crash on what is not under
-  test](/docs/rules/style/tests-may-crash.md)
+  test](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/tests-may-crash.md)
 
 ## 1.6a Shape of a function that does several things
 
 - [Shape of a function that does several
-  things](/docs/rules/style/function-shape.md)
+  things](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/function-shape.md)
 - [Write the failure message where it is
-  found](/docs/rules/style/failure-message-where-found.md)
+  found](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/failure-message-where-found.md)
 - [Blank lines separate a function's
-  things](/docs/rules/style/blank-lines-separate-things.md)
-- [Undo is an absl::Cleanup](/docs/rules/style/undo-is-cleanup.md)
+  things](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/blank-lines-separate-things.md)
+- [Undo is an
+  absl::Cleanup](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/undo-is-cleanup.md)
 - [Release on a function's own error
-  paths](/docs/rules/style/release-on-own-error-paths.md)
+  paths](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/release-on-own-error-paths.md)
 - [The signature says whether a call can
-  fail](/docs/rules/style/signature-says-can-fail.md)
-- [Comments are facts at the line](/docs/rules/style/comments-are-facts.md)
+  fail](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/signature-says-can-fail.md)
+- [Comments are facts at the
+  line](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-are-facts.md)
 - [Prefer a Status consumed by its
-  statement](/docs/rules/style/prefer-status-consumed.md) (guidance)
+  statement](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prefer-status-consumed.md)
+  (guidance)
 - [Rulings from the first style
-  review](/docs/rules/style/first-review-rulings.md)
+  review](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/first-review-rulings.md)
 
 ## 1.7 Logging
 
 - [Log levels](/docs/rules/style/logging-levels.md)
 - [Return a failed Status or log, never
-  both](/docs/rules/style/status-or-log.md)
+  both](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/status-or-log.md)
 
 ## 1.8 The dcfs invariants as code rules
 
-- [No globals, singletons or thread_local](/docs/rules/style/no-globals.md)
+- [No globals, singletons or
+  thread_local](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-globals.md)
 - [No paths after startup](/docs/rules/style/no-paths-after-startup.md)
 - [Backing syscalls are made only in
   backing.cc](/docs/rules/style/backing-syscalls-only-in-backing.md)
@@ -595,59 +647,73 @@ rules that have one are in
 - [Tri-state records](/docs/rules/style/tri-state-records.md)
 - [A protocol change updates the
   model](/docs/rules/style/protocol-change-updates-model.md)
-- [Names are bytes](/docs/rules/style/names-are-bytes.md)
+- [Names are
+  bytes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/names-are-bytes.md)
 - [Requests are cancellable](/docs/rules/style/requests-cancellable.md)
 
 ## 1.9 Comments and documentation standards
 
-- [Comments explain the why](/docs/rules/style/comments-explain-why.md)
-- [Self-explanatory code first](/docs/rules/style/comments-self-explanatory.md)
-- [Document invariants and footguns](/docs/rules/style/comments-invariants.md)
-- [No echoing docstrings](/docs/rules/style/no-echo-docstrings.md)
+- [Comments explain the
+  why](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-explain-why.md)
+- [Self-explanatory code
+  first](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-self-explanatory.md)
+- [Document invariants and
+  footguns](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-invariants.md)
+- [No echoing
+  docstrings](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-echo-docstrings.md)
 - [A lower layer's comment is for any
-  caller](/docs/rules/style/comments-lower-layer.md)
+  caller](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-lower-layer.md)
 - [Code added for a reason names its
-  source](/docs/rules/style/comments-name-source.md)
+  source](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-name-source.md)
 - [Cite this repository by symbol, not by
-  line](/docs/rules/style/cite-by-symbol.md)
-- [Comment length](/docs/rules/style/comments-length.md)
-- [A comment stands alone](/docs/rules/style/no-step-numbers-in-comments.md)
+  line](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cite-by-symbol.md)
+- [Comment
+  length](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/comments-length.md)
+- [A comment stands
+  alone](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-step-numbers-in-comments.md)
 - [/* */ only for argument
-  names](/docs/rules/style/block-comments-argument-names.md)
+  names](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/block-comments-argument-names.md)
 - [Sync-point terms](/docs/rules/style/sync-point-terms.md)
 
 ## 1.10 One abstraction over variants; branching is discouraged
 
 - [One abstraction over
-  variants](/docs/rules/style/one-abstraction-over-variants.md)
-- [Branching is discouraged](/docs/rules/style/branching-discouraged.md)
+  variants](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-abstraction-over-variants.md)
+- [Branching is
+  discouraged](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/branching-discouraged.md)
 - [Branching is not error
-  handling](/docs/rules/style/branching-not-error-handling.md)
-- [One way to do each thing](/docs/rules/style/one-way-to-do-each-thing.md)
+  handling](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/branching-not-error-handling.md)
+- [One way to do each
+  thing](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-way-to-do-each-thing.md)
 
 ## 1.10a Every branch names its reachable cause; no code for the impossible
 
-- [Every branch names its reachable cause](/docs/rules/style/reachable-cause.md)
+- [Every branch names its reachable
+  cause](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/reachable-cause.md)
 
 ## 1.11 No timers
 
-- [No timers](/docs/rules/style/no-timers.md)
+- [No
+  timers](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-timers.md)
 - [While working, anything
-  goes](/docs/rules/style/anything-goes-while-working.md)
+  goes](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/anything-goes-while-working.md)
 - [Host-side tools get no timer
-  exemption](/docs/rules/style/timers-host-tools.md)
+  exemption](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/timers-host-tools.md)
 
 ## 1.12 No retry loops
 
-- [No retry loops](/docs/rules/style/no-retry-loops.md)
+- [No retry
+  loops](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-retry-loops.md)
 - [No statistics on the
   knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
-- [Measure, do not estimate](/docs/rules/style/measure-dont-estimate.md)
+- [Measure, do not
+  estimate](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/measure-dont-estimate.md)
 - [Contention is a mutex or an unbounded
-  retry](/docs/rules/style/bounded-retry-contention.md)
+  retry](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bounded-retry-contention.md)
 - [A FUSE operation keeps the backing
   contract](/docs/rules/style/fuse-keeps-backing-contract.md)
-- [What is not a retry loop](/docs/rules/style/not-retry-loops.md)
+- [What is not a retry
+  loop](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/not-retry-loops.md)
 
 ## 1.13 Rely on library defaults, and test the ones we rely on
 
@@ -656,33 +722,40 @@ rules that have one are in
 
 ## 2. Tests
 
-- [Test first](/docs/rules/style/test-first.md)
+- [Test
+  first](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-first.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
 - [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
 - [GoogleTest](/docs/rules/style/googletest.md)
 - [Extend an existing test or write a new
-  one](/docs/rules/style/extend-or-new-test.md)
-- [EXPECT, not ASSERT](/docs/rules/style/expect-not-assert.md)
-- [Matchers over booleans](/docs/rules/style/matchers-over-booleans.md)
+  one](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/extend-or-new-test.md)
+- [EXPECT, not
+  ASSERT](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/expect-not-assert.md)
+- [Matchers over
+  booleans](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/matchers-over-booleans.md)
 - [Test a debug string by its
-  fields](/docs/rules/style/test-strings-by-fields.md)
-- [Fakes, not mocks](/docs/rules/style/fakes-not-mocks.md)
+  fields](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-strings-by-fields.md)
+- [Fakes, not
+  mocks](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/fakes-not-mocks.md)
 - [A test helper reuses no production
-  struct](/docs/rules/style/test-helper-structs.md)
+  struct](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-helper-structs.md)
 - [The forged-request harness](/docs/rules/style/forged-request-harness.md)
 - [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md)
 - [Test tiers](/docs/rules/style/test-tiers.md)
-- [Shard with shard_count](/docs/rules/style/shard-count.md)
+- [Shard with
+  shard_count](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/shard-count.md)
 - [Kernel-facts pins run in the gate](/docs/rules/style/kernel-facts-in-gate.md)
 - [Kernel invariants are pinned by a
   test](/docs/rules/style/kernel-invariants-pinned.md)
-- [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md)
-- [Deciding measures are load-agnostic](/docs/rules/style/deciding-measures.md)
+- [Tests are
+  load-agnostic](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/load-agnostic-tests.md)
+- [Deciding measures are
+  load-agnostic](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/deciding-measures.md)
 - [A ported test takes a behavior
-  sentence](/docs/rules/style/ported-test-names.md)
+  sentence](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/ported-test-names.md)
 - [Test each behaviour one
-  way](/docs/rules/style/test-each-behaviour-one-way.md)
+  way](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/test-each-behaviour-one-way.md)
 - [Power failure is a machine
   kill](/docs/rules/style/power-failure-is-machine-kill.md)
 - [A test says what it needs, not where it
@@ -690,43 +763,60 @@ rules that have one are in
 
 ## 3. Bazel
 
-- [Bazel style](/docs/rules/style/bazel-style.md)
-- [Everything goes through Bazel](/docs/rules/style/everything-through-bazel.md)
-- [Bazel target names](/docs/rules/style/bazel-target-names.md)
-- [Bazel comments](/docs/rules/style/bazel-comments.md)
-- [Bazel dependency lists](/docs/rules/style/bazel-dependency-lists.md)
+- [Bazel
+  style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-style.md)
+- [Everything goes through
+  Bazel](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/everything-through-bazel.md)
+- [Bazel target
+  names](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-target-names.md)
+- [Bazel
+  comments](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-comments.md)
+- [Bazel dependency
+  lists](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/bazel-dependency-lists.md)
 - [Third-party code is fetched by
-  Bazel](/docs/rules/style/third-party-by-bazel.md)
-- [MODULE.bazel pins](/docs/rules/style/module-bazel-pins.md)
-- [One copy of each library](/docs/rules/style/one-copy-of-each-library.md)
+  Bazel](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/third-party-by-bazel.md)
+- [MODULE.bazel
+  pins](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/module-bazel-pins.md)
+- [One copy of each
+  library](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/one-copy-of-each-library.md)
 - [Third-party dependencies stay
-  unmodified](/docs/rules/style/third-party-unmodified.md)
+  unmodified](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/third-party-unmodified.md)
 
 ## 4. Shell
 
-- [Minimize shell; new tools are C++](/docs/rules/style/cpp-over-shell.md)
-- [Google's shell guide applies](/docs/rules/style/google-shell-applies.md)
-- [Host-side scripts are bash](/docs/rules/style/host-scripts-bash.md)
+- [Minimize shell; new tools are
+  C++](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cpp-over-shell.md)
+- [Google's shell guide
+  applies](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/google-shell-applies.md)
+- [Host-side scripts are
+  bash](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/host-scripts-bash.md)
 - [Guest scripts are busybox sh](/docs/rules/style/guest-scripts-busybox-sh.md)
 - [Guest scripts do not use set -e](/docs/rules/style/guest-scripts-no-set-e.md)
 - [C++ over shell, two
-  allowances](/docs/rules/style/cpp-over-shell-allowances.md)
-- [A script's header comment](/docs/rules/style/script-header-comment.md)
+  allowances](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/cpp-over-shell-allowances.md)
+- [A script's header
+  comment](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/script-header-comment.md)
 - [Converting a guest script to
   shfmt](/docs/rules/style/guest-script-shfmt-conversion.md)
 
 ## 5. Python
 
-- [Python style](/docs/rules/style/python-style.md)
-- [Python modules](/docs/rules/style/python-modules.md)
-- [Python tests](/docs/rules/style/python-tests.md)
+- [Python
+  style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-style.md)
+- [Python
+  modules](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-modules.md)
+- [Python
+  tests](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-tests.md)
 - [Python tests inject the
-  environment](/docs/rules/style/python-tests-inject-environment.md)
+  environment](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-tests-inject-environment.md)
 - [Python: with, finally or catch-all
-  release](/docs/rules/style/python-release-on-error.md)
-- [Host tooling has a style](/docs/rules/style/host-tooling-has-style.md)
-- [Python reviewer decisions](/docs/rules/style/python-reviewer-decisions.md)
-- [Python is frozen](/docs/rules/style/freeze-python.md)
+  release](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-release-on-error.md)
+- [Host tooling has a
+  style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/host-tooling-has-style.md)
+- [Python reviewer
+  decisions](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/python-reviewer-decisions.md)
+- [Python is
+  frozen](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/freeze-python.md)
 
 ## 6. TLA+
 
@@ -735,12 +825,16 @@ rules that have one are in
 ## 7. Docs and commits
 
 - [Where things go](/docs/rules/style/where-things-go.md)
-- [Prose](/docs/rules/style/prose-style.md)
-- [Markdown style](/docs/rules/style/markdown-style.md)
-- [Commit subject](/docs/rules/style/commit-subject.md)
-- [Commit body](/docs/rules/style/commit-body.md)
+-
+  [Prose](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prose-style.md)
+- [Markdown
+  style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/markdown-style.md)
+- [Commit
+  subject](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-subject.md)
+- [Commit
+  body](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-body.md)
 
 ## 8. No test-only things in production code
 
 - [No test-only things in production
-  code](/docs/rules/style/no-test-only-things.md)
+  code](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/no-test-only-things.md)

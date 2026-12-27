@@ -12,8 +12,8 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "groundrules/refusal.h"
 #include "re2/re2.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 namespace {
@@ -39,9 +39,11 @@ std::string_view CommentOf(std::string_view line) {
 void AddMentions(std::string_view text, std::vector<std::string> &mentions) {
   // What is before the path tells ours from a label (//tools), a path of a
   // guest (/test) and one of another tree (linux/tools); only the target of a
-  // link of a page is ours with a slash first.
+  // link of a page is ours with a slash first. A link to a shared rule has the
+  // rule's path in groundrules.
   static const absl::NoDestructor<RE2> kMention(
-      "(?:^|[\\s(\\[\"'`|,;=]|\\]\\(/)"
+      "(?:^|[\\s(\\[\"'`|,;=]|\\]\\(/|"
+      "https://github[.]com/eatnumber1/groundrules/blob/main/)"
       "((?:\\.github|bedrock|bench|dcfs|docs|examples|formal|fusewire|man|test|"
       "third_party|tools)/[\\w./+-]*)");
   static const absl::NoDestructor<RE2> kIsPath(R"(.*/.*(?:/.*|\.\w+))");

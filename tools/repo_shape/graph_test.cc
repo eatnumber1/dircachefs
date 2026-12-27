@@ -10,10 +10,10 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
+#include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
-#include "tools/refusal_testonly.h"
 #include "tools/repo_shape/checks.h"
 #include "tools/repo_shape/graph_checks.h"
 #include "tools/repo_shape/source_tree.h"
@@ -31,7 +31,7 @@ using ::testing::Key;
 using ::testing::Not;
 
 // The files of ALL_FILES, with the content of those that the test has, and the
-// matchers of bedrock's lint, which a rule may name.
+// matchers of bedrock's lint, which a rule may name, and the shared rules.
 absl::StatusOr<SourceTree> TreeOfThisRepository() {
   ASSIGN_OR_RETURN(std::string manifest,
                    ReadTextFile(RequiredVariable("ALL_FILES")));
@@ -42,6 +42,12 @@ absl::StatusOr<SourceTree> TreeOfThisRepository() {
   for (std::string_view path :
        absl::StrSplit(bedrock, '\n', absl::SkipEmpty())) {
     if (path.starts_with("tools/style_matchers/")) paths.emplace_back(path);
+  }
+  ASSIGN_OR_RETURN(std::string shared,
+                   ReadTextFile(RequiredVariable("SHARED_RULES")));
+  for (std::string_view path :
+       absl::StrSplit(shared, '\n', absl::SkipEmpty())) {
+    paths.emplace_back(path);
   }
   return ReadSourceTree(".", paths);
 }

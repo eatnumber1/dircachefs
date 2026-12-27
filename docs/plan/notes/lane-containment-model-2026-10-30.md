@@ -3,7 +3,7 @@
 Status: the design note of step P2-L, written before the model
 (`formal/lane_containment.tla`) and its trace spec
 (`formal/LaneContainmentTrace.tla`). The model is the first draft of the
-design ([design from the intent](/docs/rules/process/design-from-intent.md),
+design ([design from the intent](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/design-from-intent.md),
 [model everything](/docs/rules/process/formal-model-everything.md)); this note
 states what it must show. Nothing here changes the launcher or the foreman.
 
@@ -167,7 +167,7 @@ and two file operations (`MaxOps`) or, with spawn, one. The paths are atoms
   spawn too and one file operation (the two together replace one run of
   everything, which is too large). Each has a committed coverage report that
   fails the test if an action goes unreached
-  ([fail-no-answer](/docs/rules/process/fail-no-answer.md): a check that ran
+  ([fail-no-answer](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/fail-no-answer.md): a check that ran
   on nothing is no answer).
 - `lane_containment_reach_*_test`: witnesses that the good path happens (a lane
   file is written, a nested Bazel's write reaches the disk cache, a check

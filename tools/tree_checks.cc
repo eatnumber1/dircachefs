@@ -16,7 +16,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
-#include "tools/refusal.h"
+#include "groundrules/refusal.h"
 
 namespace dcfs {
 

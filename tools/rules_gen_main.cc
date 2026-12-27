@@ -3,7 +3,8 @@
 //
 //   bazel run //tools:rules_gen -- --write | --check [--root=DIR]
 //
-// DIR is the checkout, by default the one `bazel run` was called in. --check
+// DIR is the checkout, by default the one `bazel run` was called in. The BUILD
+// file adds the paths of the shared rule files. --check
 // changes nothing. The exit code is 1 if a rule file is wrong or --check finds
 // a page that is not current, and 2 if the tool could not do its work.
 #include <cstddef>
@@ -30,6 +31,7 @@ constexpr int kNoVerdict = 2;
 absl::StatusOr<int> Run(const std::vector<std::string_view> &args) {
   ASSIGN_OR_RETURN(dcfs::WriteOrCheck mode, dcfs::ParseWriteOrCheck(args));
   ASSIGN_OR_RETURN(dcfs::FileTexts files, dcfs::ReadRuleTree(mode.root));
+  RETURN_IF_ERROR(dcfs::AddSharedRules(mode.arguments, files));
   dcfs::RulesRead read = dcfs::ReadRules(files);
   for (const std::string &problem : read.problems) {
     absl::PrintF("%s\n", problem);

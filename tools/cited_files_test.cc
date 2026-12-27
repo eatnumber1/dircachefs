@@ -10,9 +10,9 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
+#include "groundrules/refusal.h"
+#include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
-#include "tools/refusal.h"
-#include "tools/refusal_testonly.h"
 #include "tools/test_environment.h"
 
 namespace dcfs {
@@ -73,6 +73,12 @@ TEST(CitedFilesTest, OtherPathsAreNotOurs) {
                        "// linux/tools/a.c, $D/docs/a.md, @x//docs/a.md,\n"
                        "// https://host/docs/a.md, src/main.cc, x-docs/a.md"),
               IsEmpty());
+}
+
+TEST(CitedFilesTest, TheLinkOfASharedRuleNamesItsFile) {
+  EXPECT_THAT(InPage("[a](https://github.com/eatnumber1/groundrules/blob/main/"
+                     "docs/rules/style/a.md#x)"),
+              ElementsAre("docs/rules/style/a.md"));
 }
 
 TEST(CitedFilesTest, WhichFilesAreJudged) {
@@ -163,13 +169,16 @@ TEST(CitedFilesTreeTest, EveryFileThatIsNamedIsThere) {
       files.push_back({.path = path, .text = Contents(path)});
     }
   }
-  // A comment may name a file of bedrock's, too.
-  for (std::string_view path :
-       absl::StrSplit(Contents(RequiredVariable("BEDROCK_FILES")), '\n',
-                      absl::SkipEmpty())) {
-    tracked.emplace(path);
+  // A comment may name a file of bedrock's or a shared rule, too.
+  for (std::string_view list : {"BEDROCK_FILES", "SHARED_RULES"}) {
+    std::string others = Contents(RequiredVariable(list));
+    for (std::string_view path :
+         absl::StrSplit(others, '\n', absl::SkipEmpty())) {
+      tracked.emplace(path);
+    }
   }
   ASSERT_THAT(tracked, Contains("bedrock/syscalls.h"));
+  ASSERT_THAT(tracked, Contains("docs/rules/style/test-first.md"));
   std::vector<Refusal> refusals =
       CitedFilesProblems(files, tracked, Contents(RequiredVariable("ALLOW")));
   EXPECT_THAT(refusals, IsEmpty()) << Report(refusals);

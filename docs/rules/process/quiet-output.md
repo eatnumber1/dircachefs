@@ -26,7 +26,7 @@ context window."). The two suggestions below are from an outside review russ
 shared on 2026-10-18.
 - Lanes run Bazel with `--config=agent`, so agents see only warnings,
   errors, failing tests and the exit status
-  ([style 3](/docs/rules/style/everything-through-bazel.md)).
+  ([style 3](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/everything-through-bazel.md)).
 - The edit-compile-debug loop builds and tests only the targets it changes
   (`tools/bazel test --config=agent //dcfs:foo_test`, or the one guest test),
   never `tools/bazel test //...` or a repo-wide clang-tidy or style-checks run.
@@ -60,5 +60,5 @@ shared on 2026-10-18.
   why the suite runs them together; the line is three because the tests break
   there (788 span two packages, 7 span three, 2026-12-17).
 - Never pipe Bazel through `tail` or `head` in an `&&` chain
-  ([`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md)).
+  ([`rule-no-pipe-bazel`](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/no-pipe-bazel.md)).
 - A subagent returns a summary, not raw output.

@@ -1729,8 +1729,8 @@ A test's wall time is the host's load as much as the test's: the same test took
 20 s alone and up to 59 s with eight busy loops beside it, and an xfstests shard
 132 s alone and 577 s. CPU time also moves with load, so it is reported on every
 run, never budgeted and never used for a verdict
-([load-agnostic tests](/docs/rules/style/load-agnostic-tests.md),
-[deciding measures](/docs/rules/style/deciding-measures.md)). The syscall and
+([load-agnostic tests](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/load-agnostic-tests.md),
+[deciding measures](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/deciding-measures.md)). The syscall and
 request budgets are counts and stay held; the guests' I/O counts are reports;
 wall time is left as the hang guard, and a run that lost a large share of its
 wall time to other guests says so. `run_qemu_cost_test` exercises these
@@ -2005,8 +2005,8 @@ with no `MEM` line carry the flag; no pressure file means no flag;
 
 A flagged run reports CPU time, just as an unflagged
 run does: the mark changes no CPU check. This follows
-[load-agnostic tests](/docs/rules/style/load-agnostic-tests.md) and
-[deciding measures](/docs/rules/style/deciding-measures.md).
+[load-agnostic tests](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/load-agnostic-tests.md) and
+[deciding measures](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/deciding-measures.md).
 `//dcfs:backing_test`'s CPU ran 0.26 to
 1.0 s in 100 runs on a starved host (26.34), which no tolerance holds. The
 syscall and request budgets count calls and stay held.

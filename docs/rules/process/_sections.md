@@ -43,6 +43,7 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## Running tests
 
+<!-- rules: no-host-programs -->
 <!-- rules: bazel-kvm -->
 <!-- rules: no-pipe-bazel -->
 <!-- rules: no-bazel-run-fast -->

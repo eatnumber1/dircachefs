@@ -14,8 +14,8 @@
 #include "absl/functional/function_ref.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_split.h"
+#include "groundrules/refusal.h"
 #include "tools/guest_test_graph.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 

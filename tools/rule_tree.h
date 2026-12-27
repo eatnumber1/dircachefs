@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -22,6 +23,10 @@ absl::Status WriteTextFile(std::string_view path, std::string_view text);
 // Reads each .md file below docs/rules of the checkout `root`, and the guide
 // pages that are there.
 absl::StatusOr<FileTexts> ReadRuleTree(std::string_view root);
+
+// Adds the shared rule files at `paths` to `files`.
+absl::Status AddSharedRules(const std::vector<std::string> &paths,
+                            FileTexts &files);
 
 // Writes each page that is stale in `files`, the tree of `root`, and deletes
 // each that nothing makes.

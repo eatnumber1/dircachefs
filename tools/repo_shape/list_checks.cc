@@ -18,9 +18,9 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/span.h"
+#include "groundrules/refusal.h"
 #include "re2/re2.h"
 #include "tools/grows.h"
-#include "tools/refusal.h"
 #include "tools/repo_shape/carried_copies.h"
 #include "tools/repo_shape/source_tree.h"
 

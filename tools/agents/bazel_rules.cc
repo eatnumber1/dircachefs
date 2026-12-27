@@ -11,9 +11,9 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/strings/match.h"
+#include "groundrules/refusal.h"
 #include "tools/agents/agent_checkout.h"
 #include "tools/agents/shell_command.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 namespace {

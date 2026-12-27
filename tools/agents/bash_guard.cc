@@ -12,6 +12,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/strip.h"
+#include "groundrules/refusal.h"
 #include "simdjson.h"
 #include "tools/agents/agent_checkout.h"
 #include "tools/agents/bazel_rules.h"
@@ -19,7 +20,6 @@
 #include "tools/agents/git_rules.h"
 #include "tools/agents/kill_rules.h"
 #include "tools/agents/shell_command.h"
-#include "tools/refusal.h"
 
 namespace dcfs {
 namespace {

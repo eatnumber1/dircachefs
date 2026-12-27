@@ -105,7 +105,7 @@ cc_library(
     hdrs = ["policy.h"],
     deps = [
         ":notice",
-        "//tools:refusal",
+        "@groundrules//groundrules:refusal",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
@@ -117,10 +117,10 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["policy_test.cc"],
-    data = ["//:docs/rules/licenses/lgpl-header-layouts.md"],
+    data = ["//tools:groundrules_tree"],
     deps = [
         ":policy",
-        "//tools:refusal_testonly",
+        "@groundrules//groundrules:refusal_testonly",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -207,7 +207,7 @@ cc_test(
     deps = [
         ":policy",
         "@bedrock//bedrock/testonly:files",
-        "//tools:refusal",
+        "@groundrules//groundrules:refusal",
         "//tools:test_environment",
         "@absl//absl/container:btree",
         "@absl//absl/status:statusor",

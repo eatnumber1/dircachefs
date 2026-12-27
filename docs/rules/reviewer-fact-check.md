@@ -9,12 +9,17 @@ the guide. A rule a check enforces is in
 
 ## Rules for every agent
 
-- [Pronouns](/docs/rules/process/russ-pronouns.md)
+-
+  [Pronouns](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/process/russ-pronouns.md)
 
 ## 7. Docs and commits
 
 - [Where things go](/docs/rules/style/where-things-go.md)
-- [Prose](/docs/rules/style/prose-style.md)
-- [Markdown style](/docs/rules/style/markdown-style.md)
-- [Commit subject](/docs/rules/style/commit-subject.md)
-- [Commit body](/docs/rules/style/commit-body.md)
+-
+  [Prose](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/prose-style.md)
+- [Markdown
+  style](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/markdown-style.md)
+- [Commit
+  subject](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-subject.md)
+- [Commit
+  body](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/commit-body.md)

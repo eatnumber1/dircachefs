@@ -1,6 +1,6 @@
 # Coverage
 
-[Never lower coverage](/docs/rules/style/never-lower-coverage.md) says new
+[Never lower coverage](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/never-lower-coverage.md) says new
 code arrives covered, error paths included, and the gaps that cannot be
 covered are listed here with a reason. `test/qemu/README.md` ("Coverage")
 describes how the guests' profiles become the report, and
@@ -83,7 +83,7 @@ The coverage gate compares only the total with the baseline, so a new uncovered
 branch can pass while the total stays above it. The diff-coverage check
 (`tools/bazel run //tools/diff_coverage:check`, step 25.39a) holds the rule that
 new code arrives covered ([never lower
-coverage](/docs/rules/style/never-lower-coverage.md)), line by line: every added
+coverage](https://github.com/eatnumber1/groundrules/blob/main/docs/rules/style/never-lower-coverage.md)), line by line: every added
 or touched line and every branch of one has a hit in the combined lcov report,
 or is listed below with its reason. It fails naming each line
 (`dcfs/a.cc:12: branch 0.1 was never taken: <text>`) and each changed non-test

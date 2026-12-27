@@ -12,7 +12,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
-#include "tools/refusal.h"
+#include "groundrules/refusal.h"
 #include "tools/repo_shape/source_tree.h"
 
 namespace dcfs {

@@ -10,7 +10,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/environment.h"
-#include "tools/refusal.h"
+#include "groundrules/refusal.h"
 #include "tools/repo_shape/checks.h"
 #include "tools/repo_shape/git_files.h"
 #include "tools/repo_shape/source_tree.h"
