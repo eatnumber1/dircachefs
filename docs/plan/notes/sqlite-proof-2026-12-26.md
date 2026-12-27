@@ -43,9 +43,11 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `set_clean_shutdown`, `set_boot_id`, `set_mount_id`, `set_sync_owed`, `set_source_id_map`, `forget_source_id_map`, `set_closed_mountpoints` | one system call that fails with EIO, or none, for one other value | in a transaction, the setter says OK only once its getter gives the new value; an error only if a call failed, and then all is as it was; the other getters give what they did | 32 to 59 s, 7.5 GB |
 | `start_again`, `start_again_early_calls` | one system call that fails with EIO, or none; a cache of an NFS export, at a new mount | `Migrate` reads the schema's version as it is, and of the root's row its number, handle and time of birth, and asks SOURCE about the two rows whose times are known, as they are and in order; an error only if a call failed, or SOURCE's own | 71 s, 13.7 GB; 77 s, 13.5 GB |
 | `start_again_dirty`, `start_again_all_dirty`, and each with `_early_calls` | the same, where one of the two rows is dirty, and where both are | the same, but of no dirty row; with none left, and a dirty root, it wants a cold cache | 68 to 111 s, 13.0 GB |
+| `update_attr`, `update_attr_of_a_directory`, `update_attr_with_no_time` | nodeid; the statx of a file, of a directory with no time of birth, or with a time that is no time | `UpdateAttr` says OK only of a row that is there, which then has what the statx says and is known, but for the later access time of a directory and a known time of birth, which stay; with a time that is no time the row is as it was, and not known; NotFound only where there is none; every other row is as it was | 44 s, 7.6 GB; 41 s, 7.6 GB; 38 s, 7.5 GB |
+| `update_attr_fails` | one system call that fails with EIO, or none, for one file | the same, of that file alone; without OK it is as it was; any other error only if a call failed | 21 s, 3.9 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last fifty-five are what the stand-ins of `tools/parser_proof` say of these
+The last fifty-nine are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -209,6 +211,10 @@ nodeid of the 2^64, a read and a write one byte past a block of the heap.
   (`fill_locals`): libc++ moves all the bytes of a string of one byte, which
   crux takes for a mistake. So a read of a local variable that was never written
   is no error in these six.
+- Of `UpdateAttr` nothing is said of a statx of other numbers than the three, of
+  a symlink's access time, of a directory's that is later than the row's, or of
+  the rules for mountpoint names (`RecordAttrs`), which these runs have none of.
+  A run of all three statx at once took 29 GB.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld` and `EndHold` are called: they
   are proved alone.
