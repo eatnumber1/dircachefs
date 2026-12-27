@@ -5,17 +5,17 @@
 // they used, and a failed run's logs are kept in ci-test-logs/. The effects
 // (running programs, files, output) are a CiHost's, so a test scripts them.
 //   --targets=LABEL,-LABEL...  tests these, with nothing listed or dealt out
-//   --keep-logs=NAME, --accelerator  test nothing: keep the logs, or say the
-//       accelerator, of the last `bazel test` or `bazel coverage`
 #ifndef DCFS_TOOLS_CI_TEST_DRIVER_H_
 #define DCFS_TOOLS_CI_TEST_DRIVER_H_
 
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "tools/text_files.h"
 
 namespace dcfs {
 
@@ -46,6 +46,10 @@ class CiHost {
   virtual absl::StatusOr<std::string> WriteTemporaryFile(
       std::string_view contents) = 0;
   virtual void RemoveFile(std::string_view path) = 0;
+  // As ReadTextFile and WriteTextFile (tools/text_files.h).
+  virtual absl::StatusOr<std::string> ReadFile(std::string_view path) = 0;
+  virtual absl::Status WriteFile(std::string_view path, std::string_view text,
+                                 OldText old_text) = 0;
   // What tools/ci_test_logs.h does for the tests of the last `bazel test`:
   // their logs copied to ci-test-logs/`label`, and the line that says which
   // accelerator they used.
@@ -60,7 +64,20 @@ class CiHost {
 struct CiEnvironment {
   bool kvm = false;          // DCFS_CI_KVM is 1
   std::string profile = {};  // DCFS_CI_PROFILE, or empty
+  std::string summary = {};  // GITHUB_STEP_SUMMARY, or empty
 };
+
+// The command that gives Bazel `args`. Every Bazel client goes through the
+// gate (tools/agents/README.md, "bazel_gate").
+std::vector<std::string> CiGateArgv(std::span<const std::string> args);
+
+// The options that write Bazel's profile to `profile`, whose directory is
+// made.
+absl::StatusOr<std::vector<std::string>> CiProfileArgs(std::string_view profile,
+                                                       CiHost &host);
+
+// Keeps the logs of the last run under `label`, and says so if it cannot.
+void CiKeepLogs(std::string_view label, CiHost &host);
 
 // Runs the driver on `args` (the command line without the program's name);
 // the exit status of the command.

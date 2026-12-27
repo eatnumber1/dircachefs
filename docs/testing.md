@@ -1375,7 +1375,7 @@ bazel test --config=ubsan //dcfs:all
 # Coverage and its gate (the same steps as CI's coverage job)
 bazel coverage --test_size_filters=small,medium //...
 cat dcfs/coverage_baseline.txt                                   # lines, branches
-.github/ci/coverage.sh --test_size_filters=small,medium
+bazel run //tools:ci_test_driver -- --coverage --test_size_filters=small,medium
 
 # Mutation testing (see tools/mutation/README.md for the full workflow)
 bazel run //tools/mutation:mutate -- --help

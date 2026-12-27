@@ -119,13 +119,14 @@ std::optional<std::string> KeyFlags(const WorkflowStep &step) {
   return flags;
 }
 
-// The sanitizer configs a step passes. `bazel coverage` and coverage.sh run
-// with .bazelrc's coverage options, which are the config `coverage_build`.
+// The sanitizer configs a step passes. `bazel coverage` and the driver's
+// --coverage run with .bazelrc's coverage options, which are the config
+// `coverage_build`.
 absl::btree_set<std::string> Configs(const WorkflowStep &step) {
   static const absl::NoDestructor<RE2> kConfig(
       R"(--config=(asan|ubsan|msan|coverage_build|\$\{\{ matrix\.config \}\}))");
   static const absl::NoDestructor<RE2> kCoverage(
-      R"(coverage\.sh|bazel coverage)");
+      R"(ci_test_driver -- --coverage |bazel coverage)");
   std::vector<std::string> named = AllGroups(step.script, *kConfig);
   absl::btree_set<std::string> configs(named.begin(), named.end());
   if (absl::StrContains(step.script, "$DCFS_NOISY_CONFIG")) {
@@ -508,7 +509,7 @@ Problems SaveProblems(const Workflow &workflow, const WorkflowStep &save) {
 
 std::vector<const WorkflowStep *> TestSteps(const Workflow &workflow) {
   static const absl::NoDestructor<RE2> kRunsTests(
-      R"(bazel (test|coverage)\b|coverage\.sh|noisy\.sh|ci_test_driver)"
+      R"(bazel (test|coverage)\b|noisy\.sh|ci_test_driver)"
       R"(|mutate\.py)");
   StepList steps;
   for (const WorkflowStep &step : workflow.steps) {

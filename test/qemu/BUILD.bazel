@@ -165,7 +165,6 @@ exports_files([
     "scripts/mkinitramfs.sh",
     "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",
-    "scripts/check-lcov.sh",
     "filesystems.bzl",
     "guest_limits.bzl",
     "need_kernel_config.txt",
@@ -8519,7 +8518,6 @@ cc_test(
         "guest/fault_lib.sh",
         "guest/ram_disks_lib.sh",
         "guest/strace_lib.sh",
-        "scripts/check-lcov.sh",  # .github/ci/coverage.sh runs it
         "scripts/run-qemu.sh",
         "testdata/machine_shebang_cases.tsv",
     ],
@@ -8533,7 +8531,6 @@ cc_test(
         "HOST_SCRIPTS": " ".join([
             "$(rootpaths :host_entry_scripts)",
             "$(rootpaths :host_library_scripts)",
-            "$(rootpath scripts/check-lcov.sh)",
         ]),
         "HOST_SH_ENTRIES": "$(rootpaths :host_entry_scripts)",
     },
@@ -9823,7 +9820,6 @@ cc_test(
         ":cov_fork_fixture",
         ":host_sh_launcher",
         ":host_tools",
-        "scripts/check-lcov.sh",
         "scripts/cov-lcov.sh",
         "//test/env:busybox",
         "@dcfs_llvm//:bin/llvm-cov",
@@ -9832,7 +9828,6 @@ cc_test(
     ],
     env = {
         "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "CHECK_LCOV": "$(rootpath scripts/check-lcov.sh)",
         "COV_FIXTURE": "$(rootpath :cov_fixture)",
         "COV_FORK_FIXTURE": "$(rootpath :cov_fork_fixture)",
         "COV_LCOV": "$(rootpath scripts/cov-lcov.sh)",

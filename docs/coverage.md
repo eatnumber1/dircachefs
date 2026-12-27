@@ -47,15 +47,15 @@ not analyse under coverage fails CI's coverage job before any test runs (on
 files, so it cannot see that. The history gate therefore runs, on every
 range, at TIP, right before diff coverage and the tests (coverage has a Bazel
 server of its own, so the tests keep their analysis), `bazel coverage --nobuild`
-with the flags of `.github/ci/coverage.sh` and
-`--test_size_filters=small,medium` over the tests AFTER runs (`//...`):
-nothing is built or run, the tree is only analysed. No list of the files that
-can change the analysis is complete (a repository patch, a lock file, a build
-file named in `MODULE.bazel`), so there is none. Bazel exits 1 after an
-analysis that succeeded, since nothing is left to run; the gate reads that exit
-with its one `Couldn't start the build` line as a pass. An analysis that fails
-refuses the range, naming the invocation's link, the first three errors with
-the line after each, and the command that reproduces it,
+with the flags of CI's coverage job and `--test_size_filters=small,medium` over
+the tests AFTER runs (`//...`): nothing is built or run, the tree is only
+analysed. No list of the files that can change the analysis is complete (a
+repository patch, a lock file, a build file named in `MODULE.bazel`), so there
+is none. Bazel exits 1 after an analysis that succeeded, since nothing is left
+to run; the gate reads that exit with its one `Couldn't start the build` line
+as a pass. An analysis that fails refuses the range, naming the invocation's
+link, the first three errors with the line after each, and the command that
+reproduces it,
 `bazel coverage --test_size_filters=small,medium --nobuild //...`; a run that
 gives no verdict (Bazel's exit 2, or 34 for the remote service) is the gate's
 no verdict. CI's modes and `--local` run it as they run diff coverage. What
@@ -181,7 +181,7 @@ refused here needs a host test. However many files the range changes, Bazel is
 asked once for these tests, once for those the run holds and once for the files
 that those depend on; a query and a listing for each file took 16 minutes for
 137 files on 2026-12-26. The gate runs `bazel coverage` of their union
-with the flags of `.github/ci/coverage.sh`, then this check, BASE's version,
+with the flags of CI's coverage job, then this check, BASE's version,
 over those files alone: the same tests, tiers and check as CI's. A file none of
 whose tests CI would run (no test, or only `HOST_ONLY_COMPATIBLE` ones) has no
 record there either, and the gate leaves it to CI with a line saying why. Its

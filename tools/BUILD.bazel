@@ -2341,6 +2341,7 @@ cc_library(
     ],
     hdrs = ["ci_test_driver.h"],
     deps = [
+        ":text_files",
         "@absl//absl/container:btree",
         ":analyzer_dependents",
         "//bedrock:status",
@@ -2348,6 +2349,82 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "text_files",
+    srcs = ["text_files.cc"],
+    hdrs = ["text_files.h"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "lcov_report",
+    srcs = ["lcov_report.cc"],
+    hdrs = ["lcov_report.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "lcov_report_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["lcov_report_test.cc"],
+    deps = [
+        ":lcov_report",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# CI's coverage job (the driver's --coverage).
+cc_library(
+    name = "ci_coverage",
+    srcs = ["ci_coverage.cc"],
+    hdrs = ["ci_coverage.h"],
+    deps = [
+        ":ci_driver",
+        ":coverage_gate",
+        ":lcov_report",
+        ":text_files",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "ci_coverage_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ci_coverage_test.cc"],
+    deps = [
+        ":ci_coverage",
+        ":ci_driver",
+        ":text_files",
+        "//bedrock:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -2375,6 +2452,7 @@ cc_library(
     srcs = ["ci_test_logs.cc"],
     hdrs = ["ci_test_logs.h"],
     deps = [
+        ":text_files",
         ":directories",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -2392,6 +2470,7 @@ cc_library(
     srcs = ["ci_system_host.cc"],
     hdrs = ["ci_system_host.h"],
     deps = [
+        ":text_files",
         "@absl//absl/container:btree",
         ":ci_driver",
         ":ci_test_logs",
@@ -2416,6 +2495,7 @@ cc_binary(
     name = "ci_test_driver",
     srcs = ["ci_test_driver_main.cc"],
     deps = [
+        ":ci_coverage",
         ":ci_system_host",
         ":ci_driver",
         "//bedrock:span_of",
@@ -2441,6 +2521,7 @@ cc_binary(
     }),
     linkstatic = True,
     deps = [
+        ":ci_coverage",
         ":ci_system_host",
         ":ci_driver",
         "//bedrock:span_of",
@@ -2527,10 +2608,12 @@ qemu_cc_test(
     srcs = ["ci_test_driver_test.cc"],
     data = glob(["testdata/ci_test_driver/*.golden"]),
     deps = [
+        ":text_files",
         ":ci_driver",
         ":ci_driver_cases",
         ":ci_system_host",
         "//bedrock:backing_syscalls",
+        "//bedrock:status",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
@@ -3116,7 +3199,7 @@ cc_test(
 
 # ---- Step 8.1: the coverage gate ----------------------------------------
 
-# Run by .github/ci/coverage.sh on the published lcov against
+# Run by the coverage job (:ci_coverage) on the published lcov against
 # dcfs/coverage_baseline.txt (docs/running-tests.md, "Coverage"). Self-check:
 # the gate over
 # canned lcovs below, equal to, within tolerance of and above a canned baseline.
@@ -3138,6 +3221,7 @@ cc_binary(
     name = "coverage_gate_tool",
     srcs = ["coverage_gate_main.cc"],
     deps = [
+        ":text_files",
         ":coverage_gate",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
