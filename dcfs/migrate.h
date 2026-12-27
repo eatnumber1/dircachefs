@@ -11,10 +11,12 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
@@ -24,15 +26,18 @@ namespace dcfs {
 
 // The schema version this build of dcfs creates, one up at each change of
 // schema.sql, which needs a step once a release has the version before it
-// (kSchemaSteps). Of late: v8 `subvolumes` for `stubs`,
-// sync_owed; v9 subvolume_rows_dropped; v10 `held_mounts`; v11 dirty.seq; v12
-// `held_inodes`; v13 held_mounts by connection alone; v14 mount_id,
-// dirty.carried; v15 dirty.reason, held_inodes.written, xattrs.recorded; v16
-// dirty.needs; v17 source_identity (v18: its kind); v19 removing_only_link,
-// `kept_rows`; v20 dirty.needs's failed, dirty.untold; v21 closed_mountpoints;
-// v22 source_id_map; v23 dirty.fuse_gen, unnamed_rows, and nodeids and
-// generations of the backing's (BackingFilesystem::handle_format).
-inline constexpr int kSchemaVersion = 23;
+// (kSchemaSteps). Of late: v14 mount_id, dirty.carried; v15 dirty.reason,
+// held_inodes.written, xattrs.recorded; v16 dirty.needs; v17 source_identity
+// (v18: its kind); v19 removing_only_link, `kept_rows`; v20 dirty.needs's
+// failed, dirty.untold; v21 closed_mountpoints; v22 source_id_map; v23
+// dirty.fuse_gen, unnamed_rows, and nodeids and generations of the backing's
+// (BackingFilesystem::handle_format); v24 the mark beside the database
+// (kFirstWithMark).
+inline constexpr int kSchemaVersion = 24;
+
+// The first schema whose caches have a CacheMark: only of one of those does its
+// absence say anything.
+inline constexpr int kFirstWithMark = 24;
 
 // What makes a database of schema version `from` one of `from` + 1.
 struct SchemaStep {
@@ -57,7 +62,7 @@ struct SchemaStep {
 // gives_derived_nodeids, so it cannot rebuild a table that others refer to the
 // plain way: DROP TABLE deletes the rows first, and the deletion of `inodes`'s
 // takes every name and xattr along.
-inline constexpr std::array<SchemaStep, 2> kSchemaSteps = {{
+inline constexpr std::array<SchemaStep, 3> kSchemaSteps = {{
     {.from = 21,
      .sql = "ALTER TABLE cache_state ADD COLUMN source_id_map TEXT"},
     {.from = 22,
@@ -72,6 +77,8 @@ inline constexpr std::array<SchemaStep, 2> kSchemaSteps = {{
             "AND fuse_gen != NEW.fuse_gen; "
             "END",
      .gives_derived_nodeids = true},
+    // Nothing in the database: Migrate makes the mark first.
+    {.from = 23, .sql = ""},
 }};
 
 // Whether `steps` go one version at a time and end at `version`.
@@ -166,6 +173,8 @@ struct StartFacts {
   // cache database ..." (RefuseColdStartOverLiveMount, dcfs/held_mounts.h).
   absl::FunctionRef<absl::Status(std::string_view why)> may_start_cold =
       ColdStartIsFine;
+  // The mark beside the database; null for none (a unit test's).
+  CacheMark *absl_nullable mark = nullptr;
 
   static absl::StatusOr<ObjectNow> NothingThere(const CachedObject &) {
     return ObjectNow::kNoAnswer;
@@ -214,7 +223,7 @@ absl::Status RefuseDamagedDatabase(std::string_view cache_db,
 // so is in docs/design.md, "Whose cache it is". Then a cache of an older schema
 // that is kept (IsKept) takes the steps to this build's. One that is not, or
 // one on NFS with nothing to compare, is replaced with a cold one if
-// `facts.may_start_cold`.
+// `facts.may_start_cold`. A cache of no schema with a mark gets `facts.mark`.
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
                      const StartFacts &facts = {});
 

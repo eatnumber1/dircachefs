@@ -65,6 +65,7 @@
 #include "dcfs/absolute_paths.h"
 #include "dcfs/backing.h"
 #include "dcfs/cache_fs_regime.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/clone_namespace.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
@@ -529,6 +530,7 @@ struct PreparedDaemon {
   std::optional<ContextChoice> context;
   InstanceLock instance_lock;
   std::unique_ptr<SqliteFilesAt> sqlite_files;
+  CacheMark mark;
 };
 
 // The daemon's startup by path, before the mount (MountFuse): SOURCE, the cache
@@ -648,18 +650,22 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
       _ << "cache_db=" << cache_db);
   ASSIGN_OR_RETURN(std::string cache_dir,
                    syscalls::readlink(ProcFdPath(cache_dir_fd)));
+  ASSIGN_OR_RETURN(FileDescriptor mark_dir, syscalls::dup(cache_dir_fd));
   ASSIGN_OR_RETURN(std::unique_ptr<SqliteFilesAt> sqlite_files,
                    SqliteFilesAt::Install(std::move(cache_dir_fd), cache_dir));
 
-  return PreparedDaemon{.held_source = std::move(held_source),
-                        .source_fd = std::move(source_fd),
-                        .no_atime_fd = std::move(clones.no_atime),
-                        .id_map = std::move(clones.id_map),
-                        .backing_stack_depth = backing_stack_depth,
-                        .mount_flags = choice.flags,
-                        .context = std::move(choice.context),
-                        .instance_lock = *std::move(instance_lock),
-                        .sqlite_files = std::move(sqlite_files)};
+  return PreparedDaemon{
+      .held_source = std::move(held_source),
+      .source_fd = std::move(source_fd),
+      .no_atime_fd = std::move(clones.no_atime),
+      .id_map = std::move(clones.id_map),
+      .backing_stack_depth = backing_stack_depth,
+      .mount_flags = choice.flags,
+      .context = std::move(choice.context),
+      .instance_lock = *std::move(instance_lock),
+      .sqlite_files = std::move(sqlite_files),
+      .mark = CacheMark(std::move(mark_dir),
+                        cache_db.substr(cache_db.find_last_of('/') + 1))};
 }
 
 // Row F1630: this run's FUSE connection, which may outlive the run (a
@@ -856,6 +862,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   RETURN_IF_ERROR(syscalls::getrandom(seed));
   absl::BitGen bitgen(std::seed_seq(seed.begin(), seed.end()));
   Context ctx{.db = db, .mounts = mounts, .rng = bitgen};
+  ctx.mark = &prepared.mark;
   ASSIGN_OR_RETURN(ctx.overflow_ids,
                    OverflowIdsOver(mounts, request.dirs.proc));
   // Observes nothing, except in the testonly checking and recording builds
@@ -892,7 +899,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                            .mount_id = mount_id,
                            .handle_format = ctx.filesystem.handle_format,
                            .look_at = look_at,
-                           .may_start_cold = may_start_cold}));
+                           .may_start_cold = may_start_cold,
+                           .mark = ctx.mark}));
   // Row F1630 (option 1): while a FUSE connection of an earlier run lives,
   // the files open when that run ended stay unknown (StartRun keeps them,
   // Context::dead_held), until DirCacheFS sees every such connection gone.

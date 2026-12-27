@@ -63,6 +63,7 @@
 #include "bedrock/syscalls.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/context.h"
 #include "dcfs/fuse_init_policy.h"
 #include "dcfs/hidden_files.h"
@@ -653,8 +654,7 @@ absl::Status DirCacheFS::ReconcileHold(InodeId id) {
                    << " cannot be written; its dirty row is kept until it "
                    << "can be: " << reconciled;
     }
-  } else if (unmarked_holds_.erase(id) == 1) {
-    NoteMutationRow(ctx_);
+  } else if (unmarked_holds_.erase(id) == 1 && NoteNoLongerKept(id)) {
     LOG(INFO) << "inode " << id << " no longer keeps its dirty row for its "
               << "hold: "
               << (reconciled.ok() ? "its row is written" : "the hold ended");
@@ -662,13 +662,95 @@ absl::Status DirCacheFS::ReconcileHold(InodeId id) {
   return reconciled;
 }
 
+bool DirCacheFS::NoteNoLongerKept(InodeId id) {
+  absl::StatusOr<bool> mutation = HasMutationMark(ctx_, id);
+  // (If the cache cannot say, a sync point too many is the safe side.)
+  bool kept_one = !mutation.ok() || *mutation;
+  if (kept_one) NoteMutationRow(ctx_);
+  return kept_one;
+}
+
+absl::Status DirCacheFS::HoldForReading(InodeId id, bool joins) {
+  absl::Status held = joins ? ReconcileHold(id) : HoldInode(ctx_, id);
+  if (held.ok() || ctx_.mark == nullptr) return held;
+  // The hold of a writer, or one that a last writer left without its row
+  // (unmarked_holds_), has the writer's dirty row, which stays with it: that
+  // tells the next start as much.
+  if (joins) {
+    absl::StatusOr<bool> mutation = HasMutationMark(ctx_, id);
+    if (mutation.ok() && *mutation) return absl::OkStatus();
+  }
+  // A hold that has gone on since an earlier open (a last release that could
+  // not be recorded; a written file's) may have its row, and with it unknown
+  // attributes.
+  if (absl::StatusOr<bool> marked = IsHeld(ctx_, id); marked.ok() && *marked) {
+    return absl::OkStatus();
+  }
+  if (ReadsMoveNoAtime(ctx_)) {
+    // What the cache has of the file stays right, for the next start too.
+    unmarked_holds_.insert(id);
+    return absl::OkStatus();
+  }
+  bool first = !ctx_.mark->IsGone();
+  if (absl::Status removed = ctx_.mark->Remove(); !removed.ok()) {
+    LOG_EVERY_N_SEC(WARNING, 60)
+        << "a file is not opened, as the cache can neither record that it is "
+           "open nor that this is missing: "
+        << removed;
+    return held;
+  }
+  LOG_IF(WARNING, first)
+      << "the cache cannot record that a file is open for reading (" << held
+      << "): such files are opened all the same, and if dcfs ends before it "
+         "can, the next start reads every file's attributes again";
+  unmarked_holds_.insert(id);
+  return absl::OkStatus();
+}
+
 void DirCacheFS::ReconcileUnmarked() {
   // Each failed already, logged where it did, and is held still: whatever
   // ends a hold takes it out, or says itself that it could not (EndLastOpen,
-  // GiveBackFailedOpen). So a failure again is the one that was logged.
-  for (InodeId id : SortedKeys(unmarked_holds_)) {
-    NoteBestEffort("writing the row of a hold again", ReconcileHold(id));
+  // GiveBackFailedOpen). So a failure again is the one that was logged, and the
+  // others' would be the same: each request's end makes one write that fails.
+  // chosen: a few milliseconds of commits, none of which waits for the disk.
+  constexpr int kMostInOneRequest = 64;
+  for (int written = 0;
+       !unmarked_holds_.empty() && written < kMostInOneRequest;) {
+    if (to_reconcile_.empty()) {
+      to_reconcile_ = SortedKeys(unmarked_holds_);
+      absl::c_reverse(to_reconcile_);
+    }
+    // Taken out first: if its row alone cannot be written, the next request
+    // goes on with the others.
+    InodeId id = to_reconcile_.back();
+    to_reconcile_.pop_back();
+    if (!unmarked_holds_.contains(id)) continue;
+    if (absl::Status failed = ReconcileHold(id); !failed.ok()) {
+      NoteBestEffort("writing the row of a hold again", failed);
+      return;
+    }
+    ++written;
   }
+  RemakeMark();
+}
+
+void DirCacheFS::RemakeMark() {
+  if (ctx_.mark == nullptr || !ctx_.mark->IsMissing()) return;
+  // A dead mount's programs may still read what the start could not know of
+  // (formal/known_bugs/full_cache_mark_with_dead_reader).
+  if (!unmarked_holds_.empty() || dead_connections_.Tracked()) return;
+  // The rows first: with the mark there, a power loss that took them would
+  // leave nothing to say that they are missing.
+  absl::Status made = MakeCacheDurable(ctx_);
+  if (made.ok()) made = ctx_.mark->Make();
+  if (!made.ok()) {
+    LOG_EVERY_N_SEC(WARNING, 60)
+        << "the cache cannot say yet that every open file is recorded (each "
+           "request tries again): "
+        << made;
+    return;
+  }
+  LOG(INFO) << "every open file is recorded in the cache again";
 }
 
 absl::Status DirCacheFS::ReconcileHoldRow(InodeId id) {
@@ -704,7 +786,10 @@ absl::Status DirCacheFS::ReconcileHoldRow(InodeId id) {
   if (wanted && written) {
     return ctx_.db.Transaction([&] { return MarkWrittenHeld(ctx_, id); });
   }
-  if (wanted) return MarkHeld(ctx_, id);
+  // The row makes the attributes unknown with it: those of a file that was
+  // opened unmarked may be there as known (HoldForReading;
+  // formal/known_bugs/full_cache_retry_keeps_row).
+  if (wanted) return HoldInode(ctx_, id);
   return ctx_.db.Transaction([&] { return EndHold(ctx_, id); });
 }
 
@@ -726,6 +811,12 @@ void DirCacheFS::NoteOwnConnection(uint32_t number) {
 void DirCacheFS::CheckDeadConnections() {
   if (!dead_connections_.TheLastHasGone()) return;
   EndPriorHiddenNames();
+  if (absl::Status synced = EndUnseenReads(ctx_); !synced.ok()) {
+    LOG_EVERY_N_SEC(WARNING, 60)
+        << "every file stays unknown to the cache (each request tries again): "
+        << synced;
+    return;
+  }
   dead_connections_.LetGo([this](InodeId id) {
     return open_files_held_.contains(id) || written_.Contains(id);
   });
@@ -2035,7 +2126,7 @@ absl::Duration DirCacheFS::ReplyTimeoutFor(InodeId id,
   // object changes: a change dcfs makes drops that copy after its phase 3,
   // recorded or not (DropKernelAttrs), and what changes with no request is
   // known from memory, not from the row (AttrTimeoutFor).
-  return AttrTimeoutFor(id);
+  return AttrTimeoutFor(id, reply.attr.st.st_mode);
 }
 
 bool DirCacheFS::OwnerMayShowOtherwise(const CachedAttr &attr) const {
@@ -2089,7 +2180,6 @@ absl::optional_ref<const FileDescriptor> DirCacheFS::UnseenFdOf(
       open.has_value()) {
     return open;
   }
-  if (!MayStoreUnseen(ctx_, id)) return std::nullopt;
   return written_.HeldOf(id);
 }
 
@@ -2132,16 +2222,17 @@ absl::Duration DirCacheFS::EntryTimeoutFor(std::string_view name) const {
                                          : kKernelCacheTimeout;
 }
 
-absl::Duration DirCacheFS::AttrTimeoutFor(InodeId id) const {
+absl::Duration DirCacheFS::AttrTimeoutFor(InodeId id, mode_t mode) const {
   // A store through a MAP_SHARED mapping (KernelMayWrite) changes the file
   // without invalidating the kernel's cache; a zero timeout makes it ask,
   // and dcfs answers from a descriptor it holds (audit-races F1b). A
   // removed object has left written_ but may still be mapped
   // (formal/kcache.tla's Zero).
   // What is not known to be outside every mountpoint name changes natively,
-  // and the NFS client changes what is suspect as unseen.
+  // and the NFS client changes what is suspect as unseen. A dead mount's read
+  // moves an access time in the same way.
   if (KernelMayWrite(id) || removed_.Contains(id) || !IsKnownOutside(id) ||
-      IsSuspect(ctx_, id)) {
+      IsSuspect(ctx_, id) || (ctx_.files_unseen && S_ISREG(mode))) {
     return absl::ZeroDuration();
   }
   // And, if the cache missed removals, whatever it has no attributes of.
@@ -2278,7 +2369,7 @@ absl::StatusOr<ReplyAttr> DirCacheFS::FreshAttr(
     if (absl::optional_ref<const FileDescriptor> fd = UnseenFdOf(id);
         fd.has_value()) {
       ASSIGN_OR_RETURN(stx, ReadAttrsFromFd(ctx_, id, *fd));
-    } else if (MayStoreUnseen(ctx_, id)) {
+    } else if (MayStoreUnseen(ctx_, id, current.attr.st.st_mode)) {
       ASSIGN_OR_RETURN(stx, StatNode(ctx_, id));
     } else {
       absl::Status refreshed = RefreshAttrsOf(id, &stx);
@@ -4262,7 +4353,7 @@ absl::Status DirCacheFS::HoldCreatedOpen(InodeId id, bool writable,
   // A read-only create holds the file as a cold read-only open does
   // (OpenInode: unknown on read), or joins its hold as OpenInode's shared
   // path does (with a writer, ReconcileHoldRow leaves the row as it is).
-  return joins ? ReconcileHold(id) : HoldInode(ctx_, id);
+  return HoldForReading(id, joins);
 }
 
 void DirCacheFS::GiveBackFailedOpen(InodeId id, bool writable, bool held_here,
@@ -4451,7 +4542,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     if (!writable) {
       // If it fails, there is no open: the passthrough registration goes with
       // the descriptor.
-      RETURN_IF_ERROR(HoldInode(ctx_, id));
+      RETURN_IF_ERROR(HoldForReading(id, /*joins=*/false));
     }
     backing_it = backing_files_.emplace(id, std::move(backing_file)).first;
     // Already there if a last release's record failed: that hold goes on
@@ -4462,7 +4553,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
     // row, or writes it (the last writer's leaving could not: Release), as
     // the writer's leaving would have (formal/dcfs_atime.tla, FOpen). With
     // a writer, ReconcileHoldRow leaves the row as it is.
-    if (!writable) RETURN_IF_ERROR(ReconcileHold(id));
+    if (!writable) RETURN_IF_ERROR(HoldForReading(id, /*joins=*/true));
   }
   // Whether this open may write is the backing filesystem's call at open
   // time (an immutable or append-only file, step 23.4's chattr, or a
@@ -4776,7 +4867,7 @@ void DirCacheFS::EndLastOpen(InodeId id, const FileDescriptor &fd, bool writes,
                    << "them unknown: " << filled;
     }
     if (!open_files_held_.contains(id) && unmarked_holds_.erase(id) == 1) {
-      NoteMutationRow(ctx_);
+      NoteNoLongerKept(id);
     }
   }
   // What a written file's last FORGET compares with (ReconcileWritten).

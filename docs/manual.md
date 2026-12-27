@@ -847,11 +847,12 @@ may refuse it.
 ### Wiping the cache of one instance
 
 Unmount every dcfs mount of the source, without `-l`, and what is mounted inside
-it. Delete the database with its `-wal` and `-shm` files, and mount again:
+it. Delete the database with its `-wal`, `-shm` and `-recorded` files, and mount
+again:
 
 ```bash
 sudo umount -R /data/sub
-sudo rm -f /var/lib/dcfs/sub.db{,-wal,-shm}
+sudo rm -f /var/lib/dcfs/sub.db{,-wal,-shm,-recorded}
 sudo mount /data/sub
 ```
 

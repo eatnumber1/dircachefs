@@ -39,6 +39,7 @@
 // Context::open_files before.
 
 #include <linux/stat.h>
+#include <sys/stat.h>
 
 #include <cstdint>
 #include <memory>
@@ -100,7 +101,7 @@ void CheckRecord(const ReleasedRows &before) {
   bool current = g_release.answered && g_release.fill_allowed &&
                  g_release.times_are_times && !g_release.unseen &&
                  g_release.stx.stx_nlink != 0;
-  // None were current before, so those that are now are this release's.
+  // Those that were current before may be older than the last read.
   Check(rows.known == current, "record-current");
   bool stays = g_release.dead || g_release.written;
   Check(rows.held == (stays && before.held), "record-hold");
@@ -112,14 +113,18 @@ void CheckRecord(const ReleasedRows &before) {
 void AnyRelease() {
   g_release.id = static_cast<InodeId>(Any64("id"));
   g_release.exists = Either("exists");
-  // Its attributes are unknown: the open made them so (HoldInode, BeginWriting;
-  // ReinstateInode, for a row that came back), and no record makes those of an
-  // open file current (WriteAttrs: MayStoreUnseen). An inode without a row in
+  // Its attributes are unknown: the open made them so with the hold's row
+  // (HoldInode, BeginWriting; ReinstateInode, for a row that came back), and no
+  // record makes those of an open file current (WriteAttrs: MayStoreUnseen).
+  // Without that row they may be as they were before the open, known
+  // (DirCacheFS::HoldForReading). An inode without a row in
   // `inodes` has none in `held_inodes` (its foreign key: dcfs/schema.sql); one
   // left in `dirty` is possible.
   g_release.rows = {.known = false,
                     .dirty = Either("dirty"),
                     .held = g_release.exists && Either("held")};
+  g_release.rows.known =
+      g_release.exists && !g_release.rows.held && Either("known");
   g_release.copied = g_release.rows.held && Either("copied");
   g_release.same = Either("same");
   g_release.in_written_files = Either("in-written-files");
@@ -172,12 +177,15 @@ void Prove() {
   ctx.value.now = AnyClock;
   ctx.value.dead_held.insert(dead_id);
   ctx.value.events = &events;
+  ctx.value.files_unseen = Either("files-unseen");
   // As DirCacheFS::IsWrittenFile says it.
   g_release.written =
       g_release.in_written_files || reinstated_id == g_release.id;
   g_release.dead = dead_id == g_release.id;
-  g_release.unseen = writable_id == g_release.id || open_id == g_release.id ||
-                     g_release.dead || g_release.written;
+  g_release.unseen =
+      writable_id == g_release.id || open_id == g_release.id ||
+      g_release.dead || g_release.written ||
+      (ctx.value.files_unseen && S_ISREG(g_release.stx.stx_mode));
   g_release.had_hold = g_release.rows.held;
   ReleasedRows before = g_release.rows;
 

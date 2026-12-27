@@ -13,6 +13,7 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "bedrock/fd.h"
 #include "bedrock/fusectl.h"
 #include "bedrock/status.h"
@@ -44,7 +45,7 @@ void ForgetHeldMount(sqlite3::Connection &db, uint32_t number) {
 
 void DeadConnections::Track(std::vector<DeadConnection> connections,
                             const FileDescriptor &fusectl, bool names_wait) {
-  if (ctx_.dead_held.empty() && !names_wait) {
+  if (ctx_.dead_held.empty() && !ctx_.files_unseen && !names_wait) {
     // Nothing to let go at their going (StartRun kept no file: none was
     // open or written and unforgotten when those runs ended, or the machine
     // has rebooted since), so nothing is tracked, and their rows go now. (A
@@ -59,8 +60,12 @@ void DeadConnections::Track(std::vector<DeadConnection> connections,
   connections_dir_ = &fusectl;
   LOG(INFO) << connections_.size()
             << " FUSE connection(s) of earlier runs of this cache live on: "
-            << ctx_.dead_held.size()
-            << " file(s) open when they ended stay unknown until they go";
+            << (ctx_.files_unseen
+                    ? "every file stays unknown until they go, as not all "
+                      "that were open when they ended are recorded"
+                    : absl::StrCat(ctx_.dead_held.size(),
+                                   " file(s) open when they ended stay "
+                                   "unknown until they go"));
   // A wake-up source only: on a kernel that sends no IN_DELETE (6.12), or
   // with no watch, the next request's wake-up looks all the same.
   absl::StatusOr<FileDescriptor> events = syscalls::inotify_init1(IN_NONBLOCK);

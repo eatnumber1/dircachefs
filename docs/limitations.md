@@ -453,29 +453,29 @@ not do. The [manual](manual.md) says how to run it.
   again: nothing is served wrongly, and the start after a power loss reads more.
   A program's own sync (`DCFS_IOC_SYNC`) takes nothing out of the dirty set
   there.
-- **A full disk fails requests.** With the backing filesystem full, a
-  change that needs space fails with `ENOSPC`, as on the backing
-  filesystem itself, and nothing about it is cached (on btrfs, which
-  keeps metadata space apart, only writes of data may fail). With the
-  cache database's disk full, a change fails with `ENOSPC`, and so does
-  opening a file (dcfs must first record that its access time may change
-  unseen), the first listing of a directory, or a look-up of a name that is
-  there and that the cache does not know: in a directory that was never
-  listed, or one that an interrupted change left to be looked up again (dcfs
-  has to record what it finds). What is cached already is still served, and
-  what dcfs has to read again of an object it
-  knows (attributes, extended attributes, a symlink's target) is read from
-  the backing filesystem at each request. A create that reached the backing
-  filesystem but could not be recorded fails with `EEXIST`: the file
-  exists, and the kernel then asks dcfs about the name again instead of
-  remembering it as absent. A program that creates names until one is
-  new (`mkstemp`, `mkdtemp`) takes `EEXIST` as "try another name", so
-  while the cache cannot record anything but its first write still
-  succeeds, each retry can leave a new empty file or directory behind on
-  the backing filesystem (in practice the next create's first, durable
-  write fails with `ENOSPC` first and ends the loop). Free space and
-  everything works again; the entries changed meanwhile are re-read after
-  the next restart.
+- **A full disk fails requests.** With the backing filesystem full, a change
+  that needs space fails with `ENOSPC`, as on the backing filesystem itself, and
+  nothing about it is cached (on btrfs, which keeps metadata space apart, only
+  writes of data may fail). With the cache database's disk full, a change fails
+  with `ENOSPC`, and so does opening a file for writing, the first listing of a
+  directory, or a look-up of a name that is there and that the cache does not
+  know: in a directory that was never listed, or one that an interrupted change
+  left to be looked up again (dcfs has to record what it finds). What is cached
+  already is still served, and what dcfs has to read again of an object it knows
+  (attributes, extended attributes, a symlink's target) is read from the backing
+  filesystem at each request. A file is opened for reading all the same; if dcfs
+  ends before it can record that, its next start reads the attributes of every
+  file again when they are asked for (not with SOURCE mounted `noatime`, where a
+  read changes none; on NFS the server decides, so there it does). A create that
+  reached the backing filesystem but could not be recorded fails with `EEXIST`:
+  the file exists, and the kernel then asks dcfs about the name again instead of
+  remembering it as absent. A program that creates names until one is new
+  (`mkstemp`, `mkdtemp`) takes `EEXIST` as "try another name", so while the
+  cache cannot record anything but its first write still succeeds, each retry
+  can leave a new empty file or directory behind on the backing filesystem (in
+  practice the next create's first, durable write fails with `ENOSPC` first and
+  ends the loop). Free space and everything works again; the entries changed
+  meanwhile are re-read after the next restart.
 - **On a full btrfs a failed write may leave a newer time.** After a write
   to a file, or a copy into it, fails for lack of space, dcfs can show a
   newer modification and change time for the file than btrfs kept, until

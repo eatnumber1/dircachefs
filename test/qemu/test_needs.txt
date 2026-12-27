@@ -594,6 +594,21 @@
 //test/qemu:fsck_source_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:fsck_source_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:fsck_source_test_xfs_latest | module_xfs | the modules bundle has xfs
+//test/qemu:full_cache_read_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:full_cache_read_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:full_cache_read_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:full_cache_read_test | module_xfs | the modules bundle has xfs
+//test/qemu:full_cache_read_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:full_cache_read_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:full_cache_read_test_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:full_cache_read_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:full_cache_read_test_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:full_cache_read_test_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:full_cache_read_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:full_cache_read_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:full_cache_read_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:full_cache_read_test_latest | module_xfs | the modules bundle has xfs
+//test/qemu:full_cache_read_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:fuse_request_timeout_test | kernel_min_6_18 | the settings fs.fuse.default_request_timeout and max_request_timeout exist from Linux 6.15 (fs/fuse/sysctl.c)
 //test/qemu:generic_sync_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:generic_sync_test | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs

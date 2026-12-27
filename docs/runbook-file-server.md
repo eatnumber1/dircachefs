@@ -383,7 +383,7 @@ Wipe one cache (manual "Wiping the cache of one instance"):
 exportfs -ua
 umount /mnt/btrfs.cached/subvol /mnt/btrfs.cached/media
 umount /mnt/btrfs.cached
-rm -f /var/lib/dcfs/btrfs.db{,-wal,-shm}
+rm -f /var/lib/dcfs/btrfs.db{,-wal,-shm,-recorded}
 mount /mnt/btrfs.cached
 mount /mnt/btrfs.cached/subvol
 mount /mnt/btrfs.cached/media

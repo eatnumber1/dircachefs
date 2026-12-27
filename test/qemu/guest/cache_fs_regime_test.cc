@@ -45,8 +45,8 @@ using ::testing::Not;
 constexpr std::string_view kMnt = "/mnt";
 // What every violation's line contains.
 constexpr std::string_view kContract = "crash contract";
-// What the start on a new cache database logs, and no other.
-constexpr std::string_view kFirstStart = "before a fresh cache records";
+// What the start on a new cache database logs, and none after a recorded run.
+constexpr std::string_view kFirstStart = "before the cache records anything";
 
 // True if a WARNING line of `log` names `path`: a check that could not run
 // (which names the cache database too) shows as one, so a cache inside the
