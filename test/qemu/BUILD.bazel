@@ -9373,27 +9373,63 @@ cc_test(
 )
 
 # Step 26.17: the mkfs part of the initramfs of a test whose disks are in the
-# guest's RAM (qemu_test's `ram_disks`): the Debian mkfs tools and their
-# libraries, formatted with in the guest (scripts/mkfstools.py).
-py_library(
+# guest's RAM (qemu_test's `ram_disks`).
+cc_library(
+    name = "fstools_archive",
+    testonly = 1,
+    srcs = ["fstools_archive.cc"],
+    hdrs = ["fstools_archive.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":cpio_newc",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock/testonly:files",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
     name = "mkfstools",
-    srcs = ["scripts/mkfstools.py"],
-    imports = ["scripts"],
+    testonly = 1,
+    srcs = ["mkfstools_main.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":fstools_archive",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
-py_binary(
-    name = "mkfstools_bin",
-    srcs = ["scripts/mkfstools.py"],
-    main = "scripts/mkfstools.py",
-)
-
-py_test(
-    name = "mkfstools_test",
+cc_test(
+    name = "fstools_archive_test",
     size = "small",
-    srcs = ["scripts/mkfstools_test.py"],
-    main = "scripts/mkfstools_test.py",
-    deps = [":mkfstools"],
+    timeout = "short",
+    srcs = ["fstools_archive_test.cc"],
+    data = [":mkfstools"],
+    env = {"MKFSTOOLS": "$(rootpath :mkfstools)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cpio_newc",
+        ":fstools_archive",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 genrule(
@@ -9405,12 +9441,12 @@ genrule(
     ],
     outs = ["fstools.cpio.gz"],
     cmd = " ".join([
-        "$(location :mkfstools_bin)",
-        "--root $(location //test/env:fstools_root)",
-        "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf)",
-        "--out $@",
+        "$(location :mkfstools)",
+        "$(location //test/env:fstools_root)",
+        "$(location //third_party/e2fsprogs:mke2fs.conf)",
+        "/dev/stdout | gzip -n -1 >$@",
     ]),
-    tools = [":mkfstools_bin"],
+    tools = [":mkfstools"],
     visibility = ["//visibility:public"],
 )
 
