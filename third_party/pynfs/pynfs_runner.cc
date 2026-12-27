@@ -91,7 +91,7 @@ constexpr char kProbeDir[] = "/nfs-probe/grace-wait";
 constexpr int kExitSetupFailed = 126;
 constexpr int kExitExecFailed = 127;
 
-// knfsd's grace and lease: guest/nfs.sh's values, the kernel's defaults, 90 s
+// knfsd's grace and lease: the kernel's defaults, 90 s
 // each (fs/nfsd/nfs4state.c: nfsd4_init_leases_net, Linux v6.18). The guests
 // run on a virtual clock, so waiting them out costs no wall time, and every
 // lease-dependent pynfs test scales its waits off the lease_time the server
@@ -103,7 +103,7 @@ constexpr std::string_view kNfsdArgs[] = {
     "--grace-time",     "90", "--lease-time",  "90",
     "--no-nfs-version", "3",  "--nfs-version", "4",
 };
-// guest/nfs.sh's export options, with insecure (pynfs's own README: the
+// guest/nfs_test.cc's export options, with insecure (pynfs's own README: the
 // server under test must permit connections from high port numbers) and one
 // export at a time as the v4 pseudo-root, so the suite sees the root of the
 // exported filesystem.
@@ -232,8 +232,7 @@ absl::Status ExitedZero(std::string_view what, int wait_status) {
 }
 
 // The Debian tools, each found through the guest's PATH and not by one
-// absolute path: the image's usr-merge layout is the tar's, and nfs.sh runs
-// the same tools by name (its require_commands audit). Resolved once at
+// absolute path: the image's usr-merge layout is the tar's. Resolved once at
 // start: both the differential and the --serverhelper re-exec use them.
 struct Tools {
   std::string mount;
@@ -639,7 +638,7 @@ absl::StatusOr<Daemon> StartDcfs(const Tools &tools) {
   return dcfs;
 }
 
-// The NFS server's daemons, as guest/nfs.sh starts them.
+// The NFS server's daemons, as guest/kernel_facts_nfs.h's NfsStack starts them.
 struct NfsServer {
   Daemon rpcbind;
   Daemon idmapd;
@@ -710,8 +709,8 @@ absl::Status Export(const Tools &tools, std::string_view path) {
         "removing export",
         RunCommand({tools.exportfs, "-u", absl::StrCat("127.0.0.1:", path)}));
   };
-  // nfs.sh's flush after touching an export: makes nfsd re-resolve the
-  // export path fresh instead of at its own leisure.
+  // A flush after touching an export, as in guest/nfs_test.cc: makes nfsd
+  // re-resolve the export path fresh instead of at its own leisure.
   RETURN_IF_ERROR(RunCommand({tools.exportfs, "-f"}));
   std::move(unexport).Cancel();
   return absl::OkStatus();
@@ -721,10 +720,10 @@ absl::Status Unexport(const Tools &tools, std::string_view path) {
   return RunCommand({tools.exportfs, "-u", absl::StrCat("127.0.0.1:", path)});
 }
 
-// nfs.sh's grace wait, as an event: a loopback mount, a create and a remove
-// through the kernel client, which retries NFS4ERR_GRACE as pynfs's does not.
-// The remove is the wait: nfsd4_remove returns nfserr_grace while
-// opens_in_grace (fs/nfsd/nfs4proc.c, Linux v6.18); the mount and
+// The wait for the end of the grace period, as an event: a loopback mount, a
+// create and a remove through the kernel client, which retries NFS4ERR_GRACE as
+// pynfs's does not. The remove is the wait: nfsd4_remove returns nfserr_grace
+// while opens_in_grace (fs/nfsd/nfs4proc.c, Linux v6.18); the mount and
 // nfsd4_create have no grace check. It is the last step and every step's
 // failure is an error, so a return means grace has ended. The mount names the
 // pseudo-root "127.0.0.1:/" (the fsid=0 export); README.md has the rest.
@@ -1055,11 +1054,11 @@ absl::StatusOr<bool> RunDifferentialTest(const Tools &tools,
 
 // pynfs's --serverhelper mode: the st_reboot.py files exec the helper with a
 // request after --serverhelperarg's word, synchronously, while this runner
-// waits on testserver.py. "reboot" bounces knfsd the way guest/nfs.sh's
-// nfs-db-wipe check does (rpc.nfsd 0, then the restart); the fresh grace
-// period is what the reboot tests run in. "wait-grace-end" (the pynfs patch)
-// returns once the server is out of grace: pynfs's own sleep of lease + 5 s
-// fell short of the 90 s grace, which ends when the server's timer runs
+// waits on testserver.py. "reboot" bounces knfsd the way guest/nfs_test.cc
+// does after a wipe of the cache (rpc.nfsd 0, then the restart); the fresh
+// grace period is what the reboot tests run in. "wait-grace-end" (the pynfs
+// patch) returns once the server is out of grace: pynfs's own sleep of lease +
+// 5 s fell short of the 90 s grace, which ends when the server's timer runs
 // (README.md).
 absl::Status BounceKnfsd(const Tools &tools) {
   Log("serverhelper: rebooting the server (bouncing knfsd)");

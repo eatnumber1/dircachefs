@@ -189,7 +189,7 @@ a listed code. Each guest boots the pynfs image with a
 one backing) and the nfsd and nfsv4 modules, and runs the differential over its codes. It mounts the backing
 at /src and starts
 knfsd with --grace-time 90 --lease-time 90
---no-nfs-version 3 --nfs-version 4 (guest/nfs.sh's values, the kernel's
+--no-nfs-version 3 --nfs-version 4 (the kernel's
 defaults: fs/nfsd/nfs4state.c nfsd4_init_leases_net, Linux v6.18; the guest's
 clock is virtual, so they cost no wall time) and rpc.nfsd's default eight
 threads. Phase A
@@ -232,7 +232,7 @@ pynfs's st_reboot.py asks its --serverhelper to do it, and the runner is
 its own serverhelper (pynfs runs it as `runner --serverhelper-request
 reboot`; the word keeps a lone `reboot` argument the pynfs test flag),
 bouncing knfsd
-the way guest/nfs.sh's nfs-db-wipe check does -- rpc.nfsd 0, then the
+the way guest/nfs_test.cc does after a wipe of the cache -- rpc.nfsd 0, then the
 restart with the same args. No guest reboot happens, and nothing expires a
 client here;
 pynfs's courtesy tests, which this map does not list, are the ones that
@@ -242,7 +242,7 @@ standard test suite.
 One wait sits between starting knfsd and the first phase: nfsd answers
 every state-changing operation NFS4ERR_GRACE for its grace period, and
 pynfs's client does not retry through it the way the kernel's does
-(guest/nfs.sh: the first open of the run, and the first after the bounce,
+(the first open of the run, and the first after the bounce,
 each wait out the grace period). The runner loopback-mounts the export once
 and creates and removes a directory through it. The remove is the wait:
 nfsd4_remove returns nfserr_grace while opens_in_grace (fs/nfsd/nfs4proc.c,

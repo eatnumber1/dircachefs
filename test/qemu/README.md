@@ -2525,31 +2525,20 @@ ext4, xfs and btrfs.
   being served from cache -- surviving a daemon restart against the same
   cache database.
 
-- `nfs_test` (`guest/nfs.sh`; UML with `time_travel = "ext"` only, as
-  `nfs_test_uml` and `nfs_test_btrfs_uml`, no QEMU run since 2026-12-19: the
-  grace and lease waits are jumps of the guest's clock, 4 s of wall time
-  against 57, and two boots must make the same requests; what is lost is
-  the QEMU kernel's nfsd with virtio disks): step 5.3's real NFS export --
-  dcfs mounted
-  and then re-exported over loopback NFSv4 (`rpc.nfsd`/`rpc.mountd`/
-  `exportfs`, from a small Debian chroot; see "NFS test and the Debian
-  rootfs" below) checks a normalized listing matching `/src`; a metadata
-  pass over NFS causing zero backing-device reads (the NFS client's own
-  attribute/dentry cache is defeated by `drop_caches`, same mechanism as
-  everywhere else in this repo, so this is a real round trip through nfsd
-  and dcfs, not served from the client); a content read matching `/src`
-  and moving the backing counter; a file held open over NFS surviving a
-  `dcfs` restart with no ESTALE/EIO (`nfsd`'s own export-path cache needs
-  an explicit `exportfs -f` after the restart to pick up the new mount --
-  ordinary NFS administration, not a dcfs workaround); a write through NFS
-  landing on the backing file and reading back correctly (step 4.4); and
-  wiping the cache database failing a read on the held pre-wipe file
-  after the client's forced state recovery (SETCLIENTID_CONFIRM up by one,
-  the client's `error = -116` ESTALE line, no READ sent; ESTALE if the
-  read revalidated with a GETATTR, EBADF if not; zero backing I/O)
-  followed by a working fresh mount. On btrfs, a subvolume of the
-  source is listed as a stub and nothing behind it is readable through the
-  export (`nfs-boundary-*`).
+- `nfs_test` (`guest/nfs_test.cc`; UML with `time_travel = "ext"` only, as
+  `nfs_test_uml` and `nfs_test_btrfs_uml`: the grace and lease waits are jumps
+  of the guest's clock, and two boots must make the same requests; what is lost
+  is the QEMU kernel's nfsd with virtio disks): dcfs exported over loopback
+  NFSv4 with the nfs-utils of the Debian image ("NFS test and the Debian rootfs"
+  below). A listing over NFS is the source's; a warm one reads no sector of the
+  backing disk, with the client's caches dropped, and contents do read it; a
+  file held open over NFS outlives a restart of dcfs, once `exportfs -f` has
+  made nfsd look for the new mount; a write reaches the source; an export of a
+  bind mount of dcfs answers EIO until the bind mount is made again too; and a
+  file open over NFS is stale after the cache database is wiped: the client
+  confirms its id once, logs `error = -116`, sends no READ and fails the read
+  with ESTALE or EBADF, with no backing I/O, and a new mount works. On btrfs, a
+  subvolume of the source is a stub over NFS and nothing in it can be read.
 
 - `pynfs_test` (`guest/pynfs.sh`; UML with `time_travel = "ext"` only, the
   shards are `pynfs_<n>_test_uml`, no QEMU run since 2026-12-19: the suite's
@@ -3041,19 +3030,6 @@ way any admin would:
   (`SEGV_MAPERR`, address `NULL`) -- a NULL check missing on that open's
   failure, in a codepath every export apparently hits. Fixed by shipping
   `/etc/mtab` in the image, not by working around `rpc.mountd`.
-- **GNU find's cycle-detection heuristic** (busybox's `find`, used by every
-  other `guest/*.sh` script, has no such check) false-positived walking this
-  export back when `guest/nfs.sh` still joined a second backing filesystem under
-  the source as a real submount: dcfs exposes backing inode numbers verbatim
-  (this doc's "Identity model"), and every ext4 backing filesystem's root
-  directory is inode 2 by convention, so the export root and the submount's root
-  collided on `(dev, ino)` once NFS presented the whole tree under one device
-  number -- GNU find sees a directory sharing `(dev, ino)` with its own ancestor
-  and refuses to descend ("File system loop detected"). Moot now: the test no
-  longer joins a second backing filesystem under the source, so no such
-  collision can arise; `guest/nfs.sh`'s `find_stat_tree` still prunes one
-  directory (`d`), but only to exclude the btrfs subvolume stub fixture from the
-  general listing comparison, not to work around this.
 - **`nfsd`'s export-path cache** needs an explicit `exportfs -f` after
   restarting dcfs, or every request comes back EIO: it can hold a reference
   tied to the *old* vfsmount/dentry, independent of anything dcfs does.

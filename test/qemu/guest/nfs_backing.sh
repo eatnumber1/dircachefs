@@ -9,7 +9,7 @@
 #
 # The server is the guest's own knfsd exporting ext4 on sda (and, for the
 # two-filesystem checks, sdb), the client a loopback NFSv4.2 mount, chrooted
-# into the Debian tree as nfs.sh is (nfs-utils does not fit in the busybox
+# into the Debian tree (nfs-utils does not fit in the busybox
 # initramfs). Handles are taken and opened with testutil's handle-save and
 # handle-stat (statically linked; fhtest is not, and does not run in the
 # chroot). Checks:
@@ -69,8 +69,7 @@ NFS3=/nfs3
 NFS4=/nfs4
 H=/tmp/handles
 OPTS=rw,sync,no_subtree_check,no_root_squash
-# A freshly started nfsd refuses OPEN for its grace period (default 90 s);
-# see nfs.sh.
+# A freshly started nfsd refuses OPEN for its grace period (default 90 s).
 NFSD_ARGS="--grace-time 10 --lease-time 30 --no-nfs-version 3 --nfs-version 4 8"
 FD3_OPEN=0
 

@@ -6600,46 +6600,6 @@ qemu_cc_test(
     SUPPORTED_FILESYSTEMS,
 )]
 
-# Step 5.3: dcfs exported over real NFSv4 (rpc.nfsd/rpc.mountd/exportfs from
-# a small Debian chroot -- see //third_party/debian:rootfs and
-# guest/init's dcfs_rootfs= branch, since none of that fits in the
-# busybox-only initramfs every other test here runs from). Phase 4, part c:
-# this image is now resolved, fetched and assembled by Bazel from a pinned
-# snapshot.debian.org timestamp (see third_party/debian/README.md) instead
-# of the Debian rootfs build's mmdebstrap run (third_party/debian/README.md).
-[qemu_test(
-    name = "nfs_test" + ("" if fstype == "ext4" else "_" + fstype),
-    # vda is a raw spare that nothing mounts, so that the script's disk stays
-    # vdb; the Debian image is the disk after them (vdc).
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", fstype, "256M" if fstype == "ext4" else "320M"),
-    ],
-    # nfs-boundary-* needs a btrfs subvolume (guest/nfs.sh).
-    expected_skips = {} if fstype == "btrfs" else {
-        "nfs-boundary-listed-as-stub": "needs btrfs subvolumes",
-        "nfs-boundary-inside-fails": "needs btrfs subvolumes",
-    },
-    guest_script = "guest/nfs.sh",
-    mem = MEM_BIG_MODULES,
-    # The NFSv4 client and server (and, as their dependencies, sunrpc,
-    # lockd and the rest); the Debian userland only mounts and exports.
-    modules = [
-        "nfsd",
-        "nfsv4",
-    ] + (["btrfs"] if fstype == "btrfs" else []),
-    rootfs = "//third_party/debian:rootfs",
-    size = "small",  # 43 s four at a time (f304-sizing-2026-10-31.md)
-    # UML with time-travel=ext only (no QEMU run): the grace and lease waits
-    # are jumps of the guest's clock. Two boots must make the same requests
-    # (uml_boots = 2).
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
-    uml_sanitizers = True,
-) for fstype in ["ext4", "btrfs"]]
-
 # What an NFS client mount offers as a dcfs backing (identity,
 # handles, generations, a server restart, an export moved or given another
 # fsid), measured on the guest's kernel against its own knfsd; no dcfs runs.
@@ -6866,6 +6826,43 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = CTHON04_TEST_DEPS,
 )
+
+# dcfs exported over real NFSv4 (guest/nfs_test.cc) by the guest's nfsd and the
+# nfs-utils of the Debian image (//third_party/debian:rootfs). UML with
+# time-travel=ext only (no QEMU run): the grace and lease waits are jumps of the
+# guest's clock. Two boots must make the same requests (uml_boots = 2).
+[qemu_cc_test(
+    name = "nfs_test" + ("" if fstype == "ext4" else "_" + fstype),
+    size = "small",
+    srcs = ["guest/nfs_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [("vda", fstype, "256M" if fstype == "ext4" else "320M")],
+    expected_skips = {} if fstype == "btrfs" else {
+        "NfsTest.ASubvolumeIsAStub": "needs btrfs subvolumes",
+    },
+    mem = MEM_BIG_MODULES,
+    modules = CTHON04_MODULES["nfs4"] + (
+        ["btrfs"] if fstype == "btrfs" else []
+    ),
+    rootfs = "//third_party/debian:rootfs",
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_sanitizers = True,
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":deployment_checks",
+        ":disk_requests",
+        ":kernel_facts_nfs_stack",
+        ":kernel_log",
+        ":kernel_oops_report",
+        "//bedrock:proc_file",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/base:no_destructor",
+    ],
+) for fstype in ["ext4", "btrfs"]]
 
 # A separate binary keeps link-time faults out of the lock cells. It uses
 # the same setup and serving helpers and checks resources before teardown.
