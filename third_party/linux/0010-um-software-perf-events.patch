@@ -1,0 +1,39 @@
+UML: perf events, the software ones.
+
+Linux v6.18.68. perf_event_open(2) exists only with CONFIG_PERF_EVENTS, which
+depends on HAVE_PERF_EVENTS (init/Kconfig), and arch/um selects no such
+thing: the call is ENOSYS there. dcfs is to wait for a thread's next context
+switch with it (F1045), and to refuse to start without it, so a UML guest
+needs it.
+
+A software event needs nothing of the architecture: the scheduler counts the
+context switches (include/linux/perf_event.h, __perf_event_task_sched_out),
+and with no PMU driver a hardware event is refused with ENOENT. What the
+core asks for is the header asm/perf_event.h, which may be empty (hexagon's
+is), and user_mode() and instruction_pointer(), which arch/um has.
+
+A wake-up of a poller goes through irq_work (kernel/events/core.c,
+perf_output_wakeup). arch/um has no interrupt for it (asm-generic/irq_work.h,
+arch_irq_work_has_interrupt), so the next timer tick runs it: the poller wakes
+up to a jiffy after the switch, and under time travel at a time fixed by the
+tick, not by the host.
+
+--- a/arch/um/Kconfig
++++ b/arch/um/Kconfig
+@@ -28,5 +28,6 @@
+ 	select HAVE_DEBUG_BUGVERBOSE
+ 	select HAVE_PAGE_SIZE_4KB
++	select HAVE_PERF_EVENTS
+ 	select NO_DMA if !UML_DMA_EMULATION
+ 	select OF_EARLY_FLATTREE if OF
+ 	select GENERIC_IRQ_SHOW
+--- /dev/null
++++ b/arch/um/include/asm/perf_event.h
+@@ -0,0 +1,7 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __UM_PERF_EVENT_H
++#define __UM_PERF_EVENT_H
++
++/* Software events only: there is no PMU, and the generic code needs nothing. */
++
++#endif

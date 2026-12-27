@@ -21,17 +21,17 @@ plain | write-32m | ms | 120
 plain | fsync-after-32m | ms | 80
 plain | write-fsync-32m | ms | 120
 plain | cold-read-32m | ms | 60
-plain | destroy-finishrun-500 | ms | 120
+plain | destroy-finishrun-500 | ms | 100
 plain | start-clean | ms | 70
-plain | start-after-crash-500-dirty | ms | 120
+plain | start-after-crash-500-dirty | ms | 110
 plain | disk0-read | runs | 1
 plain | disk0-read | bytes | 4096
-plain | disk1-read | runs | 1413
-plain | disk1-read | bytes | 27098112
+plain | disk1-read | runs | 1375
+plain | disk1-read | bytes | 27081728
 plain | disk2-read | runs | 461
 plain | disk2-read | bytes | 46934016
-plain | disk1-write | runs | 747
-plain | disk1-write | bytes | 98148352
+plain | disk1-write | runs | 740
+plain | disk1-write | bytes | 98234368
 plain | disk1-flush | runs | 226
 plain | disk1-flush | bytes | 0
 plain | disk2-write | runs | 797
@@ -39,8 +39,8 @@ plain | disk2-write | bytes | 177102848
 plain | disk2-flush | runs | 70
 plain | disk2-flush | bytes | 0
 
-plain | clock-at-end | ns | 1700000012405166827
-plain | rng-at-end | hash | 75213303093569088
+plain | clock-at-end | ns | 1700000012365166827
+plain | rng-at-end | hash | 4459534558206908554
 
 # Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
 # may only fall. Each is plain's measurement (the sanitizer builds' were 3218
@@ -61,12 +61,12 @@ cost | daemon | io_backing_resize_calls | 0
 cost | daemon | io_backing_sync_calls | 3
 cost | daemon | io_backing_write_bytes | 0
 cost | daemon | io_backing_write_calls | 0
-cost | daemon | io_cache_read_bytes | 28247260
-cost | daemon | io_cache_read_calls | 6902
+cost | daemon | io_cache_read_bytes | 28424300
+cost | daemon | io_cache_read_calls | 6945
 cost | daemon | io_cache_resize_calls | 15
 cost | daemon | io_cache_sync_calls | 51
-cost | daemon | io_cache_write_bytes | 52036972
-cost | daemon | io_cache_write_calls | 24105
+cost | daemon | io_cache_write_bytes | 52049212
+cost | daemon | io_cache_write_calls | 24106
 cost | daemon | requests_CREATE | 504
 cost | daemon | requests_FLUSH | 1010
 cost | daemon | requests_FSYNC | 2
