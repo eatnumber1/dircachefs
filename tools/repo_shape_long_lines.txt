@@ -106,7 +106,6 @@ test/qemu/guest/rename.sh 2
 test/qemu/guest/sqlite_durability_lib.sh 1
 test/qemu/guest/sqlite_durability.sh 43
 test/qemu/guest/strace_lib.sh 8
-test/qemu/guest/write.sh 4
 test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 7
 test/qemu/ram_disks_lib_test.sh 4

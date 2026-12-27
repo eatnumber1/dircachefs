@@ -35,6 +35,7 @@
 //test/qemu:power_test_traced
 //test/qemu:removed_test_traced
 //test/qemu:setattr_test_traced
+//test/qemu:write_test_traced
 //test/qemu:rootfs_program_test
 //test/qemu:sibylfs_full_*
 //test/qemu:sibylfs_native_test_*

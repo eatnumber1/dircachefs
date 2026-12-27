@@ -374,7 +374,7 @@ no sync point of dcfs's own pins the quiet kernel's two settings for its run
 quiets the kernel's flusher too, where the old `--sync_interval_sec` silenced
 dcfs alone, so the noisy run's periodic writeback does not reach those tests:
 the fault tests (`fault_*`, `enospc_*`), `power_test`, `release_leak_test`,
-`write.sh`, `sqlite_durability.sh`, `syscall_traces.sh`, `poison_cache_test`,
+`sqlite_durability.sh`, `syscall_traces.sh`, `poison_cache_test`,
 `fault_lookup_test` and the two deployment tests that pin.
 
 Self-check, in both directions (the gate style of the table below):
@@ -2465,11 +2465,12 @@ ext4, xfs and btrfs.
   `/src` and via `/mnt` after dropping every cache with zero sectors read
   (negative entries and directory completeness are recorded, not re-read),
   then as a whole tree, and again after a daemon restart.
-- `write_test` (`guest/write.sh`): step 4.4's write-through file I/O and the
+- `write_test` (`guest/write_test.cc`): write-through file I/O and the
   "one backing file per inode" fix -- plain writes (create, append,
   in-place overwrite, `O_TRUNC` on an existing file via the kernel's own
-  `SETATTR(size=0)`, a 64 MiB passthrough write low enough in daemon CPU
-  time to prove the kernel moved the bytes); two concurrent opens of one file
+  `SETATTR(size=0)`, a 64 MiB passthrough write with too few WRITE
+  requests for the daemon to have moved the bytes); two concurrent opens of
+  one file
   (both readers, and a
   reader held open across a writer's open/write/close) all succeeding,
   which used to EBUSY/EIO before this step because every open got its own

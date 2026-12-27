@@ -318,18 +318,14 @@ drop_caches_quiesced() {
 	wait_ok waitcount $DCFS_COUNTERS_FILE lookup_nodes==$1 -- $DAEMON_PID
 }
 
-# --- daemon activity probes (write.sh) -----------------------------------
+# --- daemon activity probes ----------------------------------------------
 #
 # Shared so every "the kernel, not dcfs, moved the bytes" check measures the
 # same way (step 6.2: counting dcfs's FUSE wakeups, not its CPU ticks).
 
-# utime (field 14) + stime (field 15) of pid $1, in clock ticks -- see
-# proc(5).
-cpu_ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
-
 # daemon_wakeups PID: sets WAKEUPS to the voluntary context switches of the
 # (single-threaded) daemon so far -- one per FUSE request it blocks waiting
-# for (see the write-large-passthrough comment in write.sh).
+# for.
 daemon_wakeups() {
 	WAKEUPS=$(awk '/^voluntary_ctxt_switches:/ {print $2}' "/proc/$1/status")
 }

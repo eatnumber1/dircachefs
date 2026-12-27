@@ -298,7 +298,7 @@
  *       (a key or a file that is not there is an error, exit 2, never a 0,
  *       here and in the waits: F4076): a delta of it over the
  *       test's own syscalls needs no wait, their replies being counted when
- *       they return (guest/write.sh).
+ *       they return.
  *   testutil waithandles <file> <before> [<nodes>] [-- <pid>...]
  *       Waits, as waitcount does, until the daemon has ended a RELEASE for
  *       every OPEN, CREATE and TMPFILE and a RELEASEDIR for every OPENDIR

@@ -1689,8 +1689,8 @@
 //test/qemu:trace_rename_test_uml | io_counters | guest/rename.sh:85 reads the disk's sectors read
 //test/qemu:trace_setattr_test | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trace_setattr_test_uml | io_counters | guest/setattr_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
-//test/qemu:trace_write_test | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
-//test/qemu:trace_write_test_uml | io_counters | guest/write.sh:101 reads the disk's sectors read
+//test/qemu:trace_write_test | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:trace_write_test_uml | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:trim_label_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:unbound_subvolume_idle_test | drop_caches_evicts_btrfs_metadata | guest/unbound_subvolume_idle_test.cc expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
@@ -1723,15 +1723,16 @@
 //test/qemu:write_error_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:write_error_test_latest | module_xfs | the modules bundle has xfs
 //test/qemu:write_error_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
-//test/qemu:write_test_btrfs | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
-//test/qemu:write_test_btrfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
+//test/qemu:write_test_btrfs | fuse_passthrough | guest/write_test.cc (WriteLarge) passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
+//test/qemu:write_test_btrfs | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:write_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:write_test_ext4 | ext4_acl | guest/write.sh:524 sets system.posix_acl_access on an ext4 file
-//test/qemu:write_test_ext4 | ext4_security | guest/write.sh:552 sets security.capability through the mount on ext4, and :554, :565 and :571 judge the result
-//test/qemu:write_test_ext4 | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
-//test/qemu:write_test_ext4 | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
-//test/qemu:write_test_xfs | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
-//test/qemu:write_test_xfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
+//test/qemu:write_test_ext4 | ext4_acl | guest/write_test.cc (Acls) sets system.posix_acl_access on an ext4 file
+//test/qemu:write_test_ext4 | ext4_security | guest/write_test.cc (Capabilities) sets security.capability through the mount on ext4 and judges the result
+//test/qemu:write_test_ext4 | fuse_passthrough | guest/write_test.cc (WriteLarge) passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
+//test/qemu:write_test_ext4 | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:write_test_traced | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
+//test/qemu:write_test_xfs | fuse_passthrough | guest/write_test.cc (WriteLarge) passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
+//test/qemu:write_test_xfs | io_counters | guest/write_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:writeback_follow_test | module_xfs | the modules bundle has xfs
 //test/qemu:writeback_follow_test_6_12 | module_xfs | the modules bundle has xfs
