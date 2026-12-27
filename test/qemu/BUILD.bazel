@@ -3527,15 +3527,29 @@ qemu_test(
     size = "small",
 )
 
-# Step 2: the cache database (and its -wal/-shm files) is mode 0600, not
-# world-readable; a missing cache-database directory is created 0700, and
-# an existing group-/world-accessible one gets a WARNING -- see
-# guest/cache_permissions.sh.
-qemu_test(
+# Who can read the cache's files, and which files dcfs refuses.
+qemu_cc_test(
     name = "cache_permissions_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/cache_permissions.sh",
     size = "small",
+    srcs = ["guest/cache_permissions_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Metadata served from the cache. vdb is 320M on each file system because
