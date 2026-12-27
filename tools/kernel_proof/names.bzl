@@ -12,6 +12,7 @@ load(":proofs.bzl", "stand_in_canary", "stand_in_proof")
 # those call.
 _SOURCES = [
     "fs/attr",
+    "fs/bad_inode",
     "fs/dcache",
     "fs/file",
     "fs/file_table",
@@ -139,6 +140,41 @@ _EDITS = [
         "((struct file *)(f).word)/",
     ),
     ("include/linux/file.h", "s/fd\\.word & FDPUT_FPUT/0/"),
+    # openat's flags. Each that the kernel branches on doubles the paths, and
+    # these decide nothing of names. Four get the same value without a branch:
+    # the access mode, whose table crux-llvm would search all of memory for;
+    # O_SYNC; O_APPEND; and O_NOATIME, which is now looked at only for a caller
+    # who may not set it.
+    (
+        "include/linux/fs.h",
+        "s/^#define ACC_MODE\\(x\\) .*/#define ACC_MODE(x) " +
+        "(((x) \\& O_ACCMODE) == O_RDONLY ? MAY_READ : " +
+        "((x) \\& O_ACCMODE) == O_WRONLY ? MAY_WRITE : " +
+        "MAY_READ | MAY_WRITE)/",
+    ),
+    (
+        "fs/open.c",
+        "s/if \\(flags & __O_SYNC\\)/" +
+        "flags |= (flags \\& __O_SYNC) \\/ (__O_SYNC \\/ O_DSYNC);/",
+    ),
+    ("fs/open.c", "s/^\t\tflags \\|= O_DSYNC;//"),
+    (
+        "fs/open.c",
+        "s/if \\(flags & O_APPEND\\)/" +
+        "acc_mode |= (flags \\& O_APPEND) \\/ (O_APPEND \\/ MAY_APPEND);/",
+    ),
+    ("fs/open.c", "s/^\t\tacc_mode \\|= MAY_APPEND;//"),
+    (
+        "fs/namei.c",
+        "s/flag & O_NOATIME && (!inode_owner_or_capable\\(idmap, inode\\))/" +
+        "\\1 \\&\\& flag \\& O_NOATIME/",
+    ),
+    # The glue's locks do not know whether they are held.
+    ("fs/attr.c", "s/WARN_ON_ONCE\\(!inode_is_locked\\(inode\\)\\);/;/"),
+    # And two are lost, which no call here asks for: whether exec closes the
+    # descriptor, and what a read or a write makes of the flags.
+    ("fs/file.c", "s/flags & O_CLOEXEC\\)/0)/"),
+    ("fs/open.c", "s/f_iocb_flags = iocb_flags\\(f\\);/f_iocb_flags = 0;/"),
 ]
 
 # And what a release needs besides.
@@ -153,6 +189,13 @@ _MORE_EDITS = {
             "include/linux/cleanup.h",
             "s/\\.lock = \\(void\\*\\)1/.lock = (void *)\"held\"/",
         ),
+        # As the flags in _EDITS: O_EMPTYPATH, which is about an empty name.
+        (
+            "fs/open.c",
+            "s/if \\(flags & O_EMPTYPATH\\)/lookup_flags |= " +
+            "(flags \\& O_EMPTYPATH) \\/ (O_EMPTYPATH \\/ LOOKUP_EMPTY);/",
+        ),
+        ("fs/open.c", "s/^\t\tlookup_flags \\|= LOOKUP_EMPTY;//"),
     ],
 }
 
@@ -228,6 +271,7 @@ _RUNS = (
         _HOLDS_SOMETHING,
     ) |
     _for_each("make_in_two_directories", "kMake", "kTwoDirectories") |
+    _for_each("create_in_two_directories", "kCreate", "kTwoDirectories") |
     _for_each("unlink_in_one_directory", "kUnlink", "kOneDirectory") |
     _for_each("unlink_in_two_directories", "kUnlink", "kTwoDirectories") |
     {
@@ -246,6 +290,7 @@ _RUNS = (
         "link_into_a_removed_directory": _defines("kLink", "kSecondRemoved"),
         "link_of_a_removed_object": _defines("kLink", "kObjectRemoved"),
         "make_in_a_removed_directory": _defines("kMake", "kSecondRemoved"),
+        "create_in_a_removed_directory": _defines("kCreate", "kSecondRemoved"),
         "unlink_in_the_first": _defines("kUnlink", "kSecondInFirst"),
         "unlink_in_a_removed_directory": _defines("kUnlink", "kSecondRemoved"),
         "unlink_of_a_names_directory": _defines("kUnlink", "kFirstInSecond"),
@@ -269,15 +314,18 @@ _NEVER_DONE = [
     "link_into_a_removed_directory",
     "link_of_a_removed_object",
     "make_in_a_removed_directory",
+    "create_in_a_removed_directory",
     "unlink_in_a_removed_directory",
 ]
 
 def _reaching(defines):
-    """What the names hold where a call with `defines` can be done, if any."""
+    """Defines of an input with which a call of `defines` can be done."""
     unlink = "CALL=kUnlink" in defines
     holds = ["TARGET_HOLDS=" + ("kFile" if unlink else "kNothing")]
     if not [d for d in defines if d.startswith("SOURCE_HOLDS=")]:
         holds.append("SOURCE_HOLDS=" + ("kNothing" if unlink else "kFile"))
+    if "CALL=kCreate" in defines:
+        holds.append("FLAGS=O_RDWR")
     return holds
 
 def name_proofs(name, kernel, vacuity):
@@ -296,17 +344,25 @@ def name_proofs(name, kernel, vacuity):
             vacuity_defines = _reaching(defines),
         )
 
-def name_canary(name, kernel, run, what = "as-the-stand-in", plant = None):
+def name_canary(
+        name,
+        kernel,
+        run,
+        what = "as-the-stand-in",
+        plant = None,
+        flags = None):
     """stand_in_canary of the run `run`.
 
     For a check of calls that are not refused, no allocation is, which takes a
-    tenth of the time.
+    tenth of the time. `flags` are those of an openat that shows the break.
     """
     refusals = [] if what.endswith("-refused") else ["NEVER_REFUSED"]
     stand_in_canary(
         name = name,
         calls = "name_calls",
-        defines = _RUNS[run] + refusals,
+        defines = _RUNS[run] + refusals + (
+            ["FLAGS=" + flags] if flags else []
+        ),
         kernel = kernel,
         plant = plant,
         what = what,
