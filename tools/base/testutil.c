@@ -116,11 +116,6 @@
  *       FUSE FSYNC or FSYNCDIR, after which dcfs makes the cache durable: a
  *       sync point with no syncfs), then closes it; prints "ERR <errno-name>"
  *       on failure.
- *   testutil nfs-trace <arm|freeze|dump|verify|disarm>
- *       The stock NFS client trace of nfs_backing.sh; see nfs_stock_trace.h:
- *       a tracefs instance of the kernel's own nfs and nfs4 events; prints
- *       the trace (dump) or its summary (verify) and exits 1 with the status
- *       on stderr when tracing is unavailable or the capture is empty.
  *   testutil syncfs <path>
  *       syncfs(2) on the filesystem <path> is on (what a dcfs sync point does
  *       to the backing filesystem); prints "ERR <errno-name>" on failure.
@@ -443,7 +438,6 @@
 #include <unistd.h>
 
 #include "test/qemu/judge_summary_main.h"
-#include "tools/base/nfs_stock_trace.h"
 #include "tools/base/progress.h"
 #if __has_feature(memory_sanitizer)
 #include <sanitizer/msan_interface.h>
@@ -3056,8 +3050,6 @@ static int cmd_judge_summary(char **args, int count) {
 }
 
 int main(int argc, char *argv[]) {
-  if (argc == 3 && strcmp(argv[1], "nfs-trace") == 0)
-    return NfsStockTrace(argv[2], strlen(argv[2]));
   if (argc == 4 && strcmp(argv[1], "truncate") == 0)
     return cmd_truncate(argv[2], argv[3]);
   if (argc == 5 && strcmp(argv[1], "seedfile") == 0)
@@ -3229,7 +3221,6 @@ int main(int argc, char *argv[]) {
       "       testutil waithandles <file> <before> [nodes] [-- <pid>...]\n"
       "       testutil waitheld <daemon pid> <dir> <client pid>\n"
       "       testutil fsync <path>\n"
-      "       testutil nfs-trace <arm|freeze|dump|verify|disarm>\n"
       "       testutil syncfs <path>\n"
       "       testutil fsfreeze <path> <freeze|thaw|cycle>\n"
       "       testutil shutdown <path> <default|logflush|nologflush>\n"

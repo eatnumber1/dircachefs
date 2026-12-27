@@ -63,7 +63,7 @@ module_lockd | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFS_FS=y | fs/K
 module_loop | CONFIG_BLK_DEV_LOOP=y | drivers/block/Kconfig:BLK_DEV_LOOP
 module_nfsd | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFSD=y | fs/nfsd/Kconfig:NFSD (depends on INET, FILE_LOCKING and FSNOTIFY, which INOTIFY_USER selects)
 module_nfsv3 | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFS_FS=y CONFIG_NFS_V3=y | fs/nfs/Kconfig:NFS_V3 (depends on NFS_FS), fs/nfs/Kconfig:NFS_FS
-module_nfsv4 | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFS_FS=y CONFIG_NFS_V4=y CONFIG_NFS_V4_1=y CONFIG_NFS_V4_2=y | fs/nfs/Kconfig:NFS_V4 (depends on NFS_FS), fs/nfs/Kconfig:NFS_FS, fs/nfs/Kconfig:NFS_V4_1 (depends on NFS_V4) and fs/nfs/Kconfig:NFS_V4_2 (depends on NFS_V4_1): guest/nfs_backing.sh mounts with vers=4.2, which the kernel refuses ("an incorrect mount option") without them
+module_nfsv4 | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFS_FS=y CONFIG_NFS_V4=y CONFIG_NFS_V4_1=y CONFIG_NFS_V4_2=y | fs/nfs/Kconfig:NFS_V4 (depends on NFS_FS), fs/nfs/Kconfig:NFS_FS, fs/nfs/Kconfig:NFS_V4_1 (depends on NFS_V4) and fs/nfs/Kconfig:NFS_V4_2 (depends on NFS_V4_1): guest/nfs_backing_test.cc mounts with vers=4.2, which the kernel refuses ("an incorrect mount option") without them
 module_overlay | CONFIG_OVERLAY_FS=y | fs/overlayfs/Kconfig:OVERLAY_FS
 module_sd_mod | CONFIG_BLK_DEV_SD=y CONFIG_SCSI=y | drivers/scsi/Kconfig:BLK_DEV_SD (depends on SCSI)
 module_virtio_scsi | CONFIG_SCSI=y CONFIG_SCSI_LOWLEVEL=y CONFIG_SCSI_VIRTIO=y | drivers/scsi/Kconfig:SCSI_VIRTIO (inside if SCSI_LOWLEVEL && SCSI; its VIRTIO dependency is the runner's, not listed)

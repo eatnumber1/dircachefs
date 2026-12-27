@@ -6600,32 +6600,6 @@ qemu_cc_test(
     SUPPORTED_FILESYSTEMS,
 )]
 
-# What an NFS client mount offers as a dcfs backing (identity,
-# handles, generations, a server restart, an export moved or given another
-# fsid), measured on the guest's kernel against its own knfsd; no dcfs runs.
-# docs/design.md ("Backings without a filesystem UUID") rests on these facts.
-qemu_test(
-    name = "nfs_backing_test",
-    # SCSI disks (README "SCSI disks"): behind one virtio-scsi slot, and no
-    # vd<letter> spec, so no vda filler. The guest has the controller, the
-    # Debian root (vda) and, under `bazel coverage`, the coverage disk (vdb):
-    # three of the microvm's four virtio-mmio slots. As vdb and vdc, the
-    # devices were the vda filler, vdb, vdc, the root and the coverage disk:
-    # five, and the fifth's probe failed.
-    disks = [
-        ("sda", "ext4", "64M"),
-        ("sdb", "ext4", "64M"),
-    ],
-    guest_script = "guest/nfs_backing.sh",
-    mem = MEM_BIG_MODULES,
-    modules = [
-        "nfsd",
-        "nfsv4",
-    ],
-    rootfs = "//third_party/debian:rootfs",
-    size = "small",  # 39 s four at a time (f304-sizing-2026-10-31.md)
-)
-
 # F1131: pynfs's locking groups against dcfs exported over NFSv4
 # (//third_party/pynfs:pynfs_test.bzl), through the thin glue guest/pynfs.sh.
 pynfs_guest_tests(
@@ -6922,7 +6896,32 @@ cc_library(
     hdrs = ["guest/kernel_facts_nfs.h"],
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
+        "//bedrock:span_of",
         "@absl//absl/container:btree",
+    ],
+)
+
+# What an NFS client's mount offers as a backing of dcfs
+# (guest/nfs_backing_test.cc), measured on the guest's kernel against its own
+# knfsd; no dcfs runs. SCSI disks (README "SCSI disks"), as nfs_source_test's.
+qemu_cc_test(
+    name = "nfs_backing_test",
+    size = "small",
+    srcs = ["guest/nfs_backing_test.cc"],
+    disks = [
+        ("sda", "ext4", "64M"),
+        ("sdb", "ext4", "64M"),
+    ],
+    mem = MEM_BIG_MODULES,
+    modules = CTHON04_MODULES["nfs4"],
+    rootfs = "//third_party/debian:rootfs",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":kernel_facts_nfs_stack",
+        "//bedrock:mountinfo",
+        "//bedrock:proc_file",
+        "//tools/base:nfs_stock_trace",
+        "@absl//absl/base:no_destructor",
     ],
 )
 

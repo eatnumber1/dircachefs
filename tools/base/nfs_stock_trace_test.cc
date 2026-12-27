@@ -250,16 +250,6 @@ TEST_F(NfsStockTraceTest, UnknownCommandFails) {
   EXPECT_EQ(RunNfsStockTrace("bogus"), 1);
 }
 
-TEST_F(NfsStockTraceTest, CDispatcherUsesTheCountRatherThanATerminator) {
-  // No terminator after the selected bytes: treating the whole array as a
-  // C string would dispatch "disarm-extra" instead of the counted command.
-  constexpr std::string_view command = "disarm-extra";
-  EXPECT_EQ(NfsStockTrace(command.data(), std::string_view("disarm").size()),
-            0);
-  EXPECT_EQ(NfsStockTrace(command.data(), command.size()), 1);
-  EXPECT_EQ(NfsStockTrace(command.data(), 0), 1);
-}
-
 TEST_F(NfsStockTraceTest, ArmReportsTracefsStatFailure) {
   GetTraceFaults().stat_errno = EACCES;
   EXPECT_EQ(RunNfsStockTrace("arm"), 1);

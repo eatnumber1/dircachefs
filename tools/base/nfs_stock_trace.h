@@ -2,13 +2,9 @@
 #ifndef TOOLS_BASE_NFS_STOCK_TRACE_H_
 #define TOOLS_BASE_NFS_STOCK_TRACE_H_
 
-#include <stddef.h>
-
-#ifdef __cplusplus
 #include <string>
 #include <string_view>
 
-#include "absl/base/nullability.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs {
@@ -18,17 +14,11 @@ namespace dcfs {
 // not pass as evidence.
 absl::StatusOr<std::string> SummarizeStockNfsTrace(std::string_view trace);
 
-// The command of testutil's nfs-trace (arm, freeze, dump, verify or disarm)
-// as an exit status; failures print their status to stderr.
+// Runs `command` (arm, freeze, dump, verify or disarm) on a tracefs instance of
+// the kernel's own nfs and nfs4 events: 0, or 1 when tracing is unavailable or
+// the capture is empty, with the status on stderr.
 int RunNfsStockTrace(std::string_view command);
 
 }  // namespace dcfs
-
-extern "C" {
-int NfsStockTrace(const void *absl_nonnull command, size_t command_size);
-}
-#else
-int NfsStockTrace(const void *command, size_t command_size);
-#endif
 
 #endif  // TOOLS_BASE_NFS_STOCK_TRACE_H_
