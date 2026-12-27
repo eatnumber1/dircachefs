@@ -157,7 +157,7 @@ PUSH = {
     ),
     "//test/qemu:names_below_nfs_test": _both(
         "NFS server: the handles that nfsd's own threads decode below " +
-        "a name of dcfs.mountpoints",
+        "a name of mountpoints",
     ),
     "//test/qemu:nfs_acl_test": _both(
         "NFS client: whom the client and its server let into a file " +
