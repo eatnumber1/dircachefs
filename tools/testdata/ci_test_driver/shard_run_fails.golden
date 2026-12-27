@@ -15,26 +15,17 @@ bazel test said so
 accelerator: (stand-in)
 == calls ==
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [query]
   [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'genquery|style_findings\', //...) except attr(tags, \'manual\', kind(\'test_suite\', //...))]
   [--output=label_kind]
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [query]
   [attr(size, \'^large$\', tests(//...)) except attr(tags, \'manual|xfstests|clang_tidy|llvm_static_analyzer\', tests(//...))]
   [--output=label]
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [cquery]
   [--define=k=v]
   [--query_file=QUERY_FILE]
@@ -42,10 +33,7 @@ call:
   [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
   query file: set(//t:large_c\n//t:large_a\n//t:large_b\n//test/qemu:pjdfstest_rename_test_xfs\n//test/qemu:pjdfstest_test_ext4\n//test/qemu:idle_long_test_uml\n//test/qemu:pjdfstest_chown_test_ext4_uml)\n
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [test]
   [--keep_going]
   [--define=k=v]

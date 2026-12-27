@@ -59,7 +59,7 @@ All three are declared in `MODULE.bazel`.
 - **Source**: `@sibylfs_src`, `github.com/sibylfs/sibylfs_src` at commit
   `30675bc3b91e73f7133d0c30f18857bb1f4df8fa` (2019-09-06, the tip of
   `master`), as the tarball GitHub makes of that commit. A reading
-  reference: nothing builds or runs it (`bazel build
+  reference: nothing builds or runs it (`tools/bazel build
   //third_party/sibylfs:spec_source` fetches it). The model is
   `fs_spec/src/t_fs_spec.lem_cppo`; what each operation's definitions are:
   `docs/plan/notes/ideal-tla-sources-2026-11-09.md`.

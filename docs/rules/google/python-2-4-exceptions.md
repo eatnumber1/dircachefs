@@ -17,5 +17,5 @@ Google Python Style Guide, [2.4 Exceptions][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.4-exceptions
+tools/bazel run //tools:google_section -- python#s2.4-exceptions
 ```

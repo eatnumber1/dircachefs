@@ -124,7 +124,7 @@ std::string StubText(const PinnedGuide &guide, const GuideSection &section,
                             "][guide].")),
       "\n\n[guide]: ", guide.page, "#", section.anchor,
       "\n\nRead the pinned copy with:\n\n```bash\n"
-      "bazel run //tools:google_section -- ",
+      "tools/bazel run //tools:google_section -- ",
       source, "\n```\n");
 }
 

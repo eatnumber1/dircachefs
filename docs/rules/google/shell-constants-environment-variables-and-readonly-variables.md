@@ -18,5 +18,5 @@ Variables][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s7.3-constants-and-environment-variable-names
+tools/bazel run //tools:google_section -- shell#s7.3-constants-and-environment-variable-names
 ```

@@ -8,9 +8,6 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# The file that holds the Bazelisk pin, read by //tools/sbom:sbom_test.
-exports_files(["bazel_gate.py"])
-
 # Test helpers that attack a gate with the states it must refuse (F797); the
 # test uses toy gates that fail open in the ways a gate can.
 py_library(
@@ -30,37 +27,6 @@ py_test(
     deps = [":gate_adversary_lib"],
 )
 
-py_test(
-    name = "bazel_gate_test",
-    size = "small",
-    timeout = "short",
-    # The test honours TEST_TOTAL_SHARDS (load_tests).
-    shard_count = 4,
-    srcs = [
-        "bazel_gate_test.py",
-        # Bazel's test sharding; no new library, as Python is frozen
-        # (docs/rules/style/freeze-python.md).
-        "testonly/test_shards.py",
-    ],
-    main = "bazel_gate_test.py",
-    # The pin test reads prepare.sh, which must hold no pin of its own.
-    data = ["//:.github/ci/prepare.sh"],
-    env = {"PREPARE_SH": "$(rootpath //:.github/ci/prepare.sh)"},
-    imports = ["testonly"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":bash_guard_lib",
-        ":bazel_gate_lib",
-    ],
-)
-
-py_library(
-    name = "bazel_gate_lib",
-    srcs = ["bazel_gate.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
 # PreToolUse hook on Bash and Monitor that refuses the commands our process
 # rules forbid.
 # See README.md in this directory.
@@ -69,7 +35,6 @@ py_library(
     srcs = ["bash_guard.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":bazel_gate_lib"],
 )
 
 # The test reads the rule files and .claude/settings.json of the workspace:
@@ -100,25 +65,6 @@ py_test(
         ":bash_guard_lib",
         ":gate_adversary_lib",
     ],
-)
-
-# The follow-up rows' reader, which //tools:repo_shape still imports (the
-# exceptions' `closes` check). Kept for that, not as process tooling.
-py_library(
-    name = "followups_lib",
-    srcs = ["followups.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    visibility = ["//tools:__pkg__"],
-)
-
-py_test(
-    name = "followups_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["followups_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":followups_lib"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).

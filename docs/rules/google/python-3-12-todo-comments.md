@@ -17,5 +17,5 @@ Google Python Style Guide, [3.12 TODO Comments][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.12-todo-comments
+tools/bazel run //tools:google_section -- python#s3.12-todo-comments
 ```

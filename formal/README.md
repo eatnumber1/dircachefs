@@ -121,13 +121,13 @@ Contents:
 ## Running it
 
 ```sh
-bazel test //formal/...                    # everything (about 20 minutes)
-bazel test //formal:small_test             # the real model, small bounds (~7 min)
-bazel test //formal:known_bug_crash_f1_phase1_not_durable_test
-bazel test //formal:reval_test             # the revalidation model (~20 s)
-bazel test //formal:lifetime_test          # the lifetime model (~40 s)
-bazel test //formal:ident_test             # the identity model (~15 s)
-bazel test //formal/spec_check/...         # the mechanical checks (~2 min)
+tools/bazel test //formal/...                    # everything (about 20 minutes)
+tools/bazel test //formal:small_test             # the real model, small bounds (~7 min)
+tools/bazel test //formal:known_bug_crash_f1_phase1_not_durable_test
+tools/bazel test //formal:reval_test             # the revalidation model (~20 s)
+tools/bazel test //formal:lifetime_test          # the lifetime model (~40 s)
+tools/bazel test //formal:ident_test             # the identity model (~15 s)
+tools/bazel test //formal/spec_check/...         # the mechanical checks (~2 min)
 ```
 
 (These tests don't need KVM, but the Bazel server does: run plain `bazel` from
@@ -144,8 +144,8 @@ any counterexample.
 To run TLC by hand, for example with different bounds:
 
 ```sh
-bazel build //formal:small_test    # fetches the jar and the JDK
-OB="$(bazel info output_base)/external"
+tools/bazel build //formal:small_test    # fetches the jar and the JDK
+OB="$(tools/bazel info output_base)/external"
 JAVA="$OB/rules_java++toolchains+remotejdk21_linux/bin/java"
 JAR="$OB/+http_file+tla2tools/file/tla2tools.jar"
 mkdir -p /tmp/tlc && cp formal/*.tla formal/*.cfg /tmp/tlc && cd /tmp/tlc
@@ -1310,7 +1310,7 @@ Step 25.28b's `CacheDurable` (every configuration but `MC_large.cfg`,
 which leave it out: `MC.tla`'s `NoCacheDurable` says why it cannot hide
 a violation) took small from 1,479,307 to 1,869,733, recovery from
 39,635 to 42,479 and liveness from 146,504 to 244,552. The counts and
-times in the tables below are from the full run of `bazel test
+times in the tables below are from the full run of `tools/bazel test
 //formal/...` on 2026-10-18, at load 19 (all 250 tests passed); the
 earlier values some rows quote ("on the earlier base") date from before
 steps 22.5 and 25.28b and the rebase onto 25.34.
@@ -1628,13 +1628,13 @@ TLA+ specifications", 2024). A trace the model cannot explain fails its
 test and names the first event it cannot explain.
 
 ```sh
-bazel test //dcfs:dir_cache_fs_trace_test     # the forged-request harness (~3 min)
-bazel test $(bazel query 'filter("trace_fault_", //dcfs:all)')  # the faults
-bazel test //test/qemu:trace_crash_test //test/qemu:trace_power_test \
+tools/bazel test //dcfs:dir_cache_fs_trace_test     # the forged-request harness (~3 min)
+tools/bazel test $(tools/bazel query 'filter("trace_fault_", //dcfs:all)')  # the faults
+tools/bazel test //test/qemu:trace_crash_test //test/qemu:trace_power_test \
            //test/qemu:trace_rename_test //test/qemu:trace_create_test \
            //test/qemu:trace_write_test //test/qemu:trace_setattr_test \
            //test/qemu:trace_removed_test
-bazel test //test/qemu:trace_crash_test_uml  # a suite on UML, exact (below)
+tools/bazel test //test/qemu:trace_crash_test_uml  # a suite on UML, exact (below)
 ```
 
 Each guest-script suite also has a UML twin, `trace_<suite>_test_uml`
@@ -3469,7 +3469,7 @@ model in the same change (AGENTS.md). In practice:
 
 - Change the step (or add one) in `dcfs.tla` that stands for the code you
   changed; keep its comment naming the dcfs function.
-- Run `bazel test //formal/...`. If a property fails, read the
+- Run `tools/bazel test //formal/...`. If a property fails, read the
   counterexample: either the code change is wrong, or the model needs
   more care.
 - Each action stands for a bounded amount of backing work (a constant
@@ -3593,10 +3593,10 @@ case-insensitive. The two never need each other's state: what
 `reval.tla`'s starting assumption (`Init`: whatever is cached is right).
 
 ```sh
-bazel test //formal:reval_test //formal:reval_oob_test //formal:reval_liveness_test
-bazel test //formal:known_bug_reval_no_recheck_test    # and the other known_bug_reval_*
-bazel test //formal:limitation_out_of_band_mode_test   # and the other limitation_*
-bazel test //formal:trace_reval_chattr_through_dcfs_test  # and the other trace_reval_*
+tools/bazel test //formal:reval_test //formal:reval_oob_test //formal:reval_liveness_test
+tools/bazel test //formal:known_bug_reval_no_recheck_test    # and the other known_bug_reval_*
+tools/bazel test //formal:limitation_out_of_band_mode_test   # and the other limitation_*
+tools/bazel test //formal:trace_reval_chattr_through_dcfs_test  # and the other trace_reval_*
 ```
 
 By hand, as above, with `MCreval` (or a variant module) instead of `MC`:
@@ -3805,9 +3805,9 @@ a daemon crash (the database keeps what it committed; a power loss's
 rollback is `dcfs.tla`'s).
 
 ```sh
-bazel test //formal:lifetime_test //formal:lifetime_stubs_test
-bazel test //formal:known_bug_lifetime_nonfinal_forget_drops_held_test  # and the other known_bug_lifetime_*
-bazel test //formal:trace_life_nonfinal_forget_test                     # and the other trace_life_*
+tools/bazel test //formal:lifetime_test //formal:lifetime_stubs_test
+tools/bazel test //formal:known_bug_lifetime_nonfinal_forget_drops_held_test  # and the other known_bug_lifetime_*
+tools/bazel test //formal:trace_life_nonfinal_forget_test                     # and the other trace_life_*
 ```
 
 By hand, as above, with `MClifetime` (or a variant module) instead of
@@ -4188,7 +4188,7 @@ with the mount) and a removed record from an unlink until the eviction.
 would find; here every lookup probes.
 
 ```sh
-bazel test //formal:ident_test //formal:ident_oob_test //formal:ident_power_test \
+tools/bazel test //formal:ident_test //formal:ident_oob_test //formal:ident_power_test \
   //formal:ident_btime_test //formal:ident_subvols_test //formal:ident_target_test \
   //formal:ident_net_test //formal:ident_net_same_root_test \
   //formal:ident_target_net_test \
@@ -4196,8 +4196,8 @@ bazel test //formal:ident_test //formal:ident_oob_test //formal:ident_power_test
   //formal:ident_subvol_redrawn_test //formal:ident_files_subvols_test \
   //formal:ident_subvol_rollback_test //formal:ident_decode_test \
   //formal:ident_net_root_btime_test //formal:ident_net_root_btime_drop_test
-bazel test //formal:known_bug_ident_skip_identity_statx_test   # and the other known_bug_ident_*
-bazel test //formal:limitation_ident_wipe_test                 # and the other limitation_ident_*
+tools/bazel test //formal:known_bug_ident_skip_identity_statx_test   # and the other known_bug_ident_*
+tools/bazel test //formal:limitation_ident_wipe_test                 # and the other limitation_ident_*
 ```
 
 By hand, as above, with `MCident` (or a variant module) instead of `MC`:
@@ -4847,7 +4847,7 @@ and without: the one before survives, the one after does not; and
 (an FSYNC's, the periodic sync point's).
 
 ```sh
-bazel test //formal:durability_test //formal:known_bug_durability_never_checkpoint_test \
+tools/bazel test //formal:durability_test //formal:known_bug_durability_never_checkpoint_test \
            //formal:known_bug_durability_sync_point_skips_checkpoint_test \
            //formal:known_bug_durability_fsync_skips_durable_point_test \
            //formal:known_bug_durability_checkpoint_error_ignored_test \
@@ -5263,7 +5263,7 @@ remount of ext4, xfs and btrfs does) and `kernel_facts_sync_calls_test`
 cut loses what was written).
 
 ```sh
-bazel test //formal:app_sync_test \
+tools/bazel test //formal:app_sync_test \
            //formal:app_sync_held_stores_test \
            //formal:known_bug_app_sync_fsync_answers_early_test \
            //formal:known_bug_app_sync_remount_skips_sync_test \
@@ -5312,7 +5312,7 @@ writing alone (`IsKept`), and the last FORGET of a file that was written marks
 it again if a mapping has stored to it since.
 
 ```sh
-bazel test //formal:nfs_sync_start_test //formal:nfs_sync_point_test \
+tools/bazel test //formal:nfs_sync_start_test //formal:nfs_sync_point_test \
            //formal:known_bug_nfs_sync_one_syncfs_test \
            //formal:limitation_nfs_sync_fsync_alone_test \
            //formal:limitation_nfs_sync_restart_test
@@ -5722,7 +5722,7 @@ constants; small tests that expect `CrashSound` violated):
 | `cachefs_wal_restart_keeps_salt` | a restart writes a new header, salt-1 plus one (`walRestartHdr`), so its frames never chain from the old one | two commits of page 1, a checkpoint, a restart's commit of both pages under the same header; a crash keeps the old frame in slot 1, which still chains from the header, and loses the new frame in slot 2: recovery replays commit 1 over a database that holds commit 2 |
 
 ```sh
-bazel test //formal:cachefs_wal_ext4_test //formal:cachefs_wal_xfs_test \
+tools/bazel test //formal:cachefs_wal_ext4_test //formal:cachefs_wal_xfs_test \
            //formal:cachefs_wal_btrfs_test \
            //formal:cachefs_wal_ext4_larger_test \
            //formal:known_bug_cachefs_wal_no_wal_sync_test \
@@ -5907,7 +5907,7 @@ that the helper waits for the lock file it found before the unmount.
 `FailedLeavesNothing` is broken only by `instance_attach_first`.
 
 ```sh
-bazel test //formal:instance_test //formal:instance_kill_test \
+tools/bazel test //formal:instance_test //formal:instance_kill_test \
            //formal:instance_hand_test //formal:instance_start_test \
            //formal:instance_start_orderly_test \
            //formal:known_bug_instance_kill_limit_test \
@@ -7084,9 +7084,9 @@ itself has a zero timeout. The real configurations check the first six,
 (`known_bugs/`).
 
 ```sh
-bazel test //formal:kcache_test //formal:kcache_expiring_test
-bazel test //formal:known_bug_kcache_getattr_race_test  # and the others
-bazel test //formal:known_bug_kcache_map_store_after_close_test
+tools/bazel test //formal:kcache_test //formal:kcache_expiring_test
+tools/bazel test //formal:known_bug_kcache_getattr_race_test  # and the others
+tools/bazel test //formal:known_bug_kcache_map_store_after_close_test
 ```
 
 ### What is in it

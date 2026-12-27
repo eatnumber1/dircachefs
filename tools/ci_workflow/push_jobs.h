@@ -95,7 +95,7 @@ Problems ReportsProblems(const Workflow &ci);
 // The steps that run the test driver through the gate without `exec`. The
 // runner signals only a step's top process (actions/runner, ProcessInvoker),
 // so the test run of a cancelled job would go on as an orphan.
-Problems GateWithoutExec(const Workflow &workflow);
+Problems DriverWithoutExec(const Workflow &workflow);
 
 // What is wrong with the place of `presubmit`'s guard against a host Android
 // SDK. It fetches every repository of the module graph, so it runs after the

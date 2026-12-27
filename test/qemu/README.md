@@ -11,7 +11,7 @@ neither root nor a kernel (the TLC runs, the style and tool checks and their
 self-checks) runs on the host.
 
 This is not slow. A unit-test VM boots in well under a second (see
-"Boot time" below): `bazel test //...` is dominated by compilation, not
+"Boot time" below): `tools/bazel test //...` is dominated by compilation, not
 booting.
 
 ## Prerequisites
@@ -184,7 +184,7 @@ numbers are worse than a quiet machine would show):
 - kernel timestamp of `Run /init as init process` at `loglevel=3` (no
   console spam skewing it; captured by having a diagnostic init dump
   `dmesg` after boot instead): **~0.97-1.25s** across three runs.
-- end-to-end wall time of a real `bazel test //dcfs:fd_test` unit-test VM
+- end-to-end wall time of a real `tools/bazel test //dcfs:fd_test` unit-test VM
   (`date +%s.%N` around the whole `qemu-system-x86_64` invocation,
   including QEMU/KVM process startup and teardown, which the kernel
   timestamp above does not cover): **~2.1s**.
@@ -228,9 +228,9 @@ test's timeout class is its entry in `guest_limits.bzl` ("Guest timeout").
 
 | Tier | Command | Contents | Wall time (KVM) |
 |---|---|---|---|
-| small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute, plus about 2.5 for the 15 tests F304 moved here |
-| medium | `bazel test --test_size_filters=small,medium //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (four shards each, 122 to 213 s on QEMU; the chown shards run on UML), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
-| large / enormous | `bazel test //...` (everything except `manual`; CI) | bench_full_test (large; idle_long_test is large too but runs on UML with time travel, about a minute), xfstests' generic tests on three filesystems (enormous: 23 shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`, and weekly under each sanitizer: see "xfstests (Phase 17)") | the minutes of bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
+| small | `tools/bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute, plus about 2.5 for the 15 tests F304 moved here |
+| medium | `tools/bazel test --test_size_filters=small,medium //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (four shards each, 122 to 213 s on QEMU; the chown shards run on UML), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
+| large / enormous | `tools/bazel test //...` (everything except `manual`; CI) | bench_full_test (large; idle_long_test is large too but runs on UML with time travel, about a minute), xfstests' generic tests on three filesystems (enormous: 23 shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`, and weekly under each sanitizer: see "xfstests (Phase 17)") | the minutes of bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
 
 F304 (2026-10-31) set each test's size from its measured time, four tests at a
 time (`docs/plan/notes/f304-sizing-2026-10-31.md`): small under 60 s, medium
@@ -353,7 +353,7 @@ and the kernel running at the same time. The `noisy` job of
 `.github/workflows/ci.yml` (weekly, and `workflow_dispatch` with `noisy`)
 puts it back on purpose, with **one knob**:
 
-    bazel test --test_env=DCFS_NOISY=1 ...
+    tools/bazel test --test_env=DCFS_NOISY=1 ...
 
 `run-qemu.sh` turns `DCFS_NOISY=1` into `dcfs_noisy=1` on the guest's kernel
 command line, which `guest/init` reads to leave the quiet-kernel sysctls
@@ -392,9 +392,10 @@ Self-check, in both directions (the gate style of the table below):
   alone is caught. `run_qemu_verdict_test` checks the command-line word and
   `-smp` for `DCFS_NOISY` set, unset and `0`, `DCFS_FORCE_CPUS` winning, and a
   non-numeric `DCFS_SEED` being refused.
-- Both ways by hand: `bazel test //test/qemu:quiet_kernel_test
-  //test/qemu:noisy_kernel_test` (quiet passes, noisy fails), then the same
-  with `--test_env=DCFS_NOISY=1` (noisy passes, quiet fails).
+- Both ways by hand:
+  `tools/bazel test //test/qemu:quiet_kernel_test //test/qemu:noisy_kernel_test`
+  (quiet passes, noisy fails), then the same with `--test_env=DCFS_NOISY=1`
+  (noisy passes, quiet fails).
 
 What the job runs (`.github/ci/noisy.sh`; two guests at a time):
 the plain suite's third of the small and medium tiers with
@@ -987,18 +988,18 @@ A test that outgrows its allowance fails visibly instead of hanging:
 - anything in between (tmpfs full, ENOMEM) fails the test's own checks with
   a `WARNING` from `run-qemu.sh` if the guest was within 10% of running out.
 
-`bazel test --test_env=DCFS_MEM=<MiB> ...` overrides every guest's allowance
-(to measure a test with room to spare, or to see how one fails). To
+`tools/bazel test --test_env=DCFS_MEM=<MiB> ...` overrides every guest's
+allowance (to measure a test with room to spare, or to see how one fails). To
 re-measure after a change: run the tier with `--test_output=all` into a log
-(`> .review/NAME.log 2>&1`; or read `bazel-testlogs/**/test.log` with Read
-or Grep) and compare the `MEM` lines with the table.
+(`> .review/NAME.log 2>&1`; or read `bazel-testlogs/**/test.log` with Read or
+Grep) and compare the `MEM` lines with the table.
 
 ## Under `--config=remote` (BuildBuddy)
 
-`bazel test --config=remote` (`.bazelrc`, `common:remote`; the API key is in
-`~/.bazelrc`, never in the tree, and CI never uses BuildBuddy) runs guest tests
-on BuildBuddy's executors, which have no `/dev/kvm`: `run-qemu.sh` finds it
-unwritable and picks TCG by itself (it prints `using tcg`). The config sets
+`tools/bazel test --config=remote` (`.bazelrc`, `common:remote`; the API key is
+in `~/.bazelrc`, never in the tree, and CI never uses BuildBuddy) runs guest
+tests on BuildBuddy's executors, which have no `/dev/kvm`: `run-qemu.sh` finds
+it unwritable and picks TCG by itself (it prints `using tcg`). The config sets
 `--jobs=64` and `--local_test_jobs=2` (the limit for the tests that stay on this
 machine, below), and every remote test runs under `//tools:stage`
 (`build:remote --run_under=//tools:stage`), which builds the tree CI's sandbox
@@ -1060,8 +1061,8 @@ A remote test that hangs to its limit leaves its guest's log only in
 BuildBuddy (its undeclared output). Print it from the invocation id that
 `--config=remote` printed (`Invocation ID: ...`):
 
-    bazel run //tools:buildbuddy_log -- INVOCATION_ID //test/qemu:NAME
-    bazel run //tools:buildbuddy_log -- INVOCATION_ID //test/qemu:NAME \
+    tools/bazel run //tools:buildbuddy_log -- INVOCATION_ID //test/qemu:NAME
+    tools/bazel run //tools:buildbuddy_log -- INVOCATION_ID //test/qemu:NAME \
         test.outputs/serial.log
 
 The second argument is the target, the optional third the file (`test.log` by
@@ -1074,15 +1075,15 @@ lists the files it does have.
 The same tool prints what the organization used of BuildBuddy, a line per day
 (cache transfer, execution minutes), as the CSV of its Usage page:
 
-    bazel run //tools:buildbuddy_log -- usage 2026-12-01 2026-12-31
+    tools/bazel run //tools:buildbuddy_log -- usage 2026-12-01 2026-12-31
 
 ## CI
 
 `.github/workflows/ci.yml` runs on pushes to main, on pull requests and,
 weekly, on a schedule; its header comment and each job's comment are the
 reference. The test jobs run the same scripts as a development machine, each
-through `bazel run //tools:ci_test_driver` (`tools/ci_test_driver.cc`), which
-lists the tests of a size or tag and runs them with `--shard=I/N`:
+through `tools/bazel run //tools:ci_test_driver` (`tools/ci_test_driver.cc`),
+which lists the tests of a size or tag and runs them with `--shard=I/N`:
 
 - `fast` (small tier), `presubmit` (small and medium, three shards), `full`
   (large and enormous, three shards), `asan` and `ubsan` (every tier under the
@@ -1107,7 +1108,7 @@ lists the tests of a size or tag and runs them with `--shard=I/N`:
   once per kernel key (`//tools:ci_kernel_key`) and restored from a cache of
   their own, so a job's test step finds them built.
 
-`bazel run //third_party/act -- -j full` runs a job locally in a container
+`tools/bazel run //third_party/act -- -j full` runs a job locally in a container
 that has only what a fresh runner has (`third_party/act/README.md`): the way
 to find out that a test quietly uses a tool of your machine.
 
@@ -1165,7 +1166,7 @@ source-based coverage and collects it from the guests:
   the daemons of one test share one profile file per binary, so a plain
   increment loses updates and llvm-cov then prints a branch count of 4294967295
   (`docs/coverage.md`, "Known coverage artifacts"; `tools/coverage_gate.cc`
-  fails on such a count). `bazel coverage --test_env=DCFS_KEEP_PROFRAW=1`
+  fails on such a count). `tools/bazel coverage --test_env=DCFS_KEEP_PROFRAW=1`
   keeps each test's profiles under `test.outputs/profraw/`;
   `--test_env=DCFS_FORCE_CPUS=<n>` overrides the vCPU count.
 
@@ -1223,7 +1224,7 @@ gate is disabled.
 | the toolchain takes nothing from the host but glibc's runtime (7.1b: include list, C library files, configuration file, loaded libraries) | `//tools:toolchain_hermetic_self_check_test` (the real checker over a good probe and one probe per leak: a host include directory, a host `libc.a`, a host `libxml2` loaded, a second configuration file) |
 | the LLVM unpacking keeps what `toolchains_llvm` needs (7.1b skip list) | `//third_party/llvm:extract_test` (the real `extract.py` over a release-shaped archive: nothing the template or its tool list names is skipped, what is skipped is not written, no written link dangles, a wrong prefix fails; with `clangd` back in the skip list it fails naming it) |
 | a dynamic guest binary's libraries come from the sysroot (7.1b) | `//test/qemu:mkinitramfs_test` (libc and the interpreter equal the sysroot's; a failing readelf and a library missing from the sysroot fail the script) |
-| the shipped outputs are reproducible (26.12) | `//tools:repro_compare_self_check_test` (the comparison over a binary that embeds the build date: identical files pass, two builds at different times fail and the report names the date string); the gate is `bazel run //tools:reproducible_build` (CI job `reproducible`) |
+| the shipped outputs are reproducible (26.12) | `//tools:repro_compare_self_check_test` (the comparison over a binary that embeds the build date: identical files pass, two builds at different times fail and the report names the date string); the gate is `tools/bazel run //tools:reproducible_build` (CI job `reproducible`) |
 | `dcfs/*.cc` coverage does not fall below the committed baseline (8.1; a rise passes with a note naming the new baseline) | `//tools:coverage_gate_test` (the real gate over canned lcovs: below fails with the numbers, equal and within 0.1 pass, 0.1 above passes with the note) |
 | every line and branch a change adds or touches has a hit in the coverage report or is listed in `docs/coverage.md` (25.39a) | `//tools/diff_coverage:diff_coverage_test` (the real check over an lcov file and diffs: an uncovered new branch, line, dead block and unknown new file refused naming file and line; a covered change, a listed line, a deletion and an untouched uncovered line accepted) |
 | banned symbols in `//dcfs:main_static` (26.8; the crash symbols since 25.9b) | `//tools:banned_symbols_self_check_test` (the real checker and deny list over a program that calls `realpath`; an allow line's `via` silences only the functions it names, and never a reference from data) |
@@ -2174,7 +2175,7 @@ systemd test has no budget of its own to show it).
 ### Sanitizers
 
 ```
-bazel test --config=asan //dcfs:sqlite_test //dcfs:metadata_cache_test //dcfs:backing_test
+tools/bazel test --config=asan //dcfs:sqlite_test //dcfs:metadata_cache_test //dcfs:backing_test
 ```
 
 works the same way: `tools/build_settings:asan_build`/`tools/build_settings:ubsan_build`
@@ -2246,19 +2247,19 @@ slower, whole-daemon tests: they boot `//dcfs:main_static` and
 parameter. They're tagged `e2e` (not `qemu` -- that distinction is gone now
 that everything is QEMU) plus the
 resource tags in "Test tiers" (no longer `exclusive`), and run as part of
-a plain `bazel test //...`; `--config=fast`/`presubmit` select tiers.
+a plain `tools/bazel test //...`; `--config=fast`/`presubmit` select tiers.
 
 ```
-bazel test //test/qemu:boot_test
-bazel test //test/qemu:readonly_test
-bazel test //test/qemu:passthrough_test
-bazel test //test/qemu:lifecycle_test
-bazel test //test/qemu:handles_test
-bazel test //test/qemu:setattr_test
-bazel test //test/qemu:create_test
-bazel test //test/qemu:rename_test
-bazel test //test/qemu:write_test
-bazel test //test/qemu:nfs_test_uml
+tools/bazel test //test/qemu:boot_test
+tools/bazel test //test/qemu:readonly_test
+tools/bazel test //test/qemu:passthrough_test
+tools/bazel test //test/qemu:lifecycle_test
+tools/bazel test //test/qemu:handles_test
+tools/bazel test //test/qemu:setattr_test
+tools/bazel test //test/qemu:create_test
+tools/bazel test //test/qemu:rename_test
+tools/bazel test //test/qemu:write_test
+tools/bazel test //test/qemu:nfs_test_uml
 ```
 
 **fsstress and fsx.** `stress_{short,long}_test_<fstype>` run
@@ -2333,7 +2334,7 @@ number that `guest/pjdfstest.checks` says.
 which varies only the first (`vdb`) disk's filesystem across the three
 calls to plain `qemu_test` it makes; every command above still works
 unchanged (`<name>` is a plain `alias` to `<name>_ext4`), and
-`bazel test //...` runs all three variants of each. No guest script is
+`tools/bazel test //...` runs all three variants of each. No guest script is
 duplicated: `guest/lib.sh`'s `backing_fstype` detects which filesystem
 `vdb` actually is (from the `statfs(2)` magic number -- `stat -f -c %T`
 is useless for this, since it prints "ext2/ext3" for ext4's magic
@@ -2782,7 +2783,7 @@ download once; the whole test about 60 s, systemd taking 7 to 11 s to reach the
 script on each boot; a 320 MiB guest (`peak_used` 61 MiB, `reclaim_scans=0`,
 dcfs 7 MiB per daemon, measured at 256); tier medium, the one guest limit
 ("Guest timeout"), which the two boots share (measured about 31 s, step 5.13).
-Run it with `bazel test //test/qemu:mount_dcfs_systemd_test`;
+Run it with `tools/bazel test //test/qemu:mount_dcfs_systemd_test`;
 `--test_output=all` prints both boots. Coverage is not collected from this guest
 (the daemons are not started from `guest/init`'s environment).
 
@@ -2880,7 +2881,7 @@ in it, what was left out and which tests that turns into "not run".
   the test cost (step 26.17, "Budgets in three parts"): the daemon's CPU time
   (`dcfs-cpu=`) and the disks' I/O, so that 17.3 can tell dcfs's cost from the
   host's load and see where the slow tests spend it: `xfstests_costs.h`
-  (`bazel run //test/qemu:xfstests_costs -- DCFS_LOG NATIVE_LOG`) puts the
+  (`tools/bazel run //test/qemu:xfstests_costs -- DCFS_LOG NATIVE_LOG`) puts the
   lines of a shard and of the same shard run natively (`xfstests_native=1`) side
   by side, the tests dcfs slows most first, with the seconds it added, how many of
   them the daemon spent computing, and the writes and flushes (fsyncs, at the
@@ -2942,7 +2943,7 @@ a host tool -- no root, no network, no loop mounts in the Bazel action
 itself).
 
 ```
-bazel build //third_party/debian:rootfs
+tools/bazel build //third_party/debian:rootfs
 ```
 
 produces `bazel-bin/third_party/debian/rootfs-debian.ext4` (768 MiB
@@ -2975,7 +2976,7 @@ itself, as sqlite_guest_test.cc does); their image is
 binaries added. Run them with
 
 ```sh
-bazel test //test/qemu:cthon04_tlock1_ext4_local \
+tools/bazel test //test/qemu:cthon04_tlock1_ext4_local \
     //test/qemu:cthon04_tlock1_ext4_nfs3 //test/qemu:cthon04_tlock1_ext4_nfs4
 ```
 
@@ -3246,7 +3247,7 @@ readdir performance work. The default build has `-O2` and its asserts
 without rebuilding the kernel and QEMU (`-c opt` does, and the QEMU build then
 needs network access), take them from just those sources:
 
-    bazel test //test/qemu:bench_readdir_test --test_output=all \
+    tools/bazel test //test/qemu:bench_readdir_test --test_output=all \
       '--per_file_copt=^(dcfs|bench)/.*,external/(abseil-cpp|sqlite3|libfuse|google_benchmark)\+/.*@-DNDEBUG'
 
 `bench_write_test` (manual: run it by name) runs only `Write` and
@@ -3893,8 +3894,8 @@ To write a `disk D write K` rule, you must learn which write a guest's
 SQLite write is. `time_travel_request_log = True` on a `time_travel = "ext"`
 target (default off; refused with any other `time_travel`) makes the host
 print its requests to the test's standard error, which
-`bazel test --test_output=all` shows. Each line is a function of what the guest
-submitted and of the controller's virtual time (no host clock, no
+`tools/bazel test --test_output=all` shows. Each line is a function of what the
+guest submitted and of the controller's virtual time (no host clock, no
 addresses), so two runs of one target print the same lines:
 
 ```text

@@ -73,7 +73,7 @@ contents cache (`<repository cache>/contents`) keeps the fetched repository
 under a key of those inputs, and another output base with the same inputs
 links it instead of extracting the release again. Only a change of an input
 above, or a Bazel upgrade, makes a lane extract again;
-`tools/repo_shape.py` (`repository_rules_reproducible`) keeps every
+`//tools/repo_shape` (`repository_rules_reproducible`) keeps every
 repository rule of the tree marked.
 
 ## Pin
@@ -194,10 +194,10 @@ LLVM: change `url`, `sha256` and `strip_prefix` of `llvm_distribution` in
 `llvm_major_version`, and the `llvm-raw` source archive (below: its URL,
 sha256 and `strip_prefix`; `source_overlay_test` fails unless its tag is the
 toolchain's); take the sha256 from the `github.jsonc` of a `toolchains_llvm`
-that lists the version. Run `objdump -p` on the
-unpacked `bin/ld.lld` to see what else it needs, and what RUNPATH it has
-(`_RELEASE_RUNPATH` of `llvm.bzl`, which the fetch checks). After a new LLVM or a new
-`toolchains_llvm`, check the skip list: `bazel test
+that lists the version. Run `objdump -p` on the unpacked `bin/ld.lld` to see
+what else it needs, and what RUNPATH it has (`_RELEASE_RUNPATH` of `llvm.bzl`,
+which the fetch checks). After a new LLVM or a new `toolchains_llvm`, check the
+skip list: `tools/bazel test
 //third_party/llvm:extract_test` compares it with the new template (add to
 `KNOWN_NEEDED` what the new `toolchains_llvm` refers to), then build
 everything: a file the list leaves out shows up as a missing input or a
@@ -205,7 +205,7 @@ dangling link. Change the version in
 `tools/toolchain_test.cc` and `tools/toolchain_fixtures/llvm_23.txt`, and
 `toolchain_runtime` in `tools/sbom/pins.json` (version, tag and the commit
 `git ls-remote` gives for the peeled tag). Then run the hermeticity build
-above, `--config=asan //dcfs/...` and `bazel build --config=ubsan //...`.
+above, `--config=asan //dcfs/...` and `tools/bazel build --config=ubsan //...`.
 
 Debian: pick a snapshot timestamp (a real run; the listing is
 `https://snapshot.debian.org/archive/debian/?year=2026&month=10`), then for
@@ -298,7 +298,7 @@ Measured 2026-11-02 on this host (8 cores, other lanes running; load average
 (`bazel aquery 'deps(//third_party/llvm:support)'`). CPU is the growth of
 `cutime + cstime` of the Bazel server in `/proc/<pid>/stat`; the times are
 Bazel's own, from `--profile` (wall clock of the command, without the wait
-that `tools/agents/bazel_gate.py` then made for a free slot, which is not
+that the Bazel wrapper then made for a free slot, which is not
 Bazel's time and has since been deleted):
 
 | What | Wall | CPU |
@@ -315,7 +315,7 @@ The cold row's wall time includes Bazel's loading and analysis of the
 Disk, from `df -B1 --output=used,avail /dev/loop1`, the xfs filesystem that
 is mounted at the Bazel cache directory (it holds the output bases of all
 lanes, which other builds write to). After `bazel clean`, `df` read 171 224 125 440 bytes used; after
-`bazel build --disk_cache= //third_party/llvm:support` (cold, the same
+`tools/bazel build --disk_cache= //third_party/llvm:support` (cold, the same
 invocation as the cold row above) it read 171 314 507 776. The difference,
 90 382 336 bytes (about 86 MiB), is the disk the built Support and its 211
 actions' outputs took, if nothing else wrote to that filesystem meanwhile,

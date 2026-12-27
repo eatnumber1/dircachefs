@@ -17,5 +17,5 @@ Google C++ Style Guide, [Structs vs. Pairs and Tuples][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Structs_vs._Tuples
+tools/bazel run //tools:google_section -- cpp#Structs_vs._Tuples
 ```

@@ -17,5 +17,5 @@ Google C++ Style Guide, [Switch Statements][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Switch_Statements
+tools/bazel run //tools:google_section -- cpp#Switch_Statements
 ```

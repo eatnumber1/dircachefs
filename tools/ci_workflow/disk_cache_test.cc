@@ -59,7 +59,7 @@ constexpr std::string_view kGood = R"(jobs:
           save: ${{ github.event_name == 'push' }}
       - name: Test
         id: test
-        run: exec bazel run //tools:ci_test_driver -- --config=fast
+        run: exec tools/bazel run //tools:ci_test_driver -- --config=fast
       - name: Save the Bazel disk cache
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -169,8 +169,9 @@ TEST(DiskCacheTest, EachBadJobIsRejectedForItsReason) {
       {.text = Edited(
            kGood,
            {.old_text = "      - name: Test\n",
-            .new_text = "      - name: Warm\n        run: bazel test //x:y\n"
-                        "      - name: Test\n"}),
+            .new_text =
+                "      - name: Warm\n        run: tools/bazel test //x:y\n"
+                "      - name: Test\n"}),
        .problem = "the test step has no `id: test`"},
       {.text =
            Edited(kGood, {.old_text = "always()", .new_text = "!cancelled()"}),
@@ -238,14 +239,13 @@ struct BadAction {
 
 TEST_F(DiskCacheActionsTest, ABadTrimOrUploadIsRejected) {
   constexpr std::string_view kNotTold = "does not pass when the run began";
-  constexpr std::string_view kShutdown =
-      "python3 -I tools/agents/bazel_gate.py bazel shutdown || true";
+  constexpr std::string_view kShutdown = "tools/bazel shutdown || true";
   constexpr std::string_view kPin =
       "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02";
   std::vector<BadAction> bad = {
       {.edit = {.old_text = kShutdown,
-                .new_text = "bazel build //tools:trim_disk_cache\n"
-                            "        bazel shutdown || true"},
+                .new_text = "tools/bazel build //tools:trim_disk_cache\n"
+                            "        tools/bazel shutdown || true"},
        .problem = "the trim step builds"},
       {.edit = {.old_text = R"(--used-since="$EPOCH")", .new_text = ""},
        .problem = kNotTold},
@@ -263,8 +263,8 @@ TEST_F(DiskCacheActionsTest, ABadTrimOrUploadIsRejected) {
        .problem = "does not keep the tests' results alone"},
       {.edit = {.old_text = kShutdown, .new_text = "true"},
        .problem = "does not shut Bazel down"},
-      {.edit = {.old_text = "bazel shutdown || true",
-                .new_text = "bazel shutdown"},
+      {.edit = {.old_text = "tools/bazel shutdown || true",
+                .new_text = "tools/bazel shutdown"},
        .problem = "shutdown must be allowed to fail"},
       {.edit = {.old_text = " && steps.trim.outcome == 'success'",
                 .new_text = ""},
@@ -346,7 +346,7 @@ TEST_F(DiskCacheActionsTest, ABadRestoreIsRejected) {
       {.edit =
            {.old_text = R"re(echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re",
             .new_text =
-                "bazel build //tools:trim_disk_cache\n"
+                "tools/bazel build //tools:trim_disk_cache\n"
                 R"re(        echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re"},
        .problem = "does not record first"},
       {.edit = {.old_text = "GH_TOKEN: ${{ github.token }}",
@@ -380,8 +380,8 @@ TEST_F(DiskCacheActionsTest, ABadRestoreIsRejected) {
       {.edit = {.old_text = "run-id: ${{ steps.choose.outputs.run-id }}",
                 .new_text = "run-id: ${{ github.run_id }}"},
        .problem = "takes the run of something but the tool's id"},
-      {.edit = {.old_text = "bazel run //tools:disk_cache_artifact",
-                .new_text = "bazel run //tools:other"},
+      {.edit = {.old_text = "tools/bazel run //tools:disk_cache_artifact",
+                .new_text = "tools/bazel run //tools:other"},
        .problem = "does not choose its artifact with the tool"},
       {.edit = {.old_text = "id: choose\n", .new_text = "id: other\n"},
        .problem = "does not choose its artifact with the tool"},

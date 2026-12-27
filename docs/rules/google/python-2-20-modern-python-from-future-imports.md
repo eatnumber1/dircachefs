@@ -17,5 +17,5 @@ Google Python Style Guide, [2.20 Modern Python: from __future__ imports][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.20-modern-python
+tools/bazel run //tools:google_section -- python#s2.20-modern-python
 ```

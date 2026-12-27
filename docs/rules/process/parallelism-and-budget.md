@@ -25,9 +25,9 @@ number of lanes running at a time?", after the lane launcher landed).
 What holds the load now is Bazel's own limits (`--jobs`, `--local_test_jobs`
 and `--local_resources` in each lane's `user.bazelrc` and `.bazelrc`) and
 the remote executors, which run every build and test but three light tests
-that read the checkout. The wrapper (`tools/agents/bazel_gate.py`) admits
-nothing and queues nothing: it checks disk space and supervises (russ,
-2026-12-19: "Delete the queue."). The old limit (at most two building
+that read the checkout. Nothing queues a build (russ, 2026-12-19: "Delete
+the queue.") or looks at the free disk space (russ, 2026-12-27: "you can
+delete the free disk space check entirely"). The old limit (at most two building
 agents plus two non-building ones, then about three lanes) is deleted.
 
 What stays:

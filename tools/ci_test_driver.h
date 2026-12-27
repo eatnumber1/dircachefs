@@ -67,9 +67,8 @@ struct CiEnvironment {
   std::string summary = {};  // GITHUB_STEP_SUMMARY, or empty
 };
 
-// The command that gives Bazel `args`. Every Bazel client goes through the
-// gate (tools/agents/README.md, "bazel_gate").
-std::vector<std::string> CiGateArgv(std::span<const std::string> args);
+// The command that gives Bazel `args`: the tools/bazel of the checkout.
+std::vector<std::string> CiBazelArgv(std::span<const std::string> args);
 
 // The options that write Bazel's profile to `profile`, whose directory is
 // made.

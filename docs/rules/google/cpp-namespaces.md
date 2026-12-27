@@ -17,5 +17,5 @@ Google C++ Style Guide, [Namespaces][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Namespaces
+tools/bazel run //tools:google_section -- cpp#Namespaces
 ```

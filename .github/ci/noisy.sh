@@ -25,9 +25,6 @@
 # a bad command line, an interrupted run) is the job's own and is returned.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-# Every Bazel client goes through the gate (tools/agents/README.md,
-# "bazel_gate"; ci_test_driver says why it runs on a CI runner).
-BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 
 name=$1
 shift
@@ -45,7 +42,7 @@ if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 fi
 
 status=0
-python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver \
+tools/bazel run //tools:ci_test_driver \
 	-- "${common[@]}" "${args[@]}" || status=$?
 
 # The logs of the tests above. Read before the `bazel run`s below, which build
@@ -54,7 +51,7 @@ testlogs="$(readlink -f bazel-testlogs)"
 
 # Nothing was tested (a shard with nothing in it): no event file, no report.
 if [ -f "$bep" ]; then
-	"${BAZEL[@]}" run //tools:noisy_report -- --name="$name" --bep="$bep" \
+	tools/bazel run //tools:noisy_report -- --name="$name" --bep="$bep" \
 		--testlogs="$testlogs" \
 		--logs_out="$PWD/noisy-report/logs/$name" >>"${GITHUB_STEP_SUMMARY:-/dev/stdout}" ||
 		status=$?
@@ -69,7 +66,7 @@ differ=0
 # invocation's: CI starts from a fresh output base, but a local run in a
 # reused checkout also compares the runs an earlier --runs_per_test left.
 if [ -f "$bep" ] && [[ " ${args[*]} " == *" --runs_per_test="* ]]; then
-	"${BAZEL[@]}" run //tools:noisy_verdicts -- --testlogs="$testlogs" ||
+	tools/bazel run //tools:noisy_verdicts -- --testlogs="$testlogs" ||
 		differ=1
 fi
 

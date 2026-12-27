@@ -10,6 +10,7 @@
 
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 #include "absl/types/span.h"
 
@@ -46,6 +47,17 @@ class SourceTree {
 absl::StatusOr<SourceTree> ReadSourceTree(
     std::string_view root, const std::vector<std::string> &paths);
 
+// A file whose text a check reads. The text is the tree's.
+struct SourceFile {
+  std::string path;
+  std::string_view text;
+};
+
+// The files of `tree` that have a text, UTF-8 or not, and that `is_read` says
+// to read.
+std::vector<SourceFile> FilesOf(
+    const SourceTree &tree, absl::FunctionRef<bool(std::string_view)> is_read);
+
 // The lines of `text`, without the empty one after the last newline.
 std::vector<std::string_view> TextLines(std::string_view text);
 
@@ -58,6 +70,14 @@ bool IsCxxFile(std::string_view path);
 
 // The last component of `path`.
 std::string_view BaseName(std::string_view path);
+
+// The path of the BUILD.bazel of `package`, a directory or empty for the root.
+std::string BuildFileOf(std::string_view package);
+
+// The package that `path` is in: the directory of the nearest BUILD.bazel at it
+// or above it, which is empty for the root.
+std::optional<std::string_view> NearestPackage(const SourceTree &tree,
+                                               std::string_view path);
 
 }  // namespace dcfs
 

@@ -35,10 +35,9 @@ namespace {
 // The hex digits of a SHA-256 digest.
 constexpr size_t kDigestDigits = 64;
 
-// Every Bazel client goes through the gate (tools/agents/bazel_gate.py).
 const std::vector<std::string> &BazelCommand() {
   static const absl::NoDestructor<std::vector<std::string>> kBazel(
-      {"python3", "-I", "tools/agents/bazel_gate.py", "bazel"});
+      {"tools/bazel"});
   return *kBazel;
 }
 // The file that pins Bazel itself, hence the repository rules of its

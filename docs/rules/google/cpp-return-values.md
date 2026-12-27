@@ -17,5 +17,5 @@ Google C++ Style Guide, [Return Values][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Return_Values
+tools/bazel run //tools:google_section -- cpp#Return_Values
 ```

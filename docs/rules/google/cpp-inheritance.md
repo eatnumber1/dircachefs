@@ -17,5 +17,5 @@ Google C++ Style Guide, [Inheritance][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Inheritance
+tools/bazel run //tools:google_section -- cpp#Inheritance
 ```

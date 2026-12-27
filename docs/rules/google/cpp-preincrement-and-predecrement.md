@@ -17,5 +17,5 @@ Google C++ Style Guide, [Preincrement and Predecrement][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Preincrement_and_Predecrement
+tools/bazel run //tools:google_section -- cpp#Preincrement_and_Predecrement
 ```

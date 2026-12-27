@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <iterator>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -12,15 +11,13 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
-#include "absl/container/btree_map.h"
-#include "absl/functional/function_ref.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
 #include "re2/re2.h"
 #include "tools/refusal.h"
 #include "tools/repo_shape/carried_copies.h"
+#include "tools/repo_shape/comment_text.h"
 #include "tools/repo_shape/known_counts.h"
 #include "tools/repo_shape/source_tree.h"
 #include "tools/style/cxx_text.h"
@@ -52,25 +49,10 @@ bool IsOfTests(std::string_view path) {
   return path.ends_with("_test.cc") || absl::StrContains(path, "/testonly/");
 }
 
-struct SourceFile {
-  std::string path;
-  std::string_view text;
-};
-
-// The files of `tree` that have a text and that `is_read` says to read.
-std::vector<SourceFile> FilesOf(
-    const SourceTree &tree, absl::FunctionRef<bool(std::string_view)> is_read) {
-  std::vector<SourceFile> files;
-  for (const auto &[path, unused] : tree.files()) {
-    if (!is_read(path)) continue;
-    std::optional<std::string_view> text = tree.Text(path);
-    if (text.has_value()) files.push_back({.path = path, .text = *text});
-  }
-  return files;
-}
+int NumberOf(size_t index) { return static_cast<int>(index) + 1; }
 
 std::string At(std::string_view path, size_t index) {
-  return absl::StrCat(path, ":", index + 1);
+  return absl::StrCat(path, ":", NumberOf(index));
 }
 
 // What a line of code may not hold: the first group of `pattern` is what the
@@ -107,52 +89,19 @@ int CountMatches(std::string_view text, const RE2 &pattern) {
   return count;
 }
 
-// The counts, by `count_in`, of `files`.
-FileCounts CountsOf(const std::vector<SourceFile> &files,
-                    absl::FunctionRef<int(const SourceFile &)> count_in) {
-  FileCounts counts;
-  for (const SourceFile &file : files) {
-    int count = count_in(file);
-    if (count > 0) counts[file.path] = count;
-  }
-  return counts;
-}
-
-struct CommentLine {
-  std::string text;
-  bool alone = false;  // nothing else is on the line
-};
-
-// The part that is a comment of each line that has one, by the line's index.
-absl::btree_map<size_t, CommentLine> CommentLines(std::string_view text) {
-  std::string without = WithoutComments(text);
-  std::vector<std::string_view> rest = absl::StrSplit(without, '\n');
-  absl::btree_map<size_t, CommentLine> lines;
-  for (const CxxComment &comment : CxxComments(text)) {
-    size_t index = static_cast<size_t>(comment.line) - 1;
-    for (std::string_view piece : absl::StrSplit(comment.text, '\n')) {
-      CommentLine &line = lines[index];
-      absl::StrAppend(&line.text, " ", piece);
-      line.alone = absl::StripAsciiWhitespace(rest[index]).empty();
-      ++index;
-    }
-  }
-  return lines;
-}
-
 // Whether a comment on the line at `index`, or in the block just above it and
 // above the lines of `uses` that come before it, speaks of a key.
-bool SaysWhyKeysStay(const absl::btree_map<size_t, CommentLine> &comments,
+bool SaysWhyKeysStay(const CommentLines &comments,
                      const std::vector<bool> &uses, size_t index) {
   static const absl::NoDestructor<RE2> kKey(R"((?i)\bkeys?\b)");
-  auto same_line = comments.find(index);
+  auto same_line = comments.find(NumberOf(index));
   if (same_line != comments.end() &&
       RE2::PartialMatch(same_line->second.text, *kKey)) {
     return true;
   }
   while (index > 0 && uses[index - 1]) --index;
   while (index > 0) {
-    auto above = comments.find(--index);
+    auto above = comments.find(NumberOf(--index));
     if (above == comments.end() || !above->second.alone) return false;
     if (RE2::PartialMatch(above->second.text, *kKey)) return true;
   }
@@ -436,7 +385,7 @@ std::vector<Refusal> NodeHashWithoutReason(const SourceTree &tree) {
       uses.push_back(RE2::PartialMatch(line, *kNodeHash));
     }
     if (!absl::c_linear_search(uses, true)) continue;
-    absl::btree_map<size_t, CommentLine> comments = CommentLines(file.text);
+    CommentLines comments = ReadComments(file.path, file.text);
     for (size_t i = 0; i < uses.size(); ++i) {
       if (!uses[i] || SaysWhyKeysStay(comments, uses, i)) continue;
       refusals.emplace_back(
@@ -564,10 +513,10 @@ std::vector<Refusal> NoTestOnlyComments(const SourceTree &tree) {
          return IsCxxFile(path) && !IsOfTests(path) &&
                 (IsBelowOneOf(path, kProduct) || path.starts_with("bench/"));
        })) {
-    absl::btree_map<size_t, CommentLine> comments = CommentLines(file.text);
+    CommentLines comments = ReadComments(file.path, file.text);
     std::vector<std::string_view> lines = TextLines(file.text);
     for (size_t i = 0; i < lines.size(); ++i) {
-      auto it = comments.find(i);
+      auto it = comments.find(NumberOf(i));
       std::string_view found =
           it == comments.end() ? "" : TestReason(it->second.text);
       if (found.empty() && !RE2::PartialMatch(lines[i], *kName, &found)) {

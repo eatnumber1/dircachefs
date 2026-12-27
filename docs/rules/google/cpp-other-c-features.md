@@ -17,5 +17,5 @@ Google C++ Style Guide, [Other C++ Features][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Other_C++_Features
+tools/bazel run //tools:google_section -- cpp#Other_C++_Features
 ```

@@ -14,12 +14,10 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "re2/re2.h"
 #include "tools/ci_workflow/disk_cache.h"
 #include "tools/ci_workflow/workflow.h"
@@ -108,17 +106,13 @@ std::vector<const WorkflowStep *> DriverSteps(const Workflow &workflow,
   return steps;
 }
 
-// Whether `script` is one command, the driver on `targets`. Such a step has
-// the driver's exit status. The driver adds --keep_going to its `bazel test`
-// (ci_test_driver_test).
+// Whether `script` runs the driver on `targets`, and nothing else. Such a step
+// has the driver's exit status. The driver adds --keep_going to its `bazel
+// test` (ci_test_driver_test).
 bool RunsTheDriver(std::string_view script, std::string_view targets) {
-  script = absl::StripAsciiWhitespace(script);
-  return absl::ConsumePrefix(
-             &script,
-             "exec python3 -I tools/agents/bazel_gate.py bazel run "
-             "//tools:ci_test_driver -- --targets=") &&
-         absl::StartsWith(script, targets) &&
-         script.find_first_of("|;&\n") == std::string_view::npos;
+  return absl::StartsWith(
+      ProgramRunAlone(script).value_or(""),
+      absl::StrCat("//tools:ci_test_driver -- --targets=", targets));
 }
 
 // A job that only reads the caches saves none, and trims none. The results of
@@ -536,8 +530,7 @@ Problems ModelsProblems(const Workflow &workflow) {
   static const absl::NoDestructor<RE2> kModel(R"(- (\S+))");
   static const absl::NoDestructor<RE2> kLeftOut(R"(,-//formal:([^\s,]+))");
   static const absl::NoDestructor<RE2> kOneModel(
-      R"(\s*exec python3 -I tools/agents/bazel_gate\.py bazel run )"
-      R"(--profile=\S+( --\S+)* //formal:\$MODELS\s*)");
+      R"(--profile=\S+( --\S+)* //formal:\$MODELS)");
   constexpr std::string_view kName = "formal-nightly";
   std::string_view block = JobBlock(workflow, kName);
   if (block.empty()) return {"no job formal-nightly"};
@@ -550,7 +543,8 @@ Problems ModelsProblems(const Workflow &workflow) {
   absl::c_sort(models);
   std::vector<const WorkflowStep *> alone = JobSteps(workflow, kName);
   std::erase_if(alone, [](const WorkflowStep *absl_nonnull step) {
-    return !RE2::FullMatch(step->script, *kOneModel);
+    return !RE2::FullMatch(ProgramRunAlone(step->script).value_or(""),
+                           *kOneModel);
   });
   Require(alone.size() == 1,
           "the job has not one step that runs a model by itself", problems);

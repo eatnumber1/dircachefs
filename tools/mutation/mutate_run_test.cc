@@ -25,7 +25,6 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "re2/re2.h"
 #include "tools/mutation/command_harness.h"
 #include "tools/mutation/fake_program_host.h"
 #include "tools/mutation/mutant.h"
@@ -71,8 +70,8 @@ std::string LoudOutput() {
 // What the tests do with a source that has the word.
 struct TestedWord {
   std::string_view word;
-  std::string_view with;     // what the command has, if anything
-  std::string_view without;  // what it lacks, if anything
+  std::string_view with = {};     // what the command has, if anything
+  std::string_view without = {};  // what it lacks, if anything
   ProgramOutcome outcome;
 };
 
@@ -324,17 +323,6 @@ TEST_F(MutateRunTest, EndsWithAnErrorWhenTheDiskIsNearlyFull) {
   EXPECT_THAT(RunOn({"KILL", "KILL", "KILL"}), IsOkAndHolds(kMutateError));
   EXPECT_THAT(Statuses(), ElementsAre("killed"));
   EXPECT_THAT(harness_->log(), HasSubstr("; 2 not run (disk nearly full)"));
-}
-
-// Below its own bound the gate refuses every run, and each mutant that is left
-// would be an error (CI run 51616498612: 381 of them).
-TEST(DiskFloorTest, IsAboveTheBoundOfTheGate) {
-  ASSERT_OK_AND_ASSIGN(std::string gate,
-                       ReadFileToString(ScriptPathFromEnv("GATE")));
-  int64_t gibibytes = 0;
-  ASSERT_TRUE(RE2::PartialMatch(
-      gate, R"((?m)^MIN_FREE_BYTES = (\d+) \* 2\*\*30$)", &gibibytes));
-  EXPECT_GT(kDiskFloorBytes, gibibytes << 30);
 }
 
 // Puts entries in a disk cache at each run, as a Bazel does.

@@ -91,7 +91,7 @@ Google C++ Style Guide, [Self-contained & Headers][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Self_contained_Headers
+tools/bazel run //tools:google_section -- cpp#Self_contained_Headers
 ```
 )");
 }
@@ -180,7 +180,7 @@ TEST(GoogleStubsTest, OnlyALinkOrACommandIsLongerThan80Columns) {
   constexpr size_t kColumns = 80;
   int links = 0;
   for (std::string_view line : absl::StrSplit(stub.body, '\n')) {
-    if (line.starts_with("bazel run")) continue;
+    if (line.starts_with("tools/bazel run")) continue;
     if (line.starts_with("[guide]: ")) {
       ++links;
     } else {

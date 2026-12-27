@@ -17,5 +17,5 @@ Google C++ Style Guide, [Class Template Argument Deduction][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#CTAD
+tools/bazel run //tools:google_section -- cpp#CTAD
 ```

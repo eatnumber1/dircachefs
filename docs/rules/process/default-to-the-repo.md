@@ -38,7 +38,7 @@ dcfs's host config (its systemd user units, its crontab lines and its files
 under `~/.config`), other than the exclusions above, is generated from the
 repository too (russ, 2026-11-07, confirming Main's statement of it: "Yes
 that's correct"), and installed by a reviewed installer, as
-the git hooks are by `bazel run //tools:install_hooks`. A hand edit is
+the git hooks are by `tools/bazel run //tools:install_hooks`. A hand edit is
 only a stopgap, with a follow-up row to bring it into the repository. Neither
 the edit nor the installer needs a separate approval from russ. The rules
 that keep a decision his still apply: user-level settings and every trust

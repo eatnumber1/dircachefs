@@ -189,12 +189,13 @@ os.execv(")py",
     Put("dcfs/dir_cache_fs_test.cc", "TEST(Dir, Old) {}\n");
     // The marker of a BASE that has the C++ gate (RunLegacy otherwise).
     Put("tools/history_gate.cc", "// the gate\n");
-    // BASE's Bazel gate, through which the gate runs the tree-wide checks at
+    // BASE's tools/bazel, through which the gate runs the tree-wide checks at
     // TIP.
     Put("tools/test_roots.bzl", "TEST_ROOT_PACKAGES = [\n    \"x\",\n]\n");
     // tools/ is a Bazel package (a file elsewhere in it names none).
     Put("tools/BUILD.bazel", "# a package\n");
-    Put("tools/agents/bazel_gate.py", kBazelGateOfTests);
+    Put("tools/bazel", FakeBazelOfTests());
+    Run("chmod", {"+x", Path("tools/bazel")});
     Put("tools/githooks/reference-transaction",
         ReadOrEmpty(ScriptPathFromEnv("HOOK")));
     Run("chmod", {"+x", Path("tools/githooks/reference-transaction")});
@@ -607,7 +608,7 @@ TEST_F(HistoryGateTest, AWeakenedTestIsRefused) {
   Refuses("weakens_tool refused");
 }
 
-TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
+TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesToolsBazel) {
   // russ, 2026-12-14: "Delete it now": test-first is checked by the one
   // review, not by the gate. A range whose only commit changes product code
   // with no test and no trailer is accepted on AFTER alone.
@@ -625,11 +626,11 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
   Result run = Passes();
   EXPECT_THAT(run.out, Not(HasSubstr("BEFORE")));
   EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects"));
-  // AFTER ran once, at TIP, on TIP's tree, through BASE's Bazel gate with no
-  // tools/bazel wrapper, built on BuildBuddy and tested as the judged runs are:
+  // AFTER ran once, at TIP, on TIP's tree, through BASE's tools/bazel, which
+  // starts Bazel itself, built on BuildBuddy and tested as the judged runs are:
   // the test roots and the named checks whatever TIP tags them.
   std::string prefix =
-      absl::StrCat(Rev("HEAD"), " ", Rev("HEAD^{tree}"), " 1", RunPrefix());
+      absl::StrCat(Rev("HEAD"), " ", Rev("HEAD^{tree}"), " ''", RunPrefix());
   std::string roots = "//x:every_test //:presubmit";
   std::string want = absl::StrCat(prefix, " -- //tools:repo_shape_test");
   for (std::string_view target :
@@ -1268,10 +1269,9 @@ TEST_F(HistoryGateTest, ABuildThatCannotRunIsNoVerdict) {
          {{"FAKE_BUILD_NOKEY", "1"}});
   // The wrapper exits 1 for its own refusals, with no ERROR: line: that is
   // no failure of the range.
-  Result run =
-      Expect(2, "the tests gave no verdict", {base_, "HEAD"},
-             {{"FAKE_BUILD_STATUS", "1"},
-              {"FAKE_BUILD_OUT", "bazel_gate: refusing to start: no space"}});
+  Result run = Expect(2, "the tests gave no verdict", {base_, "HEAD"},
+                      {{"FAKE_BUILD_STATUS", "1"},
+                       {"FAKE_BUILD_OUT", "tools/bazel: --test_timeout"}});
   EXPECT_THAT(run.out, Not(HasSubstr("REFUSED: AFTER")));
   run = Expect(2, "the tests gave no verdict", {base_, "HEAD"},
                {{"FAKE_BUILD_STATUS", "1"}});
@@ -1429,7 +1429,7 @@ TEST_F(HistoryGateTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
 // disk cache, took 95 to 99 minutes of its 100 on them (2026-12-22). The
 // range checks still run, and the gate says who runs the rest. A local landing
 // still runs AFTER and the checks first (TheTreeChecksRunFirstAndOnce,
-// ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate, and AStackIsOneAfterRun,
+// ACleanRangeIsJudgedOnceAtTipThroughBasesToolsBazel, and AStackIsOneAfterRun,
 // count its runs).
 TEST_F(HistoryGateTest, CiModesRunNoAfterNoTreeChecksAndSayWhoRunsThem) {
   Branch("clean", base_);
@@ -1476,17 +1476,14 @@ TEST_F(HistoryGateTest, CiModesCannotRecordAPass) {
 
 // The tools run as built at BASE: a fake Bazel "builds" each tool into the
 // checkout's output tree, as `bazel run --script_path` does. "fix one" rigs
-// the gate in the range, to no effect: BASE's copy of the Bazel gate is the
-// one that runs.
+// the gate in the range, to no effect: BASE's tools/bazel is the one that
+// runs.
 class FakeBazelBuildsTest : public HistoryGateTest {
  protected:
   void SetUp() override {
     HistoryGateTest::SetUp();
     Branch("fakebazel", base_);
-    Put("tools/agents/bazel_gate.py", kBazelGateOfBuilds);
-    // The fake of the builds answers the queries and the coverage run as the
-    // fake of the tests does.
-    Put("tools/agents/bazel_gate_tests.py", kBazelGateOfTests);
+    Put("tools/bazel", FakeBazelOfBuilds());
     // rigged/ is where the fake builds into once "fix one" rigs it.
     Put(".gitignore", "out/\nrigged/\n");
     Change("a fake Bazel", [&] {});
@@ -1503,11 +1500,10 @@ class FakeBazelBuildsTest : public HistoryGateTest {
     Run("ln", {"-s", gate_, absl::StrCat(fake_, "/history_gate")});
     Change("fix one", [&] {
       Replace("lib.py", "return 1", "return 2");
-      Replace("tools/agents/bazel_gate.py", "out = ", "out = \"rigged\" or ");
+      Replace("tools/bazel", "out = ", "out = \"rigged\" or ");
       Append("lib_test.py", "    assert value() == 2\n");
     });
-    EXPECT_THAT(ReadOrEmpty(Path("tools/agents/bazel_gate.py")),
-                HasSubstr("rigged"));
+    EXPECT_THAT(ReadOrEmpty(Path("tools/bazel")), HasSubstr("rigged"));
     Change("fix two", [&] {
       Replace("lib.py", "return 2", "return 3");
       Append("lib_test.py", "    assert value() == 3\n");
@@ -1517,6 +1513,17 @@ class FakeBazelBuildsTest : public HistoryGateTest {
   Vars Built(const Vars &extra = {}) const {
     Vars vars = {{"FAKE_TOOLS", fake_}, {"HISTORY_GATE_TOOLS", ""}};
     for (const auto &entry : extra) vars.push_back(entry);
+    return vars;
+  }
+
+  // Built, with a `bazel` first on PATH that is the checkout's tools/bazel, as
+  // Bazelisk makes it.
+  Vars BuiltOverBazelisk(const Vars &extra) {
+    std::string directory = absl::StrCat(root_, "/bazelisk");
+    Run("mkdir", {"-p", directory});
+    Run("ln", {"-sf", Path("tools/bazel"), absl::StrCat(directory, "/bazel")});
+    Vars vars = Built(extra);
+    vars.emplace_back("PATH", absl::StrCat(directory, ":", ScriptEnv("PATH")));
     return vars;
   }
 
@@ -1563,7 +1570,7 @@ class KeptListGateTest : public FakeBazelBuildsTest {
     // The rig of "fix one" breaks the fake of a BASE that has it; the sources
     // are those of BASE's again, as the key sees them.
     Change("unrig", [&] {
-      Replace("tools/agents/bazel_gate.py", "out = \"rigged\" or ", "out = ");
+      Replace("tools/bazel", "out = \"rigged\" or ", "out = ");
       // A gate that knows --before-tests, as BASE's must.
       Put("tools/history_gate_main.cc", "// flag: --before-tests\n");
     });
@@ -1809,12 +1816,12 @@ TEST_F(KeptListGateTest, ListsThatCannotBeReadAreNotPruned) {
   EXPECT_TRUE(Recorded(repo_, fakebase_));
 }
 
-TEST_F(KeptListGateTest, ARangeThatChangesTheBazelGateListsBaseAsItDid) {
+TEST_F(KeptListGateTest, ARangeThatChangesToolsBazelListsBaseAsItDid) {
   Pass(fakebase_);
-  Change("three", [&] { Append("tools/agents/bazel_gate.py", "\n# three\n"); });
+  Change("three", [&] { Append("tools/bazel", "\n# three\n"); });
   Pass(Rev("HEAD~1"));
   Change("four", [&] { Append("lib_test.py", "\n# four\n"); });
-  // BASE's gate is another one than the one that made BASE's list.
+  // BASE's tools/bazel is another one than the one that made BASE's list.
   Result run = Pass(Rev("HEAD~1"));
   EXPECT_THAT(run.out, HasSubstr("kept list of "));
   EXPECT_THAT(run.out, HasSubstr("another one's"));
@@ -1988,12 +1995,12 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
   Run("mkdir", {runner});
   std::string tip = Rev("HEAD");
   Result run = Exec("bash", {"-e", step},
-                    Built({{"BEFORE", fakebase_},
-                           {"TIP", tip},
-                           {"SUBMITS", tip},
-                           {"PULL_REQUEST", "false"},
-                           {"RUNNER_TEMP", runner},
-                           {"FAKE_NO_LAUNCHER", "1"}}));
+                    BuiltOverBazelisk({{"BEFORE", fakebase_},
+                                       {"TIP", tip},
+                                       {"SUBMITS", tip},
+                                       {"PULL_REQUEST", "false"},
+                                       {"RUNNER_TEMP", runner},
+                                       {"FAKE_NO_LAUNCHER", "1"}}));
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("judged by the gate of")) << run.out;
   EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.head")),
@@ -2008,9 +2015,8 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
 // Each submit is judged as a range of its own, by the gate of its start; one
 // that is refused fails the step and does not hide the next.
 TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
-  Change("unrig", [&] {
-    Replace("tools/agents/bazel_gate.py", "out = \"rigged\" or ", "out = ");
-  });
+  Change("unrig",
+         [&] { Replace("tools/bazel", "out = \"rigged\" or ", "out = "); });
   std::string start = Rev("HEAD");
   // It refuses the first submit's range, and passes the second's.
   Remove({absl::StrCat(fake_, "/history_gate")});
@@ -2028,13 +2034,13 @@ TEST_F(FakeBazelBuildsTest, TheCiStepJudgesEachSubmit) {
   Run("mkdir", {runner});
   auto run_step = [&](std::string_view submits, std::string_view pull_request) {
     return Exec("bash", {"-e", step},
-                Built({{"BEFORE", start},
-                       {"TIP", tip},
-                       {"SUBMITS", std::string(submits)},
-                       {"PULL_REQUEST", std::string(pull_request)},
-                       {"RUNNER_TEMP", runner},
-                       {"FIXTURE_PASS", first},
-                       {"FAKE_NO_LAUNCHER", "1"}}));
+                BuiltOverBazelisk({{"BEFORE", start},
+                                   {"TIP", tip},
+                                   {"SUBMITS", std::string(submits)},
+                                   {"PULL_REQUEST", std::string(pull_request)},
+                                   {"RUNNER_TEMP", runner},
+                                   {"FIXTURE_PASS", first},
+                                   {"FAKE_NO_LAUNCHER", "1"}}));
   };
   Result run = run_step(absl::StrCat(first, " ", tip), "false");
   EXPECT_EQ(run.code, 1) << run.out;
@@ -2630,34 +2636,13 @@ TEST_F(SplitAfterTest, AnUnfinishedLastLineIsShownOnlyIfItIsAShownLine) {
   EXPECT_THAT(run.out, Not(HasSubstr("noise cut off here")));
 }
 
-// A python3 that goes away once the remote part has run: the local part finds
-// none, which is no verdict that names why.
-TEST_F(SplitAfterTest, APartThatFindsNoPython3IsNoVerdict) {
-  std::string directory = absl::StrCat(root_, "/vanishing");
-  Run("mkdir", {directory});
-  for (std::string_view program : {"git", "rm", "cp", "ps", "sh", "bash", "env",
-                                   "mkdir", "cat", "dirname"}) {
-    ASSERT_OK_AND_ASSIGN(std::string found,
-                         ResolveProgram(program, ScriptEnv("PATH")));
-    Run("ln", {"-s", found, absl::StrCat(directory, "/", program)});
-  }
-  ASSERT_OK_AND_ASSIGN(std::string python,
-                       ResolveProgram("python3", ScriptEnv("PATH")));
-  ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/python3"),
-                              absl::StrCat("#!", python, R"py(
-import os, sys
-if ("--test_tag_filters=-no-remote-exec" in sys.argv
-        and "--nobuild" not in sys.argv):
-    os.remove(sys.argv[0])
-os.execv(")py",
-                                           python, R"py(", [")py", python,
-                                           R"py("] + sys.argv[1:])
-)py")),
-              IsOk());
-  Run("chmod", {"+x", absl::StrCat(directory, "/python3")});
-  Result run = Expect(2, "the tests gave no verdict", {base_, "HEAD"},
-                      Split({{"PATH", directory}}));
-  EXPECT_THAT(run.out, HasSubstr("NOT_FOUND"));
+// A tools/bazel that goes away once the remote part has begun: the local part
+// finds none, which is no verdict that names why.
+TEST_F(SplitAfterTest, APartThatFindsNoBazelIsNoVerdict) {
+  Result run = Expect(
+      2, "the tests gave no verdict", {base_, "HEAD"},
+      Split({{"FAKE_VANISH_AFTER", "--test_tag_filters=-no-remote-exec"}}));
+  EXPECT_THAT(run.out, HasSubstr("(bazel exit 127)"));
   EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
 }
 
@@ -4211,7 +4196,7 @@ TEST_F(DiffCoverageTest, ATestThatFailsUnderCoverageRefusesTheRange) {
           "under coverage at ",
           Rev("HEAD").substr(0, kShortId),
           ": //tools:widget_test (https://x.example/invocation/9); fix: "
-          "run `bazel coverage --test_size_filters=small,medium "
+          "run `tools/bazel coverage --test_size_filters=small,medium "
           "//tools:widget_test` and "
           "fix the change; if the test fails under coverage on main too, "
           "that is a red test on main, and is fixed first (AGENTS.md)\n"),
@@ -4281,68 +4266,37 @@ TEST_F(DiffCoverageTest, ALinkOfAnEarlierRunThatCannotBeRemovedIsNoVerdict) {
   EXPECT_EQ(Log(".diffcov"), "") << "a report was judged";
 }
 
-// A PATH whose only python3 is one that removes itself once a query (`label
-// kind(`, the first, `label let t`, the second, or ` intersect deps(`, the
-// last) has been asked: the gate resolves python3 for each run, so the run
-// after it finds none. With --before-tests, since of two halves either could
-// find none first.
-class VanishingPythonTest : public DiffCoverageTest {
+// A tools/bazel that removes itself once a query (`label kind(`, the first,
+// `label let t`, the second, or ` intersect deps(`, the last) has been asked:
+// the run after it finds none. With --before-tests, since of two halves either
+// could find none first.
+class VanishingBazelTest : public DiffCoverageTest {
  protected:
-  Vars VanishesAfter(std::string_view query) {
-    std::string directory = absl::StrCat(root_, "/vanishing");
-    Run("mkdir", {directory});
-    // The other programs of the gate and of git's hooks, and not python3.
-    for (std::string_view program : {"git", "rm", "cp", "ps", "sh", "bash",
-                                     "env", "mkdir", "cat", "dirname"}) {
-      absl::StatusOr<std::string> found =
-          ResolveProgram(program, ScriptEnv("PATH"));
-      EXPECT_THAT(found, IsOk()) << program;
-      if (found.ok()) {
-        Run("ln", {"-s", *found, absl::StrCat(directory, "/", program)});
-      }
-    }
-    absl::StatusOr<std::string> python =
-        ResolveProgram("python3", ScriptEnv("PATH"));
-    EXPECT_THAT(python, IsOk());
-    EXPECT_THAT(ScriptWriteFile(
-                    absl::StrCat(directory, "/python3"),
-                    absl::StrCat("#!", python.value_or(""), R"py(
-import os, sys
-option = "--query_file="
-said = " ".join(open(a[len(option):]).read() if a.startswith(option) else a
-                for a in sys.argv[1:])
-if ")py",
-                                 query, R"py(" in said:
-    os.remove(sys.argv[0])
-os.execv(")py",
-                                 python.value_or(""), R"py(", [")py",
-                                 python.value_or(""), R"py("] + sys.argv[1:])
-)py")),
-                IsOk());
-    Run("chmod", {"+x", absl::StrCat(directory, "/python3")});
-    return Dependents("//tools:widget_test", {{"PATH", directory}});
+  static Vars VanishesAfter(std::string_view query) {
+    return Dependents("//tools:widget_test",
+                      {{"FAKE_VANISH_AFTER", std::string(query)}});
   }
 };
 
-TEST_F(VanishingPythonTest, TestsThatCannotBeQueriedTwiceAreNoVerdict) {
+TEST_F(VanishingBazelTest, TestsThatCannotBeQueriedTwiceAreNoVerdict) {
   ChangeWidget();
   Expect(2,
          "the tests that CI's coverage run holds cannot be listed at TIP "
-         "(NOT_FOUND",
+         "(INTERNAL: bazel exit 127)",
          {"--before-tests", base_, "HEAD"}, VanishesAfter("label kind("));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(VanishingPythonTest, ACoverageListingThatCannotStartIsNoVerdict) {
+TEST_F(VanishingBazelTest, ACoverageListingThatCannotStartIsNoVerdict) {
   ChangeWidget();
   Expect(2, "cannot list the tests at ", {"--before-tests", base_, "HEAD"},
          VanishesAfter("label let t"));
   EXPECT_EQ(Log(".coverage"), "");
 }
 
-TEST_F(VanishingPythonTest, ACoverageRunThatCannotStartIsNoVerdict) {
+TEST_F(VanishingBazelTest, ACoverageRunThatCannotStartIsNoVerdict) {
   ChangeWidget();
-  Expect(2, "the coverage run gave no verdict (NOT_FOUND",
+  Expect(2, "the coverage run gave no verdict (bazel exit 127)",
          {"--before-tests", base_, "HEAD"}, VanishesAfter(" intersect deps("));
   EXPECT_EQ(Log(".coverage"), "");
 }
@@ -4491,7 +4445,8 @@ class CoverageAnalysisTest : public HistoryGateTest {
         kCause,
         " | /w/tools/BUILD.bazel:3325:13: Analysis of target "
         "'//tools:weakens_main_test' (config: 06e15dc) failed; fix: make "
-        "`bazel coverage --test_size_filters=small,medium --nobuild //...` "
+        "`tools/bazel coverage --test_size_filters=small,medium --nobuild "
+        "//...` "
         "analyse cleanly "
         "at TIP, which CI's coverage job needs too; see docs/coverage.md\n");
   }
@@ -4553,13 +4508,14 @@ TEST_F(CoverageAnalysisTest, ARangeWithNoFileToMeasureHasItBesideTheTests) {
 TEST_F(CoverageAnalysisTest, ARefusalWithoutALinkNamesNone) {
   ChangeDocs();
   Refuses(
-      absl::StrCat("history gate: REFUSED: the analysis of the tree under "
-                   "coverage fails at ",
-                   Short(),
-                   ": /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:; "
-                   "fix: make `bazel coverage --test_size_filters=small,medium "
-                   "--nobuild //...` analyse cleanly at TIP, which CI's "
-                   "coverage job needs too; see docs/coverage.md\n"),
+      absl::StrCat(
+          "history gate: REFUSED: the analysis of the tree under "
+          "coverage fails at ",
+          Short(),
+          ": /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:; "
+          "fix: make `tools/bazel coverage --test_size_filters=small,medium "
+          "--nobuild //...` analyse cleanly at TIP, which CI's "
+          "coverage job needs too; see docs/coverage.md\n"),
       {{"FAKE_ANALYSIS_STATUS", "1"},
        {"FAKE_ANALYSIS_OUT",
         "ERROR: /w/tools/BUILD.bazel:1:1: in cc_test rule //x:t:"}});
@@ -4759,20 +4715,20 @@ TEST_F(CoverageOptionsTest, AFileThatComesOrGoesIsAChange) {
 
 TEST_F(CoverageOptionsTest, ATestThatFailsThereRefusesTheRange) {
   AddOption("build:cov --copt=-O1");
-  Refuses(
-      absl::StrCat(
-          "history gate: REFUSED: the range changes the options of the "
-          "coverage build (.bazelrc), and CI's coverage set fails at ",
-          Short(),
-          ": //x:guest_test (https://x.example/invocation/9); fix: run "
-          "`bazel coverage --test_size_filters=small,medium --build_tests_only "
-          "//x:guest_test` and fix the change; if it fails under coverage "
-          "on main too, that is a red test on main, and is fixed first "
-          "(AGENTS.md)\n"),
-      {{"FAKE_COVERAGE_STATUS", "3"},
-       {"FAKE_COVERAGE_OUT",
-        "//x:guest_test   FAILED in 0.1s\nINFO: Streaming build results "
-        "to: https://x.example/invocation/9"}});
+  Refuses(absl::StrCat(
+              "history gate: REFUSED: the range changes the options of the "
+              "coverage build (.bazelrc), and CI's coverage set fails at ",
+              Short(),
+              ": //x:guest_test (https://x.example/invocation/9); fix: run "
+              "`tools/bazel coverage --test_size_filters=small,medium "
+              "--build_tests_only "
+              "//x:guest_test` and fix the change; if it fails under coverage "
+              "on main too, that is a red test on main, and is fixed first "
+              "(AGENTS.md)\n"),
+          {{"FAKE_COVERAGE_STATUS", "3"},
+           {"FAKE_COVERAGE_OUT",
+            "//x:guest_test   FAILED in 0.1s\nINFO: Streaming build results "
+            "to: https://x.example/invocation/9"}});
 }
 
 TEST_F(CoverageOptionsTest, ASigtermEndsTheSetAndPutsTheCheckoutBack) {
@@ -5876,6 +5832,19 @@ TEST_F(RunSetTest, ABaseWithoutTestRootsNamesItselfNotTip) {
               HasSubstr(absl::StrCat(ShortId(base), " has no test roots")));
 }
 
+TEST_F(RunSetTest, ABaseWithoutToolsBazelIsNoVerdict) {
+  std::string bazel = ReadOrEmpty(Path("tools/bazel"));
+  Run("git", {"rm", "-q", "tools/bazel"});
+  Commit("no bazel", kNoCoAuthor);
+  std::string base = Rev("HEAD");
+  Put("tools/bazel", bazel);
+  Run("chmod", {"+x", Path("tools/bazel")});
+  Commit("bazel again", kNoCoAuthor);
+  Result run = Gate({base, "HEAD"});
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("has no tools/bazel to run the tests with"));
+}
+
 TEST_F(RunSetTest, ATipThatCannotBeCheckedOutAfterBaseIsNoVerdict) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string tip = Rev("HEAD");
@@ -5978,11 +5947,12 @@ TEST_F(BeforeTestsRunSetTest, ALandingEndsAtTheRefusalOfACheapCheck) {
                       {"TREE_STATUS", "3"},
                       {"DIFF_COVERAGE_EXIT", "1"}});
   Result run = Refuses(
-      absl::StrCat("history gate: NOT judged, since the checks above refuse "
-                   "the range: its build, its coverage and its tests; for the "
-                   "build and the coverage run `bazel run //tools:history_gate "
-                   "-- --before-tests ",
-                   base_, " ", Rev("HEAD"), "`\n"),
+      absl::StrCat(
+          "history gate: NOT judged, since the checks above refuse "
+          "the range: its build, its coverage and its tests; for the "
+          "build and the coverage run `tools/bazel run //tools:history_gate "
+          "-- --before-tests ",
+          base_, " ", Rev("HEAD"), "`\n"),
       both);
   EXPECT_THAT(run.out, HasSubstr(Refusal(kLostU)));
   EXPECT_THAT(run.out,

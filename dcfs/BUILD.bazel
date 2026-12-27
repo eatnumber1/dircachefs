@@ -4810,15 +4810,15 @@ genquery(
 
 # The C and C++ source files the shipped binaries are built from, their
 # dependencies' included (Abseil and the rest of shipped_deps.txt):
-# //tools:shipped_sources_test reads them for the settings dcfs can read and
+# //tools/repo_shape:shipped_sources_test reads them for the settings of dcfs and
 # checks each against tools/approved_settings.txt
 # (docs/rules/design/knobless.md).
 shipped_sources(
     name = "shipped_sources",
     binaries = [":main"],
     visibility = [
-        "//tools:__pkg__",
         "//tools/licence_use:__pkg__",
+        "//tools/repo_shape:__pkg__",
     ],
 )
 

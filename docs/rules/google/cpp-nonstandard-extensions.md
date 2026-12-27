@@ -17,5 +17,5 @@ Google C++ Style Guide, [Nonstandard Extensions][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Nonstandard_Extensions
+tools/bazel run //tools:google_section -- cpp#Nonstandard_Extensions
 ```

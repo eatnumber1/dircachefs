@@ -182,7 +182,10 @@ cc_library(
     name = "tidy_output",
     srcs = ["tidy_output.cc"],
     hdrs = ["tidy_output.h"],
-    visibility = ["//tools:__pkg__"],
+    visibility = [
+        "//tools:__pkg__",
+        "//tools/repo_shape:__pkg__",
+    ],
     deps = [
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
@@ -247,7 +250,6 @@ cc_binary(
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock/testonly:files",
-        "//tools:process_runner",
         "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status:status_macros",
@@ -403,10 +405,13 @@ cc_test(
         ":scoped_check",
         "//bedrock:status",
         "//bedrock:subprocess",
+        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "//tools:script_test",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -415,11 +420,11 @@ cc_test(
     ],
 )
 
-# The python3 of style_check_main_test: Bazel's answers, from a list.
+# The tools/bazel of style_check_main_test: its answers, from a list.
 cc_binary(
-    name = "fake_python",
+    name = "fake_bazel",
     testonly = True,
-    srcs = ["fake_python.cc"],
+    srcs = ["fake_bazel.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//bedrock:environment",
@@ -441,11 +446,11 @@ cc_test(
     timeout = "short",
     srcs = ["style_check_main_test.cc"],
     data = [
-        ":fake_python",
+        ":fake_bazel",
         ":style_check",
     ],
     env = {
-        "FAKE_PYTHON": "$(rootpath :fake_python)",
+        "FAKE_BAZEL": "$(rootpath :fake_bazel)",
         "STYLE_CHECK": "$(rootpath :style_check)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,

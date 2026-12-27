@@ -17,5 +17,5 @@ Google Shell Style Guide, [Pipes to While][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s6.8-pipes-to-while
+tools/bazel run //tools:google_section -- shell#s6.8-pipes-to-while
 ```

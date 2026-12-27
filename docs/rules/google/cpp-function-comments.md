@@ -17,5 +17,5 @@ Google C++ Style Guide, [Function Comments][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Function_Comments
+tools/bazel run //tools:google_section -- cpp#Function_Comments
 ```

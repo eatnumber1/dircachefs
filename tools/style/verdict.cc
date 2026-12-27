@@ -189,7 +189,8 @@ absl::StatusOr<std::vector<std::string>> StaleAllowances(
           "tools/approved_macros.txt: the allowance of ", macro.name,
           " is stale: ", kMacroUsageRule,
           " no longer reports it (converted, or its body gained # or ##); drop "
-          "the allowance field, then run `bazel run //tools:approved_macros -- "
+          "the allowance field, then run `tools/bazel run "
+          "//tools:approved_macros -- "
           "--write` (docs/style.md rule-macros-discouraged)"));
     }
   }

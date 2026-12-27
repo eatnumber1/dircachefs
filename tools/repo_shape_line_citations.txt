@@ -1,5 +1,5 @@
 # Files with lines that cite a line of a file of this repository
-# (docs/rules/style/cite-by-symbol.md, plan row F580). tools/repo_shape.py: a
+# (docs/rules/style/cite-by-symbol.md, plan row F580). //tools/repo_shape: a
 # file may have no more than its count here, and the count must equal the
 # file's (the list only shrinks). FORMAT:
 # path count
@@ -42,13 +42,13 @@ docs/plan/notes/foreman-prompts-2026-10-23/26.46-fix-round.md 1
 docs/plan/notes/fuse-features-survey-2026-10-18.md 15
 docs/plan/notes/gemini-sweep-2026-10-17.md 35
 docs/plan/notes/guard-parity-design-2026-11-01.md 3
-docs/plan/notes/guard-parity-research-2026-11-01.md 54
+docs/plan/notes/guard-parity-research-2026-11-01.md 41
 docs/plan/notes/harness-survey-2026-10-22.md 17
 docs/plan/notes/ir-embeddings-survey-2026-11-02.md 5
 docs/plan/notes/lane-containment-model-2026-10-30.md 2
 docs/plan/notes/lane-rootfs-wiring-2026-10-28.md 3
-docs/plan/notes/lane-sandbox-2026-10-27.md 3
-docs/plan/notes/llvm-from-source-2026-10-24.md 19
+docs/plan/notes/lane-sandbox-2026-10-27.md 1
+docs/plan/notes/llvm-from-source-2026-10-24.md 18
 docs/plan/notes/m0-status-2026-10-23.md 2
 docs/plan/notes/model-chain-backends-2026-10-22.md 2
 docs/plan/notes/model-quality-calibration-2026-11-04.md 4
@@ -90,7 +90,6 @@ docs/rules/style/fakes-not-mocks.md 1
 docs/rules/style/guest-script-line-protocol.md 2
 docs/rules/style/integer-types.md 1
 docs/rules/style/no-globals.md 1
-docs/rules/style/python-modules.md 1
 docs/rules/style/signature-says-can-fail.md 1
 docs/rules/style/status-messages.md 2
 docs/rules/style/statusbuilder.md 11

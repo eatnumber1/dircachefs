@@ -17,5 +17,5 @@ Google Shell Style Guide, [Use Local Variables][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s7.5-use-local-variables
+tools/bazel run //tools:google_section -- shell#s7.5-use-local-variables
 ```

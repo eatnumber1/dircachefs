@@ -226,12 +226,13 @@ TEST(WorkflowTest, CiRunsTheCheckOnThePublishedReport) {
   std::vector<std::string_view> commands;
   for (std::string_view line : absl::StrSplit(workflow, '\n')) {
     line = absl::StripAsciiWhitespace(line);
-    if (absl::StrContains(line, "bazel run //tools/diff_coverage:check")) {
+    if (absl::StrContains(line,
+                          "tools/bazel run //tools/diff_coverage:check")) {
       commands.push_back(line);
     }
   }
   EXPECT_THAT(commands,
-              ElementsAre("python3 -I tools/agents/bazel_gate.py bazel run "
+              ElementsAre("tools/bazel run "
                           "//tools/diff_coverage:check -- --base=\"$BASE\" "
                           "--lcov=\"$PWD/ci-coverage/coverage.lcov\""));
   EXPECT_FALSE(absl::StrContains(workflow, "changes.diff"));

@@ -74,8 +74,9 @@ absl::StatusOr<int> Run(const std::vector<std::string_view> &args) {
   std::vector<dcfs::StalePage> stale =
       dcfs::StaleGoogleStubs(made.stubs, files);
   for (const dcfs::StalePage &stub : stale) {
-    absl::PrintF("%s: %s; fix: bazel run //tools:google_stubs -- --write\n",
-                 stub.path, stub.reason);
+    absl::PrintF(
+        "%s: %s; fix: tools/bazel run //tools:google_stubs -- --write\n",
+        stub.path, stub.reason);
   }
   return stale.empty() ? 0 : kRefused;
 }

@@ -120,7 +120,7 @@ ban _ZN4absl*log_internal27LogMessageQuietlyDebugFatal* | no intentional crashes
 # part of dcfs is not a dcfs knob, even if the setting passes through
 # dcfs"): an object that references environ only to hand it to execve or
 # posix_spawn gets an allow line saying "pass-through to a child's exec
-# (russ, 2026-12-22)", and tools/repo_shape.py's approved_settings scan then
+# (russ, 2026-12-22)", and the approved_settings scan of tools/repo_shape/ then
 # excuses the one word `environ` in that object's source (bedrock/subprocess.cc
 # copies the environment for the child's own). The libraries the toolchain links
 # (glibc, libc++, libc++abi, libunwind, compiler-rt) are not scanned

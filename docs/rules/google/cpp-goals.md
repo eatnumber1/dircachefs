@@ -17,5 +17,5 @@ Google C++ Style Guide, [Goals of the Style Guide][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Goals
+tools/bazel run //tools:google_section -- cpp#Goals
 ```

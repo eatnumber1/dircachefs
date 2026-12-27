@@ -14,28 +14,19 @@ bazel test said so
 accelerator: (stand-in)
 == calls ==
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [query]
   [attr(size, \'^small$\', attr(tags, \'llvm_static_analyzer\', tests(//...))) except attr(tags, \'manual\', tests(//...))]
   [--output=label]
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [cquery]
   [--query_file=QUERY_FILE]
   [--output=starlark]
   [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
   query file: set(//a:small_1\n//a:small_2)\n
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [test]
   [--keep_going]
   [--disk_cache=/cache]

@@ -10,7 +10,7 @@ conform to them: [C++](https://google.github.io/styleguide/cppguide.html),
 documents,
 [Markdown](https://google.github.io/styleguide/docguide/style.html).
 A pinned local copy of all four, rendered to Markdown, is built by
-`bazel build //third_party/google_styleguide:guides` into
+`tools/bazel build //third_party/google_styleguide:guides` into
 `bazel-bin/third_party/google_styleguide/{cpp,python,shell,markdown}.md`
 (`third_party/google_styleguide/README.md`); reviewers and agents read the
 relevant section there rather than rely on memory, and need no network.
@@ -40,7 +40,7 @@ author may decline a review finding on an Abseil tip with a reason. [details](/d
 
 ### 1.1 Enforced mechanically
 
-- `bazel run //tools:format` must format each C file and each C++ file.
+- `tools/bazel run //tools:format` must format each C file and each C++ file.
   `.clang-format` must match the Google style with `PointerAlignment: Right`. [details](/docs/rules/style/formatting-enforced.md)
 - A reformat commit may use the `style:` prefix. `.git-blame-ignore-revs` must
   list each reformat commit. [details](/docs/rules/style/reformat-commit.md)
@@ -433,9 +433,9 @@ the approval and the reason. [details](/docs/rules/style/no-retry-loops.md)
 
 - A BUILD file must follow the style of buildifier. A line of a BUILD file must
   not exceed 80 columns. [details](/docs/rules/style/bazel-style.md)
-- Each build step, tool, image and test must be a Bazel target. A check must
-  not contain a fallback outside Bazel. The untracked-file check may contain a
-  fallback outside Bazel. [details](/docs/rules/style/everything-through-bazel.md)
+- Each build step, tool, image and test must be a Bazel target. Each Bazel
+  command must run through `tools/bazel`. A check must not contain a fallback
+  outside Bazel. The untracked-file check may contain a fallback outside Bazel. [details](/docs/rules/style/everything-through-bazel.md)
 - The name of a Bazel target must use snake case. The name of a matrix test
   must name the filesystem. A BUILD file must load each build rule. A test-only
   library must carry `testonly`. [details](/docs/rules/style/bazel-target-names.md)
@@ -563,7 +563,7 @@ quoting) were not surveyed.
 | SH2 | Google shell: 80 columns (4) (7.6) | 246 lines over 80 in 48 scripts (measured with a tab as 2 columns; 375 lines in 54 scripts with a tab as 8) | `grep -nE '^.{81,}$' $(git ls-files '*.sh')` after expanding tabs (`expand -t2`) |
 | SH3 | A script with functions has `main` (4) (7.6) | 40 scripts define functions, 0 define `main` | `grep -L '^main()' $(grep -lE '^[a-z_]+\(\) \{' $(git ls-files '*.sh'))` |
 | SH4 | Bash scripts use `[[ ]]`, not `[ ]` (4) (7.6) | 7 `[ ... ]` tests in 1 bash script: `.github/ci/prepare.sh` 7 | `grep -nE '(^\|[^[])\[ ' .github/ci/*.sh` |
-| SH5 | shfmt formatting and shellcheck clean (4) (7.6) | not pinned, not run; the number of findings is unknown (no backtick command substitution: 0 of 63 scripts) | after pinning: `bazel test //tools:format_test` |
+| SH5 | shfmt formatting and shellcheck clean (4) (7.6) | not pinned, not run; the number of findings is unknown (no backtick command substitution: 0 of 63 scripts) | after pinning: `tools/bazel test //tools:format_test` |
 | D1 | Markdown: fenced blocks declare a language (7) | 37 bare fences in 12 files (`README.md` 11, `test/qemu/README.md` 8, `tools/sbom/README.md` 3, `third_party/*` 12, `docs/design.md` 2, others) | `grep -rnE '^[`]{3}$' $(git ls-files '*.md' \| grep -v docs/plan/)` (opening and closing fences both match: halve) |
 | D2 | Markdown: 80-column wrap (7) | 21 prose lines over 80 in 9 files outside `docs/plan/` (`formal/README.md` 11, `test/qemu/README.md` 2, 7 `third_party` READMEs/`tools/sbom/README.md` 1 to 2 each); tables, headings, links exempt | `grep -nE '^.{81,}$' $(git ls-files '*.md' \| grep -v -e docs/plan/ -e .claude/) \| grep -v -e '\|' -e http -e '^[^:]*:[0-9]*:#'` |
 | C13 | BUILD list elements indented 4 (buildifier) | 292 lines at 6 spaces, all in `dcfs/BUILD.bazel` | `grep -cP '^      \S' dcfs/BUILD.bazel` |
@@ -577,9 +577,9 @@ quoting) were not surveyed.
 | N5 | Remove `dcfs::events` | 2 declarations (`protocol_events.h`); 182 uses (164 production) in 7 files; generic names (`Request`, `Op`, `Ino`) become dcfs-wide; no clash found | `grep -rn 'namespace events\|events::' dcfs bench \| wc -l` |
 | N6 | Remove `dcfs::internal` | 2 declarations (`ret_check.h`, `sqlite.h`); 9 uses; helpers would need distinct names (`RetCheck*`, `IsOptional`) | `grep -rn 'namespace internal\|internal::' dcfs` |
 | N7 | `syscalls::` never `dcfs::syscalls::` or `using` | 0 code sites (1 in a comment: `backing.h:33`); the 188 `syscalls::` uses (98 production) are fine | `grep -rn 'dcfs::syscalls::\|using .*syscalls' dcfs bench` |
-| F1 | `//tools:format_test` (small) in check mode (1.1) (new) | does not exist | `bazel query //tools:format_test` |
+| F1 | `//tools:format_test` (small) in check mode (1.1) (new) | does not exist | `tools/bazel query //tools:format_test` |
 | F2 | Pinned clang-format, buildifier, shfmt, shellcheck | none in `MODULE.bazel`, none on the host (phase 7 LLVM toolchain; shfmt and shellcheck in 7.6) | `grep -n 'clang\|buildifier\|shfmt\|shellcheck' MODULE.bazel` |
-| F3 | `bazel run //tools:format` | the formatter is the pinned clang-format and `//tools:format_test` fails on an unformatted file (7.6a) | `bazel test --config=fast //tools:format_test` |
+| F3 | `tools/bazel run //tools:format` | the formatter is the pinned clang-format and `//tools:format_test` fails on an unformatted file (7.6a) | `tools/bazel test --config=fast //tools:format_test` |
 | F4 | `.githooks/pre-commit` (opt-in) | does not exist | `ls .githooks` |
 | F5 | `tools/*.c` reformatted | 2,537 tab-indented lines (`fhtest.c`, `testutil.c`) | `grep -lP '\t' tools/*.c` |
 | F6 | `layering_check` and `misc-include-cleaner` | no `.clang-tidy`, no `layering_check` in `.bazelrc` (phase 7) | `ls .clang-tidy; grep -n layering .bazelrc` |

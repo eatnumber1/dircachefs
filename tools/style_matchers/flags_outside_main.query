@@ -13,7 +13,7 @@
 # main is gtest_main's. There is no allowlist.
 # What this does not see: a flag read by name (absl::FindCommandLineFlag),
 # a library that has a main and no flag (allowed by design, as gtest_main is;
-# repo_shape.py's library_defines_main refuses one that has a flag too),
+# //tools/repo_shape's library_defines_main refuses one that has a flag too),
 # a flag of Abseil's own that a library reads through a header of Abseil,
 # and a main reached through a macro. A source file that is not compiled
 # into any target is not seen at all.

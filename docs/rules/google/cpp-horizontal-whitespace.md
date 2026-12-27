@@ -17,5 +17,5 @@ Google C++ Style Guide, [Horizontal Whitespace][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Horizontal_Whitespace
+tools/bazel run //tools:google_section -- cpp#Horizontal_Whitespace
 ```

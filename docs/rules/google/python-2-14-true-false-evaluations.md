@@ -17,5 +17,5 @@ Google Python Style Guide, [2.14 True/False Evaluations][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.14-truefalse-evaluations
+tools/bazel run //tools:google_section -- python#s2.14-truefalse-evaluations
 ```

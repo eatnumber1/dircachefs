@@ -17,5 +17,5 @@ Google C++ Style Guide, [Trailing Return Type Syntax][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#trailing_return
+tools/bazel run //tools:google_section -- cpp#trailing_return
 ```

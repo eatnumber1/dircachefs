@@ -17,5 +17,5 @@ Google C++ Style Guide, [Windows Code][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Windows_Code
+tools/bazel run //tools:google_section -- cpp#Windows_Code
 ```

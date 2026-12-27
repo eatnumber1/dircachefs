@@ -40,7 +40,7 @@ constexpr std::array<HookTool, 2> kTools = {{
     {.name = "grows_tool", .sources = "tools/grows*"},
 }};
 
-constexpr char kInstall[] = "bazel run //tools:install_hooks";
+constexpr char kInstall[] = "tools/bazel run //tools:install_hooks";
 
 // The ref that names main in a lane, a clone of the main checkout: the one
 // the history gate reads (tools/history_gate_main.cc).

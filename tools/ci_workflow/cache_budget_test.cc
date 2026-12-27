@@ -97,8 +97,7 @@ TEST(DiskCacheRestoreTest, EveryJobThatRunsBazelTestsRestoresTheDiskCache) {
   for (const WorkflowJob &job : WorkflowOf(kCi).jobs) {
     if (absl::StrContains(job.block, kRestore)) restoring.push_back(job.name);
     if (own.contains(job.name) ||
-        !Matches(job.block,
-                 "ci_test_driver|bazel test|bazel coverage|bazel_gate")) {
+        !Matches(job.block, "ci_test_driver|bazel test|bazel coverage")) {
       continue;
     }
     EXPECT_THAT(job.block, HasSubstr(kRestore)) << job.name;

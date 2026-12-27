@@ -17,5 +17,5 @@ Google C++ Style Guide, [Vertical Whitespace][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Vertical_Whitespace
+tools/bazel run //tools:google_section -- cpp#Vertical_Whitespace
 ```

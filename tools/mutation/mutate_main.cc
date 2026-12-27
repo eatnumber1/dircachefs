@@ -92,11 +92,9 @@ ABSL_FLAG(std::optional<int>, max_mutants, std::nullopt,
 ABSL_FLAG(std::string, only, "", "Run only the mutants with these ids.");
 ABSL_FLAG(std::string, shard, "", "K/N: run only this part of the mutants.");
 ABSL_FLAG(int, sample, 0, "Run only so many of the mutants. 0 is all.");
-ABSL_FLAG(std::string, bazel, "bazel",
-          "The Bazel that the gate runs, a file named bazel or bazelisk.");
+ABSL_FLAG(std::string, bazel, "",
+          "The Bazel to run; the workspace's tools/bazel if not given.");
 ABSL_FLAG(std::string, bazelrc, "", "One more rc file for every Bazel.");
-ABSL_FLAG(std::string, gate, "",
-          "The Bazel gate; the workspace's if not given.");
 // chosen: for a machine that does other work too.
 ABSL_FLAG(int, jobs, 2, "Bazel's --jobs and --local_test_jobs.");
 ABSL_FLAG(std::string, killers, "",
@@ -179,12 +177,9 @@ class CallerPaths {
 
 std::vector<std::string> BazelArgv(const CallerPaths &paths,
                                    std::string_view workspace) {
-  std::string gate = paths.Of(FLAGS_gate);
-  if (gate.empty()) {
-    gate = absl::StrCat(workspace, "/tools/agents/bazel_gate.py");
-  }
-  std::vector<std::string> argv = {"python3", "-I", gate,
-                                   absl::GetFlag(FLAGS_bazel)};
+  std::string bazel = paths.Of(FLAGS_bazel);
+  if (bazel.empty()) bazel = absl::StrCat(workspace, "/tools/bazel");
+  std::vector<std::string> argv = {bazel};
   std::string rc = paths.Of(FLAGS_bazelrc);
   if (!rc.empty()) argv.push_back(absl::StrCat("--bazelrc=", rc));
   return argv;

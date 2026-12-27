@@ -196,8 +196,7 @@ bool MayRunOnCron(const WorkflowJob &job, std::string_view cron) {
 Problems PresubmitJobProblems(const Workflow &ci, std::string_view bazelrc) {
   static const absl::NoDestructor<RE2> kFlags(R"((?m)^test:presubmit (.*)$)");
   constexpr std::string_view kCommand =
-      "\n        run: exec python3 -I tools/agents/bazel_gate.py bazel run "
-      "//tools:ci_test_driver -- --sizes=small,medium "
+      "\" //tools:ci_test_driver -- --sizes=small,medium "
       "--shard=${{ matrix.shard }}/3\n";
   Problems problems;
   for (std::string_view event : kChangeEvents) {
@@ -658,16 +657,14 @@ Problems ReportsProblems(const Workflow &ci) {
   return problems;
 }
 
-Problems GateWithoutExec(const Workflow &workflow) {
+Problems DriverWithoutExec(const Workflow &workflow) {
   Problems problems;
   for (const WorkflowStep &step : workflow.steps) {
-    Require(
-        !absl::StrContains(step.script, "bazel run //tools:ci_test_driver") ||
-            absl::StrContains(step.script,
-                              "exec python3 -I tools/agents/bazel_gate.py"),
-        absl::StrCat("job ", step.job, ", step '", step.name,
-                     "': runs the gate without exec"),
-        problems);
+    Require(!absl::StrContains(step.script, "//tools:ci_test_driver") ||
+                ProgramRunAlone(step.script).has_value(),
+            absl::StrCat("job ", step.job, ", step '", step.name,
+                         "': runs the driver without exec"),
+            problems);
   }
   return problems;
 }

@@ -17,5 +17,5 @@ Google Shell Style Guide, [Calling Commands][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s8-calling-commands
+tools/bazel run //tools:google_section -- shell#s8-calling-commands
 ```

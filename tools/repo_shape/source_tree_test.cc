@@ -51,6 +51,16 @@ TEST(TextLines, LeavesOutTheEmptyLineAtTheEnd) {
   EXPECT_THAT(TextLines("a\n\nb\n"), ElementsAre("a", "", "b"));
   EXPECT_THAT(TextLines("a"), ElementsAre("a"));
   EXPECT_THAT(TextLines(""), IsEmpty());
+  EXPECT_THAT(TextLines(std::string_view()), IsEmpty());
+}
+
+TEST(NearestPackage, IsTheOneThatHoldsTheFile) {
+  SourceTree tree({{"a/BUILD.bazel", ""}, {"a/b/c.cc", ""}});
+  EXPECT_THAT(NearestPackage(tree, "a/b/c.cc"), Optional(Eq("a")));
+  EXPECT_THAT(NearestPackage(tree, "a/BUILD.bazel"), Optional(Eq("a")));
+  EXPECT_EQ(NearestPackage(tree, "d.cc"), std::nullopt);
+  EXPECT_THAT(NearestPackage(SourceTree({{"BUILD.bazel", ""}}), "a/d.cc"),
+              Optional(Eq("")));
 }
 
 TEST(BaseName, IsTheLastComponent) {

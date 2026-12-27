@@ -1,6 +1,6 @@
 # Files with comment blocks over 10 lines directly above code
 # (docs/style.md, rule-comments-length; plan step 25.45).
-# tools/repo_shape.py:
+# //tools/repo_shape:
 # a file may have no more than its count here, and the count must equal
 # the file's (the list only shrinks). FORMAT: path count
 # shrink-only: count
@@ -56,5 +56,4 @@ tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c 1
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh 1
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
-tools/repo_shape.py 1
 tools/reproducible_build.sh 1

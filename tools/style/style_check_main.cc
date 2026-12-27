@@ -30,7 +30,6 @@
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/files.h"
-#include "tools/process_runner.h"
 #include "tools/style/scoped_check.h"
 #include "tools/style/verdict.h"
 
@@ -105,25 +104,22 @@ absl::StatusOr<size_t> Check(std::span<const std::string> args) {
   ASSIGN_OR_RETURN(
       std::vector<std::string> named,
       BelowWorkspace(args, workspace, environment["BUILD_WORKING_DIRECTORY"]));
-  ASSIGN_OR_RETURN(std::string python,
-                   dcfs::ResolveProgram("python3", environment["PATH"]));
-  std::vector<std::string> gate = dcfs::GateCommand(python, workspace);
   auto query = [&](std::string_view expression)
       -> absl::StatusOr<std::vector<std::string>> {
     std::vector<std::string> command = {"query", "--output=label",
                                         std::string(expression)};
     ASSIGN_OR_RETURN(
         std::string labels,
-        dcfs::RunBazel(gate, workspace, command, dcfs::Capture::kStdout));
+        dcfs::RunBazel(workspace, command, dcfs::Capture::kStdout));
     return absl::StrSplit(labels, '\n', absl::SkipWhitespace());
   };
   ASSIGN_OR_RETURN(CheckPlan plan, dcfs::PlanCheck(named, workspace, query));
-  RETURN_IF_ERROR(dcfs::RunBazel(gate, workspace, dcfs::BuildArguments(plan),
+  RETURN_IF_ERROR(dcfs::RunBazel(workspace, dcfs::BuildArguments(plan),
                                  dcfs::Capture::kNothing)
                       .status());
   std::vector<std::string> info = {"info", "bazel-bin"};
-  ASSIGN_OR_RETURN(std::string bin, dcfs::RunBazel(gate, workspace, info,
-                                                   dcfs::Capture::kStdout));
+  ASSIGN_OR_RETURN(std::string bin,
+                   dcfs::RunBazel(workspace, info, dcfs::Capture::kStdout));
   Sources sources;
   for (const std::string &path : plan.scope) {
     // A generated file has no text here, and no function names either.

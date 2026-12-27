@@ -27,7 +27,7 @@ absl::Status Run(const std::vector<std::string_view> &args) {
   const std::string &root = environment["BUILD_WORKSPACE_DIRECTORY"];
   if (root.empty() || args.size() != 1 || args.front() != "--write") {
     return dcfs::InvalidArgumentErrorBuilder()
-           << "usage: bazel run //tools:approved_macros -- --write";
+           << "usage: tools/bazel run //tools:approved_macros -- --write";
   }
   ASSIGN_OR_RETURN(std::string list, dcfs::ReadFileToString(absl::StrCat(
                                          root, "/tools/approved_macros.txt")));

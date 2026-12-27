@@ -17,7 +17,7 @@ harmless in CI itself. A test that fails under it should change what it
 assumes, not the launcher: write to `TEST_TMPDIR` and not to the runfiles,
 open a runfile by the path the runfiles give it and not by its real path, and
 keep paths short enough for `#!` lines. Any test runs so with
-`bazel test --run_under=//tools:stage TARGET`; `//tools:stage_parity_test`
+`tools/bazel test --run_under=//tools:stage TARGET`; `//tools:stage_parity_test`
 always does, and fails when the tree is not CI's. The launcher is stricter
 than CI in one thing, on purpose: a source file among the runfiles is
 read-only too, where CI links it to the checkout's own writable file; a test
