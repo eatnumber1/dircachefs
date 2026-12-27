@@ -3,20 +3,20 @@
 # FileDescriptor's number (docs/style.md 1.2, ownership), so a dependent is a
 # holder, and tools/style_matchers/raw_fd_access.query lists the same files.
 # shrink-only: lines
+
 # the syscall layer: every libc call that takes a descriptor reads its number here
-# SQLite's unix VFS's system calls (dcfs/sqlite_files_at.h): SQLite takes and closes the number of each file it opens; numbers go only to SQLite
-# the tests' helpers that need a number (DescriptorNumber, ReleaseDescriptor), and the test of FileDescriptor itself
-# the testonly wrappers of the calls only tests make: memfd_create, for one
-
-
-
-
-
-//dcfs:fd_test_bin
-//dcfs:sqlite_files_at
-//dcfs:syscalls_flock
-//dcfs:syscalls_timerfd
-bedrock+//bedrock/testonly:files
-bedrock+//bedrock/testonly:syscalls_extra
 bedrock+//bedrock:syscalls
+//dcfs:syscalls_flock
 bedrock+//bedrock:syscalls_process
+//dcfs:syscalls_timerfd
+
+# SQLite's unix VFS's system calls (dcfs/sqlite_files_at.h): SQLite takes and closes the number of each file it opens; numbers go only to SQLite
+//dcfs:sqlite_files_at
+
+# the tests' helpers that need a number (DescriptorNumber, ReleaseDescriptor), and the test of FileDescriptor itself
+bedrock+//bedrock/testonly:files
+//dcfs:fd_test_bin
+
+# the testonly wrappers of the calls only tests make: memfd_create, for one
+bedrock+//bedrock/testonly:syscalls_extra
+

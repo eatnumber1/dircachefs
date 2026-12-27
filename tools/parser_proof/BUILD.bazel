@@ -5802,6 +5802,17 @@ call_proof(
     plants = PARENT_OF_PLANTS,
 )
 
+# What reads the log of each proof here.
+cc_test(
+    name = "verdict_unit_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@bedrock//bedrock/proof:verdict_unit_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The manual guest tests, for //tools:test_graph. Last: it reads only the
 # targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(
