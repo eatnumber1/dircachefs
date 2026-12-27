@@ -4510,6 +4510,11 @@ absl::Status DirCacheFS::Open(FuseRequest &req, InodeId id,
   if (IsStub(id)) return RefuseStub(req, id, "open");
   int open_flags = static_cast<int>(request.flags);
   RETURN_IF_ERROR(AskAsCaller(req, id, AccessModeOf(open_flags)));
+  if (constexpr int kDirectAppend = O_DIRECT | O_APPEND;
+      ctx_.filesystem.refuses_direct_append &&
+      (open_flags & kDirectAppend) == kDirectAppend) {
+    return ErrnoToStatus(EINVAL, "an open with O_DIRECT and O_APPEND");
+  }
   // The revalidation model's OpenF (formal/reval.tla): how the open ended,
   // and the shared backing fd it left.
   const bool shared = backing_files_.contains(id);
