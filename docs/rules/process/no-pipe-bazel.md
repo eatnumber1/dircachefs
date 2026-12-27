@@ -18,7 +18,7 @@ An agent must not run Bazel in a pipe without `set -o pipefail`.
 <!-- background -->
 
 Never pipe Bazel through `tail`/`head` in an `&&` chain.
-`tools/agents/bash_guard.py` refuses `bazel ... | tail`, `| head` and
+`tools/agents/bash_guard.cc` refuses `bazel ... | tail`, `| head` and
 `| grep` when an `&&` follows the pipe; `set -o pipefail` first, or a
 separate command, is allowed. The pipe makes the pager's status the
 pipeline's, so `bazel test ... | tail -1 && git commit` commits when the

@@ -21,4 +21,4 @@ change.
 Never run `git reset --hard` on a tree with uncommitted changes to tracked
 files: it discards them with no way back. Commit or `git stash` first (a
 clean tree is fine). Source: plan step 25.67 (russ approved 2026-10-20);
-`tools/agents/bash_guard.py` refuses it when `git status` shows changes.
+`tools/agents/bash_guard.cc` refuses it when `git status` shows changes.

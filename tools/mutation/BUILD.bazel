@@ -176,7 +176,10 @@ cc_library(
     name = "sha256",
     srcs = ["sha256.cc"],
     hdrs = ["sha256.h"],
-    visibility = ["//tools/repo_shape:__pkg__"],
+    visibility = [
+        "//tools/agents:__pkg__",
+        "//tools/repo_shape:__pkg__",
+    ],
     # The wrapper of LLVM's library exports no headers of its own.
     features = ["-layering_check"],
     deps = [
@@ -189,6 +192,7 @@ cc_library(
     name = "json_text",
     srcs = ["json_text.cc"],
     hdrs = ["json_text.h"],
+    visibility = ["//tools/agents:__pkg__"],
     deps = [
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",

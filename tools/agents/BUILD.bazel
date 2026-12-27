@@ -1,70 +1,339 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_python//python:py_library.bzl", "py_library")
-load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# Test helpers that attack a gate with the states it must refuse (F797); the
-# test uses toy gates that fail open in the ways a gate can.
-py_library(
-    name = "gate_adversary_lib",
-    srcs = ["gate_adversary.py"],
-    imports = ["."],
+cc_library(
+    name = "shell_command",
+    srcs = ["shell_command.cc"],
+    hdrs = ["shell_command.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "process_table",
+    srcs = ["process_table.cc"],
+    hdrs = ["process_table.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "@bedrock//bedrock:proc_file",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "//tools:directories",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "agent_checkout",
+    srcs = ["agent_checkout.cc"],
+    hdrs = ["agent_checkout.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":process_table",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "kill_rules",
+    srcs = ["kill_rules.cc"],
+    hdrs = ["kill_rules.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":agent_checkout",
+        ":process_table",
+        ":shell_command",
+        "@bedrock//bedrock:status",
+        "//tools:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "git_rules",
+    srcs = ["git_rules.cc"],
+    hdrs = ["git_rules.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":agent_checkout",
+        ":shell_command",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "bazel_rules",
+    srcs = ["bazel_rules.cc"],
+    hdrs = ["bazel_rules.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":agent_checkout",
+        ":shell_command",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "command_rules",
+    srcs = ["command_rules.cc"],
+    hdrs = ["command_rules.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":shell_command",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+# The guard: a PreToolUse hook on Bash and Monitor that refuses the commands
+# that our process rules forbid. See README.md in this directory.
+cc_library(
+    name = "bash_guard",
+    srcs = ["bash_guard.cc"],
+    hdrs = ["bash_guard.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":agent_checkout",
+        ":bazel_rules",
+        ":command_rules",
+        ":git_rules",
+        ":kill_rules",
+        ":process_table",
+        ":shell_command",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "installed_guard",
     testonly = True,
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    srcs = ["installed_guard.cc"],
+    hdrs = ["installed_guard.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":agent_checkout",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
+        "//tools/mutation:sha256",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
 )
 
-py_test(
-    name = "gate_adversary_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["gate_adversary_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":gate_adversary_lib"],
+cc_binary(
+    name = "guard_main",
+    testonly = True,
+    srcs = ["guard_main.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":bash_guard",
+        ":installed_guard",
+        ":process_table",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock:syscalls",
+        "//tools:process_runner",
+        "//tools:refusal",
+        "//tools/mutation:json_text",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/status",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/strings",
+    ],
 )
 
-# PreToolUse hook on Bash and Monitor that refuses the commands our process
-# rules forbid.
-# See README.md in this directory.
-py_library(
-    name = "bash_guard_lib",
-    srcs = ["bash_guard.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+# The files of this repository that the guard is built from.
+genquery(
+    name = "guard_sources",
+    testonly = True,
+    expression = "filter('^//.*[.](cc|h)$', " +
+                 "kind('source file', deps(//tools/agents:guard_main)))",
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = [":guard_main"],
 )
 
-# The test reads the rule files and .claude/settings.json of the workspace:
-# they are its declared data, and the root is the directory of the root
-# BUILD.bazel in its runfiles.
-py_test(
+cc_binary(
+    name = "install",
+    testonly = True,
+    srcs = ["install_main.cc"],
+    args = [
+        "$(rootpath :guard_main)",
+        "$(rootpath :guard_sources)",
+    ],
+    data = [
+        ":guard_main",
+        ":guard_sources",
+    ],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":agent_checkout",
+        ":installed_guard",
+        "@bedrock//bedrock:environment",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/status",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "guard_cases_testonly",
+    testonly = True,
+    srcs = ["guard_cases_testonly.cc"],
+    hdrs = ["guard_cases_testonly.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":bash_guard",
+        ":process_table",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
+        "//tools:refusal",
+        "//tools:script_test",
+        "//tools/mutation:json_text",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
     name = "bash_guard_test",
     size = "small",
-    timeout = "moderate",
-    srcs = ["bash_guard_test.py"],
-    args = ["anchor=$(location //:tree_build)"],
-    data = [
-        "//:.claude/settings.json",
-        "//:rule_files",
-        "//:tree_build",
+    timeout = "short",
+    srcs = [
+        "bash_guard_test.cc",
+        "kill_rules_test.cc",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":bash_guard_lib"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":agent_checkout",
+        ":bash_guard",
+        ":guard_cases_testonly",
+        ":kill_rules",
+        ":process_table",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
+        "//tools:refusal",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
-py_test(
-    name = "bash_guard_adversary_test",
+cc_test(
+    name = "process_table_test",
     size = "small",
     timeout = "short",
-    srcs = ["bash_guard_adversary_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    srcs = ["process_table_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":bash_guard_lib",
-        ":gate_adversary_lib",
+        ":guard_cases_testonly",
+        ":process_table",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
+)
+
+cc_test(
+    name = "installed_guard_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["installed_guard_test.cc"],
+    data = [
+        "bash_guard.py",
+        ":guard_main",
+        ":install",
+        "//:.claude/settings.json",
+    ],
+    env = {
+        "GUARD": "$(rootpath :guard_main)",
+        "INSTALL": "$(rootpath :install)",
+        "OLD_HOOK": "$(rootpath bash_guard.py)",
+        "SETTINGS": "$(rootpath //:.claude/settings.json)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guard_cases_testonly",
+        ":installed_guard",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@simdjson",
+    ],
+)
+
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).

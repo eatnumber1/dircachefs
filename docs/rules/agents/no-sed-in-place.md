@@ -22,4 +22,4 @@ An agent must not run `sed -i`.
 
 `sed` has no allow rule (russ, 2026-12-20, F1645), so the permission check
 refuses the whole command without a reason or asks him;
-`tools/agents/bash_guard.py` refuses it first and says why.
+`tools/agents/bash_guard.cc` refuses it first and says why.

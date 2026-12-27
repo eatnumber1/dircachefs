@@ -1263,6 +1263,7 @@ cc_library(
         "//third_party/llvm:__pkg__",
         "//third_party/debian:__pkg__",
         "//test/qemu:__pkg__",
+        "//tools/agents:__pkg__",
         "//tools/badges:__pkg__",
         "//tools/ci_workflow:__pkg__",
         "//tools/dedup:__pkg__",
@@ -2546,7 +2547,10 @@ cc_library(
     name = "directories",
     srcs = ["directories.cc"],
     hdrs = ["directories.h"],
-    visibility = ["//tools/mutation:__pkg__"],
+    visibility = [
+        "//tools/agents:__pkg__",
+        "//tools/mutation:__pkg__",
+    ],
     deps = [
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:dirents",
@@ -4132,6 +4136,7 @@ _CXX_SOURCES = [
     "//fusewire/testonly:all_cxx_sources",
     "//fusewire:all_cxx_sources",
     "//test/qemu:all_cxx_sources",
+    "//tools/agents:all_cxx_sources",
     "//tools/badges:all_cxx_sources",
     "//tools/base:all_cxx_sources",
     "//tools/ci_workflow:all_cxx_sources",
@@ -5377,6 +5382,7 @@ cc_library(
     hdrs = ["command_runner.h"],
     visibility = [
         "//test/qemu:__pkg__",
+        "//tools/agents:__pkg__",
         "//tools/diff_coverage:__pkg__",
         "//tools/mutation:__pkg__",
         "//tools/release:__pkg__",
@@ -5392,6 +5398,7 @@ cc_library(
     hdrs = ["process_runner.h"],
     visibility = [
         "//test/qemu:__pkg__",
+        "//tools/agents:__pkg__",
         "//tools/diff_coverage:__pkg__",
         "//tools/mutation:__pkg__",
         "//tools/release:__pkg__",
@@ -6620,7 +6627,7 @@ TREE_CHECKS = [
     "//formal/spec_check:model_specs_test",
     "//dcfs/testonly:cache_marks_test",
     "//third_party/debian:pinned_test",
-    "//tools/agents:bash_guard_test",
+    "//tools/agents:installed_guard_test",
     "//tools/fuse_extract:reply_answers_test",
     "//tools/kernel_proof:linked_licences_kernel_test",
     "//tools/licence_use:tree_test",
@@ -6744,6 +6751,7 @@ cc_library(
     srcs = ["refusal.cc"],
     hdrs = ["refusal.h"],
     visibility = [
+        "//tools/agents:__pkg__",
         "//tools/licence_use:__pkg__",
         "//tools/repo_shape:__pkg__",
     ],
@@ -6756,6 +6764,7 @@ cc_library(
     srcs = ["refusal_testonly.cc"],
     hdrs = ["refusal_testonly.h"],
     visibility = [
+        "//tools/agents:__pkg__",
         "//tools/licence_use:__pkg__",
         "//tools/repo_shape:__pkg__",
     ],

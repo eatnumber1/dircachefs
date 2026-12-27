@@ -13,9 +13,6 @@ tree at the tip through Bazel. The pre-merge tier (`premerge.py`, its record and
 its diff-coverage step) was deleted on 2026-12-19 too (russ: "Delete it"):
 nothing read the record.
 
-`gate_adversary.py` holds test helpers that attack a gate, and has its own tests
-(`gate_adversary_test.py`).
-
 ## tools/bazel
 
 Agents, CI and the repository's own tools start Bazel as
@@ -56,7 +53,7 @@ which exit 2 (F813, below). Each message names the rule's anchor and gives
 the one-line fix.
 
 The hook also returns one reminder as nonblocking context before a command
-that runs `kill` or `pkill` (`kill_reminder`): stop a process only by its
+that runs `kill` or `pkill`: stop a process only by its
 exact, checked PID (`AGENTS.md`, "Kill only your own processes"). This
 uses stdout JSON with
 `hookSpecificOutput.hookEventName: PreToolUse` and `additionalContext`,
@@ -79,37 +76,62 @@ command counts, not a mention in a string, a substitution or a here-document.
 | `git commit` with `--no-verify` or `-n` (also in a cluster, `-an`) and `git merge --no-verify`, which skip the commit-msg hook, also through `xargs`, `find -exec`, `sh -c` and `eval` | [`rule-no-commit-no-verify`](/docs/rules/process/no-commit-no-verify.md) |
 | `git stash drop` or `git stash pop` that names no entry, or in one command with the `git stash` before it, also through `xargs`, `find -exec`, `sh -c` and `eval` | [`rule-name-the-stash`](/docs/rules/process/name-the-stash.md) |
 
-It parses with `shlex` and allows what it cannot parse (an unbalanced quote, a
-here-document that does not end, a `cd` into a variable, an invalid regex; a
-`kill`, `pkill` or `killall` with a pattern it cannot read is refused instead).
-It reads on after a here-document, whose body is no command. It looks inside
-the script of `sh -c`/`bash -c`/`zsh -c`/`dash -c` and `eval` for
-`rule-no-direct-test-run`, `rule-kill-only-your-own`, `rule-no-sed-in-place`,
-`rule-no-commit-no-verify` and `rule-name-the-stash`, not inside `python -c` code or here-documents.
-A hook input it cannot read (not JSON, nested or large
-beyond what it can hold, not an object), one with no `tool_name` string (the
-hook is registered for Bash and Monitor only, so the key was renamed), a Bash
-or Monitor call with no command string (a Monitor WebSocket watch, which has
-`ws` instead of `command`, runs no shell and is allowed), or an exception of
-its own, is refused with a message naming the cause (F813): the harness's
-contract changed or the guard broke, and an allow would leave every rule off
-silently. What the
-program cannot report itself (a failed import of `bash_guard.py` itself,
-`python3` not starting, the timeout) is blocked by `"onFailure": "block"` in
-the hook entry (Claude Code 2.1.295 and later; the hooks reference, "Block the
-action when a hook fails"). Polling loops and Docker without `sg docker` are
-not refused (russ, 2026-10-20). Registered in the checked-in
-`.claude/settings.json`, which runs the main checkout's copy from every lane
-(`${CLAUDE_PROJECT_DIR%%/lanes/*}`; russ, 2026-11-19: "Go ahead and make the
-change yourself"). So a lane's edit to `bash_guard.py` takes effect only after
-it lands, and a broken `bash_guard.py` on main refuses the guarded calls in
-every lane:
+It reads the command as a shell would, without expanding anything
+(`shell_command.h`), and allows what it cannot read: a quote or a here-document
+that does not end, a `cd` into a variable. A `kill`, `pkill` or `killall` with a
+target or a pattern that it cannot read is refused instead. It looks behind
+`timeout`, `env`, `sudo` and the like, behind `if` and `{`, and, for the rules
+on tests, kills, sed, skipped hooks and stashes, into the script of `sh -c` and
+`eval` and the commands of `xargs` and `find -exec`; not into `python -c` code.
 
-```json
-{"hooks": {"PreToolUse": [{"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/bash_guard.py", "timeout": 10, "onFailure": "block"}]}]}}
+A hook input that is not as documented is refused with a message naming the
+cause (F813): not JSON, no `tool_name`, or a Bash or Monitor call with no
+command (a Monitor WebSocket watch, which has `ws` instead, runs no shell and is
+allowed). The harness's contract changed, and an allow would leave every rule
+off silently. What the program cannot report itself (it does not start, or
+takes too long) is blocked by `"onFailure": "block"` in the hook entry (Claude
+Code 2.1.295 and later; the hooks reference, "Block the action when a hook
+fails"). Polling loops and Docker without `sg docker` are not refused (russ,
+2026-10-20).
+
+### Installing it
+
+The hook in `.claude/settings.json` runs a copy of the program, the file
+`.guard/bash_guard` of the main checkout, from every lane: Bazel cannot build it
+for each command. A session of a lane runs the main checkout's copy, not one of
+its own (russ, 2026-11-19: "Go ahead and make the change yourself"). To put the
+copy there, or a new one after a change to the guard has landed, run in a lane
+that is up to date with main:
+
+```bash
+tools/bazel run //tools/agents:install
 ```
 
-Tests: `//tools/agents:bash_guard_test`.
+It refuses when the main checkout's sources of the guard are not those of the
+lane, so a change installs only once it is on main. Beside the copy it writes
+the hashes of its sources, `sources.sha256`. A copy whose sources have changed
+since goes on judging by the rules it has, and says with each command that it is
+out of date: a guard that refused would stop every agent of the machine at each
+change. Until someone installs it, a new or stricter rule is not in force.
+
+Where no copy is installed (a new clone or cloud container), the hook refuses
+every command but the install. So the main checkout takes the commit that brings
+the C++ guard before the lanes do, in two steps, each run by a session of the
+main checkout and not by a worker. First it moves to the commit that makes
+`tools/bazel` the way to start Bazel: the guard from before it refuses every
+`tools/bazel run`. Then it takes the rest and installs the guard in one command:
+
+```bash
+git merge --ff-only origin/main && tools/bazel run //tools/agents:install
+```
+
+A lane takes that commit after it. A lane that has not taken it still starts
+`tools/agents/bash_guard.py` of the main checkout, which runs the hook that the
+main checkout's settings have (F4110 deletes it).
+
+Tests: `//tools/agents:bash_guard_test` (the rules) and
+`//tools/agents:installed_guard_test` (the program, the install and the hook's
+command).
 
 ## diff_coverage_check
 

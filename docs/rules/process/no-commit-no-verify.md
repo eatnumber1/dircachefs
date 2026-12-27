@@ -21,5 +21,5 @@ An agent must not run `git commit` or `git merge` with `--no-verify`.
 <!-- background -->
 
 The hook runs `//tools:commit_subjects` on the message, and the history gate
-runs it again on the range. `tools/agents/bash_guard.py` refuses the
+runs it again on the range. `tools/agents/bash_guard.cc` refuses the
 option (Mechanization, 2026-12-26).
