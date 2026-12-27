@@ -6293,15 +6293,23 @@ absl::Status DirCacheFS::Create(FuseRequest &req, InodeId parent,
   // the gap emptied that set.
   bool writable = (open_flags & O_ACCMODE) != O_RDONLY;
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
-  ASSIGN_OR_RETURN(NewChild child,
-                   CreateChild(
-                       parent, name,
-                       [&](const FileDescriptor &parent_fd) -> absl::Status {
-                         return CreateAt(ctx_, caller, parent_fd, name,
-                                         open_flags, request.mode)
-                             .status();
-                       },
-                       &req, writable));
+  absl::StatusOr<NewChild> made = CreateChild(
+      parent, name,
+      [&](const FileDescriptor &parent_fd) -> absl::Status {
+        return CreateAt(ctx_, caller, parent_fd, name, open_flags, request.mode)
+            .status();
+      },
+      &req, writable);
+  // ELOOP: the kernel took the name for absent, and it is a symlink. A caller
+  // that asks again (AskedAgain) is to find it, and follows it itself; another
+  // is told that the name is there.
+  if (StatusToErrno(made.status()) == ELOOP) {
+    return ErrnoToStatus(EEXIST, "The name to create is a symlink");
+  }
+  if (failed_make_.has_value() && StatusToErrno(failed_make_->error) == ELOOP) {
+    failed_make_.reset();
+  }
+  ASSIGN_OR_RETURN(NewChild child, std::move(made));
   // The kernel sends CREATE only for a name it just found absent
   // (fs/namei.c:lookup_open, fs/fuse/dir.c:fuse_atomic_open; Linux
   // v7.3-rc7), so in-band the object is new. One dcfs has open is an
