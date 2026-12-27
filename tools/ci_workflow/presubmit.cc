@@ -174,11 +174,16 @@ Problems QueueProblems(std::string_view mergify) {
   queues.erase(queues.begin());
   Problems problems;
   // Mergify joins the list's entries with "and", so more of them only narrow
-  // it.
+  // it. After a push the label is wrong until the job take-off has run, and
+  // stays if the job fails.
   Require(absl::StrContains(code,
                             "\nmerge_protections_settings:\n"
-                            "  auto_merge_conditions:\n    - label = submit\n"),
-          "auto_merge_conditions does not ask for label = submit", problems);
+                            "  auto_merge_conditions:\n    - label = submit\n"
+                            "    - -check-pending = take-off\n"
+                            "    - -check-failure = take-off\n"),
+          "auto_merge_conditions does not ask for label = submit and for "
+          "take-off to be neither pending nor failed",
+          problems);
   for (std::string_view key : {"autoqueue", "pull_request_rules"}) {
     Require(!absl::StrContains(code, key),
             absl::StrCat(key, " may queue a pull request nobody labelled"),
@@ -192,15 +197,18 @@ Problems QueueProblems(std::string_view mergify) {
             problems);
     // The first list lets a pull request in, the second lets it be submitted.
     // Without the second only GitHub's settings would ask for the check before
-    // the merge, and no test reads those.
+    // the merge, and no test reads those. Neither takes a fork, whose code
+    // would run on a branch here, with our secrets.
     for (std::string_view list : {"queue_conditions", "merge_conditions"}) {
-      Require(absl::StrContains(
-                  text, absl::StrCat("\n    ", list,
-                                     ":\n      - base = main\n      - -draft\n"
-                                     "      - check-success = //:presubmit\n")),
-              absl::StrCat("the queue ", name,
-                           " does not ask for //:presubmit in ", list),
-              problems);
+      Require(
+          absl::StrContains(
+              text, absl::StrCat("\n    ", list,
+                                 ":\n      - base = main\n      - -draft\n"
+                                 "      - -from-fork\n"
+                                 "      - check-success = //:presubmit\n")),
+          absl::StrCat("the queue ", name,
+                       " does not ask for //:presubmit and no fork in ", list),
+          problems);
     }
   }
   return problems;
@@ -211,8 +219,9 @@ Problems LabelProblems(const Workflow &label) {
   Problems problems;
   Require(absl::StrContains(code,
                             "\non:\n  pull_request:\n"
-                            "    types: [synchronize]\n\n"),
-          "the workflow does not run at each push, and at nothing else",
+                            "    types: [synchronize, reopened]\n\n"),
+          "the workflow does not run at each push and reopening, and at "
+          "nothing else",
           problems);
   std::vector<std::string_view> permissions =
       absl::StrSplit(code, "permissions:");
@@ -225,6 +234,8 @@ Problems LabelProblems(const Workflow &label) {
     problems.emplace_back("the workflow is not one step with one script");
     return problems;
   }
+  Require(label.jobs.front().name == "take-off",
+          "the job is not take-off, which .mergify.yml waits for", problems);
   const WorkflowStep &step = label.steps.front();
   Require(label.jobs.front().condition.empty() && step.condition.empty(),
           "a condition may skip the removal", problems);
