@@ -26,6 +26,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/dirty_ages.h"
 #include "dcfs/hidden_files.h"
+#include "dcfs/interrupted_readings.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
@@ -394,6 +395,9 @@ struct Context {
   // (ResolveName).
   bool rereading = false;
   FillGuards fills = {};
+  // The directories whose names a request was interrupted amid the reading of
+  // (PopulateDirectory). MarkUnknown tells it of each name that changes.
+  InterruptedReadings interrupted_readings = InterruptedReadings();
   // What the sync points follow (PeriodicSync::RunDueSyncPoint, SyncDue).
   WritebackSettings writeback = {};
   // The source filesystem's atime policy, from its mount options

@@ -81,13 +81,18 @@ non-zero instead of reporting a clean unmount.
 with `GuardsBalanced`; `formal/README.md`): an interrupted fill of one
 name or of attributes commits nothing. Nor does a population interrupted
 while it reads the names: only once it knows every name does "no row" say
-that a name is absent (row F3120 is to keep its place). One interrupted
-after that keeps what it has: it probes no more names and commits once,
-under the guards of a whole one: the names it probed, each other one as
+that a name is absent. It leaves the open directory and the names it read
+in memory, and the next population goes on from there
+(`Context::interrupted_readings`), after it has compared the directory's
+times. A change of names through dcfs leaves them: each changed name is
+probed again at the end. One interrupted once it knows every name keeps
+what it has: it probes no more names and commits once, under the guards of a whole one: the names it probed, each other one as
 unknown, and the directory as complete. So nothing is probed twice, and
 each unknown name is probed when a request needs it
 (`formal/listing.tla`). On NFS, where each batch of names is probed before
-the next is read, that is so from the last batch on. A listing of such a
+the next is read, the batch is recorded as the population leaves it, in a
+commit of its own that is not synced, and the directory stays incomplete
+until the last. A listing of such a
 directory gives the names that were not probed last, in the order of their
 inode numbers, so that their probes too go across the disk once; that of
 one not interrupted has the backing's order. The commit comes before the

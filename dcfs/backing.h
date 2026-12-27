@@ -764,8 +764,10 @@ inline constexpr size_t kProbesPerInterruptionPoint = 16;
 // says whether the listing was recorded, and what it found.
 //
 // Interruptible (dcfs/interruption_point.h): an interruption point before its
-// first backing read and before each getdents64, where it records nothing and
-// fails with EINTR; and before each batch of kProbesPerInterruptionPoint
+// first backing read and before each getdents64, where it fails with EINTR and
+// leaves its place to the next population of `dir`
+// (Context::interrupted_readings); and before each batch of
+// kProbesPerInterruptionPoint
 // probes. There it probes no more, and once it has read every name it records
 // what it has, each name not probed as unknown, and fails with EINTR.
 struct Populated {

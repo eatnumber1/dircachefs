@@ -179,12 +179,12 @@ listing_ends_at_once | //dcfs:dir_cache_fs_test ListingPartsTest.AListingInterru
 listing_ends_early | //dcfs:dir_cache_fs_test ListingPartsTest.AListingInterruptedAtEachRequestGivesEveryNameOnce
 listing_forget_deletes | //dcfs:metadata_cache_test MetadataCacheTest.AReaderMissesNoNameAfterNegativeOnesAreForgotten
 listing_gives_unknown | //dcfs:metadata_cache_test MetadataCacheTest.ListDirOrderSurvivesStateChanges
-listing_loses_place | planned: F3120
-listing_part_is_whole | planned: F3120
+listing_loses_place | //dcfs:dir_cache_fs_test InterruptedReadingTest.EachRequestGoesOnWithIt
+listing_part_is_whole | //dcfs:dir_cache_fs_test InterruptedInTurnTest.EachRequestRecordsWhatItProbed
 listing_passes_unknown | //dcfs:dir_cache_fs_test ListingPartsTest.AnInterruptedListingStopsAtTheFirstUnknownName
 listing_probes_on | //dcfs:dir_cache_fs_test ListingPartsTest.AnOpenDirectoryMeetsOneFailure
-listing_prunes_unlisted | //dcfs:dir_cache_fs_test InterruptedPopulationTest.IsDroppedIfTheDirectoryChanged
-listing_reads_none | planned: F3120
+listing_prunes_unlisted | //dcfs:dir_cache_fs_test InterruptedReadingTest.AChangeOfNamesLeavesIt
+listing_reads_none | planned: F3068
 listing_renumbers | //dcfs:metadata_cache_test MetadataCacheTest.ListDirCursorSurvivesRenameOverAndFailedRemove
 full_cache_dead_reader_ignored | planned: F3122
 full_cache_mark_early | planned: F3122

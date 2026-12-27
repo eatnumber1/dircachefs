@@ -1041,6 +1041,8 @@ void DirCacheFS::AskForNameOfClient(InodeId directory,
     return;
   }
   ctx_.hidden_files->Suspect(directory, files);
+  // The client's name may be where a waiting reading has been already.
+  ctx_.interrupted_readings.Drop(directory);
   LogIfFailed(MarkDirComplete(ctx_, directory, false),
               "having a directory listed again that may have a name of the NFS "
               "client's");
@@ -3242,6 +3244,7 @@ void DirCacheFS::Forget(FuseRequest &req, InodeId id, uint64_t nlookup) {
     bad_time_warned_.erase(id);
     ctx_.held_generations.erase(id);
     ctx_.keeps_atime.erase(id);
+    ctx_.interrupted_readings.Drop(id);
     ctx_.owner_is_mapped.erase(id);
     spinups_.Forgot(static_cast<Ino>(id));
   }
@@ -3270,6 +3273,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
     bad_time_warned_.erase(id);
     ctx_.held_generations.erase(id);
     ctx_.keeps_atime.erase(id);
+    ctx_.interrupted_readings.Drop(id);
     ctx_.owner_is_mapped.erase(id);
     spinups_.Forgot(static_cast<Ino>(id));
   }
@@ -5913,11 +5917,14 @@ absl::Status DirCacheFS::Releasedir(FuseRequest &req, InodeId id,
   // (A mountpoint's open has no entry.)
   open_directories_.erase(request.fh);
   walks_.Released(request.fh);
-  if (ctx_.dirty.write_errors.contains(id) &&
+  // Few directories have either, and there may be many open ones to look at.
+  if ((ctx_.dirty.write_errors.contains(id) ||
+       ctx_.interrupted_readings.Holds(id)) &&
       absl::c_none_of(open_directories_, [id](const auto &open) {
         return open.second.ino == id;
       })) {
     EndWriteErrors(ctx_, id);
+    ctx_.interrupted_readings.Drop(id);
   }
   return req.ReplyErrno(0);
 }
