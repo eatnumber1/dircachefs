@@ -1,7 +1,7 @@
 # Manual tests that hold an exact pin that nothing runs on its own
 # (//tools:unrun_exact_pins_test, row F4028): a pin in a test no gate or CI job
 # runs goes stale unnoticed. A row is `label<TAB>reason`. A test is not a row
-# when the history gate's formal stage runs it (a manual TLC test), or a CI job
+# when the history gate runs it in //:presubmit (a manual TLC test), or a CI job
 # selects it by a --tag it carries or names its label. A row goes when its test
 # gets a runner, loses the manual tag or loses the pin; a row is never added
 # without a Grows: trailer.

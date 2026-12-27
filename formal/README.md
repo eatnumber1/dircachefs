@@ -2440,10 +2440,10 @@ state and transition any of them checked. What stays:
 
 **What runs when.** The two ground truths take 13,807,048 and 25,760,819
 distinct states, 3 min 16 s and 3 min 45 s at 16 workers on the executors
-(2026-12-24), so the history gate runs them like every other manual test when
-a model file they depend on changes, and CI's nightly job `formal-nightly`
-runs them with the rest. Both have the invariants and properties of
-`MC_atime.cfg`, and `FSnapNotAhead`.
+(2026-12-24), so the history gate runs them like every other manual test
+(`//:presubmit`; Bazel's cache serves them until a file they depend on changes),
+and CI's nightly job `formal-nightly` runs them with the rest. Both have the
+invariants and properties of `MC_atime.cfg`, and `FSnapNotAhead`.
 
 Neither uses `View`, so neither sees an edit of `View` itself; the pinned
 counts do (`atime_view_view_*`, `atime_test`). What they see is a change of
@@ -2498,9 +2498,8 @@ use, its count pinned (`view_*_folded_test`), and with a plant:
 | `stop` | `StopFlags`: `Uncarried` after a remount | 535,289, 5 s | 66,378 | `stop_carried` | `CacheNeverWrong` | not found |
 | `slots` | two slots: `SlotsView` | 217,272, 3 s | 30,353 | `slots_named` | `TriState` | found |
 
-(Distinct states and TLC's time at 16 workers, 2026-12-24.) The formal stage
-of the history gate runs them all but `view_mapping_unfolded_test`, which CI's
-`formal-nightly` job runs. In `mapping` and `cap`, "whole" is
+(Distinct states and TLC's time at 16 workers, 2026-12-24.) The history
+gate runs them all (`//:presubmit`). In `mapping` and `cap`, "whole" is
 `UnfoldedButClockView`: a writable open moves F's guard clock and nothing
 bounds how many there are, so there the clock is folded as in `View`.
 

@@ -1925,12 +1925,10 @@ cc_test(
         "testdata/run_set/bazel_9_2_0_nobuild.jsonl",
         "testdata/run_set/bazel_9_2_0_test_filters.jsonl",
         "//:.bazelrc",
-        "//:MODULE.bazel",
     ],
     env = {
         "AFTER_LOST_INPUTS": "$(rootpath testdata/after_attempts/bazel_9_2_0_lost_inputs.log)",
         "BAZELRC": "$(rootpath //:.bazelrc)",
-        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
         "RUN_SET_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_nobuild.jsonl)",
         "RUN_SET_EVENTS_EXPLICIT": "$(rootpath testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl)",
         "RUN_SET_FILTER_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_test_filters.jsonl)",
@@ -3422,7 +3420,8 @@ cc_library(
 
 # A manual test that holds an exact pin (exact_list, uml_expect,
 # expect_distinct_states, a baseline list its guest script reads) must be run
-# by the formal stage or a CI job, or be a row of unrun_exact_pins.txt (F4028).
+# by the history gate (//:presubmit) or a CI job, or be a row of
+# unrun_exact_pins.txt (F4028).
 # Reads the guest scripts (:guest_test_sources) from its runfiles.
 cc_test(
     name = "unrun_exact_pins_test",
@@ -4178,13 +4177,14 @@ cc_test(
 genquery(
     name = "test_graph_query",
     expression = "filter('^//', deps(set(%s)))" % " ".join(
-        TEST_ROOTS + MANUAL_TEST_ROOTS + DAILY_TEST_ROOTS,
+        TEST_ROOTS + MANUAL_TEST_ROOTS + DAILY_TEST_ROOTS + ["//:presubmit"],
     ),
     opts = [
         "--output=xml",
         "--noimplicit_deps",
     ],
-    scope = TEST_ROOTS + MANUAL_TEST_ROOTS + DAILY_TEST_ROOTS,
+    scope = TEST_ROOTS + MANUAL_TEST_ROOTS + DAILY_TEST_ROOTS +
+            ["//:presubmit"],
 )
 
 # A query's XML names the checkout: each rule's location, and

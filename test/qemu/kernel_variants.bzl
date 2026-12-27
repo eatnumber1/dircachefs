@@ -14,23 +14,19 @@ it adds one rule and no build action.
 
 Development is on 6.18 alone (russ, 2026-12-22: "run only against 6.18 in
 normal development, and use CI to detect regressions against other kernel
-versions"), so no variant is in the default `bazel test //...` or in a local
-gate: all are `manual` and tagged `dcfs-kernel-6-12` or `dcfs-kernel-7-3`.
-CI runs them by tag (ci_test_driver --tag=T --include-manual), in two sets:
-the PUSH SET (PUSH below, and every variant of a kernel facts test) is also
-tagged `dcfs-kernel-push`, chosen by what differs between kernels, each with
-its reason, and runs on every push to main; the FULL SET is every variant,
-and runs nightly, one tag for each kernel.
+versions"), so no variant is in the default `bazel test //...`: all are
+`manual` and tagged `dcfs-kernel-6-12` or `dcfs-kernel-7-3`. CI runs them by
+tag (ci_test_driver --tag=T --include-manual), in two sets: the PUSH SET (PUSH
+below, and every variant of a kernel facts test) is also tagged
+`dcfs-kernel-push`, chosen by what differs between kernels, each with its
+reason, and runs in every landing (//:presubmit holds it, and Bazel's cache
+serves what a change does not reach) and on every push to main; the FULL SET is
+every variant, and runs nightly, one tag for each kernel.
 
-The history gate also runs the variants of a guest test whose own source the
-range changed or added (a .cc, .h, .c or .sh file or a data file under test/ or
-dcfs/testonly/, not a BUILD file, .bzl or .md), beside AFTER's tests. A manual
-test is run by no gate, so its variants are left to the night. A file
-that more than 40 variants depend on runs none of them: the gate prints it with
-the command to run them by hand. It does not cover a change of dcfs/ product
-code that breaks only on another kernel (the push set and the night run it), a
-variant that a change of a BUILD file or .bzl alone creates or changes. A script
-that other scripts source is named and left to the night run.
+A change of dcfs takes most variants out of the cache (dir_cache_fs.cc: 596 of
+the 841 of //test/qemu), so the gate runs that fixed set alone. A guest test
+outside it that is green on 6.18 and red on another kernel is found by the
+night after the push.
 
 A variant is plain-only (PLAIN_ONLY_COMPATIBLE): the sanitizer and coverage
 builds run the test on the default kernel, where their findings are the same.
@@ -78,10 +74,6 @@ OFF_TAG = "dcfs-kernel-series-off"
 # The tag of the push set: the variants CI runs on every push to main.
 PUSH_TAG = "dcfs-kernel-push"
 
-# The tag of a variant whose base test is manual: only the night runs that
-# test, and the history gate leaves its variants to the night too.
-NIGHT_TAG = "dcfs-night-only"
-
 def _both(reason):
     # The one reason that holds on both kernels.
     return {"6_12": reason, "latest": reason}
@@ -89,9 +81,9 @@ def _both(reason):
 # The push set, beside every variant of a kernel facts test (kernel_facts.bzl):
 # label of the base test -> kernel -> why this test is on that kernel in every
 # push. The choice is by what differs between kernels (writeback, syncfs,
-# forget, passthrough, INIT, readdir, mount, revalidation, crash recovery):
-# each reason names the part of the kernel its test depends on, which fs/fuse
-# and the file systems changed between them.
+# forget, passthrough, INIT, readdir, mount, revalidation, crash recovery,
+# NFS): each reason names the part of the kernel its test depends on, which
+# fs/fuse and the file systems changed between them.
 PUSH = {
     "//test/qemu:kernel_cache_test": _both(
         "caching and revalidation: the kernel's attribute and dentry " +
@@ -152,6 +144,74 @@ PUSH = {
                   "is the one test of what dcfs does when the backing " +
                   "btrfs is stopped",
     },
+    # NFS, which the kernels change on both sides, the client under dcfs and the
+    # server over it. Three of the four variants that a landing found red
+    # between 2026-12-25 and 2026-12-26 were NFS tests.
+    "//test/qemu:cthon04_tlock1_ext4_nfs3": _both(
+        "NFS server: the locks (lockd's) of an NFSv3 client of dcfs's " +
+        "export",
+    ),
+    "//test/qemu:cthon04_tlock1_ext4_nfs4": _both(
+        "NFS server: the locks (nfsd's) of an NFSv4 client of dcfs's " +
+        "export",
+    ),
+    "//test/qemu:names_below_nfs_test": _both(
+        "NFS server: the handles that nfsd's own threads decode below " +
+        "a name of dcfs.mountpoints",
+    ),
+    "//test/qemu:nfs_acl_test": _both(
+        "NFS client: whom the client and its server let into a file " +
+        "with an ACL",
+    ),
+    "//test/qemu:nfs_automount_test": _both(
+        "NFS client: the directory where the client mounts another " +
+        "export of its server",
+    ),
+    "//test/qemu:nfs_backing_test": {
+        "latest": "NFS client: the handles, birth times and statfs of " +
+                  "a mount, on which dcfs's design for it rests (6.12: " +
+                  "NOT_ON)",
+    },
+    "//test/qemu:nfs_listing_test": _both(
+        "NFS client: what the client asks its server for in a cold " +
+        "listing",
+    ),
+    "//test/qemu:nfs_recall_test": _both(
+        "NFS client: the return of delegations that the server's " +
+        "shrinker recalls",
+    ),
+    "//test/qemu:nfs_removal_test": _both(
+        "NFS client: what the client keeps of an object after its " +
+        "removal",
+    ),
+    "//test/qemu:nfs_server_test": _both(
+        "NFS server: the start of nfsd and mountd, which every NFS " +
+        "test needs",
+    ),
+    "//test/qemu:nfs_source_test_btrfs": _both(
+        "NFS client: the handles and the file system id of an export " +
+        "of btrfs",
+    ),
+    "//test/qemu:nfs_source_test_ext4": _both(
+        "NFS client: the handles and the file system id of an export " +
+        "of ext4",
+    ),
+    "//test/qemu:nfs_sync_test": _both(
+        "NFS client: what a sync says of a COMMIT that the server " +
+        "refuses",
+    ),
+    "//test/qemu:pynfs_rpc_timeout_call_thread_test": _both(
+        "NFS server: the pynfs client's CALL thread, which the " +
+        "locking tests of nfsd need",
+    ),
+    "//test/qemu:pynfs_rpc_timeout_test": _both(
+        "NFS server: the pynfs client's RPC timeouts, which the " +
+        "locking tests of nfsd need",
+    ),
+    "//test/qemu:spinup_ratchet_nfs_test": _both(
+        "NFS client: which operations on a warm cache reach the " +
+        "server's disk",
+    ),
 }
 
 _DROP_CACHES = (
@@ -230,8 +290,7 @@ def kernel_variant_plan(label, name, tags, push, not_on, flavour = None):
     Returns:
         A list of dicts, one for each variant: name, kernel (its label),
         release (what `uname -r` prints on it), tags (the base's, the
-        kernel's, the push tag if the push set has it, and manual; the
-        night's tag if the base is manual itself) and
+        kernel's, the push tag if the push set has it, and manual) and
         plain_only (whether the sanitizer and coverage builds leave it out:
         all but the push set's).
     """
@@ -242,7 +301,8 @@ def kernel_variant_plan(label, name, tags, push, not_on, flavour = None):
         variant_tags = tags + [KERNEL_TAGS[series]]
         if series in push.get(label, {}):
             variant_tags.append(PUSH_TAG)
-        variant_tags.append(NIGHT_TAG if "manual" in tags else "manual")
+        if "manual" not in tags:
+            variant_tags.append("manual")
         plan.append({
             "name": name + "_" + series,
             "kernel": kernel_label(series + ("_" + flavour if flavour else "")),

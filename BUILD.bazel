@@ -41,6 +41,26 @@ exports_files([
     "README.md",
 ])
 
+# The manual tests that every landing runs: the history gate names this suite
+# beside the test roots and `//...`, which leaves a manual test out, and Bazel's
+# cache serves each one that nothing changed (russ, 2026-12-26: "Let's call it
+# //:presubmit"). //tools:manual_tests_accounted_test fails on a test that
+# belongs here and is missing.
+test_suite(
+    name = "presubmit",
+    # Manual, so that `bazel test //...` does not expand it.
+    tags = ["manual"],
+    tests = [
+        # The models that take minutes.
+        "//formal:daily_manual_tests",
+        # The guest tests on 6.12 and 7.3 that CI runs on every push: a fixed
+        # set, since a change of dcfs takes most variants out of the cache
+        # (dir_cache_fs.cc: 596 of 841). The other variants run at night.
+        "//test/qemu:kernel_push_tests",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
 # The documents //tools:totw_citations_test checks, one target for the three.
 filegroup(
     name = "docs_for_totw",

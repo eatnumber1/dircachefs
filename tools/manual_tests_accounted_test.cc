@@ -358,6 +358,47 @@ TEST(ManualTestsAccountedTest, ARowForATestThatRunsAnyWayIsStale) {
               ElementsAre(::testing::HasSubstr("delete the row")));
 }
 
+// The manual tests that a landing is to run and the suite //:presubmit does not
+// hold, one line each: every manual test of formal/ and its packages (a model
+// that takes minutes), and every kernel variant of the push set
+// (test/qemu/kernel_variants.bzl, PUSH_TAG).
+std::vector<std::string> PresubmitProblems(
+    const absl::btree_map<std::string, GuestRule> &rules) {
+  absl::btree_set<std::string> held = DailyTests(rules, {"//:presubmit"});
+  std::vector<std::string> problems;
+  for (const auto &[label, rule] : rules) {
+    bool model = absl::StartsWith(label, "//formal:") ||
+                 absl::StartsWith(label, "//formal/");
+    if (IsManualTest(rule) && (model || HasTag(rule, "dcfs-kernel-push")) &&
+        !held.contains(label)) {
+      problems.push_back(absl::StrCat(
+          label,
+          " is a manual test that a landing runs, and //:presubmit does not "
+          "hold it; fix: add it, or a suite that holds it, to //:presubmit "
+          "(BUILD.bazel)"));
+    }
+  }
+  return problems;
+}
+
+TEST(ManualTestsAccountedTest, ATestThePresubmitSuiteDoesNotHoldIsListed) {
+  absl::btree_map<std::string, GuestRule> rules = {
+      {"//:presubmit", Rule("test_suite", {"manual"}, {"//formal:daily"})},
+      {"//formal:daily", Rule("test_suite", {"manual"}, {"//formal:a_test"})},
+      {"//formal:a_test", Rule("tlc_test", {"manual"})},
+      {"//formal:quick_test", Rule("tlc_test", {})},
+      {"//formal:lost_test", Rule("tlc_test", {"manual"})},
+      {"//formal/sub:lost_test", Rule("tlc_test", {"manual"})},
+      {"//t:other_test", Rule("cc_test", {"manual"})},
+      {"//t:push_test_6_12", Rule("sh_test", {"manual", "dcfs-kernel-push"})},
+      {"//t:night_test_6_12", Rule("sh_test", {"manual", "dcfs-kernel-6-12"})}};
+  EXPECT_THAT(
+      PresubmitProblems(rules),
+      ElementsAre(::testing::HasSubstr("//formal/sub:lost_test is a manual"),
+                  ::testing::HasSubstr("//formal:lost_test is a manual"),
+                  ::testing::HasSubstr("//t:push_test_6_12 is a manual")));
+}
+
 std::string Slurp(std::string_view variable) {
   absl::StatusOr<std::string> text =
       dcfs::ReadFileToString(dcfs::RequiredVariable(variable));
@@ -383,6 +424,14 @@ TEST(ManualTestsAccountedTest, EveryManualTestOfTheTreeRuns) {
     problems.push_back(std::move(problem));
   }
   EXPECT_EQ(absl::StrJoin(problems, "\n"), "");
+}
+
+// The tree: a landing runs every manual test that it is to run.
+TEST(ManualTestsAccountedTest, ThePresubmitSuiteOfTheTreeIsWhole) {
+  absl::btree_map<std::string, GuestRule> rules =
+      dcfs::ReadGuestGraph(Slurp("TEST_GRAPH"));
+  ASSERT_TRUE(rules.contains("//:presubmit"));
+  EXPECT_EQ(absl::StrJoin(PresubmitProblems(rules), "\n"), "");
 }
 
 }  // namespace

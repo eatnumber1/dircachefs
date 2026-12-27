@@ -365,6 +365,15 @@ not do. The [manual](manual.md) says how to run it.
   writes to the backing file directly and nothing waits. Closing it needs
   the kernel (an fsync of each file waits for its WRITEs:
   `fuse_sync_writes`); `formal/limitations/app_sync_queued_writes.cfg`.
+- **On a failing disk, `stat` may not find a name that `ls` shows.** A backing
+  filesystem can report an error for a create whose name it made all the same.
+  The program gets that error, and mostly the next `stat` finds the name, as
+  natively. But nothing repeats the call for a socket's `bind(2)`, for a create
+  that nfsd makes for an NFS client, or for a caller outside dcfs's pid
+  namespace, and an overlayfs whose upper layer is on dcfs keeps the name as
+  absent itself. `stat` then says `ENOENT` until something creates the name
+  again, on an overlayfs until the kernel lets go of its entry. The name is on
+  the backing filesystem.
 - **A failed ext4 journal commit can go unseen by a program's sync.** When
   ext4's journal cannot write a commit (an I/O error), jbd2 aborts the journal,
   and ext4 notices only at its next change. Exactly one later `syncfs` on the
@@ -579,6 +588,14 @@ not do. The [manual](manual.md) says how to run it.
   refused, since its status can show credentials other than the ones the
   request carries. So an overlayfs mounted inside a user namespace over dcfs
   gets `EPERM` for a chmod of a file of another of the namespace's uids.
+- **A caller outside dcfs's pid namespace has no supplementary groups for a
+  create, a delete or a rename.** Where dcfs runs in a container of its own, it
+  cannot read the groups of a process on the machine or in another container.
+  The backing filesystem then judges the call without them, and answers
+  `EACCES` where only one of those groups may write to the directory; natively
+  the call succeeds (by reading, not tested). A hard link is not refused.
+  Running dcfs's container in the machine's pid namespace (`--pid=host`) avoids
+  it.
 - **A root caller without `CAP_SYS_ADMIN` sees `trusted.*` names.** ext4
   and xfs list `trusted.*` xattr names only to a holder of `CAP_SYS_ADMIN`;
   through dcfs a caller of another uid is listed as natively (dcfs leaves

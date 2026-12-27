@@ -75,12 +75,16 @@ std::vector<std::string> RootPackages(std::string_view bzl) {
 }
 
 // Whether buildozer's `print kind label` lines name a test, or a test_suite
-// other than every_test itself.
+// other than every_test itself and //:presubmit, which holds tests of other
+// packages alone.
 bool DefinesTests(std::string_view printed) {
   for (std::string_view line : absl::StrSplit(printed, '\n')) {
     std::vector<std::string_view> words =
         absl::StrSplit(line, ' ', absl::SkipEmpty());
-    if (words.size() != 2 || absl::EndsWith(words[1], ":every_test")) continue;
+    if (words.size() != 2 || words[1] == "//:presubmit" ||
+        absl::EndsWith(words[1], ":every_test")) {
+      continue;
+    }
     if (absl::EndsWith(words[0], "_test") || words[0] == "test_suite") {
       return true;
     }

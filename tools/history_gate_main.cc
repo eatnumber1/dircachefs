@@ -103,49 +103,14 @@
 //     ends the gate at once, and the coverage stages with it. They run beside
 //     these, on the server of AFTER, which then finds them in Bazel's cache: a
 //     range that passes hardly waits for them;
-//   - the manual formal model checks the range affects (FormalModels): the
-//     manual tests that depend on a .tla or .cfg under formal/ the range
-//     changed (every manual one if a BUILD file or .bzl under formal/, a file
-//     of third_party/tlaplus/ or the pin of the TLC jar in MODULE.bazel
-//     changed), found by one query and run as further labels of AFTER's first
-//     invocation (AFTER's targets leave out the manual ones, and `bazel test`
-//     runs a manual test that is named): the models and the tests of the tree
-//     take the longer of the two, not their sum, on the executors. A failed
-//     model refuses the range by its own name, a model Bazel says nothing of
-//     is no pass, and none of them is in the run set or the list kept of it;
-//   - the kernel variants of the guest tests whose own source the range
-//     changed (KernelVariants): every guest test has variants on two more
-//     kernels (test/qemu/kernel_variants.bzl), which only the night's run and
-//     the push set run, so a changed test could be green here and red on
-//     another kernel. The files the range adds or changes under test/ and in
-//     the testonly/ directories of bedrock/, dcfs/ and fusewire/ that a target
-//     names (not BUILD files, .bzl and .md)
-//     bring the variants that depend on them, found by one query of the
-//     variants' dependencies (cut to the repository's own) and a search in
-//     process; they run as further labels of AFTER's first invocation, as the
-//     formal ones do. A file that more than kVariantLimit variants depend on
-//     runs none, and is printed with the command to run them by hand. A
-//     variant that Bazel skips as incompatible with the platform is left out
-//     by name, since naming it would end the run, and so is one tagged
-//     no-remote-exec, which has no verdict in the remote part; one whose test
-//     is manual, which the gate runs on no kernel, is left to the night, by
-//     name too; a changed
-//     file's test that has no variant on a kernel
-//     (test/qemu/kernel_not_on.txt) is named, and refuses nothing. A failed
-//     variant refuses the range by its own name, one with no verdict is no
-//     pass, and none is in the run set or the kept list. A graph that lacks a
-//     variant is no verdict: a file that no variant depends on cannot be told
-//     from one the graph does not show. What did not run (a file over the
-//     limit, a script that other scripts source: only a test's own script has
-//     an edge to its variants) is said again right before the PASSED line, and
-//     each gate that ran the stage keeps a line in
-//     GIT_COMMON_DIR/dcfs-history-gate/kernel_variants.log (the variants run,
-//     the seconds of the stage, the failed ones).
-//     Not covered: a change of dcfs/ product code that breaks only on another
-//     kernel (the push set and the night run it), and a variant that a BUILD
-//     file or .bzl alone creates or changes.
 //   - AFTER (not in CI's modes, see below): at TIP, `bazel test
-//     --keep_going` of the test roots (tools/test_roots.bzl) and `//...`: the
+//     --keep_going` of the test roots (tools/test_roots.bzl), `//:presubmit`
+//     and `//...`. `//:presubmit` is the suite of the manual tests, which
+//     `//...` leaves out, that a landing runs too (BUILD.bazel says which):
+//     every range names it, and Bazel's cache serves those that nothing changed
+//     (russ, 2026-12-26, on the check of the changed model files that stood
+//     here: "can we use the bazel cache instead?"). They are in the run set, so
+//     one that leaves the suite is a test that stops running. The
 //     tests build only what they need, so a library no test depends on could
 //     break the build unseen (3d568d441's did), and `//...` builds every
 //     target as CI's presubmit does (it leaves out the targets tagged
@@ -178,10 +143,10 @@
 // groups 1 and 2 over BASE..TIP in the lane (the tools built at BASE, the range
 // checks, the run set, the analyzer's dependents, the tree checks, the analysis
 // of the tree and diff coverage: the same code as the gate's stages), so that
-// a worker knows what the gate would refuse before it takes a slot. No formal
-// stage, no kernel variants and no AFTER, and no CPU group, since it is no
-// landing. It records nothing and says so: its closing line is no "PASSED" (the
-// main checkout's guard reads that); CI's modes are refused with it, and
+// a worker knows what the gate would refuse before it takes a slot. No AFTER
+// and no CPU group, since it is no landing. It records nothing and says so: its
+// closing line is no "PASSED" (the main checkout's guard reads that); CI's
+// modes are refused with it, and
 // --record-in only says where to read the kept lists of passed gates (F4059),
 // which it never writes. The gate that judges is BASE's, as for the whole gate,
 // so the verdict is BASE's own; a BASE whose gate does not know the flag would
@@ -927,44 +892,6 @@ class Gate {
   void WriteScratchOwner() const;
   void MarkRunning();
   void RemoveStaleScratch() const;
-  bool FormalModels();
-  bool FormalQuery(std::string *expression);
-  bool ListManualFormal(const std::string &expression,
-                        std::vector<std::string> *tests);
-  bool CheckerPinChanged(bool *changed);
-  bool CheckerCalls(const std::string &rev, std::vector<std::string> *calls);
-  std::string FormalRefusal(const std::vector<std::string> &failed,
-                            const std::string &link) const;
-  bool Judged(const std::vector<std::string> &labels, std::string_view what,
-              std::string_view stage);
-  std::vector<std::string> AfterTargets() const;
-  bool NamedLabels(const std::vector<std::string> &files,
-                   std::string_view fallback_package,
-                   absl::btree_set<std::string> *absl_nonnull labels);
-  bool KernelVariants();
-  bool VariantFiles(std::vector<std::string> *absl_nonnull files);
-  bool FindVariants(const std::vector<std::string> &files);
-  bool GraphIsWhole(const dcfs::DependencyGraph &graph,
-                    const absl::btree_set<std::string> &variants);
-  bool ListLabels(const std::string &expression, std::string_view what,
-                  absl::btree_set<std::string> *absl_nonnull labels);
-  bool TakeTagged(std::string_view tag, std::string_view what,
-                  absl::btree_set<std::string> *absl_nonnull run,
-                  std::vector<std::string> *absl_nonnull taken);
-  bool LeaveOutNightOnly(absl::btree_set<std::string> *absl_nonnull run);
-  bool LeaveOutLocalOnly(absl::btree_set<std::string> *absl_nonnull run);
-  void SayNotRun(std::string line);
-  void KeepVariantsLine();
-  bool ReadVariantGraph(const std::vector<dcfs::NotOnRow> &not_on,
-                        dcfs::DependencyGraph *absl_nonnull graph);
-  void SayVariantChoice(
-      const dcfs::VariantChoice &choice,
-      const std::vector<dcfs::NotOnRow> &not_on,
-      const std::vector<std::string> &sourced,
-      const absl::btree_map<std::string, absl::btree_set<std::string>> &reach);
-  bool LeaveOutIncompatible(const absl::btree_set<std::string> &run);
-  std::string VariantRefusal(const std::vector<std::string> &failed,
-                             const std::string &link) const;
   bool CoverageRunSet(const std::vector<std::string> &candidates,
                       std::vector<std::string> *run,
                       std::vector<std::string> *dropped);
@@ -1119,17 +1046,6 @@ class Gate {
   std::string lane_;
   std::vector<std::string> commits_;
   std::vector<std::string> roots_;
-  // The manual formal tests the range affects, which AFTER's first invocation
-  // runs beside the roots (FormalModels).
-  std::vector<std::string> formal_;
-  // The kernel variants the range affects, run beside them (KernelVariants).
-  std::vector<std::string> variants_;
-  // The variants of AFTER's run that failed, the lines that say what the stage
-  // did not run (said again before the pass), and the seconds the stage took
-  // (-1: it did not run).
-  std::vector<std::string> variants_failed_;
-  std::vector<std::string> not_run_;
-  std::int64_t variants_seconds_ = -1;
   std::vector<std::string> tree_flags_;
   // TIP's listing, the key it depends on and its roots, for the kept list a
   // pass writes.
@@ -1515,9 +1431,21 @@ bool Gate::NoKey(std::string_view output) {
   return true;
 }
 
+// The suite of the manual tests that a landing runs (BUILD.bazel).
+constexpr std::string_view kPresubmitSuite = "//:presubmit";
+
+// The suites whose tests AFTER runs: the test roots of `text`, the contents of
+// tools/test_roots.bzl, and the manual tests of kPresubmitSuite. None if `text`
+// has no root.
+std::vector<std::string> RootSuites(std::string_view text) {
+  std::vector<std::string> roots = dcfs::ReadRoots(text);
+  if (!roots.empty()) roots.emplace_back(kPresubmitSuite);
+  return roots;
+}
+
 bool Gate::ReadRoots(const std::string &commit) {
   absl::StatusOr<std::string> text = ReadFile("tools/test_roots.bzl");
-  roots_ = text.ok() ? dcfs::ReadRoots(*text) : std::vector<std::string>();
+  roots_ = text.ok() ? RootSuites(*text) : std::vector<std::string>();
   if (roots_.empty()) {
     return Die(absl::StrCat(Short(commit),
                             " has no test roots (tools/test_roots.bzl)"));
@@ -1742,56 +1670,12 @@ void Gate::TakeFailures(const std::string &output) {
   std::vector<std::string> failed = dcfs::FailedTargets(output);
   if (failed.empty()) failed.emplace_back("a test of the tree");
   std::string link = dcfs::InvocationLink(output);
-  std::vector<std::string> models;
-  std::vector<std::string> kernels;
   for (const std::string &target : failed) {
     ShowFailureLog(target, output);
-    if (absl::c_linear_search(formal_, target)) {
-      models.push_back(target);
-      continue;
-    }
-    if (absl::c_linear_search(variants_, target)) {
-      kernels.push_back(target);
-      continue;
-    }
     failures_.push_back(
         absl::StrCat("AFTER: ", target, " fails at ", Short(tip_),
                      link.empty() ? "" : absl::StrCat(" (", link, ")")));
   }
-  if (!models.empty()) failures_.push_back(FormalRefusal(models, link));
-  if (!kernels.empty()) {
-    failures_.push_back(VariantRefusal(kernels, link));
-    variants_failed_.insert(variants_failed_.end(), kernels.begin(),
-                            kernels.end());
-  }
-}
-
-// The refusal of the kernel variants `failed` (of AFTER's run, whose BuildBuddy
-// link is `link`): the test fails on that kernel, and is fixed as any red test.
-std::string Gate::VariantRefusal(const std::vector<std::string> &failed,
-                                 const std::string &link) const {
-  return absl::StrCat(
-      "kernel variants fail at ", Short(tip_), ": ",
-      absl::StrJoin(failed, ", "),
-      link.empty() ? "" : absl::StrCat(" (", link, ")"),
-      "; the test fails on that kernel; fix: run `bazel test ",
-      local_ ? "--config=local " : "--config=remote ",
-      absl::StrJoin(failed, " "),
-      "` and fix the change or the test: it is fixed like any other red test "
-      "(AGENTS.md)");
-}
-
-// The refusal of the manual formal tests `failed` (of AFTER's run, whose
-// BuildBuddy link is `link`), in the words of the stage they had of their own.
-std::string Gate::FormalRefusal(const std::vector<std::string> &failed,
-                                const std::string &link) const {
-  return absl::StrCat(
-      "manual formal model checks fail at ", Short(tip_), ": ",
-      absl::StrJoin(failed, ", "),
-      link.empty() ? "" : absl::StrCat(" (", link, ")"),
-      "; fix: run `bazel test ", absl::StrJoin(failed, " "),
-      "` and fix the change or the model; if it fails on main too, that is a "
-      "red test on main, and is fixed first (AGENTS.md)");
 }
 
 // The failures of a run that exited 1 (Bazel's build failed): the first few
@@ -1804,22 +1688,6 @@ bool Gate::TakeBuildFailures(const std::string &output) {
   if (failed.empty()) return false;
   build_failed_ = true;
   std::string link = dcfs::InvocationLink(output);
-  // A model file a rule names that is not in the tree breaks a manual formal
-  // test's build: named as such, with the fix, in place of the error lines.
-  std::vector<std::string> missing;
-  for (std::string &file : dcfs::MissingInputs(output)) {
-    if (file.starts_with("//formal")) missing.push_back(std::move(file));
-  }
-  if (!formal_.empty() && !missing.empty()) {
-    std::erase_if(failed, [](const std::string &line) {
-      return absl::StrContains(line, "missing input file '//formal");
-    });
-    failures_.push_back(absl::StrCat(
-        "a manual formal test cannot be built at ", Short(tip_), ": ",
-        absl::StrJoin(missing, ", "),
-        " is named by a rule but is not in the tree; fix: remove it from the "
-        "rule, or restore the file"));
-  }
   size_t shown = std::min(failed.size(), kBuildFailuresShown);
   for (size_t n = 0; n < shown; ++n) {
     failures_.push_back(absl::StrCat(
@@ -1978,7 +1846,6 @@ std::vector<std::string> Gate::RecordRepos() const {
 }
 
 bool Gate::Record() {
-  for (const std::string &line : not_run_) Say(line);
   if (!Env(kToolsVariable).empty()) {
     Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_,
                      " (HISTORY_GATE_TOOLS: not recorded)"));
@@ -2125,9 +1992,7 @@ bool Gate::After() {
   // when it is not --build_tests_only: a build failure refuses with the
   // targets that broke (TakeBuildFailures), and a test of the tree, which the
   // roots hold, is run once.
-  // The manual formal tests and the kernel variants the range affects
-  // (FormalModels, KernelVariants) are labels of this run too.
-  if (!AfterRun(first_mode, AfterTargets())) return false;
+  if (!AfterRun(first_mode, TreeTargets())) return false;
   // A range whose build failed is refused now, with the tests of this run
   // that failed too: the run here is no use to it.
   if (!build_failed_ && split && !AfterRun("local", roots_)) return false;
@@ -2136,10 +2001,6 @@ bool Gate::After() {
     return true;
   }
   ReportTimes();
-  if (!Judged(formal_, "the manual formal test", "formal models") ||
-      !Judged(variants_, "the kernel variant", "kernel variants")) {
-    return false;
-  }
   // Bazel's last line says how many of the tests it ran (`Executed 11 out of
   // 1453 tests: ...`): the rest were served from its cache, or skipped.
   std::optional<TestsCounted> counts = CountTests(Outputs());
@@ -2977,43 +2838,6 @@ std::vector<std::string> Gate::TreeTargets() const {
   return targets;
 }
 
-// What AFTER's first invocation runs the tests of: TreeTargets, the manual
-// formal tests and the kernel variants of the range. The run set, its listing
-// and the analysis of the tree leave the manual tests out: no listing holds
-// them, so they are neither lost nor new tests.
-std::vector<std::string> Gate::AfterTargets() const {
-  std::vector<std::string> targets = TreeTargets();
-  targets.insert(targets.end(), formal_.begin(), formal_.end());
-  targets.insert(targets.end(), variants_.begin(), variants_.end());
-  return targets;
-}
-
-// Whether Bazel judged each of `labels`, tests (`what`) that AFTER's first
-// invocation holds besides the tree's: a summary line PASSED, run or served
-// from its cache. A test no line names (a tag filter, a skip) is no pass. Says
-// that the tests of `stage` passed.
-bool Gate::Judged(const std::vector<std::string> &labels, std::string_view what,
-                  std::string_view stage) {
-  if (labels.empty()) return true;
-  absl::btree_set<std::string> passed;
-  for (const std::string &output : Outputs()) {
-    for (std::string &label : dcfs::PassedTargets(output)) {
-      passed.insert(std::move(label));
-    }
-  }
-  for (const std::string &label : labels) {
-    if (!passed.contains(label)) {
-      return Die(absl::StrCat(
-          what, " ", label, " has no verdict in AFTER's run at ", Short(tip_),
-          " (a tag filter or a skip left it out); fix: run `bazel test ", label,
-          "` and the gate again"));
-    }
-  }
-  Say(absl::StrCat("history gate: ", stage,
-                   ": passed: ", absl::StrJoin(labels, ", ")));
-  return true;
-}
-
 // The flags of a coverage run of tests (diff coverage's), and of the listing
 // that tells what it would run, besides CI's own (CoverageArguments): the
 // tests'. The one list, so that the listing and the run cannot differ.
@@ -3064,506 +2888,6 @@ bool Gate::CoverageRunSet(const std::vector<std::string> &candidates,
     }
   }
   return true;
-}
-
-// The labels of those of `files` that a Bazel target names (a file's package
-// is the nearest directory above it with a BUILD file, else `fallback_package`:
-// formal/ has one in every package, and the root package holds the rest of the
-// tree), put in `labels`: Bazel fails a query of a file no target names. False
-// once a failure ended the gate.
-bool Gate::NamedLabels(const std::vector<std::string> &files,
-                       std::string_view fallback_package,
-                       absl::btree_set<std::string> *absl_nonnull labels) {
-  for (const std::string &file : files) {
-    std::string package =
-        PackageOf(file).value_or(std::string(fallback_package));
-    absl::StatusOr<const absl::btree_set<std::string> *> known =
-        PackageTargets(package);
-    if (!known.ok()) {
-      if (SignalPending()) return Interrupted();
-      return Die(absl::StrCat(
-          "the targets of ", package, " cannot be listed at TIP (",
-          known.status().ToString(), "); fix: run the gate again"));
-    }
-    std::string label = dcfs::SourceLabel(package, file);
-    if ((*known)->contains(label)) labels->insert(label);
-  }
-  return true;
-}
-
-// The calls of MODULE.bazel at `rev` that fetch the model checker's jar and
-// its community modules, put in `calls`. False once a failure ended the gate.
-bool Gate::CheckerCalls(const std::string &rev,
-                        std::vector<std::string> *calls) {
-  GitResult text = Git({"show", absl::StrCat(rev, ":MODULE.bazel")});
-  if (text.code != 0) {
-    return Die(absl::StrCat("`git show ", Short(rev), ":MODULE.bazel` failed ",
-                            "(exit ", text.code, "); fix: run the gate again"));
-  }
-  *calls = dcfs::NamedCalls(
-      text.out, std::vector<std::string_view>(dcfs::kCheckerPins.begin(),
-                                              dcfs::kCheckerPins.end()));
-  return true;
-}
-
-// Whether the range changes a call of MODULE.bazel that fetches the model
-// checker (kCheckerPins), on any line of it (a hash alone is one): the call is
-// the unit, since a pin is whichever of its lines was edited. That changes
-// every model's verdict path. A rules_java bump changes the JVM of every TLC
-// run too, but it is outside the ruling (model files and the checker), so it
-// triggers nothing. False once a failure ended the gate.
-bool Gate::CheckerPinChanged(bool *changed) {
-  GitResult status = Git({"diff", "--name-status", "--no-renames", base_, tip_,
-                          "--", "MODULE.bazel"});
-  if (status.code != 0) {
-    return Die(absl::StrCat("`git diff MODULE.bazel` failed (exit ",
-                            status.code, "); fix: run the gate again"));
-  }
-  if (status.out.empty()) return true;
-  std::vector<std::string> before;
-  std::vector<std::string> after;
-  if ((!status.out.starts_with("A") && !CheckerCalls(base_, &before)) ||
-      (!status.out.starts_with("D") && !CheckerCalls(tip_, &after))) {
-    return false;
-  }
-  *changed = before != after;
-  return true;
-}
-
-// The query of the manual formal tests the range affects (the header), in
-// `expression`, or empty with a line said for why nothing runs: the manual
-// dependents, over //formal/..., of the .tla and .cfg under formal/ that
-// BASE..TIP changed that a Bazel target names; every manual formal test if a
-// BUILD file or .bzl under formal/, anything of third_party/tlaplus/ (the TLC
-// rule and checker) or the pin of the TLC jar changed (not the rdeps of the
-// targets such a file defines: Bazel gives a package's BUILD file as a
-// dependency of all of them, the same set). False once a failure ended the
-// gate.
-bool Gate::FormalQuery(std::string *expression) {
-  GitResult names = Git({"-c", "core.quotePath=false", "diff", "--name-only",
-                         "--no-renames", "--diff-filter=AMD", base_, tip_, "--",
-                         "formal/", "third_party/tlaplus/"});
-  if (names.code != 0) {
-    return Die(absl::StrCat("`git diff --name-only ", Short(base_), " ",
-                            Short(tip_), " -- formal/` failed (exit ",
-                            names.code, "); fix: run the gate again"));
-  }
-  bool every = false;
-  std::vector<std::string> models;
-  for (const std::string &file : SplitLines(names.out)) {
-    bool formal = file.starts_with("formal/");
-    if (!formal || file.ends_with("/BUILD.bazel") || file.ends_with("/BUILD") ||
-        file.ends_with(".bzl")) {
-      every = true;
-    } else if (file.ends_with(".tla") || file.ends_with(".cfg")) {
-      models.push_back(file);
-    }
-  }
-  if (!every && !CheckerPinChanged(&every)) return false;
-  if (every) {
-    *expression = "attr(tags, 'manual', kind(\".*_test rule\", //formal/...))";
-    return true;
-  }
-  if (models.empty()) {
-    Say("history gate: formal models: ran nothing: no model file of formal/ "
-        "(.tla, .cfg, BUILD.bazel, .bzl), file of third_party/tlaplus/ or pin "
-        "of the model checker changed");
-    return true;
-  }
-  absl::btree_set<std::string> labels;
-  if (!NamedLabels(models, "formal", &labels)) return false;
-  if (labels.empty()) {
-    Say("history gate: formal models: ran nothing: no changed model file is "
-        "named by a Bazel target");
-    return true;
-  }
-  *expression = absl::StrCat(
-      "attr(tags, 'manual', kind(\".*_test rule\", rdeps(//formal/..., set(",
-      absl::StrJoin(labels, " "), "))))");
-  return true;
-}
-
-// The manual formal tests Bazel lists for `expression`, put in `tests`. False
-// once a failure ended the gate.
-bool Gate::ListManualFormal(const std::string &expression,
-                            std::vector<std::string> *tests) {
-  absl::StatusOr<std::string> listed =
-      BazelOutput({"query", "--output=label", expression});
-  if (!listed.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(absl::StrCat("the manual formal tests cannot be listed at TIP (",
-                            listed.status().ToString(),
-                            "); fix: run the gate again"));
-  }
-  *tests = NonBlankLines(*listed);
-  return true;
-}
-
-// The manual formal model checks the range affects (the header): the manual
-// tests FormalQuery finds, left in `formal_` for AFTER, whose first invocation
-// runs them (AFTER's own targets leave out the manual ones). A failed one is a
-// refusal there; CI's modes run none of it, as they run no AFTER.
-bool Gate::FormalModels() {
-  formal_.clear();
-  if (!mode_.empty()) {
-    Say("history gate: formal models: not run in CI's modes");
-    return true;
-  }
-  std::string expression;
-  if (!FormalQuery(&expression)) return false;
-  if (expression.empty()) return true;
-  std::vector<std::string> tests;
-  if (!ListManualFormal(expression, &tests)) return false;
-  if (tests.empty()) {
-    Say("history gate: formal models: ran nothing: no manual test depends on a "
-        "changed model file; AFTER runs the others");
-    return true;
-  }
-  formal_ = std::move(tests);
-  return true;
-}
-
-// The file of rows of the tests that have no variant on a kernel.
-constexpr std::string_view kNotOnFile = "test/qemu/kernel_not_on.txt";
-
-// The variants: the tests tagged for either series kernel.
-std::string VariantSelector() {
-  return absl::StrCat("attr(tags, '", dcfs::kVariantTags,
-                      "', kind(\".*_test rule\", //test/...))");
-}
-
-// The files the range adds or changes that a variant can depend on
-// (dcfs::IsVariantSource). A git that fails is no verdict.
-bool Gate::VariantFiles(std::vector<std::string> *absl_nonnull files) {
-  GitResult names =
-      Git({"-c", "core.quotePath=false", "diff", "--name-only", "--no-renames",
-           "--diff-filter=AM", base_, tip_, "--", "test/", "bedrock/testonly/",
-           "dcfs/testonly/", "fusewire/testonly/"});
-  if (names.code != 0) {
-    return Die(absl::StrCat("`git diff --name-only ", Short(base_), " ",
-                            Short(tip_),
-                            " -- test/ bedrock/testonly/ dcfs/testonly/ "
-                            "fusewire/testonly/` failed (exit ",
-                            names.code, "); fix: run the gate again"));
-  }
-  for (std::string &file : SplitLines(names.out)) {
-    if (dcfs::IsVariantSource(file)) files->push_back(std::move(file));
-  }
-  return true;
-}
-
-// The labels `expression` (a query of tags alone, which loads and analyses
-// nothing) names at TIP, in `labels`; `what` says what they are.
-bool Gate::ListLabels(const std::string &expression, std::string_view what,
-                      absl::btree_set<std::string> *absl_nonnull labels) {
-  absl::StatusOr<std::string> listed =
-      BazelOutput({"query", "--output=label", expression});
-  if (!listed.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(absl::StrCat(what, " cannot be listed at TIP (",
-                            listed.status().ToString(),
-                            "); fix: run the gate again"));
-  }
-  for (std::string &label : NonBlankLines(*listed)) {
-    labels->insert(std::move(label));
-  }
-  return true;
-}
-
-// The dependencies of the variants, and of the tests of `not_on`, in `graph`:
-// one query, cut to the labels of //test, //bedrock, //dcfs and //fusewire,
-// which keeps its text small (no external repository, no toolchain).
-bool Gate::ReadVariantGraph(const std::vector<dcfs::NotOnRow> &not_on,
-                            dcfs::DependencyGraph *absl_nonnull graph) {
-  absl::btree_set<std::string> bases;
-  for (const dcfs::NotOnRow &row : not_on) bases.insert(row.label);
-  std::string roots = VariantSelector();
-  if (!bases.empty()) {
-    absl::StrAppend(&roots, " + set(", absl::StrJoin(bases, " "), ")");
-  }
-  absl::StatusOr<std::string> text = BazelOutput(
-      {"query", "--output=graph", "--nograph:factored", "--noimplicit_deps",
-       absl::StrCat("filter(\"^//(test|bedrock|dcfs|fusewire)[:/]\", deps(",
-                    roots, "))")});
-  if (!text.ok()) {
-    if (SignalPending()) return Interrupted();
-    return Die(absl::StrCat(
-        "the dependencies of the kernel variants cannot be listed at TIP (",
-        text.status().ToString(), "); fix: run the gate again"));
-  }
-  *graph = dcfs::ParseDependencyGraph(*text);
-  return true;
-}
-
-// Says a line of what the stage did not run, and keeps it to say it again
-// before the pass.
-void Gate::SayNotRun(std::string line) {
-  Say(line);
-  not_run_.push_back(std::move(line));
-}
-
-// Says what was chosen: each file with more variants than the limit, with the
-// command to run them by hand, each script that other scripts source, and each
-// test with no variant on a kernel that depends on a file under the limit.
-void Gate::SayVariantChoice(
-    const dcfs::VariantChoice &choice,
-    const std::vector<dcfs::NotOnRow> &not_on,
-    const std::vector<std::string> &sourced,
-    const absl::btree_map<std::string, absl::btree_set<std::string>> &reach) {
-  for (const auto &[file, count] : choice.over) {
-    SayNotRun(absl::StrCat(
-        "history gate: kernel variants: NOT run for ", file, ": ", count,
-        " variants depend on it (the limit is ", dcfs::kVariantLimit,
-        "); run them by hand: bazel test ",
-        local_ ? "--config=local" : "--config=remote",
-        " --skip_incompatible_explicit_targets $(bazel query --output=label "
-        "\"attr(tags, '",
-        dcfs::kVariantTags, "', rdeps(//test/..., ", file, "))\")"));
-  }
-  for (const std::string &file : sourced) {
-    SayNotRun(absl::StrCat("history gate: kernel variants: NOT run for ", file,
-                           ": a script that other scripts source; the night "
-                           "runs its variants"));
-  }
-  for (const auto &[row, file] : dcfs::NotOnHits(not_on, reach, choice.over)) {
-    Say(absl::StrCat("history gate: kernel variants: ", row.label,
-                     " has no variant on kernel ", row.kernel, " (", kNotOnFile,
-                     ") and depends on ", file, ": it does not run there"));
-  }
-}
-
-// Moves the variants tagged `tag` from `run` to `taken`; `what` says what they
-// are. False once a failure ended the gate.
-bool Gate::TakeTagged(std::string_view tag, std::string_view what,
-                      absl::btree_set<std::string> *absl_nonnull run,
-                      std::vector<std::string> *absl_nonnull taken) {
-  absl::btree_set<std::string> tagged;
-  if (!ListLabels(
-          absl::StrCat("attr(tags, '", tag, "', ", VariantSelector(), ")"),
-          what, &tagged)) {
-    return false;
-  }
-  absl::c_set_intersection(*run, tagged, std::back_inserter(*taken));
-  for (const std::string &label : *taken) run->erase(label);
-  return true;
-}
-
-// Leaves out of `run` the variants of the manual tests, by name: the gate runs
-// such a test on no kernel, and the night runs it and them (russ, 2026-12-26,
-// asked whether they may be left to the nightly run: "ok").
-bool Gate::LeaveOutNightOnly(absl::btree_set<std::string> *absl_nonnull run) {
-  std::vector<std::string> left;
-  if (!TakeTagged(dcfs::kNightOnlyTag,
-                  "the kernel variants of night-only tests", run, &left)) {
-    return false;
-  }
-  if (!left.empty()) {
-    SayNotRun(
-        absl::StrCat("history gate: kernel variants: left to the night, which "
-                     "alone runs their test: ",
-                     absl::StrJoin(left, ", ")));
-  }
-  return true;
-}
-
-// Leaves out of `run` the variants tagged no-remote-exec, by name: AFTER's
-// first invocation runs only the others (a tag filter), so such a variant would
-// get no verdict, and the gate would end asking for what cannot help. With
-// --local one invocation runs all of them.
-bool Gate::LeaveOutLocalOnly(absl::btree_set<std::string> *absl_nonnull run) {
-  if (local_ || run->empty()) return true;
-  std::vector<std::string> left;
-  if (!TakeTagged("no-remote-exec", "the kernel variants that run only here",
-                  run, &left)) {
-    return false;
-  }
-  if (!left.empty()) {
-    Say(
-        absl::StrCat("history gate: kernel variants: left out, runs only on "
-                     "this machine (tagged no-remote-exec): ",
-                     absl::StrJoin(left, ", "),
-                     "; run it by hand: bazel test --config=local ",
-                     absl::StrJoin(left, " ")));
-  }
-  return true;
-}
-
-// Keeps in `variants_` those of `run` that Bazel runs on this platform, and
-// says by name those it skips as incompatible: `bazel test` with such a label
-// named ends in an error (`is incompatible and cannot be built, but was
-// explicitly requested`). Bazel's own listing (ListTests) of AFTER's first
-// invocation's flags decides, with --skip_incompatible_explicit_targets so
-// that it does not end in the error, only for this listing; it analyses the
-// targets AFTER builds next, with its flags, so it adds no analysis of its own
-// that AFTER does not need.
-bool Gate::LeaveOutIncompatible(const absl::btree_set<std::string> &run) {
-  std::vector<std::string> wanted(run.begin(), run.end());
-  std::vector<std::string> argv =
-      BazelTestArguments(local_ ? "whole" : "remote", wanted);
-  argv.insert(std::ranges::find(argv, "--"),
-              "--skip_incompatible_explicit_targets");
-  absl::btree_set<std::string> listed;
-  if (!ListTests(std::move(argv), absl::StrCat(Short(tip_), "-variants"),
-                 &listed)) {
-    return false;
-  }
-  std::vector<std::string> skipped;
-  for (std::string &label : wanted) {
-    if (listed.contains(label)) {
-      variants_.push_back(std::move(label));
-    } else {
-      skipped.push_back(std::move(label));
-    }
-  }
-  if (!skipped.empty()) {
-    Say(
-        absl::StrCat("history gate: kernel variants: left out, incompatible "
-                     "with the platform: ",
-                     absl::StrJoin(skipped, ", ")));
-  }
-  if (variants_.empty()) {
-    Say("history gate: kernel variants: ran nothing: every variant found is "
-        "left out above");
-  } else {
-    Say(absl::StrCat("history gate: kernel variants: run with AFTER: ",
-                     absl::StrJoin(variants_, ", ")));
-  }
-  return true;
-}
-
-// Whether `graph` has a node for each variant. A graph without one is no whole
-// graph, and a file it does not show would read as a file no variant depends
-// on: that is no verdict.
-bool Gate::GraphIsWhole(const dcfs::DependencyGraph &graph,
-                        const absl::btree_set<std::string> &variants) {
-  std::vector<std::string> missing = dcfs::MissingNodes(graph, variants);
-  if (missing.empty()) return true;
-  constexpr size_t kNamed = 3;
-  std::string names;
-  for (size_t n = 0; n < std::min(missing.size(), kNamed); ++n) {
-    absl::StrAppend(&names, n > 0 ? ", " : "", missing[n]);
-  }
-  if (missing.size() > kNamed) {
-    absl::StrAppend(&names, " and ", missing.size() - kNamed, " more");
-  }
-  return Die(absl::StrCat(
-      "the dependencies of the kernel variants are incomplete at TIP (no node "
-      "for ",
-      names, "); fix: run the gate again"));
-}
-
-// The variants that depend on the changed `files` (the header), with the lines
-// that say what runs and what does not. False once a failure ended the gate.
-bool Gate::FindVariants(const std::vector<std::string> &files) {
-  absl::btree_set<std::string> changed;
-  if (!NamedLabels(files, "", &changed)) return false;
-  if (changed.empty()) {
-    Say("history gate: kernel variants: ran nothing: no changed test file is "
-        "named by a Bazel target");
-    return true;
-  }
-  absl::btree_set<std::string> variants;
-  if (!ListLabels(VariantSelector(), "the kernel variants", &variants)) {
-    return false;
-  }
-  if (variants.empty()) {
-    Say("history gate: kernel variants: ran nothing: Bazel lists no kernel "
-        "variant at TIP (tags dcfs-kernel-6-12, dcfs-kernel-7-3)");
-    return true;
-  }
-  GitResult rows = Git({"show", absl::StrCat(tip_, ":", kNotOnFile)});
-  if (rows.code != 0) {
-    return Die(absl::StrCat("`git show ", Short(tip_), ":", kNotOnFile,
-                            "` failed (exit ", rows.code,
-                            "); fix: run the gate again"));
-  }
-  std::vector<dcfs::NotOnRow> not_on = dcfs::ParseNotOn(rows.out);
-  dcfs::DependencyGraph graph;
-  if (!ReadVariantGraph(not_on, &graph)) return false;
-  if (!GraphIsWhole(graph, variants)) return false;
-  absl::btree_set<std::string> targets = variants;
-  for (const dcfs::NotOnRow &row : not_on) targets.insert(row.label);
-  absl::btree_map<std::string, absl::btree_set<std::string>> reach =
-      dcfs::TargetsReaching(graph, changed, targets);
-  dcfs::VariantChoice choice =
-      dcfs::ChooseVariants(reach, variants, dcfs::kVariantLimit);
-  std::vector<std::string> sourced =
-      dcfs::SourcedScripts(graph, reach, variants);
-  SayVariantChoice(choice, not_on, sourced, reach);
-  if (choice.run.empty()) {
-    Say(choice.over.empty() && sourced.empty()
-            ? "history gate: kernel variants: ran nothing: no kernel variant "
-              "depends on a changed file; AFTER runs the others"
-            : "history gate: kernel variants: ran nothing: the changed files "
-              "are named above");
-    return true;
-  }
-  if (!LeaveOutNightOnly(&choice.run)) return false;
-  if (!LeaveOutLocalOnly(&choice.run)) return false;
-  if (choice.run.empty()) {
-    Say("history gate: kernel variants: ran nothing: every variant found is "
-        "left out above");
-    return true;
-  }
-  return LeaveOutIncompatible(choice.run);
-}
-
-// The kernel variants the range affects (the header): those FindVariants
-// finds, left in `variants_` for AFTER, whose first invocation runs them. A
-// failed one is a refusal there; CI's modes run none of it, as they run no
-// AFTER.
-bool Gate::KernelVariants() {
-  variants_.clear();
-  variants_failed_.clear();
-  not_run_.clear();
-  variants_seconds_ = -1;
-  if (!mode_.empty()) {
-    Say("history gate: kernel variants: not run in CI's modes");
-    return true;
-  }
-  std::vector<std::string> files;
-  if (!VariantFiles(&files)) return false;
-  if (files.empty()) {
-    Say("history gate: kernel variants: ran nothing: no test source or data "
-        "file under test/ or a testonly/ changed (BUILD files, .bzl and "
-        ".md files do not count)");
-    return true;
-  }
-  std::int64_t started = Monotonic();
-  if (!FindVariants(files)) return false;
-  variants_seconds_ = Monotonic() - started;
-  StageTime("kernel variants", variants_seconds_);
-  return true;
-}
-
-// Keeps one line of what the stage did in each repository a gate records in:
-// when, the range, how many variants ran, the seconds the stage took (its
-// queries and listing; the variants themselves run inside AFTER) and the
-// variants that failed. A pass is recorded elsewhere (Record), and a refused
-// gate nowhere, so that this is the one record of both. A line that cannot be
-// written is only said: it measures, and judges nothing.
-void Gate::KeepVariantsLine() {
-  if (variants_seconds_ < 0) return;
-  std::string line = absl::StrCat(
-      absl::FormatTime("%Y-%m-%dT%H:%M:%SZ", absl::FromUnixSeconds(Realtime()),
-                       absl::UTCTimeZone()),
-      " ", base_, "..", tip_, " variants=", variants_.size(),
-      " seconds=", variants_seconds_, " failed=",
-      variants_failed_.empty() ? "none" : absl::StrJoin(variants_failed_, ","),
-      "\n");
-  for (const std::string &repo : RecordRepos()) {
-    std::string dir = absl::StrCat(repo, "/dcfs-history-gate");
-    MakeDirectories(dir);
-    std::string path = absl::StrCat(dir, "/kernel_variants.log");
-    absl::StatusOr<std::string> kept = ReadFile(path);
-    if (!WriteFile(path, absl::StrCat(kept.ok() ? *kept : "", line), kFileMode)
-             .ok()) {
-      Warn(
-          absl::StrCat("history gate: cannot keep the line of the kernel "
-                       "variants in ",
-                       path));
-    }
-  }
 }
 
 // The untagged targets that depend on the static analyzer's library (the
@@ -3794,15 +3118,12 @@ bool Gate::ToolTests() {
   return EndEarly();
 }
 
-// Group 3: the tests of //tools, the models, the kernel variants and the tests.
+// Group 3: the tests of //tools and the tests.
 // False once there is no verdict or a test of //tools refused; any other
 // refusal is in refusals_.
 bool Gate::TestStages() {
   if (!ToolTests()) return false;
-  if (!FormalModels() || !KernelVariants()) return false;
-  bool done = After();
-  KeepVariantsLine();
-  return done;
+  return After();
 }
 
 // The tools diff coverage runs, built at BASE like the others, for a range that
@@ -4132,7 +3453,7 @@ bool Gate::UseKeptList(absl::btree_set<std::string> *absl_nonnull tests) {
   GitResult source =
       Git({"show", absl::StrCat(base_, ":tools/test_roots.bzl")});
   // The roots are part of the key (the listings' arguments name them).
-  std::vector<std::string> key = ListKey(base_, dcfs::ReadRoots(source.out));
+  std::vector<std::string> key = ListKey(base_, RootSuites(source.out));
   std::vector<std::string> repos = {common_};
   if (!record_dir_.empty()) repos.insert(repos.begin(), record_dir_);
   std::string why;
@@ -4486,16 +3807,16 @@ bool Gate::JudgeHere() { return before_tests_ ? JudgeBeforeTests() : Judge(); }
 // The gate's groups 1 and 2 as a tool (--before-tests): this process is BASE's
 // own gate. Group 1 (the range checks), which ends it on a refusal, and group 2
 // (the run set, the tree checks, the analyzer's dependents, the analysis of
-// the tree and diff coverage), whose refusals come together; the formal
-// models and AFTER are left out, and nothing is recorded.
+// the tree and diff coverage), whose refusals come together; AFTER is
+// left out, and nothing is recorded.
 bool Gate::JudgeBeforeTests() {
   if (!BeforeCoverage() || !CoverageAlone()) return false;
   StageTime("total", SinceStart());
   Say(absl::StrCat(
       "history gate: before tests: ", base_, "..", tip_,
       ": judged the range checks, the run set, the tree checks, the "
-      "analysis of the tree and diff coverage; not judged the formal models "
-      "and AFTER; no refusal; no pass of the range, nothing recorded"));
+      "analysis of the tree and diff coverage; not judged AFTER; no refusal; "
+      "no pass of the range, nothing recorded"));
   return true;
 }
 

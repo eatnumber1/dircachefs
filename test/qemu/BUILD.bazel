@@ -43,6 +43,7 @@ load(
     ":manual_tests.bzl",
     "all_suites_suite",
     "daily_manual_tests_suite",
+    "kernel_push_tests_suite",
     "manual_guest_tests_suite",
     "postsubmit_tests_suite",
 )
@@ -14996,6 +14997,12 @@ daily_manual_tests_suite(
 # A family on several file systems that filesystems.bzl does not name is
 # refused at load (row F3064).
 check_fs_families()
+
+# The kernel variants of the push set, for the history gate (//:presubmit).
+kernel_push_tests_suite(
+    name = "kernel_push_tests",
+    visibility = ["//:__pkg__"],
+)
 
 all_suites_suite(
     name = "every_suite",
