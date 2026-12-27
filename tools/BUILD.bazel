@@ -5441,6 +5441,7 @@ cc_library(
         "weakens.cc",
         "weakens_build.cc",
         "weakens_lists.cc",
+        "weakens_rosters.cc",
         "weakens_skips.cc",
         "weakens_strict.cc",
         "weakens_text.cc",
@@ -5450,6 +5451,7 @@ cc_library(
         "weakens.h",
         "weakens_build.h",
         "weakens_lists.h",
+        "weakens_rosters.h",
         "weakens_skips.h",
         "weakens_strict.h",
         "weakens_text.h",
@@ -5474,6 +5476,7 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/time",
         "@absl//absl/types:optional_ref",
+        "@absl//absl/types:span",
     ],
 )
 
@@ -5511,6 +5514,7 @@ cc_test(
         ":weakens",
         ":weakens_input_keys",
         "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
