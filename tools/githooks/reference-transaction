@@ -1,6 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Main moves only over a range the history gate passed (tools/history_gate*),
+# Main moves only over a range the history gate passed (tools/history_gate*), or
+# to a commit that a fetch found on origin/main, where GitHub's ruleset lets in
+# only what passed the same gate there (docs/ci.md, "Landing"),
 # in a checkout that opted in: `bazel run //tools:install_hooks -- --guard-main`
 # sets `dcfs.guardMain`, which only the main checkout sets (lanes are clones
 # with configs of their own). Every other ref, and every checkout without it,
@@ -12,7 +14,8 @@
 # the guard off. The gate binary is installed there too (by install_hooks),
 # and the refusal names that copy: a gate started from a lane at TIP would be
 # TIP's own. The hooks are refreshed from main's new tree only once main has
-# moved ("committed"), that is over a range the gate passed; the gate binary
+# moved ("committed"), that is over a range the gate passed or to what was
+# fetched from GitHub's main; the gate binary
 # is not tracked, and it builds BASE's own gate to judge, so an old copy judges
 # as well as a new one.
 #
@@ -61,6 +64,20 @@ refuse() {
   exit 1
 }
 
+# Whether $1 is on origin/main and a fetch put origin/main where it is, by the
+# last line of its reflog: `git push` and `git update-ref` move it too, and so
+# does a fetch with a refspec, from anywhere (`git fetch ../lane x:refs/...`).
+# Only the fetches that take origin's own main count. That
+# keeps out a mistake, not somebody who writes the reflog's line themselves,
+# who could as well write the gate's record.
+fetched_from_origin() {
+  local origin=refs/remotes/origin/main
+  local flags='( (-q|--quiet|-p|--prune|--ff-only))*'
+  local plain="^(fetch|pull)${flags}( origin( main)?)?: "
+  git merge-base --is-ancestor "$1" "${origin}" 2>/dev/null \
+    && [[ $(git log -g -1 --format=%gs "${origin}" --) =~ ${plain} ]]
+}
+
 record_dir="${common}/dcfs-history-gate/passed"
 while read -r old new ref; do
   [[ ${ref} == refs/heads/main ]] || continue
@@ -74,9 +91,12 @@ while read -r old new ref; do
   git merge-base --is-ancestor "${old}" "${new}" \
     || refuse "${new} does not descend from ${old} (main only" \
       "fast-forwards); fix: rebase the lane on main, then gate again"
-  [[ -e ${record_dir}/${old}..${new} ]] \
-    || refuse "the history gate has not passed ${old}..${new};" \
-      "in a lane at ${new}, run ${common}/hooks/history_gate" \
+  [[ -e ${record_dir}/${old}..${new} ]] || fetched_from_origin "${new}" \
+    || refuse "the history gate has not passed ${old}..${new}," \
+      "nor did a fetch find it on origin/main; fix: if it landed on" \
+      "GitHub, \`git update-ref -d refs/remotes/origin/main && git fetch" \
+      "origin\` (a fetch that changes nothing leaves no trace), else in a" \
+      "lane at ${new}, run ${common}/hooks/history_gate" \
       "--record-in $(git rev-parse --show-toplevel) ${old} ${new} first"
   # Nothing but the fast-forward is written in the main checkout
   # (rule-main-checkout-never-dirty): a work tree and index that equal NEW

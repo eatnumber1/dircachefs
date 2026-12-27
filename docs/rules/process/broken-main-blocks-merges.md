@@ -28,7 +28,8 @@ test graph (`bazel query rdeps` from the files, which `//tools:test_graph`
 holds), a docs change included (russ, 2026-11-01: "docs are code"). The
 history gate (`//tools:history_gate`) runs them and records the pass, and
 the guard on main (`tools/githooks/reference-transaction`) refuses a
-fast-forward over a range with no record.
+fast-forward over a range with no record, unless a fetch found it on
+`origin/main`, where the merge queue put it after the same gate.
 
 russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main
 branch is broken, merges block on it getting fixed." Amended 2026-10-27
