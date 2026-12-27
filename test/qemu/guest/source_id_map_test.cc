@@ -13,6 +13,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
@@ -25,6 +27,8 @@
 #include "absl/time/time.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
+#include "bedrock/span_of.h"
+#include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
@@ -41,16 +45,25 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::AllOf;
+using ::testing::HasSubstr;
+using ::testing::Not;
 
 constexpr uid_t kOwner = 5;  // chosen: these three are in both maps
 constexpr gid_t kGroup = 6;
 constexpr uid_t kNamed = 7;
+constexpr uid_t kUnmapped = 5000;  // chosen: in neither map
 constexpr size_t kAclEntries = 5;
 constexpr size_t kMostValue = 256;
 constexpr std::string_view kPlain;
 constexpr std::string_view kMap = "0 100000 1000\n";
 constexpr std::string_view kOtherMap = "0 200000 1000\n";
 constexpr std::string_view kDevice = "vdc";
+// Of the check's one line of counts.
+constexpr std::string_view kNoDifference = " 0 differences,";
+constexpr std::string_view kNothingLeftOut =
+    " 0 rows that the next mount reads again";
 
 // The xattr `name` of `path` in hexadecimal, or why it cannot be read.
 std::string Xattr(const std::string &path, std::string_view name) {
@@ -157,6 +170,19 @@ class SourceIdMapTest : public ::testing::Test {
     return after - before;
   }
 
+  // All that a check of the cache against SOURCE says.
+  absl::StatusOr<std::string> Check() const {
+    std::vector<std::string> argv = {"fsck.dcfs",
+                                     "--with-source",
+                                     "-n",
+                                     "-o",
+                                     absl::StrCat("cache_db=", cache_db_),
+                                     source_};
+    ASSIGN_OR_RETURN(ProgramRun run,
+                     RunProgram(kDcfsBinary, argv, Capture::kOutput));
+    return std::move(run.output);
+  }
+
   std::string disk_ = absl::StrCat(TestTmp(), "/disk");
   std::string source_ = absl::StrCat(TestTmp(), "/source");
   std::string mnt_ = absl::StrCat(TestTmp(), "/served");
@@ -253,6 +279,72 @@ TEST_F(SourceIdMapTest, AListingsAccessTimeOutlivesAChangeOfTheMapping) {
   ASSERT_THAT(StartDcfs(), IsOk());
   ASSERT_OK_AND_ASSIGN(absl::Time after, atime(mnt_));
   EXPECT_EQ(after, listed);
+}
+
+// What fsck.dcfs --with-source says over a mount with another mapping: nothing
+// of what the next start there forgets, and of the rest what differs.
+TEST_F(SourceIdMapTest, TheCheckLeavesOutWhatTheNextStartForgets) {
+  ASSERT_OK_AND_ASSIGN(bool shows_maps, KernelIsAtLeast(6, 15));
+  std::string file = absl::StrCat(disk_, "/dir/file");
+  // In no map.
+  ASSERT_THAT(BackingFchownat(DirFd::kCwd, absl::StrCat(disk_, "/dir/link"),
+                              kUnmapped, kGroup, AT_SYMLINK_NOFOLLOW),
+              IsOk());
+  ASSERT_THAT(MountSource(kMap), IsOk());
+  ASSERT_THAT(StartDcfs(), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
+  ASSERT_THAT(StopDcfs(), IsOk());
+  EXPECT_THAT(Check(), IsOkAndHolds(AllOf(HasSubstr(kNoDifference),
+                                          HasSubstr(kNothingLeftOut))));
+  {
+    SCOPED_TRACE("the ids shown for the unmapped are others");
+    std::string setting = "/proc/sys/kernel/overflowuid";
+    ASSERT_OK_AND_ASSIGN(std::string was, ReadFileToString(setting));
+    absl::Cleanup put_back = [&] {
+      EXPECT_THAT(WriteFile(setting, was), IsOk());
+    };
+    ASSERT_THAT(WriteFile(setting, "1234"), IsOk());
+    EXPECT_THAT(Check(), IsOkAndHolds(AllOf(HasSubstr(kNoDifference),
+                                            Not(HasSubstr(kNothingLeftOut)))));
+  }
+  {
+    SCOPED_TRACE("they cannot be read");
+    std::string setting = "/proc/sys/kernel/overflowuid";
+    ASSERT_THAT(BackingMount(file.c_str(), setting, nullptr, MS_BIND, nullptr),
+                IsOk());
+    EXPECT_THAT(Check(), IsOkAndHolds(HasSubstr(
+                             "the cache was not compared with the source: ")));
+    ASSERT_THAT(BackingUmount2(setting, 0), IsOk());
+  }
+  ASSERT_THAT(UnmountSource(), IsOk());
+
+  for (std::string_view map : {kOtherMap, kPlain}) {
+    SCOPED_TRACE(map);
+    ASSERT_THAT(MountSource(map), IsOk());
+    EXPECT_THAT(Check(), IsOkAndHolds(AllOf(HasSubstr(kNoDifference),
+                                            Not(HasSubstr(kNothingLeftOut)))));
+    ASSERT_THAT(UnmountSource(), IsOk());
+  }
+
+  // That there is no such xattr the start does not forget.
+  ASSERT_THAT(BackingSetxattr(file, "user.new", BlobOf("x"), 0), IsOk());
+  ASSERT_THAT(MountSource(kOtherMap), IsOk());
+  EXPECT_THAT(Check(),
+              IsOkAndHolds(AllOf(HasSubstr(" 1 difference,"),
+                                 HasSubstr("there is no xattr user.new"))));
+  ASSERT_THAT(UnmountSource(), IsOk());
+
+  // The attributes are compared again where the owners are: on another mount if
+  // the kernel shows that it maps ids as the last one did.
+  ASSERT_THAT(syscalls::chmod(absl::StrCat(disk_, "/dir"), S_IRWXU), IsOk());
+  ASSERT_THAT(MountSource(kMap), IsOk());
+  auto mode = HasSubstr("/dir: the cache has mode ");
+  if (shows_maps) {
+    EXPECT_THAT(Check(), IsOkAndHolds(mode));
+  } else {
+    EXPECT_THAT(Check(), IsOkAndHolds(Not(mode)));
+  }
+  ASSERT_THAT(UnmountSource(), IsOk());
 }
 
 }  // namespace

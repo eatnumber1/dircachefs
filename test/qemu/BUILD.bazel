@@ -7839,6 +7839,8 @@ qemu_cc_test(
         ":kernel_facts_files",
         ":kernel_release",
         "//bedrock:backing_syscalls",
+        "//bedrock:span_of",
+        "//bedrock:subprocess",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",

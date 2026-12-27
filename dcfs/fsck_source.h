@@ -11,15 +11,17 @@
 // Compared is only what the cache claims: an attribute, a name or an xattr that
 // it does not know says nothing. Nor does a dirty row that the next start makes
 // unknown anyway (StartRun), nor what it forgets for the names of
-// mountpoints: they are counted. An access time and the allocated
-// blocks are no difference, as reads and delayed allocation change them
-// (ReconcileAttrs), nor is an object that has no row yet. A link count that is
-// too low is not reported of a row whose attributes are unknown: they are read
-// again before anything rests on it, as a mutation looks its name up first.
-// With mountpoints= a difference may be reported that the next start would
-// mend: on another boot or mount it no longer trusts the names of a row with a
-// mutation's mark that was carried (ListNotShownOutside), and the check still
-// does. With -y that costs one read.
+// mountpoints=, nor owners, groups and the values of xattrs where the
+// source's mount maps ids otherwise than at the last start, as it forgets those
+// (SetWhetherOwnersAreForgotten): they are counted. An access time and the
+// allocated blocks are no difference, as reads and delayed allocation change
+// them (ReconcileAttrs), nor is an object that has no row yet. A link count
+// that is too low is not reported of a row whose attributes are unknown: they
+// are read again before anything rests on it, as a mutation looks its name up
+// first. With mountpoints= a difference may be reported that the next start
+// would mend: on another boot or mount it no longer trusts the names of a row
+// with a mutation's mark that was carried (ListNotShownOutside), and the check
+// still does. With -y that costs one read.
 //
 // A repair writes only "unknown", never what was read of the source. It deletes
 // a row only if its object is certainly gone, so that the file handles of NFS
@@ -73,8 +75,9 @@ struct SourceComparison {
   // Names and directories of the source that could not be read, each said.
   int64_t unread = 0;
   // Objects whose attributes were not compared, as the next start forgets them:
-  // for a dirty row, or for a name of mountpoints=. If they were changed,
-  // or it is for a name, nothing of them was that can change.
+  // for a dirty row, for a name of mountpoints=, or all because the
+  // source's mount maps ids otherwise than at the last start. Of a changed one,
+  // and for a name, nothing else was that can change either.
   int64_t left_to_the_start = 0;
   // Rows whose object no name led to. With `unread` not 0, it may be behind
   // what could not be read.
