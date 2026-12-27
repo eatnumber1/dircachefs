@@ -1090,15 +1090,14 @@ the current tree and no baseline file of survivors.
 The aim is a mechanical bumper around performance regressions that does not
 move with host load (russ, 2026-10-17). A test is held to what it costs, not
 how long it took (`test/qemu/README.md`, "Budgets in three parts"). The budget
-files (`syscall_budgets.txt`, `request_budgets.txt`) are in `test/qemu/guest/`
-and are enforced through `strace_budget_compare` (`guest/strace_lib.sh`), each
-with a self-check (`run_qemu_cost_test`, `strace_lib_test`,
-`cost_report_test`).
+file, `syscall_budgets.txt`, is in `test/qemu/guest/` and is enforced through
+`strace_budget_compare` (`guest/strace_lib.sh`), with self-checks
+(`run_qemu_cost_test`, `strace_lib_test`, `cost_report_test`).
 
 | Budget | File | What it holds | Tolerance |
 |---|---|---|---|
 | Backing syscalls, procfd syscalls, syncs, SQL statements and transactions per operation | `syscall_budgets.txt`; `syscall_traces_test`, plus ordered goldens | counts from `strace` and the checking daemon's cost counter | none; below passes |
-| FUSE requests by opcode per user-level operation | `request_budgets.txt`; `request_counts_test` | e.g. `ls -l` of 100 entries | none |
+| FUSE requests by opcode per user-level operation | `request_counts_test` | e.g. `ls -l` of 100 entries, exactly | none |
 | Guest cost totals | none (reports on the COST and COST-DAEMON lines) | the disks' counts, the checked daemon's counters and the daemon's syscalls per file | none held: the request stream the kernel sends varies between identical runs; per-request costs are pinned exactly by `dcfs/transaction_counts.txt` |
 | Slopes | `//dcfs:dir_cache_fs_slope_test` | SQLite statement steps, transactions, durable WAL fsyncs and backing syscalls of each operation class at N = 100 and 1000, bounded by `a*N + b` (`kSlopeBounds` in `dcfs/dir_cache_fs_test.cc`) | the bound |
 | Instructions of each operation | `dcfs/instruction_counts.txt`; `//dcfs:instruction_counts_test_uml` | the instructions the request loop runs for 100 each of lookup, getattr, create, 4 KiB write, fsync, readdir of 100, rename, unlink, release and readlink, counted by callgrind in a UML guest with time travel, of the `-c opt` build (dcfs, SQLite, Abseil and libc; not the test's own hooks, which are taken out by name, and any other test code in the loop fails the test); the same binary gives the same counts in every run, over layouts and host CPUs | `kInstructionPolicyPercent` (1%) above (explain the work) or below (lower the pin); a policy, not noise. The pins file is a ratchet (`# shrink-only: count prefix=op/`): a pin that rises needs a `Grows:` trailer |

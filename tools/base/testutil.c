@@ -318,7 +318,7 @@
  *       <nodes>, lookup_nodes must also equal it (the FORGETs after a
  *       drop_caches or an unlink). The pids after "--" are waitcount's:
  *       the wait ends with a failure if one ends first. Used by
- *       guest/request_counts.sh and guest/strace_lib.sh.
+ *       guest/daemon_costs.cc and guest/strace_lib.sh.
  *   testutil barrier <file> <dir> [-- <pid>...]
  *       Waits, as waitcount does, until the dcfs daemon of the mount <dir>
  *       has ended every request sent to it before this call, the work after
