@@ -1508,6 +1508,9 @@
 //test/qemu:unbound_subvolume_idle_test | drop_caches_evicts_btrfs_metadata | guest/unbound_subvolume_idle_test.cc expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:unbound_subvolume_idle_test | io_counters | guest/unbound_subvolume_idle_test.cc compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:unbound_subvolume_idle_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:update_from_release_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:update_from_release_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:update_from_release_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:wipe_fault_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:wipe_fault_test | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:wipe_fault_test_6_12 | module_dm_flakey | the modules bundle has dm_flakey
