@@ -1,0 +1,10 @@
+# What the stubs of the proofs of dcfs/nfs4_acl.cc (acl_proofs.bzl) replace of
+# dcfs's own code and of what it is linked with: symbols that both define.
+# replaced_names_test keeps it equal to what the bitcode has.
+# shrink-only: no
+
+# The harness's own.
+main
+
+# acl_stubs.cc: an error, whose text nothing decides by.
+_ZN7bedrock21ProducedErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE
