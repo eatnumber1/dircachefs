@@ -61,6 +61,14 @@ Problems JudgedBaseProblems(const Workflow &ci);
 // gate leaves diff coverage to it on both (Gate::DiffCoverage).
 std::vector<std::string> EventsWithoutCoverage(const Workflow &ci);
 
+// The most runners that a run of a push holds at once, beside the job
+// `kernels`, which the test jobs wait for. GitHub gives the account 20 in all,
+// and //:presubmit of the merge queue waits for one like any other job.
+inline constexpr int kRunnersOfAPush = 15;
+
+// Why a run of a push could hold more than kRunnersOfAPush runners.
+Problems RunnerProblems(const Workflow &ci);
+
 // What is wrong with the job `reports`, which alone runs the tools that make
 // the badges and the time tables: each is C++, and built in every job it
 // cost every job the build. It must wait for each job that uploads an input,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/ci_workflow/push_jobs.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -16,6 +17,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "re2/re2.h"
@@ -154,6 +156,17 @@ bool RunsOn(const Workflow &ci, std::string_view name, std::string_view result,
   if (job == nullptr) return false;
   absl::StatusOr<bool> runs = JobRuns(job->condition, result, event);
   return runs.ok() && *runs;
+}
+
+// Whether a push may run `job`. A condition that cannot be read counts.
+bool MayRunOnAPush(const WorkflowJob &job) {
+  static const absl::NoDestructor<RE2> kInput(R"(inputs\.\w+)");
+  // A push has no schedule and no inputs.
+  std::string condition =
+      absl::StrReplaceAll(job.condition, {{"github.event.schedule", "''"}});
+  RE2::GlobalReplace(&condition, *kInput, "'' == 'true'");
+  absl::StatusOr<bool> runs = JobRuns(condition, "success", "push");
+  return !runs.ok() || *runs;
 }
 
 Problems PresubmitJobProblems(const Workflow &ci, std::string_view bazelrc) {
@@ -420,6 +433,43 @@ std::vector<std::string> EventsWithoutCoverage(const Workflow &ci) {
     if (!RunsOn(ci, "coverage", "success", event)) events.emplace_back(event);
   }
   return events;
+}
+
+Problems RunnerProblems(const Workflow &ci) {
+  // The whole matrix: nothing deeper than `matrix:` follows the shards.
+  static const absl::NoDestructor<RE2> kShards(
+      R"((?m)^      matrix:\n        shard: \[(.*)\](?:\n {0,6}\S|\n\n|\n?\z))");
+  static const absl::NoDestructor<RE2> kParallel(
+      R"((?m)^      max-parallel: (\d+)$)");
+  // `kernels` ends before the test jobs start, and the other two start after
+  // every job has ended.
+  constexpr auto kNotBeside =
+      std::to_array<std::string_view>({"kernels", "reports", "badges"});
+  Problems problems;
+  int runners = 0;
+  std::vector<std::string> each;
+  for (const WorkflowJob &job : ci.jobs) {
+    if (absl::c_linear_search(kNotBeside, job.name) || !MayRunOnAPush(job)) {
+      continue;
+    }
+    std::string code = CodeLines(job.block);
+    std::optional<std::string> shards = FirstGroup(code, *kShards);
+    Require(shards.has_value() || !absl::StrContains(code, "matrix:\n"),
+            absl::StrCat("job ", job.name,
+                         " has a matrix that is not one `shard: [...]`"),
+            problems);
+    int jobs = shards.has_value()
+                   ? static_cast<int>(1 + absl::c_count(*shards, ','))
+                   : 1;
+    jobs = std::min(jobs, FirstNumber(code, *kParallel).value_or(jobs));
+    runners += jobs;
+    each.push_back(absl::StrCat(job.name, " ", jobs));
+  }
+  Require(runners <= kRunnersOfAPush,
+          absl::StrCat("a push holds ", runners, " runners at once, more than ",
+                       kRunnersOfAPush, ": ", absl::StrJoin(each, ", ")),
+          problems);
+  return problems;
 }
 
 Problems ReportsProblems(const Workflow &ci) {

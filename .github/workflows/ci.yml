@@ -1191,11 +1191,16 @@ jobs:
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards
     # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
-    # test targets; the jobs run in parallel with each other and with the
-    # other suites).
+    # test targets; the shards run in turn, beside the other suites).
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      # One shard after another, as in the sanitizer jobs: with every shard at
+      # once a push held all of the 20 runners that GitHub gives the account,
+      # and the merge queue waited (kRunnersOfAPush, tools/ci_workflow/).
+      # `presubmit` keeps its three: it is the longest, up to 146 minutes a
+      # shard (run 52017320812).
+      max-parallel: 1
       matrix:
         shard: [0, 1, 2]
     # Limit = 2x the cold estimate (the cold part is measured: fetch 24 min + build 20 min = 45 min; the tests are the serial sum of the shard's measured times (46, 52 and 55 min) divided by 1.5 for two guests at a time: 31-37 min, 80 min in all, step 11.2's ACE targets included; a `cold` run has not measured a shard)
@@ -1412,14 +1417,14 @@ jobs:
   asan:
     # Every tier under AddressSanitizer, in three shards
     # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
-    # test targets; the jobs run in parallel with each other and with the
-    # other suites).
+    # test targets; the shards run in turn, beside the other suites).
     # In 28 CI runs these sanitizer runs never caught a bug and cost about 150
     # busy minutes per run: idle_long_test, the pjdfstest tests and
     # bench_full_test are moved out of per-push CI and into the weekly workflow.
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         shard: [0, 1, 2]
     # Limit = 1.5x the estimate (2026-10-08: the cold part is fetch 24 min + build 20 min = 45 min, measured; the tests are the serial sum of the shard's measured plain times (61, 62 and 46 min) times 2.5 to 3 for ASan, except step 11.2's ACE and kill tests, which measured the same under ASan as plain (fault_ace_fs_test_xfs 227 s under ASan, 199-247 s plain: their time is VM boots and mounts, not dcfs), divided by 1.5 for two guests at a time: 89-105, 96-114 and 71-84 min, so 116-159 min with the cold part; the limit keeps the margin of a noisy runner)
@@ -1518,14 +1523,14 @@ jobs:
   ubsan:
     # Every tier under UndefinedBehaviorSanitizer, in three shards
     # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
-    # test targets; the jobs run in parallel with each other and with the
-    # other suites).
+    # test targets; the shards run in turn, beside the other suites).
     # In 28 CI runs these sanitizer runs never caught a bug and cost about 150
     # busy minutes per run: idle_long_test, the pjdfstest tests and
     # bench_full_test are moved out of per-push CI and into the weekly workflow.
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         shard: [0, 1, 2]
     # Limit = 1.7x the estimate (cold part fetch 24 min + build 20 min = 45 min, measured; the tests about 1.5 times the plain serial sums, 61, 62 and 46 min, divided by 1.5: 60 min; 105 min in all)
@@ -1624,12 +1629,12 @@ jobs:
   msan:
     # Every tier under MemorySanitizer, in three shards
     # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
-    # test targets; the jobs run in parallel with each other and with the
-    # other suites).
+    # test targets; the shards run in turn, beside the other suites).
     # The notes of the other sanitizer jobs about the weekly moves apply.
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         shard: [0, 1, 2]
     # Limit = 1.7x the estimate (cold part fetch 24 min + build 20 min = 45 min, measured; the tests about 1.5 times the plain serial sums, 61, 62 and 46 min, divided by 1.5: 60 min; 105 min in all)
