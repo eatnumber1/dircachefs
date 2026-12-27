@@ -8,6 +8,8 @@
 # ratchet.
 # shrink-only: no
 AddressSanitizer	LLVM compiler-rt, asan
+BitCodeFormat	LLVM, llvm/docs/BitCodeFormat.html
+BitcodeWriter	LLVM, lib/Bitcode/Writer/BitcodeWriter.cpp
 BuiltinLaunder	LLVM clang, lib/Sema/SemaChecking.cpp
 CheckSubElementType	LLVM clang, lib/Sema/SemaInit.cpp
 FillInEmptyInitializations	LLVM clang, lib/Sema/SemaInit.cpp

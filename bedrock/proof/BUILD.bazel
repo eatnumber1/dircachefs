@@ -115,6 +115,55 @@ cc_test(
     ],
 )
 
+# What LLVM 23 writes and crux-llvm 0.12 refuses, hidden from it (crux.bzl,
+# crux_module).
+cc_library(
+    name = "guid_list",
+    srcs = ["guid_list.cc"],
+    hdrs = ["guid_list.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "guid_list_main",
+    # A tool of the proofs' builds (//tools:gpl_link_test).
+    testonly = True,
+    srcs = ["guid_list_main.cc"],
+    visibility = [
+        "//fusewire:__subpackages__",
+        "//tools:__subpackages__",
+    ],
+    deps = [
+        ":guid_list",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "guid_list_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guid_list_test.cc"],
+    deps = [
+        ":guid_list",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A line of the log, for a function that goes on after it (log_stubs.cc).
 cc_library(
     name = "log_stubs",
