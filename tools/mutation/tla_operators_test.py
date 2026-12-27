@@ -407,7 +407,7 @@ class RealModuleTest(unittest.TestCase):
     def setUpClass(cls):
         cls.srcs = []
         cls.ms = []
-        for path in ARGS["dcfs"].split(","):
+        for path in ARGS["dcfs"].split():
             src = read_text(path)
             rel = "formal/" + os.path.basename(path)
             cls.srcs.append((rel, src))

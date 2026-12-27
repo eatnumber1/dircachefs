@@ -154,7 +154,7 @@ class GroupTest(Repo):
                            sum(map(len, before.values())))
 
     def test_the_real_scope_splits_into_roughly_even_groups(self):
-        modules = ARGS["modules"].split(",")
+        modules = ARGS["modules"].split()
         work = os.path.join(self.dir, "real")
         os.makedirs(os.path.join(work, "formal"))
         for path in modules:

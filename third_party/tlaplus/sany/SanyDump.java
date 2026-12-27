@@ -170,6 +170,10 @@ public final class SanyDump {
     addNamed(doc, config, "symmetry", model.getSymmetry());
     addNamed(doc, config, "type", model.getType());
     addNamed(doc, config, "type_constraint", model.getTypeConstraint());
+    // Not checked for a deadlock: CHECK_DEADLOCK FALSE.
+    if (!model.getCheckDeadlock()) {
+      add(doc, config, "check_deadlock", "FALSE", "");
+    }
     return config;
   }
 
