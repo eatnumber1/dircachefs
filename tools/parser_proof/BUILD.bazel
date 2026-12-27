@@ -4044,6 +4044,573 @@ call_proof(
     ],
 )
 
+cc_library(
+    name = "xattr_request_ghost",
+    hdrs = ["xattr_request_ghost.h"],
+    deps = [
+        ":xattr_ghost",
+        "//dcfs:metadata_cache",
+    ],
+)
+
+cc_library(
+    name = "xattr_request_stubs",
+    srcs = ["proof_only/xattr_request_stubs.cc"],
+    deps = [
+        ":io_ghost",
+        ":xattr_ghost",
+        ":xattr_request_ghost",
+        "//bedrock:credentials",
+        "//bedrock:syscalls",
+        "//bedrock/proof:crucible",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:sqlite",
+        "//fusewire:fuse_request",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+    alwayslink = True,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+XATTR_REQUEST_NOT_INLINED = [
+    ("_ZN4dcfs10DirCacheFS10RefuseStubERNS_11FuseRequestElNSt3__117basic_s" +
+     "tring_viewIcNS3_11char_traitsIcEEEEi"),
+]
+
+# ... and xattr_request_stubs.cc and small_table_stub.cc.
+XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
+                          XATTR_REQUEST_NOT_INLINED + XATTR_STUBS + [
+    ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
+     "ashMapPolicyIlN4dcfs10DirCacheFS11BackingFileEEEJEE4findIlEENS8_8ite" +
+     "ratorERKl"),
+    ("_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatH" +
+     "ashMapPolicyIlN4dcfs10DirCacheFS7RemovedEEEJEE4findIlEENS8_8iterator" +
+     "ERKl"),
+    ("_ZN4dcfs10SetXattrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptor" +
+     "ENSt3__117basic_string_viewIcNS7_11char_traitsIcEEEESB_i"),
+    "_ZN4dcfs10UpdateAttrERNS_7ContextElRK5statx",
+    "_ZN4dcfs11FuseRequest10ReplyErrnoEi",
+    ("_ZN4dcfs11RemoveXattrERNS_7ContextERKN7bedrock11CredentialsElNSt3__1" +
+     "17basic_string_viewIcNS6_11char_traitsIcEEEEN4absl12lts_2026081712op" +
+     "tional_refIKNS2_14FileDescriptorEEE"),
+    "_ZN4dcfs12GetSubvolumeERNS_7ContextEl",
+    "_ZN4dcfs12RefreshAttrsERNS_7ContextElP5statx",
+    ("_ZN4dcfs13BeginMutationERNS_7ContextENSt3__14spanIKlLm18446744073709" +
+     "551615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10Dir" +
+     "tyNeedsES5_"),
+    ("_ZN4dcfs13RemoveXattrFdERKN7bedrock11CredentialsERKNS0_14FileDescrip" +
+     "torENSt3__117basic_string_viewIcNS7_11char_traitsIcEEEE"),
+    ("_ZN4dcfs14CachedSetXattrERNS_7ContextElNSt3__117basic_string_viewIcN" +
+     "S2_11char_traitsIcEEEES6_"),
+    "_ZN4dcfs15BeginAttrChangeERNS_7ContextElRKNS_16SideEffectXattrsE",
+    ("_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712option" +
+     "al_refIKN7bedrock14FileDescriptorEEE"),
+    ("_ZN4dcfs15ReadPhase3XattrERNS_7ContextElNSt3__117basic_string_viewIc" +
+     "NS2_11char_traitsIcEEEEN4absl12lts_2026081712optional_refIKN7bedrock" +
+     "14FileDescriptorEEE"),
+    ("_ZN4dcfs16BeginXattrChangeERNS_7ContextElNSt3__117basic_string_viewI" +
+     "cNS2_11char_traitsIcEEEE"),
+    "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
+    "_ZN4dcfs16MarkAttrsUnknownERNS_7ContextEl",
+    ("_ZN4dcfs17CachedRemoveXattrERNS_7ContextElNSt3__117basic_string_view" +
+     "IcNS2_11char_traitsIcEEEE"),
+    ("_ZN4dcfs18RefreshAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescript" +
+     "orEP5statx"),
+    "_ZN4dcfs18StatxTimesAreTimesERK5statx",
+    "_ZN4dcfs19MayRecordCapabilityERKNS_7ContextElbNS_16CapabilityRecordE",
+    "_ZN4dcfs6StatFdERKN7bedrock14FileDescriptorE",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
+    ("_ZN4dcfs7sqlite310Connection11TransactionEN4absl12lts_2026081711Func" +
+     "tionRefIFNS3_6StatusEvEEENS0_10DurabilityE"),
+    "_ZN4dcfs8Mutation3EndEv",
+    "_ZN4dcfs8MutationC1EOS0_",
+    "_ZN4dcfs8MutationC2EOS0_",
+    "_ZN4dcfs8MutationD1Ev",
+    "_ZN4dcfs8MutationD2Ev",
+    ("_ZN4dcfs8SetXattrERNS_7ContextERKN7bedrock11CredentialsElNSt3__117ba" +
+     "sic_string_viewIcNS6_11char_traitsIcEEEESA_iN4absl12lts_2026081712op" +
+     "tional_refIKNS2_14FileDescriptorEEE"),
+    "_ZNK4dcfs11FuseRequest18CallerHasCapFsetidERKNS_7ProcDirE",
+    ("_ZNK4dcfs11FuseRequest32CallerHasNamespacedCapFsetidOverERKNS_7ProcD" +
+     "irEjj"),
+    "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
+    "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
+    "_ZNK4dcfs8Mutation3IdsEv",
+    "_ZNK4dcfs8Mutation4OwnsEl",
+])
+
+XATTR_REQUEST_STUBS = [
+    "//bedrock/proof:log_stubs",
+    ":small_table_stub",
+    ":xattr_request_stubs",
+    ":xattr_stubs",
+]
+
+XATTR_REQUEST_DEPS = [
+    ":xattr_context",
+    ":xattr_ghost",
+    ":xattr_request_ghost",
+    "//dcfs:backing_filesystem",
+    "//dcfs:context",
+    "//dcfs:dir_cache_fs",
+    "//dcfs:metadata_cache",
+    "//fusewire:fuse_request",
+    "//fusewire:kernel_cache",
+    "@absl//absl/time",
+]
+
+call_proof(
+    name = "xattr_set_acl",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kAcl"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "cap_fsetid_not_asked",
+            "cap-fsetid",
+            "      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, " +
+            "caller));\n",
+            "      SetCapFsetidForAcl(req, opts_.proc_dir, \"\", current.st, " +
+            "caller));\n",
+        ),
+        (
+            "attributes_not_recorded",
+            "attributes-not-recorded",
+            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n" +
+            "    RETURN_IF_ERROR(RecordAttrs(mutation, reads, op));\n",
+            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n",
+        ),
+        (
+            "a_failed_read_back_recorded_as_none",
+            "recorded-as-read",
+            "    if (!stored->ok()) return absl::OkStatus();\n" +
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "**stored);\n",
+            "    if (!stored->ok()) {\n" +
+            "      return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::nullopt);\n" +
+            "    }\n" +
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "**stored);\n",
+        ),
+        (
+            "a_failed_read_back_told",
+            "answer",
+            "  NoteXattrReadFailure(\"Setxattr\", id, name, " +
+            "stored->status());\n",
+            "  RETURN_IF_ERROR(stored->status());\n",
+        ),
+        (
+            "on_after_the_end",
+            "statement-after-the-end",
+            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n",
+            "    if (!own().ok()) RETURN_IF_ERROR(own());\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_acl_of_two_names",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kAclOfTwoNames"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "the_other_name_left",
+            "other-not-recorded",
+            "    read_back.push_back(*other);\n",
+            "    static_cast<void>(other);\n",
+        ),
+        (
+            "the_other_name_absent_if_unread",
+            "recorded-as-read",
+            "      NoteXattrReadFailure(op, id, name, value.status());\n" +
+            "      continue;\n",
+            "      NoteXattrReadFailure(op, id, name, value.status());\n" +
+            "      values.push_back({.name = name, .value = std::nullopt});\n" +
+            "      continue;\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_capability",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kCapability"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "read_after_the_mutation",
+            "read-after-the-mutation",
+            "  // The reads, with the mutation in flight (the model's " +
+            "A_dstat).\n",
+            "  // The reads, with the mutation in flight (the model's " +
+            "A_dstat).\n" +
+            "  mutation.End();\n",
+        ),
+        (
+            "a_reply_in_the_mutation",
+            "reply-too-early",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  mutation.End();\n" +
+            "  // Nothing read: stx_mask 0.\n",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  // Nothing read: stx_mask 0.\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_derived",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kDerived"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "as_any_other",
+            "phase-1-xattr",
+            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return BeginAttrChange(",
+            "  if (id == 0 && IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return BeginAttrChange(",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_set_other",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = ["NAME=Name::kOther"],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "what_was_asked_recorded",
+            "recorded-as-read",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "**stored);\n",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::string(value));\n",
+        ),
+        (
+            "not_dropped",
+            "not-dropped",
+            "  // drop_after_change).\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n",
+            "  // drop_after_change).\n",
+        ),
+        (
+            "dropped_before_phase_3",
+            "drop-early",
+            "  NoteXattrReadFailure(\"Setxattr\", id, name, " +
+            "stored->status());\n",
+            "  NoteXattrReadFailure(\"Setxattr\", id, name, " +
+            "stored->status());\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n",
+        ),
+        (
+            "a_failure_told_done",
+            "answer",
+            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return stored.status();\n",
+            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return req.ReplyErrno(0);\n",
+        ),
+        (
+            "asked_again",
+            "a-second-change",
+            "  // Model: AttrChangeSyscall.\n" +
+            "  MutationReturned(mutation, stored.status(), " +
+            "/*journaled=*/true);\n",
+            "  if (!stored.ok()) {\n" +
+            "    stored = SetXattr(ctx_, caller, id, name, value, flags, " +
+            "OpenFdOf(id));\n" +
+            "  }\n" +
+            "  // Model: AttrChangeSyscall.\n" +
+            "  MutationReturned(mutation, stored.status(), " +
+            "/*journaled=*/true);\n",
+        ),
+        (
+            "the_open_file_unused",
+            "descriptor",
+            "SetXattr(ctx_, caller, id, name, value, flags, OpenFdOf(id));",
+            "SetXattr(ctx_, caller, id, name, value, flags, std::nullopt);",
+        ),
+        (
+            "dropped_after_the_reply",
+            "reply-before-the-drop",
+            "  // drop_after_change).\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n" +
+            "  return req.ReplyErrno(0);\n",
+            "  // drop_after_change).\n" +
+            "  absl::Status replied = req.ReplyErrno(0);\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n" +
+            "  return replied;\n",
+        ),
+        (
+            "another_error_told",
+            "error",
+            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return stored.status();\n",
+            "    NoteBestEffort(\"refresh after a failed setxattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return absl::UnavailableError(\"\");\n",
+        ),
+        (
+            "the_attributes_alone_unknown",
+            "phase-1-without-the-xattr",
+            "  return BeginXattrChange(ctx_, id, name);\n",
+            "  return BeginAttrChange(ctx_, id);\n",
+        ),
+        (
+            "another_value",
+            "value",
+            "SetXattr(ctx_, caller, id, name, value, flags, OpenFdOf(id));",
+            "SetXattr(ctx_, caller, id, name, value.substr(1), flags, " +
+            "OpenFdOf(id));",
+        ),
+        (
+            "no_flags",
+            "flags",
+            "SetXattr(ctx_, caller, id, name, value, flags, OpenFdOf(id));",
+            "SetXattr(ctx_, caller, id, name, value, flags * 0, " +
+            "OpenFdOf(id));",
+        ),
+        (
+            "refreshed_in_the_mutation",
+            "refresh-early",
+            "  if (!stored.ok()) {\n" +
+            "    mutation.End();\n",
+            "  if (!stored.ok()) {\n",
+        ),
+        (
+            "a_removed_one_not_dropped",
+            "not-dropped",
+            "    if (!set.ok()) return DropAfterChange(id, \"Setxattr\", " +
+            "std::move(set));\n" +
+            "    // As below.\n" +
+            "    DropKernelAttrs(std::to_array({id}), \"Setxattr\");\n",
+            "    if (!set.ok()) return DropAfterChange(id, \"Setxattr\", " +
+            "std::move(set));\n",
+        ),
+        (
+            "a_stub_not_refused",
+            "stub",
+            "  if (IsStub(id)) return RefuseStub(req, id, \"setxattr\");\n",
+            "",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_acl",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kAcl",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "attributes_not_recorded",
+            "attributes-not-recorded",
+            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n" +
+            "    RETURN_IF_ERROR(RecordAttrs(mutation, reads, op));\n",
+            "    RETURN_IF_ERROR(Phase3Step(ctx_, op, own));\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_acl_of_two_names",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kAclOfTwoNames",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "the_other_name_left",
+            "other-not-recorded",
+            "    read_back.push_back(*other);\n",
+            "    static_cast<void>(other);\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_capability",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kCapability",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "a_reply_in_the_mutation",
+            "reply-too-early",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  mutation.End();\n" +
+            "  // Nothing read: stx_mask 0.\n",
+            "  LogPhase3Failure(op, recorded);\n" +
+            "  // Nothing read: stx_mask 0.\n",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_derived",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kDerived",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "as_any_other",
+            "phase-1-xattr",
+            "  if (IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return BeginAttrChange(",
+            "  if (id == 0 && IsDerivedXattr(ctx_.filesystem, name)) {\n" +
+            "    return BeginAttrChange(",
+        ),
+    ],
+)
+
+call_proof(
+    name = "xattr_remove_other",
+    source = "proof_only/harness_xattr_request.cc",
+    src = "dir_cache_fs.cc",
+    defines = [
+        "REMOVE",
+        "NAME=Name::kOther",
+    ],
+    last = [":exact_memory_stubs"],
+    not_inlined = XATTR_REQUEST_NOT_INLINED,
+    replaced = XATTR_REQUEST_REPLACED,
+    stubs = XATTR_REQUEST_STUBS,
+    deps = XATTR_REQUEST_DEPS,
+    plants = [
+        (
+            "recorded_as_empty",
+            "recorded-as-read",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::nullopt);\n",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::string());\n",
+        ),
+        (
+            "not_recorded",
+            "xattr-not-recorded",
+            "    return RecordPhase3Xattr(ctx_, mutation, id, name, " +
+            "std::nullopt);\n",
+            "    return absl::OkStatus();\n",
+        ),
+        (
+            "not_dropped",
+            "not-dropped",
+            "  // As Setxattr's.\n" +
+            "  DropKernelAttrs(std::to_array({id}), \"Removexattr\");\n",
+            "  // As Setxattr's.\n",
+        ),
+        (
+            "a_failure_told_done",
+            "answer",
+            "    NoteBestEffort(\"refresh after a failed removexattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return absl::StatusBuilder(std::move(remove_status));\n",
+            "    NoteBestEffort(\"refresh after a failed removexattr\", " +
+            "RefreshAttrsOf(id));\n" +
+            "    return req.ReplyErrno(0);\n",
+        ),
+        (
+            "the_open_file_unused",
+            "descriptor",
+            "RemoveXattr(ctx_, caller, id, name, OpenFdOf(id));",
+            "RemoveXattr(ctx_, caller, id, name, std::nullopt);",
+        ),
+        (
+            "refreshed_in_the_mutation",
+            "refresh-early",
+            "  if (!remove_status.ok()) {\n" +
+            "    mutation.End();\n",
+            "  if (!remove_status.ok()) {\n",
+        ),
+        (
+            "a_removed_one_not_dropped",
+            "not-dropped",
+            "    // As Setxattr's.\n" +
+            "    DropKernelAttrs(std::to_array({id}), \"Removexattr\");\n",
+            "    // As Setxattr's.\n",
+        ),
+        (
+            "a_stub_not_refused",
+            "stub",
+            "  if (IsStub(id)) return RefuseStub(req, id, \"removexattr\");\n",
+            "",
+        ),
+    ],
+)
+
 # The flags of every proof that has no `config`.
 heap_canaries()
 
