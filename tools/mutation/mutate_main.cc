@@ -36,6 +36,7 @@
 #include "bedrock/syscalls.h"
 #include "tools/mutation/mutate_commands.h"
 #include "tools/mutation/program_host.h"
+#include "tools/mutation/run_limits.h"
 #include "tools/process_runner.h"
 
 namespace {
@@ -110,6 +111,8 @@ ABSL_FLAG(bool, baseline, true, "First run the tests without a mutant.");
 ABSL_FLAG(std::optional<int>, time_budget, std::nullopt,
           "Minutes after which no mutant starts; 120 for changed. 0 is no "
           "limit.");
+ABSL_FLAG(int, disk_floor_gib, dcfs::kDiskFloorGib,
+          "GiB of free disk below which no mutant starts.");
 ABSL_FLAG(bool, outside_tests, false,
           "For drop-branch: first run the small tests of the finished daemon, "
           "to tell who notices.");
@@ -285,6 +288,7 @@ absl::StatusOr<int> Run(const std::vector<std::string> &arguments) {
        .run = {
            .clock = clock,
            .free_disk = free_disk,
+           .disk_floor_gib = absl::GetFlag(FLAGS_disk_floor_gib),
            .log = log,
            .print = [](std::string_view text) { absl::PrintF("%s", text); }}});
 }
