@@ -186,13 +186,11 @@
  *       be running, even blocked in a syscall) and prints the rows of one
  *       SELECT, columns separated by a tab, NULL as "NULL" (step 11.6: the
  *       state of a dentry and the dirty set while a mutation is held).
- *       Refuses a statement that is not read-only. Not opened `immutable` or
- *       with `nolock`: a reader must take part in the WAL's locking to see
- *       what phase 1 committed, which the daemon has not checkpointed. A
- *       reader that overlaps the daemon's sync point or its shutdown can make
- *       the TRUNCATE checkpoint of FinishRun see SQLITE_BUSY, so ask only
- *       while the daemon is held or idle; the busy timeout (2 s) covers a
- *       writer's brief lock.
+ *       Refuses a statement that is not read-only. Asks a copy of the
+ *       database and its -wal, made in /tmp: the daemon shuts every other
+ *       program out of its own (locking_mode=EXCLUSIVE), and what it has
+ *       committed is in the -wal file. The two are read one after the other,
+ *       so ask only while the daemon is held or idle.
  *   testutil sqlite-lock <db-path> <hold-seconds>
  *       Opens <db-path> (dcfs's own cache database, e.g. /cache/dcfs.db)
  *       directly via libsqlite3, runs "BEGIN IMMEDIATE" to take the single
@@ -200,12 +198,10 @@
  *       ConnectionFactory -- where this blocks any other connection's
  *       write transaction, including dcfs's own, with no write statement
  *       of its own needed), prints "READY", sleeps <hold-seconds>, then
- *       COMMITs (a no-op transaction) and exits. Used by the guest scripts
- *       to force a real SQLITE_BUSY out of dcfs's own attribute-refresh
- *       write transaction (dcfs sets no busy timeout, step 15.6b, so a write
- *       transaction that finds the lock held fails at once with SQLITE_BUSY)
- *       -- fault injection no shell builtin or busybox applet
- *       can do, exactly like writehold above.
+ *       COMMITs (a no-op transaction) and exits. Used by mount_dcfs.sh for a
+ *       database that another program has when dcfs starts (dcfs sets no busy
+ *       timeout, so it finds that out at once); once dcfs has it open, this
+ *       fails.
  *   testutil runas <uid> <gid> <groups> -- <cmd> [args...]
  *       Drops to <uid>/<gid> with supplementary groups <groups> (a
  *       comma-separated list of numeric gids, or "-" for none) --
@@ -389,11 +385,13 @@
 #define _GNU_SOURCE
 #include "tools/base/testutil.h"
 
+#include <err.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ftw.h>
 #include <grp.h>
 #include <libgen.h>
+#include <limits.h>
 #include <linux/capability.h>
 #include <linux/fiemap.h>
 #include <linux/fs.h>
@@ -1285,18 +1283,47 @@ static int cmd_writehold(const char *path, const char *how,
   for (;;) pause();
 }
 
+// Copies `db_path` with `suffix` to `copy` with `suffix`.
+static void copy_database_file(const char *db_path, const char *copy,
+                               const char *suffix) {
+  char from[PATH_MAX];
+  char to[PATH_MAX];
+  char buf[65536];
+  ssize_t n;
+  int in, out;
+
+  snprintf(from, sizeof(from), "%s%s", db_path, suffix);
+  snprintf(to, sizeof(to), "%s%s", copy, suffix);
+  in = open(from, O_RDONLY | O_CLOEXEC);
+  if (in == -1) err(1, "testutil sql: open %s", from);
+  out = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+  if (out == -1) err(1, "testutil sql: open %s", to);
+  while ((n = read(in, buf, sizeof(buf))) > 0) {
+    if (write(out, buf, (size_t)n) != n) err(1, "testutil sql: write %s", to);
+  }
+  if (n < 0) err(1, "testutil sql: read %s", from);
+  close(in);
+  close(out);
+}
+
 static int cmd_sql(const char *db_path, const char *query) {
+  char dir[] = "/tmp/testutil_sql.XXXXXX";
+  char copy[sizeof(dir) + sizeof("/db")];
   sqlite3 *db;
   sqlite3_stmt *stmt;
-  int rc = sqlite3_open_v2(db_path, &db, SQLITE_OPEN_READONLY, NULL);
   int cols, i, step;
+  int rc;
 
+  if (mkdtemp(dir) == NULL) err(1, "testutil sql: mkdtemp %s", dir);
+  snprintf(copy, sizeof(copy), "%s/db", dir);
+  copy_database_file(db_path, copy, "");
+  copy_database_file(db_path, copy, "-wal");
+  rc = sqlite3_open_v2(copy, &db, SQLITE_OPEN_READWRITE, NULL);
   if (rc != SQLITE_OK) {
     fprintf(stderr, "testutil sql: open %s: %s\n", db_path, sqlite3_errmsg(db));
     sqlite3_close(db);
     return 1;
   }
-  sqlite3_busy_timeout(db, 2000);
   rc = sqlite3_prepare_v2(db, query, -1, &stmt, NULL);
   if (rc != SQLITE_OK) {
     fprintf(stderr, "testutil sql: %s\n", sqlite3_errmsg(db));
@@ -1321,7 +1348,10 @@ static int cmd_sql(const char *db_path, const char *query) {
   if (step != SQLITE_DONE)
     fprintf(stderr, "testutil sql: %s\n", sqlite3_errmsg(db));
   sqlite3_finalize(stmt);
+  // The last close removes the copy's -wal and -shm.
   sqlite3_close(db);
+  unlink(copy);
+  rmdir(dir);
   return step == SQLITE_DONE ? 0 : 1;
 }
 

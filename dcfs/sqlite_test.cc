@@ -31,6 +31,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
+#include "bedrock/testonly/files.h"
 #include "dcfs/protocol_events.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -265,6 +266,66 @@ TEST(ConnectionTest, TheLogFoundStaysUntilTheFirstCheckpoint) {
   ASSERT_THAT(conn.Close(), IsOk());
   EXPECT_THAT(BackingFstatat(DirFd::kCwd, wal_path),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// The only user of a database makes no -shm file, writes and checkpoints
+// without one, finds what a crash left in the log, and shuts others out until
+// its close.
+TEST(ConnectionTest, TheOnlyUserMakesNoShmFile) {
+  std::string path = TestTmpFile("only_user.sqlite");
+  std::string shm_path = absl::StrCat(path, "-shm");
+  ConnectionFactory factory = {.path = path, .only_user = true};
+  ConnectionFactory another = {.path = path};
+  {
+    ASSERT_OK_AND_ASSIGN(Connection crashed, factory.Open());
+    ASSERT_THAT(crashed.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    ASSERT_THAT(crashed.LeaveWalAsFound(), IsOk());
+    ASSERT_THAT(crashed.Close(), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(Connection conn, factory.Open());
+  ASSERT_THAT(conn.Exec("INSERT INTO t VALUES (1)"), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, shm_path),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(another.Open(), StatusIs(absl::StatusCode::kUnavailable,
+                                       HasSubstr("database is locked")));
+  ASSERT_THAT(conn.Checkpoint(), IsOk());
+  ASSERT_THAT(conn.Close(), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, shm_path),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(another.Open(), IsOk());
+}
+
+// A -shm file that an older dcfs left at a crash, whatever is in it, misleads
+// neither the only user, which leaves it, nor a later connection that uses it.
+TEST(ConnectionTest, AnOldShmFileMisleadsNobody) {
+  std::string path = TestTmpFile("old_shm.sqlite");
+  std::string shm_path = absl::StrCat(path, "-shm");
+  ConnectionFactory only = {.path = path, .only_user = true};
+  ConnectionFactory normal = {.path = path};
+  auto expect_rows = [](Connection &conn, int64_t rows) {
+    ASSERT_OK_AND_ASSIGN(Statement count,
+                         Statement::Prepare(conn, "SELECT count(*) FROM t"));
+    ASSERT_THAT(count.Step(), IsOkAndHolds(true));
+    EXPECT_EQ(count.Column<int64_t>(0), rows);
+  };
+  auto leave = [&](Connection &conn) {
+    ASSERT_THAT(conn.Exec("INSERT INTO t VALUES (1)"), IsOk());
+    ASSERT_THAT(conn.LeaveWalAsFound(), IsOk());
+    ASSERT_THAT(conn.Close(), IsOk());
+    ASSERT_THAT(WriteStringToFile(shm_path, std::string(32768, 'x')), IsOk());
+  };
+  {
+    ASSERT_OK_AND_ASSIGN(Connection older, normal.Open());
+    ASSERT_THAT(older.Exec("CREATE TABLE t (x INTEGER)"), IsOk());
+    ASSERT_NO_FATAL_FAILURE(leave(older));
+  }
+  {
+    ASSERT_OK_AND_ASSIGN(Connection conn, only.Open());
+    ASSERT_NO_FATAL_FAILURE(expect_rows(conn, 1));
+    ASSERT_NO_FATAL_FAILURE(leave(conn));
+  }
+  ASSERT_OK_AND_ASSIGN(Connection later, normal.Open());
+  ASSERT_NO_FATAL_FAILURE(expect_rows(later, 2));
 }
 
 TEST(ConnectionTest, CheckpointWithReaderIsUnavailable) {

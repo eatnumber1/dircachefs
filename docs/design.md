@@ -4744,7 +4744,8 @@ fork):
    reader cannot list -- so it must not be readable by anyone but root.
 4. Open `cache_db` (and check any existing `-wal`/`-shm`) with
    `O_NOFOLLOW`, creating the database mode 0600 (SQLite gives the
-   `-wal`/`-shm` files it creates the same mode). Refuse to start if the
+   `-wal` file it creates the same mode; a `-shm` is an older dcfs's or
+   another program's). Refuse to start if the
    path is a symlink or not a regular file. Refuse if the file grants
    more access than SOURCE's root directory does: its owner must be
    root or that directory's owner; group read/write only if its group is
@@ -4756,16 +4757,21 @@ fork):
    hostile cache directory: the directory is not treated as a trust
    boundary (decision 2026-10-06). Then take an exclusive, non-blocking
    `flock`; refuse to start if another process holds it.
-5. Open the SQLite connection: WAL, `synchronous=NORMAL`, foreign keys on,
+5. Open the SQLite connection: `locking_mode=EXCLUSIVE`, WAL,
+   `synchronous=NORMAL`, foreign keys on,
    `temp_store=MEMORY`, and no busy timeout or busy handler: one daemon owns
    a cache database (step 4's `flock`), so a lock that is not free is an
    immediate, clear error, never a retry that waits for a timer (docs/style.md,
    "No timers"; step 15.6b removed `busy_timeout=5000`, which only a reader
    overlapping FinishRun's checkpoint, such as an administrator's `sqlite3`,
-   could have used). dcfs refuses to start if
-   SQLite cannot put the database in WAL mode (a filesystem without the
-   shared memory WAL needs): in rollback-journal mode a `NORMAL` commit
-   is not durable.
+   could have used). `EXCLUSIVE` keeps the WAL's index in the daemon's memory
+   instead of a `-shm` file, which SQLite writes through a mapping: on btrfs a
+   store to a page that was written back needs a new block, and with the disk
+   full it is a `SIGBUS` that kills the daemon (`btrfs_page_mkwrite`,
+   `fs/btrfs/file.c`, Linux v6.18). It also shuts every other program out of
+   the database while dcfs has it open. dcfs refuses to start if
+   SQLite cannot put the database in WAL mode: in rollback-journal mode a
+   `NORMAL` commit is not durable.
 6. Probe the root: its identity (`FS_IOC_GETFSUUID`, or `BTRFS_IOC_FS_INFO`
    on btrfs; "What identifies the backing" above), filesystem type, inode
    number, generation, birth and change times and handle. Read the boot id and

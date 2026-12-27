@@ -178,7 +178,8 @@ served_equals_backing() {
 }
 
 # sql QUERY: the cache database's answer, rows joined by ";".
-sql() { "$TESTUTIL" sql "$DB" "$1" | tr '\n' ';'; }
+# (No answer ends the test: a check that something is not there would pass.)
+sql() { { "$TESTUTIL" sql "$DB" "$1" || kill -KILL $$; } | tr '\n' ';'; }
 
 fd_setup || {
 	fail setup "wrapping or mounting the disks failed"

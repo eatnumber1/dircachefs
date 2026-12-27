@@ -329,7 +329,7 @@ stop's order runs (the FUSE connection aborted, then
 failure), with no clean shutdown, and the connection closes without
 SQLite's checkpoint on close. Then, with the
 instance lock still held, dcfs renames `dcfs.db`, `dcfs.db-wal` and
-`dcfs.db-shm` to `*.poisoned`, the database first, over an older set
+a `dcfs.db-shm` that an older dcfs left to `*.poisoned`, the database first, over an older set
 (russ: "Maybe rename it to a .poisoned file for forensics at a later
 time"), logs where they went, and ends with exit status 32: a failed
 `Status` returned up to and out of `main()` (russ, 2026-12-17: "because
