@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What a harness of a request that changes names has beside the request
-// (harness_rename.cc): dcfs with the stubs under it (names_stubs.cc), and what
-// is to be true after any such request.
+// What the harnesses of the requests that change names share (harness_rename.cc
+// and harness_link.cc): dcfs with the stubs under it (names_stubs.cc),
+// and what is to be true after any such request.
 #ifndef TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
 #define TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
 
+#include <asm-generic/errno.h>
+
+#include <cerrno>
 #include <cstddef>
 #include <type_traits>
 
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/time/time.h"
+#include "bedrock/proof/crucible.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
@@ -90,6 +95,7 @@ absl::Status Serve(Call call) {
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.kernel_cache = &kernel;
+  ctx.value.filesystem.checks_the_requester = Either("checks-the-requester");
   ctx.value.filesystem.removal_renames_held_files = g_names.renames_held;
   Storage<DirCacheFS> fs;
   Storage<DirCacheFS::Options> options;
@@ -97,6 +103,8 @@ absl::Status Serve(Call call) {
   options.value.max_held_fds = 1;
   new (&fs.value) DirCacheFS(ctx.value, options.value, absl::UnixEpoch());
   Storage<FuseRequest> request;
+  // Any caller, which dcfs asks for by the request's header.
+  CrucibleHavocMemory(&request, sizeof(request));
   return call(fs.value, request.value);
 }
 
@@ -123,6 +131,9 @@ inline void CheckObjectIsRecorded(const Object &object, const Row &row) {
     Check((row.known && row.fresh) || !object.owned || object.unread ||
               object.unseen,
           "attributes-not-recorded");
+    // Of one that may be written unseen, the links.
+    Check(row.links == object.links || !object.owned || object.unread,
+          "links-not-recorded");
     return;
   }
   // Not read, a file is known to be gone only by its row's count.
@@ -138,11 +149,55 @@ inline void CheckLinkIsCountedOff(const Object &object, const Row &row) {
   Check(row.links < object.counted_links, "link-not-counted-off");
 }
 
-// After any request, answered with `answer`. Whether it says that all is done.
-// `takes_a_name`: from the object at kDestination.
-inline bool CheckAfter(const absl::Status &answer, bool takes_a_name) {
+// After any request.
+inline void CheckIsOver(const absl::Status &answer) {
   Check(g_names.replied || !answer.ok(), "no-reply");
   CheckTheNamesAreTrue();
+}
+
+// After a request that gives one name and answers with an entry. Whether it was
+// sent. (An entry whose write failed is as one that was not: the connection has
+// ended.)
+inline bool CheckAfterMaking(const absl::Status &answer) {
+  CheckIsOver(answer);
+  bool success = g_names.entry_replied;
+  bool gone_again = CarriedErrno(answer) == ENOENT && g_names.holds[0] == 0;
+  Check(
+      !g_names.done || success || CarriedErrno(answer) == EEXIST || gone_again,
+      "answer");
+  // One that the syscall denies, though it is there: on EEXIST the kernel
+  // forgets that the name is absent, and on ESTALE it asks again. (An ENOENT is
+  // taken to be true: no known backing filesystem answers it of a name that it
+  // made.)
+  bool looks_again = CarriedErrno(answer) == EEXIST ||
+                     CarriedErrno(answer) == ESTALE ||
+                     CarriedErrno(answer) == ENOENT;
+  Check(g_names.done || !g_names.objects[kOldDirectory].changed ||
+            !g_names.by_a_program || looks_again,
+        "denied-though-made");
+  Check(g_names.entry_sent == g_names.lookup_counted, "lookup-not-counted");
+  Check(g_names.objects[kOldDirectory].dropped ||
+            !g_names.objects[kOldDirectory].changed,
+        "not-dropped");
+  // An entry brings the kernel the object's attributes.
+  const Object &made = g_names.objects[kDestination];
+  Check(made.dropped || success || !made.changed, "made-not-dropped");
+  Check(!g_names.done || g_names.taken_from[1] != nullptr, "still-unnamed");
+  if (!success || g_names.failed) return success;
+  // Without a read of the object itself nothing is recorded, of its directory
+  // neither.
+  if (made.unreadable) return success;
+  CheckNameIsRecorded(0);
+  for (size_t at : {kOldDirectory, kDestination}) {
+    CheckObjectIsRecorded(g_names.objects[at], g_names.db.rows[at]);
+  }
+  return success;
+}
+
+// After any other request, answered with `answer`. Whether it says that all is
+// done. `takes_a_name`: from the object at kDestination.
+inline bool CheckAfter(const absl::Status &answer, bool takes_a_name) {
+  CheckIsOver(answer);
   bool success = g_names.replied && g_names.errnum == 0;
   Check(success == g_names.done, "answer");
   for (size_t at = 0; at < kObjects; ++at) {
@@ -156,7 +211,7 @@ inline bool CheckAfter(const absl::Status &answer, bool takes_a_name) {
     Check(taken.kept, "not-kept-for-the-kernel");
   }
   if (!success || g_names.failed) return success;
-  for (size_t name = 0; name < kNames; ++name) {
+  for (size_t name = 0; name < (g_names.one_name ? 1 : kNames); ++name) {
     CheckNameIsRecorded(name);
   }
   for (size_t at = 0; at < kObjects; ++at) {

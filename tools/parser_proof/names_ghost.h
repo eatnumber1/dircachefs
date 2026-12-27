@@ -146,6 +146,13 @@ struct Names {
   // though it says so: runs apart too.
   bool fails = false;
   bool changes_though_it_fails = false;
+  // Whether dcfs is shown a program that asks (CallerIsShownAProgram): the
+  // kernel then asks again for a name that a failed syscall may have made.
+  bool by_a_program = false;
+  // Whether the owner of the object may be shown as another later, on an
+  // idmapped SOURCE alone (OwnerMayShowOtherwise): the kernel is then to keep
+  // no attributes of it.
+  bool owner_may_change = false;
   // Whether one of the directories cannot be opened for it: a run apart too.
   // And whether that has come to pass.
   bool not_opened = false;
