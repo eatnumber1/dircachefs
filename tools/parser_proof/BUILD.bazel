@@ -5962,6 +5962,7 @@ cc_library(
     hdrs = ["xattr_request_ghost.h"],
     deps = [
         ":xattr_ghost",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "//dcfs:metadata_cache",
         "@absl//absl/status",
@@ -6449,6 +6450,546 @@ call_proof(
         ),
     ],
 )
+
+cc_library(
+    name = "setattr_ghost",
+    hdrs = ["setattr_ghost.h"],
+    deps = [
+        "@bedrock//bedrock:capability_set",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_wire",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "setattr_stubs",
+    srcs = ["proof_only/setattr_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":io_ghost",
+        ":setattr_ghost",
+        ":xattr_ghost",
+        ":xattr_request_ghost",
+        "@bedrock//bedrock:capability_set",
+        "@bedrock//bedrock:credentials",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/proof:crucible",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "//fusewire:proc_dir",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+    alwayslink = True,
+)
+
+SETATTR_OWN_NOT_INLINED = [
+    "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
+    "_ZNK4dcfs10DirCacheFS21OwnerMayShowOtherwiseERKNS_10CachedAttrE",
+]
+
+SETATTR_NOT_INLINED = XATTR_REQUEST_NOT_INLINED + SETATTR_OWN_NOT_INLINED
+
+# ... and setattr_stubs.cc.
+SETATTR_REPLACED = XATTR_REQUEST_REPLACED + SETATTR_OWN_NOT_INLINED + [
+    "_ZN4dcfs11FuseRequest9ReplyAttrERK4statN4absl12lts_202608178DurationE",
+    "_ZN4dcfs12FromTimespecERK8timespec",
+    "_ZN4dcfs13BeginAtimeSetERNS_7ContextElRKNS_16SideEffectXattrsE",
+    "_ZN4dcfs15MayWarnUncachedERNS_7ContextE",
+    "_ZN4dcfs15ReadAttrsFromFdERNS_7ContextElRKN7bedrock14FileDescriptorE",
+    ("_ZN4dcfs16AnswerUnrecordedERNS_7ContextElNSt3__117basic_string_viewI" +
+     "cNS2_11char_traitsIcEEEERKN4absl12lts_202608176StatusE"),
+    "_ZN4dcfs17RestoreAtimeStampERNS_7ContextElN4absl12lts_202608174TimeE",
+    ("_ZN4dcfs7SetAttrERNS_7ContextERKN7bedrock11CredentialsElRKNS_10AttrU" +
+     "pdateEN4absl12lts_2026081711FunctionRefIFNS2_13CapabilitySetEjjEEE"),
+    "_ZN4dcfs8StatNodeERNS_7ContextEl",
+    ("_ZN4dcfs9SetAttrFdERKN7bedrock11CredentialsERKNS0_14FileDescriptorER" +
+     "KNS_10AttrUpdateEN4absl12lts_2026081711FunctionRefIFNS0_13Capability" +
+     "SetEjjEEE"),
+    "_ZNK4dcfs11FuseRequest20CallerIsShownWithoutERKNS_7ProcDirEijj",
+    "_ZNK4dcfs11FuseRequest26CallerModeCapabilitiesOverERKNS_7ProcDirEjj",
+]
+
+SETATTR_DEPS = [
+    ":cleared",
+    ":setattr_ghost",
+    ":xattr_context",
+    ":xattr_ghost",
+    ":xattr_request_ghost",
+    "//dcfs:dir_cache_fs",
+    "//dcfs:metadata_cache",
+    "//fusewire:fuse_request",
+    "//fusewire:fuse_wire",
+    "//fusewire:kernel_cache",
+    "@absl//absl/time",
+]
+
+[
+    call_proof(
+        name = "setattr_" + name,
+        source = "proof_only/harness_setattr.cc",
+        src = "dir_cache_fs.cc",
+        defines = ["WHAT=" + what] + defines,
+        last = [
+            ":exact_memory_stubs",
+            ":setattr_stubs",
+        ],
+        not_inlined = SETATTR_NOT_INLINED,
+        plants = plants,
+        replaced = SETATTR_REPLACED,
+        stubs = XATTR_REQUEST_STUBS,
+        deps = SETATTR_DEPS,
+    )
+    for name, what, defines, plants in [
+        ("mode", "kMode", [], [
+            (
+                "the_acl_kept",
+                "other-though-known",
+                "  if (update.request.changes.mode ||\n",
+                "  if (update.request.changes.unnamed_bits ||\n",
+            ),
+            (
+                "ended_before_the_syscall",
+                "changed-not-dirty",
+                "  absl::Status set_status =\n" +
+                "      SetAttr(ctx_, caller, id, update, " +
+                "InItsOwnNamespace(req, opts_.proc_dir));\n",
+                "  mutation.End();\n" +
+                "  absl::Status set_status =\n" +
+                "      SetAttr(ctx_, caller, id, update, " +
+                "InItsOwnNamespace(req, opts_.proc_dir));\n",
+            ),
+            (
+                "as_root",
+                "changed-as-another",
+                "  absl::Status set_status =\n" +
+                "      SetAttr(ctx_, caller, id, update, " +
+                "InItsOwnNamespace(req, opts_.proc_dir));\n",
+                "  caller.uid = 0;\n" +
+                "  absl::Status set_status =\n" +
+                "      SetAttr(ctx_, caller, id, update, " +
+                "InItsOwnNamespace(req, opts_.proc_dir));\n",
+            ),
+            (
+                "asked_again",
+                "a-second-change",
+                "  absl::Status set_status =\n" +
+                "      SetAttr(ctx_, caller, id, update, " +
+                "InItsOwnNamespace(req, opts_.proc_dir));\n",
+                "  absl::Status set_status =\n" +
+                "      SetAttr(ctx_, caller, id, update, " +
+                "InItsOwnNamespace(req, opts_.proc_dir));\n" +
+                "  if (!set_status.ok()) {\n" +
+                "    set_status = SetAttr(ctx_, caller, id, update,\n" +
+                "                         InItsOwnNamespace(req, " +
+                "opts_.proc_dir));\n" +
+                "  }\n",
+            ),
+            (
+                "an_interruption_passed_over",
+                "changed-after-a-failure",
+                "      !interrupted.ok()) {\n" +
+                "    mutation.End();\n" +
+                "    RestoreStamp(id, update, current);\n" +
+                "    return interrupted;\n" +
+                "  }\n",
+                "      !interrupted.ok()) {\n" +
+                "  }\n",
+            ),
+            (
+                "interrupted_late",
+                "interrupted-after-the-change",
+                "  if (SetsMtime(update)) NamesChanged({id});\n",
+                "  if (SetsMtime(update)) NamesChanged({id});\n" +
+                "  RETURN_IF_ERROR(CheckInterrupted(ctx_, " +
+                "InterruptionPoint(\"late\")));\n",
+            ),
+            (
+                "a_failure_told_done",
+                "answer",
+                "  NoteBestEffort(\"refresh after a failed set\", " +
+                "RefreshAttrs(ctx_, id));\n" +
+                "  return set_status;\n",
+                "  NoteBestEffort(\"refresh after a failed set\", " +
+                "RefreshAttrs(ctx_, id));\n" +
+                "  static_cast<void>(set_status);\n" +
+                "  return absl::OkStatus();\n",
+            ),
+            (
+                "another_error_told",
+                "error",
+                "  NoteBestEffort(\"refresh after a failed set\", " +
+                "RefreshAttrs(ctx_, id));\n" +
+                "  return set_status;\n",
+                "  NoteBestEffort(\"refresh after a failed set\", " +
+                "RefreshAttrs(ctx_, id));\n" +
+                "  static_cast<void>(set_status);\n" +
+                "  return absl::UnavailableError(\"\");\n",
+            ),
+            (
+                "refreshed_in_the_mutation",
+                "refresh-early",
+                "    mutation.End();\n" +
+                "    RestoreStampUnlessTaken(id, update, current);\n" +
+                "    return AfterFailedSet(id, std::move(set_status));\n",
+                "    return AfterFailedSet(id, std::move(set_status));\n",
+            ),
+            (
+                "a_failure_not_dropped",
+                "not-dropped",
+                "    DropKernelAttrs(mutation.Ids(), absl::StrCat(\"a " +
+                "change (\", status, \")\"));\n",
+                "",
+            ),
+            (
+                "a_failure_of_a_removed_one_not_dropped",
+                "not-dropped",
+                "      removed.row.times = std::nullopt;\n" +
+                "    }\n" +
+                "    return DropAfterChange(id, \"Setattr\", " +
+                "std::move(set));\n",
+                "      removed.row.times = std::nullopt;\n" +
+                "    }\n" +
+                "    return set;\n",
+            ),
+            (
+                "attributes_not_recorded",
+                "attributes-not-recorded",
+                "    RETURN_IF_ERROR(RecordAttrs(mutation, reads, " +
+                "op));\n" +
+                "    for (const XattrRead &read : values) {\n",
+                "    for (const XattrRead &read : values) {\n",
+            ),
+            (
+                "the_acl_not_recorded",
+                "other-not-recorded",
+                "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
+                "read_back, \"Setattr\");\n",
+                "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
+                "{}, \"Setattr\");\n",
+            ),
+            (
+                "the_open_file_unused",
+                "descriptor",
+                "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
+                "read_back, \"Setattr\");\n",
+                "      AttrChangePhase3(mutation, id, std::nullopt, " +
+                "read_back, \"Setattr\");\n",
+            ),
+            (
+                "a_stub_not_refused",
+                "stub",
+                "  if (IsStub(id)) return RefuseStub(req, id, " +
+                "\"setattr\");\n",
+                "",
+            ),
+            (
+                "the_owner_for_the_group",
+                "capabilities-over-another",
+                "    return req.CallerModeCapabilitiesOver(proc, uid, " +
+                "gid);\n",
+                "    return req.CallerModeCapabilitiesOver(proc, gid, " +
+                "uid);\n",
+            ),
+            (
+                "no_namespace_of_its_own",
+                "own-namespace",
+                "    return req.CallerModeCapabilitiesOver(proc, uid, " +
+                "gid);\n",
+                "    static_cast<void>(req.CallerModeCapabilitiesOver(p" +
+                "roc, uid, gid));\n" +
+                "    return CapabilitySet();\n",
+            ),
+        ]),
+        ("mode_reply", "kMode", ["THE_REPLY"], [
+            (
+                "no_answer_not_dropped",
+                "not-dropped",
+                "  if (!entry.ok()) return DropAfterChange(id, " +
+                "\"Setattr\", entry.status());\n",
+                "  if (!entry.ok()) return entry.status();\n",
+            ),
+            (
+                "the_row_told",
+                "reply-old",
+                "    ReplyAttr reply = WithStatxLogged(id, row, " +
+                "fetched);\n" +
+                "    EntryReply entry{};\n",
+                "    ReplyAttr reply = ReplyAttr{.attr = row};\n" +
+                "    EntryReply entry{};\n",
+            ),
+            (
+                "never_kept",
+                "not-kept",
+                "    entry.attr_timeout = ReplyTimeoutFor(id, reply);\n" +
+                "    entry.entry_timeout = kKernelCacheTimeout;\n" +
+                "    return entry;\n",
+                "    entry.attr_timeout = absl::ZeroDuration();\n" +
+                "    entry.entry_timeout = kKernelCacheTimeout;\n" +
+                "    return entry;\n",
+            ),
+            (
+                "what_was_not_read_kept",
+                "kept-though-unread",
+                "  ASSIGN_OR_RETURN(entry.attr, StatOf(reply));\n" +
+                "  entry.attr_timeout = absl::ZeroDuration();\n",
+                "  ASSIGN_OR_RETURN(entry.attr, StatOf(reply));\n" +
+                "  entry.attr_timeout = kKernelCacheTimeout;\n",
+            ),
+            (
+                "no_time_kept",
+                "kept-though-it-may-change",
+                "  if (reply.raw_times.has_value()) return " +
+                "absl::ZeroDuration();\n",
+                "",
+            ),
+            (
+                "another_owner_kept",
+                "kept-though-it-may-change",
+                "  if (OwnerMayShowOtherwise(reply.attr)) return " +
+                "absl::ZeroDuration();\n",
+                "",
+            ),
+            (
+                "a_removed_one_kept",
+                "kept-though-it-may-change",
+                "  if (KernelMayWrite(id) || removed_.Contains(id) || " +
+                "!IsKnownOutside(id) ||\n",
+                "  if (KernelMayWrite(id) || !IsKnownOutside(id) ||\n",
+            ),
+            (
+                "a_written_one_kept",
+                "kept-though-it-may-change",
+                "  if (KernelMayWrite(id) || removed_.Contains(id) || " +
+                "!IsKnownOutside(id) ||\n",
+                "  if (removed_.Contains(id) || !IsKnownOutside(id) ||\n",
+            ),
+        ]),
+        ("owner", "kOwner", [], [
+            (
+                "the_capability_kept",
+                "changed-though-known",
+                "  if (RunsAChown(update) || " +
+                "update.request.changes.size ||\n",
+                "  if (update.request.changes.size ||\n",
+            ),
+            (
+                "a_servers_acl_kept",
+                "other-though-known",
+                "      (filesystem.nfs4_acls && (RunsAChown(update) || " +
+                "update.kill_priv))) {\n",
+                "      (filesystem.nfs4_acls && update.kill_priv)) {\n",
+            ),
+            (
+                "cap_fsetid_not_asked",
+                "cap-fsetid-of-a-chown",
+                "  return SetCapFsetidWrtInode(req, proc, st, caller);\n" +
+                "}\n" +
+                "\n" +
+                "// A setxattr of",
+                "  return absl::OkStatus();\n" +
+                "}\n" +
+                "\n" +
+                "// A setxattr of",
+            ),
+            (
+                "cap_fowner_not_asked",
+                "cap-fowner",
+                "      caller.uid == 0 &&\n" +
+                "      req.CallerIsShownWithout(",
+                "      caller.uid != 0 &&\n" +
+                "      req.CallerIsShownWithout(",
+            ),
+            (
+                "cap_fowner_over_another",
+                "cap-fowner-over-another",
+                "CAP_FOWNER, st.st_uid, st.st_gid);\n" +
+                "  return SetCapF",
+                "CAP_FOWNER, st.st_gid, st.st_uid);\n" +
+                "  return SetCapF",
+            ),
+            (
+                "another_capability",
+                "another-capability",
+                "CallerIsShownWithout(proc, CAP_FOWNER, st",
+                "CallerIsShownWithout(proc, CAP_CHOWN, st",
+            ),
+            (
+                "the_capability_not_recorded",
+                "xattr-not-recorded",
+                "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
+                "read_back, \"Setattr\");\n",
+                "      AttrChangePhase3(mutation, id, OpenFdOf(id), " +
+                "{}, \"Setattr\");\n",
+            ),
+        ]),
+        ("nothing", "kNothing", [], [
+            (
+                "the_bits_kept",
+                "kill-priv",
+                "    update.kill_priv = !keeps_bits;\n",
+                "    update.kill_priv = keeps_bits;\n",
+            ),
+            (
+                "a_holders_bits_taken",
+                "kill-priv",
+                "      ASSIGN_OR_RETURN(keeps_bits, " +
+                "req.CallerHasCapFsetid(opts_.proc_dir));\n",
+                "",
+            ),
+            (
+                "the_capability_left",
+                "remove-capability",
+                "    update.remove_capability = true;\n",
+                "    update.remove_capability = false;\n",
+            ),
+            (
+                "the_sign_kept",
+                "capability-removed-kept",
+                "      std::exchange(backing_it->second.capability_remo" +
+                "ved, false);\n",
+                "      backing_it->second.capability_removed;\n",
+            ),
+            (
+                "a_closed_files_caller_looked_at",
+                "caller-looked-at",
+                "  bool write_removal = SetsNothing(update) && " +
+                "open_for_write_.contains(id) &&\n",
+                "  bool write_removal = SetsNothing(update) &&\n",
+            ),
+        ]),
+        ("size", "kSize", [], [
+            (
+                "a_server_not_left_to_decide",
+                "kill-priv",
+                "  if (filesystem.checks_the_requester) return false;\n" +
+                "  return update.request",
+                "  static_cast<void>(filesystem);\n" +
+                "  return update.request",
+            ),
+            (
+                "cap_fsetid_not_asked",
+                "cap-fsetid-of-a-write",
+                "  if (!update.kill_priv) return absl::OkStatus();\n",
+                "  if (!update.kill_priv || caller.uid != 0) return " +
+                "absl::OkStatus();\n",
+            ),
+            (
+                "another_size",
+                "values",
+                "  if (IsStub(id)) return RefuseStub(req, id, " +
+                "\"setattr\");\n",
+                "  if (IsStub(id)) return RefuseStub(req, id, " +
+                "\"setattr\");\n" +
+                "  update.request.size += 1;\n",
+            ),
+            (
+                "the_daemon_for_the_caller",
+                "who-checks-the-caller",
+                "      .request = request,\n" +
+                "      .filesystem_checks_caller = " +
+                "ctx_.filesystem.checks_the_requester};\n",
+                "      .request = request, .filesystem_checks_caller = " +
+                "false};\n",
+            ),
+        ]),
+        ("atime", "kAtime", [], [
+            (
+                "the_stamp_left",
+                "stamp-kept",
+                "                   SetsAtime(update) ? " +
+                "BeginAtimeSet(ctx_, id, side_effects)\n" +
+                "                                     : " +
+                "BeginAttrChange(ctx_, id, side_effects));\n",
+                "                   BeginAttrChange(ctx_, id, " +
+                "side_effects));\n",
+            ),
+            (
+                "the_stamp_lost_at_an_interruption",
+                "stamp-lost",
+                "    mutation.End();\n" +
+                "    RestoreStamp(id, update, current);\n" +
+                "    return interrupted;\n",
+                "    mutation.End();\n" +
+                "    return interrupted;\n",
+            ),
+            (
+                "the_stamp_lost_at_a_failure",
+                "stamp-lost",
+                "    mutation.End();\n" +
+                "    RestoreStampUnlessTaken(id, update, current);\n",
+                "    mutation.End();\n",
+            ),
+            (
+                "a_removed_ones_stamp_left",
+                "stamp-kept",
+                "  if (SetsAtime(update)) removed.row.times = " +
+                "std::nullopt;\n",
+                "",
+            ),
+            (
+                "a_removed_ones_stamp_lost",
+                "stamp-lost",
+                "    if (SetsAtime(update) &&\n" +
+                "        !SameCtime(",
+                "    if (SetsAtime(update) ||\n" +
+                "        !SameCtime(",
+            ),
+        ]),
+        ("atime_reply", "kAtime", ["THE_REPLY"], [
+            (
+                "the_stamp_back_though_taken",
+                "stamp-kept",
+                "  if (stx.ok() && SameCtime(StatxTimes(*stx), " +
+                "before.times)) {\n",
+                "  if (stx.ok()) {\n",
+            ),
+            (
+                "the_stamp_told",
+                "reply-of-another-access-time",
+                "                   SetsAtime(update) ? " +
+                "BeginAtimeSet(ctx_, id, side_effects)\n" +
+                "                                     : " +
+                "BeginAttrChange(ctx_, id, side_effects));\n",
+                "                   BeginAttrChange(ctx_, id, " +
+                "side_effects));\n",
+            ),
+            (
+                "another_stamp_back",
+                "restored-another-time",
+                "before.times->atime));",
+                "before.times->mtime));",
+            ),
+        ]),
+        ("mtime", "kMtime", [], [
+            (
+                "the_capability_forgotten",
+                "forgotten-for-nothing",
+                "  if (RunsAChown(update) || " +
+                "update.request.changes.size ||\n",
+                "  if (RunsAChown(update) || " +
+                "update.request.changes.mtime ||\n",
+            ),
+            (
+                "not_what_is_asked",
+                "changes",
+                "  if (IsStub(id)) return RefuseStub(req, id, " +
+                "\"setattr\");\n",
+                "  if (IsStub(id)) return RefuseStub(req, id, " +
+                "\"setattr\");\n" +
+                "  update.request.changes.mtime_now = true;\n",
+            ),
+        ]),
+    ]
+]
 
 call_proof(
     name = "xattr_remove_acl",

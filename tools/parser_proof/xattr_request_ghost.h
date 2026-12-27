@@ -13,6 +13,7 @@
 
 #include "absl/status/status.h"
 #include "bedrock/fd.h"
+#include "bedrock/status.h"
 #include "dcfs/metadata_cache.h"
 #include "tools/parser_proof/xattr_ghost.h"
 
@@ -105,6 +106,10 @@ struct XattrRequestGhost {
   // What the backing filesystem has once it was changed.
   StoredXattr after;
   StoredXattr other_after;
+  // Whether the change leaves either as it was: what was known of it is true
+  // still.
+  bool xattr_stays = false;
+  bool other_stays = false;
 
   // What happened (`failed`: the step that fails was met).
   bool failed = false;
@@ -127,6 +132,13 @@ extern XattrRequestGhost g_request __asm__("proof_xattr_request");
 // What a stop or a power cut may find at any moment: nothing in the database
 // says other than what the backing filesystem has.
 void CheckWhatIsKnownIsTrue();
+
+// Whether the call `step`, which is made now, fails.
+bool Fails(Step step);
+// Before each statement, of a row that a removed object does not have.
+void CheckMayRun(InodeId id);
+// The errno of a call of the backing filesystem's.
+inline absl::Status TheError() { return ErrnoToStatus(g_request.error, ""); }
 
 // A failure of the database's: no errno.
 inline constexpr absl::StatusCode kCannot = absl::StatusCode::kInternal;
