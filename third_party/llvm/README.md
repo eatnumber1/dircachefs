@@ -73,7 +73,7 @@ contents cache (`<repository cache>/contents`) keeps the fetched repository
 under a key of those inputs, and another output base with the same inputs
 links it instead of extracting the release again. Only a change of an input
 above, or a Bazel upgrade, makes a lane extract again;
-`tools/repo_shape.py` (`repository_rules_reproducible`) keeps every
+`//tools/repo_shape` (`repository_rules_reproducible`) keeps every
 repository rule of the tree marked.
 
 ## Pin

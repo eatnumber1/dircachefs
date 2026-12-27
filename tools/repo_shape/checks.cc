@@ -10,10 +10,13 @@
 #include "tools/repo_shape/guest_table_checks.h"
 #include "tools/repo_shape/licence_checks.h"
 #include "tools/repo_shape/list_checks.h"
+#include "tools/repo_shape/ltp_checks.h"
 #include "tools/repo_shape/model_checks.h"
+#include "tools/repo_shape/repository_rule_checks.h"
 #include "tools/repo_shape/rule_checks.h"
 #include "tools/repo_shape/shell_checks.h"
 #include "tools/repo_shape/source_tree.h"
+#include "tools/repo_shape/test_tier_checks.h"
 #include "tools/repo_shape/testonly_friends.h"
 #include "tools/repo_shape/text_checks.h"
 
@@ -34,6 +37,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
        .refusals = DisabledChecksListed(tree)},
       {.name = "errno_outside_wrappers",
        .refusals = ErrnoOutsideWrappers(tree)},
+      {.name = "explicit_test_tier", .refusals = ExplicitTestTier(tree)},
       {.name = "filesystem_choices", .refusals = FilesystemChoices(tree)},
       {.name = "first_person_in_docs", .refusals = FirstPersonInDocs(tree)},
       {.name = "fixed_arrays", .refusals = FixedArrays(tree)},
@@ -47,6 +51,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "kernel_fact_pins", .refusals = KernelFactPins(tree)},
       {.name = "long_comment_blocks", .refusals = LongCommentBlocks(tree)},
       {.name = "long_lines", .refusals = LongLines(tree)},
+      {.name = "ltp_overlay", .refusals = LtpOverlay(tree)},
       {.name = "markdown_form", .refusals = MarkdownForm(tree)},
       {.name = "new_guest_script_thin_glue",
        .refusals = NewGuestScriptThinGlue(tree)},
@@ -59,6 +64,8 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "nodiscard_on_status", .refusals = NodiscardOnStatus(tree)},
       {.name = "project_prefix", .refusals = ProjectPrefix(tree)},
       {.name = "repo_line_citations", .refusals = RepoLineCitations(tree)},
+      {.name = "repository_rules_reproducible",
+       .refusals = RepositoryRulesReproducible(tree)},
       {.name = "rule_links", .refusals = RuleLinks(tree)},
       {.name = "rule_waits", .refusals = RuleWaits(tree)},
       {.name = "scan_covers_cxx", .refusals = ScanCoversCxx(tree)},
