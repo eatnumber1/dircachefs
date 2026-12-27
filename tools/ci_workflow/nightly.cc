@@ -50,12 +50,19 @@ constexpr auto kAfterKernelsJobs = std::to_array<std::string_view>(
 struct JobRule {
   std::string_view job;
   std::string_view condition;
+  std::string_view needs = {};
 };
-// Jobs that need no kernel cache and wait for nothing.
+// Jobs that need no kernel cache. They start at once, but for `reproducible`,
+// which waits its turn (kRunnersOfAPush) and must run whatever `osv` found.
 constexpr auto kIndependentJobs = std::to_array<JobRule>({
     {.job = "kernels", .condition = kOnAChange},
     {.job = "coverage", .condition = kOnAChange},
-    {.job = "reproducible", .condition = kOnAChange},
+    {.job = "reproducible",
+     .condition =
+         "!cancelled() && github.event_name != 'schedule' && "
+         "(github.event_name != 'pull_request' || "
+         "github.event.pull_request.head.repo.full_name != github.repository)",
+     .needs = "osv"},
     {.job = "static-analyzer", .condition = kOnAChange},
     {.job = "history",
      .condition = "!cancelled() && (github.event_name == 'push' || "
@@ -288,7 +295,7 @@ const WorkflowStep *absl_nullable OneStepWith(const Workflow &workflow,
 std::vector<std::string> JobsAfterKernels(const Workflow &workflow) {
   std::vector<std::string> names;
   for (const WorkflowJob &job : workflow.jobs) {
-    if (job.needs == "kernels") names.push_back(job.name);
+    if (absl::c_linear_search(job.needs, "kernels")) names.push_back(job.name);
   }
   absl::c_sort(names);
   return names;
@@ -315,8 +322,9 @@ Problems JobOrderProblems(const Workflow &workflow) {
       problems.push_back(absl::StrCat("no job ", rule.job));
       continue;
     }
-    Require(job->needs.empty(),
-            absl::StrCat("job ", rule.job, " waits for ", job->needs),
+    Require(absl::StrJoin(job->needs, ", ") == rule.needs,
+            absl::StrCat("job ", rule.job, " waits for ",
+                         absl::StrJoin(job->needs, ", ")),
             problems);
     Require(job->condition == rule.condition,
             absl::StrCat("job ", rule.job, ": if is `", job->condition,
@@ -476,8 +484,8 @@ Problems PushKernelsProblems(const Workflow &workflow) {
   Problems problems = PushSetProblems(workflow, kName);
   // JobOrderProblems holds the condition of every job that waits for the
   // kernels to the one that runs it on each push.
-  Require(job->needs == "kernels", "the job does not wait for the kernels job",
-          problems);
+  Require(absl::c_linear_search(job->needs, "kernels"),
+          "the job does not wait for the kernels job", problems);
   for (const WorkflowStep *driver : DriverSteps(workflow, kName)) {
     std::vector<std::string_view> words = absl::StrSplit(
         driver->script, absl::ByAnyChar(" \n"), absl::SkipEmpty());

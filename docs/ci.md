@@ -121,14 +121,24 @@ runs every test of these jobs.
 
 ## The jobs of ci.yml
 
-GitHub gives the account 20 runners at a time, and the merge queue's check needs
-one of them. A push therefore holds at most 15 beside the job `kernels`
-(`kRunnersOfAPush`, `tools/ci_workflow/push_jobs.h`): `full`, `asan`, `ubsan`
-and `msan` run beside each other, but each runs one of its shards at a time.
+GitHub gives the account 20 runners at a time, for all its repositories, and the
+merge queue's check needs one of them. A push therefore holds at most 6
+(`kRunnersOfAPush`, `tools/ci_workflow/push_jobs.h`), so that the runs of main
+and of a release branch leave 8. `full`, `asan`, `ubsan` and `msan` run one of
+their shards at a time and `presubmit` two. The short jobs take turns ahead of
+the long ones, by `needs:`, each whatever the one before it found:
 
-These four leave out the tag `xfstests`, whose 23 shards per file system
-(`XFSTESTS_SHARDS`, `test/qemu/BUILD.bazel`) have the job `xfstests` and are
-incompatible with the sanitizers (test/qemu/README.md, "xfstests (Phase 17)").
+- `coverage`;
+- `kernels`, `full`, `asan`;
+- `history`, `ubsan`;
+- `clang-tidy`, `msan`;
+- `static-analyzer`, `kernels-push`, and `osv`, `reproducible`, `xfstests`; then
+  `presubmit`, on the runners of both.
+
+`full`, `asan`, `ubsan` and `msan` leave out the tag `xfstests`, whose 23 shards
+per file system (`XFSTESTS_SHARDS`, `test/qemu/BUILD.bazel`) have the job
+`xfstests` and are incompatible with the sanitizers (test/qemu/README.md,
+"xfstests (Phase 17)").
 Each job has its own cache key and a time limit (180 minutes; `asan` 240), so no
 suite's length bounds the others. A shard is a deterministic partition of the
 suite's test targets (`bazel run //tools:ci_test_driver -- --shard=I/N`: the

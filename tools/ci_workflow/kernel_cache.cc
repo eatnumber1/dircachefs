@@ -573,7 +573,8 @@ Problems KernelCacheProblems(const Workflow &workflow, std::string_view bazelrc,
                          ": no kernel cache restore before the Test step"),
             problems);
     Append(BuildProblems(steps, targets_env, test_only, expected), problems);
-    bool waits = FindJob(workflow, job)->needs == "kernels";
+    bool waits =
+        absl::c_linear_search(FindJob(workflow, job)->needs, "kernels");
     Append(waits ? SharedKeyProblems(workflow, steps)
                  : OwnKeyProblems(steps, test_only),
            problems);

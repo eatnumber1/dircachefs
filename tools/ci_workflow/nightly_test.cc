@@ -59,10 +59,12 @@ void ExpectHolds(Check check, std::string_view job,
               Contains(HasSubstr(absl::StrCat("no job ", job))));
 }
 
-TEST(JobOrderTest, EachJobWaitsForTheKernelsOrForNothing) {
+TEST(JobOrderTest, NoJobWaitsForMoreThanItsTurn) {
   Workflow ci = WorkflowOf(kCi);
   EXPECT_THAT(JobOrderProblems(ci), IsEmpty());
-  for (const WorkflowJob &job : ci.jobs) EXPECT_NE(job.needs, "fast");
+  for (const WorkflowJob &job : ci.jobs) {
+    EXPECT_THAT(job.needs, Not(Contains("fast")));
+  }
   EXPECT_THAT(ci.text, Not(HasSubstr("needs.fast.")));
 }
 
@@ -256,7 +258,8 @@ TEST(PushKernelsTest, EveryPushRunsTheWholePushSet) {
   ExpectHolds(
       PushKernelsProblems, "kernels-push",
       {
-          {.old_text = "    needs: kernels\n", .new_text = ""},
+          {.old_text = "    needs: [kernels, static-analyzer]\n",
+           .new_text = ""},
           {.old_text = "--tag=dcfs-kernel-push ",
            .new_text = "--tag=dcfs-kernel-6-12 "},
           {.old_text = " --include-manual", .new_text = ""},

@@ -39,6 +39,7 @@ jobs:
           A: b
       - uses: x/y@z
   second-job:
+    needs: [first, other]
     if: always()
     steps:
       - run: exec two
@@ -48,7 +49,8 @@ TEST(ParseWorkflowTest, ReadsJobsAndSteps) {
   Workflow workflow = ParseWorkflow(kWorkflow);
   ASSERT_EQ(workflow.jobs.size(), 2);
   EXPECT_EQ(workflow.jobs[0].name, "first");
-  EXPECT_EQ(workflow.jobs[0].needs, "other");
+  EXPECT_THAT(workflow.jobs[0].needs, ElementsAre("other"));
+  EXPECT_THAT(workflow.jobs[1].needs, ElementsAre("first", "other"));
   EXPECT_EQ(workflow.jobs[0].condition, "a && b");
   EXPECT_EQ(workflow.jobs[1].condition, "always()");
   ASSERT_EQ(workflow.steps.size(), 3);
