@@ -98,6 +98,11 @@ pull request from a fork, push its commits to a branch of this repository.
 `//tools/ci_workflow:ci_workflow_test` holds the workflow and the key's use to
 this.
 
+When a pull request is closed, its presubmit ends (`presubmit-closed.yml`): the
+queue closes the pull request of a batch that it has given up. If another
+open pull request has the same head commit, it loses its check too: close the
+old one first, or run the check again.
+
 A pull request runs its own version of `presubmit.yml`, so whoever queues one
 reads what it changes under `.github` first. The queue takes no pull request
 from a fork (`-from-fork` in `.mergify.yml`), because it would test it on a
