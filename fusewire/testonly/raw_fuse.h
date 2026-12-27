@@ -502,8 +502,14 @@ class RawFuse {
       Take(std::string(read->data(), read->size()));
       return true;
     }
-    if (StatusToErrno(read.status()) == EAGAIN) return true;
-    if (StatusToErrno(read.status()) != ENODEV) ADD_FAILURE() << read.status();
+    int error = StatusToErrno(read.status());
+    if (error == EAGAIN) return true;
+    // ECONNABORTED: this read took a request while the abort was under way
+    // (fs/fuse/dev.c:fuse_dev_do_read, Linux v6.12, v6.18 and v7.3-rc7).
+    // Read, not pinned: no test can hold the kernel there.
+    if (error != ENODEV && error != ECONNABORTED) {
+      ADD_FAILURE() << read.status();
+    }
     return false;
   }
 
