@@ -43,11 +43,21 @@ struct Database {
 inline constexpr InodeId kRemovedParent = 3;
 inline constexpr InodeId kRemovedChild = 7;
 
+// What the removal's syscall does, chosen before it is made: that its directory
+// cannot be opened for it, or that it fails, and then whether it changed all
+// though it says so.
+struct UnlinkChoice {
+  bool not_opened = false;
+  bool fails = false;
+  bool changes_though_it_fails = false;
+};
+
 struct RemovalGhost {
   InodeId parent = 0;
   InodeId child = 0;
   bool is_dir = false;
   Backing backing;
+  UnlinkChoice unlink;
   Database db;
   int transactions = 0;
   // Whether a statement's failure has ended the whole transaction.
