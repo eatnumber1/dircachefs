@@ -138,6 +138,9 @@ bool Is(const CachedAttr &attr, const WorldRow &row, bool marked);
 // attributes are no longer current.
 void CheckRows(std::span<const WorldRow> rows, InodeId unknown);
 
+// Whether GetAttr says in `ctx` that `id` has no row.
+bool HasNoRow(Context &ctx, InodeId id);
+
 // Any name of two bytes.
 std::array<char, 2> AnyName();
 

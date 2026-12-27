@@ -25,8 +25,10 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `mark_attrs_unknown_fails` | one system call that fails with EIO, or none, for one file | the same, but `GetAttr` is asked of that file and its directory alone; any other error only if a call failed | 28 s, 7.0 GB |
 | `transaction` | choice of a body that fails | `Connection::Transaction` with another one in it: OK is of all that the bodies did, but nothing of an inner one that failed; an error is of a body or of a failed call, and leaves the two rows as they were | 22 s, 3.9 GB |
 | `transaction_fails`, `transaction_ends` | one system call that fails with EIO, or with ENOMEM, or none | the same; and after a statement that failed so, no later one changes anything and the whole is an error | 37 s, 7.5 GB each |
+| `invalidate_inode` | nodeid | `InvalidateInode` says OK only of a row that is there and not the root's, and NotFound only where there is none; that row is then gone, and the name that led to it and those in it are unknown; every other row and name is as it was | 67 s, 14.5 GB |
+| `invalidate_inode_fails` | one system call that fails with EIO, or none, for one file | the same, of that file and its name alone; any other error only if a call failed | 77 s, 14.4 GB |
 
-The last eight are what the stand-ins of `tools/parser_proof` say of these
+The last ten are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -50,7 +52,8 @@ written as another, another name forgotten, an error where no call failed, a
 failed call said to be no row, two columns read for others, a mark that counts a
 link too or is of another row or of none, an inner transaction kept though it
 failed, a refused one committed, another error than the body's, a failed commit
-or read taken for done, a statement after the end of its transaction, and a row
+or read taken for done, a statement after the end of its transaction, a deleted
+row kept, another one deleted, a name called absent that is not known, and a row
 without its handle answered. SQLite says of a read that fails with EIO that the
 database is corrupt (`SQLITE_CORRUPT`), so the failed call said to be no row is
 broken in dcfs's code for that. A failed step taken for done is not found in the
@@ -120,6 +123,10 @@ of the 2^64, a read and a write one byte past a block of the heap.
   or sync is among them, for the same reasons.
 - Of a transaction nothing is said of `Durability::kSync`, of more than one in
   another, or of a failed call where a body fails too.
+- The calls that `invalidate_inode_fails` can fail are sixteen (measured): two
+  locks taken, twelve writes to the log, two locks given back.
+- Of `InvalidateInode` nothing is said of what else is kept of an inode, such as
+  its xattrs and its link target, or of a call in an open transaction.
 - Of `MarkAttrsUnknown` nothing is said of what `GetAttr` does not read: the
   handle, the other columns of the row, the names and the other tables.
 - A failure is EIO with nothing done. A write of Linux may also put down a part

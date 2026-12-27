@@ -80,7 +80,12 @@ bool TimesAre(const CachedAttr &attr, const WorldRow &row) {
          *attr.btime == absl::TimeFromTimespec(row.times.btime);
 }
 
+// A row that the setup deletes again, so that what deletes one is prepared.
+constexpr InodeId kGoneAgain = 5;
+
 constexpr std::string_view kRows =
+    "INSERT INTO inodes (id, backing_ino, backing_gen, handle_type, handle,"
+    " fuse_gen, attrs_valid) VALUES (5, 40, 41, 1, x'05', 42, 0);"
     "INSERT INTO inodes (id, backing_ino, backing_gen, handle_type, handle,"
     " fuse_gen, attrs_valid) VALUES (2, 7, 8, 1, x'02', 9, 0);"
     "INSERT INTO dentries (parent, name, state, inode)"
@@ -113,6 +118,7 @@ void ProofPrefix() {
             .ok(),
         "setup: migrate");
   Check(g_world->db.ExecScript(kRows).ok(), "setup: rows");
+  Check(InvalidateInode(g_world->ctx, kGoneAgain).ok(), "setup: a row less");
   g_behind = Opened();
   Context &behind = g_behind->ctx;
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
@@ -140,6 +146,10 @@ bool Says(Context &ctx, const WorldRow &row, bool marked) {
 
 void Check(bool condition, const void *absl_nonnull what) {
   CrucibleAssert(static_cast<uint8_t>(condition), what, 0);
+}
+
+bool HasNoRow(Context &ctx, InodeId id) {
+  return absl::IsNotFound(GetAttr(ctx, id).status());
 }
 
 const WorldRow *absl_nullable RowOf(InodeId id) {

@@ -634,6 +634,104 @@ snapshot_proof(
     vacuity = ["accept", "refuse", "ends"],
 )
 
+_REQUIRE = """RETURN_IF_ERROR(RequireInode(ctx, id));
+    ctx.events->InodeForgetting(ctx, id);"""
+
+_DELETE = """(if a directory) cascade.
+    return Execute(ctx, kSqlDeleteInode, id).status();"""
+
+snapshot_proof(
+    name = "invalidate_inode",
+    memory_mb = 15000,
+    plants = [
+        (plant, what, "//dcfs:metadata_cache.cc", old, new)
+        for plant, what, old, new in [
+            (
+                "no_row_is_gone",
+                "gone-though-not-there",
+                _REQUIRE,
+                "",
+            ),
+            (
+                "a_row_is_not_found",
+                "not-found-though-there",
+                _REQUIRE,
+                "if (id == 2) return NoInode(id);\n" + _REQUIRE,
+            ),
+            (
+                "an_error_of_its_own",
+                "an-error-with-no-failure",
+                _REQUIRE,
+                "if (id == 2) return absl::InternalError(\"\");\n" + _REQUIRE,
+            ),
+            (
+                "a_row_kept",
+                "its-row",
+                _DELETE,
+                "\nreturn absl::OkStatus();",
+            ),
+            (
+                "another_row_gone",
+                "another-row",
+                _DELETE,
+                _DELETE.replace("Inode, id)", "Inode, id == 4 ? 2 : id)"),
+            ),
+            (
+                "an_absent_name_forgotten",
+                "an-absent-name",
+                _DELETE,
+                _DELETE.replace("return Exec", """RETURN_IF_ERROR(
+        Execute(ctx, kSqlNegativeDentriesToUnknown, 1).status());
+    return Exec"""),
+            ),
+            (
+                "its_name_absent",
+                "its-names",
+                _DELETE,
+                _DELETE.replace("return Exec", "RETURN_IF_ERROR(Exec")
+                    .replace("status();", "status());") + """
+    if (id != 2) return absl::OkStatus();
+    return SetNegative(ctx, 1, "ab");""",
+            ),
+            (
+                "another_name_absent",
+                "another-name",
+                _DELETE,
+                _DELETE.replace("return Exec", "RETURN_IF_ERROR(Exec")
+                    .replace("status();", "status());") + """
+    if (id != 4) return absl::OkStatus();
+    return SetNegative(ctx, 1, "ab");""",
+            ),
+        ]
+    ],
+    source = "proof_only/harness_invalidate.cc",
+    vacuity = ["accept", "refuse"],
+)
+
+snapshot_proof(
+    name = "invalidate_inode_fails",
+    defines = ["A_CALL_FAILS"],
+    memory_mb = 15000,
+    plants = [
+        (
+            "a_failed_call_is_not_found",
+            "not-found-though-there",
+            "//dcfs:sqlite.cc",
+            "SQLITE_READONLY:\n      return absl::StatusCode::kUnavailable;",
+            "SQLITE_READONLY:\n      return absl::StatusCode::kNotFound;",
+        ),
+        (
+            "a_failed_commit_is_done",
+            "its-row",
+            "//dcfs:sqlite.cc",
+            "if (commit_status.ok()) return absl::OkStatus();",
+            "if (commit_status.ok() || depth == 0) return absl::OkStatus();",
+        ),
+    ],
+    source = "proof_only/harness_invalidate.cc",
+    vacuity = ["accept", "refuse"],
+)
+
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([
