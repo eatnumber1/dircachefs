@@ -615,12 +615,18 @@ absl::StatusOr<bool> ReadNames(Context &ctx, const DirectoryToList &dir,
   return true;
 }
 
+// How many names the file `ino` has that no program is told of.
+uint64_t HiddenLinksOf(const Context &ctx, uint64_t ino) {
+  return ctx.hidden_files.has_value() ? ctx.hidden_files->LinksOf(ino) : 0;
+}
+
 // What PopulateDirectory learns about one child in its I/O phase.
 struct ChildRecord {
   size_t place = 0;  // in the listing that it was read in
   std::string name;
   FileHandle handle;
   struct statx stx{};
+  uint64_t hidden_links = 0;  // those that `stx` was read without
   uint64_t backing_gen = 0;
   // Nullopt: not a symlink, or one whose target the cache holds already.
   std::optional<std::string> symlink_target;
@@ -694,6 +700,7 @@ absl::StatusOr<ChildRecord> ProbeObject(Context &ctx, const FileDescriptor &fd,
   ChildRecord record;
   record.name = std::string(name);
   record.stx = stx;
+  record.hidden_links = HiddenLinksOf(ctx, stx.stx_ino);
   ASSIGN_OR_RETURN(record.handle, FileHandle::FromFd(fd));
   ASSIGN_OR_RETURN(record.backing_gen,
                    GenerationOf(ctx.filesystem, fd, stx.stx_mode));
@@ -778,10 +785,8 @@ absl::StatusOr<BoundaryIdentity> IdentifyBoundary(
 
 // `stx` with the links alone that a program may know of.
 struct statx WithoutHiddenLinks(const Context &ctx, struct statx stx) {
-  if (ctx.hidden_files.has_value()) {
-    stx.stx_nlink -= static_cast<uint32_t>(std::min(
-        uint64_t{stx.stx_nlink}, ctx.hidden_files->LinksOf(stx.stx_ino)));
-  }
+  stx.stx_nlink -= static_cast<uint32_t>(
+      std::min(uint64_t{stx.stx_nlink}, HiddenLinksOf(ctx, stx.stx_ino)));
   return stx;
 }
 
@@ -2663,7 +2668,10 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
   // gives a row it inserts the statx's other attributes and no times, its
   // time columns NULL, which it marks unknown).
   ASSIGN_OR_RETURN(bool may_change, MayChangeUnseen(ctx, row.id, child.stx));
-  const bool filled = child_ok && !may_change && StatxTimesAreTimes(child.stx);
+  // The listing found a hidden name of it after it read its link count.
+  bool miscounted = HiddenLinksOf(ctx, child.stx.stx_ino) != child.hidden_links;
+  const bool filled =
+      child_ok && !may_change && !miscounted && StatxTimesAreTimes(child.stx);
   if (!filled) {
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
   }

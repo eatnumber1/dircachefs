@@ -20560,6 +20560,36 @@ TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
   EXPECT_EQ(Open(there, O_RDONLY).first.error, 0);
 }
 
+// A listing may read a file by its own name before it finds a hidden one that
+// this run did not know: what it read counts that link. (Of eight files one is
+// listed so, whatever the order.)
+TEST_F(DirCacheFSTest, AListingRecordsNoCountFromBeforeItFoundAHiddenName) {
+  constexpr HiddenNameKey kKey = {};
+  constexpr int kFiles = 8;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       BackingOpenat(DirFd::Cwd(), source_, O_RDONLY));
+  std::vector<std::string> names;
+  for (int i = 0; i < kFiles; ++i) {
+    std::string name = absl::StrCat("f", i);
+    WriteFile(Path(name));
+    HiddenNameFile of;
+    of.ino = BackingIno(name);
+    ASSERT_OK_AND_ASSIGN(of.handle, FileHandle::FromDirEntry(root, name));
+    ASSERT_OK_AND_ASSIGN(of.directory, FileHandle::FromFd(root));
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(MakeHiddenName(kKey, of, /*random=*/1)), 0),
+                IsOk());
+    names.push_back(std::move(name));
+  }
+  Start();
+  HideRemovedFiles();
+  EXPECT_THAT(List(kRootInode, /*plus=*/true), IsOk());
+  for (const std::string &name : names) {
+    ASSERT_OK_AND_ASSIGN(InodeId id, Id(name));
+    EXPECT_EQ(Getattr(id).second.nlink, 1u) << name;
+  }
+}
+
 // What a program is told of the names that dcfs gave removed files there:
 // nothing, neither of the name nor of the link. One that is no more than like
 // them, as a copy's in another directory is, is a file's as any other.
