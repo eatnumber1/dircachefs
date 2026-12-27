@@ -107,3 +107,4 @@ third_party/sqlite_src/testfixture_test.cc | ours | - | - | -
 third_party/tcl/lists_test.cc | ours | - | - | -
 third_party/tcl/tclsh_test.cc | ours | - | - | -
 tools/kernel_proof/kernel_glue.c | ours | - | - | -
+tools/kernel_proof/name_glue.c | ours | - | - | -
