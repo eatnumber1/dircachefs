@@ -61,6 +61,8 @@ struct NameCalls {
   uint32_t flags = 0;
   mode_t mode = 0;
   dev_t device = 0;
+  // Whether the filesystem is one on which dcfs creates with O_EXCL.
+  bool exclusive = true;
   // Whether the caller's syscalls are made now, and whether one was.
   bool as_caller = false;
   bool asked = false;

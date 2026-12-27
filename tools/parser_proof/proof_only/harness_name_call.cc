@@ -8,7 +8,8 @@
 // Proved, for any flags, mode, device and caller, and whatever fails:
 // - One syscall is made, the right one, with the directories, names, flags,
 //   mode, device and target that dcfs was given, each in its place. A CREATE
-//   follows no symlink at its name (O_NOFOLLOW).
+//   opens nothing that has its name already (O_EXCL), or, on NFS, no symlink
+//   (O_NOFOLLOW).
 // - It is made as the caller, with no capability but those that LinkFd names,
 //   and what comes before it is not.
 // - The directories are opened to be read, and the object that a link names by
@@ -98,6 +99,8 @@ void Prove() {
   g_calls.device = Any64("device");
   if (Either("one-directory")) g_calls.new_parent = kParent;
   XattrContext ctx;
+  g_calls.exclusive = Either("exclusive");
+  ctx.get().filesystem.exclusive_create_keeps_times = g_calls.exclusive;
   std::optional<FileDescriptor> given = Numbered(kGiven);
 
   absl::Status answer = Ask(ctx.get(), caller, *given);

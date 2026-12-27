@@ -124,6 +124,9 @@ struct Names {
   // making of the object.
   bool gives_a_name = false;
   bool makes_an_object = false;
+  // Whether a CREATE makes it, which asks who its caller is once the syscall is
+  // made, before the mutation ends: that decides what it opens.
+  bool opens_what_it_makes = false;
   // Which read of the new object fails: runs apart, one for each.
   Probe failing_probe = Probe::kNone;
   // Whether dcfs knows, with no sync, that the new row is dirty

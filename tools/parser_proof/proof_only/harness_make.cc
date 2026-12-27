@@ -175,6 +175,7 @@ void Prove() {
   made.owned = true;
 #endif
   if (kIsOpened) {
+    g_names.opens_what_it_makes = true;
     g_names.flags = O_CREAT | (Either("writable") ? O_RDWR : O_RDONLY);
   }
   g_names.db.rows[kDestination] = {.present = false};
