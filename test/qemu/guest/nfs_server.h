@@ -27,13 +27,13 @@ inline constexpr int kDefaultLeaseSeconds = 30;
 // Starts nfsd: runs `command` (the program that reaches rpc.nfsd and its
 // arguments before rpc.nfsd's own; a path, not searched for) followed by
 // rpc.nfsd's arguments, and returns what it printed. Those are grace 10 s,
-// lease `lease_seconds`, only `version` on, and 8 threads. The times and the
-// thread count are guest/nfs.sh's (NFSD_TIMES and the 8 after it): the 90 s
+// lease `lease_seconds`, only `version` on, and 8 threads. The 90 s
 // defaults of grace and lease made the first OPEN of a run wait the whole grace
-// period. The other version is turned off by name, since nfsd serves NFSv3
-// whenever it is built (fs/nfsd/Kconfig, Linux v6.18.0: "Support for NFS
-// version 3 (RFC 1813) is always available when CONFIG_NFSD is selected"). An
-// error Status if the command does not exit 0, with what it printed.
+// period, and 8 threads are rpc.nfsd(8)'s default. The other version is turned
+// off by name, since nfsd serves NFSv3 whenever it is built (fs/nfsd/Kconfig,
+// Linux v6.18.0: "Support for NFS version 3 (RFC 1813) is always available when
+// CONFIG_NFSD is selected"). An error Status if the command does not exit 0,
+// with what it printed.
 absl::StatusOr<std::string> StartNfsd(std::vector<std::string> command,
                                       NfsVersion version,
                                       int lease_seconds = kDefaultLeaseSeconds);

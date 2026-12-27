@@ -937,8 +937,8 @@ does not show that.
   attributes unknown. On an NFS client a parent's `open_by_handle_at` can
   succeed from the client's inode cache (`nfs_fh_to_dentry` finds the inode
   with `nfs_ilookup` and asks the server nothing) while the identity statx
-  after it gets a transient `ESTALE` (the export not loaded yet, which
-  nfs.sh saw; a `mountpoint` export whose filesystem is unmounted). So
+  after it gets a transient `ESTALE` (the export not loaded yet, which an early
+  `nfs_test` saw; a `mountpoint` export whose filesystem is unmounted). So
   `OpenNode` sends that statx's `ESTALE` through the same check. Its own
   `ESTALE` means that the row went, unless the object has no cached name to
   check (`MayBeGone`). A parent counts as "that directory is gone" only once
@@ -1828,8 +1828,7 @@ btrfs alike):
   completes (phase 3 records the outcome: no name is left unknown) and what is
   served equals the backing filesystem. A power cut while a rename or an
   unlink is held leaves the old names on the disk and the dirty rows in the
-  cache: the next start recovers them (`fault_power_kill_test`, `frozen_unlink`
-  and `frozen_rename`).
+  cache: the next start recovers them (`fault_power_kill_test`).
 - **A sync point** during a freeze does not block: a sync of a frozen
   filesystem returns at once (everything was flushed by the freeze), and dcfs
   makes no change of its own, which would wait for the thaw. On ext4 the rows go
@@ -4306,24 +4305,25 @@ name finds nothing; Linux 6.12 and newer alike, pinned by
 The helper opens fusectl's root and, through it, the connection's directory
 (`O_PATH`) before the unmount, as it opens the lock file. Afterwards it waits
 only if the directory's name no longer leads to the directory held (no such
-name, or another directory under it, as a connection made again under the
-device number is) and fusectl's own name still leads to the root held. The
-directory's link count is no signal: Linux 6.18 clears it when a connection is
-removed (`fs/libfs.c:621`) and 6.12 does not (`fs/fuse/control.c:287-304`;
-read from the source, not pinned by a test). If fusectl was unmounted during
-the unmount, the connection's name gives the same answer (no such name) while
-the daemon still serves; the helper says "fusectl went away: cannot tell" and
-does not wait. Mounted again, fusectl is the same filesystem while the helper's
-descriptor holds it (it has one superblock, shared by its mounts), so the names
-stay as they were. A lookup that fails otherwise (not "no such name") is an
-error of the helper, not a guess. If fusectl is not mounted at all it cannot
-tell, and does not wait (the old race, documented;
+name, or another directory under it, as a connection made again under the device
+number is) and fusectl's own name still leads to the root held. The directory's
+link count is no signal: Linux 6.18 clears it when a connection is removed
+(`fs/libfs.c:621`) and 6.12 does not (`fs/fuse/control.c:287-304`; read from the
+source, not pinned by a test). If fusectl was unmounted during the unmount, the
+connection's name gives the same answer (no such name) while the daemon still
+serves; the helper says "fusectl went away: cannot tell" and does not wait.
+Mounted again, fusectl is the same filesystem while the helper's descriptor
+holds it (it has one superblock, shared by its mounts), so the names stay as
+they were. A lookup that fails otherwise (not "no such name") is an error of the
+helper, not a guess. If fusectl is not mounted at all it cannot tell, and does
+not wait (the old race, documented;
 `CrashedDaemonTest.WithoutFusectlTheHelperDoesNotWait`). This was measured in
-the busybox guest (`mount_dcfs_test`, with fusectl mounted): unmounting one of
-two copies (a bind mount) returns at once with the daemon alive; the entry
-exists before the unmount of the last copy and is gone after it, and that
-unmount waits until the daemon has finished; the copy in another mount namespace
-and `umount -r` on a busy mount return at once with the daemon alive.
+the busybox guests (`crashed_daemon_test` has the bind copies, `mount_dcfs_test`
+the rest, with fusectl mounted): unmounting one of two copies (a bind mount)
+returns at once with the daemon alive; the entry exists before the unmount of
+the last copy and is gone after it, and that unmount waits until the daemon has
+finished; the copy in another mount namespace and `umount -r` on a busy mount
+return at once with the daemon alive.
 
 `umount -l` (lazy) does not wait: it detaches at once as it promises, and the
 daemon exits when the last user of the mount lets go, which may be never for a
@@ -4923,7 +4923,7 @@ database. "Zero sectors" below means the backing device's read counter in
 | Test | What it proves |
 |---|---|
 | `boot_test` | The guest environment works: dcfs and helpers are present, disks mount. |
-| `mount_dcfs_test` | The `mount.dcfs` wrapper, run as mount(8) runs it, on an ext4 disk: the tree is served (the FUSE source is the spec as written, unmount stops dcfs, a SIGKILLed dcfs releases the superblock); the option split (`ro`, unknown options mount nothing and say why, native options refused, libmount's own accepted); remount changes only the dcfs mount and ignores native options with a warning; daemonization (returns when dcfs serves, stdio on `/dev/null`, session leader, cwd `/`, syslog follows the threshold, a late failure is the exit status 32, `foreground` stays and logs to stderr); a directory opened in place, also over the same path; relative paths; a file mounted below SOURCE served as the file it covers; non-root refused with the reason; `mount.fuse.dcfs`; `umount.fuse.dcfs` and `umount.fuse` (step 15.6b: unmounts as `umount -i`, waits for the daemon of a dcfs mount whose superblock the unmount ended (fusectl says so), which is made slow to exit with a dm-delay backing device: a mount of the same instance right after it works, a crashed daemon's mount unmounts and mounts again, one of two bind copies, `umount -r` on a busy mount and a copy in another mount namespace return at once with the daemon alive, the last copy's unmount waits, `-l` detaches without waiting, with fusectl not mounted nothing waits, a busy mount fails with umount's own status, usage errors are 1, a mount that is not dcfs's is just unmounted), and `fsck.dcfs` (step 15.5: a garbage cache is reported by `-n` and deleted by `-y`, a held database is reported and left, usage errors; a source directory has no device to check, and no backing checker runs). It runs under busybox's `mount`, which runs no `mount.<type>` helpers, so step 15.6 runs the util-linux path. |
+| `mount_dcfs_test` | The `mount.dcfs` wrapper, run as mount(8) runs it, on an ext4 disk: the tree is served (the FUSE source is the spec as written, unmount stops dcfs); the option split (`ro`, unknown options mount nothing and say why, native options refused, libmount's own accepted); remount changes only the dcfs mount and ignores native options with a warning; daemonization (returns when dcfs serves, stdio on `/dev/null`, session leader, cwd `/`, syslog follows the threshold, a late failure is the exit status 32, `foreground` stays and logs to stderr); a directory opened in place, also over the same path; relative paths; a file mounted below SOURCE served as the file it covers; non-root refused with the reason; `mount.fuse.dcfs`; `umount.fuse.dcfs` and `umount.fuse` (step 15.6b: unmounts as `umount -i`; a copy in another mount namespace and `umount -r` on a busy mount return at once with the daemon alive, `-l` detaches without waiting, a busy mount fails with umount's own status, usage errors are 1, a mount that is not dcfs's is just unmounted), and `fsck.dcfs` (step 15.5: a garbage cache is reported by `-n` and deleted by `-y`, a held database is reported and left, usage errors; a source directory has no device to check, and no backing checker runs). Its `mount` is busybox's; step 15.6 runs util-linux's. |
 | `crashed_daemon_test` | The umount helper with real daemons (step 26.46): for a SIGKILLed daemon it returns only once the cache database is free (the moment of a dying daemon with one lock released and the database's still held, made to last with `pidfd_getfd(2)` copies of its descriptors: deterministic, idle or loaded); a healthy unmount writes nothing without `-v`; `-v` says what it does in lines with no log prefix; it does not wait for another daemon of the same database that took it after a kill; a cache database under the mount being unmounted does not keep the mount busy. |
 | `readonly_test` | Read-only operations are served from the cache with backing inode numbers; a warm metadata pass reads zero sectors, also after a restart; a filesystem mounted below `SOURCE` after dcfs started is not seen: the directory it covers is listed, written and logged no ERROR. |
 | `subvolume_test` | A btrfs subvolume below the source is a stub directory: listed, a directory with the subvolume root's mode, owner and times, inode number 2^63 plus its tree id (`d_ino` agrees; the native filesystem's differ) and a FUSE generation from its uuid; `ENOTSUP` for everything inside (logged once per stub), `EXDEV` for renaming the stub, `EBUSY` for removing it, nothing reaching either side; the same identity after a restart and after the cache is wiped; a snapshot's placeholder of a nested subvolume is a stub too, its attributes made from its parent's at each lookup as btrfs makes them, field for field, with no backing call, and kept while it is held; handles that decode from the tree id after a restart and a wipe and are stale for a deleted, replaced, moved-out, nested or SOURCE subvolume; a write inside seen at the next stat and a deleted subvolume gone at the next stat (live attributes); subvolumes made and deleted in the host while dcfs runs (one made in a directory already listed is the out-of-band change F1545 covers). Cold and warm. |
@@ -4945,7 +4945,7 @@ database. "Zero sectors" below means the backing device's read counter in
 | `power_test` | The state a power loss leaves, produced deterministically: mutate through the mount, `SIGKILL`, undo each mutation directly on the backing filesystem, restart. Recovery logs a warning, every touched entry shows the backing filesystem's truth, untouched entries stay warm. A sync point empties the dirty set, so a crash after it recovers nothing. It cannot produce a real power loss, since a guest's page cache survives anything short of a reboot. |
 | `enospc_backing_test`, `enospc_cache_test` | Out of space (step 11.4): the backing filesystem full (create, write, mkdir, setxattr, rename through dcfs fail with `ENOSPC`, as on the backing filesystem, and nothing is served as done; btrfs reserves metadata apart, so only the write must fail there), and the cache database's filesystem full before a create's phase 1, between a create and its close (the release cannot record the attributes; a listing of the directory is right all the same), during a create's phase 3 and a rename's, and before a sync point. Requests fail with `ENOSPC` or are replied as done; the kernel never answers "no such file" for a created file; the dirty set survives; after space is freed (and a restart) everything served matches the backing filesystem. |
 | `fault_shutdown_test` | An instant crash of the backing filesystem under a running dcfs (`FS_IOC_SHUTDOWN` in each flavour on ext4 and xfs; a dead disk on btrfs): completed unsynced mutations, a create held in phase 1 and in phase 2, an idle crash, a daemon crash before the backing crash, starts without a remount. Mutations and reads of contents fail, nothing new is served, the dirty set survives the failed clean shutdown, and after the remount everything served matches the backing filesystem. |
-| `fault_backing_test`, `fault_lookup_test`, `fault_cache_test`, `fault_power_test` | Real disk failures through dm-flakey and dm-error (`test/qemu/README.md`, "Fault injection"): read and write errors on the backing disk, write errors on the cache disk, and power cuts (both disks drop writes at one instant) placed in a create's phases and in a sync point with fsfreeze. The error goes back to the caller, the mutation does not reach the backing filesystem when phase 1 failed, the dirty set survives a failed clearing, and after a restart everything served matches the backing filesystem. The power cuts also run as real ones (`fault_power_kill_test`: the host kills QEMU at the cut and a second boot checks), and as bounded sequences of operations with a cut after them (`fault_ace_a_test`, `fault_ace_b_test`, `fault_ace_fs_test`). |
+| `fault_write_test`, `fault_lookup_test`, `fault_power_test` | Real disk failures through dm-flakey and dm-error (`test/qemu/README.md`, "Fault injection"): read and write errors on the backing disk, write errors on the cache disk, and power cuts (both disks drop writes at one instant) placed in a create's phases and in a sync point with fsfreeze. The error goes back to the caller, the mutation does not reach the backing filesystem when phase 1 failed, the dirty set survives a failed clearing, and after a restart everything served matches the backing filesystem. The power cuts also run as real ones (`fault_power_kill_test`: the host kills QEMU at the cut and a second boot checks), and as bounded sequences of operations with a cut after them (`fault_ace_a_test`, `fault_ace_b_test`, `fault_ace_fs_test`). |
 | `release_leak_test` | Failed cache writes at a written file's last close and at its last FORGET, which records its attributes (forced by holding the SQLite write lock across both), leak no descriptor (the backing one, its passthrough registration, the O_PATH one held until the FORGET) and leave the row unknown. |
 | `removed_test` | A removed working directory (`stat` reports `nlink` 0, `open(".")` works, listing it fails `ENOENT`) and an `O_PATH` descriptor on an unlinked file behave as on the backing filesystem instead of failing `ESTALE`, also when their rows and attributes were cached, including changing them (truncate, chmod, chown, utimes, xattrs, fsync, through an open descriptor, an `O_PATH` descriptor's magic link or a removed working directory), reopening an unlinked file through `/proc/self/fd`, and linking a removed file or directory back (the backing filesystem's `ENOENT` and `EPERM`) and a closed, unnamed `O_TMPFILE` file (linked, under its own inode); no `FORGET` exceeds dcfs's lookup count after a tree walk and dropping the kernel's caches. |
 | `readdir_boundary_test` | A directory too large for one READDIR or READDIRPLUS reply lists every entry exactly once across several replies (6000 entries). That the listing's work is linear is counted in the harness (`dir_cache_fs_test`'s `ReaddirWorkTest`). |

@@ -799,7 +799,7 @@ def qemu_test(
             the same disk images, killing QEMU at the cut the first time (a
             real power loss) and giving the second boot's verdict; the guest
             script reads dcfs_cut=kill, dcfs_scenario= and dcfs_boot= from
-            its kernel command line (guest/fault_power.sh).
+            its kernel command line.
         checked_dcfs: boot the checking build of dcfs (:initramfs_checked)
             although the tier is large, for a large test that exercises what
             the invariant checks watch (the ACE sequences' recoveries). Not
@@ -887,7 +887,7 @@ def qemu_test(
             time_travel (time_travel_request_log_refusal).
         uml_boots: with time_travel = "ext" and time_travel_request_log, how
             many times the UML guest is booted (the oracle of
-            guest/stress.sh's determinism: one target, not a mode of every
+            guest/stress_test.cc's determinism: one target, not a mode of every
             test). The boots' TT-REQ lines, less their boot numbers, must be
             the same bytes (uml_boots_refusal, uml_shell_boots_refusal).
         uml_expect: the label of a file of expected numbers (rows of

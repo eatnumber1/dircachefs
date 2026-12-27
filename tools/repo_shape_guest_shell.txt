@@ -8,35 +8,21 @@
 # shrink-only: lines approval=russ
 
 test/qemu/cost_report_test.sh
-test/qemu/guest/bench.sh
-test/qemu/guest/bench_full.sh
-test/qemu/guest/bench_readdir.sh
-test/qemu/guest/bench_smoke.sh
-test/qemu/guest/bench_write.sh
 test/qemu/guest/boot.sh
-test/qemu/guest/cancel.sh
-test/qemu/guest/cancel_inventory.sh
 test/qemu/guest/casefold_tune_oops.sh
 test/qemu/guest/cost_lib.sh
 test/qemu/guest/crash.sh
 test/qemu/guest/create.sh
 test/qemu/guest/fault_ace.sh
-test/qemu/guest/fault_backing.sh
-test/qemu/guest/fault_cache.sh
 test/qemu/guest/fault_dcfs_lib.sh
 test/qemu/guest/fault_freeze.sh
 test/qemu/guest/fault_lib.sh
-test/qemu/guest/fault_power.sh
 test/qemu/guest/fault_recover.sh
 test/qemu/guest/fault_selftest.sh
-test/qemu/guest/fault_shutdown.sh
 test/qemu/guest/kernel_bug_repro.sh
 test/qemu/guest/lib.sh
 test/qemu/guest/lifecycle.sh
-test/qemu/guest/mount_dcfs.sh
 test/qemu/guest/mount_dcfs_systemd.sh
-test/qemu/guest/nfs.sh
-test/qemu/guest/nfs_backing.sh
 test/qemu/guest/power.sh
 test/qemu/guest/pynfs.sh
 test/qemu/guest/ram_disks.sh
@@ -47,11 +33,6 @@ test/qemu/guest/setattr.sh
 test/qemu/guest/sqlite_durability.sh
 test/qemu/guest/sqlite_durability_lib.sh
 test/qemu/guest/strace_lib.sh
-test/qemu/guest/stress.sh
-test/qemu/guest/stress_lib.sh
-test/qemu/guest/stress_long.sh
-test/qemu/guest/stress_random.sh
-test/qemu/guest/stress_short.sh
 test/qemu/guest/syscall_traces.sh
 test/qemu/guest/systemd_install.sh
 test/qemu/guest/systemd_run.sh

@@ -1194,7 +1194,6 @@ test/qemu/skip_check.cc|AddUnlisted|pointer_without_nullability|1
 test/qemu/socket_io.cc|Read|status_without_builder|2
 test/qemu/sqlite_durability_lib_test.cc|EpochStates|status_dropped|1
 test/qemu/strace_budget_test.cc|Compare|status_dropped|1
-test/qemu/stress_checks_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/stub_stack_test.cc|RecordFault|pointer_without_nullability|1
 test/qemu/stub_stack_test.cc|RunToEnd|pointer_without_nullability|1
 test/qemu/stub_stack_test.cc|RunToEntry|pointer_without_nullability|2
@@ -1697,7 +1696,6 @@ test/qemu/fake_tools.cc|Strace|raw_syscall|4
 test/qemu/fake_tools.cc|Tar|raw_syscall|1
 test/qemu/fake_tools.cc|WaitForLine|raw_syscall|3
 test/qemu/fault_cell_test.cc|<file scope>|raw_syscall|1
-test/qemu/fault_cell_test.cc|MustFail|raw_syscall|1
 test/qemu/fault_cell_test.cc|Run|raw_syscall|2
 test/qemu/fault_cell_test.cc|SetUp|raw_syscall|4
 test/qemu/fault_cell_test.cc|TEST|raw_syscall|1
@@ -1794,7 +1792,6 @@ test/qemu/spawn.cc|ReadAndClose|raw_syscall|2
 test/qemu/spawn.cc|Spawn|raw_syscall|4
 test/qemu/spawn.cc|ErrnoStatus|status_without_builder|1
 test/qemu/strace_budget_test.cc|Write|raw_syscall|1
-test/qemu/stress_checks_test.cc|SetUp|raw_syscall|1
 test/qemu/stub_stack_test.cc|Memfd|raw_syscall|2
 test/qemu/stub_stack_test.cc|RecordFault|raw_syscall|1
 test/qemu/stub_stack_test.cc|RunStub|raw_syscall|4

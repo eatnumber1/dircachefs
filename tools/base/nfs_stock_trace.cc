@@ -11,7 +11,6 @@
 #include <string_view>
 #include <utility>
 
-#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -200,10 +199,3 @@ absl::StatusOr<std::string> SummarizeStockNfsTrace(std::string_view trace) {
 }
 
 }  // namespace dcfs
-
-// The C command dispatcher passes counted bytes; see stress_phase.cc.
-extern "C" int NfsStockTrace(const void *absl_nonnull command,
-                             size_t command_size) {
-  return dcfs::RunNfsStockTrace(
-      std::string_view(static_cast<const char *>(command), command_size));
-}

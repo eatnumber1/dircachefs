@@ -252,8 +252,9 @@
 //test/qemu:caller_capabilities_test | module_xfs | the modules bundle has xfs
 //test/qemu:caller_capabilities_test | quota | guest/caller_capabilities_test.cc:2261 sets hard limits on an ext4 disk
 //test/qemu:caller_capabilities_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:cancel_inventory_test_uml | io_counters | guest/slow_backing.cc reads a block device's stat file
 //test/qemu:cancel_inventory_test_uml | module_dm_delay | the modules bundle has dm_delay
-//test/qemu:cancel_test_uml | io_counters | guest/cancel.sh:68 reads a block device's stat file
+//test/qemu:cancel_test_uml | io_counters | guest/slow_backing.cc reads a block device's stat file
 //test/qemu:cancel_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
 //test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (guest/casefold_tune_oops.sh)
@@ -381,22 +382,6 @@
 //test/qemu:fault_ace_mixed_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_mixed_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:fault_ace_mixed_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:fault_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:fault_backing_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_backing_test_btrfs | module_loop | the modules bundle has loop
-//test/qemu:fault_backing_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_backing_test_ext4 | module_loop | the modules bundle has loop
-//test/qemu:fault_backing_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_backing_test_xfs | module_loop | the modules bundle has loop
-//test/qemu:fault_backing_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:fault_cache_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:fault_cache_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_cache_test_btrfs | module_loop | the modules bundle has loop
-//test/qemu:fault_cache_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_cache_test_ext4 | module_loop | the modules bundle has loop
-//test/qemu:fault_cache_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_cache_test_xfs | module_loop | the modules bundle has loop
-//test/qemu:fault_cache_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:fault_freeze_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_freeze_test_btrfs_uml | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_freeze_test_ext4_uml | module_dm_flakey | the modules bundle has dm_flakey
@@ -419,19 +404,34 @@
 //test/qemu:fault_power_kill_test_btrfs | killable_machine | runner flag --power-cut (the QEMU process is killed)
 //test/qemu:fault_power_kill_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_power_kill_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_kill_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_kill_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_power_kill_test_btrfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_kill_test_ext4 | killable_machine | runner flag --power-cut (the QEMU process is killed)
 //test/qemu:fault_power_kill_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_kill_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_kill_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_power_kill_test_ext4 | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_kill_test_xfs | killable_machine | runner flag --power-cut (the QEMU process is killed)
 //test/qemu:fault_power_kill_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_kill_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_kill_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_kill_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_power_kill_test_xfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_power_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_power_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_power_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_power_test_btrfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_power_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_power_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_power_test_ext4 | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_power_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_power_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_power_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_power_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_power_test_xfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_recover_btrfs_unpinned_test | drop_caches_evicts_btrfs_metadata | guest/fault_recover.sh:120 drops the caches so that the failing reads are met; btrfs keeps its metadata before 3649833a58b6 (Linux 6.16), so no read reaches the device on 6.12
 //test/qemu:fault_recover_btrfs_unpinned_test | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
 //test/qemu:fault_recover_btrfs_unpinned_test | module_btrfs | the modules bundle has btrfs
@@ -448,12 +448,32 @@
 //test/qemu:fault_selftest_test_uml | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_shutdown_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_shutdown_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_shutdown_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_shutdown_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_shutdown_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_shutdown_test_btrfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_shutdown_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_shutdown_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_shutdown_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_shutdown_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_shutdown_test_ext4 | scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_shutdown_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_shutdown_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_shutdown_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_shutdown_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_shutdown_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_shutdown_test_xfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_write_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_write_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_write_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_write_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_write_test_btrfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_write_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_write_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_write_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_write_test_ext4 | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_write_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_write_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_write_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_write_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_write_test_xfs | scsi | the modules bundle has virtio_scsi
 //test/qemu:fds_never_paths_test | proc_children | guest/fds_never_paths_test.cc reads /proc/PID/task/TID/children to find the daemon's pid
 //test/qemu:file_data_error_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:file_data_error_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
@@ -1086,12 +1106,14 @@
 //test/qemu:nfs_automount_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_automount_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_automount_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_backing_test | kprobes | arms tools/base/nfs_stock_trace.cc, which mounts tracefs: only a kernel with the options of kprobes has it
 //test/qemu:nfs_backing_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_backing_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_backing_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:nfs_backing_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_backing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_backing_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_backing_test_latest | kprobes | arms tools/base/nfs_stock_trace.cc, which mounts tracefs: only a kernel with the options of kprobes has it
 //test/qemu:nfs_listing_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_listing_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_listing_test | module_sd_mod | the modules bundle has sd_mod
@@ -1140,12 +1162,12 @@
 //test/qemu:nfs_sync_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_sync_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_sync_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:nfs_test_btrfs_uml | io_counters | guest/nfs.sh:434 compares the disk's sectors-read counter for a verdict
+//test/qemu:nfs_test_btrfs_uml | io_counters | guest/nfs_test.cc:DiskReads compares the disk's sectors-read counter for a verdict
 //test/qemu:nfs_test_btrfs_uml | module_btrfs | the modules bundle has btrfs
 //test/qemu:nfs_test_btrfs_uml | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_test_btrfs_uml | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_test_btrfs_uml | nfs_server | the modules bundle has nfsd
-//test/qemu:nfs_test_uml | io_counters | guest/nfs.sh:434 compares the disk's sectors-read counter for a verdict
+//test/qemu:nfs_test_uml | io_counters | guest/nfs_test.cc:DiskReads compares the disk's sectors-read counter for a verdict
 //test/qemu:nfs_test_uml | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_test_uml | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_test_uml | nfs_server | the modules bundle has nfsd
@@ -1505,30 +1527,30 @@
 //test/qemu:stop_proof_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stop_proof_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:stop_proof_test_xfs_latest | module_xfs | the modules bundle has xfs
-//test/qemu:stress_long_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_long_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_long_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:stress_long_test_btrfs | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_long_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_long_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_long_test_ext4 | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_long_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_long_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_long_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stress_long_test_xfs | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_random_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_random_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_random_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:stress_random_test_btrfs | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_random_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_random_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_random_test_ext4 | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_random_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_random_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_random_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stress_random_test_xfs | smp | fsstress -p 8 workers in parallel in the kernel
-//test/qemu:stress_short_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_short_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:stress_short_test_btrfs | smp | fsstress -p 4 workers in parallel in the kernel
-//test/qemu:stress_short_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_ext4 | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_short_test_ext4 | smp | fsstress -p 4 workers in parallel in the kernel
-//test/qemu:stress_short_test_ext4_journal | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_ext4_journal | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_short_test_ext4_journal | smp | fsstress -p 4 workers in parallel in the kernel
-//test/qemu:stress_short_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
+//test/qemu:stress_short_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress_test.cc
 //test/qemu:stress_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stress_short_test_xfs | smp | fsstress -p 4 workers in parallel in the kernel
 //test/qemu:subvolume_test | module_btrfs | the modules bundle has btrfs

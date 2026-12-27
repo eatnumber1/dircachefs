@@ -680,11 +680,10 @@ TEST(UmlRootfsTest, NoLetterPastZ) {
   EXPECT_THAT(error, HasSubstr("no disk letter"));
 }
 
-TEST(UmlShellOptionsTest, RootfsAndAppendNeedAScript) {
-  EXPECT_THAT(ShellOptionsRefusal(true, true, true), IsEmpty());
-  EXPECT_THAT(ShellOptionsRefusal(false, false, false), IsEmpty());
-  EXPECT_THAT(ShellOptionsRefusal(false, true, false), HasSubstr("--e2e"));
-  EXPECT_THAT(ShellOptionsRefusal(false, false, true), HasSubstr("--e2e"));
+TEST(UmlShellOptionsTest, AppendNeedsAScriptAndRootfsDoesNot) {
+  EXPECT_THAT(ShellOptionsRefusal(true, true), IsEmpty());
+  EXPECT_THAT(ShellOptionsRefusal(false, false), IsEmpty());
+  EXPECT_THAT(ShellOptionsRefusal(false, true), HasSubstr("--e2e"));
 }
 
 // An xfs disk made without the options would be a plain xfs, which fails

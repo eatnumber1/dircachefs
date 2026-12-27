@@ -263,11 +263,10 @@ durable point that fails ends the daemon, below). So, counted at
 requests, a power loss loses only about the last period of cache commits
 before the last request's start. With the kernel's periodic writeback off
 there is no period and no bound (`limitations/durability_zero_period.cfg`).
-`fault_power_test`'s `lag` and `lagclean`
-scenarios show, on real disks, a fill older than the period surviving a
-cut and one after the sync point lost; `sqlite_durability_test` judges the
-crash states around an `FSYNC`'s and a periodic sync point's durable
-points.
+`fault_power_test` shows, on real disks, a fill older than the period
+surviving a cut and one after the sync point lost;
+`sqlite_durability_test` judges the crash states around an `FSYNC`'s and a
+periodic sync point's durable points.
 
 Between requests there is no such bound (`limitations/durability_idle.cfg`:
 a commit, then time passing with no request): an idle daemon's last

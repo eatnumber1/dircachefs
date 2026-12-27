@@ -134,7 +134,7 @@ violation too, except one whose query failed because the cache database's
 storage failed (`sqlite3::IsStorageFailure`: SQLite's `SQLITE_IOERR`,
 `SQLITE_READONLY` and `SQLITE_CORRUPT`, which reach the caller as `EIO`),
 which is logged at WARNING: it decides nothing, and the daemon's requests get
-that `EIO` too (`fault_cache_test` on Linux 6.12, whose cache filesystem
+that `EIO` too (`fault_write_test` on Linux 6.12, whose cache filesystem
 refuses every read once an error has shut it down). Every `small` and
 `medium` `qemu_test` (the fast and presubmit tiers) boots the checking build,
 except `memory_test` and `bench_readdir_test`, which measure what ships

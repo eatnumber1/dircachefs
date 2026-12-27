@@ -2,8 +2,8 @@
 // The lock file the daemon puts at its mount's device name for
 // umount.fuse.dcfs to wait on, and the helper's wait for its flock. Waiting for
 // a real daemon, and what the helper does around a real unmount, are
-// test/qemu/guest/crashed_daemon_test.cc, test/qemu/guest/mount_dcfs.sh, the
-// systemd guest and startup_window_test: they take a mount.
+// test/qemu/guest/crashed_daemon_test.cc, test/qemu/guest/mount_dcfs_test.cc,
+// the systemd guest and startup_window_test: they take a mount.
 #include "dcfs/umount_helper.h"
 
 #include <fcntl.h>

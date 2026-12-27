@@ -16,24 +16,13 @@ entry here lacks, or when the entry names one no script does.
 RARE_GUEST_HELPERS = [
     "crash_states",
     "dcfs_bench",
-    "fsstress",
-    "fsx",
     "replay-log",
 ]
 
 # The rare helpers of the guest that runs each script, by script file name.
 GUEST_HELPERS_OF_SCRIPT = {
-    "bench_full.sh": ["dcfs_bench"],
-    "bench_readdir.sh": ["dcfs_bench"],
-    "bench_smoke.sh": ["dcfs_bench"],
-    "bench_write.sh": ["dcfs_bench"],
-    "cancel.sh": ["dcfs_bench"],
-    "cancel_inventory.sh": ["dcfs_bench"],
     "fault_recover.sh": ["dcfs_bench"],
     "sqlite_durability.sh": ["crash_states", "replay-log"],
-    "stress_long.sh": ["fsstress", "fsx"],
-    "stress_random.sh": ["fsstress", "fsx"],
-    "stress_short.sh": ["fsstress", "fsx"],
 }
 
 def guest_helpers(script):

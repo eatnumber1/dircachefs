@@ -12,8 +12,8 @@
 FAILED=0
 . "$(dirname "$0")/lib.sh"
 # The commands the runner execs in this chroot (its own audit; lib.sh's
-# GUEST_COMMANDS is the busybox initramfs's set, not this Debian one --
-# guest/nfs.sh names its own for the same reason). mount and umount are
+# GUEST_COMMANDS is the busybox initramfs's set, not this Debian one).
+# mount and umount are
 # /usr/bin's; the runner execs each by absolute path.
 # testutil is in /usr/local/bin (install_dcfs_into), which the chroot PATH
 # lacks: it is named by its path, or every run reports it missing (the exec

@@ -26,7 +26,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -213,62 +212,6 @@ void Pin(std::string_view name, std::string_view got, std::string_view want) {
   Fact(name, got);
   EXPECT_EQ(got, want) << name;
 }
-
-// A file handle of an object (name_to_handle_at), with the storage the
-// kernel needs for the variable-length struct file_handle.
-class Handle {
- public:
-  static absl::StatusOr<Handle> Of(std::string_view path) {
-    Handle handle;
-    handle.storage_.resize(sizeof(file_handle) + MAX_HANDLE_SZ);
-    file_handle *fh = handle.get();
-    fh->handle_bytes = MAX_HANDLE_SZ;
-    int mount_id = 0;
-    RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), path, *fh, mount_id));
-    return handle;
-  }
-
-  // The handle of the object `fd` (any descriptor, O_PATH too) is on.
-  static absl::StatusOr<Handle> OfDescriptor(const FileDescriptor &fd) {
-    Handle handle;
-    handle.storage_.resize(sizeof(file_handle) + MAX_HANDLE_SZ);
-    file_handle *fh = handle.get();
-    fh->handle_bytes = MAX_HANDLE_SZ;
-    int mount_id = 0;
-    RETURN_IF_ERROR(
-        BackingNameToHandleAt(fd, "", *fh, mount_id, AT_EMPTY_PATH));
-    return handle;
-  }
-
-  // Whether both are the same bytes of the same type.
-  bool SameBytes(const Handle &other) const {
-    const auto *mine = reinterpret_cast<const file_handle *>(
-        std::to_address(storage_.begin()));
-    const auto *theirs = reinterpret_cast<const file_handle *>(
-        std::to_address(other.storage_.begin()));
-    return mine->handle_type == theirs->handle_type &&
-           std::ranges::equal(SpanOf(mine->f_handle, mine->handle_bytes),
-                              SpanOf(theirs->f_handle, theirs->handle_bytes));
-  }
-
-  // open_by_handle_at on a mount: `mount_fd` is an open (not O_PATH)
-  // descriptor of the mount's root, which the call resolves the mount by
-  // (fs/fhandle.c:get_path_from_fd).
-  absl::StatusOr<FileDescriptor> Open(const FileDescriptor &mount_fd,
-                                      int flags) const {
-    return BackingOpenByHandleAt(mount_fd,
-                                 *reinterpret_cast<const file_handle *>(
-                                     std::to_address(storage_.begin())),
-                                 flags);
-  }
-
- private:
-  Handle() = default;
-  file_handle *absl_nonnull get() {
-    return reinterpret_cast<file_handle *>(std::to_address(storage_.begin()));
-  }
-  std::vector<uint8_t> storage_;
-};
 
 // statx of `path` or of an open descriptor, forced to ask the server.
 constexpr unsigned kMask = STATX_BASIC_STATS | STATX_BTIME;
@@ -565,8 +508,9 @@ class NfsFactsTest : public testing::Test {
 
   // The open by handle of `handle` (of a file on this export) with each of
   // three sets of flags, on a client that has nothing cached before each:
-  // the result, the calls, and where /proc puts the descriptor. nfs_backing.sh
-  // pins an O_PATH open by handle on NFSv4.2, so `skip_o_path` leaves it out.
+  // the result, the calls, and where /proc puts the descriptor.
+  // nfs_backing_test pins an O_PATH open by handle on NFSv4.2, so `skip_o_path`
+  // leaves it out.
   absl::Status OpenByHandleOnEachFlag(NfsClientVersion version,
                                       std::string_view options,
                                       std::string_view tag,
@@ -1129,7 +1073,7 @@ bool KernelAtLeast(KernelVersion least) {
 // What the version changes in the attributes: the birth time. NFSv4.1 and
 // later carry it, with a client from Linux 6.17 (4b5427414749 adds
 // NFS_INO_INVALID_BTIME: earlier ones never ask for it); NFSv3 has none.
-// nfs_backing.sh pins 4.2's.
+// nfs_backing_test pins 4.2's.
 TEST_F(NfsFactsTest, TheBirthTimeOnOtherVersions) {
   ASSERT_THAT(WriteFile(absl::StrCat(ServerDir(), "/f"), "hello"), IsOk());
   for (const auto &[version, protocol, options] :
@@ -3301,7 +3245,7 @@ void ExpectColdCalls(const absl::btree_map<std::string, OpCounts> &steps) {
 // (dcfs/backing.cc: an O_PATH open of the name, statx, the handle, the
 // reopen for FS_IOC_GETVERSION, the ACL and the xattr names): the
 // operations each step sends, summed over ten files on a client with nothing
-// cached (the ioctl itself is nfs_backing.sh's: ENOTTY).
+// cached (the ioctl itself is nfs_backing_test's: ENOTTY).
 TEST_F(NfsDelegationFactsTest, TheCallsOfAColdListingPerFile) {
   ASSERT_OK_AND_ASSIGN(std::string nfs, MountExport(NfsClientVersion::kV42));
   constexpr int kFiles = 10;

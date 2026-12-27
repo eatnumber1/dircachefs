@@ -8,35 +8,33 @@
 # powers off (uml_start.h): the wall clock in nanoseconds and a hash of the
 # first random bytes then.
 # <set> | <step> | <metric> | <value>, the set plain, max or cost.
-# A step is a TT-LOG step of guest/cancel.sh or diskN-KIND (N: the disk's
+# A step is a TT-LOG step of guest/cancel_test.cc or diskN-KIND (N: the disk's
 # number, 0 for vda; KIND: its requests' kind), whose metrics are the
 # requests and their bytes over the whole run.
 
-plain | ls-sigint-reads | count | 139
-plain | find-sigkill-reads | count | 6
-plain | full-listing-reads | count | 1391
-plain | disk0-read | runs | 1
-plain | disk0-read | bytes | 4096
-plain | disk1-read | runs | 79
-plain | disk1-read | bytes | 4172800
-plain | disk2-read | runs | 465
-plain | disk2-read | bytes | 7448576
-plain | disk1-write | runs | 83
-plain | disk1-write | bytes | 8212480
-plain | disk1-flush | runs | 42
+plain | ls-sigint-reads | count | 169
+plain | find-sigkill-reads | count | 137
+plain | full-listing-reads | count | 1394
+plain | disk0-read | runs | 75
+plain | disk0-read | bytes | 4162560
+plain | disk1-read | runs | 457
+plain | disk1-read | bytes | 7428096
+plain | disk0-write | runs | 91
+plain | disk0-write | bytes | 8273920
+plain | disk0-flush | runs | 46
+plain | disk0-flush | bytes | 0
+plain | disk1-write | runs | 1324
+plain | disk1-write | bytes | 198537216
+plain | disk1-flush | runs | 51
 plain | disk1-flush | bytes | 0
-plain | disk2-write | runs | 1326
-plain | disk2-write | bytes | 200507392
-plain | disk2-flush | runs | 53
-plain | disk2-flush | bytes | 0
 plain | clock-at-end | ns | 1700000008535166827
-plain | rng-at-end | hash | 3044652014178032322
+plain | rng-at-end | hash | 4664545673019957701
 
-# Upper bounds, in the plain build: the backing disk's runs (disk 2, vdc)
+# Upper bounds, in the plain build: the backing disk's runs (disk 1, vdb)
 # may only fall (plain's measurement).
-max | disk2-read | runs | 465
-max | disk2-write | runs | 1326
-max | disk2-flush | runs | 53
+max | disk1-read | runs | 457
+max | disk1-write | runs | 1324
+max | disk1-flush | runs | 51
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in the plain build.

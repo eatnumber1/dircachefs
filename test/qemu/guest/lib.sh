@@ -66,9 +66,8 @@ require_no_reclaim() {
 # kernel_oops (guest/kernel_oops.h) prints the kernel's failures as
 # KERNEL-OOPS: lines (with the log around the first), which the host's verdict
 # (run-qemu.sh) fails a boot on. The console runs at loglevel=3 and shows only
-# the worst of these, so a boot that is killed before guest/init's own scan at
-# its end (the first boot of a power cut, guest/fault_power.sh) prints them
-# itself before it is cut. The OOM pattern is guest/init's (mem_report), which
+# the worst of these, so a boot that never reaches guest/init's own scan at its
+# end (guest/systemd_run.sh's) prints them itself. The OOM pattern is guest/init's (mem_report), which
 # has it for the guests with no lib.sh; //test/qemu:run_qemu_verdict_test
 # checks that the two agree.
 dmesg_oom_lines() {
@@ -79,8 +78,8 @@ dmesg_oom_lines() {
 # snapshot DIR [atime]: one line per entry under DIR (lost+found left out),
 # sorted: "<path> <type> <size> <mode> <links>" and, for a regular file, the
 # md5sum of its contents. What two trees must agree on to be the same tree:
-# dcfs's served one and the backing filesystem's (guest/fault_power.sh,
-# guest/fault_ace.sh, guest/fault_freeze.sh, guest/fault_recover.sh).
+# dcfs's served one and the backing filesystem's (guest/fault_ace.sh,
+# guest/fault_freeze.sh, guest/fault_recover.sh).
 #
 # With "atime" (step 23.8), also every entry's access time to the nanosecond,
 # except a directory's or a symlink's: dcfs serves files' from the backing
@@ -308,7 +307,7 @@ quiesce_backing() {
 # attributes, step 23.1) to land before a zero-reads baseline: the checking
 # daemon's lookup_nodes ($DCFS_COUNTERS_FILE) settles at N, the dcfs inodes
 # the script still holds; a wrong N hangs to Bazel's timeout. A production
-# daemon (stress_long, idle_long, readdir_boundary) writes no counters file:
+# daemon (a test of the large tier) writes no counters file:
 # its wait is quiesce_daemon's guess.
 drop_caches_quiesced() {
 	drop_caches

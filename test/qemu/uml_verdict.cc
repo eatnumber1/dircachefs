@@ -222,10 +222,9 @@ std::optional<std::string> UmlUbdWord(bool time_travel_ext, char letter,
   return absl::StrCat("ubd", letter - 'a', "=", image);
 }
 
-std::string_view ShellOptionsRefusal(bool has_script, bool has_rootfs,
-                                     bool has_append) {
-  if (!has_script && (has_rootfs || has_append)) {
-    return "--rootfs and --append are for a shell test (--e2e)";
+std::string_view ShellOptionsRefusal(bool has_script, bool has_append) {
+  if (!has_script && has_append) {
+    return "--append is for a shell test (--e2e)";
   }
   return "";
 }

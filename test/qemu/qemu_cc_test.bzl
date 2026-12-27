@@ -54,6 +54,7 @@ load(
     "device_refusal",
     "expect_hang_refusal",
     "needs_refusal",
+    "power_cut_refusal",
     "expected_skips_refusal",
     "kernel_refusal",
     "qemu_cc_test_refusal",
@@ -121,6 +122,7 @@ def qemu_cc_test(
         flight_check = None,
         flight_recorder = None,
         kill_on = None,
+        power_cut = [],
         expect_hang = False,
         expect_dump = "",
         expect_bound = "",
@@ -138,6 +140,7 @@ def qemu_cc_test(
         time_travel_request_log = False,
         uml_boots = 1,
         uml_seed = UML_DEFAULT_SEED,
+        uml_expect = None,
         expected_skips = {},
         expected_skips_asan = {},
         expected_skips_msan = {},
@@ -223,6 +226,13 @@ def qemu_cc_test(
             guest's management console, uml_mconsole.h). Refused with kill_on,
             and with a TIMEOUT of 20 s or less (expect_hang_refusal): such a
             boot has no dump.
+        power_cut: names of tests of the binary: instead of one boot,
+            run-qemu.sh --power-cut boots the guest twice for each, over the
+            same disks. The first boot runs the test with the marker line
+            DCFS-POWER-CUT-NOW in it, at which QEMU is killed, and the second
+            its checks. The binary's main() reads the kernel words dcfs_scenario
+            (the name) and dcfs_boot (guest/fault_power_test.cc). Refused with
+            kill_on and uml.
         expect_dump: with expect_hang, an RE2 pattern a line of the `<name>_uml`
             target's dump must match (uml_runner --expect-dump; the QEMU
             target's dump is not checked): what the test says the kernel
@@ -264,7 +274,7 @@ def qemu_cc_test(
             DCFS_FORCE_CPUS, DCFS_MEM or DCFS_WALFRAMES knob set (it honours
             none; DCFS_NOISY=1 it honours as the kernel word, with the one
             CPU UML has). Refused with cpus above 1, flight_check,
-            kill_on, rootfs, env or flight_recorder
+            kill_on, env or flight_recorder
             (uml_refusal); not built under a sanitizer (but see
             uml_sanitizers) or coverage (so `cov_objects` has nothing to
             carry). `modules` are checked, not
@@ -307,6 +317,8 @@ def qemu_cc_test(
             `uml_boots` boots agree (uml_seed_refusal): None, and any seed but
             the default, need time_travel = "ext", and None needs uml_boots
             of 2 or more.
+        uml_expect: same as qemu_test's: the label of a file of expected
+            numbers, which uml_runner holds boot 1 to.
         expected_skips: the checks that may skip, each with its reason (a
             string that must not be empty): a guest check's name, or a gtest
             test's `Suite.Test` as gtest prints it. run-qemu.sh
@@ -598,6 +610,11 @@ def qemu_cc_test(
     kill_args = []
     if kill_on:
         kill_args = ["--kill-on", kill_on]
+    refusal = power_cut_refusal(name, power_cut, kill_on, uml)
+    if refusal:
+        fail(refusal)
+    if power_cut:
+        kill_args = ["--power-cut", ",".join(power_cut)]
     if expect_hang:
         refusal = expect_hang_refusal(name, kill_on, env)
         if refusal:
@@ -667,7 +684,6 @@ def qemu_cc_test(
             cpus,
             flight_check,
             kill_on,
-            rootfs,
             uml_env,
             flight_recorder,
         )
@@ -681,6 +697,7 @@ def qemu_cc_test(
             asan_mem,
             disks,
             tags,
+            rootfs = rootfs,
             sanitizers = uml_sanitizers,
             guest_limits = fs.limits,
             time_travel = time_travel,
@@ -688,6 +705,7 @@ def qemu_cc_test(
             seed = uml_seed,
             schedule = time_travel_schedule,
             request_log = time_travel_request_log,
+            expect = uml_expect,
             cov_objects = [":" + bin_name] + dcfs_label + cov_objects,
             modules = modules_archive,
             expected_skips = expected_skips,
