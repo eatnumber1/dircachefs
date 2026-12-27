@@ -1095,7 +1095,10 @@ exports_files(
       "migrate.cc",
       "sqlite.cc",
     ],
-    visibility = ["//tools/sqlite_proof:__pkg__"],
+    visibility = [
+        "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
 )
 
 
