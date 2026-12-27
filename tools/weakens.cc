@@ -15,6 +15,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/btree_set.h"
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
@@ -37,6 +38,7 @@
 #include "tools/weakens_input_keys.h"
 #include "tools/weakens_lines.h"
 #include "tools/weakens_lists.h"
+#include "tools/weakens_rosters.h"
 #include "tools/weakens_skips.h"
 #include "tools/weakens_strict.h"
 #include "tools/weakens_text.h"
@@ -160,6 +162,26 @@ bool HasDirectory(std::string_view path, std::string_view directory) {
                            absl::StrCat("/", directory, "/"));
 }
 
+// Whether `path` holds what a proof by crux checks: its harness, its ghosts
+// and its stand-ins. The programs beside them have tests of their own.
+bool IsProofFile(std::string_view path) {
+  static constexpr std::array<std::string_view, 4> kProofs = {
+      "bedrock/proof/", "tools/kernel_proof/", "tools/parser_proof/",
+      "tools/sqlite_proof/"};
+  return absl::c_any_of(kProofs,
+                        [path](std::string_view tree) {
+                          return path.starts_with(tree);
+                        }) &&
+         (HasDirectory(path, "proof_only") || path.ends_with(".h") ||
+          absl::StrContains(path, "/harness_"));
+}
+
+// Whether `name` is a function that a proof checks with.
+bool IsProofCheck(std::string_view name) {
+  return name.starts_with("Check") || name == "check" ||
+         name == "CrucibleAssert" || name == "crucible_assert";
+}
+
 }  // namespace
 
 // The files whose changed strings and removed cases the weakens check reads:
@@ -175,7 +197,7 @@ bool IsTestFile(std::string_view path) {
   static constexpr std::array<std::string_view, 3> kTrees = {
       "test/", "formal/known_bugs/", "formal/limitations/"};
   static constexpr std::string_view kFixtureTree = "tools/style_matchers/";
-  return IsBuildFile(path) ||
+  return IsBuildFile(path) || IsProofFile(path) ||
          absl::c_any_of(
              kTestSuffixes,
              [&](std::string_view suffix) { return path.ends_with(suffix); }) ||
@@ -1239,7 +1261,9 @@ bool CallsMacro(std::string_view text,
 // when it defines a macro, for the statements of its body.
 class CppReader {
  public:
-  explicit CppReader(std::string_view text) : text_(text), lines_(text) {}
+  // `is_proof`: the file is a proof's (IsProofFile).
+  CppReader(std::string_view text, bool is_proof)
+      : text_(text), lines_(text), is_proof_(is_proof) {}
 
   FileStatements Read() {
     size_t i = 0;
@@ -1257,7 +1281,7 @@ class CppReader {
       }
       size_t end = TokenEnd(Text(), i, Lang::kCpp);
       if (IsNameStart(text_[i])) {
-        if (StartsAssertionCall(Text(), i, end)) end = ReadStatement(i, end);
+        if (StartsStatement(i, end)) end = ReadStatement(i, end);
       } else if (end == i + 1) {
         Punctuation(i);
       }
@@ -1279,6 +1303,15 @@ class CppReader {
   };
 
   bool InFunction() const { return function_scope_.has_value(); }
+
+  // Whether the name `text_[begin, end)` starts an assertion call. Outside a
+  // function, the name of a proof's check is its declaration.
+  bool StartsStatement(size_t begin, size_t end) const {
+    if (StartsAssertionCall(Text(), begin, end)) return true;
+    return is_proof_ && InFunction() &&
+           Text().substr(SkipSpace(Text(), end), 1) == "(" &&
+           IsProofCheck(Text().substr(begin, end - begin));
+  }
 
   // The text the scan is in: all of the file, or one macro's definition.
   std::string_view Text() const { return text_.substr(0, limit_); }
@@ -1522,6 +1555,7 @@ class CppReader {
 
   std::string_view text_;
   LineIndex lines_;
+  bool is_proof_ = false;
   FileStatements result_;
   std::vector<Scope> scopes_;
   std::optional<size_t> function_scope_;  // the outermost function's index
@@ -1734,7 +1768,9 @@ class PythonReader {
 FileStatements ReadStatements(std::string_view path,
                               std::string_view contents) {
   if (path.ends_with(".py")) return PythonReader(contents).Read();
-  if (LangOf(path) == Lang::kCpp) return CppReader(contents).Read();
+  if (LangOf(path) == Lang::kCpp) {
+    return CppReader(contents, IsProofFile(path)).Read();
+  }
   return {};
 }
 
@@ -2511,16 +2547,9 @@ absl::StatusOr<bool> HunkLevel(std::string_view line,
   return HunkLineOf(line, files.back().hunks.back(), added, removed);
 }
 
-// The macros that are test rules at revision `id`, read from its .bzl files
-// (JudgedMacros); empty, and no git call made, when the commit changes no
-// BUILD file.
-absl::StatusOr<absl::flat_hash_set<std::string>> JudgedMacrosAt(
-    CommandRunner &runner, const std::string &id,
-    const std::vector<FileDiff> &files) {
-  if (!absl::c_any_of(
-          files, [](const FileDiff &file) { return IsBuildFile(file.path); })) {
-    return absl::flat_hash_set<std::string>();
-  }
+// The texts of the .bzl files of the tree at the commit `id`.
+absl::StatusOr<std::vector<std::string>> BzlTextsAt(CommandRunner &runner,
+                                                    const std::string &id) {
   ASSIGN_OR_RETURN(std::string listing, Capture(runner, {"git", "ls-tree", "-r",
                                                          "--name-only", id}));
   std::vector<std::string> texts;
@@ -2529,7 +2558,107 @@ absl::StatusOr<absl::flat_hash_set<std::string>> JudgedMacrosAt(
     ASSIGN_OR_RETURN(std::string text, FileAt(runner, id, path));
     texts.push_back(std::move(text));
   }
-  return JudgedMacros(texts);
+  return texts;
+}
+
+// Whether `path` is a BUILD or .bzl file.
+bool IsStarlark(std::string_view path) {
+  return IsBuildFile(path) || path.ends_with(".bzl");
+}
+
+// The constants among `names` that a BUILD or .bzl file makes tests from, at
+// `revision`.
+absl::StatusOr<absl::flat_hash_set<std::string>> MadeElsewhere(
+    CommandRunner &runner, const std::string &revision,
+    const absl::flat_hash_set<std::string> &names, const RosterRules &rules) {
+  absl::flat_hash_set<std::string> made;
+  if (names.empty()) return made;
+  std::vector<std::string> argv = {"git", "grep", "-l", "-w", "-F"};
+  for (const std::string &name :
+       absl::btree_set<std::string>(names.begin(), names.end())) {
+    argv.insert(argv.end(), {"-e", name});
+  }
+  argv.insert(argv.end(), {revision, "--", "*BUILD.bazel", "*.bzl"});
+  ASSIGN_OR_RETURN(CommandResult found, runner.Run(argv));
+  if (found.exit_code == 1) return made;  // git grep: no line matches
+  if (found.exit_code != 0) {
+    return InternalErrorBuilder()
+           << "`" << absl::StrJoin(argv, " ") << "` exit " << found.exit_code
+           << ": " << found.output;
+  }
+  for (std::string_view path :
+       absl::StrSplit(found.output, '\n', absl::SkipEmpty())) {
+    absl::ConsumePrefix(&path, absl::StrCat(revision, ":"));
+    ASSIGN_OR_RETURN(std::string text, FileAt(runner, revision, path));
+    for (const std::string &name : RostersOf(text, rules).loaded) {
+      if (names.contains(name)) made.insert(name);
+    }
+  }
+  return made;
+}
+
+// The rosters of the .bzl file `text`, those that only other files of
+// `revision` make tests from among them.
+absl::StatusOr<Rosters> BzlRosters(
+    CommandRunner &runner, const std::string &revision, std::string_view text,
+    const absl::flat_hash_set<std::string> &names, RosterRules rules) {
+  ASSIGN_OR_RETURN(rules.constants,
+                   MadeElsewhere(runner, revision, names, rules));
+  return RostersOf(text, rules);
+}
+
+// Whether `files` lose a line: without one, no roster loses an entry.
+bool RemovesALine(const std::vector<FileDiff> &files) {
+  return absl::c_any_of(files, [](const FileDiff &file) {
+    return absl::c_any_of(file.hunks, [](const DiffHunk &hunk) {
+      return absl::c_any_of(hunk.lines, [](const DiffHunkLine &line) {
+        return line.marker == '-';
+      });
+    });
+  });
+}
+
+// The entries that the commit `id` takes from the lists that tests are made
+// from. `files` are its BUILD and .bzl files, `texts` the .bzl files of the
+// tree, `deleted` the files with test cases that it deletes.
+absl::StatusOr<std::vector<WeakensFinding>> RosterFindings(
+    CommandRunner &runner, const std::string &id,
+    const std::vector<FileDiff> &files, const std::vector<std::string> &texts,
+    const absl::flat_hash_set<std::string> &macros,
+    const absl::flat_hash_set<std::string> &deleted) {
+  if (!RemovesALine(files)) return std::vector<WeakensFinding>();
+  RosterRules rules = {.macros = macros};
+  for (const std::string &text : texts) {
+    rules.parameters.merge(RostersOf(text, {.macros = macros}).parameters);
+  }
+  std::vector<RosterChange> changes;
+  for (const FileDiff &file : files) {
+    RosterChange &made = changes.emplace_back();
+    made.path = file.path;
+    made.before = RostersOf(file.old_contents, rules);
+    made.after = RostersOf(file.new_contents, rules);
+    if (IsBuildFile(file.path)) continue;
+    // Asks who uses the file's constants only when one lost an entry.
+    RosterRules all = rules;
+    all.constants = made.before.constants;
+    Rosters before = RostersOf(file.old_contents, all);
+    Rosters after = RostersOf(file.new_contents, all);
+    auto lost = [&](const Rosters &old_side, const Rosters &new_side) {
+      return LostEntries(
+                 {{.path = file.path, .before = old_side, .after = new_side}},
+                 deleted)
+          .size();
+    };
+    if (lost(before, after) == lost(made.before, made.after)) {
+      continue;
+    }
+    ASSIGN_OR_RETURN(made.before,
+                     BzlRosters(runner, absl::StrCat(id, "^"),
+                                file.old_contents, before.constants, rules));
+    ASSIGN_OR_RETURN(made.after, BzlRosters(runner, id, file.new_contents,
+                                            after.constants, rules));
+  }
+  return LostEntries(changes, deleted);
 }
 
 // Whether the string token `token` of a BUILD file names `source`, a path
@@ -2772,6 +2901,23 @@ absl::StatusOr<std::vector<WeakensFinding>> DropAddedCases(
   return kept;
 }
 
+// The same for the entries of the lists that tests are made from, and for the
+// cases.
+absl::StatusOr<std::vector<WeakensFinding>> DropAdded(
+    CommandRunner &runner, const std::string &base,
+    std::vector<WeakensFinding> findings) {
+  std::vector<WeakensFinding> kept;
+  for (WeakensFinding &finding : findings) {
+    if (finding.from_roster) {
+      ASSIGN_OR_RETURN(std::string contents,
+                       FileAt(runner, base, finding.file));
+      if (!absl::StrContains(contents, finding.name)) continue;
+    }
+    kept.push_back(std::move(finding));
+  }
+  return DropAddedCases(runner, base, std::move(kept));
+}
+
 // Removes from the BUILD.bazel or .bzl `file` of the commit `id` the lines
 // that name the same target or value as a line they replace
 // (SameTargetFiles), reading at `id` the files that judgement wants.
@@ -2800,6 +2946,50 @@ absl::Status ElideSameTarget(CommandRunner &runner, const std::string &id,
   return absl::OkStatus();
 }
 
+// The files that a commit changes, by what judges them.
+struct ChangedFiles {
+  std::vector<FileDiff> tests;
+  std::vector<FileDiff> lists;
+  std::vector<FileDiff> starlark;            // the BUILD and .bzl files
+  absl::flat_hash_set<std::string> deleted;  // the test files it deletes
+  std::vector<WeakensFinding> loosened;      // what the skip files say
+};
+
+// Reads the files that the commit `id` changes.
+absl::StatusOr<ChangedFiles> ReadChanged(CommandRunner &runner,
+                                         const std::string &id) {
+  ASSIGN_OR_RETURN(
+      std::string diff,
+      Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
+                       "--no-renames", "--root", id}));
+  ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
+  ChangedFiles changed;
+  for (FileDiff &file : files) {
+    bool is_test = IsTestFile(file.path);
+    bool is_list = IsListFile(file.path);
+    bool is_skips = IsSkipFile(file.path);
+    // The BUILD and .bzl files are skip files too.
+    if (!is_test && !is_list && !is_skips) continue;
+    ASSIGN_OR_RETURN(file.old_contents,
+                     FileAt(runner, absl::StrCat(id, "^"), file.path));
+    ASSIGN_OR_RETURN(file.new_contents, FileAt(runner, id, file.path));
+    if (is_skips) {
+      std::vector<WeakensFinding> found = SkipFindings(file);
+      changed.loosened.insert(changed.loosened.end(), found.begin(),
+                              found.end());
+    }
+    if (is_list) changed.lists.push_back(file);
+    // A file without cases, such as a shell script, is judged by nothing else.
+    if (is_test && file.new_contents.empty() &&
+        !DeclaredCases(file.path, file.old_contents).empty()) {
+      changed.deleted.insert(file.path);
+    }
+    if (IsStarlark(file.path)) changed.starlark.push_back(file);
+    if (is_test) changed.tests.push_back(std::move(file));
+  }
+  return changed;
+}
+
 // What the commit `id` does to the tests and the expectation files: the test
 // sources' findings, then the files' (weakens_lists.h). The test-source checks
 // look at the commit's test area only (IsTestFile): a
@@ -2808,52 +2998,39 @@ absl::Status ElideSameTarget(CommandRunner &runner, const std::string &id,
 // the BUILD files that say which files a test builds are read there.
 absl::StatusOr<std::vector<WeakensFinding>> CommitFindings(
     CommandRunner &runner, const std::string &id, const std::string &tip) {
-  ASSIGN_OR_RETURN(
-      std::string diff,
-      Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
-                       "--no-renames", "--root", id}));
-  ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
-  std::vector<FileDiff> tests;
-  std::vector<FileDiff> lists;
-  std::vector<WeakensFinding> loosened;
-  for (FileDiff &file : files) {
-    bool is_test = IsTestFile(file.path);
-    bool is_list = IsListFile(file.path);
-    bool is_skips = IsSkipFile(file.path);
-    if (!is_test && !is_list && !is_skips) continue;
-    ASSIGN_OR_RETURN(file.old_contents,
-                     FileAt(runner, absl::StrCat(id, "^"), file.path));
-    ASSIGN_OR_RETURN(file.new_contents, FileAt(runner, id, file.path));
-    if (is_skips) {
-      std::vector<WeakensFinding> found = SkipFindings(file);
-      loosened.insert(loosened.end(), found.begin(), found.end());
-    }
-    if (is_list) lists.push_back(file);
-    if (is_test) tests.push_back(std::move(file));
-  }
+  ASSIGN_OR_RETURN(ChangedFiles changed, ReadChanged(runner, id));
   // The targets the commit adds, wherever its BUILD files are: a need row of
   // one of them is no loosening.
   absl::flat_hash_set<std::string> added_targets;
-  for (const FileDiff &file : tests) {
+  for (const FileDiff &file : changed.tests) {
     absl::flat_hash_set<std::string> added = AddedTargets(file);
     added_targets.insert(added.begin(), added.end());
   }
-  for (const FileDiff &file : lists) {
+  for (const FileDiff &file : changed.lists) {
     std::vector<WeakensFinding> found = ListFindings(file, added_targets);
-    loosened.insert(loosened.end(), found.begin(), found.end());
+    changed.loosened.insert(changed.loosened.end(), found.begin(), found.end());
   }
-  for (FileDiff &file : tests) {
+  for (FileDiff &file : changed.tests) {
     RETURN_IF_ERROR(ElideSameTarget(runner, id, file));
   }
-  ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> macros,
-                   JudgedMacrosAt(runner, id, tests));
-  std::vector<Reading> readings = ReadSides(tests);
-  ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> built,
-                   BuiltSources(runner, tip, MoveTargets(tests, readings)));
+  std::vector<std::string> texts;
+  if (!changed.starlark.empty()) {
+    ASSIGN_OR_RETURN(texts, BzlTextsAt(runner, id));
+  }
+  absl::flat_hash_set<std::string> macros = JudgedMacros(texts);
+  std::vector<Reading> readings = ReadSides(changed.tests);
+  ASSIGN_OR_RETURN(
+      absl::flat_hash_set<std::string> built,
+      BuiltSources(runner, tip, MoveTargets(changed.tests, readings)));
   std::vector<WeakensFinding> findings =
-      Findings(tests, readings, built, macros);
-  NameCases(tests, findings);
-  findings.insert(findings.end(), loosened.begin(), loosened.end());
+      Findings(changed.tests, readings, built, macros);
+  NameCases(changed.tests, findings);
+  ASSIGN_OR_RETURN(std::vector<WeakensFinding> lost,
+                   RosterFindings(runner, id, changed.starlark, texts, macros,
+                                  changed.deleted));
+  findings.insert(findings.end(), lost.begin(), lost.end());
+  findings.insert(findings.end(), changed.loosened.begin(),
+                  changed.loosened.end());
   return findings;
 }
 
@@ -3355,8 +3532,8 @@ absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
                      CommitFindings(runner, id, report.last));
     if (id != report.first) {
       ASSIGN_OR_RETURN(findings,
-                       DropAddedCases(runner, absl::StrCat(report.first, "^"),
-                                      std::move(findings)));
+                       DropAdded(runner, absl::StrCat(report.first, "^"),
+                                 std::move(findings)));
     }
     if (findings.empty()) continue;
     ASSIGN_OR_RETURN(std::string message,
@@ -3401,8 +3578,9 @@ std::string FormatFinding(const WeakensFinding &finding) {
   switch (finding.kind) {
     case WeakensFindingKind::kDeletedTest:
       return absl::StrCat(
-          "  deleted test case: ", finding.name, " at ", finding.file, ":",
-          finding.line,
+          finding.from_roster ? "  lost from a list that tests are made from: "
+                              : "  deleted test case: ",
+          finding.name, " at ", finding.file, ":", finding.line,
           finding.label.empty() ? "" : absl::StrCat(" (", finding.label, ")"),
           "\n    - ", finding.old_text, "\n");
     case WeakensFindingKind::kLoosened: {
