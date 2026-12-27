@@ -8262,6 +8262,20 @@ TEST(WeakensRosters, TheFormsOfAListAreRead) {
   }
 }
 
+// The first line of a commit message's entry has room for few words.
+TEST(Weakens, AReasonMayStartOnTheLineBelow) {
+  std::vector<FileEdit> edits = {Edit("a/x_test.cc",
+                                      "TEST(A, B) {\n  EXPECT_EQ(a, 1);\n}\n",
+                                      "TEST(A, B) {\n}\n")};
+  ASSERT_OK_AND_ASSIGN(WeakensReport waived,
+                       CheckWhole(edits, "1.1: c\n\nWeakens:\n  a is gone\n"));
+  ASSERT_OK_AND_ASSIGN(WeakensReport empty,
+                       CheckWhole(edits, "1.1: c\n\nWeakens:\n"));
+
+  EXPECT_TRUE(waived.Accepted());
+  EXPECT_FALSE(empty.Accepted());
+}
+
 TEST(WeakensRosters, AnEntryThatTheRangeAddedItselfIsFree) {
   std::vector<FileEdit> edits = {
       Edit("a/BUILD.bazel", absl::StrCat("CASES = [\"x\", \"y\"]\n", kLoop),

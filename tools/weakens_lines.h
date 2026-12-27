@@ -14,10 +14,11 @@ namespace dcfs {
 
 // One `Weakens:` line of a message.
 struct WeakensLine {
-  // What follows `Weakens:` on its own line, stripped.
+  // The first line of what the author wrote, stripped: what follows `Weakens:`,
+  // or the line under it when nothing does. Empty when there is no text.
   std::string first;
-  // The same with the lines indented under it joined by single spaces: the
-  // whole of what the author wrote.
+  // The whole of it, the lines indented under `Weakens:` joined by single
+  // spaces.
   std::string text = {};
 };
 
