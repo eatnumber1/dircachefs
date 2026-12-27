@@ -14254,6 +14254,477 @@ call_proof(
     plants = PARENT_OF_PLANTS,
 )
 
+# The dispatcher (dispatch_stubs.cc).
+cc_library(
+    name = "dispatch_ghost",
+    hdrs = ["dispatch_ghost.h"],
+    deps = [
+        "//dcfs:protocol_events",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "dispatch_stubs",
+    srcs = ["proof_only/dispatch_stubs.cc"],
+    deps = [
+        ":dispatch_ghost",
+        ":io_ghost",
+        "//bedrock:status",
+        "//dcfs:dir_cache_fs",
+        "//dcfs:metadata_cache",
+        "//dcfs:protocol_events",
+        "//fusewire:fuse_request",
+        "//fusewire:fuse_wire",
+        "//fusewire:init_choice",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# ... and dispatch_stubs.cc and plain_stubs.cc and small_table_stub.cc.
+DISPATCH_STUBS = LOG_STUBS + SMALL_TABLE_STUB + [
+    "_ZN4absl12lts_2026081712log_internal10LogMessagelsIyEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd",
+    "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21UntypedFo" +
+    "rmatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
+    "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
+    "_ZN4absl12lts_202608179StrAppendEPNSt3__112basic_stringIcNS1_11char_tra" +
+    "itsIcEENS1_9allocatorIcEEEERKNS0_8AlphaNumE",
+    "_ZN4dcfs10DirCacheFS10ReleasedirERNS_11FuseRequestElRKNS_17ReleasedirRe" +
+    "questE",
+    "_ZN4dcfs10DirCacheFS11ForgetMultiERNS_11FuseRequestENSt3__14spanIKNS_9F" +
+    "orgetOneELm18446744073709551615EEE",
+    "_ZN4dcfs10DirCacheFS11LookAtSidesERKNS_15ProtocolRequestE",
+    "_ZN4dcfs10DirCacheFS11ReaddirplusERNS_11FuseRequestElmml",
+    "_ZN4dcfs10DirCacheFS11RemovexattrERNS_11FuseRequestElNSt3__117basic_str" +
+    "ing_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS13CopyFileRangeERNS_11FuseRequestElRKNS_20CopyFileR" +
+    "angeRequestE",
+    "_ZN4dcfs10DirCacheFS14TakeFailedMakeERKNS_11FuseRequestERKNS_15Protocol" +
+    "RequestE",
+    "_ZN4dcfs10DirCacheFS15RunDueSyncPointEv",
+    "_ZN4dcfs10DirCacheFS15ServeMountpointERNS_11FuseRequestERKNS_15Protocol" +
+    "RequestENSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEN4absl12lts_" +
+    "2026081711FunctionRefIFNSC_6StatusEvEEE",
+    "_ZN4dcfs10DirCacheFS16SettleReinstatedEv",
+    "_ZN4dcfs10DirCacheFS17ReconcileUnmarkedEv",
+    "_ZN4dcfs10DirCacheFS33FollowOverflowIdsOfIdmappedSourceEv",
+    "_ZN4dcfs10DirCacheFS4InitERKNS_9InitOfferE",
+    "_ZN4dcfs10DirCacheFS4LinkERNS_11FuseRequestEllNSt3__117basic_string_vie" +
+    "wIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS4OpenERNS_11FuseRequestElRKNS_11OpenRequestE",
+    "_ZN4dcfs10DirCacheFS4ReadERNS_11FuseRequestElRKNS_11ReadRequestE",
+    "_ZN4dcfs10DirCacheFS5FlushERNS_11FuseRequestElRKNS_12FlushRequestE",
+    "_ZN4dcfs10DirCacheFS5FsyncERNS_11FuseRequestElRKNS_12FsyncRequestE",
+    "_ZN4dcfs10DirCacheFS5IoctlERNS_11FuseRequestEljmjNSt3__117basic_string_" +
+    "viewIcNS3_11char_traitsIcEEEEm",
+    "_ZN4dcfs10DirCacheFS5LseekERNS_11FuseRequestElRKNS_12LseekRequestE",
+    "_ZN4dcfs10DirCacheFS5MkdirERNS_11FuseRequestElNSt3__117basic_string_vie" +
+    "wIcNS3_11char_traitsIcEEEEj",
+    "_ZN4dcfs10DirCacheFS5MknodERNS_11FuseRequestElNSt3__117basic_string_vie" +
+    "wIcNS3_11char_traitsIcEEEEjm",
+    "_ZN4dcfs10DirCacheFS5RmdirERNS_11FuseRequestElNSt3__117basic_string_vie" +
+    "wIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS5WriteERNS_11FuseRequestElRKNS_12WriteRequestE",
+    "_ZN4dcfs10DirCacheFS6AccessERNS_11FuseRequestEli",
+    "_ZN4dcfs10DirCacheFS6CreateERNS_11FuseRequestElRKNS_13CreateRequestE",
+    "_ZN4dcfs10DirCacheFS6ForgetERNS_11FuseRequestElm",
+    "_ZN4dcfs10DirCacheFS6LookupERNS_11FuseRequestElNSt3__117basic_string_vi" +
+    "ewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS6RenameERNS_11FuseRequestElNSt3__117basic_string_vi" +
+    "ewIcNS3_11char_traitsIcEEEElS7_j",
+    "_ZN4dcfs10DirCacheFS6StatfsERNS_11FuseRequestEl",
+    "_ZN4dcfs10DirCacheFS6UnlinkERNS_11FuseRequestElNSt3__117basic_string_vi" +
+    "ewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs10DirCacheFS7DestroyEv",
+    "_ZN4dcfs10DirCacheFS7GetattrERNS_11FuseRequestEl",
+    "_ZN4dcfs10DirCacheFS7OpendirERNS_11FuseRequestElRKNS_14OpendirRequestE",
+    "_ZN4dcfs10DirCacheFS7ReaddirERNS_11FuseRequestElmml",
+    "_ZN4dcfs10DirCacheFS7ReleaseERNS_11FuseRequestElRKNS_14ReleaseRequestE",
+    "_ZN4dcfs10DirCacheFS7SetattrERNS_11FuseRequestElRKNS_14SetattrRequestE",
+    "_ZN4dcfs10DirCacheFS7SymlinkERNS_11FuseRequestENSt3__117basic_string_vi" +
+    "ewIcNS3_11char_traitsIcEEEElS7_",
+    "_ZN4dcfs10DirCacheFS7SyncNowEv",
+    "_ZN4dcfs10DirCacheFS7TmpfileERNS_11FuseRequestElRKNS_14TmpfileRequestE",
+    "_ZN4dcfs10DirCacheFS8FsyncdirERNS_11FuseRequestElRKNS_15FsyncdirRequest" +
+    "E",
+    "_ZN4dcfs10DirCacheFS8GetxattrERNS_11FuseRequestElNSt3__117basic_string_" +
+    "viewIcNS3_11char_traitsIcEEEEm",
+    "_ZN4dcfs10DirCacheFS8ReadlinkERNS_11FuseRequestEl",
+    "_ZN4dcfs10DirCacheFS8SetxattrERNS_11FuseRequestElNSt3__117basic_string_" +
+    "viewIcNS3_11char_traitsIcEEEES7_i",
+    "_ZN4dcfs10DirCacheFS9FallocateERNS_11FuseRequestElRKNS_16FallocateReque" +
+    "stE",
+    "_ZN4dcfs10DirCacheFS9ListxattrERNS_11FuseRequestElm",
+    "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
+    "_ZNK4dcfs10DirCacheFS12MountpointOfERKNS_15ProtocolRequestE",
+    "_ZNK4dcfs10DirCacheFS16IsUnnamedTmpfileEl",
+]
+
+# The planted breaks of the dispatcher, by the part that finds each.
+DISPATCH_PLANTS = {
+    0: [
+        (
+            "lookup_is_unlink",
+            "another-method",
+            "return fs.Lookup(fr,",
+            "return fs.Unlink(fr,",
+        ),
+        (
+            "the_link_for_its_name",
+            "another-text",
+            "fs.Symlink(fr, r.target, in.node(), r.name)",
+            "fs.Symlink(fr, r.name, in.node(), r.target)",
+        ),
+        (
+            "no_xattr_flags",
+            "another-number",
+            "static_cast<int>(r.flags));",
+            "0);",
+        ),
+        (
+            "the_new_parent_linked",
+            "another-node",
+            "fs.Link(fr, src, in.node(), r.newname)",
+            "fs.Link(fr, in.node(), src, r.newname)",
+        ),
+        (
+            "a_tmpfile_is_told_as_any",
+            "told-another-op",
+            "  bool unnamed = in.fs.IsUnnamedTmpfile(src) ||\n" +
+            "                 in.fs",
+            "  bool unnamed = in.fs",
+        ),
+        (
+            "a_removed_file_is_told_as_any",
+            "told-another-op",
+            "in.fs.IsUnnamedTmpfile(src) ||\n" +
+            "                 in.fs.bookkeeping().IsRemoved(static_cast<Ino>(r.oldnodeid));",
+            "in.fs.IsUnnamedTmpfile(src);",
+        ),
+        (
+            "no_sync",
+            "reached-a-method",
+            "if (r.cmd == kDcfsIocSync) {",
+            "if (r.cmd == 0) {",
+        ),
+        (
+            "a_failed_sync_is_told_as_done",
+            "another-errno",
+            "synced.ok() ? fr.ReplyIoctl(0, \"\") : fr.ReplyFailure(synced);",
+            "fr.ReplyIoctl(0, \"\");",
+        ),
+        (
+            "a_failed_make_forgotten",
+            "not-one-method",
+            "      if (failed.has_value()) return *std::move(failed);\n",
+            "",
+        ),
+        (
+            "owners_not_followed",
+            "not-one-method",
+            "absl::Status followed = fs.FollowOverflowIds();",
+            "absl::Status followed;",
+        ),
+        (
+            "past_the_mountpoint",
+            "past-the-mountpoint",
+            "      if (!mountpoint.has_value()) return handler(fs, fr);\n",
+            "      if (fs.context().backing_calls == 0) return handler(fs, fr);\n",
+        ),
+        (
+            "the_kernels_unique_for_ours",
+            "told-another-unique",
+            "request.unique = ctx.request_unique;",
+            "request.unique = in.request.header.unique;",
+        ),
+        (
+            "interrupts_by_our_unique",
+            "interrupts-of-another",
+            "Begin(in.request.header.unique)",
+            "Begin(ctx.request_unique)",
+        ),
+        (
+            "no_end_of_the_interrupts",
+            "not-one-frame",
+            "  ctx.interrupts->End();\n",
+            "",
+        ),
+        (
+            "no_answer_to_a_failure",
+            "another-errno",
+            "    fr.ReplyFailureAndLogIfNotOk(status);\n",
+            "",
+        ),
+        (
+            "no_look_at_the_sides",
+            "not-one-look",
+            "      fs.LookAtSides(request);\n",
+            "",
+        ),
+        (
+            "nothing_settled",
+            "not-settled-once",
+            "    fs.SettleReinstated();\n",
+            "",
+        ),
+        (
+            "nothing_reconciled",
+            "not-reconciled-once",
+            "    fs.ReconcileUnmarked();\n",
+            "",
+        ),
+        (
+            "a_failure_told_before_it_settled",
+            "a-failure-before-it-settled",
+            "    fs.SettleReinstated();\n",
+            "    fr.ReplyFailureAndLogIfNotOk(status);\n" +
+            "    fs.SettleReinstated();\n",
+        ),
+        (
+            "a_frame_without_its_unique",
+            "told-another-unique",
+            "RequestScope scope(*ctx.events, ctx, request);",
+            "RequestScope scope(*ctx.events, ctx, unnumbered);",
+        ),
+        (
+            "an_end_without_its_unique",
+            "told-another-unique",
+            "  ctx.interrupts->End();\n" +
+            "  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), request);",
+            "  ctx.interrupts->End();\n" +
+            "  ctx.events->CheckRequestEnd(ctx, fs.bookkeeping(), unnumbered);",
+        ),
+        (
+            "the_errno_not_told",
+            "told-another-errno",
+            "fr.replied() ? fr.errno_sent() : kNotReplied",
+            "kNotReplied",
+        ),
+        (
+            "two_syncs",
+            "not-one-sync",
+            "  absl::Status synced = fs.SyncNow();",
+            "  fs.SyncNow().IgnoreError();\n" +
+            "  absl::Status synced = fs.SyncNow();",
+        ),
+    ],
+    1: [
+        (
+            "one_forgotten",
+            "another-number",
+            "fs.Forget(fr, in.node(), r.nlookup)",
+            "fs.Forget(fr, in.node(), 1)",
+        ),
+        (
+            "the_device_for_the_mode",
+            "another-number",
+            "r.name, r.mode, r.rdev)",
+            "r.name, r.rdev, r.mode)",
+        ),
+        (
+            "unsupported_is_invalid",
+            "another-errno",
+            "fr.ReplyUnsupported()",
+            "fr.ReplyErrno(EINVAL)",
+        ),
+        (
+            "statfs_unsupported",
+            "not-one-method",
+            "{ Statfs(in, r); }",
+            "{ in.node() == 0 ? Statfs(in, r) : Unsupported(in); }",
+        ),
+        (
+            "a_forget_answered",
+            "a-reply-to-a-forget",
+            "  fs.Forget(fr, in.node(), r.nlookup);\n",
+            "  fs.Forget(fr, in.node(), r.nlookup);\n" +
+            "  static_cast<void>(\n" +
+            "      FuseRequest(in.sink, in.request).ReplyBuf(\"\"));\n",
+        ),
+        (
+            "a_forget_can_be_interrupted",
+            "a-frame-of-a-forget",
+            "  fs.Forget(fr, in.node(), r.nlookup);\n",
+            "  ctx.interrupts->Begin(in.request.header.unique);\n" +
+            "  fs.Forget(fr, in.node(), r.nlookup);\n",
+        ),
+        (
+            "unsupported_twice",
+            "not-one-reply",
+            "  fr.ReplyFailureAndLogIfNotOk(fr.ReplyUnsupported());",
+            "  static_cast<void>(\n" +
+            "      FuseRequest(in.sink, in.request).ReplyUnsupported());\n" +
+            "  fr.ReplyFailureAndLogIfNotOk(fr.ReplyUnsupported());",
+        ),
+        (
+            "unsupported_told_to_another",
+            "a-reply-to-another",
+            "  FuseRequest fr(in.sink, in.request);\n" +
+            "  // A failed reply is logged as any request's: " +
+            "at ERROR only if dcfs\n" +
+            "  // produced it, not for one",
+            "  DecodedRequest other;\n" +
+            "  other.header = in.request.header;\n" +
+            "  ++other.header.unique;\n" +
+            "  FuseRequest fr(in.sink, other);\n" +
+            "  // A failed reply is logged as any request's: " +
+            "at ERROR only if dcfs\n" +
+            "  // produced it, not for one",
+        ),
+        (
+            "unsupported_is_a_request",
+            "told-as-a-request",
+            "  fr.ReplyFailureAndLogIfNotOk(fr.ReplyUnsupported());",
+            "  in.fs.context().events->CheckRequestBegin(\n" +
+            "      in.fs.context(), in.fs.bookkeeping(),\n" +
+            "      ProtocolRequest());\n" +
+            "  fr.ReplyFailureAndLogIfNotOk(fr.ReplyUnsupported());",
+        ),
+        (
+            "another_open",
+            "another-request",
+            "fs.Open(fr, in.node(), r)",
+            "fs.Open(fr, in.node(), *new OpenRequest(r))",
+        ),
+    ],
+    2: [
+        (
+            "forgets_told_the_wrong_way_round",
+            "told-other-forgets",
+            "forget.nodeid,\n" +
+            "                                forget.nlookup",
+            "forget.nlookup,\n" +
+            "                                forget.nodeid",
+        ),
+        (
+            "the_flags_argument_not_told",
+            "told-another-argument",
+            "ioctl_arg = Load<int>(r.in);",
+            "ioctl_arg = static_cast<int>(r.flags);",
+        ),
+        (
+            "init_unanswered",
+            "no-error",
+            "[&](const InitRequest &) { NotDispatched(in); }",
+            "[&](const InitRequest &) {}",
+        ),
+        (
+            "mkdir_told_without_its_name",
+            "told-another-name",
+            "{.op = Op::kMkdir, .ino = in.ino(), .name = r.name}",
+            "{.op = Op::kMkdir, .ino = in.ino()}",
+        ),
+    ],
+    3: [
+        (
+            "destroy_unanswered",
+            "no-error",
+            "[&](const DestroyRequest &) { NotDispatched(in); }",
+            "[&](const DestroyRequest &) {}",
+        ),
+    ],
+    4: [
+        (
+            "a_flush_refused",
+            "not-one-method",
+            "if (!EndsAnOpen(request.op)) return followed;",
+            "if (EndsAnOpen(request.op) || !followed.ok()) return followed;",
+        ),
+        (
+            "the_size_for_the_handle",
+            "another-number",
+            "fs.Readdir(fr, in.node(), r.fh, r.size, off)",
+            "fs.Readdir(fr, in.node(), r.size, r.fh, off)",
+        ),
+        (
+            "changes_not_told",
+            "told-other-flags",
+            ".flags = NamedValidBits(r.changes)",
+            ".flags = 0",
+        ),
+        (
+            "the_offset_not_told",
+            "told-another-offset",
+            "{.op = Op::kReaddir, .ino = in.ino(), .offset = off}",
+            "{.op = Op::kReaddir, .ino = in.ino()}",
+        ),
+    ],
+    5: [
+        (
+            "rename_the_wrong_way_round",
+            "another-text",
+            "in.node(), r.oldname,\n" +
+            "                           static_cast<InodeId>(r.newdir), r.newname",
+            "in.node(), r.newname,\n" +
+            "                           static_cast<InodeId>(r.newdir), r.oldname",
+        ),
+        (
+            "the_new_directory_not_told",
+            "told-another-parent",
+            "         .newparent = static_cast<Ino>(r.newdir),\n",
+            "",
+        ),
+        (
+            "the_source_of_a_copy_told",
+            "told-another-node",
+            ".ino = static_cast<Ino>(r.nodeid_out)",
+            ".ino = in.ino()",
+        ),
+        (
+            "the_new_name_not_told",
+            "told-another-new-name",
+            "         .newname = r.newname,\n" +
+            "         .flags = r.flags},",
+            "         .flags = r.flags},",
+        ),
+    ],
+}
+
+[
+    call_proof(
+        name = "dispatch_%d" % part,
+        source = "proof_only/harness_dispatch.cc",
+        src = "fuse_dispatch.cc",
+        defines = [
+            "PART=%d" % part,
+            "PARTS=6",
+        ],
+        stubs = [
+            "//bedrock/proof:log_stubs",
+            ":dispatch_stubs",
+            ":plain_stubs",
+            ":small_table_stub",
+        ],
+        plants = DISPATCH_PLANTS[part],
+        replaced = DISPATCH_STUBS,
+        deps = [
+            ":data_world",
+            ":dispatch_ghost",
+            "//bedrock:span_of",
+            "//bedrock:status",
+            "//dcfs:context",
+            "//dcfs:dcfs_ioctl",
+            "//dcfs:dir_cache_fs",
+            "//dcfs:fuse_dispatch",
+            "//dcfs:lifetime",
+            "//dcfs:mount_fds",
+            "//dcfs:protocol_events",
+            "//dcfs:sqlite",
+            "//fusewire:fuse_request",
+            "//fusewire:fuse_wire",
+            "//fusewire:interrupts",
+            "@absl//absl/random",
+            "@absl//absl/time",
+        ],
+    )
+    for part in range(6)
+]
+
 # The manual guest tests, for //tools:test_graph. Last: it reads only the
 # targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(

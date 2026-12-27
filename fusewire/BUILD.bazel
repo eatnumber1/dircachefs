@@ -339,6 +339,7 @@ cc_library(
     visibility = [
         "//dcfs:__pkg__",
         "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
     ],
     srcs = ["interrupts.cc"],
     hdrs = ["interrupts.h"],
