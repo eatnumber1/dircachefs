@@ -12,7 +12,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/strip.h"
 #include "tools/ci_test_driver.h"
 #include "tools/noisy_report.h"
 #include "tools/noisy_verdicts.h"
@@ -27,14 +26,6 @@ constexpr int kTestsFailed = 3;
 
 constexpr int kVerdictsDiffer = 1;
 constexpr int kNoReport = 2;
-
-// Where an invocation called `name` writes its profile: beside `profile`,
-// since the job makes several.
-std::string ProfileOf(std::string_view profile, std::string_view name) {
-  if (profile.empty()) return "";
-  absl::ConsumeSuffix(&profile, ".json.gz");
-  return absl::StrCat(profile, "-", name, ".json.gz");
-}
 
 absl::Status Report(std::string_view name, std::string_view events,
                     std::string_view testlogs, std::string_view logs,
@@ -89,7 +80,9 @@ int DriveCiNoisy(std::string_view name, std::span<const std::string> args,
       "--local_test_jobs=2", "--runs_per_test_detects_flakes",
       absl::StrCat("--build_event_json_file=", event_file)};
   driven.insert(driven.end(), args.begin(), args.end());
-  environment.profile = ProfileOf(environment.profile, name);
+  if (!environment.profile.empty()) {
+    environment.profile = CiProfileNamed(environment.profile, name);
+  }
   int status = DriveCiTest(driven, environment, host);
 
   std::string testlogs = absl::StrCat(workspace, "/bazel-testlogs");

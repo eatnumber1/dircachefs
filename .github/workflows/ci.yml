@@ -457,7 +457,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: [kernels, kernels-push, xfstests]
@@ -631,7 +631,7 @@ jobs:
     timeout-minutes: 350
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/coverage.json.gz
     if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     # actions: read lets the step that finds the base list the artifacts of
@@ -1047,14 +1047,14 @@ jobs:
   reproducible:
     # Step 26.12: two builds of main (the shipped binary) and dcfs.8 from two copies of the
     # repository at different paths, in two output bases, with no disk cache,
-    # must be byte-identical (tools/reproducible_build.sh). Two cold builds, so
+    # must be byte-identical (tools/reproducible_build.h). Two cold builds, so
     # only the repository cache helps.
     runs-on: ubuntu-24.04
     # Limit = 2x the cold estimate (2026-10-07: fetch 24 min, two cold builds of 6 to 12 min, and the second build's own contents cache (a second 13 GB extraction, about 10 min): about 60 min)
     timeout-minutes: 120
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/reproducible.json.gz
     # `osv` first: they take turns on one runner (kRunnersOfAPush,
     # tools/ci_workflow/), whatever it found.
@@ -1241,7 +1241,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/full-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -1365,7 +1365,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -1483,7 +1483,7 @@ jobs:
     timeout-minutes: 240
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/asan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -1609,7 +1609,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/ubsan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -1733,7 +1733,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/msan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}

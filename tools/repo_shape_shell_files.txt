@@ -11,4 +11,3 @@ tools/githooks/commit-msg
 tools/githooks/reference-transaction
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh
-tools/reproducible_build.sh
