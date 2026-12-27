@@ -1,14 +1,9 @@
 # dcfs: directory cache filesystem
 
+[![Release](https://img.shields.io/github/v/release/eatnumber1/dircachefs)](https://github.com/eatnumber1/dircachefs/releases)
 [![CI](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml?query=event%3Apush)
-[![Nightly](https://img.shields.io/github/actions/workflow/status/eatnumber1/dircachefs/ci.yml?branch=main&event=schedule&label=nightly)](https://github.com/eatnumber1/dircachefs/actions/workflows/ci.yml?query=event%3Aschedule)
-[![Mutation testing](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml/badge.svg)](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml)
-![Kernel 6.12+](https://img.shields.io/badge/kernel-6.12%2B-informational)
-![C++20](https://img.shields.io/badge/C%2B%2B-20-informational)
-[![PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-informational)](LICENSE)
 [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/eatnumber1/dircachefs/badges/coverage.json)](docs/running-tests.md#coverage)
-[![Reproducible](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/eatnumber1/dircachefs/badges/reproducible.json)](docs/running-tests.md#reproducible-build)
-[![Mutation score](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/eatnumber1/dircachefs/badges/mutation.json)](https://github.com/eatnumber1/dircachefs/actions/workflows/mutation.yml)
+[![PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-informational)](LICENSE)
 
 dcfs is a FUSE filesystem that mirrors one backing directory tree and
 answers every metadata operation from a persistent SQLite cache, so that
