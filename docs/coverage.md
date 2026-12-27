@@ -260,7 +260,8 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/kernel_proof/credential_calls.cc` | `(no coverage record)` | the stand-ins of the kernel's calls: crux-llvm alone runs them, on bitcode, and proves them against the kernel's code (tools/kernel_proof/README.md) |
 | `tools/kernel_proof/kernel_glue.c` | `(no coverage record)` | compiled as a file of the kernel, for the bitcode of that proof alone |
 | `tools/kernel_proof/harness_credential_calls.cc` | `(no coverage record)` | the harness of that proof, which crux-llvm alone runs |
-| `tools/kernel_proof/name_calls.cc` | `(no coverage record)` | the stand-ins of the kernel's calls on names, as `credential_calls.cc` |
+| `tools/kernel_proof/name_calls.cc` | `if (refusal != 0) return refusal;` | a kernel without memory: no guest test can ask for one, so kernel_facts_name_calls_test passes no refusal; the proof of the stand-ins takes this branch (its plant `a_refused_link_counted`) |
+| `tools/kernel_proof/name_calls.cc` | `if (whiteout && !tree.makes_whiteouts) return -EINVAL;` | a file system without whiteouts, which ext4, xfs and btrfs are not; the proof takes this branch on ramfs (its plant `a_whiteout_on_ramfs`) |
 | `tools/kernel_proof/name_glue.c` | `(no coverage record)` | compiled as a file of the kernel, for the bitcode of that proof alone |
 | `tools/kernel_proof/harness_name_calls.cc` | `(no coverage record)` | the harness of that proof, which crux-llvm alone runs |
 | `tools/fuse_extract/extract_main.cc` | `(no coverage record)` | the program the rows genrules run on the executor over a kernel's prepared tree; it links Clang, so no instrumented binary links it. table_check_test compares what it prints, byte for byte |

@@ -12378,6 +12378,34 @@ kernel_facts_test(
     ],
 )
 
+# The calls on names on ext4, xfs and btrfs, against the stand-ins that proofs
+# take for them (guest/kernel_facts_name_calls_test.cc), which are proved
+# against the kernel's code on ramfs (tools/kernel_proof/README.md). One guest
+# with a disk of each file system.
+kernel_facts_test(
+    name = "kernel_facts_name_calls_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_name_calls_test.cc"],
+    disks = [
+        ("vdb", "ext4", "32M"),
+        ("sda", "ext4", "32M"),
+        ("sdb", "xfs", "320M"),
+        ("sdc", "btrfs", "320M"),
+    ],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//tools/kernel_proof:name_calls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # guest/kernel_facts_xfs_bulkstat_test.cc (docs/plan/handles-design.md, T2):
 # what xfs's bulkstat of one inode answers for a live, an unlinked but open and
 # a freed inode, to a caller without the capability and on an idmapped mount.

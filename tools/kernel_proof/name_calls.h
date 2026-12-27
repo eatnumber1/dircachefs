@@ -9,6 +9,10 @@
 // leaves, or, where the kernel had no memory, what it does with a `refusal`.
 // What these files may include: credential_calls.h.
 //
+// ramfs does not show all of it. A RENAME_WHITEOUT that is done, and the EEXIST
+// of xfs (full_target_errno), rest on //test/qemu:kernel_facts_name_calls_test,
+// which compares small cases with ext4, xfs and btrfs, and not on the proof.
+//
 // A NameTree has two names, each in a directory that the caller has open. The
 // two directories may be one. Either may also be the object at the other name.
 //
@@ -40,7 +44,9 @@ enum class NamedKind : uint32_t {
 
 struct NamedObject {
   NamedKind kind;
-  // A directory has two, and one more for each directory in it. 0: removed.
+  // A directory has two, and one more for each directory in it. 0: removed. On
+  // btrfs a directory that is not removed has one, whatever is in it: a proof
+  // about a program may rest only on whether a directory's count is 0.
   uint32_t links;
   // How many names a directory has in it.
   uint32_t names;
