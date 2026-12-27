@@ -98,6 +98,9 @@ class AppendFactsTest : public FailingDiskTest {
     ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
     quiet_ = std::make_unique<QuietWriteback>(std::move(quiet));
     ASSERT_NO_FATAL_FAILURE(FailingDiskTest::SetUp());
+    // Pin leaves one: on 6.12 a disk with no share has its dirty pages written
+    // whenever a flusher wakes, and the boot gave none to this new disk.
+    ASSERT_THAT(ReserveDiskWriteback(), IsOk());
   }
 
   void TearDown() override {
