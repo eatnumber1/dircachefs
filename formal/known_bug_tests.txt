@@ -276,7 +276,7 @@ unmapped: rename_phase1_not_durable
 unmapped: rename_phase3_before_syscall
 unmapped: rename_recover_keeps_e
 unmapped: rename_reply_eagain
-rename_reply_enospc_after_success | //test/qemu:enospc_cache_test
+rename_reply_enospc_after_success | //test/qemu:enospc_cache_test EnospcCacheTest.ARenameWithNoRoomForPhase3IsDone
 unmapped: rename_reply_ok_after_failure
 unmapped: rename_stale_source
 unmapped: rename_stale_source_nolock_small
