@@ -469,6 +469,12 @@ def runs_program(argv):
         arg.split("=", 1)[0] == "--script_path" for arg in args)
 
 
+# Keeps Bazelisk from the checkout's tools/bazel, which does what this gate does
+# and may be that of the range that the history gate judges
+# (https://github.com/bazelbuild/bazelisk, "tools/bazel").
+SKIP_WRAPPER = "BAZELISK_SKIP_WRAPPER"
+
+
 def lanes_slice(path_env, runtime, cgroup=pathlib.Path("/proc/self/cgroup")):
     """The words that start a client in the CPU group the lanes share.
 
@@ -617,7 +623,8 @@ def main(argv):
                     lanes_slice(os.environ.get("PATH", os.defpath),
                                 "/run/user/%d" % os.getuid())
                     + [executable] + client,
-                    close_fds=True, preexec_fn=lower_priority) as process:
+                    close_fds=True, preexec_fn=lower_priority,
+                    env={**os.environ, SKIP_WRAPPER: "true"}) as process:
                 child = process
                 for signum in pending:
                     child.send_signal(signum)
