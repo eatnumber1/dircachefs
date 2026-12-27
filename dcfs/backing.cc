@@ -3788,7 +3788,7 @@ absl::StatusOr<FileDescriptor> CreateAt(Context &ctx, const Credentials &caller,
                                         mode_t mode) {
   BackingCall(ctx, "openat O_CREAT");
   return AsCaller(caller, [&] {
-    return BackingOpenat(parent_fd, name, flags | O_CREAT, mode);
+    return BackingOpenat(parent_fd, name, flags | O_CREAT | O_NOFOLLOW, mode);
   });
 }
 
