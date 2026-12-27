@@ -7,7 +7,7 @@ bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name="absl")
 bazel_dep(name = "bedrock", version = "0.1.0")
 git_override(
     module_name = "bedrock",
-    commit = "3ab83762d541cbbe781d64638f77447bca33c187",
+    commit = "fd7c038ad953fe26c841533c3421b3d1fa3120a2",
     remote = "https://github.com/eatnumber1/bedrock.git",
 )
 
@@ -924,6 +924,10 @@ llvm_distribution(
     },
     url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-Linux-X64.tar.xz",
 )
+
+# bedrock's proof tools take @dcfs_llvm as well, and not a release of its own.
+bedrock_llvm = use_extension("@bedrock//third_party/llvm:toolchain.bzl", "toolchain")
+override_repo(bedrock_llvm, llvm_release = "dcfs_llvm")
 
 llvm = use_extension("//third_party/llvm:toolchain.bzl", "toolchain")
 use_repo(llvm, "llvm_toolchain")

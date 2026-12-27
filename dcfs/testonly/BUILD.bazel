@@ -1081,6 +1081,17 @@ filegroup(
 
 
 
+qemu_cc_test(
+    name = "own_filter_test",
+    size = "small",
+    srcs = [],
+    # qemu_cc_test links :own_filter into every binary.
+    deps = [
+        "@bedrock//bedrock/testonly:own_filter_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # --wrap=getpid is this test's own: its wrapper is the counter that
 # LinkedWrapperCalls finds.
 wrapped_qemu_cc_test(
