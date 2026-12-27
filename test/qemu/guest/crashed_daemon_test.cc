@@ -435,6 +435,8 @@ TEST_F(CrashedDaemonTest, AnUpdateFromV030StartsOverAReadOnlyMount) {
   ASSERT_NO_FATAL_FAILURE(serves());
   ASSERT_THAT(RunSql(cache,
                      "ALTER TABLE cache_state DROP COLUMN source_id_map;"
+                     "DROP TRIGGER inodes_deleted_dirty;"
+                     "ALTER TABLE dirty DROP COLUMN fuse_gen;"
                      "UPDATE cache_state SET schema_version = 21, "
                      "closed_mountpoints = '';"),
               IsOk());

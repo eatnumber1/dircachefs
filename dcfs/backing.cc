@@ -2716,7 +2716,9 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
   if (S_ISDIR(child.stx.stx_mode)) {
     RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
   }
-  if (dir == kRootInode) ctx.mountpoints.NoteInRoot(child.name, row.id);
+  if (dir == kRootInode) {
+    RETURN_IF_ERROR(NoteInRoot(ctx, child.name, row.id));
+  }
   if (dir_ok) {
     RETURN_IF_ERROR(LinkDentry(ctx, dir, child.name, row.id));
     if (filled) RETURN_IF_ERROR(RecordNamed(ctx, row.id, child.stx));
@@ -6193,7 +6195,7 @@ absl::Status NoteMountpoints(Context &ctx,
       RETURN_IF_ERROR(ForgetName(ctx, kRootInode, name));
     }
     // (0: no row.)
-    if (found.id != 0) ctx.mountpoints.NoteInRoot(name, found.id);
+    if (found.id != 0) RETURN_IF_ERROR(NoteInRoot(ctx, name, found.id));
     if (!on_backing.has_value()) continue;
     ASSIGN_OR_RETURN(
         std::optional<InodeId> id,
@@ -6206,7 +6208,7 @@ absl::Status NoteMountpoints(Context &ctx,
       RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
       id = row.id;
     }
-    ctx.mountpoints.NoteInRoot(name, *id);
+    RETURN_IF_ERROR(NoteInRoot(ctx, name, *id));
   }
   return absl::OkStatus();
 }

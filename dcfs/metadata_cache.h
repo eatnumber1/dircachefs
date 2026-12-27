@@ -1166,6 +1166,17 @@ void NoteWriteError(Context &ctx, InodeId id, int error);
 // The errno that nobody has been told of yet, 0 if none: what each close is
 // told where one is (BackingFilesystem::flushes_at_close), as natively.
 int UntoldWriteError(const Context &ctx, InodeId id);
+// (dirty.fuse_gen; docs/design.md, "Identity model") Before `id` gets a new
+// row, of generation `fuse_gen`, in the caller's transaction: what is kept by
+// nodeid alone and outlives a row must be of the same object. Drops it if the
+// row that went last under `id` had another generation: the dirty row, which
+// stood for an object that is gone, with a failure it still had to tell of.
+// What is only known of an object, and can be asked again, goes in either case.
+absl::Status StartClean(Context &ctx, InodeId id, uint32_t fuse_gen);
+// Records that `id` is at `name` in SOURCE's root, if that name is a mountpoint
+// (Context::mountpoints). Callers pass only names of the root, and an object's
+// id.
+absl::Status NoteInRoot(Context &ctx, std::string_view name, InodeId id);
 // No open of `id` is left.
 void EndWriteErrors(Context &ctx, InodeId id);
 // The same for every written file, once a syncfs has failed: it does not say

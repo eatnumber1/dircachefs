@@ -9485,14 +9485,14 @@ call_proof(
             "refused_delete_not_kept",
             "row-of-no-link",
             "                   << id << \": \" << retired;\n" +
-            "      refused_deletes_.insert_or_assign(id, std::move(held));\n",
+            "      NoteRefusedDelete(id, std::move(held));\n",
             "                   << id << \": \" << retired;\n",
         ),
         (
             "refused_delete_lets_the_file_go",
             "refused-without-a-descriptor",
-            "      refused_deletes_.insert_or_assign(id, std::move(held));\n",
-            "      refused_deletes_.insert_or_assign(id, std::nullopt);\n",
+            "      NoteRefusedDelete(id, std::move(held));\n",
+            "      NoteRefusedDelete(id, std::nullopt);\n",
         ),
         (
             "earlier_refusal_dropped",
@@ -9511,7 +9511,7 @@ call_proof(
             "  backing_files_.erase(backing_it);\n" +
             "  if (auto refused = refused_deletes_.find(id);\n" +
             "      refused != refused_deletes_.end()) {\n" +
-            "    refused->second.reset();\n" +
+            "    refused->second.held.reset();\n" +
             "  }\n" +
             "  ctx_.events->FileReleased",
         ),
@@ -10436,6 +10436,7 @@ MAKE_STUBS = [
     "_ZN4dcfs11FuseRequest11ReplyCreateERKNS_10EntryReplyERKNS_9OpenReplyE",
     "_ZN4dcfs13RecordTmpfileERNS_7ContextERKN7bedrock14FileDescriptorE",
     "_ZN4dcfs8OpenNodeERNS_7ContextEli",
+    "_ZN4dcfs7GetAttrERNS_7ContextEl",
     "_ZN4dcfs9TmpfileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
     "escriptorEij",
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
@@ -10730,14 +10731,14 @@ call_proof(
             "failed-ones-row",
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
-            "      refused_deletes_.insert_or_assign(child.id, std::nullopt);\n" +
+            "      NoteRefusedDelete(child.id, std::nullopt);\n" +
             "    }\n",
             "",
         ),
         (
             "refused_delete_dropped",
             "refused-delete-not-kept",
-            "      refused_deletes_.insert_or_assign(child.id, std::nullopt);\n",
+            "      NoteRefusedDelete(child.id, std::nullopt);\n",
             "",
         ),
         (
@@ -10745,9 +10746,23 @@ call_proof(
             "refused-delete-not-kept",
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
-            "    refused_deletes_.insert_or_assign(child.id, std::nullopt);\n" +
+            "    NoteRefusedDelete(child.id, std::nullopt);\n" +
             "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
+        ),
+        (
+            "refused_delete_of_no_generation",
+            "refused-generation",
+            "    refused.fuse_gen = row->fuse_gen;\n",
+            "",
+        ),
+        (
+            "refused_delete_of_an_unread_row",
+            "refused-generation",
+            "  if (absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id); row.ok()) {\n" +
+            "    refused.fuse_gen = row->fuse_gen;\n" +
+            "  }\n",
+            "",
         ),
         (
             "live_file_to_be_deleted",
@@ -10755,7 +10770,7 @@ call_proof(
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
-            "  refused_deletes_.insert_or_assign(child.id, std::nullopt);\n" +
+            "  NoteRefusedDelete(child.id, std::nullopt);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -10928,7 +10943,7 @@ call_proof(
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
             "  if (auto refused = refused_deletes_.find(id);\n" +
             "      refused != refused_deletes_.end() && " +
-            "!refused->second.has_value()) {\n" +
+            "!refused->second.held.has_value()) {\n" +
             "    refused_deletes_.erase(refused);\n" +
             "  }\n" +
             "  if (DropLookups(lookups_, id, nlookup)) {\n",
@@ -10980,13 +10995,13 @@ call_proof(
         (
             "refused_deletes_descriptor_left",
             "descriptor-left",
-            "    refused->second.reset();\n",
+            "    refused->second.held.reset();\n",
             "",
         ),
         (
             "refused_delete_forgotten",
             "refused-delete-forgotten",
-            "    refused->second.reset();\n",
+            "    refused->second.held.reset();\n",
             "    refused_deletes_.erase(refused);\n",
         ),
         (
@@ -16002,8 +16017,7 @@ OWNER_MAY_SHOW_OTHERWISE = (
 # The symbols that entry_stubs.cc defines, beside names_stubs.cc's.
 ENTRY_STUBS = [
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
-    "hMapPolicyIlNSt3__18optionalIN7bedrock14FileDescriptorEEEEEJEE5eraseIl" +
-    "EEmRKl",
+    "hMapPolicyIlN4dcfs10DirCacheFS13RefusedDeleteEEEJEE5eraseIlEEmRKl",
     "_ZN4absl12lts_2026081718container_internal12raw_hash_setINS1_17FlatHas" +
     "hSetPolicyIlEEJEE5eraseIlEEmRKl",
     "_ZN4dcfs10DirCacheFS11LinkRemovedERNS_11FuseRequestEllNSt3__117basic_s" +
@@ -17424,7 +17438,7 @@ call_proof(
             "    if (absl::Status forgotten = ForgetRemoved(child.id); " +
             "!forgotten.ok()) {\n" +
             "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
-            "      refused_deletes_.insert_or_assign(child.id, std::nullopt);\n" +
+            "      NoteRefusedDelete(child.id, std::nullopt);\n" +
             "    }\n",
             "",
         ),
