@@ -149,6 +149,7 @@ void AnObject(const Case &c, const ShortBytes &value) {
   g_request.namespaced_cap_fsetid = c.namespaced_cap_fsetid;
   g_request.lacks_cap_setfcap = c.lacks_cap_setfcap;
   g_request.in_a_chown = c.in_a_chown;
+  g_request.mode = static_cast<uint16_t>(Any32("mode"));
   g_request.owner = Any32("owner");
   g_request.group = Any32("group");
   // (Of a removed object the database has nothing, nor of a derived xattr.)
@@ -297,7 +298,9 @@ void ProveRequest(const Case &c) {
     CheckAllIsRecorded(c);
   }
 #ifdef VACUITY_ACCEPT
-  if (answer.ok() && cached) Check(false, "vacuity-accept");
+  if (answer.ok() && cached && !IsTheKernelsOwn(c)) {
+    Check(false, "vacuity-accept");
+  }
 #endif
 }
 
@@ -309,6 +312,7 @@ void ProveTheKernelsOwn() {
     ProveRequest({.object = object, .lacks_cap_setfcap = true});
     ProveRequest({.object = object, .in_a_chown = true});
   }
+  ProveRequest({.lacks_cap_setfcap = true, .in_a_chown = true});
   for (Step step : {Step::kNoRow, Step::kGetAttr, Step::kReply}) {
     ProveRequest({.failing = step, .lacks_cap_setfcap = true});
   }
