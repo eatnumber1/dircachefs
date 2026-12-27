@@ -18,6 +18,11 @@ tools/kernel_proof/credential_calls.h | GPL-2.0-only OR PolyForm-Noncommercial-1
 tools/kernel_proof/harness_credential_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: linked with the kernel's code in the proof of the stand-ins, as credential_calls.cc
 tools/kernel_proof/kernel_glue.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: read by kernel_glue.c and by the harness
 tools/kernel_proof/kernel_glue.c | GPL-2.0-only | test-only | ours: compiled as a file of the kernel, with its headers, for the proofs of tools/kernel_proof alone
+tools/kernel_proof/name_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: the stand-ins of the calls on names, as credential_calls.cc
+tools/kernel_proof/name_calls.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours, as credential_calls.cc
+tools/kernel_proof/harness_name_calls.cc | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: linked with the kernel's code in the proof of the stand-ins, as credential_calls.cc
+tools/kernel_proof/name_glue.h | GPL-2.0-only OR PolyForm-Noncommercial-1.0.0 | test-only | ours: read by name_glue.c and by the harness
+tools/kernel_proof/name_glue.c | GPL-2.0-only | test-only | ours: compiled as a file of the kernel, as kernel_glue.c
 third_party/lkl/0001-linux-6.12.patch | GPL-2.0-only | test-only | patches arch/lkl (Linux Kernel Library) and headers of Linux 6.12, both GPL-2.0; the hunks for the headers are LKL's own or follow them
 third_party/lkl/0001-linux-6.18.patch | GPL-2.0-only | test-only | patches arch/lkl (Linux Kernel Library) and headers of Linux 6.18, both GPL-2.0; the hunks for the headers are LKL's own or follow them
 third_party/lkl/0001-linux-7.3.patch | GPL-2.0-only | test-only | patches arch/lkl (Linux Kernel Library) and headers of Linux 7.3, both GPL-2.0; the hunks for the headers are LKL's own or follow them
