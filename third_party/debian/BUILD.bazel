@@ -37,7 +37,7 @@ cc_binary(
     name = "mkrootfs",
     testonly = True,
     srcs = ["mkrootfs_main.cc"],
-    visibility = ["//examples/loopback:__pkg__"],
+    visibility = ["//visibility:public"],
     deps = [
         ":mkrootfs_lib",
         "//bedrock:span_of",
@@ -206,10 +206,7 @@ genrule(
         "//test/env:host_tools_root",
         "//test/env:mke2fs",
     ],
-    visibility = [
-        "//examples/loopback:__pkg__",
-        "//test/qemu:__pkg__",
-    ],
+    visibility = ["//visibility:public"],
 )
 
 # The NFS userland and btrfs-progs with what they need: what the cloud image

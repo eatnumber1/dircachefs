@@ -2141,7 +2141,8 @@ list comprehension over the three (see `removed_test_<fstype>`).
 A Bazel module that depends on this one can call `qemu_cc_test`, `qemu_test`
 and `pynfs_guest_tests` in its own BUILD files. It describes its file system
 once, with `guest_filesystem` (`guest_filesystem.bzl`), and passes that as
-`fs`. `examples/loopback` is a whole file system tested this way.
+`fs`. `examples/loopback` is a whole file system tested this way, and
+`test/non_root_module` does it from a module of its own.
 
 - `limits` of `guest_filesystem` holds the timeout class of each of its tests,
   measured as the rows of `GUEST_LIMITS` are. The labels are its own
