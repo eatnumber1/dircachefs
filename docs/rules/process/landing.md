@@ -43,9 +43,9 @@ whose check passes). No agent writes a comment to Mergify now that the label
 works (russ, 2026-12-26: "Integration can post @mergifyio commands as me until
 the tag is ready, and then not afterwards"; the tag is the label). `docs/ci.md`
 says how a pull request that left the queue comes back. A push takes the pull
-request out of the queue and the label off it
-(`.github/workflows/submit-label.yml`), so after a push a reviewer's yes is
-needed again before anyone puts the label back.
+request out of the queue, and the presubmit check that it starts takes the label
+off, so after a push a reviewer's yes is needed again before anyone puts the
+label back.
 
 The queue tests the range on top of `main` and of the ranges ahead of it, and
 submits its commits by a rebase, so their ids change. Nobody waits for a turn,
