@@ -82,6 +82,7 @@
 //test/qemu:dcfs_passthrough_write_requests_test_bin
 //test/qemu:dcfs_xfstests
 //test/qemu:kernel_facts_btrfs_property_test_bin
+//test/qemu:kernel_facts_name_calls_test_bin
 //test/qemu:kernel_facts_xfs_acl_test_bin
 //test/qemu:syslog_receiver
 //test/qemu:nfs_recall_test_bin

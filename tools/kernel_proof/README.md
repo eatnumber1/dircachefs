@@ -44,7 +44,9 @@ The calls on names: `renameat2`, `linkat`, `mknodat`, `mkdirat`, `symlinkat` and
 before and after, the links of each object and the answer are the stand-in's, or
 the kernel had no memory and nothing changed. `harness_name_calls.cc` says what
 is proved, `name_calls.h` the bounds, and `names.bzl` has the runs. No proof of
-dcfs uses these stand-ins yet.
+dcfs uses these stand-ins yet. `//test/qemu:kernel_facts_name_calls_test` does
+the same cases on ext4, xfs and btrfs, and `RENAME_WHITEOUT` too, which ramfs
+does not have, and compares each with the stand-in.
 
 ## How the kernel's code is read
 

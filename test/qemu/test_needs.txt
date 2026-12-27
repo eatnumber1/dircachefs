@@ -733,6 +733,21 @@
 //test/qemu:kernel_facts_mount_id_test_6_12 | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
 //test/qemu:kernel_facts_mount_id_test_latest | io_counters | guest/kernel_facts_mount_id_test.cc Requests compares the disk's request counters across the reads
 //test/qemu:kernel_facts_mount_id_test_latest | virtio_disk_names | guest/kernel_facts_mount_id_test.cc Requests reads /sys/block/vdc/stat
+//test/qemu:kernel_facts_name_calls_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_name_calls_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_name_calls_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_name_calls_test | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_name_calls_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_name_calls_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_name_calls_test_6_12 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_name_calls_test_6_12 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_name_calls_test_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_name_calls_test_6_12 | scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_name_calls_test_latest | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_name_calls_test_latest | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:kernel_facts_name_calls_test_latest | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:kernel_facts_name_calls_test_latest | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_name_calls_test_latest | scsi | the modules bundle has virtio_scsi
 //test/qemu:kernel_facts_nfs_cpus_test | module_lockd | the modules bundle has lockd
 //test/qemu:kernel_facts_nfs_cpus_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:kernel_facts_nfs_cpus_test | module_nfsv3 | the modules bundle has nfsv3

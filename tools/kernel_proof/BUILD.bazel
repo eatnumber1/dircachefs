@@ -187,7 +187,10 @@ cc_library(
     name = "name_calls",
     srcs = ["name_calls.cc"],
     hdrs = ["name_calls.h"],
-    visibility = ["//tools/parser_proof:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
 )
 
 cc_library(
