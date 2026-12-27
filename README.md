@@ -106,6 +106,24 @@ sudo mount -t dcfs -o cache_db=/var/lib/dcfs/media.db \
 ```
 
 The first listing of each directory reads the backing disk; later ones do not.
+To fill the whole cache at once, run:
+
+```bash
+sudo find /mnt/media -xdev \
+    -exec getfattr -h -d -m - --absolute-names {} + > /dev/null
+```
+
+It asks for the attributes and the extended attributes (ACLs among them) of
+every file, and the listings that it makes bring in the names and the symlink
+targets. It reads no file contents, but it keeps the backing disks busy until it
+ends. `getfattr` is in the package `attr` of most distributions, and `-xdev`
+leaves out what is mounted below the dcfs mount.
+
+A `find` that only lists is not always enough. After an update from 0.3.0 dcfs
+[reads the attributes and extended attributes again](docs/manual.md#upgrading-dcfs)
+when they are next used, and a listing does not use the extended ones, so run
+the command again then. The flags that `lsattr` shows are never cached.
+
 [The manual](docs/manual.md) has the options, the `/etc/fstab` lines, the NFS
 export, shutdown and recovery, upgrades and the log messages. `man 8 dcfs` is
 the same text.
