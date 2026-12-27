@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The verdicts of guest/memory.sh (guest/memory_verdicts.h) over made-up
+// The verdicts of memory_test (guest/memory_verdicts.h) over made-up
 // measurements.
 #include "test/qemu/guest/memory_verdicts.h"
 

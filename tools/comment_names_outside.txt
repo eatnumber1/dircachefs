@@ -7,6 +7,7 @@
 # This list grows with the outside names comments cite, so it is not a
 # ratchet.
 # shrink-only: no
+AddressSanitizer	LLVM compiler-rt, asan
 BuiltinLaunder	LLVM clang, lib/Sema/SemaChecking.cpp
 CheckSubElementType	LLVM clang, lib/Sema/SemaInit.cpp
 FillInEmptyInitializations	LLVM clang, lib/Sema/SemaInit.cpp
