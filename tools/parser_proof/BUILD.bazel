@@ -3306,6 +3306,26 @@ call_proof(
             "if (open_fd.has_value()) return &*open_fd;",
             "if (open_fd.has_value() && id == 0) return &*open_fd;",
         ),
+        (
+            "a_failed_read_recorded_as_none",
+            "recorded-an-error",
+            "  ASSIGN_OR_RETURN(std::optional<std::string> value,\n" +
+            "                   XattrOf(ctx.filesystem, *fd, name));\n",
+            "  absl::StatusOr<std::optional<std::string>> read =\n" +
+            "      XattrOf(ctx.filesystem, *fd, name);\n" +
+            "  if (!read.ok()) {\n" +
+            "    FillXattr(ctx, snapshot, id, name, " +
+            "std::nullopt).IgnoreError();\n" +
+            "    return read.status();\n" +
+            "  }\n" +
+            "  std::optional<std::string> value = *std::move(read);\n",
+        ),
+        (
+            "the_descriptor_leaked",
+            "left-open",
+            "  return &*opened;\n",
+            "  return new FileDescriptor(*std::move(opened));\n",
+        ),
     ],
 )
 
@@ -3325,6 +3345,15 @@ call_proof(
             "error-of-no-call",
             "if (ErrnoOf(value.status()) != ERANGE) return value.status();",
             "if (!value.ok()) return value.status();",
+        ),
+        (
+            "a_failed_second_read_is_none",
+            "answer",
+            "  return ReadXattrSized(ctx, id, name, size, open_fd);\n",
+            "  absl::StatusOr<std::optional<XattrBytes>> again =\n" +
+            "      ReadXattrSized(ctx, id, name, size, open_fd);\n" +
+            "  if (!again.ok()) return std::nullopt;\n" +
+            "  return again;\n",
         ),
     ],
 )
@@ -3416,6 +3445,22 @@ call_proof(
             "  std::vector<std::pair<std::string, std::string>> xattrs;\n" +
             "  if (read.ok()) xattrs = *std::move(read);",
         ),
+        (
+            "a_failed_read_recorded_as_none",
+            "recorded-an-error",
+            "  ASSIGN_OR_RETURN((std::vector<std::pair<std::string, " +
+            "std::string>> xattrs),\n" +
+            "                   ReadXattrs(ctx, id));\n",
+            "  absl::StatusOr<std::vector<std::pair<std::string, " +
+            "std::string>>> read =\n" +
+            "      ReadXattrs(ctx, id);\n" +
+            "  if (!read.ok()) {\n" +
+            "    FillXattrs(ctx, snapshot, id, {}).IgnoreError();\n" +
+            "    return read.status();\n" +
+            "  }\n" +
+            "  std::vector<std::pair<std::string, std::string>> xattrs = " +
+            "*std::move(read);\n",
+        ),
     ],
 )
 
@@ -3461,6 +3506,36 @@ call_proof(
             "read.status();\n" +
             "    return std::vector<std::pair<std::string, std::string>>();",
         ),
+        (
+            "a_set_without_its_xattr",
+            "set",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;\n" +
+            "  }\n" +
+            "  return *std::move(read);\n",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;\n" +
+            "  }\n" +
+            "  read->clear();\n" +
+            "  return *std::move(read);\n",
+        ),
+        (
+            "none_is_unread",
+            "unread",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;\n" +
+            "  }\n" +
+            "  return *std::move(read);\n",
+            "             << \", leaving them as they are: \" << " +
+            "read.status();\n" +
+            "    return std::nullopt;\n" +
+            "  }\n" +
+            "  if (read->empty()) return std::nullopt;\n" +
+            "  return *std::move(read);\n",
+        ),
     ],
 )
 
@@ -3488,6 +3563,30 @@ call_proof(
             "return ListXattrsFdSized(caller, fd, size);",
             "return ListXattrsFdSized(caller, fd, size == 0 ? 0 : size " +
             "+ 1);",
+        ),
+        (
+            "asked_twice",
+            "one-call",
+            "  return ListXattrsFdSized(caller, fd, size);\n",
+            "  RETURN_IF_ERROR(ListXattrsFdSized(caller, fd, " +
+            "size).status());\n" +
+            "  return ListXattrsFdSized(caller, fd, size);\n",
+        ),
+        (
+            "the_length_alone",
+            "list",
+            "  return ListXattrsFdSized(caller, fd, size);\n",
+            "  ASSIGN_OR_RETURN(XattrBytes list, ListXattrsFdSized(caller, " +
+            "fd, size));\n" +
+            "  list.bytes.clear();\n" +
+            "  return list;\n",
+        ),
+        (
+            "the_descriptor_leaked",
+            "left-open",
+            "  return ListXattrsFdSized(caller, fd, size);\n",
+            "  auto *leaked = new FileDescriptor(std::move(fd));\n" +
+            "  return ListXattrsFdSized(caller, *leaked, size);\n",
         ),
     ],
 )

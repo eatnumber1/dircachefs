@@ -10,11 +10,11 @@
 //   owns the inode, no dead mount may write it, the name is not a derived one,
 //   and a capability may be recorded: everywhere else phase 1's unknown record
 //   stays;
-// - the answer is the record's own.
+// - the answer is OK or an error as the record's own is.
 //
 // Not covered: when a mutation owns an inode, and a capability may be recorded
-// (metadata_cache.cc: Mutation::Owns, MayRecordCapability); values and names of
-// other lengths (kLong).
+// (metadata_cache.cc: Mutation::Owns, MayRecordCapability); which error the
+// answer is; values and names of other lengths (kLong).
 
 #include <optional>
 #include <string>
