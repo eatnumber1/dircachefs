@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -33,7 +34,11 @@ struct Event {
   EventKind kind = EventKind::kWithBody;
   std::string printed;  // the source line clang-tidy printed
 
-  friend auto operator<=>(const Event &, const Event &) = default;
+  // Not defaulted: docs/coverage.md, "A defaulted operator<=>".
+  friend auto operator<=>(const Event &a, const Event &b) {
+    return std::tie(a.line, a.column, a.kind, a.printed) <=>
+           std::tie(b.line, b.column, b.kind, b.printed);
+  }
 };
 
 std::optional<Event> EventOf(const StyleFinding &finding) {

@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "absl/container/btree_set.h"
@@ -48,7 +49,14 @@ struct StyleFinding {
   // line. unordered_walk: the table walked. Any other matcher: empty.
   std::string message;
 
-  friend auto operator<=>(const StyleFinding &, const StyleFinding &) = default;
+  // Neither is defaulted: docs/coverage.md, "A defaulted operator<=>".
+  friend auto operator<=>(const StyleFinding &a, const StyleFinding &b) {
+    return std::tie(a.file, a.line, a.column, a.rule, a.message) <=>
+           std::tie(b.file, b.line, b.column, b.rule, b.message);
+  }
+  friend bool operator==(const StyleFinding &a, const StyleFinding &b) {
+    return (a <=> b) == 0;
+  }
 };
 
 struct TidyOutput {
