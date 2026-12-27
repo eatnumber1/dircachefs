@@ -39,6 +39,11 @@ _FLAGS = [
     "-two-entry-phi-node-folding-threshold=0",
     "-mllvm",
     "-speculate-one-expensive-inst=false",
+    # Two branches stay two: folded into one, they read the value of an empty
+    # std::optional, or of a StatusOr with an error, before the check that there
+    # is one, and nothing has set that memory.
+    "-mllvm",
+    "-bonus-inst-threshold=0",
 ]
 
 def _transition_impl(settings, attr):

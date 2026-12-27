@@ -405,8 +405,9 @@ RawPopulated ListedDirectory(Context &ctx, InodeId dir) {
 // crux refuses: the same order, by exchanges.
 using Placed = std::pair<uint64_t, InodeId>;
 void SortPlaced(Placed *absl_nonnull first, Placed *absl_nonnull last, const void *absl_nonnull less, ptrdiff_t depth, bool leftmost) __asm__(
-    "_ZNSt3__111__introsortINS_17_ClassicAlgPolicyERNS_6__lessIvvEEPNS_"
-    "4pairImlEELb0EEEvT1_S8_T0_NS_15iterator_traitsIS8_E15difference_typeEb");
+    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIvvEE"
+    "PNS_4pairImlEELb0EEEvT1_S8_T0_NS_15iterator_traitsIS8_E15difference_"
+    "typeEb");
 void SortPlaced(Placed *absl_nonnull first, Placed *absl_nonnull last,
                 const void *absl_nonnull, ptrdiff_t, bool) {
   std::span<Placed> placed = SpanOf(first, static_cast<size_t>(last - first));

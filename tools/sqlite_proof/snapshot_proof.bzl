@@ -11,7 +11,7 @@ the vacuity runs and one canary for each planted break.
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//bedrock/proof:bitcode.bzl", "bitcode")
-load("//bedrock/proof:crux.bzl", "TARGETS", "crux_run")
+load("//bedrock/proof:crux.bzl", "TARGETS", "crux_module", "crux_run")
 load("//bedrock/proof:verdict_test.bzl", "plant_source")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
@@ -174,8 +174,8 @@ def _proof_module_impl(ctx):
     _llvm(ctx, "llvm_as", out, [started.path], [started])
     return [DefaultInfo(files = depset([out]))]
 
-# The module crux reads: the proof's half of `text`, started from what the runs
-# of `native` left.
+# The module of the proof: its half of `text`, started from what the runs of
+# `native` left.
 _proof_module = rule(
     implementation = _proof_module_impl,
     attrs = _TOOLS | {
@@ -219,17 +219,17 @@ def _snapshot_module(name):
         target_compatible_with = TARGETS + HOST_ONLY_COMPATIBLE,
     )
     _proof_module(
-        name = name + "_module",
+        name = name + "_started",
         native = ":" + name + "_native",
         text = ":" + name + "_text",
         target_compatible_with = TARGETS + HOST_ONLY_COMPATIBLE,
     )
-
-# An error in a StatusOr leaves its value unwritten. By default clang -O2 may
-# read the value before it asks whether there is one (it joins the two
-# branches), and crux takes the read for a mistake. No instruction is worth
-# that here.
-_NO_EARLY_READ = ["-mllvm", "-bonus-inst-threshold=0"]
+    crux_module(
+        name + "_module",
+        ":" + name + "_started",
+        extract = False,
+        ready = True,
+    )
 
 def _run(
         name,
@@ -259,7 +259,6 @@ def _run(
         dep = ":" + name + "_lib",
         asserts = asserts,
         overrides = [":cache_world", ":heap", ":os_stubs", sqlite],
-        flags = _NO_EARLY_READ,
         only_needed = True,
         plants = plants,
         target_compatible_with = HOST_ONLY_COMPATIBLE,

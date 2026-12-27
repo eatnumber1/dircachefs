@@ -161,9 +161,9 @@ _MORE_EDITS = {
 # calls poison is any value, and an empty asm that hands back its operand is
 # that operand.
 _REWRITE = " ".join(["-e '%s'" % expression for expression in [
-    "/^declare .*@llvm\\.(u(add|sub)\\.sat\\.i64|returnaddress)/d",
+    "/^declare .*@llvm\\.(u(add|sub)\\.sat\\.i64|returnaddress\\.p0)/d",
     "s/@llvm\\.u(add|sub)\\.sat\\.i64/@kernel_proof_u\\1_sat/g",
-    "s/@llvm\\.returnaddress\\(/@kernel_proof_returnaddress(/",
+    "s/@llvm\\.returnaddress\\.p0\\(/@kernel_proof_returnaddress(/",
     "s/([ ,(])poison([,) ]|$$)/\\1undef\\2/g",
     "s/= (tail )?call i64 asm \"\", \"=r,0,[^\"]*\"\\(i64 " +
     "(range\\([^)]*\\) )?(%[A-Za-z0-9_.]+)\\).*/= add i64 \\3, 0/",

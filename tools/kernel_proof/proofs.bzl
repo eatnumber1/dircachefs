@@ -8,7 +8,7 @@ the harnesses say what is proved.
 
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bedrock/proof:bitcode.bzl", "bitcode")
-load("//bedrock/proof:crux.bzl", "TARGETS", "crux_run")
+load("//bedrock/proof:crux.bzl", "crux_module", "crux_run")
 load("//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
@@ -41,18 +41,12 @@ def _run(
         dep = ":" + name + "_lib",
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
-    native.genrule(
-        name = name + "_module",
-        srcs = [
-            ":" + name + "_bc",
-            kernel,
-            "@dcfs_llvm//:lib",
-        ],
-        outs = [name + "_module.bc"],
-        cmd = ("$(location @dcfs_llvm//:bin/llvm-link) --only-needed -o $@ " +
-               "$(location :" + name + "_bc) $(location " + kernel + ")"),
-        target_compatible_with = TARGETS,
-        tools = ["@dcfs_llvm//:bin/llvm-link"],
+    crux_module(
+        name + "_module",
+        ":" + name + "_bc",
+        extract = False,
+        library = kernel,
+        ready = True,
     )
     crux_run(name + "_crux", ":" + name + "_module", keep = keep)
 

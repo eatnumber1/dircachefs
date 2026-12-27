@@ -83,11 +83,11 @@ void MoveForward(void *absl_nonnull d, const void *absl_nonnull s, size_t n) {
 
 // std::sort of strings, by `<` as the original is called: that it sorts is not
 // proved here. (It looks at an address before the first of two strings, which
-// crux refuses though nothing reads there.)
+// crux refuses though nothing reads there.) The name holds libc++'s version.
 void SortStrings(std::string *absl_nullable first, std::string *absl_nullable last, void *absl_nonnull less, ptrdiff_t depth, bool leftmost) __asm__(
-    "_ZNSt3__111__introsortINS_17_ClassicAlgPolicyERNS_6__lessIvvEEPNS_12basic_"
-    "stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1_SC_T0_NS_15"
-    "iterator_traitsISC_E15difference_typeEb");
+    "_ZNSt3__111__introsortB9nqn230108INS_17_ClassicAlgPolicyERNS_6__lessIvvEE"
+    "PNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEELb0EEEvT1_SC_"
+    "T0_NS_15iterator_traitsISC_E15difference_typeEb");
 void SortStrings(std::string *absl_nullable first,
                  std::string *absl_nullable last, void *absl_nonnull, ptrdiff_t,
                  bool) {

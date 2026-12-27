@@ -67,31 +67,70 @@ _REWRITE = ("-e 's/(insertvalue \\{[^}]*\\}) poison,/\\1 undef,/' " +
 SETGROUPS_REWRITE = ("-e 's/call i64 \\(i64, \\.\\.\\.\\) @syscall\\(" +
                      "i64 noundef 116, /call i64 @proof_setgroups(/' ")
 
-def crux_module(name, bc, extract = True, rewrite = ""):
+# What LLVM 23 writes and crux-llvm 0.12 refuses, as LLVM 22 wrote it: ptrtoaddr
+# is ptrtoint, the same number (what ptrtoint does besides, exposing the
+# pointer, only takes assumptions from the optimizer), an exchange of a pointer
+# is one of its 64 bits, a "nonnull" operand bundle of llvm.assume is dropped as
+# an "align" one is, and the module's asm, which crux-llvm skips, is not said to
+# be of a processor. A form that these do not match stays as it is, and
+# crux-llvm refuses the module.
+_FROM_LLVM_23 = ("-e 's/^(  %[A-Za-z0-9_.]+) = ptrtoaddr ptr /" +
+                 "\\1 = ptrtoint ptr /' " +
+                 "-e 's/^  %([A-Za-z0-9_.]+) = atomicrmw xchg ptr (.*), ptr " +
+                 "([^ ]+) ([a-z_]+), align 8(, .*)?$$/" +
+                 "  %proof_in.\\1 = ptrtoint ptr \\3 to i64\\n" +
+                 "  %proof_out.\\1 = atomicrmw xchg ptr \\2, i64 " +
+                 "%proof_in.\\1 \\4, align 8\\n" +
+                 "  %\\1 = inttoptr i64 %proof_out.\\1 to ptr/' " +
+                 "-e 's/ \\[ \"nonnull\"\\([^)]*\\) \\]//' " +
+                 "-e 's/^module asm\\([^\"]*\"[^\"]*\"(, [a-z_]+: \"[^\"]*\")*" +
+                 "\\)$$/module asm/'")
+
+def crux_module(
+        name,
+        bc,
+        extract = True,
+        rewrite = "",
+        ready = False,
+        library = None):
     """The module crux-llvm reads, from the bitcode `bc`.
 
     Unless `extract` is false: for bitcode that has only what is needed already
     (bitcode.bzl, only_needed). `rewrite` is what sed does to its text besides
-    _REWRITE.
+    _REWRITE. With `ready` it does neither, only what LLVM 23 needs: for a
+    module that is made for crux-llvm in another way. `library` is bitcode of
+    which what `bc` needs is linked with it. Last, the record of LLVM
+    23 that crux-llvm 0.12 refuses is hidden from it (guid_list.h).
     """
     cut = ("$(location @dcfs_llvm//:bin/llvm-extract) " + _EXTRACT + " -o - ")
     read = "$(location @dcfs_llvm//:bin/llvm-dis) -o - "
     bitcode = "$(location " + bc + ")"
+    if library:
+        if extract:
+            fail("%s: a module with a library is not cut" % name)
+        read = ("$(location @dcfs_llvm//:bin/llvm-link) --only-needed -o - " +
+                bitcode + " $(location " + library + ") | " + read)
+        bitcode = ""
     native.genrule(
         name = name,
         srcs = [
             bc,
+        ] + ([library] if library else []) + [
             "@dcfs_llvm//:bin",
             "@dcfs_llvm//:lib",
             "@dcfs_llvm//:bin/llvm-dis",
             "@dcfs_llvm//:bin/llvm-as",
             "@dcfs_llvm//:bin/llvm-extract",
+            "@dcfs_llvm//:bin/llvm-link",
         ],
         outs = [name + ".bc"],
         cmd = ((cut + bitcode + " | " + read if extract else read + bitcode) +
                " | " +
-               "sed -E " + rewrite + _REWRITE + " | " +
-               "$(location @dcfs_llvm//:bin/llvm-as) -o $@"),
+               "sed -E " + ("" if ready else rewrite + _REWRITE + " ") +
+               _FROM_LLVM_23 + " | " +
+               "$(location @dcfs_llvm//:bin/llvm-as) -o $@.llvm23 && " +
+               "$(location //bedrock/proof:guid_list_main) $@.llvm23 $@"),
+        tools = ["//bedrock/proof:guid_list_main"],
         target_compatible_with = TARGETS,
     )
 

@@ -39,7 +39,8 @@ CREDENTIAL_SOURCES = [
 _FLAGS = ("-fno-short-wchar -g0 -fno-jump-tables " +
           "-mllvm -phi-node-folding-threshold=0 " +
           "-mllvm -two-entry-phi-node-folding-threshold=0 " +
-          "-mllvm -speculate-one-expensive-inst=false")
+          "-mllvm -speculate-one-expensive-inst=false " +
+          "-mllvm -bonus-inst-threshold=0")
 
 _TOOLCHAIN = ('LLVM=1 CLANG_TARGET_FLAGS_lkl=x86_64-linux-gnu HOSTCC=clang ' +
               'MAKE="$$tools/make" SHELL=/bin/bash CONFIG_SHELL=/bin/sh ' +
