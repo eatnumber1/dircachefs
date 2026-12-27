@@ -8354,6 +8354,14 @@ TEST(WeakensProofs, ACheckThatIsGoneOrChecksLessIsAFinding) {
               ElementsAre("changed to   crucible_assert(condition, what);"));
 }
 
+TEST(WeakensProofs, WhatAStandInRequiresOfItsCallerIsACheck) {
+  EXPECT_THAT(
+      StatementReport("tools/kernel_proof/credential_calls.cc",
+                      "void F() {\n  Require(count == 1, \"one\");\n}\n",
+                      "void F() {\n}\n"),
+      HasSubstr("removed assertion"));
+}
+
 TEST(WeakensProofs, WhatChecksAsMuchIsFree) {
   EXPECT_THAT(
       HarnessFindings("  Reached();", "  Check(a, \"b\");\n  Reached();"),
