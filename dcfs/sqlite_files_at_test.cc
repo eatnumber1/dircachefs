@@ -212,6 +212,9 @@ TEST(SqliteFilesAtTest, TheVfsChecksReachTheHeldDirectoryAndOnlyIt) {
   EXPECT_EQ(check(absl::StrCat(dir, "/sub"), SQLITE_ACCESS_READWRITE), 1);
   // A file outside it is checked by its path.
   EXPECT_EQ(check(absl::StrCat(dir, "/sub/g"), SQLITE_ACCESS_READWRITE), 1);
+  // Nor is a name that only ends or starts as one there does.
+  EXPECT_EQ(check("/f", SQLITE_ACCESS_EXISTS), 0);
+  EXPECT_EQ(check(absl::StrCat(dir, "f"), SQLITE_ACCESS_EXISTS), 0);
   // An open of a file there that fails (a directory where the database
   // would be) is SQLite's error.
   ASSERT_THAT(BackingMkdirat(DirFd::kCwd, absl::StrCat(dir, "/d.db"), kDirMode),
