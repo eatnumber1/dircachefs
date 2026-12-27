@@ -135,6 +135,10 @@ the long ones, by `needs:`, each whatever the one before it found:
 - `static-analyzer`, `kernels-push`, and `osv`, `reproducible`, `xfstests`; then
   `presubmit`, on the runners of both.
 
+GitHub starts the nightly run hours after its time, beside the pushes of the
+morning. It holds at most 4 runners and the weekly run 6 (`max-parallel`), so
+the nightly one takes most of a day.
+
 `full`, `asan`, `ubsan` and `msan` leave out the tag `xfstests`, whose 23 shards
 per file system (`XFSTESTS_SHARDS`, `test/qemu/BUILD.bazel`) have the job
 `xfstests` and are incompatible with the sanitizers (test/qemu/README.md,

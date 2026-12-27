@@ -184,6 +184,31 @@ TEST(RunnersTest, AJobOfAPushToMainAloneCounts) {
                   "a push holds ", kRunnersOfAPush + 1, " runners at once"))));
 }
 
+TEST(RunnersTest, AScheduledRunLeavesRunnersToThePushes) {
+  EXPECT_THAT(ScheduledRunnerProblems(WorkflowOf(kCi)), IsEmpty());
+  EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
+                  "manual-nightly", {.old_text = "      max-parallel: 1\n",
+                                     .new_text = "      max-parallel: 2\n"})),
+              ElementsAre(HasSubstr("the nightly run holds 5 runners")));
+  EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
+                  "sibylfs-weekly",
+                  {.old_text = "      max-parallel: 1\n", .new_text = ""})),
+              ElementsAre(HasSubstr("the weekly run holds 9 runners")));
+  EXPECT_THAT(ScheduledRunnerProblems(CiEditedFrom(
+                  "formal-nightly",
+                  {.old_text = "      max-parallel: 1\n", .new_text = ""})),
+              ElementsAre(HasSubstr("job formal-nightly has a matrix")));
+  // A condition that it cannot read counts, on both schedules.
+  std::string jobs = "jobs:\n";
+  for (int n = 0; n <= kRunnersOfAWeek; ++n) {
+    absl::StrAppend(&jobs, "  job", n,
+                    ":\n    if: ${{ startsWith(github.sha, '0') }}\n");
+  }
+  EXPECT_THAT(ScheduledRunnerProblems(ParseWorkflow(jobs)),
+              ElementsAre(HasSubstr("the nightly run holds 7 runners"),
+                          HasSubstr("the weekly run holds 7 runners")));
+}
+
 TEST(RunnersTest, AMatrixItCannotCountIsRejected) {
   for (std::string_view matrix : std::to_array<std::string_view>({
            "        config: [asan, ubsan]\n",
@@ -195,7 +220,8 @@ TEST(RunnersTest, AMatrixItCannotCountIsRejected) {
         RunnerProblems(ParseWorkflow(
             absl::StrCat("jobs:\n  many:\n    strategy:\n      matrix:\n",
                          matrix, "    timeout-minutes: 180\n"))),
-        ElementsAre("job many has a matrix that is not one `shard: [...]`"))
+        ElementsAre("job many has a matrix that is not one `shard: [...]`, "
+                    "and no max-parallel"))
         << matrix;
   }
 }
