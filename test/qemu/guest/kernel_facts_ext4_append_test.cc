@@ -35,10 +35,18 @@
 // (__jbd2_journal_force_commit ends in jbd2_log_wait_commit); no test here
 // reads the trace to show it.
 // The scope is metadata: bytes overwritten in place need not be durable.
+//
+// What is written between the two calls is in neither (row F3233). With delayed
+// allocation the write puts the new mtime in the transaction (ext4_write_checks
+// calls file_modified, whose ext4_dirty_inode logs the inode), but its new
+// blocks and the size they bring wait for a write-back that may allocate; the
+// one a commit does may not (ext4_normal_submit_inode_data_buffers, `can_map`).
+// So the disk has a size from before the write and a time from after it.
 
 #include <fcntl.h>
 
 #include <cstddef>
+#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -70,6 +78,9 @@ constexpr size_t kPartOfABlock = 100;
 // nothing (fs/ext4/inode.c:ext4_da_do_write_end).
 constexpr size_t kAcrossBlocks = 5000;
 constexpr size_t kInsideTheBlock = 50;
+// Blocks of 4 KiB or less, all full: a write after them needs blocks of its
+// own.
+constexpr size_t kWholeBlocks = 8192;
 
 enum class Journal { kDioreadNolock, kDioreadLock };
 
@@ -94,6 +105,17 @@ class AppendFactsTest : public FailingDiskTest {
     if (mounted_) EXPECT_THAT(Unmount(), IsOk());
     mounted_ = false;
     FailingDiskTest::TearDown();
+  }
+
+  // The disk keeps what it has now, and is mounted again.
+  void CutThePower(Journal journal) {
+    ASSERT_THAT(DropWrites(), IsOk());
+    root_ = FileDescriptor();
+    mounted_ = false;
+    ASSERT_THAT(Unmount(), IsOk());
+    ASSERT_THAT(Works(), IsOk());
+    ASSERT_THAT(Mount("ext4", Options(journal)), IsOk());
+    mounted_ = true;
   }
 
   // A file of `before` bytes, durable, and an append of `appended_bytes` to
@@ -127,13 +149,7 @@ class AppendFactsTest : public FailingDiskTest {
       ASSERT_THAT(BackingWriteOut(file), IsOk());
     }
     if (with_root_fsync) ASSERT_THAT(BackingFsync(root_), IsOk());
-    ASSERT_THAT(DropWrites(), IsOk());
-    root_ = FileDescriptor();
-    mounted_ = false;
-    ASSERT_THAT(Unmount(), IsOk());
-    ASSERT_THAT(Works(), IsOk());
-    ASSERT_THAT(Mount("ext4", Options(journal)), IsOk());
-    mounted_ = true;
+    ASSERT_NO_FATAL_FAILURE(CutThePower(journal));
     {
       ASSERT_OK_AND_ASSIGN(FileDescriptor again,
                            BackingOpenat(DirFd::kCwd, path, O_RDONLY));
@@ -156,6 +172,50 @@ class AppendFactsTest : public FailingDiskTest {
   bool mounted_ = false;
   inline static int cases_ = 0;
 };
+
+// A write between the two calls: the cut takes its size, though the root's
+// fsync came after it, and leaves its mtime. So no stat has ever shown what the
+// disk has.
+TEST_F(AppendFactsTest, AWriteAfterTheWriteOutIsNotInTheCommit) {
+  for (Journal journal : {Journal::kDioreadNolock, Journal::kDioreadLock}) {
+    ASSERT_THAT(Mount("ext4", Options(journal)), IsOk());
+    mounted_ = true;
+    ASSERT_OK_AND_ASSIGN(root_,
+                         BackingOpenat(DirFd::kCwd, mount_point_, O_DIRECTORY));
+    std::string path = absl::StrCat(mount_point_, "/file-", ++cases_);
+    std::string blocks(kWholeBlocks, 'n');
+    struct stat shown = {};
+    {
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor file,
+          BackingOpenat(DirFd::kCwd, path, O_CREAT | O_WRONLY, 0600));
+      ASSERT_THAT(BackingPwrite(file, blocks.data(), blocks.size(), 0),
+                  IsOkAndHolds(blocks.size()));
+      constexpr struct timespec kLongAgo[2] = {{.tv_sec = 1, .tv_nsec = 0},
+                                               {.tv_sec = 1, .tv_nsec = 0}};
+      ASSERT_THAT(BackingFutimens(file, kLongAgo), IsOk());
+      ASSERT_THAT(BackingWriteOut(file), IsOk());
+      ASSERT_THAT(BackingPwrite(file, blocks.data(), blocks.size(),
+                                static_cast<off_t>(kWholeBlocks)),
+                  IsOkAndHolds(blocks.size()));
+      ASSERT_OK_AND_ASSIGN(shown, BackingFstat(file));
+      ASSERT_EQ(static_cast<size_t>(shown.st_size), 2 * kWholeBlocks);
+      ASSERT_NE(shown.st_mtim.tv_sec, kLongAgo[1].tv_sec);
+    }
+    ASSERT_THAT(BackingFsync(root_), IsOk());
+    ASSERT_NO_FATAL_FAILURE(CutThePower(journal));
+    {
+      ASSERT_OK_AND_ASSIGN(FileDescriptor again,
+                           BackingOpenat(DirFd::kCwd, path, O_RDONLY));
+      ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(again));
+      EXPECT_EQ(static_cast<size_t>(st.st_size), kWholeBlocks);
+      EXPECT_EQ(st.st_mtim.tv_sec, shown.st_mtim.tv_sec);
+      EXPECT_EQ(st.st_mtim.tv_nsec, shown.st_mtim.tv_nsec);
+    }
+    mounted_ = false;
+    ASSERT_THAT(Unmount(), IsOk());
+  }
+}
 
 TEST_F(AppendFactsTest, TheRootsFsyncKeepsTheAppendWithDioreadNolock) {
   ASSERT_NO_FATAL_FAILURE(

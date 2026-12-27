@@ -131,7 +131,8 @@ class SyncPoint {
   absl::StatusOr<std::optional<DirtyRow>> TopDirty(Context &ctx,
                                                    const DirtyRow &directory);
   absl::StatusOr<InodeId> Above(Context &ctx, InodeId directory);
-  // Whether the commit covered `row`, nothing having changed it since.
+  // Whether the commit covered `row`, nothing having changed it since, nor
+  // since a file's own call that came before the commit.
   bool Committed(const Context &ctx, const DirtyRow &row) const;
   // Whether every name that `id` has in directories whose oldest row is of
   // `dirty_since` (0: none has one) is durable.

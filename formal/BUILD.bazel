@@ -2435,6 +2435,8 @@ tlc_test(
         ("dir_crash_forgets_failed", "dir_crash_forgets_failed"),
         ("syncfs_clears_dirs", "syncfs_clears_dirs"),
         ("changed_since_commit", "changed_since_commit"),
+        ("written_between", "written_between"),
+        ("written_between", "written_between_lazytime"),
         ("fsync_trusted", "fsync_trusted"),
         ("statvfs_signal", "statvfs_signal"),
         ("dir_covers_file", "dir_covers_file"),

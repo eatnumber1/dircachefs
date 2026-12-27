@@ -7,7 +7,8 @@
 // which the point began or committed. A row is due exactly if its seq is within
 // its reason's bound and it has not failed. A row goes with a commit only if it
 // was made before the commit began, no change of its object began or ended
-// since, the kernel is not writing to it, and its own fsync did not fail.
+// since, the kernel is not writing to it, and its own fsync did not fail. Where
+// its own call comes before the commit (ext4), none since the walk began.
 
 // A directory's row that is no old change leaves no name undurable that the
 // directory had as the point began. A file's names are found durable exactly if
@@ -19,11 +20,14 @@
 // succeeded, and what it leaves to a later point (NoteLeft, Left). Committed
 // says yes to a failed row too: that a walk of one commit meets none
 // (DirtyKind::kAll and kWritten) is not proved here.
+#include <sys/stat.h>
+
 #include <cstdint>
 #include <type_traits>
 
 #include "absl/random/random.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
@@ -55,6 +59,12 @@ template struct Exposed<FileNameDurableTag, &SyncPoint::FileNameDurable>;
 struct BeganTag {};
 constexpr auto Of(BeganTag);
 template struct Exposed<BeganTag, &SyncPoint::began_>;
+struct WalkedFromTag {};
+constexpr auto Of(WalkedFromTag);
+template struct Exposed<WalkedFromTag, &SyncPoint::walked_from_>;
+struct TimesHeldBackTag {};
+constexpr auto Of(TimesHeldBackTag);
+template struct Exposed<TimesHeldBackTag, &SyncPoint::times_held_back_>;
 struct TriedTag {};
 constexpr auto Of(TriedTag);
 template struct Exposed<TriedTag, &SyncPoint::tried_>;
@@ -113,14 +123,23 @@ void ProveOldChange(const SyncPoint &point, uint64_t began,
 void ProveCommitted(const Context &ctx, const SyncPoint &point, uint64_t began,
                     bool failed, const DirtyRow &row) {
   bool committed = (point.*Of(CommittedTag()))(ctx, row);
+  // A file whose data, or whose times, no commit takes by itself; on ext4 the
+  // call that sees to them comes first, and requests are served between.
+  bool own_call_first =
+      ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater &&
+      S_ISREG(row.mode) &&
+      (row.needs == DirtyNeeds::kWritten || point.*Of(TimesHeldBackTag()));
   if (committed) {
     Check(row.seq <= began, "committed-made-after");
     Check(!g_sync.kept, "committed-though-kept");
     Check(!failed, "committed-though-failed");
     Check(!g_sync.changed, "committed-though-changed");
+    Check(!own_call_first || !g_sync.changed_since_walk,
+          "committed-though-written-between");
   }
   Check(committed || row.seq > began || g_sync.kept || failed ||
-            g_sync.changed || g_sync.pruned,
+            g_sync.changed || g_sync.pruned ||
+            (own_call_first && g_sync.changed_since_walk),
         "covered-but-left");
 }
 
@@ -193,6 +212,15 @@ void Prove() {
   g_sync.fills = began.fills.seq;
   g_sync.changed = Either("changed");
   g_sync.pruned = Either("pruned");
+  ObjectSnapshot walked_from = {.fills = {.seq = Any64("walk-fills")},
+                                .seq = Any64("walk-clock")};
+  g_sync.one_commit = true;
+  g_sync.walk_fills = walked_from.fills.seq;
+  g_sync.changed_since_walk = Either("changed-since-walk");
+  Assume(walked_from.fills.seq <= began.fills.seq);
+  Assume(!g_sync.changed || g_sync.changed_since_walk);
+  Assume(walked_from.fills.seq != began.fills.seq ||
+         g_sync.changed == g_sync.changed_since_walk);
   g_sync.kept = Either("kept");
   g_sync.holders_refused = Either("holders-refused");
   for (GhostHolder &holder : g_sync.holders) {
@@ -203,6 +231,8 @@ void Prove() {
     Assume(holder.seq != 0 && holder.seq != kFailedDirectory);
   }
   point.*Of(BeganTag()) = began;
+  point.*Of(WalkedFromTag()) = walked_from;
+  point.*Of(TimesHeldBackTag()) = Either("times-held-back");
   bool failed = Either("failed");
   (point.*Of(TriedTag())).insert(failed ? kSyncedObject : kAnotherObject);
   bool directory_left = Either("directory-left");
@@ -214,6 +244,9 @@ void Prove() {
   Storage<Context> ctx;
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
+  ctx.value.filesystem.sync_scheme = Either("proved-later")
+                                         ? SyncScheme::kOneCommitProvedLater
+                                         : SyncScheme::kOneCommit;
 
   DirtyRow row = AnyRow();
   ProveDue(point, old, row);

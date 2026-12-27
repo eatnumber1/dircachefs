@@ -4688,6 +4688,7 @@ call_proof(
     replaced = SYNC_POINT_STUBS,
     deps = [
         ":sync_point_ghost",
+        "//dcfs:backing_filesystem",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
@@ -4746,9 +4747,23 @@ call_proof(
         (
             "a_row_changed_since_the_commit",
             "committed-though-changed",
-            "tried_.contains(row.id) && " +
-            "NoMutationSince(ctx, began_.fills, row.id);",
-            "tried_.contains(row.id);",
+            "NoMutationSince(ctx, since.fills, row.id);",
+            "(row.id != 0 || NoMutationSince(ctx, since.fills, row.id));",
+        ),
+        (
+            "a_file_written_between_its_own_call_and_the_commit",
+            "committed-though-written-between",
+            "own_call_first ? walked_from_ : began_;",
+            "own_call_first ? began_ : began_;",
+        ),
+        (
+            "a_file_with_its_own_call_after_the_commit_left",
+            "covered-but-left",
+            "ctx.filesystem.sync_scheme == " +
+            "SyncScheme::kOneCommitProvedLater &&\n" +
+            "      NeedsOwnFsync(row);",
+            "ctx.filesystem.sync_scheme != SyncScheme::kEachObject &&\n" +
+            "      NeedsOwnFsync(row);",
         ),
         (
             "a_name_in_a_failed_directory",

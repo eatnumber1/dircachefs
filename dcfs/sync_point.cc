@@ -331,8 +331,17 @@ absl::StatusOr<SyncPoint::Looked> SyncPoint::SyncWritten(Context &ctx,
 
 bool SyncPoint::Committed(const Context &ctx, const DirtyRow &row) const {
   // (A walk of one commit meets no failed row: DirtyKind.)
+  // Where a file's own call comes before the commit, what is written between
+  // the two is in neither (row F3233): ext4's commit has the time of a write
+  // but not its size (//test/qemu:kernel_facts_ext4_append_test). So nothing
+  // may have changed the file since the walk began. (formal/writeback.tla,
+  // ChangeEndsOwnCall.)
+  bool own_call_first =
+      ctx.filesystem.sync_scheme == SyncScheme::kOneCommitProvedLater &&
+      NeedsOwnFsync(row);
+  const ObjectSnapshot &since = own_call_first ? walked_from_ : began_;
   return row.seq <= began_.seq && !IsKept(ctx, row.id) &&
-         !tried_.contains(row.id) && NoMutationSince(ctx, began_.fills, row.id);
+         !tried_.contains(row.id) && NoMutationSince(ctx, since.fills, row.id);
 }
 
 absl::Status SyncPoint::ClearNewObjects(Context &ctx,

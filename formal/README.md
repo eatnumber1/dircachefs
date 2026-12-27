@@ -4882,7 +4882,7 @@ contents, so a row stands for none.
 | `Store`, `LastClose`, `Forget`, `DeadEnd`, `DeadGone` | what changes a file with no request, and its end (row F3025) |
 | `Phase1`, `Syscall`, `Phase3` | a mutation of dcfs's, the kernel's steps between them |
 | `FlightStart`, `FlightEnds` | a change of an object outside the model, under way while a point runs (`Overlap`) |
-| `SyncBegin`, `SyncNext`, `SyncStep`, `Clear`, `Durable` | a sync point: its objects, then for each the backing calls, a step each, and its row cleared; requests run between two objects (`left`). On ext4 the whole filesystem is one object |
+| `SyncBegin`, `SyncNext`, `SyncStep`, `Clear`, `Durable` | a sync point: its objects, then for each the backing calls, a step each, and its row cleared; requests run between two objects (`left`). On ext4 F's own call is one and the commit the next |
 | `SweepsCreated` | the rows of new objects go together once their directories' `fsync`s have covered them |
 | `Dies`, `Starts`, `Carries`, `Remounts`, `PowerLoss` | the daemon's crash and start, an orderly stop and start over the same mount and over another one of the same boot, and a power loss, at any moment |
 | `Records` | the mark of a failed `fsync` that the cache's database refused is made after all (`Unrecorded`) |
@@ -4905,7 +4905,7 @@ the measurements of `24.8-remembering-a-failed-sync.md`.
 | Filesystem | The scheme (`Scheme = "new"`) | When rows go |
 |---|---|---|
 | generic | an `fsync` of each object with a row (russ, 2026-12-23: "For syncing, I think we can still do fsync") | when each succeeds |
-| ext4 | each written file's data waited for (`sync_file_range`), then one `fsync` of the root | when a later change of dcfs's that must start a journal handle succeeds (`Proofs`), if it began after that `fsync` returned |
+| ext4 | each written file's data waited for (`sync_file_range`), then one `fsync` of the root | when a later change of dcfs's that must start a journal handle succeeds (`Proofs`), if it began after that `fsync` returned; a file that had its own call only if nothing has changed it since then (`ChangeEndsOwnCall`, row F3233) |
 | xfs | as generic, the shutdown signal read after each `fsync` | when both succeed |
 | btrfs | each written file's data waited for (`sync_file_range`); `START_SYNC` and `WAIT_SYNC`; an `fsync` of each written file; `START_SYNC` again | when all succeed: every row waits for the last `START_SYNC` (`WaitsForCommit`), and one whose object has changed since the commit for the next point |
 
@@ -5005,8 +5005,8 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_generic_data_error.cfg` (2026-12-25) | 12,664,183 | 237 s |
 | `MC_writeback_generic_directory_error.cfg` (F a directory, and a directory's write may fail; 2026-12-24) | 533,514 | 7 s |
 | `MC_writeback_generic_syncfs.cfg` (one `syncfs`, for comparison) | 713,838 | 10 s |
-| `MC_writeback_ext4.cfg` | 2,610,687 | 24 s |
-| `MC_writeback_ext4_names.cfg` | 376,263 | 6 s |
+| `MC_writeback_ext4.cfg` (2026-12-26) | 2,695,293 | 40 s with 4 workers |
+| `MC_writeback_ext4_names.cfg` (2026-12-26) | 376,263 | 5 s with 4 workers |
 | `MC_writeback_xfs.cfg` | 2,715,222 | 33 s |
 | `MC_writeback_xfs_names.cfg` | 687,040 | 12 s |
 | `MC_writeback_xfs_unsyncable.cfg` | 95,997 | 2 s |
@@ -5014,13 +5014,13 @@ states, each run on remote on 2026-12-23:
 | `MC_writeback_btrfs.cfg` | 6,181,906 | 75 s |
 | `MC_writeback_btrfs_names.cfg` | 603,222 | 9 s |
 | `MC_writeback_btrfs_data_error.cfg` (2026-12-25) | 7,071,645 | 82 s |
-| `MC_writeback_ext4_lazytime.cfg` | 7,605,612 | 122 s |
+| `MC_writeback_ext4_lazytime.cfg` (2026-12-26) | 4,295,222 | 80 s with 4 workers |
 | `MC_writeback_xfs_lazytime.cfg` | 3,874,427 | 68 s |
 | `MC_writeback_btrfs_failures.cfg` (the commit may fail too) | 2,989,471 | 25 s |
 | `MC_writeback_btrfs_lazytime.cfg` | 6,490,376 | 64 s |
-| `MC_writeback_ext4_overlap.cfg` (`Overlap`) | 16,568 | 1 s |
-| `MC_writeback_ext4_data_error.cfg` (2026-12-25) | 3,164,748 | 66 s |
-| `MC_writeback_ext4_failures.cfg` (the commit may fail too) | 1,488,312 | 15 s |
+| `MC_writeback_ext4_overlap.cfg` (`Overlap`) (2026-12-26) | 7,826 | 1 s with 4 workers |
+| `MC_writeback_ext4_data_error.cfg` (2026-12-26) | 2,877,693 | 69 s with 4 workers |
+| `MC_writeback_ext4_failures.cfg` (the commit may fail too) (2026-12-26) | 1,440,055 | 23 s with 4 workers |
 
 **Why `dcfs.tla` needs no kernel step.** A kernel step that succeeds only
 takes away states a power loss may leave; every property quantifies over
@@ -5074,6 +5074,7 @@ plans that were written down first, and what only one phase catches.
 | `statvfs_signal` | btrfs: `statvfs` in place of the last `START_SYNC` | a shutdown in the same race; the filesystem stays writable |
 | `range_error_dropped`, `range_error_dropped_ext4` | btrfs, ext4: an error of the `sync_file_range` before the `fsync` is not counted | it used up the file's error, and the `fsync` returns 0; on ext4 there is none |
 | `changed_since_commit` | btrfs: the last `START_SYNC` clears every row that was there at the commit | a directory changes between the two |
+| `written_between`, `written_between_lazytime` | ext4: a file's row goes though it was written between its own call and the commit (the code until row F3233) | F's data is written out, F is written again, and the root's `fsync` commits its new time without its new size |
 | `fsync_trusted` | btrfs: a written file's row goes at its `fsync`'s 0 after the commit | the commit fails under `START_SYNC` and `WAIT_SYNC`, and the `fsync` returns 0 over it |
 | `commit_before_size` | btrfs: `sync_file_range`, then the commit, and no `fsync` | the pages' writeback has ended and the size has joined no transaction |
 | `commit_before_size_ext4` | not ext4: its scheme, if sizes came as late there | the root's `fsync` before the size is in a transaction |

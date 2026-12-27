@@ -39554,6 +39554,73 @@ TEST_F(Ext4SyncPointTest, AnAccessTimeIsLeftAsOne) {
   EXPECT_GT(left.atime, old);
 }
 
+// Row F3233: requests are served between a file's write-out and the commit.
+// What is written then is in neither: the commit takes no data that has no
+// blocks yet, nor its size (//test/qemu:kernel_facts_ext4_append_test), so the
+// row stays (known_bugs/writeback_written_between).
+TEST_F(Ext4SyncPointTest, AFileWrittenSinceItsWriteOutKeepsItsRow) {
+  MakeOldFile();
+  StartOnExt4();
+  InodeId f = Written("f");
+  SyncPoint point = PointOfAll();
+  TakeCalls();
+  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  ASSERT_THAT(TakeCalls(), ElementsAre("sync_file_range"));
+  Written("f");
+  TakeCalls();
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  ASSERT_THAT(TakeCalls(), ElementsAre("fsync"));
+  MadeDir("d");
+  ASSERT_TRUE(point.Proved(ctx_));
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
+}
+
+// The same of one that had only changed when the walk passed it: it was not
+// written out at all, and its row is a written file's by the commit.
+TEST_F(Ext4SyncPointTest, AChangedFileWrittenSinceTheWalkKeepsItsRow) {
+  MakeOldFile();
+  MakeOldFileAt(Path("g"));
+  StartOnExt4();
+  // The walk goes by number, and stops at the written one.
+  bool f_first = Look("f") < Look("g");
+  std::string_view passed = f_first ? "f" : "g";
+  InodeId id = Look(passed);
+  ASSERT_EQ(Chmod(id, kOwnerOnly).error, 0);
+  ASSERT_LT(id, Written(f_first ? "g" : "f"));
+  SyncPoint point = PointOfAll();
+  TakeCalls();
+  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  ASSERT_THAT(TakeCalls(), ElementsAre("sync_file_range"));
+  ASSERT_THAT(NeedsOf(id), Needs(DirtyNeeds::kChanged));
+  Written(passed);
+  TakeCalls();
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  ASSERT_THAT(TakeCalls(), ElementsAre("fsync"));
+  MadeDir("d");
+  ASSERT_TRUE(point.Proved(ctx_));
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(NeedsOf(id), Needs(DirtyNeeds::kWritten));
+}
+
+// The same of its own fsync, where times stay in memory
+// (known_bugs/writeback_written_between_lazytime).
+TEST_F(Ext4SyncPointTest, AFileWrittenSinceItsFsyncKeepsItsRow) {
+  MakeOldFile();
+  StartOnExt4();
+  ctx_.source_mount_id = 0;  // No mount has it.
+  InodeId f = Written("f");
+  SyncPoint point = PointOfAll();
+  TakeCalls();
+  ASSERT_THAT(point.Step(ctx_), IsOkAndHolds(true));
+  ASSERT_THAT(TakeCalls(), ElementsAre("fsync"));
+  Written("f");
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  MadeDir("d");
+  ASSERT_THAT(EndPoint(ctx_, point), IsOk());
+  EXPECT_THAT(NeedsOf(f), Needs(DirtyNeeds::kWritten));
+}
+
 // A row that is made while the point runs drives the next.
 TEST_F(Ext4SyncPointTest, ARowMadeMeanwhileDrivesTheNextPoint) {
   MakeOldFile();

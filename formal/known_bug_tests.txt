@@ -439,3 +439,5 @@ sync_clears_dead_held |//dcfs:dir_cache_fs_test DeadConnectionTest.ASyncPointKee
 nfs_sync_one_syncfs | //dcfs:dir_cache_fs_test DirCacheFSTest.AFreshStartOnNfsSyncsTheSourceTwice | //dcfs:dir_cache_fs_test DirCacheFSTest.WhatDcfsPromisesOnNfsNeedsTwoSyncfs
 instance_attach_first | //test/qemu:fds_never_paths_test FdsNeverPathsTest.ALockFileRenameThatFailsLeavesNoMountAndNoFile | //test/qemu:startup_window_test StartupWindowTest.AnAttachThatFailsIsReportedAndLeavesTheCacheFree
 instance_sends_early | //test/qemu:startup_window_test StartupWindowTest.AWrapperKilledBeforeTheAttachLeavesNothing
+writeback_written_between | //dcfs:dir_cache_fs_test Ext4SyncPointTest.AFileWrittenSinceItsWriteOutKeepsItsRow
+writeback_written_between_lazytime | //dcfs:dir_cache_fs_test Ext4SyncPointTest.AFileWrittenSinceItsFsyncKeepsItsRow

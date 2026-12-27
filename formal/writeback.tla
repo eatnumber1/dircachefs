@@ -122,7 +122,8 @@
 (*     of the root, a full journal commit; it answers 0 over an aborted    *)
 (*     journal too, so the rows it covered are only `pend`, and go when a  *)
 (*     later change of dcfs's that must start a journal handle succeeds    *)
-(*     (Proofs).                                                           *)
+(*     (Proofs). Requests are served between the two calls, so a file      *)
+(*     changed there keeps its row: its data is in neither.                *)
 (*     xfs: as generic, the signal read after each fsync. No other row is  *)
 (*     covered by another object's fsync: xfs_dir_fsync forces the log to  *)
 (*     that directory's last change only, and a file's size is logged at   *)
@@ -272,12 +273,19 @@ WaitsForCommit == Scheme = "new" /\ FS = "btrfs"
 \* later. (dcfs: d's row is younger than the point, and the guards show no
 \* change of F since it began.)
 Tag(d) == IF d = "D" THEN "D synced" ELSE "E synced"
-\* ... and, on btrfs, F was fsynced since the commit, which `pend` has it for.
+\* ... and F's own call returned 0 in this point, and F has not changed since:
+\* on btrfs its fsync after the commit, which `pend` has it for, on ext4 what
+\* comes before the commit (WrittenStep).
 Tags == {"D synced", "E synced", "F synced"}
 TagsFor(rows) == IF FsyncEach THEN {Tag(d) : d \in {"D", "E"} \ rows} ELSE {}
 \* What a change ends: known_bugs/writeback_moved_in_point (generic) and
 \* writeback_changed_since_commit (btrfs) override it.
 ChangeEndsCover == TRUE
+\* ... on ext4 that F's own call covers it too: requests are served between
+\* that call and the commit. (dcfs: no change of F since the point began, not
+\* since its commit did.) known_bugs/writeback_written_between overrides it.
+ChangeEndsOwnCall == TRUE
+Ended == IF ChangeEndsOwnCall THEN Tags ELSE Tags \ {"F synced"}
 \* A failed fsync of F whose mark the cache's database refused: the daemon
 \* remembers it, and its stop is no orderly one.
 \* known_bugs/writeback_failure_unrecorded forgets it.
@@ -552,7 +560,7 @@ NeedOf(k) == CASE k = "open" \/ UnseenMark -> "written"
 \* What change k leaves of `pend`.
 PendAfter(k) ==
     IF ChangeEndsCover
-    THEN pend \ (RowsOf(k) \cup IF "F" \in RowsOf(k) THEN Tags ELSE {})
+    THEN pend \ (RowsOf(k) \cup IF "F" \in RowsOf(k) THEN Ended ELSE {})
     ELSE pend
 
 \* Phase 1: the rows dirty and the records unknown, durably. An open for
@@ -657,7 +665,7 @@ Forget ==
                          !.rows = @ \cup {"F"},
                          !.need = IF "F" \in db.rows THEN @ ELSE "written"],
               FALSE)
-    /\ pend' = pend \ ({"F"} \cup Tags) /\ lost' = LostSeen
+    /\ pend' = pend \ ({"F"} \cup Ended) /\ lost' = LostSeen
     /\ UNCHANGED <<st, names, born, ab, told, ferr>>
     /\ UNCHANGED <<at, op, left, flight, rest, diskVars>>
 
@@ -824,16 +832,10 @@ Clearable ==
 Of(row, call) == IF row \in Clearable THEN {{call}} ELSE {}
 CallsFor(c) ==
     LET file == IF c /\ Openable THEN Of("F", "fsync F") ELSE {}
-        first == IF c /\ NeedsOwnStep /\ WrittenStep = "write F"
-                    /\ "F" \in Clearable
-                 THEN {"write F"} ELSE {}
+        first == IF c /\ NeedsOwnStep THEN Of("F", WrittenStep) ELSE {}
     IN CASE Scheme = "syncfs" -> {{"syncfs"}}
          [] FsyncEach -> Of("D", "fsync D") \cup Of("E", "fsync E") \cup file
-         [] FS = "ext4" ->
-              {first \cup {"fsync root"}
-                 \cup (IF c /\ NeedsOwnStep /\ WrittenStep = "fsync F"
-                           /\ "F" \in Clearable
-                      THEN {"fsync F"} ELSE {})}
+         [] FS = "ext4" -> first \cup {{"fsync root"}}
          [] FS = "btrfs" ->
               {{"start commit"}}
               \cup (IF Signal = "none" THEN {} ELSE {{"signal"}})
@@ -850,8 +852,11 @@ SignalSteps(calls) ==
     IF \/ Signal = "none"
        \/ WaitsForCommit /\ calls # {"syncfs"}
     THEN {} ELSE {"signal"}
-\* btrfs's order.
-Turn(calls) == CASE calls = {"write F"} -> 1 [] calls = {"start commit"} -> 2
+\* The order where one commit takes all.
+OneCommit == Scheme = "new" /\ FS \in {"ext4", "btrfs"}
+Turn(calls) == CASE \/ calls = {"write F"}
+                    \/ FS = "ext4" /\ calls = {"fsync F"} -> 1
+                 [] calls = {"start commit"} -> 2
                  [] calls = {"fsync F"} -> 3 [] OTHER -> 4
 
 Settled == \A i \in Items : st[i] = "clean"
@@ -872,7 +877,7 @@ Driven(calls) == /\ "fsync D" \in calls => "D" \in Clearable
 SyncNext ==
     /\ at = "idle" /\ left # {} /\ (PointWhen = "settled" => Settled)
     /\ \E calls \in left :
-         /\ WaitsForCommit => \A other \in left : Turn(calls) <= Turn(other)
+         /\ OneCommit => \A other \in left : Turn(calls) <= Turn(other)
          /\ left' = left \ {calls}
          /\ IF Driven(calls)
             THEN /\ at' = "sync"
@@ -1087,8 +1092,8 @@ KnownToHold(d) == d \in names
 SyncfsLeavesWritten == MarksFailed /\ Scheme # "syncfs"
 FileCovered ==
     \/ "syncfs" \in op.done /\ (~Written(db) \/ ~SyncfsLeavesWritten)
-    \/ ~WaitsForCommit /\ "fsync F" \in op.done /\ (NameDurable \/ CommitCovers)
-    \/ CommitCovers /\ (~NeedsOwnStep \/ "write F" \in op.done)
+    \/ FsyncEach /\ "fsync F" \in op.done /\ NameDurable
+    \/ CommitCovers /\ (~NeedsOwnStep \/ "F synced" \in pend)
     \/ /\ FsyncEach /\ db.need = "created"
        /\ \/ "fsync D" \in op.done /\ KnownToHold("D")
           \/ "fsync E" \in op.done /\ KnownToHold("E")
@@ -1130,7 +1135,9 @@ Clear ==
            marks == /\ op.fbad /\ MarksFailed
                     /\ \/ "F" \in d.rows /\ Written(d)
                        \/ d.hold /\ HeldMarked
-           p == CASE NeedsProof -> (pend \cup all) \ gone
+           own == IF {"write F", "fsync F"} \cap op.done # {} THEN {"F synced"}
+                  ELSE {}
+           p == CASE NeedsProof -> (pend \cup all \cup own) \ gone
                   [] WaitsForCommit ->
                        (IF CommitCovers THEN pend \cup (Clearable \ gone)
                         ELSE IF "fsync F" \in op.done /\ "F" \in pend

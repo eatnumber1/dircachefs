@@ -41,6 +41,11 @@ struct SyncPointGhost {
   // flight; and whether the guards cannot say (their table was pruned).
   bool changed = false;
   bool pruned = false;
+  // Of a point of one commit: the clock as its walk began, before the commit,
+  // and `changed` since then.
+  bool one_commit = false;
+  uint64_t walk_fills = 0;
+  bool changed_since_walk = false;
   // Whether the kernel may be writing to it.
   bool kept = false;
   std::array<GhostHolder, kHolders> holders;
