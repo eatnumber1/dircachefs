@@ -17,11 +17,11 @@ files of exactly the packages named: `:flat` is not used, because it holds
 everything a package depends on (xfsprogs depends on python3, which no tool
 here uses).
 
-debian_tree unpacks the data tars with `tar`, leaving out the `exclude`
-prefixes, and then runs tree_links over the result (tree_links.h: absolute
-symlinks into the tree made relative, links to nothing and empty directories
-dropped, and what it did listed in the `report` output group). There are no
-merged-usr links.
+debian_tree runs tree_links, which unpacks the data tars with `tar`, leaving
+out the `exclude` prefixes, and then normalises the result (tree_links.h:
+absolute symlinks into the tree made relative, links to nothing and empty
+directories dropped, and what it did listed in the `report` output group).
+There are no merged-usr links.
 
 debian_tool is a program that runs one program of the tree on a host whose
 glibc differs from the tree's (the host and the executors have 2.39, trixie
@@ -46,37 +46,20 @@ DEFAULT_EXCLUDES = [
     "usr/share/man",
 ]
 
-_UNPACK = """\
-set -eu
-out=$1
-report=$2
-tree_links=$3
-shift 3
-mkdir -p "$out"
-for data in "$@"; do
-  tar -xf "$data" -C "$out" --no-same-owner --no-same-permissions \\
-    --anchored $EXCLUDES
-done
-chmod -R u+rwX "$out"
-"$tree_links" "$out" "$report"
-"""
-
 def _tree_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     report = ctx.actions.declare_file(ctx.label.name + ".report.txt")
     tars = [f for target in ctx.attr.debs for f in target.files.to_list()]
     args = ctx.actions.args()
     args.add(out.path)
-    args.add(report.path)
-    args.add(ctx.executable._tree_links)
+    args.add(report)
+    args.add_all(ctx.attr.exclude, format_each = "--exclude=%s")
     args.add_all(tars)
-    ctx.actions.run_shell(
-        command = _UNPACK,
+    ctx.actions.run(
+        executable = ctx.executable._tree_links,
         arguments = [args],
-        env = {"EXCLUDES": " ".join(["--exclude=./" + p for p in ctx.attr.exclude])},
         inputs = tars,
         outputs = [out, report],
-        tools = [ctx.executable._tree_links],
         mnemonic = "DebianTree",
         progress_message = "Unpacking %s" % ctx.label,
     )
@@ -197,9 +180,9 @@ debian_tool = rule(
 def _file_impl(ctx):
     tree = ctx.attr.tree[DefaultInfo].files.to_list()[0]
     out = ctx.actions.declare_file(ctx.label.name)
-    ctx.actions.run_shell(
-        command = 'cp "$1/$2" "$3"',
-        arguments = [tree.path, ctx.attr.path, out.path],
+    ctx.actions.run(
+        executable = "/bin/cp",
+        arguments = [tree.path + "/" + ctx.attr.path, out.path],
         inputs = [tree],
         outputs = [out],
         mnemonic = "DebianFile",

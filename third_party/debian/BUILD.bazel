@@ -523,7 +523,7 @@ genrule(
         "trixie_xfstests_build.lock",
     ],
     outs = ["sbom_debs.lock"],
-    cmd = "cat $(SRCS) | LC_ALL=C sort -u > $@",
+    cmd = "LC_ALL=C sort -u $(SRCS) > $@",
     visibility = [
         "//tools/release:__pkg__",  # the release bundle's SBOMs
         "//tools/sbom:__pkg__",
@@ -605,7 +605,8 @@ cc_test(
 # packages' data, no python3, which xfsprogs depends on. (The set's :flat
 # also holds everything a listed package depends on, so it is not used.)
 
-# What a debian_tree runs over the unpacked files (tree_links.h).
+# What a debian_tree runs over the unpacked files (tree_links.h), and what
+# unpacks them (unpack_tree.h).
 cc_library(
     name = "tree_links_lib",
     srcs = ["tree_links.cc"],
@@ -617,14 +618,32 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "unpack_tree",
+    srcs = ["unpack_tree.cc"],
+    hdrs = ["unpack_tree.h"],
+    deps = [
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "//tools:process_runner",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 cc_binary(
     name = "tree_links",
     srcs = ["tree_links_main.cc"],
     visibility = ["//visibility:public"],
     deps = [
         ":tree_links_lib",
+        ":unpack_tree",
         "@bedrock//bedrock:span_of",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -754,6 +773,25 @@ filegroup(
     name = "probe_object",
     srcs = [":pahole_probe"],
     output_group = "compilation_outputs",
+)
+
+cc_test(
+    name = "unpack_tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["unpack_tree_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":unpack_tree",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_test(
@@ -968,17 +1006,17 @@ cc_test(
 # Copies of the module file and its lock: a test handed //:MODULE.bazel itself
 # may read the tree by its real path (tools/cache_trust_allow.txt).
 genrule(
-    name = "module_copies",
-    srcs = [
-        "//:MODULE.bazel",
-        "//:MODULE.bazel.lock",
-    ],
-    outs = [
-        "module_copy.txt",
-        "module_lock_copy.txt",
-    ],
-    cmd = "cp $(location //:MODULE.bazel) $(location module_copy.txt) && " +
-          "cp $(location //:MODULE.bazel.lock) $(location module_lock_copy.txt)",
+    name = "module_file_copy",
+    srcs = ["//:MODULE.bazel"],
+    outs = ["module_copy.txt"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "module_lock_file_copy",
+    srcs = ["//:MODULE.bazel.lock"],
+    outs = ["module_lock_copy.txt"],
+    cmd = "cp $< $@",
 )
 
 cc_test(

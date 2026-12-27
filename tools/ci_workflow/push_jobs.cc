@@ -16,6 +16,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -269,16 +270,9 @@ Problems SubmitProblems(const WorkflowStep &lookup,
   Require(absl::StrContains(verdict.body, absl::StrCat("steps.", lookup.id,
                                                        ".outputs.submits")),
           "history: the submits are not the lookup's", problems);
-  Require(absl::StrContains(verdict.script, "for tip in $SUBMITS; do"),
-          "history: the gate does not run on each submit", problems);
   Require(
-      absl::StrContains(verdict.script, R"([[ " $SUBMITS" == *" $TIP" ]] ||)"),
-      "history: the last submit may end before the tip", problems);
-  Require(absl::StrContains(
-              verdict.script,
-              "--local \"$mode\" \"$start\" \"$tip\" || failed=1\n") &&
-              absl::StrContains(verdict.script, R"(exit "$failed")"),
-          "history: a refused submit does not fail the job", problems);
+      absl::EndsWith(verdict.script, "tools/bazel run //tools:judge_submits"),
+      "history: the verdict is not that of //tools:judge_submits", problems);
   return problems;
 }
 
@@ -305,8 +299,11 @@ Problems VerdictProblems(const Workflow &ci, const Judge &judge,
   Require(judge.job != "coverage" ||
               absl::StrContains(
                   verdict->condition,
-                  absl::StrCat("steps.", lookup.id, ".outcome == 'success'")),
-          "coverage: the diff check runs after a failed lookup", problems);
+                  absl::StrCat("(github.event_name == 'pull_request' || steps.",
+                               lookup.id, ".outcome == 'success')")),
+          "coverage: the diff check runs after a failed lookup, or with no "
+          "base",
+          problems);
   std::string name = absl::StrCat("name: ", judge.marker);
   const WorkflowStep *marker =
       OnlyStep(ci, judge.job, [&name](const WorkflowStep &step) {
@@ -426,18 +423,24 @@ Problems TestSizeProblems(const Workflow &ci,
 }
 
 Problems UntestedBuildProblems(const Workflow &ci) {
-  const WorkflowStep *build =
-      OnlyStep(ci, "presubmit", [](const WorkflowStep &step) {
-        return step.name == "Build what no test needs (shard 0)";
-      });
-  if (build == nullptr) {
+  auto place = [&ci](std::string_view name) {
+    return OnlyStep(ci, "presubmit", [name](const WorkflowStep &step) {
+      return step.name == name;
+    });
+  };
+  const WorkflowStep *list = place("List what no test needs (shard 0)");
+  const WorkflowStep *build = place("Build what no test needs (shard 0)");
+  if (list == nullptr || build == nullptr) {
     return {"presubmit has no step that builds what no test needs"};
   }
   Problems problems;
-  Require(absl::StrContains(build->condition, "matrix.shard == 0"),
+  Require(absl::StrContains(list->condition, "matrix.shard == 0"),
           "the untested build runs on every shard", problems);
-  Require(absl::StrContains(build->condition, "!cancelled()"),
+  Require(absl::StrContains(list->condition, "!cancelled()") &&
+              build->condition ==
+                  "${{ !cancelled() && steps.untested.outcome == 'success' }}",
           "a red test hides the untested build", problems);
+  std::string scripts = absl::StrCat(list->script, "\n", build->script);
   constexpr std::string_view kExceptWhatTestsNeed =
       "except deps(tests(//...) except attr(tags,'manual|xfstests|"
       "llvm_static_analyzer', tests(//...)))";
@@ -445,7 +448,7 @@ Problems UntestedBuildProblems(const Workflow &ci) {
            {"bazel build --keep_going", "--skip_incompatible_explicit_targets",
             "--target_pattern_file=", kExceptWhatTestsNeed,
             "style_findings"})) {
-    Require(absl::StrContains(build->script, part),
+    Require(absl::StrContains(scripts, part),
             absl::StrCat("the untested build lacks ", part), problems);
   }
   return problems;
@@ -657,6 +660,44 @@ Problems ReportsProblems(const Workflow &ci) {
   return problems;
 }
 
+Problems BadgesProblems(const Workflow &workflow) {
+  static const absl::NoDestructor<RE2> kOwnTools(
+      R"(^\s*(cp|echo|git) [^\n]*$)");
+  constexpr std::string_view kCopy = "cp badges-in/*.json badges-branch/";
+  Problems problems;
+  int checkouts = 0;
+  int copies = 0;
+  int writes = 0;
+  for (const WorkflowStep *step : JobSteps(workflow, "badges")) {
+    std::string what = absl::StrCat("badges, step '", step->name, "': ");
+    if (absl::StartsWith(step->uses, "actions/checkout@")) {
+      ++checkouts;
+      Require(absl::StrContains(step->body, "\n          ref: badges\n"),
+              absl::StrCat(what, "checks out more than the branch badges"),
+              problems);
+    }
+    if (step->script.empty()) continue;
+    std::string_view script = absl::StripAsciiWhitespace(step->script);
+    Require(Matches(script, *kOwnTools),
+            absl::StrCat(what, "is not one line of cp, echo or git"), problems);
+    if (absl::StartsWith(script, "cp ")) {
+      ++copies;
+      Require(script == kCopy,
+              absl::StrCat(what, "copies more than the JSON files"), problems);
+    }
+    if (absl::StartsWith(script, "git commit ") ||
+        absl::StartsWith(script, "git push ")) {
+      ++writes;
+      Require(step->condition == "steps.staged.outputs.changed != ''",
+              absl::StrCat(what, "runs with nothing changed"), problems);
+    }
+  }
+  Require(checkouts == 1 && copies == 1 && writes == 2,
+          "badges: not one checkout, one copy, one commit and one push",
+          problems);
+  return problems;
+}
+
 Problems DriverWithoutExec(const Workflow &workflow) {
   Problems problems;
   for (const WorkflowStep &step : workflow.steps) {
@@ -685,11 +726,16 @@ Problems GuardOrderProblems(const Workflow &ci) {
     Require(restore != nullptr && restore->index < guard->index,
             absl::StrCat("the guard runs before `", name, "`"), problems);
   }
-  Require(absl::StrContains(guard->script, "ANDROID_HOME=") &&
-              absl::StrContains(guard->script, "bazel build --nobuild"),
-          "the guard no longer runs a bazel build --nobuild with ANDROID_HOME "
-          "set to an empty directory",
-          problems);
+  const WorkflowStep *empty = place("Make an empty Android SDK");
+  Require(empty != nullptr && empty->index < guard->index,
+          "nothing makes the guard's empty directory", problems);
+  Require(
+      absl::StrContains(guard->script,
+                        "ANDROID_HOME=\"$RUNNER_TEMP/empty-android-sdk\"") &&
+          absl::StrContains(guard->script, "bazel build --nobuild"),
+      "the guard no longer runs a bazel build --nobuild with ANDROID_HOME "
+      "set to an empty directory",
+      problems);
   return problems;
 }
 

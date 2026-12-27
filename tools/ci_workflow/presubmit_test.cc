@@ -76,7 +76,8 @@ TEST(PresubmitTest, TheCoverageServerUnpacksNothingAgain) {
 
 TEST(PresubmitTest, ACoverageServerThatUnpacksAgainIsRejected) {
   for (const Edit &edit :
-       {Edit{.old_text = "-coverage/external", .new_text = "-other/external"},
+       {Edit{.old_text = R"(-coverage/external/")",
+             .new_text = R"(-other/external/")"},
         Edit{.old_text = "cp -al ", .new_text = "ls "},
         Edit{.old_text = "- name: Give the coverage stages'",
              .new_text = "- name: Early\n        run: tools/bazel info\n"

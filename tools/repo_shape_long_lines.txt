@@ -82,7 +82,6 @@ docs/plan/README.md 4
 docs/plan/review-fixes.md 1
 docs/style.md 1
 docs/testing.md 1
-formal/BUILD.bazel 1
 formal/README.md 13
 formal/trace.bzl 4
 test/qemu/BUILD.bazel 5
@@ -105,7 +104,6 @@ test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 7
 test/qemu/ram_disks_lib_test.sh 4
 test/qemu/README.md 19
-test/qemu/scripts/cov-lcov.sh 3
 test/qemu/scripts/run-qemu.sh 43
 tools/BUILD.bazel 1
 tools/ci_profile_testdata/expected.md 1
@@ -113,4 +111,3 @@ tools/kernel_bugs/btrfs_failed_inode_read/README.md 2
 tools/kernel_bugs/ext4_casefold_tune/README.md 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
 tools/mutation/README.md 8
-tools/reproducible_build.sh 1

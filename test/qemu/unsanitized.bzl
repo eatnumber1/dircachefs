@@ -82,11 +82,11 @@ def _unsanitized_impl(ctx):
     # `name_plain` is copied to a file called `name`.
     program = ctx.attr.files[DefaultInfo].files.to_list()[0]
     out = ctx.actions.declare_file(ctx.label.name)
-    ctx.actions.run_shell(
+    ctx.actions.run(
         inputs = [program],
         outputs = [out],
-        command = "cp -f \"$1\" \"$2\"",
-        arguments = [program.path, out.path],
+        executable = "/bin/cp",
+        arguments = ["-f", program.path, out.path],
         mnemonic = "CopyGuestHelper",
     )
     return [DefaultInfo(files = depset([out]), executable = out)]

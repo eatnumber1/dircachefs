@@ -11,6 +11,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -139,22 +140,23 @@ Problems DropProblems(const WorkflowStep &drop, const WorkflowStep &save) {
                        "a failed drop would save the big cache under a key "
                        "that cannot be replaced"),
           problems);
-  std::string_view script = drop.script;
-  bool by_hash = absl::c_all_of(
-      std::to_array<std::string_view>(
-          {"$HOME/.cache/bazel-repo-cache/content_addressable/sha256/",
-           "MODULE.bazel", "/file", R"("${#hash}" = 64)"}),
-      [script](std::string_view part) {
-        return absl::StrContains(script, part);
-      });
-  Require(by_hash,
-          absl::StrCat(where,
-                       ": the drop does not remove the pinned archive of the "
-                       "repository cache by its hash read from MODULE.bazel"),
-          problems);
-  Require(!absl::StrContains(script, "df0e1ecf"),
-          absl::StrCat(where, ": the drop copies the hash"), problems);
   return problems;
+}
+
+// Whether the job of `drop` builds the program it runs, whenever it runs, and
+// before its tests: after them the runner may be too full for a build.
+bool BuildsTheDropBefore(const Workflow &workflow, const WorkflowStep &drop) {
+  static const absl::NoDestructor<RE2> kFillsTheRunner(
+      "//tools:(ci_test_driver|reproducible_build)");
+  std::string condition =
+      absl::StrReplaceAll(drop.condition, {{"!cancelled() && ", ""}});
+  for (const WorkflowStep *step : JobSteps(workflow, drop.job)) {
+    if (step->uses == "./.github/actions/llvm-archive-drop") {
+      return step->condition == condition;
+    }
+    if (Matches(step->script, *kFillsTheRunner)) return false;
+  }
+  return false;
 }
 
 // The keys of the repository cache are of the version without the archive.
@@ -270,7 +272,8 @@ Problems LlvmRestoresOfOneKey(const Workflow &workflow) {
 }
 
 bool DropsTheLlvmArchive(const WorkflowStep &step) {
-  return absl::StrContains(step.script, "content_addressable");
+  return absl::StripAsciiWhitespace(step.script) ==
+         R"(exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE")";
 }
 
 Problems RepositoryCacheProblems(const Workflow &workflow, bool saves) {
@@ -284,6 +287,11 @@ Problems RepositoryCacheProblems(const Workflow &workflow, bool saves) {
     if (step.name == "Save the repository cache" && before != nullptr) {
       found = true;
       Append(DropProblems(*before, step), problems);
+      Require(BuildsTheDropBefore(workflow, *before),
+              absl::StrCat("job ", step.job,
+                           " does not build the program of the drop before "
+                           "its tests"),
+              problems);
     }
     before = &step;
   }
@@ -299,6 +307,22 @@ Problems RepositoryCacheProblems(const Workflow &workflow, bool saves) {
             problems);
   }
   Append(RepositoryKeyProblems(workflow.text), problems);
+  return problems;
+}
+
+Problems DropActionProblems(std::string_view action) {
+  std::vector<std::string> scripts;
+  for (const WorkflowStep &step : ParseActionSteps(action)) {
+    scripts.emplace_back(absl::StripAsciiWhitespace(step.script));
+  }
+  std::vector<std::string> wanted = {
+      "tools/bazel build "
+      "//tools:drop_llvm_archive",
+      "cp bazel-bin/tools/drop_llvm_archive "
+      R"("$RUNNER_TEMP/drop_llvm_archive")"};
+  Problems problems;
+  Require(scripts == wanted,
+          "the action does not build drop_llvm_archive and keep it", problems);
   return problems;
 }
 

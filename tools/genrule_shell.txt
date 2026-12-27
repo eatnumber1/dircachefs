@@ -1,0 +1,6 @@
+# The genrules of more than one shell statement, and the calls of run_shell
+# (tools/genrule_shell.h). FORMAT: the rule's label, or PACKAGE|MACRO for all
+# that one macro makes in a package, or `run_shell in FILE` for each call.
+# A list that only shrinks: a new command is one statement, or a program.
+# shrink-only: lines
+//third_party/lkl:arch_lkl

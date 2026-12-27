@@ -619,7 +619,7 @@ INTERRUPT_REACH = {
         name = "interrupt_reach_%s_cfg" % pc,
         srcs = [base],
         outs = ["interrupt_reach_%s.cfg" % pc],
-        cmd = "sed '/^INVARIANTS/,$$d' $< >$@ && printf 'INVARIANTS\\n    NeverInterruptedAt_%s\\n' >>$@" % pc,
+        cmd = "sed '/^INVARIANTS/{s/.*/INVARIANTS\\n    NeverInterruptedAt_%s/;q}' $< >$@" % pc,
     )
     for pc, base in INTERRUPT_REACH.items()
 ]

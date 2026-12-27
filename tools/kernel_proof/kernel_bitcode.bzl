@@ -42,9 +42,16 @@ _FLAGS = ("-fno-short-wchar -g0 -fno-jump-tables " +
           "-mllvm -speculate-one-expensive-inst=false " +
           "-mllvm -bonus-inst-threshold=0")
 
-_TOOLCHAIN = ('LLVM=1 CLANG_TARGET_FLAGS_lkl=x86_64-linux-gnu HOSTCC=clang ' +
-              'MAKE="$$tools/make" SHELL=/bin/bash CONFIG_SHELL=/bin/sh ' +
-              'HOSTLDFLAGS=-static KCFLAGS="' + _FLAGS + '" ')
+_TOOLCHAIN = [
+    "LLVM=1",
+    "CLANG_TARGET_FLAGS_lkl=x86_64-linux-gnu",
+    "HOSTCC=clang",
+    "MAKE={tools}/make",
+    "SHELL=/bin/bash",
+    "CONFIG_SHELL=/bin/sh",
+    "HOSTLDFLAGS=-static",
+    "KCFLAGS=" + _FLAGS,
+]
 
 _LLVM_BINUTILS = ["@dcfs_llvm//:bin/" + name for name in [
     "llvm-ar",
@@ -64,16 +71,6 @@ _REWRITE = ("-e '/^@llvm\\.(compiler\\.)?used = /d' " +
             "-e '/^ *(tail )?call void asm sideeffect \"\", " +
             "\"[^\"]*~\\{memory\\}[^\"]*\"\\(\\)/d' " +
             "-e 's/^(%(struct|union)[^ ]* = type) opaque/\\1 { i64 }/'")
-
-def _edit(file, expression):
-    """Shell that edits `file` of the kernel, and fails if nothing changed."""
-    return "\n".join([
-        'cp "$$src/%s" "$$work/unedited"' % file,
-        "sed -i -E '%s' \"$$src/%s\"" % (expression, file),
-        'if cmp -s "$$work/unedited" "$$src/%s"; then' % file,
-        '  echo "%s: an edit changes nothing" >&2; exit 1' % file,
-        "fi",
-    ])
 
 def kernel_bitcode(
         name,
@@ -101,19 +98,7 @@ def kernel_bitcode(
       plant: a break in the kernel, for a proof that must find it: one more of
         `edits`.
     """
-    arch = "//third_party/lkl:arch_lkl"
     glue_target = "%s/dcfs_%s" % (glue_in, glue)
-    setup = "\n".join([
-        'tar -xf "$$exec_root/$(location %s)" -C "$$src"' % arch,
-        'patch -s -p1 -d "$$src" -i "$$exec_root/$(location %s)"' % patch,
-    ] + [
-        'cp "$$exec_root/$(location %s%s)" "$$src/%s%s"' %
-        (glue, ending, glue_target, ending)
-        for ending in [".c", ".h"]
-    ] + [
-        _edit(file, expression)
-        for file, expression in edits + ([plant] if plant else [])
-    ])
     texts = [source + ".ll" for source in sources]
     keys = [source.replace("/", "_") for source in sources]
     linux_kernel(
@@ -126,29 +111,48 @@ def kernel_bitcode(
         toolchain = _TOOLCHAIN,
         extra_tools = _LLVM_BINUTILS,
         extra_used = ["llvm-" + tool for tool in ["ar", "nm", "objdump"]],
-        setup = setup,
-        setup_srcs = [arch, patch, glue + ".c", glue + ".h"],
+        overlay = "//third_party/lkl:arch_lkl",
+        patches = [patch],
+        added = {
+            glue_target + ending: glue + ending
+            for ending in [".c", ".h"]
+        },
+        edits = edits + ([plant] if plant else []),
         # kbuild enters the directories of arch/lkl twice for these targets: two
         # jobs then compile one file at once, and the later one finds its files
         # gone ("fixdep: error opening file"). It is 10 s of work.
         one_job = True,
     )
     text = "$(location :" + name + "_ll.%s)"
+    settings = {
+        "tags": [KERNEL_CODE],
+        "target_compatible_with": TARGETS,
+    }
     native.genrule(
-        name = name,
+        name = name + "_linked",
         srcs = [":%s_ll.%s" % (name, key) for key in keys + ["glue"]] + [
             "@dcfs_llvm//:lib",
         ],
-        outs = [name + ".bc"],
-        cmd = ("$(location @dcfs_llvm//:bin/llvm-link) -S -o - " +
+        outs = [name + "_linked.ll"],
+        cmd = ("$(location @dcfs_llvm//:bin/llvm-link) -S -o $@ " +
                " ".join([text % key for key in keys]) +
-               " --override=" + text % "glue" +
-               " | sed -E " + _REWRITE + rewrite +
-               " | $(location @dcfs_llvm//:bin/llvm-as) -o $@"),
-        tags = [KERNEL_CODE],
-        target_compatible_with = TARGETS,
-        tools = [
-            "@dcfs_llvm//:bin/llvm-as",
-            "@dcfs_llvm//:bin/llvm-link",
-        ],
+               " --override=" + text % "glue"),
+        tools = ["@dcfs_llvm//:bin/llvm-link"],
+        **settings
+    )
+    native.genrule(
+        name = name + "_rewritten",
+        srcs = [name + "_linked.ll"],
+        outs = [name + "_rewritten.ll"],
+        cmd = "sed -E " + _REWRITE + rewrite + " $< >$@",
+        **settings
+    )
+    native.genrule(
+        name = name,
+        srcs = [name + "_rewritten.ll", "@dcfs_llvm//:lib"],
+        outs = [name + ".bc"],
+        cmd = "$(location @dcfs_llvm//:bin/llvm-as) -o $@ " +
+              "$(location " + name + "_rewritten.ll)",
+        tools = ["@dcfs_llvm//:bin/llvm-as"],
+        **settings
     )

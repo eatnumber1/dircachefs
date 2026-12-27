@@ -5,7 +5,6 @@
 # the file's (the list only shrinks). FORMAT: path count
 # shrink-only: count
 
-.github/ci/noisy.sh 1
 .github/ci/prepare.sh 2
 bench/dcfs_bench.cc 1
 dcfs/BUILD.bazel 2
@@ -46,4 +45,3 @@ tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c 1
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh 1
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c 1
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh 1
-tools/reproducible_build.sh 1

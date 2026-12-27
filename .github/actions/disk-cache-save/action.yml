@@ -34,6 +34,13 @@ inputs:
 runs:
   using: composite
   steps:
+    # Bazel may have been killed with the job: a failure here is not one.
+    - name: Shut Bazel down
+      id: shutdown
+      if: ${{ always() }}
+      continue-on-error: true
+      shell: bash
+      run: tools/bazel shutdown
     - name: Trim the Bazel disk cache
       id: trim
       if: ${{ always() }}
@@ -41,15 +48,11 @@ runs:
       env:
         EPOCH: ${{ inputs.epoch }}
         TEST_RESULTS_MIB: ${{ inputs.test-results-mib }}
-      run: |
-        echo "dir=$HOME/.cache/bazel-disk-cache" >>"$GITHUB_OUTPUT"
-        # Bazel may have been killed with the job: a failure here is not one.
-        tools/bazel shutdown || true
-        if [[ -z $TEST_RESULTS_MIB ]]; then
-          "$RUNNER_TEMP/trim_disk_cache" --used-since="$EPOCH" "$HOME/.cache/bazel-disk-cache" "$DCFS_DISK_CACHE_MAX_BYTES"
-        else
-          "$RUNNER_TEMP/trim_disk_cache" --test-results --used-since="$EPOCH" "$HOME/.cache/bazel-disk-cache" "$((TEST_RESULTS_MIB * 1024 * 1024))"
-        fi
+      # An empty TEST_RESULTS_MIB counts as 0 and keeps the builds too.
+      run: >-
+        "$RUNNER_TEMP/trim_disk_cache" ${TEST_RESULTS_MIB:+--test-results} --used-since="$EPOCH"
+        "$HOME/.cache/bazel-disk-cache"
+        "$((TEST_RESULTS_MIB ? TEST_RESULTS_MIB * 1024 * 1024 : ${DCFS_DISK_CACHE_MAX_BYTES:?}))"
     - name: Upload the disk cache
       id: upload
       if: ${{ always() && steps.trim.outcome == 'success' }}
@@ -57,19 +60,25 @@ runs:
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: ${{ inputs.name }}
-        path: ${{ steps.trim.outputs.dir }}
+        path: ~/.cache/bazel-disk-cache
         retention-days: 2
         compression-level: 1
         overwrite: true
         if-no-files-found: ignore
-    - name: Say what was saved
+    - name: Ask for the artifact's size
+      id: size
       if: ${{ always() && steps.upload.outputs.artifact-id != '' }}
       continue-on-error: true
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+      run: gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq '"bytes=\(.size_in_bytes)"' >>"$GITHUB_OUTPUT"
+    - name: Say what was saved
+      if: ${{ always() && steps.upload.outputs.artifact-id != '' }}
+      continue-on-error: true
+      shell: bash
+      env:
         ARTIFACT_NAME: ${{ inputs.name }}
-      run: |
-        size=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .size_in_bytes) || size=unknown
-        echo "Disk cache artifact $ARTIFACT_NAME saved: $size bytes zipped." | tee -a "$GITHUB_STEP_SUMMARY"
+        BYTES: ${{ steps.size.outputs.bytes }}
+      run: tee -a "$GITHUB_STEP_SUMMARY" <<<"Disk cache artifact $ARTIFACT_NAME is saved, ${BYTES:-an unknown number of} bytes zipped."

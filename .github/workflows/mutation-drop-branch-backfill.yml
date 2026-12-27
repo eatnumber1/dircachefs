@@ -104,32 +104,26 @@ jobs:
         uses: ./.github/actions/disk-cache-restore
         with:
           artifacts: bazel-disk-v2-presubmit-0
-      - name: Plan the shards (the files from the build graph, every mutant)
-        id: plan
+      - name: Make the directory of the plan
+        run: mkdir -p plan
+      - name: List every mutant of the files of the build graph
+        # A failed build or a missing compile action ends this step (red);
+        # only a file clang refuses is named in plan/problems.txt.
         env:
           FILES: ${{ inputs.files }}
-        run: |
-          set -euo pipefail
-          # A failed build or a missing compile action ends this step (red);
-          # only a file clang refuses is named in plan/problems.txt.
-          mkdir -p plan
-          tools/bazel run //tools/mutation:mutate -- \
-            generate --from_graph \
-            --files="$FILES" --operators=drop-branch --all \
-            --problems_out=plan/problems.txt \
-            --skipped_out=plan/skipped.json --out=plan/mutants.json
-          count=$(jq length plan/mutants.json)
-          shards=$(( (count + MUTANTS_PER_SHARD - 1) / MUTANTS_PER_SHARD ))
-          if [ "$shards" -gt 256 ]; then
-            echo "$shards shards: a matrix holds 256 jobs; raise MUTANTS_PER_SHARD" >&2
-            exit 1
-          fi
-          echo "shards=$shards" >>"$GITHUB_OUTPUT"
-          echo "shard_list=$(jq -nc "[range(1; $shards + 1)]")" >>"$GITHUB_OUTPUT"
-          {
-            echo "$count drop-branch mutants in $shards shards of at most $MUTANTS_PER_SHARD."
-            echo "Files left out: $(wc -l <plan/problems.txt)."
-          } >>"$GITHUB_STEP_SUMMARY"
+        run: >
+          tools/bazel run //tools/mutation:mutate --
+          generate --from_graph
+          --files="$FILES" --operators=drop-branch --all
+          --problems_out=plan/problems.txt
+          --skipped_out=plan/skipped.json --out=plan/mutants.json
+      - name: Plan the shards
+        id: plan
+        run: >
+          tools/bazel run //tools/mutation:workflow_steps --
+          plan-shards --mutants=plan/mutants.json --problems=plan/problems.txt
+          --per_shard="$MUTANTS_PER_SHARD"
+          --summary_out="$GITHUB_STEP_SUMMARY" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: backfill-plan
@@ -143,8 +137,6 @@ jobs:
     if: ${{ needs.plan.outputs.shards != '0' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
-    env:
-      SHARDS: ${{ needs.plan.outputs.shards }}
     strategy:
       fail-fast: false
       max-parallel: 10
@@ -205,12 +197,11 @@ jobs:
           key: bazel-kernels-v2-plain-mutation-backfill-restore-only
           restore-keys: |
             bazel-kernels-v2-plain-
+      # No kernel cache at all (a first night): the baseline builds them.
+      - name: Make the kernel and disk caches that are not there
+        run: mkdir -p ~/.cache/bazel-kernel-cache ~/.cache/bazel-disk-cache
       - name: Link the kernel cache into the disk cache
-        run: |
-          if [ -d ~/.cache/bazel-kernel-cache ]; then
-            mkdir -p ~/.cache/bazel-disk-cache
-            cp -alf ~/.cache/bazel-kernel-cache/. ~/.cache/bazel-disk-cache/
-          fi
+        run: cp -alf ~/.cache/bazel-kernel-cache/. ~/.cache/bazel-disk-cache/
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: backfill-plan
@@ -219,23 +210,20 @@ jobs:
         env:
           OUTSIDE_TESTS: ${{ inputs.outside_tests }}
           COUNT_KILLERS: ${{ inputs.count_killers }}
-        run: |
-          set -euo pipefail
-          extra=()
-          [ "$OUTSIDE_TESTS" = true ] && extra+=(--outside_tests)
-          [ "$COUNT_KILLERS" = true ] && extra+=(--count_killers)
-          name="rotation-cpp-${{ matrix.shard }}of${SHARDS}"
-          tools/bazel run //tools/mutation:mutate -- \
-            run --jobs=4 --mutants=plan/mutants.json \
-            --trim_disk_cache="$HOME/.cache/bazel-disk-cache" \
-            --shard "${{ matrix.shard }}/$SHARDS" \
-            --result="$name.json" --manifest_out="$name.manifest.json" \
-            "${extra[@]}"
+          NAME: rotation-cpp-${{ matrix.shard }}of${{ needs.plan.outputs.shards }}
+        run: >
+          tools/bazel run //tools/mutation:mutate --
+          run --jobs=4 --mutants=plan/mutants.json
+          --trim_disk_cache="$HOME/.cache/bazel-disk-cache"
+          --shard ${{ matrix.shard }}/${{ needs.plan.outputs.shards }}
+          --outside_tests="$OUTSIDE_TESTS" --count_killers="$COUNT_KILLERS"
+          --result="$NAME.json" --manifest_out="$NAME.manifest.json"
       - name: Disk left after the mutants
         if: ${{ always() }}
-        run: |
-          df -h /
-          du -sh ~/.cache/bazel-disk-cache
+        run: df -h /
+      - name: The disk cache's size after the mutants
+        if: ${{ always() }}
+        run: du -sh ~/.cache/bazel-disk-cache
       - name: Upload the shard's result
         # Also when the shard was cut by the limit: what it finished is in the
         # file, and the manifest tells the report what it did not. (The file
@@ -287,11 +275,12 @@ jobs:
           pattern: backfill-shard-*
           merge-multiple: true
           path: shards
+      - name: Make the directories of the merge
+        run: mkdir -p merged shards
       - name: Merge the shards
         id: merge
         continue-on-error: true
         run: |
-          mkdir -p merged shards
           tools/bazel run //tools/mutation:mutate -- \
             report --shards_dir=shards --plan_problems=plan/problems.txt \
             --plan_skipped=plan/skipped.json \
@@ -302,8 +291,6 @@ jobs:
           name: backfill-result
           path: merged/result.json
           if-no-files-found: ignore
-      - name: Red when the run is incomplete
+      - name: "Red: a shard is missing or was cut, see the job summary"
         if: ${{ steps.merge.outcome == 'failure' }}
-        run: |
-          echo "a shard is missing or was cut: see the job summary" >&2
-          exit 1
+        run: exit 1

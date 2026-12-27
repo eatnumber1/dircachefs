@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The host's half of the coverage pipeline (cov_collect.h): the tar the guest
-// leaves on its coverage disk becomes profile files, and the script's lcov
-// lands in COVERAGE_DIR under the run's name. The script here is a stand-in
-// that writes what it was given into the lcov.
+// leaves on its coverage disk becomes profile files, and their lcov lands in
+// COVERAGE_DIR under the run's name. The LLVM tools here are a stand-in whose
+// report names what they were given (fake_llvm_tool.cc).
 #include "test/qemu/cov_collect.h"
 
 #include <cstddef>
@@ -14,7 +14,6 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
@@ -60,24 +59,9 @@ class CovCollectTest : public testing::Test {
     ASSERT_TRUE(MakeDirectory(Path("coverage")).ok());
     ASSERT_TRUE(MakeDirectory(Path("copy")).ok());
     ASSERT_TRUE(MakeDirectory(Path("raw")).ok());
-    // The declared host tools: a directory whose `sh` is the stand-in.
-    ASSERT_TRUE(MakeDirectory(Path("tools")).ok());
-    ASSERT_TRUE(WriteStringToFile(Path("tools/marker"), "").ok());
-    ASSERT_TRUE(syscalls::symlink(FakeScript(), Path("tools/sh")).ok());
   }
 
   void TearDown() override { RemoveAll(work_); }
-
-  // The stand-in for cov-lcov.sh, as Bazel's runfiles name it.
-  static std::string FakeScript() {
-    std::string path = TestEnvironmentValue("FAKE_COV_SCRIPT");
-    if (!path.starts_with('/')) {
-      absl::StatusOr<std::string> here = syscalls::getcwd();
-      EXPECT_TRUE(here.ok()) << here.status();
-      path = absl::StrCat(here.ok() ? *here : ".", "/", path);
-    }
-    return path;
-  }
 
   std::string Path(std::string_view name) const {
     return absl::StrCat(work_, "/", name);
@@ -88,10 +72,8 @@ class CovCollectTest : public testing::Test {
   CoverageCollection Collection(std::string_view tar) {
     EXPECT_TRUE(WriteStringToFile(Path("disk"), tar).ok());
     return {.disk = Path("disk"),
-            .host_tools = Path("tools/marker"),
-            .script = "cov-lcov.sh",
-            .llvm_profdata = "profdata",
-            .llvm_cov = "cov",
+            .llvm_profdata = TestEnvironmentValue("FAKE_LLVM_TOOL"),
+            .llvm_cov = TestEnvironmentValue("FAKE_LLVM_TOOL"),
             .coverage_dir = Path("coverage"),
             .name = "uml-//t:a b",
             .lcov_copy_dir = Path("copy"),
@@ -147,17 +129,18 @@ TEST_F(CovCollectTest, TheNameIsMadeSafeForAFile) {
   EXPECT_EQ(CoverageFileName("uml-//t:a b"), "uml-__t_a_b.dat");
 }
 
-TEST_F(CovCollectTest, TheScriptGetsTheProfilesAndItsLcovLandsInCoverageDir) {
-  CoverageCollection collection =
-      Collection(absl::StrCat(TarEntry("x.profraw", "X"), TarEnd()));
+TEST_F(CovCollectTest, TheLcovOfTheProfilesLandsInCoverageDir) {
+  CoverageCollection collection = Collection(
+      absl::StrCat(TarEntry("x.profraw", "X"), TarEntry("y.profraw", "Y"),
+                   // No profile, so nothing reads it.
+                   TarEntry("other", "cut"), TarEnd()));
   absl::Status status = CollectCoverage(collection);
   ASSERT_TRUE(status.ok()) << status;
   absl::StatusOr<std::string> lcov =
       ReadFileToString(Path("coverage/uml-__t_a_b.dat"));
   ASSERT_TRUE(lcov.ok()) << lcov.status();
-  // The script ran as the declared tools' sh, with their directory as PATH.
-  EXPECT_EQ(*lcov, absl::StrCat("cov-lcov.sh profdata cov obj1 obj2\nPATH=",
-                                Path("tools"), "\nx.profraw\n"));
+  EXPECT_EQ(*lcov,
+            "SF:a.cc\nobjects -object=obj2 obj1\nx.profraw\ny.profraw\n");
   EXPECT_EQ(*ReadFileToString(Path("copy/uml-__t_a_b.dat")), *lcov);
   EXPECT_FALSE(Exists("disk")) << "the disk was not removed";
 }
@@ -177,12 +160,10 @@ TEST_F(CovCollectTest, RawProfilesAreNotKeptUnlessAsked) {
   EXPECT_FALSE(Exists("copy/profraw"));
 }
 
-TEST_F(CovCollectTest, ADiskWithNoProfileStillRunsTheScript) {
+TEST_F(CovCollectTest, ADiskWithNoProfileGivesAnEmptyLcov) {
   CoverageCollection collection = Collection(std::string(kBlock, '\0'));
   ASSERT_TRUE(CollectCoverage(collection).ok());
-  EXPECT_EQ(*ReadFileToString(Path("coverage/uml-__t_a_b.dat")),
-            absl::StrCat("cov-lcov.sh profdata cov obj1 obj2\nPATH=",
-                         Path("tools"), "\n"));
+  EXPECT_EQ(*ReadFileToString(Path("coverage/uml-__t_a_b.dat")), "");
 }
 
 // The runs of one test (a power-cut test's boots) keep their profiles in one
@@ -200,19 +181,38 @@ TEST_F(CovCollectTest, RawProfilesOfASecondRunAreKeptBesideTheFirsts) {
   EXPECT_EQ(*ReadFileToString(Path("copy/profraw/y.profraw")), "Y");
 }
 
-TEST_F(CovCollectTest, AFailingScriptFailsTheCollection) {
-  CoverageCollection collection = Collection(std::string(kBlock, '\0'));
-  collection.llvm_profdata = "fail";
-  absl::Status status = CollectCoverage(collection);
-  EXPECT_FALSE(status.ok());
-  EXPECT_TRUE(
-      absl::StrContains(status.ToString(), "could not be turned into lcov"))
-      << status;
+// The step that fails, by what the stand-in is given, is named.
+TEST_F(CovCollectTest, AToolThatFailsFailsTheCollection) {
+  struct Failure {
+    std::string_view profile;
+    std::string_view object;
+    std::string_view said;
+  };
+  for (const Failure &failure : {
+           Failure{.profile = "cut", .object = "obj", .said = "unreadable"},
+           Failure{.profile = "odd", .object = "obj", .said = " merge failed"},
+           Failure{.profile = "X", .object = "fail", .said = " export failed"},
+       }) {
+    CoverageCollection collection = Collection(
+        absl::StrCat(TarEntry("x.profraw", failure.profile), TarEnd()));
+    collection.objects = {std::string(failure.object)};
+    absl::Status status = CollectCoverage(collection);
+    EXPECT_FALSE(status.ok());
+    EXPECT_TRUE(absl::StrContains(status.ToString(), failure.said)) << status;
+  }
 }
 
-TEST_F(CovCollectTest, AScriptThatCannotStartFailsTheCollection) {
-  CoverageCollection collection = Collection(std::string(kBlock, '\0'));
-  collection.host_tools = Path("no-such-tools/marker");
+TEST_F(CovCollectTest, ProfilesOfNoBinaryFailTheCollection) {
+  CoverageCollection collection =
+      Collection(absl::StrCat(TarEntry("x.profraw", "X"), TarEnd()));
+  collection.objects.clear();
+  EXPECT_FALSE(CollectCoverage(collection).ok());
+}
+
+TEST_F(CovCollectTest, AToolThatCannotStartFailsTheCollection) {
+  CoverageCollection collection =
+      Collection(absl::StrCat(TarEntry("x.profraw", "X"), TarEnd()));
+  collection.llvm_cov = Path("no-such-tool");
   EXPECT_FALSE(CollectCoverage(collection).ok());
 }
 

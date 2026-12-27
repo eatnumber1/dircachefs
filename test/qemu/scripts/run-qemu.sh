@@ -255,10 +255,10 @@ EXPECT_KERNEL_FAILURE=""
 # instrumented binaries (--cov-object, repeatable). The guest then writes the
 # .profraw files its processes wrote to an extra disk (guest/init,
 # dump_profraw), and after the run they become COVERAGE_DIR/<name>.dat
-# (cov-lcov.sh), which Bazel's lcov merger picks up. A guest that dies
+# (cov_collect), which Bazel's lcov merger picks up. A guest that dies
 # (power-cut tests, SIGKILLed daemons) writes no profile: that is not a
 # failure, just no coverage from that process.
-COV_SCRIPT="" COV_PROFDATA="" COV_LLVM_COV="" COV_OBJECTS="" COV_COLLECT=""
+COV_PROFDATA="" COV_LLVM_COV="" COV_OBJECTS="" COV_COLLECT=""
 # --power-cut: this script again, twice per scenario (see the usage above),
 # over a fresh set of disk images each. The option is removed from the
 # arguments the children get; "$@" keeps their order and quoting.
@@ -481,10 +481,6 @@ while :; do
 	--cmdline)
 		# Repeatable: words accumulate (a test's own and the power cut's).
 		EXTRA_APPEND="${EXTRA_APPEND:+$EXTRA_APPEND }$2"
-		shift 2
-		;;
-	--cov-script)
-		COV_SCRIPT=$2
 		shift 2
 		;;
 	--cov-llvm-profdata)
@@ -868,8 +864,7 @@ fi
 COVDISK_IMG=""
 cov_append=""
 if [ -n "${COVERAGE_DIR:-}" ] && [ -n "$COV_OBJECTS" ] &&
-	[ -n "$COV_PROFDATA" ] && [ -n "$COV_LLVM_COV" ] && [ -n "$COV_SCRIPT" ] &&
-	[ -n "$COV_COLLECT" ]; then
+	[ -n "$COV_PROFDATA" ] && [ -n "$COV_LLVM_COV" ] && [ -n "$COV_COLLECT" ]; then
 	cov_index=$((max_index + 1))
 	if [ -n "$ROOTFS" ] || [ -n "$SYSTEMD_IMAGE" ]; then
 		cov_index=$((cov_index + 1))
@@ -1242,7 +1237,7 @@ if [ "$COVERAGE" -eq 1 ]; then
 	# looking at counters with llvm-profdata/llvm-cov (step 26.14c). The
 	# test's own lcov is kept beside the serial log for inspection.
 	# shellcheck disable=SC2086 # COV_OBJECTS is a list of paths
-	"$COV_COLLECT" --disk "$COVDISK_IMG" --script "$COV_SCRIPT" \
+	"$COV_COLLECT" --disk "$COVDISK_IMG" \
 		--llvm-profdata "$COV_PROFDATA" --llvm-cov "$COV_LLVM_COV" \
 		--coverage-dir "$COVERAGE_DIR" \
 		--name "qemu-${TEST_TARGET:-test}${LOG_NAME:+-${LOG_NAME%.log}}" \

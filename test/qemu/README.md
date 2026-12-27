@@ -397,13 +397,13 @@ Self-check, in both directions (the gate style of the table below):
   (quiet passes, noisy fails), then the same with `--test_env=DCFS_NOISY=1`
   (noisy passes, quiet fails).
 
-What the job runs (`.github/ci/noisy.sh`; two guests at a time):
+What the job runs (`//tools:ci_noisy`; two guests at a time):
 the plain suite's third of the small and medium tiers with
 `--runs_per_test=3`, its large and enormous tests once, and the long tail of
 the mixed-fault sequences (below); the ASan share of the small and medium
 tiers, three runs each; six runners, about two hours (the estimates and how
 they were made are in the job's comment in `ci.yml`). A failed test is a
-finding, not a red push: nothing needs the job, `noisy.sh` exits 0 when
+finding, not a red push: nothing needs the job, `ci_noisy` exits 0 when
 tests failed, and `tools/noisy_report.h` puts a table of the failed and
 flaky tests in the job summary and their logs in the
 `noisy-report-<suite>-<shard>` artifact. Each finding becomes a
@@ -415,8 +415,8 @@ deterministic, so the cache key is always accurate. If the test is timer
 reliant or relies on the interleaving of two timers, all possible
 interleavings of those timers should get added as separate tests with their
 own cache keys."): the three runs of one test have the same inputs, so they
-must print the same verdicts. After the report, `noisy.sh` runs
-`//tools:noisy_verdicts` (`tools/noisy_verdicts.h`) over Bazel's testlogs. It
+must print the same verdicts. After the report, `ci_noisy` runs
+the check of `tools/noisy_verdicts.h` over Bazel's testlogs. It
 reads `run_N_of_3/test.log` of each target (for a sharded test,
 `shard_K_of_S_run_N_of_3/test.log`, run against run within each shard) and
 keeps the verdict lines: the `TEST`, xfstests, gtest and TAP lines, the
@@ -1127,16 +1127,15 @@ source-based coverage and collects it from the guests:
 - `run-qemu.sh`: with `COVERAGE_DIR` set and `--cov-*` flags (passed only
   under `bazel coverage`, by `coverage.bzl`) it adds that disk (a raw 256 MiB
   sparse file, the next letter after the other disks), and after the run
-  unpacks the tar and calls `scripts/cov-lcov.sh` (`llvm-profdata merge`,
+  unpacks the tar and has LLVM's tools export it (`llvm-profdata merge`,
   `llvm-cov export -format=lcov`, external code, tests and `testonly/`
   dropped, `/proc/self/cwd/` paths made relative) to write
   `COVERAGE_DIR/qemu-<target>.dat`, which Bazel's lcov merger folds into
   the test's `coverage.dat` and the combined report. The test's lcov is also
-  kept beside the serial log as an undeclared output. The unpacking and the
-  script's call are `cov_collect` (`cov_collect.h`), a C++ program both
-  runners call. It runs the script as the declared host tools' `sh`
-  (`DCFS_HOST_TOOLS`, row F1523) with that directory as PATH, and is built
-  without coverage so that its own run leaves no profile in `COVERAGE_DIR`.
+  kept beside the serial log as an undeclared output. All of this
+  is `cov_collect` (`cov_collect.h`, `cov_lcov.h`), a C++ program both
+  runners call. It is built without coverage so that its own run leaves no
+  profile in `COVERAGE_DIR`.
 - `uml_runner` (rows F1598, F1540): the same flags and the same `guest/init`.
   A UML guest of a time-travel target (which has no QEMU target, so the only
   way of its behaviour; the other `_uml` targets are left out of
@@ -1159,7 +1158,7 @@ source-based coverage and collects it from the guests:
   leaves a complete profile. This was found the hard way: a test's cleanup
   SIGTERMs the daemon, which may already be writing its exit-time profile, and
   libfuse restores SIGTERM's default action once the session loop ends, so one
-  atime_test run in three left a truncated profile (`cov-lcov.sh` now refuses
+  atime_test run in three left a truncated profile (`cov_collect` now refuses
   such a file, and the test fails). Only a guest that is cut off as a whole loses
   its processes' profiles.
 
@@ -1175,11 +1174,11 @@ source-based coverage and collects it from the guests:
   processes share the counters, a function entered once and left twice breaks
   the flow conservation llvm-cov derives counts from, and a branch gets a
   negative count (4294967295 and its sums, `docs/coverage.md`, step 26.14f).
-  `scripts/cov-lcov.sh` fails a test whose lcov has a count of 2^31 or more,
+  `cov_collect` fails a test whose lcov has a count of 2^31 or more,
   naming the lines.
 
 Self-checks: `//test/qemu:coverage_pipeline_test` runs an instrumented
-fixture through the same `cov-lcov.sh` and requires the function that ran to
+fixture through the same `ExportLcov` and requires the function that ran to
 have hits and the one that did not to appear with 0 hits. CI's coverage job
 (`tools/ci_coverage.h`) requires hits in three files of the combined report,
 so an empty report fails CI.
@@ -1225,7 +1224,7 @@ gate is disabled.
 | the toolchain takes nothing from the host but glibc's runtime (7.1b: include list, C library files, configuration file, loaded libraries) | `//tools:toolchain_hermetic_self_check_test` (the real checker over a good probe and one probe per leak: a host include directory, a host `libc.a`, a host `libxml2` loaded, a second configuration file) |
 | the LLVM unpacking keeps what `toolchains_llvm` needs (7.1b skip list) | `//third_party/llvm:extract_test` (the real `extract.py` over a release-shaped archive: nothing the template or its tool list names is skipped, what is skipped is not written, no written link dangles, a wrong prefix fails; with `clangd` back in the skip list it fails naming it) |
 | a dynamic guest binary's libraries come from the sysroot (7.1b) | `//test/qemu:mkinitramfs_test` (libc and the interpreter equal the sysroot's; a failing readelf and a library missing from the sysroot fail the script) |
-| the shipped outputs are reproducible (26.12) | `//tools:repro_compare_self_check_test` (the comparison over a binary that embeds the build date: identical files pass, two builds at different times fail and the report names the date string); the gate is `tools/bazel run //tools:reproducible_build` (CI job `reproducible`) |
+| the shipped outputs are reproducible (26.12) | `//tools:repro_compare_self_check_test` (the comparison over a binary that embeds the build date: identical files pass, two builds at different times fail and the report names the date string) and `//tools:reproducible_build_test`; the gate is `tools/bazel run //tools:reproducible_build` (CI job `reproducible`) |
 | `dcfs/*.cc` coverage does not fall below the committed baseline (8.1; a rise passes with a note naming the new baseline) | `//tools:coverage_gate_test` (the real gate over canned lcovs: below fails with the numbers, equal and within 0.1 pass, 0.1 above passes with the note) |
 | every line and branch a change adds or touches has a hit in the coverage report or is listed in `docs/coverage.md` (25.39a) | `//tools/diff_coverage:diff_coverage_test` (the real check over an lcov file and diffs: an uncovered new branch, line, dead block and unknown new file refused naming file and line; a covered change, a listed line, a deletion and an untouched uncovered line accepted) |
 | banned symbols in `//dcfs:main_static` (26.8; the crash symbols since 25.9b) | `//tools:banned_symbols_self_check_test` (the real checker and deny list over a program that calls `realpath`; an allow line's `via` silences only the functions it names, and never a reference from data) |
@@ -1441,7 +1440,7 @@ directory block dirty, and a dropped cache does not drop it, so a failure
 never met it), and `fault_freeze.sh`'s blocked probes are blocked while the
 guest is idle, which is when the clock moves. `fault_freeze_test` cannot
 produce a coverage report on either guest (the counter-underflow refusal of
-`cov-lcov.sh`, on QEMU too).
+`cov_collect`, on QEMU too).
 
 Not covered: a failure that starts during a mutation (the freeze tests and
 the fault sweep of `//dcfs:dir_cache_fs_fault_sites_test` cover phases);

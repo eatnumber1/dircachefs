@@ -11,7 +11,6 @@
 #include "absl/base/no_destructor.h"
 #include "absl/base/nullability.h"
 #include "absl/container/btree_set.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -28,7 +27,7 @@ constexpr std::string_view kRestoreUses =
 constexpr std::string_view kUpload = "actions/upload-artifact@";
 constexpr std::string_view kDiskCache = "bazel-disk-cache";
 
-// What the trim program's step does, in the restore action.
+// What the trim program's steps do, in the restore action.
 constexpr std::string_view kRecordEpoch =
     R"re(echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re";
 constexpr std::string_view kBuildTrim = "//tools:trim_disk_cache";
@@ -210,38 +209,42 @@ const WorkflowStep *absl_nullable OneStep(
 
 Problems TrimStepProblems(const WorkflowStep &trim) {
   // The epoch the restore action recorded, the directory, and the limit
-  // that prepare.sh puts in the environment.
+  // that prepare.sh puts in the environment, or the caller's for the results
+  // of tests.
   static const absl::NoDestructor<RE2> kArguments(
-      R"("\$RUNNER_TEMP/trim_disk_cache"[\s\\]+--used-since="\$EPOCH"[\s\\]+)"
+      R"("\$RUNNER_TEMP/trim_disk_cache"[^"]*[\s\\]--used-since="\$EPOCH"[\s\\]+)"
       R"("\$HOME/\.cache/bazel-disk-cache"[\s\\]+)"
-      R"("\$DCFS_DISK_CACHE_MAX_BYTES")");
+      R"re("\$\(\([^"]*: \$\{DCFS_DISK_CACHE_MAX_BYTES:\?\}\)\)")re");
   static const absl::NoDestructor<RE2> kTestResults(
-      R"("\$RUNNER_TEMP/trim_disk_cache" --test-results --used-since="\$EPOCH")"
-      R"( "\$HOME/\.cache/bazel-disk-cache" "\$\(\(TEST_RESULTS_MIB )");
-  static const absl::NoDestructor<RE2> kShutdownMayFail(
-      R"(bazel shutdown[^\n]*\|\| true)");
-  std::string_view run = trim.script;
+      R"( \$\{TEST_RESULTS_MIB:\+--test-results\} [^\n]*[\s\\]+"\$HOME[^"]*"[\s\\]+)"
+      R"("\$\(\(TEST_RESULTS_MIB \? TEST_RESULTS_MIB \* 1024 \* 1024 : )");
   Problems problems;
-  Require(!absl::StrContains(run, "bazel build"),
-          "the trim step builds: at the end of a job the runner is too full "
-          "for the gate to run an action",
-          problems);
-  Require(Matches(run, *kArguments),
+  Require(Matches(trim.script, *kArguments),
           "the trim step does not pass when the run began, the cache "
           "directory and $DCFS_DISK_CACHE_MAX_BYTES",
           problems);
-  Require(Matches(run, *kTestResults),
+  Require(Matches(trim.script, *kTestResults),
           "the trim step does not keep the tests' results alone where a job "
           "asks for that",
           problems);
-  if (!absl::StrContains(run, "bazel shutdown")) {
-    problems.emplace_back("the trim step does not shut Bazel down");
-  } else {
-    Require(Matches(run, *kShutdownMayFail),
-            "the trim step stops on a Bazel that was killed: shutdown must be "
-            "allowed to fail",
-            problems);
+  return problems;
+}
+
+Problems ShutdownProblems(const WorkflowStep *absl_nullable shutdown,
+                          const WorkflowStep &trim) {
+  if (shutdown == nullptr ||
+      !absl::StrContains(shutdown->script, "bazel shutdown")) {
+    return {"the save does not shut Bazel down"};
   }
+  Problems problems;
+  Require(shutdown->index < trim.index, "the save trims under a running Bazel",
+          problems);
+  Require(absl::StrContains(shutdown->body, "continue-on-error: true"),
+          "the save stops on a Bazel that was killed: shutdown must be allowed "
+          "to fail",
+          problems);
+  Require(RunsWhenCancelled(shutdown->condition),
+          "the shutdown does not run in a cancelled job", problems);
   return problems;
 }
 
@@ -254,6 +257,8 @@ Problems UploadStepProblems(const WorkflowStep &upload) {
       "the upload ignores the trim's outcome", problems);
   Require(absl::StrContains(body, "name: ${{ inputs.name }}"),
           "the upload does not take the caller's name", problems);
+  Require(absl::StrContains(body, "path: ~/.cache/bazel-disk-cache\n"),
+          "the upload does not take the disk cache", problems);
   Require(absl::StrContains(body, "overwrite: true"),
           "the upload cannot replace a re-run's artifact", problems);
   Require(absl::StrContains(body, "compression-level: "),
@@ -279,6 +284,7 @@ Problems SaveActionProblems(std::string_view text) {
   }
   const WorkflowStep &upload = *absl::c_find_if(steps, uploads);
   Problems problems = TrimStepProblems(*trim);
+  Append(ShutdownProblems(OneStep(steps, "shutdown"), *trim), problems);
   Append(UploadStepProblems(upload), problems);
   Require(trim->index < upload.index, "the save uploads before it trims",
           problems);
@@ -288,6 +294,10 @@ Problems SaveActionProblems(std::string_view text) {
       "always(), not !cancelled()",
       problems);
   std::string code = CodeLines(text);
+  Require(!absl::StrContains(code, "bazel build"),
+          "the save builds: at the end of a job the runner is too full for the "
+          "gate to run an action",
+          problems);
   for (std::string_view what :
        {"success()", "steps.test", "conclusion", "job.status"}) {
     Require(!absl::StrContains(code, what),
@@ -298,41 +308,49 @@ Problems SaveActionProblems(std::string_view text) {
   return problems;
 }
 
-Problems TrimToolProblems(const WorkflowStep *absl_nullable built) {
-  if (built == nullptr) {
-    return {"the restore action has not one `trimtool` step"};
-  }
+Problems TrimToolProblems(const std::vector<WorkflowStep> &steps) {
+  const WorkflowStep *epoch = OneStep(steps, "epoch");
+  const WorkflowStep *built = OneStep(steps, "trimtool");
+  const WorkflowStep *kept = OneStep(steps, "keep");
   Problems problems;
-  std::string_view body = built->body;
-  Require(absl::StrContains(body, kRecordEpoch) &&
-              absl::StrContains(body, kBuildTrim) &&
-              body.find(kRecordEpoch) < body.find(kBuildTrim),
-          "the trim program's step does not record first when the run began",
-          problems);
-  Require(absl::StrContains(body, kBringTrim),
+  if (epoch == nullptr) {
+    problems.emplace_back("the restore action has not one `epoch` step");
+  }
+  if (built == nullptr) {
+    problems.emplace_back("the restore action has not one `trimtool` step");
+  }
+  if (epoch == nullptr || built == nullptr) return problems;
+  Require(absl::StrContains(epoch->script, kRecordEpoch) &&
+              absl::StrContains(built->script, kBuildTrim) &&
+              epoch->index < built->index,
+          "the restore does not record first when the run began", problems);
+  Require(absl::StrContains(built->script, kBringTrim),
           "the trim program may stay in the remote cache", problems);
-  Require(absl::StrContains(body, kCopyTrim),
+  Require(kept != nullptr && absl::StrContains(kept->script, kCopyTrim) &&
+              built->index < kept->index,
           "the trim program is not copied out of bazel-bin", problems);
-  Require(absl::StrContains(built->condition, "inputs.save == 'true'"),
-          "the trim program is built by a run that saves nothing", problems);
+  Require(absl::c_all_of(std::vector{epoch, built, kept},
+                         [](const WorkflowStep *absl_nullable step) {
+                           return step == nullptr ||
+                                  absl::StrContains(step->condition,
+                                                    "inputs.save == 'true'");
+                         }),
+          "the trim program is not built by just the runs that save", problems);
   return problems;
 }
 
 Problems ChoiceProblems(const WorkflowStep *absl_nullable found) {
   static const absl::NoDestructor<WorkflowStep> kNone;
-  static const absl::NoDestructor<RE2> kFilter(
-      R"(grep -E '\^\(artifact-id\|run-id\|name\)=\[A-Za-z0-9_-\]\+\$')");
   Problems problems;
   const WorkflowStep &choose = found == nullptr ? *kNone : *found;
   std::string_view body = choose.body;
-  std::string_view run = choose.script;
-  Require(absl::StrContains(body, "disk_cache_artifact") &&
-              absl::StrContains(body, "GH_TOKEN: ${{ github.token }}"),
-          "the restore does not choose its artifact with the tool", problems);
-  Require(Matches(run, *kFilter),
-          "the tool's output is not filtered to its three lines", problems);
-  Require(absl::EndsWith(absl::StripAsciiWhitespace(run), "|| true"),
-          "a failed lookup can fail the job (no `|| true`)", problems);
+  Require(
+      absl::StrContains(choose.script,
+                        R"(//tools:disk_cache_artifact >>"$GITHUB_OUTPUT")") &&
+          absl::StrContains(body, "GH_TOKEN: ${{ github.token }}"),
+      "the restore does not choose its artifact with the tool", problems);
+  Require(absl::StrContains(body, "continue-on-error: true"),
+          "a failed lookup can fail the job", problems);
   return problems;
 }
 
@@ -363,7 +381,9 @@ Problems DownloadProblems(const WorkflowStep *absl_nullable download,
 
 Problems RestoreActionProblems(std::string_view text) {
   std::vector<WorkflowStep> steps = ParseActionSteps(text);
-  Problems problems = TrimToolProblems(OneStep(steps, "trimtool"));
+  Problems problems = TrimToolProblems(steps);
+  Require(absl::StrContains(text, "value: ${{ steps.epoch.outputs.epoch }}"),
+          "the restore does not give out when the run began", problems);
   Append(ChoiceProblems(OneStep(steps, "choose")), problems);
   Append(
       DownloadProblems(OneStep(steps, "download"), OneStep(steps, "install")),

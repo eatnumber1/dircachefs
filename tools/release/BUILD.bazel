@@ -63,8 +63,11 @@ cc_binary(
     srcs = ["bundle_main.cc"],
     deps = [
         ":notices",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "//dcfs:version",
+        "//tools:process_runner",
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/container:btree",
         "@absl//absl/container:flat_hash_map",

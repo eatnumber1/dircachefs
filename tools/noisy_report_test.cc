@@ -15,6 +15,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "bedrock/backing_syscalls.h"
@@ -109,17 +110,17 @@ TEST(NoisyReportTest, ADamagedFileIsAnError) {
               StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("label")));
 }
 
-TEST(NoisyReportTest, TheProgramReportsAndCopiesOnlyTheLogsOfFindings) {
-  std::string program = ScriptPathFromEnv("NOISY_REPORT");
+// The tests of an event file, for the copy of their logs.
+NoisyTestSummaries Summaries(const std::string &events) {
+  absl::StatusOr<NoisyTestSummaries> tests = ParseNoisyTestSummaries(events);
+  EXPECT_THAT(tests, IsOk());
+  return tests.ok() ? *tests : NoisyTestSummaries{};
+}
+
+TEST(NoisyReportTest, OnlyTheLogsOfFindingsAreCopied) {
   ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("report"));
-  std::string bep = absl::StrCat(directory, "/bep.json");
   std::string logs = absl::StrCat(directory, "/testlogs");
   std::string out = absl::StrCat(directory, "/some/out");
-  ASSERT_THAT(
-      ScriptWriteFile(bep, absl::StrCat(Event("//p/q:good", "PASSED"),
-                                        Event("//p/q:gone", "FAILED"),
-                                        Event("//p/q:racy", "FLAKY", 3, 1))),
-      IsOk());
   for (std::string_view target : {"good", "racy"}) {
     ASSERT_THAT(ScriptWriteFile(
                     absl::StrCat(logs, "/p/q/", target, "/run_1_of_3/test.log"),
@@ -142,14 +143,16 @@ TEST(NoisyReportTest, TheProgramReportsAndCopiesOnlyTheLogsOfFindings) {
         IsOk());
   }
 
-  ASSERT_OK_AND_ASSIGN(
-      ScriptOutcome outcome,
-      RunScript(program, {"--name=x", absl::StrCat("--bep=", bep),
-                          absl::StrCat("--testlogs=", logs),
-                          absl::StrCat("--logs_out=", out)}));
-  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
-  EXPECT_THAT(outcome.output, HasSubstr("| `//p/q:racy` | flaky | 1 of 3 |"));
-  EXPECT_THAT(outcome.output, HasSubstr("left out "));
+  constexpr size_t kRuns = 3;
+  testing::internal::CaptureStderr();
+  absl::Status copied = CopyNoisyLogs(
+      Summaries(absl::StrCat(Event("//p/q:good", "PASSED"),
+                             Event("//p/q:gone", "FAILED"),
+                             Event("//p/q:racy", "FLAKY", kRuns, 1))),
+      logs, out);
+  std::string said = testing::internal::GetCapturedStderr();
+  EXPECT_THAT(copied, IsOk());
+  EXPECT_THAT(said, HasSubstr("left out "));
   // Those links and the clean test's directory are not there.
   EXPECT_THAT(ListTree(out),
               IsOkAndHolds(ElementsAre(
@@ -165,90 +168,39 @@ TEST(NoisyReportTest, TheProgramReportsAndCopiesOnlyTheLogsOfFindings) {
               IsOkAndHolds("racy"));
 }
 
-TEST(NoisyReportTest, TheProgramFailsOnAFileItCannotRead) {
-  std::string program = ScriptPathFromEnv("NOISY_REPORT");
-  ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("damaged"));
-  std::string bep = absl::StrCat("--bep=", directory, "/bep.json");
-  std::string logs = absl::StrCat("--testlogs=", directory);
-  std::string out = absl::StrCat("--logs_out=", directory, "/out");
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome missing,
-                       RunScript(program, {"--name=x", bep, logs, out}));
-  EXPECT_EQ(missing.exit_code, 2);
-  ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/bep.json"), "{not\n"),
-              IsOk());
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome damaged,
-                       RunScript(program, {"--name=x", bep, logs, out}));
-  EXPECT_EQ(damaged.exit_code, 2);
-  // Each flag left out in turn.
-  std::vector<std::string> all = {"--name=x", bep, logs, out};
-  for (size_t i = 0; i < all.size(); ++i) {
-    std::vector<std::string> args = all;
-    args.erase(args.begin() + static_cast<ptrdiff_t>(i));
-    ASSERT_OK_AND_ASSIGN(ScriptOutcome short_of_one, RunScript(program, args));
-    EXPECT_EQ(short_of_one.exit_code, 2);
-    EXPECT_THAT(short_of_one.output, HasSubstr("usage: "));
-  }
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome unknown, RunScript(program, {"--no"}));
-  EXPECT_EQ(unknown.exit_code, 2);
-}
-
-TEST(NoisyReportTest, TheProgramFailsOnALogItCannotRead) {
+TEST(NoisyReportTest, ALogThatCannotBeReadIsAnError) {
   if (syscalls::geteuid() == 0) GTEST_SKIP() << "root reads whatever the mode";
-  std::string program = ScriptPathFromEnv("NOISY_REPORT");
   ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("unread"));
-  std::string bep = absl::StrCat(directory, "/bep.json");
-  ASSERT_THAT(ScriptWriteFile(bep, absl::StrCat(Event("//p:file", "FAILED"),
-                                                Event("//p:t", "FAILED"))),
-              IsOk());
-  std::vector<std::string> args = {
-      "--name=x", absl::StrCat("--bep=", bep),
-      absl::StrCat("--testlogs=", directory, "/logs"),
-      absl::StrCat("--logs_out=", directory, "/out")};
+  NoisyTestSummaries tests = Summaries(
+      absl::StrCat(Event("//p:file", "FAILED"), Event("//p:t", "FAILED")));
+  std::string logs = absl::StrCat(directory, "/logs");
+  std::string out = absl::StrCat(directory, "/out");
   // A file where a test's log directory would be is skipped.
-  ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/logs/p/file"), "x"),
-              IsOk());
-  std::string log = absl::StrCat(directory, "/logs/p/t/test.log");
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(logs, "/p/file"), "x"), IsOk());
+  std::string log = absl::StrCat(logs, "/p/t/test.log");
   ASSERT_THAT(ScriptWriteFile(log, "x"), IsOk());
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome readable, RunScript(program, args));
-  EXPECT_EQ(readable.exit_code, 0);
+  EXPECT_THAT(CopyNoisyLogs(tests, logs, out), IsOk());
 
   constexpr mode_t kNoAccess = 0;
   constexpr mode_t kUsualFile = 0644;
   ASSERT_THAT(syscalls::chmod(log, kNoAccess), IsOk());
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome file, RunScript(program, args));
-  EXPECT_EQ(file.exit_code, 2);
-  EXPECT_THAT(file.output, HasSubstr("PERMISSION_DENIED"));
+  EXPECT_THAT(CopyNoisyLogs(tests, logs, out),
+              StatusIs(absl::StatusCode::kPermissionDenied));
   ASSERT_THAT(syscalls::chmod(log, kUsualFile), IsOk());
 
-  std::string below = absl::StrCat(directory, "/logs/p/t/below");
+  std::string below = absl::StrCat(logs, "/p/t/below");
   ASSERT_THAT(MakeDirectory(below), IsOk());
   ASSERT_THAT(syscalls::chmod(below, kNoAccess), IsOk());
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome tree, RunScript(program, args));
-  EXPECT_EQ(tree.exit_code, 2);
-  EXPECT_THAT(tree.output, HasSubstr("PERMISSION_DENIED"));
+  EXPECT_THAT(CopyNoisyLogs(tests, logs, out),
+              StatusIs(absl::StatusCode::kPermissionDenied));
 }
 
-TEST(NoisyReportTest, TheProgramFailsOnAWriteThatFails) {
-  std::string program = ScriptPathFromEnv("NOISY_REPORT");
+TEST(NoisyReportTest, ADirectoryForTheLogsBelowAFileIsAnError) {
   ASSERT_OK_AND_ASSIGN(std::string directory, ScriptNewDirectory("full"));
-  std::string bep = absl::StrCat(directory, "/bep.json");
-  ASSERT_THAT(ScriptWriteFile(bep, Event("//p:t", "FAILED")), IsOk());
-  std::vector<std::string> args = {"-c",
-                                   R"(exec "$0" "$@" >/dev/full)",
-                                   program,
-                                   "--name=x",
-                                   absl::StrCat("--bep=", bep),
-                                   absl::StrCat("--testlogs=", directory),
-                                   absl::StrCat("--logs_out=", directory)};
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome report, RunScript("/bin/sh", args));
-  EXPECT_EQ(report.exit_code, 2);
-  EXPECT_THAT(report.output, HasSubstr("writing the report failed"));
-
-  // The logs' directory would be below a file.
-  args[1] = R"(exec "$0" "$@")";
-  args.back() = absl::StrCat("--logs_out=", bep, "/out");
-  ASSERT_OK_AND_ASSIGN(ScriptOutcome logs, RunScript("/bin/sh", args));
-  EXPECT_EQ(logs.exit_code, 2);
+  std::string file = absl::StrCat(directory, "/file");
+  ASSERT_THAT(ScriptWriteFile(file, "x"), IsOk());
+  EXPECT_THAT(CopyNoisyLogs({}, directory, absl::StrCat(file, "/out")),
+              Not(IsOk()));
 }
 
 }  // namespace

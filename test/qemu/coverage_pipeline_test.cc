@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The coverage pipeline of the guest tests, on the host: an instrumented
-// program runs, its profiles go through scripts/cov-lcov.sh as run-qemu.sh
-// sends a guest's, and the lcov shows the function that ran with hits and the
+// program runs, its profiles go through ExportLcov as cov_collect sends a
+// guest's, and the lcov shows the function that ran with hits and the
 // one that did not with none. A report that is
 // empty, or that leaves out what was not run or could not be read, is refused.
-// Environment: COV_LCOV, LLVM_PROFDATA, LLVM_COV, BUSYBOX,
-// COV_FIXTURE and COV_FORK_FIXTURE name the files; HOST_SH_LAUNCHER runs a
-// script with the declared host tools (DCFS_HOST_TOOLS) as its whole PATH.
+// Environment: LLVM_PROFDATA, LLVM_COV, BUSYBOX, COV_FIXTURE and
+// COV_FORK_FIXTURE name the files.
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -19,12 +19,16 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/cov_lcov.h"
 #include "tools/script_test.h"
 
 namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+using ::testing::_;
 using ::testing::AllOf;
 using ::testing::ContainsRegex;
 using ::testing::HasSubstr;
@@ -50,23 +54,13 @@ class CoveragePipelineTest : public testing::Test {
     ASSERT_EQ(outcome.exit_code, 0) << outcome.output;
   }
 
-  // What a script says, run with the declared host tools.
-  static ScriptOutcome RunHostScript(std::string_view name,
-                                     std::vector<std::string> arguments) {
-    arguments.insert(arguments.begin(), ScriptPathFromEnv(name));
-    absl::StatusOr<ScriptOutcome> outcome =
-        RunScript(ScriptPathFromEnv("HOST_SH_LAUNCHER"), arguments);
-    EXPECT_THAT(outcome.status(), IsOk());
-    return outcome.ok() ? *outcome
-                        : ScriptOutcome{.exit_code = -1,
-                                        .output = outcome.status().ToString()};
-  }
-
-  // The lcov of the directory's profiles of `object`, in out.lcov.
-  ScriptOutcome Export(std::string_view object) const {
-    return RunHostScript(
-        "COV_LCOV", {ScriptPathFromEnv("LLVM_PROFDATA"), llvm_cov_, directory_,
-                     Lcov(), ScriptPathFromEnv(object)});
+  // Makes the lcov of the directory's profiles of `object`, in out.lcov.
+  absl::Status Export(std::string_view object) const {
+    return ExportLcov({.llvm_profdata = ScriptPathFromEnv("LLVM_PROFDATA"),
+                       .llvm_cov = llvm_cov_,
+                       .profiles = directory_,
+                       .lcov = Lcov(),
+                       .objects = {ScriptPathFromEnv(object)}});
   }
   std::string Lcov() const { return directory_ + "/out.lcov"; }
   std::string LcovText() const {
@@ -88,12 +82,12 @@ class CovFixtureTest : public CoveragePipelineTest {
 };
 
 TEST_F(CovFixtureTest, WhatRanHasHitsAndWhatDidNotHasNone) {
-  ScriptOutcome made = Export("COV_FIXTURE");
-  ASSERT_EQ(made.exit_code, 0) << made.output;
+  ASSERT_THAT(Export("COV_FIXTURE"), IsOk());
   std::string lcov = LcovText();
   EXPECT_THAT(lcov, HasSubstr(absl::StrCat("SF:", kSource, "\n")));
   EXPECT_THAT(lcov, ContainsRegex("\nFNDA:1,[^\n]*Covered"));
   EXPECT_THAT(lcov, ContainsRegex("\nFNDA:0,[^\n]*Uncovered"));
+  EXPECT_THAT(lcov, Not(HasSubstr("testonly")));
 }
 
 // Busybox under the name `false` fails and prints nothing.
@@ -101,8 +95,7 @@ TEST_F(CovFixtureTest, AFailedLlvmCovIsNoEmptyReport) {
   llvm_cov_ = directory_ + "/false";
   ASSERT_THAT(syscalls::symlink(ScriptPathFromEnv("BUSYBOX"), llvm_cov_),
               IsOk());
-  ScriptOutcome outcome = Export("COV_FIXTURE");
-  EXPECT_NE(outcome.exit_code, 0) << outcome.output;
+  EXPECT_THAT(Export("COV_FIXTURE"), Not(IsOk()));
 }
 
 // A process killed as it writes its profile leaves a truncated one, and the
@@ -115,12 +108,12 @@ TEST_F(CovFixtureTest, EachUnreadableProfileIsNamed) {
               IsOk());
   ASSERT_THAT(syscalls::symlink("/nonexistent", directory_ + "/gone.profraw"),
               IsOk());
-  ScriptOutcome outcome = Export("COV_FIXTURE");
-  EXPECT_NE(outcome.exit_code, 0);
-  EXPECT_THAT(outcome.output,
-              AllOf(HasSubstr("unreadable profile " + directory_ + "/cut."),
-                    HasSubstr("unreadable profile " + directory_ + "/gone."),
-                    Not(HasSubstr("good.profraw"))));
+  EXPECT_THAT(
+      Export("COV_FIXTURE"),
+      StatusIs(_,
+               AllOf(HasSubstr("unreadable profile " + directory_ + "/cut."),
+                     HasSubstr("unreadable profile " + directory_ + "/gone."),
+                     Not(HasSubstr("good.profraw")))));
 }
 
 // Forks under continuous mode, the guests' (`%c`): the processes share the
@@ -130,7 +123,7 @@ TEST_F(CovFixtureTest, EachUnreadableProfileIsNamed) {
 class CovForkTest : public CoveragePipelineTest,
                     public testing::WithParamInterface<std::string_view> {
  protected:
-  ScriptOutcome Report() const {
+  absl::Status Report() const {
     Profile("COV_FORK_FIXTURE", {std::string(GetParam())}, "%m%c.profraw");
     return Export("COV_FORK_FIXTURE");
   }
@@ -140,22 +133,36 @@ using CovForkArtifactTest = CovForkTest;
 
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(CovForkArtifactTest, IsRefusedNamingTheLine) {
-  ScriptOutcome outcome = Report();
-  EXPECT_NE(outcome.exit_code, 0);
-  EXPECT_THAT(outcome.output, ContainsRegex("cov_fork_fixture\\.cc:[0-9]+ "));
+  EXPECT_THAT(Report(),
+              StatusIs(_, ContainsRegex("cov_fork_fixture\\.cc:[0-9]+ ")));
 }
 // NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(Modes, CovForkArtifactTest,
                          testing::Values("twice", "exec"));
+
+TEST(CountArtifactsTest, ACountIsOneFromTwoToTheThirtyFirstOn) {
+  EXPECT_THAT(CountArtifacts("SF:a.cc\nDA:1,2147483647\nBRDA:1,0,0,-\n"
+                             "BRDA:1,0,1,2147483647\nLF:4294967295\n"),
+              IsOkAndHolds(""));
+  EXPECT_THAT(
+      CountArtifacts("SF:a.cc\nDA:1,1\nend_of_record\nSF:b.cc\n"
+                     "DA:7,18446744073709551615\nBRDA:8,2,1,2147483648\n"),
+      IsOkAndHolds("b.cc:7 line count 18446744073709551615\n"
+                   "b.cc:8 branch 2.1 count 2147483648\n"));
+}
+
+TEST(CountArtifactsTest, ALineWithoutACountIsAnError) {
+  for (std::string_view line : {"DA:1", "DA:1,x", "BRDA:1,0,0"}) {
+    EXPECT_THAT(CountArtifacts(line), StatusIs(_, HasSubstr(line)));
+  }
+}
 
 using CovForkApartTest = CovForkTest;
 
 // The child's life is in a function of its own.
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(CovForkApartTest, IsAccepted) {
-  ScriptOutcome outcome = Report();
-  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
-  EXPECT_THAT(outcome.output, Not(HasSubstr("cov_fork_fixture.cc:")));
+  EXPECT_THAT(Report(), IsOk());
   EXPECT_THAT(LcovText(),
               ContainsRegex("(^|\n)SF:[^\n]*cov_fork_fixture\\.cc\n"));
   if (GetParam() != "split") return;

@@ -46,3 +46,11 @@ force rewrites into C++, not change design decisions to avoid existing
 shell."). When this ratchet blocks a change, the change rewrites the shell
 it touches into C++, as much as it needs, and the design is chosen on its
 merits: "needs less shell" counts neither for a design nor against it.
+
+**A step of a CI workflow runs one shell statement** (russ, 2026-12-26, on
+what may stay shell: single statements in CI and in Bazel rules, "no semicolon
+allowed"; `&&`, `||` and pipes are taken the same way).
+`//tools/ci_workflow:ci_workflow_test` refuses a new step of several, and
+`tools/ci_workflow/shell_steps.txt` lists the ones that are left. The same
+holds for the command of a genrule, and no rule runs a script by `run_shell`:
+`//tools:genrule_shell_test`, with `tools/genrule_shell.txt`.

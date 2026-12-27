@@ -30,7 +30,11 @@ TEST(UntestedBuildTest, PresubmitsFirstShardBuildsWhatNoTestNeeds) {
   for (const Edit &edit : std::to_array<Edit>({
            {.old_text = "Build what no test needs (shard 0)",
             .new_text = "Build it"},
+           {.old_text = "List what no test needs (shard 0)",
+            .new_text = "List it"},
            {.old_text = "--skip_incompatible_explicit_targets ",
+            .new_text = ""},
+           {.old_text = " && steps.untested.outcome == 'success'",
             .new_text = ""},
            {.old_text = "if: ${{ !cancelled() && matrix.shard == 0 }}",
             .new_text = "if: ${{ matrix.shard == 0 }}"},
@@ -76,6 +80,9 @@ TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
            {.old_text = " || steps.diffbase.outcome == 'success'",
             .new_text = ""},
            {.old_text =
+                "(github.event_name == 'pull_request' || steps.diffbase",
+            .new_text = "(github.event_name != 'push' || steps.diffbase"},
+           {.old_text =
                 "github.event_name == 'push' && steps.diffcov.outcome == "
                 "'success' }}\n        uses:",
             .new_text = "steps.diffcov.outcome == 'success' }}\n        uses:"},
@@ -98,20 +105,10 @@ TEST(JudgedBaseTest, HistoryJudgesEachSubmit) {
             .problem = "history: the lookup lacks --submits"},
            {.edit = {.old_text = "steps.base.outputs.submits", .new_text = "x"},
             .problem = "history: the submits are not the lookup's"},
-           {.edit = {.old_text = "for tip in $SUBMITS; do",
-                     .new_text = "for tip in $TIP; do"},
-            .problem = "history: the gate does not run on each submit"},
-           {.edit = {.old_text = R"("$start" "$tip" || failed=1)",
-                     .new_text = R"("$start" "$tip" || true)"},
-            .problem = "history: a refused submit does not fail the job"},
-           {.edit = {.old_text = R"("$start" "$tip")",
-                     .new_text = R"("$BEFORE" "$TIP")"},
-            .problem = "history: a refused submit does not fail the job"},
-           {.edit = {.old_text = R"(exit "$failed")", .new_text = "exit 0"},
-            .problem = "history: a refused submit does not fail the job"},
-           {.edit = {.old_text = R"([[ " $SUBMITS" == *" $TIP" ]])",
-                     .new_text = "true"},
-            .problem = "history: the last submit may end before the tip"},
+           {.edit = {.old_text = "bazel run //tools:judge_submits",
+                     .new_text = "bazel run //tools:judge_submits || true"},
+            .problem =
+                "history: the verdict is not that of //tools:judge_submits"},
        })) {
     EXPECT_THAT(JudgedBaseProblems(CiEditedFrom("history", bad.edit)),
                 ElementsAre(bad.problem))
@@ -288,6 +285,39 @@ TEST(ReportsTest, ABrokenJobIsRejected) {
   }
 }
 
+TEST(BadgesTest, TheJobWithWriteAccessRunsNothingOfTheRepository) {
+  EXPECT_THAT(BadgesProblems(WorkflowOf(kCi)), IsEmpty());
+}
+
+TEST(BadgesTest, ABrokenJobIsRejected) {
+  struct BadBadges {
+    Edit edit;
+    std::string_view problem;
+  };
+  for (const BadBadges &bad : std::to_array<BadBadges>({
+           {.edit = {.old_text = "          ref: badges\n", .new_text = ""},
+            .problem = "checks out more than the branch badges"},
+           {.edit = {.old_text = "cp badges-in/*.json",
+                     .new_text = "cp -r badges-in/."},
+            .problem = "copies more than the JSON files"},
+           {.edit = {.old_text = "git add", .new_text = "./badges.sh"},
+            .problem = "is not one line of cp, echo or git"},
+           {.edit = {.old_text = "        if: steps.staged.outputs.changed "
+                                 "!= ''\n",
+                     .new_text = ""},
+            .problem = "runs with nothing changed"},
+           {.edit = {.old_text = "actions/checkout@", .new_text = "actions/x@"},
+            .problem = "not one checkout, one copy, one commit and one push"},
+           {.edit = {.old_text = "cp badges-in/", .new_text = "git add "},
+            .problem = "not one checkout, one copy, one commit and one push"},
+           {.edit = {.old_text = "git push", .new_text = "git fetch"},
+            .problem = "not one checkout, one copy, one commit and one push"},
+       })) {
+    EXPECT_THAT(BadgesProblems(CiEditedFrom("badges", bad.edit)),
+                ElementsAre(HasSubstr(bad.problem)));
+  }
+}
+
 TEST(DriverExecTest, EveryTestDriverStepBecomesTheDriver) {
   for (std::string_view variable : {kCi, kRotation, kBackfill}) {
     EXPECT_THAT(DriverWithoutExec(WorkflowOf(variable)), IsEmpty()) << variable;
@@ -316,6 +346,12 @@ TEST(GuardOrderTest, TheGuardRunsAfterTheRestoresItDownloadsFor) {
                   "presubmit", {.old_text = "tools/bazel build --nobuild",
                                 .new_text = "tools/bazel info"})),
               ElementsAre(HasSubstr("the guard no longer runs")));
+  EXPECT_THAT(GuardOrderProblems(CiEditedFrom(
+                  "presubmit", {"Make an empty Android SDK", "Make it"})),
+              ElementsAre(HasSubstr("nothing makes")));
+  std::string late = WithStepAfter(job, "Make an empty Android SDK", kGuard);
+  EXPECT_THAT(GuardOrderProblems(ParseWorkflow(absl::StrCat("jobs:", late))),
+              ElementsAre(HasSubstr("nothing makes")));
   EXPECT_THAT(GuardOrderProblems(CiEditedFrom("presubmit", {kGuard, "Guard"})),
               ElementsAre("no guard step in presubmit"));
   EXPECT_THAT(GuardOrderProblems(

@@ -207,7 +207,7 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
     ] + (
         ["--ram-disks"] if ram_disks else []
     ) + (["--systemd"] if systemd else []) + [
-        "$(SRCS) | gzip -n -1 >$(location :" + name + ".cpio.gz)",
+        "$(SRCS) >$(location :" + name + ".cpio)",
     ])
     existing = native.existing_rule(name + "_cpio")
     refusal = scripts_cpio_refusal(
@@ -225,10 +225,18 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
                 own("//test/qemu:guest_bin/" + h)
                 for h in helpers
             ],
-            outs = [name + ".cpio.gz", name + ".list"],
+            outs = [name + ".cpio", name + ".list"],
             cmd = cmd,
             visibility = ["//visibility:public"],
             tools = [own("//test/qemu:make_scripts_archive")],
+        )
+        native.genrule(
+            name = name + "_gz",
+            testonly = 1,
+            srcs = [":" + name + ".cpio"],
+            outs = [name + ".cpio.gz"],
+            cmd = "gzip -n -1 <$< >$@",
+            visibility = [own("//examples/loopback:__pkg__")],
         )
     return ":" + name + ".cpio.gz"
 
@@ -474,13 +482,7 @@ def uml_runner_data(
         [modules] if modules else []
     ) + (
         [own("//test/qemu:uml_time_travel_host")] if time_travel == "ext" else []
-    ) + coverage_data(cov_objects) + select({
-        # The declared tools cov_collect runs cov-lcov.sh with. Not in
-        # coverage_data: a run-qemu.sh target has them already (host_sh),
-        # and a label twice in its data fails analysis.
-        COVERAGE_BUILD: [own("//test/qemu:host_tools")],
-        "//conditions:default": [],
-    })
+    ) + coverage_data(cov_objects)
 
 def uml_test_target(
         label_name,
@@ -610,15 +612,7 @@ def uml_test_target(
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
         timeout = guest_timeout(label_name + "_uml", limits = guest_limits),
-        # A coverage run's cov_collect runs cov-lcov.sh with the declared host
-        # tools alone, as run-qemu.sh does (row F1523).
-        env = select({
-            COVERAGE_BUILD: dict(
-                env,
-                DCFS_HOST_TOOLS = own_rootpath("//test/qemu:host_tools"),
-            ),
-            "//conditions:default": env,
-        }),
+        env = env,
         deps = [own("//test/qemu:uml_runner_lib")],
         data = uml_runner_data(
             initramfs,

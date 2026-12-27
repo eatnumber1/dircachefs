@@ -797,7 +797,7 @@ on the mount. Each runs the same steps natively and through dcfs and compares.
 The tests run in the default gate (russ, 2026-12-21), on pinned kernels, so a
 result is cached until a test, a helper, dcfs code or a kernel changes; the
 weekly `noisy` job runs them again with `DCFS_NOISY=1`, where a test failure
-exits 0 as a finding (`.github/ci/noisy.sh`). The `latest` series is a pinned
+exits 0 as a finding (`//tools:ci_noisy`). The `latest` series is a pinned
 release too (`MODULE.bazel`, `linux_latest_tarball`): a newer kernel arrives
 by a bump of that pin, which reruns every one of them.
 `tools/kernel_bugs/` holds two standalone reproducers of Linux
@@ -1030,7 +1030,7 @@ parent leg of `RunUmount` may read 0 although it ran). Changed lines that need
 no hit are listed there too ("Exempt changed lines").
 The same file records the artifacts of the tooling
 (branch counts of 2^32-1 from lost updates and from forks; both found by
-measurement, fixed, and guarded by `test/qemu/scripts/cov-lcov.sh`).
+measurement, fixed, and guarded by `test/qemu/cov_lcov.h`).
 
 ## Mutation testing
 
@@ -1303,7 +1303,7 @@ or unmodelled and the planned step that would address it, if there is one.
   load-sensitive tests of 2026-10-17; follow-ups remain open in
   `docs/plan/phases/26-bumpers.md`.
 - The weekly `noisy` run is a search for races whose findings do not gate
-  anything (`noisy.sh` exits 0 on test failures; it fails only when the
+  anything (`ci_noisy` exits 0 on test failures; it fails only when the
   runs of one test print different verdicts). The repository records no
   result of it.
 - Tests whose verdicts still depend on time are listed under "Verdicts should

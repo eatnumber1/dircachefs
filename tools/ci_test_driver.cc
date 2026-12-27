@@ -669,6 +669,11 @@ absl::StatusOr<std::vector<std::string>> CiProfileArgs(std::string_view profile,
       absl::StrCat("--execution_log_compact_file=", base, ".execlog.zst")};
 }
 
+std::string CiProfileNamed(std::string_view profile, std::string_view name) {
+  absl::ConsumeSuffix(&profile, ".json.gz");
+  return absl::StrCat(profile, "-", name, ".json.gz");
+}
+
 void CiKeepLogs(std::string_view label, CiHost &host) {
   if (absl::Status kept = host.KeepTestLogs(label); !kept.ok()) {
     host.Err(absl::StrCat(kLogPrefix, kept.ToString(), "\n"));

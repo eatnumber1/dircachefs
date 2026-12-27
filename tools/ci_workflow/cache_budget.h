@@ -47,6 +47,10 @@ Problems LlvmRestoresOfOneKey(const Workflow &workflow);
 // bigger cache back.
 Problems RepositoryCacheProblems(const Workflow &workflow, bool saves);
 
+// What is wrong with the action that builds the program of that drop
+// (.github/actions/llvm-archive-drop).
+Problems DropActionProblems(std::string_view action);
+
 // Whether `step` drops the LLVM archive from the repository cache.
 bool DropsTheLlvmArchive(const WorkflowStep &step);
 

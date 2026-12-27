@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
@@ -456,9 +455,11 @@ SHIPPED_BINARIES = [
     "//third_party/debian:debian_exec",
     "//third_party/debian:lock_debs",
     "//third_party/debian:tree_links",
+    "//third_party/linux:kernel_action",
     "//third_party/linux:need_fragment",
     "//tools:atime_results",
     "//tools:buildbuddy_log",
+    "//tools:captured_run",
     "//tools:ci_kernel_key",
     "//tools:ci_test_driver",
     "//tools:coverage_gate_tool",
@@ -472,7 +473,6 @@ SHIPPED_BINARIES = [
     "//tools:install_hooks",
     "//tools:last_judged",
     "//tools:man_source",
-    "//tools:repro_compare",
     "//tools:repro_date_fixture",
     "//tools:trim_disk_cache",
     "//tools:unchanged_lines",
@@ -2265,6 +2265,7 @@ cc_test(
         ":history_gate_bazel",
         ":history_gate_fixture",
         ":install_hooks",
+        ":judge_submits",
         ":scripted_program",
         ":unchanged_lines",
         ":weakens_tool",
@@ -2281,6 +2282,7 @@ cc_test(
         "HISTORY_GATE": "$(rootpath :history_gate)",
         "HOOK": "$(rootpath githooks/reference-transaction)",
         "INSTALL_HOOKS": "$(rootpath :install_hooks)",
+        "JUDGE_SUBMITS": "$(rootpath :judge_submits)",
         "SCRIPTED_PROGRAM": "$(rootpath :scripted_program)",
         "UNCHANGED_LINES": "$(rootpath :unchanged_lines)",
         "WEAKENS_TOOL": "$(rootpath :weakens_tool)",
@@ -2360,6 +2362,61 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@bedrock//bedrock:span_of",
+    ],
+)
+
+# The repository cache of CI without the LLVM release archive.
+cc_library(
+    name = "drop_llvm_archive_lib",
+    srcs = ["drop_llvm_archive.cc"],
+    hdrs = ["drop_llvm_archive.h"],
+    deps = [
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# testonly: CI runs it, nothing ships it (SHIPPED_BINARIES).
+cc_binary(
+    name = "drop_llvm_archive",
+    testonly = True,
+    srcs = ["drop_llvm_archive_main.cc"],
+    deps = [
+        ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
+        ":drop_llvm_archive_lib",
+        "@bedrock//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "drop_llvm_archive_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["drop_llvm_archive_test.cc"],
+    data = [":drop_llvm_archive"],
+    env = {"DROP_LLVM_ARCHIVE": "$(rootpath :drop_llvm_archive)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":drop_llvm_archive_lib",
+        ":script_test",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -2478,6 +2535,60 @@ cc_library(
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+    ],
+)
+
+# Runs a program for a rule that wants its output in a file, or takes its exit
+# status for an answer (captured_run.h).
+cc_library(
+    name = "captured_run_lib",
+    srcs = ["captured_run.cc"],
+    hdrs = ["captured_run.h"],
+    deps = [
+        ":text_files",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_binary(
+    name = "captured_run",
+    srcs = ["captured_run_main.cc"],
+    visibility = [
+        "//tools/sqlite_proof:__pkg__",
+        "//tools/warnings:__pkg__",
+    ],
+    deps = [
+        ":captured_run_lib",
+        "@bedrock//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "captured_run_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["captured_run_test.cc"],
+    data = [":captured_run"],
+    env = {"CAPTURED_RUN": "$(rootpath :captured_run)"},
+    deps = [
+        ":captured_run_lib",
+        ":script_test",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -2607,6 +2718,21 @@ cc_library(
     ],
 )
 
+# The main() that the programs of CI share.
+cc_library(
+    name = "ci_program",
+    srcs = ["ci_program.cc"],
+    hdrs = ["ci_program.h"],
+    deps = [
+        ":ci_driver",
+        ":ci_system_host",
+        "@bedrock//bedrock:environment",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # From the checkout:
 #   bazel run //tools:ci_test_driver
 #       -- --config=fast
@@ -2615,15 +2741,10 @@ cc_binary(
     srcs = ["ci_test_driver_main.cc"],
     deps = [
         ":ci_coverage",
-        ":ci_system_host",
         ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
         "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:environment",
     ],
 )
 
@@ -2642,15 +2763,10 @@ cc_binary(
     linkstatic = True,
     deps = [
         ":ci_coverage",
-        ":ci_system_host",
         ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
         "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/status",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-        "@bedrock//bedrock:environment",
     ],
 )
 
@@ -2753,7 +2869,7 @@ qemu_cc_test(
 genrule(
     name = "cc_toolchain_info",
     outs = ["cc_toolchain_info.txt"],
-    cmd = "echo \"CC=$(CC)\" > $@ && $(CC) --version >> $@ 2>&1",
+    cmd = "printf 'CC=%s\\n%s\\n' \"$(CC)\" \"$$($(CC) --version 2>&1)\" > $@",
     toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
 )
 
@@ -2816,72 +2932,40 @@ cc_test(
 # files, the include search list, the configuration file the compiler reads,
 # and, under LD_DEBUG=libs, the libraries of every process of a link and of a
 # `--version` run of each tool of tools/toolchain_probe.bzl by the path an
-# action uses, with its exit code. The checker's --filter drops the wrapper's
-# shell. toolchain_hermetic_test requires a record of every tool and only
+# action uses, with its exit code. The records of the wrapper's shell are
+# dropped. toolchain_hermetic_test requires a record of every tool and only
 # glibc's from the image and the repository's own lib/ (third_party/llvm/
-# README.md). The probe program lives in a temporary directory. Each file the
+# README.md). Each file the
 # filter keeps is followed by its real path: where a file is is judged by it.
 genrule(
     name = "cc_toolchain_probe",
     srcs = ["@dcfs_llvm//:bin/%s" % tool for tool in DCFS_LLVM_BIN_TOOLS],
-    outs = ["cc_toolchain_probe.txt"],
-    cmd = """
-set +e
-tmp=$$(mktemp -d)
-bin=$$(dirname $(AR))
-{
-  echo '== include'
-  $(CC) -E -v -x c++ /dev/null 2>&1 |
-    sed -n '/#include <...> search starts here:/,/End of search list./p' |
-    sed '1d;$$d'
-  echo '== files'
-  for name in libc.a libm.a crt1.o crti.o crtn.o; do
-    echo "$$name=$$($(CC) -print-file-name=$$name || true)"
-  done
-  echo '== config'
-  $(CC) -v -x c++ -fsyntax-only /dev/null 2>&1 |
-    sed -n 's/^Configuration file: //p'
-  echo '== roots'
-  # The real directories of the repository's lib/ and bin/ (symlinks
-  # resolved), which the checker compares each loaded file's real path to.
-  # libz.so.1 is a file of lib/ that the toolchain's own binaries always
-  # load, so lib/ is never empty of it; clang is the compiler.
-  echo "lib_real=$$(dirname $$(readlink -f \\
-    external/+llvm_distribution+dcfs_llvm/lib/libz.so.1))"
-  echo "bin_real=$$(dirname $$(readlink -f \\
-    external/+llvm_distribution+dcfs_llvm/bin/clang))"
-  printf 'int main(void) { return 0; }\\n' > $$tmp/probe.c
-  LD_DEBUG=libs $(CC) -fuse-ld=lld -rtlib=compiler-rt $$tmp/probe.c \\
-    -o $$tmp/probe.out > $$tmp/link_debug.txt 2>&1
-  echo "clang rc=$$?" > $$tmp/tools.txt
-  for tool in %s; do
-    LD_DEBUG=libs $$bin/$$tool --version >> $$tmp/ld_debug.txt 2>&1
-    echo "$$tool rc=$$?" >> $$tmp/tools.txt
-  done
-  for tool in %s; do
-    path=$$(echo " $(SRCS) " | tr ' ' '\\n' | grep "/$$tool$$")
-    LD_DEBUG=libs $$path --version >> $$tmp/ld_debug.txt 2>&1
-    echo "$$tool rc=$$?" >> $$tmp/tools.txt
-  done
-  echo '== tools'
-  cat $$tmp/tools.txt
-  echo '== linker'
-  $(location :toolchain_hermetic_filter) < $$tmp/link_debug.txt
-  echo '== loaded'
-  $(location :toolchain_hermetic_filter) < $$tmp/ld_debug.txt
-  echo '== link'
-  if [ -x $$tmp/probe.out ]; then echo LINK-OK; fi
-  echo '== end'
-} > $@
-rm -rf $$tmp
-""" % (" ".join(TOOLCHAIN_BIN_TOOLS), " ".join(DCFS_LLVM_BIN_TOOLS)),
+    outs = [
+        "cc_toolchain_probe.txt",
+        "cc_toolchain_probe_link.c",
+        "cc_toolchain_probe_link",
+    ],
+    # libz.so.1 is a file of lib/ that the toolchain's own binaries always
+    # load, so lib/ is never empty of it.
+    cmd = " ".join([
+        "$(location :toolchain_probe)",
+        "$(CC)",
+        "$(AR)",
+        "external/+llvm_distribution+dcfs_llvm/lib/libz.so.1",
+        "external/+llvm_distribution+dcfs_llvm/bin/clang",
+        "$(location cc_toolchain_probe_link.c)",
+        "$(location cc_toolchain_probe_link)",
+    ] + TOOLCHAIN_BIN_TOOLS + [
+        "$(execpath @dcfs_llvm//:bin/%s)" % tool
+        for tool in DCFS_LLVM_BIN_TOOLS
+    ]) + " > $(location cc_toolchain_probe.txt)",
     toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
     testonly = True,
-    tools = [":toolchain_hermetic_filter"],
+    tools = [":toolchain_probe"],
 )
 
-# The checks of the probe (toolchain_hermetic.h) and the filter the probe's
-# genrule runs over the loader's output.
+# The checks of the probe (toolchain_hermetic.h) and the filter the probe runs
+# over the loader's output.
 cc_library(
     name = "toolchain_hermetic",
     srcs = ["toolchain_hermetic.cc"],
@@ -2897,13 +2981,22 @@ cc_library(
 )
 
 cc_binary(
-    name = "toolchain_hermetic_filter",
-    srcs = ["toolchain_hermetic_filter.cc"],
+    name = "toolchain_probe",
+    srcs = ["toolchain_probe_main.cc"],
     testonly = True,
     deps = [
+        ":command_runner",
+        ":process_runner",
         ":toolchain_hermetic",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -2913,9 +3006,9 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["toolchain_hermetic_test.cc"],
-    data = [":cc_toolchain_probe"],
+    data = [":cc_toolchain_probe.txt"],
     env = {
-        "PROBE": "$(rootpath :cc_toolchain_probe)",
+        "PROBE": "$(rootpath :cc_toolchain_probe.txt)",
         "PROBE_TOOLS": " ".join(PROBE_TOOLS),
     },
     deps = [
@@ -3248,7 +3341,7 @@ release_build_test(
 # The gate itself is `bazel run //tools:reproducible_build` (CI runs it): it
 # builds the release bundle (//tools/release:bundle: the shipped //dcfs:main
 # optimized and stripped, //man:dcfs.8 and the rest) in two output bases
-# and compares them with :repro_compare. Since 7.1b the glibc, the headers
+# and compares them with :repro_compare_lib. Since 7.1b the glibc, the headers
 # and the compiler's libraries are pinned (@dcfs_llvm); the host's glibc,
 # which runs clang and lld, is what is left of the host (two hosts: not yet
 # measured). It cannot be a `bazel test` (it starts Bazel).
@@ -3262,25 +3355,63 @@ cc_library(
     ],
 )
 
-cc_binary(
-    name = "repro_compare",
-    srcs = ["repro_compare_main.cc"],
+cc_library(
+    name = "reproducible_build_lib",
+    srcs = ["reproducible_build.cc"],
+    hdrs = ["reproducible_build.h"],
     deps = [
+        ":ci_driver",
+        ":directories",
         ":repro_compare_lib",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:subprocess",
+        ":text_files",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
-        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
+        "@absl//absl/strings",
     ],
 )
 
-sh_binary(
+# testonly: CI runs it, nothing ships it (SHIPPED_BINARIES).
+cc_binary(
     name = "reproducible_build",
-    srcs = ["reproducible_build.sh"],
-    data = [":repro_compare"],
+    testonly = True,
+    srcs = ["reproducible_build_main.cc"],
+    deps = [
+        ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
+        ":reproducible_build_lib",
+        "@bedrock//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_test(
+    name = "reproducible_build_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["reproducible_build_test.cc"],
+    data = [":reproducible_build"],
+    env = {"REPRODUCIBLE_BUILD": "$(rootpath :reproducible_build)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":ci_driver",
+        ":ci_system_host",
+        ":directories",
+        ":reproducible_build_lib",
+        ":script_test",
+        "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Known-bad input for the self-check: a binary with the build time in it.
@@ -3309,11 +3440,9 @@ cc_test(
     timeout = "short",
     srcs = ["repro_compare_self_check_test.cc"],
     data = [
-        ":repro_compare",
         ":repro_date_fixture",
     ],
     env = {
-        "REPRO_COMPARE": "$(rootpath :repro_compare)",
         "REPRO_DATE_FIXTURE": "$(rootpath :repro_date_fixture)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -3322,7 +3451,6 @@ cc_test(
         ":script_test",
         ":test_environment",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -3454,7 +3582,7 @@ cc_test(
     ],
 )
 
-# Step 26.14e: the summary of the noisy CI job (.github/ci/noisy.sh): the tests
+# Step 26.14e: the summary of the noisy CI job (:ci_noisy): the tests
 # that failed or were flaky in a run of `--runs_per_test=3` under the noisy
 # kernel, from Bazel's build event file; findings, not failures.
 cc_library(
@@ -3477,30 +3605,11 @@ cc_library(
     ],
 )
 
-cc_binary(
-    name = "noisy_report",
-    testonly = True,
-    srcs = ["noisy_report_main.cc"],
-    deps = [
-        ":noisy_report_lib",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock/testonly:files",
-        "@absl//absl/base:nullability",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
 cc_test(
     name = "noisy_report_test",
     size = "small",
     timeout = "short",
     srcs = ["noisy_report_test.cc"],
-    data = [":noisy_report"],
-    env = {"NOISY_REPORT": "$(rootpath :noisy_report)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":noisy_report_lib",
@@ -3511,6 +3620,7 @@ cc_test(
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
@@ -3558,16 +3668,115 @@ cc_library(
     ],
 )
 
-cc_binary(
-    name = "noisy_verdicts",
+# CI's noisy job: a run of the test driver, its report and its determinism
+# check. From the checkout:
+#   tools/bazel run //tools:ci_noisy -- NAME
+cc_library(
+    name = "ci_noisy_lib",
     testonly = True,
-    srcs = ["noisy_verdicts_main.cc"],
-    visibility = ["//visibility:public"],
+    srcs = ["ci_noisy.cc"],
+    hdrs = ["ci_noisy.h"],
     deps = [
+        ":ci_driver",
+        ":noisy_report_lib",
         ":noisy_verdicts_lib",
+        ":text_files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "judge_submits_lib",
+    testonly = True,
+    srcs = ["judge_submits.cc"],
+    hdrs = ["judge_submits.h"],
+    deps = [
+        ":ci_driver",
+        "@bedrock//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The step of CI's history job. history_gate_test runs it.
+cc_binary(
+    name = "judge_submits",
+    testonly = True,
+    srcs = ["judge_submits_main.cc"],
+    deps = [
+        ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
+        ":judge_submits_lib",
+    ],
+)
+
+cc_test(
+    name = "judge_submits_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["judge_submits_test.cc"],
+    data = [":judge_submits"],
+    env = {"JUDGE_SUBMITS": "$(rootpath :judge_submits)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":ci_driver",
+        ":judge_submits_lib",
+        ":script_test",
+        ":text_files",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "ci_noisy",
+    testonly = True,
+    srcs = ["ci_noisy_main.cc"],
+    deps = [
+        ":ci_driver",
+        ":ci_noisy_lib",
+        ":ci_program",
+        ":ci_system_host",
         "@bedrock//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "ci_noisy_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ci_noisy_test.cc"],
+    data = [":ci_noisy"],
+    env = {"CI_NOISY": "$(rootpath :ci_noisy)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":ci_driver",
+        ":ci_noisy_lib",
+        ":script_test",
+        ":text_files",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -3773,16 +3982,6 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["noisy_verdicts_test.cc"],
-    data = [
-        ":noisy_verdicts",
-        "//:.github/ci/noisy.sh",
-        "//:.github/workflows/ci.yml",
-    ],
-    env = {
-        "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
-        "NOISY_SH": "$(rootpath //:.github/ci/noisy.sh)",
-        "NOISY_VERDICTS": "$(rootpath :noisy_verdicts)",
-    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":noisy_verdicts_lib",
@@ -4490,8 +4689,8 @@ genquery(
     scope = TEST_ROOTS,
 )
 
-# Every sh_test is a host_sh_test or a known-unconverted one, every sh_binary
-# an excluded one, each with its reason (host_sh_structure_test.cc). Not in
+# Every sh_test is a host_sh_test or a known-unconverted one, with its
+# reason, and there is no sh_binary (host_sh_structure_test.cc). Not in
 # test/qemu: its closure reaches the whole tree through the genqueries'
 # scope, and //dcfs's golden lists of users read that closure.
 cc_test(
@@ -5035,6 +5234,61 @@ cc_test(
     ],
 )
 
+# Whether a piece of shell is one statement, and which commands of the Bazel
+# rules are more (genrule_shell.txt, which only shrinks).
+cc_library(
+    name = "shell_statement",
+    srcs = ["shell_statement.cc"],
+    hdrs = ["shell_statement.h"],
+    visibility = ["//tools/ci_workflow:__pkg__"],
+    deps = [
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "genrule_shell",
+    testonly = True,
+    srcs = ["genrule_shell.cc"],
+    hdrs = ["genrule_shell.h"],
+    deps = [
+        ":shell_statement",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "genrule_shell_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["genrule_shell_test.cc"],
+    data = [
+        "genrule_shell.txt",
+        ":all_files_manifest",
+        ":test_graph",
+    ],
+    env = {
+        "ALL_FILES": "$(rootpath :all_files_manifest)",
+        "GENRULE_SHELL": "$(rootpath genrule_shell.txt)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":genrule_shell",
+        ":test_environment",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What cache_trust_test judges: the tests, their tags, args and env, from
 # //tools:test_graph, and the allowlist of the tags that need a reason.
 cc_library(
@@ -5398,6 +5652,8 @@ cc_library(
     hdrs = ["process_runner.h"],
     visibility = [
         "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
+        "//third_party/linux:__pkg__",
         "//tools/agents:__pkg__",
         "//tools/diff_coverage:__pkg__",
         "//tools/mutation:__pkg__",
@@ -6643,6 +6899,7 @@ TREE_CHECKS = [
     "//tools:flock_users_test",
     "//tools:duplicate_tests_test",
     "//tools:format_test",
+    "//tools:genrule_shell_test",
     "//tools:google_stubs_current_test",
     "//tools:gpl_link_test",
     "//tools:graph_diff_graph_test",

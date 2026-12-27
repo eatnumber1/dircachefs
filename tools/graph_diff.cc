@@ -522,7 +522,7 @@ constexpr std::string_view kWaiver = "say why in a `Weakens: REASON` trailer";
 // The tags that only change where a test runs (exclusive, the cache and
 // network ones, no-remote-exec: tools/cache_trust_allow.txt) are not here;
 // nor are `xfstests` and `quiet-only`, which other CI jobs run
-// (tools/ci_test_driver.cc, .github/ci/noisy.sh).
+// (tools/ci_test_driver.cc, tools/ci_noisy.cc).
 constexpr std::string_view kWeakeningTags[] = {
     "manual", "postsubmit", "flaky", "external", "local", "no-sandbox",
 };

@@ -494,8 +494,8 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/gated_files_main.cc` | `if (auto read = dcfs::ReadEnvironment(); read.ok()) {` | the glue of gated_files_tool: /proc/self/environ unreadable does not happen on a Linux that has /proc, and an empty environment is what the tool already does without it |
 | `tools/format_main.cc` | `ASSIGN_OR_RETURN((absl::flat_hash_map<std::string, std::string> environment),` | the glue of the formatter: /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/gated_files_main.cc` | `args.workspace = Env(environment, "BUILD_WORKSPACE_DIRECTORY");` | the glue of gated_files_tool: no test runs the binary without --workspace; gated_files_test covers the library it calls |
-| `tools/ci_test_driver_main.cc` | `if (environment.ok()) {` | /proc/self/environ of the process unreadable: the driver ends with that error before it runs a job (it says which job); no test can make a process's own environment unreadable |
-| `tools/ci_test_driver_main.cc` | `if (started.ok()) started = dcfs::CiEnterWorkspace(variables);` | the false side is the unreadable environment of the line above, which ends the driver with its error; no test can make it so |
+| `tools/ci_program.cc` | `if (environment.ok()) {` | /proc/self/environ of the process unreadable: a program of CI ends with that error before it runs a job (it says which job); no test can make a process's own environment unreadable |
+| `tools/ci_program.cc` | `if (started.ok()) started = CiEnterWorkspace(variables);` | the false side is the unreadable environment of the line above, which ends the program with its error; no test can make it so |
 | `tools/install_hooks.cc` | `std::string_view option = args.size() > 1 ? args[1] : "";` | the form with no option installs into the checkout it is run in: only githooks_test.py (Python, not instrumented) runs it, the instrumented tests run `--guard-main` and the usage errors |
 | `tools/install_hooks.cc` | `if (args.size() > 2 \|\| (!option.empty() && option != "--guard-main")) {` | the false side of `!option.empty()` is the form with no option, which installs into the checkout it is run in: only githooks_test.py (Python, not instrumented) runs it; the instrumented tests run `--guard-main` and the usage errors |
 | `tools/install_hooks.cc` | `if (absl::IsNotFound(removed)) removed = absl::OkStatus();` | the old history_gate.sh is absent in every test; one that exists and cannot be removed (unlink fails other than NotFound) needs a hooks directory the test cannot make unremovable as root |
@@ -511,7 +511,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `bench/process.cc` | `absl::FPrintF(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",` | a write of one digit from 1 to 3 to a drop_caches that root has opened is taken whole (fs/drop_caches.c) |
 | `bench/process.cc` | `n.ok() ? *n : size_t{0}, n.status().ToString());` | the arguments of that message |
 | `tools/base/progress.cc` | `return printed >= 0 && std::fflush(stdout) == 0 ? 0 : 1;` | the never-taken branch is a standard output that refuses the line; the C programs of the guests that call this have the console, and none is given a full one |
-| `tools/toolchain_hermetic_filter.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
+| `tools/toolchain_probe_main.cc` | `(no coverage record)` | the program the `cc_toolchain_probe` genrule runs on the executor; no instrumented binary links it. What it does is in `tools/toolchain_hermetic.cc`, which toolchain_hermetic_test covers |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(std::string here, dcfs::syscalls::getcwd());` | getcwd(2) fails only in a directory that has been removed; the launcher starts in the repository or in its runfiles |
 | `tools/act_launcher_main.cc` | `ASSIGN_OR_RETURN(dcfs::ProgramRun` | the error side of starting /usr/bin/env, which fails only for a full process or descriptor table or a host without env(1); a program that env does not find is an exit status, which act_launcher_test covers |
 | `fusewire/proc_dir.cc` | `while (true) {` | ReadFileBeneath's loop, whose false side `true` has not; it is left only by its returns |
@@ -553,6 +553,10 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/mutation/scratch_tree.cc` | `if (!removed.ok() && !absl::IsNotFound(removed)) return removed;` | the edge of an entry that is not found needs another program to delete it between the listing and the unlink; the removal and the error are covered |
 | `tools/mutation/test_repository.cc` | `ASSIGN_OR_RETURN(std::string git, ResolveProgram("git", ScriptEnv("PATH")));` | the repository of the command tests: git missing on the executor fails the test that needs it; nothing injects that |
 | `tools/mutation/test_repository.cc` | `ASSIGN_OR_RETURN(ScriptOutcome run,` | RunScript fails only when a pipe, fork(2) or waitpid(2) does; a git that fails is an exit status, which command_harness_test covers |
+| `tools/mutation/workflow_steps_main.cc` | `ABSL_FLAG(` | a flag is a constant that ABSL_FLAG makes, with functions the compiler alone evaluates; llvm-cov gives their count of zero to each line from the first flag to the body of the first function, and workflow_steps_test runs the program with and without flags |
+| `tools/mutation/workflow_steps_main.cc` | `          "Where the earlier results go` | a flag is a constant that ABSL_FLAG makes, with functions the compiler alone evaluates; llvm-cov gives their count of zero to each line from the first flag to the body of the first function, and workflow_steps_test runs the program with and without flags |
+| `tools/mutation/workflow_steps_main.cc` | `namespace {` | a flag is a constant that ABSL_FLAG makes, with functions the compiler alone evaluates; llvm-cov gives their count of zero to each line from the first flag to the body of the first function, and workflow_steps_test runs the program with and without flags |
+| `tools/mutation/workflow_steps_main.cc` | `ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/repo_shape/git_files.cc` | `ASSIGN_OR_RETURN(` | RunProgram fails only when a pipe, fork(2) or waitpid(2) does; a git that fails is the case below it, which git_files_test has |
 | `tools/repo_shape/repo_shape_main.cc` | `ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());` | /proc/self/environ unreadable does not happen on a Linux that has /proc |
 | `tools/agents/process_table.cc` | `ASSIGN_OR_RETURN(std::optional<Entry> entry, Read(top));` | the walk to the agent has just read this entry, and read it well; it fails here only if the kernel fails between the two reads |
@@ -616,7 +620,7 @@ Numbers in the report that are not counts of what ran.
   value there, and runs the parent's side, which exits, in the parent;
   `ForkDaemon` returns the daemon's reporter in the child only and the wrapper
   exits inside it. `ForkSplit` is not instrumented (it is the one function that
-  returns twice). Guards: `test/qemu/scripts/cov-lcov.sh` fails a test whose
+  returns twice). Guards: `cov_collect` (`test/qemu/cov_lcov.h`) fails a test whose
   lcov has a count of 2^31 or more and names the lines (so `bazel coverage` of
   the one test shows it, not only the combined report), and
   `//test/qemu:coverage_pipeline_test` runs a fixture that forks both ways (it

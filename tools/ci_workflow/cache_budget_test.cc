@@ -2,7 +2,6 @@
 #include "tools/ci_workflow/cache_budget.h"
 
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -10,20 +9,13 @@
 #include <vector>
 
 #include "absl/container/btree_set.h"
-#include "absl/status/status_macros.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
-#include "bedrock/testonly/assert_ok_and_assign.h"
-#include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "re2/re2.h"
 #include "tools/ci_workflow/workflow.h"
 #include "tools/ci_workflow/workflow_edits.h"
-#include "tools/script_test.h"
-#include "tools/test_environment.h"
 
 namespace dcfs {
 namespace {
@@ -178,7 +170,8 @@ TEST(RepositoryCacheTest, ABadWorkflowIsRejected) {
                          .new_text = ""}),
            WithoutStep(text, kDrop),
            Edited(text, {.old_text = "        id: repodrop\n", .new_text = ""}),
-           Edited(text, {.old_text = R"("${#hash}" = 64)", .new_text = "true"}),
+           Edited(text, {.old_text = R"(exec "$RUNNER_TEMP/drop_llvm_archive")",
+                         .new_text = "true"}),
            Edited(text, {.old_text = "bazel-repo-v2-${{",
                          .new_text = "bazel-repo-${{"}),
            Edited(text, {.old_text = "            bazel-repo-v2-\n",
@@ -190,6 +183,43 @@ TEST(RepositoryCacheTest, ABadWorkflowIsRejected) {
        }) {
     EXPECT_THAT(RepositoryCacheProblems(ParseWorkflow(broken), /*saves=*/true),
                 Not(IsEmpty()));
+  }
+}
+
+// At the end of a job the runner may be too full for a build, so the drop runs
+// a program that is there already.
+TEST(RepositoryCacheTest, TheProgramOfTheDropIsBuiltBeforeTheTests) {
+  std::string text = FileOf(kCi);
+  constexpr std::string_view kBuild = "Build the drop of the LLVM archive";
+  constexpr std::string_view kProblem =
+      "does not build the program of the drop before its tests";
+  std::string built = StepText(text, kBuild);
+  std::string without = WithoutStep(text, kBuild);
+  std::string late = WithStepAfter(JobBlock(WorkflowOf(kCi), "reproducible"),
+                                   kBuild, "Reproducible build");
+  for (const std::string &broken : {
+           without,
+           absl::StrCat("jobs:\n  reproducible:\n", late),
+           Edited(text, {.old_text = built,
+                         .new_text = Edited(
+                             built, {.old_text = "github.event_name == 'push'",
+                                     .new_text = "inputs.cold == true"})}),
+       }) {
+    EXPECT_THAT(RepositoryCacheProblems(ParseWorkflow(broken), /*saves=*/true),
+                Contains(HasSubstr(kProblem)));
+  }
+}
+
+TEST(RepositoryCacheTest, TheActionBuildsTheProgramAndKeepsIt) {
+  std::string action = FileOf("DROP_ACTION");
+  EXPECT_THAT(DropActionProblems(action), IsEmpty());
+  for (const Edit &edit : std::to_array<Edit>({
+           {.old_text = "bazel build //tools:drop_llvm_archive",
+            .new_text = "true"},
+           {.old_text = "cp bazel-bin/tools/drop_llvm_archive",
+            .new_text = "true"},
+       })) {
+    EXPECT_THAT(DropActionProblems(Edited(action, edit)), SizeIs(1));
   }
 }
 
@@ -205,102 +235,6 @@ TEST(RepositoryCacheTest, ASaveWithNoStepBeforeItIsRejected) {
   EXPECT_THAT(RepositoryCacheProblems(workflow, /*saves=*/true),
               AllOf(Contains(HasSubstr("no save of the repository cache")),
                     Not(Contains(HasSubstr("job a restores bazel-repo-")))));
-}
-
-// The shape of MODULE.bazel's llvm_distribution call that the drop step
-// reads. The step itself fails when the pin has another.
-constexpr std::string_view kModuleShape = R"(llvm_distribution(
-    name = "dcfs_llvm",
-    llvm_major_version = "22",
-    runtime_debs = {
-        "https://x/y.deb": [
-            "3333333333333333333333333333333333333333333333333333333333333333",
-            "lib",
-        ],
-    },
-    sha256 = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-    url = "https://x/LLVM-22.1.8-Linux-X64.tar.xz",
-)
-)";
-
-// Runs the drop step's own script on a repository cache with two archives.
-class DropStepTest : public testing::Test {
- protected:
-  struct Result {
-    int exit_code = 0;
-    // The archives that are left.
-    std::vector<std::string> left = {};
-  };
-
-  // The script of the drop steps, which every job has alike.
-  static std::string Script() {
-    absl::btree_set<std::string> scripts;
-    for (const WorkflowStep &step : WorkflowOf(kCi).steps) {
-      if (DropsTheLlvmArchive(step)) scripts.insert(step.script);
-    }
-    EXPECT_THAT(scripts, SizeIs(1));
-    if (scripts.empty()) return "";
-    std::string script = *scripts.begin();
-    // Past the `|`.
-    return script.substr(script.find('\n') + 1);
-  }
-
-  absl::StatusOr<Result> Run(std::string_view module_text,
-                             const std::string &script) const {
-    ASSIGN_OR_RETURN(std::string home, ScriptNewDirectory("home"));
-    RETURN_IF_ERROR(
-        ScriptWriteFile(absl::StrCat(home, "/MODULE.bazel"), module_text));
-    std::string top = absl::StrCat(
-        home, "/.cache/bazel-repo-cache/content_addressable/sha256");
-    for (const std::string &hash : {pinned_, other_}) {
-      RETURN_IF_ERROR(
-          ScriptWriteFile(absl::StrCat(top, "/", hash, "/file"), "x"));
-    }
-    std::vector<std::pair<std::string, std::string>> environment = {
-        {"HOME", home}, {"PATH", RequiredVariable("PATH")}};
-    ASSIGN_OR_RETURN(ScriptOutcome outcome,
-                     RunScript("/bin/bash", {"-e", "-c", script},
-                               {.capture = ScriptCapture::kOutput,
-                                .stdin_file = {},
-                                .directory = home,
-                                .environment = environment,
-                                .replace_environment = true}));
-    Result result = {.exit_code = outcome.exit_code};
-    for (const std::string &hash : {pinned_, other_}) {
-      ASSIGN_OR_RETURN(std::vector<std::string> names,
-                       ListDirectory(absl::StrCat(top, "/", hash)));
-      if (!names.empty()) result.left.push_back(hash);
-    }
-    RemoveAll(home);
-    return result;
-  }
-
-  std::string pinned_ = std::string(64, 'd');
-  std::string other_ = std::string(64, 'e');
-};
-
-TEST_F(DropStepTest, RemovesThePinnedArchiveAndNothingElse) {
-  ASSERT_OK_AND_ASSIGN(Result result, Run(kModuleShape, Script()));
-  EXPECT_EQ(result.exit_code, 0);
-  EXPECT_THAT(result.left, ElementsAre(other_));
-}
-
-TEST_F(DropStepTest, FailsAndRemovesNothingWithoutAPin) {
-  std::string unpinned =
-      Edited(kModuleShape,
-             {.old_text = absl::StrCat("    sha256 = \"", pinned_, "\",\n"),
-              .new_text = ""});
-  ASSERT_OK_AND_ASSIGN(Result result, Run(unpinned, Script()));
-  EXPECT_NE(result.exit_code, 0);
-  EXPECT_THAT(result.left, ElementsAre(pinned_, other_));
-}
-
-TEST_F(DropStepTest, FailsAndRemovesNothingWithABrokenPattern) {
-  std::string broken =
-      Edited(Script(), {.old_text = "sha256 = ", .new_text = "sha257 = "});
-  ASSERT_OK_AND_ASSIGN(Result result, Run(kModuleShape, broken));
-  EXPECT_NE(result.exit_code, 0);
-  EXPECT_THAT(result.left, ElementsAre(pinned_, other_));
 }
 
 }  // namespace

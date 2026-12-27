@@ -31,6 +31,14 @@ tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c | ours | - | - | -
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c | ours | - | - | -
 tools/base/testutil.c | ours | - | - | -
 tools/base/waitexit.c | ours | - | - | -
+third_party/linux/config_fragments.cc | ours | - | - | -
+third_party/linux/config_fragments.h | ours | - | - | -
+third_party/linux/config_fragments_test.cc | ours | - | - | -
+third_party/linux/fake_merge_config_main.cc | ours | - | - | -
+third_party/linux/kernel_action_main.cc | ours | - | - | -
+third_party/linux/kernel_tree.cc | ours | - | - | -
+third_party/linux/kernel_tree.h | ours | - | - | -
+third_party/linux/kernel_tree_test.cc | ours | - | - | -
 third_party/linux/need_fragment.cc | ours | - | - | -
 third_party/linux/need_fragment.h | ours | - | - | -
 third_party/linux/need_fragment_main.cc | ours | - | - | -
@@ -98,6 +106,9 @@ third_party/debian/tree_links_main.cc | ours | - | - | -
 third_party/debian/tree_links_test.cc | ours | - | - | -
 third_party/debian/tree_shape_test.cc | ours | - | - | -
 third_party/debian/trixie_lists_test.cc | ours | - | - | -
+third_party/debian/unpack_tree.cc | ours | - | - | -
+third_party/debian/unpack_tree.h | ours | - | - | -
+third_party/debian/unpack_tree_test.cc | ours | - | - | -
 third_party/debian/version_check_test.cc | ours | - | - | -
 third_party/google_styleguide/headings_test.cc | ours | - | - | -
 third_party/sqlite_src/gen_sources.cc | ours | - | - | -

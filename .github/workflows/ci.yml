@@ -238,7 +238,8 @@
 # The repository cache (bazel-repo-v2-<hash of the lock>) leaves out the LLVM
 # release archive (1,939 MB of the 3,679 MB of bazel-repo-, 2026-12-22; the
 # sha256 `llvm_distribution` pins in MODULE.bazel, which the step before each
-# save reads from there and removes): every job that restores the repository
+# save reads from there and removes, //tools:drop_llvm_archive, built before the
+# tests): every job that restores the repository
 # cache restores the extracted toolchain too, so Bazel never asks for the
 # archive, and a miss of bazel-llvm- downloads it once. Caches cannot be
 # overwritten, so the smaller cache has a key prefix of its own (`v2`), whose
@@ -401,6 +402,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Record when the kernel build starts
         id: kernelstart
         if: ${{ inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' }}
@@ -422,10 +426,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -457,7 +458,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
     needs: [kernels, kernels-push, xfstests]
@@ -505,6 +506,9 @@ jobs:
         with:
           artifacts: bazel-disk-v2-presubmit-${{ matrix.shard }}
           save: ${{ github.event_name == 'push' }}
+      - name: Make an empty Android SDK
+        if: ${{ matrix.shard == 0 }}
+        run: mkdir "$RUNNER_TEMP/empty-android-sdk"
       - name: Guard against a host Android SDK
         if: ${{ matrix.shard == 0 }}
         # Runs after the restores: the downloads of the module graph come from
@@ -516,16 +520,15 @@ jobs:
         # android repository rules read it and fail on a broken one ("No
         # Android SDK apis found"). .bazelrc blanks it for repository
         # rules; an empty directory makes the failure reproducible on any
-        # machine. `run` without `shell` is `bash -e {0}`
-        # (docs.github.com, workflow syntax, jobs.<job_id>.steps[*].shell).
-        run: |
-          d=$(mktemp -d)
-          ANDROID_HOME="$d" tools/bazel build --nobuild //tools:ci_profile
+        # machine.
+        run: ANDROID_HOME="$RUNNER_TEMP/empty-android-sdk" tools/bazel build --nobuild //tools:ci_profile
       - name: Report disk use after the restores
         if: ${{ !cancelled() }}
-        run: |
-          df -h /
-          du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents" 2>&1 || true
+        run: df -h /
+      - name: Report the caches' sizes after the restores
+        if: ${{ !cancelled() }}
+        continue-on-error: true  # a cache that is not there
+        run: du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -535,6 +538,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -548,18 +554,22 @@ jobs:
       # nothing else does): the IR reports, the tools' binaries, the filegroups.
       # Every other rule is a test's dependency or a test, built by the shards;
       # the style targets run in style_checks_test, the analyzer's in its job.
-      - name: Build what no test needs (shard 0)
+      - name: List what no test needs (shard 0)
         id: untested
         # A red test does not hide a target that no longer builds.
         if: ${{ !cancelled() && matrix.shard == 0 }}
-        run: |
+        run: >-
           tools/bazel query "kind('rule', //...) except attr(tags,'manual|llvm_static_analyzer', //...) except kind('alias|test_suite|genquery|style_findings', //...) except deps(tests(//...) except attr(tags,'manual|xfstests|llvm_static_analyzer', tests(//...)))" --output=label >"$RUNNER_TEMP/untested.txt"
-          tools/bazel build --keep_going --skip_incompatible_explicit_targets --target_pattern_file="$RUNNER_TEMP/untested.txt"
+      - name: Build what no test needs (shard 0)
+        if: ${{ !cancelled() && steps.untested.outcome == 'success' }}
+        run: tools/bazel build --keep_going --skip_incompatible_explicit_targets --target_pattern_file="$RUNNER_TEMP/untested.txt"
       - name: Report disk use after the test
         if: ${{ !cancelled() }}
-        run: |
-          df -h /
-          du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents" 2>&1 || true
+        run: df -h /
+      - name: Report the caches' sizes after the test
+        if: ${{ !cancelled() }}
+        continue-on-error: true  # a cache that is not there
+        run: du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -577,10 +587,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -597,9 +604,11 @@ jobs:
           key: ${{ steps.llvmcache.outputs.cache-primary-key }}
       - name: Report disk use before the trim
         if: ${{ !cancelled() }}
-        run: |
-          df -h /
-          du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents" 2>&1 || true
+        run: df -h /
+      - name: Report the caches' sizes before the trim
+        if: ${{ !cancelled() }}
+        continue-on-error: true  # a cache that is not there
+        run: du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents"
       # Runs in a cancelled job too: GitHub runs a step whose `if` is true
       # "even when canceled" (always()) for 5 minutes after a cancel;
       # `!cancelled()` skips it (docs.github.com, "Workflow cancellation";
@@ -631,7 +640,7 @@ jobs:
     timeout-minutes: 350
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/coverage.json.gz
     if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     # actions: read lets the step that finds the base list the artifacts of
@@ -706,6 +715,9 @@ jobs:
           key: bazel-kernels-v2-coverage-${{ steps.kernelkey.outputs.hash }}
           restore-keys: |
             bazel-kernels-v2-coverage-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Record when the kernel build starts
         id: kernelstart
         run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
@@ -762,20 +774,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/bazel run //tools:last_judged -- --branch=main --marker=diff-coverage-judged --head=${{ github.sha }} --fallback=30e22cf623153dab24d5d397299dc0339d27d235 >>"$GITHUB_OUTPUT"
+      - name: Say that no diff is checked
+        if: ${{ !cancelled() && github.event_name != 'push' && github.event_name != 'pull_request' }}
+        run: echo "::notice::no base commit (a manual run), nothing to check"
       - name: Diff coverage (step 25.39a)
         id: diffcov
-        if: ${{ !cancelled() && hashFiles('ci-coverage/coverage.lcov') != '' && (github.event_name != 'push' || steps.diffbase.outcome == 'success') }}
+        # One command: it computes the diff itself, with Git's myers
+        # algorithm whatever the user's diff.algorithm says, reads the report
+        # the coverage step published and writes nothing into the checkout.
+        if: ${{ !cancelled() && hashFiles('ci-coverage/coverage.lcov') != '' && (github.event_name == 'pull_request' || steps.diffbase.outcome == 'success') }}
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.diffbase.outputs.base }}
-        run: |
-          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
-            echo "::notice::no base commit (a manual run or a new branch): nothing to check"
-            exit 0
-          fi
-          # One command: it computes the diff itself, with Git's myers
-          # algorithm whatever the user's diff.algorithm says, reads the report
-          # the coverage step published and writes nothing into the checkout.
-          tools/bazel run //tools/diff_coverage:check -- --base="$BASE" --lcov="$PWD/ci-coverage/coverage.lcov"
+        run: tools/bazel run //tools/diff_coverage:check -- --base="$BASE" --lcov="$PWD/ci-coverage/coverage.lcov"
       - name: Mark this commit judged (diff coverage)
         if: ${{ github.event_name == 'push' && steps.diffcov.outcome == 'success' }}
         run: echo "${{ github.sha }}" >diff-coverage-judged.txt
@@ -817,10 +827,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -894,6 +901,9 @@ jobs:
           key: bazel-analyzer-v2-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*.bazel', 'third_party/llvm/*.bzl', 'third_party/llvm/*.py', 'tools/fuse_extract/*.bazel', 'tools/fuse_extract/*.bzl', 'third_party/linux/linux.bzl', 'third_party/libcxx_msan/llvm_raw.BUILD') }}
           restore-keys: |
             bazel-analyzer-v2-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Record when the analyzer build starts
         id: analyzerstart
         if: ${{ inputs.cold != true && steps.analyzer.outputs.cache-hit != 'true' }}
@@ -942,10 +952,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1047,14 +1054,14 @@ jobs:
   reproducible:
     # Step 26.12: two builds of main (the shipped binary) and dcfs.8 from two copies of the
     # repository at different paths, in two output bases, with no disk cache,
-    # must be byte-identical (tools/reproducible_build.sh). Two cold builds, so
+    # must be byte-identical (tools/reproducible_build.h). Two cold builds, so
     # only the repository cache helps.
     runs-on: ubuntu-24.04
     # Limit = 2x the cold estimate (2026-10-07: fetch 24 min, two cold builds of 6 to 12 min, and the second build's own contents cache (a second 13 GB extraction, about 10 min): about 60 min)
     timeout-minutes: 120
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/reproducible.json.gz
     # `osv` first: they take turns on one runner (kRunnersOfAPush,
     # tools/ci_workflow/), whatever it found.
@@ -1073,6 +1080,9 @@ jobs:
           key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
           restore-keys: |
             bazel-repo-v2-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Reproducible build
         run: exec tools/bazel run //tools:reproducible_build
       - name: Upload the Bazel profile
@@ -1085,10 +1095,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1113,9 +1120,9 @@ jobs:
     # on a pull request it checks out GitHub's merge commit, and this job
     # judges the head commit. The same gate runs before
     # main moves on russ's machine (tools/githooks/reference-transaction), with
-    # AFTER; this job is the check of what got pushed. A pull request, a new branch (an all-zero `before`)
-    # or a `before` this clone lacks is judged from where the tip left main;
-    # a push that rewrote main is refused.
+    # AFTER; this job is the check of what got pushed. A pull request
+    # whose base this clone lacks is judged from where the tip left main; a push
+    # that rewrote main is refused.
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     # Only to end a hang. The range starts at the last commit this job passed,
@@ -1176,40 +1183,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/bazel run //tools:last_judged -- --branch=main --marker=history-judged --head=${{ github.sha }} --fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 --submits >>"$GITHUB_OUTPUT"
       - name: History gate over the pushed range
-        run: |
-          # --pushed and --pull-request pick the base (the script says how);
-          # the gate runs in this checkout, whose output base the caches
-          # above restore.
-          if [[ $PULL_REQUEST == true ]]; then mode=--pull-request; else mode=--pushed; fi
-          start=$BEFORE
-          if [[ $start =~ ^0+$ ]] || ! git cat-file -e "${start}^{commit}" 2>/dev/null; then
-            # On main a lost BEFORE means main was created or rewritten.
-            [[ $PULL_REQUEST == true ]] || { echo "history: main was created or rewritten" >&2; exit 1; }
-            start=$(git merge-base origin/main "$TIP")
-          fi
-          # A pull request is one range.
-          if [[ $PULL_REQUEST == true ]]; then SUBMITS=$TIP; fi
-          [[ " $SUBMITS" == *" $TIP" ]] || { echo "history: the submits do not end at the tip" >&2; exit 1; }
-          # On main, origin/main is the tip: never let the tip judge itself.
-          [[ $start != "$TIP" ]] || { echo "history: the range starts at its tip" >&2; exit 1; }
-          # The gate that runs is the start's: built from the start commit,
-          # then the tip is checked out again. A tip may not choose what
-          # judges it.
-          # GitHub has KVM and no BuildBuddy key (russ, 2026-12-11), so the
-          # gate runs --local: every test here, the guest tests on KVM
-          # (prepare.sh above). A script_path run builds it without holding
-          # Bazel's lock, which the gate's own Bazel commands need.
-          # A refused submit does not hide what is wrong with the next.
-          failed=0
-          for tip in $SUBMITS; do
-            echo "history: judging $start..$tip"
-            git checkout -q --detach "$start"
-            tools/bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
-            git checkout -q --detach "$tip"
-            "$RUNNER_TEMP/history_gate" --local "$mode" "$start" "$tip" || failed=1
-            start=$tip
-          done
-          exit "$failed"
+        run: exec tools/bazel run //tools:judge_submits
         id: gate
         env:
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.base.outputs.base }}
@@ -1241,7 +1215,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/full-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -1299,6 +1273,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1325,10 +1302,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1365,7 +1339,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -1422,6 +1396,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1455,10 +1432,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1483,7 +1457,7 @@ jobs:
     timeout-minutes: 240
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/asan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -1540,6 +1514,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1573,10 +1550,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1609,7 +1583,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/ubsan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -1666,6 +1640,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1699,10 +1676,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1733,7 +1707,7 @@ jobs:
     timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
-      # tools/reproducible_build.sh); the steps below summarize and upload it.
+      # reproducible_build); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/msan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
@@ -1790,6 +1764,9 @@ jobs:
           key: bazel-kernels-v2-plain-${{ needs.kernels.outputs.kernel_key }}
           restore-keys: |
             bazel-kernels-v2-plain-
+      - name: Build the drop of the LLVM archive
+        if: ${{ inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/llvm-archive-drop
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
@@ -1823,10 +1800,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: exec "$RUNNER_TEMP/drop_llvm_archive" "$GITHUB_WORKSPACE"
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1901,12 +1875,10 @@ jobs:
             --no-ignore
             -r
             osv/seeded-git
+      # libfuse 3.2.0 is a known-vulnerable commit: a scanner that reports
+      # nothing for it makes the shipped scan vacuous.
       - name: The self-check found something
-        run: |
-          test "${{ steps.seeded.outcome }}" = failure || {
-            echo "scanner reported nothing for libfuse 3.2.0 (a known-vulnerable commit): the shipped scan is vacuous" >&2
-            exit 1
-          }
+        run: test "${{ steps.seeded.outcome }}" = failure
       - name: Scan the shipped dependencies (gates)
         uses: google/osv-scanner-action/osv-scanner-action@a345acffa64b0eaede81a3d9aae6141214d9c8fc # v2.6.0
         with:
@@ -1946,13 +1918,12 @@ jobs:
             source
             -L
             osv/testonly.cdx.json
-      - name: Test-only scan result
-        run: |
-          if test "${{ steps.testonly.outcome }}" = success; then
-            echo "test-only dependencies: no findings (informational)"
-          else
-            echo "test-only dependencies: findings listed in the step above (informational, not gating)"
-          fi
+      - name: The test-only scan found nothing
+        if: ${{ steps.testonly.outcome == 'success' }}
+        run: echo "test-only dependencies, no findings (informational)"
+      - name: The test-only scan found something
+        if: ${{ steps.testonly.outcome != 'success' }}
+        run: echo "test-only dependencies, findings listed in the scan's step (informational, not gating)"
 
   noisy:
     # Step 26.14e, weekly (the schedule) and on demand (workflow_dispatch with
@@ -1972,7 +1943,7 @@ jobs:
     # (//tools:ci_test_driver --shard=I/3).
     #
     # A failed test here is a finding, not a red push: nothing `needs` this
-    # job, it is not part of the push gate, and .github/ci/noisy.sh exits 0
+    # job, it is not part of the push gate, and //tools:ci_noisy exits 0
     # when tests failed. A finding is closed by a deterministic test that
     # reproduces it, never by a run that is green again (russ, 2026-12-24: "It
     # can stay. Every failure in it needs a deterministic test added that
@@ -1985,7 +1956,7 @@ jobs:
     # for the quiet default, fails under it and is left out by its quiet-only
     # tag); and when the runs of one test (the three of `--runs_per_test=3`,
     # which share their inputs) print different verdicts
-    # (tools/noisy_verdicts.h, which noisy.sh runs): russ, 2026-12-14, "The
+    # (tools/noisy_verdicts.h, which ci_noisy runs): russ, 2026-12-14, "The
     # tests should be made deterministic, so the cache key is always
     # accurate." A flaky test (some runs failed) differs from itself too, so
     # it fails the job. The fix is a test per interleaving, each with its own
@@ -2018,7 +1989,7 @@ jobs:
           - {suite: asan, shard: 1, fs: ext4}
           - {suite: asan, shard: 2, fs: ext4}
     env:
-      # Step 26.16: noisy.sh gives each invocation its own file beside this one.
+      # Step 26.16: ci_noisy gives each invocation its own file beside this one.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/noisy-${{ matrix.suite }}-${{ matrix.shard }}.json.gz
       # The ASan runners build with --config=asan; the plain ones with none.
       DCFS_NOISY_CONFIG: ${{ matrix.suite == 'asan' && '--config=asan' || '' }}
@@ -2092,18 +2063,18 @@ jobs:
           //test/qemu:noisy_kernel_test
       - name: Small and medium tests, three runs each (shard ${{ matrix.shard }} of 3)
         run: >-
-          ./.github/ci/noisy.sh ${{ matrix.suite }}-small-medium-${{ matrix.shard }}
+          tools/bazel run //tools:ci_noisy -- ${{ matrix.suite }}-small-medium-${{ matrix.shard }}
           $DCFS_NOISY_CONFIG --sizes=small,medium --shard=${{ matrix.shard }}/3
           --runs_per_test=3
       - name: Large and enormous tests, once (shard ${{ matrix.shard }} of 3)
         if: ${{ matrix.suite == 'plain' }}
         run: >-
-          ./.github/ci/noisy.sh plain-large-${{ matrix.shard }}
+          tools/bazel run //tools:ci_noisy -- plain-large-${{ matrix.shard }}
           --sizes=large,enormous --shard=${{ matrix.shard }}/3
       - name: Mixed-fault long tail on ${{ matrix.fs }} (seed ${{ github.run_number }})
         if: ${{ matrix.suite == 'plain' }}
         run: >-
-          ./.github/ci/noisy.sh plain-mixed-${{ matrix.shard }}
+          tools/bazel run //tools:ci_noisy -- plain-mixed-${{ matrix.shard }}
           --targets=//test/qemu:fault_ace_mixed_long_test_${{ matrix.fs }}
           --test_env=DCFS_SEED=${{ github.run_number }}
       - name: Upload the Bazel profile
@@ -3009,10 +2980,11 @@ jobs:
 
   badges:
     # Step 26.28: the README's coverage badge from this run (the job
-    # `reports`) committed to the `badges` branch (.github/ci/badges.sh). Main
-    # only: a branch's run must not move them. The one job with write access
-    # to the repository; a producer that did not run leaves its badge as it
-    # is. Other jobs are read-only (the workflow's `contents: read`).
+    # `reports`) committed to the `badges` branch, where shields.io reads it.
+    # Main only: a branch's run must not move it. The one job with write
+    # access to the repository, so it runs nothing out of it; a producer that
+    # did not run leaves its badge as it is. Other jobs are read-only (the
+    # workflow's `contents: read`).
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event.schedule != '11 8 * * *' }}
     needs: reports
     runs-on: ubuntu-24.04
@@ -3024,13 +2996,37 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: badges
+          path: badges-branch
       # download-artifact has no "no match" switch: with no badge artifact
-      # (no producer ran) the step may fail, and badges.sh then has nothing to
-      # do and says so.
+      # (no producer ran) the step may fail, and nothing is then committed.
       - continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: badge-json
           path: badges-in
-      - name: Commit the changed badges to the badges branch
-        run: ./.github/ci/badges.sh "$GITHUB_RUN_ID" badges-in
+      - name: Copy the new badges
+        if: hashFiles('badges-in/*.json') != ''
+        run: cp badges-in/*.json badges-branch/
+      - name: Stage them
+        working-directory: badges-branch
+        run: git add .
+      - name: See whether one changed
+        id: staged
+        working-directory: badges-branch
+        run: echo "changed=$(git diff --cached --shortstat)" >>"$GITHUB_OUTPUT"
+      - name: Commit the changed badges
+        if: steps.staged.outputs.changed != ''
+        working-directory: badges-branch
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          MESSAGE: "badges: ${{ github.run_id }}"
+        run: git commit --message="$MESSAGE"
+      - name: Push them to the badges branch
+        if: steps.staged.outputs.changed != ''
+        working-directory: badges-branch
+        run: git push origin HEAD:refs/heads/badges

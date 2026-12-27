@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -28,14 +31,10 @@ genrule(
     name = "fuse_h_" + series,
     srcs = ["@linux_%s_tarball//file" % series],
     outs = ["kernel_%s/include/linux/fuse.h" % series],
-    cmd = """
-set -eu
-tar=$(execpath //third_party/debian:tar)
-PATH="$$PWD/$${tar%%/*}"
-export PATH
-tar -xJOf $(location @linux_%s_tarball//file) --occurrence=1 \\
-    linux-%s/include/uapi/linux/fuse.h > $@
-""" % (series, release),
+    cmd = ("PATH=$$PWD/$$(dirname $(execpath //third_party/debian:xz)) " +
+           "$$PWD/$(execpath //third_party/debian:tar) " +
+           "-xJOf $< --occurrence=1 " +
+           "linux-%s/include/uapi/linux/fuse.h > $@") % release,
     tools = [
         "//third_party/debian:tar",
         "//third_party/debian:trixie_host_tree",
@@ -49,33 +48,31 @@ tar -xJOf $(location @linux_%s_tarball//file) --occurrence=1 \\
 ]]
 
 # The vendored header is the newest built kernel's, byte for byte: the pin
-# is "the header of the newest tested kernel" (README.md), and this fails the
-# build where a kernel bump (MODULE.bazel, linux_latest_tarball) leaves it
-# behind. A later kernel whose header differs from the pin is a pin bump
-# (README.md, "Updating the pin"). The output is read by
-# //fusewire:fuse_layout_facts_latest, so that the build of it runs this.
-genrule(
-    name = "pin_is_newest_kernel",
-    srcs = [
-        ":fuse_h",
-        ":fuse_h_latest",
-    ],
-    outs = ["pin_is_newest_kernel.h"],
-    cmd = """
-set -eu
-cmp=$(execpath //third_party/debian:cmp)
-PATH="$$PWD/$${cmp%/*}"
-export PATH
-if ! cmp -s $(location :fuse_h) $(location :fuse_h_latest); then
-  echo "third_party/linux_uapi: the vendored fuse.h differs from the header" >&2
-  echo "of the newest built kernel (linux_latest_tarball): update the pin" >&2
-  exit 1
-fi
-echo "// The vendored fuse.h is the newest built kernel's." > $@
-""",
-    tools = [
-        "//third_party/debian:cmp",
-        "//third_party/debian:trixie_host_tree",
-    ],
-    visibility = ["//fusewire:__pkg__"],
+# is "the header of the newest tested kernel" (README.md), and this fails where
+# a kernel bump (MODULE.bazel, linux_latest_tarball) leaves it behind. A later
+# kernel whose header differs from the pin is a pin bump (README.md, "Updating
+# the pin").
+diff_test(
+    name = "pin_is_newest_kernel_test",
+    size = "small",
+    timeout = "short",
+    failure_message = "The newest built kernel has another fuse.h: update " +
+                      "the pin (third_party/linux_uapi/README.md).",
+    file1 = ":fuse_h",
+    file2 = ":fuse_h_latest",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
+test_suite(
+    name = "every_test",
+    tags = ["manual"],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
 )

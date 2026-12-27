@@ -17,9 +17,9 @@ exports_files([
     ".github/actions/buildbuddy-key/action.yml",  # //tools/ci_workflow
     ".github/actions/disk-cache-restore/action.yml",  # //tools/ci_workflow
     ".github/actions/disk-cache-save/action.yml",  # //tools/ci_workflow
-    ".github/ci/noisy.sh",  # //tools:noisy_verdicts_test
+    ".github/actions/llvm-archive-drop/action.yml",  # //tools/ci_workflow
     ".github/ci/prepare.sh",
-    ".github/workflows/ci.yml",  # //tools/ci_workflow, history_gate_test, noisy_verdicts_test
+    ".github/workflows/ci.yml",  # //tools/ci_workflow, history_gate_test
     ".github/workflows/mutation-drop-branch-backfill.yml",  # //tools/ci_workflow
     ".github/workflows/mutation.yml",  # //tools/ci_workflow
     ".github/workflows/presubmit-closed.yml",  # //tools/ci_workflow
