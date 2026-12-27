@@ -80,6 +80,9 @@ TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
            {.old_text = " || steps.diffbase.outcome == 'success'",
             .new_text = ""},
            {.old_text =
+                "(github.event_name == 'pull_request' || steps.diffbase",
+            .new_text = "(github.event_name != 'push' || steps.diffbase"},
+           {.old_text =
                 "github.event_name == 'push' && steps.diffcov.outcome == "
                 "'success' }}\n        uses:",
             .new_text = "steps.diffcov.outcome == 'success' }}\n        uses:"},

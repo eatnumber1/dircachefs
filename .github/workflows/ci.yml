@@ -764,20 +764,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: tools/bazel run //tools:last_judged -- --branch=main --marker=diff-coverage-judged --head=${{ github.sha }} --fallback=30e22cf623153dab24d5d397299dc0339d27d235 >>"$GITHUB_OUTPUT"
+      - name: Say that no diff is checked
+        if: ${{ !cancelled() && github.event_name != 'push' && github.event_name != 'pull_request' }}
+        run: echo "::notice::no base commit (a manual run), nothing to check"
       - name: Diff coverage (step 25.39a)
         id: diffcov
-        if: ${{ !cancelled() && hashFiles('ci-coverage/coverage.lcov') != '' && (github.event_name != 'push' || steps.diffbase.outcome == 'success') }}
+        # One command: it computes the diff itself, with Git's myers
+        # algorithm whatever the user's diff.algorithm says, reads the report
+        # the coverage step published and writes nothing into the checkout.
+        if: ${{ !cancelled() && hashFiles('ci-coverage/coverage.lcov') != '' && (github.event_name == 'pull_request' || steps.diffbase.outcome == 'success') }}
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.diffbase.outputs.base }}
-        run: |
-          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
-            echo "::notice::no base commit (a manual run or a new branch): nothing to check"
-            exit 0
-          fi
-          # One command: it computes the diff itself, with Git's myers
-          # algorithm whatever the user's diff.algorithm says, reads the report
-          # the coverage step published and writes nothing into the checkout.
-          tools/bazel run //tools/diff_coverage:check -- --base="$BASE" --lcov="$PWD/ci-coverage/coverage.lcov"
+        run: tools/bazel run //tools/diff_coverage:check -- --base="$BASE" --lcov="$PWD/ci-coverage/coverage.lcov"
       - name: Mark this commit judged (diff coverage)
         if: ${{ github.event_name == 'push' && steps.diffcov.outcome == 'success' }}
         run: echo "${{ github.sha }}" >diff-coverage-judged.txt

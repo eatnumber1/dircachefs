@@ -232,7 +232,7 @@ TEST(WorkflowTest, CiRunsTheCheckOnThePublishedReport) {
     }
   }
   EXPECT_THAT(commands,
-              ElementsAre("tools/bazel run "
+              ElementsAre("run: tools/bazel run "
                           "//tools/diff_coverage:check -- --base=\"$BASE\" "
                           "--lcov=\"$PWD/ci-coverage/coverage.lcov\""));
   EXPECT_FALSE(absl::StrContains(workflow, "changes.diff"));
