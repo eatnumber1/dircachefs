@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The edge of dcfs for the proofs of a rename (harness_rename.cc) and of a link
-// (harness_link.cc), over two names (names_ghost.h). Each stub is the contract
-// of the function it is linked over: any answer that it may give, failures
-// included, and its change of the ghost.
+// The edge of dcfs for the proofs of a rename (harness_rename.cc), of a link
+// (harness_link.cc) and of the making of an object (harness_make.cc), over two
+// names (names_ghost.h). Each stub is the contract of the function it is linked
+// over: any answer that it may give, failures included, and its change of the
+// ghost.
 //
 // An NFS client may only rename a file that is open where its name is taken
 // (.nfsXXXX), and count its link still: here a name taken is a link less.
@@ -60,8 +61,11 @@ void CheckTheRowIsTrue(const Object &object, const Row &row) {
     Check(row.fresh || !object.changed, "attributes-old");
     Check(object.links != 0, "known-though-removed");
     Check(!object.unseen, "known-though-written-unseen");
+    Check(!row.overlapped, "known-though-overlapped");
   }
   if (!object.is_dir) Check(row.links >= object.links, "links-too-few");
+  // A power cut may take the object and leave its row.
+  Check(!row.born || row.marked, "born-clean");
 }
 
 }  // namespace
@@ -240,6 +244,11 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
     g_names.db = before;
     return AnyErrno();
   }
+  // The new object has a row from now on, which only its end may take.
+  Object &made = g_names.objects[kDestination];
+  const Row &row = g_names.db.rows[kDestination];
+  bool committed = outermost && row.present && row.born;
+  made.forgotten = made.forgotten && !committed;
   return absl::OkStatus();
 }
 
@@ -331,7 +340,7 @@ void MayRecordAttributes(size_t at) {
   row.known = !object.unseen && Either("filled");
   row.fresh = g_names.asked;
   if (row.known || Either("links-alone")) row.links = object.links;
-  if (row.known) row.without_times = false;
+  if (row.known) row.without_times = row.overlapped = false;
 }
 void MayRecord(size_t directory) {
   // Before the syscall, nothing: the harness starts with all that may be
@@ -429,6 +438,11 @@ absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
   Check(NameOf(parent, name) == 0 && NameOf(newparent, newname) == 1,
         "phase-1-names");
   return BeginChangeOfNames(ctx, plan.changed.Span());
+}
+absl::StatusOr<Mutation> BeginCreate(Context &ctx, InodeId parent,
+                                     std::string_view name) {
+  Check(NameOf(parent, name) == 0, "phase-1-names");
+  return BeginChangeOfNames(ctx, std::to_array({parent}));
 }
 // The object that a link names counts one more from phase 1 on, which its row
 // says before the syscall (kSqlInvalidateLinked).
@@ -601,7 +615,7 @@ RawStatx Phase3Statx(Context &, InodeId id, FdRef fd) {
   bool lost_a_name = at == kDestination && !exchange && !g_names.gives_a_name;
   Check(fd.has_value() || !lost_a_name || (!object.open && !object.held),
         "statx-without-descriptor");
-  if (fd.has_value()) {
+  if (fd.has_value() && !(g_names.makes_an_object && object.is_dir)) {
     Check(object.open || object.held, "statx-descriptor");
     Check((static_cast<const void *>(&*fd) == &g_open.fd) == object.open,
           "statx-other-descriptor");
@@ -657,6 +671,7 @@ void MayFill(size_t at) {
   if (!row.present || !Either("filled")) return;
   row.known = !object.unseen && !object.no_times && object.links != 0;
   row.fresh = g_names.asked;
+  row.overlapped = false;
   if (object.no_times) return;
   row.links = object.links;
   row.without_times = false;
@@ -701,8 +716,16 @@ absl::Status LookAtSide(Context &, InodeId) {
   return AnyErrno();
 }
 
-// The descriptor on the child, which only the time before the syscall can give.
+// The descriptor on the child, which only the time before the syscall can give;
+// or the one on the directory that an object is made in.
 absl::StatusOr<FileDescriptor> OpenNode(Context &, InodeId id, int) {
+  if (g_names.makes_an_object) {
+    Check(id == kIds[kOldDirectory], "open-inode");
+    Check(g_names.in_flight, "open-early");
+    Check(!g_names.asked, "open-too-late");
+    RETURN_IF_ERROR(Opened(id, g_names.not_opened));
+    return FileDescriptor();
+  }
   Object &object = g_names.objects[Place(id)];
   Check(id == kIds[kDestination] && object.counted, "hold-inode");
   Check(!g_names.renames_held && !object.held, "hold-not-allowed");
@@ -855,7 +878,8 @@ absl::Status DeleteInode(Context &, InodeId id,
 // class of dcfs's own.
 absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
   if (Either("caller")) return AnyErrno();
-  return Credentials{.uid = 0, .gid = 0, .groups = {}, .capabilities = {}};
+  return Credentials{
+      .uid = g_names.caller, .gid = 0, .groups = {}, .capabilities = {}};
 }
 
 // What the reply says is so when it is sent.

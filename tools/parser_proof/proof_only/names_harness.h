@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What the harnesses of the requests that change names share (harness_rename.cc
-// and harness_link.cc): dcfs with the stubs under it (names_stubs.cc),
-// and what is to be true after any such request.
+// What the harnesses of the requests that change names share
+// (harness_rename.cc, harness_link.cc and harness_make.cc): dcfs with the stubs
+// under it (names_stubs.cc), and what is to be true after any such request.
 #ifndef TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
 #define TOOLS_PARSER_PROOF_PROOF_ONLY_NAMES_HARNESS_H_
 
@@ -175,6 +175,8 @@ inline bool CheckAfterMaking(const absl::Status &answer) {
   Check(g_names.done || !g_names.objects[kOldDirectory].changed ||
             !g_names.by_a_program || looks_again,
         "denied-though-made");
+  Check(!g_names.known_dirty || g_names.db.rows[kDestination].born,
+        "taken-as-dirty");
   Check(g_names.entry_sent == g_names.lookup_counted, "lookup-not-counted");
   Check(g_names.objects[kOldDirectory].dropped ||
             !g_names.objects[kOldDirectory].changed,
@@ -182,12 +184,16 @@ inline bool CheckAfterMaking(const absl::Status &answer) {
   // An entry brings the kernel the object's attributes.
   const Object &made = g_names.objects[kDestination];
   Check(made.dropped || success || !made.changed, "made-not-dropped");
-  Check(!g_names.done || g_names.taken_from[1] != nullptr, "still-unnamed");
+  Check(!g_names.done || g_names.makes_an_object ||
+            g_names.taken_from[1] != nullptr,
+        "still-unnamed");
   if (!success || g_names.failed) return success;
   // Without a read of the object itself nothing is recorded, of its directory
   // neither.
   if (made.unreadable) return success;
   CheckNameIsRecorded(0);
+  Check(!g_names.db.rows[kDestination].born || g_names.known_dirty,
+        "not-taken-as-dirty");
   for (size_t at : {kOldDirectory, kDestination}) {
     CheckObjectIsRecorded(g_names.objects[at], g_names.db.rows[at]);
   }
