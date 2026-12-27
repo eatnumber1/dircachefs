@@ -2762,6 +2762,411 @@ text_proof(
     ],
 )
 
+# The reports between the daemon and the wrapper that starts it.
+cc_library(
+    name = "report_text_stubs",
+    srcs = ["proof_only/report_text_stubs.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "any_heap_stub",
+    srcs = ["proof_only/any_heap_stub.cc"],
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+STARTUP_REPORT_DEPS = ["//dcfs:exit_status"]
+
+text_proof(
+    name = "startup_report",
+    source = "proof_only/harness_startup_report.cc",
+    defines = [
+        "LEAST_BYTES=0",
+        "MOST_BYTES=5",
+    ],
+    last = [":exact_memory_stubs"],
+    lib = "//dcfs:mount_dcfs",
+    src = "//dcfs:mount_dcfs.cc",
+    deps = STARTUP_REPORT_DEPS,
+    plants = [
+        (
+            "a_read_past_the_end",
+            "memory",
+            "if (bytes[0] == 'E' && bytes.size() >= 2) {",
+            "if (bytes[0] == 'E') {",
+        ),
+        (
+            "anything_is_ready",
+            "ready",
+            "  if (bytes[0] == 'R') {",
+            "  if (bytes[0] != 'E') {",
+        ),
+        (
+            "a_death_not_told",
+            "unreported",
+            "            .unreported = true};",
+            "            .unreported = false};",
+        ),
+        (
+            "a_status_with_a_sign",
+            "status",
+            "static_cast<unsigned char>(bytes[1])",
+            "bytes[1]",
+        ),
+        (
+            "the_message_a_byte_late",
+            "message",
+            "std::string(bytes.substr(2))",
+            "std::string(bytes.substr(1))",
+        ),
+        (
+            "nonsense_is_a_success",
+            "status-of-none",
+            "          .exit_status = kMountExitFailure,\n" +
+            "          .message = \"dcfs sent",
+            "          .exit_status = 0,\n" +
+            "          .message = \"dcfs sent",
+        ),
+        (
+            "nonsense_without_a_word",
+            "no-message",
+            "\"dcfs sent an unintelligible startup report\"",
+            "\"\"",
+        ),
+        (
+            "a_warning_from_its_colon",
+            "warning",
+            "warnings.emplace_back(bytes.substr(colon + 1, length));",
+            "warnings.emplace_back(bytes.substr(colon, length));",
+        ),
+        (
+            "warnings_of_the_dead_lost",
+            "warnings",
+            "            .warnings = std::move(warnings),\n" +
+            "            .unreported = true};",
+            "            .unreported = true};",
+        ),
+    ],
+)
+
+text_proof(
+    name = "startup_report_round_trip",
+    source = "proof_only/harness_startup_report.cc",
+    defines = ["ROUND_TRIP"],
+    last = [
+        ":any_heap_stub",
+        ":exact_memory_stubs",
+        ":report_text_stubs",
+    ],
+    lib = "//dcfs:mount_dcfs",
+    src = "//dcfs:mount_dcfs.cc",
+    deps = STARTUP_REPORT_DEPS,
+    plants = [
+        (
+            "no_message_sent",
+            "message",
+            "  bytes += report.message;\n",
+            "",
+        ),
+        (
+            "every_status_the_same",
+            "status",
+            "  bytes.push_back(static_cast<char>(report.exit_status));\n",
+            "  bytes.push_back(static_cast<char>(kMountExitFailure));\n",
+        ),
+        (
+            "a_length_too_long",
+            "warnings",
+            "absl::StrCat(\"W\", warning.size(), \":\", warning)",
+            "absl::StrCat(\"W\", warning.size() + 1, \":\", warning)",
+        ),
+    ],
+)
+
+# For code that moves strings and searches vectors of them, whose optimized
+# bitcode has what crux refuses and no machine minds. The flags: the address
+# after an element is not reckoned before it is known that there is one, and two
+# pointers are not moved as one vector. The rewrite and any_heap_stub: a string
+# that is moved whole takes along the bytes after its text that nobody wrote, so
+# memory of the stack, where its life starts, and of the heap holds any bytes,
+# not none. A proof with them no longer shows that no byte is read before it is
+# written, but what it proves is proved for every value of such a byte.
+MOVED_STRINGS_FLAGS = [
+    "-mllvm",
+    "-force-attribute=optforfuzzing",
+    "-fno-slp-vectorize",
+    "-fno-vectorize",
+]
+
+MOVED_STRINGS_STUBS = [
+    ":any_heap_stub",
+    ":exact_memory_stubs",
+]
+
+cc_library(
+    name = "words_harness",
+    hdrs = ["words_harness.h"],
+    deps = [
+        ":text_harness",
+        "//bedrock/proof:crucible",
+    ],
+)
+
+cc_library(
+    name = "usage_ghost",
+    hdrs = ["usage_ghost.h"],
+)
+
+cc_library(
+    name = "usage_stubs",
+    srcs = ["proof_only/usage_stubs.cc"],
+    deps = [
+        ":text_harness",
+        ":usage_ghost",
+        "//dcfs:mount_dcfs",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+ANY_STACK_REWRITE = (
+    "-e 's/^  %([0-9A-Za-z_.]+) = alloca (.+), align [0-9]+$$/&\\n" +
+    "  %any.\\1.end = getelementptr \\2, ptr %\\1, i32 1\\n" +
+    "  %any.\\1.to = ptrtoint ptr %any.\\1.end to i64\\n" +
+    "  %any.\\1.from = ptrtoint ptr %\\1 to i64\\n" +
+    "  %any.\\1.size = sub i64 %any.\\1.to, %any.\\1.from\\n" +
+    "  call void @crucible_havoc_memory(ptr %\\1, i64 %any.\\1.size)/' " +
+    "-e 's/call void @llvm.lifetime.start.p0\\(ptr nonnull " +
+    "%([0-9A-Za-z_.]+)\\)/" +
+    "call void @crucible_havoc_memory(ptr %\\1, i64 %any.\\1.size)/' "
+)
+
+MOUNT_WORDS_STUBS = MOVED_STRINGS_STUBS + [
+    ":report_text_stubs",
+    ":usage_stubs",
+]
+
+MOUNT_OPTION_DEPS = [
+    ":usage_ghost",
+    ":words_harness",
+    "//dcfs:mount_flags",
+    "@absl//absl/status",
+    "@absl//absl/status:statusor",
+    "@absl//absl/types:optional_ref",
+]
+
+text_proof(
+    name = "helper_options",
+    source = "proof_only/harness_helper_options.cc",
+    defines = [
+        "LEAST_BYTES=0",
+        "MOST_BYTES=3",
+    ],
+    flags = MOVED_STRINGS_FLAGS,
+    last = MOUNT_WORDS_STUBS,
+    lib = "//dcfs:mount_dcfs",
+    plants = [
+        (
+            "one_that_is_not_dcfss_passed_over",
+            "native",
+            "  split.native_options.push_back(option);\n",
+            "",
+        ),
+        (
+            "a_refusal_of_another_code",
+            "code",
+            "  return InvalidArgumentErrorBuilder() << \"Option \" << option " +
+            "<< \" \" << why;",
+            "  return InternalErrorBuilder() << \"Option \" << option " +
+            "<< \" \" << why;",
+        ),
+        (
+            "a_flag_without_a_value",
+            "verdict",
+            "    if (!nv.value.has_value()) " +
+            "return BadOption(option, \"needs a value\");\n",
+            "    if (!nv.value.has_value()) return false;\n",
+        ),
+        (
+            "a_refusal_that_is_no_usage_error",
+            "usage-error",
+            "  if (!split.ok()) split = MarkUsageError(split.status());\n",
+            "",
+        ),
+        (
+            "rw_not_told",
+            "native",
+            "    return option == \"ro\" || ",
+            "    return option == \"ro\" || option == \"rw\" || ",
+        ),
+    ],
+    rewrite = ANY_STACK_REWRITE,
+    src = "//dcfs:mount_dcfs.cc",
+    strategy = "split-dfs",
+    deps = MOUNT_OPTION_DEPS,
+)
+
+# The same for longer ones: slower, so the breaks are planted above.
+[
+    text_proof(
+        name = "helper_options_%d_bytes" % n,
+        source = "proof_only/harness_helper_options.cc",
+        defines = [
+            "LEAST_BYTES=%d" % n,
+            "MOST_BYTES=%d" % n,
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOUNT_WORDS_STUBS,
+        lib = "//dcfs:mount_dcfs",
+        rewrite = ANY_STACK_REWRITE,
+        src = "//dcfs:mount_dcfs.cc",
+        strategy = "split-dfs",
+        deps = MOUNT_OPTION_DEPS,
+    )
+    for n in [
+        4,
+        5,
+    ]
+]
+
+text_proof(
+    name = "helper_options_values",
+    source = "proof_only/harness_helper_options.cc",
+    defines = [
+        "VALUES",
+        "LEAST_BYTES=0",
+        "MOST_BYTES=2",
+    ],
+    flags = MOVED_STRINGS_FLAGS,
+    last = MOUNT_WORDS_STUBS,
+    lib = "//dcfs:mount_dcfs",
+    plants = [
+        (
+            "no_is_yes",
+            "foreground",
+            "*value == \"false\") return false;",
+            "*value == \"false\") return true;",
+        ),
+        (
+            "an_empty_path",
+            "verdict",
+            "  if (!value.has_value() || value->empty()) {\n" +
+            "    return BadOption(option, \"needs a path\");",
+            "  if (!value.has_value()) {\n" +
+            "    return BadOption(option, \"needs a path\");",
+        ),
+        (
+            "a_path_for_a_name",
+            "verdict",
+            "*value == \"..\" ||\n" +
+            "      absl::StrContains(*value, '/')) {",
+            "*value == \"..\") {",
+        ),
+        (
+            "a_remount_not_told",
+            "remount",
+            "  if (split.remount) return split;\n",
+            "  if (split.remount) {\n" +
+            "    split.remount = false;\n    return split;\n  }\n",
+        ),
+        (
+            "a_label_not_named",
+            "unhonored",
+            "absl::StrCat(\"context=\", *options.context)",
+            "absl::StrCat(\"context=\", \"\")",
+        ),
+        (
+            "a_label_ignored_in_silence",
+            "unhonored",
+            "  if (options.remount && options.context.has_value()) {",
+            "  if (options.remount && !options.context.has_value()) {",
+        ),
+    ],
+    rewrite = ANY_STACK_REWRITE,
+    src = "//dcfs:mount_dcfs.cc",
+    strategy = "split-dfs",
+    deps = MOUNT_OPTION_DEPS,
+)
+
+# The planted breaks of each part of the pairs.
+PAIR_PLANTS = {
+    1: [(
+        "the_first_of_two_paths",
+        "cache-db",
+        "ASSIGN_OR_RETURN(split.cache_db, CacheDbPath(option, nv.value));",
+        "ASSIGN_OR_RETURN(std::string path, CacheDbPath(option, nv.value));" +
+        "\n    if (!split.cache_db.has_value()) " +
+        "split.cache_db = std::move(path);",
+    )],
+    2: [
+        (
+            "rw_after_ro_not_heard",
+            "read-only",
+            "  if (option == \"ro\" || option == \"rw\") " +
+            "split.read_only = option == \"ro\";\n",
+            "  if (option == \"ro\") split.read_only = true;\n",
+        ),
+        (
+            "a_label_with_its_last_quote",
+            "context",
+            "    label = label.substr(1, label.size() - 2);\n",
+            "    label = label.substr(1, label.size() - 1);\n",
+        ),
+    ],
+    4: [
+        (
+            "one_mountpoint_alone",
+            "mountpoints",
+            "    split.mountpoints.push_back(std::move(name));\n",
+            "    split.mountpoints = {std::move(name)};\n",
+        ),
+        (
+            "a_remount_with_flags",
+            "nosuid",
+            "    split.mount_flags = {};\n",
+            "",
+        ),
+        (
+            "allow_other_passed_over",
+            "verdict",
+            "  if (allow_other) return AllowOtherRefused();\n",
+            "  static_cast<void>(allow_other);\n" +
+            "  static_cast<void>(AllowOtherRefused);\n",
+        ),
+        (
+            "one_of_two_flags",
+            "flags",
+            "    split.flags.emplace_back(",
+            "    split.flags.clear();\n    split.flags.emplace_back(",
+        ),
+    ],
+}
+
+[
+    text_proof(
+        name = "helper_options_spelled_%d" % part,
+        source = "proof_only/harness_helper_options.cc",
+        defines = [
+            "SPELLED",
+            "PART=%d" % part,
+        ],
+        flags = MOVED_STRINGS_FLAGS,
+        last = MOUNT_WORDS_STUBS,
+        lib = "//dcfs:mount_dcfs",
+        plants = PAIR_PLANTS.get(part, []),
+        rewrite = ANY_STACK_REWRITE,
+        src = "//dcfs:mount_dcfs.cc",
+        deps = MOUNT_OPTION_DEPS,
+    )
+    for part in range(5)
+]
+
 text_proof(
     name = "maps_line",
     source = "proof_only/harness_maps_line.cc",
