@@ -3655,6 +3655,94 @@ text_proof(
     ],
 )
 
+cc_library(
+    name = "decimal_stub",
+    srcs = ["proof_only/decimal_stub.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+# Which line, and then what its options say: two runs, side by side.
+text_proof(
+    name = "forced_read_only_line",
+    source = "proof_only/harness_forced_read_only.cc",
+    last = [
+        ":decimal_stub",
+        ":exact_memory_stubs",
+    ],
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/status:statusor",
+    ],
+    lib = "//dcfs:mounts_below",
+    src = "//dcfs:mounts_below.cc",
+    plants = [
+        (
+            "a_number_that_starts_so",
+            "options-verdict",
+            "mount->mount_id == id",
+            "mount->mount_id.starts_with(id)",
+        ),
+        (
+            "no_line_after_a_malformed_one",
+            "options-verdict",
+            "if (mount.has_value() && mount->mount_id == id) return mount;",
+            "if (!mount.has_value() || mount->mount_id == id) return mount;",
+        ),
+        (
+            "the_mounts_options",
+            "options-text",
+            "return std::string(mount->superblock_options);",
+            "return std::string(mount->mount_options);",
+        ),
+    ],
+)
+
+text_proof(
+    name = "forced_read_only_options",
+    source = "proof_only/harness_forced_read_only.cc",
+    defines = ["MOST_BYTES=4"],
+    last = [
+        ":decimal_stub",
+        ":exact_memory_stubs",
+    ],
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/status:statusor",
+    ],
+    lib = "//dcfs:mounts_below",
+    src = "//dcfs:mounts_below.cc",
+    plants = [
+        (
+            "the_first_option_alone",
+            "options-text",
+            "return std::string(mount->superblock_options);",
+            "return std::string(mount->superblock_options.substr(\n" +
+            "        0, mount->superblock_options.find(',')));",
+        ),
+        (
+            "an_option_that_starts_so",
+            "forced-read-only",
+            "option == \"ro\"",
+            "option.starts_with(\"ro\")",
+        ),
+        (
+            "no_emergency",
+            "forced-read-only",
+            "HasRo(mount->superblock_options, /*emergency=*/true)",
+            "HasRo(mount->superblock_options)",
+        ),
+        (
+            "an_emergency_of_the_mount",
+            "forced-read-only",
+            "!HasRo(mount->mount_options)",
+            "!HasRo(mount->mount_options, /*emergency=*/true)",
+        ),
+    ],
+)
+
 # The reads of xattrs (xattr_stubs.cc).
 cc_library(
     name = "xattr_ghost",
