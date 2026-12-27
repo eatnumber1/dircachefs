@@ -29272,6 +29272,35 @@ TEST_F(NamesBelowTest, AnUpdateThatCannotSyncLeavesItsRecord) {
   EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds("/"));
 }
 
+// A SOURCE that does not say whether it is read-only fails the start, before
+// the record changes.
+TEST_F(NamesBelowTest, AStartThatCannotAskWhetherSourceIsReadOnlyFails) {
+  ASSERT_THAT(SetClosedMountpoints(db_, ""), IsOk());
+  StatvfsFailure() = EIO;
+  EXPECT_EQ(StatusToErrno(TryStartAgain({}, Stop::kOrderly, "boot")), EIO);
+  StatvfsFailure() = 0;
+  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds(""));
+  EXPECT_THAT(TryStartAgain({}, Stop::kOrderly, "boot"), IsOk());
+  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds("/"));
+}
+
+// Over a SOURCE that is read-only from the start there is nothing to sync, so
+// the start goes on. What was changed before may be in memory alone, so the
+// record says that a name was taken out: what is read again gets a mark.
+TEST_F(NamesBelowTest, AnUpdateOverAReadOnlySourceStarts) {
+  ASSERT_THAT(SetClosedMountpoints(db_, ""), IsOk());
+  std::string name = "mp";
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, {&name, 1}), IsOk());
+  StatvfsReadOnly() = true;
+  EXPECT_THAT(TryStartAgain({}, Stop::kOrderly, "boot"), IsOk());
+  EXPECT_THAT(GetClosedMountpoints(db_), IsOkAndHolds("./"));
+  ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  EXPECT_THAT(Dirty(), IsEmpty());
+  ModeOf(only_);
+  EXPECT_NE(Needs(only_), kNoMark);
+  StatvfsReadOnly() = false;
+}
+
 TEST_F(NamesBelowTest, ARecordOfNoFormIsDamage) {
   for (std::string_view damaged : {"mp", "2,", "2;5", ".mp/"}) {
     ASSERT_THAT(SetClosedMountpoints(db_, damaged), IsOk());

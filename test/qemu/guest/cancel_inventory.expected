@@ -52,7 +52,7 @@ max | disk2-flush | runs | 70
 
 # The daemon's counts, every count of the COST-DAEMON line (summed over the
 # test's daemon starts), exact in the plain build.
-cost | daemon | backing_calls | 32044
+cost | daemon | backing_calls | 32047
 cost | daemon | cache_durable_points | 2
 cost | daemon | durable_transactions | 9
 cost | daemon | io_backing_read_bytes | 72

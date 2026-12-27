@@ -392,6 +392,7 @@ names_below_moved_by_id | //dcfs:dir_cache_fs_test RenameAcrossTest.WhatWasPutIn
 names_below_file_unmarked | //dcfs:dir_cache_fs_test NamesBelowTest.ANameTakenOutIsReadAgainAndMarked
 names_below_release_ignored | //dcfs:dir_cache_fs_test NamesBelowTest.ANameTakenOutIsReadAgainAndMarked
 names_below_release_forgotten | //dcfs:dir_cache_fs_test NamesBelowTest.ANameTakenOutIsReadAgainAndMarked
+names_below_update_unsynced | //dcfs:dir_cache_fs_test NamesBelowTest.AnUpdateOverAReadOnlySourceStarts
 names_below_level_changed | //dcfs:metadata_cache_test SidesTest.TheFirstRecordsMarkGoesByTheFilesystem
 handle_walks_until_release | //dcfs:dir_cache_fs_test NamesBelowTest.TheKernelsOwnWalkFindsAChildItHolds
 handle_walks_until_found | //dcfs:dir_cache_fs_test NamesBelowTest.TheKernelsOwnWalkFindsAChildItHolds

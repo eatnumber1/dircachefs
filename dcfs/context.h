@@ -419,7 +419,7 @@ struct Context {
   // finds them (DirCacheFS::FollowOverflowIds). Of no use on another source.
   OverflowIds overflow_ids = {};
   // Whether the source filesystem was read-only when this run started
-  // (InitRoot), and neither a sync point nor a change through dcfs has found it
+  // (Startup), and neither a sync point nor a change through dcfs has found it
   // writable since (MutationReturned, OpenInode). A program's sync
   // of such a one is answered as the source answers it, OK; no row is cleared
   // (F3121). A sync that finds any other source read-only fails (SyncBacking).

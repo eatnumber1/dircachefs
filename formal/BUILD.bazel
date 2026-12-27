@@ -3113,6 +3113,15 @@ tlc_test(
 )
 
 tlc_test(
+    name = "names_below_update_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_names_below_update.cfg",
+    spec = "names_below.tla",
+)
+
+tlc_test(
     name = "names_below_untold_test",
     resources = "default",
     size = "medium",
@@ -3159,6 +3168,7 @@ NAMES_BELOW_KNOWN_BUGS = {
     "names_below_release_ignored": "ServedIsTrue",
     "names_below_release_forgotten": "ServedIsTrue",
     "names_below_level_changed": "ServedIsTrue",
+    "names_below_update_unsynced": "ServedIsTrue",
 }
 
 [

@@ -67,6 +67,8 @@ void Prove() {
   new (&ctx.value)
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.first_backing_call = "first";
+  // Startup finds it out before.
+  ctx.value.source_read_only_at_start = Either("read-only-at-start");
 
   absl::Status answer = InitRoot(ctx.value, FileDescriptor());
 

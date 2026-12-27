@@ -82,8 +82,8 @@ CONSTANTS
     Untold,        \* what may fail to be written with nobody but the native
                    \* program told, and the filesystem going on: subset of
                    \* {"data", "metadata"}
-    Losses,        \* what may be lost with no run: subset of
-                   \* {"cache"}
+    Losses,        \* what may be lost with no run, or was never there: subset
+                   \* of {"cache", "record"}
     Hears,         \* a sync point also asks the whole filesystem (syncfs), and
                    \* so hears of any write that has failed since it last asked
     Bugs           \* the bugs put back, by name: known_bugs/names_below_*
@@ -112,6 +112,8 @@ BugFilesAlone == "files_alone" \in Bugs
 BugFileUnmarked == "file_unmarked" \in Bugs
 BugReleaseIgnored == "release_ignored" \in Bugs
 BugReleaseForgotten == "release_forgotten" \in Bugs
+\* An update over a read-only source is taken for one that synced it.
+BugUpdateUnsynced == "update_unsynced" \in Bugs
 
 VARIABLES
     disk,    \* the backing: f's links and value, the directory's value, and
@@ -142,6 +144,7 @@ vars == <<disk, held, stuck, err, db, dbs, kept, option, run, clean, rebooted,
 (*   mark     dirty.needs of "f" and "s"; 0 for no row                     *)
 (*   set      the last start's names                                       *)
 (*   owed     a fresh cache: the next start syncs the backing first        *)
+(*   old      a cache of v0.3.0, with no record of what is below a name    *)
 (*   since    others were taken out on this boot                           *)
 (*   heard    a write failed on this boot, or a run crashed that may have  *)
 (*            heard of one: no sync point proves anything of a new mark    *)
@@ -226,8 +229,8 @@ Fresh(owed) ==
      s |-> [row |-> FALSE, known |-> FALSE, val |-> 0, outside |-> FALSE],
      named |-> {}, out |-> FALSE, mark |-> [o \in Objects |-> 0],
      set |-> {}, since |-> FALSE, heard |-> FALSE,
-     owed |-> owed]
-Init ==
+     owed |-> owed, old |-> FALSE]
+FreshInit ==
     /\ disk \in [links : {{"y"}} \cup UNION {{{p}, {"y", p}} : p \in In},
                  f : {0}, s : {0}, out : {FALSE}]
     /\ held = disk /\ stuck = {} /\ err = FALSE
@@ -236,6 +239,37 @@ Init ==
     /\ option = {}
     /\ run = "up" /\ clean = FALSE /\ rebooted = FALSE
     /\ changes = 0 /\ starts = 0
+\* An update from v0.3.0, which recorded what is below a name as anything else.
+\* It ran with the name "A" or with none, and stopped in order. One native
+\* change may have come since the cache recorded what it has, and may not be on
+\* the disk. The cache has some of the names. The next start finds "A" by the
+\* name of its row, if the cache still has that (ReadClosedMountpoints).
+UpdateInit ==
+    \E links \in {{"y"}} \cup UNION {{{p}, {"y", p}} : p \in In} :
+    \E named \in SUBSET (links \cup {"s"}), rows \in SUBSET Objects :
+    LET was == [links |-> links, f |-> 0, s |-> 0, out |-> FALSE]
+        changed == {[was EXCEPT !.s = 1]}
+                   \cup (IF links \cap In = {} THEN {}
+                         ELSE {[was EXCEPT !.f = 1],
+                               [was EXCEPT !.links = @ \ In],
+                               [was EXCEPT !.links = @ \cup In]})
+    IN /\ named \cap Places # {} => "f" \in rows
+       /\ named # {} /\ named # {"y"} => "s" \in rows
+       /\ disk \in {was} \cup changed /\ held \in {was, disk}
+       /\ stuck = {} /\ err = FALSE /\ kept = {} /\ op = NoMove
+       /\ db = [Fresh(FALSE) EXCEPT
+                  !.old = TRUE, !.named = named,
+                  !.set = IF "s" \in named THEN {"A"} ELSE {},
+                  !.f = [known |-> "f" \in rows,
+                         links |-> IF "f" \in rows THEN Cardinality(links)
+                                   ELSE 0,
+                         val |-> 0],
+                  !.s = [row |-> "s" \in rows, known |-> "s" \in rows,
+                         val |-> 0, outside |-> "s" \in rows]]
+       /\ dbs = db /\ option = {}
+       /\ run = "down" /\ clean = TRUE /\ rebooted = FALSE
+       /\ changes = (IF disk = was THEN 0 ELSE 1) /\ starts = 0
+Init == FreshInit \/ ("record" \in Losses /\ UpdateInit)
 
 -----------------------------------------------------------------------------
 (* Requests. Each reads what the row does not know.                        *)
@@ -483,7 +517,10 @@ Forgotten(d, set) ==
           !.s.outside = @ /\ s,
           !.named = @ \ ((IF Below(set, d.out) THEN {"s"} ELSE {})
                          \cup (IF DirOutside(d, set) THEN {} ELSE In))]
-Start ==
+\* The first start with a cache of v0.3.0 syncs the backing first too, unless
+\* the source is read-only. Then a change from before may be in memory alone,
+\* with nothing to say so: it is as if a name had been taken out.
+Start == \E synced \in {TRUE} \cup (IF db.old THEN {FALSE} ELSE {}) :
     /\ run = "down" /\ starts < MaxStarts /\ starts' = starts + 1
     /\ run' = "up" /\ clean' = FALSE /\ rebooted' = FALSE
     /\ LET recovers == ~clean \/ rebooted
@@ -491,13 +528,15 @@ Start ==
            d == [Recovered(db) EXCEPT
                    !.heard = Hears /\ ~rebooted /\ (@ \/ ~clean),
                    !.set = option, !.owed = FALSE,
+                   !.old = FALSE,
                    !.since = \/ db.set \ option # {}
+                             \/ ~synced /\ ~BugUpdateUnsynced
                              \/ @ /\ ~rebooted /\ ~BugReleaseForgotten]
            doubts == recovers /\ \E o \in Objects : db.mark[o] > 0
-       IN Commit(IF \/ option \ db.set # {}
+       IN Commit(IF \/ option \ db.set # {} \/ db.old
                     \/ doubts /\ past # {} /\ ~BugNotAtRecovery
                  THEN Forgotten(d, past) ELSE d, TRUE)
-    /\ held' = IF db.owed THEN disk ELSE held
+    /\ held' = IF db.owed \/ (db.old /\ synced) THEN disk ELSE held
     /\ UNCHANGED <<disk, stuck, err, kept, option, changes, op>>
 
 Next ==
@@ -531,7 +570,7 @@ TypeOK ==
     /\ kept \subseteq Places \cup {"attrs"}
     /\ op \in [from : Places \cup {""}, to : Places \cup {""},
               at : {"", "crossing", "begun", "made"}]
-    /\ db.owed \in BOOLEAN
+    /\ db.owed \in BOOLEAN /\ db.old \in BOOLEAN
     /\ option \subseteq Names
     /\ run \in {"up", "down"} /\ clean \in BOOLEAN /\ rebooted \in BOOLEAN
 

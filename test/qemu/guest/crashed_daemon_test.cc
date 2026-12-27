@@ -16,7 +16,8 @@
 //
 // And the start after a crash, which recovers: its re-read of what the
 // recovery forgot moves no access time on the backing. And the start over a
-// damaged database, which is refused.
+// damaged database, which is refused. And the first start after an update from
+// v0.3.0, over a source that is read-only by then.
 #include <bits/time.h>
 #include <fcntl.h>
 #include <linux/stat.h>
@@ -413,6 +414,40 @@ absl::StatusOr<int64_t> CountRows(const std::string &path,
 // How many rows held_mounts has in the cache database at `path`.
 absl::StatusOr<int64_t> HeldMountRows(const std::string &path) {
   return CountRows(path, "SELECT count(*) FROM held_mounts");
+}
+
+// The first start of this version with a cache of v0.3.0, which has schema
+// version 21 and no names in closed_mountpoints, syncs the source, but not one
+// that is mounted read-only (row F3228): it serves, and the record says that
+// what was changed before may be in memory alone (".").
+TEST_F(CrashedDaemonTest, AnUpdateFromV030StartsOverAReadOnlyMount) {
+  std::string cache = "/cache/update.db";
+  MountSpec spec = {.source = src_, .mountpoint = "/mnt", .cache_db = cache};
+  ASSERT_THAT(Mkdir(src_ + "/d"), IsOk());
+  ASSERT_THAT(WriteFile(src_ + "/d/f", "read before"), IsOk());
+  auto serves = [&] {
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
+                         DcfsMount::Start(spec));
+    EXPECT_THAT(ReadFileToString("/mnt/d/f"), IsOkAndHolds("read before"));
+    EXPECT_THAT(daemon->Unmount(), IsOk());
+  };
+  ASSERT_NO_FATAL_FAILURE(serves());
+  ASSERT_THAT(RunSql(cache,
+                     "ALTER TABLE cache_state DROP COLUMN source_id_map;"
+                     "UPDATE cache_state SET schema_version = 21, "
+                     "closed_mountpoints = '';"),
+              IsOk());
+  ASSERT_THAT(BackingMount(src_.c_str(), src_, nullptr, MS_BIND, nullptr),
+              IsOk());
+  EXPECT_THAT(BackingMount(nullptr, src_, nullptr,
+                           MS_REMOUNT | MS_BIND | MS_RDONLY, nullptr),
+              IsOk());
+  serves();
+  EXPECT_THAT(CountRows(cache,
+                        "SELECT count(*) FROM cache_state WHERE "
+                        "closed_mountpoints = './'"),
+              IsOkAndHolds(1));
+  EXPECT_THAT(BackingUmount2(src_, 0), IsOk());
 }
 
 // A stop takes its own connection out of held_mounts only if its mount's

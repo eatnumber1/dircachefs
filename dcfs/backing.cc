@@ -886,7 +886,6 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
     ctx.atime = (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
                                            : AtimePolicy::kStrict;
   }
-  ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
   ctx.source_nodiratime = (vfs.f_flag & ST_NODIRATIME) != 0;
   ctx.source_subvolume_read_only = probe.subvolume_read_only;
   if (!ctx.filesystem.derived_xattrs.empty()) {
@@ -4750,9 +4749,13 @@ absl::StatusOr<std::string> ForgetForMountpoints(Context &ctx, bool rebooted) {
   either.insert(last.names.begin(), last.names.end());
   if (last.unguarded) {
     // Once in a cache's life: no power loss undoes any more what was changed
-    // below a name of v0.3.0's, which is read again without a mark.
+    // below a name of v0.3.0's, which is read again without a mark. No sync
+    // vouches for that on a read-only source: after a disk error the changes
+    // may be in memory alone. So what is read again there gets a mark.
     ASSIGN_OR_RETURN(bool has_rows, HasRowBelowRoot(ctx));
-    if (has_rows) {
+    if (has_rows && ctx.source_read_only_at_start) {
+      now.taken_out = true;
+    } else if (has_rows) {
       RETURN_IF_ERROR(SyncEveryBacking(ctx)) << "the sync an update owes";
     }
   }
@@ -5157,6 +5160,10 @@ absl::Status Startup(Context &ctx, FileDescriptor source_fd,
   // so the rows' handles are this one's.
   ASSIGN_OR_RETURN(FileDescriptor mount, syscalls::dup(source_fd));
   ctx.mounts.Set(std::move(mount));
+  // Before StartRun too, whose sync for an update asks for it.
+  BackingCall(ctx, "fstatvfs");
+  ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(source_fd));
+  ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
   ASSIGN_OR_RETURN(RowsToRecover rows,
                    StartRun(ctx, boot_id, mount_id, dead_connection_lives));
   RETURN_IF_ERROR(InitRoot(ctx, std::move(source_fd)));

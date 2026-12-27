@@ -6906,6 +6906,13 @@ FIFO has no `fsync`. That 2 is enough rests on those three filesystems stopping
 at a failed write of metadata; where one goes on, a change of a link or a
 directory can be lost with nobody told (`Untold`).
 
+**An update from v0.3.0** (`UpdateInit`, row F3228) finds a cache with no
+record of the names that the last run had. Its first start syncs the backing,
+so that no power loss undoes what was changed below them. A source that is
+read-only cannot be synced, and after a disk error it may have changes in
+memory alone: that start does as if a name had been taken out, so that what it
+reads again gets a mark until the machine reboots.
+
 | Action | The code |
 |---|---|
 | `LookupF`, `LookupS`, `ByHandle` | requests that read what the row does not know |
@@ -6941,6 +6948,7 @@ contract rules out.
 | `MC_names_below_links.cfg` | `names_below_links_test` (default) | one name, a file with two links below, two changes, three starts | 10,000,442 |
 | `MC_names_below_counts.cfg` | `names_below_counts_test` (default) | the same with three changes and two starts | 19,058,496 |
 | `MC_names_below_starts.cfg` | `names_below_starts_test` (default) | one name, one link below, two changes, four starts; the cache may be deleted | 12,105,156 |
+| `MC_names_below_update.cfg` | `names_below_update_test` (default) | two names, one link below, two changes, three starts, the first of which may be an update from v0.3.0; level 2 | 37,841,952 |
 | `MC_names_below_untold.cfg` | `names_below_untold_test` (default) | any write may fail with dcfs not told; level 3 | 6,210,409 |
 | `MC_names_below_hears.cfg` | `names_below_hears_test` (default) | a write of data may fail with only a native program told, but a sync point also asks the whole filesystem (`syncfs`), which dcfs does not do; level 2 | 11,302,393 |
 
@@ -6967,6 +6975,7 @@ cache the new one.
 | `known_bugs/names_below_file_unmarked` | rule C left out (`BugFileUnmarked`) | `ServedIsTrue` | f's link below is removed natively; a look-up records f; a power loss undoes the removal |
 | `known_bugs/names_below_release_ignored` | rule C only while names are set (`BugReleaseIgnored`) | `ServedIsTrue` | the name is taken out; f is first recorded, with a native change; a power loss undoes the change |
 | `known_bugs/names_below_release_forgotten` | rule C only until the next start (`BugReleaseForgotten`) | `ServedIsTrue` | the same with another start before the look-up |
+| `known_bugs/names_below_update_unsynced` | an update over a read-only source is taken for one that synced it (`BugUpdateUnsynced`) | `ServedIsTrue` | a change below a name of v0.3.0's is in memory alone; the update reads it again with no mark; a power loss undoes it |
 | `known_bugs/names_below_level_changed` | level 1 | `ServedIsTrue` | a sync point's commit leaves f's data unwritten; a power loss |
 
 ## The handle walks model
