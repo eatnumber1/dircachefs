@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Whole requests: SETXATTR and REMOVEXATTR (dcfs/dir_cache_fs.cc: Setxattr and
+// Removexattr, as they are, with BeginChangeOfXattr, AttrChangePhase3 and what
+// they call there, and RecordPhase3Xattr and RecordPhase3Attrs), for crux-llvm,
+// over the stubs of the database, the backing filesystem and the reply
+// (xattr_request_stubs.cc).
+//
+// Proved, for the access ACL, on a filesystem that shows it under one name or
+// two, the capability, an xattr that the server derives, and any other; for a
+// file that is open in dcfs or not, one that a dead mount may write, a removed
+// object and a stub; and for a failure of any one step, and of the refresh that
+// follows a failed syscall:
+// - at each commit, when the syscall is made, and at the end, the database says
+//   of the xattr, of the one that changes with it and of the attributes what
+//   the backing filesystem has, or nothing, also where a syscall that failed
+//   changed them; no other xattr's record is touched;
+// - the syscall is made once, as the caller, with what was asked, and through
+//   the descriptor that dcfs has;
+// - the caller is told of a change exactly if the syscall said that there was
+//   one, and else the error of the step that failed: what phase 3 cannot read
+//   or record is no error;
+// - the kernel's attributes are dropped after any change, before the reply;
+// - where nothing fails and no other change overlaps, all that may be recorded
+//   is, as it was read back; where another overlaps, nothing;
+// - of a removed object nothing is asked of the database, nor of a stub, which
+//   is refused.
+//
+// Whether a record may be made is decided in dcfs/backing.cc, which runs here
+// as it is: the planted mistakes of that are harness_xattr_record.cc's.
+//
+// Not covered: a file open for writing (its attributes' record, and what
+// NoteXattrRemoved keeps); two failures but for the refresh; how a stub is
+// refused (RefuseStub); what the database does with a phase 1
+// (metadata_cache.cc: BeginXattrChange, BeginAttrChange); a commit that fails
+// but is durable; values of other lengths (kLong, kLonger); what is logged.
+
+#include <asm-generic/errno.h>
+
+#include <cerrno>
+#include <cstdint>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/time/time.h"
+#include "bedrock/status.h"
+#include "dcfs/backing_filesystem.h"
+#include "dcfs/context.h"
+#include "dcfs/dir_cache_fs.h"
+#include "dcfs/metadata_cache.h"
+#include "fusewire/fuse_request.h"
+#include "fusewire/kernel_cache.h"
+#include "tools/parser_proof/io_ghost.h"
+#include "tools/parser_proof/xattr_context.h"
+#include "tools/parser_proof/xattr_ghost.h"
+#include "tools/parser_proof/xattr_request_ghost.h"
+
+namespace dcfs {
+namespace {
+
+// The run takes one of these (REMOVE), and of the names (NAME): the cases of
+// all in one run take crux far longer than apart.
+#ifdef REMOVE
+constexpr bool kRemove = true;
+#else
+constexpr bool kRemove = false;
+#endif
+
+enum class Name { kAcl, kAclOfTwoNames, kCapability, kDerived, kOther };
+constexpr Name kName = NAME;
+enum class Object { kClosed, kOpen, kDeadHeld, kRemoved, kStub };
+
+struct Case {
+  Object object = Object::kClosed;
+  Step failing = Step::kNone;
+  bool refresh_fails = false;
+  bool ends = false;
+  bool owns = true;
+  bool may_record_capability = true;
+  bool gone = kRemove;
+  bool cap_fsetid = false;
+  bool namespaced_cap_fsetid = false;
+};
+
+constexpr std::string_view kSecondName = "trusted.SGI_ACL_FILE";
+constexpr XattrNames kTwoNames[] = {{.name = kAccessAcl, .other = kSecondName}};
+constexpr InodeId kStub = -5;
+
+std::string_view NameOf(Name name) {
+  switch (name) {
+    case Name::kAcl:
+    case Name::kAclOfTwoNames:
+      return kAccessAcl;
+    case Name::kCapability:
+      return kCapabilityXattr;
+    case Name::kDerived:
+      return "system.nfs4_acl";
+    case Name::kOther:
+      return "user.name";
+  }
+}
+
+class Kernel final : public KernelCache {
+ public:
+  absl::Status DropAttributes(uint64_t ino) override {
+    Check(static_cast<InodeId>(ino) == kRequestInode, "drop-of-another");
+    // Dropped before what follows is recorded, the kernel could be given the
+    // old attributes again; after a failure nothing is.
+    Check(g_request.asked && g_request.transactions == 0, "drop-early");
+    Check(!g_request.in_flight || !g_request.succeeded, "drop-early");
+    g_request.dropped = true;
+    if (g_request.failing == Step::kDrop) return AnyErrno();
+    return absl::OkStatus();
+  }
+};
+
+void AnObject(const Case &c, const ShortBytes &value) {
+  g_request = {};
+  g_request.remove = kRemove;
+  g_request.name = NameOf(kName);
+  if (kName == Name::kAclOfTwoNames) g_request.other = kSecondName;
+  if (kName == Name::kDerived) g_request.other = kAccessAcl;
+  g_request.derived = kName == Name::kDerived;
+  g_request.value = value.view();
+  g_request.flags = static_cast<int>(Any32("flags"));
+  g_request.failing = c.failing;
+  g_request.error = AnyError();
+  g_request.refresh_fails = c.refresh_fails;
+  g_request.ends = c.ends;
+  g_request.open = c.object == Object::kOpen;
+  g_request.removed = c.object == Object::kRemoved;
+  g_request.owns = c.owns;
+  g_request.may_record_capability = c.may_record_capability;
+  g_request.cap_fsetid = c.cap_fsetid;
+  g_request.namespaced_cap_fsetid = c.namespaced_cap_fsetid;
+  // (Of a removed object the database has nothing, nor of a derived xattr.)
+  if (g_request.removed) {
+    g_request.db = {
+        .xattr = Known::kNo, .other = Known::kNo, .attributes = Known::kNo};
+  }
+  if (g_request.derived) g_request.db.xattr = Known::kNo;
+  // (The backing filesystem may store another value than it is given, or none.)
+  bool none = kRemove || c.gone;
+  g_request.after = {.name = {},
+                     .value = AnyLongValue(none ? 0 : kLong),
+                     .gone = none ? 1U : 0U};
+  g_request.other_after = {.name = {},
+                           .value = AnyLongValue(c.gone ? 0 : kLonger),
+                           .gone = c.gone ? 1U : 0U};
+}
+
+// The error of the step that failed, for the caller.
+void CheckError(const Case &c, const absl::Status &answer) {
+#ifdef VACUITY_REFUSE
+  Check(false, "vacuity-refuse");
+#endif
+  int error = CarriedErrno(answer);
+  switch (c.failing) {
+    case Step::kNoRow:
+      Check(error == ESTALE, "error");
+      return;
+    case Step::kInterrupted:
+      Check(error == EINTR, "error");
+      return;
+    case Step::kCaller:
+    case Step::kStatRemoved:
+    case Step::kSyscall:
+    case Step::kSyscallThatChanged:
+    case Step::kReply:
+      Check(error == g_request.error, "error");
+      return;
+    case Step::kGetAttr:
+    case Step::kCapFsetid:
+    case Step::kNamespacedCapFsetid:
+    case Step::kPhase1:
+      Check(absl::IsInternal(answer), "error");
+      return;
+    case Step::kNone:
+    case Step::kReadBack:
+    case Step::kStatx:
+    case Step::kReadOther:
+    case Step::kBegin:
+    case Step::kRecord:
+    case Step::kRecordAttributes:
+    case Step::kRecordOther:
+    case Step::kCommit:
+    case Step::kDrop:
+      Check(false, "error-of-no-step");
+  }
+}
+
+void CheckAnswer(const Case &c, const absl::Status &answer) {
+  Check(!g_request.in_flight && g_request.transactions == 0, "left-open");
+  Check(g_request.dropped || !g_request.changed, "not-dropped");
+  if (c.object == Object::kStub) {
+    Check(g_request.refused && g_request.replies == 1 && !g_request.asked,
+          "stub");
+    return;
+  }
+  Check(!g_request.refused, "refused");
+  Check((g_request.replies == 1) == g_request.succeeded, "answer");
+  Check(g_request.replies == 0 || g_request.errnum == 0, "answer");
+  Check(answer.ok() == (g_request.succeeded && c.failing != Step::kReply),
+        "answer");
+  if (!answer.ok()) CheckError(c, answer);
+}
+
+// What the cache says after a change that nothing hindered: the next read asks
+// no disk.
+void CheckAllIsRecorded(const Case &c) {
+  const KnownOf &db = g_request.db;
+  if (c.object == Object::kDeadHeld) {
+    Check(db.xattr == Known::kNo && db.other != Known::kAfter &&
+              db.attributes == Known::kNo,
+          "recorded-though-a-dead-mount-writes");
+    return;
+  }
+  Check(db.attributes == Known::kAfter, "attributes-not-recorded");
+  bool may = kName != Name::kDerived &&
+             (kName != Name::kCapability || c.may_record_capability);
+  Check((db.xattr == Known::kAfter) == may, "xattr-not-recorded");
+  if (!g_request.other.empty()) {
+    Check(db.other == Known::kAfter, "other-not-recorded");
+  }
+}
+
+void ProveRequest(const Case &c) {
+  ShortBytes value = AnyLongValue(kLonger);
+  AnObject(c, value);
+  XattrContext ctx;
+  Kernel kernel;
+  ctx.get().kernel_cache = &kernel;
+  if (kName == Name::kAclOfTwoNames) {
+    ctx.get().filesystem.two_named_xattrs = kTwoNames;
+  }
+  if (kName == Name::kDerived) {
+    ctx.get().filesystem.derived_xattrs = "system.nfs4_";
+  }
+  if (c.object == Object::kDeadHeld) {
+    ctx.get().dead_held.insert(kRequestInode);
+  }
+  Storage<DirCacheFS::Options> options;
+  new (&options.value) DirCacheFS::Options();
+  options.value.max_held_fds = 1;
+  Storage<DirCacheFS> fs;
+  new (&fs.value) DirCacheFS(ctx.get(), options.value, absl::UnixEpoch());
+  Storage<FuseRequest> request;
+  InodeId id = c.object == Object::kStub ? kStub : kRequestInode;
+
+  absl::Status answer =
+      kRemove ? fs.value.Removexattr(request.value, id, g_request.name)
+              : fs.value.Setxattr(request.value, id, g_request.name,
+                                  g_request.value, g_request.flags);
+
+  CheckWhatIsKnownIsTrue();
+  CheckAnswer(c, answer);
+  bool cached = c.object != Object::kStub && c.object != Object::kRemoved;
+  if (cached && c.owns && c.failing == Step::kNone) CheckAllIsRecorded(c);
+#ifdef VACUITY_ACCEPT
+  if (answer.ok() && cached) Check(false, "vacuity-accept");
+#endif
+}
+
+void Prove() {
+  for (Object object : {Object::kClosed, Object::kOpen, Object::kDeadHeld,
+                        Object::kRemoved, Object::kStub}) {
+    ProveRequest({.object = object});
+  }
+  for (uint64_t step = 1; step <= static_cast<uint64_t>(kLastStep); ++step) {
+    for (Object object : {Object::kClosed, Object::kOpen, Object::kRemoved}) {
+      ProveRequest({.object = object, .failing = static_cast<Step>(step)});
+    }
+  }
+  ProveRequest({.owns = false});
+  ProveRequest({.may_record_capability = false});
+  ProveRequest({.gone = !kRemove});
+  ProveRequest({.cap_fsetid = true});
+  ProveRequest({.namespaced_cap_fsetid = true});
+  for (Step step :
+       {Step::kRecord, Step::kRecordAttributes, Step::kRecordOther}) {
+    ProveRequest({.failing = step, .ends = true});
+  }
+  for (Step step : {Step::kSyscall, Step::kSyscallThatChanged}) {
+    ProveRequest({.failing = step, .refresh_fails = true});
+  }
+}
+
+}  // namespace
+}  // namespace dcfs
+
+int main() {
+  dcfs::Prove();
+  return 0;
+}
