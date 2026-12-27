@@ -476,49 +476,31 @@ _PREPARE_ARGS = (
 # headers and compile commands do not need.
 _PREPARE_OFF = 'CONFIG_OBJTOOL= CONFIG_DEBUG_INFO_BTF= '
 
-def linux_prepared_tree_run(
+def _own(label):
+    """The label of a target that this file names, from any module's package."""
+    return str(Label(label))
+
+def _linux_prepared_tree_run_impl(
         name,
+        visibility,
         tarball,
         config,
         compile_files,
         cmd,
         outs,
-        srcs = [],
-        tools = [],
-        tags = [],
-        testonly = False,
-        visibility = None):
-    """Runs `cmd` in a kernel tree that is configured and prepared, not built.
-
-    The tree is the x86-64 source of `tarball` with `config` as its .config
-    (the action fails if `make olddefconfig` would change it, so the tree is
-    what that kernel is built from), `make prepare` run, and `compile_files`
-    compiled with `V=1` so that `$$work/compile.log` has the compile command
-    that kbuild gives each. `cmd` runs in the build directory (`O=`), with
-    `$$src` the source and `$$work` the scratch directory; it writes `outs`.
-    The compiler is the pinned clang and the tools are the Debian tree's, as
-    `linux_kernel`'s (the top of this file).
-
-    Args:
-      name: of the genrule.
-      tarball: label of the kernel.org tar.xz release.
-      config: label of the kernel's .config (`NAME_config` of a kernel).
-      compile_files: make targets (`fs/fuse/readdir.o`) whose command is
-        logged.
-      cmd: shell, as a genrule's cmd.
-      outs: the genrule's outputs.
-      srcs: labels `cmd` reads.
-      tools: labels `cmd` runs.
-      tags: of the genrule.
-      testonly: of the genrule.
-      visibility: of the genrule.
-    """
-    kbuild = "//third_party/debian"
+        srcs,
+        tools,
+        tags,
+        testonly):
+    kbuild = _own("//third_party/debian:flex").removesuffix(":flex")
+    clang = "@dcfs_llvm//:bin/clang"
     make = ('make -C "$$src" O="$$work/build" ARCH=x86_64 ' + _PREPARE_ARGS)
-    prologue = (_ENV.replace("__KBUILD__", kbuild) +
+    prologue = (_ENV.replace("__KBUILD__", kbuild).replace(clang, _own(clang)) +
                 _UNPACK.format(tarball = tarball) + _DEFANG)
-    kbuild_tools = (_LLVM_TOOLS + [kbuild + ":trixie_host_tree"] +
-                    ["%s:%s" % (kbuild, t) for t in _KBUILD_TOOLS + ["diff", "pahole"]])
+    kbuild_tools = [
+        "%s:%s" % (kbuild, tool)
+        for tool in ["trixie_host_tree"] + _KBUILD_TOOLS + ["diff", "pahole"]
+    ]
     llvm_binutils = ["@dcfs_llvm//:bin/" + n for n in [
         "llvm-ar",
         "llvm-nm",
@@ -529,7 +511,8 @@ def linux_prepared_tree_run(
     ]]
     native.genrule(
         name = name,
-        srcs = [tarball, config] + _LLVM_LIBS + _LLVM_DATA + srcs,
+        srcs = [tarball, config] +
+               [_own(label) for label in _LLVM_LIBS + _LLVM_DATA] + srcs,
         outs = outs,
         cmd = (prologue +
                'mkdir "$$work/build"\n' +
@@ -549,6 +532,68 @@ def linux_prepared_tree_run(
         # (306 s against 140 s, two runs each, 2026-12-23).
         tags = tags,
         testonly = testonly,
-        tools = kbuild_tools + llvm_binutils + tools,
+        tools = kbuild_tools +
+                [_own(label) for label in _LLVM_TOOLS + llvm_binutils] + tools,
         visibility = visibility,
     )
+
+# A symbolic macro, so that a package of another module can call it: Bazel asks
+# whether a target that the macro names is visible to this package, not to the
+# caller's (https://bazel.build/extending/macros), so the tools of the kernel
+# build stay closed to every other package (KBUILD_USERS).
+linux_prepared_tree_run = macro(
+    implementation = _linux_prepared_tree_run_impl,
+    doc = """Runs `cmd` in a kernel tree that is configured and prepared, not built.
+
+    The tree is the x86-64 source of `tarball` with `config` as its .config
+    (the action fails if `make olddefconfig` would change it, so the tree is
+    what that kernel is built from), `make prepare` run, and `compile_files`
+    compiled with `V=1` so that `$$work/compile.log` has the compile command
+    that kbuild gives each. `cmd` runs in the build directory (`O=`), with
+    `$$src` the source and `$$work` the scratch directory; it writes `outs`.
+    The compiler is the pinned clang and the tools are the Debian tree's, as
+    `linux_kernel`'s (the top of this file).
+    """,
+    attrs = {
+        "cmd": attr.string(
+            configurable = False,
+            doc = "shell, as a genrule's cmd.",
+            mandatory = True,
+        ),
+        "compile_files": attr.string_list(
+            configurable = False,
+            doc = "make targets (`fs/fuse/readdir.o`) whose command is logged.",
+            mandatory = True,
+        ),
+        "config": attr.label(
+            configurable = False,
+            doc = "the kernel's .config (`NAME_config` of a kernel).",
+            mandatory = True,
+        ),
+        "outs": attr.output_list(
+            doc = "the genrule's outputs, whose names start with the target's.",
+            mandatory = True,
+        ),
+        "srcs": attr.label_list(
+            configurable = False,
+            doc = "what `cmd` reads.",
+        ),
+        "tags": attr.string_list(
+            configurable = False,
+            doc = "of the genrule.",
+        ),
+        "tarball": attr.label(
+            configurable = False,
+            doc = "the kernel.org tar.xz release.",
+            mandatory = True,
+        ),
+        "testonly": attr.bool(
+            configurable = False,
+            doc = "of the genrule.",
+        ),
+        "tools": attr.label_list(
+            configurable = False,
+            doc = "what `cmd` runs.",
+        ),
+    },
+)
