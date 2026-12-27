@@ -2932,72 +2932,40 @@ cc_test(
 # files, the include search list, the configuration file the compiler reads,
 # and, under LD_DEBUG=libs, the libraries of every process of a link and of a
 # `--version` run of each tool of tools/toolchain_probe.bzl by the path an
-# action uses, with its exit code. The checker's --filter drops the wrapper's
-# shell. toolchain_hermetic_test requires a record of every tool and only
+# action uses, with its exit code. The records of the wrapper's shell are
+# dropped. toolchain_hermetic_test requires a record of every tool and only
 # glibc's from the image and the repository's own lib/ (third_party/llvm/
-# README.md). The probe program lives in a temporary directory. Each file the
+# README.md). Each file the
 # filter keeps is followed by its real path: where a file is is judged by it.
 genrule(
     name = "cc_toolchain_probe",
     srcs = ["@dcfs_llvm//:bin/%s" % tool for tool in DCFS_LLVM_BIN_TOOLS],
-    outs = ["cc_toolchain_probe.txt"],
-    cmd = """
-set +e
-tmp=$$(mktemp -d)
-bin=$$(dirname $(AR))
-{
-  echo '== include'
-  $(CC) -E -v -x c++ /dev/null 2>&1 |
-    sed -n '/#include <...> search starts here:/,/End of search list./p' |
-    sed '1d;$$d'
-  echo '== files'
-  for name in libc.a libm.a crt1.o crti.o crtn.o; do
-    echo "$$name=$$($(CC) -print-file-name=$$name || true)"
-  done
-  echo '== config'
-  $(CC) -v -x c++ -fsyntax-only /dev/null 2>&1 |
-    sed -n 's/^Configuration file: //p'
-  echo '== roots'
-  # The real directories of the repository's lib/ and bin/ (symlinks
-  # resolved), which the checker compares each loaded file's real path to.
-  # libz.so.1 is a file of lib/ that the toolchain's own binaries always
-  # load, so lib/ is never empty of it; clang is the compiler.
-  echo "lib_real=$$(dirname $$(readlink -f \\
-    external/+llvm_distribution+dcfs_llvm/lib/libz.so.1))"
-  echo "bin_real=$$(dirname $$(readlink -f \\
-    external/+llvm_distribution+dcfs_llvm/bin/clang))"
-  printf 'int main(void) { return 0; }\\n' > $$tmp/probe.c
-  LD_DEBUG=libs $(CC) -fuse-ld=lld -rtlib=compiler-rt $$tmp/probe.c \\
-    -o $$tmp/probe.out > $$tmp/link_debug.txt 2>&1
-  echo "clang rc=$$?" > $$tmp/tools.txt
-  for tool in %s; do
-    LD_DEBUG=libs $$bin/$$tool --version >> $$tmp/ld_debug.txt 2>&1
-    echo "$$tool rc=$$?" >> $$tmp/tools.txt
-  done
-  for tool in %s; do
-    path=$$(echo " $(SRCS) " | tr ' ' '\\n' | grep "/$$tool$$")
-    LD_DEBUG=libs $$path --version >> $$tmp/ld_debug.txt 2>&1
-    echo "$$tool rc=$$?" >> $$tmp/tools.txt
-  done
-  echo '== tools'
-  cat $$tmp/tools.txt
-  echo '== linker'
-  $(location :toolchain_hermetic_filter) < $$tmp/link_debug.txt
-  echo '== loaded'
-  $(location :toolchain_hermetic_filter) < $$tmp/ld_debug.txt
-  echo '== link'
-  if [ -x $$tmp/probe.out ]; then echo LINK-OK; fi
-  echo '== end'
-} > $@
-rm -rf $$tmp
-""" % (" ".join(TOOLCHAIN_BIN_TOOLS), " ".join(DCFS_LLVM_BIN_TOOLS)),
+    outs = [
+        "cc_toolchain_probe.txt",
+        "cc_toolchain_probe_link.c",
+        "cc_toolchain_probe_link",
+    ],
+    # libz.so.1 is a file of lib/ that the toolchain's own binaries always
+    # load, so lib/ is never empty of it.
+    cmd = " ".join([
+        "$(location :toolchain_probe)",
+        "$(CC)",
+        "$(AR)",
+        "external/+llvm_distribution+dcfs_llvm/lib/libz.so.1",
+        "external/+llvm_distribution+dcfs_llvm/bin/clang",
+        "$(location cc_toolchain_probe_link.c)",
+        "$(location cc_toolchain_probe_link)",
+    ] + TOOLCHAIN_BIN_TOOLS + [
+        "$(execpath @dcfs_llvm//:bin/%s)" % tool
+        for tool in DCFS_LLVM_BIN_TOOLS
+    ]) + " > $(location cc_toolchain_probe.txt)",
     toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
     testonly = True,
-    tools = [":toolchain_hermetic_filter"],
+    tools = [":toolchain_probe"],
 )
 
-# The checks of the probe (toolchain_hermetic.h) and the filter the probe's
-# genrule runs over the loader's output.
+# The checks of the probe (toolchain_hermetic.h) and the filter the probe runs
+# over the loader's output.
 cc_library(
     name = "toolchain_hermetic",
     srcs = ["toolchain_hermetic.cc"],
@@ -3013,13 +2981,22 @@ cc_library(
 )
 
 cc_binary(
-    name = "toolchain_hermetic_filter",
-    srcs = ["toolchain_hermetic_filter.cc"],
+    name = "toolchain_probe",
+    srcs = ["toolchain_probe_main.cc"],
     testonly = True,
     deps = [
+        ":command_runner",
+        ":process_runner",
         ":toolchain_hermetic",
+        "@bedrock//bedrock:span_of",
+        "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -3029,9 +3006,9 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["toolchain_hermetic_test.cc"],
-    data = [":cc_toolchain_probe"],
+    data = [":cc_toolchain_probe.txt"],
     env = {
-        "PROBE": "$(rootpath :cc_toolchain_probe)",
+        "PROBE": "$(rootpath :cc_toolchain_probe.txt)",
         "PROBE_TOOLS": " ".join(PROBE_TOOLS),
     },
     deps = [
