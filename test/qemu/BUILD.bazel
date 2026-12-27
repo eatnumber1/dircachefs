@@ -81,6 +81,7 @@ load(
     "XFSTESTS_VFS_HELPERS",
 )
 load("//third_party/pynfs:pynfs_test.bzl", "PYNFS_SHARDS", "pynfs_guest_tests")
+load("//tools:banned_symbols.bzl", "BANNED_SYMBOLS_COMPATIBLE")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -8239,6 +8240,45 @@ qemu_cc_test(
         "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
+)
+
+PROFILE_WORKLOAD_DEPS = [
+    ":dcfs_mount",
+    ":guest",
+    "//bedrock:syscalls",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//bedrock/testonly:process",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/strings",
+    "@googletest//:gtest",
+    "@googletest//:gtest_main",
+]
+
+# The daemon built as the release is (tools/release_build.bzl), LTO and profile
+# included, serves a workload of every common request
+# (guest/profile_workload_test.cc).
+qemu_cc_test(
+    name = "release_build_test",
+    size = "medium",
+    srcs = ["guest/profile_workload_test.cc"],
+    dcfs = "//dcfs:main_static_release",
+    disks = [("vdb", "ext4", "320M")],
+    target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
+    deps = PROFILE_WORKLOAD_DEPS,
+)
+
+# The same workload on the plain daemon, for the release's profile to be
+# recorded from (tools/release_build.bzl). Manual: release_build_test runs the workload.
+qemu_cc_test(
+    name = "profile_recording_test",
+    size = "large",  # the plain daemon, not the checking one
+    srcs = ["guest/profile_workload_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "320M")],
+    tags = ["manual"],
+    deps = PROFILE_WORKLOAD_DEPS,
 )
 
 # v0.3.0 as it was released, by the name its argv[0] dispatch reads.
