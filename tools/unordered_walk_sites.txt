@@ -37,9 +37,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::ForEachOpenForWrite(open_for_write_)|unordered_
 # (the invariant checker's CollectSorted, a fake bookkeeping's copy read
 # only by those same callers, a count) take no order from it
 dcfs/dir_cache_fs.cc|DirCacheFS::ForEachSharedFile(backing_files_)|unordered_walk|1
-# the sorted copy itself: the keys are collected and absl::c_sort'ed
-# before anything uses them
-dcfs/dir_cache_fs.cc|SortedKeys(table)|unordered_walk|1
 # a gmock matcher (IsEmpty, Contains, ElementsAre) on a set in a test: the
 # order shows only in a failure message, no I/O or counter
 dcfs/dir_cache_fs_test.cc|TEST_F(ctx.dead_held)|unordered_walk|2
@@ -63,6 +60,9 @@ dcfs/metadata_cache.cc|ClearDirty(ctx.fills.inflight)|unordered_walk|1
 # inserted into a btree_set, which the next loop walks in id order: sorted
 # before use
 dcfs/metadata_cache.cc|ClearDirty(ctx.fills.touched)|unordered_walk|1
+# the sorted copy itself: the keys are collected and absl::c_sort'ed
+# before anything uses them
+dcfs/sorted_keys.h|SortedKeys(table)|unordered_walk|1
 # inserted into a btree_set, which the next loop walks in id order: sorted
 # before use
 dcfs/testonly/cache_vs_backing.cc|CheckXattrs(current)|unordered_walk|1
@@ -104,9 +104,6 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRunStarting(ctx.open_f
 # the predicate is a pure lookup in two other tables: whatever order it
 # runs in erases the same ids
 dcfs/testonly/invariant_checker.cc|InvariantChecker::ForgetReleasedStaleOpens(stale_opens_)|unordered_walk|1
-# the sorted copy itself: the keys are collected and absl::c_sort'ed
-# before anything uses them
-dcfs/testonly/invariant_checker.cc|SortedKeys(table)|unordered_walk|1
 # walks the table to hand each entry to a callback: the callback's callers
 # (the invariant checker's CollectSorted, a fake bookkeeping's copy read
 # only by those same callers, a count) take no order from it
