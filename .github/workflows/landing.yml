@@ -64,6 +64,12 @@ jobs:
         uses: ./.github/actions/buildbuddy-key
         with:
           api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      # Zeniba's gate shares the executors, and a lower number goes first.
+      - name: Let other builds on BuildBuddy go first
+        run: echo "common:remote --remote_execution_priority=100" >>user.bazelrc
+      # A rule with no target only counts what it matches.
+      - name: Count what BuildBuddy sends
+        run: sudo iptables -w -I INPUT -p tcp -s remote.buildbuddy.io
       # Leaves commits that already stand in one line as they are.
       - name: Put the commits in one line, as they will land
         run: git -c user.name=landing -c user.email=landing@localhost rebase --keep-base --no-fork-point origin/main
@@ -92,3 +98,9 @@ jobs:
           TIP: ${{ steps.range.outputs.tip }}
       - name: History gate, with every test
         run: exec "$RUNNER_TEMP/history_gate"
+      - name: Say what BuildBuddy sent
+        if: ${{ always() }}
+        run: sudo iptables -w -nvxL INPUT
+      - name: Say what is left of the disk
+        if: ${{ always() }}
+        run: df -h /
