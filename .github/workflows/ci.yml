@@ -238,7 +238,7 @@
 # The repository cache (bazel-repo-v2-<hash of the lock>) leaves out the LLVM
 # release archive (1,939 MB of the 3,679 MB of bazel-repo-, 2026-12-22; the
 # sha256 `llvm_distribution` pins in MODULE.bazel, which the step before each
-# save reads from there and removes): every job that restores the repository
+# save reads from there and removes, //tools:drop_llvm_archive): every job that restores the repository
 # cache restores the extracted toolchain too, so Bazel never asks for the
 # archive, and a miss of bazel-llvm- downloads it once. Caches cannot be
 # overwritten, so the smaller cache has a key prefix of its own (`v2`), whose
@@ -422,10 +422,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -577,10 +574,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -817,10 +811,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -942,10 +933,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1085,10 +1073,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1325,10 +1310,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1455,10 +1437,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1573,10 +1552,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1699,10 +1675,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1823,10 +1796,7 @@ jobs:
       - name: Leave the LLVM release archive out of the repository cache
         id: repodrop
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' }}
-        run: |
-          hash=$(sed -n '/^    name = "dcfs_llvm",$/,/^)$/s/^    sha256 = "\(.*\)",$/\1/p' MODULE.bazel)
-          test "${#hash}" = 64 || { echo "MODULE.bazel's dcfs_llvm has no one sha256 to drop" >&2; exit 1; }
-          rm -f "$HOME/.cache/bazel-repo-cache/content_addressable/sha256/$hash/file"
+        run: tools/bazel run //tools:drop_llvm_archive
       - name: Save the repository cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.repocache.outputs.cache-hit != 'true' && steps.repodrop.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

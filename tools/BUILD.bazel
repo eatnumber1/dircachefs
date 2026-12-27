@@ -2361,6 +2361,59 @@ cc_binary(
     ],
 )
 
+# The repository cache of CI without the LLVM release archive.
+cc_library(
+    name = "drop_llvm_archive_lib",
+    srcs = ["drop_llvm_archive.cc"],
+    hdrs = ["drop_llvm_archive.h"],
+    deps = [
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# testonly: CI runs it, nothing ships it (SHIPPED_BINARIES).
+cc_binary(
+    name = "drop_llvm_archive",
+    testonly = True,
+    srcs = ["drop_llvm_archive_main.cc"],
+    deps = [
+        ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
+        ":drop_llvm_archive_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "drop_llvm_archive_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["drop_llvm_archive_test.cc"],
+    data = [":drop_llvm_archive"],
+    env = {"DROP_LLVM_ARCHIVE": "$(rootpath :drop_llvm_archive)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":drop_llvm_archive_lib",
+        ":script_test",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Self-check of the trim over a fake disk cache.
 cc_test(
     name = "trim_disk_cache_test",
