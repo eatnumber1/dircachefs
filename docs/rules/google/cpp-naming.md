@@ -17,5 +17,5 @@ Google C++ Style Guide, [Naming][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Naming
+tools/bazel run //tools:google_section -- cpp#Naming
 ```

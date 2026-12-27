@@ -984,7 +984,6 @@ cc_test(
         ":mutate_commands",
         ":test_mutants",
         ":test_repository",
-        "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//tools:process_runner",
@@ -1001,8 +1000,6 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["mutate_run_test.cc"],
-    data = ["//tools/agents:bazel_gate.py"],
-    env = {"GATE": "$(rootpath //tools/agents:bazel_gate.py)"},
     deps = [
         ":command_harness",
         ":fake_program_host",
@@ -1028,7 +1025,6 @@ cc_test(
         "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
-        "@re2",
     ],
 )
 

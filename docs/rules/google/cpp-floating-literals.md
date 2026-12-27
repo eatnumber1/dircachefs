@@ -17,5 +17,5 @@ Google C++ Style Guide, [Floating-point Literals][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Floating_Literals
+tools/bazel run //tools:google_section -- cpp#Floating_Literals
 ```

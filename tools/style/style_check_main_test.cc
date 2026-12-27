@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Runs the program //tools:style_check in a workspace of three files, with a
-// Bazel that answers from a list (fake_python.cc). What it plans and judges is
+// Bazel that answers from a list (fake_bazel.cc). What it plans and judges is
 // scoped_check_test's and verdict_test's.
 #include <string>
 #include <string_view>
@@ -49,18 +49,17 @@ class StyleCheckTest : public testing::Test {
         root_,
         ScriptNewDirectory(
             testing::UnitTest::GetInstance()->current_test_info()->name()));
-    path_ = absl::StrCat(root_, "/path");
-    ASSERT_THAT(MakeDirectory(path_), IsOk());
-    ASSERT_THAT(syscalls::symlink(ScriptPathFromEnv("FAKE_PYTHON"),
-                                  absl::StrCat(path_, "/python3")),
+    ASSERT_THAT(MakeDirectory(absl::StrCat(root_, "/tools")), IsOk());
+    ASSERT_THAT(syscalls::symlink(ScriptPathFromEnv("FAKE_BAZEL"),
+                                  absl::StrCat(root_, "/tools/bazel")),
                 IsOk());
     answers_ = absl::StrCat(
         "same_pkg_direct_rdeps(//dcfs:a.cc)|//dcfs:a\n"
         "rule\", //dcfs:a)|//dcfs:a\n"
         "labels(srcs, //dcfs:a)|//dcfs:a.cc\n"
         "labels(hdrs, //dcfs:a)|//dcfs:a.h //dcfs:generated.h\n"
-        "bazel build|\n"
-        "bazel info|",
+        "build |\n"
+        "info |",
         root_, "/bin\n");
     Write("dcfs/BUILD.bazel", "");
     Write("dcfs/a.cc", "int F() { return 1; }\n");
@@ -81,7 +80,6 @@ class StyleCheckTest : public testing::Test {
       const std::vector<std::string> &args) const {
     Write("answers", answers_);
     std::vector<std::pair<std::string, std::string>> environment = {
-        {"PATH", path_},
         {"ANSWERS", absl::StrCat(root_, "/answers")},
         {"BUILD_WORKSPACE_DIRECTORY", root_},
         {"BUILD_WORKING_DIRECTORY", absl::StrCat(root_, "/dcfs")}};
@@ -90,8 +88,7 @@ class StyleCheckTest : public testing::Test {
   }
 
   std::string root_;
-  std::string path_;     // the one directory of PATH
-  std::string answers_;  // what fake_python.cc reads
+  std::string answers_;  // what fake_bazel.cc reads
 };
 
 TEST_F(StyleCheckTest, AFileIsNamedFromTheCurrentDirectoryOrInFull) {
@@ -152,16 +149,16 @@ TEST_F(StyleCheckTest, ItRunsUnderBazelRunAlone) {
   EXPECT_THAT(run, Fails("run it with `bazel run"));
 }
 
-TEST_F(StyleCheckTest, WithNoPythonItSaysSo) {
-  ASSERT_THAT(syscalls::unlink(absl::StrCat(path_, "/python3")), IsOk());
+TEST_F(StyleCheckTest, WithNoBazelItSaysSo) {
+  ASSERT_THAT(syscalls::unlink(absl::StrCat(root_, "/tools/bazel")), IsOk());
   ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Check({"a.cc"}));
-  EXPECT_THAT(run, Fails("python3"));
+  EXPECT_THAT(run, Fails("tools/bazel"));
 }
 
 TEST_F(StyleCheckTest, ABazelThatFailsIsAnError) {
   std::string answers = answers_;
   for (std::string_view command :
-       {"same_pkg_direct_rdeps", "bazel build", "bazel info"}) {
+       {"same_pkg_direct_rdeps", "build ", "info "}) {
     answers_ = absl::StrReplaceAll(answers, {{command, "never asked"}});
     ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Check({"a.cc"}));
     EXPECT_THAT(run, Fails("ended with wait status")) << command;

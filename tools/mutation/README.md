@@ -82,7 +82,7 @@ test still passes, that arm, or the condition, is a candidate to delete.
 ### Who notices
 
 For a killed mutant of `drop-branch`, `run` sorts the killers by kind, from
-Bazel's build graph (`bazel query --output=graph`, `test_graph.h`),
+Bazel's build graph (`tools/bazel query --output=graph`, `test_graph.h`),
 not from names. The daemon is a `cc_binary` of `dcfs/main.cc`. A test is
 `inside` when it reaches the mutated file's library without passing a daemon
 (its own binary links it: `dir_cache_fs_test`), `outside` when it reaches it
@@ -253,19 +253,16 @@ function slot from live mutants.
 ## Running it
 
 ```
-bazel run //tools/mutation:mutate -- generate --out /tmp/mutants.json
-bazel run //tools/mutation:mutate -- run --mutants /tmp/mutants.json \
+tools/bazel run //tools/mutation:mutate -- generate --out /tmp/mutants.json
+tools/bazel run //tools/mutation:mutate -- run --mutants /tmp/mutants.json \
     --result /tmp/result.json [--sample 25 --seed 1] [--only 3,7,12]
-bazel run //tools/mutation:mutate -- report /tmp/result.json
+tools/bazel run //tools/mutation:mutate -- report /tmp/result.json
 ```
 
 Every Bazel the tool runs (the `info`, `aquery` and `build` of `generate`, and
-the tests and the `clean --expunge` of `run`) goes through the Bazel gate,
-`python3 -I GATE bazel ...`
-(`docs/rules/process/parallelism-and-budget.md`). `GATE` is `--gate`: the real
-workspace's `tools/agents/bazel_gate.py` unless told otherwise, never the
-scratch copy's, which a mutant may change. `--bazel` is the program the gate
-runs and must be named `bazel` or `bazelisk`.
+the tests and the `clean --expunge` of `run`) is the program `--bazel`: the real
+workspace's `tools/bazel` unless told otherwise, never the scratch copy's, which
+a mutant may change.
 
 `generate` takes about two minutes (three AST dumps of 150, 60 and 110 MB).
 `run` copies the tree (`git ls-files`, plus `user.bazelrc`) to a scratch
@@ -273,7 +270,7 @@ directory with its own Bazel output base inside it (`--output_base`); the
 baseline and every mutant use the disk cache `.bazelrc` sets, the same
 flags on every call (Bazel runs every action again when `--disk_cache`
 changes between builds), so only the mutated file's compile, the links and
-the tests are redone. The output base is `bazel clean --expunge`d and the
+the tests are redone. The output base is `tools/bazel clean --expunge`d and the
 scratch directory removed when `run` ends, also on an error or SIGTERM (which
 becomes an exit); only `kill -9` leaves them behind (`/tmp/dcfs-mutate.*`).
 It first runs the killers on the unmutated tree (the baseline: a failing tree
@@ -281,8 +278,8 @@ is a tooling error, and the cold build is paid there, not by the first mutant).
 For each mutant it edits the file, runs
 
 ```
-bazel test --notest_keep_going --test_output=errors --config=fast //dcfs/...
-bazel test --notest_keep_going --test_output=errors //dcfs:dir_cache_fs_trace_test
+tools/bazel test --notest_keep_going --test_output=errors --config=fast //dcfs/...
+tools/bazel test --notest_keep_going --test_output=errors //dcfs:dir_cache_fs_trace_test
 ```
 
 (two phases, the second only for a mutant the first did not kill: a size
@@ -479,11 +476,11 @@ report: the same `generate`, `run`, `changed` and `report`, the same sampling
 the same table and `SURVIVOR` lines.
 
 ```
-bazel run //tools/mutation:mutate -- generate --lang tla \
+tools/bazel run //tools/mutation:mutate -- generate --lang tla \
     --modules=formal/dcfs.tla --seed 1 --max_mutants 20 --out /tmp/tla.json
-bazel run //tools/mutation:mutate -- run --mutants /tmp/tla.json \
+tools/bazel run //tools/mutation:mutate -- run --mutants /tmp/tla.json \
     --result /tmp/tla-result.json --tier small [--time_budget 90]
-bazel run //tools/mutation:mutate -- changed --lang tla --tier small \
+tools/bazel run //tools/mutation:mutate -- changed --lang tla --tier small \
     --range BASE..TIP --max_mutants 10 --result /tmp/tla-changed.json
 ```
 
@@ -496,8 +493,8 @@ file. `run` copies the tree as before, writes the mutated module into the
 copy and runs, with one Bazel invocation per phase,
 
 ```
-bazel test --notest_keep_going --test_output=errors --config=fast //formal/...
-bazel test --notest_keep_going --test_output=errors --test_size_filters=small,medium //formal/...
+tools/bazel test --notest_keep_going --test_output=errors --config=fast //formal/...
+tools/bazel test --notest_keep_going --test_output=errors --test_size_filters=small,medium //formal/...
 ```
 
 (the small tier, then the small and medium tiers: the small results are

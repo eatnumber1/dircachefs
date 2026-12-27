@@ -17,5 +17,5 @@ Google Python Style Guide, [3.15 Getters and Setters][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.15-accessors
+tools/bazel run //tools:google_section -- python#s3.15-accessors
 ```

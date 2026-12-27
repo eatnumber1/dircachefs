@@ -17,5 +17,5 @@ Google Shell Style Guide, [Naming Conventions][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s7-naming-conventions
+tools/bazel run //tools:google_section -- shell#s7-naming-conventions
 ```

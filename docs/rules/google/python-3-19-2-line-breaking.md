@@ -17,5 +17,5 @@ Google Python Style Guide, [3.19.2 Line Breaking][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.19.2-line-breaking
+tools/bazel run //tools:google_section -- python#s3.19.2-line-breaking
 ```

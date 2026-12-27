@@ -109,7 +109,7 @@ const WorkflowStep *absl_nullable First(
 // the tool's one line.
 std::optional<std::string> KeyFlags(const WorkflowStep &step) {
   static const absl::NoDestructor<RE2> kCommand(
-      R"(python3 -I tools/agents/bazel_gate\.py bazel run\s+)"
+      R"(tools/bazel run\s+)"
       R"(//tools:ci_kernel_key\s+--([^>]*?)\s*>>"\$GITHUB_OUTPUT")");
   std::string flags;
   if (!RE2::FullMatch(absl::StripAsciiWhitespace(step.script), *kCommand,
@@ -286,7 +286,7 @@ Problems OwnKeyProblems(const KernelSteps &steps,
   Problems problems;
   Require(KeyFlags(*key).has_value(),
           absl::StrCat(where,
-                       ": the key step is not the one line `bazel run "
+                       ": the key step is not the one line `tools/bazel run "
                        "//tools:ci_kernel_key -- FLAGS >> $GITHUB_OUTPUT` "
                        "through the gate"),
           problems);

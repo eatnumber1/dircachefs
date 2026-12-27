@@ -16,27 +16,27 @@ Mondays, so new advisories reach unchanged pins) scans with the pinned
 
 **Gated: the shipped dependencies**, the external repositories of the Bazel
 dependency graph of `//dcfs:main` (`//dcfs:linked_deps`;
-`bazel test //tools/sbom:sbom_test` fails when a linked repository has no entry
-in `tools/sbom/pins.json` or a test-only one is linked): abseil-cpp, gloop (a
-dependency of abseil-cpp) and SQLite, each pinned with the upstream git commit
-of its release tag (the job checks that the tag still points at that
-commit). The binaries also contain the pinned toolchain's
-static C++ runtime (libc++, libc++abi, libunwind, compiler-rt's builtins from
-llvm-project 23.1.8), listed under `toolchain_runtime` in `pins.json`, and the
-glibc startfiles (`Scrt1.o`, `crti.o`, `crtn.o`) that every dynamic link takes
-from the toolchain's Debian sysroot (`libc6-dev`, under `shipped_debs`, scoped
-to those files by `tools/sysroot_objects.txt`; the rest of glibc is the
-installing host's, linked dynamically, F1627). OSV matches that package by name,
-so the job also scans `shipped-debs.cdx.json`, and that scan gates too. The
-sysroot's glibc is Debian 13's (trixie, 2.41-12+deb13u6); OSV holds records
-against it, none fixed in trixie, and `osv-scanner.toml` ignores each by id with
-one reason (it is about glibc code outside the startfiles; the config cannot
-scope an ignore to a file) and an expiry date, so a new record fails the job.
-The job fails on any finding in the git-commit scan that `osv-scanner.toml` does
-not ignore; an ignore needs a reason and an expiry date, and an expired or
-unexplained ignore fails the job. A self-check step scans a deliberately old
-libfuse (3.2.0, CVE-2018-10906; `tools/sbom/testdata/`) with the very same
-invocation and fails the job if the scanner reports nothing.
+`tools/bazel test //tools/sbom:sbom_test` fails when a linked repository has no
+entry in `tools/sbom/pins.json` or a test-only one is linked): abseil-cpp, gloop
+(a dependency of abseil-cpp) and SQLite, each pinned with the upstream git
+commit of its release tag (the job checks that the tag still points at that
+commit). The binaries also contain the pinned toolchain's static C++ runtime
+(libc++, libc++abi, libunwind, compiler-rt's builtins from llvm-project 23.1.8),
+listed under `toolchain_runtime` in `pins.json`, and the glibc startfiles
+(`Scrt1.o`, `crti.o`, `crtn.o`) that every dynamic link takes from the
+toolchain's Debian sysroot (`libc6-dev`, under `shipped_debs`, scoped to those
+files by `tools/sysroot_objects.txt`; the rest of glibc is the installing
+host's, linked dynamically, F1627). OSV matches that package by name, so the job
+also scans `shipped-debs.cdx.json`, and that scan gates too. The sysroot's glibc
+is Debian 13's (trixie, 2.41-12+deb13u6); OSV holds records against it, none
+fixed in trixie, and `osv-scanner.toml` ignores each by id with one reason (it
+is about glibc code outside the startfiles; the config cannot scope an ignore to
+a file) and an expiry date, so a new record fails the job. The job fails on any
+finding in the git-commit scan that `osv-scanner.toml` does not ignore; an
+ignore needs a reason and an expiry date, and an expired or unexplained ignore
+fails the job. A self-check step scans a deliberately old libfuse (3.2.0,
+CVE-2018-10906; `tools/sbom/testdata/`) with the very same invocation and fails
+the job if the scanner reports nothing.
 
 **Informational, never gating: the test-only dependencies** (the Debian
 test image, kernel, QEMU, busybox, e2fsprogs, xfsprogs, btrfs-progs,
@@ -45,7 +45,7 @@ TLA+ tools, act, Bazelisk, the Bazel rule sets). Their SBOM
 (`testonly.cdx.json`) is scanned and the findings are printed in the job log,
 but the step cannot fail the job.
 
-Run it with `bazel run //third_party/act -- -j osv`.
+Run it with `tools/bazel run //third_party/act -- -j osv`.
 
 How OSV matches each shipped project (observed with osv-scanner v2.6.0 and
 `api.osv.dev`, 2026-10-06). OSV has no package ecosystem for C/C++
@@ -133,7 +133,7 @@ What goes in (a pin missing from this list fails `//tools/sbom:sbom_test`):
 | `http_archive`, `http_file` in `MODULE.bazel` | version from `strip_prefix` or the URL | per `pins.json` |
 | `third_party/debian/debs.lock` and `trixie_host.lock`, `trixie_guest.lock`, `trixie_python.lock`, `trixie_xfstests.lock`, `trixie_xfstests_build.lock` (the `.deb`s Bazel fetches for each trixie dependency set of F1338, kernel build tools included; `//third_party/debian:version_check_trixie_*_test` check them against `MODULE.bazel.lock`; the SBOM reads their union, `//third_party/debian:sbom_debs`) | every `.deb`, under its **source package** name | `pkg:deb/debian/<source>@<version>?distro=trixie` |
 | the `llvm_distribution` call in `MODULE.bazel` (`sysroot_debs`, `runtime_debs`; `third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: the rootfs's packages and the toolchain's trixie ones, `linux-libc-dev`, `libc6` and `libc6-dev`). The sysroot's glibc (`libc6-dev`, listed under `shipped_debs` in `pins.json`) is in the shipped SBOM too, scoped (property `dcfs:scope-note`) to the startfiles `Scrt1.o`, `crti.o` and `crtn.o` that every dynamic link takes (F1627; `tools/sysroot_objects.txt`, checked by `//tools:sysroot_objects_test`): glibc's libraries are linked dynamically and are the installing host's (and alone in `shipped-debs.cdx.json`, which the `osv` job scans by package: it gets no git root); the rest are test-only | `pkg:deb/debian/<source>@<version>?distro=<release>` |
-| `tools/agents/bazel_gate.py` | Bazelisk | `pkg:github/bazelbuild/bazelisk` |
+| `tools/bazel` | Bazelisk | `pkg:github/bazelbuild/bazelisk` |
 
 Build-only .debs (the kernel build tools of `trixie_host`: bc, binutils,
 bison, flex, m4, make, patch, perl and the dev libraries) are listed as
@@ -165,7 +165,7 @@ Run it locally, as the job does (it also checks the ignores and, over the
 network, the pinned commits; the directory must not be there):
 
 ```
-bazel run //tools/sbom:sbom -- osv --root=$PWD --out-dir=$PWD/osv
+tools/bazel run //tools/sbom:sbom -- osv --root=$PWD --out-dir=$PWD/osv
 ```
 
 ## One copy of each library
@@ -194,4 +194,4 @@ in `.github/workflows/ci.yml` (tag v2.6.0, commit
 `ghcr.io/google/osv-scanner-action:v2.6.0`). To update: look up the commit of
 the new tag (`gh api repos/google/osv-scanner-action/git/ref/tags/<tag>`),
 change both uses in the workflow and this file, and run
-`bazel run //third_party/act -- -j osv`.
+`tools/bazel run //third_party/act -- -j osv`.

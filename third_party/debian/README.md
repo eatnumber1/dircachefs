@@ -38,17 +38,17 @@ into `~/.cache/dcfs` (see "What this replaces" below).
    then write what it resolved into the file the build reads:
 
    ```bash
-   bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock > \
+   tools/bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock > \
        /tmp/pinned.json && cp /tmp/pinned.json third_party/debian/pinned.json
    ```
 
-   Then `bazel test //third_party/debian/...` fails, with a diff, if any
+   Then `tools/bazel test //third_party/debian/...` fails, with a diff, if any
    resolved package's version or any .deb's checksum changed; update
    `packages.lock`, `debs.lock` and the trixie sets' lists to match (see
    "The lock" below) once the new versions are intentional.
-4. `bazel build //third_party/debian:rootfs` and re-run
-   `bazel test //test/qemu:nfs_test`.
-5. Re-run the full suite (`bazel test //...`).
+4. `tools/bazel build //third_party/debian:rootfs` and re-run
+   `tools/bazel test //test/qemu:nfs_test`.
+5. Re-run the full suite (`tools/bazel test //...`).
 
 ## Packages
 
@@ -175,10 +175,10 @@ pin change shows up as a plain-text diff:
   set, the transitive ones too (137 lines of `<file name> <sha256>`), which
   `version_check_test` compares with `MODULE.bazel.lock` (through
   `debs_lock.h`); regenerate with
-  `bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock debian >
-  third_party/debian/debs.lock`. (Only the 23 named packages
-  have a dpkg status, so the versions of those are checked in the fetched
-  files, and for the rest the lock file is what is compared.)
+  `tools/bazel run //third_party/debian:lock_debs -- "$PWD"/MODULE.bazel.lock
+  debian > third_party/debian/debs.lock`. (Only the 23 named packages have a
+  dpkg status, so the versions of those are checked in the fetched files, and
+  for the rest the lock file is what is compared.)
 
 ## Image assembly
 
@@ -516,7 +516,7 @@ guest cpio that S7 builds from `:trixie_guest_tree` and `:trixie_xfstests_tree`.
    `MODULE.bazel` to timestamps of runs `snapshot.debian.org` published.
 2. `bazel mod deps --lockfile_mode=update`, and write `pinned.json` with
    `lock_debs` ("Updating the pin" above, step 3).
-3. `bazel test //third_party/debian:all`. `trixie_lists_test` names a new
+3. `tools/bazel test //third_party/debian:all`. `trixie_lists_test` names a new
    dependency: add the package to the list in `MODULE.bazel` and in
    `trixie_packages.bzl`, lock again, or put it in `NotNeeded()` with a
    reason. `host_tools_test` checks series only (QEMU 10.0, e2fsprogs 1.47,

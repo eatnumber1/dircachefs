@@ -11,10 +11,7 @@ bazel test said so
 accelerator: (stand-in)
 == calls ==
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [test]
   [--keep_going]
   [--]

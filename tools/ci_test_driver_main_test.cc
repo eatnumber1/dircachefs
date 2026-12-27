@@ -69,11 +69,11 @@ TEST(CiTestDriverMain, PrintedQueriesGoToStandardOutputWithExitZero) {
   EXPECT_THAT(result.output, Not(HasSubstr("test.sh:")));
 }
 
-TEST(CiTestDriverMain, AQueryThatCannotRunBazelSaysSoOnStandardErrorExitOne) {
+TEST(CiTestDriverMain, AQueryThatCannotRunBazelSaysSoOnStandardError) {
   ASSERT_OK_AND_ASSIGN(
       CommandResult result,
       Tool({"PATH=/nonexistent-ci-path"}, {"--shard=0/1", "--sizes=small"}));
-  EXPECT_EQ(result.exit_code, 1) << result.output;
+  EXPECT_EQ(result.exit_code, 127) << result.output;
   EXPECT_THAT(result.output,
               HasSubstr("test.sh: the query for targets that depend on the "
                         "static analyzer failed"));
@@ -120,7 +120,7 @@ TEST(CiTestDriverMain, CoverageIsADriverOfItsOwn) {
 constexpr char kSignalChild[] = "/test/data/ci_signal_child";
 
 // The driver, started with its standard error a pipe that the test reads, and
-// the Bazel gate that it runs (python3 on PATH) the ci_signal_child.
+// the tools/bazel of its checkout the ci_signal_child.
 struct RunningDriver {
   pid_t pid;
   FileDescriptor standard_error;  // the read end
@@ -129,10 +129,11 @@ struct RunningDriver {
 absl::StatusOr<RunningDriver> StartDriverOverSignalChild(bool child_dies) {
   ASSIGN_OR_RETURN(std::string directory,
                    syscalls::mkdtemp("/tmp/signal-path.XXXXXX"));
-  RETURN_IF_ERROR(syscalls::symlink(kSignalChild, directory + "/python3"));
+  RETURN_IF_ERROR(MakeDirectory(directory + "/tools"));
+  RETURN_IF_ERROR(syscalls::symlink(kSignalChild, directory + "/tools/bazel"));
   ASSIGN_OR_RETURN(auto pipe, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
-  std::vector<std::string> argv = {"env", "-u", "BUILD_WORKSPACE_DIRECTORY",
-                                   "PATH=" + directory};
+  std::vector<std::string> argv = {"env",
+                                   "BUILD_WORKSPACE_DIRECTORY=" + directory};
   if (child_dies) argv.emplace_back("CI_SIGNAL_CHILD_DIES=1");
   argv.emplace_back(kTool);
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());

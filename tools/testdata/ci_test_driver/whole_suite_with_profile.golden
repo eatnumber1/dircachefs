@@ -11,18 +11,12 @@ bazel test said so
 accelerator: (stand-in)
 == calls ==
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [query]
   [rdeps(//..., attr(tags, \'llvm_static_analyzer\', //...), 1) except attr(tags, \'llvm_static_analyzer\', //...) except kind(\'genquery|style_findings\', //...) except attr(tags, \'manual\', kind(\'test_suite\', //...))]
   [--output=label_kind]
 call:
-  [python3]
-  [-I]
-  [tools/agents/bazel_gate.py]
-  [bazel]
+  [tools/bazel]
   [test]
   [--keep_going]
   [--profile=job.json.gz]

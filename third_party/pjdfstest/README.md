@@ -38,7 +38,7 @@ Declared in `MODULE.bazel` (`http_archive` `pjdfstest`).
    `MODULE.bazel`.
 2. Download the archive, hash it (`sha256sum`, then base64 for `integrity`)
    and set `integrity`.
-3. Check the patch still applies (`bazel build @pjdfstest//...`), then run
+3. Check the patch still applies (`tools/bazel build @pjdfstest//...`), then run
    the pjdfstest tests and update the lists of failures
    (`test/qemu/guest/pjdfstest.*.backing_failures`) and
    `docs/conformance.md` if the suite's results changed.

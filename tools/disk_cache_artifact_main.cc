@@ -3,8 +3,8 @@
 // as `artifact-id=`, `run-id=` and `name=` lines on standard output, or
 // nothing; the notes and reasons go to standard error. The exit code is 0
 // whatever the answer: a cache that cannot be found is no reason to fail a job.
-//   GH_TOKEN=... DCFS_DISK_ARTIFACTS="NAME NAME" python3 -I \
-//       tools/agents/bazel_gate.py bazel run //tools:disk_cache_artifact
+//   GH_TOKEN=... DCFS_DISK_ARTIFACTS="NAME NAME" \
+//       bazel run //tools:disk_cache_artifact
 // `gh` reads the token from the job's environment; this never touches it. The
 // repository is GITHUB_REPOSITORY, the artifact names DCFS_DISK_ARTIFACTS,
 // separated by spaces, in order of preference, and the run's ref GITHUB_REF.

@@ -17,5 +17,5 @@ Google Python Style Guide, [3.16.2 Naming Conventions][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.16.2-naming-conventions
+tools/bazel run //tools:google_section -- python#s3.16.2-naming-conventions
 ```

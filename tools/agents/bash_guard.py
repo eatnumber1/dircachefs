@@ -19,7 +19,6 @@ directory for the hook configuration.
     rule-no-reset-hard-dirty  git reset --hard on a tree with changes
     rule-no-pipe-bazel        bazel piped into tail, head or grep in an &&
                               chain without pipefail
-    rule-parallelism-and-budget heavy Bazel outside bazel_gate.py
     rule-no-direct-test-run   a test run outside Bazel: a *_test script or
                               binary, pytest, python -m unittest
     rule-kill-only-your-own   kill, pkill or killall of a process that is
@@ -47,24 +46,6 @@ import re
 import shlex
 import subprocess
 import sys
-import types
-
-# Match the other host tools: isolated Python excludes adjacent modules.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-try:
-    import bazel_gate  # noqa: E402
-    BAZEL_GATE_FAILURE = None
-except (Exception, SystemExit) as error:  # F1132: a broken module
-    # The hook runs the main checkout's copy, so a dirty or half-edited
-    # main checkout whose bazel_gate does not import would make the hook
-    # fail, and with onFailure block every Bash call in every lane is
-    # refused. Every rule
-    # that needs no import stays in force instead, and a Bazel command
-    # outside the wrapper is refused naming this failure. The stand-in knows
-    # no startup syntax and no free command.
-    bazel_gate = types.SimpleNamespace(
-        NO_ACTION=(), command_parts=lambda argv: (None, list(argv)))
-    BAZEL_GATE_FAILURE = "%s: %s" % (type(error).__name__, error)
 
 # Where each rule is written, relative to the repository root: its rule file
 # under docs/rules/.
@@ -74,8 +55,6 @@ RULE_FILE = {
     "rule-no-bazel-run-fast": "docs/rules/process/no-bazel-run-fast.md",
     "rule-no-reset-hard-dirty": "docs/rules/process/no-reset-hard-dirty.md",
     "rule-no-pipe-bazel": "docs/rules/process/no-pipe-bazel.md",
-    "rule-parallelism-and-budget":
-        "docs/rules/process/parallelism-and-budget.md",
     "rule-no-direct-test-run": "docs/rules/process/no-direct-test-run.md",
     "rule-kill-only-your-own": "docs/rules/process/kill-only-your-own.md",
     "rule-no-sed-in-place": "docs/rules/agents/no-sed-in-place.md",
@@ -104,14 +83,10 @@ RULE_SUMMARY = {
     "rule-no-pipe-bazel":
         "Never pipe Bazel through `tail`, `head` or `grep` in an `&&` chain; "
         "redirect to a file or `set -o pipefail` first.",
-    "rule-parallelism-and-budget":
-        "Run heavy Bazel commands as `python3 -I %s bazel ...`." %
-        "tools/agents/bazel_gate.py",
     "rule-no-direct-test-run":
-        "Run a test only through Bazel, as `python3 -I %s bazel test "
-        "//pkg:target`; never run a *_test.py, *_test.sh or test binary "
-        "(or pytest, or `python3 -m unittest`) directly." %
-        "tools/agents/bazel_gate.py",
+        "Run a test only through Bazel, as `tools/bazel test //pkg:target`; "
+        "never run a *_test.py, *_test.sh or test binary (or pytest, or "
+        "`python3 -m unittest`) directly.",
     "rule-kill-only-your-own":
         "Signal only a process your own agent started (the nearest agent "
         "CLI above the hook, or its descendants) or one whose working "
@@ -136,7 +111,6 @@ ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 # Words that run the next word as the command.
 WRAPPERS = {"time", "command", "exec", "nohup", "env", "sudo", "!"}
 BAZELS = {"bazel", "bazelisk"}
-BAZEL_GATE = "tools/agents/bazel_gate.py"
 PAGERS = {"tail", "head", "grep"}
 # Shells whose -c option runs a script string.
 SHELLS = {"sh", "bash", "zsh", "dash"}
@@ -1131,41 +1105,44 @@ def check_sed_in_place(simple):
         "edits nothing, leave it out and run the rest again.")
 
 
+def startup_end(args):
+    """Returns the command boundary, or None for ambiguous startup syntax."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        # Bazel's client parses startup options before the command:
+        # https://bazel.build/reference/command-line-reference#startup-options
+        # Require self-contained --name=value rather than copying its arity
+        # table. Only batch's documented boolean spellings are needed here
+        # to preserve the startup boundary.
+        if not (args[i].startswith("--") and "=" in args[i]) and (
+                args[i] not in ("--batch", "--nobatch")):
+            return None
+        i += 1
+    return i
+
+
 def bazel_command(simple):
     """Returns (command, arguments before `--`) of a bazel command line."""
-    command, args = bazel_gate.command_parts(args_of(simple))
+    words = args_of(simple)
+    i = startup_end(words)
+    if i is None or i >= len(words):
+        return None, []
+    args = words[i + 1:]
     if "--" in args:
         args = args[:args.index("--")]
-    return command, args
-
-
-def gated_bazel(simple):
-    """Returns the logical Bazel command inside our Python wrapper, or None."""
-    if name_of(simple) not in ("python", "python3"):
-        return None
-    args = args_of(simple)
-    script = python_script(args)
-    if not script or not names_tool(os.path.normpath(script), BAZEL_GATE):
-        return None
-    rest = args[args.index(script) + 1:]
-    if rest and os.path.basename(rest[0]) in BAZELS:
-        return Simple(rest, simple.op_before, simple.redirects)
-    return Simple(["bazel"] + rest, simple.op_before, simple.redirects)
+    return words[i], args
 
 
 def is_bazel(simple):
-    return name_of(simple) in BAZELS or gated_bazel(simple) is not None
+    return name_of(simple) in BAZELS
 
 
 def check_bazel_run_fast(simple):
     command, args = bazel_command(simple)
     if command is None:
-        # None means ambiguous startup syntax or no bazel_gate: decide
-        # refuses an unwrapped call for either; a wrapped call reaches
-        # bazel_gate.py, which denies ambiguous syntax and cannot start when
-        # its imports fail. For the no-bazel-run-fast rule's diagnostic
-        # only, flag a possible run before `--` rather than guessing startup
-        # arities or letting the call through.
+        # None means ambiguous startup syntax: flag a possible run before
+        # `--` rather than guessing startup arities or letting the call
+        # through.
         words = args_of(simple)
         if "--" in words:
             words = words[:words.index("--")]
@@ -1189,7 +1166,7 @@ def check_main_checkout(cwd, main, lane):
         "rule-cd-into-lane",
         "a Bazel command in the main checkout (%s) starts or uses russ's "
         "server there and builds the wrong tree." % cwd,
-        "`cd %s && bazel ...` (a `cd` into your lane in every command)." %
+        "`cd %s && tools/bazel ...` (a `cd` into your lane in every command)." %
         where)
 
 
@@ -1451,9 +1428,9 @@ def check_direct_test(simple):
         "`%s` runs the test %s outside Bazel, with whatever environment the "
         "shell has (a test that omits a path flag then writes the real "
         "home)." % (name, test),
-        "run it through Bazel: `python3 -I %s bazel test //pkg:target` "
-        "(add --test_output=errors; to keep the log, redirect it to "
-        ".review/NAME.log)." % BAZEL_GATE)
+        "run it through Bazel: `tools/bazel test //pkg:target` (add "
+        "--test_output=errors; to keep the log, redirect it to "
+        ".review/NAME.log).")
 
 
 CONTRACT_BROKEN = ("bash_guard: hook input unreadable: the harness's "
@@ -1531,23 +1508,7 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
         elif name in ("pkill", "pgrep"):
             refusals.append(check_pgrep(simple, command))
         elif is_bazel(simple):
-            wrapped = gated_bazel(simple)
-            logical = wrapped or simple
-            # --config=remote needs the wrapper too: its disk check is for
-            # every command that may run an action.
-            if (wrapped is None and bazel_command(simple)[0]
-                    not in bazel_gate.NO_ACTION):
-                note, fix = "", "use `python3 -I %s bazel ...`." % BAZEL_GATE
-                if BAZEL_GATE_FAILURE:
-                    note = (" (bazel_gate did not import: %s)"
-                            % BAZEL_GATE_FAILURE)
-                    fix = ("repair the module that did not import first, "
-                           "then " + fix)
-                refusals.append(refuse(
-                    "rule-parallelism-and-budget",
-                    "heavy or unrecognized Bazel invocation outside the "
-                    "wrapper." + note, fix))
-            refusals.append(check_bazel_run_fast(logical))
+            refusals.append(check_bazel_run_fast(simple))
             if lane_agent and cwd is not None and in_main_checkout(cwd, main):
                 refusals.append(check_main_checkout(cwd, main, lane))
         elif name == "git":
@@ -1604,12 +1565,6 @@ def python_script(args):
             continue
         return arg
     return None
-
-
-def names_tool(script, relative):
-    """Whether script names the tool at relative, with or without a leading
-    path."""
-    return script == relative or script.endswith("/" + relative)
 
 
 def kill_reminder(hook):

@@ -66,13 +66,11 @@ TEST(JudgedBaseTest, BadWorkflowsAreRejected) {
                 "'success' }}\n        uses: actions/upload-artifact",
             .new_text =
                 "if: ${{ always() }}\n        uses: actions/upload-artifact"},
-           {.old_text =
-                "          GH_TOKEN: ${{ github.token }}\n"
-                "        run: python3 -I tools/agents/bazel_gate.py bazel run "
-                "//tools:last_judged",
-            .new_text =
-                "        run: python3 -I tools/agents/bazel_gate.py bazel run "
-                "//tools:last_judged"},
+           {.old_text = "          GH_TOKEN: ${{ github.token }}\n"
+                        "        run: tools/bazel run "
+                        "//tools:last_judged",
+            .new_text = "        run: tools/bazel run "
+                        "//tools:last_judged"},
            {.old_text = "//tools:last_judged --",
             .new_text = "//tools:last_judged -- $(echo $GH_TOKEN)"},
            {.old_text = " || steps.diffbase.outcome == 'success'",
@@ -272,11 +270,12 @@ TEST(ReportsTest, ABrokenJobIsRejected) {
            {.edit = {.old_text = "      - asan\n", .new_text = ""},
             .problem = "reports does not wait for job asan"},
            {.edit = {.old_text = "\n  asan:\n",
-                     .new_text = "\n  asan:\n        run: exec bazel run "
+                     .new_text = "\n  asan:\n        run: exec tools/bazel run "
                                  "//tools:ci_profile\n"},
             .problem = "job asan builds a report tool"},
            {.edit = {.old_text = "\n  badges:\n",
-                     .new_text = "\n  badges:\n        run: bazel info\n"},
+                     .new_text =
+                         "\n  badges:\n        run: tools/bazel info\n"},
             .problem = "job badges, which may write, runs Bazel"},
            {.edit = {.old_text = "\n  reports:\n",
                      .new_text = "\n  reports:\n      contents: write\n"},
@@ -289,17 +288,14 @@ TEST(ReportsTest, ABrokenJobIsRejected) {
   }
 }
 
-TEST(GateExecTest, EveryTestDriverStepExecsTheGate) {
+TEST(DriverExecTest, EveryTestDriverStepBecomesTheDriver) {
   for (std::string_view variable : {kCi, kRotation, kBackfill}) {
-    EXPECT_THAT(GateWithoutExec(WorkflowOf(variable)), IsEmpty()) << variable;
+    EXPECT_THAT(DriverWithoutExec(WorkflowOf(variable)), IsEmpty()) << variable;
   }
-  EXPECT_THAT(
-      GateWithoutExec(CiEditedFrom(
-          "presubmit", {"exec python3 -I tools/agents/bazel_gate.py bazel run "
-                        "//tools:ci_test_driver",
-                        "python3 -I tools/agents/bazel_gate.py bazel run "
-                        "//tools:ci_test_driver"})),
-      ElementsAre(HasSubstr("runs the gate without exec")));
+  EXPECT_THAT(DriverWithoutExec(CiEditedFrom(
+                  "presubmit", {"          exec \"$RUNNER_TEMP/run.sh\"\n",
+                                "          \"$RUNNER_TEMP/run.sh\"\n"})),
+              ElementsAre(HasSubstr("runs the driver without exec")));
 }
 
 TEST(GuardOrderTest, TheGuardRunsAfterTheRestoresItDownloadsFor) {
@@ -317,8 +313,8 @@ TEST(GuardOrderTest, TheGuardRunsAfterTheRestoresItDownloadsFor) {
                                 .new_text = "Restore it"})),
               ElementsAre(HasSubstr("the guard runs before")));
   EXPECT_THAT(GuardOrderProblems(CiEditedFrom(
-                  "presubmit", {.old_text = "bazel build --nobuild",
-                                .new_text = "bazel info"})),
+                  "presubmit", {.old_text = "tools/bazel build --nobuild",
+                                .new_text = "tools/bazel info"})),
               ElementsAre(HasSubstr("the guard no longer runs")));
   EXPECT_THAT(GuardOrderProblems(CiEditedFrom("presubmit", {kGuard, "Guard"})),
               ElementsAre("no guard step in presubmit"));

@@ -89,22 +89,21 @@ must have a file of the item. [details](/docs/rules/process/no-conflict-files.md
 - When a machine has KVM, an agent must run Bazel with KVM. When a Bazel server
   lacks KVM, the agent must stop the Bazel server. [details](/docs/rules/process/bazel-kvm.md)
 - An agent must not run Bazel in a pipe without `set -o pipefail`. [details](/docs/rules/process/no-pipe-bazel.md)
-- An agent must not run `bazel run --config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
+- An agent must not run `tools/bazel run --config=fast`. [details](/docs/rules/process/no-bazel-run-fast.md)
 - An agent must not run `git reset --hard` in a checkout with an uncommitted
   change. [details](/docs/rules/process/no-reset-hard-dirty.md)
 - An agent must not run `git commit` or `git merge` with `--no-verify`. [details](/docs/rules/process/no-commit-no-verify.md)
 - An agent must not run `git stash drop` or `git stash pop` without the name of
   a `git stash` entry. An agent must not run `git stash drop` or
   `git stash pop` in a command with `git stash push`. [details](/docs/rules/process/name-the-stash.md)
-- Until Phase 6 lands: `bazel test //...` runs everything, about 30
-  minutes for the full ext4/xfs/btrfs matrix; `bazel test //dcfs:...` or
+- Until Phase 6 lands: `tools/bazel test //...` runs everything, about 30
+  minutes for the full ext4/xfs/btrfs matrix; `tools/bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each
   phase.
 - From Phase 6: `--config=fast` while developing,
   `--test_size_filters=small,medium` before review, everything (CI) before
   a phase is marked done. Before a merge,
-  `--test_size_filters=small,medium //...` whole in the lane, through
-  `tools/agents/bazel_gate.py`: [broken
+  `--test_size_filters=small,medium //...` whole in the lane: [broken
   main](/docs/rules/process/broken-main-blocks-merges.md) has what the
   merge requires.
 - From Phase 5, CI must be green on the merged commit.
@@ -120,19 +119,12 @@ sanitizer finds a defect, an agent must fix the defect before new work. [details
 
 ## Parallelism and budget
 
-The wrapper's disk check is always on: it has no switch (F214; see
-[the rule](/docs/rules/process/every-bazel-client-through-the-gate.md)), and
-nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
-
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch
   disjoint files.
 - A rule must not limit the number of the live lanes. The `user.bazelrc` of a
   lane must limit the jobs, the CPU and the memory of the lane. After the work,
   an agent must stop the Bazel server of the agent. [details](/docs/rules/process/parallelism-and-budget.md)
-Each Bazel command must run through `tools/agents/bazel_gate.py`.
-`tools/repo_shape_bazel_clients.txt` must list each exempt Bazel client with
-the reason. [details](/docs/rules/process/every-bazel-client-through-the-gate.md)
 - **No backward compatibility until the first deployment** (russ,
   2026-10-10/11): moved to `docs/design.md`, "Assumptions".
 - Work on a test or a model must come before work on a feature. A failing test

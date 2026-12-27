@@ -97,7 +97,7 @@ TEST_F(ApprovedMacrosTest, ADriftedConfigurationIsReportedAndWrittenAnew) {
   EXPECT_THAT(ConfigProblems(macros_, drifted),
               ElementsAre(AllOf(StartsWith(absl::StrCat(
                                     ".clang-tidy: ", kIgnored, " is not '^(")),
-                                HasSubstr("fix: run `bazel run "
+                                HasSubstr("fix: run `tools/bazel run "
                                           "//tools:approved_macros"))));
   EXPECT_EQ(WithMacroOptions(macros_, drifted), config_);
 }
@@ -240,7 +240,7 @@ TEST(ApprovedMacrosToolTest, WritesTheConfigurationOfTheWorkspace) {
        {std::vector<std::string>{}, {"--read"}}) {
     ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, run(wrong));
     EXPECT_EQ(outcome.exit_code, 1);
-    EXPECT_THAT(outcome.output, HasSubstr("usage: bazel run"));
+    EXPECT_THAT(outcome.output, HasSubstr("usage: tools/bazel run"));
   }
   EXPECT_THAT(ReadFileToString(config), IsOkAndHolds(drifted));
 
@@ -264,7 +264,7 @@ TEST(ApprovedMacrosToolTest, AWorkspaceItCannotReadIsRefused) {
     EXPECT_EQ(outcome.exit_code, 1);
     EXPECT_THAT(outcome.output, HasSubstr(message));
   };
-  refuses("", "usage: bazel run");
+  refuses("", "usage: tools/bazel run");
   refuses(root, "approved_macros.txt");
   ASSERT_THAT(ScriptWriteFile(list, "NAME|exempt\n"), IsOk());
   refuses(root, "NAME|exempt");

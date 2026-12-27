@@ -17,5 +17,5 @@ Google Shell Style Guide, [Control Flow][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s5.4-loops
+tools/bazel run //tools:google_section -- shell#s5.4-loops
 ```

@@ -76,6 +76,6 @@ allowance (a field naming why no other language feature can express the macro;
 a grant does not imply one) and fails an allowance that no finding names.
 `readability-identifier-naming` wants the `DCFS_` prefix on every macro the
 list does not mark `exempt` or `third_party`; that regex in `.clang-tidy` is
-generated from the list by `bazel run //tools:approved_macros -- --write`, and
-the test fails if they disagree. A new macro needs russ's approval: report it
-instead of adding it to the list.
+generated from the list by `tools/bazel run //tools:approved_macros -- --write`,
+and the test fails if they disagree. A new macro needs russ's approval: report
+it instead of adding it to the list.

@@ -12,9 +12,9 @@ and the two sanitizer suites:
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `kernels` |
 | `history` | the history gate (`//tools:history_gate`) over each submit since the last commit this job passed (`tools/last_judged.h`), built at the submit's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |
 | `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `kernels` |
-| `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
-| `asan` | `bazel test --config=asan` over every tier, in 3 shards | `kernels` |
-| `ubsan` | `bazel test --config=ubsan` over every tier, in 3 shards | `kernels` |
+| `xfstests` | xfstests' generic tests against dcfs (`tools/bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
+| `asan` | `tools/bazel test --config=asan` over every tier, in 3 shards | `kernels` |
+| `ubsan` | `tools/bazel test --config=ubsan` over every tier, in 3 shards | `kernels` |
 | `noisy` | weekly (and `workflow_dispatch` with `noisy`): the suite with the quiet kernel's sysctls at the kernel's defaults and two vCPUs per guest, small and medium tests three times each, plus the mixed-fault sequences' long tail; failures are findings in the job summary, not a red run, but a test whose runs print different verdicts fails the job (`test/qemu/README.md`, "A noisy run") | |
 | `osv` | the dependency scan ([OSV-Scanner](../tools/sbom/README.md#what-the-scan-covers)); also weekly | |
 | `sanitizers-weekly` | weekly (and `workflow_dispatch` with `weekly`): `idle_long_test`, pjdfstest and `bench_full_test` under ASan and UBSan, left out of the per-push sanitizer jobs | |
@@ -150,16 +150,16 @@ per file system (`XFSTESTS_SHARDS`, `test/qemu/BUILD.bazel`) have the job
 "xfstests (Phase 17)").
 Each job has its own cache key and a time limit (180 minutes; `asan` 240), so no
 suite's length bounds the others. A shard is a deterministic partition of the
-suite's test targets (`bazel run //tools:ci_test_driver -- --shard=I/N`: the
-tests of `tools/ci_test_weights.h` by their seconds, the others by a hash of
+suite's test targets (`tools/bazel run //tools:ci_test_driver -- --shard=I/N`:
+the tests of `tools/ci_test_weights.h` by their seconds, the others by a hash of
 their label, so an added test moves few others to a shard whose cache lacks
 them; `//tools:ci_test_driver_test`), passed to Bazel as explicit targets, so
 the test-result cache applies per shard. The sanitizer shards skip the host-only
 tests (`HOST_ONLY_COMPATIBLE`, `test/qemu/README.md`), which leaves 215 test
 targets (2026-10-17:
-`bazel run //tools:ci_test_driver -- --config=asan --shard=I/3 --list`), 72, 72
-and 71 per shard. `full`'s 56 large and enormous targets are 19, 19 and 18 per
-shard (small and medium are `presubmit`'s). The same command without
+`tools/bazel run //tools:ci_test_driver -- --config=asan --shard=I/3 --list`),
+72, 72 and 71 per shard. `full`'s 56 large and enormous targets are 19, 19 and
+18 per shard (small and medium are `presubmit`'s). The same command without
 `--config=asan` prints which targets a shard holds.
 
 `presubmit` is three shards because one job did not fit its limit: run
@@ -227,13 +227,13 @@ shard; neither is done until a `cold` run measures the shards.
   add Bazel's compact execution log (`<job>.execlog.zst`; 0.9 MB for a warm
   small-tier run, not measured cold). The nightly mutation rotation starts a
   Bazel per mutant and writes none.
-  `bazel run //tools:ci_profile -- <profiles>` (unit tested) sums a profile
-  into total wall, repository fetches, the `@dcfs_llvm` extraction, third-party
-  builds, dcfs's compile and link, test execution and the critical path. The
-  job `reports`, the last but one of a run, puts that table for every job in
-  its summary, so a run shows the breakdown without a download. To measure
-  the cold path, dispatch the workflow with `cold` set (above) and read the
-  tables.
+  `tools/bazel run //tools:ci_profile -- <profiles>` (unit tested) sums a
+  profile into total wall, repository fetches, the `@dcfs_llvm` extraction,
+  third-party builds, dcfs's compile and link, test execution and the critical
+  path. The job `reports`, the last but one of a run, puts that table for every
+  job in its summary, so a run shows the breakdown without a download. To
+  measure the cold path, dispatch the workflow with `cold` set (above) and read
+  the tables.
 - **KVM.** `.github/ci/prepare.sh` makes `/dev/kvm` usable if the runner has
   one (public repositories' standard Linux runners do; private ones do
   not) and the tests log which accelerator they used. Without KVM the tests
@@ -265,7 +265,7 @@ be iterated on before anything is pushed. `act` and the runner image are
 pinned (`third_party/act/README.md`):
 
 ```bash
-bazel run //third_party/act -- -j presubmit   # also full
+tools/bazel run //third_party/act -- -j presubmit   # also full
 ```
 
 The job container gets `/dev/kvm`, so the QEMU tests run there as on a

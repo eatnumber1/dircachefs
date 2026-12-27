@@ -13,6 +13,9 @@ Before you report, also run `docs/rules/checklist-coder.md` on your
 diff and commits; fix
 what a no shows.
 
-`docs/style.md` says where the pinned Google guides and the Abseil Tips of the Week are, and `docs/abseil-utilities.md` has the swaps table to read before writing string, container, function-object or status code. A pinned Google section prints with `bazel run //tools:google_stubs -- <guide>#<anchor>`.
+`docs/style.md` says where the pinned Google guides and the Abseil Tips of the
+Week are, and `docs/abseil-utilities.md` has the swaps table to read before
+writing string, container, function-object or status code. A pinned Google
+section prints with `tools/bazel run //tools:google_stubs -- <guide>#<anchor>`.
 
 Rule indexes your role always reads: `docs/rules/authors-guide.md` (generated from the rule files) and `docs/rules/index-code.md`, plus `docs/rules/index-tests.md` when you write tests.

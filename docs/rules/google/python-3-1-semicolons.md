@@ -17,5 +17,5 @@ Google Python Style Guide, [3.1 Semicolons][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.1-semicolons
+tools/bazel run //tools:google_section -- python#s3.1-semicolons
 ```

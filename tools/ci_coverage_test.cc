@@ -121,13 +121,13 @@ TEST_F(CiCoverageTest, AReportThatPassesIsPublished) {
                               Record("third_party/b.cc");
   EXPECT_EQ(Drive(), 0) << host_.err;
   EXPECT_THAT(host_.calls,
-              ElementsAre("python3 -I tools/agents/bazel_gate.py bazel info "
+              ElementsAre("tools/bazel info "
                           "output_base",
-                          "python3 -I tools/agents/bazel_gate.py bazel "
+                          "tools/bazel "
                           "--output_base=/base coverage --keep_going "
                           "--build_tests_only --test_size_filters=small,medium "
                           "-- //...",
-                          "python3 -I tools/agents/bazel_gate.py bazel "
+                          "tools/bazel "
                           "--output_base=/base info output_path"));
   EXPECT_EQ(host_.files[kLcov], GoodReport());
   EXPECT_THAT(host_.files[kGateText],

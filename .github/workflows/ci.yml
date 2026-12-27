@@ -83,7 +83,7 @@
 #
 # The limit is enforced by the trim before each save, in the save action
 # (//tools:trim_disk_cache, built before the tests (at the end the
-# runner is too full for bazel_gate to run an action) and copied out of
+# runner is too full to run an action) and copied out of
 # bazel-bin, which keeps what the run used, the lightest actions first (the
 # compiles, the lint and the test results survive, the guest images go first),
 # and what older runs left only in the room that remains), not by
@@ -391,7 +391,7 @@ jobs:
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -408,11 +408,11 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ inputs.cold != true && steps.kernels.outputs.cache-hit != 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Trim the kernel cache to what the build used
         id: kerneltrim
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:trim_disk_cache -- --older-than=${{ steps.kernelstart.outputs.epoch }} $HOME/.cache/bazel-kernel-cache
+        run: tools/bazel run //tools:trim_disk_cache -- --older-than=${{ steps.kernelstart.outputs.epoch }} $HOME/.cache/bazel-kernel-cache
       - name: Save the kernel cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' && steps.kerneltrim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -520,7 +520,7 @@ jobs:
         # (docs.github.com, workflow syntax, jobs.<job_id>.steps[*].shell).
         run: |
           d=$(mktemp -d)
-          ANDROID_HOME="$d" python3 -I tools/agents/bazel_gate.py bazel build --nobuild //tools:ci_profile
+          ANDROID_HOME="$d" tools/bazel build --nobuild //tools:ci_profile
       - name: Report disk use after the restores
         if: ${{ !cancelled() }}
         run: |
@@ -538,10 +538,12 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --sizes=small,medium --shard=${{ matrix.shard }}/3
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --sizes=small,medium --shard=${{ matrix.shard }}/3
+          exec "$RUNNER_TEMP/run.sh"
       # What `//...` builds that no test needs (the `fast` job built it, and
       # nothing else does): the IR reports, the tools' binaries, the filegroups.
       # Every other rule is a test's dependency or a test, built by the shards;
@@ -551,8 +553,8 @@ jobs:
         # A red test does not hide a target that no longer builds.
         if: ${{ !cancelled() && matrix.shard == 0 }}
         run: |
-          python3 -I tools/agents/bazel_gate.py bazel query "kind('rule', //...) except attr(tags,'manual|llvm_static_analyzer', //...) except kind('alias|test_suite|genquery|style_findings', //...) except deps(tests(//...) except attr(tags,'manual|xfstests|llvm_static_analyzer', tests(//...)))" --output=label >"$RUNNER_TEMP/untested.txt"
-          python3 -I tools/agents/bazel_gate.py bazel build --keep_going --skip_incompatible_explicit_targets --target_pattern_file="$RUNNER_TEMP/untested.txt"
+          tools/bazel query "kind('rule', //...) except attr(tags,'manual|llvm_static_analyzer', //...) except kind('alias|test_suite|genquery|style_findings', //...) except deps(tests(//...) except attr(tags,'manual|xfstests|llvm_static_analyzer', tests(//...)))" --output=label >"$RUNNER_TEMP/untested.txt"
+          tools/bazel build --keep_going --skip_incompatible_explicit_targets --target_pattern_file="$RUNNER_TEMP/untested.txt"
       - name: Report disk use after the test
         if: ${{ !cancelled() }}
         run: |
@@ -694,7 +696,7 @@ jobs:
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- --config=coverage_build >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- --config=coverage_build >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -709,11 +711,11 @@ jobs:
         run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
       - name: Build the kernels
         id: kernelbuild
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=coverage_build $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=coverage_build $DCFS_KERNEL_TARGETS
       - name: Trim the kernel cache to what the build used
         id: kerneltrim
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:trim_disk_cache -- --older-than=${{ steps.kernelstart.outputs.epoch }} $HOME/.cache/bazel-kernel-cache
+        run: tools/bazel run //tools:trim_disk_cache -- --older-than=${{ steps.kernelstart.outputs.epoch }} $HOME/.cache/bazel-kernel-cache
       - name: Save the kernel cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' && steps.kerneltrim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -728,11 +730,11 @@ jobs:
         run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
       - name: Build the Clang libraries
         id: clangbuild
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-clang-cache --config=coverage_build --build_tests_only --test_tag_filters=llvm_static_analyzer --test_size_filters=small,medium -- //...
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-clang-cache --config=coverage_build --build_tests_only --test_tag_filters=llvm_static_analyzer --test_size_filters=small,medium -- //...
       - name: Trim the Clang cache to what the build used
         id: clangtrim
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.clangcache.outputs.cache-hit != 'true' && steps.clangbuild.outcome == 'success' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:trim_disk_cache -- --older-than=${{ steps.clangstart.outputs.epoch }} $HOME/.cache/bazel-clang-cache
+        run: tools/bazel run //tools:trim_disk_cache -- --older-than=${{ steps.clangstart.outputs.epoch }} $HOME/.cache/bazel-clang-cache
       - name: Save the Clang libraries
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.clangcache.outputs.cache-hit != 'true' && steps.clangbuild.outcome == 'success' && steps.clangtrim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -740,7 +742,9 @@ jobs:
           path: ~/.cache/bazel-clang-cache
           key: ${{ steps.clangcache.outputs.cache-primary-key }}
       - name: Test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --coverage --test_size_filters=small,medium
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --coverage --test_size_filters=small,medium
+          exec "$RUNNER_TEMP/run.sh"
       # Step 25.39a: every line and branch this push or pull request adds or
       # touches has a hit in the report just made, or is listed in
       # docs/coverage.md (tools/diff_coverage/BUILD.bazel). The diff is of the
@@ -757,7 +761,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'push' && hashFiles('ci-coverage/coverage.lcov') != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:last_judged -- --branch=main --marker=diff-coverage-judged --head=${{ github.sha }} --fallback=30e22cf623153dab24d5d397299dc0339d27d235 >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:last_judged -- --branch=main --marker=diff-coverage-judged --head=${{ github.sha }} --fallback=30e22cf623153dab24d5d397299dc0339d27d235 >>"$GITHUB_OUTPUT"
       - name: Diff coverage (step 25.39a)
         id: diffcov
         if: ${{ !cancelled() && hashFiles('ci-coverage/coverage.lcov') != '' && (github.event_name != 'push' || steps.diffbase.outcome == 'success') }}
@@ -771,7 +775,7 @@ jobs:
           # One command: it computes the diff itself, with Git's myers
           # algorithm whatever the user's diff.algorithm says, reads the report
           # the coverage step published and writes nothing into the checkout.
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/diff_coverage:check -- --base="$BASE" --lcov="$PWD/ci-coverage/coverage.lcov"
+          tools/bazel run //tools/diff_coverage:check -- --base="$BASE" --lcov="$PWD/ci-coverage/coverage.lcov"
       - name: Mark this commit judged (diff coverage)
         if: ${{ github.event_name == 'push' && steps.diffcov.outcome == 'success' }}
         run: echo "${{ github.sha }}" >diff-coverage-judged.txt
@@ -897,11 +901,11 @@ jobs:
       - name: Build the static analyzer
         id: analyzerbuild
         if: ${{ inputs.cold != true && steps.analyzer.outputs.cache-hit != 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --disk_cache=$HOME/.cache/bazel-analyzer-cache --build_tag_filters=llvm_static_analyzer -- //...
+        run: tools/bazel build --disk_cache=$HOME/.cache/bazel-analyzer-cache --build_tag_filters=llvm_static_analyzer -- //...
       - name: Trim the analyzer cache to what the build used
         id: analyzertrim
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.analyzer.outputs.cache-hit != 'true' && steps.analyzerbuild.outcome == 'success' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:trim_disk_cache -- --older-than=${{ steps.analyzerstart.outputs.epoch }} $HOME/.cache/bazel-analyzer-cache
+        run: tools/bazel run //tools:trim_disk_cache -- --older-than=${{ steps.analyzerstart.outputs.epoch }} $HOME/.cache/bazel-analyzer-cache
       - name: Save the static analyzer cache
         if: ${{ !cancelled() && inputs.cold != true && github.event_name == 'push' && steps.analyzer.outputs.cache-hit != 'true' && steps.analyzerbuild.outcome == 'success' && steps.analyzertrim.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -909,7 +913,9 @@ jobs:
           path: ~/.cache/bazel-analyzer-cache
           key: ${{ steps.analyzer.outputs.cache-primary-key }}
       - name: Test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=llvm_static_analyzer --disk_cache=$HOME/.cache/bazel-analyzer-cache
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --tag=llvm_static_analyzer --disk_cache=$HOME/.cache/bazel-analyzer-cache
+          exec "$RUNNER_TEMP/run.sh"
       - name: Analyze the repository as another module's dependency
         # test/non_root_module/README.md. Here because this job has both caches,
         # mostly ends in minutes and no job waits for it. Nothing is built:
@@ -918,7 +924,7 @@ jobs:
         # it, and would download and unpack the release again (4 minutes).
         if: ${{ !cancelled() }}
         working-directory: test/non_root_module
-        run: python3 -I ../../tools/agents/bazel_gate.py bazel build --nobuild --repository_cache=$HOME/.cache/bazel-repo-cache --override_repository=dircachefs++llvm_distribution+dcfs_llvm=$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm --target_pattern_file=targets.txt
+        run: ../../tools/bazel build --nobuild --repository_cache=$HOME/.cache/bazel-repo-cache --override_repository=dircachefs++llvm_distribution+dcfs_llvm=$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm --target_pattern_file=targets.txt
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1014,7 +1020,9 @@ jobs:
           save: ${{ github.event_name == 'push' }}
       - name: Test
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --test_size_filters=small,medium --tag=clang_tidy
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --test_size_filters=small,medium --tag=clang_tidy
+          exec "$RUNNER_TEMP/run.sh"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1066,7 +1074,7 @@ jobs:
           restore-keys: |
             bazel-repo-v2-
       - name: Reproducible build
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:reproducible_build
+        run: exec tools/bazel run //tools:reproducible_build
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1166,7 +1174,7 @@ jobs:
         if: ${{ github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:last_judged -- --branch=main --marker=history-judged --head=${{ github.sha }} --fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 --submits >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:last_judged -- --branch=main --marker=history-judged --head=${{ github.sha }} --fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 --submits >>"$GITHUB_OUTPUT"
       - name: History gate over the pushed range
         run: |
           # --pushed and --pull-request pick the base (the script says how);
@@ -1196,7 +1204,7 @@ jobs:
           for tip in $SUBMITS; do
             echo "history: judging $start..$tip"
             git checkout -q --detach "$start"
-            python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
+            tools/bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
             git checkout -q --detach "$tip"
             "$RUNNER_TEMP/history_gate" --local "$mode" "$start" "$tip" || failed=1
             start=$tip
@@ -1294,10 +1302,12 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --sizes=large,enormous --shard=${{ matrix.shard }}/3
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --sizes=large,enormous --shard=${{ matrix.shard }}/3
+          exec "$RUNNER_TEMP/run.sh"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1415,10 +1425,12 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --tag=xfstests
+          exec "$RUNNER_TEMP/run.sh"
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -1531,10 +1543,12 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=asan $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=asan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3
+          exec "$RUNNER_TEMP/run.sh"
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -1655,10 +1669,12 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=ubsan $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=ubsan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3
+          exec "$RUNNER_TEMP/run.sh"
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -1777,10 +1793,12 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=msan $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=msan $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=msan --shard=${{ matrix.shard }}/3
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --config=msan --shard=${{ matrix.shard }}/3
+          exec "$RUNNER_TEMP/run.sh"
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -1870,7 +1888,7 @@ jobs:
           restore-keys: |
             bazel-llvm-
       - name: Check ignores and pinned commits, generate the SBOMs and git roots
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools/sbom:sbom -- osv --root=$PWD --out-dir=$PWD/osv
+        run: tools/bazel run //tools/sbom:sbom -- osv --root=$PWD --out-dir=$PWD/osv
       - name: Scanner self-check (libfuse 3.2.0 must be found, CVE-2018-10906)
         id: seeded
         continue-on-error: true
@@ -2049,7 +2067,7 @@ jobs:
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- $DCFS_NOISY_CONFIG >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- $DCFS_NOISY_CONFIG >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -2062,14 +2080,14 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_NOISY_CONFIG $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_NOISY_CONFIG $DCFS_KERNEL_TARGETS
       - name: Self-check, the guests are noisy (fails if the knob did not take effect)
         # A noisy run whose guests were quiet would report nothing and mean
         # nothing: this target passes only when the guest has two vCPUs, the
         # kernel's own writeback sysctls and dcfs_noisy=1 on its command line
         # (test/qemu/guest/noisy_kernel_test.cc).
         run: >-
-          python3 -I tools/agents/bazel_gate.py bazel test $DCFS_NOISY_CONFIG --test_env=DCFS_NOISY=1
+          tools/bazel test $DCFS_NOISY_CONFIG --test_env=DCFS_NOISY=1
           --test_output=errors --nocache_test_results
           //test/qemu:noisy_kernel_test
       - name: Small and medium tests, three runs each (shard ${{ matrix.shard }} of 3)
@@ -2175,7 +2193,7 @@ jobs:
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -2188,9 +2206,11 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 4)
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=sibylfs_full --include-manual --shard=${{ matrix.shard }}/4
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --tag=sibylfs_full --include-manual --shard=${{ matrix.shard }}/4
+          exec "$RUNNER_TEMP/run.sh"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2272,10 +2292,12 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-push --include-manual --local_test_jobs=4
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --tag=dcfs-kernel-push --include-manual --local_test_jobs=4
+          exec "$RUNNER_TEMP/run.sh"
       - name: Save the results of the tests
         if: ${{ always() && inputs.cold != true && github.event_name == 'push' && steps.test.outcome != '' && steps.test.outcome != 'skipped' }}
         uses: ./.github/actions/disk-cache-save
@@ -2374,7 +2396,7 @@ jobs:
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -2387,13 +2409,17 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (6.12, shard ${{ matrix.shard }} of 2)
         if: ${{ matrix.kernel == '6-12' }}
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-6-12 --include-manual --shard=${{ matrix.shard }}/2 --local_test_jobs=4
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --tag=dcfs-kernel-6-12 --include-manual --shard=${{ matrix.shard }}/2 --local_test_jobs=4
+          exec "$RUNNER_TEMP/run.sh"
       - name: Test (7.3, shard ${{ matrix.shard }} of 2)
         if: ${{ matrix.kernel == '7-3' }}
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=dcfs-kernel-7-3 --include-manual --shard=${{ matrix.shard }}/2 --local_test_jobs=4
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --tag=dcfs-kernel-7-3 --include-manual --shard=${{ matrix.shard }}/2 --local_test_jobs=4
+          exec "$RUNNER_TEMP/run.sh"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2469,7 +2495,7 @@ jobs:
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- --config=${{ matrix.config }} >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- --config=${{ matrix.config }} >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -2482,9 +2508,11 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }})
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=dcfs-kernel-push --include-manual --local_test_jobs=4
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=dcfs-kernel-push --include-manual --local_test_jobs=4
+          exec "$RUNNER_TEMP/run.sh"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2582,7 +2610,7 @@ jobs:
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- $BUILD_CONFIG >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- $BUILD_CONFIG >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -2595,10 +2623,12 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $BUILD_CONFIG $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $BUILD_CONFIG $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.build }})
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --targets=//test/qemu:daily_manual_tests $BUILD_CONFIG --local_test_jobs=4 --test_output=errors
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --targets=//test/qemu:daily_manual_tests $BUILD_CONFIG --local_test_jobs=4 --test_output=errors
+          exec "$RUNNER_TEMP/run.sh"
       # Runs in a cancelled job too (see `presubmit`). Only `plain` saves, and
       # only a run of main: the tool takes no artifact of another branch.
       - name: Save the Bazel disk cache
@@ -2685,10 +2715,14 @@ jobs:
         run: mkdir -p ci-profile
       - name: Run ${{ matrix.models }}
         if: ${{ matrix.models != 'others' }}
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run --profile=$DCFS_CI_PROFILE --generate_json_trace_profile --experimental_profile_include_target_label //formal:$MODELS
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" --profile=$DCFS_CI_PROFILE --generate_json_trace_profile --experimental_profile_include_target_label //formal:$MODELS
+          exec "$RUNNER_TEMP/run.sh"
       - name: Test (${{ matrix.models }})
         if: ${{ matrix.models == 'others' }}
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --targets=//formal:daily_manual_tests,-//formal:atime_view_epoch_w16_test,-//formal:atime_view_unfolded_w16_test --test_output=errors
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --targets=//formal:daily_manual_tests,-//formal:atime_view_epoch_w16_test,-//formal:atime_view_unfolded_w16_test --test_output=errors
+          exec "$RUNNER_TEMP/run.sh"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2759,7 +2793,7 @@ jobs:
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- --config=${{ matrix.config }} >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- --config=${{ matrix.config }} >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -2772,9 +2806,11 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }})
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --weekly
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --config=${{ matrix.config }} --weekly
+          exec "$RUNNER_TEMP/run.sh"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2848,7 +2884,7 @@ jobs:
       - name: Compute the kernel cache key
         id: kernelkey
         if: ${{ inputs.cold != true }}
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- --config=${{ matrix.config }} >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- --config=${{ matrix.config }} >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         if: ${{ inputs.cold != true }}
@@ -2861,9 +2897,11 @@ jobs:
       - name: Build the kernels
         id: kernelbuild
         if: ${{ steps.kernels.outputs.cache-hit == 'true' }}
-        run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache --config=${{ matrix.config }} $DCFS_KERNEL_TARGETS
       - name: Test (${{ matrix.config }})
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=xfstests
+        run: |
+          tools/bazel run --script_path="$RUNNER_TEMP/run.sh" //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=xfstests
+          exec "$RUNNER_TEMP/run.sh"
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -2942,7 +2980,7 @@ jobs:
         continue-on-error: true  # a table never fails CI
         if: ${{ !cancelled() && hashFiles('bazel-profile/*/*.json.gz') != '' }}
         run: >-
-          python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_profile --
+          tools/bazel run //tools:ci_profile --
           "$GITHUB_WORKSPACE"/bazel-profile/*/*.json.gz >>"$GITHUB_STEP_SUMMARY"
       - name: Download what the badges are made of
         continue-on-error: true
@@ -2957,7 +2995,7 @@ jobs:
         continue-on-error: true  # a badge never fails CI (step 26.28)
         if: ${{ !cancelled() && hashFiles('badge-input/badge-input-coverage/gate.txt') != '' }}
         run: >-
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- coverage
+          tools/bazel run //tools/badges:badge_json -- coverage
           --input "$GITHUB_WORKSPACE/badge-input/badge-input-coverage/gate.txt"
           --baseline "$GITHUB_WORKSPACE/dcfs/coverage_baseline.txt"
           --out "$GITHUB_WORKSPACE/badges/coverage.json"

@@ -11,7 +11,7 @@ layout: block
 title: No direct test run
 index: process
 index_order: 158
-index_text: Run a test only through Bazel (`python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`), never a `*_test.py`, `*_test.sh` or test binary directly, nor `pytest` or `python3 -m unittest`; `tools/agents/bash_guard.py` refuses it (Main's ruling in F796, 2026-11-07).
+index_text: Run a test only through Bazel (`tools/bazel test //pkg:target`), never a `*_test.py`, `*_test.sh` or test binary directly, nor `pytest` or `python3 -m unittest`; `tools/agents/bash_guard.py` refuses it (Main's ruling in F796, 2026-11-07).
 ---
 
 An agent must run a test through Bazel. An agent must not run a test script, a
@@ -27,7 +27,7 @@ outside Bazel is refused. That is `python3 tools/agents/x_test.py` (any
 `time`, `nohup` or `env`), `bash x_test.sh`, `./tools/x_test.py`, a test
 binary (`./bazel-bin/dcfs/foo_test`, `/abs/path/foo_test`), `pytest`, and
 `python3 -m unittest` or `-m pytest` or `-m pkg.x_test`. The message names the
-fix: `python3 -I tools/agents/bazel_gate.py bazel test //pkg:target`.
+fix: `tools/bazel test //pkg:target`.
 
 Why:
 [everything goes through Bazel](/docs/rules/style/everything-through-bazel.md)
@@ -40,7 +40,7 @@ nobody reads. Run directly, the same test has the shell's `HOME`, and
 run was not under Bazel.
 
 Not refused: reading, editing, listing or committing a test file (`cat`,
-`git add`, `wc`), `bazel test` and `bazel run` through the gate,
+`git add`, `wc`), `bazel test` and `bazel run`,
 `echo python3 x_test.py` (text), and a Python script whose name does not end
 in `_test` (the direct `python3 -I tools/repo_shape.py` route stays until
 F568).

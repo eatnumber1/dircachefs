@@ -149,7 +149,7 @@ absl::StatusOr<dcfs::DiffCoverageVerdict> Check(
   }
   if (options.lcov.empty()) {
     // The report of the last `bazel coverage` run, whose output base
-    // tools/agents/bazel_gate.py links to. One in bazel-out is an old one.
+    // tools/bazel links to. One in bazel-out is an old one.
     options.lcov =
         absl::StrCat(options.workspace,
                      "/bazel-coverage-out/_coverage/_coverage_report.dat");

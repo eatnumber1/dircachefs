@@ -17,5 +17,5 @@ Google Python Style Guide, [2.5 Mutable Global State][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.5-global-variables
+tools/bazel run //tools:google_section -- python#s2.5-global-variables
 ```

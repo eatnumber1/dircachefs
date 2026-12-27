@@ -17,5 +17,5 @@ Google C++ Style Guide, [Use of constexpr, constinit, and consteval][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Use_of_constexpr
+tools/bazel run //tools:google_section -- cpp#Use_of_constexpr
 ```

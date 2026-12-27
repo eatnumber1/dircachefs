@@ -78,7 +78,7 @@ TEST_F(RuleProgramsTest, CheckFailsUntilWriteHasRun) {
   EXPECT_EQ(check.exit_code, 1);
   EXPECT_THAT(check.output,
               HasSubstr("docs/rules/google/cpp-naming.md: is missing; fix: "
-                        "bazel run //tools:google_stubs -- --write\n"));
+                        "tools/bazel run //tools:google_stubs -- --write\n"));
 
   ScriptOutcome write = GoogleStubs("--write");
   EXPECT_EQ(write.exit_code, 0) << write.output;
@@ -92,9 +92,10 @@ TEST_F(RuleProgramsTest, CheckFailsUntilWriteHasRun) {
   Write("docs/rules/authors-guide.md", "By hand.\n");
   check = RulesGen("--check");
   EXPECT_EQ(check.exit_code, 1);
-  EXPECT_THAT(check.output,
-              AllOf(HasSubstr("docs/rules/authors-guide.md: is stale; fix: "),
-                    HasSubstr("`bazel run //tools:rules_gen -- --write`")));
+  EXPECT_THAT(
+      check.output,
+      AllOf(HasSubstr("docs/rules/authors-guide.md: is stale; fix: "),
+            HasSubstr("`tools/bazel run //tools:rules_gen -- --write`")));
   EXPECT_EQ(RulesGen("--write").exit_code, 0);
   EXPECT_EQ(RulesGen("--check").exit_code, 0);
 }

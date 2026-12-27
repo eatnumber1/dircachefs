@@ -19,9 +19,9 @@ namespace dcfs {
 // No mutant starts with less than this free. Each leaves its objects, the
 // programs and guest images linked from them and their results in the disk
 // cache, which Bazel trims only while a server idles. A test that meets a full
-// disk fails, and fails again when it is confirmed: a false kill. chosen: above
-// the bound below which bazel_gate.py runs no Bazel, far below what a runner
-// starts with (111 GB, run 51371972206).
+// disk fails, and fails again when it is confirmed: a false kill. chosen: more
+// than a cold build of the tree takes (9.1 GiB), far below what a runner starts
+// with (111 GB, run 51371972206).
 inline constexpr int64_t kDiskFloorBytes = int64_t{16} << 30;
 
 // What of the machine a run looks at.

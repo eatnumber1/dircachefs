@@ -47,7 +47,7 @@ What is here:
   `fcntl27`, `fcntl32`, `fcntl33`, `fcntl34`, `fcntl36` (23) and `flock01`-
   `flock04`, `flock06`, `flock07` (6).
 - `BUILD.bazel`: `:lock_cases_build_test` builds all lock-case binaries
-  through `@ltp//:lock_cases`, so `bazel test //...` checks the overlay
+  through `@ltp//:lock_cases`, so `tools/bazel test //...` checks the overlay
   without executing LTP on the host. It also exports the overlay and
   builds the test-only in-tree
   `:pkg_config` tool from `pkg_config_stub.cc`. The release tarball has no
@@ -295,7 +295,7 @@ Declared in `MODULE.bazel` (`http_archive` `ltp`).
    and set `integrity`.
 3. In this file's "Pin" section, set the tag, the tag's commit id, the URL,
    both forms of the hash and the date.
-4. Build with `bazel build @ltp//...`. A new tag may change the files
+4. Build with `tools/bazel build @ltp//...`. A new tag may change the files
    `configure` reads (compare them with the genrule's `srcs`), the tests'
    copts (compare them with the two Makefiles), and which `.c` files exist
    (the `_FCNTL_TESTS` and `_FLOCK_TESTS` lists).

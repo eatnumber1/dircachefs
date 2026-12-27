@@ -17,5 +17,5 @@ Google C++ Style Guide, [Internal Linkage][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Internal_Linkage
+tools/bazel run //tools:google_section -- cpp#Internal_Linkage
 ```

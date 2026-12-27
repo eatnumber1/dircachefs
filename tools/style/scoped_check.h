@@ -51,16 +51,9 @@ std::vector<std::string> BuildArguments(const CheckPlan &plan);
 std::vector<std::string> TidyOutputs(std::string_view bin_directory,
                                      std::span<const TranslationUnit> units);
 
-// The gate that every Bazel client of `workspace` goes through
-// (tools/agents/bazel_gate.py), run by the program `python`.
-std::vector<std::string> GateCommand(std::string_view python,
-                                     std::string_view workspace);
-
-// Runs the Bazel command `args` in `workspace` through `gate`, and returns its
-// standard output if `capture` collects that. Any exit but 0 is an error, the
-// gate's own refusal too.
-absl::StatusOr<std::string> RunBazel(std::span<const std::string> gate,
-                                     std::string_view workspace,
+// Runs the Bazel command `args` in `workspace`, by its tools/bazel, and returns
+// the standard output if `capture` collects that. Any exit but 0 is an error.
+absl::StatusOr<std::string> RunBazel(std::string_view workspace,
                                      std::span<const std::string> args,
                                      Capture capture);
 

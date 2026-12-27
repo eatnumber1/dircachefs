@@ -43,7 +43,7 @@ msan build?", chose "Yes, msan build only". The one-copy rule's record is the
 `repository:llvm-raw` row of `tools/repo_shape_libraries.txt`: the libraries
 are never shipped, and an msan binary has one libc++ (the toolchain's is kept
 out of its link). Both targets are incompatible outside `--config=msan`, so
-`bazel build //...` analyses under every other build.
+`tools/bazel build //...` analyses under every other build.
 
 ## What the msan build leaves out
 

@@ -17,5 +17,5 @@ Google Shell Style Guide, [Pipelines][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s5.3-pipelines
+tools/bazel run //tools:google_section -- shell#s5.3-pipelines
 ```

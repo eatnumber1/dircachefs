@@ -49,15 +49,14 @@ process (its waves and file ownership table) is in `history.md`.
 <!-- rules: no-reset-hard-dirty -->
 <!-- rules: no-commit-no-verify -->
 <!-- rules: name-the-stash -->
-- Until Phase 6 lands: `bazel test //...` runs everything, about 30
-  minutes for the full ext4/xfs/btrfs matrix; `bazel test //dcfs:...` or
+- Until Phase 6 lands: `tools/bazel test //...` runs everything, about 30
+  minutes for the full ext4/xfs/btrfs matrix; `tools/bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each
   phase.
 - From Phase 6: `--config=fast` while developing,
   `--test_size_filters=small,medium` before review, everything (CI) before
   a phase is marked done. Before a merge,
-  `--test_size_filters=small,medium //...` whole in the lane, through
-  `tools/agents/bazel_gate.py`: [broken
+  `--test_size_filters=small,medium //...` whole in the lane: [broken
   main](/docs/rules/process/broken-main-blocks-merges.md) has what the
   merge requires.
 - From Phase 5, CI must be green on the merged commit.
@@ -69,15 +68,10 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## Parallelism and budget
 
-The wrapper's disk check is always on: it has no switch (F214; see
-[the rule](/docs/rules/process/every-bazel-client-through-the-gate.md)), and
-nothing queues (see [the rule](/docs/rules/process/parallelism-and-budget.md)).
-
 - Phases run in order; the status table in `README.md` is the source of
   truth. Steps inside a phase may run in parallel only if they touch
   disjoint files.
 <!-- rules: parallelism-and-budget -->
-<!-- rules: every-bazel-client-through-the-gate -->
 - **No backward compatibility until the first deployment** (russ,
   2026-10-10/11): moved to `docs/design.md`, "Assumptions".
 <!-- rules: tests-and-tooling-first -->

@@ -45,9 +45,9 @@ workers and the cloud threads.
   test must run in a guest. A dcfs test must run as root. A host test must not
   need root or a kernel.
 - [Everything goes through Bazel](docs/rules/style/everything-through-bazel.md):
-  Each build step, tool, image and test must be a Bazel target. A check must not
-  contain a fallback outside Bazel. The untracked-file check may contain a
-  fallback outside Bazel.
+  Each build step, tool, image and test must be a Bazel target. Each Bazel
+  command must run through `tools/bazel`. A check must not contain a fallback
+  outside Bazel. The untracked-file check may contain a fallback outside Bazel.
 - [Bazel with KVM](docs/rules/process/bazel-kvm.md): When a machine has KVM, an
   agent must run Bazel with KVM. When a Bazel server lacks KVM, the agent must
   stop the Bazel server.

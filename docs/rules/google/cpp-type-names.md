@@ -17,5 +17,5 @@ Google C++ Style Guide, [Type Names][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Type_Names
+tools/bazel run //tools:google_section -- cpp#Type_Names
 ```

@@ -34,8 +34,8 @@ sections carry russ's words and dates), the topic indexes
 the step text your prompt gives you. Open the section of `docs/style.md` that
 a rule links when its reasons matter to the finding. Where a rule defers to
 Google's guides, check it in the pinned local copy, not from memory: print
-one section with `bazel run //tools:google_stubs -- <guide>#<anchor>`. Then
-review the diff named in your prompt.
+one section with `tools/bazel run //tools:google_stubs -- <guide>#<anchor>`.
+Then review the diff named in your prompt.
 
 **Findings and remarks** cite the section (for
 example "1.6a, general form" or "1.10a, confession comment"), quote the
@@ -65,7 +65,7 @@ ask what the guide already answers; cite it instead.
 that blocks is also a finding), what you checked and found clean.
 The orchestrator answers the questions from the guide and prior rulings
 and writes each answer as a new or changed rule file under
-`docs/rules/style/` (then `bazel run //tools:rules_gen -- --write`); it
+`docs/rules/style/` (then `tools/bazel run //tools:rules_gen -- --write`); it
 brings russ only a question the guide cannot settle that will recur and
 that changes the code materially, with full context. So write each question as
 if a careful reader with the whole guide in front of them decides it: the code,

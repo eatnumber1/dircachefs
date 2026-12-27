@@ -17,5 +17,5 @@ Google C++ Style Guide, [Floating-Point Types][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Floating-Point_Types
+tools/bazel run //tools:google_section -- cpp#Floating-Point_Types
 ```

@@ -30,7 +30,7 @@ no dependency is silently exempt.
 The compiler check is `tools/warnings/no_exceptions_test.bzl`,
 `_no_exceptions_test_impl`: replay the throwing library's compile action
 and require Clang's exceptions-disabled diagnostic, not just any failure.
-The fixture is manual so `bazel build //...` does not build invalid code.
+The fixture is manual so `tools/bazel build //...` does not build invalid code.
 
 [Clang's flag reference](
 https://clang.llvm.org/docs/ClangCommandLineReference.html)

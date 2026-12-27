@@ -17,5 +17,5 @@ Google C++ Style Guide, [cpplint][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#cpplint
+tools/bazel run //tools:google_section -- cpp#cpplint
 ```

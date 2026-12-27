@@ -87,8 +87,8 @@ absl::Status WriteSboms(const dcfs::SbomPair &sboms, std::string_view out) {
 
 absl::Status Generate(std::span<const std::string_view> args) {
   constexpr std::string_view kFlags[] = {
-      "module",         "lock",       "graph", "debs-lock",
-      "debian-sources", "bazel-gate", "pins",  "out-dir"};
+      "module",         "lock",           "graph", "debs-lock",
+      "debian-sources", "bazel-launcher", "pins",  "out-dir"};
   ASSIGN_OR_RETURN(Flags flags, ParseFlags(args, kFlags));
   dcfs::PinFiles files;
   ASSIGN_OR_RETURN(files.module, dcfs::ReadFileToString(flags["module"]));
@@ -96,8 +96,8 @@ absl::Status Generate(std::span<const std::string_view> args) {
   ASSIGN_OR_RETURN(files.debs, dcfs::ReadFileToString(flags["debs-lock"]));
   ASSIGN_OR_RETURN(files.sources,
                    dcfs::ReadFileToString(flags["debian-sources"]));
-  ASSIGN_OR_RETURN(files.bazel_gate,
-                   dcfs::ReadFileToString(flags["bazel-gate"]));
+  ASSIGN_OR_RETURN(files.bazel_launcher,
+                   dcfs::ReadFileToString(flags["bazel-launcher"]));
   ASSIGN_OR_RETURN(std::string graph, dcfs::ReadFileToString(flags["graph"]));
   ASSIGN_OR_RETURN(std::string json, dcfs::ReadFileToString(flags["pins"]));
   ASSIGN_OR_RETURN(dcfs::Pins pins, dcfs::ParsePins(json));
@@ -122,7 +122,7 @@ absl::StatusOr<dcfs::PinFiles> ReadCheckout(std::string_view root) {
   ASSIGN_OR_RETURN(files.module, read("MODULE.bazel"));
   ASSIGN_OR_RETURN(files.lock, read("MODULE.bazel.lock"));
   ASSIGN_OR_RETURN(files.sources, read("tools/sbom/debian_sources.tsv"));
-  ASSIGN_OR_RETURN(files.bazel_gate, read("tools/agents/bazel_gate.py"));
+  ASSIGN_OR_RETURN(files.bazel_launcher, read("tools/bazel"));
   // The sets that //third_party/debian:sbom_debs joins for sbom_test.
   std::vector<std::string> locks;
   for (std::string_view name :

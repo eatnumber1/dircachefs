@@ -77,10 +77,10 @@ The manual has [the details and the reasons](docs/manual.md#requirements).
 
 ## Building and installing
 
-With [bazelisk](https://github.com/bazelbuild/bazelisk) installed:
+`tools/bazel` downloads the pinned Bazel, so nothing has to be installed:
 
 ```bash
-bazel build //dcfs:dcfs //man:dcfs.8
+tools/bazel build //dcfs:dcfs //man:dcfs.8
 sudo install -m 0755 bazel-bin/dcfs/dcfs /usr/local/bin/dcfs
 sudo install -D -m 0644 bazel-bin/man/dcfs.8 /usr/local/share/man/man8/dcfs.8
 for helper in mount.dcfs mount.fuse.dcfs umount.fuse.dcfs fsck.dcfs; do
@@ -139,7 +139,7 @@ by path, so dcfs can be mounted over its own source.
 Supported file systems: ext4, xfs, btrfs.
 
 Every test of dcfs runs as root in a QEMU guest, through Bazel
-(`bazel test //...`).
+(`tools/bazel test //...`).
 [`docs/running-tests.md`](docs/running-tests.md) says how to set up and run
 them, [`docs/ci.md`](docs/ci.md) what CI runs, and
 [`docs/testing.md`](docs/testing.md) what the tests establish.

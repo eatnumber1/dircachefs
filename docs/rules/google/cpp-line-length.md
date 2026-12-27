@@ -17,5 +17,5 @@ Google C++ Style Guide, [Line Length][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Line_Length
+tools/bazel run //tools:google_section -- cpp#Line_Length
 ```

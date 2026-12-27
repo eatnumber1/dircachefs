@@ -17,5 +17,5 @@ Google Python Style Guide, [3.8.4 Classes][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.8.4-comments-in-classes
+tools/bazel run //tools:google_section -- python#s3.8.4-comments-in-classes
 ```

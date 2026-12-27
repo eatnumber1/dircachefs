@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "absl/container/btree_set.h"
-#include "tools/repo_shape/bazel_client_checks.h"
 #include "tools/repo_shape/build_text_checks.h"
 #include "tools/repo_shape/citation_checks.h"
 #include "tools/repo_shape/comment_checks.h"
@@ -74,7 +73,6 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "agents_md_links", .refusals = AgentsMdLinks(tree)},
       {.name = "agents_md_rules_say_when",
        .refusals = AgentsMdRulesSayWhen(tree)},
-      {.name = "bazel_through_the_gate", .refusals = BazelThroughTheGate(tree)},
       {.name = "carried_copies", .refusals = CarriedCopies(tree)},
       {.name = "code_after_main", .refusals = CodeAfterMain(tree)},
       {.name = "comment_names", .refusals = CommentNames(tree)},

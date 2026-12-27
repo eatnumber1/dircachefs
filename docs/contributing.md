@@ -8,13 +8,13 @@ that does it.
 
 ## 1. Prerequisites
 
-- **Bazel**, through
-  [bazelisk](https://github.com/bazelbuild/bazelisk) (the repository pins
-  Bazel 9.2.0 in `.bazelversion`). Every library dependency (Abseil,
-  SQLite) is fetched and built by Bazel; dcfs makes its own FUSE mount, so
-  no libfuse is needed, at build or run time. Nor is a host compiler,
-  linker, or C library header or static library: the compiler is LLVM's
-  release and the glibc and kernel headers are a pinned Debian sysroot
+- **Bazel** needs no installation: `tools/bazel` downloads the
+  [bazelisk](https://github.com/bazelbuild/bazelisk) that it pins and checks its
+  hash, and that downloads the Bazel 9.2.0 of `.bazelversion`. Every library
+  dependency (Abseil, SQLite) is fetched and built by Bazel; dcfs makes its own
+  FUSE mount, so no libfuse is needed, at build or run time. Nor is a host
+  compiler, linker, or C library header or static library: the compiler is
+  LLVM's release and the glibc and kernel headers are a pinned Debian sysroot
   (`third_party/llvm/README.md`).
 - **Network access** once per pin. QEMU, its qboot firmware,
   the guest's busybox and the mkfs tools (`mke2fs`, `mkfs.xfs`,
@@ -70,7 +70,7 @@ Create a lane once, by hand, since no tool does:
 ```
 git clone ~/Sources/dircachefs ~/Sources/dircachefs/lanes/lane-1
 cd ~/Sources/dircachefs/lanes/lane-1
-bazel run //tools:install_hooks
+tools/bazel run //tools:install_hooks
 ```
 
 `//tools:install_hooks` (`tools/install_hooks.cc`) enables the commit-message
@@ -127,10 +127,10 @@ repository.
 Read `AGENTS.md`, the process on one page, and `docs/rules/authors-guide.md`
 for the rules the code is held to. Run Bazel from inside your lane, never
 from the main checkout for a lane's work: a Bazel command started in the
-main checkout builds the main checkout. Agents start Bazel through
-`python3 -I tools/agents/bazel_gate.py bazel ...` (`tools/agents/README.md`).
+main checkout builds the main checkout. Start Bazel as `tools/bazel ...`
+(`tools/agents/README.md`).
 
-Format changes with `bazel run //tools:format` (the pinned clang-format)
-before sending them; `bazel test --config=fast //tools:format_test` fails on
-an unformatted file. To make `git blame` skip the one-time reformat
-(7.6a), run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+Format changes with `tools/bazel run //tools:format` (the pinned clang-format)
+before sending them; `tools/bazel test --config=fast //tools:format_test` fails
+on an unformatted file. To make `git blame` skip the one-time reformat (7.6a),
+run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.

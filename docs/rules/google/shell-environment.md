@@ -17,5 +17,5 @@ Google Shell Style Guide, [Environment][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s3-environment
+tools/bazel run //tools:google_section -- shell#s3-environment
 ```

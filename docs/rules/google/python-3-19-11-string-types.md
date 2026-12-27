@@ -17,5 +17,5 @@ Google Python Style Guide, [3.19.11 String types][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.19.11-string-types
+tools/bazel run //tools:google_section -- python#s3.19.11-string-types
 ```

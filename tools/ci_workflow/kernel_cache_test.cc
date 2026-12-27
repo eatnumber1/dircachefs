@@ -46,7 +46,7 @@ constexpr std::string_view kSavingJob = R"re(  JOB:
     steps:
       - name: Compute the kernel cache key
         id: kernelkey
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key --FLAGS >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key --FLAGS >>"$GITHUB_OUTPUT"
       - name: Restore the kernel cache
         id: kernels
         uses: actions/cache/restore@0000000000000000000000000000000000000000
@@ -60,11 +60,11 @@ constexpr std::string_view kSavingJob = R"re(  JOB:
         run: echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
       - name: Build the kernels
         id: kernelbuild
-        run: bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cacheFLAGS $DCFS_KERNEL_TARGETS
+        run: tools/bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cacheFLAGS $DCFS_KERNEL_TARGETS
       - name: Trim the kernel cache to what the build used
         id: kerneltrim
         if: ${{ steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' }}
-        run: bazel run //tools:trim_disk_cache -- --older-than=${{ steps.kernelstart.outputs.epoch }} $HOME/.cache/bazel-kernel-cache
+        run: tools/bazel run //tools:trim_disk_cache -- --older-than=${{ steps.kernelstart.outputs.epoch }} $HOME/.cache/bazel-kernel-cache
       - name: Save the kernel cache
         if: ${{ steps.kernels.outputs.cache-hit != 'true' && steps.kernelbuild.outcome == 'success' && steps.kerneltrim.outcome == 'success' }}
         uses: actions/cache/save@0000000000000000000000000000000000000000
@@ -81,7 +81,7 @@ constexpr std::string_view kKernelsJob = R"re(  kernels:
     steps:
       - name: Compute the plain key
         id: kernelkey
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
+        run: tools/bazel run //tools:ci_kernel_key -- >>"$GITHUB_OUTPUT"
 )re";
 
 constexpr std::string_view kEnv =
@@ -106,7 +106,8 @@ std::string SavingJob(std::string_view name, std::string_view flags,
 std::string RestoringJob(std::string_view name) {
   std::string job = SavingJob(
       name, absl::StrCat(" --config=", name), "plain",
-      absl::StrCat("bazel run //tools:ci_test_driver -- --config=", name));
+      absl::StrCat("tools/bazel run //tools:ci_test_driver -- --config=",
+                   name));
   for (std::string_view step : {kStart, kTrim, kSave}) {
     job = WithoutStep(job, step);
   }
@@ -126,12 +127,12 @@ std::string SharingJob(std::string_view name) {
 
 std::string FastJob() {
   return SavingJob("fast", "", "plain",
-                   "bazel run //tools:ci_test_driver -- --config=fast");
+                   "tools/bazel run //tools:ci_test_driver -- --config=fast");
 }
 
 std::string CoverageJob() {
   return SavingJob("coverage", " --config=coverage_build", "coverage",
-                   "bazel run //tools:ci_test_driver -- --coverage "
+                   "tools/bazel run //tools:ci_test_driver -- --coverage "
                    "--test_size_filters=small,medium");
 }
 
@@ -237,7 +238,7 @@ TEST(KernelCacheTest, ABadKernelBuildIsRejected) {
        .text = Edited(
            good, {.old_text = "  fast:\n    steps:\n",
                   .new_text = "  fast:\n    steps:\n      - name: Test early\n"
-                              "        run: bazel test //x\n"}),
+                              "        run: tools/bazel test //x\n"}),
        .problem = "the kernel build step is not before the Test step",
        .count = kStepsBeforeATest},
       {.what = "no kernel build",
@@ -412,11 +413,11 @@ TEST(KernelCacheTest, ABadSaveIsRejected) {
        .problem = "no kernel cache save",
        .count = 2},
       {.what = "a job that saves and must not",
-       .text = Edited(
-           good, {.old_text = RestoringJob("asan"),
-                  .new_text = SavingJob("asan", " --config=asan", "plain",
-                                        "bazel run //tools:ci_test_driver -- "
-                                        "--config=asan")}),
+       .text = Edited(good, {.old_text = RestoringJob("asan"),
+                             .new_text = SavingJob(
+                                 "asan", " --config=asan", "plain",
+                                 "tools/bazel run //tools:ci_test_driver -- "
+                                 "--config=asan")}),
        .problem = "job asan: saves the kernel cache, which only fast, coverage "
                   "do",
        .count = 2},

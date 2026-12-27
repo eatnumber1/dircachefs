@@ -43,7 +43,7 @@ absl::StatusOr<int> Run(const std::vector<std::string_view> &args) {
   for (const dcfs::StalePage &page : stale) {
     absl::PrintF(
         "%s: %s; fix: move any text of its own to the rule file, then run "
-        "`bazel run //tools:rules_gen -- --write`; see "
+        "`tools/bazel run //tools:rules_gen -- --write`; see "
         "docs/rules/style/markdown-style.md\n",
         page.path, page.reason);
   }

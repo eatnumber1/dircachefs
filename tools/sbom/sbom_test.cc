@@ -74,7 +74,7 @@ class PinsTest : public testing::Test {
                                   {&files_.lock, "LOCK"},
                                   {&files_.debs, "DEBS"},
                                   {&files_.sources, "SOURCES"},
-                                  {&files_.bazel_gate, "BAZEL_GATE"},
+                                  {&files_.bazel_launcher, "BAZEL_LAUNCHER"},
                                   {&graph_, "GRAPH"}}) {
       ASSERT_OK_AND_ASSIGN(*text, ReadFileToString(RequiredVariable(variable)));
     }
@@ -293,8 +293,8 @@ TEST_F(PinsTest, AVersionRuleThatFindsNoneIsRefused) {
 }
 
 TEST_F(PinsTest, BazeliskNeedsItsVersion) {
-  files_.bazel_gate = "PIN_VERSION = None\n";
-  EXPECT_THAT(Make(), RefusesWith("PIN_VERSION not found"));
+  files_.bazel_launcher = "BAZELISK_VERSION=\n";
+  EXPECT_THAT(Make(), RefusesWith("BAZELISK_VERSION not found"));
 }
 
 // ---- The shipped document ----

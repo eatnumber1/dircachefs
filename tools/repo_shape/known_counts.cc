@@ -38,10 +38,11 @@ std::optional<std::pair<std::string, int>> CountOfLine(std::string_view line) {
 Phrase FixOf(const SourceTree &tree, const CountedBreach &breach,
              std::string_view path) {
   if (!IsGeneratedPage(tree.Text(path).value_or(""))) return Phrase(breach.fix);
-  return Phrase("edit the rule file or the template under docs/rules/ that ",
-                "holds the line (", path,
-                " is generated), then run bazel run //tools:rules_gen -- ",
-                "--write");
+  return Phrase(
+      "edit the rule file or the template under docs/rules/ that ",
+      "holds the line (", path,
+      " is generated), then run tools/bazel run //tools:rules_gen -- ",
+      "--write");
 }
 
 }  // namespace

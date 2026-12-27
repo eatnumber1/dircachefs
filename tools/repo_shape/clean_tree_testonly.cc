@@ -12,33 +12,16 @@ namespace dcfs {
 absl::btree_map<std::string, std::string> CleanTree() {
   constexpr std::string_view kEmpty = "# none\n# shrink-only: lines\n";
   absl::btree_map<std::string, std::string> files;
-  for (std::string_view list : {"absl_macros",
-                                "bazel_clients",
-                                "comment_blocks",
-                                "errno",
-                                "filesystem_choices",
-                                "first_person",
-                                "fixed_arrays",
-                                "guest_shell",
-                                "guest_shell_lines",
-                                "kernel_citations",
-                                "kernel_pins",
-                                "libraries",
-                                "line_citations",
-                                "long_lines",
-                                "markdown_form",
-                                "non_ascii",
-                                "one_copy",
-                                "python_files",
-                                "shell_absent_defaults",
-                                "shell_files",
-                                "shell_shebangs",
-                                "sleeps",
-                                "split_spans",
-                                "step_numbers",
-                                "test_tiers",
-                                "unseeded",
-                                "waiting_loops"}) {
+  for (std::string_view list :
+       {"absl_macros",        "comment_blocks",    "errno",
+        "filesystem_choices", "first_person",      "fixed_arrays",
+        "guest_shell",        "guest_shell_lines", "kernel_citations",
+        "kernel_pins",        "libraries",         "line_citations",
+        "long_lines",         "markdown_form",     "non_ascii",
+        "one_copy",           "python_files",      "shell_absent_defaults",
+        "shell_files",        "shell_shebangs",    "sleeps",
+        "split_spans",        "step_numbers",      "test_tiers",
+        "unseeded",           "waiting_loops"}) {
     files[absl::StrCat("tools/repo_shape_", list, ".txt")] = kEmpty;
   }
   files["tools/carried_copies.txt"] =

@@ -78,7 +78,8 @@ fill; `DefaultTimeoutStopSec=15s`. dcfs, `testutil` and `fhtest` are copied to
    line, and record the date and the SHA256 here.
 4. Edit the URL and `integrity` in `MODULE.bazel` and the version in
    `tools/sbom/pins.json` (`debian_cloud_image` takes it from the URL), run
-   `bazel test //test/qemu:mount_dcfs_systemd_test //tools/sbom:sbom_test`.
+   `tools/bazel test //test/qemu:mount_dcfs_systemd_test
+   //tools/sbom:sbom_test`.
 5. A new Debian release (14) changes more than the date: its util-linux and
    systemd are what the test then covers; read the log of the first run.
 

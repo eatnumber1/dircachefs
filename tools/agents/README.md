@@ -1,179 +1,47 @@
 <!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 # Agent tools
 
-Machine guards for the agents that work on dcfs: the Bash guard and the
-Bazel gate, with the diff-coverage and coverage-baseline checks the gate and
-CI call. They are not part of dcfs: nothing in the dcfs build or tests
-depends on them. The old process tooling (foreman, review verdicts, merge
-queue, `merge_lane`, test-first proof, dashboard) was deleted on 2026-12-10,
-when russ dropped that process; the admission queue, caps and landing locks
-of `bazel_gate.py` went on 2026-12-19. What lands a change now is
-`history_gate` (`AGENTS.md`, "How a range lands"), which runs every
-test of the tree at the tip through Bazel. The pre-merge tier (`premerge.py`,
-its record and its diff-coverage step) was deleted on 2026-12-19 too (russ:
-"Delete it"): nothing read the record.
+Machine guards for the agents that work on dcfs: the Bash guard, with the
+diff-coverage and coverage-baseline checks the history gate and CI call. They
+are not part of dcfs: nothing in the dcfs build or tests depends on them. The
+old process tooling (foreman, review verdicts, merge queue, `merge_lane`,
+test-first proof, dashboard) was deleted on 2026-12-10, when russ dropped that
+process; the Bazel gate, `bazel_gate.py`, went on 2026-12-27 (russ: "Drop the
+gate, replace it with a launcher script"). What lands a change now is
+`history_gate` (`AGENTS.md`, "How a range lands"), which runs every test of the
+tree at the tip through Bazel. The pre-merge tier (`premerge.py`, its record and
+its diff-coverage step) was deleted on 2026-12-19 too (russ: "Delete it"):
+nothing read the record.
 
 `gate_adversary.py` holds test helpers that attack a gate, and has its own tests
 (`gate_adversary_test.py`).
 
-## bazel_gate
+## tools/bazel
 
-The Bazel wrapper. It checks disk space, runs only the pinned Bazel launcher
-and supervises the client. It admits
-nothing, queues nothing and limits nothing (russ, 2026-12-19, on the admission
-queue that was here: "I agree with your recommendation. Delete the queue."; on
-its caps: "Delete the caps"). What holds a machine's load is Bazel's own limits
-and the remote executors
-([rule](/docs/rules/process/parallelism-and-budget.md)).
+Agents, CI and the repository's own tools start Bazel as
+[`tools/bazel`](/tools/bazel), so that nothing has to be installed (russ,
+2026-12-27: "I want the repo entirely self-contained"). It downloads the
+Bazelisk that it pins to `~/.cache/dcfs/`, checks its hash and starts it. An
+installed Bazelisk runs the script in Bazel's place, so a person's plain `bazel`
+does the same. Before it starts Bazel, the script:
 
-Invoke it directly, not through `bazel run`:
+- refuses `--test_timeout` on `test` and `coverage` (russ, 2026-12-23: "Yes you
+  may"), unless `--nocache_test_results` is there. The action that the executors
+  cache holds the test's limit, so a result made with another limit than the
+  target's own is run again by everyone else (318 of the 321 tests one gate ran
+  that day);
+- gives `coverage`, and `--config=asan`, `ubsan`, `msan` or `tsan`, an output
+  base of its own, with the links `bazel-coverage-*` or `bazel-sanitizer-*`. One
+  server holds the analysis of one configuration: the sanitizers were 108 of the
+  189 analyses discarded in nine hours of 2026-12-24. A server left idle ends
+  after 90 minutes for coverage, which every presubmit runs, and 15 for a
+  sanitizer. A command that names its `--output_base` is left as it is, and so
+  is a sanitizer on a GitHub runner, whose toolchain is in the default base;
+- adds the commit, the branch and a tag for what runs the build (`gate`, `lane`,
+  `cloud` or `github`) as `--build_metadata`, by which BuildBuddy filters;
+- lowers the priority of every command but `run`.
 
-```bash
-python3 -I tools/agents/bazel_gate.py test --config=fast //tools/...
-python3 -I tools/agents/bazel_gate.py bazel build //dcfs:dcfs
-python3 -I tools/agents/bazel_gate.py bazelisk test //tools/agents/...
-```
-
-What `main` does, in order:
-
-1. It refuses (exit 1) any command that may run an action while the
-   filesystem of `~/.cache/bazel` (or of the image behind it, on a loop
-   device) has under 14 GiB or 5% of its inodes free (F1109: a cold lane
-   costs 9.1 GiB, and a full disk failed every run with ENOSPC). The message
-   says what to do: delete nothing yourself, stop and tell Integration
-   (`docs/rules/process/bazel-output-bases.md`). "May run an action" is
-   every command not in `NO_ACTION` (`query`, `cquery`, `aquery`, `info`,
-   `shutdown`, `version`, `help`, `license`, `clean`, `dump`,
-   `canonicalize-flags`, `mod`, `fetch`, `vendor`), a command with startup
-   options it cannot read included.
-   No client has started yet. It also refuses a `test` or `coverage` command
-   with `--test_timeout` (russ, 2026-12-23: "Yes you may"): the action the
-   executors cache holds the test's limit, so a result made with another limit
-   than the target's own is run again by every other lane and by the gate
-   (318 of the 321 tests one gate ran that day), while the lane that made it
-   shows it as cached. Allowed with `--nocache_test_results`, which shares
-   nothing. A limit in a bazelrc is not looked at (CI's `prepare.sh` sets one
-   for hosts without KVM).
-2. It resolves the launcher, and runs only a file whose sha256 is the pin:
-   `PIN_VERSION`, `PIN_SHA256` and `PIN_URL` at the top of
-   `bazel_gate.py` (bazelisk v1.29.0; the release's own `.sha256` agrees).
-   `.github/ci/prepare.sh` reads the same three lines, so CI and a machine run
-   the same launcher and no number is written twice; the pin is in the wrapper
-   because `tools/history_gate_main.cc` copies BASE's `tools/agents/*.py` into
-   its scratch and nothing else, so a separate data file would not travel.
-   The order, for a launcher named `bazel` or `bazelisk` (or left out):
-   a. the first file of that name on `PATH` whose hash is the pin (CI's, which
-      `prepare.sh` installed: no second download there). A file of another
-      hash, a shim or a bazelisk 1.25.0, is skipped, never run;
-   b. `~/.cache/dcfs/bazelisk-v1.29.0`. A copy whose hash is not the pin is
-      refused (it says what the file's hash is and to delete it);
-   c. none: the pinned release is downloaded to a temporary name in
-      `~/.cache/dcfs/`, checked against the pin, made executable and renamed
-      into place. Rename is atomic, so two wrappers that download at once
-      both end with a verified file, and a failed or wrong download leaves
-      nothing. Offline, the refusal names what was found on `PATH`, the URL,
-      the error and the file to copy a release to.
-   A launcher given by path (as in `bazel_gate.py /usr/bin/bazel ...`) is held
-   to the same hash, so the machine's `/usr/bin/bazel` (bazelisk 1.25.0) is
-   refused by path: leave the launcher out. This replaces the old refusal of a
-   `bazel` that is a wrapper of the gate (F277c: two processes exec'd each
-   other): the exec is of a file with the pinned hash, which a shim or a copy of
-   the gate never has, so that loop cannot start. The wrapper reads only `PATH`
-   and `HOME`; no variable, argument or other switch runs another launcher
-   (`LauncherPinTest` in `bazel_gate_test.py`). One limit: the hash is read,
-   then the file is exec'd, so a user who can replace a file between the two can
-   defeat it.
-3. It installs handlers for SIGINT, SIGTERM, SIGHUP and SIGQUIT, and starts the
-   client with the arguments as given (startup options, command, `run --`
-   program arguments), at nice 10 and, where a user's systemd runs, in the CPU
-   group the lanes share (`app-dcfs_lanes.slice`, beside a landing's own group);
-   the Bazel server it starts keeps both; a run's program has neither. A signal
-   that comes before the client is bound waits and is sent to it; one that comes
-   after is forwarded.
-   The gate returns the client's status (128+N for a client killed by signal N).
-   A `bazel run` that names no `--script_path` of its own gets one, before its
-   `--`: the client builds and writes a script, and the gate runs the script as
-   its own child. Bazel 9's client, run plain, goes on to exec the program with
-   no check for a signal after its build, and its handler only cancels the
-   server, so a signal there would be swallowed and the program would run on;
-   the cancel of a CI step reaches `tools/ci_test_driver` through the gate
-   (db7042c84, 5d438d0e7). The rule: a SIGINT, SIGTERM, SIGHUP or SIGQUIT
-   reaches the program, or the program never runs and the gate exits 128+N. A
-   signal from the start until the program may start (during the build, after
-   the build client exited, or one the client swallowed) cancels the program;
-   one while the program starts waits and is sent to it; one while it runs is
-   forwarded. Only one that comes after the program exited is lost: the program
-   ran, and the status is the program's. Python runs the handler in the gate's
-   main thread between two bytecodes; the gate drops the exited build client,
-   ends the build phase, then reads the cancels, so each signal is read as a
-   cancel there or waits for the program. A `run` with a `--script_path` of its
-   own is a build, and the gate runs no program.
-
-   With a launcher that swallows the four signals and does not exec its client
-   (bazelisk 1.25.0 was seen to swallow SIGTERM), the wrapper can send only to
-   the launcher it started, so what it guarantees is this and no more
-   (`SwallowedSignalTest`). A `bazel run`: the program never starts after a
-   signal, and the exit is 128+N, as above; the build itself is not cancelled
-   and ends on its own, because the signal never reached the client. Any
-   other command: the signal is sent to the launcher, which keeps it; the
-   client behind it does not hear it, and the wrapper returns the launcher's
-   own status, not 128+N, when it ends. A pinned launcher is meant not to do
-   this (see "Measured" below), which is why only one is run.
-
-Measured (2026-12-19, this machine, the pinned bazelisk v1.29.0 downloaded by
-the wrapper's own path, one remote `bazel test` of `bazel_gate_test` while it
-ran): the wrapper's child, the process it started from the launcher, was the
-Bazel client itself (`/proc/PID/exe` the Bazel binary under
-`~/.cache/bazelisk/downloads/`, no bazelisk process between): v1.29.0 execs the
-client and does not stay as a parent. One SIGTERM to the wrapper's PID reached
-it: the client printed "Bazel caught terminate signal; cancelling pending
-invocation", the client was gone and the wrapper's exit status was 8, Bazel's
-own status for an interrupted build. bazelisk 1.25.0 (`/usr/bin/bazel`) was not
-measured: the wrapper refuses it, and Bazel may not be run another way.
-
-The only flags it ever adds are a run's `--script_path` and those that give a
-`coverage` command, and one with `--config=asan`, `ubsan` or `msan`, an output
-base of its own (`apart`): `--output_base` (the lane's own, with `-coverage` or
-`-sanitizer` after it), `--max_idle_secs` (90 minutes for coverage, which every
-landing runs, and 15 for a sanitizer) and `--symlink_prefix=bazel-coverage-` or
-`bazel-sanitizer-`. So a sanitizer's logs
-are in `bazel-sanitizer-testlogs`, which the wrapper says each time;
-`bazel-testlogs` stays the plain build's. On a GitHub runner a sanitizer's job
-keeps the default base, where its toolchain is. One server holds the analysis of
-one configuration, so coverage in the lane's base discarded the analysis of
-every other command and the other way round. Measured on 2026-12-23 in one lane:
-the next test after coverage took 5 to 9 s with nothing discarded; coverage
-itself 274 s the first time in its base, 90 s on a new server and 4 s on a live
-one, whose memory was 0.74 GB. A command that names its `--output_base` is left
-as it is (CI's coverage job). A lane's `-coverage` and `-sanitizer` bases go
-when its own does. The sanitizers were 108 of the 189 analyses discarded in nine
-hours of 2026-12-24. A `--copt` on the command line is another configuration
-too, and was 52 of them: leave it out.
-
-Before a command that may run an action the wrapper says in how many other
-checkouts Bazel runs now, with the load (`others_running`), and from as many as
-the machine has CPUs on, to start only what cannot wait. It stops nothing and
-queues nothing; on a GitHub runner it says nothing.
-
-To `build`, `test`, `run` and `coverage` the wrapper adds `--build_metadata`
-flags (`described`): the commit, the branch, and a tag for what runs the build,
-`gate`, `lane`, `cloud` or `github`. BuildBuddy shows them and filters by them.
-They are part of no action's key.
-
-The disk check and the pin are always on: no environment variable, argument or
-other switch turns either off (F214, "no escape hatch"; `NoSwitchTest` in
-`bazel_gate_test.py` runs commands under many names of a switch, and under every
-kind of command, to show that each is refused for want of space and starts no
-client). Variables of the old queue (`DCFS_BAZEL_GATE_LANDING`,
-`DCFS_BAZEL_GATE_TRACE`, `DCFS_GATE_CLAIM`) mean nothing now and are ignored.
-
-`bash_guard` still refuses a heavy Bazel command that does not go through the
-wrapper, so the disk check cannot be skipped by mistake.
-
-Tests: `bazel_gate_test.py` (the guard, the disk check, that nothing is queued
-or appended, signals and exit status, the launcher pin and its download, a
-launcher that swallows signals, that prepare.sh holds no pin, the no-switch
-tests).
+Tests: `//tools:bazel_script_test`.
 
 ## bash_guard
 
@@ -200,7 +68,6 @@ command counts, not a mention in a string, a substitution or a here-document.
 
 | Refused | Rule |
 |---|---|
-| heavy `bazel` or `bazelisk` invocation without `python3 -I tools/agents/bazel_gate.py` | F180, [`rule-parallelism-and-budget`](/docs/rules/process/parallelism-and-budget.md) |
 | `pkill -f` / `pgrep -f` whose pattern matches the command text (the shell's own command line) | [`rule-no-pkill-self`](/docs/rules/agents/no-pkill-self.md) |
 | a `bazel` command in the main checkout, run by a lane agent (a session whose project directory is a lane, or any subagent) | [`rule-cd-into-lane`](/docs/rules/agents/cd-into-lane.md) |
 | `bazel run` with `--config=fast` before `--` | [`rule-no-bazel-run-fast`](/docs/rules/process/no-bazel-run-fast.md) |
@@ -226,12 +93,7 @@ or Monitor call with no command string (a Monitor WebSocket watch, which has
 `ws` instead of `command`, runs no shell and is allowed), or an exception of
 its own, is refused with a message naming the cause (F813): the harness's
 contract changed or the guard broke, and an allow would leave every rule off
-silently. A failed import of `bazel_gate` (an exception or a `SystemExit` at
-import, as a dirty main checkout can cause since the hook runs its copy) is
-caught: every rule that needs no import stays in force, an unwrapped Bazel
-command is refused naming the failure (the stand-in has no free command, so
-`bazel shutdown` too), and a wrapped one is judged by the other rules only,
-since `bazel_gate.py` cannot start when its imports fail (F1132). What the
+silently. What the
 program cannot report itself (a failed import of `bash_guard.py` itself,
 `python3` not starting, the timeout) is blocked by `"onFailure": "block"` in
 the hook entry (Claude Code 2.1.295 and later; the hooks reference, "Block the
@@ -242,10 +104,6 @@ not refused (russ, 2026-10-20). Registered in the checked-in
 change yourself"). So a lane's edit to `bash_guard.py` takes effect only after
 it lands, and a broken `bash_guard.py` on main refuses the guarded calls in
 every lane:
-
-Wrapped Bazel commands still get the existing lane, run-fast and pipeline
-checks. Mentioning the wrapper in an `echo` does not authorize another
-command; query-only invocations do not require the wrapper.
 
 ```json
 {"hooks": {"PreToolUse": [{"matcher": "Bash|Monitor", "hooks": [{"type": "command", "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/bash_guard.py", "timeout": 10, "onFailure": "block"}]}]}}
@@ -264,7 +122,7 @@ call it:
 
 ```bash
 cd ~/Sources/dircachefs/lanes/lane-N
-bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
+tools/bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
 ```
 
 - **It writes nothing into the source tree**. It used to take a report
@@ -282,14 +140,14 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   run.
 - The lcov is Bazel's combined report. Without `--lcov` it is
   `bazel-coverage-out/_coverage/_coverage_report.dat`: the report of the last
-  `bazel coverage` run through `bazel_gate`, by the link to coverage's own
+  `bazel coverage` run, by the link to coverage's own
   output base. `bazel-out` is never read: an old report there would be judged
   as if it were new. With it, any report, the raw one or the one CI publishes
   (`ci-coverage/coverage.lcov`: `SF`, `DA` and `BRDA` records of `dcfs/`,
   `bench/` and `tools/`); it must have been made at `HEAD`: the line numbers of
   the diff are the line numbers of the report. Take it from the CI run of the
   pushed commit (artifact `coverage-lcov`) or make it by running
-  `bazel run //tools:ci_test_driver -- --coverage` with
+  `tools/bazel run //tools:ci_test_driver -- --coverage` with
   `--test_size_filters=small,medium`, whose report is then
   `--lcov=ci-coverage/coverage.lcov`: 40:50 with the test cache off
   and the build cache warm, 12 s when nothing changed (F277c cost note).
@@ -318,7 +176,7 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
 
   ```bash
   cd ~/Sources/dircachefs/lanes/lane-N
-  bazel run //tools:history_gate -- --record-in ~/Sources/dircachefs \
+  tools/bazel run //tools:history_gate -- --record-in ~/Sources/dircachefs \
       --before-tests MAIN HEAD
   ```
 
@@ -354,7 +212,7 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   change, a listed line and an untouched uncovered line accepted) and
   `//tools/diff_coverage:check_test` (the command over a repository made in a
   temporary directory: a range, the empty range, nothing written into the
-  tree). `bazel test //tools/...` runs them.
+  tree). `tools/bazel test //tools/...` runs them.
 - CI: the `coverage` job runs it on the report it just made, over
   `github.event.before..HEAD` (pushes) or the pull request's base and the
   merge commit (`//tools/diff_coverage:check_test` pins the call).
@@ -369,7 +227,7 @@ of files only russ may change and the `Russ-approved:` trailer were removed
 stays until a follow-up renames it.
 
 ```bash
-bazel run //tools:gated_files_tool -- --first=REV --last=REV [--workspace=DIR]
+tools/bazel run //tools:gated_files_tool -- --first=REV --last=REV [--workspace=DIR]
 ```
 
 - `--first=REV`: the first commit of the range, included. `--last=REV`: the

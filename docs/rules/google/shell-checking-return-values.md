@@ -17,5 +17,5 @@ Google Shell Style Guide, [Checking Return Values][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s8.1-checking-return-values
+tools/bazel run //tools:google_section -- shell#s8.1-checking-return-values
 ```
