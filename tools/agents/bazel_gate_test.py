@@ -582,7 +582,7 @@ class SupervisorTest(unittest.TestCase):
                 self.assertEqual(self.calls(log), [seen])
 
     def test_coverage_that_names_its_output_base_keeps_it(self):
-        # CI's coverage.sh: its runner has one configuration, and the
+        # CI's coverage job: its runner has one configuration, and the
         # toolchain restored into the default base.
         executable, log = self.logging_client()
         top, _ = self.workspace()

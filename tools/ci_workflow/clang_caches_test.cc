@@ -109,8 +109,8 @@ TEST(AnalyzerTest, AnotherJobThatNamesTheCacheIsRejected) {
 TEST(CoverageClangTest, TheRunMayNameTheBuildsConfigItself) {
   EXPECT_THAT(CoverageClangProblems(CiEditedFrom(
                   "coverage",
-                  {.old_text = "coverage.sh --test_size_filters=small,medium",
-                   .new_text = "coverage.sh --config=coverage_build"})),
+                  {.old_text = "--coverage --test_size_filters=small,medium",
+                   .new_text = "--coverage --config=coverage_build"})),
               IsEmpty());
 }
 
@@ -140,8 +140,8 @@ TEST(CoverageClangTest, BadJobsAreRejected) {
            {.old_text = " && steps.clangcache.outputs.cache-hit != 'true' && "
                         "steps.clangbuild",
             .new_text = " && steps.clangbuild"},
-           {.old_text = "coverage.sh --test_size_filters=small,medium",
-            .new_text = "coverage.sh"},
+           {.old_text = "--coverage --test_size_filters=small,medium",
+            .new_text = "--coverage --keep_going"},
        })) {
     EXPECT_THAT(CoverageClangProblems(CiEditedFrom("coverage", edit)),
                 Not(IsEmpty()))

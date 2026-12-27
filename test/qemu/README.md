@@ -1192,9 +1192,9 @@ source-based coverage and collects it from the guests:
 
 Self-checks: `//test/qemu:coverage_pipeline_test` runs an instrumented
 fixture through the same `cov-lcov.sh` and requires the function that ran to
-have hits and the one that did not to appear with 0 hits (`check-lcov.sh
---zero`); `.github/ci/coverage.sh` runs `check-lcov.sh` over the combined
-report so an empty report fails CI.
+have hits and the one that did not to appear with 0 hits. CI's coverage job
+(`tools/ci_coverage.h`) requires hits in three files of the combined report,
+so an empty report fails CI.
 
 ## Gates and their self-checks
 
@@ -1233,7 +1233,7 @@ gate is disabled.
 | ownership_test (Debian image root ownership) | `//third_party/debian:mkrootfs_test` (an image from a small tar has the owners, groups and modes of the tar, which no builder without privilege can give files) |
 | rootfs_invariant_test (Debian rootfs matches tar) | `//third_party/debian:rootfs_expectation_test` (the comparison names a path whose mode, owner or size differs, and one that is missing) |
 | the C++ toolchain is the pinned clang (7.1) | `//tools:toolchain_test` (its own cases: a gcc and a wrong-version clang info file must be rejected) |
-| the coverage report has coverage in it (7.2) | `//test/qemu:coverage_pipeline_test` (an instrumented fixture: the function that ran has hits, the one that did not shows 0 hits; an empty lcov, a missing source and a covered function claimed uncovered are rejected by `check-lcov.sh`) |
+| the coverage report has coverage in it (7.2) | `//test/qemu:coverage_pipeline_test` (an instrumented fixture: the function that ran has hits, the one that did not shows 0 hits); `//tools:ci_coverage_test` and `//tools:lcov_report_test` (a report without hits in a file that must have them fails the job) |
 | the toolchain takes nothing from the host but glibc's runtime (7.1b: include list, C library files, configuration file, loaded libraries) | `//tools:toolchain_hermetic_self_check_test` (the real checker over a good probe and one probe per leak: a host include directory, a host `libc.a`, a host `libxml2` loaded, a second configuration file) |
 | the LLVM unpacking keeps what `toolchains_llvm` needs (7.1b skip list) | `//third_party/llvm:extract_test` (the real `extract.py` over a release-shaped archive: nothing the template or its tool list names is skipped, what is skipped is not written, no written link dangles, a wrong prefix fails; with `clangd` back in the skip list it fails naming it) |
 | a dynamic guest binary's libraries come from the sysroot (7.1b) | `//test/qemu:mkinitramfs_test` (libc and the interpreter equal the sysroot's; a failing readelf and a library missing from the sysroot fail the script) |

@@ -131,9 +131,9 @@ the large and enormous tests, and the trace-validation tests, are not in it.
 CI publishes it as the `coverage-lcov` artifact (dcfs, bench and tools only);
 the gate below runs only there.
 
-The gate (`//tools:coverage_gate_tool`, run by `.github/ci/coverage.sh` in the
-CI coverage job only, not in the local tiers): `dcfs/*.cc` line and branch
-coverage of the published report must not fall below the committed baseline
+The gate (`//tools:coverage_gate_tool`, run by CI's coverage job only, not in
+the local tiers): `dcfs/*.cc` line and branch coverage of the published report
+must not fall below the committed baseline
 `dcfs/coverage_baseline.txt` (percentages of the small and medium tiers, two
 decimals). Below it on either, the job fails with the numbers. Above it by 0.1
 or more on either, the job passes and prints (and adds to the job summary) a

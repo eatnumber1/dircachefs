@@ -7,6 +7,8 @@
 //
 //   python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver
 //       -- --config=fast
+//
+// With --coverage it is the coverage job's instead (tools/ci_coverage.h).
 #include <cstddef>
 #include <cstdio>
 #include <span>
@@ -17,6 +19,7 @@
 #include "absl/strings/str_format.h"
 #include "bedrock/environment.h"
 #include "bedrock/span_of.h"
+#include "tools/ci_coverage.h"
 #include "tools/ci_system_host.h"
 #include "tools/ci_test_driver.h"
 
@@ -44,5 +47,9 @@ int main(int argc, char **argv) {
   // The one place argv gets a length (bedrock/span_of.h).
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string> args(argv_span.begin() + 1, argv_span.end());
-  return dcfs::DriveCiTest(args, dcfs::CiEnvironmentFor(variables), host);
+  dcfs::CiEnvironment settings = dcfs::CiEnvironmentFor(variables);
+  if (std::erase(args, "--coverage") > 0) {
+    return dcfs::DriveCiCoverage(args, settings, host);
+  }
+  return dcfs::DriveCiTest(args, settings, host);
 }
