@@ -12423,7 +12423,7 @@ RENAME_PLANTS = {
             "rename_plan.cc",
         ),
     ],
-    "rename_onto_a_file": [
+    "rename_onto_a_file_in_one_directory": [
         (
             "an_open_files_row_deleted",
             "row-deleted-of-an-open-file",
@@ -12442,8 +12442,18 @@ RENAME_PLANTS = {
             "last && !OpenFdOf(removal.id).has_value()",
             "last && !removal.stale && !OpenFdOf(removal.id).has_value()",
         ),
+        (
+            "a_link_counted_off_twice",
+            "links-too-few",
+            "[&] { return CountLinkOff(ctx_, removal.id); }",
+            "[&] {\n" +
+            "    absl::Status first = CountLinkOff(ctx_, removal.id);\n" +
+            "    if (!first.ok()) return first;\n" +
+            "    return CountLinkOff(ctx_, removal.id);\n" +
+            "  }",
+        ),
     ],
-    "rename_onto_a_directory": [
+    "rename_onto_a_directory_in_one_directory": [
         (
             "the_new_name_holds_the_replaced",
             "cached-name-is-another",
@@ -12522,20 +12532,7 @@ RENAME_PLANTS = {
             "rename_plan.cc",
         ),
     ],
-    # Its run in two directories takes over ten minutes.
-    "rename_onto_a_file_in_one_directory": [
-        (
-            "a_link_counted_off_twice",
-            "links-too-few",
-            "[&] { return CountLinkOff(ctx_, removal.id); }",
-            "[&] {\n" +
-            "    absl::Status first = CountLinkOff(ctx_, removal.id);\n" +
-            "    if (!first.ok()) return first;\n" +
-            "    return CountLinkOff(ctx_, removal.id);\n" +
-            "  }",
-        ),
-    ],
-    "rename_onto_a_file_that_fails_but_changes": [
+    "rename_onto_nothing_in_one_directory_that_fails_but_changes": [
         (
             "failure_drops_nothing",
             "not-dropped",
@@ -12654,8 +12651,8 @@ RENAME_PLANTS = {
 # have the second directory.
 RENAME_KINDS = {
     "rename_onto_nothing": (["NO_OBJECT"], range(4)),
-    "rename_onto_a_file": ([], range(4)),
-    "rename_onto_a_directory": (["A_DIRECTORY"], range(4)),
+    "rename_onto_a_file": ([], range(8)),
+    "rename_onto_a_directory": (["A_DIRECTORY"], range(8)),
     "rename_exchange": (["EXCHANGE"], range(8)),
     "rename_onto_itself": (["SAME_OBJECT"], range(4)),
     "rename_exchange_with_itself": (
@@ -12670,17 +12667,24 @@ RENAME_KINDS = {
 RENAME_ONE_DIRECTORY = "_in_one_directory"
 
 # The proofs that have plants or whose two sides are looked for. The others are
-# the same code with other answers.
+# the same code with other answers. (The plants are where a run takes seconds:
+# of a replaced object in one directory, and of a failure onto nothing.)
 RENAME_PROOFS = {
     kind: defines
     for kind, (defines, _) in RENAME_KINDS.items()
 } | {
-    "rename_onto_a_file_that_fails_but_changes": [
+    "rename_onto_nothing_in_one_directory_that_fails_but_changes": [
+        "NO_OBJECT",
+        "ONE_DIRECTORY",
         "FAILS",
         "BUT_CHANGES",
     ],
     "rename_onto_a_file_not_opened": ["NOT_OPENED"],
     "rename_onto_a_file_in_one_directory": ["ONE_DIRECTORY"],
+    "rename_onto_a_directory_in_one_directory": [
+        "A_DIRECTORY",
+        "ONE_DIRECTORY",
+    ],
     "rename_onto_nothing_in_one_directory": [
         "NO_OBJECT",
         "ONE_DIRECTORY",
