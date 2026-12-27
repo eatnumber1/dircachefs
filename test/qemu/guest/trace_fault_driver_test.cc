@@ -45,7 +45,7 @@ absl::Status SetFlags(const FileDescriptor &fd, int flags) {
 // d, f and g are nodeids 2, 3 and 4. Waiting until the daemon holds no
 // lookup puts every FORGET before the next lookup of f (the kernel may serve
 // a request before queued forgets: fs/fuse/dev.c:fuse_dev_do_read). The
-// caches are dropped twice, as idle.sh does: why twice frees every unused
+// caches are dropped twice, as idle_test does: why twice frees every unused
 // dentry here, and the one case it rests on this guest for, is in
 // formal/README.md:the-traces (the guests' negative controls).
 TEST(TraceFaultDriverTest, LookupsForgetsARefusedOpenAndAnEntryAgain) {

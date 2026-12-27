@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The verdicts of guest/memory.sh over the numbers it measured: a pure
+// The verdicts of memory_test over the numbers it measured: a pure
 // function, so that a host test gives it made-up measurements.
 #ifndef TEST_QEMU_GUEST_MEMORY_VERDICTS_H_
 #define TEST_QEMU_GUEST_MEMORY_VERDICTS_H_
@@ -10,7 +10,7 @@
 
 namespace dcfs {
 
-// What guest/memory.sh measured, in KiB unless named otherwise.
+// What memory_test measured, in KiB unless named otherwise.
 struct MemoryMeasures {
   // Whether dcfs is the sanitized build.
   bool asan = false;
@@ -39,8 +39,7 @@ struct MemoryVerdict {
 // What a find added per entry, in bytes.
 int64_t BytesPerInode(const MemoryMeasures &measures);
 
-// The verdicts, in the order guest/memory.sh prints them: find-grows-rss,
-// bytes-per-inode, second-tree.
+// The verdicts, in this order: find-grows-rss, bytes-per-inode, second-tree.
 std::vector<MemoryVerdict> MemoryVerdicts(const MemoryMeasures &measures);
 
 // The TEST line of guest/lib.sh's pass, fail and skip, with its newline.

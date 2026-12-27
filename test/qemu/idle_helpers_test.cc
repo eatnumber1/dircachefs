@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The helpers that guest/idle.sh and guest/lib.sh give the idle tests for a
+// The helpers that guest/lib.sh gives the scripts for a
 // guest whose clock may jump (UML with time travel) and whose disks are not
 // named vdX (ubdX), run by the guest's own busybox sh over canned files:
 //   disk_kernel_name  a device node that is a link names the kernel's disk;
 //   blocked_in_kernel the state D of a /proc/PID/status;
-//   io_counts         the counters of a disk in /proc/diskstats, or its
-//                     absence, as idle.sh has it.
-// The environment names the files: IDLE_HELPERS_BUSYBOX, IDLE_HELPERS_LIB and
-// IDLE_HELPERS_IDLE.
+// The environment names the files: IDLE_HELPERS_BUSYBOX and IDLE_HELPERS_LIB.
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -68,8 +65,8 @@ class IdleHelpersTest : public testing::Test {
     std::ofstream(work_ / name) << text;
   }
 
-  // What `commands` print after guest/lib.sh and, when `idle` is set, the
-  // text of idle.sh's io_counts, run by the guest's sh with its tools only.
+  // What `commands` print after guest/lib.sh, run by the guest's sh with its
+  // tools only.
   std::string Run(const std::string &commands) {
     std::ofstream(work_ / "run.sh")
         << ". "
@@ -167,42 +164,6 @@ TEST_F(IdleHelpersTest, QuiesceDaemonWaitsForTheStateD) {
   EXPECT_THAT(Function(ReadFile(TestEnvironmentValue("IDLE_HELPERS_LIB")),
                        "quiesce_daemon"),
               testing::HasSubstr("blocked_in_kernel \"/proc/$1/status\""));
-}
-
-// io_counts of idle.sh over a canned /proc/diskstats: the reads and writes of
-// the one disk, matched by its whole name (not ubdb1), once nothing is in
-// flight on it; no line for the disk is a failure the checks name.
-TEST_F(IdleHelpersTest, TheCountersOfTheDiskOrAFailure) {
-  Write("diskstats",
-        "   8       0 ubda 10 0 100 5 20 0 200 7 0 3 3\n"
-        "   8      17 ubdb1 99 0 1 2 98 0 3 4 0 5 6\n"
-        "   8      16 ubdb 47 0 1 2 210 0 3 4 0 5 6\n");
-  std::string io_counts = Function(
-      ReadFile(TestEnvironmentValue("IDLE_HELPERS_IDLE")), "io_counts");
-  std::string stats = work_.string() + "/diskstats";
-  EXPECT_EQ(Run(io_counts + "DEV=ubdb; io_counts " + stats + "; echo rc=$?"),
-            "47 210\nrc=0\n");
-  EXPECT_EQ(Run(io_counts + "DEV=ubdz; io_counts " + stats + "; echo rc=$?"),
-            "rc=1\n");
-}
-
-// A request in flight on the disk at the first read: io_counts reads again, and
-// answers with the counters of the read that finds none. The file is a FIFO
-// whose writer gives one line at each open (in flight 1, then 0). The writer
-// opens the second time only when no process has the FIFO open any more (the
-// first reader has seen its end of file), so the lines are never read as one
-// stream; it spins on /proc, it does not sleep.
-TEST_F(IdleHelpersTest, ARequestInFlightIsWaitedOutNotAFailure) {
-  std::string stats = work_.string() + "/stats";
-  std::string busy = "8 16 ubdb 47 0 1 2 210 0 3 4 1 5 6";
-  std::string quiet = "8 16 ubdb 48 0 1 2 211 0 3 4 0 5 6";
-  EXPECT_EQ(Run(Function(ReadFile(TestEnvironmentValue("IDLE_HELPERS_IDLE")),
-                         "io_counts") +
-                "mkfifo " + stats + "\n{ echo '" + busy + "' >" + stats +
-                "; while ls -l /proc/[0-9]*/fd 2>/dev/null | grep -q '> " +
-                stats + "$'; do :; done; echo '" + quiet + "' >" + stats +
-                "; } &\nDEV=ubdb; io_counts " + stats + "; echo rc=$?\nwait"),
-            "48 211\nrc=0\n");
 }
 
 }  // namespace

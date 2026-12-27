@@ -18,7 +18,6 @@ RARE_GUEST_HELPERS = [
     "dcfs_bench",
     "fsstress",
     "fsx",
-    "memory_verdicts",
     "replay-log",
 ]
 
@@ -30,11 +29,7 @@ GUEST_HELPERS_OF_SCRIPT = {
     "bench_write.sh": ["dcfs_bench"],
     "cancel.sh": ["dcfs_bench"],
     "cancel_inventory.sh": ["dcfs_bench"],
-    "destroy.sh": ["dcfs_bench"],
     "fault_recover.sh": ["dcfs_bench"],
-    "idle_long.sh": ["dcfs_bench"],
-    "idle_short.sh": ["dcfs_bench"],
-    "memory.sh": ["dcfs_bench", "memory_verdicts"],
     "sqlite_durability.sh": ["crash_states", "replay-log"],
     "stress_long.sh": ["fsstress", "fsx"],
     "stress_random.sh": ["fsstress", "fsx"],

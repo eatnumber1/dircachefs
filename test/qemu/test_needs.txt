@@ -217,10 +217,10 @@
 //examples/loopback:xfstests_test_6_12 | module_overlay | the modules bundle has overlay
 //examples/loopback:xfstests_test_latest | module_loop | the modules bundle has loop
 //examples/loopback:xfstests_test_latest | module_overlay | the modules bundle has overlay
-//test/qemu:atime_test_btrfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
+//test/qemu:atime_test_btrfs | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
 //test/qemu:atime_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:atime_test_ext4 | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
-//test/qemu:atime_test_xfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
+//test/qemu:atime_test_ext4 | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
+//test/qemu:atime_test_xfs | io_counters | guest/atime_test.cc:AClosedFilesComesFromTheCache compares the disk's read requests for a verdict
 //test/qemu:atime_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:bench_full_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:bench_full_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
@@ -257,11 +257,11 @@
 //test/qemu:cancel_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
 //test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (guest/casefold_tune_oops.sh)
-//test/qemu:copy_test_btrfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
+//test/qemu:copy_test_btrfs | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
 //test/qemu:copy_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:copy_test_ext4 | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
-//test/qemu:copy_test_ext4 | unicode | the disk is made with -O casefold -E encoding=utf8, and chattr +F through dcfs is checked (guest/copy.sh casefold-refused)
-//test/qemu:copy_test_xfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
+//test/qemu:copy_test_ext4 | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
+//test/qemu:copy_test_ext4 | unicode | the disk is made with -O casefold -E encoding=utf8, and chattr +F through dcfs is checked (guest/copy_test.cc casefold-refused)
+//test/qemu:copy_test_xfs | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
 //test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cpus_test | second_cpu | the test is that the guest reports 2 online CPUs
 //test/qemu:crash_test_btrfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
@@ -275,8 +275,8 @@
 //test/qemu:create_test_xfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:create_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:credentials_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:credentials_test_ext4 | ext4_acl | guest/credentials.sh:295 sets system.posix_acl_access on an ext4 file
-//test/qemu:credentials_test_ext4_journal | ext4_acl | guest/credentials.sh:295 sets system.posix_acl_access on an ext4 file
+//test/qemu:credentials_test_ext4 | ext4_acl | guest/credentials_test.cc sets system.posix_acl_access on an ext4 file
+//test/qemu:credentials_test_ext4_journal | ext4_acl | guest/credentials_test.cc sets system.posix_acl_access on an ext4 file
 //test/qemu:credentials_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cthon04_failure_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:cthon04_failure_test | module_nfsv4 | the modules bundle has nfsv4
@@ -347,18 +347,14 @@
 //test/qemu:destroy_open_file_test | module_overlay | the modules bundle has overlay
 //test/qemu:destroy_open_file_test_6_12 | module_overlay | the modules bundle has overlay
 //test/qemu:destroy_open_file_test_latest | module_overlay | the modules bundle has overlay
-//test/qemu:destroy_test | io_counters | guest/destroy.sh:125 compares the disk's sectors-read counter for a verdict
+//test/qemu:destroy_test | io_counters | guest/destroy_test.cc compares the disk's sectors-read counter for a verdict
 //test/qemu:dio_alignment_test | io_counters | guest/dio_alignment_test.cc:116 reads a block device's stat file for the sectors it read and wrote
 //test/qemu:dio_alignment_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:dio_alignment_test | virtio_disk_names | guest/dio_alignment_test.cc:116 reads a disk's kernel name in sysfs
 //test/qemu:disk_counters_test | io_counters | guest/disk_counters_test.cc reads /proc/diskstats, /sys/block/<disk>/stat and the cost cgroup's io.stat (CostCgroupReadRequests) for its verdict
 //test/qemu:drop_caches_reads_device_test | io_counters | guest/drop_caches_reads_device_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:enospc_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:enospc_backing_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:enospc_backing_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:enospc_backing_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:enospc_backing_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:enospc_cache_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_a_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_a_test | module_loop | the modules bundle has loop
 //test/qemu:fault_ace_b_test | module_dm_flakey | the modules bundle has dm_flakey
@@ -545,12 +541,12 @@
 //test/qemu:generic_sync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:idle_long_test_uml | io_counters | guest/idle.sh:141 reads /proc/diskstats for the backing-idle and counters-live verdicts
-//test/qemu:idle_short_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/idle.sh:208 expects a cold direct read of the backing directory to move the read counter (btrfs 3649833a58b6, Linux 6.16)
-//test/qemu:idle_short_test_btrfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_long_test_uml | io_counters | guest/idle_test.cc reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/idle_test.cc expects a cold direct read of the backing directory to move the read counter (btrfs 3649833a58b6, Linux 6.16)
+//test/qemu:idle_short_test_btrfs | io_counters | guest/idle_test.cc reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:idle_short_test_ext4 | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
-//test/qemu:idle_short_test_xfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_ext4 | io_counters | guest/idle_test.cc reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_xfs | io_counters | guest/idle_test.cc reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
@@ -1070,10 +1066,10 @@
 //test/qemu:names_below_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:names_random_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:names_random_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:names_test_btrfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
+//test/qemu:names_test_btrfs | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:names_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:names_test_ext4 | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
-//test/qemu:names_test_xfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
+//test/qemu:names_test_ext4 | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
+//test/qemu:names_test_xfs | io_counters | guest/names_test.cc:reads_of compares the disk's read requests for a verdict
 //test/qemu:names_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:nfs_acl_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:nfs_acl_test | module_nfsd | the modules bundle has nfsd
@@ -1153,13 +1149,13 @@
 //test/qemu:nfs_test_uml | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_test_uml | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_test_uml | nfs_server | the modules bundle has nfsd
-//test/qemu:passthrough_test_btrfs | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
-//test/qemu:passthrough_test_btrfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
+//test/qemu:passthrough_test_btrfs | fuse_passthrough | guest/passthrough_test.cc:TheKernelReadsTheContentsWithoutDcfs passes only if a 64 MiB read makes fewer than 32 READs of the daemon
+//test/qemu:passthrough_test_btrfs | io_counters | guest/passthrough_test.cc:DiskReadsOf compares the disk's read requests for a verdict
 //test/qemu:passthrough_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:passthrough_test_ext4 | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
-//test/qemu:passthrough_test_ext4 | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
-//test/qemu:passthrough_test_xfs | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
-//test/qemu:passthrough_test_xfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
+//test/qemu:passthrough_test_ext4 | fuse_passthrough | guest/passthrough_test.cc:TheKernelReadsTheContentsWithoutDcfs passes only if a 64 MiB read makes fewer than 32 READs of the daemon
+//test/qemu:passthrough_test_ext4 | io_counters | guest/passthrough_test.cc:DiskReadsOf compares the disk's read requests for a verdict
+//test/qemu:passthrough_test_xfs | fuse_passthrough | guest/passthrough_test.cc:TheKernelReadsTheContentsWithoutDcfs passes only if a 64 MiB read makes fewer than 32 READs of the daemon
+//test/qemu:passthrough_test_xfs | io_counters | guest/passthrough_test.cc:DiskReadsOf compares the disk's read requests for a verdict
 //test/qemu:passthrough_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:per_open_flags_test_btrfs | cachestat | guest/per_open_flags_test.cc asks cachestat(2) whether a file has a dirty page
 //test/qemu:per_open_flags_test_btrfs | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
@@ -1283,11 +1279,11 @@
 //test/qemu:ram_disks_test | module_loop | the modules bundle has loop
 //test/qemu:ram_disks_test | module_xfs | the modules bundle has xfs
 //test/qemu:ram_disks_test | virtio_disk_names | guest/ram_disks.sh:73 names a disk by its kernel name in sysfs
-//test/qemu:readonly_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/readonly.sh:205 expects the sectors-read counter to move after the drop (btrfs 3649833a58b6, Linux 6.16)
-//test/qemu:readonly_test_btrfs | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
+//test/qemu:readonly_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/readonly_test.cc:ExpectListedFromTheCache expects the read counter to move after the drop (btrfs 3649833a58b6, Linux 6.16)
+//test/qemu:readonly_test_btrfs | io_counters | guest/readonly_test.cc:ExpectListedFromTheCache compares the disk's read requests for a verdict
 //test/qemu:readonly_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:readonly_test_ext4 | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
-//test/qemu:readonly_test_xfs | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
+//test/qemu:readonly_test_ext4 | io_counters | guest/readonly_test.cc:ExpectListedFromTheCache compares the disk's read requests for a verdict
+//test/qemu:readonly_test_xfs | io_counters | guest/readonly_test.cc:ExpectListedFromTheCache compares the disk's read requests for a verdict
 //test/qemu:readonly_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:remount_ro_durable_nojournal_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:remount_ro_durable_nojournal_test | module_sd_mod | the modules bundle has sd_mod

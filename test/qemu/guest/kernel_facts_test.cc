@@ -480,8 +480,8 @@ TEST(MappingAtimeFactsTest, AMmapStampsTheAtimeAndAFaultAfterTheCloseDoesNot) {
 //                          access ACL from the owner, group and other bits
 // ---------------------------------------------------------------------------
 
-// The users credentials.sh names (guest.h): alice in group kSharedGroup, bob
-// outside it.
+// The users credentials_test.cc names (guest.h): alice in group kSharedGroup,
+// bob outside it.
 Identity Alice() {
   return {
       .uid = kAliceUid, .gid = kAliceGid, .groups = {kAliceGid, kSharedGroup}};
