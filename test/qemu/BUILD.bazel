@@ -173,7 +173,6 @@ exports_files([
     "guest/init",
     "scripts/mkinitramfs.sh",
     "scripts/run-qemu.sh",
-    "scripts/cov-lcov.sh",
     "filesystems.bzl",
     "guest_limits.bzl",
     "need_kernel_config.txt",
@@ -9346,7 +9345,6 @@ filegroup(
     name = "host_library_scripts",
     testonly = True,
     srcs = [
-        "scripts/cov-lcov.sh",
         "scripts/mkinitramfs.sh",
     ],
     visibility = ["//tools:__pkg__"],  # host_sh_structure_test: it is complete
@@ -10849,7 +10847,10 @@ qemu_cc_test(
 cc_binary(
     name = "cov_fixture",
     testonly = 1,
-    srcs = ["testdata/cov_fixture.cc"],
+    srcs = [
+        "testdata/cov_fixture.cc",
+        "testdata/testonly/cov_left_out.h",
+    ],
     copts = ["-fprofile-instr-generate", "-fcoverage-mapping"],
     linkopts = ["-fprofile-instr-generate"],
 )
@@ -10887,9 +10888,6 @@ cc_test(
     data = [
         ":cov_fixture",
         ":cov_fork_fixture",
-        ":host_sh_launcher",
-        ":host_tools",
-        "scripts/cov-lcov.sh",
         "//test/env:busybox",
         "@dcfs_llvm//:bin/llvm-cov",
         "@dcfs_llvm//:bin/llvm-profdata",
@@ -10899,17 +10897,16 @@ cc_test(
         "BUSYBOX": "$(rootpath //test/env:busybox)",
         "COV_FIXTURE": "$(rootpath :cov_fixture)",
         "COV_FORK_FIXTURE": "$(rootpath :cov_fork_fixture)",
-        "COV_LCOV": "$(rootpath scripts/cov-lcov.sh)",
-        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
-        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "LLVM_COV": "$(rootpath @dcfs_llvm//:bin/llvm-cov)",
         "LLVM_PROFDATA": "$(rootpath @dcfs_llvm//:bin/llvm-profdata)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":cov_lcov",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -15334,7 +15331,7 @@ cc_test(
     srcs = ["uml_runner_coverage_test.cc"],
     data = [
         ":cov_collect",
-        ":fake_cov_script",
+        ":fake_llvm_tool",
         ":fake_qemu",
         ":fake_uml_host",
         ":uml_runner_main",
@@ -15342,7 +15339,7 @@ cc_test(
     ],
     env = {
         "COV_COLLECT": "$(rootpath :cov_collect)",
-        "FAKE_COV_SCRIPT": "$(rootpath :fake_cov_script)",
+        "FAKE_LLVM_TOOL": "$(rootpath :fake_llvm_tool)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "FAKE_UML_HOST": "$(rootpath :fake_uml_host)",
         "UML_RUNNER": "$(rootpath :uml_runner_main)",
@@ -15372,10 +15369,27 @@ cc_library(
     features = ["-coverage"],
     visibility = ["//visibility:public"],
     deps = [
+        ":cov_lcov",
         "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# LLVM's profiles as lcov.
+cc_library(
+    name = "cov_lcov",
+    testonly = 1,
+    srcs = ["cov_lcov.cc"],
+    hdrs = ["cov_lcov.h"],
+    deps = [
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock:subprocess",
+        "@bedrock//bedrock/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -15402,19 +15416,17 @@ cc_binary(
     ],
 )
 
-# Stands for scripts/cov-lcov.sh in the tests of cov_collect: writes its
-# arguments and the names of the profiles it is given to its lcov file.
+# Stands for llvm-profdata and llvm-cov in the tests of cov_collect: its report
+# names the profiles and the binaries it is given.
 cc_binary(
-    name = "fake_cov_script",
+    name = "fake_llvm_tool",
     testonly = 1,
-    srcs = ["fake_cov_script.cc"],
+    srcs = ["fake_llvm_tool.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":environment",
-        ":environment_of_this_process",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock:span_of",
-        "@absl//absl/status",
+        "@absl//absl/base:nullability",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -15426,8 +15438,8 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["cov_collect_test.cc"],
-    data = [":fake_cov_script"],
-    env = {"FAKE_COV_SCRIPT": "$(rootpath :fake_cov_script)"},
+    data = [":fake_llvm_tool"],
+    env = {"FAKE_LLVM_TOOL": "$(rootpath :fake_llvm_tool)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":cov_collect_lib",

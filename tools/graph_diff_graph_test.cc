@@ -69,22 +69,6 @@ TEST(RealGraph, KeepsTheBranchesOfASelect) {
   EXPECT_GT(with_branches, kFewTests / 2);
 }
 
-TEST(RealGraph, KeepsTheBranchesOfAnEnvSelect) {
-  // The UML tests set env under coverage_build only (test/qemu/qemu_test.bzl).
-  const TestGraph &graph = RealGraph();
-  size_t selected = 0;
-  for (const auto &[label, record] : graph.tests) {
-    for (const DictElement &element : record.env) {
-      if (element.size() < 2) continue;
-      ++selected;
-      EXPECT_TRUE(
-          element.contains("@@bedrock+//tools/build_settings:coverage_build"))
-          << label;
-    }
-  }
-  EXPECT_GT(selected, 0);
-}
-
 TEST(RealGraph, ADeletedTestIsOneFindingAndNoOtherTestChanges) {
   const TestGraph &base = RealGraph();
   ASSERT_FALSE(base.tests.empty());

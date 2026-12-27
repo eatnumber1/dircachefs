@@ -30,6 +30,5 @@ test/qemu/guest/sqlite_durability_lib.sh 64
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 30
 test/qemu/ram_disks_lib_test.sh 46
-test/qemu/scripts/cov-lcov.sh 43
 test/qemu/scripts/mkinitramfs.sh 173
-test/qemu/scripts/run-qemu.sh 825
+test/qemu/scripts/run-qemu.sh 820

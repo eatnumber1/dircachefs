@@ -1030,7 +1030,7 @@ parent leg of `RunUmount` may read 0 although it ran). Changed lines that need
 no hit are listed there too ("Exempt changed lines").
 The same file records the artifacts of the tooling
 (branch counts of 2^32-1 from lost updates and from forks; both found by
-measurement, fixed, and guarded by `test/qemu/scripts/cov-lcov.sh`).
+measurement, fixed, and guarded by `test/qemu/cov_lcov.h`).
 
 ## Mutation testing
 

@@ -717,7 +717,7 @@ bool WritesMachineShebang(std::string_view script) {
       });
 }
 
-// Every host script, run-qemu.sh, its library and cov-lcov.sh included.
+// Every host script, run-qemu.sh and its library included.
 TEST(HostScriptCommands, EveryCommandOfEveryScriptIsAnApplet) {
   absl::btree_set<std::string> applets = Applets();
   ASSERT_TRUE(applets.contains("awk"));

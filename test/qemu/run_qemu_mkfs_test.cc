@@ -205,9 +205,9 @@ TEST_F(RunQemuMkfsTest, AfterScsiDisksTheAddedDisksAreVdaAndVdb) {
   environment_ = environment_.With("COVERAGE_DIR", Path("coverage"));
   // The fake guest leaves no profile, so the run fails: not what is asked.
   Run({.options = {"--systemd-image", Path("image"), "--qemu-img",
-                   Path("bin/qemu-img"), "--cov-script", "x",
-                   "--cov-llvm-profdata", "x", "--cov-llvm-cov", "x",
-                   "--cov-collect", "x", "--cov-object", "x"},
+                   Path("bin/qemu-img"), "--cov-llvm-profdata", "x",
+                   "--cov-llvm-cov", "x", "--cov-collect", "x", "--cov-object",
+                   "x"},
        .disks = {"sda:ext4:8M", "sdb:xfs:16M"}});
   std::vector<std::string> arguments = GuestArguments();
   EXPECT_THAT(arguments, Contains(HasSubstr("dcfs_systemd=/dev/vda1")));

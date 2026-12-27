@@ -1127,16 +1127,15 @@ source-based coverage and collects it from the guests:
 - `run-qemu.sh`: with `COVERAGE_DIR` set and `--cov-*` flags (passed only
   under `bazel coverage`, by `coverage.bzl`) it adds that disk (a raw 256 MiB
   sparse file, the next letter after the other disks), and after the run
-  unpacks the tar and calls `scripts/cov-lcov.sh` (`llvm-profdata merge`,
+  unpacks the tar and has LLVM's tools export it (`llvm-profdata merge`,
   `llvm-cov export -format=lcov`, external code, tests and `testonly/`
   dropped, `/proc/self/cwd/` paths made relative) to write
   `COVERAGE_DIR/qemu-<target>.dat`, which Bazel's lcov merger folds into
   the test's `coverage.dat` and the combined report. The test's lcov is also
-  kept beside the serial log as an undeclared output. The unpacking and the
-  script's call are `cov_collect` (`cov_collect.h`), a C++ program both
-  runners call. It runs the script as the declared host tools' `sh`
-  (`DCFS_HOST_TOOLS`, row F1523) with that directory as PATH, and is built
-  without coverage so that its own run leaves no profile in `COVERAGE_DIR`.
+  kept beside the serial log as an undeclared output. All of this
+  is `cov_collect` (`cov_collect.h`, `cov_lcov.h`), a C++ program both
+  runners call. It is built without coverage so that its own run leaves no
+  profile in `COVERAGE_DIR`.
 - `uml_runner` (rows F1598, F1540): the same flags and the same `guest/init`.
   A UML guest of a time-travel target (which has no QEMU target, so the only
   way of its behaviour; the other `_uml` targets are left out of
@@ -1159,7 +1158,7 @@ source-based coverage and collects it from the guests:
   leaves a complete profile. This was found the hard way: a test's cleanup
   SIGTERMs the daemon, which may already be writing its exit-time profile, and
   libfuse restores SIGTERM's default action once the session loop ends, so one
-  atime_test run in three left a truncated profile (`cov-lcov.sh` now refuses
+  atime_test run in three left a truncated profile (`cov_collect` now refuses
   such a file, and the test fails). Only a guest that is cut off as a whole loses
   its processes' profiles.
 
@@ -1175,11 +1174,11 @@ source-based coverage and collects it from the guests:
   processes share the counters, a function entered once and left twice breaks
   the flow conservation llvm-cov derives counts from, and a branch gets a
   negative count (4294967295 and its sums, `docs/coverage.md`, step 26.14f).
-  `scripts/cov-lcov.sh` fails a test whose lcov has a count of 2^31 or more,
+  `cov_collect` fails a test whose lcov has a count of 2^31 or more,
   naming the lines.
 
 Self-checks: `//test/qemu:coverage_pipeline_test` runs an instrumented
-fixture through the same `cov-lcov.sh` and requires the function that ran to
+fixture through the same `ExportLcov` and requires the function that ran to
 have hits and the one that did not to appear with 0 hits. CI's coverage job
 (`tools/ci_coverage.h`) requires hits in three files of the combined report,
 so an empty report fails CI.
@@ -1441,7 +1440,7 @@ directory block dirty, and a dropped cache does not drop it, so a failure
 never met it), and `fault_freeze.sh`'s blocked probes are blocked while the
 guest is idle, which is when the clock moves. `fault_freeze_test` cannot
 produce a coverage report on either guest (the counter-underflow refusal of
-`cov-lcov.sh`, on QEMU too).
+`cov_collect`, on QEMU too).
 
 Not covered: a failure that starts during a mutation (the freeze tests and
 the fault sweep of `//dcfs:dir_cache_fs_fault_sites_test` cover phases);

@@ -292,10 +292,8 @@ class RunQemuVerdictTest : public testing::Test {
   // Runs run-qemu.sh --unit as `bazel coverage` does: COVERAGE_DIR and the
   // --cov-* flags, with the fake mke2fs (it exits 0) for each tool, over a
   // fake guest that passed and printed `extra` before its MEM line.
-  // `script` is the file (under the work directory) the cov-lcov.sh stand-in
-  // is, and `more` are more run-qemu.sh options.
+  // `more` are more run-qemu.sh options.
   Outcome CoverageRun(std::string_view extra,
-                      std::string_view script = "bin/mke2fs",
                       const std::vector<std::string> &more = {}) {
     Write("canned",
           absl::StrCat("TEST first PASS\n", extra,
@@ -310,8 +308,6 @@ class RunQemuVerdictTest : public testing::Test {
     PointPressureAtCannedFiles();
     std::string tool = work_ / "bin/mke2fs";
     std::vector<std::string> mode = {"--unit",
-                                     "--cov-script",
-                                     (work_ / script).string(),
                                      "--cov-llvm-profdata",
                                      tool,
                                      "--cov-llvm-cov",
@@ -569,16 +565,14 @@ TEST_F(RunQemuVerdictTest, TheDisksCountsAreReportedAndHoldNothing) {
 }
 
 // The run's lcov is COVERAGE_DIR/qemu-<target>[-<log name>].dat, the target
-// made safe for a file name: cov_collect is given the name and the script
-// writes where it is told (its fourth argument).
+// made safe for a file name: cov_collect is given the name.
 TEST_F(RunQemuVerdictTest, TheCoverageFileIsNamedForTheTargetAndTheLog) {
-  Write("cov.sh", "echo lcov >\"$4\"\n", false);
   env_ = env_.With("TEST_TARGET", "//t:a b");
-  Outcome plain = CoverageRun("", "cov.sh");
+  Outcome plain = CoverageRun("");
   EXPECT_EQ(plain.exit_code, 0) << plain.output;
   EXPECT_TRUE(FileSize((work_ / "coverage/qemu-__t_a_b.dat").string()).ok())
       << plain.output;
-  Outcome named = CoverageRun("", "cov.sh", {"--log-name", "second.log"});
+  Outcome named = CoverageRun("", {"--log-name", "second.log"});
   EXPECT_EQ(named.exit_code, 0) << named.output;
   EXPECT_TRUE(
       FileSize((work_ / "coverage/qemu-__t_a_b-second.dat").string()).ok())

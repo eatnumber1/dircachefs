@@ -3,8 +3,8 @@
 // by both runners: scripts/run-qemu.sh (QEMU) and uml_runner (UML). The guest
 // tars the profiles of its instrumented processes onto an extra disk
 // (guest/init, dump_profraw); after the run this reads the tar off the disk
-// image and has scripts/cov-lcov.sh turn the profiles into the test's lcov
-// file in COVERAGE_DIR, which Bazel's lcov merger picks up.
+// image and turns the profiles into the test's lcov file in COVERAGE_DIR
+// (cov_lcov.h), which Bazel's lcov merger picks up.
 #ifndef TEST_QEMU_COV_COLLECT_H_
 #define TEST_QEMU_COV_COLLECT_H_
 
@@ -27,13 +27,6 @@ struct CoverageCollection {
   // The raw image of the coverage disk the guest wrote its tar to, removed
   // once read; the profiles are extracted into a directory beside it.
   std::string disk;
-  // The file that marks the declared host tools' directory (DCFS_HOST_TOOLS,
-  // //test/qemu:host_tools, row F1523). The script runs as that directory's
-  // `sh` with that directory as its whole PATH, so that the commands it runs
-  // are the declared busybox's on every runner.
-  std::string host_tools;
-  // scripts/cov-lcov.sh and the LLVM tools it is given.
-  std::string script;
   std::string llvm_profdata;
   std::string llvm_cov;
   // COVERAGE_DIR, and the name (CoverageFileName) of this run's file in it.
@@ -59,10 +52,10 @@ absl::StatusOr<int> ExtractProfiles(const std::string &tar_path,
 // letter, digit, '_', '.' or '-' becomes '_', and ".dat" follows.
 std::string CoverageFileName(std::string_view name);
 
-// Extracts the profiles of `collection.disk`, runs the script over them and
-// the objects, and copies the results as asked. An error says why the run
-// must fail rather than report less coverage than it ran; a disk with no
-// profile (no instrumented process exited normally) is no error.
+// Extracts the profiles of `collection.disk`, makes their lcov, and copies the
+// results as asked. An error says why the run must fail rather than report less
+// coverage than it ran; a disk with no profile (no instrumented process exited
+// normally) is no error.
 absl::Status CollectCoverage(const CoverageCollection &collection);
 
 }  // namespace dcfs
