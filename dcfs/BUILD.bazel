@@ -4219,7 +4219,7 @@ flags_test(
         "-Weverything",
         "-Wno-c++98-compat",
     ],
-    target_under_test = "@bedrock//bedrock:status",
+    target_under_test = ":hidden_names",
 )
 
 # throw and try never reach exit_after_failed_restore.query (a function that
