@@ -148,6 +148,14 @@ bool EndsASync(Context &ctx) {
       [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
 }
 
+// Prepares what records the xattrs of a file, and what counts a link off.
+bool Records(Context &ctx) {
+  return absl::c_all_of(
+      std::array{kSqlPutXattr, kSqlDeleteAllXattrs, kSqlSetXattrsComplete,
+                 kSqlCountLinkOff},
+      [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
+}
+
 // Leaves inode kGoneAgain, which has a row that needs what no sync gives, none
 // that is dirty, and prepares what clears one and reads one.
 bool Clears(Context &ctx) {
@@ -211,6 +219,7 @@ void ProofPrefix() {
   fills.touched.reserve(kGoneAgain);
   fills.inflight.reserve(kGoneAgain);
   dirty.write_errors.reserve(kGoneAgain);
+  g_world->ctx.dead_held.reserve(kGoneAgain);
   Check(BeginsWrites(g_world->ctx), "setup: writes");
   Check(InvalidateInode(g_world->ctx, kGoneAgain).ok(), "setup: a row less");
   // It changes nothing that is known. (Its name is not in the root: there one
@@ -228,6 +237,7 @@ void ProofPrefix() {
         "setup: a mark and an undo");
   Check(g_world->ctx.db.Prepared(kSqlUpdateAttr).ok(), "setup: an update");
   Check(EndsASync(g_world->ctx), "setup: the end of a sync");
+  Check(Records(g_world->ctx), "setup: a record");
   Check(Holds(g_world->ctx), "setup: a hold");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();
@@ -250,6 +260,9 @@ void ProofPrefix() {
             HasMutationMark(g_world->ctx, 2).ok() &&
             HasMutationMark(g_reader->ctx, 2).ok(),
         "setup: an unseen store");
+  Check(XattrsRecordedWhole(g_world->ctx, 2).ok() &&
+            XattrsRecordedWhole(g_reader->ctx, 2).ok(),
+        "setup: a whole set");
   Check(ReadsLastStart(g_world->ctx) && ReadsLastStart(g_reader->ctx),
         "setup: the last start of each");
   absl::StatusOr<bool> dirty_row = IsDirty(g_reader->ctx, 2);

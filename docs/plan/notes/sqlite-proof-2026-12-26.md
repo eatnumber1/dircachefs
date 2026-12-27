@@ -51,9 +51,13 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `get_xattr` | nodeid; one system call that fails with EIO, or none | `GetXattr` of a file's capability gives the value, or that it is not known; NotFound only where it is known that there is none, or no such row; any other error only if a call failed | 15 s, 2.4 GB |
 | `end_written_hold_fails` | one system call that fails with EIO, or none, for a file that an open of the last run holds | after `EndWrittenHold` it is held still, but not for writing; without OK all is as it was | 27 s, 7.8 GB |
 | `mark_unseen_store`, `mark_unseen_store_dirty`, `mark_unseen_store_failed` | one system call that fails with EIO, or none, for a file that is not dirty, is, or is for a failure | after `MarkUnseenStore` the file waits for its fsync, but one of a failure is as it was; a mutation's row stays one, and no other is made; without OK all is as it was | 18 to 19 s, 4.0 GB |
+| `count_link_off`, `count_link_off_none_left` | nodeid; a file that has no link left | `CountLinkOff` takes one link off the row, if it has one and its links are known; without a row it says OK; all else that `GetAttr` says of each row is as it was | 36 s, 7.7 GB; 30 s, 4.0 GB |
+| `count_link_off_fails` | one system call that fails with EIO, or none, for one file | the same, of that file and its directory alone; an error only if a call failed, and then the row is as it was | 29 s, 7.8 GB |
+| `fill_xattrs`, `fill_xattrs_with_none`, `fill_xattrs_withheld` | one system call that fails with EIO, or none, for one file; two xattrs, none, or a capability that is not to be kept | `FillXattrs` says that it filled only once the file's set is recorded whole: what was given has its value, any other is known not to be there, and the capability in the last case is not known; an error only if a call failed, and then all is as it was | 89 s, 14.5 GB; 155 s, 14.0 GB; 105 s, 14.5 GB |
+| `fill_xattrs_refused` | the same, for a file that has changed since the set was read, or that a dead mount may write | it says that it did not fill, and all is as it was | 88 s, 14.2 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last sixty-seven are what the stand-ins of `tools/parser_proof` say of these
+The last seventy-four are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -91,13 +95,16 @@ reading, dirty as changed alone, or without a row, a delete not told, or told
 before its end, a value of the last start read or written as another, or missed,
 one that was not written taken for written, or one written though an error is
 said, a version, a root or a row to ask about read as another, or one left out,
-and a row without its handle answered. SQLite says of a read that fails with EIO
-that the database is corrupt (`SQLITE_CORRUPT`), so the failed call said to be
-no row is broken in dcfs's code for that. A failed step taken for done is not
-found in the reads, and does no harm there: `ReadRow` asks `sqlite3_reset` too,
-which says it again. In SQLite: a comparison of keys that reads one byte of two,
-a row in conflict left as it was, a failed commit reported as done, and, for one
-nodeid of the 2^64, a read and a write one byte past a block of the heap.
+a link not counted off, or off another row, or below none, a set of xattrs not
+recorded as whole, with one left out, with an old one, with a value of another,
+or of a file that changed since, and a row without its handle answered. SQLite
+says of a read that fails with EIO that the database is corrupt
+(`SQLITE_CORRUPT`), so the failed call said to be no row is broken in dcfs's
+code for that. A failed step taken for done is not found in the reads, and does
+no harm there: `ReadRow` asks `sqlite3_reset` too, which says it again. In
+SQLite: a comparison of keys that reads one byte of two, a row in conflict left
+as it was, a failed commit reported as done, and, for one nodeid of the 2^64, a
+read and a write one byte past a block of the heap.
 
 ## How
 
@@ -234,6 +241,14 @@ nodeid of the 2^64, a read and a write one byte past a block of the heap.
   `MarkUnseenStore` nothing is said of a row of an access time, or of a call in
   an open transaction, as it is made; of a new row's reason only that it is not
   a mutation's.
+- Of `CountLinkOff` and `FillXattrs` nothing is said of a call in an open
+  transaction, as a removal and a release make them. Of `FillXattrs` nothing is
+  said of a file in `Context::written`, for which a release withholds the
+  capability: the proof withholds it for one that got its row back. Nor is
+  anything said of a set of more xattrs than two, or of other names, of a file
+  whose set is recorded whole before, of an inode without a row, of a mutation
+  in flight, of a capability that is withheld though none is given, or of the
+  rules for mountpoint names.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld`, `EndHold` and `EndWrittenHold`
   are called: they are proved alone.

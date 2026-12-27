@@ -1957,6 +1957,215 @@ _MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Stat
     ]
 ]
 
+_COUNT_OFF = "return Execute(ctx, kSqlCountLinkOff, id).status();"
+
+# What counts a link off the row of an inode.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 7500,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", _COUNT_OFF, new)
+            for plant, what, new in plants
+        ],
+        source = "proof_only/harness_count_link_off.cc",
+        vacuity = vacuity,
+    )
+    for name, defines, vacuity, plants in [
+        (
+            "count_link_off",
+            [],
+            ["accept"],
+            [
+                (
+                    "none_counted",
+                    "its-row",
+                    "if (id == 4) return absl::OkStatus();\n  " + _COUNT_OFF,
+                ),
+                (
+                    "another_row_counted",
+                    "another-row",
+                    _COUNT_OFF.replace("id)", "id == 2 ? 3 : id)"),
+                ),
+                (
+                    "no_row_is_an_error",
+                    "an-error-with-no-failure",
+                    "ASSIGN_OR_RETURN(int64_t changed, " +
+                    "Execute(ctx, kSqlCountLinkOff, id));\n" +
+                    "  return changed == 0 ? NoInode(id) : absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "count_link_off_fails",
+            ["A_CALL_FAILS"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "a_failure_passed_over",
+                    "its-row",
+                    "(void)Execute(ctx, kSqlCountLinkOff, id);\n" +
+                    "  return absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "count_link_off_none_left",
+            ["NONE_LEFT"],
+            ["accept"],
+            [
+                (
+                    "counted_below_none",
+                    "its-row",
+                    "return Execute(ctx, \"UPDATE inodes SET nlink = " +
+                    "nlink - 1 WHERE id = ?\", id).status();",
+                ),
+            ],
+        ),
+    ]
+]
+
+_DELETES_THE_OLD = (
+    "RETURN_IF_ERROR(Execute(ctx, kSqlDeleteAllXattrs, id).status());\n" +
+    "    for ("
+)
+
+_KEEPS_THE_SET = "return SetXattrsComplete(ctx, id, true);"
+
+_FILLS = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    if (!CanFillXattrs(ctx, snapshot, id)) return absl::OkStatus();
+    RETURN_IF_ERROR(RecordXattrSet(ctx, id, xattrs));
+    filled = true;
+    return absl::OkStatus();
+  }));
+"""
+
+_FILLS_WHATEVER_IT_SAYS = _FILLS.replace(
+    "RETURN_IF_ERROR(ctx.db",
+    "absl::Status passed_over = (ctx.db",
+) + "  (void)passed_over;\n"
+
+# What records the xattrs of a file that were read.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_fill_xattrs.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, defines, plants in [
+        (
+            "fill_xattrs",
+            [],
+            [
+                (
+                    "the_set_not_whole",
+                    "whether-its-set-is-whole",
+                    _KEEPS_THE_SET,
+                    "return absl::OkStatus();",
+                ),
+                (
+                    "a_name_for_its_value",
+                    "its-capability",
+                    "PutXattr(ctx, id, name, \"present\", value)",
+                    "PutXattr(ctx, id, name, \"present\", " +
+                    "value.empty() ? value : name)",
+                ),
+                (
+                    "anothers_set_whole_too",
+                    "another-files-set",
+                    _KEEPS_THE_SET,
+                    "RETURN_IF_ERROR(SetXattrsComplete(ctx, 2, true));\n" +
+                    "    " + _KEEPS_THE_SET,
+                ),
+                (
+                    "a_failure_passed_over",
+                    "whether-its-set-is-whole",
+                    _FILLS,
+                    _FILLS_WHATEVER_IT_SAYS,
+                ),
+                (
+                    "one_left_out",
+                    "its-other-one",
+                    "for (const auto &[name, value] : xattrs) {",
+                    "for (const auto &[name, value] : xattrs.first(1)) {",
+                ),
+            ],
+        ),
+        (
+            "fill_xattrs_with_none",
+            ["NONE_GIVEN"],
+            [
+                (
+                    "the_old_ones_kept",
+                    "its-capability",
+                    _DELETES_THE_OLD,
+                    "for (",
+                ),
+                (
+                    "of_another_file_too",
+                    "another-files",
+                    _DELETES_THE_OLD,
+                    _DELETES_THE_OLD.replace(
+                        "RETURN",
+                        "RETURN_IF_ERROR(Execute(ctx, kSqlDeleteAllXattrs, " +
+                        "2).status());\n    RETURN",
+                        1,
+                    ),
+                ),
+            ],
+        ),
+        (
+            "fill_xattrs_withheld",
+            ["WITHHELD"],
+            [
+                (
+                    "recorded_all_the_same",
+                    "its-capability",
+                    "if (!MayBePunched(ctx, id)) return true;",
+                    "if (id != 0) return true;",
+                ),
+                (
+                    "as_if_not_read",
+                    "whether-its-set-is-whole",
+                    "/*recorded=*/true);",
+                    "/*recorded=*/false);",
+                ),
+            ],
+        ),
+        (
+            "fill_xattrs_refused",
+            ["REFUSED"],
+            [
+                (
+                    "a_dead_mounts_file_filled",
+                    "whether-it-is-filled",
+                    "if (ctx.dead_held.contains(id)) return false;",
+                    "",
+                ),
+                (
+                    "an_old_set_filled",
+                    "whether-it-is-filled",
+                    "it->second <= snapshot.seq;",
+                    "it->second <= snapshot.seq + 1;",
+                ),
+            ],
+        ),
+    ]
+]
+
 filegroup(
     name = "all_cxx_sources",
     srcs = glob([
