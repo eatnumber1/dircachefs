@@ -140,6 +140,7 @@ def qemu_cc_test(
         uml_seed = UML_DEFAULT_SEED,
         expected_skips = {},
         expected_skips_asan = {},
+        expected_skips_msan = {},
         shard_count = None,
         kernel = "//test/env:kernel",
         kernel_series = None,
@@ -312,6 +313,7 @@ def qemu_cc_test(
             --expected-skips, always passed; a run whose skipped checks are
             not exactly these fails.
         expected_skips_asan: more expected skips under the ASan build only.
+        expected_skips_msan: more expected skips under the MSan build only.
         shard_count: run the test as that many Bazel shards, in guests of
             their own at once. run-qemu.sh touches TEST_SHARD_STATUS_FILE
             and gives the guest GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX,
@@ -630,7 +632,7 @@ def qemu_cc_test(
             ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
             args = [
                 "--unit",
-            ] + expected_skips_select(expected_skips, expected_skips_asan) + qemu_args + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + [
+            ] + expected_skips_select(expected_skips, expected_skips_asan, expected_skips_msan) + qemu_args + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + [
                 "--modules",
                 "$(location " + modules_archive + ")",
                 own_location(target["kernel"]),
@@ -690,6 +692,7 @@ def qemu_cc_test(
             modules = modules_archive,
             expected_skips = expected_skips,
             expected_skips_asan = expected_skips_asan,
+            expected_skips_msan = expected_skips_msan,
             expect_hang = expect_hang,
             expect_dump = expect_dump,
             expect_bound = expect_bound,

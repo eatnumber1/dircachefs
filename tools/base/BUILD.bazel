@@ -20,8 +20,7 @@ package(features = ["layering_check"])
 
 # File-handle test client (name_to_handle_at / open_by_handle_at /
 # FS_IOC_GETVERSION). Used by the QEMU suite (see
-# //test/qemu:handles_test / test/qemu/guest/handles.sh), which is where the
-# NFS handle tests live: it needs a real dcfs mount.
+# test/qemu/guest/{crash,rename}.sh); handles_test.cc has handles of its own.
 cc_binary(
     name = "fhtest",
     srcs = ["fhtest.c"],
@@ -39,7 +38,7 @@ cc_binary(
 # xattr syscalls/fallocate(2), which busybox has no applets for at all;
 # forcing a real SQLITE_BUSY out of dcfs's own cache database, which no
 # busybox applet can even see the shape of -- see testutil.c's
-# "sqlite-lock" subcommand, used by //test/qemu:release_leak_test).
+# "sqlite-lock" subcommand, used by //test/qemu:rename_test_ext4).
 # Statically linked like //dcfs:main_static, for the same reason: the QEMU
 # initramfs has no dynamic loader or shared libc. Same --config=asan/
 # --config=ubsan select() as //dcfs:main_static and qemu_cc_test.bzl, and

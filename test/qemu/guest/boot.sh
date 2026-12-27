@@ -270,7 +270,7 @@ else
 fi
 
 # uptime_ms_of reads /proc/uptime's "SECONDS.CC" as decimal: "0.93" must come
-# out as 930, not "0930" (an invalid octal: destroy.sh died with "arithmetic
+# out as 930, not "0930" (an invalid octal: a script died with "arithmetic
 # syntax error" when the guest was under a second old at its first reading).
 for pair in 0.00:0 0.05:50 0.08:80 0.93:930 0.50:500 1.05:1050 9.99:9990 19.95:19950; do
 	want=${pair#*:}

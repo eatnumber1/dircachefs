@@ -49,7 +49,7 @@ DAEMON_PID="" MOUNTED=0
 # The checking daemon's counters, which the wait for its FORGETs reads.
 export DCFS_COUNTERS_FILE=/tmp/counters
 
-# See readonly.sh for why every cleanup command here is `|| true`-guarded.
+# See lib.sh for why every cleanup command here is `|| true`-guarded.
 cleanup() {
 	rc=$?
 	if [ "$rc" -ne 0 ] || [ "$FAILED" -ne 0 ]; then

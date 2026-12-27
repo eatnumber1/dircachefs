@@ -56,7 +56,7 @@ MOUNTED=0
 DCFS_COUNTERS_FILE=/cache/counters
 export DCFS_COUNTERS_FILE
 
-# See readonly.sh for why every cleanup command here is `|| true`-guarded.
+# See lib.sh for why every cleanup command here is `|| true`-guarded.
 cleanup() {
 	rc=$?
 	exec 3<&- 2>/dev/null

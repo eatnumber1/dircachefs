@@ -23,7 +23,7 @@
 #     included, since it's ordinary VFS state on this same kernel), a
 #     second metadata pass through NFS causes zero additional block reads
 #     on vdb: dcfs answered every GETATTR/LOOKUP/READDIR nfsd forwarded to
-#     it from its own cache, exactly as readonly.sh already proved for
+#     it from its own cache, exactly as readonly_test.cc proves for
 #     local FUSE access.
 #   - nfs-content-read: `cat` through NFS matches /src and -- unlike
 #     metadata -- does move vdb's block-read counter.
@@ -83,7 +83,7 @@ MOUNTD_PID=""
 IDMAPD_PID=""
 FD3_OPEN=0
 
-# See readonly.sh for why every command here is `|| true`-guarded: this
+# See lib.sh for why every command here is `|| true`-guarded: this
 # must run to completion (and dump every daemon log on any failure)
 # regardless of how the script is exiting.
 cleanup() {
@@ -195,8 +195,8 @@ restart_daemon() {
 	return 1
 }
 
-# A stat listing normalized the same way readonly.sh does it, so two trees'
-# listings compare equal regardless of which prefix they were taken from.
+# A stat listing normalized so that two trees' listings compare equal
+# regardless of which prefix they were taken from.
 normalize_stat() {
 	file=$1
 	prefix=$2

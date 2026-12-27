@@ -791,8 +791,7 @@ def qemu_test(
         fs: the file system under test (guest_filesystem.bzl).
         plain_dcfs: boot the plain dcfs that ships (:initramfs) whatever
             the tier (step 26.2), for a test that measures the shipped
-            binary's own costs: memory_test its RSS and
-            readdir_boundary_test a listing's time, which the checking
+            binary's own costs: memory_test its RSS, which the checking
             build's queries and bookkeeping would add to. Not with
             checked_dcfs or no_dcfs (initramfs_refusal).
         power_cut: list of scenario names (step 11.2): instead of one boot,

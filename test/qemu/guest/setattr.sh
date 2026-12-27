@@ -52,7 +52,7 @@ DAEMON_PID="" MOUNTED=0
 # The checking daemon's counters, which the wait for its FORGETs reads.
 export DCFS_COUNTERS_FILE=/tmp/counters
 
-# See readonly.sh/passthrough.sh for why every command here is
+# See lib.sh for why every command here is
 # `|| true`-guarded: this must run to completion (and dump both daemon
 # logs on any failure) whether the script is exiting via a tracked fail()
 # or via `set -e` (imposed by init's `sh -e`) aborting on something
@@ -217,7 +217,7 @@ shrunk=$(cat "$MNT/f1")
 after=$(sectors_read vdb)
 want=$(printf '%s' "$CONTENT" | head -c 3)
 # Reading a file's *content* (unlike its metadata) always goes through
-# open/read/passthrough against the backing device -- see passthrough.sh
+# open/read/passthrough against the backing device -- see passthrough_test.cc
 # -- so this deliberately does not also assert a sectors_read delta of 0.
 if [ "$shrunk" = "$want" ]; then
 	pass truncate-shrink-content

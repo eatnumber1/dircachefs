@@ -91,6 +91,11 @@ absl::StatusOr<Costs> CostsOf(const DaemonCounters &daemon,
 absl::Status QueuedForgetsRead(const DaemonCounters &daemon);
 inline constexpr int kForgetBarriers = 9;
 
+// The same for a daemon that writes no counters, as the build that ships: a
+// STATFS of `mountpoint` in the place of each barrier. The kernel never answers
+// one itself, and dcfs replies to it after what it read before.
+absl::Status ForgetsRead(std::string_view mountpoint);
+
 // The daemon's counter `name` (a line of its counters file:
 // dcfs/testonly/cost_counter.cc), after a barrier (as CostsOf's, a STATFS).
 absl::StatusOr<int64_t> Counter(const DaemonCounters &daemon,

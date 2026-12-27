@@ -14,8 +14,8 @@
 // work after the reply, and ended.<OP>), to $DCFS_COUNTERS_FILE when that
 // is set, or to a file of its own in $DCFS_COUNTERS_DIR
 // (dcfs/testonly/checking_observers.cc), for the guest scripts:
-// guest/syscall_traces.sh's statement budgets, guest/ request_counts.sh's
-// request budgets. A request is in the file by its reply, not by its end: a
+// guest/syscall_traces.sh's statement budgets, guest/request_counts_test.cc's
+// requests. A request is in the file by its reply, not by its end: a
 // request ends after its reply, and a daemon killed right after replying (a
 // test's SIGKILL) would lose the whole request.
 //
@@ -145,7 +145,7 @@ class CostCounter final : public ProtocolEvents {
   // (testutil barrier waits for the 0).
   void DaemonWorked(Context &ctx, bool work_left) override;
   // DESTROY is no request: its backing calls (the reconciliation of the
-  // written files) are written when it ends, for guest/destroy.sh. That is
+  // written files) are written when it ends, for guest/destroy_test.cc. That is
   // here, not at Destroyed, which comes before DirCacheFS::Destroy returns:
   // its lookups are emptied by now, and lookup_nodes must say so.
   void CheckDestroyed(Context &ctx, const Bookkeeping &fs) override;
