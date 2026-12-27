@@ -380,6 +380,17 @@ TEST(StackDepthInTest, LowerLayersSplitAtUnescapedColons) {
   EXPECT_THAT(mounts.asked(), ElementsAre("/a:b", "/c\\d", "/e", "/f,g"));
 }
 
+TEST(StackDepthInTest, ABackslashThatEndsALayerStandsForNothing) {
+  // As ovl_unescape: "/a\\" is the layer "/a".
+  std::string mountinfo =
+      absl::StrCat(kStackMountinfo,
+                   "80 22 0:80 / /o rw - overlay overlay "
+                   "rw,lowerdir=/e,upperdir=/a\\134,workdir=/w\n");
+  FakeMounts mounts({{"/a", kRootMount}, {"/e", kRootMount}});
+  EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)), Exact(1));
+  EXPECT_THAT(mounts.asked(), ElementsAre("/e", "/a"));
+}
+
 TEST(StackDepthInTest, LayersAddedOneByOneAreTakenAsTheyAre) {
   // lowerdir+ and datadir+ keep a backslash (ovl_mount_dir_noesc).
   std::string mountinfo =
