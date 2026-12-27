@@ -1032,8 +1032,8 @@ def scripts_cpio_name(script, ram_disks, systemd):
 
     A double underscore, which no script's name holds, sets off each
     variation, so that two tests whose scripts and variations differ never
-    get one name (a systemd test of mount_dcfs.sh and a plain test of
-    mount_dcfs_systemd.sh).
+    get one name (a systemd test of power.sh and a plain test of
+    power_systemd.sh).
 
     Args:
         script: the guest script's file name, e.g. "cancel.sh"; "" for a

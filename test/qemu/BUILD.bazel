@@ -6385,10 +6385,10 @@ qemu_cc_test(
     uml_sanitizers = True,
     deps = [
         ":guest",
+        ":mount_programs",
         ":reclaim",
         ":syslog_receiver",
         "//bedrock:backing_syscalls",
-        "//bedrock:proc_file",
         "//bedrock:status",
         "//bedrock:subprocess",
         "//bedrock:syscalls",
@@ -6407,13 +6407,76 @@ qemu_cc_test(
     ],
 )
 
-# Step 15.6: mount.dcfs through util-linux's mount(8), fstab and systemd. A
-# released Debian cloud image (//third_party/debian_cloud) boots with systemd as
-# PID 1 under the test kernel; dcfs is installed in it and guest/systemd_run.sh
-# runs the guest script from a oneshot unit. Two boots over the same disks: the
-# script reboots the guest, and the second boot checks what a reboot leaves (the
-# fstab mounts coming back, the cache surviving). See README.md, "The systemd
-# guest".
+# What the tests of mount(8), umount(8) and fsck(8) with dcfs share.
+cc_library(
+    name = "mount_programs",
+    testonly = 1,
+    srcs = ["guest/mount_programs.cc"],
+    hdrs = ["guest/mount_programs.h"],
+    deps = [
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+# mount.dcfs through util-linux's mount(8), fstab and systemd: the program of
+# mount_dcfs_systemd_test, laid in the image (//third_party/debian:cloud_nfs).
+# A sanitizer's build is dynamic against the sysroot's glibc, which is the
+# image's.
+cc_binary(
+    name = "mount_dcfs_systemd",
+    testonly = 1,
+    srcs = ["guest/mount_dcfs_systemd_test.cc"],
+    features = ["-coverage"] + select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//tools/build_settings:tsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    visibility = ["//third_party/debian:__pkg__"],
+    deps = [
+        ":disk_requests",
+        ":mount_programs",
+        "//bedrock:proc_file",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "//dcfs:sqlite",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+# A released Debian cloud image (//third_party/debian_cloud) boots with systemd
+# as PID 1 under the test kernel; dcfs is installed in it and
+# guest/systemd_run.sh runs the program from a oneshot unit. Two boots over the
+# same disks: the second checks what the reboot leaves (the mounts of fstab
+# coming back, the cache surviving). See README.md, "The systemd guest".
 qemu_test(
     name = "mount_dcfs_systemd_test",
     boots = 2,
@@ -6422,7 +6485,7 @@ qemu_test(
         ("sdb", "xfs", "320M"),
         ("sdc", "btrfs", "320M"),
     ],
-    guest_script = "guest/mount_dcfs_systemd.sh",
+    guest_binary = "/usr/local/bin/mount_dcfs_systemd",
     # The image and 17 MB of modules left this guest 0 MB of room at 256 MiB
     # (guest_margin_test) and 3 MB more in the image broke it (row F1519);
     # 320 leaves it about 25 MB.
@@ -6431,7 +6494,7 @@ qemu_test(
     # (five daemons through the sanitizer's loader, step 15.6, 2026-10-09):
     # 457 + 53 reserved, times 1.5, rounded up to 64.
     asan_mem = 768,
-    systemd_image = "//third_party/debian_cloud:image",
+    systemd_image = "//third_party/debian:cloud_nfs",
     size = "medium",
 )
 
@@ -6474,10 +6537,9 @@ cc_binary(
     ],
 )
 
-# What util-linux's mount(8) hands a mount helper for the generic flags
-# (mount_dcfs_systemd.sh used to pin it in shell): the binary is its own
-# recording helper. In the cloud image of deployment_systemd_test, which has
-# the same mount(8) as mount_dcfs_systemd_test's.
+# What util-linux's mount(8) hands a mount helper for the generic flags:
+# the binary is its own recording helper. In the cloud image of the other
+# systemd guests.
 cc_binary(
     name = "mount_libmount_options",
     testonly = 1,

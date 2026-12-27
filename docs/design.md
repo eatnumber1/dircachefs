@@ -4540,19 +4540,18 @@ combines several checkers: 0 ok, 1 corrected, 4 uncorrected, 8 operational,
 
 **Remount** (decision 10). `mount -o remount` reaches the wrapper through
 `mount.fuse.dcfs` with `remount` among the options (mount(8) runs it for a
-`fuse.dcfs` mount: `mount_dcfs_systemd_test`'s `remount-dcfs-ro`). It never
-changes the underlying filesystem's options, which the administrator owns.
-`RemountDcfs` finds the topmost mount at the mount point in
-`/proc/self/mountinfo`, requires its type to be `fuse.dcfs`, and calls
-`mount(2)` with `MS_REMOUNT`, the per-mount flags it already has
-(`MS_REMOUNT` resets what it is not given) and `MS_RDONLY` if the last of
-`ro` and `rw` is `ro`, as the kernel applies them in order;
-with neither it is read-write.
-libmount merges the options of the fstab line into a remount, so native
-options turn up in it: they are ignored with a WARNING naming them, except
-`ro` and the ones that are mount(8)'s own (above). dcfs's own
-options are validated and not applied: the running daemon's
-configuration is fixed at its start.
+`fuse.dcfs` mount: `ARemountChangesTheMountOfDcfsAlone` of
+`mount_dcfs_systemd_test`). It never changes the underlying filesystem's
+options, which the administrator owns. `RemountDcfs` finds the topmost mount at
+the mount point in `/proc/self/mountinfo`, requires its type to be `fuse.dcfs`,
+and calls `mount(2)` with `MS_REMOUNT`, the per-mount flags it already has
+(`MS_REMOUNT` resets what it is not given) and `MS_RDONLY` if the last of `ro`
+and `rw` is `ro`, as the kernel applies them in order; with neither it is
+read-write. libmount merges the options of the fstab line into a remount, so
+native options turn up in it: they are ignored with a WARNING naming them,
+except `ro` and the ones that are mount(8)'s own (above). dcfs's own options are
+validated and not applied: the running daemon's configuration is fixed at its
+start.
 
 *A read-only remount syncs* (row F1643; `formal/app_sync.tla`,
 `RemountKept`). The kernel's remount of a FUSE mount reaches nothing below

@@ -1138,7 +1138,6 @@
 //test/qemu:listing_atime_test_latest | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:mount_dcfs_systemd_test | io_counters | guest/mount_dcfs_systemd.sh:921 compares the disk's sectors-read counter for a verdict
 //test/qemu:mount_dcfs_systemd_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:mount_dcfs_systemd_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:mount_dcfs_systemd_test | module_virtio_scsi | the modules bundle has virtio_scsi

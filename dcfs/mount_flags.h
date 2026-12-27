@@ -43,7 +43,7 @@ MountFlags MountFlagsOf(const struct statvfs &vfs);
 // mount is never looser than the backing. A request for the looser one
 // (suid, dev or exec) where the backing has the flag is an InvalidArgument
 // that names it: libmount adds none of those on its own
-// (mount_dcfs_systemd.sh pins it), so it was typed.
+// (mount_dcfs_systemd_test pins it), so it was typed.
 absl::StatusOr<MountFlags> ApplyRequest(const MountFlags &backing,
                                         const MountFlagRequest &request);
 
