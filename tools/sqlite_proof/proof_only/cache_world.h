@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <ctime>
+#include <span>
 #include <string_view>
 
 #include "absl/base/nullability.h"
@@ -22,7 +23,7 @@ namespace dcfs {
 inline constexpr std::string_view kPresent = "ab";
 inline constexpr std::string_view kAbsent = "zz";
 
-// The times of a row whose attributes are known.
+// The times of a row that has attributes.
 struct WorldTimes {
   timespec atime = {};
   timespec mtime = {};
@@ -30,9 +31,9 @@ struct WorldTimes {
   timespec btime = {};
 };
 
-// What a row of the cache says, no two columns the same where they are known:
-// its attributes are not known (`valid`), of the root and inode 2, or known. No
-// handle is 0, and no name in the cache is one of no directory.
+// What a row of the cache says, each attribute another than the rest of the
+// row: its attributes are not known (`valid`), of the root and inode 2, or
+// known. No handle is 0, and no name in the cache is one of no directory.
 struct WorldRow {
   InodeId id = 0;
   bool valid = false;
@@ -117,6 +118,11 @@ const WorldRow *absl_nullable RowOf(InodeId id);
 
 // Whether `attr` is what `row` says, in every field.
 bool Is(const CachedAttr &attr, const WorldRow &row);
+
+// Checks that `rows` are as they were, in World() and in another connection,
+// which reads the files. Of the row of `unknown`, if it is one of them, the
+// attributes are no longer current.
+void CheckRows(std::span<const WorldRow> rows, InodeId unknown);
 
 // Any name of two bytes.
 std::array<char, 2> AnyName();
