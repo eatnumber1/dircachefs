@@ -587,7 +587,7 @@ counted, is mounted by the sampler once, at its start, before any test runs
 and whatever the looks find (row F4019), and kept for its life: every guest
 begins with the same state, as a system with fusectl mounted at boot. The
 mount is as dcfs's (row F1630): detached, in no mount table, so that no test
-sees a second fusectl (`mount_dcfs.sh` relies on its own being the only one).
+sees a second fusectl (`mount_dcfs_test` relies on its own being the only one).
 A mount in a namespace of the sampler's own kept the test's filesystems busy
 for as long as the sampler lived (EBUSY at `fault_ace_fs_test_btrfs`'s
 remount). `/sys/fs/fuse/connections` is an empty sysfs directory until
@@ -2009,12 +2009,8 @@ test's timeout class, of which the guest gets all but the smaller of 60 s
 and a quarter ("Guest timeout"). It is sized by twice the test's longest
 measured run, not by a budget.
 
-No correctness check of a test compares wall time, with one exception that
-cannot fail from load: `mount_dcfs.sh` (the unmount helper took at least a
-second with the backing disk's writes delayed by `dm-delay` for two, under
-UML's virtual clock: a lower bound on a latency the test injected, which load
-only lengthens). The timings that other tests print (`stress_test.cc`,
-`bench_test.cc`) decide nothing.
+No correctness check of a test compares wall time. The timings that other tests
+print (`stress_test.cc`, `bench_test.cc`) decide nothing.
 
 ### Load starvation
 
@@ -2437,25 +2433,14 @@ ext4, xfs and btrfs.
   its own SOURCE, and restarting against a previously-used cache
   database. All of it through `mount.dcfs -o cache_db=...,
   foreground` (step 15.2: the plain SOURCE command line is gone).
-- `mount_dcfs_test` (`guest/mount_dcfs.sh`; UML with `time_travel = "ext"`
-  only, so the dm-delay waits of its unmount checks are jumps of the clock
-  and a run takes seconds, not 87 s; no QEMU run, so the QEMU kernel with
-  virtio disks under dm-delay is not exercised; its fsck section serves a
-  `strictatime` tmpfs, the access-time rule no other test reaches, measured
-  by `bazel coverage` of the UML target: dcfs/backing.cc's strict branch of
-  `InitRoot` is hit once with it and not without): the `mount.dcfs` wrapper
-  (steps 15.1-15.2) on the ext4 image -- the tree is served (the FUSE
-  mount's source is the spec as written, `umount` stops dcfs, SIGKILL
-  releases the superblock), the option split (native options such as `noatime`
-  refused, `ro`, `remount` touching only the dcfs mount, an unknown
-  option mounts nothing and says why, `-f`, a file as mount point),
-  daemonization (stdio on `/dev/null`, own session, syslog
-  through busybox's `syslogd`, a failure after the fork reported by the
-  wrapper, `foreground`), a directory opened in place (also over the
-  same path, busy while mounted), a file mounted
-  below the source refused, and a non-root caller. busybox's `mount` runs
-  no helpers, so `mount -t dcfs` is a SKIP here (step 15.6 runs it with
-  util-linux).
+- `mount_dcfs_test` (`guest/mount_dcfs_test.cc`; UML with time travel only):
+  dcfs under the names that mount(8), umount(8) and fsck(8) run it by, on an
+  ext4 disk. The options (`ro`, `remount`, `-f`, what libmount adds; an
+  unknown one and one of the backing's own are refused), the daemon (its output,
+  directory and session, syslog, a failure after the fork, the foreground), the
+  source (served in place, over itself, by a relative path; its mount stays the
+  administrator's), a caller who is not root, the umount helper on a busy mount
+  and on what is not dcfs's, and `fsck.dcfs` on the cache.
 - `handles_test` (`guest/handles_test.cc`): the file handles that an NFS
   server uses. A handle opens its file, also after a restart; the root's
   generation is 0 and every other is not; a handle with another generation,
@@ -2820,20 +2805,14 @@ What the real `mount(8)` path showed that the busybox guest could not:
   ... is in use` (exit 32), (measured 2026-10-09); the boot-1 checks link `umount.fuse` for that reason. dcfs's binary is installed under both names
   (`install_dcfs_into`, `mkinitramfs.sh`; `umount.fuse` only in
   `/usr/local/bin`, linked into `/sbin` by the test); for a FUSE mount that is
-  not dcfs's it runs `umount -i`, and busybox's umount has no `-i`:
-  `mount_dcfs.sh` makes `/bin/umount` a script that drops it.
+  not dcfs's it runs `umount -i`, whose `-i` busybox's umount ignores.
 - `crashed_daemon_test` checks the helper's wait itself: it holds the flock of
   the daemon's lock file past the daemon's exit, and the helper returns only
-  once it is free, or at once with fusectl not mounted. The busybox guest
-  (`mount_dcfs_test`) checks what it looks at: the helper returns after the
-  daemon has
-  done its last act (removed its lock file; the process is a zombie a moment
-  later, so the check is the file), a crashed daemon is not waited for, a
-  symbolic link to the mount point works, unmounting one of two bind copies,
-  `umount -r` on a busy mount and a copy in another mount namespace return at
-  once with the daemon alive, the last copy's unmount waits (and fusectl's
-  entry for the connection is there before it and gone after it), `-l` does
-  not wait, and a busy mount fails with umount's own status.
+  once it is free, or at once with fusectl not mounted. It has the copies
+  of a mount too: unmounting one of two bind copies returns at once, the last
+  waits. `mount_dcfs_test` checks what does not wait: a copy in another mount
+  namespace, `-r` on a busy mount and `-l` return with the daemon alive, and a
+  busy mount fails with umount's own status.
 - `mount -t nosuchfs` is `-t no` + `suchfs` to util-linux (the `no` prefix
   negates a type list); the test uses `bogusfs`.
 

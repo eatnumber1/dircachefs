@@ -3,7 +3,7 @@
 // command line, the split of its options into dcfs's and the underlying
 // mount's, the exit statuses, the startup report the daemon sends the
 // waiting wrapper, and the mountinfo check for a remount. The wrapper's
-// behavior as a program is test/qemu/guest/mount_dcfs.sh.
+// behavior as a program is test/qemu/guest/mount_dcfs_test.cc.
 #include "dcfs/mount_dcfs.h"
 
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)

@@ -32,7 +32,6 @@ test/qemu/guest/init 254
 test/qemu/guest/kernel_bug_repro.sh 39
 test/qemu/guest/lib.sh 213
 test/qemu/guest/lifecycle.sh 332
-test/qemu/guest/mount_dcfs.sh 602
 test/qemu/guest/mount_dcfs_systemd.sh 702
 test/qemu/guest/nfs.sh 456
 test/qemu/guest/nfs_backing.sh 259

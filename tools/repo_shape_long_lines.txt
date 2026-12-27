@@ -106,7 +106,6 @@ test/qemu/guest/fault_shutdown.sh 30
 test/qemu/guest/kernel_bug_repro.sh 2
 test/qemu/guest/lib.sh 6
 test/qemu/guest/lifecycle.sh 7
-test/qemu/guest/mount_dcfs.sh 39
 test/qemu/guest/mount_dcfs_systemd.sh 82
 test/qemu/guest/nfs_backing.sh 3
 test/qemu/guest/nfs.sh 3
