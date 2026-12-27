@@ -1,4 +1,4 @@
-# The direct dependents of //bedrock:backing_syscalls (//tools:backing_syscalls_users_test).
+# The direct dependents of @bedrock//bedrock:backing_syscalls (//tools:backing_syscalls_users_test).
 # A new line is a deliberate, reviewed edit: docs/style.md 1.8.
 # shrink-only: lines
 # backing and its lower layers (file_handle: name_to_handle_at/statx/openat/open_by_handle_at; device_id: fstatfs/ioctl/openat)

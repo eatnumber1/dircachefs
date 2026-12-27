@@ -283,9 +283,9 @@ Rules that keep the layering honest:
   database file, mount tables) may call the `syscalls::` wrappers from any
   file. The point is that the io_uring rewrite replaces one module.
   Two checks enforce the split: the backing functions are
-  `//bedrock:backing_syscalls` (`Backing*`, CamelCase), and the targets that
+  `@bedrock//bedrock:backing_syscalls` (`Backing*`, CamelCase), and the targets that
   depend on it are a golden (`dcfs/backing_syscalls_users.txt`, checked by
-  `//tools:backing_syscalls_users_test`); the thin layer `//bedrock:syscalls`
+  `//tools:backing_syscalls_users_test`); the thin layer `@bedrock//bedrock:syscalls`
   is open to every target, so the `thin_syscall_twin` check
   (`docs/style.md` 1.6b) refuses a call of a thin function that has a
   `Backing*` twin outside the two layers, bar a short, shrinking list of

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The helpers of tests of the FUSE layer: a server of a test's own on /dev/fuse
 # and the shapes of the requests a kernel sent it. No library here depends on a
-# C++ target outside //bedrock and //fusewire (//tools:fusewire_deps_test).
+# C++ target outside @bedrock//bedrock and //fusewire (//tools:fusewire_deps_test).
 
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")

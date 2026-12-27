@@ -2,7 +2,7 @@
 # The FUSE layer: it reads /dev/fuse, decodes each request with code checked
 # against the kernel's source, hands it to a filesystem and encodes the answer.
 # It is to be a project of its own (row F3110): no library here depends on a
-# C++ target outside //bedrock (//tools:fusewire_deps_test).
+# C++ target outside @bedrock//bedrock (//tools:fusewire_deps_test).
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//test/qemu:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
