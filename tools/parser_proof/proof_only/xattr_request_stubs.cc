@@ -7,6 +7,7 @@
 // RemoveXattr, ReadPhase3Xattr and RefreshAttrs keep theirs is proved beside
 // (harness_xattr_change.cc, harness_xattr_refresh.cc,
 // harness_refresh_attrs.cc).
+#include <linux/capability.h>
 #include <linux/stat.h>
 #include <sys/types.h>
 
@@ -544,6 +545,20 @@ absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &) const {
   if (Fails(Step::kCaller)) return TheError();
   return Credentials{
       .uid = kCaller, .gid = kCaller, .groups = {}, .capabilities = {}};
+}
+
+// Of the capability's removal alone: /proc is not read for another's.
+bool FuseRequest::CallerIsShownWithoutAnywhere(const ProcDir &,
+                                               int capability) const {
+  Check(g_request.remove && g_request.name == kCapabilityXattr,
+        "caller-looked-at");
+  Check(capability == CAP_SETFCAP, "another-capability");
+  return g_request.lacks_cap_setfcap;
+}
+bool FuseRequest::CallerIsShownInAChownOfNobodyNew(const ProcDir &) const {
+  Check(g_request.remove && g_request.name == kCapabilityXattr,
+        "caller-looked-at");
+  return g_request.in_a_chown;
 }
 
 // What the reply says is so when it is sent.

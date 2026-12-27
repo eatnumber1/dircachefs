@@ -24,6 +24,9 @@
 // - the kernel's attributes are dropped after any change, before the reply;
 // - where nothing fails and no other change overlaps, all that may be recorded
 //   is, as it was read back; where another overlaps, nothing;
+// - a removal of the capability that is the kernel's own (its caller lacks
+//   CAP_SETFCAP, or is in a chown of nobody new) is answered EOPNOTSUPP, or the
+//   error of the step that failed, and nothing is changed or forgotten;
 // - of a removed object nothing is asked of the database, nor of a stub, which
 //   is refused.
 //
@@ -85,7 +88,13 @@ struct Case {
   bool gone = kRemove;
   bool cap_fsetid = false;
   bool namespaced_cap_fsetid = false;
+  bool lacks_cap_setfcap = false;
+  bool in_a_chown = false;
 };
+
+bool IsTheKernelsOwn(const Case &c) {
+  return c.lacks_cap_setfcap || c.in_a_chown;
+}
 
 constexpr std::string_view kSecondName = "trusted.SGI_ACL_FILE";
 constexpr XattrNames kTwoNames[] = {{.name = kAccessAcl, .other = kSecondName}};
@@ -138,6 +147,8 @@ void AnObject(const Case &c, const ShortBytes &value) {
   g_request.may_record_capability = c.may_record_capability;
   g_request.cap_fsetid = c.cap_fsetid;
   g_request.namespaced_cap_fsetid = c.namespaced_cap_fsetid;
+  g_request.lacks_cap_setfcap = c.lacks_cap_setfcap;
+  g_request.in_a_chown = c.in_a_chown;
   g_request.owner = Any32("owner");
   g_request.group = Any32("group");
   // (Of a removed object the database has nothing, nor of a derived xattr.)
@@ -196,6 +207,19 @@ void CheckError(const Case &c, const absl::Status &answer) {
   }
 }
 
+// The kernel then sends the change that its removal was for.
+void CheckTheKernelsOwn(const Case &c, const absl::Status &answer) {
+  Check(!g_request.asked && !g_request.dirty, "removed-for-the-kernel");
+  Known was = c.object == Object::kRemoved ? Known::kNo : Known::kBefore;
+  Check(g_request.db.xattr == was && g_request.db.attributes == was,
+        "forgotten-for-the-kernel");
+  Check(answer.ok() == (c.failing == Step::kNone), "answer-to-the-kernel");
+  bool replied = answer.ok() || c.failing == Step::kReply;
+  Check(g_request.replies == (replied ? 1 : 0), "answer-to-the-kernel");
+  Check(!replied || g_request.errnum == EOPNOTSUPP, "answer-to-the-kernel");
+  if (!answer.ok()) CheckError(c, answer);
+}
+
 void CheckAnswer(const Case &c, const absl::Status &answer) {
   Check(!g_request.in_flight && g_request.transactions == 0, "left-open");
   Check(g_request.dropped || !g_request.changed, "not-dropped");
@@ -205,6 +229,10 @@ void CheckAnswer(const Case &c, const absl::Status &answer) {
     return;
   }
   Check(!g_request.refused, "refused");
+  if (IsTheKernelsOwn(c)) {
+    CheckTheKernelsOwn(c, answer);
+    return;
+  }
   if (c.failing == Step::kInterrupted && c.object != Object::kRemoved) {
     Check(!g_request.asked, "not-interrupted");
   }
@@ -265,13 +293,34 @@ void ProveRequest(const Case &c) {
   CheckWhatIsKnownIsTrue();
   CheckAnswer(c, answer);
   bool cached = c.object != Object::kStub && c.object != Object::kRemoved;
-  if (cached && c.owns && c.failing == Step::kNone) CheckAllIsRecorded(c);
+  if (cached && c.owns && c.failing == Step::kNone && !IsTheKernelsOwn(c)) {
+    CheckAllIsRecorded(c);
+  }
 #ifdef VACUITY_ACCEPT
   if (answer.ok() && cached) Check(false, "vacuity-accept");
 #endif
 }
 
+// Of the capability: a removal that is the kernel's own, each step that it has
+// failing too.
+void ProveTheKernelsOwn() {
+  for (Object object : {Object::kClosed, Object::kOpen, Object::kDeadHeld,
+                        Object::kRemoved, Object::kStub}) {
+    ProveRequest({.object = object, .lacks_cap_setfcap = true});
+    ProveRequest({.object = object, .in_a_chown = true});
+  }
+  for (Step step : {Step::kNoRow, Step::kGetAttr, Step::kReply}) {
+    ProveRequest({.failing = step, .lacks_cap_setfcap = true});
+  }
+  for (Step step : {Step::kStatRemoved, Step::kReply}) {
+    ProveRequest({.object = Object::kRemoved,
+                  .failing = step,
+                  .lacks_cap_setfcap = true});
+  }
+}
+
 void Prove() {
+  if (kRemove && kName == Name::kCapability) ProveTheKernelsOwn();
   for (Object object : {Object::kClosed, Object::kOpen, Object::kDeadHeld,
                         Object::kRemoved, Object::kStub}) {
     ProveRequest({.object = object});

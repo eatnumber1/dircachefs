@@ -4140,8 +4140,12 @@ XATTR_REQUEST_REPLACED = (LOG_STUBS + SMALL_TABLE_STUB +
      "sic_string_viewIcNS6_11char_traitsIcEEEESA_iN4absl12lts_2026081712op" +
      "tional_refIKNS2_14FileDescriptorEEE"),
     "_ZNK4dcfs11FuseRequest18CallerHasCapFsetidERKNS_7ProcDirE",
+    ("_ZNK4dcfs11FuseRequest28CallerIsShownWithoutAnywhereERKNS_7ProcDirE" +
+     "i"),
     ("_ZNK4dcfs11FuseRequest32CallerHasNamespacedCapFsetidOverERKNS_7ProcD" +
      "irEjj"),
+    ("_ZNK4dcfs11FuseRequest32CallerIsShownInAChownOfNobodyNewERKNS_7Proc" +
+     "DirE"),
     "_ZNK4dcfs11FuseRequest6CallerERKNS_7ProcDirE",
     "_ZNK4dcfs7sqlite310Connection13InTransactionEv",
     "_ZNK4dcfs8Mutation3IdsEv",
@@ -4608,6 +4612,36 @@ call_proof(
             "  // Nothing read: stx_mask 0.\n",
             "  LogPhase3Failure(op, recorded);\n" +
             "  // Nothing read: stx_mask 0.\n",
+        ),
+        (
+            "a_removal_without_cap_setfcap_made",
+            "removed-for-the-kernel",
+            "      (req.CallerIsShownWithoutAnywhere(opts_.proc_dir, " +
+            "CAP_SETFCAP) ||\n",
+            "      (\n",
+        ),
+        (
+            "a_removal_in_a_chown_made",
+            "removed-for-the-kernel",
+            " CAP_SETFCAP) ||\n" +
+            "       req.CallerIsShownInAChownOfNobodyNew(" +
+            "opts_.proc_dir))) {\n",
+            " CAP_SETFCAP))) {\n",
+        ),
+        (
+            "the_kernel_told_of_a_removal",
+            "answer-to-the-kernel",
+            "    NoteXattrRemoved(id, name);\n" +
+            "    return req.ReplyErrno(EOPNOTSUPP);\n",
+            "    NoteXattrRemoved(id, name);\n" +
+            "    return req.ReplyErrno(0);\n",
+        ),
+        (
+            "the_kernel_answered_without_a_row",
+            "answer-to-the-kernel",
+            "    RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());\n" +
+            "    NoteXattrRemoved(id, name);\n",
+            "    NoteXattrRemoved(id, name);\n",
         ),
     ],
 )
