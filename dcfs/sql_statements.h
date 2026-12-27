@@ -687,6 +687,16 @@ inline constexpr auto kSqlRecoverResetDentriesUnknownText =
 inline constexpr std::string_view kSqlRecoverResetDentriesUnknown =
     kSqlRecoverResetDentriesUnknownText;
 
+// What the statement above is about to forget, and with a dead connection alive
+// (the argument) the names of the held files too, whose rows kSqlDeadOpenMark
+// makes a mutation's first. In the order the names were made.
+inline constexpr auto kSqlNamesToForgetText =
+    FixedString("SELECT parent, name FROM dentries WHERE inode IN ") +
+    kRecoveredMutationInodes +
+    FixedString(
+        " OR inode IN (SELECT inode FROM held_inodes WHERE ?) ORDER BY rowid");
+inline constexpr std::string_view kSqlNamesToForget = kSqlNamesToForgetText;
+
 inline constexpr auto kSqlRecoverInvalidateInodesText =
     FixedString(
         "UPDATE inodes SET attrs_valid = 0, xattrs_complete = 0 WHERE id IN ") +
@@ -732,13 +742,6 @@ inline constexpr std::string_view kSqlRecoverResetSymlinks =
 inline constexpr std::string_view kSqlUnknownRows =
     "SELECT rowid, name FROM dentries WHERE parent = ? AND rowid > ? "
     "AND state = 'unknown' ORDER BY rowid LIMIT ?";
-
-// CROSS JOIN keeps the partial index dentries_unknown the outer loop (SQLite,
-// "Manual Control Of Query Plans Using CROSS JOIN").
-inline constexpr std::string_view kSqlUnknownNamesInListings =
-    "SELECT d.parent, d.name FROM dentries AS d CROSS JOIN directories AS r "
-    "ON r.inode = d.parent WHERE d.state = 'unknown' "
-    "AND r.children_complete = 1 ORDER BY d.parent, d.rowid";
 
 // SQL statements prepared by dcfs/migrate.cc.
 inline constexpr std::string_view kSqlTableExists =
@@ -999,6 +1002,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlRecoverResetDirectories,
     kSqlRecoverResetDentries,
     kSqlRecoverResetDentriesUnknown,
+    kSqlNamesToForget,
     kSqlRecoverInvalidateInodes,
     kSqlRecoverInvalidateInodesAtime,
     kSqlRecoverForgetStoredXattr,
@@ -1007,7 +1011,6 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlForgetAllXattrValues,
     kSqlRecoverResetSymlinks,
     kSqlUnknownRows,
-    kSqlUnknownNamesInListings,
     kSqlTableExists,
     kSqlRootRow,
     kSqlRowsToTry,

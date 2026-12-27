@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/container/btree_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -1171,6 +1172,9 @@ absl::StatusOr<bool> IsDirty(Context &ctx, InodeId id);
 // atime-only). Inside the caller's transaction if any.
 absl::StatusOr<bool> HasMutationMark(Context &ctx, InodeId id);
 
+// The names of each directory, in the order they were made.
+using NamesByDirectory = absl::btree_map<InodeId, std::vector<std::string>>;
+
 // The rows RecoverDirty is about to forget (none is carried: CarryDirty),
 // read before it, each list in the order of the ids. (Startup puts the two it
 // reads the backing for in the order of the backing's inode numbers.)
@@ -1183,10 +1187,21 @@ struct RowsToRecover {
   // StartRun adds the files that were held (ListHeld), whose attributes are
   // unknown as well.
   std::vector<InodeId> accessed;
+  // The names that RecoverDirty makes unknown (ListNamesToForget).
+  NamesByDirectory names;
   // Whether the last run died on this boot (LastRun::kDied).
   bool last_run_died = false;
 };
+// All of it but `names`.
 absl::StatusOr<RowsToRecover> ListRowsToRecover(Context &ctx);
+
+// The names that RecoverDirty(ctx, dead_open) is about to make unknown, or to
+// delete with their directory's others: those of what a mutation's row stands
+// for. Read before it, as afterwards nothing tells them from a name that was
+// unknown already, which is nobody's loss (an interrupted listing leaves
+// thousands).
+absl::StatusOr<NamesByDirectory> ListNamesToForget(Context &ctx,
+                                                   bool dead_open);
 
 // A sync point (SyncBacking) in two halves, around its syncfs(2)
 // calls. The rule it keeps (formal/ finding sync_during_mutation): a dirty
@@ -1334,12 +1349,6 @@ absl::StatusOr<std::vector<UnknownRow>> ListUnknownRows(Context &ctx,
                                                         InodeId dir,
                                                         int64_t cursor,
                                                         int64_t limit);
-
-// Every unknown name in a directory whose listing is otherwise complete, by
-// directory: after RecoverDirty, the dirty inodes' names in directories that
-// are not dirty themselves (Startup's re-read). Not those in a directory
-// that was never listed: a lookup there lists it, recovery or not.
-absl::StatusOr<std::vector<NamedIn>> ListUnknownNamesInListings(Context &ctx);
 
 // How many rows the dirty table holds, of either kind: a scan of the table,
 // for a log line or recovery's count.
