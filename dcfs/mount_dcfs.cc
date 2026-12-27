@@ -559,7 +559,7 @@ std::vector<std::string> UnhonoredNativeOptions(const HelperOptions &options) {
 }
 
 absl::Status MarkUsageError(absl::Status status) {
-  if (!status.ok()) status.SetPayload(kUsageTypeUrl, absl::Cord("usage"));
+  status.SetPayload(kUsageTypeUrl, absl::Cord("usage"));
   return status;
 }
 
