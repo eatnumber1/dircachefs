@@ -13,8 +13,8 @@
 #include "absl/strings/str_join.h"
 #include "bedrock/status.h"
 #include "tools/mutation/program_host.h"
-#include "tools/process_runner.h"
 #include "tools/script_test.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 

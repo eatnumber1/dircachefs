@@ -16,9 +16,9 @@
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/command_runner.h"
-#include "tools/process_runner.h"
 #include "tools/test_environment.h"
+#include "weakens/command_runner.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {

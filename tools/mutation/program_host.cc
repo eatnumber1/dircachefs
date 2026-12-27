@@ -17,7 +17,7 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "tools/gate_child.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {

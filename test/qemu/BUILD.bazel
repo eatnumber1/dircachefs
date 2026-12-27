@@ -9057,8 +9057,8 @@ cc_test(
     }) if name.endswith("sanitized_test") else HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "@bedrock//bedrock/testonly:files",
-        "//tools:command_runner",
-        "//tools:process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         "//tools:test_environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

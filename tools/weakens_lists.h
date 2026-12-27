@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
-#include "tools/weakens.h"
+#include "weakens/weakens.h"
 
 namespace dcfs {
 
@@ -30,6 +30,15 @@ bool IsListFile(std::string_view path);
 std::vector<WeakensFinding> ListFindings(
     const FileDiff &file,
     const absl::flat_hash_set<std::string> &added_targets);
+
+// The check's reader of the expectation files.
+class ListJudge : public FileJudge {
+ public:
+  bool Reads(std::string_view path) const override;
+  std::vector<WeakensFinding> Findings(
+      const FileDiff &file,
+      const absl::flat_hash_set<std::string> &added_targets) const override;
+};
 
 }  // namespace dcfs
 

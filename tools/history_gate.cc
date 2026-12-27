@@ -33,9 +33,9 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "simdjson.h"
-#include "tools/test_label.h"
 #include "tools/verdict_lines.h"
-#include "tools/weakens_waiver.h"
+#include "weakens/test_label.h"
+#include "weakens/weakens_waiver.h"
 
 namespace dcfs {
 namespace {
@@ -1009,7 +1009,7 @@ std::string MovedProblem(std::string_view form, std::string_view rest,
 // is no part of the test.
 std::string DeletedProblem(std::string_view rest, std::string_view label,
                            const WaiverFacts &facts) {
-  std::string written = DeletedFormProblem(rest);
+  std::string written = DeletedFormProblem(rest, facts.config);
   if (!written.empty()) return written;
   NamedInReason path = NamedWord(rest);
   if (!facts.exists_at_base(path.word)) {

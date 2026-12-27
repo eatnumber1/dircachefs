@@ -7,8 +7,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "bedrock/syscalls.h"
-#include "tools/command_runner.h"
 #include "tools/gated_files.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 

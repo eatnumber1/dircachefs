@@ -18,10 +18,10 @@
 #include "bedrock/status.h"
 #include "bedrock/testonly/files.h"
 #include "re2/re2.h"
-#include "tools/command_runner.h"
 #include "tools/osv_ignores.h"
 #include "tools/sbom/pins.h"
 #include "tools/sbom/sbom.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {

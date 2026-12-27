@@ -15,8 +15,8 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/hooked_repo.h"
-#include "tools/process_runner.h"
 #include "tools/script_test.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {

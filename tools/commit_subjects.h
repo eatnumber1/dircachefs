@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "groundrules/refusal.h"
-#include "tools/command_runner.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 

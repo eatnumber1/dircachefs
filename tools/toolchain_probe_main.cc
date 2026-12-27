@@ -30,9 +30,9 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
-#include "tools/command_runner.h"
-#include "tools/process_runner.h"
 #include "tools/toolchain_hermetic.h"
+#include "weakens/command_runner.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {

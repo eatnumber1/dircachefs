@@ -11,8 +11,8 @@
 #include "gmock/gmock.h"
 #include "groundrules/refusal_testonly.h"
 #include "gtest/gtest.h"
-#include "tools/command_runner.h"
 #include "tools/commit_subjects.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {

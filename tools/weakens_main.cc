@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The test-weakening check of a slice (followup F282), from a lane:
+// The test-weakening check of a slice (@groundrules//weakens), with what it
+// has to know of dcfs: tools/weakens.conf, the expectation files
+// (weakens_lists.h) and the guest tests' skip lists (weakens_skips.h).
 //
 //   bazel run //tools:weakens_tool -- --first=REV --last=REV
 //       [--workspace=DIR]
 //
-// Run it from the lane that holds the branch. It prints the report the merge
-// record quotes; the exit code is 0 for an accepted slice and 3 for a refused
-// one. 2 (usage, or the check could not be made) and 1 (a flag Abseil does
-// not know) mean there is no verdict.
+// It prints the report. The exit code is 0 for an accepted slice and 3 for a
+// refused one; 2 and 1 (a flag Abseil does not know) are no verdict.
 #include <fcntl.h>
 
 #include <string>
@@ -27,8 +27,10 @@
 #include "bedrock/fd.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
-#include "tools/process_runner.h"
-#include "tools/weakens.h"
+#include "tools/weakens_lists.h"
+#include "tools/weakens_skips.h"
+#include "weakens/process_runner.h"
+#include "weakens/weakens.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
 // are looked up by name from other translation units
@@ -95,8 +97,12 @@ int main(int argc, char **argv) {
   absl::StatusOr<std::string> path = EnvValue("PATH");
   if (!path.ok()) return NoVerdict(path.status());
   dcfs::ProcessRunner runner(std::move(*path));
+  dcfs::ListJudge lists;
+  dcfs::SkipJudge skips;
   dcfs::WeakensOptions options = {.first = absl::GetFlag(FLAGS_first),
-                                  .last = absl::GetFlag(FLAGS_last)};
+                                  .last = absl::GetFlag(FLAGS_last),
+                                  .config_path = "tools/weakens.conf",
+                                  .judges = {&lists, &skips}};
   absl::StatusOr<dcfs::WeakensReport> report =
       dcfs::CheckWeakens(runner, options);
   if (!report.ok()) return NoVerdict(report.status());

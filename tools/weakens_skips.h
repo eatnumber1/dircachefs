@@ -9,10 +9,12 @@
 #ifndef DCFS_TOOLS_WEAKENS_SKIPS_H_
 #define DCFS_TOOLS_WEAKENS_SKIPS_H_
 
+#include <string>
 #include <string_view>
 #include <vector>
 
-#include "tools/weakens.h"
+#include "absl/container/flat_hash_set.h"
+#include "weakens/weakens.h"
 
 namespace dcfs {
 
@@ -28,6 +30,15 @@ std::vector<WeakensFinding> SkipFindings(const FileDiff &file);
 // The number of skip lists in `contents` that the reader cannot read
 // statically (a dict built by a comprehension, a variable or a call).
 int UnreadableSkipLists(std::string_view contents);
+
+// The check's reader of the skip lists.
+class SkipJudge : public FileJudge {
+ public:
+  bool Reads(std::string_view path) const override;
+  std::vector<WeakensFinding> Findings(
+      const FileDiff &file,
+      const absl::flat_hash_set<std::string> &added_targets) const override;
+};
 
 }  // namespace dcfs
 

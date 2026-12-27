@@ -53,7 +53,7 @@ docs/plan/notes/m0-status-2026-10-23.md 2
 docs/plan/notes/model-chain-backends-2026-10-22.md 2
 docs/plan/notes/model-quality-calibration-2026-11-04.md 4
 docs/plan/notes/model-selection-2026-11-01.md 5
-docs/plan/notes/model-trial-2026-10-21/t1-scores.md 7
+docs/plan/notes/model-trial-2026-10-21/t1-scores.md 6
 docs/plan/notes/msan-libstdcxx-and-llvm-abi-2026-11-02.md 6
 docs/plan/notes/opencode-pending-2026-10-21.md 2
 docs/plan/notes/p6-rename-tests-design-2026-10-31.md 91

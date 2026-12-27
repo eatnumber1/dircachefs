@@ -24,7 +24,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "simdjson.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 

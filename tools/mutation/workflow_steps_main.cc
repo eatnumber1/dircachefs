@@ -23,7 +23,7 @@
 #include "bedrock/status.h"
 #include "bedrock/testonly/files.h"
 #include "tools/mutation/workflow_steps.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): a flag has external linkage
 // (absl::FindCommandLineFlag).

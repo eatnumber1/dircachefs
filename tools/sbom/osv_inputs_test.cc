@@ -21,11 +21,11 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/command_runner.h"
 #include "tools/sbom/pins.h"
 #include "tools/sbom/sbom.h"
 #include "tools/script_test.h"
 #include "tools/test_environment.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {

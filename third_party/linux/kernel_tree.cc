@@ -32,7 +32,7 @@
 #include "bedrock/syscalls.h"
 #include "re2/re2.h"
 #include "third_party/linux/config_fragments.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {

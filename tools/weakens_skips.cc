@@ -9,10 +9,11 @@
 #include <vector>
 
 #include "absl/container/btree_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "tools/weakens.h"
+#include "weakens/weakens.h"
 
 namespace dcfs {
 namespace {
@@ -525,6 +526,14 @@ int UnreadableSkipLists(std::string_view contents) {
     if (!site.readable) ++count;
   }
   return count;
+}
+
+bool SkipJudge::Reads(std::string_view path) const { return IsSkipFile(path); }
+
+std::vector<WeakensFinding> SkipJudge::Findings(
+    const FileDiff &file,
+    const absl::flat_hash_set<std::string> & /*added_targets*/) const {
+  return SkipFindings(file);
 }
 
 }  // namespace dcfs

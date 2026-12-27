@@ -1408,8 +1408,6 @@ tools/last_judged.cc|ParsePage|status_without_builder|3
 tools/last_judged_main.cc|main|pointer_without_nullability|1
 tools/last_judged_test.cc|Run|status_without_builder|1
 tools/noisy_verdicts.cc|ParseRunDirectory|pointer_without_nullability|2
-tools/process_runner_test.cc|RunSh|const_local_value|1
-tools/process_runner_test.cc|TEST|const_local_value|4
 bench/dcfs_bench.cc|RegisterBenchmarks|char_pointer_string|2
 bench/dcfs_bench.cc|RegisterBenchmarks|function_pointer|3
 bench/dcfs_bench.cc|StartDcfs|char_pointer_string|1
@@ -1811,14 +1809,6 @@ tools/unchanged_lines_main.cc|Option|pointer_without_nullability|1
 tools/unchanged_lines_main.cc|main|pointer_without_nullability|1
 tools/unchanged_lines_main.cc|Git|status_without_builder|1
 tools/unchanged_lines_main.cc|Run|status_without_builder|2
-tools/weakens.cc|<file scope>|pointer_without_nullability|4
-tools/weakens.cc|JoinTexts|pointer_without_nullability|1
-tools/weakens.cc|StatementFinding|pointer_without_nullability|1
-tools/weakens_build.cc|AliasesOf|pointer_without_nullability|1
-tools/weakens_build.cc|SkipWhile|pointer_without_nullability|1
-tools/weakens_build.cc|SkipWhile|function_pointer|1
-tools/weakens_input_keys_gen.cc|Refusal|status_without_builder|1
-tools/weakens_input_keys_gen_main.cc|main|pointer_without_nullability|1
 tools/weakens_lists.cc|AddedRule|switch_exhaustive|1
 tools/weakens_lists.cc|Loosening|pointer_without_nullability|2
 tools/weakens_lists.cc|ParseLine|switch_exhaustive|1
@@ -2095,7 +2085,6 @@ tools/history_gate_fixture.cc|Term|failure_dropped|2
 tools/history_gate_fixture.cc|Tool|failure_dropped|4
 tools/history_gate_fixture.cc|main|failure_dropped|1
 tools/manual_tests_accounted_test.cc|Slurp|failure_dropped|1
-tools/process_runner_test.cc|TearDown|failure_dropped|1
 tools/release/bundle_test.cc|CheckSums|failure_dropped|1
 tools/release/bundle_test.cc|Read|failure_dropped|1
 tools/stage_main_test.cc|Report|failure_dropped|1

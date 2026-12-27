@@ -15,7 +15,7 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/status.h"
 #include "simdjson.h"
-#include "tools/command_runner.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {

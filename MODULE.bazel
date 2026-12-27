@@ -17,7 +17,7 @@ git_override(
 bazel_dep(name = "groundrules", version = "0.1.0", dev_dependency = True)
 git_override(
     module_name = "groundrules",
-    commit = "3d44b36b27106abbde37cbfad660dc2030d16328",
+    commit = "308f12590ec796019cc2ebfe136ba8b084b8791c",
     remote = "https://github.com/eatnumber1/groundrules.git",
 )
 
