@@ -55,14 +55,14 @@ using Statements = absl::FunctionRef<absl::Status()>;
 void CheckWhatIsKnownIsTrue() {
   const KnownOf &db = g_request.db;
   Known old = g_request.changed ? Known::kAfter : Known::kBefore;
-  Check(db.xattr == Known::kNo || db.xattr == old, "xattr-old");
+  Check(db.xattr == Known::kNo || db.xattr == old || g_request.xattr_stays,
+        "xattr-old");
   if (!g_request.other.empty()) {
-    Check(db.other == Known::kNo || db.other == old, "other-xattr-old");
+    Check(db.other == Known::kNo || db.other == old || g_request.other_stays,
+          "other-xattr-old");
   }
   Check(db.attributes == Known::kNo || db.attributes == old, "attributes-old");
 }
-
-namespace {
 
 bool Fails(Step step) {
   if (g_request.failing != step) return false;
@@ -70,14 +70,13 @@ bool Fails(Step step) {
   return true;
 }
 
-absl::Status TheError() { return ErrnoToStatus(g_request.error, ""); }
-
-// Before each statement, of a row that a removed object does not have.
 void CheckMayRun(InodeId id) {
   Check(id == kRequestInode, "statement-of-another");
   Check(!g_request.removed, "statement-of-a-removed-object");
   Check(!g_request.ended, "statement-after-the-end");
 }
+
+namespace {
 
 // A statement of phase 3: fails alone, or ends the transaction.
 absl::Status CannotRecord() {
