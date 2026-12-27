@@ -352,8 +352,8 @@ edit elsewhere moves no mutant to another night, and two mutants of one key
 
 `mutation.yml` runs one group a night, both languages, the whole scope:
 
-- the first job (`group`) computes K once: the UTC weekday (`date -u +%u`,
-  Monday 1 to Sunday 7) of the run's `created_at`, not of "now", so a run
+- the first job (`group`) computes K once: the UTC weekday (Monday 1 to
+  Sunday 7) of the run's `created_at`, not of "now", so a run
   that starts hours late or is re-run keeps its day; a dispatch may name a
   group;
 - one matrix with `lang` (5 C++ and 23 TLA+ shards), `max-parallel: 6` over
@@ -373,9 +373,10 @@ edit elsewhere moves no mutant to another night, and two mutants of one key
   the latest earlier completed run of the same group, by stable key: first
   the new survivors (surviving now, not surviving or not present then), then
   the survivors gone, then the count of the standing ones (the full list is
-  the artifact `mutation-group-K-survivors`). The comparison finds its
-  baseline by listing the unexpired artifacts `mutation-group-K` of runs on
-  `main` (only a complete run uploads one, retained 90 days); when there is
+  the artifact `mutation-group-K-survivors`). Its baseline is found by
+  `workflow_steps earlier-groups`, which lists the unexpired artifacts
+  `mutation-group-K` of this repository's runs on `main` (only a complete run
+  uploads one, retained 90 days); when there is
   none (a first run, or the earlier one expired) the report says so and every
   survivor is new. Only a tooling error or an incomplete shard makes the run
   red, never a survivor;

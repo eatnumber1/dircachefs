@@ -54,10 +54,11 @@ on:
   workflow_dispatch:
     inputs:
       group:
-        description: "Group 1-7 (Monday is 1); empty: the weekday of this run's creation"
+        description: "Group 1-7 (Monday is 1), or that of the weekday of this run's creation"
         required: false
-        default: ""
-        type: string
+        default: weekday
+        type: choice
+        options: [weekday, "1", "2", "3", "4", "5", "6", "7"]
 
 permissions:
   contents: read
@@ -71,24 +72,21 @@ jobs:
       contents: read
       actions: read  # the run's created_at, read-only
     outputs:
-      group: ${{ steps.group.outputs.group }}
+      group: ${{ steps.weekday.outputs.group || inputs.group }}
     steps:
-      - name: Choose the group
-        id: group
+      - name: Take the group of the weekday
+        id: weekday
+        if: ${{ !inputs.group || inputs.group == 'weekday' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          GIVEN_GROUP: ${{ inputs.group }}
-        run: |
-          set -euo pipefail
-          created=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          group=${GIVEN_GROUP:-$(date -u -d "$created" +%u)}
-          case "$group" in
-            [1-7]) ;;
-            *) echo "the group must be 1 to 7, not '$group'" >&2; exit 1 ;;
-          esac
-          echo "group=$group" >>"$GITHUB_OUTPUT"
-          echo "Mutation group $group of 7 (run created $created)." >>"$GITHUB_STEP_SUMMARY"
+        run: >
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          --jq '"group=" + (.created_at | fromdate | strftime("%u"))'
+          >>"$GITHUB_OUTPUT"
+      - name: Say which group it is
+        env:
+          GROUP: ${{ steps.weekday.outputs.group || inputs.group }}
+        run: echo "Mutation group $GROUP of 7." >>"$GITHUB_STEP_SUMMARY"
 
   mutate:
     needs: group
@@ -299,41 +297,25 @@ jobs:
           pattern: mutation-rotation-shard-*
           merge-multiple: true
           path: shards
+      - name: Make the directories of the results
+        run: mkdir -p groups merged
       - name: Fetch the latest earlier result of each group
-        # The artifact `mutation-group-G` of the newest unexpired run of group
-        # G on main (only a complete run uploads one): the own group's is what
-        # this run is compared with, the others' make the score. Only an empty
-        # list means "no earlier run" (a first run, or an expired one): a
-        # listing or a download that fails ends the step red, a tooling error
-        # (pipefail, and no `|| continue` after a command that can fail), or
-        # every survivor would read as new and the score would lose a group.
-        # The shards' artifacts are already uploaded by then.
-        run: |
-          set -euo pipefail
-          mkdir -p groups
-          for g in 1 2 3 4 5 6 7; do
-            listing=$(gh api "repos/$GH_REPO/actions/artifacts?name=mutation-group-$g&per_page=100")
-            found=$(jq -r --argjson run "$GITHUB_RUN_ID" '[.artifacts[]
-                | select(.expired == false and .workflow_run.head_branch == "main"
-                         and .workflow_run.id != $run)]
-                | sort_by(.created_at) | last
-                | select(. != null) | "\(.workflow_run.id) \(.created_at)"' <<<"$listing")
-            [ -n "$found" ] || continue
-            gh run download "${found%% *}" -n "mutation-group-$g" -D "groups/$g"
-            if [ "$g" = "$GROUP" ]; then
-              echo "run ${found%% *} of ${found#* }" >previous-label.txt
-            fi
-          done
-          ls -R groups
+        # The own group's is what this run is compared with, the others' make
+        # the score. A listing or a download that fails ends the step red, a
+        # tooling error. The shards' artifacts are already uploaded by then.
+        id: earlier
+        run: >
+          tools/bazel run //tools/mutation:workflow_steps --
+          earlier-groups --group="$GROUP" --groups_dir=groups >>"$GITHUB_OUTPUT"
       - name: Merge the shards and compare
-        run: |
-          mkdir -p merged
-          tools/bazel run //tools/mutation:mutate -- rotation \
-            --group="$GROUP/7" \
-            --shards_dir=shards --groups_dir=groups \
-            --previous_label="$(cat previous-label.txt 2>/dev/null || true)" \
-            --merged_out=merged/group.json --survivors_out=survivors.txt \
-            --badge_out=report.md >>"$GITHUB_STEP_SUMMARY"
+        env:
+          PREVIOUS: ${{ steps.earlier.outputs.previous_label }}
+        run: >
+          tools/bazel run //tools/mutation:mutate --
+          rotation --group="$GROUP/7" --shards_dir=shards --groups_dir=groups
+          --previous_label="$PREVIOUS"
+          --merged_out=merged/group.json --survivors_out=survivors.txt
+          --badge_out=report.md >>"$GITHUB_STEP_SUMMARY"
       - name: The score of all groups (job summary)
         if: ${{ !cancelled() && hashFiles('report.md') != '' }}
         run: cat report.md >>"$GITHUB_STEP_SUMMARY"
