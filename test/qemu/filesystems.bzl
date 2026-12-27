@@ -131,6 +131,7 @@ STAYING_FAMILIES = {
         "fsck_source_test",  # how an object is recognized; subvolumes
         "nfs_source_test",
         "copy_test", "file_data_error_test", "handles_test",
+        "handles_after_wipe_test",
         "kernel_facts_clock_test", "kernel_facts_clone_test",
         "kernel_facts_fsync_test",
         "kernel_facts_handle_bytes_test", "kernel_facts_held_fd_test",
