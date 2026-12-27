@@ -77,10 +77,13 @@ cc_library(
         ":guest_table_checks",
         ":licence_checks",
         ":list_checks",
+        ":ltp_checks",
         ":model_checks",
+        ":repository_rule_checks",
         ":rule_checks",
         ":shell_checks",
         ":source_tree",
+        ":test_tier_checks",
         ":testonly_friends",
         ":text_checks",
         "//tools:refusal",
@@ -295,6 +298,23 @@ cc_library(
 )
 
 cc_library(
+    name = "ltp_checks",
+    testonly = True,
+    srcs = ["ltp_checks.cc"],
+    hdrs = ["ltp_checks.h"],
+    deps = [
+        ":source_tree",
+        ":starlark",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
     name = "markdown_text",
     testonly = True,
     srcs = ["markdown_text.cc"],
@@ -320,6 +340,24 @@ cc_library(
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "repository_rule_checks",
+    testonly = True,
+    srcs = ["repository_rule_checks.cc"],
+    hdrs = ["repository_rule_checks.h"],
+    deps = [
+        ":source_tree",
+        ":starlark",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@re2",
     ],
@@ -394,6 +432,45 @@ cc_library(
         "@absl//absl/strings",
         "@absl//absl/types:span",
         "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "starlark",
+    testonly = True,
+    srcs = ["starlark.cc"],
+    hdrs = ["starlark.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "test_tier_checks",
+    testonly = True,
+    srcs = ["test_tier_checks.cc"],
+    hdrs = ["test_tier_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":known_counts",
+        ":source_tree",
+        ":starlark",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
     ],
 )
 
@@ -706,6 +783,25 @@ cc_test(
 )
 
 cc_test(
+    name = "ltp_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ltp_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":clean_tree_testonly",
+        ":ltp_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "markdown_text_test",
     size = "small",
     timeout = "short",
@@ -751,6 +847,23 @@ cc_test(
         "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "repository_rule_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["repository_rule_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":repository_rule_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -816,6 +929,43 @@ cc_test(
         "//tools:rule_tree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "starlark_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["starlark_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":starlark",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "test_tier_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_tier_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":source_tree",
+        ":test_tier_checks",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

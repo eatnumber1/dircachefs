@@ -133,7 +133,6 @@ def add_one_copy(root, changed=None):
 
 def good_tree(root):
     write(root, "third_party/pin/README.md")
-    write_ltp_overlay(root, ltp_good_build(), ltp_good_readme())
     write(root, "test/qemu/BUILD.bazel",
           'qemu_test(name = "a_test", guest_script = "guest/a.sh",\n'
           '          size = "small")\n'
@@ -215,228 +214,6 @@ def add_rules(root):
           "# Rules\n\n| Task | Read |\n|---|---|\n"
           "| Style | [style](docs/rules/index-style.md) |\n" +
           "".join("| Guide | [guide](%s) |\n" % page for page in pages))
-
-
-def ltp_good_build():
-    return ("genrule(\n"
-            '    name = "configure_run",\n'
-            "    testonly = 1,\n"
-            "    tools = [\n"
-            '        "@dircachefs//third_party/ltp:pkg_config",\n'
-            "    ],\n"
-            '    cmd = """\n'
-            'cp "$(location @dircachefs//third_party/ltp:pkg_config)" \\\n'
-            '    "$$T/bin/pkg-config"\n'
-            '""",\n'
-            ")\n")
-
-
-def ltp_good_stub_build():
-    return ("cc_binary(\n"
-            '    name = "pkg_config",\n'
-            "    testonly = 1,\n"
-            '    srcs = ["pkg_config_stub.cc"],\n'
-            "    linkstatic = True,\n"
-            ")\n")
-
-
-def ltp_good_readme():
-    return ("# LTP\n"
-            "\n"
-            "- **(d) Release semantics**: fcntl15 (the parent holds "
-            "F_WRLCK on region one via `fd[0]` and on region two via "
-            "`fd[1]`; a test child, a fork of the parent, sees both "
-            "regions locked; the parent then closes only `fd[0]`, "
-            "and in the DUP and OPEN cases both regions are "
-            "re-lockable before `fd[1]` closes, the POSIX any-close "
-            "rule dropping both locks at the first close, while in "
-            "the FORK case region one is re-lockable and region two "
-            "stays locked while the locking child lives); flock03 "
-            "(a forked child shares the description).\n")
-
-
-def write_ltp_overlay(root, build_text=None, readme_text=None,
-                      stub_text="// SPDX-License-Identifier: MIT\n"):
-    """The files ltp_overlay reads: third_party/ltp/BUILD.ltp, its
-    README.md and the stub's .cc; a None argument leaves a file out."""
-    if build_text is not None:
-        write(root, "third_party/ltp/BUILD.ltp", build_text)
-        write(root, "third_party/ltp/BUILD.bazel", ltp_good_stub_build())
-    if readme_text is not None:
-        write(root, "third_party/ltp/README.md", readme_text)
-    if stub_text is not None:
-        write(root, "third_party/ltp/pkg_config_stub.cc", stub_text)
-
-
-class LtpOverlayTest(unittest.TestCase):
-    """F1131: the LTP pin's overlay is well formed: the BUILD file wraps
-    at 80 columns, the pkg-config stub is an in-tree C++ cc_binary the
-    configure genrule copies from its tools, and the README's fcntl15 MAP
-    entry says what fcntl15.c asserts; what the check cannot read it
-    reports and does not pass."""
-
-    def setUp(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        self.root = directory.name
-        write_ltp_overlay(self.root, ltp_good_build(), ltp_good_readme())
-
-    def check(self):
-        return repo_shape.ltp_overlay(self.root)
-
-    def test_a_clean_overlay_reports_nothing(self):
-        self.assertEqual([], self.check())
-
-    def test_a_long_line_is_reported(self):
-        path = os.path.join(self.root, "third_party", "ltp", "BUILD.ltp")
-        with open(path, "a", encoding="utf-8") as f:
-            f.write("x" * 81 + "\n")
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        for field in ("line 12", "81 columns", "fix:"):
-            self.assertIn(field, problems[0])
-
-    def test_a_stub_out_of_the_tools_is_reported(self):
-        write(self.root, "third_party/ltp/BUILD.ltp",
-              ltp_good_build().replace(
-                  '        "@dircachefs//third_party/ltp:pkg_config",\n', ""))
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        for field in ("tools", "third_party/ltp:pkg_config", "fix:"):
-            self.assertIn(field, problems[0])
-
-    def test_a_stub_not_copied_from_its_tools_is_reported(self):
-        write(self.root, "third_party/ltp/BUILD.ltp",
-              ltp_good_build().replace(
-                  "location @dircachefs//third_party/ltp:pkg_config",
-                  "pkg-config.c"))
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        for field in ("cmd", "location @dircachefs//third_party/ltp:pkg_config",
-                      "fix:"):
-            self.assertIn(field, problems[0])
-
-    def test_a_stub_without_a_binary_is_reported(self):
-        build = ltp_good_stub_build()
-        end = build.index(")\n", build.index("cc_binary(")) + 2
-        write(self.root, "third_party/ltp/BUILD.bazel", build[end:])
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        for field in ("cc_binary", "pkg_config", "fix:"):
-            self.assertIn(field, problems[0])
-
-    def test_an_overlay_copy_does_not_replace_the_built_stub(self):
-        write(self.root, "third_party/ltp/BUILD.ltp",
-              ltp_good_stub_build() + ltp_good_build())
-        write(self.root, "third_party/ltp/BUILD.bazel", "")
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("cc_binary calls named pkg_config", problems[0])
-
-    def test_a_stub_must_be_testonly(self):
-        write(self.root, "third_party/ltp/BUILD.bazel",
-              ltp_good_stub_build().replace("    testonly = 1,\n", ""))
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("testonly", problems[0])
-
-    def test_a_wrong_fcntl15_entry_is_reported(self):
-        write(self.root, "third_party/ltp/README.md",
-              "# LTP\n"
-              "\n"
-              "- fcntl15 (the parent closes `fd[0]` and region one "
-              "becomes re-lockable, then closes `fd[1]` and region two "
-              "becomes re-lockable in the DUP and OPEN cases, while in "
-              "the FORK case region two stays locked while the locking "
-              "child lives); flock03 (a forked child).\n")
-        problems = self.check()
-        self.assertEqual(2, len(problems), problems)
-        joined = "\n".join(problems)
-        for field in ("does not say that the parent closes only",
-                      "does not say that in the DUP and OPEN cases",
-                      "fix:"):
-            self.assertIn(field, joined)
-
-    def test_a_missing_file_is_a_problem_not_a_pass(self):
-        for path in ("third_party/ltp/BUILD.bazel",
-                     "third_party/ltp/BUILD.ltp",
-                     "third_party/ltp/README.md"):
-            with self.subTest(path=path):
-                os.remove(os.path.join(self.root, path))
-                problems = self.check()
-                self.assertEqual(1, len(problems), problems)
-                for field in ("missing or unreadable", "fix:"):
-                    self.assertIn(field, problems[0])
-                write_ltp_overlay(
-                    self.root, ltp_good_build(), ltp_good_readme())
-
-    def test_a_build_that_does_not_parse_is_reported(self):
-        write(self.root, "third_party/ltp/BUILD.ltp",
-              "cc_binary(\n    name = \"pkg_config\",\n")
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        for field in ("does not parse", "fix:"):
-            self.assertIn(field, problems[0])
-
-    def test_a_stub_build_that_does_not_parse_is_reported(self):
-        write(self.root, "third_party/ltp/BUILD.bazel", "cc_binary(\n")
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("does not parse", problems[0])
-
-    def test_a_stub_srcs_that_is_not_a_literal_list_is_reported(self):
-        cases = (('    srcs = glob(["*.cc"]),\n', "an expression"),
-                 ("", "missing"))
-        for srcs_line, word in cases:
-            with self.subTest(srcs=srcs_line):
-                write(self.root, "third_party/ltp/BUILD.bazel",
-                      ltp_good_stub_build().replace(
-                          '    srcs = ["pkg_config_stub.cc"],\n',
-                          srcs_line))
-                problems = self.check()
-                self.assertEqual(1, len(problems), problems)
-                for field in ("srcs", word, "fix:"):
-                    self.assertIn(field, problems[0])
-
-    def test_a_stub_src_named_but_missing_is_reported(self):
-        write(self.root, "third_party/ltp/BUILD.bazel",
-              ltp_good_stub_build().replace("pkg_config_stub.cc",
-                                            "missing.cc"))
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        for field in ("third_party/ltp/missing.cc",
-                      "is named by the pkg_config stub but missing",
-                      "fix:"):
-            self.assertIn(field, problems[0])
-
-    def test_a_missing_configure_genrule_is_reported(self):
-        build = ltp_good_build()
-        write(self.root, "third_party/ltp/BUILD.ltp",
-              build[:build.index("genrule(")])
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        for field in ("genrule", "configure_run", "fix:"):
-            self.assertIn(field, problems[0])
-
-    def test_a_readme_without_the_fcntl15_entry_is_reported(self):
-        write(self.root, "third_party/ltp/README.md",
-              "# LTP\n"
-              "\n"
-              "- flock03 (a forked child shares the description).\n")
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        for field in ("has no fcntl15 MAP entry", "fix:"):
-            self.assertIn(field, problems[0])
-
-    def test_a_fcntl15_entry_that_is_not_closed_is_reported(self):
-        write(self.root, "third_party/ltp/README.md",
-              "# LTP\n"
-              "\n"
-              "- fcntl15 (the parent holds F_WRLCK on region one\n")
-        problems = self.check()
-        self.assertEqual(1, len(problems), problems)
-        for field in ("the fcntl15 MAP entry is not closed", "fix:"):
-            self.assertIn(field, problems[0])
 
 
 class ParsedOncePerFileTest(unittest.TestCase):
@@ -924,189 +701,6 @@ class ShrinkOnlyMarkersTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(os.path.isfile(
                     os.path.join(REAL["root"], path)))
-
-class TestTierTest(unittest.TestCase):
-    """explicit_test_tier: every test target declares a size and a timeout
-    (docs/rules/style/test-tiers.md)."""
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.root = self.dir.name
-
-    def tearDown(self):
-        self.dir.cleanup()
-
-    def problems(self, check, list_name, files, allow=""):
-        write(self.root, "tools/" + list_name, "# known\n" + allow)
-        for path, text in files.items():
-            write(self.root, path, text)
-        return check(self.root, tracked=sorted(files))
-
-    def tier_problems(self, files, allow=""):
-        return self.problems(repo_shape.explicit_test_tier,
-                             "repo_shape_test_tiers.txt", files, allow)
-
-    def assert_one_tier_problem(self, problems, path):
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn(
-            "%s: has 1 test target(s) with no explicit size and timeout, "
-            "0 known" % path, problems[0])
-
-    def test_a_test_without_an_explicit_timeout_is_reported(self):
-        # Bazel fills the timeout from the size, so only the BUILD text
-        # tells whether it was set (the refusals_test_suite case).
-        for call in ('sh_test(name = "a", size = "small")',
-                     'py_test(name = "a", srcs = ["a.py"], size = "small")',
-                     'cc_test(name = "a", timeout = "short")',
-                     'tlc_test(name = "a")'):
-            with self.subTest(call=call):
-                self.assert_one_tier_problem(
-                    self.tier_problems({"tools/BUILD.bazel": call + "\n"}),
-                    "tools/BUILD.bazel")
-
-    def test_a_test_with_a_size_and_a_timeout_is_clean(self):
-        self.assertEqual([], self.tier_problems({
-            "tools/BUILD.bazel": (
-                'sh_test(name = "a", size = "small", timeout = "short")\n'
-                'cc_library(name = "b")\n'),
-            "test/BUILD": 'py_test(name = "c", size = "large", '
-                          'timeout = "long")\n',
-        }))
-
-    def test_a_call_that_forwards_keywords_is_not_read(self):
-        self.assertEqual([], self.tier_problems({
-            "tools/BUILD.bazel": 'sh_test(name = "a", **kwargs)\n'}))
-
-    def test_a_guest_test_declares_a_size_and_no_timeout(self):
-        # Every guest test has the class its macro takes from guest_limits.bzl.
-        for macro in sorted(repo_shape.GUEST_TEST_MACROS):
-            with self.subTest(macro=macro):
-                self.assertEqual([], self.tier_problems({
-                    "dcfs/BUILD.bazel":
-                        '%s(name = "a", size = "small")\n' % macro}))
-                for call in ('%s(name = "a")',
-                             '%s(name = "a", size = "small", '
-                             'timeout = "eternal")'):
-                    self.assert_one_tier_problem(
-                        self.tier_problems(
-                            {"dcfs/BUILD.bazel": call % macro + "\n"}),
-                        "dcfs/BUILD.bazel")
-
-    def test_a_macro_that_sets_a_size_and_no_timeout_is_reported(self):
-        self.assert_one_tier_problem(
-            self.tier_problems({"test/qemu/m.bzl": (
-                "def suite(name):\n"
-                "    test_rule(name = name, size = \"small\")\n")}),
-            "test/qemu/m.bzl")
-
-    def test_a_bzl_call_without_a_name_declares_no_target(self):
-        # A helper that builds the arguments of a test (refusals_test.bzl
-        # _qemu_test(size = None)) names no target.
-        self.assertEqual([], self.tier_problems({"test/qemu/m.bzl": (
-            "def suite(name):\n"
-            "    helper_test(size = None)\n"
-            "    native.sh_test(name = name, size = \"small\","
-            " timeout = \"short\")\n")}))
-
-    def test_every_named_bzl_test_call_needs_both(self):
-        for call in ("native.sh_test(name = name)",
-                     "native.sh_test(name = name, timeout = \"short\")",
-                     "helper_test(name = name, size = \"small\")"):
-            with self.subTest(call=call):
-                self.assert_one_tier_problem(
-                    self.tier_problems({"test/qemu/m.bzl": (
-                        "def suite(name):\n    " + call + "\n")}),
-                    "test/qemu/m.bzl")
-
-    def test_a_loop_variable_that_holds_a_test_rule_is_read_by_its_size(self):
-        self.assert_one_tier_problem(
-            self.tier_problems({"test/qemu/m.bzl": (
-                "def suite(names):\n"
-                "    for test_rule in rules:\n"
-                "        test_rule(name = \"a\", size = \"small\")\n")}),
-            "test/qemu/m.bzl")
-
-    MACRO = ("def memory_test(name, target):\n"
-             "    _memory_test(name = name, size = \"small\", "
-             "timeout = \"short\")\n")
-
-    def test_a_macro_that_takes_no_size_is_judged_by_its_own_test(self):
-        # Passing a size to it would be an unexpected keyword, so its BUILD
-        # calls are clean; the test inside it sets both.
-        self.assertEqual([], self.tier_problems({
-            "test/qemu/memory_test.bzl": self.MACRO,
-            "test/qemu/BUILD.bazel": 'memory_test(name = "a", target = "t")\n',
-        }))
-
-    def test_the_test_inside_a_macro_that_takes_no_size_is_still_read(self):
-        self.assert_one_tier_problem(
-            self.tier_problems({
-                "test/qemu/memory_test.bzl": (
-                    "def memory_test(name, target):\n"
-                    "    _memory_test(name = name, size = \"small\")\n"),
-                "test/qemu/BUILD.bazel":
-                    'memory_test(name = "a", target = "t")\n',
-            }), "test/qemu/memory_test.bzl")
-
-    def test_a_macro_around_a_guest_test_is_judged_by_its_size(self):
-        # xfstests_test: it forwards keywords to qemu_test with a literal
-        # size, and the class is qemu_test's.
-        self.assertEqual([], self.tier_problems({
-            "test/qemu/x.bzl": (
-                "def x_test(name, **kwargs):\n"
-                "    qemu_test(name = name, size = \"enormous\", **kwargs)\n"),
-            "test/qemu/BUILD.bazel": 'x_test(name = "a")\n',
-        }))
-
-    def test_a_macro_that_takes_a_size_or_kwargs_is_read_at_the_call(self):
-        for header in ("def memory_test(name, size = None):",
-                       "def memory_test(name, **kwargs):"):
-            with self.subTest(header=header):
-                self.assert_one_tier_problem(
-                    self.tier_problems({
-                        "test/qemu/memory_test.bzl": (
-                            header + "\n    _memory_test(name = name, "
-                            "size = size, timeout = \"short\")\n"),
-                        "test/qemu/BUILD.bazel": 'memory_test(name = "a")\n',
-                    }), "test/qemu/BUILD.bazel")
-
-    def test_each_call_counts_once_per_file(self):
-        problems = self.tier_problems({"tools/BUILD.bazel": (
-            'sh_test(name = "a", size = "small")\n'
-            'sh_test(name = "b", size = "small")\n')})
-        self.assertIn("has 2 test target(s)", problems[0])
-
-    def test_a_listed_test_tier_is_accepted_stale_and_above_reported(self):
-        files = {"tools/BUILD.bazel": (
-            'sh_test(name = "a", size = "small")\n'
-            'sh_test(name = "b", size = "small")\n')}
-        self.assertEqual([], self.tier_problems(files, "tools/BUILD.bazel 2\n"))
-        self.assertIn(
-            "has 2 test target(s) with no explicit size and timeout, 1 known",
-            self.tier_problems(files, "tools/BUILD.bazel 1\n")[0])
-        problems = self.tier_problems(
-            {"tools/BUILD.bazel": 'sh_test(name = "a", size = "small")\n'},
-            "tools/BUILD.bazel 2\n")
-        self.assertIn("lists 2 for tools/BUILD.bazel, which has 1",
-                      problems[0])
-
-    def test_a_carried_unmodified_copy_and_other_files_are_not_read(self):
-        write(self.root, "tools/carried_copies.txt",
-              "third_party/p/BUILD.bazel | unmodified | x | y | " +
-              "0" * 64 + "\n")
-        self.assertEqual([], self.tier_problems({
-            "third_party/p/BUILD.bazel": 'sh_test(name = "a")\n',
-            "docs/a.md": 'sh_test(name = "a")\n',
-            "tools/a.py": 'sh_test(name = "a")\n',
-        }))
-
-    def test_a_build_file_that_does_not_parse_is_reported(self):
-        problems = self.tier_problems({
-            "tools/BUILD.bazel": "sh_test(name = \n"})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/BUILD.bazel: does not parse", problems[0])
-        self.assertIn("see docs/rules/style/test-tiers.md", problems[0])
-
 
 class LibraryDefinesMainTest(unittest.TestCase):
     """library_defines_main: a .cc source of a cc_library of the graph that
@@ -1727,7 +1321,7 @@ class PythonFrozenTest(unittest.TestCase):
 
 
 # The shrink-only lists that the checks need.
-NEW_LISTS = ("repo_shape_test_tiers.txt", "repo_shape_python_files.txt")
+NEW_LISTS = ("repo_shape_python_files.txt",)
 
 
 class CliFixture:
@@ -1750,12 +1344,11 @@ class CliFixture:
         for name in NEW_LISTS:
             write(self.root, "tools/" + name, "# known\n")
         write(self.root, "tools/repo_shape_style_uncovered.txt",
-              "# known\nthird_party/ltp/BUILD.bazel gap owned by row F1\n")
+              "# known\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
         write(self.root, "tools/approved_binaries.txt", "# none\n")
         write(self.root, "tools/carried_copies.txt",
-              "# known\n"
-              "third_party/ltp/pkg_config_stub.cc | ours | - | - | -\n")
+              "# known\n")
 
     def files(self):
         for base, _, names in os.walk(self.root):
@@ -1837,29 +1430,6 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         code, out = self.run_cli()
         self.assertEqual(1, code)
         self.assertIn("tools/w.py:4: loop sleeps (a timer); fix: ", out)
-
-    def test_a_new_test_without_a_timeout_fails(self):
-        write(self.root, "tools/BUILD.bazel",
-              "# " + SPDX + "\n"
-              'genquery(name = "tree_check_candidates",\n'
-              '         expression = "%s")\n' % repo_shape.TREE_INPUT_NAMES +
-              'sh_test(name = "a", size = "small")\n'
-              'py_test(name = "style_checks_test", size = "small",\n'
-              '        timeout = "short",\n'
-              '        args = ["$(rootpaths //test/qemu:style_findings)"],\n'
-              '        data = ["//test/qemu:style_findings"])\n'
-              'py_test(name = "approved_macros_test", size = "small",\n'
-              '        timeout = "short", data = [":all_cxx_sources"])\n'
-              'filegroup(name = "all_cxx_sources", '
-              'srcs = glob(["**/*.cc"]))\n')
-        code, out = self.run_cli()
-        self.assertEqual((1, [
-            "tools/BUILD.bazel: has 1 test target(s) with no explicit size "
-            "and timeout, 0 known (the list tools/repo_shape_test_tiers.txt "
-            "does not grow); fix: set size and timeout on the test, the "
-            "tier picked from its measured duration; "
-            "see docs/rules/style/test-tiers.md"]),
-                         (code, out.splitlines()))
 
     def test_an_ignored_file_is_skipped(self):
         write(self.root, ".gitignore", "ignored.cc\ndcfs/build/\n")
@@ -2439,8 +2009,6 @@ class RealOneCopyTest(unittest.TestCase):
 
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
-    "repository_rules_reproducible": lambda root: write(
-        root, "x/r.bzl", "r = repository_rule(implementation = f)\n"),
     "fail_takes_refusals": lambda root: write(
         root, "test/qemu/x.bzl", 'def f():\n    fail("x")\n'),
     "refusal_clause": lambda root: write(
@@ -2450,31 +2018,9 @@ MUTATIONS = {
         root, ONE_COPY_LIST, "# known\n"),
     "bazel_through_the_gate": lambda root: write(
         root, "tools/x.sh", "#!/bin/bash\nbazel test //x\n"),
-    "ltp_overlay": lambda root: write_ltp_overlay(
-        root,
-        build_text=("cc_binary(\n"
-                    '    name = "pkg_config",\n'
-                    '    srcs = ["pkg_config_stub.cc"],\n'
-                    ")\n"
-                    "genrule(\n"
-                    '    name = "configure_run",\n'
-                    "    tools = [],\n"
-                    '    cmd = "printf x > $$T/stub.c && '
-                    '$$CC -o bin/pkg-config $$T/stub.c && '
-                    './configure --host=amd64-pc-linux-gnu",\n'
-                    ")\n"),
-        readme_text=("# LTP\n"
-                     "\n"
-                     "- fcntl15 (the parent closes `fd[0]` and region "
-                     "one becomes re-lockable, then closes `fd[1]` and "
-                     "region two becomes re-lockable in the DUP and OPEN "
-                     "cases); flock03 (a forked child).\n"),
-    ),
     "code_after_main": lambda root: write(
         root, "tools/late_test.py",
         'if __name__ == "__main__":\n    main()\n\n\nclass T:\n    pass\n'),
-    "explicit_test_tier": lambda root: write(
-        root, "tools/BUILD.bazel", 'sh_test(name = "a", size = "small")\n'),
     "style_findings_last": lambda root: write(
         root, "dcfs/BUILD.bazel",
         'cc_library(name = "a")\nstyle_findings_here()\n'
@@ -3643,111 +3189,6 @@ class RefusalClauseTest(unittest.TestCase):
         self.assertEqual(1, len(found), found)
         self.assertIn("test/qemu/refusals.bzl: does not parse", found[0])
         self.assertIn("; fix: ", found[0])
-
-
-class RepositoryRulesReproducibleTest(unittest.TestCase):
-    """repository_rules_reproducible: each repository rule's
-    implementation returns reproducible metadata, or a reason sits above
-    the rule (docs/rules/style/bazel-style.md)."""
-
-    MARKED = ("def _i(rctx):\n    return rctx.repo_metadata("
-              "reproducible = True)\n")
-
-    def problems(self, text, path="x/r.bzl"):
-        with tempfile.TemporaryDirectory() as root:
-            write(root, path, text)
-            return repo_shape.repository_rules_reproducible(
-                root, tracked=[path])
-
-    def test_a_rule_that_returns_reproducible_metadata_is_clean(self):
-        self.assertEqual([], self.problems(
-            self.MARKED + "r = repository_rule(implementation = _i)\n"))
-
-    def test_a_rule_with_a_reason_directly_above_is_clean(self):
-        self.assertEqual([], self.problems(
-            "# not reproducible: reads $HOME\n"
-            "r = repository_rule(implementation = _i)\n"))
-
-    def test_a_rule_without_either_is_reported(self):
-        found = self.problems("r = repository_rule(implementation = _i)\n")
-        self.assertEqual(1, len(found), found)
-        self.assertIn("x/r.bzl:1: ", found[0])
-        self.assertIn("; fix: ", found[0])
-
-    def test_false_is_not_reproducible(self):
-        self.assertEqual(1, len(self.problems(
-            "def _i(rctx):\n    return rctx.repo_metadata("
-            "reproducible = False)\nr = repository_rule("
-            "implementation = _i)\n")))
-
-    def test_a_comment_or_docstring_naming_the_call_is_not_a_return(self):
-        for text in (
-                '"""It returns repo_metadata(reproducible = True)."""\n'
-                "def _i(rctx):\n    pass\n"
-                "r = repository_rule(implementation = _i)\n",
-                "def _i(rctx):\n"
-                "    # return rctx.repo_metadata(reproducible = True)\n"
-                "    pass\nr = repository_rule(implementation = _i)\n"):
-            with self.subTest(text=text):
-                self.assertEqual(1, len(self.problems(text)))
-
-    def test_of_two_rules_the_unmarked_one_is_reported(self):
-        found = self.problems(
-            self.MARKED + "def _j(rctx):\n    pass\n"
-            "a = repository_rule(implementation = _i)\n"
-            "b = repository_rule(implementation = _j)\n")
-        self.assertEqual(1, len(found), found)
-        self.assertIn("x/r.bzl:6: ", found[0])
-
-    def test_a_reason_excuses_only_the_rule_below_it(self):
-        found = self.problems(
-            "# not reproducible: reads $HOME\n"
-            "a = repository_rule(implementation = _i)\n"
-            "b = repository_rule(implementation = _j)\n")
-        self.assertEqual(1, len(found), found)
-        self.assertIn("x/r.bzl:3: ", found[0])
-
-    def test_a_return_in_a_branch_or_before_the_end_is_not_enough(self):
-        for body in (
-                "    if rctx.attr.x:\n        return rctx.repo_metadata("
-                "reproducible = True)\n    return None\n",
-                "    return None\n    return rctx.repo_metadata("
-                "reproducible = True)\n"):
-            with self.subTest(body=body):
-                self.assertEqual(1, len(self.problems(
-                    "def _i(rctx):\n" + body +
-                    "r = repository_rule(implementation = _i)\n")))
-
-    def test_the_receiver_is_the_contexts_parameter(self):
-        self.assertEqual(1, len(self.problems(
-            "def _i(rctx):\n    return other.repo_metadata("
-            "reproducible = True)\n"
-            "r = repository_rule(implementation = _i)\n")))
-
-    def test_a_nested_function_of_the_name_does_not_stand_in(self):
-        self.assertEqual(1, len(self.problems(
-            "def _i(rctx):\n    return None\n"
-            "def f():\n" + "".join(
-                "    " + line + "\n" for line in
-                self.MARKED.splitlines()) +
-            "r = repository_rule(implementation = _i)\n")))
-
-    def test_a_file_that_does_not_parse_is_reported(self):
-        found = self.problems("repository_rule(\n")
-        self.assertEqual(1, len(found), found)
-        self.assertIn("does not parse", found[0])
-
-    def test_a_reason_with_no_words_does_not_excuse(self):
-        self.assertEqual(1, len(self.problems(
-            "# not reproducible:\nr = repository_rule("
-            "implementation = _i)\n")))
-
-    def test_another_name_ending_in_repository_rule_is_not_one(self):
-        self.assertEqual([], self.problems(
-            "r = my_repository_rule(implementation = _i)\n"))
-
-    def test_a_file_without_a_repository_rule_is_not_read(self):
-        self.assertEqual([], self.problems("def f():\n    pass\n"))
 
 
 LOAD = 'load("//test/qemu:refusals.bzl", "x_refusal")\n'
