@@ -13278,7 +13278,8 @@ cc_library(
     hdrs = ["guest/posix_acl.h"],
 )
 
-# guest/kernel_facts_handle_bytes_test.cc (docs/plan/handles-design.md, T1):
+# guest/kernel_facts_handle_bytes_test.cc (docs/plan/notes/node-ids-from-backing-2026-12-25.md,
+# T1):
 # what the handle of ext4, xfs and btrfs holds, and what open_by_handle_at
 # does with a generation of 0 and a wrong one.
 [kernel_facts_test(
@@ -13363,7 +13364,8 @@ kernel_facts_test(
     ],
 )
 
-# guest/kernel_facts_xfs_bulkstat_test.cc (docs/plan/handles-design.md, T2):
+# guest/kernel_facts_xfs_bulkstat_test.cc (docs/plan/notes/node-ids-from-backing-2026-12-25.md,
+# T2):
 # what xfs's bulkstat of one inode answers for a live, an unlinked but open and
 # a freed inode, to a caller without the capability and on an idmapped mount.
 kernel_facts_test(
@@ -13399,7 +13401,8 @@ kernel_facts_test(
     ],
 )
 
-# guest/kernel_facts_fuse_handles_test.cc (docs/plan/handles-design.md, T3 and
+# guest/kernel_facts_fuse_handles_test.cc (docs/plan/notes/node-ids-from-backing-2026-12-25.md,
+# T3 and
 # T4): the generation in a FUSE handle, the errors LOOKUP "." can cause, and the
 # requests of a handle whose inode the kernel forgot.
 kernel_facts_test(

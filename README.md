@@ -22,12 +22,12 @@ dcfs is a write-through cache and nothing more. The backing filesystem is
 the only authority: every change made through dcfs reaches the backing
 filesystem before the cache records it, and deleting the cache database at
 any time (even mid-operation or after a crash) never loses or corrupts
-data. The cost of losing the database is a cold cache and stale NFS
-handles.
+data. The cost of losing the database is a cold cache.
 
 dcfs is designed to be exported over NFS. Its file handles stay valid
-across daemon restarts, and a handle that can no longer be honoured fails
-with `ESTALE` rather than resolving to the wrong file.
+across daemon restarts and, over ext4, xfs and btrfs, when the cache
+database is deleted. A handle that can no longer be honoured fails with
+`ESTALE` rather than resolving to the wrong file.
 
 ## Status
 
@@ -57,8 +57,9 @@ These decide whether dcfs suits you.
 - **On ext4, writes go past quota limits** and may use the blocks reserved for
   root
   ([permissions and quotas](docs/limitations.md#permissions-quotas-and-special-bits)).
-- **NFS clients lose their handles when the cache is deleted**, and see writes
-  through a shared `mmap` late ([NFS clients](docs/limitations.md#nfs-clients)).
+- **NFS clients see writes through a shared `mmap` late**, and over a filesystem
+  other than ext4, xfs and btrfs they lose their handles when the cache is
+  deleted ([NFS clients](docs/limitations.md#nfs-clients)).
 - **An NFS mount as the source is not supported yet.** What it will require,
   and how it will differ, is in the manual
   ([running under systemd](docs/manual.md#running-under-systemd)).

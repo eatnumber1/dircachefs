@@ -62,7 +62,8 @@ not do. The [manual](manual.md) says how to run it.
     `getdents` gives the tree id as `d_ino` and the root's `st_ino` is 256
     (`kernel_facts_btrfs_subvol_test`), so on dcfs both numbers differ from the
     native filesystem's. dcfs refuses with `ENOTSUP` a subvolume whose tree id
-    is 2^62 or more, and any object whose backing inode number is 2^63 or more.
+    is 2^62 or more, and any object whose backing inode number is 2^63 or more
+    (2^62 on ext4, xfs and btrfs, whose nodeids are 2^62 plus the number).
     A 32-bit program built without large-file support cannot list a directory
     that holds a stub: the kernel's compat `getdents` returns `EOVERFLOW` for
     the inode number (`fs/readdir.c:compat_filldir`, Linux v7.3-rc7).
@@ -652,11 +653,19 @@ not do. The [manual](manual.md) says how to run it.
   eCryptfs or a FUSE filesystem, that start
   reads the file at its first access once the mapping is gone. Fixing this
   fully needs a kernel change (docs/design.md, "mmap after close").
-- **NFS handles do not survive deleting the cache database.** They fail
-  with `ESTALE`, never by resolving to a different file. Handles do survive
-  restarts of dcfs, and crashes, but a power loss can lose those of rows
-  recorded since the database's last durable commit (see "Shutdown,
-  crashes and restarts"; the same `ESTALE`).
+- **Over a filesystem other than ext4, xfs and btrfs, NFS handles do not survive
+  deleting the cache database.** They fail with `ESTALE`, never by resolving to
+  a different file. Handles do survive restarts of dcfs, and crashes, but a
+  power loss can lose those of rows recorded since the database's last durable
+  commit (see "Shutdown, crashes and restarts"; the same `ESTALE`). An NFS
+  server's handle does not fit into the 96 bits that FUSE has for one, and tmpfs
+  does not tell its generations.
+- **A handle can reach a file outside a source that is not a whole filesystem.**
+  Over ext4, xfs and btrfs a handle is an inode number and a generation, and a
+  file does not tell whether it is below the source. A client that guesses both
+  reads or writes the file with the permissions it has there; a directory
+  outside is refused. dcfs caches nothing of a file that only a handle led to,
+  until a name below the source leads to it.
 
 ## Access times and spin-ups
 

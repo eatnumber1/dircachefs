@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the handle of ext4, xfs and btrfs holds, and what each does with a
-// handle whose generation is 0 or wrong (docs/plan/handles-design.md, fact
-// table 1 to 3; Linux v6.12, v6.18 and v7.3-rc7 read alike).
+// handle whose generation is 0 or wrong
+// (docs/plan/notes/node-ids-from-backing-2026-12-25.md, fact table 1 to 3;
+// Linux v6.12, v6.18 and v7.3-rc7 read alike).
 //
 // Design step 2 (the codec) builds a handle from (inode number, generation)
 // and reads one back, so the layouts must be what it assumes, and the

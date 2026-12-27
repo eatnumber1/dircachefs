@@ -278,7 +278,9 @@ ForgetList MakeForgetList() {
                  "that NFS clients' handles stay valid: \"Yes, that's a firm "
                  "requirement.\" That the row may therefore not be forgotten "
                  "is our conclusion, not his words",
-       .harm = "an NFS client gets a stale handle for a file that is there"});
+       .harm = "an NFS client gets a stale handle for a file that is there, "
+               "where the node id is not made from the inode number "
+               "(RecordByNumber makes such a row again)"});
   list.kept.push_back(
       {.table = "cache_state",
        .columns = {"id", "schema_version", "source_identity"},
@@ -460,7 +462,8 @@ CacheMarks MakeCacheMarks() {
               "none");
   bookkeeping("cache_state", {"closed_mountpoints"},
               "what was already forgotten from these rows");
-  only_here("inodes", {"id", "fuse_gen"}, "H1");
+  read_again("inodes", {"id", "fuse_gen"}, "made from the inode number");
+  only_here("inodes", {"id", "fuse_gen"}, "H1", "of the other filesystems");
   read_again("inodes", {"backing_ino", "backing_gen", "handle_type", "handle"});
   bookkeeping("inodes", {"attrs_valid", "xattrs_complete"},
               "whether the columns beside it are current");
@@ -510,9 +513,21 @@ CacheMarks MakeCacheMarks() {
                           .difference = difference,
                           .standing = Defect{.row = row, .owner = kOwner}});
   };
-  defect("H1", {"inodes.id", "inodes.fuse_gen"}, "F3128",
-         "after the cache is deleted an NFS client's file handle, which "
-         "carries the node id and generation, is ESTALE");
+  list.facts.push_back(
+      {.id = "H1",
+       .columns = {"inodes.id", "inodes.fuse_gen"},
+       .difference =
+           "after the cache is deleted an NFS client's file handle, which "
+           "carries the node id and generation, is ESTALE where these are not "
+           "the filesystem's own",
+       .standing = Allowed{
+           .words = "For a tmpfs source the cache can be the source of truth "
+                    "for handles too. In general any backing that the handle "
+                    "cannot fit in the inode + generation is acceptable.",
+           .date = "2026-12-26",
+           .file = "docs/manual.md",
+           .heading = "Exporting over NFS",
+           .paragraph = "**If the cache database is deleted**"}});
   defect("H1b", {"subvolumes.id", "subvolumes.fuse_gen"}, "F3148",
          "the same for a snapshot's placeholder");
   list.facts.push_back(
