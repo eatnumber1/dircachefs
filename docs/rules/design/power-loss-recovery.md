@@ -163,9 +163,8 @@ what it re-reads of a dirty directory stays dirty (recovery keeps the rows until
 a sync point succeeds, and every sync point fails). Once the backing filesystem
 is mounted again, the next start recovers and everything served matches the
 backing filesystem (`fault_shutdown_test`, ext4, xfs and btrfs, each flavour of
-the ioctl; on the pre-12.6 code its "recrash" scenario, a daemon crash and a
-re-read before a `nologflush` shutdown, served a name the backing filesystem had
-lost).
+the ioctl; the pre-12.6 code, after a daemon crash and a re-read before a
+`nologflush` shutdown, served a name the backing filesystem had lost).
 
 A stop sent through dcfs ("Stopping the backing filesystem", under
 "Ioctls"; row F1442) lands between two requests, since dcfs serves one at a
@@ -191,7 +190,8 @@ open file (ext4 from 6.15 keeps failing it, as `fault_shutdown_test_ext4`
 shows). So a sync point after the first one cleared the dirty set of
 those changes; after the operator's remount took the changes back, the
 next start had nothing to recover and served the lost objects as
-present (step 11.5's review; `fault_shutdown_test_btrfs`'s "ro" showed a lost directory served). ext4
+present (step 11.5's review; `fault_shutdown_test_btrfs` showed a lost
+directory served). ext4
 on 6.12 to 6.14 does not go read-only: it stops, with the shutdown flag
 `FS_IOC_SHUTDOWN` sets and no mark that mountinfo or `statfs` shows
 (`fs/ext4/super.c:703-704` at v6.12; 6.12 stopped setting `SB_RDONLY`

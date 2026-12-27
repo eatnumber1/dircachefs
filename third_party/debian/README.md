@@ -1,8 +1,7 @@
 # third_party/debian: pinned, Bazel-built Debian NFS-test rootfs
 
 Phase 4, part c (`docs/plan/phases/04-pinned-host-tools.md`). The Debian
-chroot `test/qemu:nfs_test` runs from (see `test/qemu/guest/nfs.sh` and
-`guest/init`'s `dcfs_rootfs=` branch) is resolved, fetched and assembled by
+chroot `test/qemu:nfs_test` runs from (see `test/qemu/guest/nfs_test.cc`) is resolved, fetched and assembled by
 Bazel from a pinned `snapshot.debian.org` timestamp -- not installed on the
 host, not checked in, and no longer built once by hand with `mmdebstrap`
 into `~/.cache/dcfs` (see "What this replaces" below).
@@ -72,10 +71,10 @@ soon (`systemd`/`systemd-sysv`, `xfsprogs`, `btrfs-progs`, `quota`), and
 in-guest runner are Python):
 
 - **`nfs-kernel-server`**: `rpc.nfsd`, `rpc.mountd`, `exportfs` -- the
-  NFSv4 server side `guest/nfs.sh` exercises. This is also where
+  NFSv4 server side `guest/nfs_test.cc` exercises. This is also where
   `exportfs` itself comes from (the plan calls it out by name).
 - **`nfs-common`**: the client side -- `mount.nfs4`, `rpc.statd`,
-  `rpc.idmapd` -- `guest/nfs.sh` uses to loopback-mount dcfs's own NFS
+  `rpc.idmapd` -- `guest/nfs_test.cc` uses to loopback-mount dcfs's own NFS
   export.
 - **`attr`**: `getfattr`/`setfattr`, for test scripts exercising extended
   attributes through the chroot/NFS path.
@@ -106,7 +105,7 @@ in-guest runner are Python):
 - **`e2fsprogs`**: `mkfs.ext4`/`e2fsck`/`dumpe2fs`, for anything this
   chroot needs to create or inspect an ext4 filesystem at test time.
 - **`procps`**: `ps`, `free`, `pkill` -- process inspection inside the
-  chroot (`guest/nfs.sh`'s cleanup trap already uses `pkill`).
+  chroot.
 - **`systemd`, `systemd-sysv`**: not used by `nfs_test` today -- added so
   a later phase's systemd-booting guest and `systemd-analyze verify` can
   use this same pinned image instead of this project re-pinning a second
@@ -114,20 +113,15 @@ in-guest runner are Python):
 - **`xfsprogs`**: `mkfs.xfs` and friends, for the same reason.
 - **`btrfs-progs`**: `mkfs.btrfs` and friends, for the same reason.
 - **`quota`**: `quotacheck`/`repquota`/`edquota`, for the same reason.
-- **`diffutils`**: `diff` -- in `guest/nfs.sh`'s `require_commands` (the
-  chrooted guest's own audit of the commands it runs), used to compare the
-  two normalized `stat` listings it takes of the NFS mount and the backing
-  it is checking.
-- **`findutils`**: `find` -- in `guest/nfs.sh`'s `require_commands` (and
-  the other chrooted scripts'), for walking the trees it lists and checks.
-- **`grep`**: in `guest/nfs.sh`'s `require_commands` (log scans).
+- **`diffutils`**: `diff`, for the chrooted scripts.
+- **`findutils`**: `find`, for the chrooted scripts.
+- **`grep`**: for the chrooted scripts.
 - **`iproute2`**: `ip` -- part of this package set's original 20, kept for
   inspecting and configuring the guest's interfaces from inside the chroot
   when an nfsd/mountd issue needs network diagnosis (the same
   "diagnostic tool kept" category as `strace`); no guest script calls it
   today.
-- **`mawk`**: `awk` -- in `guest/nfs.sh`'s `require_commands` (it splits
-  the `md5sum` output); `mkrootfs` symlinks `/usr/bin/awk` to it (see
+- **`mawk`**: `awk`, for the chrooted scripts; `mkrootfs` symlinks `/usr/bin/awk` to it (see
   "Image assembly" -- the `update-alternatives` postinst that would
   normally set it up never runs).
 - **`python3`**: F1131 -- the pinned pynfs suite is Python, and the
@@ -219,8 +213,8 @@ ship files under `/usr` only and base-files' links `./bin -> ./usr/bin`,
    - `/usr/bin/awk` -> `mawk` -- normally `mawk`'s own postinst via
      `update-alternatives`.
    - `/etc/exports` (empty) -- `exportfs(8)` refuses outright if it's
-     missing entirely; `guest/nfs.sh`'s own `exportfs -o ...` call adds
-     the one export it needs at runtime.
+     missing entirely; `guest/nfs_test.cc` adds the
+     exports it needs at runtime.
    - `/var/lib/nfs/etab` (empty) -- `exportfs` reads it and fails with
      "can't open /var/lib/nfs/etab for reading" when it is missing;
      trixie's nfs-kernel-server postinst makes it (bookworm's package

@@ -4,7 +4,7 @@
 # in the manner of ACE (the CrashMonkey/ACE bounded black-box crash tests):
 # sequences of up to two operations from a small set, on a small tree, with or
 # without a persistence point between and after them, then a power cut (both
-# disks drop writes, as in guest/fault_power.sh: fault_lib.sh), a remount from
+# disks drop writes, as in guest/fault_power_test.cc: fault_lib.sh), a remount from
 # what the disks hold, a restart of dcfs, and the checks:
 #
 #   served   everything dcfs serves is what the backing filesystem holds, entry
@@ -33,7 +33,7 @@
 # md5 in the snapshot said so).
 # Neither makes the cache durable ahead of the backing filesystem by more than
 # what phase 1's fsync does, and no sequence here cuts inside a mutation (that
-# is guest/fault_power.sh).
+# is guest/fault_power_test.cc).
 #
 # Kinds (dcfs_ace_kinds= on the kernel command line picks some; the operations
 # come from dcfs_ace_ops=), per operation O and per ordered pair O1, O2:
@@ -438,7 +438,7 @@ mixed_cut_restart() {
 # mixed_freeze_backing: FIFREEZE of the backing filesystem. While it drops
 # writes (dropahead) the freeze is done on a healthy disk, which writes what
 # the filesystem holds, and the disk drops writes again once it is frozen and
-# clean, as guest/fault_power.sh's `born` does (a freeze of a btrfs whose
+# clean, as guest/fault_power_test.cc does (a freeze of a btrfs whose
 # writes are dropped turns it read-only). That only holds while the filesystem
 # wrote nothing in the window: a log write the disk dropped and xfs took for
 # done leaves the healthy freeze's metadata with an LSN ahead of the log, and
@@ -490,7 +490,7 @@ mixed_event_cutahead() {
 	# phase 1 fsyncs the cache's WAL, which takes everything the cache recorded
 	# so far to the cache disk, while the backing filesystem has not committed
 	# (the long commit interval, or dropahead): the cache ahead of the backing
-	# filesystem, as in guest/fault_power.sh's `ahead`.
+	# filesystem, as in guest/fault_power_test.cc.
 	touch "$MNT/t/z/ahead" 2>/dev/null || true
 	mixed_cut_restart cutahead
 }
@@ -500,7 +500,7 @@ mixed_event_cutbehind() {
 	mixed_cut_restart cutbehind
 }
 # dropahead: the backing filesystem drops every write from here on until the
-# next cut, as in guest/fault_power.sh's `ahead` and `born`: the cache-ahead
+# next cut, as in guest/fault_power_test.cc: the cache-ahead
 # state is then the same on ext4, xfs and btrfs (xfs's log force would commit
 # the backing between a create and the cut) and no sync in between can make it
 # durable. That is also why the `sync` event does nothing while dropping: a
@@ -572,7 +572,7 @@ mixed_event_fail3() {
 # syscall, then the cache filesystem frozen and the backing one thawed: the
 # create is on the backing filesystem and the daemon is held before the cache
 # has it) and the daemon killed there; the restart finds the dirty marks and
-# phase 3 never happened. As guest/fault_power.sh's `born`, without the cut.
+# phase 3 never happened. As in guest/fault_power_test.cc, without the cut.
 mixed_event_crash3() {
 	mixed_take
 	ls "$MNT/t" >/dev/null 2>&1

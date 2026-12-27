@@ -96,6 +96,7 @@
 //test/qemu:rename_diff_test_bin
 //test/qemu:rename_diff_test_btrfs_bin
 //test/qemu:rename_diff_test_xfs_bin
+//test/qemu:slow_backing
 //test/qemu:fds_never_paths_test_bin
 //test/qemu:shown_xattrs
 //test/qemu:shutdown_abort_test_bin
@@ -118,6 +119,7 @@
 //test/qemu:cache_fs_regime_test_bin
 //test/qemu:chrooted_daemon_test_bin
 //test/qemu:crashed_daemon_test_bin
+//test/qemu:mount_dcfs_test_bin
 //test/qemu:guest_test_bin
 //test/qemu:handle_open_test_bin
 # F3039: the spin-up ratchet's scenario walks and writes a tree through dcfs and its backing filesystem (BackingFstatat, BackingListxattr, BackingSetxattr, BackingRenameat2, BackingMount)
@@ -230,7 +232,7 @@
 # F1598: the fake time-travel host writes the arguments it got (testonly files)
 //test/qemu:fake_uml_host
 
-# the guest helper of nfs_backing.sh (step 25.201): it writes the control files of a tracefs instance (openat, write, mkdirat, unlinkat) and mounts tracefs
+# the trace of nfs_backing_test: it writes the control files of a tracefs instance (openat, write, mkdirat, unlinkat) and mounts tracefs
 //tools/base:nfs_stock_trace
 //test/qemu:disk_counters_test_bin
 //test/qemu:dio_alignment_test_bin
@@ -245,11 +247,14 @@
 //test/qemu:kernel_facts_nfs_stack
 //test/qemu:nfs_acl_test_bin
 //test/qemu:nfs_automount_test_bin
+//test/qemu:nfs_backing_test_bin
 //test/qemu:nfs_listing_test_bin
 //test/qemu:nfs_removal_test_bin
 //test/qemu:nfs_source_test_btrfs_bin
 //test/qemu:nfs_source_test_ext4_bin
 //test/qemu:nfs_sync_test_bin
+//test/qemu:nfs_test_bin
+//test/qemu:nfs_test_btrfs_bin
 //test/qemu:kernel_facts_passthrough_rights_test_bin
 //dcfs/testonly:files_test_bin
 //dcfs/testonly:cost_counter_test_bin
@@ -354,6 +359,20 @@
 //test/qemu:fault_lookup_test_ext4_bin
 //test/qemu:pynfs_rpc_timeout_probes
 //test/qemu:fault_lookup_test_xfs_bin
+//test/qemu:faulty_disks_test
+//test/qemu:frozen_request
+//test/qemu:fault_power_kill_test_btrfs_bin
+//test/qemu:fault_power_kill_test_ext4_bin
+//test/qemu:fault_power_kill_test_xfs_bin
+//test/qemu:fault_power_test_btrfs_bin
+//test/qemu:fault_power_test_ext4_bin
+//test/qemu:fault_power_test_xfs_bin
+//test/qemu:fault_shutdown_test_btrfs_bin
+//test/qemu:fault_shutdown_test_ext4_bin
+//test/qemu:fault_shutdown_test_xfs_bin
+//test/qemu:fault_write_test_btrfs_bin
+//test/qemu:fault_write_test_ext4_bin
+//test/qemu:fault_write_test_xfs_bin
 //test/qemu:flight_pages_test_bin
 //test/qemu:flight_probe_test_bin
 //test/qemu:flight_reader_test_bin
@@ -444,6 +463,7 @@
 
 # the host-side test links of the UML time-travel controller and the vhost-user-blk device (row F1540): they read and write sockets, memfds and the image file with BackingRead, BackingPread, BackingPwrite and BackingFtruncate, because the thin_syscall_twin check refuses the thin calls of those names and tools/thin_syscall_twin_sites.txt only shrinks; the test of the testonly wrappers that pass descriptors does the same
 //dcfs/testonly:syscalls_extra_test_bin
+//test/qemu:bench_smoke_test_ext4_bin
 //test/qemu:combined_link_test
 //test/qemu:credentials_test_ext4_bin
 //test/qemu:enospc_backing_test_btrfs_bin
@@ -459,6 +479,9 @@
 //test/qemu:memory_test_btrfs_bin
 //test/qemu:memory_test_ext4_bin
 //test/qemu:memory_test_xfs_bin
+//test/qemu:snapshot_sh_test_bin
+//test/qemu:stress_checks
+//test/qemu:stress_checks_test
 //test/qemu:names_below_nfs_test_bin
 //test/qemu:names_below_test_btrfs_bin
 //test/qemu:names_below_test_ext4_bin

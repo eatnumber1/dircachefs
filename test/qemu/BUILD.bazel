@@ -190,8 +190,6 @@ GUEST_BIN = {
     "mem_sampler": ":mem_sampler",
     "drop_caches": ":drop_caches",
     "dcfs_bench": "//bench:dcfs_bench",
-    "fsstress": "@xfstests//:fsstress",
-    "fsx": "@xfstests//:fsx",
     "replay-log": "@xfstests//:replay-log",
 }
 
@@ -1251,38 +1249,6 @@ qemu_cc_test(
         "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
-)
-
-# A seeded guest under a dcfs workload is the same guest on every boot (row
-# F1600): guest/stress.sh with fixed seeds (fsstress -p 8 -n 250,
-# fsx -N 2500),
-# booted twice, and the host's TT-REQ lines of the boots, less their boot
-# numbers, must be the same bytes: every request, its sector, its size and its
-# virtual times. A guest request is split by the block layer where the pages
-# of the buffer are not contiguous, so a different split is the first sign of
-# a guest whose memory is not the same. The one target that pays for the two
-# boots of a workload (uml_boots is not a mode of every test).
-qemu_test(
-    name = "time_travel_stress_determinism_test",
-    cpus = 1,
-    # vda is raw, so that nothing mounts it and ext4lazyinit does not start at a
-    # random guest time.
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "512M"),
-    ],
-    # At 250/2500 the boots differed while UML_RANDOM fed the host's
-    # /dev/random to the guest (third_party/linux/uml/base.config); at 60/600
-    # they did not show it.
-    cmdline = ("stress_seed=1 stress_fsx_seed=1 stress_ops=250 " +
-               "stress_fsx_ops=2500"),
-    guest_script = "guest/stress_random.sh",
-    mem = 320,
-    size = "medium",
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
 )
 
 # What a disk's counters say about 100 known direct reads
@@ -3015,6 +2981,30 @@ cc_test(
     ],
 )
 
+# guest/snapshot_sh_test.cc: guest/lib.sh's `snapshot` sees what it must.
+qemu_cc_test(
+    name = "snapshot_sh_test",
+    size = "small",
+    srcs = ["guest/snapshot_sh_test.cc"],
+    data = [
+        "guest/lib.sh",
+        "//tools/base:testutil",
+    ],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 26.14e: the identity oracle (guest/fault_lib.sh identity_take and
 # identity_check) over a fake testutil, one injected violation at a time.
 host_sh_test(
@@ -3067,93 +3057,93 @@ qemu_test(
     uml_sanitizers = True,
 )
 
-# Step 11.1: I/O errors on the backing disk, through dm-flakey (guest/fault_lib.sh).
-qemu_test_matrix(
-    name = "fault_backing_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_backing.sh",
-    # Peaks with the kernel's reservation, 3 runs each on 6.18.65
-    # (reclaim_scans=0), sized by test/qemu/README.md's allowance rule
-    # (peak plus 50% or 128 MiB, whichever is more, rounded up to 64 MiB).
-    # Plain 243 MiB (xfs; ext4 192, btrfs 174) + 128 = 371 -> mem 384.
-    # ASan 468 MiB (xfs; btrfs 444, ext4 434) x 1.5 = 702 -> asan_mem 704.
-    # vdb's 320M clears mkfs.xfs's 300 MB floor for the xfs variant; each
-    # run took under 15 s of the 240 s moderate timeout.
-    asan_mem = 704,
-    mem = 384,
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "small",
-    other_size = "medium",
-)
+POWER_CUT_DEPS = [
+    ":cut_arm",
+    ":exported_handle",
+    ":fault_disk",
+    ":faulty_disks_test",
+    ":frozen_request",
+    ":guest",
+    "//bedrock:backing_syscalls",
+    "//bedrock:status",
+    "//bedrock:syscalls",
+    "//bedrock:syscalls_process",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//bedrock/testonly:files",
+    "//bedrock/testonly:process",
+    "//dcfs:sqlite",
+    "@absl//absl/base:no_destructor",
+    "@absl//absl/base:nullability",
+    "@absl//absl/functional:any_invocable",
+    "@absl//absl/log:check",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@absl//absl/strings:str_format",
+    "@googletest//:gtest",
+]
 
-# Step 11.1: I/O errors on the cache database's disk.
-qemu_test_matrix(
-    name = "fault_cache_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_cache.sh",
-    asan_mem = 640,  # ASan with RAM disks: peak 380 MiB (xfs; ext4 and btrfs not run)
-    mem = 448,  # RAM disks (step 26.17): peak 176-243 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "small",
-    other_size = "medium",
-)
+# guest/fault_power_test.cc: power cuts at chosen instants of a change or a sync
+# point, both disks dropping every write from the cut on.
+[
+    qemu_cc_test(
+        name = "fault_power_test_" + fstype,
+        size = "small",
+        srcs = ["guest/fault_power_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        dmsetup = True,
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        deps = POWER_CUT_DEPS,
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
 
-# Step 11.1: power cuts on real disks: both disks drop writes at one instant,
-# placed in a mutation's phases or a sync point with fsfreeze.
-qemu_test_matrix(
-    name = "fault_power_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_power.sh",
-    asan_mem = 704,  # ASan with RAM disks: peak 397 MiB (xfs; ext4 and btrfs not run)
-    mem = 448,  # RAM disks (step 26.17): peak 198-254 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "small",
-    other_size = "medium",
-)
-
-# Step 11.2: the same five power cuts as fault_power_test with a real one: the
-# host kills QEMU at the cut and a second boot over the same disk images runs
-# the checks (run-qemu.sh --power-cut), which validates drop-writes as a model of
-# a power loss. Two boots per scenario.
-qemu_test_matrix(
-    name = "fault_power_kill_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_power.sh",
-    mem = MEM_BIG_MODULES,
-    modules = ["dm_flakey"],
-    power_cut = [
-        "before",
-        "phase1",
-        "phase2",
-        "ahead",
-        "syncpoint",
-        "frozen_unlink",
-        "frozen_rename",
-        "atime",
-        "born",
-        "lag",
-        "lagclean",
-    ],
-    # 61 to 86 s on each filesystem, four tests at a time
-    # (docs/plan/notes/f304-sizing-2026-10-31.md).
-    size = "medium",
-    other_size = "medium",
-)
+# The same cuts with a real one: the host kills QEMU at the cut, and a second
+# boot over the same disks runs the checks, which validates the dropped writes
+# as a model of a power loss. (Not here: TheComparisonSeesAChangeBehindDcfs,
+# which cuts nothing.)
+[
+    qemu_cc_test(
+        name = "fault_power_kill_test_" + fstype,
+        size = "medium",
+        srcs = ["guest/fault_power_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        dmsetup = True,
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        power_cut = [
+            "ACutLosesWhatWasNotSynced",
+            "ACreateCutInPhase2IsLost",
+            "AnUnlinkCutInPhase2IsLost",
+            "ARenameCutInPhase2IsLost",
+            "ADurableCreateCutInPhase3IsServed",
+            "ARowRecordedAfterACrashIsDirty",
+            "CreatesThatOnlyTheCacheHasAreNotServed",
+            "AnAccessTimeThatOnlyTheCacheHasIsNotServed",
+            "ASyncPointCutBeforeItClearsTheRowsKeepsThem",
+            "ASyncPointOfAChangeKeepsTheListingsBeforeIt",
+            "ASyncPointOfNoChangeKeepsTheListingsBeforeIt",
+        ],
+        deps = POWER_CUT_DEPS,
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
 
 # Step 12.14: the model's abstraction of the cache database's durability
 # (formal/dcfs.tla's Commit and dbOpts) against what SQLite leaves on a disk
@@ -3534,32 +3524,24 @@ qemu_test(
     size = "small",  # 45 s four at a time (f304-sizing-2026-10-31.md)
 )
 
-# Step 11.5: an instant crash of the backing filesystem (FS_IOC_SHUTDOWN, in
-# each flavour the filesystem has; on btrfs without it, the disk turned into
-# dm-error) under a running dcfs, then a remount and a restart. vdb is 320M
-# for mkfs.xfs (qemu_test_matrix).
-qemu_test_matrix(
-    name = "fault_shutdown_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
+cc_library(
+    name = "frozen_request",
+    testonly = 1,
+    srcs = ["guest/frozen_request.cc"],
+    hdrs = ["guest/frozen_request.h"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
-    guest_script = "guest/fault_shutdown.sh",
-    expected_skips_by_fstype = {
-        "xfs": {
-            "phase2": (
-                "a shut-down xfs refuses FITHAW (EIO) and stays frozen: " +
-                "the create held by the freeze never returns; ext4 and " +
-                "btrfs run their own phase2-* checks"
-            ),
-        },
-    },
-    asan_mem = 704,  # ASan with RAM disks: peak 409 MiB (xfs; ext4 and btrfs not run); step 11.4c: 299-312 on host disks
-    mem = 448,  # RAM disks (step 26.17): peak 188-251 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "small",
-    other_size = "medium",
 )
 
 cc_library(
@@ -3631,6 +3613,7 @@ qemu_cc_test(
     deps = [
         ":daemon_costs",
         ":fill_filesystem",
+        ":frozen_request",
         ":guest",
         ":reclaim",
         "//bedrock:backing_syscalls",
@@ -3640,7 +3623,6 @@ qemu_cc_test(
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "@absl//absl/base:nullability",
-        "@absl//absl/cleanup",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -3750,6 +3732,7 @@ qemu_cc_test(
     actual = ":%s_ext4" % name,
 ) for name in [
     "atime_test",
+    "bench_smoke_test",
     "copy_test",
     "credentials_test",
     "enospc_backing_test",
@@ -3760,6 +3743,7 @@ qemu_cc_test(
     "names_test",
     "passthrough_test",
     "readonly_test",
+    "stress_short_test",
 ]]
 
 # File contents served by FUSE passthrough.
@@ -6271,21 +6255,44 @@ qemu_test(
     size = "small",
 )
 
-# Step 15.1: the mount.dcfs wrapper (phase 15): capture, option split,
-# daemonization, the bind and none forms, remount, refusals.
-qemu_test(
+# The programs that mount(8), umount(8) and fsck(8) run for dcfs
+# (guest/mount_dcfs_test.cc).
+qemu_cc_test(
     name = "mount_dcfs_test",
-    # vda is a raw spare that nothing mounts, so that the script's disk stays
-    # vdb.
+    srcs = ["guest/mount_dcfs_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
     disks = [
-        ("vda", "raw", "16M"),
+        ("vda", "ext4", "64M"),
         ("vdb", "ext4", "128M"),
     ],
-    guest_script = "guest/mount_dcfs.sh",
+    mem = 256,
     size = "small",
     time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
+    deps = [
+        ":guest",
+        ":reclaim",
+        ":syslog_receiver",
+        "//bedrock:backing_syscalls",
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "//dcfs:sqlite",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 15.6: mount.dcfs through util-linux's mount(8), fstab and systemd. A
@@ -6610,72 +6617,6 @@ qemu_cc_test(
     SUPPORTED_FILESYSTEMS,
 )]
 
-# Step 5.3: dcfs exported over real NFSv4 (rpc.nfsd/rpc.mountd/exportfs from
-# a small Debian chroot -- see //third_party/debian:rootfs and
-# guest/init's dcfs_rootfs= branch, since none of that fits in the
-# busybox-only initramfs every other test here runs from). Phase 4, part c:
-# this image is now resolved, fetched and assembled by Bazel from a pinned
-# snapshot.debian.org timestamp (see third_party/debian/README.md) instead
-# of the Debian rootfs build's mmdebstrap run (third_party/debian/README.md).
-[qemu_test(
-    name = "nfs_test" + ("" if fstype == "ext4" else "_" + fstype),
-    # vda is a raw spare that nothing mounts, so that the script's disk stays
-    # vdb; the Debian image is the disk after them (vdc).
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", fstype, "256M" if fstype == "ext4" else "320M"),
-    ],
-    # nfs-boundary-* needs a btrfs subvolume (guest/nfs.sh).
-    expected_skips = {} if fstype == "btrfs" else {
-        "nfs-boundary-listed-as-stub": "needs btrfs subvolumes",
-        "nfs-boundary-inside-fails": "needs btrfs subvolumes",
-    },
-    guest_script = "guest/nfs.sh",
-    mem = MEM_BIG_MODULES,
-    # The NFSv4 client and server (and, as their dependencies, sunrpc,
-    # lockd and the rest); the Debian userland only mounts and exports.
-    modules = [
-        "nfsd",
-        "nfsv4",
-    ] + (["btrfs"] if fstype == "btrfs" else []),
-    rootfs = "//third_party/debian:rootfs",
-    size = "small",  # 43 s four at a time (f304-sizing-2026-10-31.md)
-    # UML with time-travel=ext only (no QEMU run): the grace and lease waits
-    # are jumps of the guest's clock. Two boots must make the same requests
-    # (uml_boots = 2).
-    time_travel = "ext",
-    time_travel_request_log = True,
-    uml = True,
-    uml_boots = 2,
-    uml_sanitizers = True,
-) for fstype in ["ext4", "btrfs"]]
-
-# What an NFS client mount offers as a dcfs backing (identity,
-# handles, generations, a server restart, an export moved or given another
-# fsid), measured on the guest's kernel against its own knfsd; no dcfs runs.
-# docs/design.md ("Backings without a filesystem UUID") rests on these facts.
-qemu_test(
-    name = "nfs_backing_test",
-    # SCSI disks (README "SCSI disks"): behind one virtio-scsi slot, and no
-    # vd<letter> spec, so no vda filler. The guest has the controller, the
-    # Debian root (vda) and, under `bazel coverage`, the coverage disk (vdb):
-    # three of the microvm's four virtio-mmio slots. As vdb and vdc, the
-    # devices were the vda filler, vdb, vdc, the root and the coverage disk:
-    # five, and the fifth's probe failed.
-    disks = [
-        ("sda", "ext4", "64M"),
-        ("sdb", "ext4", "64M"),
-    ],
-    guest_script = "guest/nfs_backing.sh",
-    mem = MEM_BIG_MODULES,
-    modules = [
-        "nfsd",
-        "nfsv4",
-    ],
-    rootfs = "//third_party/debian:rootfs",
-    size = "small",  # 39 s four at a time (f304-sizing-2026-10-31.md)
-)
-
 # F1131: pynfs's locking groups against dcfs exported over NFSv4
 # (//third_party/pynfs:pynfs_test.bzl), through the thin glue guest/pynfs.sh.
 pynfs_guest_tests(
@@ -6877,6 +6818,43 @@ cc_library(
     deps = CTHON04_TEST_DEPS,
 )
 
+# dcfs exported over real NFSv4 (guest/nfs_test.cc) by the guest's nfsd and the
+# nfs-utils of the Debian image (//third_party/debian:rootfs). UML with
+# time-travel=ext only (no QEMU run): the grace and lease waits are jumps of the
+# guest's clock. Two boots must make the same requests (uml_boots = 2).
+[qemu_cc_test(
+    name = "nfs_test" + ("" if fstype == "ext4" else "_" + fstype),
+    size = "small",
+    srcs = ["guest/nfs_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [("vda", fstype, "256M" if fstype == "ext4" else "320M")],
+    expected_skips = {} if fstype == "btrfs" else {
+        "NfsTest.ASubvolumeIsAStub": "needs btrfs subvolumes",
+    },
+    mem = MEM_BIG_MODULES,
+    modules = CTHON04_MODULES["nfs4"] + (
+        ["btrfs"] if fstype == "btrfs" else []
+    ),
+    rootfs = "//third_party/debian:rootfs",
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    uml_sanitizers = True,
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":deployment_checks",
+        ":disk_requests",
+        ":kernel_facts_nfs_stack",
+        ":kernel_log",
+        ":kernel_oops_report",
+        "//bedrock:proc_file",
+        "//bedrock/testonly:syscalls_extra",
+        "@absl//absl/base:no_destructor",
+    ],
+) for fstype in ["ext4", "btrfs"]]
+
 # A separate binary keeps link-time faults out of the lock cells. It uses
 # the same setup and serving helpers and checks resources before teardown.
 wrapped_qemu_cc_test(
@@ -6935,7 +6913,32 @@ cc_library(
     hdrs = ["guest/kernel_facts_nfs.h"],
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
+        "//bedrock:span_of",
         "@absl//absl/container:btree",
+    ],
+)
+
+# What an NFS client's mount offers as a backing of dcfs
+# (guest/nfs_backing_test.cc), measured on the guest's kernel against its own
+# knfsd; no dcfs runs. SCSI disks (README "SCSI disks"), as nfs_source_test's.
+qemu_cc_test(
+    name = "nfs_backing_test",
+    size = "small",
+    srcs = ["guest/nfs_backing_test.cc"],
+    disks = [
+        ("sda", "ext4", "64M"),
+        ("sdb", "ext4", "64M"),
+    ],
+    mem = MEM_BIG_MODULES,
+    modules = CTHON04_MODULES["nfs4"],
+    rootfs = "//third_party/debian:rootfs",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":kernel_facts_nfs_stack",
+        "//bedrock:mountinfo",
+        "//bedrock:proc_file",
+        "//tools/base:nfs_stock_trace",
+        "@absl//absl/base:no_destructor",
     ],
 )
 
@@ -7679,26 +7682,70 @@ cc_test(
     ],
 )
 
-# Step 11.2b: fsstress and fsx (xfstests' ltp/, built by
-# //third_party/xfstests) against dcfs on each backing filesystem, the cache
-# compared with the backing filesystem after each (guest/stress.sh,
-# guest/stress_lib.sh; self-check: stress_checks_test). stress_short is a
-# fixed-seed run (medium on all three), stress_long bigger
-# fixed seeds (large), stress_random seeds from the kernel's pool (manual:
-# bazel test //test/qemu:stress_random_test_ext4 --test_output=streamed).
-# Only stress_short checks require_no_reclaim: the long and random runs write
-# more file data than the guest has memory, so page-cache reclaim (and the
-# FORGETs it sends) is expected, and they assert nothing reclaim can
-# invalidate: every comparison is against the backing filesystem, none counts
-# held inodes or FORGETs.
-qemu_test_matrix(
-    name = "stress_short_test",
-    # fsstress -p 4. Not `needs = ["smp"]` (row F1510): an executor gives a
-    # test three CPUs, and the run uses about 1.2 of them emulated or not.
+cc_library(
+    name = "stress_checks",
+    testonly = 1,
+    srcs = ["guest/stress_checks.cc"],
+    hdrs = ["guest/stress_checks.h"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:escape",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/crc:crc32c",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+_STRESS_TEST_DEPS = [
+    ":guest",
+    ":reclaim",
+    ":stress_checks",
+    "//bedrock:span_of",
+    "//bedrock:subprocess",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//bedrock/testonly:process",
+    "@absl//absl/base:nullability",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@absl//absl/strings:str_format",
+    "@googletest//:gtest",
+]
+
+_STRESS_TEST_DATA = [
+    "//tools/base:testutil",
+    "@xfstests//:fsstress",
+    "@xfstests//:fsx",
+]
+
+# fsstress and fsx (xfstests' ltp/, built by //third_party/xfstests) against
+# dcfs, and what it then serves against the backing filesystem
+# (guest/stress_test.cc). Two CPUs: fsstress has several processes, but not
+# `needs = ["smp"]` (row F1510), as an executor gives a test three CPUs and the
+# run uses about 1.2 of them, emulated or not. Only the short run checks that
+# nothing was reclaimed: the others write more than the guest has memory.
+[qemu_cc_test(
+    name = "stress_short_test_" + suffix,
+    size = "medium",
+    srcs = ["guest/stress_test.cc"],
+    args = ["--size=short"],
     cpus = 2,
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/stress_short.sh",
-    # Step 26.21: the run's page cache (the same ~108 MiB of file data at any
+    data = _STRESS_TEST_DATA,
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "512M"), journal)],
+    # The run's page cache (the same ~108 MiB of file data at any
     # allowance: peak_cached stays 175 MiB under coverage at 320) and the
     # initramfs in tmpfs (38 MiB plain, 54 under `bazel coverage`, whose
     # instrumented binaries are larger: peak_shmem 48 and 67 MiB) left a
@@ -7710,59 +7757,94 @@ qemu_test_matrix(
     # ASan: at 896 MiB 37 to 62 MiB stayed free (2026-12-22). Measured at
     # 1344, three runs each: peak 824 MiB (btrfs); (824 + 49) x 1.5 = 1310.
     asan_mem = 1344,
-    size = "medium",
-    other_size = "medium",
-)
+    tags = fs_tags,
+    deps = _STRESS_TEST_DEPS,
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "stress_short_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
-qemu_test_matrix(
-    name = "stress_long_test",
-    # fsstress -p 8; no `needs = ["smp"]`, as stress_short_test above.
-    cpus = 2,
-    disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/stress_long.sh",
-    asan_mem = ASAN_STRESS_LONG_MEM,
+[qemu_cc_test(
+    name = "stress_long_test_" + fstype,
     # 112 to 278 s in two runs, then 170 to 386 s in three more
     # (docs/plan/notes/f304-sizing-2026-10-31.md): over medium's 300 s on xfs
     # and btrfs, so it stays large.
     size = "large",
-    other_size = "large",
+    srcs = ["guest/stress_test.cc"],
+    args = ["--size=long"],
+    mem = 256,
+    asan_mem = ASAN_STRESS_LONG_MEM,
+    cpus = 2,
+    data = _STRESS_TEST_DATA,
+    dcfs = True,
+    disks = [("vdb", fstype, "512M")],
     # Emulated, 412 s on xfs, 783 s on btrfs and 542 s on ext4: after a
     # landing, not before it (russ, 2026-12-13, row F1510). Before it,
     # stress_short_test runs the same checks on the three file systems.
-    tags_by_fstype = {
-        "btrfs": [
-            "manual",
-            "postsubmit",
-        ],
-        "ext4": [
-            "manual",
-            "postsubmit",
-        ],
-        "xfs": [
-            "manual",
-            "postsubmit",
-        ],
-    },
-)
+    tags = [
+        "manual",
+        "postsubmit",
+    ],
+    deps = _STRESS_TEST_DEPS,
+) for fstype in SUPPORTED_FILESYSTEMS]
 
-[qemu_test(
+[qemu_cc_test(
     name = "stress_random_test_" + fstype,
-    cpus = 2,
-    # fsstress -p 8. Not `needs = ["smp"]` (row F1510, russ 2026-12-13).
-    disks = [("vdb", fstype, "512M")],
-    guest_script = "guest/stress_random.sh",
-    asan_mem = ASAN_STRESS_RANDOM_MEM,
-    size = "enormous",
     # Emulated on an executor, 2026-12-19: 308 s on ext4, 562 s on xfs and
     # 398 s on btrfs (1489 s and 1810 s on xfs and btrfs on 12-13): the limit
     # catches a hang only, never judges a run. Manual, so no landing waits
-    # for it; daily_manual_tests runs it (row F1525), with fixed seeds, on
-    # the guest's command line and printed by stress.sh: the run is
-    # replayable and cached by its inputs (russ, 2026-12-14). A new seed is
-    # a change of this line.
-    cmdline = "stress_seed=20261219 stress_fsx_seed=20261219",
+    # for it; daily_manual_tests runs it (row F1525), with fixed seeds: the run
+    # is replayable and cached by its inputs (russ, 2026-12-14). A new seed is a
+    # change of `args`.
+    size = "enormous",
+    srcs = ["guest/stress_test.cc"],
+    args = [
+        "--size=random",
+        "--stress_seed=20261219",
+        "--stress_fsx_seed=20261219",
+    ],
+    mem = 256,
+    asan_mem = ASAN_STRESS_RANDOM_MEM,
+    cpus = 2,
+    data = _STRESS_TEST_DATA,
+    dcfs = True,
+    disks = [("vdb", fstype, "512M")],
     tags = ["manual"],
+    deps = _STRESS_TEST_DEPS,
 ) for fstype in SUPPORTED_FILESYSTEMS]
+
+# A seeded guest under a dcfs workload is the same guest on every boot (row
+# F1600): guest/stress_test.cc with fixed seeds (fsstress -p 8 -n 250,
+# fsx -N 2500), booted twice, and the host's TT-REQ lines of the boots, less
+# their boot numbers, must be the same bytes: every request, its sector, its
+# size and its virtual times. A guest request is split by the block layer where
+# the pages of the buffer are not contiguous, so a different split is the first
+# sign of a guest whose memory is not the same. The one target that pays for
+# the two boots of a workload (uml_boots is not a mode of every test).
+qemu_cc_test(
+    name = "time_travel_stress_determinism_test",
+    size = "medium",
+    srcs = ["guest/stress_test.cc"],
+    # At 250/2500 the boots differed while UML_RANDOM fed the host's
+    # /dev/random to the guest (third_party/linux/uml/base.config); at 60/600
+    # they did not show it.
+    args = [
+        "--size=random",
+        "--stress_seed=1",
+        "--stress_fsx_seed=1",
+        "--stress_ops=250",
+        "--stress_fsx_ops=2500",
+    ],
+    data = _STRESS_TEST_DATA,
+    dcfs = True,
+    disks = [("vda", "ext4", "512M")],
+    mem = 320,
+    time_travel = "ext",
+    time_travel_request_log = True,
+    uml = True,
+    uml_boots = 2,
+    deps = _STRESS_TEST_DEPS,
+)
 
 # copy_file_range, FICLONE, the forwarded ioctls and O_TMPFILE, each against
 # the backing filesystem. ext4 is made able to fold case, so that chattr +F
@@ -8327,6 +8409,26 @@ cc_library(
     SUPPORTED_FILESYSTEMS,
 )]
 
+# A backing filesystem on a slow disk, for the tests of cancellation.
+cc_library(
+    name = "slow_backing",
+    testonly = 1,
+    srcs = ["guest/slow_backing.cc"],
+    hdrs = ["guest/slow_backing.h"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:process",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # The requests that a disk has served, for idle_test.
 cc_library(
     name = "disk_requests",
@@ -8488,7 +8590,25 @@ qemu_cc_test(
     SUPPORTED_FILESYSTEMS,
 )]
 
-# Phase 10: the benchmarks (bench/dcfs_bench.cc, run by guest/bench.sh). The
+_BENCH_TEST_DEPS = [
+    ":guest",
+    "//bedrock:backing_syscalls",
+    "//bedrock:span_of",
+    "//bedrock:subprocess",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//bedrock/testonly:files",
+    "//bedrock/testonly:process",
+    "@absl//absl/base:no_destructor",
+    "@absl//absl/base:nullability",
+    "@absl//absl/container:btree",
+    "@absl//absl/status",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/strings",
+    "@absl//absl/strings:str_format",
+    "@googletest//:gtest",
+]
+
+# Phase 10: the benchmarks (bench/dcfs_bench.cc, run by guest/bench_test.cc). The
 # smoke tests run every benchmark for one iteration on tiny trees so the
 # suite keeps building and running; the full run, on real trees and with
 # google/benchmark's own iteration counts, is the large tier and prints the
@@ -8496,13 +8616,18 @@ qemu_cc_test(
 # target. Sizes: 320M clears mkfs.xfs's 300 MB floor; the full run's vdb
 # holds 100000 entries (+10000 in the readdir directory) at the host mkfs's
 # default one inode per 16 KiB.
-qemu_test_matrix(
-    name = "bench_smoke_test",
+[qemu_cc_test(
+    name = "bench_smoke_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/bench_test.cc"],
+    args = ["--run=smoke"],
+    cov_objects = ["//bench:dcfs_bench"],
+    data = ["//bench:dcfs_bench"],
+    dcfs = True,
     disks = [
-        ("vdb", "ext4", "320M"),
+        fs_disk(("vdb", fstype, "320M"), journal),
         ("vdc", "ext4", "320M"),
     ],
-    guest_script = "guest/bench_smoke.sh",
     # Under coverage the root tmpfs (at most half the RAM left after the
     # compressed initramfs, qemu_test.bzl) peaks at 120 MiB: the binaries, the
     # cache databases of the four daemons dcfs_bench starts (StartDcfs), the
@@ -8510,11 +8635,14 @@ qemu_test_matrix(
     # (F837). qemu_test takes one mem, so plain runs get 320 too.
     mem = 320,
     asan_mem = 1856,  # dcfs and the benchmark under ASan hold 1178 MiB
-    # The delay target of the benchmarks' slow device (guest/bench.sh).
+    # The delay target of the benchmarks' slow device (guest/bench_test.cc).
     modules = ["dm_delay"],
-    size = "small",
-    other_size = "medium",
-)
+    tags = fs_tags,
+    deps = _BENCH_TEST_DEPS,
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "bench_smoke_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 [qemu_cc_test(
     name = "names_random_test_" + suffix,
@@ -9176,7 +9304,7 @@ qemu_test(
         "beta": "may pass: the fixture's other reason",
     },
     expected_skips_asan = {"gamma": "the fixture's ASan reason"},
-    guest_script = "guest/mount_dcfs.sh",
+    guest_script = "guest/lifecycle.sh",
     kernel_series = "a fixture that no platform runs: it holds made-up skips",
     size = "small",
     target_compatible_with = ["@platforms//:incompatible"],
@@ -9410,19 +9538,24 @@ cc_test(
 # time-travel=ext only (no QEMU run): the second of `timeout -s INT 1` is
 # virtual. The counts are TT-LOG lines that two boots must print alike, with
 # their requests (uml_boots = 2), and, with the run's disk requests, are
-# checked against guest/cancel.expected (uml_expect). vda is a raw spare
-# that nothing mounts, so that the script's disks stay vdb and vdc.
-qemu_test(
+# checked against guest/cancel.expected (uml_expect).
+qemu_cc_test(
     name = "cancel_test",
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "320M"),
-    ],
-    guest_script = "guest/cancel.sh",
-    modules = ["dm_delay"],
-    mem = 384,  # at the default 256 the cold listing makes kswapd scan 18073 pages (peak_used 90 MiB); 0 at 384
+    srcs = ["guest/cancel_test.cc"],
     asan_mem = ASAN_CANCEL_MEM,
+    data = [
+        "//bench:dcfs_bench",
+        "//tools/base:testutil",
+    ],
+    dcfs = True,
+    disks = [
+        ("vda", "ext4", "320M"),
+        ("vdb", "ext4", "320M"),
+    ],
+    # At the default 256 the cold listing makes kswapd scan 18073 pages
+    # (peak_used 90 MiB); 0 at 384.
+    mem = 384,
+    modules = ["dm_delay"],
     size = "small",  # 23 s four at a time (f304-sizing-2026-10-31.md)
     time_travel = "ext",
     time_travel_request_log = True,
@@ -9430,6 +9563,24 @@ qemu_test(
     uml_boots = 2,
     uml_expect = "guest/cancel.expected",
     uml_sanitizers = True,
+    deps = [
+        ":guest",
+        ":reclaim",
+        ":slow_backing",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 22.1: the cancellation inventory's measurements: each request path
@@ -9438,21 +9589,23 @@ qemu_test(
 # time-travel=ext only (no QEMU run): two boots must print the same times
 # (TT-LOG) and requests (uml_boots = 2), and the times and the run's disk
 # requests are checked against guest/cancel_inventory.expected (uml_expect).
-# vda is a raw spare that nothing mounts, so that the script's disks stay vdb
-# and vdc.
-qemu_test(
+qemu_cc_test(
     name = "cancel_inventory_test",
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "320M"),
+    srcs = ["guest/cancel_inventory_test.cc"],
+    asan_mem = ASAN_CANCEL_MEM,
+    data = [
+        "//bench:dcfs_bench",
+        "//tools/base:testutil",
     ],
-    guest_script = "guest/cancel_inventory.sh",
-    modules = ["dm_delay"],
-    # At the default 256 the inventory scans 1022 pages (require_no_reclaim
+    dcfs = True,
+    disks = [
+        ("vda", "ext4", "320M"),
+        ("vdb", "ext4", "320M"),
+    ],
+    # At the default 256 the inventory scans 1022 pages (NothingReclaimed
     # fails it); at 384 none. See test/qemu/README.md, "Disk request counts".
     mem = 384,
-    asan_mem = ASAN_CANCEL_MEM,
+    modules = ["dm_delay"],
     size = "small",  # 26 to 29 s four at a time (f304-sizing-2026-10-31.md)
     time_travel = "ext",
     time_travel_request_log = True,
@@ -9460,9 +9613,31 @@ qemu_test(
     uml_boots = 2,
     uml_expect = "guest/cancel_inventory.expected",
     uml_sanitizers = True,
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        ":reclaim",
+        ":slow_backing",
+        "//bedrock:environment",
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
 )
 
-qemu_test(
+qemu_cc_test(
     name = "bench_full_test",
     kernel_series = "a benchmark: it prints numbers and has no verdict",
     cpus = 2,
@@ -9470,7 +9645,11 @@ qemu_test(
         ("vdb", "ext4", "4G"),
         ("vdc", "ext4", "320M"),
     ],
-    guest_script = "guest/bench_full.sh",
+    srcs = ["guest/bench_test.cc"],
+    args = ["--run=full"],
+    cov_objects = ["//bench:dcfs_bench"],
+    data = ["//bench:dcfs_bench"],
+    dcfs = True,
     # Postsubmit (russ, 2026-12-12): it prints numbers and has no verdict, so
     # no landing waits for it; bench_smoke_test is the check that it runs.
     tags = [
@@ -9488,16 +9667,17 @@ qemu_test(
     asan_mem = 4352,
     modules = ["dm_delay"],
     size = "large",  # 509 s four at a time (f304-sizing-2026-10-31.md)
+    deps = _BENCH_TEST_DEPS,
 )
 
-# Phase 6.2: just the Readdir benchmark (guest/bench_readdir.sh), for the
+# Phase 6.2: just the Readdir benchmark (guest/bench_test.cc), for the
 # readdir performance work; compare fastbuild with `-c opt`. It takes 32 to 35
 # s four tests at a time (2026-10-31,
 # docs/plan/notes/f304-sizing-2026-10-31.md), so it is small, and it still
 # boots the build that ships: moving it down from
 # large would otherwise give it the checking build, and its numbers are
 # the shipped binary's (as memory_test's).
-qemu_test(
+qemu_cc_test(
     name = "bench_readdir_test",
     kernel_series = "a benchmark: it prints numbers and has no verdict",
     cpus = 2,
@@ -9505,23 +9685,27 @@ qemu_test(
         ("vdb", "ext4", "1G"),
         ("vdc", "ext4", "320M"),
     ],
-    guest_script = "guest/bench_readdir.sh",
+    srcs = ["guest/bench_test.cc"],
+    args = ["--run=readdir"],
+    cov_objects = ["//bench:dcfs_bench"],
+    data = ["//bench:dcfs_bench"],
+    dcfs = "//dcfs:main_static",
     mem = 320,  # peak 157 MiB
     asan_mem = 2304,  # 1509
     modules = ["dm_delay"],
-    plain_dcfs = True,
     size = "small",
     # Postsubmit, as bench_full_test: numbers, no verdict.
     tags = [
         "manual",
         "postsubmit",
     ],
+    deps = _BENCH_TEST_DEPS,
 )
 
 # Step 17.2c: just the Write and SetidWrite benchmarks, with the request log on
-# (guest/bench_write.sh). It prints request counts and never fails on them, so
+# (guest/bench_test.cc). It prints request counts and never fails on them, so
 # it is manual, and runs in daily_manual_tests (5 s on an executor, 2026-12-19).
-qemu_test(
+qemu_cc_test(
     name = "bench_write_test",
     kernel_series = "a benchmark: it prints numbers and has no verdict",
     cpus = 2,
@@ -9529,12 +9713,17 @@ qemu_test(
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
     ],
-    guest_script = "guest/bench_write.sh",
+    srcs = ["guest/bench_test.cc"],
+    args = ["--run=write"],
+    cov_objects = ["//bench:dcfs_bench"],
+    data = ["//bench:dcfs_bench"],
+    dcfs = True,
     mem = 256,  # peak 107 MiB
     asan_mem = 1856,  # not measured (manual): bench_smoke's, tiny trees
     modules = ["dm_delay"],
     size = "large",
     tags = ["manual"],
+    deps = _BENCH_TEST_DEPS,
 )
 
 # --- Trace validation (formal/README.md, "Trace validation") ---------------
@@ -10139,54 +10328,31 @@ cc_test(
     ],
 )
 
-# Step 11.2b: self-check of the fsstress/fsx test's checks: the real
-# guest/stress_lib.sh functions over trees and logs damaged on purpose.
+# stress_checks over damaged trees and logs.
 cc_test(
     name = "stress_checks_test",
     size = "small",
     timeout = "short",
-    srcs = ["stress_checks_test.cc"],
-    data = [
-        "guest/lib.sh",
-        "guest/stress_lib.sh",
-        "//tools/base:testutil",
-        "//test/env:busybox",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "LIB_SH": "$(rootpath guest/lib.sh)",
-        "STRESS_LIB": "$(rootpath guest/stress_lib.sh)",
-        "TESTUTIL": "$(rootpath //tools/base:testutil)",
-    },
+    srcs = ["guest/stress_checks_test.cc"],
+    data = ["//tools/base:testutil"],
+    env = {"TESTUTIL": "$(rootpath //tools/base:testutil)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        "//bedrock/testonly:assert_ok_and_assign",
-        ":busybox_shell",
-        ":environment",
+        ":stress_checks",
         ":test_environment_value",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+        "@re2",
     ],
-)
-
-py_test(
-    name = "stress_phases_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["stress_phases_test.py"],
-    args = [
-        "$(location guest/stress.sh)",
-        "$(location //tools/base:testutil)",
-        "$(location //test/env:busybox)",
-    ],
-    data = [
-        "guest/stress.sh",
-        "//tools/base:testutil",
-        "//test/env:busybox",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
 # Step 26.3: golden backing-syscall traces per operation, from strace on the
@@ -10350,7 +10516,7 @@ cc_test(
     ),
     (
         "plain",
-        ":stress_long_test_ext4",
+        ":xfstests_dev_test_ext4",
         [
             "//dcfs:main_static",
             "//tools/base:fhtest",
@@ -10367,7 +10533,7 @@ cc_test(
     ),
     (
         "rare_helper",
-        ":bench_smoke_test",
+        ":fault_recover_btrfs_unpinned_test",
         [
             "//bench:dcfs_bench",
             "//dcfs:main_static_checked",
@@ -11463,9 +11629,7 @@ cc_test(
 )
 
 # The cells of guest/fault_recover.sh fail by name when a command does not
-# return (guest/lib.sh `cell`), and guest/fault_shutdown.sh's must_fail
-# refuses a command that did not run or died by a signal, run by the guest's
-# own busybox.
+# return (guest/lib.sh `cell`), run by the guest's own busybox.
 cc_test(
     name = "fault_cell_test",
     size = "small",
@@ -11473,7 +11637,6 @@ cc_test(
     srcs = ["fault_cell_test.cc"],
     data = [
         "guest/fault_recover.sh",
-        "guest/fault_shutdown.sh",
         "guest/lib.sh",
         _BUSYBOX,
     ],
@@ -11481,7 +11644,6 @@ cc_test(
         "FAULT_CELL_BUSYBOX": "$(location %s)" % _BUSYBOX,
         "FAULT_CELL_LIB": "$(location guest/lib.sh)",
         "FAULT_CELL_SCRIPT": "$(location guest/fault_recover.sh)",
-        "FAULT_SHUTDOWN_SCRIPT": "$(location guest/fault_shutdown.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
@@ -12602,6 +12764,121 @@ qemu_cc_test(
             "//bedrock/testonly:files",
             "@absl//absl/base:nullability",
             "@absl//absl/container:btree",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
+
+# What the tests of failing disks share: dcfs over two FaultDisks. Of the
+# guest's disks sdb is TEST_TMPDIR, sdc the backing filesystem's and sdd the
+# cache's.
+cc_library(
+    name = "faulty_disks_test",
+    testonly = 1,
+    srcs = ["guest/faulty_disks_test.cc"],
+    hdrs = ["guest/faulty_disks_test.h"],
+    deps = [
+        ":fault_disk",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+# guest/fault_write_test.cc: failed writes of the backing filesystem's disk and
+# of the cache's.
+[
+    qemu_cc_test(
+        name = "fault_write_test_" + fstype,
+        size = "small",
+        srcs = ["guest/fault_write_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        dmsetup = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        deps = [
+            ":fault_disk",
+            ":faulty_disks_test",
+            ":guest",
+            "//bedrock:backing_syscalls",
+            "//bedrock:syscalls",
+            "//bedrock/testonly:assert_ok_and_assign",
+            "//bedrock/testonly:files",
+            "//bedrock/testonly:process",
+            "@absl//absl/log",
+            "@absl//absl/status:status_matchers",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
+
+# guest/fault_shutdown_test.cc: an instant crash of the backing filesystem
+# (FS_IOC_SHUTDOWN; on a btrfs without it a dead disk) under a running dcfs,
+# then a remount and a restart.
+[
+    qemu_cc_test(
+        name = "fault_shutdown_test_" + fstype,
+        size = "small",
+        srcs = ["guest/fault_shutdown_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        dmsetup = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        expected_skips = {
+            "FaultShutdownTest.ACreateThatWaitsInPhase2IsLost": (
+                "a shut-down xfs refuses FITHAW (EIO) and stays frozen: " +
+                "the create held by the freeze never returns"
+            ),
+        } if fstype == "xfs" else {},
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        deps = [
+            ":fault_disk",
+            ":faulty_disks_test",
+            ":frozen_request",
+            ":guest",
+            ":kernel_release",
+            "//bedrock:backing_syscalls",
+            "//bedrock:mountinfo",
+            "//bedrock:proc_file",
+            "//bedrock:status",
+            "//bedrock:syscalls",
+            "//bedrock/testonly:assert_ok_and_assign",
+            "//bedrock/testonly:files",
+            "//bedrock/testonly:process",
+            "@absl//absl/algorithm:container",
+            "@absl//absl/log",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",

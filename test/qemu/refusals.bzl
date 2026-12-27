@@ -474,14 +474,13 @@ def uml_refusal(
         cpus,
         flight_check,
         kill_on,
-        rootfs,
         env,
         flight_recorder):
     """Why qemu_cc_test(name, uml = True, ...) refuses this call, or None.
 
     What uml_runner.cc does not carry into the guest or the run: the guest
-    has one CPU and no virtio-serial port, the runner has no --kill-on and
-    no rootfs disk, the test's `env` is that of the QEMU target (and the
+    has one CPU and no virtio-serial port, the runner has no --kill-on, the
+    test's `env` is that of the QEMU target (and the
     runner honours none of it), the kernel command-line word of
     `flight_recorder` never reaches UML.
 
@@ -495,7 +494,6 @@ def uml_refusal(
         ("cpus > 1", cpus > 1),
         ("flight_check", flight_check),
         ("kill_on", kill_on),
-        ("rootfs", rootfs),
         ("env", env),
         ("flight_recorder", flight_recorder),
     ]:
@@ -583,6 +581,17 @@ def kernel_refusal(name, kernel, uml):
             ("drop kernel to use the default (%s), or set uml = False" %
              DEFAULT_KERNEL),
             "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: kernel\"",
+        )
+    return None
+
+def power_cut_refusal(name, power_cut, kill_on, uml):
+    """Why qemu_cc_test(name, power_cut = [...]) refuses this call, or None."""
+    if power_cut and (kill_on or uml):
+        return refusal(
+            "qemu_cc_test(%s): power_cut excludes kill_on and uml" % name,
+            "drop power_cut, or drop kill_on and uml (a time-travel test " +
+            "cuts by a time_travel_schedule)",
+            "test/qemu/qemu_cc_test.bzl, \"qemu_cc_test: power_cut\"",
         )
     return None
 

@@ -3,7 +3,7 @@
 # dcfs step 15.6 acceptance test: mount.dcfs through util-linux's mount(8),
 # fstab and systemd (phase 15, decision 14).
 #
-# The busybox guest of mount_dcfs.sh runs the wrapper directly (its mount
+# The busybox guest of mount_dcfs_test.cc runs the wrapper directly (its mount
 # runs no mount.<type> helpers). This one is a released Debian cloud image
 # with systemd as PID 1 (README.md, "The systemd guest"): util-linux's
 # mount(8) and umount(8), libmount's option passing, the mount units systemd
@@ -340,7 +340,7 @@ boot1() {
 
 	# --- umount ---
 	# The touch's RELEASE goes in the background: a STATFS queues behind it,
-	# so the daemon has served it before the unmount (mount_dcfs.sh's barrier).
+	# so the daemon has served it before the unmount (mount_dcfs_test.cc's barrier).
 	stat -f "$MNT" >/dev/null; umount "$MNT" 2>"$OUT"
 	urc=$?
 	# At once: umount.fuse.dcfs returned when the daemon had exited.

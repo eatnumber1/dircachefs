@@ -2,14 +2,16 @@
 #ifndef TEST_QEMU_GUEST_KERNEL_FACTS_NFS_H_
 #define TEST_QEMU_GUEST_KERNEL_FACTS_NFS_H_
 
-// What the two NFS kernel-facts tests share: the guest's NFS server stack, and
-// the parts of a mount's block of /proc/self/mountstats they read.
+// What the NFS kernel-facts tests, nfs_backing_test and nfs_test share: the
+// guest's NFS server stack, and the parts of a mount's block of
+// /proc/self/mountstats they read.
 
 #include <fcntl.h>
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -31,6 +33,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
 #include "bedrock/ret_check.h"
+#include "bedrock/span_of.h"
 #include "bedrock/status.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -140,9 +143,77 @@ inline absl::StatusOr<uint64_t> SillyRenamesThrough(
   return events[kSillyRenameIndex];
 }
 
+// A file handle of an object (name_to_handle_at), with the storage the
+// kernel needs for the variable-length struct file_handle.
+class Handle {
+ public:
+  static absl::StatusOr<Handle> Of(std::string_view path) {
+    Handle handle;
+    handle.storage_.resize(sizeof(file_handle) + MAX_HANDLE_SZ);
+    file_handle *fh = handle.get();
+    fh->handle_bytes = MAX_HANDLE_SZ;
+    int mount_id = 0;
+    RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), path, *fh, mount_id));
+    return handle;
+  }
+
+  // The handle of the object `fd` (any descriptor, O_PATH too) is on.
+  static absl::StatusOr<Handle> OfDescriptor(const FileDescriptor &fd) {
+    Handle handle;
+    handle.storage_.resize(sizeof(file_handle) + MAX_HANDLE_SZ);
+    file_handle *fh = handle.get();
+    fh->handle_bytes = MAX_HANDLE_SZ;
+    int mount_id = 0;
+    RETURN_IF_ERROR(
+        BackingNameToHandleAt(fd, "", *fh, mount_id, AT_EMPTY_PATH));
+    return handle;
+  }
+
+  // Whether both are the same bytes of the same type.
+  bool SameBytes(const Handle &other) const {
+    const auto *mine = reinterpret_cast<const file_handle *>(
+        std::to_address(storage_.begin()));
+    const auto *theirs = reinterpret_cast<const file_handle *>(
+        std::to_address(other.storage_.begin()));
+    return mine->handle_type == theirs->handle_type &&
+           std::ranges::equal(SpanOf(mine->f_handle, mine->handle_bytes),
+                              SpanOf(theirs->f_handle, theirs->handle_bytes));
+  }
+
+  int Type() const {
+    return reinterpret_cast<const file_handle *>(
+               std::to_address(storage_.begin()))
+        ->handle_type;
+  }
+  // The handle's own bytes.
+  std::string_view Bytes() const {
+    const auto *fh = reinterpret_cast<const file_handle *>(
+        std::to_address(storage_.begin()));
+    return {reinterpret_cast<const char *>(fh->f_handle), fh->handle_bytes};
+  }
+
+  // open_by_handle_at on a mount: `mount_fd` is an open (not O_PATH)
+  // descriptor of the mount's root, which the call resolves the mount by
+  // (fs/fhandle.c:get_path_from_fd).
+  absl::StatusOr<FileDescriptor> Open(const FileDescriptor &mount_fd,
+                                      int flags) const {
+    return BackingOpenByHandleAt(mount_fd,
+                                 *reinterpret_cast<const file_handle *>(
+                                     std::to_address(storage_.begin())),
+                                 flags);
+  }
+
+ private:
+  Handle() = default;
+  file_handle *absl_nonnull get() {
+    return reinterpret_cast<file_handle *>(std::to_address(storage_.begin()));
+  }
+  std::vector<uint8_t> storage_;
+};
+
 // The guest's NFS server and the userland it needs, for the whole test
 // binary: the Debian image entered, rpcbind, idmapd, nfsd and mountd running,
-// as Cthon04Test::StartServer leaves them (nfs.sh's comments say why each).
+// as Cthon04Test::StartServer leaves them (its comments say why each).
 // rpc.statd is not started: no case here locks.
 class NfsStack {
  public:

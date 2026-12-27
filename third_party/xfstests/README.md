@@ -7,7 +7,7 @@ file system (the `xfstests_*` QEMU tests, "The runtime" below).
 Why (steps 11.2b and 12.14): `fsstress` (random concurrent namespace and data operations) and `fsx`
 (data, size and mmap correctness) are the standard file system stress tools;
 the `stress_*` QEMU tests run them against dcfs and compare the cache with the
-backing file system afterwards (`test/qemu/guest/stress.sh`, plan step 11.2b).
+backing file system afterwards (`test/qemu/guest/stress_test.cc`, plan step 11.2b).
 `replay-log` (from `src/log-writes/`) replays a dm-log-writes log onto a
 device; `sqlite_durability_test` uses it to bring its replay device to each
 FLUSH of the cache disk's log (`test/qemu/guest/sqlite_durability.sh`, plan
@@ -31,7 +31,7 @@ What is here:
   result of an `aread` or `awrite` as `(res=N)` in its brackets, as the
   io_uring operations do (a failed libaio operation has a negative `res` and
   a `res2` of 0, so the number it printed read as success;
-  `guest/stress_lib.sh` takes the errno from `res`); and generic/417 waits
+  `guest/stress_checks.cc` takes the errno from `res`); and generic/417 waits
   for `src/multi_open_unlink` to say (its new `-r`: "ready" on stdout, read
   through a FIFO) that all its files are created and unlinked before it shuts
   the filesystem down, not a fixed three seconds, which a slow run outlasted:
@@ -212,7 +212,7 @@ Declared in `MODULE.bazel` (`http_archive` `xfstests`).
    with `helpers.bzl`: add the ones that need nothing beyond libc, say in the
    README's table what the others cost).
 6. Run `//test/qemu:stress_short_test_ext4`
-   (the set of features fsx disables in `guest/stress.sh` may change),
+   (the set of features fsx disables in `guest/stress_test.cc` may change),
    `//test/qemu:sqlite_durability_test` (replay-log's options) and the three
    xfstests suites
    (`xfstests_test_ext4`, `_xfs`, `_btrfs`). New tests change what runs: the
