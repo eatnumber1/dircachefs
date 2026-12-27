@@ -4221,6 +4221,71 @@ wrapped_qemu_cc_test(
     ],
 )
 
+# The tests of fusewire's libraries, which stand there: here they run in each
+# build of this repository, the sanitizers' and coverage's.
+
+cc_test(
+    name = "fuse_wire_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire:fuse_wire_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fuse_layout_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire:fuse_layout_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The mount's data. The mount itself is every guest test's that mounts
+# dcfs; //test/qemu:mount_flags_mirror_test pins its call and its failures.
+cc_test(
+    name = "fuse_mount_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire:fuse_mount_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fuse_device_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire:fuse_device_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fuse_read_buffer_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire/testonly:fuse_read_buffer_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "observed_test",
+    size = "small",
+    timeout = "short",
+    deps = [
+        "@fusewire//fusewire/testonly:observed_test_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The direct dependents of @bedrock//bedrock:backing_syscalls, for
 # //tools:backing_syscalls_users_test (step 26.7): which targets may reach the
 # backing filesystem through syscalls is a golden list

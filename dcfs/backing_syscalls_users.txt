@@ -102,7 +102,6 @@
 //dcfs:file_handle_test_bin
 //dcfs:fsck
 //dcfs:fsck_test_bin
-//dcfs:fuse_request_channel_test_bin
 //dcfs:fusectl_test_bin
 //dcfs:handle_identity_test_bin
 //dcfs:instruction_counts_test_bin
@@ -124,7 +123,6 @@
 //dcfs:mounts_below_test_bin
 //dcfs:nfs_client
 //dcfs:remount
-//dcfs:session_loop_test_bin
 //dcfs:sqlite_durable_test_bin
 //dcfs:sqlite_files_at
 //dcfs:sqlite_files_at_test_bin
@@ -143,6 +141,13 @@
 //dcfs:umount_helper_test_bin
 //dcfs:written_files_test_bin
 //dcfs:xfs_generation
+fusewire+//fusewire/testonly:fuse_read_buffer
+fusewire+//fusewire/testonly:fuse_read_buffer_test_lib
+fusewire+//fusewire/testonly:raw_fuse
+fusewire+//fusewire:fuse_device
+//dcfs:fuse_request_channel_test_bin
+fusewire+//fusewire:proc_dir
+//dcfs:session_loop_test_bin
 //test/qemu:backing_probes
 //test/qemu:btrfs_compression_test_bin
 //test/qemu:btrfs_root_item
@@ -412,7 +417,3 @@
 bedrock+//bedrock/testonly:files
 bedrock+//bedrock/testonly:process
 bedrock+//bedrock:fusectl
-fusewire+//fusewire/testonly:fuse_read_buffer
-fusewire+//fusewire/testonly:raw_fuse
-fusewire+//fusewire:fuse_device
-fusewire+//fusewire:proc_dir
