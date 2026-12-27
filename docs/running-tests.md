@@ -110,7 +110,7 @@ execroot, and the man page carries no date.
 ## Coverage
 
 ```sh
-bazel coverage --config=presubmit //...      # or a single test: bazel coverage //dcfs:status_test
+bazel coverage --test_size_filters=small,medium //...  # or a single test: bazel coverage //dcfs:status_test
 ```
 
 Clang's source-based coverage (the pinned toolchain's `coverage` feature) of
@@ -126,7 +126,7 @@ tars them onto an extra virtio disk, `run-qemu.sh` merges them
 continuous mode (`%c`, counters mapped into the profile file), so a daemon
 that a test SIGTERMs or SIGKILLs still leaves a complete profile; only a guest
 that is itself cut off (a power-cut test ending the VM) loses its processes'.
-The report covers the small and medium tiers only (`--config=presubmit`):
+The report covers the small and medium tiers only:
 the large and enormous tests, and the trace-validation tests, are not in it.
 CI publishes it as the `coverage-lcov` artifact (dcfs, bench and tools only);
 the gate below runs only there.

@@ -7,7 +7,7 @@ and the two sanitizer suites:
 
 | Job | Runs | Needs |
 |---|---|---|
-| `presubmit` | `bazel test --config=presubmit //...` (small and medium), in 3 shards | `kernels` |
+| `presubmit` | the small and medium tests, in 3 shards | `kernels` |
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `kernels` |
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `kernels` |
 | `history` | the history gate (`//tools:history_gate`) over each submit since the last commit this job passed (`tools/last_judged.h`), built at the submit's start: commit messages, the coverage baseline, weakened tests, untagged dependents of the static analyzer and diff coverage; not the tests or the tree checks, which `fast` and the jobs above run | `fast` |

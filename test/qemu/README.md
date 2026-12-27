@@ -229,7 +229,7 @@ test's timeout class is its entry in `guest_limits.bzl` ("Guest timeout").
 | Tier | Command | Contents | Wall time (KVM) |
 |---|---|---|---|
 | small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute, plus about 2.5 for the 15 tests F304 moved here |
-| medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (four shards each, 122 to 213 s on QEMU; the chown shards run on UML), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
+| medium | `bazel test --test_size_filters=small,medium //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (four shards each, 122 to 213 s on QEMU; the chown shards run on UML), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
 | large / enormous | `bazel test //...` (everything except `manual`; CI) | bench_full_test (large; idle_long_test is large too but runs on UML with time travel, about a minute), xfstests' generic tests on three filesystems (enormous: 23 shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`, and weekly under each sanitizer: see "xfstests (Phase 17)") | the minutes of bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
 
 F304 (2026-10-31) set each test's size from its measured time, four tests at a
@@ -257,7 +257,7 @@ Step 26.2 (docs/design.md, "Runtime invariant checks"). Every `small` and
 `medium` `qemu_test` boots `:initramfs_checked`, whose dcfs is the testonly
 checking build (`//dcfs:main_static_checked`); `large` and `enormous` boot
 `:initramfs`, the plain build that ships (`qemu_test.bzl`,
-`daemon_build`). So `--config=fast` and `--config=presubmit` run every
+`daemon_build`). So the small and medium tiers run every
 guest against the checks, and so does CI for those tiers, while CI's large
 tier runs what ships. `plain_dcfs = True` boots the plain build whatever
 the tier, for a test that measures what ships: `memory_test` (its RSS
@@ -508,7 +508,7 @@ sets its own; a test that is in neither table is refused at load, with what
 to add. Bazel's `timeout` cannot be a `select`, so one class serves every
 build, so a class holds for the slowest build any of us runs: each row's
 longest run is the longest over the plain gate logs and one run each of the
-asan, ubsan and coverage builds (coverage, `--config=presubmit`, runs only
+asan, ubsan and coverage builds (coverage runs only
 small and medium tests; the others are sized from the rest), and the row
 names the build that gave it.
 

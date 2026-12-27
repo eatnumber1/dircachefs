@@ -200,7 +200,7 @@ class ScopeTest(unittest.TestCase):
     def test_the_default_killers_are_the_formal_tiers(self):
         self.assertEqual(mutate.default_killers("tla", "medium"),
                          "--config=fast //formal/...;"
-                         "--config=presubmit //formal/...")
+                         "--test_size_filters=small,medium //formal/...")
         self.assertEqual(mutate.default_killers("tla", "small"),
                          "--config=fast //formal/...")
         self.assertIn("//dcfs/...", mutate.default_killers("cpp", ""))
