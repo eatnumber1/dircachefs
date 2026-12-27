@@ -151,7 +151,8 @@ Refusal RefusalOf(const HookTool &tool) {
         Phrase("weakens_tool refuses this commit (its report is above)"),
         Phrase("restore what the report names, or add the `Weakens: FILE TEST: "
                "WHY` line it prints, with the reason in place of WHY, to "
-               "the message's last paragraph"),
+               "the message's last paragraph; write a waiver it names in the "
+               "form it prints"),
         Rule("docs/rules/process/test-weakening.md")};
   }
   return {Phrase("grows_tool refuses this commit (its report is above)"),
