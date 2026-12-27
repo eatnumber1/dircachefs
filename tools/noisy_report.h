@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The findings of one `bazel test` of the noisy CI job (.github/ci/noisy.sh;
+// The findings of one `bazel test` of the noisy CI job (tools/ci_noisy.h;
 // test/qemu/README.md, "A noisy run"). That job runs the suite with the quiet
 // kernel's sysctls left at the kernel's defaults and each small and medium test
 // three times, so a failure there is a finding, not a red push.
