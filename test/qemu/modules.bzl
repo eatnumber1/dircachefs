@@ -67,9 +67,8 @@ def modules_cpio(modules):
         native.genrule(
             name = name + "_cpio",
             testonly = 1,
-            srcs = [own("//test/env:busybox")],
+            srcs = [own("//test/env:empty_cpio_gz")],
             outs = [name + ".cpio.gz"],
-            cmd = ": | " + own_location("//test/env:busybox") + " cpio -o -H newc " +
-                  "| gzip -1 > $@",
+            cmd = "cp $< $@",
         )
     return ":" + name + ".cpio.gz"

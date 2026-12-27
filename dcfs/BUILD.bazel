@@ -3597,18 +3597,10 @@ genrule(
     name = "schema_sql_cc",
     srcs = ["schema.sql"],
     outs = ["schema_sql.cc"],
-    cmd = """
-set -e
-printf '%s' 'namespace dcfs {
+    cmd = """printf '%s\\n%s\\n\\n%s\\n' 'namespace dcfs {
 extern const char kSchemaSql[];
-const char kSchemaSql[] = R"dcfs_sql(
-' > $@
-cat $(location schema.sql) >> $@
-printf '%s' '
-)dcfs_sql";
-}
-' >> $@
-""",
+const char kSchemaSql[] = R"dcfs_sql(' "$$(cat $<)" ')dcfs_sql";
+}' > $@""",
 )
 
 cc_library(

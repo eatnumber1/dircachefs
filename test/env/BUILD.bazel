@@ -35,6 +35,23 @@ alias(
     actual = "//third_party/debian:qemu-img",
 )
 
+# An archive that holds no file (test/qemu/modules.bzl), and it compressed.
+genrule(
+    name = "empty_cpio",
+    testonly = 1,
+    srcs = [":busybox"],
+    outs = ["empty.cpio"],
+    cmd = "$(location :busybox) cpio -o -H newc </dev/null >$@",
+)
+
+genrule(
+    name = "empty_cpio_gz",
+    testonly = 1,
+    srcs = [":empty_cpio"],
+    outs = ["empty.cpio.gz"],
+    cmd = "gzip -n -1 <$< >$@",
+)
+
 # mke2fs (mkfs.ext*), the wrapper.
 alias(
     name = "mke2fs",

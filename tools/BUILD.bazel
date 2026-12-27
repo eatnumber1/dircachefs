@@ -2813,7 +2813,7 @@ qemu_cc_test(
 genrule(
     name = "cc_toolchain_info",
     outs = ["cc_toolchain_info.txt"],
-    cmd = "echo \"CC=$(CC)\" > $@ && $(CC) --version >> $@ 2>&1",
+    cmd = "printf 'CC=%s\\n%s\\n' \"$(CC)\" \"$$($(CC) --version 2>&1)\" > $@",
     toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
 )
 

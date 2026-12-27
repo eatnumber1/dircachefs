@@ -523,7 +523,7 @@ genrule(
         "trixie_xfstests_build.lock",
     ],
     outs = ["sbom_debs.lock"],
-    cmd = "cat $(SRCS) | LC_ALL=C sort -u > $@",
+    cmd = "LC_ALL=C sort -u $(SRCS) > $@",
     visibility = [
         "//tools/release:__pkg__",  # the release bundle's SBOMs
         "//tools/sbom:__pkg__",
@@ -968,17 +968,17 @@ cc_test(
 # Copies of the module file and its lock: a test handed //:MODULE.bazel itself
 # may read the tree by its real path (tools/cache_trust_allow.txt).
 genrule(
-    name = "module_copies",
-    srcs = [
-        "//:MODULE.bazel",
-        "//:MODULE.bazel.lock",
-    ],
-    outs = [
-        "module_copy.txt",
-        "module_lock_copy.txt",
-    ],
-    cmd = "cp $(location //:MODULE.bazel) $(location module_copy.txt) && " +
-          "cp $(location //:MODULE.bazel.lock) $(location module_lock_copy.txt)",
+    name = "module_file_copy",
+    srcs = ["//:MODULE.bazel"],
+    outs = ["module_copy.txt"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "module_lock_file_copy",
+    srcs = ["//:MODULE.bazel.lock"],
+    outs = ["module_lock_copy.txt"],
+    cmd = "cp $< $@",
 )
 
 cc_test(

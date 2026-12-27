@@ -3,54 +3,12 @@
 # that one macro makes in a package, or `run_shell in FILE` for each call.
 # A list that only shrinks: a new command is one statement, or a program.
 # shrink-only: lines
-//dcfs/testonly|qemu_cc_test
-//dcfs:schema_sql_cc
-//dcfs|qemu_cc_test
-//examples/loopback|qemu_cc_test
-//formal:interrupt_reach_A_sys_cfg
-//formal:interrupt_reach_C_sys_cfg
-//formal:interrupt_reach_EA_sys_cfg
-//formal:interrupt_reach_FC_sys_cfg
-//formal:interrupt_reach_FG_rstat_cfg
-//formal:interrupt_reach_FG_stat_cfg
-//formal:interrupt_reach_FG_wstat_cfg
-//formal:interrupt_reach_FS_sys_cfg
-//formal:interrupt_reach_GA_stat_cfg
-//formal:interrupt_reach_PD_commit_cfg
-//formal:interrupt_reach_PD_read_cfg
-//formal:interrupt_reach_RN_probe_cfg
-//formal:interrupt_reach_R_sys_cfg
-//formal:interrupt_reach_U_sys_cfg
-//formal:interrupt_reach_W_sys_cfg
-//fusewire|qemu_cc_test
-//man:dcfs_8_md
-//test/qemu:fstools_cpio
-//test/qemu:ltp_locks_initramfs_cpio
-//test/qemu:released_dcfs_v0_3_0
-//test/qemu|kernel_facts_test
-//test/qemu|pynfs_guest_tests
-//test/qemu|qemu_cc_test
-//test/qemu|qemu_test
-//test/qemu|qemu_test_matrix
-//test/qemu|xfstests_test
-//third_party/debian:module_copies
-//third_party/debian:sbom_debs
-//third_party/linux_uapi:fuse_h_6_12
-//third_party/linux_uapi:fuse_h_6_18
-//third_party/linux_uapi:fuse_h_latest
-//third_party/linux_uapi:pin_is_newest_kernel
 //third_party/linux|qemu_kernel
 //third_party/linux|uml_kernel
 //third_party/lkl:arch_lkl
-//third_party/pynfs|qemu_cc_test
-//third_party/xfstests:dev_files
-//tools/base|qemu_cc_test
-//tools/base|wrapped_qemu_cc_test
 //tools/fuse_extract|linux_prepared_tree_run
 //tools/style_matchers:query_forms
-//tools:cc_toolchain_info
 //tools:cc_toolchain_probe
-//tools|qemu_cc_test
 run_shell in test/qemu/optimized.bzl
 run_shell in test/qemu/unsanitized.bzl
 run_shell in third_party/debian/debian.bzl
