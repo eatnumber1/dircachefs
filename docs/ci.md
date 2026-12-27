@@ -46,15 +46,19 @@ file, and judges its commits. Main stays one line.
 Mergify's queue (`.mergify.yml`) submits pull requests. Somebody with write
 access puts the label `submit` on one, or comments `@mergifyio queue`, and it
 enters the queue once it has passed `//:presubmit`. A push takes the label off
-(`.github/workflows/submit-label.yml`). If main
-has moved since, Mergify joins main, the pull requests ahead of it in the queue
-and this one in a draft pull request, and waits for `//:presubmit` there. It
-submits the commits by a rebase: each keeps its message, but its id changes.
+(`.github/workflows/submit-label.yml`). If main has moved since, or others wait
+in the queue too, Mergify joins main, the pull requests ahead of it and a batch
+of up to four in a draft pull request, and waits for `//:presubmit` there. If
+that fails, it splits the batch to find the one at fault. It submits the commits
+by a rebase: each keeps its message, but its id changes.
 
 A queue request covers only the commits pushed before it. If Mergify holds one
 at "Waiting to learn when the head commit was pushed" for minutes, comment
 `@mergifyio dequeue` and queue it again; this happened to the first pull request
-that it saw.
+that it saw. A pull request that somebody dequeued needs the comment
+`@mergifyio queue`: Mergify's [page on
+dequeuing](https://docs.mergify.com/commands/dequeue/) says that it never comes
+back on its own.
 
 A ruleset on `main` keeps everyone else out: it restricts updates, and only
 Mergify's app may bypass it, in the mode `exempt` (as Mergify's [page on
