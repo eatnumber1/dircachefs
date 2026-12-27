@@ -1024,6 +1024,7 @@ exports_files(
       "as_caller_test.cc",
       "backing.cc",
       "dir_cache_fs.cc",
+      "fuse_dispatch.cc",
       "fuse_init_policy.cc",
       "fuse_init_policy_test.cc",
       "lifetime_table.h",
@@ -1167,7 +1168,10 @@ cc_test(
 # DirCacheFS (fuse_dispatch.h), and INIT's choice and the session's end.
 cc_library(
     name = "fuse_dispatch",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/parser_proof:__pkg__",
+    ],
     hdrs = ["fuse_dispatch.h"],
     srcs = ["fuse_dispatch.cc"],
     deps = [
