@@ -9,6 +9,7 @@
 #include <string>
 #include <utility>
 
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -63,6 +64,28 @@ absl::StatusOr<HiddenFiles> NewFiles(
 
 NameInDirectory In(int64_t directory, const std::string &name) {
   return {.directory = directory, .name = name};
+}
+
+// A start needs both the notes with their key and the client's counts.
+TEST(HiddenFilesTest, OpensOnlyWithNotesAndCounts) {
+  auto open = [](FileDescriptor mountstats, const absl::Status &key) {
+    absl::StatusOr<sqlite3::Connection> db =
+        sqlite3::ConnectionFactory{.path = ":memory:"}.Open();
+    if (!db.ok()) return db.status();
+    return HiddenFiles::Open(*std::move(db), "boot", std::move(mountstats),
+                             [&]() -> absl::StatusOr<HiddenNameKey> {
+                               if (!key.ok()) return key;
+                               return HiddenNameKey();
+                             })
+        .status();
+  };
+  absl::Status no_key = absl::UnavailableError("no random numbers");
+  EXPECT_EQ(open(FileDescriptor(), no_key), no_key);
+  // A descriptor that cannot be read.
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor unreadable,
+      BackingOpenat(DirFd::kCwd, testing::TempDir(), O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(open(std::move(unreadable), absl::OkStatus()), Not(IsOk()));
 }
 
 // Each name counts once, for its own file, until it goes.
