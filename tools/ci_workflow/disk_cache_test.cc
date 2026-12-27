@@ -341,8 +341,7 @@ TEST_F(DiskCacheActionsTest, ABadRestoreIsRejected) {
        .problem = "does not record first"},
       {.edit = {.old_text = "//tools:trim_disk_cache", .new_text = "//x"},
        .problem = "does not record first"},
-      {.edit = {.old_text = "--remote_download_outputs=toplevel ",
-                .new_text = ""},
+      {.edit = {.old_text = "--remote_download_outputs=all ", .new_text = ""},
        .problem = "may stay in the remote cache"},
       {.edit =
            {.old_text = R"re(echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re",
@@ -480,6 +479,9 @@ TEST(TestResultsTest, AJobWhoseResultsDoNotServeIsRejected) {
            {.edit = {.old_text = " --remote_download_outputs=minimal",
                      .new_text = ""},
             .problem = "downloads builds that it does not save"},
+           {.edit = {.old_text = " --experimental_inmemory_dotd_files",
+                     .new_text = ""},
+            .problem = "cannot take a compile from BuildBuddy"},
            {.edit = {.old_text = "endsWith(github.run_number, '0') && "
                                  "'presubmit-0' || ",
                      .new_text = ""},
