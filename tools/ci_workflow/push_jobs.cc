@@ -306,8 +306,11 @@ Problems VerdictProblems(const Workflow &ci, const Judge &judge,
   Require(judge.job != "coverage" ||
               absl::StrContains(
                   verdict->condition,
-                  absl::StrCat("steps.", lookup.id, ".outcome == 'success'")),
-          "coverage: the diff check runs after a failed lookup", problems);
+                  absl::StrCat("(github.event_name == 'pull_request' || steps.",
+                               lookup.id, ".outcome == 'success')")),
+          "coverage: the diff check runs after a failed lookup, or with no "
+          "base",
+          problems);
   std::string name = absl::StrCat("name: ", judge.marker);
   const WorkflowStep *marker =
       OnlyStep(ci, judge.job, [&name](const WorkflowStep &step) {
