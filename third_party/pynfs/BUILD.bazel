@@ -64,10 +64,8 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     testonly = 1,
-    visibility = [
-        "//examples/loopback:__pkg__",
-        "//third_party/debian:__pkg__",
-    ],
+    # pynfs_rootfs packs it for a file system of any repository.
+    visibility = ["//visibility:public"],
     deps = [
         ":pynfs_files",
         ":pynfs_tests",
@@ -181,14 +179,11 @@ wrapped_qemu_cc_test(
 
 # The image's inputs: the accepted-outcome record and the test list, read
 # back by the runner in the guest (third_party/debian/BUILD.bazel's
-# rootfs_pynfs lays both).
+# rootfs_pynfs and any other pynfs_rootfs lay both; pynfs_shards_test reads the
+# list).
 exports_files(
     ["baseline.txt", "locking_tests.txt"],
-    visibility = [
-        "//examples/loopback:__pkg__",
-        "//test/qemu:__pkg__",  # pynfs_shards_test reads the list
-        "//third_party/debian:__pkg__",
-    ],
+    visibility = ["//visibility:public"],
 )
 
 # Every C++ source of this package, for //tools:approved_macros_test (the

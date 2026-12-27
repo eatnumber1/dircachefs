@@ -26,6 +26,10 @@ lines that register the toolchain are part of it: a dependency's toolchains
 come after those of the modules before it, so without them Bazel takes the
 machine's compiler. `:toolchain` compiles with the pinned one only.
 
+`bazel test //file_system/...` runs a guest test and pynfs in guests, on a file
+system of this module's own (`file_system/file_system.bzl`). It is run by hand
+too; the analysis alone refuses a part of the harness that is closed again.
+
 This repository's `--config=asan` and the like do not exist here either, as
 they are lines of its `.bazelrc`. A module copies the lines it needs, with
 `--@dircachefs//tools/build_settings:sanitizer=asan` for the setting.
