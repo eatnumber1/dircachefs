@@ -4647,6 +4647,69 @@ cc_library(
     ],
 )
 
+call_proof(
+    name = "due_atime",
+    source = "proof_only/harness_due_atime.cc",
+    src = "metadata_cache.cc",
+    deps = [
+        ":cleared",
+        ":xattr_context",
+        "//bedrock:clock_reading",
+        "//bedrock:status",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/base:nullability",
+        "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
+    ],
+    plants = [
+        (
+            "a_day_and_a_second",
+            "due",
+            "return atime <= now - kDaySeconds;",
+            "return atime < now - kDaySeconds;",
+        ),
+        (
+            "an_equal_time_is_after",
+            "due",
+            "a.tv_nsec <= b.tv_nsec",
+            "a.tv_nsec < b.tv_nsec",
+        ),
+        (
+            "the_change_time_forgotten",
+            "due",
+            "not_after(atime, mtime) ||\n" +
+            "             not_after(atime, ctime);",
+            "not_after(atime, mtime);",
+        ),
+        (
+            "strict_as_relative",
+            "due",
+            "ctx.atime == AtimePolicy::kStrict || not_after(atime, mtime)",
+            "not_after(atime, mtime)",
+        ),
+        (
+            "before_the_change",
+            "stamp",
+            "    now = absl::ToTimespec(fine);\n",
+            "    static_cast<void>(fine);\n",
+        ),
+        (
+            "by_the_modify_time",
+            "fine-clock-read",
+            "if (!not_after(ctime, now)) {",
+            "if (!not_after(mtime, now)) {",
+        ),
+        (
+            "a_failed_clock_is_a_time",
+            "fine-clock-error",
+            "ASSIGN_OR_RETURN(absl::Time fine, ctx.fine_now().ToStatusOr());",
+            "auto read = ctx.fine_now();\n" +
+            "    absl::Time fine = read.ok() ? *read : absl::UnixEpoch();",
+        ),
+    ],
+)
+
 cc_library(
     name = "xattr_change_ghost",
     hdrs = ["xattr_change_ghost.h"],
