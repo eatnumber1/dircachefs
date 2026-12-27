@@ -8363,16 +8363,23 @@ qemu_cc_test(
     deps = PROFILE_WORKLOAD_DEPS,
 )
 
-# v0.3.0 as it was released, by the name its argv[0] dispatch reads.
-genrule(
-    name = "released_dcfs_v0_3_0",
-    testonly = 1,
-    srcs = ["@dcfs_v0_3_0//file"],
-    outs = ["released_dcfs/v0.3.0/mount.dcfs"],
-    cmd = "install -m 755 $< $@",
-)
+# Each release that a cache is updated from, by the name its argv[0] dispatch
+# reads.
+[
+    genrule(
+        name = "released_dcfs_v" + release.replace(".", "_"),
+        testonly = 1,
+        srcs = ["@dcfs_v" + release.replace(".", "_") + "//file"],
+        outs = ["released_dcfs/v" + release + "/mount.dcfs"],
+        cmd = "install -m 755 $< $@",
+    )
+    for release in [
+        "0.3.0",
+        "0.4.0",
+    ]
+]
 
-# This build's start over a cache that the released v0.3.0 filled in the same
+# This build's start over a cache that a released dcfs filled in the same
 # guest, after an orderly stop and after a crash: no row lost, nodeids and
 # generations as a new cache has them (row F3100;
 # guest/update_from_release_test.cc).
@@ -8380,7 +8387,10 @@ qemu_cc_test(
     name = "update_from_release_test",
     size = "small",
     srcs = ["guest/update_from_release_test.cc"],
-    data = ["released_dcfs/v0.3.0/mount.dcfs"],
+    data = [
+        "released_dcfs/v0.3.0/mount.dcfs",
+        "released_dcfs/v0.4.0/mount.dcfs",
+    ],
     dcfs = True,
     disks = [
         ("vdb", "ext4", "64M"),
