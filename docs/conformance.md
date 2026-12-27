@@ -195,7 +195,7 @@ per-thread `SYS_setgroups`, then `setfsuid`; root restored right after;
 `ftruncate`, `fsetxattr`/`fremovexattr` (and their `/proc` path forms).
 Reaching objects by handle, `linkat(AT_EMPTY_PATH)`, chmod and all probes
 stay root; the reasons are at `AsCaller` and in `backing.h` (`LinkAt`,
-`SetAttr`). All 154 entries pass; `test/qemu/guest/credentials.sh` checks
+`SetAttr`). All 154 entries pass; `test/qemu/guest/credentials_test.cc` checks
 the same rules directly with two unprivileged users.
 
 **chown(path, -1, -1).** With the 154 gone, the tmpfs-based measurement

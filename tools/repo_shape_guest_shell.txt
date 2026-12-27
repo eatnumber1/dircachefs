@@ -20,7 +20,6 @@ test/qemu/guest/casefold_tune_oops.sh
 test/qemu/guest/cost_lib.sh
 test/qemu/guest/crash.sh
 test/qemu/guest/create.sh
-test/qemu/guest/credentials.sh
 test/qemu/guest/fault_ace.sh
 test/qemu/guest/fault_backing.sh
 test/qemu/guest/fault_cache.sh
