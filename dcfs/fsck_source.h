@@ -34,8 +34,11 @@
 // says ESTALE too. What it is to forget is noted during the walk, which reads
 // the cache, and forgotten after it in one durable transaction: a crash leaves
 // the cache as it was or repaired. A note takes 40 bytes, and a name of more
-// than 22 bytes its own. A symlink's target, and what dcfs never writes, it
-// cannot make unknown.
+// than 22 bytes its own. A symlink's target it cannot make unknown.
+//
+// A row that cannot be decoded is said, and made unknown too: it stays, but
+// where its generation or its handle is lost, without which no file handle
+// leads to it, it is deleted.
 
 #include <cstdint>
 #include <string>
@@ -113,6 +116,9 @@ absl::StatusOr<int64_t> CountInodes(Context &ctx);
 // same two.
 absl::Status ListInodes(Context &ctx,
                         absl::FunctionRef<absl::Status(InodeId)> visit);
+// Makes every attribute of the row `id` as in one that never had any, whatever
+// they hold. For the same two.
+absl::Status ForgetValues(Context &ctx, InodeId id);
 
 }  // namespace dcfs
 

@@ -712,11 +712,12 @@ a bug, and dcfs goes on serving what its cache has. `-a` and `-p`, which a boot
 gives, are refused with it.
 
 - **`-y` has the cache forget what is wrong**, and the next mount reads it from
-  the source. The file handles that NFS clients hold stay valid. A symlink's
-  wrong target, and what dcfs never writes, cannot be repaired (status 4). Where
-  more than a tenth of the cache, and more than 1000 things, are wrong, nothing
-  is repaired: wipe the cache ([Wiping the cache of one
-  instance](#wiping-the-cache-of-one-instance)).
+  the source. The file handles that NFS clients hold stay valid. So do those of
+  a cache row with a bad value. Only a row that has lost what identifies the
+  file in such a handle is deleted, and the handle is stale. A symlink's wrong
+  target cannot be repaired (status 4). Where more than a tenth of the cache,
+  and more than 1000 things, are wrong, nothing is repaired: wipe the cache
+  ([Wiping the cache of one instance](#wiping-the-cache-of-one-instance)).
 - **`-y` deletes the cache's rows of files that are gone**, which a crash in the
   middle of a removal can leave. It keeps them all, and says why, if a part of
   the source could not be read, if the source is read-only or could not be

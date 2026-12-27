@@ -196,6 +196,9 @@ struct Repair {
     kSide,
     kXattrs,
     kName,  // `name` in it, a directory
+    // What of it cannot be decoded: its attributes, or all of it if it has
+    // lost its generation or its handle, without which it serves nobody.
+    kUndecodable,
   };
   Kind kind;
   InodeId row = 0;
@@ -215,6 +218,14 @@ std::string_view StatusToString(const absl::Status &status) {
   return message.substr(0, message.find('\n'));
 }
 
+constexpr std::string_view kCacheIsDamaged =
+    "the cache has what dcfs never writes";
+
+// How the damage that `status` says is a difference.
+std::string WhatIsDamaged(const absl::Status &status) {
+  return absl::StrCat(kCacheIsDamaged, ": ", StatusToString(status));
+}
+
 // How many repairs of a cache of `rows` rows are made. A forgotten name costs a
 // read of its whole directory, with the attributes of all that is in it, which
 // is ten objects or more in most; so with a tenth of the rows wrong about as
@@ -225,6 +236,23 @@ int64_t MostRepairs(int64_t rows) {
   constexpr int64_t kRowsForEach = 10;
   constexpr int64_t kAlwaysRepaired = 1000;
   return std::max(kAlwaysRepaired, rows / kRowsForEach);
+}
+
+std::string RowName(InodeId id) {
+  return absl::StrCat("the object of row ", id);
+}
+
+// The handle of the row `id`. Each has one, so one without is damaged.
+absl::StatusOr<FileHandle> HandleOfRow(Context &ctx, InodeId id) {
+  absl::StatusOr<FileHandle> handle = GetHandle(ctx, id);
+  if (!absl::IsNotFound(handle.status())) return handle;
+  return InvalidArgumentErrorBuilder() << "it has no handle";
+}
+
+// Whether all of the row `id` can be decoded.
+absl::Status DecodeRow(Context &ctx, InodeId id) {
+  RETURN_IF_ERROR(GetAttr(ctx, id).status());
+  return HandleOfRow(ctx, id).status();
 }
 
 // What the next start does with the cache before it serves it.
@@ -271,6 +299,8 @@ class Comparison {
   absl::StatusOr<std::string> WhyRowsStay() const;
   // Asks the handle of each row that no name led to.
   absl::Status FindGoneRows();
+  // The rows that cannot be decoded, which the damage met on the walk is from.
+  absl::Status FindUndecodableRows();
   absl::Status CompareName(const DirectoryToRead &dir, const FileDescriptor &fd,
                            const struct statx &dir_stx,
                            const std::string &name);
@@ -337,8 +367,9 @@ class Comparison {
   // The source is a whole filesystem, or a btrfs subvolume, which no link
   // crosses either.
   bool is_whole_ = false;
-  // The walk passed over what the cache cannot say (OrDiffers).
-  bool met_damage_ = false;
+  // The differences that are what the cache cannot say (OrDiffers), which was
+  // passed over.
+  int64_t damaged_ = 0;
   int64_t most_repairs_ = 0;
 };
 
@@ -371,9 +402,8 @@ void Comparison::Unread(std::string_view path, const absl::Status &why) {
 absl::Status Comparison::OrDiffers(std::string_view path,
                                    const absl::Status &read) {
   if (read.ok() || !SaysDamage(read)) return read;
-  met_damage_ = true;
-  Differs(path, absl::StrCat("the cache has what dcfs never writes: ",
-                             StatusToString(read)));
+  ++damaged_;
+  Differs(path, WhatIsDamaged(read));
   return absl::OkStatus();
 }
 
@@ -430,18 +460,20 @@ absl::StatusOr<SourceComparison> Comparison::Run(const FileHandle &root,
     RETURN_IF_ERROR(ReadDirectory(std::move(dir)));
   }
   found_.nameless_rows = rows - found_.objects;
-  if (found_.nameless_rows == 0) return found_;
-  absl::StatusOr<std::string> why = WhyRowsStay();
-  if (!why.ok()) Unread(path, why.status());
-  found_.rows_stay =
-      why.ok() ? *std::move(why) : "the source could not be asked";
-  if (found_.rows_stay.empty()) RETURN_IF_ERROR(FindGoneRows());
+  if (found_.nameless_rows != 0) {
+    absl::StatusOr<std::string> why = WhyRowsStay();
+    if (!why.ok()) Unread(path, why.status());
+    found_.rows_stay =
+        why.ok() ? *std::move(why) : "the source could not be asked";
+    if (found_.rows_stay.empty()) RETURN_IF_ERROR(FindGoneRows());
+  }
+  if (damaged_ != 0) RETURN_IF_ERROR(FindUndecodableRows());
   return found_;
 }
 
 absl::StatusOr<std::string> Comparison::WhyRowsStay() const {
   if (found_.unread != 0) return "a part of the source could not be read";
-  if (met_damage_) return "the cache has what dcfs never writes";
+  if (damaged_ != 0) return std::string(kCacheIsDamaged);
   if (found_.too_many_to_repair) return "too much differs for a repair";
   if (!is_whole_) {
     return "the source is only a directory in its filesystem, and may have "
@@ -458,16 +490,42 @@ absl::StatusOr<std::string> Comparison::WhyRowsStay() const {
 absl::Status Comparison::FindGoneRows() {
   RETURN_IF_ERROR(ListInodes(ctx_, [&](InodeId id) -> absl::Status {
     if (seen_.contains(id)) return absl::OkStatus();
-    ASSIGN_OR_RETURN(FileHandle handle, GetHandle(ctx_, id));
-    absl::Status opened = handle.OpenOn(source_, O_PATH | O_CLOEXEC).status();
+    absl::StatusOr<FileHandle> handle = HandleOfRow(ctx_, id);
+    if (!handle.ok()) return OrDiffers(RowName(id), handle.status());
+    absl::Status opened = handle->OpenOn(source_, O_PATH | O_CLOEXEC).status();
     if (CarriedErrno(opened) == ESTALE) {
       gone_.push_back(id);
     } else if (!opened.ok()) {
-      Unread(absl::StrCat("the object of row ", id), opened);
+      Unread(RowName(id), opened);
     }
     return absl::OkStatus();
   }));
+  if (damaged_ != 0) {
+    gone_.clear();
+    found_.rows_stay = kCacheIsDamaged;
+  }
   found_.gone_rows = std::ssize(gone_);
+  return absl::OkStatus();
+}
+
+absl::Status Comparison::FindUndecodableRows() {
+  std::vector<InodeId> rows;
+  RETURN_IF_ERROR(ListInodes(ctx_, [&](InodeId id) -> absl::Status {
+    absl::Status decoded = DecodeRow(ctx_, id);
+    if (decoded.ok() || !SaysDamage(decoded)) return decoded;
+    say_(absl::StrCat("row ", id,
+                      " cannot be decoded: ", StatusToString(decoded)));
+    rows.push_back(id);
+    return absl::OkStatus();
+  }));
+  if (rows.empty()) return absl::OkStatus();
+  for (InodeId id : rows) {
+    Note({.kind = Repair::Kind::kUndecodable, .row = id});
+  }
+  // They cure each difference they made, which may be more or fewer.
+  if (!found_.too_many_to_repair) {
+    found_.repairable += damaged_ - std::ssize(rows);
+  }
   return absl::OkStatus();
 }
 
@@ -535,6 +593,14 @@ absl::Status Comparison::CompareBoundary(const DirectoryToRead &dir,
   if (cached.kind == LookupResult::Kind::kNegative) {
     DiffersFromAbsent(*dir.row, name, path);
     return absl::OkStatus();
+  }
+  if (cached.kind == LookupResult::Kind::kRefused) {
+    absl::Status decoded = GetSubvolume(ctx_, cached.id).status();
+    if (!decoded.ok() && SaysDamage(decoded)) {
+      Differs(path, WhatIsDamaged(decoded), NameIn(*dir.row, name));
+      return absl::OkStatus();
+    }
+    RETURN_IF_ERROR(decoded);
   }
   if (cached.kind == LookupResult::Kind::kFound) {
     ASSIGN_OR_RETURN(bool keeps_name, KeepsTheRest(cached.id));
@@ -806,6 +872,18 @@ absl::Status SetWhatIsForgotten(Context &ctx, const MountpointsOnBacking &now,
   return absl::OkStatus();
 }
 
+// A row whose id, generation and handle are sound stays, for the file handles
+// of NFS clients. Its attributes are read again, and its names if it is a
+// directory's.
+absl::Status ForgetUndecodable(Context &ctx, InodeId id) {
+  RETURN_IF_ERROR(ForgetValues(ctx, id));
+  InodeId ids[] = {id};
+  RETURN_IF_ERROR(ForgetSides(ctx, ids));
+  absl::Status decoded = DecodeRow(ctx, id);
+  if (decoded.ok() || !SaysDamage(decoded)) return decoded;
+  return DeleteInode(ctx, id);
+}
+
 absl::Status Forget(Context &ctx, const Repair &repair) {
   switch (repair.kind) {
     case Repair::Kind::kAttributes:
@@ -816,6 +894,8 @@ absl::Status Forget(Context &ctx, const Repair &repair) {
       return MarkXattrsUnknown(ctx, repair.row);
     case Repair::Kind::kName:
       return ForgetName(ctx, repair.row, repair.name);
+    case Repair::Kind::kUndecodable:
+      return ForgetUndecodable(ctx, repair.row);
   }
 }
 
@@ -846,7 +926,8 @@ absl::Status MakeUnknown(sqlite3::Connection &db,
   Context ctx{.db = db, .mounts = mounts, .rng = no_row_is_made};
   bool forgets_a_name =
       !gone.empty() || absl::c_any_of(repairs, [](const Repair &repair) {
-        return repair.kind == Repair::Kind::kName;
+        return repair.kind == Repair::Kind::kName ||
+               repair.kind == Repair::Kind::kUndecodable;
       });
   return db.Transaction(
       [&]() -> absl::Status {
@@ -879,6 +960,13 @@ absl::Status ListInodes(Context &ctx,
   ASSIGN_OR_RETURN(sqlite3::Statement * stmt, ctx.db.Prepared(kSqlListInodes));
   return stmt->ForEachRow(
       [&](sqlite3::Statement &row) { return visit(row.Column<InodeId>(0)); });
+}
+
+absl::Status ForgetValues(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                   ctx.db.Prepared(kSqlForgetValues));
+  RETURN_IF_ERROR(stmt->Bind(1, id));
+  return stmt->ExecuteOnce();
 }
 
 absl::StatusOr<SourceComparison> CompareWithSource(

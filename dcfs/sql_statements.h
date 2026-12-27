@@ -663,6 +663,13 @@ inline constexpr std::string_view kSqlListNamesOfInodes =
 // ListInodes (dcfs/fsck_source.h).
 inline constexpr std::string_view kSqlListInodes =
     "SELECT id FROM inodes ORDER BY backing_ino";
+// ForgetValues (dcfs/fsck_source.h).
+inline constexpr std::string_view kSqlForgetValues =
+    "UPDATE inodes SET attrs_valid = 0, mode = NULL, nlink = NULL, "
+    "uid = NULL, gid = NULL, rdev = NULL, size = NULL, blocks = NULL, "
+    "blksize = NULL, atime_s = NULL, atime_ns = NULL, mtime_s = NULL, "
+    "mtime_ns = NULL, ctime_s = NULL, ctime_ns = NULL, btime_s = NULL, "
+    "btime_ns = NULL WHERE id = ?";
 inline constexpr std::string_view kSqlHasRowBelowRoot =
     "SELECT EXISTS (SELECT 1 FROM inodes WHERE id > 1)";
 inline constexpr std::string_view kSqlHasDoubtedRow =
@@ -1052,6 +1059,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlFsckDamagedFlags,
     kSqlIsCarried,
     kSqlCountInodes,
+    kSqlForgetValues,
 };
 
 inline std::span<const std::string_view> AllSqlStatements() {

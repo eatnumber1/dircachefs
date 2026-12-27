@@ -393,6 +393,22 @@ SqlOutcome InodesCounted(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
+// ForgetValues: the row holds no attribute, as one that never had any.
+SqlOutcome WithoutItsValues(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    if (row.Int("id") != Number(args[0])) continue;
+    row["attrs_valid"] = int64_t{0};
+    for (std::string_view column :
+         {"mode", "nlink", "uid", "gid", "rdev", "size", "blocks", "blksize",
+          "atime_s", "atime_ns", "mtime_s", "mtime_ns", "ctime_s", "ctime_ns",
+          "btime_s", "btime_ns"}) {
+      row[column] = SqlCell{};
+    }
+  }
+  return out;
+}
+
 SqlOutcome InodesListed(const SqlDb &db, std::span<const SqlCell>) {
   SqlOutcome out{.after = db};
   std::vector<std::pair<int64_t, int64_t>> by_number;
@@ -1496,6 +1512,18 @@ std::vector<SqlEntry> MakeEntries() {
                  return std::vector<SqlCells>{{rows}};
                },
                .spec = InodesCounted});
+  entries.push_back(
+      SqlEntry{.name = "ForgetValues",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes"},
+               .statements = {kSqlForgetValues},
+               .arguments = "i",
+               .function = [](Context &ctx, std::span<const SqlCell> args)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 RETURN_IF_ERROR(ForgetValues(ctx, Number(args[0])));
+                 return std::vector<SqlCells>{};
+               },
+               .spec = WithoutItsValues});
   entries.push_back(
       SqlEntry{.name = "ListInodes",
                .group = SqlGroup::kNames,

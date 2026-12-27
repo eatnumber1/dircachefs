@@ -765,6 +765,60 @@ TEST_F(FsckSourceTest, ARowThatDcfsNeverWrites) {
                     HasSubstr(" 2 differences,"), Not(HasSubstr("Trace"))));
 }
 
+// Where only a value cannot be decoded, the row forgets its attributes and
+// stays, for the file handles of NFS clients.
+TEST_F(FsckSourceTest, AValueThatCannotBeDecodedIsForgotten) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileHandle file, HandleOf(mnt_ + "/b"));
+  ASSERT_OK_AND_ASSIGN(FileHandle dir, HandleOf(mnt_ + "/d"));
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(RunSql("UPDATE inodes SET mtime_ns = 1000000000 WHERE id IN "
+                     "(SELECT inode FROM dentries WHERE name IN "
+                     "(CAST('b' AS BLOB), CAST('d' AS BLOB)))"),
+              IsOk());
+  ASSERT_THAT(RunSql("UPDATE inodes SET uid = -1 WHERE id = (SELECT inode "
+                     "FROM dentries WHERE name = CAST('fifo' AS BLOB))"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_));
+  EXPECT_THAT(checked.output, HasSubstr("with -y in place of -n repairs the "
+                                        "cache"));
+  ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, "", "-y"));
+  EXPECT_EQ(repaired.status, kCorrected) << repaired.output;
+  EXPECT_THAT(repaired.output, HasSubstr(" cannot be decoded: "));
+  ExpectNoDifference();
+  ASSERT_THAT(Mount(), IsOk());
+  EXPECT_THAT(OpenIn(mnt_, file), IsOk());
+  EXPECT_THAT(OpenIn(mnt_, dir), IsOk());
+  EXPECT_THAT(ReadFileToString(mnt_ + "/b"), IsOkAndHolds("/b"));
+  EXPECT_THAT(ReadFileToString(mnt_ + "/d/c"), IsOkAndHolds("/d/c"));
+  ASSERT_THAT(Unmount(), IsOk());
+  ExpectNoDifference();
+}
+
+// Without its generation or its handle a row serves no file handle, and goes.
+// Its object gets another.
+TEST_F(FsckSourceTest, ARowWhoseIdentityCannotBeDecodedIsDeleted) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(RunSql("UPDATE inodes SET fuse_gen = -1 WHERE id = (SELECT "
+                     "inode FROM dentries WHERE name = CAST('b' AS BLOB))"),
+              IsOk());
+  ASSERT_THAT(RunSql("UPDATE inodes SET handle_type = 1099511627776 WHERE id = "
+                     "(SELECT inode FROM dentries WHERE name = CAST('d' AS "
+                     "BLOB))"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(int64_t rows, NumberIn("SELECT COUNT(*) FROM inodes"));
+  ExpectRepaired();
+  EXPECT_THAT(NumberIn("SELECT COUNT(*) FROM inodes"), IsOkAndHolds(rows - 2));
+  ASSERT_THAT(Mount(), IsOk());
+  EXPECT_THAT(ReadFileToString(mnt_ + "/b"), IsOkAndHolds("/b"));
+  EXPECT_THAT(ReadFileToString(mnt_ + "/d/c"), IsOkAndHolds("/d/c"));
+  ASSERT_THAT(Unmount(), IsOk());
+  ExpectNoDifference();
+}
+
 // What another mount covers is not cached, and changes as it likes. What is
 // outside is compared as ever.
 TEST_F(FsckSourceTest, BelowAMountpointNothingIsCompared) {
@@ -903,6 +957,18 @@ TEST_F(FsckSourceTest, SubvolumesThatDiffer) {
             HasSubstr("/becomes-subvolume: the cache has an ordinary object"),
             HasSubstr("/added: the cache says that there is no such name"),
             Not(HasSubstr("/same"))));
+  ExpectRepaired();
+}
+
+TEST_F(FsckSourceTest, ASubvolumesRowThatCannotBeDecodedIsDeleted) {
+  ASSERT_OK_AND_ASSIGN(bool on_btrfs, IsOn(src_, BTRFS_SUPER_MAGIC));
+  if (!on_btrfs) return;  // No other filesystem has any.
+  ASSERT_THAT(MakeSubvolume(src_, "subvolume"), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(ListDirectory(mnt_), IsOk());
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(RunSql("UPDATE subvolumes SET mtime_ns = 1000000000"), IsOk());
+  ExpectOneDifference("subvolume", "the cache has what dcfs never writes: ");
   ExpectRepaired();
 }
 
@@ -1152,6 +1218,45 @@ TEST_F(WholeSourceTest, AReadOnlySourceKeepsItsRows) {
 
 // So does one of which the cache holds what dcfs never writes: the walk passed
 // over it.
+TEST_F(WholeSourceTest, ANamelessRowWhoseHandleCannotBeDecodedIsDeleted) {
+  for (std::string_view name : {"/gone", "/lost", "/lost-too"}) {
+    ASSERT_THAT(WriteFile(absl::StrCat(dir_, name), name), IsOk());
+  }
+  ASSERT_THAT(Bind(disk_), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  auto row_of = [](std::string_view name) {
+    return absl::StrCat("(SELECT inode FROM dentries WHERE name = CAST('", name,
+                        "' AS BLOB))");
+  };
+  ASSERT_THAT(RunSql(absl::StrCat(
+                  "UPDATE inodes SET handle_type = 1099511627776 WHERE id = ",
+                  row_of("lost"))),
+              IsOk());
+  ASSERT_THAT(
+      RunSql(absl::StrCat("UPDATE inodes SET handle_type = NULL, handle = NULL "
+                          "WHERE id = ",
+                          row_of("lost-too"))),
+      IsOk());
+  for (std::string name : {"gone", "lost", "lost-too"}) {
+    ASSERT_THAT(syscalls::unlink(absl::StrCat(dir_, "/", name)), IsOk());
+    ASSERT_THAT(LoseName(name), IsOk());
+  }
+  ASSERT_THAT(RunSql("UPDATE inodes SET attrs_valid = 0"), IsOk());
+  ASSERT_OK_AND_ASSIGN(int64_t rows, Rows());
+  ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_));
+  EXPECT_EQ(checked.status, kLeftUncorrected) << checked.output;
+  EXPECT_THAT(checked.output, HasSubstr(" 2 differences,"));
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+
+  // What is gone has to wait until nothing is damaged.
+  ASSERT_OK_AND_ASSIGN(checked, Check(src_, "", "-y"));
+  EXPECT_EQ(checked.status, kCorrected) << checked.output;
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows - 2));
+  ASSERT_OK_AND_ASSIGN(checked, Check(src_, "", "-y"));
+  EXPECT_EQ(checked.status, kNoErrors) << checked.output;
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows - 3));
+}
+
 TEST_F(WholeSourceTest, ADamagedRowKeepsTheRows) {
   ASSERT_THAT(Bind(disk_), IsOk());
   ASSERT_THAT(WriteFile(dir_ + "/damaged", "damaged"), IsOk());
