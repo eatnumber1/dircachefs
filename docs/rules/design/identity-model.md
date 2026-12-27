@@ -13,9 +13,10 @@ index_order: 90
 index_text: Identity comes from the backing filesystem, and a row matches a backing object only if inode, generation, handle and birth time agree.
 ---
 
-The row id of an object must be the node id of the object. The database must
-not use a row id twice. A backing identifier must not be a key. The generation
-of a row must be a random number.
+The row id of an object must be the node id of the object. When a file handle
+holds the generation of the object, the node id must hold the inode number.
+When a file handle does not hold the generation, the database must not use a row
+id twice.
 
 <!-- background -->
 
@@ -23,11 +24,25 @@ of a row must be a random number.
 
 Each backing object dcfs has seen has one row in `inodes`. The row id
 (`INTEGER PRIMARY KEY AUTOINCREMENT`, 64-bit) is dcfs's identity for the
-object and is the FUSE node id. `AUTOINCREMENT` means an id is never handed
-out twice by a database that keeps its committed state. The root is row 1
-(`FUSE_ROOT_ID`), created with the database.
+object and is the FUSE node id. The root is row 1 (`FUSE_ROOT_ID`), created
+with the database. The others are of one of two kinds
+(`BackingFilesystem::handle_format`):
 
-Backing identifiers never serve as keys. They are recorded on the row:
+- **Made from the inode number**, on ext4, xfs and btrfs, whose file handles
+  are an inode number and a generation: 2^62 plus the inode number
+  (`kDerivedNodeidBase`). Every cache of the filesystem gives an object the same
+  id. An id comes back when the filesystem uses the inode number again, with
+  another generation. What dcfs keeps by node id therefore says which generation
+  it is of, or is dropped by the insert of the row (`StartClean`).
+- **Counted up**, everywhere else. `AUTOINCREMENT` means an id is never handed
+  out twice by a database that keeps its committed state.
+
+The ids of 2^62 up tell a handle of a dcfs that counted on every filesystem
+(0.4.0 and before) from one of these: it is `ESTALE`. What a node id and a
+generation mean is an interface, since NFS clients keep them over an update. A
+change of it takes another base.
+
+What a row says of the backing object:
 
 | Column | Meaning |
 |---|---|
@@ -43,12 +58,17 @@ identity](#filesystem-identity-and-submounts)).
 
 ### Generations
 
-The FUSE generation dcfs reports for a node is `inodes.fuse_gen`, a
-uniformly random, nonzero 32-bit value drawn when the row is created
-(`UpsertInode`, from `Context::rng`). The root reports 0. The pair
-`(node id, generation)` is what the kernel puts in an NFS file handle.
+The FUSE generation dcfs reports for a node is `inodes.fuse_gen`. The root
+reports 0. The pair `(node id, generation)` is what the kernel puts in an NFS
+file handle.
 
-Why random rather than a counter: under `synchronous=NORMAL`, a power loss
+With a node id made from the inode number it is the generation in the object's
+backing handle, for every file type (`backing_gen` is 0 for symlinks and special
+files). It may be 0.
+
+With one that is counted up it is a uniformly random, nonzero 32-bit value drawn
+when the row is created (`UpsertInode`, from `Context::rng`). Why random rather
+than a counter: under `synchronous=NORMAL`, a power loss
 can roll back the last few committed transactions, including a row insert
 whose `(id, gen)` was already given to the kernel and on to an NFS client.
 `AUTOINCREMENT` would then hand the same id out again. With a counter the

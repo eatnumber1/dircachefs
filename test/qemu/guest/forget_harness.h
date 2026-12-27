@@ -56,6 +56,9 @@ struct PlannedRow {
   size_t entry = 0;  // index in the Forgettable list
   std::string table;
   RowKey key;
+  // The object that `key`'s nodeid is, by what is the same in every run of the
+  // scenario (each has a source of its own, whose inodes have other numbers).
+  std::string object = std::string();
   // The index of the Kept entry that holds it back (itself or by a cascade).
   std::optional<size_t> kept;
   // For a row of inodes, its mode (the type is in the S_IFMT bits), else -1.

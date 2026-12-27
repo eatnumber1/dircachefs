@@ -192,6 +192,10 @@
 //dcfs:handle_identity_test | scsi | the modules bundle has virtio_scsi
 //dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
 //dcfs:syscalls_test | cachestat | SyscallsTest.Cachestat calls cachestat(2), which answers ENOSYS without it
+//dcfs:unmapped_mount_test | module_sd_mod | the modules bundle has sd_mod
+//dcfs:unmapped_mount_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//dcfs:unmapped_mount_test | module_xfs | the modules bundle has xfs
+//dcfs:unmapped_mount_test | scsi | the modules bundle has virtio_scsi
 //examples/loopback:cthon04_test_nfs3 | module_lockd | the modules bundle has lockd
 //examples/loopback:cthon04_test_nfs3 | module_nfsd | the modules bundle has nfsd
 //examples/loopback:cthon04_test_nfs3 | module_nfsv3 | the modules bundle has nfsv3
@@ -594,6 +598,14 @@
 //test/qemu:generic_sync_test_6_12 | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
 //test/qemu:generic_sync_test_latest | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:generic_sync_test_latest | virtio_disk_names | guest/fsync_facts.cc:40 reads a disk's kernel name in sysfs
+//test/qemu:handles_after_wipe_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:handles_after_wipe_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:handles_after_wipe_test_btrfs | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:handles_after_wipe_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:handles_after_wipe_test_ext4 | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
+//test/qemu:handles_after_wipe_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:handles_after_wipe_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:handles_after_wipe_test_xfs | virtio_disk_names | guest/fsync_facts.cc:88 reads a disk's kernel name in sysfs
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:idle_long_test_uml | io_counters | guest/idle_test.cc reads /proc/diskstats for the backing-idle and counters-live verdicts

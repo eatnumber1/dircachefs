@@ -32,6 +32,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/protocol_events.h"
@@ -71,6 +72,7 @@ class Events final : public ProtocolEvents {
 void AnyWorld() {
   g_parent.root_ino = Any64("root-ino");
   g_parent.ino = Any64("ino");
+  g_parent.derived = Either("derived");
   g_parent.has_generations = Either("has-generations");
   g_parent.gen = g_parent.has_generations ? Any64("gen") : 0;
   g_parent.is_the_root = g_parent.ino == g_parent.root_ino;
@@ -88,7 +90,9 @@ void CheckFound(InodeId parent) {
     Check(!g_parent.asked, "asked-though-cached");
     return;
   }
-  Check(g_parent.ino < kSubvolumeNodeidBase, "reserved-number");
+  Check(g_parent.ino <
+            (g_parent.derived ? kDerivedNodeidBase : kSubvolumeNodeidBase),
+        "reserved-number");
   if (g_parent.is_the_root) {
     Check(parent == kRootInode && !g_parent.row.written, "not-the-root");
     return;
@@ -108,6 +112,9 @@ void Prove() {
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.events = &events;
   ctx.value.first_backing_call = "first";
+  if (g_parent.derived) {
+    ctx.value.filesystem.handle_format = HandleFormat::kXfs;
+  }
   ctx.value.filesystem.has_generations = g_parent.has_generations;
 
   std::optional<InterruptionPoint> point;

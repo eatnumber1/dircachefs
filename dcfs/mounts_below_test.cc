@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,6 +36,7 @@ using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Optional;
 
 class MountsBelowTest : public ::testing::Test {
  protected:
@@ -110,6 +112,23 @@ TEST(ForcedReadOnlyInTest, AnythingElseIsNot) {
   EXPECT_FALSE(ForcedReadOnlyIn(kMountinfo, 33));  // A read-only bind.
   EXPECT_FALSE(ForcedReadOnlyIn(kMountinfo, 34));  // No "-" separator.
   EXPECT_FALSE(ForcedReadOnlyIn(kMountinfo, 99));  // Not listed.
+}
+
+TEST(MountedDeviceInTest, IsTheSourceOfAMountOfTheNumber) {
+  constexpr std::string_view kTable =
+      "30 1 8:1 / / rw shared:1 - ext4 /dev/root rw\n"
+      "31 30 8:17 /a /mnt/a rw - xfs /dev/my\\040disk rw,attr2\n"
+      "32 30 8:17 / /mnt/b rw master:2 - xfs /dev/other rw,attr2\n"
+      "33 30 8:2 / /cut rw -\n"
+      "34 8:3\n";
+  EXPECT_THAT(MountedDeviceIn(kTable, "8:1"),
+              Optional(MountedDevice{.fstype = "ext4", .device = "/dev/root"}));
+  EXPECT_THAT(
+      MountedDeviceIn(kTable, "8:17"),
+      Optional(MountedDevice{.fstype = "xfs", .device = "/dev/my disk"}));
+  for (std::string_view absent : {"8:2", "8:3", "8:18", ""}) {
+    EXPECT_EQ(MountedDeviceIn(kTable, absent), std::nullopt) << absent;
+  }
 }
 
 TEST(SuperblockOptionsInTest, AreTheLastFieldOfTheMountsLine) {

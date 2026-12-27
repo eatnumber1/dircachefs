@@ -1,18 +1,23 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v22 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v23 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
 -- dcfs/migrate.h). PRAGMA foreign_keys is already ON, set by the connection
 -- factory (dcfs/sqlite.h) before this runs.
 --
--- Identity model: the 64-bit inodes.id is the FUSE nodeid and is never
--- reused. The backing identity is (backing_ino, backing_gen), unique per
+-- Identity model: the 64-bit inodes.id is the FUSE nodeid. Where the backing's
+-- file handles are an inode number and a generation (ext4, xfs, btrfs), it is
+-- 2^62 and that number, and inodes.fuse_gen is that generation: so an object
+-- has the same pair in every cache, and the id comes back when the backing
+-- uses the number again (what is kept by id and outlives a row says of which
+-- generation it is: `dirty`). Elsewhere the id counts up and is never reused.
+-- The backing identity is (backing_ino, backing_gen), unique per
 -- row -- hard links to the same backing file share a row. Which filesystem
 -- the rows are of is not in them: a database serves one, which
 -- cache_state.source_identity names (a btrfs subvolume below SOURCE is a stub,
 -- not a filesystem of its own: see `subvolumes`). The
--- FUSE generation reported to the kernel is inodes.fuse_gen, a uniformly
+-- FUSE generation of an id that counts up is a uniformly
 -- random nonzero 32-bit value drawn for each new row, so neither a rebuilt
 -- cache nor a power loss that rolls back recent inserts (and so lets
 -- AUTOINCREMENT hand an id out again) reissues an old (id, gen) pair,
@@ -87,6 +92,12 @@
 --                     forgets what may be below it. (Up to v0.3.0: the ids of
 --                     their inodes, or nothing, which may have been one whose
 --                     row it did not know.)
+--   unnamed_rows      1 once an NFS client's handle has made the row of a file
+--                     that the cache had no name of, where SOURCE is a
+--                     directory inside its filesystem (RecordByNumber): the
+--                     file may be outside SOURCE, so its `inodes.nlink` is
+--                     NULL until a name of it is known. Never 0 again. (Any
+--                     other number than 0 is as 1.)
 CREATE TABLE cache_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL,
@@ -98,17 +109,19 @@ CREATE TABLE cache_state (
   last_placeholder_id INTEGER NULL,
   subvolume_rows_dropped INTEGER NOT NULL DEFAULT 0,
   closed_mountpoints TEXT NOT NULL DEFAULT '',
-  source_id_map TEXT NULL
+  source_id_map TEXT NULL,
+  unnamed_rows INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- One row per unique backing identity (backing_ino, backing_gen).
 -- `nlink` is never below the object's link count while a name of it is
 -- known, attributes current or not: a LINK's phase 1 raises it, and only a
 -- removal that happened lowers it. NULL: the object is not known to be outside
--- every name of mountpoints=, so none of its attributes, xattrs and names
--- are here (formal/README.md, "The names below model").
+-- every name of mountpoints=, or is a file not known to be below SOURCE
+-- (cache_state.unnamed_rows), so none of its attributes, xattrs and names are
+-- here (formal/README.md, "The names below model").
 -- `removing_only_link` is not used (F3078).
--- `id` is the FUSE nodeid, minted once and never reused. `fuse_gen` is the
+-- `id` is the FUSE nodeid (see the identity model above). `fuse_gen` is the
 -- FUSE generation reported to the kernel for this nodeid -- the root row
 -- (id = FUSE_ROOT_ID = 1) always reports generation 0.
 -- `btime_s` and `btime_ns` are both NULL when the backing reported no birth
@@ -383,6 +396,13 @@ CREATE TABLE xattrs (
 -- untold: the errno of that failure while no program has been told of it, which
 -- the next fsync of the file by one is told
 -- (cache::TellWriteError); else 0.
+--
+-- fuse_gen: the generation (inodes.fuse_gen) of the inode row that went last
+-- while this row was there, which the trigger below writes in the deletion's
+-- own transaction; NULL if none has. The same nodeid may come back, for the
+-- same object, whose failure is then still to be told of, or for another that
+-- the source has given the inode number: the generation tells which
+-- (cache::StartClean).
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   -- (Not an IN list: SQLite builds a table for one of more than two values
@@ -392,8 +412,17 @@ CREATE TABLE dirty (
   seq INTEGER NOT NULL,
   carried INTEGER NOT NULL DEFAULT 0 CHECK (carried IN (0, 1)),
   needs INTEGER NOT NULL DEFAULT 1 CHECK (needs BETWEEN 0 AND 3),
-  untold INTEGER NOT NULL DEFAULT 0
+  untold INTEGER NOT NULL DEFAULT 0,
+  fuse_gen INTEGER NULL
 ) STRICT;
+
+CREATE TRIGGER inodes_deleted_dirty AFTER DELETE ON inodes BEGIN
+  UPDATE dirty SET fuse_gen = OLD.fuse_gen WHERE inode = OLD.id;
+END;
+
+CREATE TRIGGER inodes_inserted_dirty AFTER INSERT ON inodes BEGIN
+  DELETE FROM dirty WHERE inode = NEW.id AND fuse_gen != NEW.fuse_gen;
+END;
 
 -- The regular files dcfs holds a backing descriptor for (a passthrough
 -- open), whose attributes are unknown on read (russ, 2026-12-19, row

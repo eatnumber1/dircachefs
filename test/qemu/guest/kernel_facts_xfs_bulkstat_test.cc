@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What xfs's XFS_IOC_FSBULKSTAT_SINGLE answers for one inode number, which is
 // how dcfs will learn the generation of an xfs inode it holds only by number
-// (docs/plan/handles-design.md, fact 4 to 4d; Linux v6.12, v6.18 and v7.3-rc7:
+// (docs/plan/notes/node-ids-from-backing-2026-12-25.md,
+// fact 4 to 4d; Linux v6.12, v6.18 and v7.3-rc7:
 // fs/xfs/xfs_ioctl.c:xfs_ioc_fsbulkstat, fs/xfs/xfs_itable.c:xfs_bulkstat_one,
 // xfs_bulkstat_one_int).
 //

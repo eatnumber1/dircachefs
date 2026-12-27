@@ -4227,6 +4227,15 @@ LIFE_TRACE_TESTS = {
         "life_nonfinal_forget_drops_rec",
         "\"ev\":\"forget\",\"n\":1,.*\"rec\":true",
     ),
+    # A removed file's inode number, given to another file that a lookup finds:
+    # valid. With the first file's own generation it is that file, found by a
+    # name after its last one went: rejected.
+    "life_nodeid_reused": ("life_nodeid_reused", None, None),
+    "life_gone_object_found": (
+        "life_gone_object_found",
+        None,
+        "\"ev\":\"lookup\",\"via\":\"lookup\",\"gen\":\"1\"",
+    ),
     # ForgetMultiTakesOffEachEntrysCount (the unlinked file's nodeid): two
     # lookups, an unlink, a FORGET_MULTI entry of 2: valid; the variant that
     # takes one off per entry is rejected there.
@@ -4415,6 +4424,18 @@ IDENT_TRACE_TESTS = {
     "ident_nodeid_reused": ("ident_nodeid_reused", "ident_target", None),
     "ident_nodeid_reused_today": (
         "ident_nodeid_reused",
+        None,
+        "\"ev\":\"reply\",\"via\":\"lookup\",\"fgen\":\"2\"",
+    ),
+    # The same with the begin line's mark: the default cfg accepts the
+    # return, and still rejects another generation while the kernel holds it.
+    "ident_derived_nodeid_reused": (
+        "ident_derived_nodeid_reused",
+        None,
+        None,
+    ),
+    "ident_derived_nodeid_reused_while_held": (
+        "ident_derived_nodeid_reused_while_held",
         None,
         "\"ev\":\"reply\",\"via\":\"lookup\",\"fgen\":\"2\"",
     ),

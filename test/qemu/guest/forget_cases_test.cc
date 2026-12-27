@@ -216,9 +216,9 @@ TEST_F(ForgetCasesTest, TheRowOfAHeldInodeGoneMakesItsDescriptorStale) {
 }
 
 // The entry of `inodes` for the promised handles: a handle that somebody has
-// is stale once the row went, though the kernel held nothing and the file is
-// there by its name.
-TEST_F(ForgetCasesTest, ARowGoneMakesTheFilesHandleStale) {
+// still opens once the row went, as the row is made again from the file's own
+// numbers.
+TEST_F(ForgetCasesTest, ARowGoneIsMadeAgainForTheFilesHandle) {
   ASSERT_THAT(MakeDirectory(Source()), IsOk());
   ASSERT_THAT(WriteStringToFile(Source("f"), "data"), IsOk());
   ASSERT_THAT(Serve(), IsOk());
@@ -229,7 +229,10 @@ TEST_F(ForgetCasesTest, ARowGoneMakesTheFilesHandleStale) {
   ASSERT_OK_AND_ASSIGN(RowKey row, RowOf("f"));
   EXPECT_THAT(Forget(ForgetInodeRow, KernelHoldsInode, row),
               IsOkAndHolds(false));
-  EXPECT_EQ(handle.OpenOn(Mount()), ESTALE);
+  EXPECT_THAT(
+      Cell(absl::StrCat("SELECT count(*) FROM inodes WHERE id = ", row.inode)),
+      IsOkAndHolds("0"));
+  EXPECT_EQ(handle.OpenOn(Mount()), 0);
   EXPECT_EQ(StatOfPath(Mount("f")), StatOfPath(Source("f")));
   EXPECT_THAT(mount_->Stop(), IsOk());
 }

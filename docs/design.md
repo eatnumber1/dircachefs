@@ -308,9 +308,10 @@ Rules that keep the layering honest:
 
 ## Identity model
 
-The row id of an object must be the node id of the object. The database must
-not use a row id twice. A backing identifier must not be a key. The generation
-of a row must be a random number. [details](/docs/rules/design/identity-model.md)
+The row id of an object must be the node id of the object. When a file handle
+holds the generation of the object, the node id must hold the inode number.
+When a file handle does not hold the generation, the database must not use a row
+id twice. [details](/docs/rules/design/identity-model.md)
 
 ### Matching a row to a backing object
 

@@ -2,6 +2,7 @@
 #ifndef DCFS_MOUNT_FDS_H_
 #define DCFS_MOUNT_FDS_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -60,6 +61,13 @@ class MountFds {
   // Returns that fd, as Get(). NotFound before the first SetNoAtime.
   absl::StatusOr<const FileDescriptor *absl_nonnull> GetNoAtime() const;
 
+  // SOURCE's filesystem with no id mapping (OpenUnmapped), once an idmapped
+  // source has needed it; kept, as the clone keeps the filesystem too.
+  const FileDescriptor &SetUnmapped(FileDescriptor fd) {
+    return unmapped_.emplace(std::move(fd));
+  }
+  const std::optional<FileDescriptor> &unmapped() const { return unmapped_; }
+
   // The fd, if there is one, for a walk of what a sync point syncs.
   std::vector<const FileDescriptor *absl_nonnull> Fds() const;
 
@@ -68,6 +76,7 @@ class MountFds {
   FileDescriptor source_;
   FileDescriptor no_atime_;
   SourceIdMap source_id_map_;
+  std::optional<FileDescriptor> unmapped_;
 };
 
 }  // namespace dcfs

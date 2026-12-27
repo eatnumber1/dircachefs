@@ -160,13 +160,22 @@ class WipePinTest : public WipeTest {
   }
 };
 
-// H1 (inodes.id, inodes.fuse_gen): a file handle taken before opens by handle
-// after a restart that keeps the cache, and is ESTALE after one that deleted
-// it.
-TEST_F(WipePinTest, H1AFileHandleIsStaleAfterTheCacheIsDeleted) {
+// A tmpfs of its own at `dir`/src.
+absl::Status MakeTmpfsSource(const std::string &dir) {
+  std::string src = absl::StrCat(dir, "/src");
+  RETURN_IF_ERROR(MakeDirectory(src));
+  return BackingMount("tmpfs", src, "tmpfs", 0, nullptr);
+}
+
+// H1 (inodes.id, inodes.fuse_gen): where dcfs makes the numbers of a file
+// itself, as on tmpfs, a file handle taken before opens by handle after a
+// restart that keeps the cache, and is ESTALE after one that deleted it. Where
+// they are the filesystem's own, it opens (handles_after_wipe_test).
+TEST_F(WipePinTest, H1AFileHandleOnTmpfsIsStaleAfterTheCacheIsDeleted) {
   absl::btree_map<bool, std::pair<int, int>> opens;  // by wipe: before, after
   for (bool wipe : {false, true}) {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world, World(wipe));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<WipeWorld> world,
+                         World(wipe, MakeTmpfsSource));
     ASSERT_THAT(WriteStringToFile(world->Mount("f"), "data"), IsOk());
     ASSERT_OK_AND_ASSIGN(Handle handle, Handle::Of(world->Mount("f")));
     int before = handle.OpenOn(world->Mount());

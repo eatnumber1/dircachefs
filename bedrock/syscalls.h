@@ -179,6 +179,9 @@ absl::StatusOr<FileDescriptor> fspick(DirFd dirfd, std::string_view path,
 // with fsopen.
 absl::Status fsconfig(const FileDescriptor &fd, unsigned int cmd,
                       std::string_view key);
+// The same with a string value (FSCONFIG_SET_STRING).
+absl::Status fsconfig(const FileDescriptor &fd, unsigned int cmd,
+                      std::string_view key, std::string_view value);
 
 // move_mount(2): moves the mount at `from_path` relative to `from_dirfd` (with
 // MOVE_MOUNT_F_EMPTY_PATH and an empty path, `from_dirfd`'s own, such as a
