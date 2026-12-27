@@ -2975,8 +2975,8 @@ and the review found a third:
 
 - The listing's reads had no interruption point between them:
   `PopulateDirectory`'s loop of getdents64 calls (64 KiB of entries each), now
-  has one before each call (the population abandoned, as between probe
-  batches). `ListingIsInterruptedBetweenItsReads` stops one after its first.
+  has one before each call, where the reading keeps its place (row F3120).
+  `InterruptedReadingTest.EachRequestGoesOnWithIt` stops one after each.
 - A readdir's population had no interruption point before its reads (only
   a lookup's had one, in `LookupOrPopulate`), and an empty directory's none
   at all. `PopulateDirectory` now has one at its start, in place of
@@ -6658,14 +6658,18 @@ The rules:
    (`InterruptedPopulationTest.KeepsWhatItProbed`.)
 
    One interrupted amid the reading of the names (`ReadingInterrupted`) does
-   not know them all, so the directory stays incomplete. It leaves the place
-   it read to, in the memory of the daemon, and the next goes on from there
-   (row F3120, not yet in the code). Each request reads at least one part
-   before it can be interrupted. A change of names meanwhile leaves the place:
-   an open directory gives a name that does not change exactly once
+   not know them all, so the directory stays incomplete. It leaves the place it
+   read to, in the memory of the daemon, and the next goes on from there
+   (`InterruptedReadingTest.EachRequestGoesOnWithIt`). Each request reads at
+   least one part before it can be interrupted, which the code does not do yet
+   (row F3068): there one that is interrupted before its first read leaves the
+   place where it was. A change of names meanwhile leaves the place: an open
+   directory gives a name that does not change exactly once
    (`kernel_facts_listing_test.cc`), and the row that a change wrote is not
-   pruned at the end. The place may be lost all the same (`ReadingLost`), for
-   the memory it takes; the next population then begins again.
+   pruned at the end: the code probes each changed name again then.
+   (`InterruptedReadingTest.AChangeOfNamesLeavesIt`.) The place may be lost all
+   the same (`ReadingLost`), for the memory it takes; the next population then
+   begins again.
 5. **After a read that fails, no inode is read for the reader** (F3126). A
    probe that fails ends its population as an interrupt does. For the reader
    the directory's names are then read alone, once: getdents64 reads no inode,
@@ -6721,7 +6725,7 @@ names (`renamed_twice`).
 | `gives_unknown` | `NoneThatNeverWas` | a name removed before the reader's start is given, its row unknown (rule 1) |
 | `drops_all` | `ReadingEnds` | the code before F3068: what an interrupted population had probed is dropped, and the next starts from nothing (rule 4) |
 | `ends_at_once` | `ReadingEnds` | a population ends before its first probe, at each request (rule 4) |
-| `loses_place` | `ReadingEnds` | the code before F3120: a population interrupted amid the reading of the names begins again, at each request (rule 4) |
+| `loses_place` | `ReadingEnds` | the code before row F3120: a population interrupted amid the reading of the names begins again, at each request (rule 4) |
 | `reads_none` | `ReadingEnds` | a request is interrupted before it has read a part, each time (rule 4) |
 | `part_is_whole` | `RowsTrue` | the listing is complete with names not read, and a name with no row is there (rule 4) |
 | `cut_is_end` | `GivenByTheEnd` | the reading of the names fails, the reader gets those before the error, and then the end (rule 6) |

@@ -4022,6 +4022,31 @@ cc_library(
 )
 
 cc_library(
+    name = "interrupted_readings",
+    srcs = ["interrupted_readings.cc"],
+    hdrs = ["interrupted_readings.h"],
+    deps = [
+      "@bedrock//bedrock:syscalls",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/container:btree",
+    ],
+)
+
+cc_test(
+    name = "interrupted_readings_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["interrupted_readings_test.cc"],
+    deps = [
+      ":interrupted_readings",
+      "@bedrock//bedrock:syscalls",
+      "@absl//absl/strings",
+      "@googletest//:gtest",
+      "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "context",
     visibility = [
         "//dcfs/testonly:__pkg__",
@@ -4036,6 +4061,7 @@ cc_library(
       "@bedrock//bedrock:clock_reading",
       ":dirty_ages",
       ":hidden_files",
+      ":interrupted_readings",
       "@bedrock//bedrock:syscalls",
       ":write_error",
       "//fusewire:interrupts",

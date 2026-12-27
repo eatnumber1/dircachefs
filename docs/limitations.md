@@ -266,16 +266,16 @@ not do. The [manual](manual.md) says how to run it.
   `fsync`) is waited out first. A change that already reached the backing
   filesystem is completed and reported as done, never as `EINTR`. See
   docs/design.md, "Cancellation".
-- **Not yet mended: a listing interrupted while the names are read begins
-  again.** The first listing of a directory reads all its names, then looks
-  each up. A signal amid the reading ends it with `EINTR` and nothing is kept,
-  where the backing filesystem keeps its place and gives what it has. So a
-  program that a timer interrupts at every request may never come to the end
-  of a large directory: with a timer of 10 ms at about 14,000 names, even if
-  the kernel has them all in memory; if it has not, on a disk that takes 10 ms
-  for each read, with a timer of a second at about 100 blocks (some 20,000
-  names). Row F3120 (`docs/plan/followups`) mends it. An interrupt after the
-  reading loses nothing.
+- **An interrupted listing may begin again if many are.** The first listing of
+  a directory reads all its names, then looks each up. A signal amid the
+  reading ends it with `EINTR`, and the next request goes on from there. dcfs
+  keeps such places in memory, 128 MB of them together: past that it drops the
+  one that was left the longest ago, and that directory is read from its start.
+  So only programs that are interrupted at every request, each in another large
+  directory, may keep each other from the end. Nor does a program get on whose
+  signals each come before the request's first read of the names. A place is
+  also dropped when the directory is closed or is found changed behind dcfs. An
+  interrupt after the reading loses nothing.
 - **A backing filesystem that stops taking writes holds the whole daemon.**
   With the backing filesystem frozen (`fsfreeze -f`, an LVM or storage
   snapshot, a hung network mount), a change through dcfs blocks in its

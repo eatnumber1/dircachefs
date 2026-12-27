@@ -1426,6 +1426,7 @@ absl::Status MarkUnknown(Context &ctx, InodeId parent,
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, parent));
     for (const std::string &name : names) {
+      ctx.interrupted_readings.Changed(parent, name);
       RETURN_IF_ERROR(PutDentry(ctx, parent, name, "unknown", std::nullopt));
     }
     return absl::OkStatus();
@@ -1728,6 +1729,7 @@ absl::Status InvalidateInodeThen(Context &ctx, InodeId id,
     return Execute(ctx, kSqlDeleteInode, id).status();
   }));
   deleted();
+  ctx.interrupted_readings.Drop(id);
   // Not a step of the protocol model: see ProtocolEvents::InodeForgotten.
   ctx.events->InodeForgotten(ctx, id);
   return absl::OkStatus();
