@@ -80,8 +80,8 @@ are the redesign's end state, so until its rows land:
   row is for an item of the redesign Main 834 gives or for a file that
   row F1196's check finds to be a conflict file;
 - a branch commits every derived file whose check requires it today,
-  among them `//tools:rules_gen`'s output, which `tools/repo_shape.py`
-  (`rule_indexes_stale`) checks, until land generates those documents on
+  among them `//tools:rules_gen`'s output, which
+  `//tools:rules_gen_current_test` checks, until land generates those documents on
   the merged tree (row F1194, Hopper, Main 834's item 1); and the
   `.clang-tidy` lines `//tools:approved_macros -- --write` writes, the
   `docs/rules/google/` stubs `//tools:google_stubs -- --write` writes,
@@ -91,15 +91,14 @@ are the redesign's end state, so until its rows land:
   (`dcfs/shipped_deps.txt` is not derived: it is a golden that a new
   shipped dependency edits on purpose.)
 
-What a rule branch regenerates depends on the rule (`tools/rules_gen.py`,
-`generate`): its topic's document where the topic has one (`GUIDES`),
-the topic index its `index:` key names, the authors' guide when its
-audience has author, a reviewer index for each reviewing audience when it
-is not mechanized, `docs/rules/mechanized.md` when it is, and a slice page
-for each slice it is in. A Google stub has no topic document and no
-`index:` key, but it is in the authors' guide and the reviewer index of
-each audience it has, which `//tools:google_stubs -- --write` rewrites
-with it. The Why's list is Main's summary of the common case.
+What a rule branch regenerates depends on the rule (`tools/rules_gen.h`,
+`RulePages`): its topic's document where the topic has one, the topic index its
+`index:` key names, the authors' guide when its audience has author, a reviewer
+index for each reviewing audience when it is not mechanized, or
+`docs/rules/mechanized.md` when it is. A Google stub has no topic document and
+no `index:` key, but it is in the authors' guide and the reviewer index of each
+audience it has, which `//tools:google_stubs -- --write` rewrites with it. The
+Why's list is Main's summary of the common case.
 
 The mechanical heuristics are Hopper's, row F1196 (Main 835's checks 1 to
 3); until they land `mechanized:` stays `none`, and the reviewer

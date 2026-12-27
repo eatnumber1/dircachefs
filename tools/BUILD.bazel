@@ -852,27 +852,11 @@ cc_test(
 # ---- Step 26.13: repository-shape tests ---------------------------------
 
 py_library(
-    name = "rules_gen_lib",
-    srcs = ["rules_gen.py"],
-    imports = ["."],
-)
-
-# `bazel run //tools:rules_gen -- --write` rewrites the style guide page and
-# the indexes generated from the rule files under docs/rules/.
-py_binary(
-    name = "rules_gen",
-    srcs = ["rules_gen.py"],
-    main = "rules_gen.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-py_library(
     name = "repo_shape_lib",
     srcs = ["repo_shape.py"],
     imports = ["."],
     deps = [
         ":banned_symbols_lib",
-        ":rules_gen_lib",
         "//tools/agents:followups_lib",
         # one_copy_of_each_library reads the pins with the SBOM's parsers.
         "//tools/sbom:sbom_lib",
@@ -1040,39 +1024,196 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# The pinned Google style guides (third_party/google_styleguide) read by
-# section: the sections of each guide and the text of one. Where the archive
-# is, is the caller's: Bazel gives it as data.
-py_library(
-    name = "pinned_guides_lib",
-    srcs = ["pinned_guides.py"],
-    imports = ["."],
+# The pages made from the rule files of docs/rules (rules_gen.h).
+cc_library(
+    name = "rules_gen_lib",
+    srcs = ["rules_gen.cc"],
+    hdrs = ["rules_gen.h"],
+    deps = [
+        ":rule_file",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@re2",
+    ],
 )
 
-# A stand-in for the pinned archive, for the tests of the reader and the
-# generator.
-py_library(
+cc_test(
+    name = "rules_gen_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rules_gen_test.cc"],
+    deps = [
+        ":rules_gen_lib",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Reads the rule files of a checkout and writes its pages (rule_tree.h).
+cc_library(
+    name = "rule_tree",
+    srcs = ["rule_tree.cc"],
+    hdrs = ["rule_tree.h"],
+    deps = [
+        ":directories",
+        ":rules_gen_lib",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "rule_tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rule_tree_test.cc"],
+    deps = [
+        ":rule_tree",
+        ":rules_gen_lib",
+        ":script_test",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The command line `--write | --check` (write_or_check.h).
+cc_library(
+    name = "write_or_check",
+    srcs = ["write_or_check.cc"],
+    hdrs = ["write_or_check.h"],
+    deps = [
+        "//bedrock:environment",
+        "//bedrock:status",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "write_or_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["write_or_check_test.cc"],
+    deps = [
+        ":write_or_check",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# `bazel run //tools:rules_gen -- --write` writes the pages made from the rule
+# files under docs/rules/. testonly: it is for the tree alone, and ships in
+# nothing.
+cc_binary(
+    name = "rules_gen",
+    testonly = True,
+    srcs = ["rules_gen_main.cc"],
+    deps = [
+        ":rule_tree",
+        ":rules_gen_lib",
+        ":write_or_check",
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The pages are those that the rule files make.
+cc_test(
+    name = "rules_gen_current_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["rules_gen_main.cc"],
+    args = [
+        "--check",
+        "--root=.",
+    ],
+    data = [
+        "//:guide_pages",
+        "//:rule_files",
+    ],
+    deps = [
+        ":rule_tree",
+        ":rules_gen_lib",
+        ":write_or_check",
+        "//bedrock:span_of",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Reads the pinned Google style guides by section (pinned_guides.h).
+cc_library(
+    name = "pinned_guides",
+    srcs = ["pinned_guides.cc"],
+    hdrs = ["pinned_guides.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/base:nullability",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_test(
+    name = "pinned_guides_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pinned_guides_test.cc"],
+    deps = [
+        ":pinned_guides",
+        ":pinned_guides_fixture",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A stand-in for the texts of the pinned guides.
+cc_library(
     name = "pinned_guides_fixture",
     testonly = True,
-    srcs = ["testonly/pinned_guides_fixture.py"],
-    imports = ["testonly"],
-)
-
-py_library(
-    name = "google_section_lib",
-    srcs = ["google_section.py"],
-    imports = ["."],
-    deps = [":pinned_guides_lib"],
+    hdrs = ["testonly/pinned_guides_fixture.h"],
 )
 
 # `bazel run //tools:google_section -- cpp#Header_Files` prints one section
 # of the pinned Google guide as Markdown, for a reviewer who has no network.
-py_binary(
+cc_binary(
     name = "google_section",
-    srcs = ["google_section.py"],
+    testonly = True,
+    srcs = ["google_section_main.cc"],
     args = [
-        "--pinned-file=$(rootpath @google_styleguide//:cppguide.html)",
-        "--pandoc=$(rootpath @pandoc//:bin/pandoc)",
+        "$(rootpath @pandoc//:bin/pandoc)",
+        "$(rootpath @google_styleguide//:cppguide.html)",
+        "$(rootpath @google_styleguide//:pyguide.md)",
+        "$(rootpath @google_styleguide//:shellguide.md)",
     ],
     data = [
         "@google_styleguide//:cppguide.html",
@@ -1080,99 +1221,152 @@ py_binary(
         "@google_styleguide//:shellguide.md",
         "@pandoc//:bin/pandoc",
     ],
-    main = "google_section.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":pinned_guides_lib"],
+    deps = [
+        ":pinned_guides",
+        ":rule_tree",
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
-py_library(
+# The stubs of the pinned Google guides, docs/rules/google (google_stubs.h).
+cc_library(
     name = "google_stubs_lib",
-    srcs = ["google_stubs.py"],
-    imports = ["."],
+    srcs = ["google_stubs.cc"],
+    hdrs = ["google_stubs.h"],
     deps = [
-        ":pinned_guides_lib",
+        ":pinned_guides",
         ":rules_gen_lib",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "google_stubs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["google_stubs_test.cc"],
+    deps = [
+        ":google_stubs_lib",
+        ":pinned_guides_fixture",
+        ":rule_file",
+        ":rules_gen_lib",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
 # `bazel run //tools:google_stubs -- --write` writes one stub rule file per
 # section of the pinned Google guides under docs/rules/google/.
-py_binary(
+cc_binary(
     name = "google_stubs",
-    srcs = ["google_stubs.py"],
-    args = ["--pinned-file=$(rootpath @google_styleguide//:cppguide.html)"],
+    testonly = True,
+    srcs = ["google_stubs_main.cc"],
+    args = [
+        "$(rootpath @google_styleguide//:cppguide.html)",
+        "$(rootpath @google_styleguide//:pyguide.md)",
+        "$(rootpath @google_styleguide//:shellguide.md)",
+    ],
     data = [
         "@google_styleguide//:cppguide.html",
         "@google_styleguide//:pyguide.md",
         "@google_styleguide//:shellguide.md",
     ],
-    main = "google_stubs.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":pinned_guides_lib",
-        ":rules_gen_lib",
-    ],
-)
-
-py_test(
-    name = "pinned_guides_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["pinned_guides_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":google_section_lib",
-        ":pinned_guides_fixture",
-        ":pinned_guides_lib",
-    ],
-)
-
-py_test(
-    name = "google_stubs_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["google_stubs_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":google_stubs_lib",
-        ":pinned_guides_fixture",
-        ":repo_shape_lib",
+        ":rule_tree",
         ":rules_gen_lib",
+        ":write_or_check",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
-# The stubs under docs/rules/google/ are what `google_stubs --write` makes of
-# the pinned guides: no section is missing a stub and no stub is stale. It
-# reads docs/rules/ as declared data (//:rule_files).
-py_test(
+# The stubs are those that `google_stubs --write` makes of the pinned guides.
+cc_test(
     name = "google_stubs_current_test",
     size = "small",
-    timeout = "moderate",
-    srcs = ["google_stubs_current_test.py"],
+    timeout = "short",
+    srcs = ["google_stubs_main.cc"],
     args = [
-        "anchor=$(location //:tree_build)",
-        "pinned=$(rootpath @google_styleguide//:cppguide.html)",
+        "--check",
+        "--root=.",
+        "$(rootpath @google_styleguide//:cppguide.html)",
+        "$(rootpath @google_styleguide//:pyguide.md)",
+        "$(rootpath @google_styleguide//:shellguide.md)",
     ],
     data = [
+        "//:guide_pages",
         "//:rule_files",
-        "//:tree_build",
         "@google_styleguide//:cppguide.html",
         "@google_styleguide//:pyguide.md",
         "@google_styleguide//:shellguide.md",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":google_stubs_lib"],
+    deps = [
+        ":google_stubs_lib",
+        ":rule_tree",
+        ":rules_gen_lib",
+        ":write_or_check",
+        "//bedrock:span_of",
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
-# Self-check of the rule-file generator (docs/rules/<topic>/*.md and the
-# indexes it writes) over fixture trees.
-py_test(
-    name = "rules_gen_test",
+# The exit codes and output of the three programs, and what they write.
+cc_test(
+    name = "rule_programs_test",
     size = "small",
     timeout = "short",
-    srcs = ["rules_gen_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":rules_gen_lib"],
+    srcs = ["rule_programs_test.cc"],
+    data = [
+        ":google_section",
+        ":google_stubs",
+        ":rules_gen",
+        "@google_styleguide//:cppguide.html",
+        "@google_styleguide//:pyguide.md",
+        "@google_styleguide//:shellguide.md",
+        "@pandoc//:bin/pandoc",
+    ],
+    env = {
+        "CPP_GUIDE": "$(rootpath @google_styleguide//:cppguide.html)",
+        "GOOGLE_SECTION": "$(rootpath :google_section)",
+        "GOOGLE_STUBS": "$(rootpath :google_stubs)",
+        "PANDOC": "$(rootpath @pandoc//:bin/pandoc)",
+        "RULES_GEN": "$(rootpath :rules_gen)",
+    },
+    deps = [
+        ":pinned_guides_fixture",
+        ":script_test",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 cc_binary(
@@ -6553,6 +6747,7 @@ TREE_CHECKS = [
     "//tools:remote_cpus_exec_properties_test",
     "//tools:repo_shape_self_check_test",
     "//tools:repo_shape_test",
+    "//tools:rules_gen_current_test",
     "//tools/release:bundle_test",
     "//tools/release:notices_test",
     "//tools/sbom:sbom_test",

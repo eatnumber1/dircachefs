@@ -21,7 +21,6 @@ import unittest
 from unittest import mock
 
 import repo_shape
-import rules_gen
 
 
 def write(root, path, text=""):
@@ -286,28 +285,26 @@ def rule_file(name, mechanized="none", audience="[author, style-review]",
              body))
 
 
-def add_rules(root, **fields):
-    """Rule files for docs/style.md, the section template and every file the
-    generator writes from them, over a good tree."""
+def add_rules(root):
+    """A rule file, its topic's template and pages made from it, over a good
+    tree."""
     write(root, "docs/rules/style/_sections.md",
           "# Style\n\n## 1.1 A section\n\n<!-- rules: 1.1 -->\n")
-    write(root, "docs/rules/style/no-timers.md",
-          rule_file("no-timers", **fields))
+    write(root, "docs/rules/style/no-timers.md", rule_file("no-timers"))
     write(root, "docs/rules/index-style.md",
           "- Timers. [style 1.11](/docs/rules/style/no-timers.md)\n")
-    write_generated(root)
-    generated = sorted(path for path in rules_gen.generate(root)
-                       if rules_gen.REVIEWER_RE.search(path) or
-                       path == rules_gen.AUTHORS_GUIDE)
+    marker = repo_shape.GENERATED_MARKER + " from a test. -->\n\n"
+    write(root, "docs/style.md",
+          marker + "# Style\n\n## 1.1 A section\n\n**A rule.**\n")
+    pages = ("docs/rules/authors-guide.md",
+             "docs/rules/reviewer-style-review.md")
+    for page in pages:
+        write(root, page, marker +
+              "# Rules\n\n- [No timers](/docs/rules/style/no-timers.md)\n")
     write(root, "AGENTS.md",
           "# Rules\n\n| Task | Read |\n|---|---|\n"
           "| Style | [style](docs/rules/index-style.md) |\n" +
-          "".join("| Guide | [guide](%s) |\n" % path for path in generated))
-
-
-def write_generated(root):
-    for path, text in rules_gen.generate(root).items():
-        write(root, path, text)
+          "".join("| Guide | [guide](%s) |\n" % page for page in pages))
 
 
 class SlowShardsTest(unittest.TestCase):
@@ -5426,18 +5423,6 @@ class ApprovedBinariesTest(unittest.TestCase):
 # anchor of the rule they enforce (steps 25.68 and 25.68b).
 # Checks that take git's list of tracked files as a keyword.
 
-def write_one_rule(root):
-    """One style rule and every file rules_gen writes from it."""
-    write(root, "docs/rules/style/_sections.md",
-          "# Style\n\n## 1.1 A section\n\n<!-- rules: 1.1 -->\n")
-    write(root, "docs/rules/style/no-timers.md",
-          "---\nid: rule-no-timers\nkind: local\nmechanized: none\n"
-          "audience: [author, style-review]\nstrength: rule\n"
-          "section: 1.1\norder: 10\nlayout: block\n"
-          "title: No timers\n---\n\n**No timers.**\n")
-    write_generated(root)
-
-
 # One tree change per check that makes it report at least one problem.
 MUTATIONS = {
     "guest_limit_table": lambda root: write_guest_limits(root, listed=[]),
@@ -5582,9 +5567,6 @@ MUTATIONS = {
     "no_alpine_labels": lambda root: write(
         root, "t/BUILD.bazel", 'cc_test(name = "t", data = ["@alpine_x//:x"])\n'),
     "carried_copies": lambda root: write(root, "tools/unlisted.c"),
-    "rule_indexes_stale": lambda root: (
-        write_one_rule(root),
-        write(root, "docs/style.md", "# Style\n\nBy hand.\n")),
     "waiting_loops": lambda root: write(
         root, "tools/loop.py", "while True:\n    time.sleep(1)\n"),
 
@@ -6833,45 +6815,6 @@ class CarriedCopiesTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("tools/up.c: has no SPDX-License-Identifier",
                       problems[0])
-
-
-class RuleIndexesStaleTest(unittest.TestCase):
-    """A file tools/rules_gen.py writes is what it writes now: a
-    hand-written paragraph in the page is reported."""
-
-    def setUp(self):
-        self._dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self._dir.cleanup)
-        self.root = self._dir.name
-        good_tree(self.root)
-        write_one_rule(self.root)
-
-    def test_a_tree_of_current_files_is_clean(self):
-        self.assertEqual([], repo_shape.rule_indexes_stale(self.root))
-
-    def test_a_hand_written_paragraph_in_a_page_is_reported(self):
-        with open(os.path.join(self.root, "docs/style.md"), "a",
-                  encoding="utf-8") as f:
-            f.write("\n**By hand.** Not in any rule file.\n")
-        problems = repo_shape.rule_indexes_stale(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/style.md: is stale", problems[0])
-        self.assertIn("bazel run //tools:rules_gen -- --write",
-                      problems[0])
-
-    def test_a_rule_file_that_does_not_parse_is_reported(self):
-        write(self.root, "docs/rules/style/bare.md", "Just text.\n")
-        problems = repo_shape.rule_indexes_stale(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/rules/style/bare.md: has no front matter",
-                      problems[0])
-        self.assertIn("fix: ", problems[0])
-
-    def test_a_missing_index_is_reported(self):
-        os.remove(os.path.join(self.root, "docs/rules/mechanized.md"))
-        problems = repo_shape.rule_indexes_stale(self.root)
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("docs/rules/mechanized.md: is missing", problems[0])
 
 
 REAL = {}  # the workspace, from the anchor= argument (as repo_shape_test)

@@ -22,9 +22,8 @@ namespace {
 constexpr std::string_view kOpening = "---\n";
 constexpr std::string_view kClosing = "\n---\n";
 
-constexpr std::array<std::string_view, 7> kListKeys = {
-    "applies_to", "audience",  "exception_to", "mechanized",
-    "slice",      "waits_for", "who"};
+constexpr std::array<std::string_view, 5> kListKeys = {
+    "audience", "exception_to", "mechanized", "waits_for", "who"};
 
 // The items of a list key's value: `[a, b]`, `none` or one item.
 std::vector<std::string> ParseList(std::string_view value) {

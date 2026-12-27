@@ -1,11 +1,15 @@
-# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""A fixture stand-in for the pinned google/styleguide archive, with the
-anchor forms of the real cppguide.html, pyguide.md and shellguide.md."""
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Texts that stand in for the pinned google/styleguide archive, with the forms
+// of anchor that the real files have.
+#ifndef DCFS_TOOLS_TESTONLY_PINNED_GUIDES_FIXTURE_H_
+#define DCFS_TOOLS_TESTONLY_PINNED_GUIDES_FIXTURE_H_
 
-import os
+#include <string_view>
 
-CPP = """\
-<h1>Google C++ Style Guide</h1>
+namespace dcfs {
+
+inline constexpr std::string_view kFixtureCppGuide =
+    R"html(<h1>Google C++ Style Guide</h1>
 <div id="tocDiv"></div><h2 id="Background">Background</h2>
 <p>Intro text.</p>
 <h3 id="Self_contained_Headers">Self-contained &amp; Headers <a href=""
@@ -15,22 +19,22 @@ id="The_-inl.h_Files"></a></h3>
 <p>Decision text.</p>
 <h2 id="Naming">Naming</h2>
 <p>Naming text.</p>
-"""
+)html";
 
-PY = """\
-# Google Python Style Guide
+inline constexpr std::string_view kFixturePythonGuide =
+    R"md(# Google Python Style Guide
 
 <a id="s2-lang"></a>
 <a id="2-lang"></a>
 
 ## 2 Python Language Rules
 
+<a id="lint"></a>
 <a id="s2.1-lint"></a>
+
 <a id="21-lint"></a>
 
-<a id="lint"></a>
-
-### 2.1 Lint
+### 2.1 [Lint](#lint)
 
 Run pylint.
 
@@ -56,10 +60,10 @@ Decision text, then a fence:
 ### 2.2 Imports
 
 Imports text.
-"""
+)md";
 
-SHELL = """\
-# Shell Style Guide
+inline constexpr std::string_view kFixtureShellGuide =
+    R"md(# Shell Style Guide
 
 <a id="s1-background"></a>
 
@@ -72,15 +76,8 @@ Background text.
 ### Which Shell to Use
 
 Bash only.
-"""
+)md";
 
+}  // namespace dcfs
 
-def write(directory, name, text):
-    with open(os.path.join(directory, name), "w", encoding="utf-8") as f:
-        f.write(text)
-
-
-def pinned_fixture(directory):
-    write(directory, "cppguide.html", CPP)
-    write(directory, "pyguide.md", PY)
-    write(directory, "shellguide.md", SHELL)
+#endif  // DCFS_TOOLS_TESTONLY_PINNED_GUIDES_FIXTURE_H_
