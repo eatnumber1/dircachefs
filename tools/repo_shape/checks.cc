@@ -3,9 +3,12 @@
 
 #include <vector>
 
+#include "tools/repo_shape/build_text_checks.h"
 #include "tools/repo_shape/citation_checks.h"
 #include "tools/repo_shape/comment_checks.h"
 #include "tools/repo_shape/cxx_checks.h"
+#include "tools/repo_shape/licence_checks.h"
+#include "tools/repo_shape/list_checks.h"
 #include "tools/repo_shape/shell_checks.h"
 #include "tools/repo_shape/source_tree.h"
 #include "tools/repo_shape/testonly_friends.h"
@@ -19,6 +22,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
        .refusals = AbslPrefixedStatusMacros(tree)},
       {.name = "absl_std_aliases", .refusals = AbslStdAliases(tree)},
       {.name = "agents_md_links", .refusals = AgentsMdLinks(tree)},
+      {.name = "carried_copies", .refusals = CarriedCopies(tree)},
       {.name = "comment_names", .refusals = CommentNames(tree)},
       {.name = "debug_logging", .refusals = DebugLogging(tree)},
       {.name = "disabled_checks_listed",
@@ -38,6 +42,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "markdown_form", .refusals = MarkdownForm(tree)},
       {.name = "new_guest_script_thin_glue",
        .refusals = NewGuestScriptThinGlue(tree)},
+      {.name = "no_alpine_labels", .refusals = NoAlpineLabels(tree)},
       {.name = "no_new_guest_shell", .refusals = NoNewGuestShell(tree)},
       {.name = "no_test_only_comments", .refusals = NoTestOnlyComments(tree)},
       {.name = "no_testonly_friends", .refusals = NoTestonlyFriends(tree)},
@@ -46,13 +51,17 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "nodiscard_on_status", .refusals = NodiscardOnStatus(tree)},
       {.name = "project_prefix", .refusals = ProjectPrefix(tree)},
       {.name = "repo_line_citations", .refusals = RepoLineCitations(tree)},
+      {.name = "scan_covers_cxx", .refusals = ScanCoversCxx(tree)},
       {.name = "shell_absent_defaults", .refusals = ShellAbsentDefaults(tree)},
+      {.name = "shrink_only_markers", .refusals = ShrinkOnlyMarkers(tree)},
+      {.name = "spdx_licenses", .refusals = SpdxLicenses(tree)},
       {.name = "split_code_spans", .refusals = SplitCodeSpans(tree)},
       {.name = "step_numbers_in_comments",
        .refusals = StepNumbersInComments(tree)},
       {.name = "third_party_readmes", .refusals = ThirdPartyReadmes(tree)},
       {.name = "unsafe_buffer_pragma", .refusals = UnsafeBufferPragma(tree)},
       {.name = "unseeded_random", .refusals = UnseededRandom(tree)},
+      {.name = "warning_suppressions", .refusals = WarningSuppressions(tree)},
   };
 }
 

@@ -36,6 +36,23 @@ cc_binary(
 )
 
 cc_library(
+    name = "build_text_checks",
+    testonly = True,
+    srcs = ["build_text_checks.cc"],
+    hdrs = ["build_text_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":source_tree",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
     name = "carried_copies",
     testonly = True,
     srcs = ["carried_copies.cc"],
@@ -53,9 +70,12 @@ cc_library(
     srcs = ["checks.cc"],
     hdrs = ["checks.h"],
     deps = [
+        ":build_text_checks",
         ":citation_checks",
         ":comment_checks",
         ":cxx_checks",
+        ":licence_checks",
+        ":list_checks",
         ":shell_checks",
         ":source_tree",
         ":testonly_friends",
@@ -97,6 +117,17 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@re2",
+    ],
+)
+
+cc_library(
+    name = "clean_tree_testonly",
+    testonly = True,
+    srcs = ["clean_tree_testonly.cc"],
+    hdrs = ["clean_tree_testonly.h"],
+    deps = [
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
     ],
 )
 
@@ -185,6 +216,45 @@ cc_library(
         "@absl//absl/container:btree",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "licence_checks",
+    testonly = True,
+    srcs = ["licence_checks.cc"],
+    hdrs = ["licence_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":source_tree",
+        "//tools:refusal",
+        "//tools/mutation:sha256",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/strings",
+        "@re2",
+    ],
+)
+
+cc_library(
+    name = "list_checks",
+    testonly = True,
+    srcs = ["list_checks.cc"],
+    hdrs = ["list_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":source_tree",
+        "//tools:grows",
+        "//tools:refusal",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/types:span",
+        "@re2",
     ],
 )
 
@@ -291,6 +361,26 @@ cc_library(
 )
 
 cc_test(
+    name = "build_text_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["build_text_checks_test.cc"],
+    data = [
+        "//:docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",
+        "//:rule_files",
+    ],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":build_text_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "carried_copies_test",
     size = "small",
     timeout = "short",
@@ -309,10 +399,14 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["checks_test.cc"],
-    data = ["//:rule_files"],
+    data = [
+        "//:docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md",
+        "//:rule_files",
+    ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":checks",
+        ":clean_tree_testonly",
         ":source_tree",
         "//tools:refusal_testonly",
         "@absl//absl/algorithm:container",
@@ -412,6 +506,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":checks",
+        ":list_checks",
         ":source_tree",
         "//bedrock/testonly:assert_ok_and_assign",
         "//tools:refusal",
@@ -471,6 +566,40 @@ cc_test(
 )
 
 cc_test(
+    name = "licence_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["licence_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":licence_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "list_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["list_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":list_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "markdown_text_test",
     size = "small",
     timeout = "short",
@@ -492,13 +621,13 @@ cc_test(
     env = {"REPO_SHAPE": "$(rootpath :repo_shape)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":clean_tree_testonly",
         "//bedrock/testonly:assert_ok_and_assign",
         "//tools:script_test",
         "//tools/mutation:test_repository",
         "@absl//absl/container:btree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
-        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

@@ -57,7 +57,7 @@ it, and it changes only by such a ruling. The approval is enforced by a scan:
 fails on a macro that is neither on the list nor a header guard (`#ifndef N`
 then `#define N` with no body as the file's first directives, closed by the
 file's last `#endif`), and on a list entry nothing defines. `scan_covers_cxx`
-in `tools/repo_shape.py` keeps every package in the scan. That is the approval
+in `//tools/repo_shape` keeps every package in the scan. That is the approval
 policy, one check; `cppcoreguidelines-macro-usage` is another and does not
 depend on it (russ: "I knew cppcoreguidelines-macro-usage only covers some
 kinds of macros. That one likely should go un-exempted, as it's calling out
