@@ -188,7 +188,6 @@ GUEST_BIN = {
     "kernel_oops": ":kernel_oops",
     "quiet_kernel": ":quiet_kernel",
     "mem_sampler": ":mem_sampler",
-    "memory_verdicts": ":memory_verdicts",
     "drop_caches": ":drop_caches",
     "dcfs_bench": "//bench:dcfs_bench",
     "fsstress": "@xfstests//:fsstress",
@@ -264,7 +263,6 @@ stripped(
     ] +
            GUEST_IMAGE_SCRIPTS + [
         "guest/fault_ace_mixed.expected_failures",  # step 26.14e
-        "guest/request_budgets.txt",
         "guest/syscall_budgets.txt",
         "guest/sync_point.golden",
         "guest/syscall_traces_chmod.golden",
@@ -1267,8 +1265,8 @@ qemu_cc_test(
 qemu_test(
     name = "time_travel_stress_determinism_test",
     cpus = 1,
-    # The same two disks as idle_long_test: vda is raw, so that nothing mounts
-    # it and ext4lazyinit does not start at a random guest time.
+    # vda is raw, so that nothing mounts it and ext4lazyinit does not start at a
+    # random guest time.
     disks = [
         ("vda", "raw", "16M"),
         ("vdb", "ext4", "512M"),
@@ -1587,7 +1585,7 @@ cc_test(
 )
 
 # The program guest/lib.sh's drop_caches runs, statically linked as
-# :memory_verdicts is.
+# :cost_report is.
 cc_binary(
     name = "drop_caches",
     testonly = 1,
@@ -2416,7 +2414,7 @@ cc_test(
     ],
 )
 
-# What guest/memory.sh says of its measurements (guest/memory_verdicts.h): a
+# What memory_test says of its measurements (guest/memory_verdicts.h): a
 # pure function of the numbers, so that a host test gives it made-up ones.
 cc_library(
     name = "memory_verdicts_lib",
@@ -2435,28 +2433,6 @@ cc_test(
     deps = [
         ":memory_verdicts_lib",
         "@googletest//:gtest_main",
-    ],
-)
-
-# The program guest/memory.sh runs after its measurements
-# (/bin/memory_verdicts), statically linked as :cost_report is.
-cc_binary(
-    name = "memory_verdicts",
-    testonly = 1,
-    visibility = ["//visibility:public"],
-    srcs = ["guest/memory_verdicts_main.cc"],
-    features = select({
-        "//tools/build_settings:asan_build": [],
-        "//tools/build_settings:ubsan_build": [],
-        "//tools/build_settings:msan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    linkopts = ["-Wl,--strip-all"],
-    deps = [
-        ":memory_verdicts_lib",
-        "//bedrock:span_of",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -3051,13 +3027,20 @@ host_sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Step 23: `dcfs --help` and `dcfs --version` work under the installed name
-# -- see guest/help.sh.
-qemu_test(
+# `dcfs --help` and `dcfs --version` work under the installed name.
+qemu_cc_test(
     name = "help_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/help.sh",
     size = "small",
+    srcs = ["guest/help_test.cc"],
+    dcfs = True,
+    deps = [
+        ":guest",
+        "//bedrock:subprocess",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 11.1: the fault-injection helper (guest/fault_lib.sh) over a disk: each
@@ -3578,76 +3561,239 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
-# Step 11.4 (a): the backing filesystem out of space under dcfs (its disk in
-# a healthy dm device: guest/fault_dcfs_lib.sh). vdb is 320M for mkfs.xfs.
-qemu_test_matrix(
-    name = "enospc_backing_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
+cc_library(
+    name = "fill_filesystem",
+    testonly = 1,
+    srcs = ["guest/fill_filesystem.cc"],
+    hdrs = ["guest/fill_filesystem.h"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
     ],
-    guest_script = "guest/enospc_backing.sh",
-    mem = MEM_BIG_MODULES,
-    # Step 11.4c: ASan peak 486 MiB on btrfs, 286-314 on ext4/xfs.
+)
+
+# The backing filesystem out of space under dcfs.
+[qemu_cc_test(
+    name = "enospc_backing_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/enospc_backing_test.cc"],
+    # ASan, of the shell script it replaced: a peak of 486 MiB on btrfs.
     asan_mem = 832,
-    modules = ["dm_flakey"],
-    size = "small",
-    other_size = "medium",
-)
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = [
+        ":fill_filesystem",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "enospc_backing_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
-# Step 11.4 (b): the cache database's filesystem out of space, before a
-# create's phase 1, during its phase 3 and before a sync point.
-qemu_test(
+# The cache database's filesystem out of space, at each phase of a change.
+qemu_cc_test(
     name = "enospc_cache_test",
+    size = "small",
+    srcs = ["guest/enospc_cache_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
     disks = [
-        ("vdb", "ext4", "128M"),
+        # With no journal, where a sync point clears its rows at once.
+        fs_disk(("vdb", "ext4", "128M"), False),
         ("vdc", "ext4", "64M"),
     ],
-    guest_script = "guest/enospc_cache.sh",
-    modules = ["dm_flakey"],
-    size = "small",
+    deps = [
+        ":daemon_costs",
+        ":fill_filesystem",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
-# Step 2: the cache database (and its -wal/-shm files) is mode 0600, not
-# world-readable; a missing cache-database directory is created 0700, and
-# an existing group-/world-accessible one gets a WARNING -- see
-# guest/cache_permissions.sh.
-qemu_test(
+# Who can read the cache's files, and which files dcfs refuses.
+qemu_cc_test(
     name = "cache_permissions_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/cache_permissions.sh",
     size = "small",
+    srcs = ["guest/cache_permissions_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
-# Step 5.2: readonly_test runs on ext4, xfs and btrfs (qemu_test_matrix
-# below generates readonly_test_ext4/_xfs/_btrfs plus a plain
-# "readonly_test" alias to the ext4 variant) -- see guest/readonly.sh's own
-# fstype branches and README.md's "tested on" line. vdb is 320M (not the
-# smaller size pre-5.2 ext4-only test used): mkfs.xfs refuses to format
-# anything under 300MB ("Filesystem must be larger than 300MB"), and
-# qemu_test_matrix varies vdb's fstype across every generated variant, so
-# every matrix test's vdb needs to already clear that floor even for its
-# ext4/btrfs variants.
-qemu_test_matrix(
-    name = "readonly_test",
+# File handles, as an NFS server uses them.
+[qemu_cc_test(
+    name = "handles_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/handles_test.cc"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = [
+        ":exported_handle",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "handles_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
+# Metadata served from the cache. vdb is 320M on each file system because
+# mkfs.xfs makes none below 300MB.
+[qemu_cc_test(
+    name = "readonly_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/readonly_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
     disks = [
-        ("vdb", "ext4", "320M"),
+        fs_disk(("vdb", fstype, "320M"), journal),
         ("vdc", "ext4", "64M"),
     ],
-    guest_script = "guest/readonly.sh",
     mem = MEM_BIG_MODULES,
-    size = "small",
-    other_size = "medium",
-)
+    tags = fs_tags,
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//dcfs/testonly:error_lines",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "readonly_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
-qemu_test_matrix(
-    name = "passthrough_test",
+# The plain names of the tests that each file system has: the ext4 one, as
+# qemu_test_matrix names it.
+[alias(
+    name = name,
+    actual = ":%s_ext4" % name,
+) for name in [
+    "atime_test",
+    "copy_test",
+    "credentials_test",
+    "enospc_backing_test",
+    "handles_test",
+    "idle_short_test",
+    "memory_test",
+    "names_random_test",
+    "names_test",
+    "passthrough_test",
+    "readonly_test",
+]]
+
+# File contents served by FUSE passthrough.
+[qemu_cc_test(
+    name = "passthrough_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/passthrough_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
     mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/passthrough.sh",
-    size = "small",
-    other_size = "medium",
-)
+    tags = fs_tags,
+    deps = [
+        ":daemon_costs",
+        ":daemon_descriptors",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "passthrough_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # What the two programs below share: an inotify instance as text, a file with
 # a capability, and the access times of a mapping.
@@ -4344,6 +4490,69 @@ cc_library(
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
+# What one open directory lists while its names change between two calls
+# (guest/listing_under_change.h), on each filesystem, on an ext4 with no index
+# of its names, and through an NFS client.
+cc_library(
+    name = "listing_under_change",
+    testonly = 1,
+    srcs = ["guest/listing_under_change.cc"],
+    hdrs = ["guest/listing_under_change.h"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "kernel_facts_listing_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_listing_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        ":listing_under_change",
+        "//bedrock:backing_syscalls",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[kernel_facts_test(
+    name = "kernel_facts_listing_test_" + fstype,
+    size = "small",
+    srcs = [],
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":kernel_facts_listing_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in SUPPORTED_FILESYSTEMS]
+
+kernel_facts_test(
+    name = "kernel_facts_listing_no_index_test",
+    size = "small",
+    srcs = [],
+    disks = [with_mkfs_options(("vdb", "ext4", "320M"), "-O ^dir_index")],
+    deps = [
+        ":kernel_facts_listing_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What a filesystem answers to FS_IOC_SHUTDOWN and what it is after one
 # (guest/kernel_facts_shutdown_test.cc; row F1442), on each filesystem.
 cc_library(
@@ -4922,6 +5131,7 @@ cc_library(
     # STATFS and waits on the counters file.
     deps = [
         "//bedrock:status",
+        "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
         "@absl//absl/container:btree",
@@ -6293,15 +6503,6 @@ qemu_test_matrix(
 )
 
 qemu_test_matrix(
-    name = "handles_test",
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/handles.sh",
-    mem = MEM_BIG_MODULES,
-    size = "small",
-    other_size = "medium",
-)
-
-qemu_test_matrix(
     name = "create_test",
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/create.sh",
@@ -6352,43 +6553,124 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
-# Step 4.14: regression test for 2a4f672 (Release() leaking the backing fd
-# and passthrough registration when its attribute refresh failed): failed
-# cache writes at the last close and at the last FORGET, which now records
-# the attributes, leak no descriptor -- see guest/release_leak.sh for how the
-# failure is forced (a real SQLITE_BUSY from //tools/base:testutil's
-# "sqlite-lock" subcommand).
-qemu_test(
+# Whether the kernel reclaimed memory during the test.
+cc_library(
+    name = "reclaim",
+    testonly = 1,
+    srcs = ["guest/reclaim.cc"],
+    hdrs = ["guest/reclaim.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
+# What the daemon has open.
+cc_library(
+    name = "daemon_descriptors",
+    testonly = 1,
+    srcs = ["guest/daemon_descriptors.cc"],
+    hdrs = ["guest/daemon_descriptors.h"],
+    deps = [
+        ":daemon_costs",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# A written file's last close and last FORGET leak no descriptor when their
+# writes to the cache database fail.
+qemu_cc_test(
     name = "release_leak_test",
+    size = "medium",
+    srcs = ["guest/release_leak_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
     disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/release_leak.sh",
-    size = "medium",
+    deps = [
+        ":daemon_costs",
+        ":daemon_descriptors",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//dcfs:sqlite",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
-# Step 4.14: regression test for 49a9b9c (Readdir/Readdirplus bounded to
-# the reply buffer instead of pulling every remaining directory entry from
-# the cache on every call) -- see guest/readdir_boundary.sh.
-qemu_test(
+# A directory that no READDIR or READDIRPLUS reply can hold is listed with each
+# entry once.
+qemu_cc_test(
     name = "readdir_boundary_test",
-    disks = [("vdb", "ext4", "128M")],
-    guest_script = "guest/readdir_boundary.sh",
-    # The plain dcfs that ships, as when its listing was timed (step 26.2).
-    plain_dcfs = True,
-    asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
+    srcs = ["guest/readdir_boundary_test.cc"],
+    asan_mem = ASAN_BIG_DCFS_MEM,
+    dcfs = True,
+    disks = [("vdb", "ext4", "128M")],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/container:btree",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
-# Step 4.7: backing operations run with the FUSE caller's filesystem
-# credentials (ownership of new objects, setgid inheritance, chown/sticky/
-# truncate/utimes/xattr rules) -- see guest/credentials.sh.
-qemu_test_matrix(
-    name = "credentials_test",
+# Backing operations run with the FUSE caller's filesystem credentials.
+[qemu_cc_test(
+    name = "credentials_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/credentials_test.cc"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
     mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/credentials.sh",
-    size = "small",
-    other_size = "medium",
-)
+    tags = fs_tags,
+    deps = [
+        ":guest",
+        ":posix_acl",
+        "//bedrock:backing_syscalls",
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "credentials_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # Step 5.3: dcfs exported over real NFSv4 (rpc.nfsd/rpc.mountd/exportfs from
 # a small Debian chroot -- see //third_party/debian:rootfs and
@@ -6716,6 +6998,19 @@ cc_library(
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
         "@absl//absl/container:btree",
+    ],
+)
+
+# A disk of the guest and an NFS mount of it.
+cc_library(
+    name = "kernel_facts_served_disk",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_served_disk.cc"],
+    hdrs = ["guest/kernel_facts_served_disk.h"],
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":kernel_facts_nfs_stack",
+        "@absl//absl/base:no_destructor",
     ],
 )
 
@@ -7115,7 +7410,29 @@ kernel_facts_test(
     deps = CTHON04_TEST_DEPS + [
         ":cthon04_fixture",
         ":kernel_facts_nfs_stack",
-        "@absl//absl/base:no_destructor",
+        ":kernel_facts_served_disk",
+    ],
+)
+
+# What an NFS client lists of a directory that changes meanwhile
+# (guest/kernel_facts_nfs_listing_test.cc).
+kernel_facts_test(
+    name = "kernel_facts_nfs_listing_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_nfs_listing_test.cc"],
+    disks = [
+        ("sda", "ext4", "128M"),
+        ("sdb", "btrfs", "128M"),
+        ("sdc", "xfs", "320M"),
+        with_mkfs_options(("sdd", "ext4", "128M"), "-O ^dir_index"),
+    ],
+    mem = 320,
+    modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS + [
+        ":cthon04_fixture",
+        ":kernel_facts_served_disk",
+        ":listing_under_change",
     ],
 )
 
@@ -7544,36 +7861,54 @@ qemu_test_matrix(
     tags = ["manual"],
 ) for fstype in SUPPORTED_FILESYSTEMS]
 
-# Step 23.4: copy_file_range (shares extents on btrfs and xfs), FICLONE
-# (EOPNOTSUPP: the VFS answers it), the forwarded ioctls (chattr +i) and
-# O_TMPFILE with linkat, each against the backing filesystem -- see
-# guest/copy.sh.
-qemu_test_matrix(
-    name = "copy_test",
-    mem = MEM_BIG_MODULES,
-    # Casefold-capable (step 23.7): chattr +F works on the raw filesystem, so
-    # the test can check that dcfs refuses it. The feature cannot be switched
-    # on under a mounted filesystem: the kernel then never loads the encoding
-    # and the next readdir of a casefolded directory oopses.
-    disks = [("vdb", "ext4", "320M", "-O casefold -E encoding=utf8")],
-    guest_script = "guest/copy.sh",
-    expected_skips_by_fstype = {
-        "btrfs": {
-            "casefold-refused": (
-                "needs an ext4 casefold file system; the others cannot " +
-                "hold one"
-            ),
-        },
-        "xfs": {
-            "casefold-refused": (
-                "needs an ext4 casefold file system; the others cannot " +
-                "hold one"
-            ),
-        },
+# copy_file_range, FICLONE, the forwarded ioctls and O_TMPFILE, each against
+# the backing filesystem. ext4 is made able to fold case, so that chattr +F
+# works there and dcfs is seen to refuse it: switched on under a mounted
+# filesystem the kernel never loads the encoding, and the next readdir of such
+# a directory oopses.
+[qemu_cc_test(
+    name = "copy_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/copy_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(
+        ("vdb", fstype, "320M") + ((
+            "-O casefold -E encoding=utf8",
+        ) if fstype == "ext4" else ()),
+        journal,
+    )],
+    expected_skips = {} if fstype == "ext4" else {
+        "CopyTest.ADirectoryIsNotMadeCaseInsensitive": (
+            "needs an ext4 casefold file system"
+        ),
     },
-    size = "small",
-    other_size = "medium",
-)
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = [
+        ":coarse_clock",
+        ":daemon_costs",
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "copy_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # Step 23.7: the reproducer of a kernel bug (EXT4_IOC_SET_TUNE_SB_PARAM turns
 # casefold on without loading the encoding, then readdir of a +F directory
@@ -7973,149 +8308,282 @@ qemu_cc_test(
     ],
 )
 
-# Step 23.8: access times are the backing filesystem's own (from dcfs's held
-# descriptor for a stat while open, recorded at the last RELEASE: no read, a
-# read, a held reader, chattr +A, O_NOATIME, mmap, lsattr's private open), and
-# directories' and symlinks' are stamped in the cache only and survive a
-# restart -- see guest/atime.sh. (The power cut: fault_power's atime.)
-qemu_test_matrix(
-    name = "atime_test",
+# Access times are the backing filesystem's own, and those of directories and
+# symlinks are stamped in the cache only.
+[qemu_cc_test(
+    name = "atime_test_" + suffix,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/atime_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
     mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/atime.sh",
-    size = "small",
-    other_size = "medium",
-)
-
-# Step 23.7 (review M2): DESTROY's reconciliation of 2000 written files
-# is one statx through a held descriptor each (counted, not timed), and the
-# shutdown is recorded clean -- see guest/destroy.sh. Writing the files
-# through dcfs took minutes on a busy machine (step 6.4b: 100000 files was
-# 500 s on the CI runner at about 5 ms per create, 2000 keeps every
-# assertion: exact held counts, zero reads after SIGTERM, one backing call
-# per file at shutdown, no reclaim). On the executors' emulators, four fresh
-# runs on 2026-12-14 took 106 to 229 s, so it is medium.
-qemu_test(
-    name = "destroy_test",
-    disks = [("vdb", "ext4", "2G")],
-    # The written files' dentries and inodes stay pinned (dcfs's held
-    # descriptors, then the test's holder), and the guest must not reclaim
-    # them (destroy.sh fails, saying so, if the kernel does: kswapd would
-    # evict the unpinned inodes, the kernel would send their FORGETs and dcfs
-    # would drop their held descriptors; MemAvailable counts those caches as
-    # free and cannot show it). 2000 files, 2026-12-14, reclaim_scans=0: plain
-    # peak_used 122 MiB (82 the initramfs's tmpfs), mem = peak + 43 reserved
-    # + 128; ASan (dcfs holds 418) peak_used 916, asan_mem = 1.5 times (peak
-    # + 61 reserved); 64 MiB steps (russ: "Raise it as necessary").
-    mem = 320,
-    asan_mem = 1472,
-    guest_script = "guest/destroy.sh",
-    size = "medium",
-)
-
-# Step 9: file names are bytes. names_test runs the whole name corpus
-# (guest/names.sh, tools/base/testutil.c's names-* subcommands) on each backing
-# filesystem; names_random_test creates 1,000 seeded random names, half in
-# each direction.
-qemu_test_matrix(
-    name = "names_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/names.sh",
-    asan_mem = ASAN_BIG_DCFS_MEM,
-    size = "medium",
-    other_size = "medium",
-)
-
-# Phase 10: the idle test (backing device I/O counters stay at zero while a
-# warm dcfs does only what a quiet server does) and the memory test (RSS
-# after find, and after drop_caches) -- see guest/idle.sh, guest/memory.sh.
-# idle_short is the medium tier, idle_long large. The memory
-# disk is sparse and big enough for 100000 ext4 inodes (the host mkfs's
-# default one inode per 16 KiB).
-qemu_test_matrix(
-    name = "idle_short_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/idle_short.sh",
-    # ASan: OOM-killed at 832 (CI run 49463938087, and locally at
-    # fc33511ee and 231b2d96d alike: the checking daemon's anon RSS
-    # reaches about 430 MiB with a full quarantine, beside a 216-233 MiB
-    # image in tmpfs). At 1024 the peak in use was 853 to 873 of 970 MiB, 96
-    # to 117 MiB left (2026-12-23): 64 more for the 128 MiB floor.
-    asan_mem = 1088,
-    size = "medium",
-    other_size = "medium",  # 74 to 77 s four at a time (f304-sizing-2026-10-31.md)
-)
-
-# idle_long (ten minutes of the guest's clock) is UML's alone, with time
-# travel: the guest jumps from timer to timer, so the ten minutes cost about
-# a minute of wall time (guest/idle.sh waits on the disk's requests, not on
-# time, for everything but the window itself). It has no QEMU target (russ,
-# 2026-12-13: "Drop it"); its UML target runs in the ASan and UBSan builds
-# too (uml_sanitizers); idle_short covers the QEMU kernel's idle behaviour
-# with virtio disks for 60 s.
-qemu_test(
-    name = "idle_long_test",
-    disks = [
-        ("vda", "raw", "16M"),
-        ("vdb", "ext4", "320M"),
+    tags = fs_tags,
+    deps = [
+        ":coarse_clock",
+        ":daemon_costs",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
-    guest_script = "guest/idle_long.sh",
-    # Under ASan the daemon peaks at 442 MiB of the guest's 681 (measured
-    # 2026-12-13 on UML with a sample a second; the QEMU run's was 833 of
-    # 1024): at the default 704 the guest ran out of memory.
-    asan_mem = ASAN_STRESS_LONG_MEM,
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "atime_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
+# What a shutdown costs with 2000 written files, whose dentries and inodes stay
+# pinned: the guest must not reclaim them (NothingReclaimed in the test says
+# so if the kernel does). Sized with reclaim_scans=0, 2026-12-14, for the shell
+# script it replaced: peak_used 122 MiB, and 916 with ASan.
+qemu_cc_test(
+    name = "destroy_test",
+    size = "medium",
+    srcs = ["guest/destroy_test.cc"],
+    asan_mem = 1472,
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "2G")],
+    mem = 320,
+    deps = [
+        ":daemon_costs",
+        ":daemon_descriptors",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:syscalls",
+        "//bedrock:syscalls_process",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# File names are bytes. names_test runs the whole name corpus
+# (tools/base/testutil.c's names-* subcommands) on each backing filesystem;
+# names_random_test creates 1,000 seeded random names, half in each direction.
+cc_library(
+    name = "names_corpus",
+    testonly = 1,
+    srcs = ["guest/names_corpus.cc"],
+    hdrs = ["guest/names_corpus.h"],
+    deps = [
+        "//bedrock:status",
+        "//bedrock:subprocess",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+[qemu_cc_test(
+    name = "names_test_" + suffix,
+    size = "medium",
+    srcs = ["guest/names_test.cc"],
+    asan_mem = ASAN_BIG_DCFS_MEM,
+    cov_objects = ["//tools/base:testutil"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = [
+        ":guest",
+        ":names_corpus",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "names_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
+# The requests that a disk has served, for idle_test.
+cc_library(
+    name = "disk_requests",
+    testonly = 1,
+    srcs = ["guest/disk_requests.cc"],
+    hdrs = ["guest/disk_requests.h"],
+    deps = [
+        "//bedrock:status",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "disk_requests_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/disk_requests_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":disk_requests",
+        "//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+_IDLE_TEST_DEPS = [
+    ":daemon_costs",
+    ":daemon_descriptors",
+    ":disk_requests",
+    ":guest",
+    ":reclaim",
+    "//bedrock:backing_syscalls",
+    "//bedrock:proc_file",
+    "//bedrock:span_of",
+    "//bedrock:syscalls",
+    "//bedrock/testonly:assert_ok_and_assign",
+    "//bedrock/testonly:files",
+    "//bedrock/testonly:process",
+    "@absl//absl/base:nullability",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@absl//absl/time",
+    "@googletest//:gtest",
+]
+
+# The backing disk's requests stay as they are while a warm dcfs does only what
+# a quiet server does, for a minute.
+[qemu_cc_test(
+    name = "idle_short_test_" + suffix,
+    size = "medium",
+    srcs = ["guest/idle_test.cc"],
+    args = ["--idle_seconds=60"],
+    # ASan, of the shell script it replaced: the peak in use at 1024 was 853 to
+    # 873 of 970 MiB, 96 to 117 MiB left (2026-12-23), and 64 more for the
+    # 128 MiB floor.
+    asan_mem = 1088,
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = _IDLE_TEST_DEPS,
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "idle_short_test",
+    SUPPORTED_FILESYSTEMS,
+)]
+
+# Ten minutes of the guest's clock are UML's alone, with time travel: the guest
+# jumps from timer to timer, so they cost about a minute. It has no QEMU
+# target (russ, 2026-12-13: "Drop it"); its UML target runs in the ASan and
+# UBSan builds too. idle_short_test has the QEMU kernel and virtio disks.
+qemu_cc_test(
+    name = "idle_long_test",
     size = "large",
+    srcs = ["guest/idle_test.cc"],
+    args = ["--idle_seconds=600"],
+    # Under ASan the daemon peaked at 442 MiB of the guest's 681 (2026-12-13).
+    asan_mem = ASAN_STRESS_LONG_MEM,
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [("vda", "ext4", "320M")],
     time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
+    deps = _IDLE_TEST_DEPS,
 )
 
-qemu_test_matrix(
-    name = "memory_test",
-    disks = [("vdb", "ext4", "2G")],
-    guest_script = "guest/memory.sh",
+# dcfs's resident memory after a find over a large tree and after the kernel
+# forgets it. What ships is what is measured: the checking build's own memory
+# would be in the numbers.
+[qemu_cc_test(
+    name = "memory_test_" + suffix,
+    size = "medium",
+    srcs = ["guest/memory_test.cc"],
+    # ASan: peak 480 (ext4) to 594 (xfs) MiB on 2026-12-10, all with
+    # reclaim_scans=0, for the shell script it replaced.
+    asan_mem = 896,
+    data = ["//tools/base:testutil"],
+    dcfs = "//dcfs:main_static",
+    disks = [fs_disk(("vdb", fstype, "2G"), journal)],
+    # Twenty ASan runs: the first half added 5968 to 6288 KiB, the second 608
+    # to 3852, in allocator steps; the half bound failed three. Ten plain runs
+    # added 544 or 548 KiB every time.
     expected_skips_asan = {
-        "bytes-per-inode": (
+        "MemoryTest.AFileThatTheKernelReferencesCostsLittle": (
             "ASan: bytes per entry depend on the allocator, not asserted"
         ),
-        # Twenty ASan runs: the first half added 5968 to 6288 KiB, the
-        # second 608 to 3852, in allocator steps; the half bound failed
-        # three. Ten plain runs added 544 or 548 KiB every time.
-        "second-tree": (
+        "MemoryTest.TheMemoryOfForgottenFilesIsUsedAgain": (
             "ASan: the halves' growth moves in allocator steps, not asserted"
         ),
     },
     # MemorySanitizer's shadow and origins change the daemon's own memory: 351
-    # bytes per entry against the limit 256 (measured). The other verdicts of
-    # the test are asserted under msan; the growth of the halves is not.
+    # bytes per entry against the limit 256 (measured).
     expected_skips_msan = {
-        "bytes-per-inode": (
+        "MemoryTest.AFileThatTheKernelReferencesCostsLittle": (
             "MSan: bytes per entry include the shadow, not asserted"
         ),
-        "second-tree": (
+        "MemoryTest.TheMemoryOfForgottenFilesIsUsedAgain": (
             "MSan: the halves' growth moves with the shadow, not asserted"
         ),
     },
-    # What ships is what is measured (step 26.2): the checking build's full
-    # check at startup fills SQLite's page cache before the first find, and
-    # its per-request sets add to the heap, which the RSS ratios would count
-    # (measured: second-tree failed, 1108 KiB against 764).
-    plain_dcfs = True,
-    # Sized by reclaim_scans=0 (guest/memory.sh's require_no_reclaim), not by
+    # Sized by reclaim_scans=0 (NothingReclaimed in the test), not by
     # peak_used: the page cache of the tree's disk and the dentry and inode
     # slab of a find fill the guest to its limit, and kswapd evicts what the
-    # test measures. Measured (7.4b), the least RAM with no reclaim:
-    # plain 576 (xfs; ext4 and btrfs 512), ASan 768 (xfs; btrfs 576 reclaims),
-    # UBSan between 640 and 704 (xfs). Plus one 64 MiB step.
+    # test measures. The least RAM with no reclaim, measured for the script:
+    # 576 (xfs; ext4 and btrfs 512), UBSan between 640 and 704 (xfs).
     mem = 704,
-    # ASan: peak 480 (ext4) to 594 (xfs) MiB on 2026-12-10, all with
-    # reclaim_scans=0; was 832, where CI peaked at 623 of 781.
-    asan_mem = 896,
-    size = "medium",
-    other_size = "medium",  # 39 to 65 s four at a time (f304-sizing-2026-10-31.md)
-)
+    tags = fs_tags,
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        ":memory_verdicts_lib",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/base:config",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "memory_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # Phase 10: the benchmarks (bench/dcfs_bench.cc, run by guest/bench.sh). The
 # smoke tests run every benchmark for one iteration on tiny trees so the
@@ -8145,15 +8613,30 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
-qemu_test_matrix(
-    name = "names_random_test",
-    mem = MEM_BIG_MODULES,
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/names_random.sh",
-    asan_mem = ASAN_BIG_DCFS_MEM,
+[qemu_cc_test(
+    name = "names_random_test_" + suffix,
     size = "medium",
-    other_size = "medium",
-)
+    srcs = ["guest/names_random_test.cc"],
+    asan_mem = ASAN_BIG_DCFS_MEM,
+    cov_objects = ["//tools/base:testutil"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [fs_disk(("vdb", fstype, "320M"), journal)],
+    mem = MEM_BIG_MODULES,
+    tags = fs_tags,
+    deps = [
+        ":guest",
+        ":names_corpus",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for suffix, fstype, journal, fs_tags in fs_variants(
+    "names_random_test",
+    SUPPORTED_FILESYSTEMS,
+)]
 
 # A dynamically linked program (the toolchain links dynamically unless a
 # target asks for fully_static_link), for mkinitramfs_test.
@@ -9955,7 +10438,7 @@ cc_test(
 ) for case, target, objects in [
     (
         "checked",
-        ":invariant_checks_on_test",
+        ":lifecycle_test",
         [
             "//dcfs:main_static_checked",
             "//tools/base:fhtest",
@@ -10004,55 +10487,51 @@ cc_test(
     ),
 ]]
 
-# Step 26.2: self-check of the runtime invariant checks' tier selection: a
-# small test (so it boots :initramfs_checked, as every fast- and
-# presubmit-tier guest does) whose daemon must say at startup that its
-# checks are on (guest/invariant_checks_on.sh).
-qemu_test(
+# Self-check of the runtime invariant checks' tier selection: a small test (so
+# its daemon is the checking build, as that of every fast- and presubmit-tier
+# guest is) whose daemon must say at startup that its checks are on.
+qemu_cc_test(
     name = "invariant_checks_on_test",
+    size = "small",
+    srcs = ["guest/invariant_checks_on_test.cc"],
+    dcfs = True,
     disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/invariant_checks_on.sh",
-    size = "small",
-)
-
-# Step 26.4b: FUSE requests per user-level operation (guest/request_counts.sh,
-# guest/request_lib.sh), from the checking daemon's cost counter, held to
-# guest/request_budgets.txt.
-qemu_test(
-    name = "request_counts_test",
-    disks = [("vdb", "ext4", "64M")],
-    guest_script = "guest/request_counts.sh",
-    size = "small",
-)
-
-# Step 26.4b: self-check of the request-count gate: the real
-# guest/request_lib.sh delta over canned counter snapshots, and the budget
-# comparison (strace_lib.sh's) failing a count above its budget.
-cc_test(
-    name = "request_lib_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["request_lib_test.cc"],
-    data = [
-        "guest/request_lib.sh",
-        "guest/strace_lib.sh",
-        "//test/env:busybox",
-        "//tools/base:testutil",
-    ],
-    env = {
-        "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "REQUEST_LIB": "$(rootpath guest/request_lib.sh)",
-        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
-        "TESTUTIL": "$(rootpath //tools/base:testutil)",
-    },
     deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
-        ":busybox_shell",
-        ":test_environment_value",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The FUSE requests of one operation of a user, exactly.
+qemu_cc_test(
+    name = "request_counts_test",
+    size = "small",
+    srcs = ["guest/request_counts_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        ":reclaim",
+        "//bedrock:environment",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -11055,22 +11534,19 @@ cc_test(
 
 _BUSYBOX = "//test/env:busybox"
 
-# The helpers of the idle tests (guest/lib.sh disk_kernel_name and
-# blocked_in_kernel, guest/idle.sh io_counts) over canned files, run by the
-# guest's own busybox.
+# The helpers of guest/lib.sh for a guest whose clock may jump (disk_kernel_name
+# and blocked_in_kernel) over canned files, run by the guest's own busybox.
 cc_test(
     name = "idle_helpers_test",
     size = "small",
     timeout = "short",
     srcs = ["idle_helpers_test.cc"],
     data = [
-        "guest/idle.sh",
         "guest/lib.sh",
         _BUSYBOX,
     ],
     env = {
         "IDLE_HELPERS_BUSYBOX": "$(location %s)" % _BUSYBOX,
-        "IDLE_HELPERS_IDLE": "$(location guest/idle.sh)",
         "IDLE_HELPERS_LIB": "$(location guest/lib.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -11932,7 +12408,7 @@ cc_test(
 # Setuid, setgid and file capabilities where the answer turns on capabilities:
 # the daemon's (without every capability, in a child user namespace) and a
 # namespaced caller's, natively and through dcfs
-# (guest/caller_capabilities_test.cc; credentials.sh keeps the tables).
+# (guest/caller_capabilities_test.cc; credentials_test has the tables).
 qemu_cc_test(
     name = "caller_capabilities_test",
     size = "small",

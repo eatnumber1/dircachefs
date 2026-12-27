@@ -262,9 +262,7 @@ guest against the checks, and so does CI for those tiers, while CI's large
 tier runs what ships. `plain_dcfs = True` boots the plain build whatever
 the tier, for a test that measures what ships: `memory_test` (its RSS
 ratios would count the checker's full
-check at startup filling SQLite's page cache, and its per-request sets) and
-`readdir_boundary_test` (its warm listing's time limit would count the
-checks' per-request cost). The
+check at startup filling SQLite's page cache, and its per-request sets). The
 forged-request harness (`//dcfs:dir_cache_fs_test`) installs the checker
 itself, in every tier.
 
@@ -375,7 +373,7 @@ no sync point of dcfs's own pins the quiet kernel's two settings for its run
 `start_daemon` call, and the `QuietWriteback` of `guest/guest.h`). That
 quiets the kernel's flusher too, where the old `--sync_interval_sec` silenced
 dcfs alone, so the noisy run's periodic writeback does not reach those tests:
-the fault tests (`fault_*`, `enospc_*`), `power.sh`, `release_leak.sh`,
+the fault tests (`fault_*`, `enospc_*`), `power.sh`, `release_leak_test`,
 `write.sh`, `sqlite_durability.sh`, `syscall_traces.sh`, `poison_cache_test`,
 `fault_lookup_test` and the two deployment tests that pin.
 
@@ -688,14 +686,15 @@ a third of its held descriptors. `reclaim_scans` is the pages kswapd and
 direct reclaim scanned since the sampler started (`slabs_scanned`, the slab
 shrinkers' objects, also counts `drop_caches`, so only the first is judged).
 `run-qemu.sh` warns when it is nonzero; a test whose meaning depends on
-nothing being evicted (`destroy.sh`, `idle.sh`, `release_leak.sh`) calls
-`require_no_reclaim` (`guest/lib.sh`) and fails, saying "fix: raise the
+nothing being evicted (`destroy_test`, `idle_test.cc`, `release_leak_test`) calls
+`require_no_reclaim` (`guest/lib.sh`) or, in C++, `NothingReclaimed`
+(`guest/reclaim.h`), and fails, saying "fix: raise the
 target's mem; see test/qemu/README.md, "Guest memory"".
 `cancel_test` and `cancel_inventory_test` call it too: their request counts
 move with reclaim ("Disk request counts"). For a test that holds many
 inodes, size by `MemTotal - MemFree` at the end of the run instead.
-`memory_test` is sized that way (step 7.4b; `memory.sh` calls
-`require_no_reclaim`): its `peak_used` grows with the allowance (the page
+`memory_test` is sized that way (step 7.4b; it calls
+`NothingReclaimed`): its `peak_used` grows with the allowance (the page
 cache and slab fill what they are given), so the table's numbers are the
 `peak_used` at the allowance shown, and the allowance is the least that
 showed no reclaim (plain 576 on xfs, ASan 768) plus one 64 MiB step.
@@ -865,23 +864,22 @@ dcfs symbolizes to the same function in both and, from the build's, to a file
 and line.
 
 The helpers that few guests run (`RARE_GUEST_HELPERS` in `guest_helpers.bzl`:
-`dcfs_bench`, `crash_states`, `fsstress`, `fsx`, `replay-log`,
-`memory_verdicts`) are not in the image but in the archive of
-the guests that name them, which is appended after the image as the guest's
-scripts are (the scripts archive: `/bin/<name>` beside `/tests/`), so that a
-guest that needs none leaves 30 MB of the stripped ASan image (20 of the plain
-one) unpacked, and a change to one rebuilds the guests that run it and no
-others. `GUEST_HELPERS_OF_SCRIPT` says which script's guest holds which;
-`make_scripts_archive` reads the scripts of the guest's closure when it builds
-the archive and fails, with the fix, if they name a rare helper the entry
-lacks (`the guest's scripts name X, which its image does not hold`), if the
-entry has one no script names, or if a line builds a name under `/bin/` from
-a variable (end the line with `# helper-name-ok: why` when it is not one of
-the helpers). What it cannot see: a rare helper that C++ runs by path, and a
+`dcfs_bench`, `crash_states`, `fsstress`, `fsx`, `replay-log`) are not in the
+image but in the archive of the guests that name them, which is appended after
+the image as the guest's scripts are (the scripts archive: `/bin/<name>` beside
+`/tests/`), so that a guest that needs none leaves 30 MB of the stripped ASan
+image (20 of the plain one) unpacked, and a change to one rebuilds the guests
+that run it and no others. `GUEST_HELPERS_OF_SCRIPT` says which script's guest
+holds which; `make_scripts_archive` reads the scripts of the guest's closure
+when it builds the archive and fails, with the fix, if they name a rare helper
+the entry lacks (`the guest's scripts name X, which its image does not hold`),
+if the entry has one no script names, or if a line builds a name under `/bin/`
+from a variable (end the line with `# helper-name-ok: why` when it is not one
+of the helpers). What it cannot see: a rare helper that C++ runs by path, and a
 name assembled from parts. The image's `init` still names `dcfs_bench` in the
 coverage `pidof` and `killall` lists: both pass over a program that is not
-there. Not yet moved: SibylFS's `fs_test_*` and its suite tarball
-and the two `kernel_bugs` helpers (19 MB of the ASan image).
+there. Not yet moved: SibylFS's `fs_test_*` and its suite tarball and the two
+`kernel_bugs` helpers (19 MB of the ASan image).
 
 What follows is how `ASAN_STRESS_LONG_MEM` was sized at 1024 MiB before that,
 when the other large-dcfs tests had 832. CI run 40782487068 killed
@@ -950,8 +948,8 @@ ext4/xfs/btrfs variants) and the allowances (`mem=` plain, `asan_mem=` for
 | boot, cache_permissions, lifecycle, atime, copy, boundary, credentials, create, crash, handles, power, readonly, rename, setattr, release_leak, nfs, passthrough (60-102 plain) | 52-102 | 179-224 (145-190 before the SibylFS files of step 12.18b, 2026-10-17; nfs 221) | 256 | 704 default; explicit allowances override it |
 | names, names_random, readdir_boundary, idle_short, pjdfstest (3 shards; idle_long runs on UML, sampled once a second) | 57-75 | 433-570 | 256 | 1280 (idle_short 1024) |
 | xfstests (6 shards per file system; step 17.1, 122-123 tests each; `holetest` and `fsx` in shards 3 and 5 hold 460-520 MiB of anonymous memory) | 716-739 at 1024 (min available 231 MiB, no OOM kill; the guest's MemTotal is 971 MiB; at 512 the OOM killer took `holetest`, at 768 min available fell to 33 MiB); `reclaim_scans` is nonzero in shards 3, 5 and 6 (xfstests drops the caches itself and the tests write more than the guest holds), which does not matter here: no check counts held inodes or FORGETs | ASan: 386 (ext4 shard 1), 821 (btrfs shard 11; lowest MemAvailable 161 MiB); UBSan: 228 and 713 (2026-12-16). At 1024 under ASan, xfs shards 4 and 21 were OOM-killed in generic/530 (it opens 45,891 files; the process was 540 MB). Measured at 2048 (2026-12-20, remote executors, `reclaim_scans=0`): 1232 (xfs shard 4, which runs generic/530), 897 (xfs shard 21), 853 (ext4 shard 21); generic/530 alone 1211 (xfs) and 1114 (ext4), its largest process 600-650 MB (`dcfs_hwm` reads 0 in these guests). 1232 plus the 59 MiB kernel reservation, plus 50%, rounded up to 64: 1984, at which shards 4 and 21 ran again (peaks 1223 and 885) | 1024 | 1984 |
-| enospc_backing (step 11.4c; ASan measured at 1536, 2026-10-08) | 72-90 | 286-314 ext4/xfs, 486 btrfs (`reclaim_scans=0`; 384 ran out on btrfs in CI) | 256 | 832 |
-| enospc_cache (step 11.4c, the same way) | 69-88 | 284-312 | 256 | 704 (the default; 576 was too little for the image, 2026-12-22) |
+| enospc_backing (the shell script it replaced; ASan measured at 1536, 2026-10-08) | 72-90 | 286-314 ext4/xfs, 486 btrfs (`reclaim_scans=0`; 384 ran out on btrfs in CI) | 256 | 832 |
+| enospc_cache (the same way) | 69-88 | 284-312 | 256 | 704 (the default; 576 was too little for the image, 2026-12-22) |
 | fault_* and ACE tests on RAM disks (step 26.17; plain measured at 1024, ASan at 2048; see "RAM disks") | 176-333 (ext4 176-243, btrfs 193-226, xfs 243-333) | 306-519 | 384-576 | 512-832 |
 | write | 136-153 | 224-248 | 320 | 768 |
 | sibylfs (step 12.18b; 51 scripts, or 526 for the sample, 2026-10-17; `reclaim_scans=0`; 512 under ASan ran out of memory) | 98-139 | 629-690 at 1024 | 320 | 1152 |
@@ -1264,7 +1262,6 @@ gate is disabled.
 | interruption points (Phase 22: an interrupted request replies `EINTR` at its next interruption point) | `//dcfs:dir_cache_fs_test`'s cancellation tests (a fake interruption source, and a forged `FUSE_INTERRUPT` read by the real `SessionLoop`) and `//test/qemu:cancel_test`; without the interruption points the harness tests fail, and `cancel_test`'s interrupted listing took 12.1 s after the signal (the population's 13.6-19.5 s in `cancel_inventory_test`) |
 | fault sweep: every backing call site a short workload reaches, failed once (26.6) | `//dcfs:dir_cache_fs_fault_sites_test`'s `FaultSitesTest.SweepReportsABrokenInvariant` (an iteration that breaks an invariant is reported, naming the site it failed) |
 | slopes: every operation class's steps, transactions, WAL fsyncs and backing syscalls at N = 100 and 1000 bounded by a * N + b (26.4b) | `//dcfs:dir_cache_fs_slope_test`'s `SlopeTest.AnExtraCostPerOperationIsCaught` (two more statement steps per create exceed the bound) |
-| FUSE requests per user-level operation (26.4b: `guest/request_budgets.txt`) | `//test/qemu:request_lib_test` (the real `guest/request_lib.sh` delta over canned counter snapshots, and a request count above its budget failing) |
 | the guest's cost accounting (26.17: the CPU of the cgroup the daemon is started in, read in microseconds, and `cost_exec.sh`, which joins it before the exec) | `//test/qemu:cost_report_test` (the real functions of `guest/init` over canned cgroup files: a missing cgroup is an error, not 0; the command runs with its arguments intact and its own pid in `cgroup.procs`; not at all if the cgroup cannot be joined; `lib.sh`'s reader is `init`'s) |
 | the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `//test/qemu:run_qemu_cost_test` (a fake clock and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
 | the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line); `//test/qemu:dcfs_xfstests_plan_test` has the line that the guest prints; the guest's program itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
@@ -1573,7 +1570,7 @@ appended until `ENOSPC`, as root, so ext4's reserved blocks go too).
 
 | Test | What it injects | What must hold |
 |---|---|---|
-| `enospc_backing_test` (`qemu_test_matrix`: ext4 small, xfs and btrfs medium) | the backing filesystem full before dcfs starts; then through dcfs: creates until one fails, a 64 KiB write past a file's end, a mkdir, a 2000-byte xattr, a rename into the full directory | each that fails fails with `ENOSPC` and is not served as done (served tree and xattr equal the backing filesystem's); on ext4 and xfs every one fails, on btrfs (metadata reserved apart) only the write must; after the fill is removed through dcfs the same operations work, also after a restart |
+| `enospc_backing_test` (ext4 small, xfs and btrfs medium) | the backing filesystem full before dcfs starts; then through dcfs: creates until one fails, a 64 KiB write past a file's end, a mkdir, a 2000-byte xattr, a rename into the full directory | each that fails fails with `ENOSPC` and is not served as done (served tree and xattr equal the backing filesystem's); on ext4 and xfs every one fails, on btrfs (metadata reserved apart) only the write must; after the fill is removed through dcfs the same operations work, also after a restart |
 | `enospc_cache_test` (ext4, small) | the cache database's filesystem full: before a create (phase 1), after a file was created and before it is closed (its release cannot record the attributes, so the listing of the directory meets `ENOSPC`), while a create and then a rename are held in phase 2 (phase 3), before a periodic sync point | the create fails with `ENOSPC` and never reaches the backing filesystem; the held create is replied as done or `EEXIST` and the kernel never answers "no such file" for it (the bug this step fixed), the held rename is replied as done; reads fail with `ENOSPC` (a listing is read with `testutil readdir-ino`: busybox `ls` ends a listing at a readdir error without saying so) or answer right; the failed sync point keeps the dirty set; after space is freed and a restart, everything served matches the backing filesystem |
 
 Both boot the checking build in every variant (ext4 small, xfs and btrfs
@@ -1775,17 +1772,14 @@ are budgeted: no time, no sizes, and the cache database's own syscalls
 (`cache`) are reported, not gated. The gate's self-check is
 `//test/qemu:strace_lib_test`.
 
-### Request budgets
+### Request counts
 
-`guest/request_budgets.txt` (step 26.4b) holds, per user-level operation
-(`ls -l` of 100 entries, `find` over a tree, `stat` of a path 10 deep, `cat`
-of a file), the most FUSE requests of each opcode (LOOKUP, GETATTR,
-READDIRPLUS, READDIR, OPENDIR, OPEN) the kernel may send dcfs for it, on a
-cold kernel cache and a warm dcfs cache. `//test/qemu:request_counts_test`
-counts them with the checking daemon's cost counter (`$DCFS_COUNTERS_FILE`,
-`guest/request_lib.sh`) and compares them as the syscall budgets are
-compared, in the plain build only (see "Budgets"). The budgets started at
-the observed counts.
+`//test/qemu:request_counts_test` holds, per user-level operation (`ls -l` of
+100 entries, `find` over a tree, `stat` of a path 10 deep, `cat` of a file),
+the FUSE requests that the kernel sends dcfs for it, on a cold kernel cache and
+a warm dcfs cache, by the checking daemon's cost counter
+(`$DCFS_COUNTERS_FILE`, `guest/daemon_costs.h`). They are exact, and judged in
+the plain build only (see "Budgets").
 
 ## Budgets in three parts (step 26.17)
 
@@ -1887,7 +1881,7 @@ up to 2.4 times the median, and with the host overloaded some read 0 to 5
 microseconds (the guest takes the time its vCPU did not run out of the time a
 task ran, and a short interval comes out empty). A gate of a doubling failed on
 a loaded host on its first try. Operations of milliseconds are measured by
-their counts, which `request_budgets.txt` has. CPU time remains context rather
+their counts, which that test has. CPU time remains context rather
 than a gate, as the load-agnostic-test and deciding-measure rules require.
 
 ### Instructions instead of CPU time (step 26.36: measured, not switched)
@@ -1994,7 +1988,7 @@ than the mount does. btrfs and xfs have no such reader. dcfs's sync points
 follow the kernel's writeback (row F1062), off on the quiet kernel, so none runs
 on its own; a test that needs one at a moment makes that request under
 `testutil sync-point`, which sets the kernel's periodic writeback off and its
-expiry to zero for it (`idle.sh`, the fault tests).
+expiry to zero for it (`idle_test.cc`, the fault tests).
 
 **Reads and writes count requests issued, merged ones included (26.34).** The
 block layer merges adjacent requests by how fast the disk takes them, and that
@@ -2015,7 +2009,7 @@ cannot fail from load: `mount_dcfs.sh` (the unmount helper took at least a
 second with the backing disk's writes delayed by `dm-delay` for two, under
 UML's virtual clock: a lower bound on a latency the test injected, which load
 only lengthens). The timings that other scripts print (`cancel_inventory.sh`,
-`destroy.sh`, `stress.sh`) decide nothing.
+`stress.sh`) decide nothing.
 
 ### Load starvation
 
@@ -2380,28 +2374,24 @@ ext4, xfs and btrfs.
 
 - `boot_test` (`guest/boot.sh`): dcfs and fhtest are present and runnable,
   and the scratch disk mounts.
-- `readonly_test` (`guest/readonly.sh`): step 3.2's read-only ops
-  (Lookup/Getattr/Readdir(plus)/Readlink/Getxattr/Listxattr/Statfs) served
-  from the cache -- inode numbers matching the backing filesystem, and
-  (checked via `/sys/block/<dev>/stat`) that a warm cache causes *zero*
-  reads from the backing block device, including after killing and
-  restarting the daemon against the same cache database. Also, with vdc
-  mounted below SOURCE after the start, the directory vdc covers is served
-  as itself (`covered-*`): dcfs reads SOURCE through a clone of its mount.
+- `readonly_test_<fstype>` (`guest/readonly_test.cc`): names, attributes and
+  link targets are the backing filesystem's, inode numbers included, and a
+  second listing of the tree reads nothing from the backing disk, also after a
+  restart with the same cache database. With vdc mounted below SOURCE after
+  the start, the directory vdc covers is served as itself: dcfs reads SOURCE
+  through a clone of its mount.
 - `deployment_test_<fstype>` (`guest/deployment_test.cc`): russ's layout
   with vdc mounted below SOURCE before or after the start, and vdc's mount
   bound over the same name in the dcfs mount, cold and then warm: dcfs
   starts and serves the covered directory, the bind serves vdc at no FUSE
   request, and the rest stays cached.
-- `passthrough_test` (`guest/passthrough.sh`): step 3.3's file contents via
-  FUSE passthrough -- a small file and a 64 MiB file read through dcfs
-  match the backing files, a content read (unlike metadata) does move the
-  backing device's block-read counter, dcfs's own CPU time during a 64 MiB
-  read stays low enough that the kernel must be reading the backing file
-  directly, a non-read-only open succeeds and its write lands on the
-  backing filesystem (step 4.4; `write_test` has the full write-through
-  test), 200 open/release cycles leak no fds, and all of this still works
-  after killing and restarting the daemon against the same cache database.
+- `passthrough_test_<fstype>` (`guest/passthrough_test.cc`): file contents via
+  FUSE passthrough: files and a tree read through dcfs match the backing
+  ones, also after a restart with the same cache; a content read (unlike
+  metadata) reads the backing disk; dcfs answers almost no READ of a 64 MiB
+  file, so the kernel reads the backing file itself; a write lands on the
+  backing filesystem (`write_test` has the full write-through test); and 200
+  files read and closed leave no descriptor in the daemon.
 - `kernel_facts_test` (`guest/kernel_facts_test.cc`, a `qemu_cc_test` with no
   dcfs in it; the other `kernel_facts_*_test.cc` are in `docs/testing.md`,
   "Differential testing and conformance"): pins of the kernel's setid,
@@ -2459,19 +2449,13 @@ ext4, xfs and btrfs.
   below the source refused, and a non-root caller. busybox's `mount` runs
   no helpers, so `mount -t dcfs` is a SKIP here (step 15.6 runs it with
   util-linux).
-- `handles_test` (`guest/handles.sh`): step 3.4b's NFS export handles
-  (`FUSE_CAP_EXPORT_SUPPORT`, exercised with `//tools/base:fhtest`) -- a handle
-  for a file on the source device opens and
-  reads back the right content; the reported generation is 0 for the root
-  and nonzero (and stable across a restart) for everything else; a handle
-  survives a daemon restart against the same cache database; a doctored
-  generation is rejected with ESTALE; an inode number recycled behind
-  dcfs's back invalidates the old row so its handle comes back ESTALE; and
-  wiping the cache database -- the one case that does *not* survive --
-  also yields ESTALE, from a freshly reseeded generation counter. It
-  cannot show a name created behind dcfs's back become visible (the
-  exclusive-access model: write-through invalidates only changes made
-  through dcfs), and does not try. A check that fails for a reason
+- `handles_test` (`guest/handles_test.cc`): the file handles that an NFS
+  server uses. A handle opens its file, also after a restart; the root's
+  generation is 0 and every other is not; a handle with another generation,
+  of a file whose inode number was given to another behind dcfs's back, or
+  from before the cache was wiped is `ESTALE`.
+
+  A check that fails for a reason
   outside dcfs (a kernel gap) is kept and disabled googletest-style:
   `disabled` (`guest/lib.sh`) reports it as `TEST DISABLED_<name>
   DISABLED (<reason>)` and its would-be verdict ("would PASS"/"would
@@ -3160,7 +3144,7 @@ every run.
 The plain forget windows cannot show dcfs's hold. In one `drop_caches` the
 FUSE inode and the client's inode go together, and the FORGET may come before
 or after the client's inode, so the forget finds dcfs's hold or not, with the
-same calls either way. The window pair that shows it follows idle.sh's order:
+same calls either way. The window pair that shows it follows idle_test's order:
 the user holds an O_PATH descriptor on every file through dcfs (so the kernel
 keeps the FUSE inodes), the caches are dropped (a client inode that dcfs's own
 descriptor holds survives, any other goes: `reclaim-pinned`, and the walk
@@ -3352,7 +3336,7 @@ ioctls; the guest has no dmsetup) are subcommands of the same binary.
 | `bench_write_test` | large, manual | only `Write` and `SetidWrite` with the request log on; prints request counts by operation, never fails on them (step 17.2c) |
 | `idle_short_test` (matrix) | medium | pass/fail, 60 s: the backing device's `/proc/diskstats` read and write counts do not move while a warm dcfs serves `statfs`, `stat` and `ls` of cached paths (after the kernel's caches were dropped) |
 | `idle_long_test` | large | the same for 600 s of virtual time: UML only, with time travel, about a minute of wall time (see "A UML guest with time travel"); its UML target is in the weekly ASan and UBSan runs; no QEMU run |
-| `memory_test` (matrix) | medium | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory.sh` for why "RSS shrinks back" cannot be asserted |
+| `memory_test` (matrix) | medium | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory_test.cc` for why "RSS shrinks back" cannot be asserted |
 | `cancel_inventory_test` | small | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below; passes if every step ran, two boots print the same times and they are the build's expected ones (UML with `time_travel = "ext"` only, no QEMU run; 2026-12-18) |
 | `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) does under a quarter of the reads of the full listing (UML with `time_travel = "ext"` only, no QEMU run: the QEMU kernel with virtio disks under dm-delay is not exercised; two boots print the same counts, which are asserted per build; 2026-12-18), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
 
@@ -3589,12 +3573,12 @@ writeback changes them); a noisy run prints one line saying so.
 
 A shell test asks for it with `time_travel = True` on `qemu_test` (with
 `uml = True`): the macro then declares `<name>_uml` alone, with no QEMU
-target, as `qemu_cc_test` does. `idle_long_test` is the first (600 s of the
-guest's clock in about a minute of wall time; no QEMU run of it at all:
-russ, 2026-12-13, "Drop it"). What `guest/idle.sh` does to wait on events:
-it reads the disk's counters only when `/proc/diskstats` shows no request in
-flight on it, in a loop that does not sleep (a sleeping guest jumps to its
-next timer without waiting for the host), and `quiesce_daemon` does not
+target, as `qemu_cc_test` does. `idle_long_test`, a `qemu_cc_test`, has 600 s
+of the guest's clock in seconds of wall time, and no QEMU run at all (russ,
+2026-12-13, "Drop it"). What `guest/idle_test.cc` does to wait on
+events: it reads the disk's counters only when `/proc/diskstats` shows no
+request in flight on it, in a loop that does not sleep (a sleeping guest jumps
+to its next timer without waiting for the host). `quiesce_daemon` does not
 count a daemon blocked in the kernel as quiet. The disk's name is the
 kernel's (`disk_kernel_name` in `guest/lib.sh`: vdb under virtio-blk, ubdb
 under UML). The weekly ASan and UBSan runs are of its UML target

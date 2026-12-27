@@ -66,7 +66,7 @@
 #                         (the backing is durable, the cache's phase 3 is not)
 #              fail3      a create that reaches the backing filesystem and
 #                         whose phase 3 fails (the cache filesystem is full:
-#                         guest/enospc_cache.sh's fault point), then the
+#                         guest/enospc_cache_test.cc's fault point), then the
 #                         space is freed
 #              lookup     the kernel's caches dropped (no sync), then a lookup
 #                         of every name the sequences use
@@ -536,9 +536,9 @@ mixed_event_listing() {
 }
 
 # fail3: a create held in phase 2 (the backing filesystem frozen) while the
-# cache filesystem fills, so that its phase 3 cannot commit; as
-# guest/enospc_cache.sh's "phase 3 cannot commit". The create happened on the
-# backing filesystem; dcfs replies EEXIST.
+# cache filesystem fills, so that its phase 3 cannot commit, as in
+# guest/enospc_cache_test.cc. The create happened on the backing filesystem; dcfs
+# replies EEXIST.
 mixed_event_fail3() {
 	# The first of t/f3, t/g, t/h the backing filesystem does not have: the
 	# object an earlier fail3 of the sequence left there would turn this
@@ -555,9 +555,9 @@ mixed_event_fail3() {
 	fd_thaw back || fail ace-fail3 "FITHAW of the backing filesystem failed"
 	wait "$BG_PID"; f3_rc=$?
 	BG_PID=""
-	# The create happened and cannot be recorded, so it is replied as EEXIST (as
-	# guest/enospc_cache.sh asserts); another reply is a different fault than
-	# the one this event stands for.
+	# The create happened and cannot be recorded, so it is replied as EEXIST
+	# (guest/enospc_cache_test.cc asserts it); another reply is a different
+	# fault than the one this event stands for.
 	if [ "$f3_rc" -eq 0 ] || ! grep -q "File exists" /tmp/f3.err; then
 		fail ace-fail3 "$MIXED_SEQ: the create whose phase 3 failed was replied rc=$f3_rc $(cat /tmp/f3.err)"
 	fi

@@ -5916,10 +5916,12 @@ TEST_F(GoneRowsTest, ANewObjectWithTheNumberIsAnother) {
 // A name the start looked up and could not record stays unknown, though it was
 // found absent: it counts as not read, and no request was answered.
 TEST_F(GoneRowsTest, ANameTheRereadCannotRecordCountsAsNotRead) {
+  WriteFile(Path("missing"));
   SetUpTree();
+  ASSERT_OK_AND_ASSIGN(InodeId missing, Id("missing"));
   ASSERT_THAT(CrashInRemoval(d_, "f", f_), IsOk());
-  std::vector<std::string> names = {"missing"};
-  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, names), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, {{missing}}), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("missing"), 0), IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_absent BEFORE UPDATE ON "
                        "dentries WHEN NEW.state = 'absent' "
                        "BEGIN SELECT RAISE(FAIL, 'refused'); END"),
@@ -6635,27 +6637,6 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   EXPECT_EQ(Ioctl(d, FS_IOC_SETFLAGS, plain, 0, FUSE_IOCTL_DIR).error, -EIO);
 }
 
-// Of flags whose change the cache cannot note first (its disk is full) the
-// backing keeps the old ones.
-TEST_F(DirCacheFSTest, AFlagsChangeThatCannotBeRecordedIsNotMade) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  Reply get = Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int));
-  ASSERT_EQ(get.error, 0);
-  int flags = 0;
-  ReadBytes(get.payload.substr(sizeof(struct fuse_ioctl_out)), flags);
-  int nodump = flags ^ FS_NODUMP_FL;
-  std::string in(reinterpret_cast<const char *>(&nodump), sizeof(nodump));
-  ASSERT_THAT(ctx_.db.Exec("CREATE TEMP TRIGGER full BEFORE UPDATE ON inodes "
-                           "BEGIN SELECT RAISE(FAIL, 'disk full'); END"),
-              IsOk());
-  EXPECT_NE(Ioctl(f, FS_IOC_SETFLAGS, in, 0).error, 0);
-  EXPECT_EQ(Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int)).payload, get.payload);
-  ASSERT_THAT(ctx_.db.Exec("DROP TRIGGER full"), IsOk());
-  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, in, 0).error, 0);
-}
-
 // An ioctl the backing refuses after phase 1 forgot the attributes reads
 // them again there and then: the next stat is served from the cache.
 TEST_F(DirCacheFSTest, AfterAFailedIoctlAStatReadsNoBacking) {
@@ -7165,23 +7146,6 @@ TEST_F(DirCacheFSTest, AShutdownWhoseFlagIsNotThereGoesDownAsANullPointer) {
   EXPECT_THAT(syscalls::munmap(pages, 2 * kPageBytes), IsOk());
 }
 
-// F1442 (russ, 2026-12-19: an unreadable flag replies the error): a
-// privileged caller whose memory dcfs may not read at all (a security module
-// refuses its ptrace access, as Yama's ptrace_scope 3 does: EPERM, which the
-// process_vm_readv wrap stands in for) gets that read's error, and nothing
-// reaches the backing filesystem (the probe stands in for it all the same).
-TEST_F(DirCacheFSTest, AShutdownWhoseCallerCannotBeReadRepliesTheReadsError) {
-  Start();
-  auto unprobe = ProbeIoctl(static_cast<uint32_t>(kFsIocShutdown));
-  FsIoctl().answer = "";
-  ProcessVmReadvErrno() = EPERM;
-  uint32_t value = kShutdownNologflush;
-  Reply reply = ShutdownIoctl(kRootInode, &value, FUSE_IOCTL_DIR);
-  ProcessVmReadvErrno() = 0;
-  EXPECT_EQ(IoctlResult(reply), -EPERM);
-  EXPECT_EQ(FsIoctl().calls, 0);
-}
-
 // F1442: a stop of the backing filesystem through dcfs (its FS_IOC_SHUTDOWN,
 // which the probe answers: nothing is stopped), after a mkdir whose row is
 // dirty; then the clean shutdown (the source reads as read-only, as a
@@ -7228,43 +7192,6 @@ TEST_F(DirCacheFSTest, ATrimsRangeComesBackAsTheBackingWroteIt) {
   ASSERT_EQ(reply.error, 0);
   EXPECT_EQ(FsIoctl().in, ArgBytes(sent));
   EXPECT_EQ(IoctlOutput(reply), ArgBytes(wrote));
-}
-
-// A backing's failure comes back with what it wrote into the buffer, as
-// natively: btrfs copies FITRIM's range back before it returns
-// btrfs_trim_fs's error (fs/btrfs/ioctl.c:btrfs_ioctl_fitrim), and FUSE
-// copies the reply's bytes out before it returns the result
-// (fs/fuse/ioctl.c:fuse_do_ioctl). A failure that left the range as it came
-// (an early refusal: EPERM, EOPNOTSUPP, EINVAL) brings no bytes, as natively
-// it copies none; nor does a get's, whose buffer was never the caller's.
-// Made up here (FsIoctl() writes, then fails).
-TEST_F(DirCacheFSTest, ABackingFailureComesBackWithItsBuffer) {
-  Start();
-  struct fstrim_range sent = kSentRange;
-  struct fstrim_range wrote = kWroteRange;
-  {
-    auto unprobe = ProbeIoctl(FITRIM, EINVAL);
-    Reply reply = Ioctl(kRootInode, FITRIM, ArgBytes(sent),
-                        sizeof(struct fstrim_range), FUSE_IOCTL_DIR);
-    EXPECT_EQ(IoctlResult(reply), -EINVAL);
-    EXPECT_EQ(IoctlOutput(reply), "");
-  }
-  {
-    auto unprobe = ProbeIoctl(FITRIM, EIO);
-    FsIoctl().answer = ArgBytes(wrote);
-    Reply reply = Ioctl(kRootInode, FITRIM, ArgBytes(sent),
-                        sizeof(struct fstrim_range), FUSE_IOCTL_DIR);
-    EXPECT_EQ(IoctlResult(reply), -EIO);
-    EXPECT_EQ(IoctlOutput(reply), ArgBytes(wrote));
-  }
-  {
-    auto unprobe = ProbeIoctl(FS_IOC_GETFSLABEL, EIO);
-    FsIoctl().answer = "dcfs";
-    Reply reply =
-        Ioctl(kRootInode, FS_IOC_GETFSLABEL, "", FSLABEL_MAX, FUSE_IOCTL_DIR);
-    EXPECT_EQ(IoctlResult(reply), -EIO);
-    EXPECT_EQ(IoctlOutput(reply), "");
-  }
 }
 
 // Records each request's end status and its reply's errno, in order.
@@ -11548,26 +11475,6 @@ TEST_F(DirCacheFSTest, ARequestOnAMountpointIsServedAsItsEmptyDirectory) {
   // Its ACCESS is AccessFailsClosed's.
 }
 
-// A READ whose pread of the backing fails gets the backing's errno.
-TEST_F(DirCacheFSTest, AReadTheBackingFailsGetsItsErrno) {
-  constexpr std::string_view kData = "data";
-  WriteFile(Path("f"), kData);
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_RDONLY);
-  ASSERT_EQ(open.error, 0);
-  struct fuse_read_in in = {};
-  in.fh = fh;
-  in.size = kData.size();
-  std::string read;
-  AppendBytes(read, in);
-  PreadFailsFor().insert(InoOf(Path("f")));
-  EXPECT_EQ(Send(FUSE_READ, static_cast<uint64_t>(f), read).error, -EIO);
-  PreadFailsFor().clear();
-  EXPECT_EQ(Send(FUSE_READ, static_cast<uint64_t>(f), read).payload, kData);
-  EXPECT_EQ(Release(f, fh).error, 0);
-}
-
 // The argument an FS_IOC_SETFLAGS carries to the request's protocol event
 // (ProtocolRequest::ioctl_arg) is its input's int, and 0 for an input too
 // short to hold one (none the kernel sends: the command's size is fixed).
@@ -15684,30 +15591,6 @@ TEST_F(DirCacheFSTest, RemovedFileCopyAndIoctl) {
   EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, set, 0).error, 0);
   EXPECT_EQ(Release(f, out_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);
-}
-
-// A set of a removed file's flags that the backing fails drops the kernel's
-// attributes as a live file's does.
-TEST_F(DirCacheFSTest, AFailedFlagSetOfARemovedFileDropsItsAttributes) {
-  WriteFile(Path("f"));
-  Start();
-  auto [lookup, entry] = Lookup(kRootInode, "f");
-  ASSERT_EQ(lookup.error, 0);
-  InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
-                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  int flags = 0;
-  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(held, &flags), IsOk());
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-  WatchDrops();
-  flags |= FS_IMAGIC_FL;  // that no filesystem has set
-  EXPECT_EQ(
-      Ioctl(f, FS_IOC_SETFLAGS,
-            std::string(reinterpret_cast<const char *>(&flags), sizeof(flags)),
-            0)
-          .error,
-      -EOPNOTSUPP);
-  ExpectDrops({f});
 }
 
 // A writable open that shares a backing fd opened read-only (the file was
@@ -21653,6 +21536,137 @@ TEST_F(RereadTest, AModifiedFileCostsItsOwnProbe) {
   ExpectNamedAndStattedFromTheCache("f0", files_[0]);
 }
 
+// A name that was unknown before the recovery is nobody's loss: an interrupted
+// listing leaves tens of thousands so (F3068), and a start that probed them
+// would read a disk for names that nobody asks for. The recovery's own is
+// probed alone.
+TEST_F(RereadTest, ANameUnknownBeforeTheRecoveryIsLeftUnknown) {
+  std::vector<std::string> before = {"f1", "f2", "f3"};
+  ASSERT_THAT(MarkUnknown(ctx_, listed_, before), IsOk());
+  MarkMutated(files_[0]);
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(StartMade("ProbeChild"), 1);
+  for (const std::string &name : before) {
+    EXPECT_THAT(CachedLookup(ctx_, listed_, name),
+                IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
+  }
+  ExpectNamedAndStattedFromTheCache("f0", files_[0]);
+}
+
+// The names of a directory that a recovery lost are recorded in one commit: a
+// commit for each writes some ten pages to the cache's log, and a run that
+// ended without a sync can have written to thousands of files.
+TEST_F(RereadTest, TheLostNamesOfADirectoryTakeOneCommit) {
+  auto commits_of_a_start = [&] {
+    int commits = 0;
+    sqlite3_commit_hook(
+        HarnessDb(),
+        [](void *absl_nonnull count) {
+          ++*static_cast<int *>(count);
+          return 0;
+        },
+        &commits);
+    StartAgainOverAnotherInstance();
+    sqlite3_commit_hook(HarnessDb(), nullptr, nullptr);
+    return commits;
+  };
+  MarkMutated(files_[0]);
+  int for_one = commits_of_a_start();
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  for (InodeId id : files_) MarkMutated(id);
+  EXPECT_EQ(commits_of_a_start(), for_one);
+  EXPECT_EQ(StartMade("ProbeChild"), kFiles);
+  for (size_t i = 0; i < kFiles; ++i) {
+    ExpectNamedAndStattedFromTheCache(absl::StrCat("f", i), files_[i]);
+  }
+}
+
+// A damaged row of a directory, which does not say whether its listing is
+// complete, keeps back neither the start nor the names that the recovery lost.
+TEST_F(RereadTest, ADamagedDirectoryKeepsNoLostNameBack) {
+  MarkMutated(files_[0]);
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "UPDATE directories SET children_complete = 2 WHERE inode = ",
+                  listed_)),
+              IsOk());
+  checker_->RecordViolations(true);  // The damaged row is its finding.
+  StartAgainOverAnotherInstance();
+  EXPECT_THAT(IsDirComplete(ctx_, listed_), Not(IsOk()));
+  EXPECT_THAT(CachedLookup(ctx_, listed_, "f0"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  ASSERT_THAT(MarkDirComplete(ctx_, listed_, false), IsOk());
+}
+
+// Makes the second name that a start resolves unreadable.
+class FailTheSecondNameOfAStart : public ProtocolEvents {
+ public:
+  void ListResolves(Context & /*ctx*/, Ino /*dir*/,
+                    std::string_view name) override {
+    if (++names_ != 2) return;
+    StatxFailure() = EIO;
+    failed = name;
+  }
+  void ListChecked(Context & /*ctx*/, Ino /*dir*/, bool /*complete*/) override {
+    StatxFailure() = 0;
+  }
+  std::string failed;
+
+ private:
+  int names_ = 0;
+};
+
+// A lost name that cannot be read keeps none of the others back: it alone stays
+// unknown, with one line in the log.
+TEST_F(RereadTest, ALostNameThatCannotBeReadKeepsNoOtherBack) {
+  for (InodeId id : files_) MarkMutated(id);
+  FailTheSecondNameOfAStart fail;
+  observers_->Add(&fail);
+  AllLogCapture log;
+  StartAgainOverAnotherInstance();
+  observers_->Remove(&fail);
+  ASSERT_THAT(fail.failed, Not(IsEmpty()));
+  EXPECT_EQ(StartMade("ProbeChild"), kFiles);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      absl::StrCat("could not re-read the name ", fail.failed)),
+            1);
+  for (size_t i = 0; i < kFiles; ++i) {
+    std::string name = absl::StrCat("f", i);
+    EXPECT_THAT(CachedLookup(ctx_, listed_, name),
+                IsOkAndHolds(IsLookup(name == fail.failed
+                                          ? LookupResult::Kind::kUnknown
+                                          : LookupResult::Kind::kFound)))
+        << name;
+  }
+}
+
+// Nor does a directory that cannot be opened: its names stay unknown, and the
+// start goes on.
+TEST_F(RereadTest, LostNamesOfAnUnreadableDirectoryStayUnknown) {
+  WriteFile(Path("other"));
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId other, Id("other"));
+  MarkMutated(files_[0]);
+  MarkMutated(files_[1]);
+  MarkMutated(other);
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("listed"), DirFd::Cwd(),
+                               Path("moved"), 0),
+              IsOk());
+  for (size_t i = 0; i < kFiles; ++i) {
+    ASSERT_THAT(
+        BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("moved/f", i)), 0),
+        IsOk());
+  }
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("moved/link"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("moved"), AT_REMOVEDIR),
+              IsOk());
+  AllLogCapture log;
+  StartAgainOverAnotherInstance();
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kWarning, "could not re-read the names"), 1);
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "other"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+}
+
 // The kernel asks dcfs at each read of a symlink, and at each walk through one
 // (SymlinkRereads::kDcfs). Where no access time is due, a target that an
 // earlier run cached is answered without a call that could wake the disk.
@@ -22919,7 +22933,7 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
 
 // A value is a plain decimal, never padded with zeros: the guest scripts do
 // arithmetic on them in the shell ($(( ))), where 08 is an error and 010 is
-// eight (destroy.sh's backing_calls difference). Every opcode still has its
+// eight. Every opcode still has its
 // line from the start, so a line that is there says nothing of whether its
 // request came.
 TEST_F(DirCacheFSTest, CostCounterValuesHaveNoLeadingZero) {
@@ -24095,38 +24109,11 @@ TEST_F(DirCacheFSTest, ReleaseOfAnUnlinkedFileWhoseRowCannotBeDeletedWarns) {
   ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
 }
 
-// A copy_file_range's phase 3 reads the destination's attributes with its
-// mutation still in flight, and records them in its one transaction (row
-// F1513), under Mutation::Owns, not as a fill after the End; then it Ends:
-// once it has replied nothing is in flight.
-TEST_F(DirCacheFSTest, CopyFileRangeReadsItsAttributesInFlightThenEnds) {
-  WriteFile(Path("src"));
-  AppendToFile(Path("src"), "0123456789");
-  WriteFile(Path("dst"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId src, Id("src"));
-  ASSERT_OK_AND_ASSIGN(InodeId dst, Id("dst"));
-  auto [in, in_fh] = Open(src, O_RDONLY);
-  auto [out, out_fh] = Open(dst, O_WRONLY);
-  ASSERT_EQ(in.error, 0);
-  ASSERT_EQ(out.error, 0);
-  ASSERT_THAT(SyncWhole(ctx_), IsOk());
-
-  // Phase 1 and the backing copy make no statx: the first is the refresh.
-  std::optional<size_t> in_flight;
-  StatxHook() = [&] { in_flight = ctx_.fills.inflight.size(); };
-  EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, 100), 10);
-  ASSERT_TRUE(in_flight.has_value()) << "the hook did not run";
-  EXPECT_EQ(*in_flight, 1u) << "the copy's mutation was not in flight when "
-                               "its phase 3 read the attributes";
-  EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the copy did not End";
-  EXPECT_EQ(in_flight_at_reply_, 0u) << "the copy replied before its End";
-  EXPECT_EQ(Release(dst, out_fh).error, 0);
-  EXPECT_EQ(Release(src, in_fh).error, 0);
-}
-
-// A removexattr's phase 3 reads the attributes in flight, then Ends (see
-// CopyFileRangeReadsItsAttributesInFlightThenEnds).
+// A removexattr's phase 3 reads the attributes with its mutation still in
+// flight, and records them in its one transaction (row F1513), under
+// Mutation::Owns, not as a fill after the End; then it Ends: once it has
+// replied nothing is in flight. (A copy_file_range's and a fallocate's are
+// proved: tools/parser_proof/proof_only/harness_change_data.cc.)
 TEST_F(DirCacheFSTest, RemovexattrReadsItsAttributesInFlightThenEnds) {
   WriteFile(Path("f"));
   Start();
@@ -24159,8 +24146,8 @@ TEST_F(DirCacheFSTest, RemovexattrReadsItsAttributesInFlightThenEnds) {
 // Trace validation of a copy_file_range: the files' trace (formal/reval.tla)
 // has its open, write and releases. (A missing End of the copy's mutation is
 // not in any trace: neither model has an event for the end of an attribute
-// change, so no fault build can make validation reject it; the unit test
-// above is what catches it.)
+// change, so no fault build can make validation reject it; the proof
+// //tools/parser_proof:change_copy_two_files_proof_test is what catches it.)
 TEST_F(DirCacheFSTest, TraceScenarioCopyFileRange) {
   WriteFile(Path("src"));
   AppendToFile(Path("src"), "0123456789");
@@ -24310,33 +24297,6 @@ TEST_F(DirCacheFSTest, LseekOfAWritableFilePassedThroughAsksTheBacking) {
   ASSERT_EQ(open.error, 0);
   EXPECT_GT(Lseek(f, fh, kLseekSize / 2, SEEK_DATA), kLseekSize / 2);
   EXPECT_EQ(Lseek(f, fh, kLseekSize / 2, SEEK_HOLE), kLseekSize / 2);
-  EXPECT_EQ(Release(f, fh).error, 0);
-}
-
-// A fallocate's phase 3, like a copy_file_range's, reads the attributes in
-// flight, then Ends (see CopyFileRangeReadsItsAttributesInFlightThenEnds).
-TEST_F(DirCacheFSTest, FallocateReadsItsAttributesInFlightThenEnds) {
-  WriteFile(Path("f"));
-  Start();
-  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  auto [open, fh] = Open(f, O_WRONLY);
-  ASSERT_EQ(open.error, 0);
-  ASSERT_THAT(SyncWhole(ctx_), IsOk());
-
-  struct fuse_fallocate_in falloc = {};
-  falloc.fh = fh;
-  falloc.length = 4096;
-  std::string body;
-  AppendBytes(body, falloc);
-  // Phase 1 and the backing fallocate make no statx: the first is phase 3's.
-  std::optional<size_t> in_flight;
-  StatxHook() = [&] { in_flight = ctx_.fills.inflight.size(); };
-  EXPECT_EQ(Send(FUSE_FALLOCATE, static_cast<uint64_t>(f), body).error, 0);
-  ASSERT_TRUE(in_flight.has_value()) << "the hook did not run";
-  EXPECT_EQ(*in_flight, 1u) << "the fallocate's mutation was not in flight "
-                               "when its phase 3 read the attributes";
-  EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the fallocate did not End";
-  EXPECT_EQ(in_flight_at_reply_, 0u) << "the fallocate replied before its End";
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 

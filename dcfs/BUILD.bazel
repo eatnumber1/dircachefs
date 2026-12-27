@@ -845,7 +845,6 @@ BACKING_FAULT_LINKOPTS = [
       "-Wl,--wrap=sqlite3_bind_int64",
       "-Wl,--wrap=sqlite3_prepare_v3",
       "-Wl,--wrap=sqlite3_step",
-      "-Wl,--wrap=_ZN7bedrock12BackingFstatERKNS_14FileDescriptorE",
 ]
 
 BACKING_FAULT_DEPS = [
@@ -936,6 +935,7 @@ exports_files(
       "backing.cc",
       "dir_cache_fs.cc",
       "fuse_init_policy.cc",
+      "fuse_init_policy_test.cc",
       "lifetime_table.h",
       "mount_holders.cc",
       "mounts_below.cc",
@@ -952,6 +952,7 @@ exports_files(
 exports_files(
     [
       "metadata_cache.cc",
+      "migrate.cc",
       "sqlite.cc",
     ],
     visibility = ["//tools/sqlite_proof:__pkg__"],
@@ -1059,9 +1060,12 @@ cc_test(
     srcs = ["fuse_init_policy_test.cc"],
     deps = [
       ":fuse_init_policy",
+      "//bedrock:span_of",
       "//fusewire:fuse_wire",
       "//fusewire:init_choice",
       "//fusewire:linux_uapi_fuse",
+      "//tools/parser_proof:proved_test",
+      "//tools/parser_proof:proved_test_native",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
@@ -1141,6 +1145,7 @@ cc_library(
         "//dcfs/testonly:__pkg__",
         "//test/qemu:__pkg__",
         "//tools/parser_proof:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
     ],
     srcs = ["device_id.cc"],
     hdrs = ["device_id.h"],

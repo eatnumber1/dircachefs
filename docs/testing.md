@@ -145,13 +145,13 @@ sections after this table describe each regime, its bounds and its blind spots.
 | Dirty set, recovery | Model (`DurableSetSound`, `RecoveryIdempotent`, `RecoveryTerminates`, `ClearOnlyAfterSync`, `RecoveryForgetsDirty`); invariant checker (`dirty-set`, `open-file`, `writable-open`); `power_test`; `fault_ace_mixed_test`; crash-during-recovery trace test | `formal/MC_recovery.cfg`; `//dcfs:dir_cache_fs_crash_during_recovery_test` |
 | Sync points, fsync | Model (sync actions; `FsyncedCacheDurable`; the durability model); Ferrite litmus programs; `no_stronger` pinned non-guarantees; `fault_power_test` `lag`/`lagclean`; `fault_freeze_test` | `formal/MClitmus.tla`, `formal/durability.tla`, `formal/known_bugs/*fsync*` |
 | Crash consistency of the cache database | `sqlite_durability_test` (dm-log-writes replays, write subsets, torn writes, forged WALs) against the model's abstraction; `fault_cache_test` | `test/qemu/guest/sqlite_durability.sh`, `test/qemu/crash_states.c` |
-| Identity (nodeids, generations, handles) | `ident.tla` and its trace validator (forged-request harness traces only); `lifetime.tla` for nodeids and FORGET; `handles_test`; NFS test; the identity oracle in the mixed-fault sequences | `formal/ident.tla`, `formal/lifetime.tla`; `test/qemu/guest/{handles,nfs,fault_ace}.sh` (the mixed sequences are `fault_ace.sh` with `dcfs_ace_kinds=mixedfixtures,mixed`) |
-| Credentials, permissions | `credentials_test` (two unprivileged users against the backing); pjdfstest; `reval.tla` for the cached mode the kernel's `default_permissions` check reads; xfstests | `test/qemu/guest/credentials.sh`; `formal/reval.tla` |
+| Identity (nodeids, generations, handles) | `ident.tla` and its trace validator (forged-request harness traces only); `lifetime.tla` for nodeids and FORGET; `handles_test`; NFS test; the identity oracle in the mixed-fault sequences | `formal/ident.tla`, `formal/lifetime.tla`; `test/qemu/guest/handles_test.cc`, `test/qemu/guest/{nfs,fault_ace}.sh` (the mixed sequences are `fault_ace.sh` with `dcfs_ace_kinds=mixedfixtures,mixed`) |
+| Credentials, permissions | `credentials_test` (two unprivileged users against the backing); pjdfstest; `reval.tla` for the cached mode the kernel's `default_permissions` check reads; xfstests | `test/qemu/guest/credentials_test.cc`; `formal/reval.tla` |
 | Cancellation | Model (`InterruptBound`, `InterruptedReplies`, `InterruptActedOn`, `GuardsBalanced`, reachability of each interruption point); forged `FUSE_INTERRUPT` tests; interrupt sweep; `cancel_test` | `formal/MC_interrupt*.cfg`; `//dcfs:dir_cache_fs_interrupt_sweep_test`; `//test/qemu:cancel_test_uml` |
 | Bounded memory | `memory_test` (bytes per inode, a second tree adds no more than half); `ReaddirWorkTest` (warm listings' SQLite steps linear in the entries); `readdir_boundary_test` (a listing across reply-buffer boundaries equals the backing's); `names_test` | `test/qemu/guest/{memory,readdir_boundary}.sh`. The slope-at-zero allocation test is planned (26.41) |
 | Cost: warm metadata touches no disk | Zero-sector assertions in most e2e tests; syscall, FUSE-request and SQL budgets; I/O budgets; slope tests | `test/qemu/guest/*budgets.txt`; `//dcfs:dir_cache_fs_slope_test` |
 | Behave like the backing | pjdfstest and SibylFS differential on three filesystems; xfstests `generic`; native differential tests in the guest suites; `kernel_facts_test` | [Differential testing](#differential-testing-and-conformance) |
-| File names are bytes | `names_test`, `names_random_test` (seeded random-byte names, compared byte for byte); the banned-symbol and raw-syscall checks | `test/qemu/guest/names*.sh`; see `docs/maintainability.md` |
+| File names are bytes | `names_test`, `names_random_test` (seeded random-byte names, compared byte for byte); the banned-symbol and raw-syscall checks | `test/qemu/guest/names*_test.cc`; see `docs/maintainability.md` |
 
 ## Test tiers and where they run
 
@@ -305,8 +305,8 @@ existing shell tests are being ported (plan M2).
 tests, `test/qemu/README.md`) boot
 `//dcfs:main_static_checked`, the testonly build that installs the runtime
 invariant checker (below); `large` and `enormous` boot the plain build that
-ships. `memory_test` and `readdir_boundary_test` boot the plain build because
-they measure what ships (`test/qemu/README.md`, "Which dcfs a guest runs").
+ships. `memory_test` boots the plain build because
+it measures what ships (`test/qemu/README.md`, "Which dcfs a guest runs").
 
 **Verdicts should be made of events, not time.** The project's rule (russ,
 2026-10-17) is that a test's verdict counts events and never depends on host
@@ -1066,10 +1066,11 @@ week"): the group of the UTC weekday of the run's creation, every C++ (about
 342) and TLA+ (about 1,121, small tier) mutant of it, with no sample, seed or
 time budget. It publishes the `mutation-group-K` and
 `mutation-group-K-survivors` artifacts, compares with the last run of the same
-group, and the badge in `README.md` (`killed K/TOTAL`, total counting
-suppressed and invalid mutants, over the latest result of each of the seven
-groups). TLA+ survivors of the small tier are candidates, not gaps (14 of 20
-drawn on 2026-12-24 were killed by medium and large tests).
+group, and writes the score to `mutation.json` on the branch `badges`
+(`killed K/TOTAL`, total counting suppressed and invalid mutants, over the
+latest result of each of the seven groups). TLA+ survivors of the small tier are
+candidates, not gaps (14 of 20 drawn on 2026-12-24 were killed by medium and
+large tests).
 
 **Recorded results** (the C++ sample and the TLA+ run in
 `tools/mutation/README.md`, the 60-mutant sweep in
@@ -1090,15 +1091,14 @@ the current tree and no baseline file of survivors.
 The aim is a mechanical bumper around performance regressions that does not
 move with host load (russ, 2026-10-17). A test is held to what it costs, not
 how long it took (`test/qemu/README.md`, "Budgets in three parts"). The budget
-files (`syscall_budgets.txt`, `request_budgets.txt`) are in `test/qemu/guest/`
-and are enforced through `strace_budget_compare` (`guest/strace_lib.sh`), each
-with a self-check (`run_qemu_cost_test`, `strace_lib_test`,
-`cost_report_test`).
+file, `syscall_budgets.txt`, is in `test/qemu/guest/` and is enforced through
+`strace_budget_compare` (`guest/strace_lib.sh`), with self-checks
+(`run_qemu_cost_test`, `strace_lib_test`, `cost_report_test`).
 
 | Budget | File | What it holds | Tolerance |
 |---|---|---|---|
 | Backing syscalls, procfd syscalls, syncs, SQL statements and transactions per operation | `syscall_budgets.txt`; `syscall_traces_test`, plus ordered goldens | counts from `strace` and the checking daemon's cost counter | none; below passes |
-| FUSE requests by opcode per user-level operation | `request_budgets.txt`; `request_counts_test` | e.g. `ls -l` of 100 entries | none |
+| FUSE requests by opcode per user-level operation | `request_counts_test` | e.g. `ls -l` of 100 entries, exactly | none |
 | Guest cost totals | none (reports on the COST and COST-DAEMON lines) | the disks' counts, the checked daemon's counters and the daemon's syscalls per file | none held: the request stream the kernel sends varies between identical runs; per-request costs are pinned exactly by `dcfs/transaction_counts.txt` |
 | Slopes | `//dcfs:dir_cache_fs_slope_test` | SQLite statement steps, transactions, durable WAL fsyncs and backing syscalls of each operation class at N = 100 and 1000, bounded by `a*N + b` (`kSlopeBounds` in `dcfs/dir_cache_fs_test.cc`) | the bound |
 | Instructions of each operation | `dcfs/instruction_counts.txt`; `//dcfs:instruction_counts_test_uml` | the instructions the request loop runs for 100 each of lookup, getattr, create, 4 KiB write, fsync, readdir of 100, rename, unlink, release and readlink, counted by callgrind in a UML guest with time travel, of the `-c opt` build (dcfs, SQLite, Abseil and libc; not the test's own hooks, which are taken out by name, and any other test code in the loop fails the test); the same binary gives the same counts in every run, over layouts and host CPUs | `kInstructionPolicyPercent` (1%) above (explain the work) or below (lower the pin); a policy, not noise. The pins file is a ratchet (`# shrink-only: count prefix=op/`): a pin that rises needs a `Grows:` trailer |
@@ -1302,7 +1302,7 @@ or unmodelled and the planned step that would address it, if there is one.
 - Credentials: step 17.2d (supplementary groups read from `/proc/<pid>/status`
   are wrong for credential-overriding callers such as `nfsd`, relevant to the
   NFS-export target; uid 0 without `CAP_FSETID` keeps setgid); step 17.2f
-  (`credentials.sh` is a hand-picked set; completeness is not shown); step
+  (`credentials_test` is a hand-picked set; completeness is not shown); step
   17.2g (passthrough writes carry the daemon's `CAP_SYS_RESOURCE`, so ext4's
   root-reserved blocks are open to every caller: `fs/fuse/backing.c:122`,
   `fs/ext4/balloc.c:654-657` (Linux v7.3-rc7)). All three are queued.

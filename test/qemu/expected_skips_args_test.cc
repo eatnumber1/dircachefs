@@ -47,7 +47,10 @@ std::string LabelOf(const std::string &args, const std::string &needle) {
 
 TEST(ExpectedSkipsArgsTest, UnderAsanTheListHoldsTheAsanNamesToo) {
   std::string memory = TestEnvironmentValue("ARGS_MEMORY");
-  EXPECT_EQ(LabelOf(memory, "\"--expected-skips=bytes-per-inode,second-tree\""),
+  EXPECT_EQ(LabelOf(memory,
+                    "\"--expected-skips=MemoryTest."
+                    "AFileThatTheKernelReferencesCostsLittle,"
+                    "MemoryTest.TheMemoryOfForgottenFilesIsUsedAgain\""),
             "Label(\"//tools/build_settings:asan_build\")")
       << memory;
   EXPECT_EQ(LabelOf(memory, "\"--expected-skips=\""),

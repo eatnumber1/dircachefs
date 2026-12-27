@@ -85,9 +85,9 @@ struct MountSpec {
 // (its data is under /test/data).
 inline constexpr std::string_view kDcfsBinary = "/test/data/dcfs";
 
-// The users credentials.sh names: alice is uid and gid 1000 and in group 2000;
-// bob is not in group 2000. chosen: 1000 is the lowest uid useradd(8) gives a
-// regular user (login.defs(5), UID_MIN); bob's 1001 is the next one.
+// The users credentials_test.cc names: alice is uid and gid 1000 and in group
+// 2000; bob is not in group 2000. chosen: 1000 is the lowest uid useradd(8)
+// gives a regular user (login.defs(5), UID_MIN); bob's 1001 is the next one.
 inline constexpr uid_t kAliceUid = 1000;
 inline constexpr gid_t kAliceGid = 1000;
 inline constexpr gid_t kSharedGroup = 2000;

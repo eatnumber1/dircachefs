@@ -939,11 +939,12 @@ bugs keep their request sets.
 What it does not reach: a file's attribute change. `dcfs.tla` has one
 inode, D, and the 8.2 survivors themselves (`CopyFileRange`, `Fallocate`,
 a file's `Setattr`) change a file, which no directory's trace sees; their
-missing End stays visible only to the harness tests 8.2 added
-(`CopyFileRangeReadsItsAttributesInFlightThenEnds`,
-`FallocateReadsItsAttributesInFlightThenEnds`). Reaching them needs a
-trace of each file's attributes against this model (a file as an inode
-with no names), not only of each directory's.
+missing End stays visible only to the harness's tests of a `Setattr` and
+to the proofs of the other two
+(`//tools/parser_proof:change_copy_two_files_proof_test` and
+`change_fallocate_proof_test`). Reaching them needs a trace of each
+file's attributes against this model (a file as an inode with no names),
+not only of each directory's.
 
 ### The backing filesystem's crash consistency
 
@@ -1722,7 +1723,7 @@ right after the code the model's step stands for, with no backing syscall
 | `LookupBegin` / `LookupEnd` | `LookupOrPopulate` | | a LookupOrPopulate of a lookup, an unlink's or rename's resolve, or a failed mutation's re-resolve | Population policy |
 | `RefreshBegin` / `RefreshEnd` | `RefreshAttrs`, `RefreshAttrsFromFd` (also the refresh that ends `DirCacheFS::ReconcileWritten`, step 23.1: a file's, never a directory's, so no directory's trace has a line for it) | `attr_check` (a refresh of unknown attributes that no request of the directory expects) | the statx and fill that end a getattr, readdirplus or mutation; otherwise a getattr of its own | The write-through protocol: Phase 3 |
 | `SyncBegin` / `SyncEnd` | `SyncBacking` | | a sync request | Sync points |
-| `RereadBegin` / `RereadEnd` | `Startup`'s `RereadRecovered`, around each re-read listing (`ListUntilComplete`), after `RecoveryDone` and only at a start that recovered | the readdir's own lines (`list_check`, `populate_read`, `populate_commit`, `reply`) | a readdir that arrives after `ProbesDone` and is answered (`T_ArriveReaddir` ... `T_Reply`): no action of its own | Startup |
+| `RereadBegin` / `RereadEnd` | `Startup`'s `RereadRecovered`, around each re-read listing (`ListUntilComplete`) and the names it resolves together (`ResolveNames`), after `RecoveryDone` and only at a start that recovered | the readdir's own lines (`list_check`, `list_resolve`, `populate_read`, `populate_commit`, `reply`) | a readdir that arrives after `ProbesDone` and is answered (`T_ArriveReaddir` ... `T_Reply`): no action of its own | Startup |
 | `LookupDecided` | `LookupOrPopulate`, after the cache read | `lookup` | `LookupStep`, or the `Arrive` of a lookup, unlink or rename (`LKFrom`): served, `RN_probe` next, or `PD_read` next | Population policy |
 | `ResolveProbed` | `ProbeChild` (for `ResolveName`, `ResolveNames`), after its openat and statx | `probe` | `ResolveProbe` | Population policy; Concurrency |
 | `ResolveCommitted` | `ResolveName`, `ResolveNames`, after the transaction, for each name | `resolve_commit`; then the `child_fill` lines of its `ChildRowRecorded` | `ResolveCommit`; `T_GetattrWhole` (below) | Population policy |

@@ -18,7 +18,11 @@ namespace dcfs {
 //
 // 1. An unset part of a value (poison), which crux refuses to touch, is any
 //    value (undef); an "align" bundle, which its reader does not know, goes;
-//    an empty asm that hands back its operand is that operand.
+//    an empty asm that hands back its operand is that operand. A shift right
+//    of one byte may lose bits: the optimizer alone says that it loses none
+//    ("exact"), and does it ahead of the check that makes it so (of
+//    std::string's size). A wider one may be of a difference of two addresses,
+//    where a lost bit is a mistake of the program: it stays.
 // 2. SQLITE_TRANSIENT, the address -1, which crux cannot compare with one of a
 //    function, is the address of an object that nothing else names.
 // 3. A function with "..." that the module defines takes one pointer to its
@@ -28,6 +32,8 @@ namespace dcfs {
 // 4. A prefetch, which reads nothing, goes, with the address it alone used: one
 //    past the object is an error to crux.
 // 5. An order between two addresses asks heap.cc, which answers for null.
+// 6. A copy of a length that is a value asks heap.cc, which makes none of no
+//    bytes: from null, as an empty std::vector's, it is an error to crux alone.
 
 // The text of an LLVM module (llvm-dis) made one that crux-llvm can run and
 // that does the same. An error names a line of a shape this does not know.

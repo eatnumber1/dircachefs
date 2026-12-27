@@ -95,10 +95,6 @@
  *       Exits 0 and prints "pgscan <now>, base <base>" if no page was scanned
  *       since the base; else exits 1 and prints how many were (lib.sh's
  *       require_no_reclaim), or the error of reclaim-counters.
- *   testutil mmapread <path>
- *       open(2)s <path> O_RDONLY, maps its first page MAP_PRIVATE, close(2)s
- *       the descriptor, reads one byte through the mapping and unmaps it: a
- *       read that is no read(2) (step 23.8).
  *   testutil removed-link <path>
  *       Holds <path> (a file or a directory) with an O_PATH descriptor,
  *       removes it (unlink(2) or rmdir(2)), and links it back as
@@ -212,7 +208,7 @@
  *       ConnectionFactory -- where this blocks any other connection's
  *       write transaction, including dcfs's own, with no write statement
  *       of its own needed), prints "READY", sleeps <hold-seconds>, then
- *       COMMITs (a no-op transaction) and exits. Used by release_leak.sh
+ *       COMMITs (a no-op transaction) and exits. Used by the guest scripts
  *       to force a real SQLITE_BUSY out of dcfs's own attribute-refresh
  *       write transaction (dcfs sets no busy timeout, step 15.6b, so a write
  *       transaction that finds the lock held fails at once with SQLITE_BUSY)
@@ -310,7 +306,7 @@
  *       (a key or a file that is not there is an error, exit 2, never a 0,
  *       here and in the waits: F4076): a delta of it over the
  *       test's own syscalls needs no wait, their replies being counted when
- *       they return (guest/passthrough.sh, guest/write.sh).
+ *       they return (guest/write.sh).
  *   testutil waithandles <file> <before> [<nodes>] [-- <pid>...]
  *       Waits, as waitcount does, until the daemon has ended a RELEASE for
  *       every OPEN, CREATE and TMPFILE and a RELEASEDIR for every OPENDIR
@@ -322,7 +318,7 @@
  *       <nodes>, lookup_nodes must also equal it (the FORGETs after a
  *       drop_caches or an unlink). The pids after "--" are waitcount's:
  *       the wait ends with a failure if one ends first. Used by
- *       guest/request_counts.sh and guest/strace_lib.sh.
+ *       guest/daemon_costs.cc and guest/strace_lib.sh.
  *   testutil barrier <file> <dir> [-- <pid>...]
  *       Waits, as waitcount does, until the dcfs daemon of the mount <dir>
  *       has ended every request sent to it before this call, the work after
@@ -342,18 +338,11 @@
  *       sync point that <client>, testutil sync-point, saw to its end. One of
  *       the three comes, so it has no timeout. Used by
  *       guest/fault_dcfs_lib.sh, fd_blocked.
- *   testutil opath-hold <path>
- *       open(2)s <path> O_PATH, prints "READY", and sleeps forever with it
- *       open, until killed: on a dcfs mount the kernel then keeps the
- *       file's inode (no FORGET) without any FUSE open (idle.sh).
  *   testutil opath-hold-tree <dir>
  *       open(2)s every regular file below <dir> O_PATH (raising its own
  *       RLIMIT_NOFILE to fs.nr_open first), prints "READY <n>", and sleeps
  *       forever with them open, until killed: the kernel keeps every one of
- *       those dcfs inodes (no FORGET) across drop_caches (destroy.sh).
- *   testutil copyrange <src> <dst>
- *       copy_file_range(2) of all of <src> to the start of <dst> (created
- *       or truncated, mode 0644), looping until EOF; prints "copied=<n>".
+ *       those dcfs inodes (no FORGET) across drop_caches (fault_recover.sh).
  *   testutil copyrange-into <src> <dst>
  *       copy_file_range(2) of all of <src> into an existing <dst> (opened
  *       O_WRONLY without truncating), looping until EOF; prints "copied=<n>".
@@ -366,23 +355,11 @@
  *   testutil setflags <path> <hex>
  *       FS_IOC_GETFLAGS (prints the flags in hex) / FS_IOC_SETFLAGS on an
  *       O_RDONLY descriptor (chattr/lsattr without the applets).
- *   testutil fsxattr <path>
- *       FS_IOC_FSGETXATTR: prints "xflags=<hex> extsize=<n> projid=<n>".
  *   testutil getversion <path>
  *       FS_IOC_GETVERSION: prints the inode generation.
  *   testutil fsuuid <path>
  *       FS_IOC_GETFSUUID: prints the filesystem UUID as "<len> <hex>"
  *       (what dcfs identifies a backing by; step 14.10's NFS facts).
- *   testutil ioctl-unknown <path>
- *       An ioctl dcfs does not forward (FS_IOC_GET_ENCRYPTION_POLICY on a
- *       file): prints its outcome.
- *   testutil tmpfile <dir> <name> <empty|proc|excl|none>
- *       open(<dir>, O_TMPFILE|O_RDWR, 0640), writes "tmp", and prints its
- *       nlink, then links it as <dir>/<name>: "empty" with linkat(fd, "",
- *       AT_EMPTY_PATH), "proc" with linkat of /proc/self/fd/<n>
- *       (AT_SYMLINK_FOLLOW), "excl" opens with O_EXCL (never linkable) and
- *       tries "empty", "none" does not link; prints each step's outcome and
- *       the linked file's nlink and size.
  *   testutil ext4-tune-casefold <path>
  *       Switches the casefold feature on under the mounted ext4 filesystem
  *       <path> is on (EXT4_IOC_SET_TUNE_SB_PARAM, Linux 6.18+). The kernel
@@ -406,12 +383,6 @@
  *       returns can be any entry in the directory, actively unsafe --
  *       EINVAL if that entry's record does not fit the request) off a
  *       plain directory.
- *   testutil mkfiles <dir> <prefix> <suffix> <count>
- *       creates <count> empty files in <dir>, named <prefix>, a five-digit
- *       zero-padded index from 00000, then <suffix> (open(2) O_CREAT, mode
- *       0666 less the umask, like `: >file`). One process instead of a
- *       shell fork per file: guest/readdir_boundary.sh makes 7,500. Prints
- *       "ERR <errno name>" and stops at the first failure.
  *   testutil handle-save <path> <file>
  *       name_to_handle_at of <path>, written to <file> ("<type> <hex>").
  *   testutil handle-stat <dir> <file>
@@ -448,7 +419,6 @@
 #include <linux/capability.h>
 #include <linux/fiemap.h>
 #include <linux/fs.h>
-#include <linux/fscrypt.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
@@ -915,35 +885,6 @@ static int cmd_catnoatime(const char *path) {
     return 1;
   }
   close(fd);
-  return 0;
-}
-
-static int cmd_mmapread(const char *path) {
-  void *map;
-  volatile char *p;
-  char c;
-  int fd = open(path, O_RDONLY);
-
-  if (fd == -1) {
-    print_err(errno);
-    return 1;
-  }
-  map = mmap(NULL, 4096, PROT_READ, MAP_PRIVATE, fd, 0);
-  if (map == MAP_FAILED) {
-    print_err(errno);
-    return 1;
-  }
-  if (close(fd) == -1) {
-    print_err(errno);
-    return 1;
-  }
-  p = map;
-  c = p[0];
-  if (munmap(map, 4096) == -1) {
-    print_err(errno);
-    return 1;
-  }
-  printf("%d\n", (int)c);
   return 0;
 }
 
@@ -1633,18 +1574,6 @@ static int cmd_userns(char *argv[]) {
   return 127;
 }
 
-static int cmd_opath_hold(const char *path) {
-  int fd = open(path, O_PATH);
-
-  if (fd == -1) {
-    print_err(errno);
-    return 1;
-  }
-  printf("READY\n");
-  fflush(stdout);
-  for (;;) pause();
-}
-
 static long opath_held;
 
 static int opath_hold_one(const char *path, const struct stat *st, int type,
@@ -1682,35 +1611,6 @@ static int cmd_opath_hold_tree(const char *dir) {
   printf("READY %ld\n", opath_held);
   fflush(stdout);
   for (;;) pause();
-}
-
-static int cmd_copyrange(const char *src, const char *dst) {
-  int in = open(src, O_RDONLY), out;
-  long long total = 0;
-
-  if (in == -1) {
-    print_err(errno);
-    return 1;
-  }
-  out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-  if (out == -1) {
-    print_err(errno);
-    return 1;
-  }
-  for (;;) {
-    ssize_t n = copy_file_range(in, NULL, out, NULL, 1 << 30, 0);
-
-    if (n == -1) {
-      print_err(errno);
-      return 1;
-    }
-    if (n == 0) break;
-    total += n;
-  }
-  printf("copied=%lld\n", total);
-  close(in);
-  close(out);
-  return 0;
 }
 
 static int cmd_copyrange_into(const char *src, const char *dst) {
@@ -1809,20 +1709,6 @@ static int cmd_setflags(const char *path, const char *hex) {
   return 0;
 }
 
-static int cmd_fsxattr(const char *path) {
-  struct fsxattr fsx;
-  int fd = open(path, O_RDONLY | O_NONBLOCK);
-
-  memset(&fsx, 0, sizeof(fsx));
-  if (fd == -1 || ioctl(fd, FS_IOC_FSGETXATTR, &fsx) == -1) {
-    print_err(errno);
-    return 1;
-  }
-  printf("xflags=%x extsize=%u projid=%u\n", fsx.fsx_xflags, fsx.fsx_extsize,
-         fsx.fsx_projid);
-  return 0;
-}
-
 static int cmd_getversion(const char *path) {
   long gen = 0;
   int fd = open(path, O_RDONLY | O_NONBLOCK);
@@ -1846,69 +1732,6 @@ static int cmd_fsuuid(const char *path) {
   /* The kernel copies the whole struct, len at most sizeof(u.uuid). */
   printf("%u ", (unsigned)u.len);
   for (unsigned i = 0; i < u.len; i++) printf("%02x", u.uuid[i]);
-  printf("\n");
-  return 0;
-}
-
-/* Appends " <step>=ok" or " <step>=<errno-name>" for a call that returned
- * `ret` (-1 on failure, errno set) to the line being printed. */
-static void step(const char *name, int ret) {
-  const char *err;
-
-  if (ret != -1) {
-    printf(" %s=ok", name);
-    return;
-  }
-  err = strerrorname_np(errno);
-  printf(" %s=%s", name, err ? err : "UNKNOWN");
-}
-
-static int cmd_ioctl_unknown(const char *path) {
-  /* Zeroed: the request is declared _IOW though the kernel writes the struct,
-   * and MemorySanitizer's ioctl check reads such an argument as input. */
-  struct fscrypt_policy_v1 policy = {0};
-  int fd = open(path, O_RDONLY | O_NONBLOCK);
-
-  if (fd == -1) {
-    print_err(errno);
-    return 1;
-  }
-  printf("ioctl");
-  step("get_encryption_policy",
-       ioctl(fd, FS_IOC_GET_ENCRYPTION_POLICY, &policy));
-  printf("\n");
-  return 0;
-}
-
-static int cmd_tmpfile(const char *dir, const char *name, const char *how) {
-  char path[4096], proc[64];
-  struct stat st;
-  int excl = strcmp(how, "excl") == 0;
-  int fd = open(dir, O_TMPFILE | O_RDWR | (excl ? O_EXCL : 0), 0640);
-
-  if (fd == -1) {
-    print_err(errno);
-    return 1;
-  }
-  snprintf(path, sizeof(path), "%s/%s", dir, name);
-  snprintf(proc, sizeof(proc), "/proc/self/fd/%d", fd);
-  printf("tmpfile");
-  step("write", (int)write(fd, "tmp", 3));
-  if (fstat(fd, &st) == 0)
-    printf(" nlink=%lu mode=%o", (unsigned long)st.st_nlink,
-           (unsigned)(st.st_mode & 07777));
-  if (strcmp(how, "proc") == 0)
-    step("link", linkat(AT_FDCWD, proc, AT_FDCWD, path, AT_SYMLINK_FOLLOW));
-  else if (strcmp(how, "none") != 0)
-    step("link", linkat(fd, "", AT_FDCWD, path, AT_EMPTY_PATH));
-  if (fstat(fd, &st) == 0) printf(" nlink=%lu", (unsigned long)st.st_nlink);
-  step("relink", linkat(fd, "", AT_FDCWD, path, AT_EMPTY_PATH));
-  close(fd);
-  if (stat(path, &st) == 0)
-    printf(" linked=size:%lld,nlink:%lu,mode:%o", (long long)st.st_size,
-           (unsigned long)st.st_nlink, (unsigned)(st.st_mode & 07777));
-  else
-    step("linked", -1);
   printf("\n");
   return 0;
 }
@@ -2018,29 +1841,6 @@ static int cmd_readdir_ino(const char *dir, int small_first) {
   return 0;
 }
 
-static int cmd_mkfiles(const char *dir, const char *prefix, const char *suffix,
-                       const char *count_str) {
-  long long count = number(count_str, 10);
-  char name[PATH_MAX];
-
-  for (long long i = 0; i < count; i++) {
-    int fd;
-
-    if (snprintf(name, sizeof(name), "%s/%s%05lld%s", dir, prefix, i, suffix) >=
-        (int)sizeof(name)) {
-      print_err(ENAMETOOLONG);
-      return 1;
-    }
-    fd = open(name, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd == -1) {
-      print_err(errno);
-      return 1;
-    }
-    close(fd);
-  }
-  return 0;
-}
-
 static int cmd_btrfs_subvol_create(const char *path) {
   struct btrfs_ioctl_vol_args args;
   char *path_copy_dir, *path_copy_base, *dir, *base;
@@ -2087,7 +1887,7 @@ static int cmd_btrfs_subvol_create(const char *path) {
 
 /* ------------------------------------------------------------------------
  * names-*: the Phase 9 "file names are bytes" corpus helpers (see
- * guest/names.sh, guest/names_random.sh and docs/plan/phases/09-*.md).
+ * guest/names_corpus.h and docs/plan/phases/09-*.md).
  *
  *   testutil names-create <root>          build the corpus tree under <root>
  *                                         (an existing empty directory)
@@ -3300,8 +3100,6 @@ int main(int argc, char *argv[]) {
     return cmd_reclaim_check(argv[2]);
   if (argc == 3 && strcmp(argv[1], "catnoatime") == 0)
     return cmd_catnoatime(argv[2]);
-  if (argc == 3 && strcmp(argv[1], "mmapread") == 0)
-    return cmd_mmapread(argv[2]);
   if (argc == 3 && strcmp(argv[1], "heldstat") == 0)
     return cmd_heldstat(argv[2]);
   if (argc == 3 && strcmp(argv[1], "removed-link") == 0)
@@ -3358,12 +3156,8 @@ int main(int argc, char *argv[]) {
     return cmd_sync_point(argv);
   if (argc == 2 && strcmp(argv[1], "quiet-writeback") == 0)
     return cmd_quiet_writeback();
-  if (argc == 3 && strcmp(argv[1], "opath-hold") == 0)
-    return cmd_opath_hold(argv[2]);
   if (argc == 3 && strcmp(argv[1], "opath-hold-tree") == 0)
     return cmd_opath_hold_tree(argv[2]);
-  if (argc == 4 && strcmp(argv[1], "copyrange") == 0)
-    return cmd_copyrange(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "copyrange-into") == 0)
     return cmd_copyrange_into(argv[2], argv[3]);
   if (argc == 4 && strcmp(argv[1], "clone") == 0)
@@ -3374,14 +3168,9 @@ int main(int argc, char *argv[]) {
     return cmd_getflags(argv[2]);
   if (argc == 4 && strcmp(argv[1], "setflags") == 0)
     return cmd_setflags(argv[2], argv[3]);
-  if (argc == 3 && strcmp(argv[1], "fsxattr") == 0) return cmd_fsxattr(argv[2]);
   if (argc == 3 && strcmp(argv[1], "getversion") == 0)
     return cmd_getversion(argv[2]);
   if (argc == 3 && strcmp(argv[1], "fsuuid") == 0) return cmd_fsuuid(argv[2]);
-  if (argc == 3 && strcmp(argv[1], "ioctl-unknown") == 0)
-    return cmd_ioctl_unknown(argv[2]);
-  if (argc == 5 && strcmp(argv[1], "tmpfile") == 0)
-    return cmd_tmpfile(argv[2], argv[3], argv[4]);
   if (argc == 3 && strcmp(argv[1], "ext4-tune-casefold") == 0)
     return cmd_ext4_tune_casefold(argv[2]);
   if (argc == 3 && strcmp(argv[1], "readdir-ino") == 0)
@@ -3389,8 +3178,6 @@ int main(int argc, char *argv[]) {
   if (argc == 4 && strcmp(argv[1], "readdir-ino") == 0 &&
       strcmp(argv[3], "small-first") == 0)
     return cmd_readdir_ino(argv[2], 1);
-  if (argc == 6 && strcmp(argv[1], "mkfiles") == 0)
-    return cmd_mkfiles(argv[2], argv[3], argv[4], argv[5]);
   if (argc == 3 && strcmp(argv[1], "btrfs-subvol-create") == 0)
     return cmd_btrfs_subvol_create(argv[2]);
 
@@ -3463,7 +3250,6 @@ int main(int argc, char *argv[]) {
       "       testutil sync-point <mountpoint> -- <cmd> [args...]\n"
       "       testutil quiet-writeback\n"
       "       testutil readdir-ino <dir> [small-first]\n"
-      "       testutil mkfiles <dir> <prefix> <suffix> <count>\n"
       "       testutil btrfs-subvol-create <path>\n"
       "       testutil "
       "names-{create,verify,remove,dump,errs,chain-create,chain-check} <root>\n"

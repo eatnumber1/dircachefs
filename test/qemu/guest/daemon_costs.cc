@@ -21,6 +21,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/status.h"
+#include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/process.h"
 
@@ -119,6 +120,13 @@ absl::Status CountInto(const std::string &counters) {
 
 absl::Status QueuedForgetsRead(const DaemonCounters &daemon) {
   for (int i = 0; i < kForgetBarriers; ++i) RETURN_IF_ERROR(Barrier(daemon));
+  return absl::OkStatus();
+}
+
+absl::Status ForgetsRead(std::string_view mountpoint) {
+  for (int i = 0; i < kForgetBarriers; ++i) {
+    RETURN_IF_ERROR(syscalls::statfs(mountpoint).status());
+  }
   return absl::OkStatus();
 }
 

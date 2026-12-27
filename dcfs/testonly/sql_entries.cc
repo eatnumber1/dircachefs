@@ -66,8 +66,8 @@
 namespace dcfs {
 namespace {
 
-// Two directories (an inode and a record each) with a name each, made in the
-// other order: what shows the ORDER BY on the directory.
+// Two inodes with a dirty row and a name each, the names made in the other
+// order: what shows the ORDER BY on the names.
 constexpr int kRowsToShowAnOrder = 6;
 constexpr int kRowsForTwoStubs = 6;
 // Of the attribute tuples (SqlScopeShape).
@@ -153,19 +153,33 @@ SqlOutcome TheListingState(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
-// ListUnknownNamesInListings: the unknown names of the directories whose
-// listing is complete, by directory and then in the order they were made.
-SqlOutcome UnknownNamesOfCompleteListings(const SqlDb &db,
-                                          std::span<const SqlCell>) {
+// `names` as rows: the directory and the name.
+std::vector<SqlCells> RowsOf(const NamesByDirectory &names) {
+  std::vector<SqlCells> rows;
+  for (const auto &[dir, in_it] : names) {
+    for (const std::string &name : in_it) rows.push_back({dir, name});
+  }
+  return rows;
+}
+
+// ListNamesToForget: the names of what a mutation's row stands for (not
+// carried) and, with a dead connection alive, of the held files, by directory
+// and then in the order they were made.
+SqlOutcome NamesToForget(const SqlDb &db, std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
-  absl::btree_set<int64_t> complete;
-  for (const SqlRow &row : SqlRowsOf(out.after, "directories")) {
-    if (row.Int("children_complete") == 1) {
-      complete.insert(row.Int("inode"));
+  absl::btree_set<int64_t> forgotten;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dirty")) {
+    if (row.Int("carried") == 0 && Is(row["reason"], "mutation")) {
+      forgotten.insert(row.Int("inode"));
+    }
+  }
+  if (Number(args[0]) != 0) {
+    for (const SqlRow &row : SqlRowsOf(out.after, "held_inodes")) {
+      forgotten.insert(row.Int("inode"));
     }
   }
   for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
-    if (Is(row["state"], "unknown") && complete.contains(row.Int("parent"))) {
+    if (Is(row["state"], "present") && forgotten.contains(row.Int("inode"))) {
       out.rows.push_back({row["parent"], row["name"]});
     }
   }
@@ -1329,31 +1343,6 @@ std::vector<SqlEntry> MakeEntries() {
                                 "directory's names in the order they were "
                                 "made"}}});
   entries.push_back(SqlEntry{
-      .name = "ListUnknownNamesInListings",
-      .tables = {"dentries", "directories"},
-      .statements = {kSqlUnknownNamesInListings},
-      .arguments = "",
-      .function = [](Context &ctx, std::span<const SqlCell>)
-          -> absl::StatusOr<std::vector<SqlCells>> {
-        ASSIGN_OR_RETURN(std::vector<NamedIn> names,
-                         ListUnknownNamesInListings(ctx));
-        std::vector<SqlCells> rows;
-        rows.reserve(names.size());
-        for (NamedIn &n : names) {
-          rows.push_back({n.parent, std::move(n.name)});
-        }
-        return rows;
-      },
-      .spec = UnknownNamesOfCompleteListings,
-      // (Five rows leave two mutants of the ORDER BY unfound.)
-      .rows_max = kRowsToShowAnOrder,
-      .equivalent = {{.mutant =
-                          "SELECT d.parent, d.name FROM dentries AS: drop "
-                          "ORDER BY term d.rowid",
-                      .reason = "the partial index on unknown names lists a "
-                                "directory's names in the order they were "
-                                "made"}}});
-  entries.push_back(SqlEntry{
       .name = "DeleteInode",
       .tables = {"inodes", "dentries", "subvolumes", "directories", "symlinks",
                  "xattrs", "held_inodes", "cache_state"},
@@ -1792,6 +1781,29 @@ std::vector<SqlEntry> MakeDirtyEntries() {
           {.mutant = "SELECT d.inode, CASE d.reason WHEN 'muta: drop ORDER BY "
                      "term d.inode",
            .reason = "dirty's inode is its rowid, the order a scan has"}}});
+  entries.push_back(SqlEntry{
+      .name = "ListNamesToForget",
+      .group = SqlGroup::kDirty,
+      .tables = {"dentries", "dirty", "held_inodes"},
+      .statements = {kSqlNamesToForget},
+      // Whether a dead connection lives (dead_open).
+      .arguments = "d",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(
+            NamesByDirectory names,
+            ListNamesToForget(ctx, std::get<int64_t>(args[0]) != 0));
+        return RowsOf(names);
+      },
+      .spec = NamesToForget,
+      // (A name without an inode is not present: dentries' CHECK.)
+      .vary = {"dentries.state"},
+      // The order alone, which needs more rows than the first scope.
+      .second = SqlScopeShape{.row_tables = {"inodes", "dirty", "dentries"},
+                              .rows_max = kRowsToShowAnOrder,
+                              .attribute_tuples = 1,
+                              .fixed = {"dirty.carried"},
+                              .arguments = "f"}});
   entries.push_back(SqlEntry{
       .name = "CarryDirty",
       .group = SqlGroup::kDirty,

@@ -159,7 +159,8 @@ list_names() {
 # start_daemon (trap 'daemon_cleanup "$LOG"' EXIT): when the script is leaving
 # with a failure, the daemon's log; then the unmount, if $MOUNTED, and the
 # daemon's end, if it still runs. Every command is `|| true`-guarded: this must
-# run to completion whatever state the script is in (readonly.sh says why).
+# run to completion whatever state the script is in, an exit by the `set -e` of
+# init's `sh -e` included, and a failure in it must not hide the first one.
 daemon_cleanup() {
 	dc_rc=$?
 	if [ "$dc_rc" -ne 0 ] || [ "$FAILED" -ne 0 ]; then
@@ -276,7 +277,7 @@ drop_caches() {
 # The same freeze also covers xfs's log synchronously: otherwise
 # xfs_log_worker (every fs.xfs.xfssyncd_centisecs, 30 s) writes two dummy
 # superblock transactions to the device, one per tick, the first 30-60 s
-# after the last write (idle.sh measured +2 writes at ~34 s and +2 at ~65 s
+# after the last write (measured +2 writes at ~34 s and +2 at ~65 s
 # after boot, with and without dcfs running, and nothing after that).
 # FIFREEZE forces exactly that drain (xfs_fs_freeze -> xfs_fs_sync_fs's
 # SB_FREEZE_PAGEFAULT stage -> xfs_inodegc_stop) synchronously before it
@@ -318,7 +319,7 @@ drop_caches_quiesced() {
 	wait_ok waitcount $DCFS_COUNTERS_FILE lookup_nodes==$1 -- $DAEMON_PID
 }
 
-# --- daemon activity probes (write.sh, passthrough.sh) -------------------
+# --- daemon activity probes (write.sh) -----------------------------------
 #
 # Shared so every "the kernel, not dcfs, moved the bytes" check measures the
 # same way (step 6.2: counting dcfs's FUSE wakeups, not its CPU ticks).

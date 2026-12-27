@@ -5,7 +5,7 @@
 // namespace. Each case runs natively, with dcfs out of the loop, and through
 // the mount; where they differ, the case pins the difference that
 // docs/design.md, "Caller credentials", lists as a price. The cases
-// credentials.sh's tables cannot express live here.
+// credentials_test.cc's tables cannot express live here.
 
 #include <fcntl.h>
 #include <linux/capability.h>
@@ -93,8 +93,8 @@ std::string Path(std::string_view dir, std::string_view name) {
   return absl::StrCat(dir, "/", name);
 }
 
-// The users credentials.sh names (guest.h): alice in group kSharedGroup, bob
-// outside it.
+// The users credentials_test.cc names (guest.h): alice in group kSharedGroup,
+// bob outside it.
 Identity Alice() {
   return {
       .uid = kAliceUid, .gid = kAliceGid, .groups = {kAliceGid, kSharedGroup}};

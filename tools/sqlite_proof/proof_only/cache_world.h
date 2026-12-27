@@ -5,11 +5,14 @@
 #include <array>
 #include <cstdint>
 #include <ctime>
+#include <optional>
 #include <span>
 #include <string_view>
 
 #include "absl/base/nullability.h"
+#include "absl/status/status.h"
 #include "dcfs/context.h"
+#include "dcfs/device_id.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/sqlite.h"
@@ -104,6 +107,50 @@ inline constexpr std::array<WorldRow, 4> kWorldRows = {{
      .name = "a-file-of-twenty-two-b"},
 }};
 
+// The one inode that is held: for writing, so with no copy of its attributes.
+inline constexpr InodeId kHeld = 2;
+
+// What a write changes of the xattrs of a file, as dcfs says it to BeginWrites.
+// Inodes 2 and 4 have it.
+inline constexpr std::array<std::string_view, 1> kChangedByWrites = {
+    kCapabilityXattr};
+
+// What the row of cache_state says but its schema and the source: of the last
+// start, and of what the next one has to do. Each text fills a string that has
+// its bytes elsewhere (kWorldRows says why).
+struct LastStart {
+  bool clean = false;
+  std::optional<std::string_view> boot = std::nullopt;
+  std::optional<uint64_t> mount = std::nullopt;
+  bool owed = false;
+  std::optional<std::string_view> id_map = std::nullopt;
+  std::string_view closed = {};
+};
+inline constexpr LastStart kLastStart = {
+    .clean = true,
+    .boot = "0123abcd-4567-89ab-cdef-0123456789ab",
+    .mount = (uint64_t{1} << 31) + 5,
+    .owed = false,
+    .id_map = "m\nunmapped shown as 65534 65532",
+    .closed = "a-mountpoint-of-the-last-start",
+};
+inline constexpr SourceIdentity kSource = {
+    .uuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+    .subvol_id = 0x0102030405060708};
+
+// Makes the row of cache_state one with no boot, mount or mapping of ids.
+absl::Status ForgetLastStart(Context &ctx);
+
+// Whether each getter of cache_state gives in `ctx` what `last` says, and the
+// schema and the source of the setup.
+bool LastStartIs(Context &ctx, const LastStart &last);
+
+// A statement that fails alone, for the root has its row. The setup prepares
+// it.
+inline constexpr std::string_view kSqlOfARowThatIs =
+    "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen, attrs_valid)"
+    " VALUES (1, 1, 1, 1, 0)";
+
 // The world of the setup, for `main`.
 Context &World();
 
@@ -111,18 +158,44 @@ Context &World();
 // that it reads the files.
 Context &BehindWorld();
 
+// Another connection, for what is in the files.
+Context &Reader();
+
+// Whether GetAttr says in `ctx` of `row` what it says, but that its attributes
+// are not current if `marked`.
+bool Says(Context &ctx, const WorldRow &row, bool marked);
+
 void Check(bool condition, const void *absl_nonnull what);
 
 // The row of `id`, or null if there is none.
 const WorldRow *absl_nullable RowOf(InodeId id);
 
-// Whether `attr` is what `row` says, in every field.
-bool Is(const CachedAttr &attr, const WorldRow &row);
+// Whether `attr` is what `row` says, in every field, but that it is not current
+// if `marked`.
+bool Is(const CachedAttr &attr, const WorldRow &row, bool marked);
 
 // Checks that `rows` are as they were, in World() and in another connection,
 // which reads the files. Of the row of `unknown`, if it is one of them, the
 // attributes are no longer current.
 void CheckRows(std::span<const WorldRow> rows, InodeId unknown);
+
+// What the dirty row of an inode says, but its number and reason: what has to
+// be made durable before it goes (DirtyNeeds), and the errno of a failed write
+// that no program has been told of.
+struct DirtySays {
+  int64_t needs = 0;
+  int64_t untold = 0;
+};
+
+// Whether the dirty row of `id` in `ctx` is `row`, or there is none if null.
+bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row);
+
+// Whether `ctx` knows a value of kChangedByWrites of `id`, or if not `has`,
+// says that it does not know whether there is one.
+bool HasCapability(Context &ctx, InodeId id, bool has);
+
+// Whether GetAttr says in `ctx` that `id` has no row.
+bool HasNoRow(Context &ctx, InodeId id);
 
 // Any name of two bytes.
 std::array<char, 2> AnyName();

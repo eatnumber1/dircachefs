@@ -503,7 +503,7 @@ TEST(DeploymentSubmountTest, MountedBeforeStartColdThenWarm) {
 
 // vdc is mounted after dcfs listed `sub`, from a cold cache and then a warm
 // one: dcfs keeps serving the covered directory it listed. (A name never
-// looked up before the mount is readonly.sh's covered-listed.)
+// looked up before the mount is readonly_test.cc's.)
 TEST(DeploymentSubmountTest, MountedAfterStartOverACachedNameColdThenWarm) {
   ASSERT_OK_AND_ASSIGN(Layout l, NewLayout("after"));
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kMountedOverCachedName));
@@ -1219,6 +1219,39 @@ TEST(DeploymentSnapshotTest, MountpointsServeAMissingBindEmpty) {
                                     /*snapshots=*/true);
 }
 
+// Subvolumes that give btrfs's root tree leaves below its root node, which the
+// kernel keeps in memory: a lookup that enters a subvolume then always reads
+// one after a drop (fs/btrfs/inode.c:fixup_tree_root_location). Without them it
+// reads one only while the cleaner has not yet taken the subvolumes that the
+// cases before deleted.
+class ManySubvolumes {
+ public:
+  static absl::StatusOr<ManySubvolumes> Create(std::string_view name) {
+    ManySubvolumes made(absl::StrCat(TestTmp(), "/", name));
+    RETURN_IF_ERROR(Mkdir(made.directory_));
+    for (int i = 0; i < kCount; ++i) {
+      RETURN_IF_ERROR(MakeSubvolume(made.directory_, absl::StrCat(i)));
+    }
+    return made;
+  }
+
+  absl::Status Delete() const {
+    for (int i = 0; i < kCount; ++i) {
+      RETURN_IF_ERROR(DeleteSubvolume(directory_, absl::StrCat(i)));
+    }
+    return syscalls::rmdir(directory_);
+  }
+
+ private:
+  // A root item is 439 bytes and its header 25, so 36 fill a node of 16 KiB.
+  static constexpr int kCount = 40;
+
+  explicit ManySubvolumes(std::string directory)
+      : directory_(std::move(directory)) {}
+
+  std::string directory_;
+};
+
 // What the disk is read for at a name of mountpoints=, whose attributes are
 // the backing's: at a boot, before the bind, the directory that the bind reads
 // anyway (systemd asks whether the place is a directory, and whether it is
@@ -1306,8 +1339,11 @@ TEST(DeploymentDirectoryTest, ANameAsksTheDiskNoMoreThanItsBind) {
 TEST(DeploymentSnapshotTest, ANameAsksTheDiskNoMoreThanItsBind) {
   ASSERT_OK_AND_ASSIGN(bool btrfs, VdbIsBtrfs());
   if (!btrfs) GTEST_SKIP() << "needs btrfs subvolumes";
+  ASSERT_OK_AND_ASSIGN(ManySubvolumes many,
+                       ManySubvolumes::Create("many-subvolumes"));
   ANameAsksTheDiskNoMoreThanItsBind("mountpoint-reads-snapshots",
                                     /*snapshots=*/true);
+  EXPECT_THAT(many.Delete(), IsOk());
 }
 
 // the `mountpoints=` names must be directories of SOURCE's root, or dcfs

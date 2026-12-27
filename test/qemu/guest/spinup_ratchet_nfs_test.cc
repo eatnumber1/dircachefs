@@ -580,14 +580,14 @@ absl::Status Scenario::CheckDelegations(const absl::btree_set<uint64_t> &held,
 // plain forget windows cannot show dcfs's hold while the reclaim-pinned pair
 // can: test/qemu/README.md, "The spin-up ratchet over NFS: how a forget ends".
 // What the forget is for is checked directly, by the process's descriptors, as
-// idle.sh does.
+// idle_test does.
 absl::Status Scenario::Forget() {
   RETURN_IF_ERROR(DropUntilStable());
   mount_->AwaitNoLookups();
   mount_->AwaitIdle();
   RETURN_IF_ERROR(DropUntilStable());
   // The state the forget is for, checked and not inferred from the loop's
-  // end: dcfs holds no descriptor on any file (idle.sh's check, by the
+  // end: dcfs holds no descriptor on any file (idle_test's check, by the
   // process's descriptors), so no NFS inode of a file it wrote is pinned by
   // it. (/proc/slabinfo is not in the guests' kernels, so the client's own
   // count of inodes cannot be read.)
