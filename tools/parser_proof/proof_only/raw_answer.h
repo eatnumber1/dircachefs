@@ -18,7 +18,7 @@ constexpr uintptr_t Inlined(int code) {
 }
 
 // `status` as it lies there: with all that it says, whatever its stubs put into
-// it. (NoMessage of the stubs leaves an error in place, with no text.)
+// it. (errno_stubs.cc leaves an error in place, with no text.)
 inline uintptr_t Inlined(const absl::Status &status) {
   static_assert(sizeof(status) == sizeof(uintptr_t));
   return *reinterpret_cast<const uintptr_t *>(&status);

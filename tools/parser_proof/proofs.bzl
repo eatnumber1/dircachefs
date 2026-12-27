@@ -13,7 +13,7 @@ it. A tool that stops finding things turns the canary red.
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@bedrock//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY", "bitcode", "replaced_names")
 load("@bedrock//bedrock/proof:crux.bzl", "crux_module", "crux_run", "heap_name")
-load("@bedrock//bedrock/proof:proved_test.bzl", "body_checks", "entry_of")
+load("@bedrock//bedrock/proof:proved_test.bzl", "ERRNOS_NOT_INLINED", "body_checks", "entry_of")
 load("@bedrock//bedrock/proof:verdict_test.bzl", "plant_source", "verdict_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 
@@ -74,8 +74,13 @@ def call_run(
         dep = ":" + name + "_lib",
         overrides = ["@bedrock//bedrock/proof:stubs", Label(":io_stubs")] + stubs,
         only_needed = True,
-        last = last,
-        not_inlined = not_inlined,
+        # Over the stubs' ProducedErrnoToStatus, which has no errno.
+        last = [
+            "@bedrock//bedrock/proof:errno_stubs",
+            Label(":errno_code_stub"),
+            Label(":status_text_stub"),
+        ] + last,
+        not_inlined = not_inlined + ERRNOS_NOT_INLINED,
         asserts = asserts,
         flags = flags,
         plants = plants,
@@ -192,6 +197,7 @@ def call_proof(
         ],
         env = {
             "BESIDE": " ".join(replaced + ([] if test else ["main"])),
+            "MAYBE": " ".join(ERRNOS_NOT_INLINED),
             "REPLACED": "$(rootpath :%s_replaced.txt)" % name,
             "WRITTEN": "$(rootpath replaced_names.txt) " +
                        "$(rootpath @bedrock//bedrock/proof:stubs_replaced_names.txt)",

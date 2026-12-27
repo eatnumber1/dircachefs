@@ -88,11 +88,14 @@ Raw<CachedAttr> OwnRow(Context &,
                        InodeId id) __asm__("_ZN4dcfs7GetAttrERNS_7ContextEl");
 Raw<CachedAttr> OwnRow(Context &, InodeId id) {
   Check(id == g_open.id, "row-inode");
-  Raw<CachedAttr> raw = Answer("own-row", CachedAttr{});
-  raw.value.fuse_gen = Any32("generation");
-  g_make.generation =
-      raw.status == Inlined(0) ? int64_t{raw.value.fuse_gen} : -1;
-  return raw;
+  CachedAttr row;
+  row.fuse_gen = Any32("generation");
+  if (OpenFails("own-row")) {
+    g_make.generation = -1;
+    return {Inlined(AnyDatabaseError()), row};
+  }
+  g_make.generation = int64_t{row.fuse_gen};
+  return {Inlined(0), row};
 }
 Raw<EntryReply>
 EntryOfCreate(void *absl_nonnull, InodeId id, const struct statx &, absl::optional_ref<const struct statx>) __asm__(
@@ -135,13 +138,16 @@ Raw<NewChild> RecordUnnamed(Context &, const int &fd) {
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-// The row goes, and with it its hold's (ON DELETE CASCADE).
+// The row goes, and with it its hold's (ON DELETE CASCADE). It is there: only
+// the undoing of an unnamed file that has its row deletes one here. So a
+// refused delete is the database's failure, and never the NotFound of a row
+// that is gone already (RequireInode's).
 absl::Status DeleteInode(Context &, InodeId id) {
   Check(id == g_open.id, "delete-inode");
   Check(!g_open.kernel.registered, "deleted-while-open");
   if (OpenFails("delete")) {
     g_make.delete_refused = true;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   g_make.deleted = true;
   g_open.exists = false;

@@ -69,7 +69,7 @@ void CheckTheDatabaseIsTrue() {
 
 namespace {
 
-// NotFound, with no text (io_stubs.cc, OfErrno).
+// NotFound, with no text.
 absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
 
 // Whether this call fails, or answers less than it could.
@@ -82,7 +82,7 @@ bool Fails(const void *absl_nonnull name) {
 // A statement fails alone, or ends the transaction that it is in.
 absl::Status FailedStatement() {
   if (Either("ends-the-transaction")) g_removal.ended = true;
-  return AnyErrno();
+  return AnyDatabaseError();
 }
 
 // What a failure to open or to read `id` by its handle may do besides: its row
@@ -141,7 +141,7 @@ AnyTransaction(sqlite3::Connection &, Statements, Durability) __asm__(
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability) {
   CheckMayRun();
-  if (Fails("begin")) return AnyErrno();
+  if (Fails("begin")) return AnyDatabaseError();
   Database before = g_removal.db;
   ++g_removal.transactions;
   absl::Status status = body();
@@ -156,7 +156,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   if (outermost) CheckTheDatabaseIsTrue();
   if (Fails("commit")) {
     g_removal.db = before;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   return absl::OkStatus();
 }
@@ -206,14 +206,14 @@ RawAttr AnyAttr(Context &, InodeId id) {
   // sqlite3VdbeHalt, SQLite 3.53.4).
   if (Fails("getattr")) {
     absl::Status failed =
-        g_removal.transactions > 0 ? FailedStatement() : AnyErrno();
+        g_removal.transactions > 0 ? FailedStatement() : AnyDatabaseError();
     raw.status = Inlined(failed);
   }
   return raw;
 }
 
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &, InodeId) {
-  if (Fails("subvolume")) return AnyErrno();
+  if (Fails("subvolume")) return AnyDatabaseError();
   if (Either("no-subvolume")) return NoRow();
   return SubvolumeRow{};
 }
@@ -268,7 +268,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
                                        std::span<const InodeId> ids,
                                        Statements body, DirtyNeeds,
                                        std::span<const InodeId>) {
-  if (Fails("phase-1")) return AnyErrno();
+  if (Fails("phase-1")) return AnyDatabaseError();
   RETURN_IF_ERROR(body());
   g_removal.db.dirty = true;
   g_removal.in_flight = true;

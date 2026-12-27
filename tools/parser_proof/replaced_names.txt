@@ -7,11 +7,20 @@
 # replace beside these, is in BUILD.bazel. It grows with each stub.
 # shrink-only: no
 
-# io_stubs.cc: a status, whose errno lies in its code and whose text goes.
+# @bedrock//bedrock/proof:errno_stubs: a status, whose errno lies in its code and
+# whose text goes. (Beside these, some proofs link ERRNOS_NOT_INLINED,
+# bedrock/proof/proved_test.bzl.)
+# (status_text_stub.cc has it last.)
+_ZN4absl12lts_202608176Status12ToStringSlowEmNS0_18StatusToStringModeE
 _ZN4absl12lts_202608176Status21MakeRepFromStringViewEmNSt3__117basic_string_viewIcNS2_11char_traitsIcEEEENS2_15source_locationE
 _ZN7bedrock13ErrnoToStatusEiNSt3__117basic_string_viewIcNS0_11char_traitsIcEEEE
+_ZN7bedrock14ProducedByDcfsERKN4absl12lts_202608176StatusE
 _ZN7bedrock18GetErrnoFromStatusERKN4absl12lts_202608176StatusE
-_ZN7bedrock13StatusToErrnoERKN4absl12lts_202608176StatusE
+_ZN7bedrock18MarkProducedByDcfsEN4absl12lts_202608176StatusE
+_ZNK4absl12lts_202608176Status8raw_codeEv
+
+# errno_code_stub.cc: the code of an errno.
+_ZN4absl12lts_2026081717ErrnoToStatusCodeEi
 
 # io_stubs.cc: the log before the process ends.
 _ZN4absl12lts_2026081712log_internal10LogMessage19CopyToEncodedBufferILNS2_10StringTypeE0EEEvNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEE
