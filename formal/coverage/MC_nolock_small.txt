@@ -121,6 +121,7 @@ RenameDirStatE 0
 RenameFailed 0
 RenameFailed2 0
 RenamePhase1 1810
+RenamePhase1Failed 0
 RenamePhase3Failed 0
 RenamePhase3NotOwned 226
 RenamePhase3Owned 3252

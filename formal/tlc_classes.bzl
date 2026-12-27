@@ -270,6 +270,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_rename_phase3_before_syscall_test": "small",  # 4,948
     "known_bug_rename_recover_keeps_e_test": "small",  # 29,347
     "known_bug_rename_reply_eagain_test": "small",  # 52,090
+    "known_bug_rename_ignores_failed_phase1_test": "small",
+    "known_bug_rename_reply_enospc_after_success_test": "small",
     "known_bug_rename_stale_source_test": "default",  # 1,168,560
     "known_bug_rename_sync_clears_dirty_test": "small",  # 3,385
     "known_bug_rename_sync_clears_e_test": "small",  # 29,354
@@ -503,9 +505,9 @@ TLC_PINNED_DISTINCT_STATES = {
     "rename2_small_nolock_test": 97777,
     "rename2_twice_nolock_test": 231811,
     "rename2_twice_test": 43821,
-    "rename_nolock_test": 542455,
-    "rename_test": 200304,
-    "rename_whiteout_test": 312798,
+    "rename_nolock_test": 553575,
+    "rename_test": 200391,
+    "rename_whiteout_test": 312861,
     "stop_atime_test": 45314,
     "sync_btrfs_c_mapping_test": 1093085,
     "sync_ext4_a_fsync_born_test": 504320,
