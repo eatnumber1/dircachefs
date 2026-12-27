@@ -8,15 +8,9 @@ docs/plan/notes/cache-gaps-2026-11-09.py
 third_party/llvm/extract.py
 third_party/llvm/extract_test.py
 tools/agents/bash_guard.py
-tools/agents/bash_guard_adversary_test.py
-tools/agents/bash_guard_test.py
-tools/agents/gate_adversary.py
-tools/agents/gate_adversary_test.py
 tools/githooks_test.py
 tools/repo_shape.py
 tools/repo_shape_self_check_test.py
 tools/repo_shape_test.py
 //third_party/llvm:extract_lib
-//tools/agents:bash_guard_lib
-//tools/agents:gate_adversary_lib
 //tools:repo_shape_lib

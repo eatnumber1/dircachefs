@@ -1,0 +1,1 @@
+F4110	2026-12-27	Mechanization	when the settings of every lane on zeniba name .guard/bash_guard	Delete tools/agents/bash_guard.py, its test ASessionWithTheOldHookRunsTheNewOne and its line in tools/repo_shape_python_files.txt. It only hands the old line of .claude/settings.json, which starts it with python3, over to the new one.	open

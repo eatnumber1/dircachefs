@@ -17,5 +17,7 @@ __pycache__/
 /*.local.md
 # Lane clones for agents (docs/plan/process.md).
 /lanes/
+# The installed guard (tools/agents/README.md).
+/.guard/
 # A lane's private downloads, logs and TMPDIR.
 /.review/

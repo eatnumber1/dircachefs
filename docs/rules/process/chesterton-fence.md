@@ -38,7 +38,7 @@ governs it) through review, never by a route around it.
 
 Why: on 2026-11-18 Main explained a permission block as Claude Code's
 working-directory boundary and proposed widening permissions. The block was
-dcfs's own `tools/agents/bash_guard.py`, enforcing
+dcfs's own `tools/agents/bash_guard.cc`, enforcing
 [no pkill self](/docs/rules/agents/no-pkill-self.md) on an unanchored
 `pgrep -f` pattern, and that fence is right; it was found only by tracing each
 denial to its source (Main's account, row F1075).

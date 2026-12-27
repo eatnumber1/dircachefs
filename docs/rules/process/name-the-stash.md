@@ -26,4 +26,4 @@ On 2026-10-25 a `git stash push` failed and the `git stash drop` after the `;`
 took an older entry, which was found again among the unreachable commits
 (F165). `&&` does not help: `git stash push` with nothing to save exits 0. So
 the entry (`stash@{N}`) is read from a `git stash list` of its own.
-`tools/agents/bash_guard.py` refuses both.
+`tools/agents/bash_guard.cc` refuses both.

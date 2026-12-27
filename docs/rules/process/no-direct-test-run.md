@@ -11,7 +11,7 @@ layout: block
 title: No direct test run
 index: process
 index_order: 158
-index_text: Run a test only through Bazel (`tools/bazel test //pkg:target`), never a `*_test.py`, `*_test.sh` or test binary directly, nor `pytest` or `python3 -m unittest`; `tools/agents/bash_guard.py` refuses it (Main's ruling in F796, 2026-11-07).
+index_text: Run a test only through Bazel (`tools/bazel test //pkg:target`), never a `*_test.py`, `*_test.sh` or test binary directly, nor `pytest` or `python3 -m unittest`; `tools/agents/bash_guard.cc` refuses it (Main's ruling in F796, 2026-11-07).
 ---
 
 An agent must run a test through Bazel. An agent must not run a test script, a
@@ -45,7 +45,7 @@ Not refused: reading, editing, listing or committing a test file (`cat`,
 in `_test` (the direct `python3 -I tools/repo_shape.py` route stays until
 F568).
 
-`tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
+`tools/agents/bash_guard.cc` enforces it and `//tools/agents:bash_guard_test`
 covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
 the OpenCode and agy adapters are F350's, and agy's gap is F621 (russ,
 2026-11-07: "Ok to the temporary gap."), so the gap for the rule is recorded

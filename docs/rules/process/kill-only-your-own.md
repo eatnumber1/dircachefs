@@ -13,7 +13,7 @@ layout: block
 title: Kill only your own processes
 index: process
 index_order: 159
-index_text: Signal only a process your own agent started (the nearest agent CLI above the hook, or its descendants), a run your coordinator session launched (its `DCFS_DISPATCHER_STATE`, in any lane) or one whose working directory is under your own lane; `tools/agents/bash_guard.py` refuses a `kill`, `pkill` or `killall` of anyone else's and names the owner's lane (Main's ruling in F838, 2026-11-10).
+index_text: Signal only a process your own agent started (the nearest agent CLI above the hook, or its descendants), a run your coordinator session launched (its `DCFS_DISPATCHER_STATE`, in any lane) or one whose working directory is under your own lane; `tools/agents/bash_guard.cc` refuses a `kill`, `pkill` or `killall` of anyone else's and names the owner's lane (Main's ruling in F838, 2026-11-10).
 ---
 
 An agent must not signal a foreign process. An agent may signal an orphan
@@ -112,7 +112,7 @@ Why: lanes run in parallel and a PID is only a number. Two agents on one
 machine share a PID space, and a `kill` that was right for the caller's own
 run is wrong for a neighbour's.
 
-`tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
+`tools/agents/bash_guard.cc` enforces it and `//tools/agents:bash_guard_test`
 covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
 the OpenCode and agy adapters are F350's, and agy's gap is F621, so the gap
 for the rule is recorded there and not here.
