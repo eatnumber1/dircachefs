@@ -384,10 +384,10 @@ edit elsewhere moves no mutant to another night, and two mutants of one key
   none (a first run, or the earlier one expired) the report says so and every
   survivor is new. Only a tooling error or an incomplete shard makes the run
   red, never a survivor;
-- the badge is the C++ score over the latest result of each of the seven
-  groups that exist (the other groups' `mutation-group-G` artifacts, and this
-  run's if complete), and says how many groups it rests on
-  (`killed K/TOTAL (P%), N of 7 groups`).
+- the run's summary ends with the C++ score over the latest result of each of
+  the seven groups that exist (the other groups' `mutation-group-G` artifacts,
+  and this run's if complete), and says how many groups it rests on
+  (`Rests on N of 7 groups`).
 
 **TLA+ survivors of the small tier are candidates, not gaps, and nothing
 scheduled runs a model mutant against the medium tests any more.** The

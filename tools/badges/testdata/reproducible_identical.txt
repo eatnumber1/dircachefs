@@ -1,1 +1,0 @@
-reproducible: the release bundle is byte-identical across two builds

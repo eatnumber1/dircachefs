@@ -41,10 +41,10 @@
 # completed run of the same group (the artifact `mutation-group-K`, which only
 # a complete run uploads), by stable key: new survivors, survivors gone, the
 # count of standing ones (the list is in the artifact
-# `mutation-group-K-survivors`), and the badge input: the C++ score over the
-# latest result of each of the seven groups that exist. Survivors are findings
-# for the orchestrator to file, not failures: a run is red only on a tooling
-# error (mutate.py exits 2) or an incomplete shard. No cache is saved.
+# `mutation-group-K-survivors`), and the C++ score over the latest result of
+# each of the seven groups that exist. Survivors are findings for the
+# orchestrator to file, not failures: a run is red only on a tooling error
+# (mutate.py exits 2) or an incomplete shard. No cache is saved.
 
 name: Mutation testing
 
@@ -261,8 +261,8 @@ jobs:
 
   report:
     # The shards in one table, compared with the last run of the same group,
-    # and the badge. Red only when a shard is missing or cut or a mutant
-    # ended in a tooling error, never on a survivor.
+    # and the score of all groups. Red only when a shard is missing or cut or a
+    # mutant ended in a tooling error, never on a survivor.
     runs-on: ubuntu-24.04
     needs: [group, mutate]
     if: ${{ !cancelled() }}
@@ -284,11 +284,11 @@ jobs:
       - name: Fetch the latest earlier result of each group
         # The artifact `mutation-group-G` of the newest unexpired run of group
         # G on main (only a complete run uploads one): the own group's is what
-        # this run is compared with, the others' make the badge. Only an empty
+        # this run is compared with, the others' make the score. Only an empty
         # list means "no earlier run" (a first run, or an expired one): a
         # listing or a download that fails ends the step red, a tooling error
         # (pipefail, and no `|| continue` after a command that can fail), or
-        # every survivor would read as new and the badge would lose a group.
+        # every survivor would read as new and the score would lose a group.
         # The shards' artifacts are already uploaded by then.
         run: |
           set -euo pipefail
@@ -315,6 +315,9 @@ jobs:
             --previous-label "$(cat previous-label.txt 2>/dev/null || true)" \
             --merged-out merged/group.json --survivors-out survivors.txt \
             --badge-out report.md >>"$GITHUB_STEP_SUMMARY"
+      - name: The score of all groups (job summary)
+        if: ${{ !cancelled() && hashFiles('report.md') != '' }}
+        run: cat report.md >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
@@ -330,65 +333,3 @@ jobs:
           path: merged/group.json
           retention-days: 90
           if-no-files-found: ignore
-      - name: Prepare the runner for the badge (Bazelisk)
-        if: ${{ !cancelled() }}
-        run: ./.github/ci/prepare.sh
-      - name: Restore the repository cache
-        if: ${{ !cancelled() }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bazel-repo-cache
-          key: bazel-repo-v2-${{ hashFiles('MODULE.bazel.lock') }}
-          restore-keys: |
-            bazel-repo-v2-
-      - name: Restore the extracted LLVM toolchain
-        if: ${{ !cancelled() }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
-            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
-          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
-          restore-keys: |
-            bazel-llvm-
-      - name: Badge (mutation, step 26.28)
-        if: ${{ !cancelled() }}
-        continue-on-error: true  # a badge never fails CI (step 26.28)
-        run: |
-          mkdir -p badges
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/badges:badge_json -- mutation \
-            --input "$GITHUB_WORKSPACE/report.md" \
-            --out "$GITHUB_WORKSPACE/badges/mutation.json"
-      - name: Upload the mutation badge
-        if: ${{ !cancelled() }}
-        continue-on-error: true  # a badge never fails CI (step 26.28)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: badge-mutation
-          path: badges/mutation.json
-
-  badges:
-    # Step 26.28: the mutation badge committed to the `badges` branch
-    # (.github/ci/badges.sh; ci.yml's `badges` job says the rest). Main only,
-    # and the one job with write access (`contents: write`, here alone).
-    if: ${{ always() && github.ref == 'refs/heads/main' }}
-    needs: [report]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    concurrency:
-      group: badges-branch
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # download-artifact has no "no match" switch: with no badge artifact the
-      # step may fail, and badges.sh then has nothing to do and says so.
-      - continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: badge-*
-          merge-multiple: true
-          path: badges-in
-      - name: Commit the changed badges to the badges branch
-        run: ./.github/ci/badges.sh "$GITHUB_RUN_ID" badges-in

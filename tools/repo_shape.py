@@ -3201,7 +3201,7 @@ SHRINK_MARKER_RULE = "docs/rules/process/test-weakening.md"
 # matched by its name, so a new list cannot escape by sitting in one called
 # testdata or fixtures.
 UNLISTED_DIRECTORIES = {
-    "tools/badges/testdata": "captured coverage and TLC output of the badges",
+    "tools/badges/testdata": "captured coverage output of the badge",
     "tools/coverage_gate_fixtures": "baselines of the coverage gate's tests",
     "tools/testdata/clang_tidy_inventory": "inputs of the clang-tidy "
                                            "inventory test",
