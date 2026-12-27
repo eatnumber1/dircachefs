@@ -17,16 +17,17 @@
 namespace loopback {
 namespace {
 
-using ::dcfs::DcfsMount;
+using ::dcfs::DaemonMount;
 using ::dcfs::NfsVersion;
 
 class LoopbackCthon04Test : public dcfs::Cthon04Test {
  protected:
-  absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> StartFileSystem(
+  absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> StartFileSystem(
       const std::string &source, const std::string &mount) const override {
-    return DcfsMount::StartProgram("/test/data/loopback",
-                                   {"loopback", source, mount}, "fuse.loopback",
-                                   mount);
+    return DaemonMount::Start({.program = "/test/data/loopback",
+                               .argv = {"loopback", source, mount},
+                               .type = "fuse.loopback",
+                               .mountpoint = mount});
   }
 };
 

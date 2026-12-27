@@ -27,6 +27,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/sibylfs.h"
 
@@ -76,8 +77,8 @@ TEST(SibylfsTest, OnlyTheListedScriptsAreRejected) {
         std::string_view("/tmp/cache")}) {
     ASSERT_THAT(Mkdir(directory), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(
       SibylfsResults results,
       RunSibylfs(SibylfsInGuest(), selection, spec.mountpoint));

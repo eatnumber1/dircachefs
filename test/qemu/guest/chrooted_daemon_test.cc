@@ -25,6 +25,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/elf_interpreter.h"
 #include "test/qemu/guest/guest.h"
 
@@ -92,11 +93,11 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
   }
 
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = absl::StrCat(root, "/src"),
-                        .mountpoint = absl::StrCat(root, "/mnt"),
-                        .cache_db = absl::StrCat(root, "/cache/dcfs.db"),
-                        .root = root}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = absl::StrCat(root, "/src"),
+                      .mountpoint = absl::StrCat(root, "/mnt"),
+                      .cache_db = absl::StrCat(root, "/cache/dcfs.db"),
+                      .root = root}));
   EXPECT_THAT(ReadFileToString(absl::StrCat(root, "/mnt/file")),
               IsOkAndHolds("served"));
   ASSERT_THAT(WriteFile(absl::StrCat(root, "/mnt/made"), "made"), IsOk());

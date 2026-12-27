@@ -52,6 +52,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/guest.h"
 
@@ -99,8 +100,8 @@ struct Disk {
   std::string raw;     // where its btrfs is mounted, without a trailing slash
   std::string cached;  // the dcfs mount
   std::string db;
-  std::string counters;              // of the daemon running now
-  std::unique_ptr<DcfsMount> mount;  // the daemon running now
+  std::string counters;                // of the daemon running now
+  std::unique_ptr<DaemonMount> mount;  // the daemon running now
   pid_t pid = 0;
   int generation = 0;  // daemons started on this disk so far
   // The tree ids of the subvolumes dcfs must never hold: the ignored one and
@@ -304,10 +305,10 @@ class SnapraidLayoutTest : public testing::Test {
       flags.push_back(absl::StrCat("mountpoints=", kSnapshotDirectory));
       flags.push_back(absl::StrCat("mountpoints=", kIgnoredSubvolume));
     }
-    ASSIGN_OR_RETURN(disk.mount, DcfsMount::Start({.source = disk.raw,
-                                                   .mountpoint = disk.cached,
-                                                   .cache_db = disk.db,
-                                                   .flags = std::move(flags)}));
+    ASSIGN_OR_RETURN(disk.mount, StartDcfsMount({.source = disk.raw,
+                                                 .mountpoint = disk.cached,
+                                                 .cache_db = disk.db,
+                                                 .flags = std::move(flags)}));
     ASSIGN_OR_RETURN(disk.pid, disk.mount->Running());
     return absl::OkStatus();
   }

@@ -1483,6 +1483,7 @@ cc_library(
         ],
         deps = [
             ":daemon_costs",
+            ":dcfs_mount",
             ":guest",
             ":spinup_actions",
             ":spinup_disk",
@@ -1535,6 +1536,7 @@ cc_library(
         uml = True,
         deps = [
             ":daemon_costs",
+            ":dcfs_mount",
             ":guest",
             ":spinup_actions",
             ":spinup_disk",
@@ -3678,6 +3680,7 @@ cc_library(
     alwayslink = True,
     deps = [
         ":backing_probes",
+        ":dcfs_mount",
         ":guest",
         ":kernel_facts_files",
         "//bedrock/testonly:assert_ok_and_assign",
@@ -3825,6 +3828,7 @@ cc_library(
     ],
     deps = [
         ":backing_probes",
+        ":dcfs_mount",
         ":guest",
         ":trim_label_probes",
         "//bedrock:backing_syscalls",
@@ -3857,6 +3861,7 @@ cc_library(
     deps = [
         "@absl//absl/algorithm:container",
         ":backing_probes",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -3888,6 +3893,7 @@ cc_library(
     modules = ["overlay"],
     deps = [
         ":backing_probes",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
@@ -4481,6 +4487,7 @@ qemu_cc_test(
     disks = [disk],
     local_defines = defines,
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:dcfs_ioctl",
@@ -4524,6 +4531,7 @@ qemu_cc_test(
     modules = ["dm_flakey"],
     deps = [
         ":fsync_facts",
+        ":dcfs_mount",
         ":guest",
         "//bedrock/testonly:files",
         "//bedrock/testonly:process",
@@ -4552,6 +4560,7 @@ qemu_cc_test(
     modules = ["dm_flakey"],
     deps = [
         ":fsync_facts",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -4608,6 +4617,7 @@ qemu_cc_test(
     modules = ["dm_flakey"],
     deps = [
         ":fsync_facts",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
@@ -4856,6 +4866,7 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     deps = [
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:syscalls",
         "//bedrock/testonly:process",
@@ -4881,6 +4892,7 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     deps = [
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
@@ -4914,6 +4926,7 @@ qemu_cc_test(
     deps = [
         ":backing_probes",
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -4982,6 +4995,7 @@ cc_library(
     deps = [
         ":daemon_costs",
         ":deployment_checks",
+        ":dcfs_mount",
         ":guest",
         ":kernel_release",
         "//bedrock:backing_syscalls",
@@ -5021,6 +5035,7 @@ cc_library(
     deps = [
         ":daemon_costs",
         ":deployment_checks",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:dcfs_ioctl",
@@ -5077,6 +5092,7 @@ qemu_cc_test(
     deps = [
         ":daemon_costs",
         ":deployment_checks",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:subprocess",
@@ -5109,6 +5125,7 @@ qemu_cc_test(
     mem = MEM_BIG_MODULES,
     deps = [
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
@@ -5144,6 +5161,7 @@ qemu_cc_test(
     mem = MEM_BIG_MODULES,
     deps = [
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
@@ -5184,6 +5202,7 @@ kernel_facts_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
@@ -5513,6 +5532,7 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     deps = [
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -5883,6 +5903,7 @@ cc_library(
         ":backing_probes",
         "//bedrock/testonly:process",
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
@@ -5980,6 +6001,7 @@ _SETID_DIFF_OPS = [
     hdrs = ["guest/setid_diff.h"],
     alwayslink = True,
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -6533,6 +6555,7 @@ CTHON04_MODULES = {
 }
 
 CTHON04_TEST_DEPS = [
+    ":dcfs_mount",
     ":guest",
     ":nfs_server",
     ":rootfs_image",
@@ -6770,6 +6793,7 @@ cc_library(
     deps = [
         ":cut_removal",
         ":fault_disk",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:file_handle",
@@ -7102,6 +7126,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest/dcfs_pjdfstest_test.cc"],
     deps = [
+        ":dcfs_mount",
         ":guest",
         ":pjdfstest",
         ":trim_label_probes",
@@ -7154,6 +7179,7 @@ cc_library(
     srcs = ["guest/sibylfs_dcfs_test.cc"],
     alwayslink = True,
     deps = [
+        ":dcfs_mount",
         ":guest",
         ":sibylfs",
         "//bedrock:span_of",
@@ -7786,6 +7812,7 @@ qemu_cc_test(
     ],
     deps = [
         ":coarse_clock",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
@@ -7828,6 +7855,7 @@ qemu_cc_test(
     ],
     deps = [
         ":exported_handle",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
@@ -7861,6 +7889,7 @@ qemu_cc_test(
     deps = [
         ":acl_naming",
         ":coarse_clock",
+        ":dcfs_mount",
         ":guest",
         ":kernel_facts_files",
         ":kernel_release",
@@ -9243,6 +9272,7 @@ TRACE_DAEMON_FAULTS = {
         tags = ["manual"],
         deps = [
             ":daemon_costs",
+            ":dcfs_mount",
             ":guest",
             "//bedrock:backing_syscalls",
             "//bedrock:syscalls",
@@ -11324,6 +11354,21 @@ cc_library(
     ],
 )
 
+# A dcfs mount of such a test: the mount.dcfs command line for guest.h's
+# DaemonMount.
+cc_library(
+    name = "dcfs_mount",
+    testonly = 1,
+    srcs = ["guest/dcfs_mount.cc"],
+    hdrs = ["guest/dcfs_mount.h"],
+    deps = [
+        ":guest",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # After startup the daemon holds no path (docs/rules/design/fds-never-paths.md):
 # the shipped daemon, run under strace from its start, makes no syscall that
 # resolves a path from the current directory or from / once its mount is up,
@@ -11353,6 +11398,7 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     strace = True,
     deps = [
+        ":dcfs_mount",
         ":guest",
         ":path_syscalls",
         "//bedrock:backing_syscalls",
@@ -11386,6 +11432,7 @@ qemu_cc_test(
     dcfs = "//dcfs:main_static_hold",
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -11422,6 +11469,7 @@ qemu_cc_test(
             ("vdc", fstype, "320M"),
         ],
         deps = [
+            ":dcfs_mount",
             ":guest",
             "//bedrock:backing_syscalls",
             "//bedrock:status",
@@ -11452,6 +11500,7 @@ qemu_cc_test(
     dcfs = "//dcfs:main_static_hold",
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:exit_status",
@@ -11479,6 +11528,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "xfs", "320M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
@@ -11507,6 +11557,7 @@ qemu_cc_test(
     time_travel = "ext",
     uml = True,
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
@@ -11533,6 +11584,7 @@ qemu_cc_test(
     dcfs = "//dcfs:main_static_hold",
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -11560,6 +11612,7 @@ qemu_cc_test(
     dcfs = "//dcfs:main_static_hold",
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:mount_dcfs",
@@ -11625,6 +11678,7 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     deps = [
         "//fusewire/testonly:fuse_read_buffer",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:ret_check",
         "//bedrock:span_of",
@@ -11724,6 +11778,7 @@ qemu_cc_test(
     dcfs = True,
     disks = LTP_LOCKS_DISKS,
     deps = [
+        ":dcfs_mount",
         ":guest",
         ":ltp",
         "//bedrock/testonly:assert_ok_and_assign",
@@ -11874,6 +11929,7 @@ qemu_cc_test(
         ":coarse_clock",
         ":trim_label_probes",
         ":user_namespace",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:status",
         "//bedrock:syscalls",
@@ -11918,6 +11974,7 @@ qemu_cc_test(
         deps = [
             ":coarse_clock",
             ":daemon_costs",
+            ":dcfs_mount",
             ":guest",
             "//bedrock:backing_syscalls",
             "//bedrock:status",
@@ -11953,6 +12010,7 @@ qemu_cc_test(
         dcfs = True,
         disks = [("vdb", fstype, "320M")],
         deps = [
+            ":dcfs_mount",
             ":guest",
             "//bedrock:backing_syscalls",
             "//bedrock:syscalls",
@@ -12012,6 +12070,7 @@ qemu_cc_test(
     modules = ["dm_flakey"],
     deps = [
         ":fault_disk",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
@@ -12065,6 +12124,7 @@ qemu_cc_test(
         },
         deps = [
             ":fault_disk",
+            ":dcfs_mount",
             ":guest",
             ":kernel_release",
             "//bedrock:backing_syscalls",
@@ -12110,6 +12170,7 @@ qemu_cc_test(
         modules = ["dm_flakey"],
         deps = [
             ":fault_disk",
+            ":dcfs_mount",
             ":guest",
             "//bedrock:backing_syscalls",
             "//dcfs:dcfs_ioctl",
@@ -12159,6 +12220,7 @@ qemu_cc_test(
     shard_count = 2,
     deps = [
         ":fault_disk",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:dcfs_ioctl",
@@ -12408,6 +12470,7 @@ kernel_facts_test(
     deps = [
         ":backing_probes",
         ":fault_disk",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:dcfs_ioctl",
@@ -12511,6 +12574,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "xfs", "320M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         ":posix_acl",
         ":shown_xattrs",
@@ -12555,6 +12619,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "btrfs", "320M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         ":shown_xattrs",
         "//bedrock:backing_syscalls",
@@ -12610,6 +12675,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:instance_lock",
@@ -12652,6 +12718,7 @@ qemu_cc_test(
     deps = [
         ":backing_probes",
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:dcfs_ioctl",
@@ -12689,6 +12756,7 @@ qemu_cc_test(
         ("vdc", "ext4", "64M"),
     ],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
@@ -12712,6 +12780,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -12737,6 +12806,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:status",
         "//bedrock:syscalls",
@@ -12758,6 +12828,7 @@ qemu_cc_test(
     # TheMountCallIsExactlyThis reads the daemon's mount(2) under strace.
     strace = True,
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:syscalls",
@@ -12801,6 +12872,7 @@ cc_library(
         ":daemon_costs",
         ":deployment_checks",
         ":forget_harness",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:status",
@@ -12826,6 +12898,7 @@ cc_library(
     deps = [
         ":coarse_clock",
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//dcfs:context",
@@ -12948,6 +13021,7 @@ qemu_cc_test(
     }),
     deps = [
         ":elf_interpreter",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
@@ -12975,6 +13049,7 @@ cc_library(
     srcs = ["guest/removed_test.cc"],
     alwayslink = True,
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:status",
         "//bedrock:syscalls",
@@ -13055,6 +13130,7 @@ qemu_cc_test(
     deps = [
         ":backing_probes",
         ":daemon_costs",
+        ":dcfs_mount",
         ":guest",
         ":kernel_release",
         "//bedrock:span_of",
@@ -13090,6 +13166,7 @@ qemu_cc_test(
     disks = [("vdb", "btrfs", "512M")],
     deps = [
         ":backing_probes",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:proc_file",
@@ -13120,6 +13197,7 @@ qemu_cc_test(
     modules = ["overlay"],
     deps = [
         ":backing_probes",
+        ":dcfs_mount",
         ":guest",
         "//bedrock:backing_syscalls",
         "//bedrock:span_of",
@@ -13161,6 +13239,7 @@ test_suite(
     disks = [("vdb", fstype, "320M")],
     uml = fstype == "ext4",
     deps = [
+        ":dcfs_mount",
         ":guest",
         "//bedrock:status",
         "//bedrock:syscalls",
@@ -14873,6 +14952,7 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "1G")],
     rootfs = ":sqlite_rootfs",
     deps = [
+        ":dcfs_mount",
         ":guest",
         ":sqlite_verdict",
         "//bedrock:backing_syscalls",

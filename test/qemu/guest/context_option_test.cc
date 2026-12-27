@@ -19,6 +19,7 @@
 #include "bedrock/syscalls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -31,12 +32,12 @@ using ::testing::HasSubstr;
 
 constexpr std::string_view kMnt = "/mnt";
 
-absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithContext(
+absl::StatusOr<std::unique_ptr<DaemonMount>> StartWithContext(
     std::string_view name) {
   std::string src = absl::StrCat(TestTmp(), "/", name);
   absl::Status made = Mkdir(src);
   if (!made.ok()) return made;
-  return DcfsMount::Start(
+  return StartDcfsMount(
       {.source = src,
        .mountpoint = std::string(kMnt),
        .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
@@ -59,10 +60,10 @@ TEST(ContextOptionTest, UnreadableModulesTryTheMountAndExplainTheFailure) {
 TEST(ContextOptionTest, ABadLabelIsRefusedBeforeAnythingIsMade) {
   std::string src = absl::StrCat(TestTmp(), "/bad");
   ASSERT_THAT(Mkdir(src), IsOk());
-  EXPECT_THAT(DcfsMount::Start({.source = src,
-                                .mountpoint = std::string(kMnt),
-                                .cache_db = absl::StrCat(TestTmp(), "/bad.db"),
-                                .flags = {"context=a\"b"}}),
+  EXPECT_THAT(StartDcfsMount({.source = src,
+                              .mountpoint = std::string(kMnt),
+                              .cache_db = absl::StrCat(TestTmp(), "/bad.db"),
+                              .flags = {"context=a\"b"}}),
               StatusIs(testing::_, AllOf(HasSubstr("double quote"),
                                          HasSubstr("exited with status 1 "))));
   EXPECT_EQ(StatusToErrno(

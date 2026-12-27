@@ -39,6 +39,7 @@
 #include "dcfs/testonly/error_lines.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/sqlite_verdict.h"
 
@@ -201,10 +202,10 @@ void ExpectDcfsMatchesNative(const std::string &file) {
   // A mount of its own for each file: the log read below is this file's.
   ASSERT_THAT(Mkdir(ServedDir(file)), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = ServedDir(file),
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat("/cache/", file, ".db")}));
+      std::unique_ptr<DaemonMount> mount,
+      StartDcfsMount({.source = ServedDir(file),
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat("/cache/", file, ".db")}));
   ASSERT_OK_AND_ASSIGN(FileRun dcfs,
                        RunFile(absl::StrCat(kMnt, "/", file), file));
   EXPECT_THAT(mount->Unmount(), IsOk());

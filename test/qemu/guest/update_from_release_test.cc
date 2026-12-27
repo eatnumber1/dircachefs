@@ -40,6 +40,7 @@
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/exported_handle.h"
 #include "test/qemu/guest/guest.h"
 
@@ -295,21 +296,23 @@ class UpdateFromReleaseTest
 
   // The options are spelled as the release reads them, not as this build does.
   absl::Status StartReleased() {
-    ASSIGN_OR_RETURN(daemon_,
-                     DcfsMount::StartProgram(
-                         std::string(kReleasedDcfs),
-                         {"mount.dcfs", "-o",
-                          absl::StrCat("dcfs.cache_db=", cache_,
-                                       ",dcfs.foreground,dcfs.mountpoints=mp"),
-                          source_, mnt_},
-                         "fuse.dcfs", mnt_));
+    ASSIGN_OR_RETURN(
+        daemon_,
+        DaemonMount::Start(
+            {.program = std::string(kReleasedDcfs),
+             .argv = {"mount.dcfs", "-o",
+                      absl::StrCat("dcfs.cache_db=", cache_,
+                                   ",dcfs.foreground,dcfs.mountpoints=mp"),
+                      source_, mnt_},
+             .type = "fuse.dcfs",
+             .mountpoint = mnt_}));
     return absl::OkStatus();
   }
   absl::Status StartThisBuild() {
-    ASSIGN_OR_RETURN(daemon_, DcfsMount::Start({.source = source_,
-                                                .mountpoint = mnt_,
-                                                .cache_db = cache_,
-                                                .flags = {"mountpoints=mp"}}));
+    ASSIGN_OR_RETURN(daemon_, StartDcfsMount({.source = source_,
+                                              .mountpoint = mnt_,
+                                              .cache_db = cache_,
+                                              .flags = {"mountpoints=mp"}}));
     return absl::OkStatus();
   }
 
@@ -360,7 +363,7 @@ class UpdateFromReleaseTest
   std::string cache_ = absl::StrCat(TestTmp(), "/update.db");
   std::string copy_ = absl::StrCat(TestTmp(), "/copy.db");
   std::optional<QuietWriteback> quiet_;
-  absl_nullable std::unique_ptr<DcfsMount> daemon_;
+  absl_nullable std::unique_ptr<DaemonMount> daemon_;
   bool mounted_ = false;
 };
 

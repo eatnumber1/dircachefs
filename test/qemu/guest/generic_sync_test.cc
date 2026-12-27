@@ -21,6 +21,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fsync_facts.h"
 #include "test/qemu/guest/guest.h"
 
@@ -45,10 +46,9 @@ class GenericSyncTest : public FailingDiskTest {
     ASSERT_THAT(Mkdir(cache_), IsOk());
   }
   absl::Status StartDaemon() {
-    ASSIGN_OR_RETURN(mount_,
-                     DcfsMount::Start({.source = mount_point_,
-                                       .mountpoint = std::string(kMnt),
-                                       .cache_db = cache_ + "/dcfs.db"}));
+    ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = mount_point_,
+                                             .mountpoint = std::string(kMnt),
+                                             .cache_db = cache_ + "/dcfs.db"}));
     return absl::OkStatus();
   }
   // A periodic sync point, whole.
@@ -67,7 +67,7 @@ class GenericSyncTest : public FailingDiskTest {
   }
 
   std::string cache_;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
 };
 
 TEST_F(GenericSyncTest, WhatAPointHasClearedIsOnTheDisk) {

@@ -62,6 +62,7 @@
 #include "dcfs/mount_dcfs.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/path_syscalls.h"
 
@@ -410,9 +411,8 @@ struct Traced {
 // A source tree with a file in it, and the daemon started under strace as
 // `how` says, logging to `log`. The program strace runs is a link named
 // mount.dcfs, for the binary's argv[0] dispatch.
-absl::StatusOr<std::unique_ptr<DcfsMount>> StartTraced(std::string_view name,
-                                                       const std::string &log,
-                                                       const Traced &how = {}) {
+absl::StatusOr<std::unique_ptr<DaemonMount>> StartTraced(
+    std::string_view name, const std::string &log, const Traced &how = {}) {
   std::string src = absl::StrCat(TestTmp(), "/", name, "_src");
   RETURN_IF_ERROR(Mkdir(src));
   RETURN_IF_ERROR(Mkdir(absl::StrCat(src, "/dir")));
@@ -428,12 +428,12 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartTraced(std::string_view name,
   std::vector<std::string> run_under = {"/usr/bin/strace", "-f", "-qq"};
   run_under.insert(run_under.end(), how.trace.begin(), how.trace.end());
   run_under.insert(run_under.end(), {"-o", log, "--", helper});
-  return DcfsMount::Start({.source = src,
-                           .mountpoint = std::string(kMnt),
-                           .cache_db = absl::StrCat("/cache/", name, ".db"),
-                           .flags = how.flags,
-                           .run_under = std::move(run_under),
-                           .foreground = how.foreground});
+  return StartDcfsMount({.source = src,
+                         .mountpoint = std::string(kMnt),
+                         .cache_db = absl::StrCat("/cache/", name, ".db"),
+                         .flags = how.flags,
+                         .run_under = std::move(run_under),
+                         .foreground = how.foreground});
 }
 
 // Fails the test with each path use after the mount that kKnownFindings does
@@ -458,7 +458,7 @@ void ExpectNoPathUses(const std::string &log, bool every_row) {
 
 TEST(FdsNeverPathsTest, TheMountedDaemonResolvesNoPathFromCwdOrRoot) {
   std::string log = absl::StrCat(TestTmp(), "/strace.log");
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
                        StartTraced("workload", log));
   EXPECT_THAT(Workload(), IsOk());
   ASSERT_THAT(mount->Unmount(), IsOk());
@@ -545,7 +545,7 @@ TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
   absl::Cleanup remove_logger = [] {
     syscalls::unlink(kLogSocket).IgnoreError();
   };
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
                        StartTraced("syslog", log,
                                    {.flags = {"stderrthreshold=0", "v=2"},
                                     .foreground = false}));
@@ -615,7 +615,7 @@ absl::StatusOr<std::string> TopmostType(std::string_view path) {
 
 // Stops the daemon of `mount` as a service manager does, with SIGTERM to
 // `pid`, and waits for it to exit 0.
-absl::Status Terminate(DcfsMount &mount, pid_t pid) {
+absl::Status Terminate(DaemonMount &mount, pid_t pid) {
   RETURN_IF_ERROR(syscalls::kill(pid, SIGTERM));
   ASSIGN_OR_RETURN(int wait_status, mount.Reap());
   if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
@@ -628,15 +628,15 @@ absl::Status Terminate(DcfsMount &mount, pid_t pid) {
 
 // A daemon (not traced) of `name` at `mountpoint`, with a source of its own
 // and the dcfs flags `flags` (MountSpec::flags).
-absl::StatusOr<std::unique_ptr<DcfsMount>> StartAt(
+absl::StatusOr<std::unique_ptr<DaemonMount>> StartAt(
     std::string_view name, std::string mountpoint,
     std::vector<std::string> flags = {}) {
   std::string src = absl::StrCat(TestTmp(), "/", name, "_src");
   RETURN_IF_ERROR(Mkdir(src));
-  return DcfsMount::Start({.source = src,
-                           .mountpoint = std::move(mountpoint),
-                           .cache_db = absl::StrCat("/cache/", name, ".db"),
-                           .flags = std::move(flags)});
+  return StartDcfsMount({.source = src,
+                         .mountpoint = std::move(mountpoint),
+                         .cache_db = absl::StrCat("/cache/", name, ".db"),
+                         .flags = std::move(flags)});
 }
 
 // A daemon stopped by a signal resolves no path, and does not unmount
@@ -649,7 +649,7 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartAt(
 // replaces it.
 TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
   std::string log = absl::StrCat(TestTmp(), "/strace_signal.log");
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
                        StartTraced("signal", log));
   ASSERT_THAT(syscalls::stat(Mnt("dir/old")), IsOk());
   // The daemon is strace's child (foreground: it does not fork).
@@ -673,7 +673,7 @@ TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
             ENOTCONN);
   ASSERT_THAT(BackingUmount2(kMnt, 0), IsOk());
   EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds(testing::Ne("fuse.dcfs")));
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
                        StartAt("signal_again", std::string(kMnt)));
   EXPECT_THAT(again->Unmount(), IsOk());
 }
@@ -688,7 +688,7 @@ TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
 TEST(FdsNeverPathsTest, AFailedCredentialRestoreEndsTheDaemonAndSaysSo) {
   std::string log = absl::StrCat(TestTmp(), "/strace_failed_restore.log");
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
+      std::unique_ptr<DaemonMount> mount,
       StartTraced("failed_restore", log,
                   {.trace = {"-e", "trace=setgroups", "-e",
                              "inject=setgroups:error=ENOMEM"}}));
@@ -723,7 +723,7 @@ absl::Status MountOnRootThenTerminate() {
   // Nothing done here reaches the test's namespace.
   RETURN_IF_ERROR(
       BackingMount("none", "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
+  ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> mount,
                    StartAt("root", "/", {"stderrthreshold=0"}));
   ASSIGN_OR_RETURN(pid_t daemon, mount->Running());
   RETURN_IF_ERROR(Terminate(*mount, daemon));
@@ -757,13 +757,13 @@ TEST(FdsNeverPathsTest, StartupErrorsMountNothing) {
   std::string src = absl::StrCat(TestTmp(), "/errors_src");
   ASSERT_THAT(Mkdir(src), IsOk());
   // mount.dcfs by its name (argv[0] dispatch), run by a shell that leaves
-  // cache_db out; DcfsMount's own arguments become the shell's unused
+  // cache_db out; DaemonMount's own arguments become the shell's unused
   // positional parameters.
   std::string bin = absl::StrCat(TestTmp(), "/errors_bin");
   ASSERT_THAT(Mkdir(bin), IsOk());
   std::string helper = absl::StrCat(bin, "/mount.dcfs");
   ASSERT_THAT(syscalls::symlink(kDcfsBinary, helper), IsOk());
-  absl::StatusOr<std::unique_ptr<DcfsMount>> no_cache = DcfsMount::Start(
+  absl::StatusOr<std::unique_ptr<DaemonMount>> no_cache = StartDcfsMount(
       {.source = src,
        .mountpoint = std::string(kMnt),
        .cache_db = "/cache/unused.db",
@@ -773,10 +773,10 @@ TEST(FdsNeverPathsTest, StartupErrorsMountNothing) {
            "sh"}});
   EXPECT_THAT(no_cache, absl_testing::StatusIs(
                             testing::_, HasSubstr("cache_db is required")));
-  absl::StatusOr<std::unique_ptr<DcfsMount>> no_dir =
-      DcfsMount::Start({.source = src,
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = "/tmp/no/such/dir/x.db"});
+  absl::StatusOr<std::unique_ptr<DaemonMount>> no_dir =
+      StartDcfsMount({.source = src,
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = "/tmp/no/such/dir/x.db"});
   EXPECT_THAT(no_dir,
               absl_testing::StatusIs(
                   testing::_, HasSubstr("creating cache database directory")));
@@ -914,7 +914,7 @@ TEST(FdsNeverPathsTest, AFailureOfTheDaemonsFilesMountsNothing) {
                                    .why = "No locks available"}}) {
     std::string log =
         absl::StrCat(TestTmp(), "/strace_fault_", fault.name, ".log");
-    absl::StatusOr<std::unique_ptr<DcfsMount>> mount =
+    absl::StatusOr<std::unique_ptr<DaemonMount>> mount =
         StartTraced(absl::StrCat("fault_", fault.name), log,
                     {.trace = {"-e", std::string(fault.trace), "-e",
                                std::string(fault.inject)}});
@@ -940,7 +940,7 @@ TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesNoMountAndNoFile) {
     ASSERT_THAT(syscalls::unlink(absl::StrCat(kDaemonLockDir, "/", name)),
                 IsOk());
   }
-  // Run to its end (not DcfsMount, which cleans a failed start's mount up):
+  // Run to its end (not DaemonMount, which cleans a failed start's mount up):
   // the foreground daemon under strace, which injects the failure.
   std::string src = absl::StrCat(TestTmp(), "/lock_rename_src");
   ASSERT_THAT(Mkdir(src), IsOk());
@@ -1015,7 +1015,7 @@ TEST(FdsNeverPathsTest, AStartupOpenThatFailsMountsNothing) {
               .when = 2}}) {
     std::string log =
         absl::StrCat(TestTmp(), "/strace_open_", fault.name, ".log");
-    absl::StatusOr<std::unique_ptr<DcfsMount>> mount =
+    absl::StatusOr<std::unique_ptr<DaemonMount>> mount =
         StartTraced(absl::StrCat("fault_open_", fault.name), log,
                     FailOn(fault.path, "openat", "EACCES", fault.when));
     EXPECT_THAT(mount, StatusIs(testing::_, AllOf(HasSubstr(fault.says),
@@ -1051,7 +1051,7 @@ int OrdinalOfCall(std::string_view trace, std::string_view call,
 TEST(FdsNeverPathsTest, ACacheDirectoryThatCannotBeNamedMountsNothing) {
   std::string counted = absl::StrCat(TestTmp(), "/strace_readlink_count.log");
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
                          StartTraced("readlink_count", counted,
                                      {.trace = {"-e", "trace=readlink"}}));
     ASSERT_THAT(mount->Unmount(), IsOk());
@@ -1060,7 +1060,7 @@ TEST(FdsNeverPathsTest, ACacheDirectoryThatCannotBeNamedMountsNothing) {
   int when = OrdinalOfCall(trace, "readlink", "\"/proc/self/fd/");
   ASSERT_GT(when, 0) << trace;
   std::string log = absl::StrCat(TestTmp(), "/strace_readlink.log");
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = StartTraced(
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartTraced(
       "readlink_fails", log,
       {.trace = {"-e", "trace=readlink", "-e",
                  absl::StrCat("inject=readlink:error=ENOMEM:when=", when)}});
@@ -1093,7 +1093,7 @@ TEST(FdsNeverPathsTest, AShutdownStepThatFailsOnlyWarns) {
     std::string log =
         absl::StrCat(TestTmp(), "/strace_shutdown_", fault.name, ".log");
     ASSERT_OK_AND_ASSIGN(
-        std::unique_ptr<DcfsMount> mount,
+        std::unique_ptr<DaemonMount> mount,
         StartTraced(absl::StrCat("shutdown_", fault.name), log, fault.how));
     EXPECT_THAT(mount->Unmount(), IsOk()) << fault.name;
     ASSERT_OK_AND_ASSIGN(std::string said, mount->Log());

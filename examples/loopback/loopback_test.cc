@@ -53,7 +53,7 @@ namespace syscalls = ::dcfs::syscalls;
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using ::dcfs::DcfsMount;
+using ::dcfs::DaemonMount;
 using ::dcfs::FileDescriptor;
 using ::dcfs::ReadFileToString;
 using ::dcfs::WriteFile;
@@ -79,10 +79,11 @@ class LoopbackTest : public testing::Test {
   std::string Mount(std::string_view name) const {
     return absl::StrCat(mount_, "/", name);
   }
-  absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Start() const {
-    return DcfsMount::StartProgram("/test/data/loopback",
-                                   {"loopback", source_, mount_},
-                                   "fuse.loopback", mount_);
+  absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> Start() const {
+    return DaemonMount::Start({.program = "/test/data/loopback",
+                               .argv = {"loopback", source_, mount_},
+                               .type = "fuse.loopback",
+                               .mountpoint = mount_});
   }
   // A new daemon on a new mount: neither it nor the kernel knows a file.
   void Restart() {
@@ -90,7 +91,7 @@ class LoopbackTest : public testing::Test {
     ASSERT_OK_AND_ASSIGN(daemon_, Start());
   }
   // The daemon, for a test that ends it itself.
-  std::unique_ptr<DcfsMount> absl_nullable TakeDaemon() {
+  std::unique_ptr<DaemonMount> absl_nullable TakeDaemon() {
     return std::move(daemon_);
   }
 
@@ -101,7 +102,7 @@ class LoopbackTest : public testing::Test {
 
   std::string source_;
   std::string mount_;
-  std::unique_ptr<DcfsMount> absl_nullable daemon_;
+  std::unique_ptr<DaemonMount> absl_nullable daemon_;
 };
 
 TEST_F(LoopbackTest, AFileWrittenThroughTheMountIsInTheSource) {
@@ -454,7 +455,7 @@ TEST_F(LoopbackTest, AHandleOfADirectoryOutsideTheSourceOpensNothing) {
 
 TEST_F(LoopbackTest, ATerminationSignalTakesTheMountAway) {
   ASSERT_THAT(WriteFile(Mount("file"), "kept"), IsOk());
-  std::unique_ptr<DcfsMount> daemon = TakeDaemon();
+  std::unique_ptr<DaemonMount> daemon = TakeDaemon();
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_THAT(syscalls::kill(pid, SIGTERM), IsOk());
   EXPECT_THAT(daemon->Reap(), IsOkAndHolds(0));
@@ -466,10 +467,12 @@ TEST_F(LoopbackTest, ATerminationSignalTakesTheMountAway) {
 TEST_F(LoopbackTest, AnAbsentSourceIsRefusedByName) {
   std::string elsewhere = Source("elsewhere");
   ASSERT_THAT(dcfs::Mkdir(elsewhere), IsOk());
-  EXPECT_THAT(DcfsMount::StartProgram("/test/data/loopback",
-                                      {"loopback", Source("absent"), elsewhere},
-                                      "fuse.loopback", elsewhere),
-              StatusIs(testing::_, testing::HasSubstr("absent")));
+  EXPECT_THAT(
+      DaemonMount::Start({.program = "/test/data/loopback",
+                          .argv = {"loopback", Source("absent"), elsewhere},
+                          .type = "fuse.loopback",
+                          .mountpoint = elsewhere}),
+      StatusIs(testing::_, testing::HasSubstr("absent")));
 }
 
 // The line of `mountpoint` in the mount table, in fstab(5)'s form.

@@ -64,6 +64,7 @@
 #include "dcfs/testonly/seeded_bitgen.h"
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -1448,7 +1449,7 @@ class StepObserver {
 
 namespace {
 
-// A real daemon (mount.dcfs as DcfsMount starts it, a checking build that
+// A real daemon (mount.dcfs as DaemonMount starts it, a checking build that
 // writes its counters), the source it serves, and what the harness holds open
 // on both. What a restart is made of is here: the daemon stopped, the cache
 // deleted or not, the daemon started again. The clean state of a point, which
@@ -1569,9 +1570,9 @@ class DaemonSession {
     double begun = Seconds();
     ASSIGN_OR_RETURN(
         mount_,
-        DcfsMount::Start({.source = source_.root,
-                          .mountpoint = mounted_.root,
-                          .cache_db = absl::StrCat(world_, "/cache.db")}));
+        StartDcfsMount({.source = source_.root,
+                        .mountpoint = mounted_.root,
+                        .cache_db = absl::StrCat(world_, "/cache.db")}));
     LOG(INFO) << "FORGETLOG the daemon started in " << Seconds() - begun
               << " s";
     return absl::OkStatus();
@@ -1613,7 +1614,7 @@ class DaemonSession {
   std::string world_;
   Side mounted_;
   Side source_;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
 };
 
 // The access times of the directories and symlinks of the source, by name.
@@ -1824,10 +1825,10 @@ absl::StatusOr<RunReport> ForgetHarness::RunPowerLossAt(
   }
   RETURN_IF_ERROR(power.boot());
   ASSIGN_OR_RETURN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start({.source = source,
-                        .mountpoint = mountpoint,
-                        .cache_db = absl::StrCat(aside, "/cache.db")}));
+      std::unique_ptr<DaemonMount> daemon,
+      StartDcfsMount({.source = source,
+                      .mountpoint = mountpoint,
+                      .cache_db = absl::StrCat(aside, "/cache.db")}));
   for (const auto &[label, seen] : StatPhase(Side(source))) {
     if (seen.full != before[label].full) report.lost.push_back(label);
   }

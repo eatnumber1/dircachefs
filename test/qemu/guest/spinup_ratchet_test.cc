@@ -165,6 +165,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/spinup_actions.h"
 #include "test/qemu/guest/spinup_disk.h"
@@ -241,7 +242,7 @@ class SysctlPin {
 
 // What the daemon's log says since byte `from`, without what every start says:
 // the cause of what the daemon did.
-std::string LogLines(const DcfsMount *mount, size_t from) {
+std::string LogLines(const DaemonMount *mount, size_t from) {
   if (mount == nullptr) return "";
   std::string log = mount->Log().value_or("");
   log = log.substr(std::min(from, log.size()));
@@ -304,7 +305,7 @@ class Scenario {
   }
 
   BackingDisk backing_;
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
   void *mapping_ = nullptr;  // MapAFile's.
   // WriteHoldingTheRelease's: the one queues a closed file's last reference.
   std::pair<FileDescriptor, FileDescriptor> in_flight_;
@@ -365,7 +366,7 @@ absl::Status Scenario::Window(std::string_view name, Kind kind, Action action,
   if (quiet_start) RETURN_IF_ERROR(backing_.FlushBuffersAtStart());
   RETURN_IF_ERROR(DropCaches(cold));
   ASSIGN_OR_RETURN(Seen before, backing_.Read());
-  const DcfsMount *was = mount_.get();
+  const DaemonMount *was = mount_.get();
   size_t log_before = was == nullptr ? 0 : was->Log().value_or("").size();
   std::string costs;
   if (daemon_requests && mount_ != nullptr) {
@@ -416,10 +417,10 @@ absl::Status Scenario::Barrier() {
 // would do, later; and, but for noatime, the access time of a directory it
 // lists to name one opened by handle (fs/exportfs/expfs.c:get_name).)
 absl::Status Scenario::StartDaemon() {
-  ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = std::string(kBackingDir),
-                                             .mountpoint = std::string(kMnt),
-                                             .cache_db = cache_db_,
-                                             .flags = {"stderrthreshold=0"}}));
+  ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = std::string(kBackingDir),
+                                           .mountpoint = std::string(kMnt),
+                                           .cache_db = cache_db_,
+                                           .flags = {"stderrthreshold=0"}}));
   ASSIGN_OR_RETURN(pid_t pid, mount_->Running());
   daemon_ = {.counters = std::string(kCounters),
              .mount = std::string(kMnt),

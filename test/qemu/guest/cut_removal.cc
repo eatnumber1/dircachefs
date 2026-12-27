@@ -105,7 +105,7 @@ absl::StatusOr<std::vector<std::string>> LookAt(const std::string &root,
   return lines;
 }
 
-absl::StatusOr<HeldRemoval> HeldRemoval::Start(const DcfsMount &dcfs,
+absl::StatusOr<HeldRemoval> HeldRemoval::Start(const DaemonMount &dcfs,
                                                const Removal &removal,
                                                const std::string &dir,
                                                const std::string &backing_dir) {
@@ -164,7 +164,7 @@ absl::StatusOr<HeldRemoval> HeldRemoval::Start(const DcfsMount &dcfs,
   return held;
 }
 
-absl::Status HeldRemoval::Crash(DcfsMount &dcfs) {
+absl::Status HeldRemoval::Crash(DaemonMount &dcfs) {
   // Killed while it is held, so it never runs on. strace goes before the wait
   // for it: it does not let a process that it delays exit.
   RETURN_IF_ERROR(dcfs.Kill());

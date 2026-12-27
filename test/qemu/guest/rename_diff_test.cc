@@ -58,6 +58,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/coarse_clock.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -915,10 +916,10 @@ TEST(RenameDiffFullCacheTest, ARenameThatCannotBeRecordedIsNotMade) {
   absl::Cleanup unmount_cache = [&] {
     EXPECT_THAT(BackingUmount2(cache, 0), IsOk());
   };
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = native,
-                                         .mountpoint = served,
-                                         .cache_db = Path(cache, "dcfs.db")}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = native,
+                                       .mountpoint = served,
+                                       .cache_db = Path(cache, "dcfs.db")}));
   absl::Cleanup unmount = [&] { EXPECT_THAT(mount->Unmount(), IsOk()); };
   std::vector<std::string> names = {
       ".", "a", "longer", "d", "d/b", "free", "to", "fro",
@@ -1032,15 +1033,15 @@ class RenameDiffEnvironment : public ::testing::Environment {
     RETURN_IF_ERROR(Mkdir(ReadOnlyMount("dcfs")));
     RETURN_IF_ERROR(CountInto(Daemon().counters));
 
-    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Src(),
-                                               .mountpoint = std::string(kMnt),
-                                               .cache_db = "/cache/dcfs.db"}));
+    ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = Src(),
+                                             .mountpoint = std::string(kMnt),
+                                             .cache_db = "/cache/dcfs.db"}));
     ASSIGN_OR_RETURN(pid_t pid, mount_->Running());
     DaemonPid() = pid;
     return absl::OkStatus();
   }
 
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
 };
 
 ::testing::Environment *const kEnvironment =

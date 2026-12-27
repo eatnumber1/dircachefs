@@ -38,6 +38,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fsync_facts.h"
 #include "test/qemu/guest/guest.h"
 
@@ -122,11 +123,11 @@ absl::StatusOr<bool> SyncOpenTest::IsKept(std::string_view fs, const Case &c,
     RETURN_IF_ERROR(BackingSyncfs(root));
   }
   if (through) {
-    ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> absl_nonnull mount,
-                     DcfsMount::Start({.source = mount_point_,
-                                       .mountpoint = std::string(kMnt),
-                                       .cache_db = absl::StrCat(TestTmp(), "/",
-                                                                name, ".db")}));
+    ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> absl_nonnull mount,
+                     StartDcfsMount({.source = mount_point_,
+                                     .mountpoint = std::string(kMnt),
+                                     .cache_db = absl::StrCat(TestTmp(), "/",
+                                                              name, ".db")}));
     RETURN_IF_ERROR(Call(c, kMnt, name));
     RETURN_IF_ERROR(DropWrites());
     RETURN_IF_ERROR(mount->Crash());

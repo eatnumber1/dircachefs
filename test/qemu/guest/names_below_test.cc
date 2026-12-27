@@ -50,6 +50,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/guest.h"
 
@@ -151,10 +152,10 @@ class NamesBelowMountedTest : public testing::Test {
     // Each daemon's own.
     counters_ = absl::StrCat(db_, "-counters-", ++starts_);
     ASSERT_THAT(CountInto(counters_), IsOk());
-    ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start({.source = src_,
-                                                   .mountpoint = mnt_,
-                                                   .cache_db = db_,
-                                                   .flags = std::move(flags)}));
+    ASSERT_OK_AND_ASSIGN(mount_, StartDcfsMount({.source = src_,
+                                                 .mountpoint = mnt_,
+                                                 .cache_db = db_,
+                                                 .flags = std::move(flags)}));
   }
 
   std::string Raw(std::string_view path) const {
@@ -240,7 +241,7 @@ class NamesBelowMountedTest : public testing::Test {
   std::string src_, mnt_, db_, counters_;
   int starts_ = 0;
   bool is_ext4_ = false;
-  std::unique_ptr<DcfsMount> absl_nullable mount_;
+  std::unique_ptr<DaemonMount> absl_nullable mount_;
   std::vector<std::string> paths_;
   absl::flat_hash_map<std::string, FileHandle> handles_;
   FileDescriptor below_;
