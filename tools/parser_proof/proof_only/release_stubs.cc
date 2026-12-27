@@ -81,10 +81,10 @@ void CheckMayRun(InodeId id) {
 absl::Status FailedStatement() {
   g_release.database_failed = true;
   if (Either("ends-the-transaction")) g_release.ended = true;
-  return AnyErrno();
+  return AnyDatabaseError();
 }
 
-// NotFound, with no text (io_stubs.cc, OfErrno).
+// NotFound, with no text.
 absl::Status NoRow() { return {absl::StatusCode::kNotFound, ""}; }
 
 // A read of the file may wait for a disk, and a mutation of the inode may come
@@ -115,7 +115,7 @@ absl::Status ReleaseTransaction(sqlite3::Connection &,
   Check(!g_release.ended, "statement-after-the-end");
   if (Either("begin")) {
     g_release.database_failed = true;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   ReleasedRows before = g_release.rows;
   ++g_release.transactions;
@@ -131,7 +131,7 @@ absl::Status ReleaseTransaction(sqlite3::Connection &,
   if (Either("commit")) {
     g_release.rows = before;
     g_release.database_failed = true;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   return absl::OkStatus();
 }
@@ -189,13 +189,8 @@ RawAttr ReleasedRow(Context &, InodeId id) {
   RawAttr raw = {.status = Inlined(0), .value = {}};
   raw.value.valid = g_release.rows.known;
   if (!g_release.exists) raw.status = Inlined(NoRow());
-  // A failed read is never NotFound, which would say that there is no row.
-  // Of SQLite's codes only SQLITE_NOTFOUND becomes that
-  // (Sqlite3ErrorCodeToCanonical), and no statement returns it: SQLite gives it
-  // to sqlite3_file_control, xSetSystemCall and sqlite3_vtab_rhs_value alone
-  // (sqlite.org/rescode.html#notfound).
   if (Either("get-attr")) {
-    raw.status = Inlined(AnyErrno());
+    raw.status = Inlined(AnyDatabaseError());
     g_release.row_unread = true;
     g_release.database_failed = true;
   }
@@ -213,7 +208,7 @@ RawCopy ReleasedCopy(Context &, InodeId id) {
   RawCopy raw = {.status = Inlined(0), .value = CachedAttr{}};
   raw.value->valid = g_release.copied;
   if (!g_release.rows.held) raw.value.reset();
-  if (Either("held-copy")) raw.status = Inlined(AnyErrno());
+  if (Either("held-copy")) raw.status = Inlined(AnyDatabaseError());
   return raw;
 }
 
@@ -277,7 +272,7 @@ absl::Status EndHold(Context &, InodeId id) {
 
 absl::StatusOr<bool> XattrsRecordedWhole(Context &, InodeId id) {
   Check(id == g_release.id, "xattrs-inode");
-  if (Either("whole-fails")) return AnyErrno();
+  if (Either("whole-fails")) return AnyDatabaseError();
   return Either("whole");
 }
 

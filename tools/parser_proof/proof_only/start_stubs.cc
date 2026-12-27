@@ -7,6 +7,7 @@
 #include <sys/statvfs.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -29,6 +30,7 @@
 #include "bedrock/file_clock.h"
 #include "bedrock/proof/crucible.h"
 #include "bedrock/span_of.h"
+#include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
@@ -156,7 +158,7 @@ absl::Status FailedStatement() {
   if (g_start.transactions > 0 && Either("ends-the-transaction")) {
     g_start.ended = true;
   }
-  return AnyErrno();
+  return AnyDatabaseError();
 }
 
 // Every write here is one of several, so in the caller's transaction.
@@ -264,7 +266,7 @@ AnyTransaction(sqlite3::Connection &, Statements, sqlite3::Durability) __asm__(
 absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
                             sqlite3::Durability durability) {
   CheckMayRun();
-  if (Fails("begin")) return AnyErrno();
+  if (Fails("begin")) return AnyDatabaseError();
   StartDatabase before = g_start.db;
   ++g_start.transactions;
   absl::Status status = body();
@@ -286,7 +288,7 @@ absl::Status AnyTransaction(sqlite3::Connection &, Statements body,
   }
   if (Fails("commit")) {
     g_start.db = before;
-    return AnyErrno();
+    return AnyDatabaseError();
   }
   if (outermost) g_start.durable = durability == sqlite3::Durability::kSync;
   return absl::OkStatus();
@@ -605,8 +607,13 @@ absl::Status ForgetIds(sqlite3::Connection &) {
 }
 Raw<bool> LookForTheMark(void *absl_nonnull) __asm__(
     "_ZN4dcfs9CacheMark7IsThereEv");
+// It asks the file system of the cache, not the database.
 Raw<bool> LookForTheMark(void *absl_nonnull) {
-  return {ReadStatus("look-for-the-mark"), g_start.mark_there};
+  if (!Fails("look-for-the-mark")) return {Inlined(0), g_start.mark_there};
+  absl::Status failed = AnyErrno();
+  // That is an answer: the mark is not there.
+  Assume(CarriedErrno(failed) != ENOENT);
+  return {Inlined(failed), g_start.mark_there};
 }
 absl::Status OweASync(sqlite3::Connection &, bool owed) __asm__(
     "_ZN4dcfs11SetSyncOwedERNS_7sqlite310ConnectionEb");
@@ -712,7 +719,7 @@ absl::Status ForgetEveryFilesAttrs(Context &) {
 }
 
 absl::Status UncarryDirty(Context &) {
-  if (Fails("uncarry")) return AnyErrno();
+  if (Fails("uncarry")) return AnyDatabaseError();
   for (StartRow &row : g_start.db.rows) row.carried = false;
   OwnCommit(false);
   return absl::OkStatus();
@@ -720,10 +727,10 @@ absl::Status UncarryDirty(Context &) {
 
 // What follows its commit may fail too (ResumeDirtyFlags).
 absl::StatusOr<int64_t> CarryDirty(Context &) {
-  if (Fails("carry")) return AnyErrno();
+  if (Fails("carry")) return AnyDatabaseError();
   for (StartRow &row : g_start.db.rows) row.carried = row.dirty;
   OwnCommit(false);
-  if (Fails("carried")) return AnyErrno();
+  if (Fails("carried")) return AnyDatabaseError();
   return 0;
 }
 
@@ -756,24 +763,24 @@ absl::StatusOr<int64_t> RecoverDirty(Context &, bool dead_open) {
   Check(g_start.lost_names_read && g_start.lost_names_of_dead == dead_open,
         "lost-names-not-read");
   g_start.recovered = true;
-  if (Fails("recover")) return AnyErrno();
+  if (Fails("recover")) return AnyDatabaseError();
   for (size_t i = 0; i < kStartRows; ++i) {
     StartRow &row = g_start.db.rows[i];
     if (dead_open) HoldForTheDead(row, g_start.objects[i]);
     Recover(row);
   }
   OwnCommit(dead_open);
-  if (Fails("recovered")) return AnyErrno();
+  if (Fails("recovered")) return AnyDatabaseError();
   return 1;
 }
 
 absl::Status RecountDirty(Context &) {
-  if (Fails("recount")) return AnyErrno();
+  if (Fails("recount")) return AnyDatabaseError();
   return absl::OkStatus();
 }
 absl::Status SetDriving(Context &, const OldestDirty &driving) {
   Check(driving.mutation == 0 && driving.atime == 0, "a-row-drives");
-  if (Fails("set-driving")) return AnyErrno();
+  if (Fails("set-driving")) return AnyDatabaseError();
   return absl::OkStatus();
 }
 
@@ -793,14 +800,14 @@ absl::Status MarkUnseenStore(Context &, InodeId id) {
 // Two transactions, and a read of what is untold.
 absl::Status ReviseNeeds(Context &, LastRun last, bool same_instance) {
   Check(same_instance == IsSameInstance(), "needs-of-another-instance");
-  if (Fails("revise")) return AnyErrno();
+  if (Fails("revise")) return AnyDatabaseError();
   for (StartRow &row : g_start.db.rows) {
     if (last == LastRun::kDied) row.lost = row.lost || row.grown;
     if (last == LastRun::kAnotherBoot) row.lost = false;
     if (last != LastRun::kStopped) row.grown = false;
   }
   OwnCommit(false);
-  if (Fails("revised")) return AnyErrno();
+  if (Fails("revised")) return AnyDatabaseError();
   return absl::OkStatus();
 }
 
@@ -808,7 +815,7 @@ absl::Status ReviseNeeds(Context &, LastRun last, bool same_instance) {
 absl::Status DoubtUnlinkedRows(Context &) {
   CheckMayRun();
   Check(!IsSameInstance(), "count-doubted-on-the-same-instance");
-  if (Fails("doubt")) return AnyErrno();
+  if (Fails("doubt")) return AnyDatabaseError();
   for (StartRow &row : g_start.db.rows) {
     if (!row.unnamed) continue;
     row.unnamed = row.known = false;
@@ -818,7 +825,7 @@ absl::Status DoubtUnlinkedRows(Context &) {
 }
 
 absl::StatusOr<int64_t> ForgetUnnamedRows(Context &) {
-  if (Fails("sweep")) return AnyErrno();
+  if (Fails("sweep")) return AnyDatabaseError();
   for (StartRow &row : g_start.db.rows) {
     if (!row.there || !row.unnamed) continue;
     Check(IsSameInstance(), "row-gone-by-an-old-count");
@@ -911,7 +918,7 @@ absl::Status ForgetSides(Context &, std::span<const InodeId> ids) {
   if (IsUpdate()) {
     Check(g_start.synced || g_start.read_only, "sides-forgotten-unsynced");
   }
-  if (Fails("forget-sides")) return AnyErrno();
+  if (Fails("forget-sides")) return AnyDatabaseError();
   size_t told = 0;
   for (size_t i = 0; i < kStartRows; ++i) {
     if (!g_start.objects[i].shown_outside) ++told;

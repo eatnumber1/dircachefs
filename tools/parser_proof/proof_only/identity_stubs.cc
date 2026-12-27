@@ -56,7 +56,7 @@ Identities g_identities;
 
 namespace {
 
-// NotFound, with no text (io_stubs.cc, OfErrno).
+// NotFound, with no text.
 absl::Status RowIsMissing() { return {absl::StatusCode::kNotFound, ""}; }
 
 // A statement's failure is not NotFound, which dcfs takes for a row that is not

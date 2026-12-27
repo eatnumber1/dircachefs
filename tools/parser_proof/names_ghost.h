@@ -222,7 +222,7 @@ void MayForget(InodeId id);
 // The syscall changes this object: what the cache says of it was made unknown,
 // durably, before.
 void Changes(size_t at);
-// NotFound, with no text (io_stubs.cc, OfErrno).
+// NotFound, with no text.
 absl::Status NoRow();
 // Whether a statement or a transaction fails, and before each statement. One
 // that fails does so alone, or ends the transaction that it is in.

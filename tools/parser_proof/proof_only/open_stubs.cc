@@ -290,31 +290,13 @@ absl::Status MarkHeld(Context &ctx, InodeId id, sqlite3::Durability) {
   return held;
 }
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the name.
-// absl::StatusOr<bool> as it lies in memory, with a value beside an error too,
-// which the compiler reads before it knows of the error (io_stubs.cc, RawStat).
-struct RawMark {
-  uintptr_t status = 0;
-  bool value = false;
-  RawMark() = default;
-  RawMark(const RawMark &) = default;
-  RawMark(RawMark &&) = default;
-  RawMark &operator=(const RawMark &) = default;
-  RawMark &operator=(RawMark &&) = default;
-  // NOLINTNEXTLINE(modernize-use-equals-default): it must not be trivial.
-  ~RawMark() {}
-};
-RawMark MutationMarkOf(Context &, InodeId id) __asm__(
+Raw<bool> MutationMarkOf(Context &, InodeId id) __asm__(
     "_ZN4dcfs15HasMutationMarkERNS_7ContextEl");
-RawMark MutationMarkOf(Context &, InodeId id) {
+Raw<bool> MutationMarkOf(Context &, InodeId id) {
   Check(id == g_open.id, "mutation-mark-inode");
-  RawMark raw;
-  // A status's code as it lies in memory (absl/status/status.h).
-  raw.status = 1;
-  raw.value = g_open.mutation_row;
-  if (OpenFails("has-mutation-mark")) {
-    raw.status = (static_cast<uintptr_t>(AnyErrno().raw_code()) << 2) + 1;
-  }
-  return raw;
+  bool fails = OpenFails("has-mutation-mark");
+  return {Inlined(fails ? AnyDatabaseError() : absl::OkStatus()),
+          g_open.mutation_row};
 }
 // NOLINTEND(misc-use-internal-linkage)
 absl::Status MarkWrittenHeld(Context &ctx, InodeId id) {

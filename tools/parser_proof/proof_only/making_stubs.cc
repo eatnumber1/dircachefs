@@ -216,9 +216,6 @@ absl::StatusOr<size_t> ListNoNames(std::string_view, signed char *absl_nullable,
   return 0;
 }
 
-// An error's mark for the log.
-absl::Status MarkProducedByDcfs(absl::Status status) { return status; }
-
 }  // namespace bedrock
 
 namespace dcfs {
