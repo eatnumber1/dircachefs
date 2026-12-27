@@ -13,7 +13,6 @@ tree_files()
 
 package(default_testonly = 1)
 
-
 cc_test(
     name = "assert_ok_and_assign_test",
     size = "small",
@@ -138,7 +137,6 @@ cc_library(
     deps = ["//bedrock:capability_set"],
 )
 
-
 # The hypervisor a test runs under, read from CPUID.
 cc_library(
     name = "hypervisor",
@@ -221,22 +219,6 @@ cc_library(
     ],
 )
 
-
-# The error severity lines of a daemon's log, for the tests and the guest
-# runners that fail on any.
-cc_library(
-    name = "error_lines",
-    hdrs = ["error_lines.h"],
-    visibility = [
-        "//test/qemu:__pkg__",
-        "//third_party/pynfs:__pkg__",
-    ],
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/strings",
-    ],
-)
-
 # A /proc/PID/mountstats of an NFS mount.
 cc_library(
     name = "mount_stats_text",
@@ -264,7 +246,6 @@ qemu_cc_test(
         "@googletest//:gtest_main",
     ],
 )
-
 
 qemu_cc_test(
     name = "syscalls_extra_test",
@@ -316,38 +297,6 @@ qemu_cc_test(
         "@absl//absl/cleanup",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The one place that serializes an absl::Status, payloads included (a child
-# process's answer to its parent).
-cc_library(
-    name = "status_wire",
-    srcs = ["status_wire.cc"],
-    hdrs = ["status_wire.h"],
-    visibility = ["//test/qemu:__pkg__"],
-    deps = [
-        "//bedrock:span_of",
-        "//bedrock:status",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-cc_test(
-    name = "status_wire_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["status_wire_test.cc"],
-    deps = [
-        ":status_wire",
-        "//bedrock:status",
-        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1085,8 +1034,6 @@ filegroup(
     srcs = glob(["*.cc", "*.h"]),
     visibility = ["//tools:__pkg__"],
 )
-
-
 
 qemu_cc_test(
     name = "own_filter_test",

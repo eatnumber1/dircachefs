@@ -4,7 +4,7 @@
 // URL and the value of each payload. The process that reads them runs the
 // program that wrote them (a test and the child it forked), so no other
 // layout or version is ever read.
-#include "dcfs/testonly/status_wire.h"
+#include "test/qemu/guest/status_wire.h"
 
 #include <array>
 #include <cstddef>

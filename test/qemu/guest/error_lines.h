@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#ifndef DCFS_TESTONLY_ERROR_LINES_H_
-#define DCFS_TESTONLY_ERROR_LINES_H_
+#ifndef TEST_QEMU_GUEST_ERROR_LINES_H_
+#define TEST_QEMU_GUEST_ERROR_LINES_H_
 
 #include <cstddef>
 #include <string>
@@ -37,4 +37,4 @@ inline std::vector<std::string> ErrorLines(std::string_view log) {
 
 }  // namespace dcfs
 
-#endif  // DCFS_TESTONLY_ERROR_LINES_H_
+#endif  // TEST_QEMU_GUEST_ERROR_LINES_H_
