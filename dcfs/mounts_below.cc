@@ -24,6 +24,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "bedrock/backing_syscalls.h"
@@ -132,10 +133,9 @@ absl::StatusOr<uint64_t> SourceMountId(const HeldSourceMount &source) {
 
 namespace {
 
-// A layer path as overlayfs keeps the string it was given for lowerdir
-// (each piece) and upperdir, with ovl_unescape's rule undone: a backslash
-// stands for the character after it (fs/overlayfs/params.c:ovl_unescape,
-// Linux v7.3-rc7).
+// A layer path as overlayfs keeps the string it was given for lowerdir (each
+// piece), with ovl_unescape's rule undone: a backslash stands for the character
+// after it (fs/overlayfs/params.c:ovl_unescape, Linux v7.3-rc7).
 // Pinned: OverlayOptionsFactsTest.TheLayersAreShownAsTheirMounterWroteThem
 std::string OverlayUnescape(std::string_view escaped) {
   std::string path;
@@ -182,7 +182,11 @@ std::vector<std::string> OverlayLayers(std::string_view super_options) {
         absl::StrSplit(option, absl::MaxSplits('=', 1));
     std::string value = UnescapeMountinfoPath(kv.second);
     if (kv.first == "upperdir") {
-      layers.push_back(OverlayUnescape(value));
+      // A backslash escapes in its mounter's string and does not in the path of
+      // a directory given as a descriptor (ovl_parse_layer), and nothing shows
+      // which this is: the empty path, which is unknown.
+      // Pinned: OverlayOptionsFactsTest.ALayerGivenAsADescriptorIsShownAsItsPath
+      layers.push_back(absl::StrContains(value, '\\') ? "" : std::move(value));
     } else if (kv.first == "lowerdir+" || kv.first == "datadir+") {
       layers.push_back(std::move(value));
     } else if (kv.first == "lowerdir") {
@@ -288,7 +292,7 @@ StackDepth StackDepthIn(std::string_view mountinfo, uint64_t mount_id,
     std::string path = top.layers[top.next++];
     if (!path.starts_with('/')) {
       LOG(INFO) << "stack depth: layer " << EscapeBytes(path)
-                << " is a relative path; its depth is unknown";
+                << " is no absolute path; its depth is unknown";
       done = kUnknown;
       continue;
     }
