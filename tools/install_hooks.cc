@@ -4,11 +4,11 @@
 // tools/githooks/reference-transaction refuse to move main over a range the
 // history gate (tools/history_gate_main.cc) has not passed. Then the hooks run
 // from copies in GIT_COMMON_DIR/hooks, which a tip's work tree cannot replace
-// before main moves (the hook's header says why and how they are refreshed),
-// and the gate there is the binary built here: it runs BASE's own gate on a
-// range, so a copy that is older than main is still the right judge.
+// before main moves (tools/main_guard.cc says why and how they are refreshed),
+// and the guard and the gate there are the binaries built here: the gate runs
+// BASE's own on a range, so a copy older than main is still the right judge.
 
-// The commit-msg hook runs the commit_subjects binary this puts in
+// The commit-msg hook runs the commit_msg_hook binary this puts in
 // GIT_COMMON_DIR/dcfs-hooks, in every checkout it installs the hooks in, and
 // that runs the weakens_tool and grows_tool put beside it.
 
@@ -21,7 +21,6 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/environment.h"
@@ -29,6 +28,7 @@
 #include "bedrock/status.h"
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
+#include "tools/git_hook.h"
 #include "tools/process_runner.h"
 
 namespace {
@@ -49,19 +49,6 @@ absl::Status Run(std::string_view path, const std::vector<std::string> &argv) {
   return absl::OkStatus();
 }
 
-// `git ARGS`, standard output captured.
-absl::StatusOr<std::string> Git(std::string_view path,
-                                std::vector<std::string> args) {
-  args.insert(args.begin(), "git");
-  ASSIGN_OR_RETURN(std::string git, dcfs::ResolveProgram("git", path));
-  ASSIGN_OR_RETURN(dcfs::ProgramRun run,
-                   dcfs::RunProgram(git, args, dcfs::Capture::kStdout));
-  if (run.wait_status != 0) {
-    return dcfs::InternalErrorBuilder() << "git " << args[1] << " failed";
-  }
-  return std::string(absl::StripAsciiWhitespace(run.output));
-}
-
 // Puts a copy of `from` at `to` in one rename: a gate that is running keeps
 // its own file.
 absl::Status Install(std::string_view path, const std::string &from,
@@ -79,13 +66,11 @@ absl::Status Install(std::string_view path, bool guard_main,
     RETURN_IF_ERROR(Run(path, {"git", "config", "--local", "core.hooksPath",
                                "tools/githooks"}));
   }
-  ASSIGN_OR_RETURN(
-      std::string common,
-      Git(path, {"rev-parse", "--path-format=absolute", "--git-common-dir"}));
+  ASSIGN_OR_RETURN(std::string common, dcfs::GitCommonDirectory(path));
   std::string private_dir = absl::StrCat(common, "/dcfs-hooks");
   RETURN_IF_ERROR(Run(path, {"mkdir", "-p", private_dir}));
   for (std::string_view name :
-       {"commit_subjects", "weakens_tool", "grows_tool"}) {
+       {"commit_msg_hook", "weakens_tool", "grows_tool"}) {
     RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/", name),
                             absl::StrCat(private_dir, "/", name)));
   }
@@ -93,8 +78,10 @@ absl::Status Install(std::string_view path, bool guard_main,
   std::string hooks = absl::StrCat(common, "/hooks");
   RETURN_IF_ERROR(Run(path, {"mkdir", "-p", hooks}));
   RETURN_IF_ERROR(Run(path, {"cp", "-R", "tools/githooks/.", hooks + "/"}));
-  RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/history_gate"),
-                          absl::StrCat(hooks, "/history_gate")));
+  for (std::string_view name : {"history_gate", "main_guard"}) {
+    RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/", name),
+                            absl::StrCat(hooks, "/", name)));
+  }
   // The shell gate this binary replaced: a copy left here would still run for
   // whoever types its old path.
   absl::Status removed =

@@ -3,9 +3,8 @@
 // gate would refuse for its `Weakens:` or `Grows:` lines is refused when it
 // is made, with the tool's own report (docs/rules/process/test-weakening.md;
 // russ, 2026-12-18: "Fix the weakens trailer so it's only needed on
-// weakening tests"). tools/commit_subjects_main.cc runs it as
-// `commit_subjects --commit-msg`; a CommandRunner runs git and the tools, so
-// the unit tests script them.
+// weakening tests"). tools/commit_msg_hook.cc is the hook's program; a
+// CommandRunner runs git and the tools, so the unit tests script them.
 #ifndef DCFS_TOOLS_COMMIT_SUBJECTS_HOOK_H_
 #define DCFS_TOOLS_COMMIT_SUBJECTS_HOOK_H_
 
