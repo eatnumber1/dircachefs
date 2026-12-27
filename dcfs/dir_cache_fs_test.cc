@@ -8531,6 +8531,38 @@ TEST_F(AtimeTest, OpenThatReadsNothingLeavesTheAtime) {
   EXPECT_EQ(ServedAtime(f), before);
 }
 
+// A refused delete is not tried again of a file that got a name behind dcfs
+// since. While its link count cannot be read the delete waits.
+TEST_F(GoneRowsTest, ARefusedDeleteOfAFileLinkedOutsideIsNotTriedAgain) {
+  for (std::string_view name : {"one", "two"}) WriteFile(Path(name));
+  Start();
+  Created unnamed = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(unnamed.reply.error, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor outside,
+                       OpenNode(ctx_, unnamed.id, O_PATH | O_NOFOLLOW));
+  {
+    RefusedDeletes refused(db_);
+    ASSERT_EQ(Release(unnamed.id, unnamed.fh).error, 0);
+  }
+  ASSERT_TRUE(HasRow(unnamed.id));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       OpenNode(ctx_, kRootInode, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingLinkat(outside, "", root, "named", AT_EMPTY_PATH), IsOk());
+  auto [lookup, entry] = Lookup(kRootInode, "named");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_EQ(static_cast<InodeId>(entry.nodeid), unnamed.id);
+  {
+    AtBackingCall stat("StatFd", [](int /*n*/) { StatxFailure() = EIO; });
+    observers_->Add(&stat);
+    EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
+    observers_->Remove(&stat);
+    EXPECT_TRUE(HasRow(unnamed.id));
+  }
+  EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
+  EXPECT_TRUE(HasRow(unnamed.id));
+  EXPECT_THAT(HeldWritten(unnamed.id), IsOkAndHolds(Optional(true)));
+}
+
 // After a read, a stat shows exactly what the backing filesystem stamped,
 // recorded at the release from the held descriptor, and the row is dirty:
 // the backing filesystem writes the atime back lazily, and only the next

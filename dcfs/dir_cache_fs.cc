@@ -1505,15 +1505,29 @@ void DirCacheFS::RetryRefusedDeletes() {
     }
     unread_removals_.erase(unread);
   }
-  for (InodeId id : SortedKeys(refused_deletes_)) {
-    if (absl::Status retired = RetireRemoved(id, refused_deletes_.at(id));
-        !retired.ok()) {
-      LOG(WARNING) << "could not delete the row of removed inode " << id
-                   << " (tried again at the next removal and at the stop): "
-                   << retired;
-      continue;
+  for (InodeId id : SortedKeys(refused_deletes_)) RetryRefusedDelete(id);
+}
+
+void DirCacheFS::RetryRefusedDelete(InodeId id) {
+  std::optional<FileDescriptor> &held = refused_deletes_.at(id);
+  if (held.has_value()) {
+    BackingCall("StatFd");
+    absl::StatusOr<struct statx> stx = StatFd(ctx_, *held);
+    if (!stx.ok()) {
+      LogPhase3Failure("the retry of a refused delete", stx.status());
+      return;
     }
-    refused_deletes_.erase(id);
+    // Linked since, behind dcfs. (A directory cannot be, and its count may not
+    // be 0 on every filesystem.)
+    if (!S_ISDIR(stx->stx_mode) && stx->stx_nlink != 0) {
+      refused_deletes_.erase(id);
+      return;
+    }
+  }
+  if (absl::Status retired = RetireRemoved(id, held); !retired.ok()) {
+    LOG(WARNING) << "could not delete the row of removed inode " << id
+                 << " (tried again at the next removal and at the stop): "
+                 << retired;
   }
 }
 
