@@ -163,7 +163,8 @@ bool HasDirectory(std::string_view path, std::string_view directory) {
 }
 
 // Whether `path` holds what a proof by crux checks: its harness, its ghosts
-// and its stand-ins. The programs beside them have tests of their own.
+// and its stand-ins, with what those require of their callers. The programs
+// beside them have tests of their own.
 bool IsProofFile(std::string_view path) {
   static constexpr std::array<std::string_view, 4> kProofs = {
       "bedrock/proof/", "tools/kernel_proof/", "tools/parser_proof/",
@@ -173,12 +174,13 @@ bool IsProofFile(std::string_view path) {
                           return path.starts_with(tree);
                         }) &&
          (HasDirectory(path, "proof_only") || path.ends_with(".h") ||
-          absl::StrContains(path, "/harness_"));
+          absl::StrContains(path, "/harness_") ||
+          path == "tools/kernel_proof/credential_calls.cc");
 }
 
 // Whether `name` is a function that a proof checks with.
 bool IsProofCheck(std::string_view name) {
-  return name.starts_with("Check") || name == "check" ||
+  return name.starts_with("Check") || name == "check" || name == "Require" ||
          name == "CrucibleAssert" || name == "crucible_assert";
 }
 

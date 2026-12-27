@@ -5633,10 +5633,14 @@ TEST_F(WaiverTest, AWeakensLineBeforeAProseParagraphWaivesAsTheToolReadsIt) {
   Passes();
 }
 
-TEST_F(WaiverTest, AWeakensLineWithNothingOnItsFirstLineWaivesNothing) {
-  // The weakens tool reads what follows `Weakens:` on its own line, and so
-  // does the stage: a label on the wrapped line is no waiver.
+TEST_F(WaiverTest, AWaiverMayStartOnTheLineBelow) {
+  // For a label too long for the first line. The weakens tool reads it alike.
   DropUForV("Weakens:\n //a:u: moved to //a:v\n");
+  Passes();
+}
+
+TEST_F(WaiverTest, AnEmptyWeakensLineWaivesNothing) {
+  DropUForV("Weakens:\n");
   Refuses(Refusal(kLostU));
 }
 

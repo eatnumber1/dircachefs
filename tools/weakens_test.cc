@@ -8262,6 +8262,20 @@ TEST(WeakensRosters, TheFormsOfAListAreRead) {
   }
 }
 
+// The first line of a commit message's entry has room for few words.
+TEST(Weakens, AReasonMayStartOnTheLineBelow) {
+  std::vector<FileEdit> edits = {Edit("a/x_test.cc",
+                                      "TEST(A, B) {\n  EXPECT_EQ(a, 1);\n}\n",
+                                      "TEST(A, B) {\n}\n")};
+  ASSERT_OK_AND_ASSIGN(WeakensReport waived,
+                       CheckWhole(edits, "1.1: c\n\nWeakens:\n  a is gone\n"));
+  ASSERT_OK_AND_ASSIGN(WeakensReport empty,
+                       CheckWhole(edits, "1.1: c\n\nWeakens:\n"));
+
+  EXPECT_TRUE(waived.Accepted());
+  EXPECT_FALSE(empty.Accepted());
+}
+
 TEST(WeakensRosters, AnEntryThatTheRangeAddedItselfIsFree) {
   std::vector<FileEdit> edits = {
       Edit("a/BUILD.bazel", absl::StrCat("CASES = [\"x\", \"y\"]\n", kLoop),
@@ -8338,6 +8352,14 @@ TEST(WeakensProofs, ACheckThatIsGoneOrChecksLessIsAFinding) {
               ElementsAre("changed to   Check(x || taken == 1, \"base\");"));
   EXPECT_THAT(HarnessFindings("CrucibleAssert(", "crucible_assert("),
               ElementsAre("changed to   crucible_assert(condition, what);"));
+}
+
+TEST(WeakensProofs, WhatAStandInRequiresOfItsCallerIsACheck) {
+  EXPECT_THAT(
+      StatementReport("tools/kernel_proof/credential_calls.cc",
+                      "void F() {\n  Require(count == 1, \"one\");\n}\n",
+                      "void F() {\n}\n"),
+      HasSubstr("removed assertion"));
 }
 
 TEST(WeakensProofs, WhatChecksAsMuchIsFree) {
