@@ -145,7 +145,7 @@ class CostCounter final : public ProtocolEvents {
   // (testutil barrier waits for the 0).
   void DaemonWorked(Context &ctx, bool work_left) override;
   // DESTROY is no request: its backing calls (the reconciliation of the
-  // written files) are written when it ends, for guest/destroy.sh. That is
+  // written files) are written when it ends, for guest/destroy_test.cc. That is
   // here, not at Destroyed, which comes before DirCacheFS::Destroy returns:
   // its lookups are emptied by now, and lookup_nodes must say so.
   void CheckDestroyed(Context &ctx, const Bookkeeping &fs) override;

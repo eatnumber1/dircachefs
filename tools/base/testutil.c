@@ -346,7 +346,7 @@
  *       open(2)s every regular file below <dir> O_PATH (raising its own
  *       RLIMIT_NOFILE to fs.nr_open first), prints "READY <n>", and sleeps
  *       forever with them open, until killed: the kernel keeps every one of
- *       those dcfs inodes (no FORGET) across drop_caches (destroy.sh).
+ *       those dcfs inodes (no FORGET) across drop_caches (fault_recover.sh).
  *   testutil copyrange-into <src> <dst>
  *       copy_file_range(2) of all of <src> into an existing <dst> (opened
  *       O_WRONLY without truncating), looping until EOF; prints "copied=<n>".

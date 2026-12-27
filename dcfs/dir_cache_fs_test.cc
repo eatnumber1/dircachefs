@@ -22919,7 +22919,7 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
 
 // A value is a plain decimal, never padded with zeros: the guest scripts do
 // arithmetic on them in the shell ($(( ))), where 08 is an error and 010 is
-// eight (destroy.sh's backing_calls difference). Every opcode still has its
+// eight. Every opcode still has its
 // line from the start, so a line that is there says nothing of whether its
 // request came.
 TEST_F(DirCacheFSTest, CostCounterValuesHaveNoLeadingZero) {

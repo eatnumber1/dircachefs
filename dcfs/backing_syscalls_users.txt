@@ -176,6 +176,7 @@
 //test/qemu:copy_test_btrfs_bin
 //test/qemu:copy_test_ext4_bin
 //test/qemu:copy_test_xfs_bin
+//test/qemu:destroy_test_bin
 //test/qemu:handles_test_btrfs_bin
 //test/qemu:handles_test_ext4_bin
 //test/qemu:handles_test_xfs_bin
