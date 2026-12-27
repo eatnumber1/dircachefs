@@ -435,9 +435,10 @@ build:remote --modify_execution_info=(CppCompile|CppLink|CcStrip|Style.*)=-no-re
 # jobs). It uses no executor and writes nothing to the cache.
 # A test's result is not taken: the executors have no KVM, so theirs would stand
 # for the only runs of the guests under it.
-# All that a build takes comes down, a compile's .d file too, which Bazel
-# otherwise keeps in memory: CI's jobs save their disk cache, and a result whose
-# files are not all in it is no hit for the jobs that restore it.
+# Only what runs here comes down (`minimal`, from remote): with every file of a
+# build, a runner's disk was full before its tests were done (run 52121254806).
+# A result whose files are not all in a saved disk cache is no hit there; it is
+# taken from BuildBuddy again.
 # When BuildBuddy does not answer, everything is built here: without the two
 # fallbacks Bazel exits 34 at its start, and with a build event stream that
 # cannot be sent, 38 after a good build.
@@ -448,8 +449,6 @@ common:remote_cache --remote_local_fallback
 common:remote_cache --incompatible_remote_local_fallback_for_remote_cache
 common:remote_cache --bes_backend=
 common:remote_cache --bes_results_url=
-common:remote_cache --remote_download_outputs=all
-common:remote_cache --noexperimental_inmemory_dotd_files
 common:remote_cache --jobs=auto
 common:remote_cache --local_test_jobs=auto
 build:remote_cache --modify_execution_info=TestRunner=+no-remote-cache
