@@ -59,6 +59,13 @@ TEST(TextForCruxTest, UnsetPartsAreAnyValue) {
               IsOkAndHolds(HasSubstr("insertelement <2 x i64> undef, i64 1")));
 }
 
+TEST(TextForCruxTest, AShiftOfAByteAloneMayLoseBits) {
+  EXPECT_THAT(Body("  %b = lshr exact i8 %a, 1"),
+              IsOkAndHolds(HasSubstr("  %b = lshr i8 %a, 1\n")));
+  EXPECT_THAT(Body("  %b = lshr exact i64 %a, 3"),
+              IsOkAndHolds(HasSubstr("  %b = lshr exact i64 %a, 3\n")));
+}
+
 TEST(TextForCruxTest, BundlesAndBarriersGo) {
   EXPECT_THAT(
       Body(R"(  call void @llvm.assume(i1 true) [ "align"(ptr %p, i64 8) ])"),

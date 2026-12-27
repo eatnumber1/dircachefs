@@ -104,6 +104,12 @@ inline constexpr std::array<WorldRow, 4> kWorldRows = {{
      .name = "a-file-of-twenty-two-b"},
 }};
 
+// A statement that fails alone, for the root has its row. The setup prepares
+// it.
+inline constexpr std::string_view kSqlOfARowThatIs =
+    "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen, attrs_valid)"
+    " VALUES (1, 1, 1, 1, 0)";
+
 // The world of the setup, for `main`.
 Context &World();
 
@@ -111,13 +117,21 @@ Context &World();
 // that it reads the files.
 Context &BehindWorld();
 
+// Another connection, for what is in the files.
+Context &Reader();
+
+// Whether GetAttr says in `ctx` of `row` what it says, but that its attributes
+// are not current if `marked`.
+bool Says(Context &ctx, const WorldRow &row, bool marked);
+
 void Check(bool condition, const void *absl_nonnull what);
 
 // The row of `id`, or null if there is none.
 const WorldRow *absl_nullable RowOf(InodeId id);
 
-// Whether `attr` is what `row` says, in every field.
-bool Is(const CachedAttr &attr, const WorldRow &row);
+// Whether `attr` is what `row` says, in every field, but that it is not current
+// if `marked`.
+bool Is(const CachedAttr &attr, const WorldRow &row, bool marked);
 
 // Checks that `rows` are as they were, in World() and in another connection,
 // which reads the files. Of the row of `unknown`, if it is one of them, the

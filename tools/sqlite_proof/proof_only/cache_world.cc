@@ -54,11 +54,19 @@ bool Answers(Context &ctx, std::string_view name, LookupResult::Kind kind) {
          known->id == (kind == LookupResult::Kind::kFound ? 2 : 0);
 }
 
-// Whether both connections say of `row` what it says.
-bool BothSay(const WorldRow &row) {
-  absl::StatusOr<CachedAttr> writer = GetAttr(g_world->ctx, row.id);
-  absl::StatusOr<CachedAttr> reader = GetAttr(g_reader->ctx, row.id);
-  return writer.ok() && Is(*writer, row) && reader.ok() && Is(*reader, row);
+// Marks inode 2, whose attributes are not known, in a transaction in which
+// another one is refused, and has one refused that is in none: so that all that
+// makes and undoes one is prepared.
+bool MarksAndUndoes(Context &ctx) {
+  auto refuse = []() -> absl::Status { return InternalErrorBuilder(); };
+  absl::Status marked = ctx.db.Transaction([&]() -> absl::Status {
+    if (ctx.db.Transaction([&] { return ctx.db.Exec(kSqlOfARowThatIs); })
+            .ok()) {
+      return absl::OkStatus();
+    }
+    return ctx.db.Transaction([&] { return MarkAttrsUnknown(ctx, 2); });
+  });
+  return marked.ok() && !ctx.db.Transaction(refuse).ok();
 }
 
 bool TimesAre(const CachedAttr &attr, const WorldRow &row) {
@@ -110,12 +118,7 @@ void ProofPrefix() {
   Check(GetAttr(behind, 1).ok() && GetAttrAndHandle(behind, 1).ok() &&
             PresentName(behind, 1).ok(),
         "setup: a row");
-  // The second is refused, so that what undoes a transaction is prepared too.
-  Check(MarkAttrsUnknown(g_world->ctx, 2).ok() &&
-            !g_world->db
-                 .Transaction(
-                     []() -> absl::Status { return InternalErrorBuilder(); })
-                 .ok(),
+  Check(MarksAndUndoes(g_world->ctx) && MarksAndUndoes(behind),
         "setup: a mark and an undo");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();
@@ -128,6 +131,12 @@ void ProofPrefix() {
 
 Context &World() { return g_world->ctx; }
 Context &BehindWorld() { return g_behind->ctx; }
+Context &Reader() { return g_reader->ctx; }
+
+bool Says(Context &ctx, const WorldRow &row, bool marked) {
+  absl::StatusOr<CachedAttr> attr = GetAttr(ctx, row.id);
+  return attr.ok() && Is(*attr, row, marked);
+}
 
 void Check(bool condition, const void *absl_nonnull what) {
   CrucibleAssert(static_cast<uint8_t>(condition), what, 0);
@@ -141,9 +150,10 @@ const WorldRow *absl_nullable RowOf(InodeId id) {
   return row;
 }
 
-bool Is(const CachedAttr &attr, const WorldRow &row) {
+bool Is(const CachedAttr &attr, const WorldRow &row, bool marked) {
   const StatFields &st = attr.st;
-  return attr.valid == row.valid && attr.backing_ino == row.backing_ino &&
+  return attr.valid == (row.valid && !marked) &&
+         attr.backing_ino == row.backing_ino &&
          attr.backing_gen == row.backing_gen && attr.fuse_gen == row.fuse_gen &&
          st.st_ino == row.backing_ino && st.st_mode == row.mode &&
          st.st_nlink == row.nlink && st.st_uid == row.uid &&
@@ -156,12 +166,16 @@ void CheckRows(std::span<const WorldRow> rows, InodeId unknown) {
   // Two loops: the compiler makes one check of two that differ in their name
   // alone, whose name crux then cannot read.
   for (const WorldRow &row : rows) {
-    if (row.id != unknown) Check(BothSay(row), "another-row");
+    if (row.id == unknown) continue;
+    Check(Says(World(), row, /*marked=*/false) &&
+              Says(Reader(), row, /*marked=*/false),
+          "another-row");
   }
-  for (WorldRow row : rows) {
+  for (const WorldRow &row : rows) {
     if (row.id != unknown) continue;
-    row.valid = false;
-    Check(BothSay(row), "its-row");
+    Check(Says(World(), row, /*marked=*/true) &&
+              Says(Reader(), row, /*marked=*/true),
+          "its-row");
   }
 }
 

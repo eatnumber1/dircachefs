@@ -23,11 +23,22 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `get_attr`, `get_attr_and_handle`, `present_name` | nodeid; one system call that fails with EIO, or none | a row that is there is answered as it is; NotFound (or no name) only where there is none; any other error only if a call failed | 17 s, 3.4 GB; the last 10 s, 2.2 GB |
 | `mark_attrs_unknown` | nodeid | `MarkAttrsUnknown` says OK only of a row that is there, and NotFound only where there is none; that row's attributes are then not current; else `GetAttr` says of every row what it did | 36 s, 6.9 GB |
 | `mark_attrs_unknown_fails` | one system call that fails with EIO, or none, for one file | the same, but `GetAttr` is asked of that file and its directory alone; any other error only if a call failed | 28 s, 7.0 GB |
+| `transaction` | choice of a body that fails | `Connection::Transaction` with another one in it: OK is of all that the bodies did, but nothing of an inner one that failed; an error is of a body or of a failed call, and leaves the two rows as they were | 22 s, 3.9 GB |
+| `transaction_fails`, `transaction_ends` | one system call that fails with EIO, or with ENOMEM, or none | the same; and after a statement that failed so, no later one changes anything and the whole is an error | 37 s, 7.5 GB each |
 
-The last five are what the stand-ins of `tools/parser_proof` say of these
-functions. The connection that the three reads ask has read nothing since the
-last change, so its reads come from the files. `present_name` leaves out inode
-2, whose name of two bytes crux cannot see moved (`cache_world.h`).
+The last eight are what the stand-ins of `tools/parser_proof` say of these
+functions. The connection that the reads and the transactions ask has read
+nothing since the last change, so its reads come from the files. `present_name`
+leaves out inode 2, whose name of two bytes crux cannot see moved
+(`cache_world.h`).
+
+A statement of a transaction fails in one of two ways (measured). A row that is
+there already, or a read that says EIO, fails it alone. A read that says ENOMEM
+ends the transaction, and dcfs then refuses every later statement of it. After
+the EIO the transaction is still open, but SQLite takes the file for corrupt and
+refuses each later change and the COMMIT (`SQLITE_CorruptRdOnly`). So the
+stand-ins, which let such a transaction go on and commit, allow more than can
+happen, which is sound.
 
 Each answer after a write is asked of the connection that wrote and of a second
 one, whose own page cache is not told: it has what it says from the write-ahead
@@ -37,14 +48,16 @@ Breaks planted in dcfs and in a copy of SQLite are found, one at least for each
 check. In dcfs: a nodeid cut to a byte, a failed step taken for done, a name
 written as another, another name forgotten, an error where no call failed, a
 failed call said to be no row, two columns read for others, a mark that counts a
-link too or is of another row or of none, and a row without its handle answered.
-SQLite says of a read that fails with EIO that the database is corrupt
-(`SQLITE_CORRUPT`), so the failed call said to be no row is broken in dcfs's
-code for that. A failed step taken for done is not found in the reads, and does
-no harm there: `ReadRow` asks `sqlite3_reset` too, which says it again. In
-SQLite: a comparison of keys that reads one byte of two, a row in conflict left
-as it was, a failed commit reported as done, and, for one nodeid of the 2^64, a
-read and a write one byte past a block of the heap.
+link too or is of another row or of none, an inner transaction kept though it
+failed, a refused one committed, another error than the body's, a failed commit
+or read taken for done, a statement after the end of its transaction, and a row
+without its handle answered. SQLite says of a read that fails with EIO that the
+database is corrupt (`SQLITE_CORRUPT`), so the failed call said to be no row is
+broken in dcfs's code for that. A failed step taken for done is not found in the
+reads, and does no harm there: `ReadRow` asks `sqlite3_reset` too, which says it
+again. In SQLite: a comparison of keys that reads one byte of two, a row in
+conflict left as it was, a failed commit reported as done, and, for one nodeid
+of the 2^64, a read and a write one byte past a block of the heap.
 
 ## How
 
@@ -56,7 +69,8 @@ read and a write one byte past a block of the heap.
    crux refuses too.
 2. The text of the module is rewritten where crux-llvm 0.12 lacks something:
    variable arguments, `SQLITE_TRANSIENT`, the order of an address and null,
-   prefetches, poison (`module_text.h`). What the program does is the same.
+   prefetches, poison, an `exact` shift of a byte (`module_text.h`). What the
+   program does is the same.
 3. The setup runs natively. To open a database, make dcfs's schema and prepare
    its statements is 4 million instructions, for which crux ran out of 12 GB
    after 151 s. So the module is compiled for the machine too, runs the setup
@@ -104,6 +118,8 @@ read and a write one byte past a block of the heap.
 - The calls that `mark_attrs_unknown_fails` can fail are six (measured): two
   locks taken, two writes to the log, two locks given back. No read, truncation
   or sync is among them, for the same reasons.
+- Of a transaction nothing is said of `Durability::kSync`, of more than one in
+  another, or of a failed call where a body fails too.
 - Of `MarkAttrsUnknown` nothing is said of what `GetAttr` does not read: the
   handle, the other columns of the row, the names and the other tables.
 - A failure is EIO with nothing done. A write of Linux may also put down a part

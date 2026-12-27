@@ -22,9 +22,10 @@ namespace dcfs {
 // text gives them.
 void *absl_nonnull Allocate(size_t size) __asm__("malloc");
 void Release(void *absl_nonnull block) __asm__("free");
-void Copy(void *absl_nonnull to, const void *absl_nullable from,
-          size_t size) __asm__("memcpy");
-void Fill(void *absl_nonnull to, int byte, size_t size) __asm__("memset");
+void *absl_nonnull Copy(void *absl_nonnull to, const void *absl_nullable from,
+                        size_t size) __asm__("memcpy");
+void *absl_nonnull Fill(void *absl_nonnull to, int byte,
+                        size_t size) __asm__("memset");
 
 bool AddressFrom(const void *absl_nullable a,
                  const void *absl_nullable b) __asm__("proof_address_from");
