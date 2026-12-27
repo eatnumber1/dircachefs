@@ -2633,17 +2633,17 @@ How it boots, in `qemu_test(systemd_image = ..., boots = 2)`:
 3. `dcfs-test.service` (after `multi-user.target`) runs
    `guest/systemd_run.sh`: it starts the memory sampler again (the one
    `guest/init` started lives in the old root; the program is the file
-   `mem_sampler` they share), runs `guest/mount_dcfs_systemd.sh`,
+   `mem_sampler` they share), runs the test's program,
    prints the `MEM` line, the kernel's failures and `ALL-TESTS-PASSED` or
    `TEST-FAILED` on the serial console like every other guest, and runs
    `systemctl reboot`. The reboot stops the mount units and ends QEMU (no
    ACPI, `-no-reboot`).
 4. `--boots 2` boots the same disks again for the checks that need a reboot,
    each boot a full run with its own `MEM` line and verdict
-   (`boot1.log`, `boot2.log` in the test's outputs); the script reads
+   (`boot1.log`, `boot2.log` in the test's outputs); the program reads
    `dcfs_boot=` from the command line.
 
-A guest that goes wrong before the script (a unit that fails, emergency mode)
+A guest that goes wrong before the program (a unit that fails, emergency mode)
 shows nothing of why: `ShowStatus=no` keeps systemd's own lines off the
 console so that they do not split the `TEST` lines. Add `cmdline =
 "systemd.log_level=info systemd.log_target=console"` to the test target for
@@ -2651,7 +2651,7 @@ the length of the investigation, and read `boot1.log` in the test's outputs.
 
 Root login is disabled: the nocloud image logs root in on the serial console
 without a password, so the getty templates are masked and the test checks
-that nothing listens (`console-login-disabled`). No network, no cloud-init.
+that nothing listens (`NobodyCanLogIn`). No network, no cloud-init.
 
 What it checks (every check of dcfs fails in a guest without the wrapper
 installed and in one whose `mount.dcfs` exits 0 and mounts nothing, which the
@@ -2722,7 +2722,7 @@ disabled console login and the `nofail` boot, do not depend on the wrapper):
   so systemd's last SIGTERM finds nothing left to kill); a warm tree reads
   nothing from
   the backing disk (`sectors_read`); a `nofail` mount of a missing device did
-  not hold the boot (the script began while that mount's start job was still
+  not hold the boot (the program began while that mount's start job was still
   waiting, with its device timeout set to ten minutes).
 
 `deployment_systemd_test` (`guest/deployment_systemd.cc`, F1548) runs russ's

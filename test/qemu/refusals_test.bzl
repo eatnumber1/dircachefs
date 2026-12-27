@@ -1194,11 +1194,11 @@ def _scripts_cpio_names_impl(ctx):
     asserts.equals(env, "scripts_cancel", scripts_cpio_name("cancel.sh", False, False))
     asserts.equals(env, "scripts__none__systemd", scripts_cpio_name("", False, True))
     asserts.equals(env, "scripts_idle__ram", scripts_cpio_name("idle.sh", True, False))
-    systemd_of_mount = scripts_cpio_name("mount_dcfs.sh", False, True)
-    plain_of_systemd_mount = scripts_cpio_name("mount_dcfs_systemd.sh", False, False)
-    asserts.equals(env, "scripts_mount_dcfs__systemd", systemd_of_mount)
-    asserts.equals(env, "scripts_mount_dcfs_systemd", plain_of_systemd_mount)
-    asserts.false(env, systemd_of_mount == plain_of_systemd_mount)
+    systemd_of_power = scripts_cpio_name("power.sh", False, True)
+    plain_of_systemd_power = scripts_cpio_name("power_systemd.sh", False, False)
+    asserts.equals(env, "scripts_power__systemd", systemd_of_power)
+    asserts.equals(env, "scripts_power_systemd", plain_of_systemd_power)
+    asserts.false(env, systemd_of_power == plain_of_systemd_power)
     return unittest.end(env)
 
 def _scripts_cpio_refusals_impl(ctx):
