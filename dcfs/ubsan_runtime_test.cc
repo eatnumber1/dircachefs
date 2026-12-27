@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstring>
 
+#include "absl/base/nullability.h"
 #include "gtest/gtest.h"
 
 namespace {
@@ -73,6 +74,26 @@ TEST(UbsanRuntimeTest, ReportsMisalignedLoad) {
         Escape(&v);
       },
       "runtime error: load of misaligned address");
+}
+
+// Out of line, so the compiler cannot see that the pointer is null.
+[[gnu::noinline]] bool TakesNonnull(const int *absl_nonnull p) {
+  Escape(p);
+  return true;
+}
+
+TEST(UbsanRuntimeTest, ReportsNullPassedToANonnullParameter) {
+  // gtest's EXPECT_DEATH expands to an unbraced if.
+  // NOLINTNEXTLINE(readability-inconsistent-ifelse-braces)
+  EXPECT_DEATH(
+      {
+        const int *p = nullptr;
+        Escape(&p);
+        bool returned = TakesNonnull(p);
+        Escape(&returned);
+      },
+      "runtime error: null pointer passed as argument 1, which is declared to "
+      "never be null");
 }
 
 TEST(UbsanRuntimeTest, ReportsVptrMisuse) {

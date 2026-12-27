@@ -13,6 +13,7 @@
 
 //dcfs:asan_runtime_test
 //dcfs:sanitizer_cmdline_test
+//dcfs:sanitizer_hardening_test
 //dcfs:tsan_runtime_test
 //dcfs:ubsan_runtime_test
 //test/qemu:bench_full_test
