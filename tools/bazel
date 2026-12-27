@@ -1,0 +1,98 @@
+#!/bin/bash
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Starts Bazel. Bazelisk runs this file in Bazel's place, with Bazel's path in
+# BAZEL_REAL (https://github.com/bazelbuild/bazelisk, "tools/bazel"). Started by
+# itself, as tools/bazel, it installs the pinned Bazelisk and runs that. It is a
+# script because it runs before anything is built (russ, 2026-12-27).
+set -euo pipefail
+
+# The same as in tools/agents/bazel_gate.py. The hash is that of the
+# release's own bazelisk-linux-amd64.sha256.
+BAZELISK_VERSION=v1.29.0
+BAZELISK_SHA256=5a408715e932c0250d28bd84555f12edbf70117de42f9181691c736eacc4a992
+BAZELISK_URL=https://github.com/bazelbuild/bazelisk/releases/download/$BAZELISK_VERSION/bazelisk-linux-amd64
+
+# Puts the pinned Bazelisk at the path $1.
+install_bazelisk() {
+	mkdir -p "${1%/*}"
+	new=$(mktemp "$1.XXXXXX")
+	trap 'rm -f "$new"' EXIT
+	curl -fsSL -o "$new" "$BAZELISK_URL"
+	sha256sum --check --quiet - <<<"$BAZELISK_SHA256  $new" >&2
+	chmod 755 "$new"
+	mv "$new" "$1"
+}
+
+bazel=${BAZEL_REAL:-$HOME/.cache/dcfs/bazelisk-$BAZELISK_VERSION}
+if [[ -z ${BAZEL_REAL:-} ]]; then
+	[[ -x $bazel ]] || install_bazelisk "$bazel"
+	export BAZELISK_SKIP_WRAPPER=true # this file has run
+fi
+
+startup=()
+while [[ ${1:-} == -* ]]; do
+	startup+=("$1")
+	shift
+done
+command=("${@:1:1}")
+shift "${#command[@]}"
+flags=" $* "
+flags="${flags%% -- *} "
+flags=${flags//--config /--config=}
+added=()
+
+# The executors' cache holds the limit of a test, so a result made with another
+# limit is one that nobody else finds.
+if [[ ${command[*]} =~ ^(test|coverage)$ && $flags == *\ --test_timeout[=\ ]* &&
+	$flags != *" --nocache_test_results "* ]]; then
+	echo "tools/bazel: --test_timeout makes results that nobody else can take" \
+		"from the shared cache; fix: leave it out, or give the target a longer" \
+		"\`timeout\`; to hunt a hang, add --nocache_test_results" >&2
+	exit 1
+fi
+
+# A Bazel server holds the analysis of one configuration, so coverage and the
+# sanitizers, which are others, have output bases of their own. A runner of CI
+# builds one configuration.
+own=
+if [[ ${command[*]} == coverage ]]; then
+	own=coverage idle=5400
+elif [[ $flags =~ \ --config=(asan|ubsan|msan)\  && -z ${GITHUB_ACTIONS:-} ]]; then
+	own=sanitizer idle=900
+fi
+if [[ -n $own && " ${startup[*]}" != *" --output_base"* ]]; then
+	top=$(pwd -P)
+	while [[ -n $top && ! -f $top/MODULE.bazel ]]; do top=${top%/*}; done
+	# https://bazel.build/remote/output-directories#layout
+	digest=$(printf %s "$top" | md5sum)
+	startup+=("--max_idle_secs=$idle" "--output_base=$HOME/.cache/bazel/_bazel_$(id -un)/${digest%% *}-$own")
+	added+=("--symlink_prefix=bazel-$own-")
+	echo "tools/bazel: this build's links are bazel-$own-*" >&2
+fi
+
+# What BuildBuddy shows of a build and filters by. No action's key has it.
+# https://www.buildbuddy.io/docs/guide-metadata
+if [[ ${command[*]} =~ ^(build|coverage|run|test)$ ]]; then
+	source=lane
+	[[ -z ${CLAUDE_CODE_REMOTE:-} ]] || source=cloud
+	[[ -z ${HISTORY_GATE_JUDGE:-} ]] || source=gate
+	[[ -z ${GITHUB_ACTIONS:-} ]] || source=github
+	added+=("--build_metadata=TAGS=$source")
+	# On GitHub, BuildBuddy reads both from the environment.
+	if [[ $source != github ]] && commit=$(git rev-parse HEAD 2>/dev/null); then
+		added+=("--build_metadata=COMMIT_SHA=$commit")
+		branch=$(git symbolic-ref --quiet --short HEAD) &&
+			added+=("--build_metadata=BRANCH_NAME=$branch")
+	fi
+fi
+
+# A build yields to the work of those who wait for an answer. What `run` starts
+# has the priority of its caller.
+priority=(nice -n 10)
+if [[ ${command[*]} == run ]]; then
+	priority=()
+	# The program may start Bazel itself, which is a new start of this file.
+	[[ -z ${BAZEL_REAL:-} ]] || unset BAZELISK_SKIP_WRAPPER
+	unset BAZEL_REAL
+fi
+exec "${priority[@]}" "$bazel" "${startup[@]}" "${command[@]}" "${added[@]}" "$@"

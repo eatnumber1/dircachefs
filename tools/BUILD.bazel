@@ -391,6 +391,52 @@ exports_files([
     "third_party_files.txt",
 ])
 
+# ---- tools/bazel ---------------------------------------------------------
+
+cc_binary(
+    name = "print_launch",
+    testonly = True,
+    srcs = ["print_launch.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//bedrock:environment",
+        "//bedrock:span_of",
+        "//bedrock/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "bazel_script_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["bazel_script_test.cc"],
+    data = [
+        "bazel",
+        ":print_launch",
+    ],
+    env = {
+        "BAZEL_SCRIPT": "$(rootpath bazel)",
+        "PRINT_LAUNCH": "$(rootpath :print_launch)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":script_test",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "gpl_link_lib",
     srcs = ["gpl_link.cc"],

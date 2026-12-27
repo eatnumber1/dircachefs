@@ -403,6 +403,24 @@ class NoQueueTest(unittest.TestCase):
         self.assertTrue((self.root / "started").exists())
         self.assertFalse(trace.exists())
 
+    def test_bazelisk_does_not_start_the_checkouts_own_script(self):
+        # Bazelisk runs an executable tools/bazel of the checkout in Bazel's
+        # place. The gate does what that script does, and the history gate
+        # judges a range with the gate of its base, not a script of the range.
+        path = self.root / "bazel"
+        path.write_text("#!/usr/bin/python3\nimport os\n"
+                        "open(%r, 'w').write(os.environ.get(\n"
+                        "    'BAZELISK_SKIP_WRAPPER', 'unset'))\n"
+                        % str(self.root / "env"), encoding="utf-8")
+        path.chmod(0o755)
+        with pinned(self.gate, path), \
+                mock.patch.object(self.gate, "space_refusal",
+                                  return_value=None):
+            self.assertEqual(
+                self.gate.main([str(path), "test", "//dcfs:all"]), 0)
+        self.assertEqual((self.root / "env").read_text(encoding="utf-8"),
+                         "true")
+
     def test_the_client_runs_with_the_environment_of_the_gate(self):
         path = self.root / "bazel"
         path.write_text("#!/usr/bin/python3\nimport os\n"
