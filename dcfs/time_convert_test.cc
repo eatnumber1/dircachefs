@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/time_convert.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <limits>
-#include <vector>
 
+#include "absl/base/nullability.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/parser_proof/proved_test.h"
 
 namespace dcfs {
 namespace {
@@ -20,77 +20,59 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
 
-constexpr int64_t kMinSec = std::numeric_limits<int64_t>::min();
-constexpr int64_t kMaxSec = std::numeric_limits<int64_t>::max();
 using Nsec = decltype(timespec::tv_nsec);
 constexpr Nsec kMaxNsec = 999999999;
-constexpr Nsec kBillion = 1000000000;
-constexpr int64_t kSomeSec = 1700000000;
-constexpr Nsec kSomeNsec = 123456789;
-constexpr Nsec kOtherNsec = 987654321;
 
 struct timespec Ts(int64_t sec, Nsec nsec) {
   return timespec{.tv_sec = static_cast<time_t>(sec), .tv_nsec = nsec};
 }
 
-// Every valid timespec the cache or the kernel can hold: nanosecond
-// resolution, negative times (before the epoch, tv_nsec stays positive),
-// and tv_sec at both ends of the int64 range.
-std::vector<struct timespec> ValidTimespecs() {
-  return {Ts(0, 0),
-          Ts(0, 1),
-          Ts(1, 0),
-          Ts(1, kMaxNsec),
-          Ts(kSomeSec, kSomeNsec),
-          Ts(-1, 0),
-          Ts(-1, kMaxNsec),
-          Ts(-1, 1),
-          Ts(-kSomeSec, kOtherNsec),
-          Ts(kMinSec, 0),
-          Ts(kMinSec, 1),
-          Ts(kMinSec, kMaxNsec),
-          Ts(kMaxSec, 0),
-          Ts(kMaxSec, 1),
-          Ts(kMaxSec, kMaxNsec)};
+// Any timespec whatever, valid or not.
+struct timespec AnyTimespec(const void *absl_nonnull sec,
+                            const void *absl_nonnull nsec) {
+  return Ts(static_cast<int64_t>(Any64(sec)), static_cast<Nsec>(Any64(nsec)));
 }
 
-TEST(TimeConvertTest, EveryValidTimespecRoundTripsExactly) {
-  for (const struct timespec &in : ValidTimespecs()) {
-    SCOPED_TRACE(testing::Message() << in.tv_sec << "s " << in.tv_nsec << "ns");
-    absl::StatusOr<absl::Time> time = FromTimespec(in);
-    ASSERT_THAT(time, IsOk());
-    EXPECT_NE(*time, absl::InfiniteFuture());
-    EXPECT_NE(*time, absl::InfinitePast());
+bool IsValid(const struct timespec &ts) {
+  return ts.tv_nsec >= 0 && ts.tv_nsec <= kMaxNsec;
+}
+
+PROOF(TimeConvertProof, ATimespecRoundTripsExactlyOrIsRefused) {
+  struct timespec in = AnyTimespec("sec", "nsec");
+  absl::StatusOr<absl::Time> time = FromTimespec(in);
+  EXPECT_EQ(time.ok(), IsValid(in));
+  SOMETIMES(time.ok());
+  SOMETIMES(!time.ok());
+  if (time.ok() && IsValid(in)) {
     absl::StatusOr<struct timespec> out = TimespecFromTime(*time);
-    ASSERT_THAT(out, IsOk());
-    EXPECT_EQ(out->tv_sec, in.tv_sec);
-    EXPECT_EQ(out->tv_nsec, in.tv_nsec);
-  }
-}
-
-TEST(TimeConvertTest, DistinctTimespecsGiveDistinctTimesInOrder) {
-  std::vector<struct timespec> all = ValidTimespecs();
-  for (size_t i = 0; i < all.size(); ++i) {
-    for (size_t j = 0; j < all.size(); ++j) {
-      absl::StatusOr<absl::Time> a = FromTimespec(all[i]);
-      absl::StatusOr<absl::Time> b = FromTimespec(all[j]);
-      ASSERT_THAT(a, IsOk());
-      ASSERT_THAT(b, IsOk());
-      bool same =
-          all[i].tv_sec == all[j].tv_sec && all[i].tv_nsec == all[j].tv_nsec;
-      bool less =
-          all[i].tv_sec < all[j].tv_sec ||
-          (all[i].tv_sec == all[j].tv_sec && all[i].tv_nsec < all[j].tv_nsec);
-      EXPECT_EQ(*a == *b, same) << i << " " << j;
-      EXPECT_EQ(*a < *b, less) << i << " " << j;
+    EXPECT_TRUE(out.ok());
+    if (out.ok()) {
+      EXPECT_EQ(out->tv_sec, in.tv_sec);
+      EXPECT_EQ(out->tv_nsec, in.tv_nsec);
     }
   }
 }
 
+PROOF(TimeConvertProof, TimesAreInTheOrderOfTheirTimespecs) {
+  struct timespec a = AnyTimespec("a's sec", "a's nsec");
+  struct timespec b = AnyTimespec("b's sec", "b's nsec");
+  absl::StatusOr<absl::Time> time_a = FromTimespec(a);
+  absl::StatusOr<absl::Time> time_b = FromTimespec(b);
+  if (time_a.ok() && time_b.ok()) {
+    bool same = a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
+    bool less =
+        a.tv_sec < b.tv_sec || (a.tv_sec == b.tv_sec && a.tv_nsec < b.tv_nsec);
+    EXPECT_EQ(*time_a == *time_b, same);
+    EXPECT_EQ(*time_a < *time_b, less);
+    SOMETIMES(same);
+    SOMETIMES(less);
+  }
+}
+
 TEST(TimeConvertTest, ANanosecondOutsideZeroToABillionIsRefused) {
-  for (Nsec bad : {Nsec{-1}, kBillion, std::numeric_limits<Nsec>::max()}) {
+  for (Nsec bad : {Nsec{-1}, kMaxNsec + 1, std::numeric_limits<Nsec>::max()}) {
     SCOPED_TRACE(bad);
-    EXPECT_THAT(FromTimespec(Ts(kSomeSec, bad)),
+    EXPECT_THAT(FromTimespec(Ts(1, bad)),
                 StatusIs(absl::StatusCode::kInvalidArgument));
   }
 }
