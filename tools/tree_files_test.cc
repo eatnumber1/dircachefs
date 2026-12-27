@@ -5,7 +5,7 @@
 // left out: each module there is a Bazel module of its own. The one
 // check that asks git: `external` and local. The lists are the variables
 // BUILD_FILES, CPP_FILES, GUEST_FILES (test/qemu/guest), PROTO_FILES,
-// QUERY_FILES (tools/style_matchers/*.query), RULE_FILES and DOC_FILES; and
+// RULE_FILES and DOC_FILES; and
 // ALL_FILES_MANIFEST (every name) and CONTENT_FILES_MANIFEST (the files of
 // the CONTENT_PATTERNS kinds, as opposed to LEFT_OUT_PATTERNS: basename
 // endings `*.md` and exact names).
@@ -40,7 +40,6 @@ using ::testing::IsEmpty;
 
 constexpr std::string_view kRulesDirectory = "docs/rules/";
 constexpr std::string_view kGuestDirectory = "test/qemu/guest/";
-constexpr std::string_view kMatcherDirectory = "tools/style_matchers/";
 // Directories that hold Bazel modules of their own.
 constexpr std::string_view kModuleDirectories[] = {"modules/",
                                                    "test/non_root_module/"};
@@ -101,12 +100,6 @@ bool IsBuildFile(std::string_view path) {
 bool IsCppFile(std::string_view path) {
   return absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h") ||
          absl::EndsWith(path, ".c");
-}
-
-// A matcher's query file: *.query directly in tools/style_matchers.
-bool IsQueryFile(std::string_view path) {
-  return absl::ConsumePrefix(&path, kMatcherDirectory) &&
-         absl::EndsWith(path, ".query") && !absl::StrContains(path, '/');
 }
 
 bool IsFormatIgnoreFile(std::string_view path) {
@@ -179,15 +172,6 @@ constexpr Fix kRuleFix = {
     .removed =
         "git add the file, or delete it (rule_files in BUILD.bazel "
         "globs docs/rules/**)"};
-// QUERY_FILES: matchers in tools/style_matchers/BUILD.bazel globs *.query,
-// which does not recurse.
-constexpr Fix kQueryFix = {
-    .added =
-        "matchers' glob in tools/style_matchers/BUILD.bazel missed it: "
-        "restore the file or git rm it",
-    .removed =
-        "git add the file, or delete it (matchers in "
-        "tools/style_matchers/BUILD.bazel globs *.query)"};
 
 // The differences between a declared list and the tracked files it should
 // equal, one line each.
@@ -263,17 +247,6 @@ TEST(DifferencesFixTest, RuleFixIsSpelledOut) {
               ElementsAre("b: declared and not tracked; fix: "
                           "git add the file, or delete it (rule_files in "
                           "BUILD.bazel globs docs/rules/**)"));
-}
-
-TEST(DifferencesFixTest, QueryFixIsSpelledOut) {
-  EXPECT_THAT(Differences({"a"}, {"a", "b"}, kQueryFix),
-              ElementsAre("b: tracked and not declared; fix: "
-                          "matchers' glob in tools/style_matchers/BUILD.bazel "
-                          "missed it: restore the file or git rm it"));
-  EXPECT_THAT(Differences({"a", "b"}, {"a"}, kQueryFix),
-              ElementsAre("b: declared and not tracked; fix: "
-                          "git add the file, or delete it (matchers in "
-                          "tools/style_matchers/BUILD.bazel globs *.query)"));
 }
 
 TEST(DifferencesFixTest, DocFixIsSpelledOut) {
@@ -469,12 +442,6 @@ TEST_F(TreeFilesTest, EveryCppFileIsDeclared) {
 TEST_F(TreeFilesTest, EveryProtoFileIsDeclared) {
   EXPECT_THAT(
       Differences(Declared("PROTO_FILES"), Tracked(IsProtoFile), kProtoFix),
-      IsEmpty());
-}
-
-TEST_F(TreeFilesTest, EveryStyleMatcherQueryIsDeclared) {
-  EXPECT_THAT(
-      Differences(Declared("QUERY_FILES"), Tracked(IsQueryFile), kQueryFix),
       IsEmpty());
 }
 

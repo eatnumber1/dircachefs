@@ -32,34 +32,17 @@
 .bazelrc | -Wno-reserved-identifier | test sources (*_test*, *_guest*) | the linker's __wrap_NAME and __real_NAME fakes
 .bazelrc | -Wno-reserved-identifier | dcfs/testonly/*.cc | the linker's __wrap_NAME and __real_NAME fakes
 .bazelrc | -Wno-reserved-identifier | third_party/xfstests/no_leak_check.c | __asan_default_options is the sanitizer's hook
-tools/style_matchers/BUILD.bazel | -Wno-unsafe-buffer-usage-in-libc-call | FIXTURE_COPTS (the fixtures of the package) | a fixture prints with printf and its kin
-tools/style_matchers/BUILD.bazel | -Wno-reserved-identifier | FIXTURE_COPTS (the fixtures of the package) | a fixture declares libc's _Exit and the linker's __real_open
-tools/style_matchers/BUILD.bazel | -Wno-reserved-macro-identifier | FIXTURE_COPTS (the fixtures of the package) | a fixture defines _FORTIFY_SOURCE
 .bazelrc | -Wno-unsafe-buffer-usage | our .c files | a C++ check: std::span is the remedy, and C has none
 .bazelrc | -Wno-unsafe-buffer-usage-in-libc-call | our .c files | as -Wno-unsafe-buffer-usage
 .bazelrc | -Wno-implicit-void-ptr-cast | our .c files | C converts void * implicitly; the warning says this C is not C++
 .bazelrc | -Wno-global-constructors | test sources (*_test*.cc, *_guest*.cc) | TEST() and TEST_F() expand to a global constructor
 .bazelrc | -Wno-global-constructors | the *_main.cc files | ABSL_FLAG expands to a global constructor
-tools/style_matchers/BUILD.bazel | -Wno-missing-prototypes | FIXTURE_COPTS (the fixtures of the package) | a fixture is a function or a global nothing declares
-tools/style_matchers/BUILD.bazel | -Wno-missing-variable-declarations | FIXTURE_COPTS (the fixtures of the package) | a fixture is a global nothing declares
-tools/style_matchers/BUILD.bazel | -Wno-global-constructors | FIXTURE_COPTS (the fixtures of the package) | a fixture holds a global with a constructor
-tools/style_matchers/BUILD.bazel | -Wno-exit-time-destructors | FIXTURE_COPTS (the fixtures of the package) | a fixture holds a global with a destructor
-tools/style_matchers/BUILD.bazel | -Wno-unused-parameter | FIXTURE_COPTS (the fixtures of the package) | a fixture holds a function that ignores its parameter
-tools/style_matchers/BUILD.bazel | -Wno-unused-macros | FIXTURE_COPTS (the fixtures of the package) | a fixture defines a macro it does not use
-tools/style_matchers/BUILD.bazel | -Wno-missing-noreturn | FIXTURE_COPTS (the fixtures of the package) | a fixture holds a function that never returns, undeclared
-tools/style_matchers/BUILD.bazel | -Wno-sign-conversion | FIXTURE_COPTS (the fixtures of the package) | a fixture converts a size to a signed type
-tools/style_matchers/BUILD.bazel | -Wno-unsafe-buffer-usage-in-container | FIXTURE_COPTS (the fixtures of the package) | a fixture builds a span from a pointer and a count
-tools/style_matchers/BUILD.bazel | -Wno-undefined-func-template | FIXTURE_COPTS (the fixtures of the package) | a fixture calls a template that it only declares
-tools/style_matchers/BUILD.bazel | -Wno-missing-prototypes | the target matcher_fixture_header_main | the main of the fixture is declared nowhere
-tools/style_matchers/BUILD.bazel | -Wno-misleading-indentation | the target tidy_fixtures | tidy_bad.cc holds the code readability-misleading-indentation is to find; the compiler's own warning, an error here, would refuse it
 tools/warnings/BUILD.bazel | -Wno-error | the absent list of the external_compile tests | the flags those tests require an external compile NOT to carry; none is applied
 tools/warnings/BUILD.bazel | -Wno-c++98-compat | the absent list of the external_compile tests | as -Wno-error: a flag an external compile must not carry
 dcfs/BUILD.bazel | -Wno-c++98-compat | the present list of warning_flags_compile_test | the deny-list entry that test requires on a compile of ours
 dcfs/BUILD.bazel | -Wno-unsafe-buffer-usage | the absent list of warning_flags_compile_test | the flag our C++ compiles must not carry (only our .c files)
 .bazelrc | -w | tools/base/fhtest.c | tools/base/fhtest.c is carried unmodified (tools/carried_copies.txt)
 .bazelrc | -Wno-global-constructors | tools/approved_settings_fixture.cc | the fixture holds an ABSL_FLAG, a global with a constructor
-tools/style_matchers/BUILD.bazel | -Wno-global-constructors | the target matcher_fixture_programs | ABSL_FLAG is a global with a constructor
-tools/style_matchers/BUILD.bazel | -Wno-global-constructors | the target matcher_fixture_header_main | ABSL_FLAG is a global with a constructor
 tools/fuse_extract/analysis_test.cc | #pragma clang diagnostic ignored "-Wint-conversion" | the source text of one test case (a few lines) | the case parses C that converts an integer to a pointer
 tools/sqlite_proof/snapshot_proof.bzl | -w | SQLite's amalgamation, compiled for the proofs | the code is SQLite's, unchanged but for a planted break
 tools/release_build.bzl | -Wno-profile-instr-missing | the binaries built as the release is | a function the recorded workload did not have is no fault

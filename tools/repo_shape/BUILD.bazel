@@ -4,7 +4,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
-load("//tools:style_checks.bzl", "style_findings_here")
+load("@bedrock//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -181,7 +181,7 @@ cc_library(
     deps = [
         ":markdown_text",
         ":source_tree",
-        "//tools/style:cxx_text",
+        "@bedrock//tools/style:cxx_text",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -201,7 +201,7 @@ cc_library(
         ":known_counts",
         ":source_tree",
         "//tools:refusal",
-        "//tools/style:cxx_text",
+        "@bedrock//tools/style:cxx_text",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
@@ -232,7 +232,7 @@ cc_library(
     hdrs = ["function_bodies.h"],
     deps = [
         ":code_search",
-        "//tools/style:cxx_text",
+        "@bedrock//tools/style:cxx_text",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
@@ -430,7 +430,7 @@ cc_library(
         ":code_search",
         ":function_bodies",
         ":source_tree",
-        "//tools/style:cxx_text",
+        "@bedrock//tools/style:cxx_text",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
         "@absl//absl/strings",
@@ -563,7 +563,7 @@ cc_library(
     deps = [
         ":code_search",
         ":source_tree",
-        "//tools/style:cxx_text",
+        "@bedrock//tools/style:cxx_text",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -655,7 +655,6 @@ cc_library(
         ":source_tree",
         ":starlark",
         "//tools:refusal",
-        "//tools/style:tidy_output",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
@@ -693,7 +692,7 @@ cc_library(
     deps = [
         ":source_tree",
         "//tools:refusal",
-        "//tools/style:cxx_text",
+        "@bedrock//tools/style:cxx_text",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_set",
@@ -747,7 +746,7 @@ cc_library(
     hdrs = ["waiting_loops.h"],
     deps = [
         ":source_tree",
-        "//tools/style:cxx_text",
+        "@bedrock//tools/style:cxx_text",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
@@ -1034,10 +1033,12 @@ cc_test(
     srcs = ["graph_test.cc"],
     data = [
         "//tools:all_files_manifest",
+        "//tools:bedrock_tree",
         "//tools:test_graph",
     ],
     env = {
         "ALL_FILES": "$(rootpath //tools:all_files_manifest)",
+        "BEDROCK_FILES": "$(rootpath //tools:bedrock_tree)",
         "TEST_GRAPH": "$(rootpath //tools:test_graph)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,

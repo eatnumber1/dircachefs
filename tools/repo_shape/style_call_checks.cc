@@ -2,7 +2,6 @@
 #include "tools/repo_shape/style_call_checks.h"
 
 #include <cstddef>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,14 +23,12 @@
 #include "tools/repo_shape/known_counts.h"
 #include "tools/repo_shape/source_tree.h"
 #include "tools/repo_shape/starlark.h"
-#include "tools/style/tidy_output.h"
 
 namespace dcfs {
 namespace {
 
 constexpr Rule kStyleRule("docs/rules/style/structural-style-checks.md");
 constexpr std::string_view kUncovered = "tools/repo_shape_style_uncovered.txt";
-constexpr std::string_view kUnjudged = "tools/repo_shape_style_unjudged.txt";
 constexpr std::string_view kTestBuild = "tools/BUILD.bazel";
 constexpr std::string_view kStyleCall = "style_findings_here";
 
@@ -113,34 +110,23 @@ Names CxxMacros(const std::vector<StarlarkNode> &files) {
   return macros;
 }
 
-// The packages whose findings //tools:style_checks_test reads.
-struct ReadPackages {
-  Names args;  // by its arguments
-  Names data;  // by its data
-};
-
-// The packages that the strings of the argument `name` of `test` name.
-Names PackagesOf(const StarlarkNode &test, std::string_view name) {
+// The packages that the `findings` of //tools:style_checks_test name, whose
+// findings it reads, or nullopt if `build` has no such test.
+std::optional<Names> PackagesOfTest(const StarlarkNode &build) {
   static const absl::NoDestructor<RE2> kFindings(
-      R"((?:\$\(rootpaths? )?(?://([^:)]*))?:style_findings\)?)");
-  Names packages;
-  const StarlarkNode *list = KeywordArgument(test, name);
-  if (list == nullptr) return packages;
-  for (const StarlarkNode *item : NodesOfKind(*list, StarlarkKind::kString)) {
-    std::string package;
-    if (!RE2::FullMatch(item->text, *kFindings, &package)) continue;
-    packages.insert(package.empty() ? "tools" : package);
-  }
-  return packages;
-}
-
-std::optional<ReadPackages> PackagesOfTest(const StarlarkNode &build) {
+      R"((?://([^:]*))?:style_findings)");
   for (const StarlarkNode *call : NodesOfKind(build, StarlarkKind::kCall)) {
     const StarlarkNode *name = KeywordArgument(*call, "name");
-    if (name != nullptr && name->text == "style_checks_test") {
-      return ReadPackages{.args = PackagesOf(*call, "args"),
-                          .data = PackagesOf(*call, "data")};
+    if (name == nullptr || name->text != "style_checks_test") continue;
+    Names packages;
+    const StarlarkNode *list = KeywordArgument(*call, "findings");
+    if (list == nullptr) return packages;
+    for (const StarlarkNode *item : NodesOfKind(*list, StarlarkKind::kString)) {
+      std::string package;
+      if (!RE2::FullMatch(item->text, *kFindings, &package)) continue;
+      packages.insert(package.empty() ? "tools" : package);
     }
+    return packages;
   }
   return std::nullopt;
 }
@@ -196,7 +182,7 @@ class StyleCalls {
              ", which is not a build file of the tree");
     }
     auto tools = builds.find(kTestBuild);
-    std::optional<ReadPackages> read;
+    std::optional<Names> read;
     if (tools != builds.end()) read = PackagesOfTest(tools->second);
     if (read.has_value()) {
       JudgeTest(*read);
@@ -205,7 +191,6 @@ class StyleCalls {
              "has no //tools:style_checks_test that can be read, so nothing "
              "says which packages it reads");
     }
-    JudgeScope(read.value_or(ReadPackages()).args);
     return std::move(refusals_);
   }
 
@@ -252,9 +237,8 @@ class StyleCalls {
                       bool declares_cxx, bool has_call) {
     bool has_no_cxx =
         reason.starts_with(kCOnly) || reason.starts_with(kCarried);
-    bool is_of_fixtures = reason.starts_with(kFixtures) &&
-                          (build == "tools/style_matchers/BUILD.bazel" ||
-                           build == "tools/warnings/BUILD.bazel");
+    bool is_of_fixtures =
+        reason.starts_with(kFixtures) && build == "tools/warnings/BUILD.bazel";
     std::string why =
         has_no_cxx || is_of_fixtures ? "" : WhyNoGap(tree_, reason);
     if (!why.empty()) {
@@ -278,77 +262,22 @@ class StyleCalls {
   }
 
   // Compares the packages that the test reads with those that have the call.
-  void JudgeTest(const ReadPackages &read) {
+  void JudgeTest(const Names &read) {
     for (const std::string &package : with_call_) {
-      if (!read.args.contains(package)) {
-        Refuse(absl::StrCat(package, "/BUILD.bazel"),
-               Phrase("add //", package,
-                      ":style_findings to the data and the args of "
-                      "//tools:style_checks_test"),
-               "calls style_findings_here(), but //tools:style_checks_test "
-               "does not have its style_findings in its args, so no test reads "
-               "them");
-      } else if (!read.data.contains(package)) {
-        Refuse(kTestBuild, Phrase("add it to the data"),
-               "//tools:style_checks_test has //", package,
-               ":style_findings in its args and not in its data");
-      }
+      if (read.contains(package)) continue;
+      Refuse(absl::StrCat(package, "/BUILD.bazel"),
+             Phrase("add //", package,
+                    ":style_findings to the findings of "
+                    "//tools:style_checks_test"),
+             "calls style_findings_here(), but //tools:style_checks_test does "
+             "not have its style_findings, so no test reads them");
     }
-    Names all = read.args;
-    all.insert(read.data.begin(), read.data.end());
-    for (const std::string &package : all) {
+    for (const std::string &package : read) {
       if (with_call_.contains(package)) continue;
-      Refuse(kTestBuild,
-             Phrase("take it off the data and the args, or add the call"),
+      Refuse(kTestBuild, Phrase("take it off the findings, or add the call"),
              "//tools:style_checks_test reads //", package,
              ":style_findings, which has no call");
     }
-  }
-
-  // Judges which of the packages in `read` have C++ on paths that the test does
-  // not judge.
-  void JudgeScope(const Names &read) {
-    absl::btree_map<std::string, std::string> unjudged =
-        Reasons(tree_, kUnjudged);
-    for (const auto &[package, reason] : unjudged) {
-      bool is_other_form = reason.starts_with(kCOnly) ||
-                           reason.starts_with(kCarried) ||
-                           reason.starts_with(kFixtures);
-      std::string why = is_other_form ? "is a form of the other list"
-                                      : WhyNoGap(tree_, reason);
-      if (!why.empty()) {
-        Refuse(kUnjudged, Phrase("name the follow-up row that owns the gap"),
-               "lists ", package, " with a reason that ", why);
-      }
-      if (!read.contains(package) || FilesOutside(package).empty()) {
-        Refuse(kUnjudged, Phrase("take the entry off"), "lists ", package,
-               ", which has no C++ file outside kOurPaths (the list only "
-               "shrinks)");
-      }
-    }
-    for (const std::string &package : with_call_) {
-      std::vector<std::string> files = FilesOutside(package);
-      if (!read.contains(package) || files.empty() ||
-          unjudged.contains(package)) {
-        continue;
-      }
-      Refuse(
-          absl::StrCat(package, "/BUILD.bazel"),
-          Phrase("widen kOurPaths (tools/style/tidy_output.h, the matchers, "
-                 ".clang-tidy), or list the package in ",
-                 kUnjudged, " with a follow-up row"),
-          "calls style_findings_here(), but kOurPaths drops the findings of ",
-          files.size(), " file(s), ", files.front());
-    }
-  }
-
-  // The C++ of `package`, if it has the call, on paths that are not judged.
-  std::vector<std::string> FilesOutside(const std::string &package) const {
-    std::vector<std::string> files;
-    auto own = own_files_.find(package);
-    if (own == own_files_.end() || !with_call_.contains(package)) return files;
-    absl::c_remove_copy_if(own->second, std::back_inserter(files), IsOurs);
-    return files;
   }
 
   const SourceTree &tree_;

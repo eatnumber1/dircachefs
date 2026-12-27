@@ -26,11 +26,11 @@ tests, the banned-symbols gate): they say which builds they are for.
 load("//test/qemu:labels.bzl", "own")
 
 HOST_ONLY_COMPATIBLE = select({
-    own("//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:coverage_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:coverage_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -44,10 +44,10 @@ HOST_ONLY_CC_COMPATIBLE = []
 # instrument every compilation, Clang's thousands of actions with them, so
 # those builds skip these targets.
 NOT_SANITIZER_COMPATIBLE = select({
-    own("//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -60,10 +60,10 @@ NOT_SANITIZER_COMPATIBLE = select({
 # (dirty_pin_test, time_travel_mounted_*_test, the native pjdfstest shards: a
 # test of the kernel, the disk model and the guest's clock), so it has none.
 UML_COVERAGE_COMPATIBLE = select({
-    own("//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:asan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:ubsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -74,10 +74,10 @@ UML_COVERAGE_COMPATIBLE = select({
 # guests do not do. F4005 finds why and whether UML's stack can satisfy it. Nor
 # in the tsan build, where nobody has tried one.
 UML_SANITIZED_COVERAGE_COMPATIBLE = select({
-    own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -85,11 +85,11 @@ UML_SANITIZED_COVERAGE_COMPATIBLE = select({
 # the coverage builds, nor the msan and tsan builds
 # (UML_SANITIZED_COVERAGE_COMPATIBLE).
 NOT_COVERAGE_COMPATIBLE = select({
-    own("//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:coverage_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
-    own("//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:msan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:coverage_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:coverage_asan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:coverage_ubsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -99,7 +99,7 @@ NOT_COVERAGE_COMPATIBLE = select({
 # kernel_facts_fuse_requests_test also starts a thread in the child of a program
 # that had several, which ThreadSanitizer ends the program for.
 HANDLER_AT_ONCE_COMPATIBLE = select({
-    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -108,7 +108,7 @@ HANDLER_AT_ONCE_COMPATIBLE = select({
 # or, as the exhaustive tests of the SQL, some 15 minutes in each target. Each
 # runs, in one thread, code that other tests of that build run.
 SHORT_OF_TSAN_COMPATIBLE = select({
-    own("//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
+    own("@bedrock//tools/build_settings:tsan_build"): [own("@platforms//:incompatible")],
     "//conditions:default": [],
 })
 
@@ -117,6 +117,6 @@ SHORT_OF_TSAN_COMPATIBLE = select({
 # sanitizer or coverage build finds what it finds in dcfs on the default
 # kernel, so the variants are incompatible with all of them.
 PLAIN_ONLY_COMPATIBLE = select({
-    own("//tools/build_settings:plain_build"): [],
+    own("@bedrock//tools/build_settings:plain_build"): [],
     "//conditions:default": [own("@platforms//:incompatible")],
 })

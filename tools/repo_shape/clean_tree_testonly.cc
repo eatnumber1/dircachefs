@@ -45,15 +45,11 @@ absl::btree_map<std::string, std::string> CleanTree() {
 )
 style_findings_here()
 )");
-  files["tools/BUILD.bazel"] = absl::StrCat(kLicence, R"py(cc_test(
+  files["tools/BUILD.bazel"] = absl::StrCat(kLicence, R"py(style_checks_test(
     name = "style_checks_test",
     size = "small",
     timeout = "short",
-    args = [
-        "$(rootpaths :style_findings)",
-        "$(rootpaths //third_party/ltp:style_findings)",
-    ],
-    data = [
+    findings = [
         ":style_findings",
         "//third_party/ltp:style_findings",
     ],

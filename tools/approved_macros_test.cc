@@ -97,7 +97,7 @@ TEST_F(ApprovedMacrosTest, ADriftedConfigurationIsReportedAndWrittenAnew) {
   EXPECT_THAT(ConfigProblems(macros_, drifted),
               ElementsAre(AllOf(StartsWith(absl::StrCat(
                                     ".clang-tidy: ", kIgnored, " is not '^(")),
-                                HasSubstr("fix: run `tools/bazel run "
+                                HasSubstr("fix: run `bazel run "
                                           "//tools:approved_macros"))));
   EXPECT_EQ(WithMacroOptions(macros_, drifted), config_);
 }

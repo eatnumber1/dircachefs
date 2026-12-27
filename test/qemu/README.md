@@ -2149,7 +2149,7 @@ tools/bazel test --config=asan //dcfs:sqlite_test //dcfs:metadata_cache_test //d
 ```
 
 works the same way: `tools/build_settings:asan_build`/`tools/build_settings:ubsan_build`
-(`config_setting`s matched on `--//tools/build_settings:sanitizer=asan`/`ubsan`, set
+(`config_setting`s matched on `--@bedrock//tools/build_settings:sanitizer=asan`/`ubsan`, set
 by `.bazelrc`'s `build:asan`/`build:ubsan`) tell `qemu_cc_test` to skip the
 `fully_static_link` feature, and `mkinitramfs.sh` to copy the dynamically
 linked test binary's shared-library closure (and ELF interpreter) into the

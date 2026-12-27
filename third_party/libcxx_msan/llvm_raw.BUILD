@@ -51,7 +51,7 @@ cc_library(
     alwayslink = True,
     # Their own -fsanitize=memory would meet another build's sanitizer flags.
     target_compatible_with = select({
-        "@dircachefs//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     visibility = ["//visibility:public"],
@@ -81,7 +81,7 @@ cc_library(
     alwayslink = True,
     # Their own -fsanitize=memory would meet another build's sanitizer flags.
     target_compatible_with = select({
-        "@dircachefs//tools/build_settings:msan_build": [],
+        "@bedrock//tools/build_settings:msan_build": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     visibility = ["//visibility:public"],
