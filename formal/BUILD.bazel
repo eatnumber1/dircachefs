@@ -1427,6 +1427,10 @@ KNOWN_BUGS = {
     # F321: RENAME_WHITEOUT; phase 3 records the whiteout's name absent.
     "rename_whiteout_records_absent": "Invariant CacheNeverWrong is violated",
     "rename_phase3_before_syscall": "Action property RenameErrorAtomic is violated",
+    # F330: a full cache database. The rename is made though phase 1 failed;
+    # a rename that happened replies phase 3's ENOSPC.
+    "rename_ignores_failed_phase1": "Invariant CacheNeverWrong is violated",
+    "rename_reply_enospc_after_success": "Action property RenameErrorAtomic is violated",
     "rename_reply_eagain": "Action property RenameNeverRefused is violated",
     "unlink_reply_eagain": "Action property UnlinkNeverRefused is violated",
     "rename_no_retry_progress": "Temporal properties were violated",

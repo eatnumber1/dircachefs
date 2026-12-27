@@ -217,6 +217,7 @@ UnlinkPhase3Failed(p) == U3Failed(p) /\ F
 UnlinkFailed(p)    == Fail(p, "U_fail", ps[p].n, "Reply") /\ F
 RenameResolveDst(p) == R0(p) /\ F
 RenamePhase1(p)    == R1(p) /\ F
+RenamePhase1Failed(p) == R1Failed(p) /\ F
 RenameSyscall(p)   == RSys(p) /\ F
 RenameDirStat(p)   ==
     Stat(p, "R_dstat", IF Cross(ps[p]) THEN "R_estat" ELSE "R3") /\ F
@@ -1016,6 +1017,7 @@ RequestStep(p) ==
     \/ UnlinkPhase3Failed(p)
     \/ UnlinkFailed(p)
     \/ RenameResolveDst(p) \/ RenamePhase1(p) \/ RenameSyscall(p)
+    \/ RenamePhase1Failed(p)
     \/ RenameDirStat(p) \/ RenameDirStatE(p)
     \/ RenamePhase3Owned(p) \/ RenamePhase3NotOwned(p)
     \/ RenameFailed(p) \/ RenameFailed2(p) \/ RenamePhase3Failed(p)

@@ -1245,6 +1245,7 @@
 //test/qemu:rename_crash_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:rename_crash_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:rename_diff_test | io_counters | guest/rename_diff_test.cc:598 compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:rename_diff_test | quota | guest/rename_diff_test.cc:857 turns limits on and sets a hard limit on an ext4 disk
 //test/qemu:rename_diff_test_btrfs | drop_caches_evicts_btrfs_metadata | guest/rename_diff_test.cc:647 expects a stat after the drop to count as a read of the disk (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:rename_diff_test_btrfs | io_counters | guest/rename_diff_test.cc:598 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:rename_diff_test_btrfs | module_btrfs | the modules bundle has btrfs

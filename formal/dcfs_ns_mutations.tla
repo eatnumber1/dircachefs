@@ -280,6 +280,28 @@ R1(p) ==
             /\ Phase1Refusal(p, r, "R_wait")
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
+\* Phase 1's one durable transaction fails (Phase1CanFail; row F330: the
+\* cache database's disk is full): nothing is marked, no mutation began, no
+\* renameat2 is made, and the reply is ENOSPC. Not where R1 writes nothing:
+\* an exchange with no destination, or without the lock where it waits.
+\* (Off but in the rename configurations of one directory.)
+Phase1CanFail == FALSE
+Phase1Failure(p, r) == Reply(p, r, Rep("ENOSPC", {}))
+\* Not the code: the rename goes on to its renameat2 with nothing marked
+\* (known_bugs/rename_ignores_failed_phase1).
+Phase1FailureIgnored(p, r) ==
+    Syscall(p, [InFlight(r, "R_sys") EXCEPT
+                  !.rsnap = 0,
+                  !.dst = IF r.fl = "exchange" THEN r.res.o ELSE NoObj])
+R1Failed(p) ==
+    /\ Phase1CanFail /\ At(p, "R1")
+    /\ LET r == ps[p] IN
+       /\ ~(r.fl = "exchange" /\ r.res.k = "neg")
+       /\ Phase1Verifies(r)
+       /\ Phase1Failure(p, r)
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
+
 \* Whether renameat2 may fail with an error the model does not tell apart
 \* ("EREFUSED": ENOTEMPTY, EACCES, EXDEV, ENOSPC, ...), changing nothing:
 \* off (the rename configurations: RenameCanRefuse <- CanFail).
@@ -370,10 +392,14 @@ R3(p) ==
 \* change's: off but in the configurations of step 23.11, the rename
 \* configurations and MC_phase3_fail.cfg.
 Phase3CanFail == FALSE
+R3FailedReply == Rep("ok", {})
+\* Not the code: the full cache's error for a rename that happened
+\* (known_bugs/rename_reply_enospc_after_success).
+R3FailedReplyFull == Rep("ENOSPC", {})
 R3Failed(p) ==
     /\ Phase3CanFail /\ At(p, "R3")
     /\ EndMutationOf(ps[p], TRUE)
-    /\ Reply(p, ps[p], Rep("ok", {}))
+    /\ Reply(p, ps[p], R3FailedReply)
     /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 3's one transaction fails (Phase3CanFail; row F1513) for a

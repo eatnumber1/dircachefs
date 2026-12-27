@@ -4,7 +4,8 @@
 # (2026-10-31: 347,583 distinct states, 2 min 56 s with -coverage). That
 # test fails if an action listed here above 0 is no longer taken: here a
 # rename's failed syscall (RenameFailed, RenameFailed2), its failed phase 3
-# (RenamePhase3Failed) and its wait to resolve again (RenameWait).
+# (RenamePhase3Failed), its phase 1 that a full cache refuses
+# (RenamePhase1Failed, row F330) and its wait to resolve again (RenameWait).
 # Regenerate: copy the test log's "tlc_test: coverage" block here.
 #
 # Taken by no step here, and why:
@@ -116,6 +117,7 @@ RenameDirStatE 0
 RenameFailed 5228
 RenameFailed2 12388
 RenamePhase1 20694
+RenamePhase1Failed 8240
 RenamePhase3Failed 6076
 RenamePhase3NotOwned 0
 RenamePhase3Owned 12152

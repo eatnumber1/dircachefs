@@ -16,6 +16,7 @@
 
 #include <fcntl.h>
 #include <linux/magic.h>
+#include <linux/quota.h>
 // include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdio.h>
@@ -63,6 +64,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 
 // guest/init made the mount point and the directory of the cache database.
 constexpr std::string_view kMnt = "/mnt";
@@ -107,9 +109,21 @@ Identity Alice() {
 }
 Identity Bob() { return {.uid = kBobUid, .gid = kBobGid, .groups = {kBobGid}}; }
 
-// One step of a fixture, in the order given.
+// kSpace: no block is free. kQuota: alice is over her hard limit of blocks.
+enum class Scarce { kNothing, kSpace, kQuota };
+
+// One step of a fixture, in the order given. kFullDir: a directory of files
+// that one more name of kNameMax bytes makes take another block.
 struct Item {
-  enum class Kind { kFile, kDir, kSymlink, kHardlink, kChmod, kChown };
+  enum class Kind {
+    kFile,
+    kDir,
+    kFullDir,
+    kSymlink,
+    kHardlink,
+    kChmod,
+    kChown
+  };
   Kind kind;
   std::string path;
   std::string arg = {};  // a symlink's target, or the path a hard link joins
@@ -122,6 +136,9 @@ Item File(std::string path) {
 }
 Item Dir(std::string path) {
   return {.kind = Item::Kind::kDir, .path = std::move(path)};
+}
+Item FullDir(std::string path) {
+  return {.kind = Item::Kind::kFullDir, .path = std::move(path)};
 }
 Item Symlink(std::string path, std::string target) {
   return {.kind = Item::Kind::kSymlink,
@@ -144,8 +161,8 @@ Item Chown(std::string path, uid_t uid, gid_t gid) {
 }
 
 struct Case {
-  std::string name;
-  std::vector<Item> fixture;
+  std::string name = {};
+  std::vector<Item> fixture = {};
   std::string old_path;  // relative to the case's directory
   std::string new_path;
   unsigned int flags = 0;
@@ -157,6 +174,8 @@ struct Case {
   // Names observed beyond the fixture's and the call's, such as `..` and the
   // children of a moved directory.
   std::vector<std::string> extra_names = {};
+  // What the backing filesystem is out of during the two calls.
+  Scarce scarce = Scarce::kNothing;
 };
 
 std::string LongName() {
@@ -171,6 +190,21 @@ constexpr mode_t kSticky = 01777;
 // An owner-writable, group-readable regular file (inode(7)); unlike the
 // default fixture mode, this detects losing permissions during the move.
 constexpr mode_t kOwnerWritesGroupReads = 0640;
+
+bool BackingIs(int64_t magic) {
+  absl::StatusOr<struct statfs> backing = syscalls::statfs(Src());
+  EXPECT_THAT(backing, IsOk());
+  return backing.ok() && backing->f_type == magic;
+}
+bool OnBtrfs() { return BackingIs(BTRFS_SUPER_MAGIC); }
+
+// The errnos of a rename that needs no new block on a full filesystem. xfs may
+// refuse one all the same (measured: a replacement and an exchange, on some
+// runs): the twin says.
+std::vector<std::string> NeedsNoBlock() {
+  if (BackingIs(XFS_SUPER_MAGIC)) return {"ok", "ENOSPC"};
+  return {"ok"};
+}
 
 std::vector<Case> Cases() {
   return {
@@ -360,6 +394,46 @@ std::vector<Case> Cases() {
        .old_path = "a",
        .new_path = LongName(),
        .errnos = {"ENAMETOOLONG"}},
+      // F330: the backing filesystem full. A new name in a directory with no
+      // room for it needs a block; btrfs keeps the space of its trees apart,
+      // and has it.
+      {.name = "ENOSPC_into_full_directory",
+       .fixture = {File("a"), FullDir("d")},
+       .old_path = "a",
+       .new_path = Path("d", std::string(kNameMax, 'n')),
+       .errnos = OnBtrfs() ? std::vector<std::string>{"ok"}
+                           : std::vector<std::string>{"ENOSPC"},
+       .scarce = Scarce::kSpace},
+      {.name = "ENOSPC_directory_into_full_directory",
+       .fixture = {Dir("a"), File("a/child"), FullDir("d")},
+       .old_path = "a",
+       .new_path = Path("d", std::string(kNameMax, 'n')),
+       .errnos = OnBtrfs() ? std::vector<std::string>{"ok"}
+                           : std::vector<std::string>{"ENOSPC"},
+       .extra_names = {"a/.."},
+       .scarce = Scarce::kSpace},
+      // These need no new block.
+      {.name = "full_replace",
+       .fixture = {File("a"), File("longer")},
+       .old_path = "a",
+       .new_path = "longer",
+       .errnos = NeedsNoBlock(),
+       .scarce = Scarce::kSpace},
+      {.name = "full_exchange",
+       .fixture = {File("a"), Dir("d"), File("d/b")},
+       .old_path = "a",
+       .new_path = "d/b",
+       .flags = RENAME_EXCHANGE,
+       .errnos = NeedsNoBlock(),
+       .scarce = Scarce::kSpace},
+      // The whiteout is a new object: the twin says whether there is room.
+      {.name = "full_whiteout",
+       .fixture = {File("a"), File("b")},
+       .old_path = "a",
+       .new_path = "b",
+       .flags = RENAME_WHITEOUT,
+       .errnos = {"ok", "ENOSPC"},
+       .scarce = Scarce::kSpace},
       {.name = "ELOOP",
        .fixture = {File("a"), Symlink("l1", "l2"), Symlink("l2", "l1")},
        .old_path = "a",
@@ -374,6 +448,41 @@ std::vector<Case> Cases() {
   };
 }
 
+// The name of the `n`-th file of a kFullDir, kNameMax bytes.
+std::string FullDirEntry(int n) {
+  return absl::StrFormat("%0*d", static_cast<int>(kNameMax), n);
+}
+
+// How many files a kFullDir holds: a directory of the twin tree takes names
+// until it has blocks and then takes one more. (xfs keeps the first names in
+// the inode; btrfs's directories have no blocks, and any number does.)
+absl::StatusOr<int> FullDirEntries() {
+  constexpr int kMany = 200;  // chosen: more than a block of 4096 holds
+  std::string dir = Path(Twin(), "full-dir-trial");
+  RETURN_IF_ERROR(Mkdir(dir));
+  bool has_blocks = false;
+  for (int n = 0; n < kMany; ++n) {
+    ASSIGN_OR_RETURN(struct stat before, syscalls::stat(dir));
+    RETURN_IF_ERROR(WriteFile(Path(dir, FullDirEntry(n)), ""));
+    ASSIGN_OR_RETURN(struct stat after, syscalls::stat(dir));
+    if (before.st_blocks > 0 && after.st_blocks > before.st_blocks) return n;
+    has_blocks = after.st_blocks > 0;
+  }
+  if (!has_blocks) return 1;
+  return InternalErrorBuilder() << "the directory never grew";
+}
+
+absl::Status BuildFullDir(std::string_view path) {
+  static const absl::NoDestructor<absl::StatusOr<int>> kEntries(
+      FullDirEntries());
+  RETURN_IF_ERROR(kEntries->status());
+  RETURN_IF_ERROR(Mkdir(path));
+  for (int n = 0; n < **kEntries; ++n) {
+    RETURN_IF_ERROR(WriteFile(Path(path, FullDirEntry(n)), ""));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status Build(std::string_view root, const std::vector<Item> &fixture) {
   for (const Item &item : fixture) {
     std::string path = Path(root, item.path);
@@ -384,6 +493,9 @@ absl::Status Build(std::string_view root, const std::vector<Item> &fixture) {
         break;
       case Item::Kind::kDir:
         RETURN_IF_ERROR(Mkdir(path));
+        break;
+      case Item::Kind::kFullDir:
+        RETURN_IF_ERROR(BuildFullDir(path));
         break;
       case Item::Kind::kSymlink:
         RETURN_IF_ERROR(syscalls::symlink(item.arg, path));
@@ -560,6 +672,72 @@ absl::StatusOr<std::string> Call(const Case &c, std::string_view root,
   return Rename(mountpoint, c);
 }
 
+absl::Status SyncBacking() {
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   syscalls::open(Twin(), O_RDONLY | O_DIRECTORY));
+  return BackingSyncfs(dir);
+}
+
+// Takes every free block of the filesystem that holds `path`, a new file; as
+// root, so ext4's reserve too.
+absl::Status TakeAllSpace(const std::string &path) {
+  constexpr off_t kFirst = off_t{64} << 20;
+  ASSIGN_OR_RETURN(FileDescriptor filler,
+                   syscalls::open(path, O_CREAT | O_EXCL | O_RDWR, 0600));
+  off_t size = 0;
+  for (off_t chunk = kFirst; chunk > 0;) {
+    absl::Status took = BackingFallocate(filler, 0, size, chunk);
+    if (took.ok()) {
+      size += chunk;
+    } else if (StatusToErrno(took) == ENOSPC) {
+      chunk /= 2;
+    } else {
+      return took;
+    }
+  }
+  return absl::OkStatus();
+}
+
+// Alice's hard limit of blocks: `kilobytes`, or none if 0. guest/init mounted
+// the disk without quota options, so the limits are turned on here
+// (fs/quota/dquot.c:dquot_quota_enable).
+absl::Status LimitAlice(uint64_t kilobytes) {
+  struct if_dqblk limit = {};
+  limit.dqb_bhardlimit = kilobytes;
+  limit.dqb_valid = QIF_BLIMITS;
+  return syscalls::quotactl(QCMD(Q_SETQUOTA, USRQUOTA), "/dev/vdb",
+                            static_cast<int>(kAliceUid), &limit);
+}
+
+std::string Filler() { return absl::StrCat(TestTmp(), "/filler"); }
+
+absl::Status MakeScarce(Scarce what) {
+  switch (what) {
+    case Scarce::kNothing:
+      return absl::OkStatus();
+    case Scarce::kSpace:
+      RETURN_IF_ERROR(SyncBacking());
+      return TakeAllSpace(Filler());
+    case Scarce::kQuota:
+      return LimitAlice(1);
+  }
+  return InternalErrorBuilder() << "no such Scarce";
+}
+
+absl::Status MakePlenty(Scarce what) {
+  switch (what) {
+    case Scarce::kNothing:
+      return absl::OkStatus();
+    case Scarce::kSpace:
+      RETURN_IF_ERROR(syscalls::unlink(Filler()));
+      // Some give the blocks back only when the removal is on the disk.
+      return SyncBacking();
+    case Scarce::kQuota:
+      return LimitAlice(0);
+  }
+  return InternalErrorBuilder() << "no such Scarce";
+}
+
 pid_t &DaemonPid() {
   static pid_t pid = 0;
   return pid;
@@ -590,6 +768,7 @@ void CheckCase(const Case &c) {
                        Observe(served, names));
   ASSERT_EQ(served_before, native_before) << "the fixtures differ";
 
+  ASSERT_THAT(MakeScarce(c.scarce), IsOk());
   // Each call after a tick past the times it is compared with: the
   // orders below are whether the call moved a time, and until Linux 6.13
   // a time moves with the tick (coarse_clock.h), which the native call,
@@ -599,7 +778,20 @@ void CheckCase(const Case &c) {
   ASSERT_OK_AND_ASSIGN(std::string native_outcome, Call(c, native, "native"));
   ASSERT_THAT(WaitOutACoarseStamp(NewestTime(served_objects)), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served_outcome, Call(c, served, "dcfs"));
+  ASSERT_THAT(MakePlenty(c.scarce), IsOk());
   EXPECT_THAT(c.errnos, ::testing::Contains(native_outcome)) << "the backing";
+  if (c.scarce == Scarce::kSpace && c.errnos.size() > 1 &&
+      served_outcome != native_outcome) {
+    // Whether this rename finds room depends on the last blocks and inodes,
+    // which the native call may have taken or freed. The backing filesystem
+    // answered dcfs's call too: its own view of that tree is the oracle then.
+    EXPECT_THAT(c.errnos, ::testing::Contains(served_outcome)) << "dcfs";
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> backing_after,
+                         Observe(Path(Src(), c.name), names));
+    EXPECT_EQ(backing_after != served_before, served_outcome == "ok");
+    EXPECT_THAT(Observe(served, names), IsOkAndHolds(backing_after));
+    return;
+  }
   EXPECT_EQ(served_outcome, native_outcome) << "dcfs";
 
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> native_after,
@@ -654,6 +846,117 @@ TEST(RenameDiffTest, DcfsAnswersAsTheBackingDoes) {
     SCOPED_TRACE(c.name);
     ASSERT_NO_FATAL_FAILURE(CheckCase(c));
   }
+}
+
+// F330: alice over her quota moves a file into a directory of hers that needs
+// a block for its name. ext4 alone: the answer is the kernel's quota code's,
+// whatever the filesystem, and xfs and btrfs need another setup for it.
+TEST(RenameDiffQuotaTest, DcfsAnswersAsTheBackingDoes) {
+  if (!BackingIs(EXT4_SUPER_MAGIC)) return;
+  ASSERT_THAT(
+      syscalls::quotactl(QCMD(Q_QUOTAON, USRQUOTA), "/dev/vdb", 0, nullptr),
+      IsOk());
+  std::vector<Item> fixture = {FullDir("d"), File("a"),
+                               Chown("d", kAliceUid, kAliceGid),
+                               Chown(".", kAliceUid, kAliceGid)};
+  std::string into = Path("d", std::string(kNameMax, 'n'));
+  CheckCase({.name = "EDQUOT",
+             .fixture = fixture,
+             .old_path = "a",
+             .new_path = into,
+             .caller = Alice(),
+             .errnos = {"EDQUOT"},
+             .scarce = Scarce::kQuota});
+  // Root is not held to a quota.
+  CheckCase({.name = "root_past_the_quota",
+             .fixture = fixture,
+             .old_path = "a",
+             .new_path = into,
+             .scarce = Scarce::kQuota});
+}
+
+// The renames that ARenameThatCannotBeRecordedIsNotMade asks for in its
+// directory while the cache can record none.
+std::vector<Case> UnrecordedRenames() {
+  return {
+      {.name = "replace", .old_path = "a", .new_path = "longer"},
+      {.name = "noreplace",
+       .old_path = "a",
+       .new_path = "free",
+       .flags = RENAME_NOREPLACE},
+      {.name = "exchange",
+       .old_path = "a",
+       .new_path = "d/b",
+       .flags = RENAME_EXCHANGE},
+      {.name = "whiteout",
+       .old_path = "a",
+       .new_path = "free",
+       .flags = RENAME_WHITEOUT},
+      {.name = "directory", .old_path = "d", .new_path = "free"},
+  };
+}
+
+// F330: the cache database's disk full. A rename is recorded before it is made
+// (phase 1), so one that cannot be is refused with ENOSPC and not made; one
+// that is made replies so. The database's log has room for some changes when
+// the disk fills, so a file goes back and forth until a rename is refused.
+TEST(RenameDiffFullCacheTest, ARenameThatCannotBeRecordedIsNotMade) {
+  // A daemon of its own: the log of one that has made many changes has room
+  // for any number of them, as SQLite writes it from its start again.
+  constexpr int kMany = 1000;  // chosen: more than a new log has room for
+  std::string native = Path(TestTmp(), "full_src");
+  std::string served = Path(TestTmp(), "full_mnt");
+  std::string cache = Path(TestTmp(), "full_cache");
+  std::string filler = Path(cache, "filler");
+  for (const std::string &dir : {native, served, cache}) {
+    ASSERT_THAT(Mkdir(dir), IsOk());
+  }
+  ASSERT_THAT(BackingMount("cache", cache, "tmpfs", 0, "size=16m"), IsOk());
+  absl::Cleanup unmount_cache = [&] {
+    EXPECT_THAT(BackingUmount2(cache, 0), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                       DcfsMount::Start({.source = native,
+                                         .mountpoint = served,
+                                         .cache_db = Path(cache, "dcfs.db")}));
+  absl::Cleanup unmount = [&] { EXPECT_THAT(mount->Unmount(), IsOk()); };
+  std::vector<std::string> names = {
+      ".", "a", "longer", "d", "d/b", "free", "to", "fro",
+  };
+  ASSERT_THAT(Build(served, {File("a"), File("longer"), Dir("d"), File("d/b"),
+                             File("to")}),
+              IsOk());
+  ASSERT_THAT(Observe(served, names), IsOk());
+  ASSERT_THAT(TakeAllSpace(filler), IsOk());
+
+  Case back_and_forth = {.old_path = "to", .new_path = "fro"};
+  std::string outcome = "ok";
+  for (int n = 0; n < kMany && outcome == "ok"; ++n) {
+    ASSERT_OK_AND_ASSIGN(outcome, Rename(served, back_and_forth));
+    bool made =
+        syscalls::stat(Path(native, back_and_forth.new_path)).status().ok();
+    ASSERT_EQ(made, outcome == "ok")
+        << "rename " << n << " replied " << outcome;
+    std::swap(back_and_forth.old_path, back_and_forth.new_path);
+  }
+  EXPECT_EQ(outcome, "ENOSPC");
+
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before, Observe(native, names));
+  for (const Case &c : UnrecordedRenames()) {
+    SCOPED_TRACE(c.name);
+    EXPECT_THAT(Rename(served, c), IsOkAndHolds(std::string("ENOSPC")));
+    EXPECT_THAT(Observe(native, names), IsOkAndHolds(before))
+        << "the backing filesystem changed";
+  }
+  ASSERT_THAT(syscalls::unlink(filler), IsOk());
+  ASSERT_THAT(DropCachesQuiesced(native), IsOk());
+  EXPECT_THAT(Observe(served, names), IsOkAndHolds(before));
+  // Refused, they left nothing behind that stops the next.
+  EXPECT_THAT(Rename(served, UnrecordedRenames().front()),
+              IsOkAndHolds(std::string("ok")));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> after, Observe(native, names));
+  EXPECT_NE(after, before);
+  EXPECT_THAT(Observe(served, names), IsOkAndHolds(after));
 }
 
 // The counter the zero-reads check above relies on reads 0 for a device its
@@ -728,6 +1031,7 @@ class RenameDiffEnvironment : public ::testing::Environment {
     RETURN_IF_ERROR(Mkdir(ReadOnlyMount("native")));
     RETURN_IF_ERROR(Mkdir(ReadOnlyMount("dcfs")));
     RETURN_IF_ERROR(CountInto(Daemon().counters));
+
     ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Src(),
                                                .mountpoint = std::string(kMnt),
                                                .cache_db = "/cache/dcfs.db"}));
