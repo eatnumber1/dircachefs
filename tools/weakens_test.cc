@@ -7277,5 +7277,26 @@ TEST(WeakensStatements, ALoopWithNoAssertionInAHelperIsNotJudged) {
       "    +     for y in zs:\n");
 }
 
+constexpr char kBuild[] = "tools/BUILD.bazel";
+
+// A quote with a backslash before it, or a string over lines, that holds a
+// bracket does not hide the targets below it from the check.
+TEST(WeakensBuild, ABracketInAQuotedCommandHidesNoTargetBelow) {
+  for (std::string_view command : {R"("sed -e 's/ x=\"[^\"]*\"//' $< > $@")",
+                                   "\"\"\"cat > $@ <<'E'\nf(\nit's\n\"\"\"",
+                                   "\"\"\"cat <<'E'\n)]\n\"\"\" + \"b\""}) {
+    std::string before = absl::StrCat(
+        "genrule(\n    name = \"g\",\n    cmd = ", command,
+        ",\n)\n\ncc_test(\n    name = \"t\",\n    size = \"small\",\n)\n");
+    EXPECT_THAT(StatementReport(kBuild, before,
+                                absl::StrReplaceAll(
+                                    before, {{"    size = \"small\",\n",
+                                              "    size = \"small\",\n"
+                                              "    tags = [\"manual\"],\n"}})),
+                HasSubstr("+     tags = [\"manual\"],"))
+        << command;
+  }
+}
+
 }  // namespace
 }  // namespace dcfs
