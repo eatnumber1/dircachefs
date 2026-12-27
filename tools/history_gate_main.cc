@@ -2250,19 +2250,24 @@ bool Gate::DependentTests(const std::vector<std::string> &labels,
 
 // The Bazel package of `file` at TIP: its nearest ancestor directory with a
 // BUILD file ("" is the root), or none (Bazel cannot be asked which tests
-// depend on a file in no package).
+// depend on a file in no package). A directory below the root with a
+// MODULE.bazel is another module, whose packages are none of this one's.
 std::optional<std::string> Gate::PackageOf(const std::string &file) const {
+  std::optional<std::string> nearest;
   std::string directory = file;
   while (!directory.empty()) {
     size_t slash = directory.rfind('/');
     directory = slash == std::string::npos ? "" : directory.substr(0, slash);
     std::string base = absl::StrCat(wt_, "/", directory, "/");
-    if (IsFile(absl::StrCat(base, "BUILD.bazel")) ||
-        IsFile(absl::StrCat(base, "BUILD"))) {
-      return directory;
+    if (!directory.empty() && IsFile(absl::StrCat(base, "MODULE.bazel"))) {
+      return std::nullopt;
+    }
+    if (!nearest.has_value() && (IsFile(absl::StrCat(base, "BUILD.bazel")) ||
+                                 IsFile(absl::StrCat(base, "BUILD")))) {
+      nearest = directory;
     }
   }
-  return std::nullopt;
+  return nearest;
 }
 
 // Runs `bazel coverage` of `tests` (CI's tiers, CI's report) with the `flags`

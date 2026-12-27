@@ -4059,6 +4059,26 @@ TEST_F(DiffCoverageTest, AFileInNoPackageIsJudgedWithNoTests) {
   EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools/pkg:part_test\n"));
 }
 
+// Nor has a file of another module inside the tree (a directory with a
+// MODULE.bazel), whatever packages that module has.
+TEST_F(DiffCoverageTest, AFileOfAnotherModuleIsJudgedWithNoTests) {
+  Change("a module", [&] {
+    Put("tools/other/MODULE.bazel", "# a module\n");
+    Put("tools/other/BUILD.bazel", "# its root package\n");
+    Put("tools/other/inner/BUILD", "# a package of it\n");
+    Put("tools/other/part.cc", "int Part() { return 1; }\n");
+    Put("tools/other/inner/part.cc", "int Inner() { return 1; }\n");
+  });
+  ForgetLogs();
+  Result run = Passes();
+  EXPECT_THAT(run.out,
+              HasSubstr("judged with no tests (no Bazel package or target "
+                        "names it) tools/other/inner/part.cc, "
+                        "tools/other/part.cc"));
+  EXPECT_THAT(Log(".targets"), Not(HasSubstr("//tools/other")));
+  EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/other/part.cc"));
+}
+
 // A directory with no BUILD file belongs to the nearest package above it: its
 // files are asked about by their name in that package.
 TEST_F(DiffCoverageTest, ABuildLessSubdirectoryBelongsToTheParentPackage) {
@@ -6633,6 +6653,22 @@ TEST_F(KernelVariantsTest, AFileNoTargetNamesRunsNothing) {
               HasSubstr("history gate: kernel variants: ran nothing: no "
                         "changed test file is named by a Bazel target\n"));
   EXPECT_EQ(Log(".variants"), "");
+}
+
+// A directory with a MODULE.bazel is a module of its own, and Bazel says of its
+// packages that they are deleted: no target of the tree names a file there.
+TEST_F(KernelVariantsTest, AFileOfAnotherModuleRunsNothing) {
+  Touch({"test/other/MODULE.bazel", "test/other/BUILD.bazel",
+         "test/other/tool.cc"});
+  Result run = RunRange(Fake(All(), Graph(),
+                             {{"FAKE_TARGETS_FAIL_PACKAGE", "test/other"},
+                              {"FAKE_UNDECLARED",
+                               "//:test/other/MODULE.bazel "
+                               "//:test/other/BUILD.bazel "
+                               "//:test/other/tool.cc"}}));
+  EXPECT_THAT(run.out,
+              HasSubstr("history gate: kernel variants: ran nothing: no "
+                        "changed test file is named by a Bazel target\n"));
 }
 
 TEST_F(KernelVariantsTest, AFileNoVariantDependsOnRunsNothingAndSaysSo) {
