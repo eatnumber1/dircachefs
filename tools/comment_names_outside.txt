@@ -52,3 +52,8 @@ ProcessInvoker	actions/runner, Runner.Sdk/ProcessInvoker.cs
 SendSome	bedrock, bedrock/subprocess.cc
 AppendEscapedBytes	bedrock, bedrock/escape.h
 AppendUnescapedBytes	bedrock, bedrock/escape.h
+ReplyOutcomeToStatus	fusewire, fusewire/fuse_request.cc
+SendBody	fusewire, fusewire/fuse_request.cc
+SendError	fusewire, fusewire/fuse_request.cc
+FuseWireTimeoutTest	fusewire, fusewire/fuse_wire_test.cc
+ConvertsExactly	fusewire, fusewire/fuse_wire_test.cc

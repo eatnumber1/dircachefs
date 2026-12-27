@@ -35,8 +35,8 @@ cc_library(
     hdrs = ["expectations.h"],
     deps = [
         ":row_shapes_lib",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "//tools/fuse_extract:decoder_reference_lib",
         "@absl//absl/base:nullability",
     ],
@@ -71,8 +71,8 @@ cc_test(
     deps = [
         ":expectations",
         "//dcfs:fuse_init_policy",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "//tools/fuse_extract:decoder_reference_lib",
@@ -166,7 +166,7 @@ genrule(
 cc_library(
     name = "reply_rules_lib",
     hdrs = [":reply_rules"],
-    deps = ["//fusewire:linux_uapi_fuse"],
+    deps = ["@fusewire//fusewire:linux_uapi_fuse"],
 )
 
 cc_library(
@@ -354,7 +354,7 @@ canary(
             "      if (in.dummy == 7) return Malformed(opcode, \"plant\");\n"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -370,7 +370,7 @@ canary(
             "      }"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -383,7 +383,7 @@ canary(
             ".mtime = (valid & FATTR_MTIME_NOW) != 0,"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -396,7 +396,7 @@ canary(
             "std::min(in.len, kNarrowCopyLimit + 1)"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -411,7 +411,7 @@ canary(
             "    return rest.substr(0, nul);"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -424,7 +424,7 @@ canary(
             "if (in.total_extlen != 0 && message.empty()) {"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -437,7 +437,7 @@ canary(
             "if (in.len != message.size() && message.empty()) {"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -451,7 +451,7 @@ canary(
             "      message.empty()) {"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -465,7 +465,7 @@ canary(
             "    if (!rest_.empty() && opcode_ == 0xFFFFFFFF) {"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -479,7 +479,7 @@ canary(
             "std::string_view rest(rest_.data(), rest_.size() + 1);"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -488,7 +488,7 @@ canary(
     shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_GETATTR"],
     plant = {".uid = in.uid,": ".uid = in.gid,"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -503,7 +503,7 @@ canary(
             "kNoChangeAttrBits)) == 0}"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -512,7 +512,7 @@ canary(
     shape_source = "proof_only/harness_ops.cc",
     defines = ["OPCODE=FUSE_COPY_FILE_RANGE_64"],
     plant = {".width = width});": ".width = CopyWidth::kNarrow});"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -526,7 +526,7 @@ canary(
             "{.nodeid = one.nlookup, .nlookup = one.nodeid}"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -539,7 +539,7 @@ canary(
             "if (in.total_extlen != 0 && message.empty()) {"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -547,7 +547,7 @@ canary(
     what = "refused",
     shape_source = "proof_only/harness_reply.cc",
     plant = {"errnum > kLargest) return": "errnum > kLargest + 1) return"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = [":reply_rules_lib"],
 )
 
@@ -557,7 +557,7 @@ canary(
     shape_source = "proof_only/harness_reply.cc",
     # -1 alone: at the least int the break itself would overflow.
     plant = {"if (errnum < 0 ||": "if (errnum < -1 ||"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = [":reply_rules_lib"],
 )
 
@@ -570,7 +570,7 @@ canary(
             "  return ReplyError(errnum == 116 ? 5 : errnum);\n"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = [":reply_rules_lib"],
 )
 
@@ -579,7 +579,7 @@ canary(
     what = "error",
     shape_source = "proof_only/harness_reply.cc",
     plant = {"if (errnum == ENOSYS) return": "if (errnum == 0) return"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = [":reply_rules_lib"],
 )
 
@@ -588,7 +588,7 @@ canary(
     what = "refused",
     shape_source = "proof_only/harness_reply.cc",
     plant = {"out.len = sizeof(out) + body_size;": "out.len = body_size;"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = [":reply_rules_lib"],
 )
 
@@ -598,7 +598,7 @@ canary(
     what = "error",
     shape_source = "proof_only/harness_reply.cc",
     plant = {"errnum > kLargest) return": "errnum > 100) return"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = [":reply_rules_lib"],
 )
 
@@ -607,7 +607,7 @@ canary(
     what = "refused",
     shape_source = "proof_only/harness_reply.cc",
     plant = {"out.error = -error.errnum();": "out.error = error.errnum();"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = [":reply_rules_lib"],
 )
 
@@ -626,7 +626,7 @@ canary(
             "  static_cast<void>(unique);\n"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = [":reply_rules_lib"],
 )
 
@@ -635,7 +635,7 @@ canary(
     what = "granted-unoffered",
     shape_source = "proof_only/harness_init.cc",
     plant = {"granted_ |= offered_ & bit;": "granted_ |= bit;"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = ["//dcfs:fuse_init_policy"],
 )
 
@@ -648,7 +648,7 @@ canary(
             "out.flags2 = 0;"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = ["//dcfs:fuse_init_policy"],
 )
 
@@ -730,7 +730,7 @@ canary(
             "  if (size > buffer_.size() - used_ && used_ == 0)"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -746,7 +746,7 @@ canary(
             "  if (size > buffer_.size() - used_ && used_ == 0)"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = ["@absl//absl/time"],
 )
 
@@ -755,7 +755,7 @@ canary(
     what = "name-and-padding",
     shape_source = "proof_only/harness_dirents.cc",
     plant = {"  Store(out.last(sizeof(uint64_t)), uint64_t{0});\n": ""},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -763,7 +763,7 @@ canary(
     what = "off",
     shape_source = "proof_only/harness_dirents.cc",
     plant = {"dirent.off = next_offset;": "dirent.off = next_offset + size;"},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 canary(
@@ -775,7 +775,7 @@ canary(
             "static_cast<uint32_t>(st.st_rdev) & 0xfffff;"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = ["@absl//absl/time"],
 )
 
@@ -788,7 +788,7 @@ canary(
             "absl::ToInt64Microseconds(remainder)"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = ["@absl//absl/time"],
 )
 
@@ -797,7 +797,7 @@ canary(
     what = "open-flags",
     shape_source = "proof_only/harness_computed.cc",
     plant = {"    out.open_flags |= FOPEN_PASSTHROUGH;\n": ""},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = ["@absl//absl/time"],
 )
 
@@ -810,7 +810,7 @@ canary(
             "out.bytes_copied = static_cast<uint32_t>(bytes);"
         ),
     },
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
     deps = ["@absl//absl/time"],
 )
 
@@ -820,7 +820,7 @@ canary(
     defines = ["OPCODE=FUSE_GETATTR", "VACUOUS=1"],
     mode = "empty",
     plant = {},
-    src = "//fusewire:fuse_wire.cc",
+    src = "@fusewire//fusewire:fuse_wire.cc",
 )
 
 # Functions of dcfs that make system calls, as they are, over stubs that give
@@ -1163,7 +1163,7 @@ cc_library(
         "//dcfs:backing",
         "//dcfs:context",
         "@bedrock//bedrock:credentials",
-        "//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_request",
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
@@ -1268,8 +1268,8 @@ REMOVAL_DEPS = [
     ":removal_ghost",
     "//dcfs:context",
     "//dcfs:dir_cache_fs",
-    "//fusewire:fuse_request",
-    "//fusewire:kernel_cache",
+    "@fusewire//fusewire:fuse_request",
+    "@fusewire//fusewire:kernel_cache",
     "//dcfs:metadata_cache",
     "//dcfs:sqlite",
     "@absl//absl/random",
@@ -3352,8 +3352,8 @@ cc_library(
         "//dcfs:interruption_point",
         "//dcfs:metadata_cache",
         "//dcfs:sqlite",
-        "//fusewire:fuse_request",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_wire",
         "@absl//absl/base:nullability",
         "@absl//absl/container:raw_hash_set",
         "@absl//absl/functional:function_ref",
@@ -3401,7 +3401,7 @@ cc_library(
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_request",
+        "@fusewire//fusewire:fuse_request",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -3424,7 +3424,7 @@ cc_library(
         "//dcfs:metadata_cache",
         "//dcfs:protocol_events",
         "//dcfs:sqlite",
-        "//fusewire:kernel_cache",
+        "@fusewire//fusewire:kernel_cache",
         "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -3437,7 +3437,7 @@ OPEN_DEPS = [
     ":open_ghost",
     "//dcfs:dir_cache_fs",
     "//dcfs:protocol_events",
-    "//fusewire:fuse_request",
+    "@fusewire//fusewire:fuse_request",
 ]
 
 # The symbols that log_stubs.cc and open_stubs' files define.
@@ -3956,7 +3956,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -3990,7 +3990,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -4124,7 +4124,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -4153,7 +4153,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -4185,7 +4185,7 @@ call_proof(
     replaced = OPEN_STUBS + FORGET_STUBS,
     deps = OPEN_DEPS + [
         ":forget_ghost",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
     ],
     plants = [
         (
@@ -5285,8 +5285,8 @@ cc_library(
         "@bedrock//bedrock:syscalls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
-        "//fusewire:fuse_wire",
-        "//fusewire:kernel_cache",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:kernel_cache",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
     ],

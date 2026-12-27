@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Regenerates fusewire/testonly/observed_shapes.txt from the logs of the three
+// Regenerates test/qemu/observed_shapes.txt from the logs of the three
 // guest targets (fusewire/testonly/observed.h: kRegenerateCommand); the table's
 // header is kept. What guards the table is not this tool but the guest check,
 // which compares each kernel's live requests with its block exactly in every
@@ -25,7 +25,7 @@ namespace {
 constexpr std::string_view kTargets[] = {
     "kernel_facts_fuse_requests_test", "kernel_facts_fuse_requests_test_6_12",
     "kernel_facts_fuse_requests_test_latest"};
-constexpr std::string_view kTable = "fusewire/testonly/observed_shapes.txt";
+constexpr std::string_view kTable = "test/qemu/observed_shapes.txt";
 
 absl::Status Regenerate() {
   ASSIGN_OR_RETURN(std::string workspace,

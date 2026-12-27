@@ -362,12 +362,11 @@ dcfs/fsck_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fsck_test.cc|TestFile|concurrency-mt-unsafe|1
 dcfs/fsck_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fuse_dispatch.cc|LogRequest|pointer_without_nullability|2
-fusewire/fuse_request.cc|FuseRequest::~FuseRequest|misc-include-cleaner|1
-fusewire/fuse_request_channel_test.cc|FakeGetattr|pointer_without_nullability|1
-fusewire/fuse_request_channel_test.cc|TEST|bugprone-unchecked-optional-access|11
-fusewire/fuse_request_channel_test.cc|TEST|const_local_value|1
-fusewire/fuse_request_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|5
-fusewire/fuse_request_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
+dcfs/fuse_request_channel_test.cc|FakeGetattr|pointer_without_nullability|1
+dcfs/fuse_request_channel_test.cc|TEST|bugprone-unchecked-optional-access|11
+dcfs/fuse_request_channel_test.cc|TEST|const_local_value|1
+dcfs/fuse_request_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|5
+dcfs/fuse_request_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/instance_lock_test.cc|OpenCache|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/instance_lock_test.cc|Acquire|status_without_builder|1
 dcfs/log_open_flags_test.cc|TEST|const_local_value|1
@@ -461,18 +460,16 @@ dcfs/protocol_events.h|<file scope>|function_pointer|1
 dcfs/protocol_events.h|Scope|function_pointer|2
 dcfs/query_plan_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/remount.cc|RemountDcfs|google-runtime-int|1
-fusewire/session_loop.cc|SessionLoop::Drain|google-runtime-int|1
-fusewire/session_loop.h|<file scope>|pointer_without_nullability|3
-fusewire/session_loop_test.cc|<file scope>|misc-include-cleaner|1
-fusewire/session_loop_test.cc|<file scope>|pointer_without_nullability|2
-fusewire/session_loop_test.cc|FakeWritev|misc-include-cleaner|1
-fusewire/session_loop_test.cc|FakeWritev|pointer_without_nullability|1
-fusewire/session_loop_test.cc|PipeDuringIdleWait|pointer_without_nullability|1
-fusewire/session_loop_test.cc|RunLoop|status_uninitialized|1
-fusewire/session_loop_test.cc|TEST|readability-implicit-bool-conversion|1
-fusewire/session_loop_test.cc|__wrap_poll|pointer_without_nullability|1
-fusewire/session_loop_test.cc|BlockedSignals|status_without_builder|2
-fusewire/session_loop_test.cc|Init|status_without_builder|1
+dcfs/session_loop_test.cc|<file scope>|misc-include-cleaner|1
+dcfs/session_loop_test.cc|<file scope>|pointer_without_nullability|2
+dcfs/session_loop_test.cc|FakeWritev|misc-include-cleaner|1
+dcfs/session_loop_test.cc|FakeWritev|pointer_without_nullability|1
+dcfs/session_loop_test.cc|PipeDuringIdleWait|pointer_without_nullability|1
+dcfs/session_loop_test.cc|RunLoop|status_uninitialized|1
+dcfs/session_loop_test.cc|TEST|readability-implicit-bool-conversion|1
+dcfs/session_loop_test.cc|__wrap_poll|pointer_without_nullability|1
+dcfs/session_loop_test.cc|BlockedSignals|status_without_builder|2
+dcfs/session_loop_test.cc|Init|status_without_builder|1
 dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
 dcfs/sqlite.cc|ApplyOpenPragmas|const_local_value|1
 dcfs/sqlite.cc|Connection::Get|pointer_without_nullability|1
@@ -931,14 +928,6 @@ test/qemu/guest/mount_flags_mirror_test.cc|SuperOptionsOf|status_without_builder
 test/qemu/guest/mount_flags_mirror_test.cc|TraceMount|status_without_builder|1
 test/qemu/guest/mount_libmount_options_test.cc|main|pointer_without_nullability|1
 test/qemu/guest/mount_libmount_options_test.cc|Probe|status_without_builder|1
-fusewire/testonly/observed.cc|Find|pointer_without_nullability|1
-fusewire/testonly/observed.cc|Begin|status_without_builder|2
-fusewire/testonly/observed.cc|End|status_without_builder|1
-fusewire/testonly/observed.cc|Finish|status_without_builder|1
-fusewire/testonly/observed.cc|Kernel|status_without_builder|2
-fusewire/testonly/observed.cc|Key|status_without_builder|3
-fusewire/testonly/observed.cc|NoEnd|status_without_builder|1
-fusewire/testonly/observed.cc|RegeneratedTable|status_without_builder|3
 test/qemu/guest/observed_shapes_regen.cc|Regenerate|status_without_builder|1
 test/qemu/guest/overlay_over_dcfs_test.cc|<file scope>|pointer_without_nullability|1
 test/qemu/guest/path_syscalls.cc|PathUsesAfterMount|optional_ref_argument|1
@@ -946,7 +935,6 @@ test/qemu/guest/per_open_flags_test.cc|<file scope>|pointer_without_nullability|
 test/qemu/guest/per_open_flags_test.cc|Served|pointer_without_nullability|1
 test/qemu/guest/pin_to_cpu.h|PinToCpu|status_without_builder|1
 test/qemu/guest/pynfs_rpc_timeout_probes.h|MountPynfsDebian|status_without_builder|1
-fusewire/testonly/raw_fuse.h|Serve|function_pointer|1
 test/qemu/guest/remount_ro_durable_test.cc|MountOptions|status_without_builder|1
 test/qemu/guest/remount_ro_durable_test.cc|RunHelper|status_without_builder|1
 test/qemu/guest/removed_test.cc|<file scope>|pointer_without_nullability|1

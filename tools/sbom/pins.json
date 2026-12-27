@@ -8,13 +8,20 @@
       "commit": "d92fdffeffd6706e0e9b7185cf27b884c2c8b825",
       "osv": "no-records"
     },
+    "fusewire": {
+      "version": "b888848550199a691abd92bfe292d62d5dd9416f",
+      "repo": "https://github.com/eatnumber1/fusewire",
+      "tag": "",
+      "commit": "b888848550199a691abd92bfe292d62d5dd9416f",
+      "osv": "no-records"
+    },
     "abseil-cpp": {"version": "20260817.0", "repo": "https://github.com/abseil/abseil-cpp", "tag": "20260817.0", "commit": "2065f4ded0558c6f89fee67c8e5228feb4eb960e", "osv": "records"},
     "gloop": {"version": "20260708.rc1", "repo": "https://github.com/abseil/gloop", "tag": "20260708.rc1", "commit": "c7c43eea388b9ec2c79daf41517d1b07df95d0df", "osv": "no-records"},
     "sqlite3": {"name": "sqlite", "version": "3.53.4", "repo": "https://github.com/sqlite/sqlite", "tag": "version-3.53.4", "commit": "b09c88c14082339b66c7b7158d609a771e64ca69", "osv": "records"}
   },
   "build_only": {
     "bazel_tools": "Bazel's own tool repository: toolchain configuration labels, no code in the binaries",
-    "+http_file+linux_uapi_fuse_h": "include/uapi/linux/fuse.h of Linux v7.3 (third_party/linux_uapi): the FUSE protocol's structs and constants, no functions, so no code in the binaries; its values are the kernel's own interface",
+    "fusewire++http_file+linux_uapi_fuse_h": "include/uapi/linux/fuse.h of Linux v7.3 (pinned in fusewire): the FUSE protocol's structs and constants, no functions, so no code in the binaries; its values are the kernel's own interface",
     "platforms": "platform and constraint definitions: build configuration only",
     "rules_cc+": "C++ build rules (link_extra_lib is an empty library by default): no code in the binaries"
   },
@@ -71,7 +78,6 @@
     "linux_6_12_tarball": {"purl": "pkg:generic/linux-kernel", "kind": "tool", "version": "url:/linux-([0-9.]+)\\.tar\\.xz"},
     "linux_6_18_tarball": {"purl": "pkg:generic/linux-kernel", "kind": "tool", "version": "url:/linux-([0-9.]+)\\.tar\\.xz"},
     "linux_latest_tarball": {"purl": "pkg:generic/linux-kernel", "kind": "tool", "version": "url:/linux-([0-9.]+)\\.tar\\.xz"},
-    "linux_uapi_fuse_h": {"purl": "pkg:generic/linux-kernel", "kind": "code", "version": "url:/linux/v([0-9.]+)/include/"},
     "debian_cloud_image": {"purl": "pkg:generic/debian-cloud-image-nocloud-amd64", "kind": "tool", "version": "url:/trixie/([^/]+)/"}
   },
   "script": {

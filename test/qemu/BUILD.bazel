@@ -1335,7 +1335,30 @@ cc_test(
     ],
 )
 
-# Regenerates fusewire/testonly/observed_shapes.txt from the logs of the three
+exports_files(
+    ["observed_shapes.txt"],
+    visibility = ["//tools/fuse_extract:__pkg__"],
+)
+
+cc_test(
+    name = "observed_shapes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["observed_shapes_test.cc"],
+    data = ["observed_shapes.txt"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment_value",
+        "@fusewire//fusewire/testonly:observed",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@bedrock//bedrock/testonly:files",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Regenerates test/qemu/observed_shapes.txt from the logs of the three
 # kernels' runs of kernel_facts_fuse_requests_test (`bazel run`;
 # kRegenerateCommand in fusewire/testonly/observed.h says the whole command).
 cc_binary(
@@ -1343,7 +1366,7 @@ cc_binary(
     testonly = 1,
     srcs = ["guest/observed_shapes_regen.cc"],
     deps = [
-        "//fusewire/testonly:observed",
+        "@fusewire//fusewire/testonly:observed",
         ":environment_of_this_process",
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/status",
@@ -3572,7 +3595,7 @@ cc_library(
     srcs = ["guest/kernel_facts_test.cc"],
     alwayslink = True,
     deps = [
-        "//fusewire/testonly:fuse_read_buffer",
+        "@fusewire//fusewire/testonly:fuse_read_buffer",
         ":backing_probes",
         ":guest",
         ":kernel_facts_files",
@@ -3583,7 +3606,7 @@ cc_library(
         "@bedrock//bedrock/testonly:process",
         "//dcfs:backing_filesystem",
         "@bedrock//bedrock:backing_syscalls",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:proc_file",
         "@bedrock//bedrock:proc_status",
         "@bedrock//bedrock:span_of",
@@ -4783,7 +4806,7 @@ kernel_facts_test(
         "@bedrock//bedrock:backing_syscalls",
         "//dcfs:clone_namespace",
         "@bedrock//bedrock:fusectl",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:proc_file",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
@@ -5191,7 +5214,7 @@ kernel_facts_test(
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "//dcfs/testonly:fuse_init_offers",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@absl//absl/cleanup",
         "@absl//absl/container:fixed_array",
         "@absl//absl/status:status_matchers",
@@ -5211,10 +5234,10 @@ kernel_facts_test(
     size = "small",
     srcs = ["guest/kernel_facts_fuse_checks_test.cc"],
     deps = [
-        "//fusewire/testonly:fuse_read_buffer",
+        "@fusewire//fusewire/testonly:fuse_read_buffer",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
@@ -5235,12 +5258,12 @@ kernel_facts_test(
 )
 
 # The requests the kernel sends over /dev/fuse, as bytes decoded by
-# //fusewire:fuse_wire, and its rules for FUSE_INTERRUPT
+# @fusewire//fusewire:fuse_wire, and its rules for FUSE_INTERRUPT
 # (guest/kernel_facts_fuse_requests_test.cc and
 # guest/kernel_facts_fuse_interrupt_test.cc, with the server of
 # fusewire/testonly/raw_fuse.h): the golden request bytes of the
 # own-FUSE-protocol note (section 4) are the kernel's own. It runs the kernel's
-# requests through //fusewire:fuse_wire, so it reruns when the decoder changes
+# requests through @fusewire//fusewire:fuse_wire, so it reruns when the decoder changes
 # (a cached pass otherwise).
 kernel_facts_test(
     name = "kernel_facts_fuse_requests_test",
@@ -5250,16 +5273,16 @@ kernel_facts_test(
         "guest/kernel_facts_fuse_requests_test.cc",
     ],
     # The table the shapes the kernel sent are compared with, which is
-    # regenerated, never edited (fusewire/testonly/observed_shapes.txt).
-    data = ["//fusewire/testonly:observed_shapes.txt"],
+    # regenerated, never edited (test/qemu/observed_shapes.txt).
+    data = ["observed_shapes.txt"],
     deps = [
-        "//fusewire/testonly:observed",
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:observed",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:dirents",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
@@ -5292,11 +5315,11 @@ kernel_facts_test(
         "guest/kernel_facts_fuse_cache_test.cc",
     ],
     deps = [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
@@ -5330,11 +5353,11 @@ kernel_facts_test(
     ],
     modules = ["overlay"],
     deps = [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
@@ -5549,7 +5572,7 @@ kernel_facts_test(
         ("sdb", "ext4", "16M", "-O quota -E quotatype=usrquota"),
     ],
     deps = [
-        "//fusewire/testonly:fuse_read_buffer",
+        "@fusewire//fusewire/testonly:fuse_read_buffer",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:capability_set",
@@ -5625,14 +5648,14 @@ kernel_facts_test(
     ],
     modules = ["overlay"],
     deps = [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
         "@bedrock//bedrock/testonly:syscalls_extra",
@@ -5659,14 +5682,14 @@ kernel_facts_test(
     ],
     modules = ["overlay"],
     deps = [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:process",
         "@absl//absl/functional:function_ref",
@@ -5693,7 +5716,7 @@ kernel_facts_test(
     ],
     disks = [("vdb", "ext4", "64M")],
     deps = [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
@@ -5730,14 +5753,14 @@ kernel_facts_test(
     no_sampler_fusectl = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":guest",
         ":mem_sampler_lib",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:dirents",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
         "@bedrock//bedrock:fusectl",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
@@ -5772,12 +5795,12 @@ cc_library(
     ],
     alwayslink = True,
     deps = [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":timestamps",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
@@ -5809,11 +5832,11 @@ cc_library(
     ],
     alwayslink = True,
     deps = [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":backing_probes",
         ":guest",
         "@bedrock//bedrock:backing_syscalls",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:termination_signals",
@@ -6932,7 +6955,7 @@ cc_library(
     srcs = ["guest/kernel_facts_nfs_test.cc"],
     alwayslink = True,
     deps = CTHON04_TEST_DEPS + [
-        "//fusewire/testonly:fuse_read_buffer",
+        "@fusewire//fusewire/testonly:fuse_read_buffer",
         ":coarse_clock",
         ":cthon04_fixture",
         ":failing_commit",
@@ -7011,11 +7034,11 @@ kernel_facts_test(
     modules = CTHON04_MODULES["nfs3"] + CTHON04_MODULES["nfs4"][1:] + ["overlay"],
     rootfs = "//third_party/debian:rootfs_cthon04",
     deps = CTHON04_TEST_DEPS + [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":cthon04_fixture",
         ":kernel_facts_nfs_stack",
         ":kernel_release",
-        "//fusewire:fuse_wire",
+        "@fusewire//fusewire:fuse_wire",
         "@bedrock//bedrock:proc_status",
     ],
 )
@@ -11432,7 +11455,7 @@ qemu_cc_test(
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
     deps = [
-        "//fusewire/testonly:fuse_read_buffer",
+        "@fusewire//fusewire/testonly:fuse_read_buffer",
         ":guest",
         "@bedrock//bedrock:ret_check",
         "@bedrock//bedrock:span_of",
@@ -12144,13 +12167,13 @@ kernel_facts_test(
         "guest/kernel_facts_fuse_handles_test.cc",
     ],
     deps = [
-        "//fusewire/testonly:raw_fuse",
+        "@fusewire//fusewire/testonly:raw_fuse",
         ":exported_handle",
         ":guest",
         ":posix_acl",
         "@bedrock//bedrock:backing_syscalls",
-        "//fusewire:fuse_wire",
-        "//fusewire:linux_uapi_fuse",
+        "@fusewire//fusewire:fuse_wire",
+        "@fusewire//fusewire:linux_uapi_fuse",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock:syscalls_process",
@@ -13268,7 +13291,6 @@ cc_library(
     name = "test_environment_value",
     testonly = 1,
     hdrs = ["test_environment_value.h"],
-    visibility = ["//fusewire/testonly:__pkg__"],
     deps = [
         ":environment_of_this_process",
         "@absl//absl/status:statusor",

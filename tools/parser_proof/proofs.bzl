@@ -31,8 +31,8 @@ def _harness(name, source, defines, overrides, deps = [], keep = None):
             "@bedrock//bedrock/proof:crucible",
             ":expectations",
             ":row_shapes_lib",
-            "//fusewire:fuse_wire",
-            "//fusewire:linux_uapi_fuse",
+            "@fusewire//fusewire:fuse_wire",
+            "@fusewire//fusewire:linux_uapi_fuse",
             "@bedrock//bedrock:span_of",
             "//tools/fuse_extract:decoder_reference_lib",
             "@absl//absl/status:statusor",
@@ -120,7 +120,7 @@ def canary(
         deps = []):
     """A shape's harness run over a fuse_wire.cc with one break planted.
 
-    `plant` is the dict of substitutions in `src` (//fusewire:fuse_wire.cc). The
+    `plant` is the dict of substitutions in `src` (@fusewire//fusewire:fuse_wire.cc). The
     test is green only if the tool disproves the check `what` names (the tag
     of a `check` of the harness, or text of the tool's output).
     """
@@ -132,7 +132,7 @@ def canary(
     cc_library(
         name = name + "_plant_lib",
         srcs = [":" + name + "_plant"],
-        deps = ["//fusewire:fuse_wire", "@bedrock//bedrock:status"] + deps,
+        deps = ["@fusewire//fusewire:fuse_wire", "@bedrock//bedrock:status"] + deps,
         target_compatible_with = HOST_ONLY_COMPATIBLE,
     )
     _harness(
@@ -180,7 +180,7 @@ def call_run(
             "//dcfs:backing",
             "@bedrock//bedrock:capability_set",
             "@bedrock//bedrock:credentials",
-            "//fusewire:init_choice",
+            "@fusewire//fusewire:init_choice",
             "@bedrock//bedrock:syscalls",
             "@absl//absl/status",
             "@absl//absl/status:statusor",

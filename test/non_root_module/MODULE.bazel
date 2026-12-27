@@ -10,12 +10,18 @@ local_path_override(
     path = "../..",
 )
 
-# bedrock is in no registry, and Bazel reads an override of the root module
-# only, so the one of dircachefs's MODULE.bazel does not count here.
+# bedrock and fusewire are in no registry, and Bazel reads an override of the
+# root module only, so those of dircachefs's MODULE.bazel do not count here.
 git_override(
     module_name = "bedrock",
     commit = "d92fdffeffd6706e0e9b7185cf27b884c2c8b825",
     remote = "https://github.com/eatnumber1/bedrock.git",
+)
+
+git_override(
+    module_name = "fusewire",
+    commit = "b888848550199a691abd92bfe292d62d5dd9416f",
+    remote = "https://github.com/eatnumber1/fusewire.git",
 )
 
 # Debian packages of this module's own, from another snapshot of the suite

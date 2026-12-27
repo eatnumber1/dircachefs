@@ -1174,7 +1174,7 @@ def testonly_template_and_function_names(root):
     is neither."""
     tests = [set(), set()]
     production = [set(), set()]
-    for top in ("dcfs", "fusewire", "bench", "examples",
+    for top in ("dcfs", "bench", "examples",
                 "tools", "test",
                 "third_party"):
         for dirpath, _, files in walk(os.path.join(root, top)):
@@ -1379,7 +1379,7 @@ def absl_macro_sites(text):
 def absl_macro_files(root):
     """Every .h and .cc under dcfs/, bench/, tools/ and test/qemu/guest/
     (fixtures included)."""
-    for top in ("dcfs", "fusewire", "bench", "examples", "tools",
+    for top in ("dcfs", "bench", "examples", "tools",
                 os.path.join("test", "qemu", "guest")):
         for dirpath, _, names in walk(os.path.join(root, top)):
             for name in sorted(names):
@@ -4298,7 +4298,7 @@ def pass_through_sources(root):
         found = re.fullmatch(r"(.+)/_objs/([^/]+)/\*", origin)
         if (symbol == "environ" and found
                 and reason.startswith(banned_symbols.PASS_THROUGH)):
-            package = found.group(1).removeprefix("bedrock+/")
+            package = re.sub(r"^(?:bedrock|fusewire)\+/", "", found.group(1))
             sources.update("%s/%s%s" % (package, found.group(2), ext)
                            for ext in (".cc", ".c"))
     return frozenset(sources)
@@ -4402,11 +4402,11 @@ def shipped_sources(manifest):
     """[(display path, path to read)] of a manifest written by
     tools/shipped_sources.bzl, read from the runfiles directory the
     manifest's paths are relative to (an external repository's are under
-    `../`, shown without it, and bedrock's as `bedrock/...`: its code is
-    judged as ours)."""
+    `../`, shown without it, and bedrock's as `bedrock/...` and fusewire's as
+    `fusewire/...`: their code is judged as ours)."""
     with open(manifest, encoding="utf-8") as f:
         paths = [line.strip() for line in f if line.strip()]
-    return [(p.removeprefix("../").removeprefix("bedrock+/"), p)
+    return [(re.sub(r"^\.\./(?:(?:bedrock|fusewire)\+/)?", "", p), p)
             for p in paths]
 
 
@@ -6714,7 +6714,8 @@ def one_copy_closure(root, providers, linked):
         if repository_kind is not None:
             provider = "repository:" + name[len(repository_kind):]
         else:
-            provider = "module:" + name.rstrip("+")
+            # MODULE+, or MODULE++http_file+NAME: what the module pins itself.
+            provider = "module:" + name.partition("+")[0]
         if provider not in providers:
             problems.append(one_copy_problem(
                 ONE_COPY_CLOSURE_PATH,

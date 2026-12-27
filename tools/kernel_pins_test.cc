@@ -397,12 +397,12 @@ TEST(IsProductSource, IsASourceOfDcfsThatIsNoTestAndNoTestonly) {
   EXPECT_FALSE(IsProductSource("dcfs/BUILD.bazel"));
 }
 
-// The sources that `variable` names, and those of bedrock.
+// The sources that `variable` names, and those of bedrock and fusewire.
 std::vector<std::string> SourcesOf(std::string_view variable) {
   std::vector<std::string> paths =
       absl::StrSplit(RequiredVariable(variable), ' ', absl::SkipEmpty());
   std::vector<std::string> bedrock =
-      absl::StrSplit(Slurp("BEDROCK_FILES"), '\n', absl::SkipEmpty());
+      absl::StrSplit(Slurp("MODULE_FILES"), '\n', absl::SkipEmpty());
   EXPECT_FALSE(bedrock.empty());
   absl::c_move(bedrock, std::back_inserter(paths));
   return paths;

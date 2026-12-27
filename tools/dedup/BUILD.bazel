@@ -219,7 +219,6 @@ similar_functions_report(
     functions = [
         "//bench:defined_functions",
         "//dcfs:defined_functions",
-        "//fusewire:defined_functions",
     ],
     least_percent = 60,
     tags = [

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The requests the kernel sends over /dev/fuse, as bytes, decoded by
-// //fusewire:fuse_wire (the server is fusewire/testonly/raw_fuse.h). Each test
-// makes the syscalls that send some opcodes and checks that
+// @fusewire//fusewire:fuse_wire (the server is fusewire/testonly/raw_fuse.h).
+// Each test makes the syscalls that send some opcodes and checks that
 // DecodeDeviceMessage gives back the fields the syscalls named. Linux
 // v7.3-rc7, and v6.18 and v6.12 where a test says so.
 #include <fcntl.h>

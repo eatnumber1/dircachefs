@@ -5170,6 +5170,13 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
         self.change(closure="sqlite3+\n+http_file+tcl\n")
         self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
 
+    def test_a_repository_that_a_module_pins_is_of_that_module(self):
+        self.change(closure="sqlite3+\nsqlite3++http_file+header\n")
+        self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
+        self.change(closure="sqlite3+\nmystery++http_file+header\n")
+        self.only("dcfs/shipped_deps.txt", "mystery++http_file+header",
+                  "no pin")
+
 
 class OneCopyCliTest(CliFixture, unittest.TestCase):
     """`python3 -I tools/repo_shape.py` runs the check."""

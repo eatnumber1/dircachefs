@@ -181,7 +181,7 @@ Names Sent() {
   Names sent;
   std::vector<std::string> sources =
       absl::StrSplit(RequiredVariable("SOURCES"), ' ');
-  absl::c_move(LinesOf("BEDROCK_FILES"), std::back_inserter(sources));
+  absl::c_move(LinesOf("MODULE_FILES"), std::back_inserter(sources));
   for (const std::string &path : sources) {
     if (absl::EndsWith(path, "_test.cc")) continue;
     sent.merge(NamesOf(CodeOf(path), "FUSE_NOTIFY_"));
