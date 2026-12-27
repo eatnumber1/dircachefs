@@ -77,8 +77,6 @@ absl::Status Refused(int errnum) {
   return ErrnoToStatus(errnum, "");
 }
 
-absl::Status TheError() { return ErrnoToStatus(g_request.error, ""); }
-
 // Before each question to the database: a removed object has no row, and a
 // stub no xattrs.
 void CheckMayAskTheCache(InodeId id) {
