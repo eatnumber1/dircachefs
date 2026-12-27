@@ -112,7 +112,7 @@ Sync points run:
   the change by default). It is the one timer dcfs has
   ([no timers](/docs/rules/style/no-timers.md); russ, 2026-12-23: "Yes, I
   approve that one timer."), set only while a change made in this run has not
-  been tried (`DirCacheFS::SetSyncTimer`). It is there for the disk alone: the
+  been tried (`PeriodicSync::SetSyncTimer`). It is there for the disk alone: the
   kernel has just written, so the disk is awake, where a point at a later
   request might wake it (`formal/writeback_clock.tla`). No row is cleared
   because time has passed;
@@ -120,7 +120,7 @@ Sync points run:
   (`vm.dirty_writeback_centisecs`, 5 s by default) or more after the previous
   sync point (`DirCacheFS::RunDueSyncPoint`, which the session loop runs after
   each request, `RequestHandler::AfterRequest`); its backing half only for a
-  row past the kernel's expiry for its kind (`DirCacheFS::SyncDue`), and it ends
+  row past the kernel's expiry for its kind (`PeriodicSync::SyncDue`), and it ends
   with the cache's durable point (below). A period of zero is the kernel's
   periodic writeback turned off, and dcfs runs no periodic sync point and sets
   no timer then (russ, 2026-12-18: "No periodic sync"): one runs only after a
@@ -234,7 +234,7 @@ the FUSE superblock, `DESTROY` goes only to fuseblk servers
 which libfuse's end of the session (`fuse_session_destroy`, 3.18.2) leads to,
 makes no sync of the backing.
 
-**The cache's durable point** (step 25.28b; `DirCacheFS::MakeCacheDurable`).
+**The cache's durable point** (step 25.28b; `MakeCacheDurable`).
 Fills and phase 3s commit at `synchronous=NORMAL`: in the WAL, not fsynced.
 Without more they would become durable only at the next kSync commit (a
 mutation's phase 1) or at SQLite's autocheckpoint, every 1000 pages, so on

@@ -17,15 +17,15 @@
 (* first of them, in ticks of a discrete clock.                            *)
 (*                                                                         *)
 (* What makes them durable besides a kSync commit (a mutation's phase 1)   *)
-(* is the cache's durable point (DirCacheFS::MakeCacheDurable). The        *)
+(* is the cache's durable point (MakeCacheDurable). The                    *)
 (* periodic sync point begins after the reply of the first request that    *)
 (* ends once the kernel's writeback period (vm.dirty_writeback_centisecs,  *)
 (* as dcfs last read it) has passed since the last one                     *)
 (* (DirCacheFS::RunDueSyncPoint). It syncs one object at a time, requests  *)
 (* served between two, and ends with the durable point. It syncs only a    *)
 (* dirty row older than the kernel's expiry (vm.dirty_expire_centisecs;    *)
-(* DirCacheFS::SyncDue): none is synced before the kernel would write its  *)
-(* state back itself (docs/rules/design/dirty-row-no-sooner.md;            *)
+(* PeriodicSync::SyncDue): none is synced before the kernel would write    *)
+(* its state back itself (docs/rules/design/dirty-row-no-sooner.md;        *)
 (* NoEarlySyncfs). A period of zero turns the kernel's periodic writeback  *)
 (* off, and dcfs's periodic sync point with it: then a sync point runs     *)
 (* only for a due row, at most once an expiry (NoPeriodicPointAtZero), and *)
@@ -164,9 +164,9 @@ ASSUME /\ MaxAge \in Nat \ {0}
 None == -1  \* `oldest` when a power loss can lose nothing
 
 VARIABLES
-    since,    \* ticks since the last sync point (DirCacheFS::last_sync_)
+    since,    \* ticks since the last sync point (PeriodicSync::last_sync_)
     oldest,   \* ticks since the first commit a power loss may lose, or None
-    dirty,    \* the dirty set may be non-empty (DirCacheFS::SyncDue)
+    dirty,    \* the dirty set may be non-empty (PeriodicSync::SyncDue)
     busy,     \* a request is being served
     due,      \* a sync point is under way: its durable point is to come
     failed,   \* an fsync of the WAL failed since the start
@@ -297,7 +297,7 @@ DurablePointDue(wasDirty) ==
     /\ ~BugNeverCheckpoint
     /\ ~(BugSyncPointSkipsCheckpoint /\ wasDirty)
 
-\* DirCacheFS::SyncDue: the dirty set's oldest row is as old as the
+\* PeriodicSync::SyncDue: the dirty set's oldest row is as old as the
 \* expiry dcfs last read. (BugSyncBeforeExpiry: any row.)
 RowDue == dirty /\ (age >= seenExpiry \/ BugSyncBeforeExpiry)
 
