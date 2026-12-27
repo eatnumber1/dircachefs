@@ -48,7 +48,7 @@ lists (the structs, fields, opcodes and flags `//fusewire:fuse_wire` uses) in
 this header with the same facts in the `include/uapi/linux/fuse.h` of each
 kernel the repository builds, read out of its pinned tarball (`:fuse_h_6_12`,
 `:fuse_h_6_18`, `:fuse_h_latest`). A kernel bump so re-checks itself.
-`:pin_is_newest_kernel` fails the build if this header is not byte for byte the
+`:pin_is_newest_kernel_test` fails if this header is not byte for byte the
 newest built kernel's: they are the same file today (v7.3 and v7.3.9, protocol
 7.46), and a bump of the latest kernel to a changed header is a bump of this
 pin.
