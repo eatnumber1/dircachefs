@@ -5688,6 +5688,7 @@ kernel_facts_test(
         "//bedrock:syscalls",
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
+        "//bedrock/testonly:syscalls_extra",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

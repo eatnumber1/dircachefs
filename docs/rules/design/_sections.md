@@ -1893,9 +1893,18 @@ backing file's.
   before it worked the depth out; a file the kernel then refuses with
   `ELOOP` is served by dcfs, each file asked for on its own, and the first
   refusal logged once.
+  An upper directory with a backslash in its path is such a layer too: the
+  options show a path as its mounter wrote it, with escapes, or as the kernel
+  names it, without, and not which.
   The probe F169 describes for a FUSE filesystem's depth (a throwaway FUSE
   connection declaring 1, then 2, and registering one of its files) is not
   built.
+- A layer that was given as a descriptor of a detached mount (on Linux v6.18 and
+  v7.3, not v6.12; fs/overlayfs/params.c:ovl_parse_layer) is shown by its path
+  in that mount, "/" for its root, and dcfs takes that for a path of its own
+  mount namespace. The depth is then wrong and dcfs does not know it. Nothing in
+  the text tells such a layer from another. Where dcfs declares 1 and the depth
+  is 2, the kernel refuses each file with `ELOOP`, as above.
 
 Any declaration is safe: a wrong one only costs passthrough or the stacking
 of something on dcfs, never a result (`test/qemu/guest/stacked_backing_test.cc`
