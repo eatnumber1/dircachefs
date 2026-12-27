@@ -186,6 +186,18 @@ cc_library(
 )
 
 cc_library(
+    name = "log_line_stubs",
+    srcs = ["proof_only/log_line_stubs.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs:sqlite",
+        "//bedrock/proof:crucible",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
+
+cc_library(
     name = "cache_world",
     srcs = ["proof_only/cache_world.cc"],
     hdrs = ["proof_only/cache_world.h"],
@@ -196,9 +208,12 @@ cc_library(
         "//dcfs:metadata_cache",
         "//dcfs:migrate",
         "//dcfs:mount_fds",
+        "//dcfs:sql_statements",
         "//dcfs:sqlite",
+        "//bedrock:span_of",
         "//bedrock:status",
         "//bedrock/proof:crucible",
+        "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/random",
         "@absl//absl/status",
@@ -210,6 +225,11 @@ cc_library(
 replacement(
     name = "status_replacement",
     lib = ":status_stubs",
+)
+
+replacement(
+    name = "log_line_replacement",
+    lib = ":log_line_stubs",
 )
 
 replacement(
@@ -396,6 +416,24 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
                     "//dcfs:metadata_cache.cc",
                     "Query(ctx, kSqlIsHeld, id)",
                     "Query(ctx, kSqlIsHeld, id & 0xff)",
+                )),
+            ],
+        ),
+        (
+            "get_xattr",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "absent_is_unknown",
+                    "//dcfs:metadata_cache.cc",
+                    "  if (*complete) return absent();\n  return std::nullopt;",
+                    "  return std::nullopt;",
+                )),
+                ("not-found-though-there", (
+                    "unknown_is_absent",
+                    "//dcfs:metadata_cache.cc",
+                    "  if (*complete) return absent();\n  return std::nullopt;",
+                    "  return absent();",
                 )),
             ],
         ),
@@ -793,6 +831,105 @@ snapshot_proof(
     vacuity = ["accept", "refuse"],
 )
 
+_UPDATES_ATTR = """  return ctx.db.Transaction([&]() -> absl::Status {
+    if (!StatxTimesAreTimes(stx)) {
+      // Nothing of it is taken: the row keeps its attributes, unknown.
+      return MarkAttrsUnknown(ctx, id);
+    }
+    return RecordAttrs(ctx, id, stx, [&]() -> absl::Status {
+      ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateAttr));
+      RETURN_IF_ERROR(BindAttrs(*update, 1, stx));
+      RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, id));
+      RETURN_IF_ERROR(update->ExecuteOnce());
+      if (ctx.db.Changes() == 0) return NoInode(id);
+      return absl::OkStatus();
+    });
+  });"""
+
+# What records the attributes of an inode.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_update_attr.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, defines, plants in [
+        (
+            "update_attr",
+            [],
+            [
+                (
+                    "a_missing_row_is_updated",
+                    "updated-though-not-there",
+                    """update->ExecuteOnce());
+      if (ctx.db.Changes() == 0) return NoInode(id);""",
+                    "update->ExecuteOnce());",
+                ),
+                (
+                    "a_row_is_missing",
+                    "not-found-though-there",
+                    "if (ctx.db.Changes() == 0) return NoInode(id);\n" +
+                    "      return absl::OkStatus();\n    });",
+                    "return NoInode(id);\n    });",
+                ),
+                (
+                    "another_row_too",
+                    "another-row",
+                    "RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, id));",
+                    """RETURN_IF_ERROR(
+          update->Bind(1 + kNumAttrColumns, id == 4 ? 3 : id));""",
+                ),
+            ],
+        ),
+        (
+            "update_attr_of_a_directory",
+            ["A_DIRECTORY"],
+            [(
+                "a_time_of_birth_lost",
+                "its-row",
+                "stmt.Bind(first + kNumAttrColumns - 2, std::nullopt)",
+                "stmt.Bind(first + kNumAttrColumns - 2, int64_t{0})",
+            )],
+        ),
+        (
+            "update_attr_with_no_time",
+            ["NO_TIME"],
+            [(
+                "it_stays_known",
+                "its-row",
+                """      return MarkAttrsUnknown(ctx, id);
+    }
+    return RecordAttrs""",
+                """      return RequireInode(ctx, id);
+    }
+    return RecordAttrs""",
+            )],
+        ),
+        (
+            "update_attr_fails",
+            ["A_CALL_FAILS"],
+            [
+                (
+                    "a_failure_passed_over",
+                    "its-row",
+                    _UPDATES_ATTR,
+                    _UPDATES_ATTR.replace("return ctx", "(void)ctx") +
+                    "\n  return absl::OkStatus();",
+                ),
+            ],
+        ),
+    ]
+]
+
 _BODY = "RETURN_IF_ERROR(body());"
 
 _COMMITTED = "RETURN_IF_ERROR(committed);"
@@ -1024,6 +1161,16 @@ _END = "return Execute(ctx, kSqlEndHold, id).status();"
     )
     for name, plants in {
         "end_hold": [_A_FAILED_WRITE_IS_NOT_FOUND],
+        "end_written_hold": [
+            _A_FAILED_WRITE_IS_NOT_FOUND,
+            (
+                "it_ends",
+                "a-hold",
+                "//dcfs:metadata_cache.cc",
+                "return Execute(ctx, kSqlUnmarkWritten, id).status();",
+                "return EndHold(ctx, id);",
+            ),
+        ],
         "hold_inode": [
             _A_FAILED_COMMIT_IS_DONE,
             (
@@ -1092,6 +1239,12 @@ _CLEARED = "RETURN_IF_ERROR(ClearCovered(ctx, std::span(&id, 1)));"
 
 _MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
 
+_MARK_STORE = """return Execute(ctx, kSqlMarkUnseenStore, id,
+                 static_cast<int64_t>(++ctx.dirty.seq))"""
+
+_MARK_STORE_AS_A_FAILURE = """return Execute(ctx, kSqlMarkSyncFailed, id,
+                 static_cast<int64_t>(++ctx.dirty.seq), 0)"""
+
 # The end of an object's fsync.
 [
     snapshot_proof(
@@ -1159,6 +1312,56 @@ _MARK_FAILED = "return Execute(ctx, kSqlMarkSyncFailed, id,"
                     "what-the-opens-are-told",
                     "ctx.dirty.write_errors[id].Fail(error);",
                     "ctx.dirty.write_errors[id].Fail(error * 0);",
+                ),
+            ],
+        ),
+        (
+            "mark_unseen_store",
+            ["MARK_STORE"],
+            [
+                (
+                    "as_a_mutation",
+                    "its-reason",
+                    _MARK_STORE,
+                    _MARK_STORE_AS_A_FAILURE,
+                ),
+                (
+                    "a_failure_passed_over",
+                    "its-dirty-row",
+                    _MARK_STORE + "\n      .status();",
+                    "(void)" + _MARK_STORE.removeprefix("return ") +
+                    ";\n  return absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "mark_unseen_store_dirty",
+            [
+                "DIRTY_BEFORE",
+                "MARK_STORE",
+            ],
+            [
+                (
+                    "not_marked",
+                    "its-dirty-row",
+                    _MARK_STORE,
+                    _MARK_STORE.replace("id,", "id == 2 ? 1 : id,"),
+                ),
+            ],
+        ),
+        (
+            "mark_unseen_store_failed",
+            [
+                "DIRTY_BEFORE",
+                "FAILED_BEFORE",
+                "MARK_STORE",
+            ],
+            [
+                (
+                    "its_errno_lost",
+                    "its-dirty-row",
+                    _MARK_STORE,
+                    _MARK_STORE_AS_A_FAILURE,
                 ),
             ],
         ),
@@ -1499,6 +1702,258 @@ _COMMIT_IS_OK = "if (commit_status.ok()) return absl::OkStatus();"
                 ),
             ],
         }.items()
+    ]
+]
+
+_FINDS_THE_STATE = (
+    "ASSIGN_OR_RETURN(bool has_state, " +
+    "TableExists(db, \"cache_state\"));"
+)
+
+_MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(Execute(ctx, kSqlMarkWrittenFailed).status());
+    return Execute(ctx, kSqlMarkHeldFailed,
+                   static_cast<int64_t>(++ctx.dirty.seq))
+        .status();
+  }));
+"""
+
+# The end of a sync of the whole file system.
+[
+    snapshot_proof(
+        name = name,
+        # ClearDirty has a btree_set, whose asserts ask how addresses are
+        # aligned.
+        asserts = harness != "clear_dirty",
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_%s.cc" % harness,
+        vacuity = vacuity,
+    )
+    for name, harness, defines, vacuity, plants in [
+        (
+            "clear_dirty",
+            "clear_dirty",
+            [],
+            ["accept"],
+            [
+                (
+                    "an_open_file_cleared",
+                    "the-files-row",
+                    "whole(keep.begin(), keep.end());",
+                    "whole(keep.begin(), keep.begin());",
+                ),
+                (
+                    "a_file_open_before_cleared",
+                    "the-files-row",
+                    "whole.insert(synced.open_for_write.begin(),",
+                    "whole.insert(synced.open_for_write.end(),",
+                ),
+                (
+                    "a_changing_file_cleared",
+                    "the-files-row",
+                    "for (const auto &[id, count] : ctx.fills.inflight) " +
+                    "whole.insert(id);",
+                    "",
+                ),
+                (
+                    "a_sync_due_for_a_failure",
+                    "whether-a-sync-is-due",
+                    "if (cleared != nullptr) *cleared = removed;",
+                    "if (!ctx.dirty.write_errors.empty()) " +
+                    "ctx.dirty.any = true;\n" +
+                    "  if (cleared != nullptr) *cleared = removed;",
+                ),
+                (
+                    "a_changed_file_cleared",
+                    "the-files-row",
+                    "if (at > synced.fills.seq) whole.insert(id);",
+                    "if (at > synced.fills.seq + 1) whole.insert(id);",
+                ),
+                (
+                    "cleared_though_forgotten",
+                    "the-roots-row",
+                    "bool guards_forgot = synced.fills.seq < ctx.fills.floor;",
+                    "bool guards_forgot = synced.seq == UINT64_MAX;",
+                ),
+            ],
+        ),
+        (
+            "clear_dirty_fails",
+            "clear_dirty",
+            ["A_CALL_FAILS"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "its_number_taken_early",
+                    "changed-after-an-error",
+                    "uint64_t kept_at = ctx.dirty.seq + 1;",
+                    "uint64_t kept_at = ++ctx.dirty.seq;",
+                ),
+            ],
+        ),
+        (
+            "mark_written_failed",
+            "mark_written_failed",
+            [],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "not_remembered",
+                    "the-rows",
+                    "ctx.dirty.unrecorded_failed_syncfs = true;",
+                    "",
+                ),
+                (
+                    "a_failure_passed_over",
+                    "ok-though-not-marked",
+                    _MARKS_THE_WRITTEN,
+                    _MARKS_THE_WRITTEN.replace(
+                        "RETURN_IF_ERROR(ctx.db",
+                        "absl::Status passed_over = (ctx.db",
+                    ) + "  if (!passed_over.ok()) return absl::OkStatus();\n",
+                ),
+                (
+                    "not_counted_again",
+                    "no-sync-point-is-due",
+                    "ctx.dirty.unrecorded_failed_syncfs = false;\n" +
+                    "  return RecountDirty(ctx);",
+                    "ctx.dirty.unrecorded_failed_syncfs = false;\n" +
+                    "  return absl::OkStatus();",
+                ),
+                (
+                    "a_held_file_not_marked",
+                    "the-rows",
+                    "return Execute(ctx, kSqlMarkHeldFailed,",
+                    "if (ctx.dirty.unrecorded_failed_syncfs) " +
+                    "return absl::OkStatus();\n" +
+                    "    return Execute(ctx, kSqlMarkHeldFailed,",
+                ),
+            ],
+        ),
+    ]
+]
+
+# What a start reads of an existing cache.
+[
+    snapshot_proof(
+        name = name,
+        asserts = not [one for one in defines if "DIRTY" in one],
+        defines = defines,
+        # What an NFS source is stored as is a string of one byte.
+        fill_locals = True,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:migrate.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_start_again.cc",
+        vacuity = ["refuse"] +
+                  (["accept"] if "EARLY_CALLS" not in defines else []),
+    )
+    for name, defines, plants in [
+        (
+            "start_again",
+            [],
+            [
+                (
+                    "another_version",
+                    "an-error-with-no-failure",
+                    "if (has_state) return GetSchemaVersion(db);",
+                    "if (has_state) return GetSchemaVersion(db).value_or(0) + 1;",
+                ),
+                (
+                    "another_time_of_birth",
+                    "an-error-with-no-failure",
+                    "TimeAt(row, kRootBtime)",
+                    "TimeAt(row, kRootCtime)",
+                ),
+                (
+                    "another_inode_number",
+                    "the-rows-to-try",
+                    "object.ino = row.Column<uint64_t>(0);",
+                    "object.ino = row.Column<uint64_t>(0) + 1;",
+                ),
+                (
+                    "one_row_alone",
+                    "an-error-with-no-failure",
+                    "stmt->Bind(1, kMaxRowsToTry)",
+                    "stmt->Bind(1, kMaxRowsToTry - 15)",
+                ),
+                (
+                    "a_failed_read_starts_a_cold_cache",
+                    "a-cold-cache",
+                    "ASSIGN_OR_RETURN(RootRow stored, ReadRootRow(db));",
+                    """absl::StatusOr<RootRow> read = ReadRootRow(db);
+  if (!read.ok()) return false;
+  RootRow stored = *std::move(read);""",
+                ),
+            ],
+        ),
+        (
+            "start_again_early_calls",
+            ["EARLY_CALLS"],
+            [
+                (
+                    "a_failure_is_not_found",
+                    "a-failure-told-as-not-found",
+                    _FINDS_THE_STATE,
+                    """absl::StatusOr<bool> found = TableExists(db, "cache_state");
+  if (!found.ok()) return NotFoundErrorBuilder();
+  bool has_state = *found;""",
+                ),
+            ],
+        ),
+        (
+            "start_again_dirty",
+            ["DIRTY_BEFORE"],
+            [
+                (
+                    "no_row",
+                    "a-cold-cache",
+                    "stmt->Bind(1, kMaxRowsToTry)",
+                    "stmt->Bind(1, kMaxRowsToTry - 16)",
+                ),
+            ],
+        ),
+        (
+            "start_again_dirty_early_calls",
+            [
+                "DIRTY_BEFORE",
+                "EARLY_CALLS",
+            ],
+            [],
+        ),
+        (
+            "start_again_all_dirty",
+            ["ALL_DIRTY"],
+            [
+                (
+                    "the_root_is_clean",
+                    "an-error-with-no-failure",
+                    "root->dirty = row.Column<int64_t>(kRootDirty) != 0;",
+                    "root->dirty = row.Column<int64_t>(kRootDirty) == 0;",
+                ),
+            ],
+        ),
+        (
+            "start_again_all_dirty_early_calls",
+            [
+                "ALL_DIRTY",
+                "EARLY_CALLS",
+            ],
+            [],
+        ),
     ]
 ]
 

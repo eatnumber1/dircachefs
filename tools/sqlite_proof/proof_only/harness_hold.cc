@@ -66,6 +66,16 @@ absl::Status Run(InodeId id) { return MarkWrittenHeld(World(), id); }
 constexpr Hold HoldAfter(const WorldRow &) {
   return {.held = true, .written = true};
 }
+#elif defined(END_WRITTEN_HOLD)
+constexpr bool kMarks = false;
+// An open of the last run holds the inode still.
+absl::Status Run(InodeId id) {
+  World().dead_held.insert(id);
+  return EndWrittenHold(World(), id);
+}
+constexpr Hold HoldAfter(const WorldRow &row) {
+  return {.held = true, .copied = row.id == kCopied};
+}
 #elif defined(END_HOLD)
 constexpr bool kMarks = false;
 absl::Status Run(InodeId id) { return EndHold(World(), id); }
@@ -73,7 +83,7 @@ constexpr Hold HoldAfter(const WorldRow &) { return {}; }
 #endif
 
 #ifdef A_CALL_FAILS
-#if defined(END_HOLD) && !defined(COPY_BEFORE)
+#if (defined(END_HOLD) || defined(END_WRITTEN_HOLD)) && !defined(COPY_BEFORE)
 constexpr WorldRow kOne = kWorldRows[static_cast<size_t>(kHeld) - 1];
 #else
 constexpr WorldRow kOne = kWorldRows.back();
@@ -128,8 +138,8 @@ void CheckHolds(std::span<const WorldRow> rows, InodeId done) {
 }
 
 // Not covered: what harness_get_row.cc does not; the names, the other tables
-// and what GetAttr does not read; a call in an open transaction, as the two
-// that write no transaction of their own are made; MarkHeld at
+// and what GetAttr does not read; a call in an open transaction, as
+// MarkWrittenHeld, EndHold and EndWrittenHold are made; MarkHeld at
 // Durability::kSync; with a failed call, any other inode; and where a copy is
 // there, the one failure that os_ghost.h names (mark_kept_locked).
 void Prove() {

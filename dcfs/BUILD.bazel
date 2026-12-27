@@ -3548,7 +3548,10 @@ filegroup(
 # Step 26.41: all SQL statement string constants dcfs prepares.
 cc_library(
     name = "sql_statements",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//tools/sqlite_proof:__pkg__",
+    ],
     hdrs = ["sql_statements.h"],
     deps = [":fixed_string"],
 )

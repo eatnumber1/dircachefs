@@ -41,9 +41,19 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `delete_inode`, `delete_inode_early_calls` | one system call that fails with EIO, or none, for one held inode | `DeleteInode` says what `InvalidateInode` does; the hold goes with the row; who asked is told once, after the end of the transaction, and only if the row is gone | 65 s, 13.8 GB; 134 s, 14.2 GB |
 | `last_start`, `last_start_never` | getter of `cache_state` (`dcfs/migrate.h`); one system call that fails with EIO, or none; a row that a start has written, and one with no boot, mount or mapping of ids | each of the eight gives what the row says; an error only if a call failed | 24 s, 2.3 GB; 44 s, 6.5 GB |
 | `set_clean_shutdown`, `set_boot_id`, `set_mount_id`, `set_sync_owed`, `set_source_id_map`, `forget_source_id_map`, `set_closed_mountpoints` | one system call that fails with EIO, or none, for one other value | in a transaction, the setter says OK only once its getter gives the new value; an error only if a call failed, and then all is as it was; the other getters give what they did | 32 to 59 s, 7.5 GB |
+| `start_again`, `start_again_early_calls` | one system call that fails with EIO, or none; a cache of an NFS export, at a new mount | `Migrate` reads the schema's version as it is, and of the root's row its number, handle and time of birth, and asks SOURCE about the two rows whose times are known, as they are and in order; an error only if a call failed, or SOURCE's own | 71 s, 13.7 GB; 77 s, 13.5 GB |
+| `start_again_dirty`, `start_again_all_dirty`, and each with `_early_calls` | the same, where one of the two rows is dirty, and where both are | the same, but of no dirty row; with none left, and a dirty root, it wants a cold cache | 68 to 111 s, 13.0 GB |
+| `update_attr`, `update_attr_of_a_directory`, `update_attr_with_no_time` | nodeid; the statx of a file, of a directory with no time of birth, or with a time that is no time | `UpdateAttr` says OK only of a row that is there, which then has what the statx says and is known, but for the later access time of a directory and a known time of birth, which stay; with a time that is no time the row is as it was, and not known; NotFound only where there is none; every other row is as it was | 44 s, 7.6 GB; 41 s, 7.6 GB; 38 s, 7.5 GB |
+| `update_attr_fails` | one system call that fails with EIO, or none, for one file | the same, of that file alone; without OK it is as it was; any other error only if a call failed | 21 s, 3.9 GB |
+| `clear_dirty` | a file that a sync covers, or one that is open, was open when the sync began, has changed since, is changing, or whose fsync has failed; or what has changed is no longer known | `ClearDirty` clears the dirty row of the root, and that of the file only in the first case; it says how many went, and whether another sync is due; in the last case both stay | 47 s, 6.5 GB |
+| `clear_dirty_fails` | one system call that fails with EIO, or none, for an open file | the same; without OK the rows, their next number and what is remembered are as they were; an error only if a call failed | 50 s, 6.5 GB |
+| `mark_written_failed` | one system call that fails with EIO, or none; two files held for writing, one of them dirty | `MarkWrittenFailed` makes both dirty for a failure, and the root's row stays; or no row changes, and it is remembered that they have to be marked; an error only if a call failed | 80 s, 13.3 GB |
+| `get_xattr` | nodeid; one system call that fails with EIO, or none | `GetXattr` of a file's capability gives the value, or that it is not known; NotFound only where it is known that there is none, or no such row; any other error only if a call failed | 15 s, 2.4 GB |
+| `end_written_hold_fails` | one system call that fails with EIO, or none, for a file that an open of the last run holds | after `EndWrittenHold` it is held still, but not for writing; without OK all is as it was | 27 s, 7.8 GB |
+| `mark_unseen_store`, `mark_unseen_store_dirty`, `mark_unseen_store_failed` | one system call that fails with EIO, or none, for a file that is not dirty, is, or is for a failure | after `MarkUnseenStore` the file waits for its fsync, but one of a failure is as it was; a mutation's row stays one, and no other is made; without OK all is as it was | 18 to 19 s, 4.0 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last forty-nine are what the stand-ins of `tools/parser_proof` say of these
+The last sixty-seven are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -80,14 +90,14 @@ file written with its attributes, its capability or its copy kept, held for
 reading, dirty as changed alone, or without a row, a delete not told, or told
 before its end, a value of the last start read or written as another, or missed,
 one that was not written taken for written, or one written though an error is
-said, and a row without its handle answered. SQLite says of a read that fails
-with EIO that the database is corrupt (`SQLITE_CORRUPT`), so the failed call
-said to be no row is broken in dcfs's code for that. A failed step taken for
-done is not found in the reads, and does no harm there: `ReadRow` asks
-`sqlite3_reset` too, which says it again. In SQLite: a comparison of keys that
-reads one byte of two, a row in conflict left as it was, a failed commit
-reported as done, and, for one nodeid of the 2^64, a read and a write one byte
-past a block of the heap.
+said, a version, a root or a row to ask about read as another, or one left out,
+and a row without its handle answered. SQLite says of a read that fails with EIO
+that the database is corrupt (`SQLITE_CORRUPT`), so the failed call said to be
+no row is broken in dcfs's code for that. A failed step taken for done is not
+found in the reads, and does no harm there: `ReadRow` asks `sqlite3_reset` too,
+which says it again. In SQLite: a comparison of keys that reads one byte of two,
+a row in conflict left as it was, a failed commit reported as done, and, for one
+nodeid of the 2^64, a read and a write one byte past a block of the heap.
 
 ## How
 
@@ -193,12 +203,40 @@ past a block of the heap.
   and number.
 - Of `cache_state` nothing is said of a missing row, of values that dcfs never
   writes, of texts of other lengths, such as the empty `closed_mountpoints` of
-  every new cache, or of a setter in no transaction, as dcfs calls none. That
-  every id of a mount comes back as it was written was tried, and had no end
-  after 7 minutes (measured), so it is proved of two.
+  every new cache, or of a setter in no transaction, as dcfs calls none, or in
+  one of `Durability::kSync`, as a start calls some. That every id of a mount
+  comes back as it was written was tried, and had no end after 7 minutes
+  (measured), so it is proved of two.
+- Of `Migrate` nothing is said of what it does once it knows whose the cache is,
+  of a schema of another version, of a root whose times are not known, that is
+  not dirty, or whose change time is SOURCE's, of what is read as the root's
+  generation, or as its change time but that it is not SOURCE's, or of the mount
+  of the last start. No call that fails makes `RowsToTry` fail here: SQLite has
+  read all its pages by then, and a break planted there was not found. The local
+  variables of dcfs are written with a pattern at their start there
+  (`fill_locals`): libc++ moves all the bytes of a string of one byte, which
+  crux takes for a mistake. So a read of a local variable that was never written
+  is no error in these six.
+- Of `UpdateAttr` nothing is said of a statx of other numbers than the three, of
+  a symlink's access time, of a directory's that is later than the row's, or of
+  the rules for mountpoint names (`RecordAttrs`), which these runs have none of.
+  A run of all three statx at once took 29 GB.
+- Of `ClearDirty` nothing is said of a row of an access time, of a written file,
+  newer than the sync, or of a file kept for a hold (`unmarked_holds`,
+  `dead_held`), or of the number that a row takes that stays. Its `btree_set`
+  asks in its asserts how addresses are aligned, which crux cannot tell, so
+  dcfs's code has no asserts there. Of `MarkWrittenFailed` nothing is said of a
+  written file that is no longer held. It may say that it failed though the rows
+  are marked: what counts them comes after.
+- Of `GetXattr` nothing is said of another name, or of one that has a row to say
+  that it is absent or not known. `EndWrittenHold` is proved for a file that the
+  last run's connection holds; for any other it is `EndHold`. Of
+  `MarkUnseenStore` nothing is said of a row of an access time, or of a call in
+  an open transaction, as it is made; of a new row's reason only that it is not
+  a mutation's.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
-  in an open transaction, as `MarkWrittenHeld` and `EndHold` are called: they
-  are proved alone.
+  in an open transaction, as `MarkWrittenHeld`, `EndHold` and `EndWrittenHold`
+  are called: they are proved alone.
 - Of `MarkAttrsUnknown` nothing is said of what `GetAttr` does not read: the
   handle, the other columns of the row, the names and the other tables.
 - A failure is EIO with nothing done. A write of Linux may also put down a part
