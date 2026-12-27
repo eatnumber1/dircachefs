@@ -41,6 +41,14 @@ struct Open {
   WeakensLine line;
   std::vector<std::string> pieces = {};
 
+  // Takes a line of what the author wrote, unless it is blank.
+  void Add(std::string_view text) {
+    text = absl::StripAsciiWhitespace(text);
+    if (text.empty()) return;
+    if (pieces.empty()) line.first = std::string(text);
+    pieces.emplace_back(text);
+  }
+
   WeakensLine Done() {
     line.text = absl::StrJoin(pieces, " ");
     return std::move(line);
@@ -55,15 +63,13 @@ std::vector<WeakensLine> WeakensLinesOf(std::string_view message) {
   for (std::string_view line : FinalParagraph(message)) {
     bool wrapped = absl::StartsWith(line, " ") || absl::StartsWith(line, "\t");
     if (open.has_value() && wrapped) {
-      open->pieces.emplace_back(absl::StripAsciiWhitespace(line));
+      open->Add(line);
       continue;
     }
     if (open.has_value()) found.push_back(open->Done());
     open.reset();
     if (absl::ConsumePrefix(&line, "Weakens:")) {
-      std::string_view reason = absl::StripAsciiWhitespace(line);
-      open = Open{.line = {.first = std::string(reason)}};
-      if (!reason.empty()) open->pieces.emplace_back(reason);
+      open.emplace().Add(line);
     }
   }
   if (open.has_value()) found.push_back(open->Done());

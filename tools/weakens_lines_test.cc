@@ -49,11 +49,12 @@ TEST(WeakensLinesOf, TheNameIsReadAsWritten) {
   EXPECT_THAT(Texts("s\n\n Weakens: indented\n"), IsEmpty());
 }
 
-TEST(WeakensLinesOf, AnEmptyLineHoldsOnlyItsWrappedLines) {
-  std::vector<WeakensLine> lines = WeakensLinesOf("s\n\nWeakens:\n wrapped\n");
+TEST(WeakensLinesOf, TheTextMayStartOnTheLineBelow) {
+  std::vector<WeakensLine> lines =
+      WeakensLinesOf("s\n\nWeakens:\n  wrapped\n  twice\n");
   ASSERT_EQ(lines.size(), 1u);
-  EXPECT_EQ(lines[0].first, "");
-  EXPECT_EQ(lines[0].text, "wrapped");
+  EXPECT_EQ(lines[0].first, "wrapped");
+  EXPECT_EQ(lines[0].text, "wrapped twice");
 }
 
 TEST(WeakensLinesOf, ABlankOrEmptyMessageHasNone) {
