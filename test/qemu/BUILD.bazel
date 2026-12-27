@@ -12531,6 +12531,7 @@ wrapped_qemu_cc_test(
     linkopts = ["-Wl,--wrap=" + call for call in [
         "fsopen",
         "fstatvfs64",
+        "fsync",
         "getxattr",
         "ioctl",
         "listxattr",
@@ -12555,6 +12556,7 @@ wrapped_qemu_cc_test(
         "//bedrock/testonly:assert_ok_and_assign",
         "//bedrock/testonly:files",
         "//bedrock/testonly:wrapper_calls",
+        "//dcfs:fsck",
         "//dcfs:fsck_source",
         "//dcfs:sqlite",
         "@absl//absl/base:no_destructor",

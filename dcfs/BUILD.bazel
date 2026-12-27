@@ -1527,7 +1527,10 @@ cc_library(
     name = "fsck",
     srcs = ["fsck.cc"],
     hdrs = ["fsck.h"],
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     deps = [
       "//bedrock:escape",
       "//bedrock:fusectl",
@@ -1548,6 +1551,7 @@ cc_library(
       "@absl//absl/container:fixed_array",
       "@absl//absl/log",
       "@absl//absl/status",
+      "@absl//absl/status:status_builder",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",

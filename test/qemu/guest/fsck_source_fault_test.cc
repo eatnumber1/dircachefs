@@ -6,6 +6,7 @@
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>
 #include <linux/capability.h>
+#include <linux/fs.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -36,13 +37,14 @@
 #include "absl/strings/string_view.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/fd.h"
-#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (BTRFS_IOC_*)
+#include "bedrock/ioctl_requests.h"  // IWYU pragma: keep (BTRFS_IOC_*, FS_IOC_*)
 #include "bedrock/span_of.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/syscalls_process.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/wrapper_calls.h"
+#include "dcfs/fsck.h"
 #include "dcfs/fsck_source.h"
 #include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
@@ -72,6 +74,10 @@ struct FaultState {
   // Each handle that is asked whether its object is there says ESTALE, as that
   // of one that is gone and that of one that the disk cannot read.
   bool handles_are_stale = false;
+  // The disk that the cache is on takes no more writes.
+  bool cache_syncs_fail = false;
+  // The disk that SOURCE is on takes none either.
+  bool source_syncs_fail = false;
 };
 
 FaultState &GetFaultState() {
@@ -357,7 +363,31 @@ int __wrap_syncfs(int fd) {
     calls.Fired();
     return -1;
   }
+  const dcfs::FaultState &state = dcfs::GetFaultState();
+  if (state.counting && state.source_syncs_fail) {
+    return dcfs::FailWith(EIO);
+  }
   return __real_syncfs(fd);
+}
+
+// SQLite's sync of its files. A source on btrfs is synced by other calls.
+int __real_fsync(int fd);
+decltype(__real_fsync) __wrap_fsync;
+int __wrap_fsync(int fd) {
+  if (dcfs::FailsNow("fsync")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fsync"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  const dcfs::FaultState &state = dcfs::GetFaultState();
+  if (state.counting && state.cache_syncs_fail) {
+    return dcfs::FailWith(EIO);
+  }
+  return __real_fsync(fd);
 }
 
 int64_t __real_syscall(int64_t number, ...);
@@ -434,6 +464,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::AnyOf;
 using ::testing::Each;
 using ::testing::ElementsAre;
@@ -537,6 +568,16 @@ class FsckSourceFaultTest : public ::testing::Test {
         [&](std::string_view line) { compared.lines.emplace_back(line); });
     GetFaultState().counting = false;
     return compared;
+  }
+
+  // As the command, with -y. The exit status.
+  int Fsck() const {
+    std::vector<std::string> words = {"--with-source", "-y", "-o",
+                                      absl::StrCat("cache_db=", cache_), src_};
+    GetFaultState().counting = true;
+    int status = FsckMain(words);
+    GetFaultState().counting = false;
+    return status;
   }
 
   // The files of the cache, by what their names have after its own.
@@ -702,6 +743,7 @@ TEST_F(FsckSourceFaultTest, ARepairIsWholeOrNone) {
   ASSERT_EQ(there.size() + kGone, rows.size());
   int failed = 0;
   int unsynced = 0;
+  int storage_failed = 0;
   int undone = 0;
   for (int call = walk + 1; call <= calls; ++call) {
     SCOPED_TRACE(absl::StrCat("call ", call, " of ", calls));
@@ -709,7 +751,13 @@ TEST_F(FsckSourceFaultTest, ARepairIsWholeOrNone) {
     Compared compared = Compare(call, /*repair=*/true);
     ASSERT_THAT(compared.found, IsOk()) << GetFaultState().failed;
     EXPECT_EQ(compared.lines, whole.lines);
-    if (!compared.found->deletion.ok()) {
+    if (!compared.found->cache_storage.ok()) {
+      // The caller deletes it.
+      ++storage_failed;
+      EXPECT_THAT(compared.found->repair, Not(IsOk()));
+      EXPECT_EQ(compared.found->repaired, 0);
+      EXPECT_EQ(compared.found->deleted_rows, 0);
+    } else if (!compared.found->deletion.ok()) {
       ++unsynced;
       EXPECT_THAT(compared.found->repair, IsOk());
       EXPECT_EQ(compared.found->deleted_rows, 0);
@@ -745,10 +793,58 @@ TEST_F(FsckSourceFaultTest, ARepairIsWholeOrNone) {
   EXPECT_GT(failed, 0);
   // syncfs, and btrfs's start of a commit.
   EXPECT_EQ(unsynced, 2);
+  EXPECT_GT(storage_failed, 0);
   EXPECT_GT(undone, 0);
 }
 
+// What was not made durable may come back after a power loss in part, and no
+// later sync can tell. dcfs goes on with no such cache, and nor may the next.
+TEST_F(FsckSourceFaultTest, ACacheWhoseDiskFailsIsDeleted) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(CrashAndChange(), IsOk());
+  GetFaultState().cache_syncs_fail = true;
+  EXPECT_EQ(Fsck(), kFsckCorrected | kFsckOperational);
+  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+    EXPECT_THAT(BackingFstatat(DirFd::kCwd, absl::StrCat(cache_, suffix), 0),
+                StatusIs(absl::StatusCode::kNotFound))
+        << suffix;
+  }
+}
+
 // Such a time is said as the source has it. dcfs never records one.
+// Then the check says so, and that is left to the administrator.
+TEST_F(FsckSourceFaultTest, ACacheWhoseDiskFailsMayNotBeDeletable) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(CrashAndChange(), IsOk());
+  // A directory that names can be added to alone (chattr +a).
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir,
+      BackingOpenat(DirFd::kCwd, root_, O_RDONLY | O_DIRECTORY));
+  int only_grows = FS_APPEND_FL;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(dir, &only_grows), IsOk());
+  GetFaultState().cache_syncs_fail = true;
+  EXPECT_EQ(Fsck(), kFsckUncorrected | kFsckOperational);
+  int as_before = 0;
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(dir, &as_before), IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::kCwd, cache_, 0), IsOk());
+}
+
+// A power loss could bring back what is gone: its rows stay, and the rest is
+// repaired.
+TEST_F(FsckSourceFaultTest, ASourceThatCannotBeSyncedKeepsItsRows) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(CrashAndChange(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> rows, Rows());
+  GetFaultState().source_syncs_fail = true;
+  EXPECT_EQ(Fsck(), kFsckCorrected | kFsckOperational);
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+  GetFaultState().source_syncs_fail = false;
+  // Only the rows are left to do, which are no difference.
+  EXPECT_EQ(Fsck(), kFsckOk);
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> left, Rows());
+  EXPECT_EQ(left.size() + kGone, rows.size());
+}
+
 TEST_F(FsckSourceFaultTest, ATimeThatIsNoneIsADifference) {
   ASSERT_THAT(CacheAll(), IsOk());
   GetFaultState().mtime_is_no_time = true;

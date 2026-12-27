@@ -91,6 +91,11 @@ struct SourceComparison {
   // else fails is in `repair`.
   int64_t deleted_rows = 0;
   absl::Status deletion = absl::OkStatus();
+  // An error if the cache's own disk failed to take the repair. A power loss
+  // may then leave the cache damaged, which no later sync mends or shows
+  // (sqlite3::Connection::StorageFailure): the caller is to delete it, as dcfs
+  // sets such a cache aside.
+  absl::Status cache_storage = absl::OkStatus();
 };
 
 // Compares them, saying each difference and each failed read of the source as a

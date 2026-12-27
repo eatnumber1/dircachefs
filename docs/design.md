@@ -4428,6 +4428,11 @@ at all times (see Assumptions). One that moved an object from a directory not
 yet read to one already read would have the walk miss it, and if the disk could
 not read the object either, its row would go.
 
+*A cache whose disk fails.* A sync of the repair's transaction that fails leaves
+the write-ahead log with what may be a gap, which no later sync mends or tells
+(`sqlite3::Connection::StorageFailure`). The daemon sets such a cache aside, and
+`-y` deletes it, as it deletes a corrupt one.
+
 *Statuses* are fsck(8)'s bits, the backing's and the cache's or'ed as fsck(8)
 combines several checkers: 0 ok, 1 corrected, 4 uncorrected, 8 operational,
 16 usage.
