@@ -2017,6 +2017,39 @@ absl::Status DirCacheFS::AskAsCaller(FuseRequest &req, InodeId id, int mode) {
   return AccessAs(ctx_, caller, id, mode, OpenFdOf(id));
 }
 
+bool DirCacheFS::KernelSearchesRightly(InodeId dir) {
+  if (!ctx_.filesystem.checks_the_requester) return true;
+  absl::StatusOr<CachedAttr> attr = RequireAttr(dir);
+  if (!attr.ok() || !attr->valid) return false;
+  absl::StatusOr<std::string> acl = "";
+  if (ctx_.filesystem.nfs4_acls) acl = AclOf(dir);
+  return acl.ok() && KernelSearchesAsServer(attr->st.st_uid, attr->st.st_gid,
+                                            attr->st.st_mode, *acl);
+}
+
+absl::StatusOr<bool> DirCacheFS::RefusesTheWalk(FuseRequest &req, InodeId dir,
+                                                std::string_view name) {
+  if (req.caller_uid() == 0 || KernelSearchesRightly(dir)) return false;
+  absl::Status asked = AskAsCaller(req, dir, X_OK);
+  if (asked.ok()) return false;
+  // Interrupted, or the directory is gone.
+  int error = StatusToErrno(asked);
+  if (error == EINTR || error == ESTALE) return asked;
+  // The kernel detaches every mount on a name that it holds, or below, at any
+  // error of a LOOKUP but these two (docs/design.md, "Who gets in").
+  // Pinned: FuseRevalidateFactsTest.AFailedLookupDetachesWhatIsMountedOnTheName
+  absl::StatusOr<LookupResult> found = LookupOrPopulate(ctx_, dir, name);
+  bool may_be_held =
+      !found.ok() || (found->kind != LookupResult::Kind::kNegative &&
+                      lookups_.Counted(found->id).has_value());
+  if (!may_be_held) return asked;
+  LOG_IF(WARNING, error != EACCES)
+      << "could not ask the server about a walk through directory " << dir
+      << ", answered with ENOMEM to keep the mounts below: " << asked;
+  RETURN_IF_ERROR(req.ReplyErrno(ENOMEM));
+  return true;
+}
+
 absl::Status DirCacheFS::AskToRead(FuseRequest &req, InodeId id,
                                    const CachedAttr &attr) {
   if (!ctx_.filesystem.checks_the_requester || req.caller_uid() == 0) {
@@ -2126,13 +2159,19 @@ bool DirCacheFS::IsKnownOutside(InodeId id) const {
   return known.ok() && *known;
 }
 
-absl::Duration DirCacheFS::NegativeTimeoutIn(InodeId dir) const {
-  return ctx_.mountpoints.Below(dir) ? absl::ZeroDuration()
-                                     : kKernelCacheTimeout;
+absl::Duration DirCacheFS::NegativeTimeoutIn(InodeId dir) {
+  return ctx_.mountpoints.Below(dir) || !KernelSearchesRightly(dir)
+             ? absl::ZeroDuration()
+             : kKernelCacheTimeout;
 }
 
-absl::Duration DirCacheFS::NameTimeoutIn(InodeId dir,
-                                         const EntryReply &entry) const {
+absl::Duration DirCacheFS::NameTimeoutIn(InodeId dir, const EntryReply &entry) {
+  return NameTimeoutIn(dir, entry, KernelSearchesRightly(dir));
+}
+
+absl::Duration DirCacheFS::NameTimeoutIn(InodeId dir, const EntryReply &entry,
+                                         bool searched_rightly) const {
+  if (!searched_rightly) return absl::ZeroDuration();
   // A directory's name outside goes nowhere else; any other's a RENAME may
   // take below, with its timeout (fs/dcache.c:d_move), and its reply has none
   // to change that (formal/names_below.tla, KeptNamesTrue).
@@ -3294,6 +3333,8 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, InodeId parent,
     return ReplyEntry(req, entry);
   }
 
+  ASSIGN_OR_RETURN(bool refused, RefusesTheWalk(req, parent, name));
+  if (refused) return absl::OkStatus();
   ASSIGN_OR_RETURN(LookupResult result, LookupOrPopulate(ctx_, parent, name));
   if (result.kind == LookupResult::Kind::kNegative) {
     return req.ReplyNegativeEntry(
@@ -5685,6 +5726,7 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
   // EntryToList may refresh an entry's attributes (syscalls; a fill, guarded on
   // its own). Only entries that fit the reply were listed, so nothing is
   // refreshed for an entry the reply then drops.
+  bool searched_rightly = KernelSearchesRightly(dir);
   for (const Listed &e : listed) {
     std::optional<InterruptionPoint> point =
         OnceListingHasEntries(entries, kRefresh);
@@ -5707,8 +5749,8 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
       return absl::OkStatus();
     }
     RETURN_IF_ERROR(entry.status());
-    entry->entry_timeout =
-        std::min(NameTimeoutIn(dir, *entry), EntryTimeoutFor(e.name));
+    entry->entry_timeout = std::min(
+        NameTimeoutIn(dir, *entry, searched_rightly), EntryTimeoutFor(e.name));
     entries.push_back(
         {.name = e.name, .entry = *entry, .off = e.next_cursor + 2});
   }
