@@ -1,21 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The files a dcfs release publishes, in one directory (tools/release)."""
 
-def _opt_impl(settings, attr):
-    return {"//command_line_option:compilation_mode": "opt"}
-
-# The shipped binary is built optimized whatever `-c` says. Only that: a
-# sanitizer or coverage flag of the command line would still reach it, so the
-# bundle and its test are incompatible with those builds
-# (BANNED_SYMBOLS_COMPATIBLE, as the tests of the shipped binary).
-_opt = transition(
-    implementation = _opt_impl,
-    inputs = [],
-    outputs = ["//command_line_option:compilation_mode"],
-)
-
 def _bundle_impl(ctx):
-    binary = ctx.attr.binary[0][DefaultInfo].files.to_list()[0]
+    binary = ctx.file.binary
     stripped = ctx.actions.declare_file(ctx.label.name + ".dcfs.stripped")
     ctx.actions.run(
         executable = ctx.executable._strip,
@@ -77,7 +64,7 @@ mv SHA256SUMS.new SHA256SUMS
 release_bundle = rule(
     implementation = _bundle_impl,
     attrs = {
-        "binary": attr.label(cfg = _opt, mandatory = True, executable = False),
+        "binary": attr.label(allow_single_file = True, mandatory = True),
         "components": attr.label(allow_single_file = True, mandatory = True),
         "head": attr.label(allow_single_file = True, mandatory = True),
         "licenses": attr.label(allow_single_file = True, mandatory = True),
@@ -98,5 +85,4 @@ release_bundle = rule(
             allow_single_file = True,
         ),
     },
-    # The transition makes `binary` a list; Bazel needs this to allow it.
 )

@@ -80,8 +80,8 @@ The manual has [the details and the reasons](docs/manual.md#requirements).
 With [bazelisk](https://github.com/bazelbuild/bazelisk) installed:
 
 ```bash
-bazel build //dcfs:main //man:dcfs.8
-sudo install -m 0755 bazel-bin/dcfs/main /usr/local/bin/dcfs
+bazel build //dcfs:dcfs //man:dcfs.8
+sudo install -m 0755 bazel-bin/dcfs/dcfs /usr/local/bin/dcfs
 sudo install -D -m 0644 bazel-bin/man/dcfs.8 /usr/local/share/man/man8/dcfs.8
 for helper in mount.dcfs mount.fuse.dcfs umount.fuse.dcfs fsck.dcfs; do
   sudo ln -s /usr/local/bin/dcfs "/sbin/$helper"
