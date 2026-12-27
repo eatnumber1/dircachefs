@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The program CI's test driver runs in the signal tests, in place of the Bazel
-// gate (the tests name it python3 in a directory on PATH): it says "ready" on
+// The program CI's test driver runs in the signal tests, in place of
+// Bazel (the tests name it tools/bazel): it says "ready" on
 // standard error, waits for SIGINT or SIGTERM, says "signal N" and ends, with
 // status 42 or, when CI_SIGNAL_CHILD_DIES is set, as the signal ends a
 // process that does not handle it.

@@ -30,23 +30,6 @@ cc_binary(
 )
 
 cc_library(
-    name = "bazel_client_checks",
-    testonly = True,
-    srcs = ["bazel_client_checks.cc"],
-    hdrs = ["bazel_client_checks.h"],
-    deps = [
-        ":shell_text",
-        ":source_tree",
-        "//tools:refusal",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/container:btree",
-        "@absl//absl/strings",
-        "@re2",
-    ],
-)
-
-cc_library(
     name = "build_text_checks",
     testonly = True,
     srcs = ["build_text_checks.cc"],
@@ -81,7 +64,6 @@ cc_library(
     srcs = ["checks.cc"],
     hdrs = ["checks.h"],
     deps = [
-        ":bazel_client_checks",
         ":build_text_checks",
         ":citation_checks",
         ":comment_checks",
@@ -770,23 +752,6 @@ cc_library(
         "@absl//absl/base:no_destructor",
         "@absl//absl/strings",
         "@re2",
-    ],
-)
-
-cc_test(
-    name = "bazel_client_checks_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["bazel_client_checks_test.cc"],
-    data = ["//:rule_files"],
-    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
-    deps = [
-        ":bazel_client_checks",
-        ":source_tree",
-        "//tools:refusal_testonly",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
     ],
 )
 

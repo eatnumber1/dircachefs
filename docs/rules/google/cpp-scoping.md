@@ -17,5 +17,5 @@ Google C++ Style Guide, [Scoping][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Scoping
+tools/bazel run //tools:google_section -- cpp#Scoping
 ```

@@ -10,7 +10,7 @@ from the project's own minimal kernel: dcfs needs root, `open_by_handle_at`,
 assumed to have. Only tests that need neither root nor a kernel run on the host,
 such as those of the tools, the formatting check and the TLA+ models.
 Guests boot in about a second with KVM (QEMU `microvm`, direct kernel
-boot), so `bazel test //...` is dominated by compilation, not booting.
+boot), so `tools/bazel test //...` is dominated by compilation, not booting.
 `test/qemu/README.md` has the full details.
 
 ## One-time setup
@@ -31,7 +31,7 @@ boot), so `bazel test //...` is dominated by compilation, not booting.
    `debugfs`; no host tool, no root):
 
    ```bash
-   bazel build //third_party/debian:rootfs
+   tools/bazel build //third_party/debian:rootfs
    ```
 
    See `third_party/debian/README.md` for the pin and package list.
@@ -48,11 +48,11 @@ it.
 ## Running tests
 
 ```bash
-bazel test //...                                     # everything
-bazel test //dcfs:metadata_cache_test                # one unit test
-bazel test //test/qemu:write_test --test_output=streamed
-bazel test --config=asan //dcfs:all                  # under ASan
-bazel test --config=ubsan //dcfs:all                 # under UBSan
+tools/bazel test //...                                     # everything
+tools/bazel test //dcfs:metadata_cache_test                # one unit test
+tools/bazel test //test/qemu:write_test --test_output=streamed
+tools/bazel test --config=asan //dcfs:all                  # under ASan
+tools/bazel test --config=ubsan //dcfs:all                 # under UBSan
 ```
 
 `--test_output=streamed` shows a guest's console as it runs. Afterwards,
@@ -94,29 +94,28 @@ unfixed code, then the fix makes it pass.
 
 ## Reproducible build
 
-`bazel run //tools:reproducible_build` builds the shipped `//dcfs:main` and
-`//man:dcfs.8` from two copies of the repository at different paths, in two
+`tools/bazel run //tools:reproducible_build` builds the shipped `//dcfs:main`
+and `//man:dcfs.8` from two copies of the repository at different paths, in two
 Bazel output bases (one with its own repository contents cache) and without a
 disk cache, and fails unless the outputs are byte-identical (it prints the
 strings that differ). CI runs it as the `reproducible` job. The binary builds
 against a pinned glibc and Linux headers (the Debian sysroot of `@dcfs_llvm`,
 step 7.1b) and the compiler runs on pinned libraries; the host's glibc, which
 runs clang and lld, is what is left of the host, so the comparison should hold
-across hosts as well (only one host has been measured).
-They are identical with nothing special: the
-toolchain redacts `__DATE__`/`__TIME__`, compiles with paths relative to the
-execroot, and the man page carries no date.
+across hosts as well (only one host has been measured). They are identical with
+nothing special: the toolchain redacts `__DATE__`/`__TIME__`, compiles with
+paths relative to the execroot, and the man page carries no date.
 
 ## Coverage
 
 ```sh
-bazel coverage --test_size_filters=small,medium //...  # or a single test: bazel coverage //dcfs:status_test
+tools/bazel coverage --test_size_filters=small,medium //...  # or a single test: tools/bazel coverage //dcfs:status_test
 ```
 
 Clang's source-based coverage (the pinned toolchain's `coverage` feature) of
 the project's code (`dcfs/`, `bench/`, `tools/`; not the tests and not external
 repositories), unit and end-to-end tests alike. The combined lcov report is
-`bazel-out/_coverage/_coverage_report.dat` (`$(bazel info output_path)/_coverage/`);
+`bazel-out/_coverage/_coverage_report.dat` (`$(tools/bazel info output_path)/_coverage/`);
 a test's own is `bazel-testlogs/<package>/<test>/coverage.dat`. Render one
 with `genhtml` if you want a browsable view. How it works: the guest runs the
 instrumented binaries, which write `.profraw` files to `/cov`; `guest/init`

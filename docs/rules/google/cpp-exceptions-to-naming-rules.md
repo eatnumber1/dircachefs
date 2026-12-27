@@ -17,5 +17,5 @@ Google C++ Style Guide, [Exceptions to Naming Rules][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Exceptions_to_Naming_Rules
+tools/bazel run //tools:google_section -- cpp#Exceptions_to_Naming_Rules
 ```

@@ -17,5 +17,5 @@ Google C++ Style Guide, [Integer Types][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Integer_Types
+tools/bazel run //tools:google_section -- cpp#Integer_Types
 ```

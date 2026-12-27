@@ -90,6 +90,12 @@ absl::StatusOr<bool> JobRuns(std::string_view condition,
                              std::string_view kernels_result,
                              std::string_view event);
 
+// What the script of a step gives `bazel run`, if the script builds one program
+// and then becomes it. A signal to such a step reaches the program, and the
+// step has its exit status; the client of `bazel run` forwards neither while it
+// ends a build.
+std::optional<std::string_view> ProgramRunAlone(std::string_view script);
+
 // Whether `pattern` matches somewhere in `text`.
 bool Matches(std::string_view text, const RE2 &pattern);
 

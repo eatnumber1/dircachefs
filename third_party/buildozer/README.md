@@ -28,4 +28,4 @@ nothing of the binary is committed (docs/style.md, "No binary blobs").
 3. Update `urls` and `sha256` of `http_file(name = "buildozer")` in
    `MODULE.bazel`, and this file.
 4. `bazel mod deps --lockfile_mode=update`, then
-   `bazel test //tools:test_scope_test` (it runs the pinned binary).
+   `tools/bazel test //tools:test_scope_test` (it runs the pinned binary).

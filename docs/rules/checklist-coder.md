@@ -64,7 +64,7 @@ links go; the indexes list the rest.
     untouched or higher?
     [never lower coverage](/docs/rules/style/never-lower-coverage.md),
     [coverage baseline](/docs/rules/process/coverage-baseline.md)
-11. Did `bazel test --config=fast //tools/...` pass on your diff, with
+11. Did `tools/bazel test --config=fast //tools/...` pass on your diff, with
     warnings as errors?
     [warnings are errors](/docs/rules/style/warnings-are-errors.md)
 12. Does each commit subject start with the plan step, and does each body say

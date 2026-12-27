@@ -17,5 +17,5 @@ Google Python Style Guide, [3.2 Line length][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.2-line-length
+tools/bazel run //tools:google_section -- python#s3.2-line-length
 ```

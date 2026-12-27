@@ -24,7 +24,7 @@ backing does for each operation it touches, what input reaches each branch
 it adds, and whether each function it adds or reshapes has the shape
 `docs/style.md` 1.6a gives (the style reviewer's index lists those rules, so
 read that section of the guide). A pinned Google section prints with
-`bazel run //tools:google_stubs -- <guide>#<anchor>`. Run the reviewer
+`tools/bazel run //tools:google_stubs -- <guide>#<anchor>`. Run the reviewer
 checklist in `docs/abseil-utilities.md` section 3 on every diff.
 
 Before you report, run `docs/rules/checklist-reviewer.md` on

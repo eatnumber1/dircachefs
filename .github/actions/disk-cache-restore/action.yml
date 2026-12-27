@@ -50,7 +50,7 @@ runs:
         DCFS_DISK_ARTIFACTS: ${{ inputs.artifacts }}
       run: |
         mkdir -p ~/.cache/bazel-disk-cache
-        python3 -I tools/agents/bazel_gate.py bazel run //tools:disk_cache_artifact | grep -E '^(artifact-id|run-id|name)=[A-Za-z0-9_-]+$' >>"$GITHUB_OUTPUT" || true
+        tools/bazel run //tools:disk_cache_artifact | grep -E '^(artifact-id|run-id|name)=[A-Za-z0-9_-]+$' >>"$GITHUB_OUTPUT" || true
     - name: Download the artifact
       id: download
       if: ${{ steps.choose.outputs.artifact-id != '' }}
@@ -89,5 +89,5 @@ runs:
       shell: bash
       run: |
         echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT"
-        python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all //tools:trim_disk_cache
+        tools/bazel build --remote_download_outputs=all //tools:trim_disk_cache
         cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache"

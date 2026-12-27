@@ -17,5 +17,5 @@ Google C++ Style Guide, [Exceptions][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Exceptions
+tools/bazel run //tools:google_section -- cpp#Exceptions
 ```

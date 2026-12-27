@@ -17,5 +17,5 @@ Google Shell Style Guide, [File Header][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s4.1-file-header
+tools/bazel run //tools:google_section -- shell#s4.1-file-header
 ```

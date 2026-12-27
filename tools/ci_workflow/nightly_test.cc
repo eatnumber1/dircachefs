@@ -212,7 +212,7 @@ TEST(SibylfsTest, TheJobIsWeeklyShardedByTagAndSavesNothing) {
           {.old_text = kProfile,
            .new_text = "      - run: trim_disk_cache\n"
                        "      - name: Upload the Bazel profile\n"},
-          {.old_text = "run //tools:ci_test_driver", .new_text = "run //x"},
+          {.old_text = "\" //tools:ci_test_driver", .new_text = "\" //x"},
       });
   EXPECT_THAT(SibylfsProblems(ParseWorkflow(
                   Edited(FileOf(kCi), {.old_text = "\n      sibylfs:\n",
@@ -271,7 +271,7 @@ TEST(PushKernelsTest, EveryPushRunsTheWholePushSet) {
           {.old_text = "      - name: Test\n",
            .new_text = "      - name: Test\n"
                        "        continue-on-error: true\n"},
-          {.old_text = "run //tools:ci_test_driver", .new_text = "run //x"},
+          {.old_text = "\" //tools:ci_test_driver", .new_text = "\" //x"},
       });
 }
 
@@ -300,7 +300,8 @@ TEST(ManualTestsTest, TheDailySuiteRunsEveryNight) {
            .new_text = "''"},
           {.old_text = "//test/qemu:daily_manual_tests",
            .new_text = "//test/qemu:postsubmit_tests"},
-          {.old_text = "exec python3", .new_text = "true || exec python3"},
+          {.old_text = "tools/bazel run --script_path",
+           .new_text = "true || tools/bazel run --script_path"},
           {.old_text = "--local_test_jobs=4 --test_output=errors",
            .new_text = "--local_test_jobs=4 --test_output=errors || true"},
           {.old_text = "daily_manual_tests $BUILD_CONFIG",
@@ -326,10 +327,7 @@ TEST(ModelsTest, TheDailyModelsRunEveryNight) {
            .new_text = "matrix.models == 'none'"},
           {.old_text = "matrix.models == 'others'",
            .new_text = "matrix.models == 'none'"},
-          {.old_text = "exec python3 -I tools/agents/bazel_gate.py "
-                       "bazel run //tools",
-           .new_text = "true || python3 -I tools/agents/bazel_gate.py "
-                       "bazel run //tools"},
+          {.old_text = "run.sh\" //tools", .new_text = "other.sh\" //tools"},
       });
 }
 

@@ -68,7 +68,7 @@ There is no package. dcfs is built from source with Bazel and copied into
 place by hand (manual "Installing"). On a build machine with the repository:
 
 ```bash
-bazel build //dcfs:dcfs //man:dcfs.8
+tools/bazel build //dcfs:dcfs //man:dcfs.8
 sudo install -m 0755 bazel-bin/dcfs/dcfs /usr/local/bin/dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.dcfs
 sudo ln -s /usr/local/bin/dcfs /sbin/mount.fuse.dcfs

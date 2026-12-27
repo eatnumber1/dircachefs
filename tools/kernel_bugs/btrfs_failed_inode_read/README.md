@@ -50,11 +50,12 @@ seq, xargs, losetup (for a file). The helper issues `name_to_handle_at` and
 Controls, same kernel: with `FILES=1` (a small tree, whose lookups need no I/O)
 no read fails and nothing warns; with no `ls` (the clean group) the reads fail
 and nothing warns. Run in the repository by
-`bazel test //test/qemu:kernel_bug_btrfs_failed_inode_read_test` (manual tag).
-No other kernel was run. By reading the source: before 6.11 `index_cnt` and
-`csum_bytes` are separate fields, so this cannot warn; mainline `af32da41b032`
-(7.3-rc6 plus the net merge of 2026-10-09) has the union, the fast path, the
-`make_bad_inode()` and the check unchanged (see the notes file for file:line).
+`tools/bazel test //test/qemu:kernel_bug_btrfs_failed_inode_read_test` (manual
+tag). No other kernel was run. By reading the source: before 6.11 `index_cnt`
+and `csum_bytes` are separate fields, so this cannot warn; mainline
+`af32da41b032` (7.3-rc6 plus the net merge of 2026-10-09) has the union, the
+fast path, the `make_bad_inode()` and the check unchanged (see the notes file
+for file:line).
 
 ## Guest config that matters
 

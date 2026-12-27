@@ -17,5 +17,5 @@ Google Shell Style Guide, [When in Doubt: Be Consistent][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s9-conclusion
+tools/bazel run //tools:google_section -- shell#s9-conclusion
 ```

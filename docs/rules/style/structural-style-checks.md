@@ -30,7 +30,7 @@ known-good fixture that `//tools:style_matchers_test` checks), which
 clang-tidy runs in the same pass as custom checks (`--experimental-custom-checks`,
 the configuration generated from the files at build time: F4044), over `dcfs/`,
 `bench/` and `tools/` with the build's own flags (`tools/style_checks.bzl`:
-Bazel actions, cached per file). So `bazel test --config=fast //tools/...`
+Bazel actions, cached per file). So `tools/bazel test --config=fast //tools/...`
 finds a violation in a diff with no one reading it. The findings that
 existed when a check was switched on are in `tools/style_checks_allow.txt`,
 keyed by file, function and check (never a line): a new finding fails, a

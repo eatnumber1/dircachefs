@@ -17,5 +17,5 @@ Google C++ Style Guide, [Non-ASCII Characters][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Non-ASCII_Characters
+tools/bazel run //tools:google_section -- cpp#Non-ASCII_Characters
 ```

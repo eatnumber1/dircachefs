@@ -124,10 +124,10 @@ cc_test(
         "//:MODULE.bazel.lock",
         "//dcfs:linked_deps",
         "//third_party/debian:sbom_debs.lock",
-        "//tools/agents:bazel_gate.py",
+        "//tools:bazel",
     ],
     env = {
-        "BAZEL_GATE": "$(rootpath //tools/agents:bazel_gate.py)",
+        "BAZEL_LAUNCHER": "$(rootpath //tools:bazel)",
         "DEBS": "$(rootpath //third_party/debian:sbom_debs.lock)",
         "GRAPH": "$(rootpath //dcfs:linked_deps)",
         "LOCK": "$(rootpath //:MODULE.bazel.lock)",
@@ -231,7 +231,7 @@ cc_test(
         "//third_party/debian:trixie_python.lock",
         "//third_party/debian:trixie_xfstests.lock",
         "//third_party/debian:trixie_xfstests_build.lock",
-        "//tools/agents:bazel_gate.py",
+        "//tools:bazel",
     ],
     env = {
         "FAKE_GIT": "$(rootpath :fake_git)",

@@ -208,7 +208,7 @@ Source: [`.clang-tidy`](../.clang-tidy),
 
 - **Where.** `//tools:style_checks_test` is a `small` Bazel test, so it runs
   in CI's `presubmit` job and in every local
-  `bazel test --config=fast //tools/...`. It reads the output of Bazel
+  `tools/bazel test --config=fast //tools/...`. It reads the output of Bazel
   *actions* (`tools/style_checks.bzl`): the pinned LLVM's `clang-tidy`, with
   the matchers of `tools/style_matchers` as its custom checks (one run per
   source file, F4044; clang-query ran them in a second pass before), runs per
@@ -362,7 +362,7 @@ is not a trend of one quantity: checks were also added and fixed in between.
 - `.clang-format` is `BasedOnStyle: Google` plus `PointerAlignment: Right`
   (and `DerivePointerAlignment: false`). It is deliberately close to
   unmodified Google style (russ, 2026-10-11).
-- `bazel run //tools:format` rewrites files with the pinned clang-format.
+- `tools/bazel run //tools:format` rewrites files with the pinned clang-format.
   `//tools:format_test` (size `small`) runs it in `--dry-run -Werror` mode
   over every tracked `.c`, `.cc` and `.h` file except the unmodified
   third-party copies of `tools/carried_copies.txt` and the known-bad fixtures,
@@ -656,7 +656,8 @@ step 5; [`.claude/agents/`](../.claude/agents/);
    failing test first and reports with the failing output quoted, the test
    commands run with real results, coverage of the new code, and deviations
    from the plan. The agent definitions require it to run the style checks
-   (`bazel test --config=fast //tools/...`) on its own diff before reporting.
+   (`tools/bazel test --config=fast //tools/...`) on its own diff before
+   reporting.
 2. **`dcfs-style-reviewer` reviews the full diff of every step before it
    merges** (russ, 2026-10-16). It reads `docs/style.md` in full, checks
    `AGENTS.md`, `docs/style.md` (including the comment rules in 1.9), the
@@ -766,7 +767,7 @@ weight the review of risky code. The dead-code category (5) is why a
   cited version. Wrong line numbers were found by reviewers in steps 22.5,
   17.6 and 25.28b, and a checker is an item of step 25.39.
 - **The style guides are pinned.** Google's C++, Python, Shell and Markdown
-  guides are rendered locally by `bazel build
+  guides are rendered locally by `tools/bazel build
   //third_party/google_styleguide:guides` (step 25.29), and the Abseil Tips of
   the Week by `//third_party/abseil_tips` (step 25.32), so reviewers read the
   pinned text rather than memory or the network. `docs/abseil-utilities.md`
@@ -930,32 +931,32 @@ of the commands below boots a guest.
 
 ```text
 # Everything in section 3 to 8: the style gates, in tier "small".
-bazel test --config=fast //tools/...
+tools/bazel test --config=fast //tools/...
 
 # The clang-tidy / clang-query verdict, with per-check counts and the
 # report-only lines in the log.
-bazel test --test_output=errors --config=fast //tools:style_checks_test >| .review/style_checks.log 2>&1
+tools/bazel test --test_output=errors --config=fast //tools:style_checks_test >| .review/style_checks.log 2>&1
 # then read .review/style_checks.log (an agent: with the Read tool)
 
 # The matchers against their known-bad and known-good fixtures.
-bazel test --config=fast //tools:style_matchers_test
+tools/bazel test --config=fast //tools:style_matchers_test
 
 # Formatting; then format the tree in place.
-bazel test --config=fast //tools:format_test
-bazel run //tools:format
+tools/bazel test --config=fast //tools:format_test
+tools/bazel run //tools:format
 
 # Repo-shape rules, banned symbols, raw syscalls, backing users, Tips numbers.
-bazel test --config=fast //tools:repo_shape_test \
+tools/bazel test --config=fast //tools:repo_shape_test \
   //tools:repo_shape_self_check_test //tools:banned_symbols_test \
   //tools:style_checks_test //tools:backing_syscalls_users_test \
   //tools:totw_citations_test
 
 # Warning flags, in our code and in external repositories.
-bazel test --config=fast //tools/warnings/... //dcfs:warning_flags_compile_test \
+tools/bazel test --config=fast //tools/warnings/... //dcfs:warning_flags_compile_test \
   //dcfs:warning_flags_link_test //dcfs:warning_flags_test_link_test
 
 # The commit-subject gate over a range.
-bazel run //tools:commit_subjects -- origin/main..HEAD
+tools/bazel run //tools:commit_subjects -- origin/main..HEAD
 
 # The compiler flags that apply to our code (section 2).
 grep -n 'copt\|linkopt' .bazelrc | grep -i 'werror\|Wno\|Wl,'
@@ -973,17 +974,17 @@ grep -v '^#' tools/repo_shape_sleeps.txt | awk 'NF {n++; s+=$2} END {print n, "f
 
 # Coverage and mutation baselines (section 13).
 cat dcfs/coverage_baseline.txt
-bazel test //tools/mutation:all
+tools/bazel test //tools/mutation:all
 ```
 
 To see the gates reject something, break a rule in a scratch branch and run
-`bazel test --config=fast //tools/...`. For example, add `std::function<void()>
-f;` to a `dcfs/*.cc` file and the `banned_std` matcher fails
-`//tools:style_checks_test`; add a line `sleep 1` to a guest script and
+`tools/bazel test --config=fast //tools/...`. For example, add
+`std::function<void()> f;` to a `dcfs/*.cc` file and the `banned_std` matcher
+fails `//tools:style_checks_test`; add a line `sleep 1` to a guest script and
 `//tools:repo_shape_test` fails; call `::mkdir(...)` and
-`//tools:style_checks_test` fails; add a commit with a subject such as
-`fixed a thing` and `//tools:commit_subjects` fails. (Such edits are for a
-working tree; nothing in this document asks you to commit them.)
+`//tools:style_checks_test` fails; add a commit with a subject such as `fixed a
+thing` and `//tools:commit_subjects` fails. (Such edits are for a working tree;
+nothing in this document asks you to commit them.)
 
 ## Where `docs/style.md` and other documents run ahead of the tree
 

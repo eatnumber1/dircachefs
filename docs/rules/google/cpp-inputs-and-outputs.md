@@ -17,5 +17,5 @@ Google C++ Style Guide, [Inputs and Outputs][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Inputs_and_Outputs
+tools/bazel run //tools:google_section -- cpp#Inputs_and_Outputs
 ```

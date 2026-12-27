@@ -17,5 +17,5 @@ Google Python Style Guide, [2.16 Lexical Scoping][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.16-lexical-scoping
+tools/bazel run //tools:google_section -- python#s2.16-lexical-scoping
 ```

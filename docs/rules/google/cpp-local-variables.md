@@ -17,5 +17,5 @@ Google C++ Style Guide, [Local Variables][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Local_Variables
+tools/bazel run //tools:google_section -- cpp#Local_Variables
 ```

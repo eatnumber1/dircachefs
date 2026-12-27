@@ -17,5 +17,5 @@ Google Python Style Guide, [3 Python Style Rules][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3-python-style-rules
+tools/bazel run //tools:google_section -- python#s3-python-style-rules
 ```

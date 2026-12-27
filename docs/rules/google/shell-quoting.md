@@ -17,5 +17,5 @@ Google Shell Style Guide, [Quoting][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s5.7-quoting
+tools/bazel run //tools:google_section -- shell#s5.7-quoting
 ```

@@ -17,5 +17,5 @@ Google C++ Style Guide, [Rvalue References][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Rvalue_references
+tools/bazel run //tools:google_section -- cpp#Rvalue_references
 ```

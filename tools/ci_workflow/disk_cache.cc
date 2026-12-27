@@ -36,7 +36,8 @@ constexpr std::string_view kBuildTrim = "//tools:trim_disk_cache";
 // the flag. With `toplevel` the build fails: it leaves a compile's .d file
 // there, which .bazelrc has Bazel read from the disk (remote_cache).
 constexpr std::string_view kBringTrim =
-    "bazel build --remote_download_outputs=all //tools:trim_disk_cache";
+    "tools/bazel build --remote_download_outputs=all "
+    "//tools:trim_disk_cache";
 constexpr std::string_view kCopyTrim =
     R"(cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache")";
 

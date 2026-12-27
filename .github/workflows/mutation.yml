@@ -211,17 +211,17 @@ jobs:
       - name: Generate the C++ mutants of the group
         if: ${{ matrix.lang == 'cpp' }}
         run: >
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate --
+          tools/bazel run //tools/mutation:mutate --
           generate --group="$GROUP/7" --out=mutants.json
       - name: Generate the TLA+ mutants of the group
         if: ${{ matrix.lang == 'tla' }}
         run: >
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate --
+          tools/bazel run //tools/mutation:mutate --
           generate --lang=tla --group="$GROUP/7" --out=mutants.json
       - name: Run C++ shard ${{ matrix.shard }} of ${{ matrix.shards }}
         if: ${{ matrix.lang == 'cpp' }}
         run: >
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate --
+          tools/bazel run //tools/mutation:mutate --
           run --jobs=4 --mutants=mutants.json
           --trim_disk_cache="$HOME/.cache/bazel-disk-cache"
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
@@ -232,7 +232,7 @@ jobs:
         # The small //formal tier only: the medium and large tests are not
         # run, so a survivor here is a candidate, not a gap.
         run: >
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate --
+          tools/bazel run //tools/mutation:mutate --
           run --tier=small --mutants=mutants.json
           --trim_disk_cache="$HOME/.cache/bazel-disk-cache"
           --shard ${{ matrix.shard }}/${{ matrix.shards }}
@@ -328,7 +328,7 @@ jobs:
       - name: Merge the shards and compare
         run: |
           mkdir -p merged
-          python3 -I tools/agents/bazel_gate.py bazel run //tools/mutation:mutate -- rotation \
+          tools/bazel run //tools/mutation:mutate -- rotation \
             --group="$GROUP/7" \
             --shards_dir=shards --groups_dir=groups \
             --previous_label="$(cat previous-label.txt 2>/dev/null || true)" \

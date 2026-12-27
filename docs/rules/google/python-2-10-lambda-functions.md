@@ -17,5 +17,5 @@ Google Python Style Guide, [2.10 Lambda Functions][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.10-lambda-functions
+tools/bazel run //tools:google_section -- python#s2.10-lambda-functions
 ```

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -73,10 +74,11 @@ class GitHooksTest(unittest.TestCase):
         """A fake Bazel wrapper: it logs its arguments, prints Bazel-like
         noise, and runs the installer it was asked to build (or the checker,
         for a run of //tools:commit_subjects); with `fails`, the build fails."""
-        agents = self.repo / "tools/agents"
-        agents.mkdir(parents=True, exist_ok=True)
+        (self.repo / "tools").mkdir(parents=True, exist_ok=True)
+        launcher = self.repo / "tools/bazel"
         checker = Path(__file__).absolute().parent / "commit_subjects"
-        (agents / "bazel_gate.py").write_text(
+        launcher.write_text(
+            "#!%s -I\n"
             "import os, subprocess, sys\n"
             "open(%r, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
             "print('INFO: Streaming build results to: https://bb/inv/1',\n"
@@ -87,9 +89,10 @@ class GitHooksTest(unittest.TestCase):
             "if '//tools:install_hooks' in sys.argv:\n"
             "    sys.exit(subprocess.run([%r]).returncode)\n"
             "os.execv(%r, [%r, '--commit-msg'])\n"
-            % (str(self.repo / "bazel.log"), fails, self.installer,
-               str(checker), str(checker)),
+            % (sys.executable, str(self.repo / "bazel.log"), fails,
+               self.installer, str(checker), str(checker)),
             encoding="utf-8")
+        launcher.chmod(0o755)
         return self.repo / "bazel.log"
 
     def installed_checker(self):

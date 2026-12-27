@@ -17,5 +17,5 @@ Google C++ Style Guide, [C++ Version][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#C++_Version
+tools/bazel run //tools:google_section -- cpp#C++_Version
 ```

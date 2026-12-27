@@ -147,7 +147,7 @@ Problems UnpacksTwice(const Workflow &presubmit) {
   bool toolchain = false;
   bool contents = false;
   for (const WorkflowStep *step : JobSteps(presubmit, kJob)) {
-    if (absl::StrContains(step->script, "bazel_gate.py")) break;
+    if (absl::StrContains(step->script, "bazel ")) break;
     toolchain =
         toolchain || (absl::StrContains(step->script, kCoverageExternal) &&
                       absl::StrContains(step->script, "cp -al "));

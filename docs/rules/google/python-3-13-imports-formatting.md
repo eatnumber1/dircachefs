@@ -17,5 +17,5 @@ Google Python Style Guide, [3.13 Imports formatting][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.13-imports-formatting
+tools/bazel run //tools:google_section -- python#s3.13-imports-formatting
 ```

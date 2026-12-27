@@ -17,5 +17,5 @@ Google Shell Style Guide, [Implementation Comments][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s4.3-implementation-comments
+tools/bazel run //tools:google_section -- shell#s4.3-implementation-comments
 ```

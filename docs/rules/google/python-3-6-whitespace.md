@@ -17,5 +17,5 @@ Google Python Style Guide, [3.6 Whitespace][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.6-whitespace
+tools/bazel run //tools:google_section -- python#s3.6-whitespace
 ```

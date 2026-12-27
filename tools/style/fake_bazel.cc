@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The python3 of style_check_main_test, which stands for the gate and the
-// Bazel behind it. Each line of $ANSWERS is `WORDS|ANSWER`: it prints the
-// answer of the first line whose words its arguments hold, one word a line,
-// and fails when there is none.
+// The tools/bazel of style_check_main_test. Each line of $ANSWERS is
+// `WORDS|ANSWER`: it prints the answer of the first line whose words its
+// arguments hold, one word a line, and fails when there is none.
 #include <cstddef>
 #include <cstdio>
 #include <span>
@@ -56,7 +55,7 @@ int main(int argc, char *absl_nonnull *absl_nonnull argv) {
   std::vector<std::string_view> args(argv_span.begin() + 1, argv_span.end());
   absl::Status status = Answer(absl::StrJoin(args, " "));
   if (!status.ok()) {
-    absl::FPrintF(stderr, "fake python: %s\n", status.ToString());
+    absl::FPrintF(stderr, "fake Bazel: %s\n", status.ToString());
     return 1;
   }
   return 0;

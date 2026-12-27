@@ -17,5 +17,5 @@ Google Python Style Guide, [3.8.3.1 Overridden Methods][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.8.3.1-overridden-methods
+tools/bazel run //tools:google_section -- python#s3.8.3.1-overridden-methods
 ```

@@ -27,7 +27,7 @@ test and this README.
 
 ## Reading the guides
 
-`bazel build //third_party/google_styleguide:guides` renders them with the
+`tools/bazel build //third_party/google_styleguide:guides` renders them with the
 pinned pandoc (`//third_party/pandoc`) to GitHub-flavored Markdown in
 `bazel-bin/third_party/google_styleguide/`:
 
@@ -50,7 +50,7 @@ bad render or an upstream restructuring is loud.
 
 `docs/rules/google/` holds one stub rule file per section of the C++, Python
 and Shell guides (the Markdown guide has no section anchors and only
-`docs/style.md` cites it, so it has none), written by `bazel run
+`docs/style.md` cites it, so it has none), written by `tools/bazel run
 //tools:google_stubs -- --write` from this pin. A stub is front matter, a
 title and a link; no text of a guide is copied. Its `source:` is
 `<guide>#<anchor>`: for C++ the `id` of an `<h2>` or `<h3>` of
@@ -59,11 +59,11 @@ title and a link; no text of a guide is copied. Its `source:` is
 is why they are not always the heading's own number: upstream gives the
 Python guide's "3.16.5 Mathematical Notation" the anchor `s3.17-main`.
 
-`bazel run //tools:google_section -- python#s2.1-lint` prints one section from
-this pin, as Markdown, for a reviewer.
+`tools/bazel run //tools:google_section -- python#s2.1-lint` prints one section
+from this pin, as Markdown, for a reviewer.
 
 The audience of each stub is in `docs/rules/google/audience.tsv`, assigned
-once by hand. After a re-pin, `bazel run //tools:google_stubs -- --write`
+once by hand. After a re-pin, `tools/bazel run //tools:google_stubs -- --write`
 writes the stubs of new sections with no audience and deletes those of gone
 ones, and `tools/repo_shape.py` fails until the table lists the new ones
 (`stub_audience`); a stub whose section the pin no longer has fails
@@ -77,9 +77,9 @@ ones, and `tools/repo_shape.py` fails until the table lists the new ones
    and `sha256sum` it.
 3. Update `urls`, `strip_prefix` and `sha256` of `http_archive(name =
    "google_styleguide")` in `MODULE.bazel`, and the Pin section above.
-4. `bazel run //tools:google_stubs -- --write`, then give each new stub a row
-   in `docs/rules/google/audience.tsv` and run it again.
-5. `bazel test //third_party/google_styleguide/...
+4. `tools/bazel run //tools:google_stubs -- --write`, then give each new stub a
+   row in `docs/rules/google/audience.tsv` and run it again.
+5. `tools/bazel test //third_party/google_styleguide/...
    //tools:google_stubs_current_test`. Diff the old and new rendered guides
    and read the diff for new or changed rules; a rule that changes
    `docs/style.md`'s premises goes to russ.

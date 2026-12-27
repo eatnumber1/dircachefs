@@ -25,7 +25,7 @@ namespace {
 absl::StatusOr<std::string> Info(std::vector<std::string> command,
                                  std::string_view key, CiHost &host) {
   command.insert(command.end(), {"info", std::string(key)});
-  ASSIGN_OR_RETURN(CiProcessResult ran, host.Run(CiGateArgv(command), true));
+  ASSIGN_OR_RETURN(CiProcessResult ran, host.Run(CiBazelArgv(command), true));
   if (ran.exit_code != 0) {
     return InternalErrorBuilder()
            << "bazel info " << key << " ended with " << ran.exit_code;
@@ -59,7 +59,7 @@ absl::StatusOr<int> RunCoverage(std::span<const std::string> args,
   command.insert(command.end(), args.begin(), args.end());
   std::vector<std::string> targets = Targets(environment);
   command.insert(command.end(), targets.begin(), targets.end());
-  ASSIGN_OR_RETURN(CiProcessResult ran, host.Run(CiGateArgv(command), false));
+  ASSIGN_OR_RETURN(CiProcessResult ran, host.Run(CiBazelArgv(command), false));
   return ran.exit_code;
 }
 

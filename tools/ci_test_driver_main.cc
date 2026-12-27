@@ -5,7 +5,7 @@
 // goes to the checkout first (BUILD_WORKSPACE_DIRECTORY, which `bazel run`
 // sets):
 //
-//   python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver
+//   bazel run //tools:ci_test_driver
 //       -- --config=fast
 //
 // With --coverage it is the coverage job's instead (tools/ci_coverage.h).

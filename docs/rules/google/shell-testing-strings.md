@@ -17,5 +17,5 @@ Google Shell Style Guide, [Testing Strings][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s6.4-testing-strings
+tools/bazel run //tools:google_section -- shell#s6.4-testing-strings
 ```

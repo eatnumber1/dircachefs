@@ -17,5 +17,5 @@ Google Shell Style Guide, [Function Comments][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s4.2-function-comments
+tools/bazel run //tools:google_section -- shell#s4.2-function-comments
 ```

@@ -58,11 +58,11 @@ const CheckoutFiles &Files() {
 constexpr std::string_view kGolden =
     "dd6a06f25ed1e61c6635f90750a766055104e9356a5a7f84eae094a6e358abd1";
 
-// Where Bazel's command is in the argv: python3 -I GATE bazel COMMAND.
-constexpr size_t kBazelCommand = 4;
+// Where Bazel's command is in the argv: tools/bazel COMMAND.
+constexpr size_t kBazelCommand = 1;
 
 // A Bazel and a git that answer from a table, by the command they are asked
-// (the fifth word of Bazel's argv, or `git`), and remember what they were
+// (the second word of Bazel's argv, or `git`), and remember what they were
 // asked.
 class FakeHost : public KernelKeyHost {
  public:

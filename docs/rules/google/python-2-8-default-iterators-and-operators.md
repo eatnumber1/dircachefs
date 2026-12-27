@@ -17,5 +17,5 @@ Google Python Style Guide, [2.8 Default Iterators and Operators][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.8-default-iterators-and-operators
+tools/bazel run //tools:google_section -- python#s2.8-default-iterators-and-operators
 ```

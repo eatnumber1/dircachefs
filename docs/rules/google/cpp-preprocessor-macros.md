@@ -17,5 +17,5 @@ Google C++ Style Guide, [Preprocessor Macros][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Preprocessor_Macros
+tools/bazel run //tools:google_section -- cpp#Preprocessor_Macros
 ```

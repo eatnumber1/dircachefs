@@ -124,7 +124,7 @@ All are declared in `MODULE.bazel`.
    check that a violation still exits with 12 (safety) or 13 (liveness),
    for example by running one known-bug test, and that a parse error exits
    with something else.
-5. `bazel test //formal/...`: every test must pass, the known-bug and
+5. `tools/bazel test //formal/...`: every test must pass, the known-bug and
    finding tests included (they fail if TLC stops reporting their
    counterexample).
 
@@ -132,11 +132,12 @@ For the CommunityModules jar: pick a release from
 `https://github.com/tlaplus/CommunityModules/releases`, hash its dated
 `CommunityModules-deps-<release>.jar` twice, update the `tla_community_modules`
 `http_file` and the version above, and run
-`bazel test //dcfs:trace_fault_injection_test //dcfs:dir_cache_fs_trace_test`
-(trace validation reads every trace through it). If TLC reports a
-`NoClassDefFoundError` or a missing operator, the release's overrides need
-a newer TLC than the one pinned; keep `overrides/.../TLCOverrides.java`
-listing only the modules `formal/Trace.tla` uses.
+`tools/bazel test //dcfs:trace_fault_injection_test
+//dcfs:dir_cache_fs_trace_test` (trace validation reads every trace through it).
+If TLC reports a `NoClassDefFoundError` or a missing operator, the release's
+overrides need a newer TLC than the one pinned; keep
+`overrides/.../TLCOverrides.java` listing only the modules `formal/Trace.tla`
+uses.
 
 For a newer JDK, change `remotejdk21_linux` (in `MODULE.bazel`'s
 `use_repo` and `tlc.bzl`'s `_jdk`) to another remote JDK that rules_java

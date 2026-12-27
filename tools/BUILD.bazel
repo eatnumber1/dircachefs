@@ -69,6 +69,15 @@ exports_files(
     visibility = ["//tools/style:__pkg__"],
 )
 
+# It holds the pin of Bazelisk.
+exports_files(
+    ["bazel"],
+    visibility = [
+        "//tools/release:__pkg__",
+        "//tools/sbom:__pkg__",
+    ],
+)
+
 # The model Code operators that name no dcfs function yet, read by
 # //formal/spec_check:code_operators_test.
 exports_files(
@@ -392,10 +401,13 @@ cc_binary(
     deps = [
         "//bedrock:environment",
         "//bedrock:span_of",
+        "//bedrock:status",
+        "//bedrock:syscalls",
         "//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
@@ -2222,6 +2234,7 @@ cc_library(
     testonly = True,
     srcs = ["history_gate_fixtures.cc"],
     hdrs = ["history_gate_fixtures.h"],
+    deps = ["@absl//absl/strings"],
 )
 
 # The tools the self-check of the history gate puts in place of the real ones
@@ -2607,7 +2620,7 @@ cc_library(
 )
 
 # From the checkout:
-#   python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver
+#   bazel run //tools:ci_test_driver
 #       -- --config=fast
 cc_binary(
     name = "ci_test_driver",
@@ -6741,7 +6754,6 @@ TREE_CHECKS = [
     "//tools:remote_cpus_exec_properties_test",
     "//tools:repo_shape_test",
     "//tools:rules_gen_current_test",
-    "//tools/repo_shape:bazel_client_checks_test",
     "//tools/repo_shape:build_text_checks_test",
     "//tools/repo_shape:checks_test",
     "//tools/repo_shape:citation_checks_test",

@@ -17,5 +17,5 @@ Google Shell Style Guide, [Indentation][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s5.1-indentation
+tools/bazel run //tools:google_section -- shell#s5.1-indentation
 ```

@@ -38306,7 +38306,7 @@ TEST_F(InstructionCountsTest, EveryOperationIsWithinOnePercentOfItsPin) {
   absl::StrAppend(
       &report,
       "To rewrite the pins once the change is explained, in the lane's root:\n"
-      "  python3 -I tools/agents/bazel_gate.py bazel test --config=remote "
+      "  tools/bazel test --config=remote "
       "--test_output=all //dcfs:instruction_counts_test_uml 2>&1 | tr -d "
       "'\\r' | sed -n '/^PINS-BEGIN$/,/^PINS-END$/{//!p}' > "
       "/tmp/instruction_counts.txt.$$ && test -s "

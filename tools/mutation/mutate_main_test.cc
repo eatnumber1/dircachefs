@@ -7,7 +7,6 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
-#include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
@@ -48,7 +47,7 @@ TEST(MutateMainTest, TheHelpNamesTheCommandsAndTheFlags) {
 }
 
 // Its paths are those of the directory where `bazel run` was called, and
-// true(1) is the python3 that runs the gate, so each test passes.
+// true(1) is the Bazel, so each test passes.
 TEST(MutateMainTest, RunsMutantsInACopyOfTheWorkspace) {
   ASSERT_OK_AND_ASSIGN(TestRepository repository,
                        TestRepository::Create("workspace"));
@@ -61,19 +60,16 @@ TEST(MutateMainTest, RunsMutantsInACopyOfTheWorkspace) {
               IsOk());
   std::string path = ScriptEnv("PATH");
   ASSERT_OK_AND_ASSIGN(std::string true_program, ResolveProgram("true", path));
-  ASSERT_THAT(
-      syscalls::symlink(true_program, absl::StrCat(directory, "/python3")),
-      IsOk());
   std::vector<std::pair<std::string, std::string>> environment = {
       {"BUILD_WORKSPACE_DIRECTORY", repository.path()},
       {"BUILD_WORKING_DIRECTORY", directory},
-      {"PATH", absl::StrCat(directory, ":", path)},
+      {"PATH", path},
       {"TMPDIR", directory}};
   ASSERT_OK_AND_ASSIGN(
       ScriptOutcome outcome,
       RunScript(ScriptPathFromEnv("MUTATE"),
                 {"run", "--mutants=mutants.json", "--killers=//a:b",
-                 "--bazelrc=ci.bazelrc", "--gate=/gate",
+                 "--bazelrc=ci.bazelrc", absl::StrCat("--bazel=", true_program),
                  absl::StrCat("--result=", directory, "/results.json")},
                 {.environment = environment}));
   EXPECT_EQ(outcome.exit_code, 0) << outcome.output;

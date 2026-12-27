@@ -17,5 +17,5 @@ Google Python Style Guide, [2.11 Conditional Expressions][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s2.11-conditional-expressions
+tools/bazel run //tools:google_section -- python#s2.11-conditional-expressions
 ```

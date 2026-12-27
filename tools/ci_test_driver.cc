@@ -214,7 +214,8 @@ std::vector<std::string> ExcludedLabels(const Options &options,
 // that ran and failed is Aborted: Bazel said why on standard error.
 absl::StatusOr<std::string> Capture(CiHost &host,
                                     std::vector<std::string> command) {
-  ASSIGN_OR_RETURN(CiProcessResult result, host.Run(CiGateArgv(command), true));
+  ASSIGN_OR_RETURN(CiProcessResult result,
+                   host.Run(CiBazelArgv(command), true));
   if (result.exit_code != 0) {
     return AbortedErrorBuilder() << "exit " << result.exit_code;
   }
@@ -541,7 +542,7 @@ int RunTest(std::span<const std::string> args, const Options &options,
   test.insert(test.end(), options.bazel_args.begin(), options.bazel_args.end());
   test.emplace_back("--");
   test.insert(test.end(), targets.begin(), targets.end());
-  absl::StatusOr<CiProcessResult> ran = host.Run(CiGateArgv(test), false);
+  absl::StatusOr<CiProcessResult> ran = host.Run(CiBazelArgv(test), false);
   int status = kCommandNotRun;
   if (ran.ok()) {
     status = ran->exit_code;
@@ -583,7 +584,8 @@ class HostQuery {
   explicit HostQuery(CiHost &host) : host_(host) {}
 
   absl::StatusOr<std::string> operator()(std::span<const std::string> args) {
-    absl::StatusOr<CiProcessResult> queried = host_.Run(CiGateArgv(args), true);
+    absl::StatusOr<CiProcessResult> queried =
+        host_.Run(CiBazelArgv(args), true);
     if (!queried.ok()) return queried.status();
     if (queried->exit_code != 0) {
       exit_code_ = queried->exit_code;
@@ -644,9 +646,8 @@ void PrintQueries(const Options &options, CiHost &host) {
 
 }  // namespace
 
-std::vector<std::string> CiGateArgv(std::span<const std::string> args) {
-  std::vector<std::string> argv = {"python3", "-I",
-                                   "tools/agents/bazel_gate.py", "bazel"};
+std::vector<std::string> CiBazelArgv(std::span<const std::string> args) {
+  std::vector<std::string> argv = {"tools/bazel"};
   argv.insert(argv.end(), args.begin(), args.end());
   return argv;
 }

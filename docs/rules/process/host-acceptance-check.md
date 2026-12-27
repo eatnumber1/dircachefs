@@ -29,7 +29,7 @@ other property stays in QEMU guests.** The "tests run in QEMU guests" rule
 A host acceptance check:
 
 - is unprivileged, and writes only its own scratch directory;
-- is opt-in: it is not in `bazel test //...` and not in CI;
+- is opt-in: it is not in `tools/bazel test //...` and not in CI;
 - is triggered by changes to the inputs it checks, and says which inputs
   those are;
 - records the commit it ran on and its result, in a file the merge record cites.

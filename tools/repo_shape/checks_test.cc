@@ -90,8 +90,6 @@ absl::btree_map<std::string, Fault> Faults() {
        {.path = "docs/rules/style/a.md", .text = "x\n"}},
       {"approved_binaries", {.path = "blob/a.bin", .text = "x"}},
       {"ascii_only", {.path = "dcfs/a.cc", .text = "// \xe2\x80\x94\n"}},
-      {"bazel_through_the_gate",
-       {.path = "tools/a.sh", .text = "bazel test //a\n"}},
       {"carried_copies",
        {.path = "tools/a.c",
         .text = "// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0\n"}},

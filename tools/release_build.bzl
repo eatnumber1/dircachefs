@@ -12,8 +12,9 @@ dcfs/main.proftext. A function that changed since is compiled without its part
 of the profile, so an old profile costs speed, never correctness. To record it
 again, after an upgrade of the compiler or a rewrite of the request path:
 
-    bazel coverage --config=record_profile //test/qemu:profile_recording_test
-    bazel run @dcfs_llvm//:bin/llvm-profdata -- merge --sparse --text \\
+    tools/bazel coverage --config=record_profile \\
+        //test/qemu:profile_recording_test
+    tools/bazel run @dcfs_llvm//:bin/llvm-profdata -- merge --sparse --text \\
         -o $PWD/dcfs/main.proftext PROFRAW/merged.profdata
 
 PROFRAW is test.outputs/profraw in the test's directory of the coverage run's

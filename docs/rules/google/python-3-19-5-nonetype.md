@@ -17,5 +17,5 @@ Google Python Style Guide, [3.19.5 NoneType][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.19.5-nonetype
+tools/bazel run //tools:google_section -- python#s3.19.5-nonetype
 ```

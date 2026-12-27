@@ -17,5 +17,5 @@ Google C++ Style Guide, [Google-Specific Magic][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Google-Specific_Magic
+tools/bazel run //tools:google_section -- cpp#Google-Specific_Magic
 ```

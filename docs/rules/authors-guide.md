@@ -430,11 +430,6 @@ rules that have one are in
 
 - [Bazel with KVM](/docs/rules/process/bazel-kvm.md)
 
-## Parallelism and budget
-
-- [Every Bazel client goes through the
-  gate](/docs/rules/process/every-bazel-client-through-the-gate.md)
-
 ## Standing instructions from russ (as of 2026-10-05)
 
 - [Dont modify linux](/docs/rules/process/dont-modify-linux.md)

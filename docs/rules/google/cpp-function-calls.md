@@ -17,5 +17,5 @@ Google C++ Style Guide, [Function Calls][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Function_Calls
+tools/bazel run //tools:google_section -- cpp#Function_Calls
 ```

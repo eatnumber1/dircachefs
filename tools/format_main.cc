@@ -63,7 +63,7 @@ absl::StatusOr<Arguments> Parse(const std::vector<std::string_view> &args,
   if (parsed.root.empty() || parsed.clang_format.program.empty() ||
       parsed.clang_format.style.empty()) {
     return dcfs::InvalidArgumentErrorBuilder()
-           << "usage: bazel run //tools:format [-- --all | --check]";
+           << "usage: tools/bazel run //tools:format [-- --all | --check]";
   }
   return parsed;
 }

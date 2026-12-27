@@ -17,5 +17,5 @@ Google Python Style Guide, [3.8 Comments and Docstrings][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- python#s3.8-comments-and-docstrings
+tools/bazel run //tools:google_section -- python#s3.8-comments-and-docstrings
 ```

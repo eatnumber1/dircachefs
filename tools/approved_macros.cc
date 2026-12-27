@@ -116,7 +116,7 @@ std::vector<std::string> ConfigProblems(std::span<const ApprovedMacro> macros,
     if (lines.contains(absl::StrCat(key, ": ", value))) continue;
     problems.push_back(absl::StrCat(
         ".clang-tidy: ", key, " is not ", value,
-        ", which tools/approved_macros.txt gives; fix: run `bazel run "
+        ", which tools/approved_macros.txt gives; fix: run `tools/bazel run "
         "//tools:approved_macros -- --write`"));
   }
   return problems;

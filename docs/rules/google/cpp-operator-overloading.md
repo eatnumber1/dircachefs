@@ -17,5 +17,5 @@ Google C++ Style Guide, [Operator Overloading][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- cpp#Operator_Overloading
+tools/bazel run //tools:google_section -- cpp#Operator_Overloading
 ```

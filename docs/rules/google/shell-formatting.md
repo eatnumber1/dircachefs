@@ -17,5 +17,5 @@ Google Shell Style Guide, [Formatting][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s5-formatting
+tools/bazel run //tools:google_section -- shell#s5-formatting
 ```

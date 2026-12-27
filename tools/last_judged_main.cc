@@ -2,7 +2,7 @@
 // The commit a CI step judges from (tools/last_judged.h), as a line for
 // $GITHUB_OUTPUT: `base=<sha>`; the note of where it came from goes to
 // standard error.
-//   GH_TOKEN=... python3 -I tools/agents/bazel_gate.py bazel run
+//   GH_TOKEN=... bazel run
 //       //tools:last_judged -- --branch=main --marker=NAME --head=SHA
 //       [--fallback=SHA] [--submits] >>"$GITHUB_OUTPUT"
 // `gh` reads the token from the job's environment; this never touches it.

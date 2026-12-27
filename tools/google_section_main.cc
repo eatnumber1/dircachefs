@@ -52,7 +52,8 @@ absl::StatusOr<int> Run(const std::vector<std::string> &args) {
   constexpr size_t kFewestArguments = 3;
   if (args.size() < kFewestArguments) {
     return dcfs::InvalidArgumentErrorBuilder()
-           << "usage: bazel run //tools:google_section -- <guide>#<anchor>";
+           << "usage: tools/bazel run //tools:google_section -- "
+              "<guide>#<anchor>";
   }
   const std::string &source = args.back();
   std::pair<std::string_view, std::string_view> address =

@@ -17,5 +17,5 @@ Google Shell Style Guide, [Arrays][guide].
 Read the pinned copy with:
 
 ```bash
-bazel run //tools:google_section -- shell#s6.7-arrays
+tools/bazel run //tools:google_section -- shell#s6.7-arrays
 ```
