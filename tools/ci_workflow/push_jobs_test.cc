@@ -156,6 +156,22 @@ TEST(RunnersTest, AJobThatTakesMoreIsRejected) {
       ElementsAre(HasSubstr("msan 3")));
 }
 
+TEST(RunnersTest, JobsThatTakeTurnsCountOnce) {
+  // `last` waits for `first` through `middle`; `beside` waits for neither. A
+  // name that is no job takes no runner; GitHub refuses it.
+  std::string jobs = absl::StrCat(
+      "jobs:\n  first:\n    needs: no-job\n  middle:\n    needs: first\n"
+      "  last:\n    needs: [middle]\n    strategy:\n      matrix:\n"
+      "        shard: [",
+      absl::StrJoin(std::vector<int>(kRunnersOfAPush, 0), ", "), "]\n");
+  EXPECT_THAT(RunnerProblems(ParseWorkflow(jobs)), IsEmpty());
+  EXPECT_THAT(RunnerProblems(ParseWorkflow(
+                  absl::StrCat(jobs, "  beside:\n    runs-on: x\n"))),
+              ElementsAre(HasSubstr(absl::StrCat("more than ", kRunnersOfAPush,
+                                                 ": last ", kRunnersOfAPush,
+                                                 ", beside 1"))));
+}
+
 TEST(RunnersTest, AJobOfAPushToMainAloneCounts) {
   std::string jobs = "jobs:\n";
   for (int n = 0; n <= kRunnersOfAPush; ++n) {

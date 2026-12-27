@@ -448,6 +448,9 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
+      # Two at once: a push holds 6 runners (kRunnersOfAPush,
+      # tools/ci_workflow/), and these are the longest of them.
+      max-parallel: 2
       matrix:
         shard: [0, 1, 2]
     # Limit = 2x the estimate (run 49463938087, 2026-12-15, one job of 1487 tests, cancelled at its 150 minute limit with 1458 done: set-up 3 min, build and analysis until the tests flow about 46 min, then 13.2 tests a minute at two test jobs, 105 min for the 1383 left; a shard's tests are a third of that, 35 min, 86 min with the cold part, or 91 with the cache saves, so 172 min doubled, 180 min as in `full`)
@@ -457,7 +460,7 @@ jobs:
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, kernels-push, xfstests]
     permissions:
       contents: read
       actions: read
@@ -1045,7 +1048,10 @@ jobs:
       # Step 26.16: where Bazel writes its profile (ci_test_driver,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/reproducible.json.gz
-    if: ${{ github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    # `osv` first: they take turns on one runner (kRunnersOfAPush,
+    # tools/ci_workflow/), whatever it found.
+    needs: osv
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
@@ -1220,8 +1226,6 @@ jobs:
       # One shard after another, as in the sanitizer jobs: with every shard at
       # once a push held all of the 20 runners that GitHub gives the account,
       # and the merge queue waited (kRunnersOfAPush, tools/ci_workflow/).
-      # `presubmit` keeps its three: it is the longest, up to 146 minutes a
-      # shard (run 52017320812).
       max-parallel: 1
       matrix:
         shard: [0, 1, 2]
@@ -1355,7 +1359,7 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, reproducible]
     permissions:
       contents: read
       actions: read
@@ -1471,7 +1475,7 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/asan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, full]
     permissions:
       contents: read
       actions: read
@@ -1595,7 +1599,7 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/ubsan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, history]
     permissions:
       contents: read
       actions: read
@@ -1717,7 +1721,7 @@ jobs:
       DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/msan-${{ matrix.shard }}.json.gz
     # Reviews happen before CI, so the order does not change what is caught before review, and wave 3 starts about 10 minutes sooner.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, clang-tidy]
     permissions:
       contents: read
       actions: read
@@ -2209,7 +2213,7 @@ jobs:
     # guests at a time (218 tests, 2026-12-26); the rest of the job is its
     # set-up and the guest images. The limit only ends a hung job.
     if: ${{ !cancelled() && (needs.kernels.result == 'success' || needs.kernels.result == 'failure') }}
-    needs: kernels
+    needs: [kernels, static-analyzer]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:

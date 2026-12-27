@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -470,19 +471,82 @@ std::vector<std::string> EventsWithoutCoverage(const Workflow &ci) {
   return events;
 }
 
+namespace {
+
+// A job of a push: how many runners its shards take at once, and every job that
+// has ended before it starts.
+struct PushJob {
+  std::string name;
+  int runners = 0;
+  absl::btree_set<std::string> waits;
+};
+
+absl::btree_set<std::string> WaitsFor(const Workflow &ci,
+                                      std::string_view name) {
+  absl::btree_set<std::string> waits;
+  std::vector<std::string> next = {std::string(name)};
+  while (!next.empty()) {
+    const WorkflowJob *job = FindJob(ci, next.back());
+    next.pop_back();
+    if (job == nullptr) continue;
+    for (const std::string &needed : job->needs) {
+      if (waits.insert(needed).second) next.push_back(needed);
+    }
+  }
+  return waits;
+}
+
+int Runners(const std::vector<PushJob> &jobs) {
+  int runners = 0;
+  for (const PushJob &job : jobs) runners += job.runners;
+  return runners;
+}
+
+// Those of `jobs` that take the most runners with none of them waiting for
+// another. It tries a job with and without the jobs that exclude it, so its
+// time doubles with each such job, not with each job.
+std::vector<PushJob> MostAtOnce(std::vector<PushJob> jobs) {
+  struct Choice {
+    std::vector<PushJob> chosen;
+    std::vector<PushJob> left;
+  };
+  std::vector<PushJob> most;
+  std::vector<Choice> open;
+  open.push_back({.chosen = {}, .left = std::move(jobs)});
+  while (!open.empty()) {
+    auto [chosen, left] = std::move(open.back());
+    open.pop_back();
+    while (!left.empty()) {
+      PushJob next = std::move(left.back());
+      left.pop_back();
+      auto excludes = [&next](const PushJob &job) {
+        return next.waits.contains(job.name) || job.waits.contains(next.name);
+      };
+      if (absl::c_any_of(left, excludes)) {
+        open.push_back({.chosen = chosen, .left = left});
+        std::erase_if(left, excludes);
+      }
+      chosen.push_back(std::move(next));
+    }
+    if (Runners(chosen) > Runners(most)) most = std::move(chosen);
+  }
+  absl::c_reverse(most);
+  return most;
+}
+
+}  // namespace
+
 Problems RunnerProblems(const Workflow &ci) {
   // The whole matrix: nothing deeper than `matrix:` follows the shards.
   static const absl::NoDestructor<RE2> kShards(
       R"((?m)^      matrix:\n        shard: \[(.*)\](?:\n {0,6}\S|\n\n|\n?\z))");
   static const absl::NoDestructor<RE2> kParallel(
       R"((?m)^      max-parallel: (\d+)$)");
-  // `kernels` ends before the test jobs start, and the other two start after
-  // every job has ended.
+  // They start after every job has ended.
   constexpr auto kNotBeside =
-      std::to_array<std::string_view>({"kernels", "reports", "badges"});
+      std::to_array<std::string_view>({"reports", "badges"});
   Problems problems;
-  int runners = 0;
-  std::vector<std::string> each;
+  std::vector<PushJob> of_a_push;
   for (const WorkflowJob &job : ci.jobs) {
     if (absl::c_linear_search(kNotBeside, job.name) || !MayRunOn(job, "push")) {
       continue;
@@ -497,13 +561,21 @@ Problems RunnerProblems(const Workflow &ci) {
                    ? static_cast<int>(1 + absl::c_count(*shards, ','))
                    : 1;
     jobs = std::min(jobs, FirstNumber(code, *kParallel).value_or(jobs));
-    runners += jobs;
-    each.push_back(absl::StrCat(job.name, " ", jobs));
+    of_a_push.push_back(
+        {.name = job.name, .runners = jobs, .waits = WaitsFor(ci, job.name)});
   }
-  Require(runners <= kRunnersOfAPush,
-          absl::StrCat("a push holds ", runners, " runners at once, more than ",
-                       kRunnersOfAPush, ": ", absl::StrJoin(each, ", ")),
-          problems);
+  std::vector<PushJob> most = MostAtOnce(of_a_push);
+  int runners = Runners(most);
+  Require(
+      runners <= kRunnersOfAPush,
+      absl::StrCat(
+          "a push holds ", runners, " runners at once, more than ",
+          kRunnersOfAPush, ": ",
+          absl::StrJoin(most, ", ",
+                        [](std::string *absl_nonnull out, const PushJob &job) {
+                          absl::StrAppend(out, job.name, " ", job.runners);
+                        })),
+      problems);
   return problems;
 }
 

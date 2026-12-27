@@ -165,7 +165,8 @@ Workflow ParseWorkflow(std::string_view text) {
     }
   }
   for (WorkflowJob &job : workflow.jobs) {
-    job.needs = KeyValue(job.block, "    ", "needs");
+    job.needs = absl::StrSplit(KeyValue(job.block, "    ", "needs"),
+                               absl::ByAnyChar("[], "), absl::SkipEmpty());
     job.condition = Unwrapped(KeyValue(job.block, "    ", "if"));
   }
   for (WorkflowStep &step : workflow.steps) {
