@@ -53,7 +53,7 @@ struct DirtyState {
   // dirty.reason) that a sync point can clear: not one kept for a dead
   // connection (Context::dead_held; row F3020). Conservatively true until
   // startup recovery or a sync point has emptied it; lets the periodic sync
-  // (DirCacheFS::RunDueSyncPoint) skip idle periods without a query per
+  // (PeriodicSync::RunDueSyncPoint) skip idle periods without a query per
   // request. These rows drive a sync point once the oldest is old enough
   // (any_seq); an access time's row once older than the dirtytime expiry.
   bool any = true;
@@ -72,7 +72,7 @@ struct DirtyState {
   uint64_t seq = 0;
   // The seq of the oldest mutation's row (`any`) there may be, or 0 if a sync
   // point or recovery has left none since: with its age (DirtyAges), when
-  // they drive a sync point (DirCacheFS::SyncDue; formal/durability.tla's
+  // they drive a sync point (PeriodicSync::SyncDue; formal/durability.tla's
   // `age`).
   uint64_t any_seq = 0;
   // Likewise of the oldest atime-only row.
@@ -383,7 +383,7 @@ struct Context {
   // (ResolveName).
   bool rereading = false;
   FillGuards fills = {};
-  // What the sync points follow (DirCacheFS::RunDueSyncPoint, SyncDue).
+  // What the sync points follow (PeriodicSync::RunDueSyncPoint, SyncDue).
   WritebackSettings writeback = {};
   // The source filesystem's atime policy, from its mount options
   // (InitRoot).

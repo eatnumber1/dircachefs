@@ -438,7 +438,7 @@ S2(p) ==
     /\ UnchangedBacking /\ UNCHANGED <<seq, inflight, eseq, servedWrong, stamp>>
 
 \* The periodic sync point's durable point of the cache (step 25.28b,
-\* DirCacheFS::MakeCacheDurable: an fsync of its WAL): every commit so far
+\* MakeCacheDurable: an fsync of its WAL): every commit so far
 \* is durable. In the code it ends the sync point, after a request's reply
 \* and before the next request is read (DirCacheFS::RunDueSyncPoint); here it may run at any moment no request
 \* is between two syscalls, which covers that. When it runs, and the bound
