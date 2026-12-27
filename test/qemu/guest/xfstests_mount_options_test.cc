@@ -42,9 +42,9 @@ TEST(IsRemountTest, FindsRemountInALaterOptionsArgument) {
 }
 
 TEST(IsRemountTest, AMountIsNotARemount) {
-  std::vector<std::string> args = {
-      "mount.fuse.dcfs", "/backing/test/fs", "/mnt/test", "-o",
-      "rw,dcfs.cache_db=/cache/remount.db,remounted"};
+  std::vector<std::string> args = {"mount.fuse.dcfs", "/backing/test/fs",
+                                   "/mnt/test", "-o",
+                                   "rw,cache_db=/cache/remount.db,remounted"};
   EXPECT_FALSE(IsRemount(args));
   // "remount" as a path, not after -o.
   EXPECT_FALSE(IsRemount(

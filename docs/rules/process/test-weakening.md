@@ -14,12 +14,16 @@ layout: block
 title: Test weakening
 index: process
 index_order: 800
-index_text: The history check lists every deleted test case, every assertion statement that is gone from the function that had it and every expected value changed in a looser assertion (a change from one exact expectation to another is none; russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening tests") in a diff and refuses the commit unless it carries a Weakens: trailer with a reason; Main judges the reason; a real loosening of a dcfs test goes to russ, who is also asked where AGENTS.md says so. A test that stops running is refused by the gate unless a Weakens entry names its label and gives one of three reasons, each checked: moved to or subsumed by a test in the run set at TIP, subject deleted (a path at BASE and not at TIP, no part of the test), or russ's dated words.
+index_text: The history check lists every deleted test case, every assertion statement that is gone from the function that had it and every expected value changed in a looser assertion (a change from one exact expectation to another is none; russ, 2026-12-18; "Fix the weakens trailer so it's only needed on weakening tests") in a diff and refuses the commit unless it carries a Weakens: trailer with a reason; the reviewer judges the reason; a real loosening of a dcfs test goes to russ, who is also asked where AGENTS.md says so. A test that stops running is refused by the gate unless a Weakens entry names its label and gives one of three reasons, each checked: moved to or subsumed by a test in the run set at TIP, subject deleted (a path at BASE and not at TIP, no part of the test), or russ's dated words.
 ---
 
 - An author must not weaken a test for speed or a pass.
 - When a commit weakens a test, the commit must carry a `Weakens` line.
-- Integration must judge each `Weakens` line.
+- A reviewer must judge each `Weakens` line.
+- A reviewer must judge each `Grows` line.
+- An author must not judge the `Weakens` line of the author.
+- An author must not judge the `Grows` line of the author.
+- When russ judges a `Weakens` line, the `Weakens` line must quote russ.
 - When a commit loosens a dcfs test, russ must judge the `Weakens` line.
 - When a commit deletes an unsubsumed check of a surviving subject, russ must
   judge the `Weakens` line.
@@ -44,7 +48,7 @@ the same range. A kind is a build, a file system, a kernel or a tool.
 **A commit that deletes a test case, loses an assertion from a function
 or changes an expected value in a looser assertion does not
 merge without a `Weakens:` trailer whose reason its judge accepts.** The
-judge is Integration, and russ for a real loosening of a dcfs test
+judge is the reviewer, and russ for a real loosening of a dcfs test
 ("Who judges", below). The history check (F282, `docs/plan/followups/`)
 lists every deleted test case, every assertion statement lost and every
 expected value changed in a looser assertion in each commit of the slice and
@@ -229,8 +233,13 @@ in a file whose language has no reader, a BUILD file and a file whose
 contents are absent; the expectation files are judged by their own rules
 (`tools/weakens_build.cc` and `tools/weakens_lists.cc`).
 
-**Who judges.** Integration (called Main until 2026-12-26) judges a
-`Weakens:` reason; a real loosening of a dcfs test goes to
+**Who judges.** The reviewer of the change judges its `Weakens:` and `Grows:`
+reasons, never the author (russ, 2026-12-26, chose "Reviewer, plus your quoted
+words": "The reviewer judges them. A weaker dcfs test needs your dated words
+in the commit, but nothing on GitHub stops a wrong quote."; until then it was
+Integration, called Main before). Where russ judges, the line quotes the
+answer and its date, `russ YYYY-MM-DD: "WORDS"`, and the reviewer checks the
+quote against where russ said it. A real loosening of a dcfs test goes to
 russ (russ, 2026-11-27: "In the future, test weakening must go to you,
 and _may_ go to me subject to your judgement, *except* for dcfs tests
 which must go to me."). A change that checks as much as before does not (russ,
@@ -261,8 +270,7 @@ reasons, each checked by the gate:
   BASE. Deleting the test's own source is no subject: "that is the test, not
   what it tests";
 - `Weakens: //a:t: russ YYYY-MM-DD: "his words"`: a real date, not after the
-  commit's own, and words that are not empty. This asks russ first, by way of
-  Integration.
+  commit's own, and words that are not empty. russ is asked first.
 
 Several labels with one reason are one entry: the labels one to a
 continuation line, each but the last ended by a comma, the reason once at the
@@ -277,7 +285,7 @@ Weakens: //a:t,
 Any other line (prose, a night-only reason, a line on a single case or file)
 waives no test; the refusal names the test, says why a line that names it
 does not hold, and says the three forms. What the gate cannot know (that
-`//x:t` covers the same, that a quote is russ's) is Integration's judgement.
+`//x:t` covers the same, that a quote is russ's) is the reviewer's judgement.
 
 - Only test files count (`IsTestFile`, `tools/weakens.cc`): test sources
   (`*_test.{cc,py,sh,bzl}`), BUILD files, and files under `test/`,
@@ -326,7 +334,7 @@ names each finding (commit, file, line,
 old and new text) without a waiver, and prints for each uncovered file the
 line to add, `Weakens: FILE TEST: WHY`, with the file and the test filled in;
 the author answers the judge's question
-(Integration's, or russ's under "Who judges") and puts the reason in that
+(the reviewer's, or russ's under "Who judges") and puts the reason in that
 commit's message. Once the change's review has started, that is the
 reword a history check demands, not an amend of the commit's tree,
 and a weakening the judge rejects is undone in a new commit on top; before
@@ -391,8 +399,8 @@ words, in quotes, right after `russ, YYYY-MM-DD` in one field of the row.
 The check reads the row at the range's BASE, the tree main has before the
 range, so the approval is already on main and cannot arrive in the change it
 waives; it refuses a row that is missing there or has no such quote. Whether
-the words are his and allow the growth is Integration's judgment, against
-the row and its source, as Integration judges a `Weakens:` reason. The lists
+the words are russ's and allow the growth is the reviewer's judgment, against
+the row and its source, as the reviewer judges a `Weakens:` reason. The lists
 that ask for it are the ones whose marker says so.
 
 The gate judges each commit with the tool it built at BASE, so the check

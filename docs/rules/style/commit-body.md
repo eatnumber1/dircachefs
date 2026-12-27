@@ -52,4 +52,4 @@ pushed or pull request range, and the commit-msg hook only the message
 being written, so history keeps its old messages.
 A commit that weakens a test carries a `Weakens:` trailer
 (docs/rules/process/test-weakening.md).
-Only Integration pushes.
+Every agent pushes its own branches, and nobody pushes `main`.

@@ -938,7 +938,7 @@ TEST(WaiverGrammar, SaysTheThreeFormsAndThatTheThirdMeansAskingRuss) {
   EXPECT_THAT(grammar, HasSubstr("subsumed by //x:t[, WHY]"));
   EXPECT_THAT(grammar, HasSubstr("subject deleted: PATH[, WHY]"));
   EXPECT_THAT(grammar, HasSubstr("russ YYYY-MM-DD: \"his words\""));
-  EXPECT_THAT(grammar, HasSubstr("asking russ first, by way of Integration"));
+  EXPECT_THAT(grammar, HasSubstr("asking russ first and quoting the answer"));
 }
 
 constexpr double kMedianOfA = 4.0;

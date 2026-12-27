@@ -26,46 +26,65 @@ These jobs run for a push to main, by the schedules, and for a pull request
 from a fork. For a pull request from a branch of this repository only `osv` and
 `reports` do: the check below judges it.
 
-## Landing
+## The presubmit
 
-`.github/workflows/landing.yml` has one job, `landing`, which decides whether a
-pull request may land. It is the gate that a landing by hand runs
+`.github/workflows/presubmit.yml` has one job, whose check is called
+`//:presubmit` on GitHub. It decides whether a pull request may be submitted. It
+runs the presubmit that also judges a submission by hand
 (`tools/history_gate_main.cc`), whole: the checks of the range, the coverage of
 the changed lines and every test, over the commits that the pull request adds to
-main. Its builds and tests run on BuildBuddy (`--config=remote`), so what an
-earlier gate, lane or pull request built is served from the cache. The tests
-tagged `no-remote-exec` run on the runner, which has KVM.
+main. So it runs more than a target of that name does. Its builds and tests run
+on BuildBuddy (`--config=remote`), so what an earlier presubmit, lane or pull
+request built is served from the cache. The tests tagged `no-remote-exec` run on
+the runner, which has KVM.
 
-A merge queue tests pull requests together before it lands them. It may join
-them with merge commits, which the gate refuses, and then land the commits by a
-rebase: the job makes that rebase first, checks that it changed no file, and
-judges its commits. Main stays one line.
+A merge queue tests pull requests together before it submits them. It may join
+them with merge commits, which the presubmit refuses, and then submit the
+commits by a rebase: the job makes that rebase first, checks that it changed no
+file, and judges its commits. Main stays one line.
 
-Mergify's queue (`.mergify.yml`) lands pull requests. Somebody with write access
-comments `@mergifyio queue` on one whose `landing` passed. If main has moved
-since, Mergify joins main, the pull requests ahead of it in the queue and this
-one in a draft pull request, and waits for `landing` there. It lands the commits
-by a rebase: each keeps its message, but its id changes.
+Mergify's queue (`.mergify.yml`) submits pull requests. Somebody with write
+access comments `@mergifyio queue` on one that passed `//:presubmit`. If main
+has moved since, Mergify joins main, the pull requests ahead of it in the queue
+and this one in a draft pull request, and waits for `//:presubmit` there. It
+submits the commits by a rebase: each keeps its message, but its id changes.
+
+A ruleset on `main` keeps everyone else out: it restricts updates, and only
+Mergify's app may bypass it, in the mode `exempt` (as Mergify's [page on
+rulesets](https://docs.mergify.com/merge-queue/github-rulesets/) advises). The
+required check alone would not do, since GitHub also takes a direct push of a
+commit that has passed. No deploy key and no role is on the bypass list.
+It also restricts deletions and blocks force pushes. It leaves "Require branches
+to be up to date" off, which would stop the parallel checks: the queue itself
+tests a pull request on top of what `main` will hold. `//:presubmit` is required
+from GitHub Actions alone, so that no other app can report it; GitHub offers
+that source once the check has run.
+`.mergify.yml` names `//:presubmit` twice, to enter the queue and to be
+submitted, so the queue asks for it whatever GitHub's settings say. The ruleset
+covers `main` only: other branches, `badges` among them, and release tags are
+pushed as before.
 
 The job needs the secret `BUILDBUDDY_API_KEY` of the repository
 (Settings, Secrets and variables, Actions), a BuildBuddy key that may write the
 cache and run actions. Only `.github/actions/buildbuddy-key` gets it, which
 writes it to `~/.bazelrc`. GitHub gives no secret to a pull request from a fork:
-`landing` fails there at its first step. (GitHub counts a skipped job as passed,
-so the job has no condition.) To land one, push its commits to a branch of this
-repository. `//tools/ci_workflow:ci_workflow_test` holds the workflow and the
-key's use to this.
+the job fails there at its first step. GitHub counts a skipped job as passed, so
+the job has no condition, and its check is not called plain `presubmit`: the job
+`presubmit` of ci.yml is skipped for a branch of this repository. To submit a
+pull request from a fork, push its commits to a branch of this repository.
+`//tools/ci_workflow:ci_workflow_test` holds the workflow and the key's use to
+this.
 
-A pull request runs its own version of `landing.yml`, so whoever queues one
+A pull request runs its own version of `presubmit.yml`, so whoever queues one
 reads what it changes under `.github` first.
 
-On a push, `clang-tidy` takes from BuildBuddy what the gate built there
+On a push, `clang-tidy` takes from BuildBuddy what the presubmit built there
 (`--config=remote_cache` in `.bazelrc`) and runs its test itself. Without the
 secret it builds everything, as before. No other job does this yet, for two
 reasons. The keys of the actions differ under this configuration, so a job that
 has it saves a disk cache that a job without it cannot use, and the other jobs
-read `presubmit`'s. And each job downloads what its tests need, which the plan
-limits (100 GB).
+read the job `presubmit`'s. And each job downloads what its tests need, which
+the plan limits (100 GB).
 
 ## The jobs of ci.yml
 

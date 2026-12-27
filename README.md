@@ -101,7 +101,7 @@ says [what each link is for](docs/manual.md#installing), and when to add
 
 ```bash
 sudo mkdir -p /var/lib/dcfs /mnt/media
-sudo mount -t dcfs -o dcfs.cache_db=/var/lib/dcfs/media.db \
+sudo mount -t dcfs -o cache_db=/var/lib/dcfs/media.db \
     /srv/media /mnt/media
 ```
 

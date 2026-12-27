@@ -71,7 +71,7 @@
 (*    subvolumes, a snapshot's placeholder and nested subvolumes are not  *)
 (*    modelled.                                                            *)
 (*                                                                         *)
-(* A mountpoint (dcfs.mountpoints: a name of SOURCE's root that a mount  *)
+(* A mountpoint (mountpoints: a name of SOURCE's root that a mount       *)
 (* is expected to cover; README "Binding a raw directory over its name")  *)
 (* is never pinned: its LOOKUP and GETATTR are answered with an empty      *)
 (* directory of dcfs's own (DirCacheFS::MountpointEntry), whose fixed      *)
@@ -99,7 +99,7 @@ CONSTANTS
     MaxWrites,     \* bound on the writes inside each subvolume
     MaxLookups,    \* bound on the kernel's lookup count of a nodeid
     MaxStops,      \* bound on DESTROYs and crashes
-    Mountpoints,   \* the names dcfs.mountpoints names, a subset of SubNames
+    Mountpoints,   \* the names mountpoints= names, a subset of SubNames
     BelowMountpoint, \* the names below a mountpoint's directory
     BugAttrsFromRow,       \* replies carry the row's attributes (no pin)
     BugPinDroppedAtForget, \* the last FORGET drops the pin (the code

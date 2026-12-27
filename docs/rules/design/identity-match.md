@@ -130,7 +130,7 @@ to know that the object is gone, or that the disk has its changes:
   database that somebody deleted. A fresh one syncs the backing before it
   records anything (`SyncIfOwed`).
 
-None is deleted for being below a name of `dcfs.mountpoints`: it keeps its
+None is deleted for being below a name of `mountpoints`: it keeps its
 handle and its mark, and what can change about it is unknown (`ForgetSides`).
 
 The checks cost a few opens and a `name_to_handle_at` per name, on an error

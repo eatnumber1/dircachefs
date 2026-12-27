@@ -105,7 +105,7 @@ TEST(SyslogPriorityTest, ASeverityWithoutANameIsAnError) {
             LOG_ERR);
 }
 
-// The one knob (dcfs.stderrthreshold) decides what reaches syslog.
+// The one knob (stderrthreshold) decides what reaches syslog.
 TEST(SyslogThresholdTest, OnlyMessagesAtOrAboveTheThresholdAreSent) {
   EXPECT_FALSE(SyslogSink::Wants(absl::LogSeverityAtLeast::kWarning,
                                  absl::LogSeverity::kInfo));

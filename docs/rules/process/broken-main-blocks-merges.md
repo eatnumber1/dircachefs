@@ -28,7 +28,8 @@ test graph (`bazel query rdeps` from the files, which `//tools:test_graph`
 holds), a docs change included (russ, 2026-11-01: "docs are code"). The
 history gate (`//tools:history_gate`) runs them and records the pass, and
 the guard on main (`tools/githooks/reference-transaction`) refuses a
-fast-forward over a range with no record.
+fast-forward over a range with no record, unless a fetch found it on
+`origin/main`, where the merge queue put it after the same gate.
 
 russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main
 branch is broken, merges block on it getting fixed." Amended 2026-10-27
@@ -38,10 +39,10 @@ that can change its outcome, and no others, because the build graph decides
 
 Since 2026-12-12 the gate runs every test of the tree at the tip, not only
 the affected ones, and a pass that Bazel serves from its cache counts
-([how a range lands](/docs/rules/process/landing.md)); the manual tests stay
-out, but for those of `//:presubmit` (the models that take minutes and the push
-set of the kernel variants), which the cache serves until a file of theirs
-changes.
+([how a range is submitted](/docs/rules/process/landing.md)); the manual
+tests stay out, but for those of `//:presubmit` (the models that take minutes
+and the push set of the kernel variants), which the cache serves until a file of
+theirs changes.
 The large tests run too, unlike under the ruling of 2026-10-29 ("Don't run large
 tests at every merge"), which is older: AFTER filters no size
 (`tools/history_gate_main.cc`). Only the coverage stage leaves them out.

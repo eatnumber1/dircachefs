@@ -1275,7 +1275,7 @@ cc_test(
     ],
 )
 
-# dcfs.context: the SELinux label of the dcfs mount.
+# context=: the SELinux label of the dcfs mount.
 cc_library(
     name = "mount_context",
     hdrs = ["mount_context.h"],
@@ -1366,7 +1366,7 @@ cc_library(
 )
 
 
-# Step 15.2: remounting the dcfs mount (mount -o remount,dcfs.ro).
+# Step 15.2: remounting the dcfs mount (mount -o remount,ro).
 cc_library(
     name = "remount",
     srcs = ["remount.cc"],
@@ -3366,7 +3366,7 @@ cc_library(
     ],
 )
 
-# dcfs.mountpoints at the start: what the backing has at each name, and what
+# mountpoints= at the start: what the backing has at each name, and what
 # the cache then forgets (main.cc).
 cc_library(
     name = "mountpoints",

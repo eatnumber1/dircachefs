@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// dcfs.context=VALUE (russ, 2026-12-21: "Ok to context= as the one approved
+// context=VALUE (russ, 2026-12-21: "Ok to context= as the one approved
 // setting, and refusing the other three."), on the guest's kernel, which has
 // no SELinux policy: with securityfs not mounted dcfs cannot tell whether
 // SELinux is active, tries the mount, and the kernel's refusal says it was
-// made with dcfs.context. (The other states of the active modules are
+// made with context=. (The other states of the active modules are
 // mount_context_test's; the label itself needs an SELinux kernel and policy:
 // row F3031.)
 #include <cerrno>
@@ -50,7 +50,7 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartWithContext(
 TEST(ContextOptionTest, UnreadableModulesTryTheMountAndExplainTheFailure) {
   EXPECT_THAT(
       StartWithContext("unreadable"),
-      StatusIs(testing::_, AllOf(HasSubstr("dcfs.context"),
+      StatusIs(testing::_, AllOf(HasSubstr("context="),
                                  HasSubstr("could not be confirmed active"))));
 }
 

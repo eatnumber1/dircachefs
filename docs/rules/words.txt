@@ -441,6 +441,7 @@ term mechanism
 term member
 term member pointer
 term memory
+term merge queue
 term message
 term meter
 term metric
@@ -543,6 +544,7 @@ term POSIX shell
 term power-failure test
 term precondition
 term prefix
+term presubmit check : check
 term printed file name
 term prior art
 term private member
@@ -707,6 +709,7 @@ term style
 term style question
 term style rule
 term subject
+term submission
 term successful backing syscall
 term summary
 term support
@@ -958,6 +961,7 @@ verb prove proves
 verb publish publishes
 verb push pushes
 verb qualify qualifies
+verb queue queues
 verb quote quotes
 verb raise raises
 verb reach reaches
@@ -984,6 +988,7 @@ verb start starts
 verb state states
 verb stay stays
 verb stop stops
+verb submit submits
 verb subsume subsumes
 verb survey surveys
 verb take takes

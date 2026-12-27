@@ -46,7 +46,7 @@ absl::StatusOr<MountpointsOnBacking> CheckMountpointsOnBacking(
     }
     if (!read.ok()) {
       return MarkUsageError(InvalidArgumentErrorBuilder()
-                            << "dcfs.mountpoints=" << name
+                            << "mountpoints=" << name
                             << " must name a directory in SOURCE's root, for "
                                "a mount to cover: "
                             << read.status());

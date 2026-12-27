@@ -1548,7 +1548,7 @@ TEST_F(MetadataCacheTest, AnUpsertRefusesAMatchingRowsGenerationOutOfRange) {
                                   " AND fuse_gen = ", kWiderThan32Bits)),
       IsOkAndHolds(1));
   // The row is still the object's: a start that only asks which row it is
-  // (dcfs.mountpoints) hands out no generation and is not refused.
+  // (mountpoints=) hands out no generation and is not refused.
   EXPECT_THAT(
       RowOfBackingObject(ctx_, Handle("h65"), 0, Stx(kBadIno, kPlainFileMode)),
       IsOkAndHolds(Optional(row.id)));

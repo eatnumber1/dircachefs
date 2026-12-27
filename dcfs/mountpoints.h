@@ -20,7 +20,7 @@
 
 namespace dcfs {
 
-// dcfs.mountpoints' names (HelperOptions::mountpoints), before the cache is
+// the `mountpoints=` names (HelperOptions::mountpoints), before the cache is
 // read: each must be a directory of SOURCE's root on the backing, which a
 // mount can cover; a usage mistake otherwise. `filesystem` is SOURCE's
 // (ProbeRoot's).

@@ -4,57 +4,76 @@ kind: local
 mechanized: none
 audience: [author, orchestrator]
 strength: rule
-purpose: Sessions land side by side, so each has to know when main is about to move (russ, 2026-12-12).
+purpose: Main takes only what passed the whole gate on top of what is already there.
 who: [session, integration]
-applies_when: A branch is ready to land.
+applies_when: A branch is ready to submit.
 section: landing
 order: 10
 layout: block
-title: How a range lands
+title: How a range is submitted
 index: process
 index_order: 98
-index_text: A session rebases, runs the history gate, announces the landing and fast-forwards; nobody waits for a turn (russ, 2026-12-12).
+index_text: A range is a pull request that the merge queue tests and submits; anyone queues it once a reviewer has accepted it.
 ---
 
 - A change must be a single commit on main.
-- An author must rebase a range on main before the history gate.
-- When another range moves main, the author must repeat the history gate.
-- A session may run the history gate without a turn.
-- Before a session runs the history gate, the session must announce the range
-  to each session.
-- After a session moves main, the session must announce the new tip to each
-  session.
-- A session may land a range of another session.
-- A worker must not move main.
+- An author must submit a range through the merge queue.
+- The merge queue must not submit a range that fails the presubmit check.
+- Before an agent queues a code change, a reviewer must accept the code
+  change.
+- An agent may queue a pull request.
+- Before an agent queues a change of the presubmit check, a reviewer must
+  accept the change of the presubmit check.
+- An author must not accept the change of the presubmit check of the author.
+- Only russ may approve a submission without the merge queue.
 
 <!-- background -->
 
-The gate runs from the lane, at the tip:
+A range is submitted as one pull request, each change a commit of its own. (To
+submit is what the project called to land, and the presubmit is what it called
+the history gate, until russ, 2026-12-26: "gate -> presubmit", "land ->
+submit".) The presubmit check is `//:presubmit` on GitHub, from
+`.github/workflows/presubmit.yml`: the whole presubmit over the range, with
+its builds and tests on BuildBuddy (`docs/ci.md`, "The presubmit"). When it is
+green and the change is reviewed, a comment by anyone puts the pull request
+into the queue (russ, 2026-12-26: "anyone may"):
+
+```text
+@mergifyio queue
+```
+
+The queue tests the range on top of `main` and of the ranges ahead of it, and
+submits its commits by a rebase, so their ids change. Nobody waits for a turn,
+announces a submission or runs the presubmit again because `main` moved: the
+queue does that.
+
+The presubmit judges the range once, not each commit (russ, 2026-12-12: "I
+want to change how the gate works. A full stack should be tests-first, not
+each commit"; and "Also, cached passes count"). So it is only as green as
+main, and a test that fails intermittently on main is a red test on main
+(russ, 2026-12-12: "I'll take your recommendation.").
+
+The reviewer judges the `Weakens` and `Grows` lines ([who
+judges](/docs/rules/process/test-weakening.md)). A pull request runs its own
+version of the presubmit check, so when it changes `.github`, `.mergify.yml`
+or the presubmit, the reviewer looks for what the check would now let through,
+even if the change is one line. The author is never that reviewer.
+
+The presubmit on russ's machine no longer decides a submission. An author may
+run it in a lane before a pull request, to find a refusal sooner. It decides
+again only when GitHub, Mergify or BuildBuddy is out for long and russ lifts
+the ruleset. Then Integration runs the presubmit in a lane at the tip, rebased
+on `main`, and submits from the clean main checkout:
 
 ```bash
 ~/Sources/dircachefs/.git/hooks/history_gate \
     --record-in ~/Sources/dircachefs MAIN TIP
+git -C ~/Sources/dircachefs merge --ff-only TIP
 ```
 
-It judges the range once, not each commit (russ, 2026-12-12: "I want to change
-how the gate works. A full stack should be tests-first, not each commit"; and
-"Also, cached passes count"). It runs the range checks, whose refusals say what
-to do, then the tests at TIP with `--keep_going`; a result Bazel serves from its
-cache is a pass. So the gate is only as green as main, and a test that fails
-intermittently on main is a red test on main (russ, 2026-12-12: "I'll take your
-recommendation.").
+It pushes `main` once GitHub is back, before anything else is queued. The
+guard refuses a range with no record of that presubmit. If it refuses,
+`git stash` what it left in the main checkout, check that it is only the
+change, and drop it.
 
-Nobody waits for a turn (russ, 2026-12-12: "Yes dropping the exclusive landing
-turn is acceptable."). What another landing did not touch comes from the cache
-when the gate runs again. A session whose pass was voided this way may send
-"next: TIP"; the others still gate, and may stack on that tip, but fast-forward
-only after its tip line.
-
-A session may land other sessions' ready branches too, stacked and gated as one
-range (russ, 2026-12-10). It moves main with `git merge --ff-only` from a clean
-main checkout, whose guard refuses a range the gate has not passed. A refused
-fast-forward leaves the refused change in the main checkout: `git stash` it
-(`bash_guard` refuses `git reset --hard` on a dirty tree), check that it is only
-your change, and drop it.
-
-Amend and squash freely before the landing.
+Amend and squash freely before you submit.

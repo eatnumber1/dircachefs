@@ -451,14 +451,14 @@ constexpr std::string_view kActiveSecurityModules = "/sys/kernel/security/lsm";
 struct MountChoice {
   // The nosuid, nodev and noexec of the dcfs mount.
   MountFlags flags;
-  // dcfs.context as the mount's data has it, and whether SELinux is active.
+  // context= as the mount's data has it, and whether SELinux is active.
   std::optional<ContextChoice> context;
 };
 
 // The mount's nosuid, nodev and noexec: the backing's (russ, 2026-12-21:
 // "yes we should mirror the backing's no-suid no-dev and no-exec"), and the
 // ones mount(8) asked for besides ("the mount helper may apply mount's
-// generic flags to make our mount stricter, yes."). And dcfs.context ("Ok to
+// generic flags to make our mount stricter, yes."). And context= ("Ok to
 // context= as the one approved setting, and refusing the other three."),
 // given to the mount as a `context=` of its own: where SELinux is known not to
 // be active the kernel would refuse the option as unknown at the mount, so it
@@ -493,7 +493,7 @@ struct PreparedDaemon {
   StackDepth backing_stack_depth;
   // The nosuid, nodev and noexec of the dcfs mount.
   MountFlags mount_flags;
-  // dcfs.context as the mount's data has it, and whether SELinux is active.
+  // context= as the mount's data has it, and whether SELinux is active.
   std::optional<ContextChoice> context;
   InstanceLock instance_lock;
   std::unique_ptr<SqliteFilesAt> sqlite_files;
@@ -572,7 +572,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
       OpenHardenedCacheFile(cache_db, /*create=*/true, backing_root));
   ASSIGN_OR_RETURN(std::optional<InstanceLock> instance_lock,
                    InstanceLock::TryAcquire(std::move(cache_file)),
-                   _ << "dcfs.cache_db=" << cache_db);
+                   _ << "cache_db=" << cache_db);
   if (!instance_lock.has_value()) {
     return FailedPreconditionErrorBuilder()
            << "Cache database " << cache_db
@@ -613,7 +613,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
           DirFd::Cwd(),
           cache_db.substr(0, std::max<size_t>(cache_db.find_last_of('/'), 1)),
           O_RDONLY | O_DIRECTORY),
-      _ << "dcfs.cache_db=" << cache_db);
+      _ << "cache_db=" << cache_db);
   ASSIGN_OR_RETURN(std::string cache_dir,
                    syscalls::readlink(ProcFdPath(cache_dir_fd)));
   ASSIGN_OR_RETURN(std::unique_ptr<SqliteFilesAt> sqlite_files,
@@ -748,7 +748,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   const HelperOptions &options = request.options;
   if (!options.cache_db.has_value()) {
     return MarkUsageError(InvalidArgumentErrorBuilder()
-                          << "dcfs.cache_db is required (the cache "
+                          << "cache_db is required (the cache "
                              "database's path)");
   }
   const std::string cache_db = *options.cache_db;
@@ -862,8 +862,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
   }
   // The mount's data (fusewire/fuse_mount.h): dcfs's own options, then
-  // dcfs.context's label. What the kernel shows for the mount (mountinfo,
-  // df, findmnt) is the spec as written, with the type fuse.dcfs.
+  // the context= option's label. What the kernel shows for the mount
+  // (mountinfo, df, findmnt) is the spec as written, with the type fuse.dcfs.
   std::vector<std::string> fuse_options = opts.mount_options;
   if (context.has_value()) fuse_options.push_back(context->option);
 
@@ -1111,7 +1111,7 @@ absl::Status RequireHelperPrivileges() {
   return RequireFullPrivileges(kMountHelperName);
 }
 
-// The Abseil flags the mount line set (dcfs.v=2, ...), applied in order.
+// The Abseil flags the mount line set (v=2, ...), applied in order.
 absl::Status ApplyFlagOptions(const HelperOptions &options) {
   for (const auto &[name, value] : options.flags) {
     RETURN_IF_ERROR(ApplyFlagOption(name, value));
@@ -1163,7 +1163,7 @@ int RemountMain(const HelperArgs &args, const HelperOptions &options) {
   if (std::vector<std::string> ignored = UnhonoredNativeOptions(options);
       !ignored.empty()) {
     LOG(WARNING) << "a remount of dcfs changes only the dcfs mount "
-                    "(dcfs.ro); ignoring the underlying mount's options "
+                    "(ro or rw); ignoring the options "
                  << absl::StrJoin(ignored, ", ");
   }
   absl::Status remounted = RemountDcfs(args.mountpoint, options.read_only);
@@ -1306,7 +1306,7 @@ int UmountHelperMain(std::span<const std::string> words) {
 int PlainMain(int argc, char *argv[]) {
   absl::SetProgramUsageMessage(
       "dcfs is started by mount(8) as mount.dcfs: mount -t dcfs -o "
-      "dcfs.cache_db=PATH SOURCE MOUNTPOINT (see dcfs(8))");
+      "cache_db=PATH SOURCE MOUNTPOINT (see dcfs(8))");
   std::vector<char *> args = absl::ParseCommandLine(argc, argv);
   absl::Status usage = UsageError(
       "dcfs mounts through its mount.dcfs name: run mount.dcfs SOURCE "
@@ -1354,7 +1354,7 @@ int Main(int argc, char *argv[], std::span<const std::string> args) {
   // WARNING and above go to stderr by default (Abseil's own default is
   // ERROR), so that e.g. out-of-band changes to the backing filesystem
   // (ReconcileAttrs) are visible in the daemon's log. Set before
-  // the options are applied, so an explicit dcfs.stderrthreshold wins.
+  // the options are applied, so an explicit stderrthreshold wins.
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kWarning);
   absl::InitializeLog();
   RaiseFileLimit();

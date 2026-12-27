@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Mergify's merge queue (docs/ci.md, "Landing"). A pull request enters it when
-# somebody with write access comments `@mergifyio queue` on it, and lands once
-# the check `landing` (.github/workflows/landing.yml) passed on what main will
-# hold. Mergify reads this file from main, so a pull request can't change the
-# rules it lands by.
+# Mergify's merge queue (docs/ci.md, "The presubmit"). A pull request enters
+# it when somebody with write access comments `@mergifyio queue` on it, and is
+# submitted once the check `//:presubmit` (.github/workflows/presubmit.yml)
+# passed on what main will hold. Mergify reads this file from main, so a pull
+# request can't change the rules it is submitted by.
 #
 # No batch_size: Mergify's Open Source plan has no batches. With parallel
 # checks, the second pull request in the queue is tested on top of the first
@@ -17,9 +17,19 @@ merge_queue:
 
 queue_rules:
   - name: default
-    # Each commit of the pull request lands as a commit of its own, in one line.
+    # Each commit of the pull request is submitted as a commit of its own, in
+    # one line.
     merge_method: rebase
     queue_conditions:
       - base = main
       - -draft
-      - check-success = landing
+      - check-success = //:presubmit
+    # What has to pass where the queue tested the pull request, before it is
+    # submitted. The ruleset on main asks for `//:presubmit` too (docs/ci.md,
+    # "The presubmit"). This list keeps that in the repository, where a test
+    # reads it, whatever GitHub's settings say. It equals queue_conditions: two
+    # different lists are a two-step CI, which Mergify's Open Source plan does not have.
+    merge_conditions:
+      - base = main
+      - -draft
+      - check-success = //:presubmit

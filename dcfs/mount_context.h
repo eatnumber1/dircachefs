@@ -12,7 +12,7 @@
 
 namespace dcfs {
 
-// dcfs.context=VALUE is the SELinux label of the dcfs mount, the kernel's
+// context=VALUE is the SELinux label of the dcfs mount, the kernel's
 // `context=` (russ, 2026-12-21: "Ok to context= as the one approved setting,
 // and refusing the other three."). The option as it goes into the data of
 // the mount(2) (fusewire/fuse_mount.h): `context="VALUE"`, the value in double
@@ -32,10 +32,10 @@ enum class SelinuxState { kActive, kInactive, kUnknown };
 SelinuxState SelinuxStateOf(const std::optional<std::string> &active_modules);
 
 // OK unless SELinux is known not to be active: then InvalidArgument naming
-// dcfs.context and the modules that are.
+// context= and the modules that are.
 absl::Status CheckContextCanApply(SelinuxState state);
 
-// What dcfs.context comes to for the mount: the option for the mount's data
+// What context= comes to for the mount: the option for the mount's data
 // and whether SELinux is active.
 struct ContextChoice {
   std::string option;
@@ -52,9 +52,9 @@ absl::StatusOr<std::optional<ContextChoice>> ChooseContext(
     absl::FunctionRef<absl::StatusOr<std::string>()> read_active_modules);
 
 // `mount_failure`, an error from the mount, as it is for the choice `context`
-// (none: the mount had no dcfs.context, and the failure is as it is): the
+// (none: the mount had no context=, and the failure is as it is): the
 // kernel refused the mount (an unknown `context` is EINVAL where SELinux is
-// not active), so it names dcfs.context, and says that SELinux could not be
+// not active), so it names context=, and says that SELinux could not be
 // confirmed active when the state is kUnknown.
 absl::Status ExplainContextFailure(const absl::Status &mount_failure,
                                    const std::optional<ContextChoice> &context);

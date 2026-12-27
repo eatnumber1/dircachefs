@@ -193,7 +193,7 @@ Each function takes the root of a source tree and returns a list of problems
   dcfs/shipped_deps.txt, the golden of the shipped binaries' closure, must be
   linked in the first list.
 - approved_settings: every setting the shipped binaries can read (an
-  ABSL_FLAG definition, a getenv or secure_getenv, a `dcfs.` mount option
+  ABSL_FLAG definition, a getenv or secure_getenv, a mount option
   the option parser of dcfs/ takes) in the C and C++ sources
   //dcfs:shipped_sources lists (the sources of //dcfs:main and of
   everything it depends on, Abseil and libfuse among them) has a row in
@@ -4181,8 +4181,8 @@ STRING_DEFINE_RE = re.compile(
     r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+\"((?:\\.|[^\"\\\n])*)\"[ \t]*$",
     re.MULTILINE)
 # The parsers in dcfs/ of what a user or an administrator passes: the
-# `dcfs.<name>` mount options (each `name == "x"` in the body is dcfs.x, and
-# each name in the Abseil flags a mount may set is dcfs.<flag>), and the
+# mount options (each `name == "x"` in the body is option x, and so is each
+# name in the Abseil flags a mount may set), and the
 # command lines of the helpers mount(8), umount(8) and fsck(8) run (each
 # `case 'x':`, `flag == 'x'`, `name == "--x"` or `arg == "-x"` is an
 # argument). A parser is the function named here and every function of its
@@ -4194,18 +4194,18 @@ MOUNT_OPTION_NAME_RE = re.compile(r"\bname\s*==\s*\"(\w+)\"")
 # helper may apply mount's generic flags to make our mount stricter, yes."):
 # each name GenericFlagRequest compares an option with is a setting, listed as
 # `option NAME`, and so is every name SplitHelperOptionsImpl compares an
-# option with (`ro` is dcfs.ro), except those that are mount(8)'s own word or
+# option with (`ro`), except those that are mount(8)'s own word or
 # a refusal, not settings.
 GENERIC_FLAG_PARSER = "GenericFlagRequest"
 GENERIC_FLAG_NAME_RE = re.compile(r"\boption\s*==\s*\"(\w+)\"")
 NOT_SETTINGS = {
     "remount": "mount(8)'s request to remount, not a setting "
                "(docs/rules/design/knobless.md)",
-    "allow_other": "read only to refuse it, as `dcfs.allow_other` is, which "
-                   "has its row; on a remount a bare one is accepted as a "
+    "allow_other": "read only to refuse it (dcfs always allows "
+                   "other users); on a remount it is accepted as a "
                    "no-op, since libmount merges the fstab line into it",
     "rw": "mount(8)'s word for the absence of ro, which it always hands a "
-          "helper; the setting is ro, which is dcfs.ro and has its row",
+          "helper; the setting is ro, which has its row",
 }
 SETTABLE_FLAGS_RE = re.compile(r"\bkSettableFlags\[\]\s*=\s*\{([^}]*)\}")
 ARGUMENT_PARSERS = {
@@ -4310,7 +4310,7 @@ def setting_sites(path, text, pass_through=False):
     #define) or a FLAGS_NAME global, `env NAME` for a getenv (or a call of a
     wrapper) of a literal name or of a name the file #defines as one, `env *
     PATH` for one whose name is computed, for environ and for getenv taken
-    by address, `option dcfs.NAME` for a mount option, `option NAME` for one of
+    by address, `option NAME` for a mount option of dcfs's own or one of
     mount(8)'s generic flags (nosuid, ro, ...) and `arg PROGRAM -X` for a
     helper's argument, as the parsers in dcfs/ take them. `computed`
     is True for a read under dcfs/ whose name no row can name: a getenv of
@@ -4371,7 +4371,7 @@ def setting_sites(path, text, pass_through=False):
         return sites
     for span in parser_spans(blank, MOUNT_OPTION_PARSER):
         for name in MOUNT_OPTION_NAME_RE.finditer(code, span[0], span[1]):
-            sites.append(("option dcfs." + name.group(1),
+            sites.append(("option " + name.group(1),
                           line_of(name.start()), False))
     for span in parser_bodies(blank, GENERIC_FLAG_PARSER):
         for name in GENERIC_FLAG_NAME_RE.finditer(code, span[0], span[1]):
@@ -4384,7 +4384,7 @@ def setting_sites(path, text, pass_through=False):
                               line_of(name.start()), False))
     for match in SETTABLE_FLAGS_RE.finditer(code):
         for name in re.finditer(r"\"(\w+)\"", match.group(1)):
-            sites.append(("option dcfs." + name.group(1),
+            sites.append(("option " + name.group(1),
                           line_of(match.start(1) + name.start()), False))
     for parser, program in ARGUMENT_PARSERS.items():
         for span in parser_spans(blank, parser):

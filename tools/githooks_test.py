@@ -3,6 +3,7 @@
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -232,6 +233,87 @@ class GitHooksTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self.git("rev-parse", "main", check=True).stdout.strip(), new)
+
+    def main_whose_branch_is_on_github(self):
+        """main_with_a_passed_branch without the record, and `feature` as main
+        in another repository, which is origin."""
+        old, new = self.main_with_a_passed_branch()
+        (self.repo / ".git/dcfs-history-gate/passed" /
+         ("%s..%s" % (old, new))).unlink()
+        github = tempfile.TemporaryDirectory(prefix="github ")
+        self.addCleanup(github.cleanup)
+        self.git("init", "-q", "--bare", github.name, check=True)
+        self.git("push", "-q", github.name, "feature:main", check=True)
+        self.git("remote", "set-url", "origin", github.name, check=True)
+        return old, new
+
+    def assert_main_moves(self, target, old, new):
+        result = self.git("merge", "--ff-only", target)
+        if new is None:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("the history gate has not passed", result.stderr)
+            self.assertIn("nor did a fetch find it on origin/main",
+                          result.stderr)
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.git("rev-parse", "main", check=True).stdout.strip(),
+            new or old)
+
+    def test_main_follows_what_a_fetch_found_on_origin(self):
+        # The merge queue lands on GitHub, so no gate here records its pass.
+        for fetch in (("fetch", "-q", "origin"),
+                      ("fetch", "-q", "origin", "main"),
+                      ("fetch",), ("fetch", "--prune", "origin")):
+            with self.subTest(fetch=fetch):
+                self.setUp()
+                old, new = self.main_whose_branch_is_on_github()
+                self.git(*fetch, check=True)
+                self.assert_main_moves("origin/main", old, new)
+
+    def test_a_local_commit_on_top_of_origin_needs_the_gate(self):
+        old, _ = self.main_whose_branch_is_on_github()
+        self.git("fetch", "-q", "origin", check=True)
+        self.git("switch", "-q", "feature", check=True)
+        self.assertEqual(self.commit_message(
+            "tools: d\n\nBody.\n\nCo-Authored-By: N/A\n").returncode, 0)
+        self.git("switch", "-q", "main", check=True)
+        self.assert_main_moves("feature", old, None)
+
+    def test_an_origin_main_that_no_fetch_moved_counts_for_nothing(self):
+        old, _ = self.main_whose_branch_is_on_github()
+        self.git("update-ref", "-m", "by hand", "refs/remotes/origin/main",
+                 "feature", check=True)
+        self.assert_main_moves("origin/main", old, None)
+
+    def test_a_fetch_of_another_branch_as_origin_main_counts_for_nothing(self):
+        for place in ("origin", "."):
+            with self.subTest(place=place):
+                self.setUp()
+                old, _ = self.main_whose_branch_is_on_github()
+                self.git("push", "-q", "origin", "feature:other", check=True)
+                branch = "other" if place == "origin" else "feature"
+                self.git("fetch", place,
+                         "+%s:refs/remotes/origin/main" % branch, check=True)
+                self.assert_main_moves("origin/main", old, None)
+
+    def test_after_a_push_the_refusal_says_how_to_fetch_again(self):
+        # A fetch that finds origin/main where the push put it writes nothing.
+        old, new = self.main_whose_branch_is_on_github()
+        self.git("push", "-q", "origin", "feature:main", check=True)
+        self.git("fetch", "origin", check=True)
+        self.assertEqual(
+            self.git("log", "-g", "-1", "--format=%gs", "origin/main",
+                     check=True).stdout, "update by push\n")
+        result = self.git("merge", "--ff-only", "origin/main")
+        self.assertNotEqual(result.returncode, 0)
+        advice = re.search(r"if it landed on GitHub, `([^`]*)`",
+                           result.stderr)
+        self.assertIsNotNone(advice, result.stderr)
+        self.git("stash", check=True)
+        subprocess.run(["bash", "-c", advice[1]], cwd=self.repo,
+                       env=self.environ, capture_output=True, check=True)
+        self.assert_main_moves("origin/main", old, new)
 
     def assert_dirty_checkout_refuses_the_move(self, dirty):
         # rule-main-checkout-never-dirty: nothing else is written in the

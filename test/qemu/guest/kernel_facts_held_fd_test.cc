@@ -145,7 +145,7 @@ TEST(HeldDescriptorFactsTest, AHeldDirectoryThatWasRemovedIsENOENT) {
 // A directory's link count tells one that was removed from one that was moved,
 // by a descriptor held on it: 0 after an rmdir or a rename over it, and never 0
 // while it has a name, wherever that is. dcfs tells by it whether a directory
-// below a name of dcfs.mountpoints is gone (row F3232).
+// below a name of mountpoints= is gone (row F3232).
 TEST(HeldDescriptorFactsTest, OnlyARemovedDirectorysLinkCountIsZero) {
   std::string top = absl::StrCat(TestTmp(), "/link_counts");
   ASSERT_THAT(Mkdir(top), IsOk());

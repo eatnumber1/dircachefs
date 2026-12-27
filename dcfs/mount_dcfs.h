@@ -4,10 +4,10 @@
 
 // The pure parts of the mount.dcfs wrapper (docs/plan/phases/15, step 15.2):
 // the command line mount(8) runs a mount helper with, the split of its
-// options into dcfs's own (the `dcfs.` prefix, decision 6) and the
-// underlying mount's, the helper's exit statuses, the report the daemon
-// sends the wrapper waiting for it, and the mountinfo questions a remount
-// asks. No syscalls here: main.cc and the modules it uses do the work.
+// options into dcfs's own and the others, the helper's exit statuses, the
+// report the daemon sends the wrapper waiting for it, and the mountinfo
+// questions a remount asks. No syscalls here: main.cc and the modules it uses
+// do the work.
 
 #include <cstdint>
 #include <optional>
@@ -124,45 +124,44 @@ struct HelperArgs {
 // usage error: MarkUsageError).
 absl::StatusOr<HelperArgs> ParseHelperArgs(std::span<const std::string> args);
 
-// The options of a mount, split. Everything not prefixed `dcfs.` is for the
-// underlying mount, verbatim, in order.
+// The options of a mount, split.
 struct HelperOptions {
+  // The options that are not dcfs's own, verbatim, in order.
   std::vector<std::string> native_options;
-  // dcfs.ro or ro (a first mount), or in a remount the last of ro, rw and
-  // dcfs.ro: the dcfs mount, not the backing one.
+  // The last of ro and rw: the dcfs mount, not the backing one.
   bool read_only = false;
   // nosuid, nodev, noexec and their opposites, the last of each: what
   // mount(8)'s generic flags ask of the dcfs mount (a first mount only; a
-  // remount ignores them, as it ignores every option of the underlying
-  // mount).
+  // remount ignores them, as it ignores every option that is not dcfs's
+  // own).
   MountFlagRequest mount_flags;
-  bool foreground = false;  // dcfs.foreground
-  bool remount = false;     // the remount option: only the dcfs mount changes
-  // dcfs.cache_db: the cache database, which a mount must name.
+  bool foreground = false;
+  bool remount = false;  // the remount option: only the dcfs mount changes
+  // cache_db: the cache database, which a mount must name.
   std::optional<std::string> cache_db;
-  // dcfs.context: the SELinux label of the dcfs mount (the kernel's
-  // `context=`), a first mount only.
+  // context: the SELinux label of the dcfs mount (the kernel's `context=`), a
+  // first mount only.
   std::optional<std::string> context;
-  // dcfs.mountpoints, once per use: names of SOURCE's root that a mount is
+  // mountpoints, once per use: names of SOURCE's root that a mount is
   // expected to cover, which dcfs serves as empty directories (dcfs(8),
   // "Binding a raw directory over its name").
   std::vector<std::string> mountpoints;
-  // The remaining dcfs.<flag>[=value] options, each naming an Abseil flag
-  // of the binary (stderrthreshold, v, ...); a bare boolean
-  // is "true".
+  // The <flag>=<value> options, each naming an Abseil flag of the binary
+  // (stderrthreshold, v, ...).
   std::vector<std::pair<std::string, std::string>> flags;
 };
 
-// InvalidArgument for an unknown `dcfs.` option, a missing or bad value, and
-// for native options the mount cannot honor (dcfs makes no underlying mount,
-// a remount does not change it: `ro` there is `dcfs.ro`).
+// InvalidArgument for a missing or bad value of one of dcfs's own options
+// and, on a first mount, for an option that dcfs does not know. A remount
+// keeps one that it does not know (UnhonoredNativeOptions): libmount merges
+// the fstab line or the mount's own options into it.
 absl::StatusOr<HelperOptions> SplitHelperOptions(
     std::span<const std::string> options);
 
 // The native options of a mount that dcfs does not honor (all but what
 // libmount adds to a helper's options or fstab says for mount(8) itself:
 // rw, defaults, nofail, _netdev, noauto, auto, the user options, x-*, and in
-// a remount ro, which is the VFS read-only flag there, applied as dcfs.ro).
+// a remount ro, which dcfs applies).
 std::vector<std::string> UnhonoredNativeOptions(const HelperOptions &options);
 
 // The payload that marks a status as a usage mistake or a refusal to run
@@ -200,7 +199,7 @@ int ExitStatusFor(const absl::Status &status);
 absl::StatusOr<int> DaemonOutcome(const absl::Status &served,
                                   std::string_view init_refusal);
 
-// Sets the Abseil flag `name` (one of the dcfs.<flag> options) from `value`.
+// Sets the Abseil flag `name` (one of the logging options) from `value`.
 // InvalidArgument for a value the flag does not parse, Internal for a name
 // that is no flag.
 absl::Status ApplyFlagOption(const std::string &name, const std::string &value);

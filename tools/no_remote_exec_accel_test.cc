@@ -47,7 +47,7 @@ constexpr std::string_view kUntaggedFix =
     "remote executors. If it must run off them, add the tag to its BUILD "
     "target with a comment naming why, and its line to "
     "tools/cache_trust_allow.txt, by a `Grows:` trailer that "
-    "Integration judges (test/qemu/README.md, \"Under --config=remote\")";
+    "the reviewer judges (test/qemu/README.md, \"Under --config=remote\")";
 
 // One line for each guest test without the tag whose own files read the
 // accelerator, naming the file and line.
@@ -175,7 +175,7 @@ TEST_F(FixtureTest, UntaggedScriptReadingForceTcgFails) {
           "it runs on the remote executors. If it must run off them, add the "
           "tag to its BUILD target with a comment naming why, and its line to "
           "tools/cache_trust_allow.txt, by a `Grows:` trailer that "
-          "Integration judges (test/qemu/README.md, \"Under "
+          "the reviewer judges (test/qemu/README.md, \"Under "
           "--config=remote\")")));
 }
 

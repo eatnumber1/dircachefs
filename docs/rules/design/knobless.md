@@ -29,11 +29,11 @@ can."
   that is not `testonly`, with the libraries its Bazel target depends on, Abseil
   and libfuse among them; the C library and the toolchain's runtime are not
   among them) defines or reads: a flag, a mount option dcfs acts on itself
-  (one with the `dcfs.` prefix, or one of mount(8)'s generic flags the helper
+  (one of dcfs's own, or one of mount(8)'s generic flags the helper
   applies: `nosuid`, `nodev`, `noexec`, their opposites and `ro`; libfuse's
   options are no longer passed through), an environment variable or a file,
   that a user or an administrator can set or change to alter what dcfs does.
-  Any other mount option without the `dcfs.` prefix is not a setting: dcfs
+  Any other mount option is not a setting: dcfs
   makes no backing mount, so `mount.dcfs` refuses such an option, or ignores
   it (mount(8)'s own, such as `nofail` and `x-*`, and any on a remount);
   `remount` itself is mount(8)'s request, not a setting. Nor is state dcfs
@@ -50,7 +50,7 @@ can."
   approved_settings check of tools/repo_shape.py (run by
   //tools:shipped_sources_test) fails on a row whose setting is no longer
   read, and on a setting it does not list: an ABSL_FLAG or
-  a `FLAGS_` global, a getenv or environ, a `dcfs.` mount option, one of
+  a `FLAGS_` global, a getenv or environ, a mount option of dcfs's own, one of
   mount(8)'s generic flags the helper reads (a row `option nosuid`; russ,
   2026-12-21: "the mount helper may apply mount's generic flags to make our
   mount stricter, yes.") or a helper's command-line argument in the sources of

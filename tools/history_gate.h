@@ -300,7 +300,7 @@ bool MisplacedWaiver(std::string_view text);
 // BASE, not at TIP, and is no test: no test file, none of the files `label`
 // names as its own at BASE); `russ YYYY-MM-DD: "words"` (a real date not after
 // `date`, the commit's, and words). What the gate cannot know is
-// Integration's.
+// the reviewer's.
 std::string WaiverProblem(std::string_view reason, std::string_view label,
                           std::string_view date, const WaiverFacts &facts);
 

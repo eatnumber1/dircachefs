@@ -40,7 +40,7 @@ UPDATE inodes SET nlink = NULL, attrs_valid = 0 WHERE nlink = 0
 SELECT i.id, i.mode, i.nlink, d.parent FROM inodes AS i LEFT JOIN dentries AS d
 ON d.inode = i.id AND i.id NOT IN (SELECT inode FROM dirty WHERE reason =
 'mutation' AND carried = 0) ORDER BY i.id
-| A start with a new name of dcfs.mountpoints, or that recovers with one.
+| A start with a new name of mountpoints=, or that recovers with one.
 
 SELECT d.inode, d.name FROM dentries AS d JOIN directories AS r ON r.inode =
 d.inode WHERE d.parent = ? AND d.state = 'present' AND d.inode NOT IN (SELECT

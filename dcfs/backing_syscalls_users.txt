@@ -3,7 +3,7 @@
 # shrink-only: lines
 # backing and its lower layers (file_handle: name_to_handle_at/statx/openat/open_by_handle_at; device_id: fstatfs/ioctl/openat)
 # the FUSE layer: the calls on /dev/fuse, and the daemon's reads of a caller's /proc entries beneath the /proc it opened at startup (both were backing's)
-# startup: main opens --source and the cache database (openat, fstat, fstatat, mkdirat, fchmod); mounts_below statx's the source for its mount id; mountpoints (moved out of main) opens and statx's the dcfs.mountpoints directories of the source's root; fusectl (main's, row F1630) fstatat's a connection's number in the daemon's own fusectl mount
+# startup: main opens --source and the cache database (openat, fstat, fstatat, mkdirat, fchmod); mounts_below statx's the source for its mount id; mountpoints (moved out of main) opens and statx's the mountpoints= directories of the source's root; fusectl (main's, row F1630) fstatat's a connection's number in the daemon's own fusectl mount
 # F3058: the refused start lists the programs that keep a dead mount: openat and getdents64 of /proc, statx of /proc/PID/fd, cwd and root
 # main's (row F3038): makes and opens a block special file in a tmpfs of its own, to ask about the mount's superblock at the stop
 # main's: removexattr on SOURCE's root of a name that nobody has, to ask an NFS server whether it squashes root

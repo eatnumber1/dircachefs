@@ -418,7 +418,7 @@ rules that have one are in
 
 - [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
-- [How a range lands](/docs/rules/process/landing.md)
+- [How a range is submitted](/docs/rules/process/landing.md)
 - [One review](/docs/rules/process/one-review.md)
 - [Little process](/docs/rules/process/little-process.md)
 
@@ -438,7 +438,7 @@ rules that have one are in
 ## Standing instructions from russ (as of 2026-10-05)
 
 - [Dont modify linux](/docs/rules/process/dont-modify-linux.md)
-- [Only Integration pushes and publishes](/docs/rules/process/never-push.md)
+- [Who pushes and publishes](/docs/rules/process/never-push.md)
 - [Confirm destructive](/docs/rules/process/confirm-destructive.md)
 - [Docker is production](/docs/rules/process/docker-is-production.md)
 

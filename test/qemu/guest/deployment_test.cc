@@ -122,7 +122,7 @@ struct Layout {
   // or a plain directory where a sync makes plain directories (any
   // filesystem).
   bool snapshots = false;
-  // Flags every start of the daemon passes (dcfs.mountpoints).
+  // Flags every start of the daemon passes (mountpoints=).
   std::vector<std::string> flags;
 
   std::string Below() const { return absl::StrCat(src, "/", sub); }
@@ -472,7 +472,7 @@ void RunPass(Layout &l, Submount submount) {
   ASSERT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   // The refusal to cache the subvolume is not an error and is not shown at
-  // the default level (dcfs(8): dcfs.v=1 shows it); nothing asked of its stub
+  // the default level (dcfs(8): v=1 shows it); nothing asked of its stub
   // is an error either.
   EXPECT_THAT(ErrorLines(log), IsEmpty());
   EXPECT_THAT(
@@ -996,7 +996,7 @@ TEST(DeploymentDirectoryTest, UncleanStopRereadsTheDirectory) {
   ExpectNoOutOfBandChange(log);
 }
 
-// dcfs.mountpoints (dcfs(8) "Binding a raw directory over its name"): both
+// mountpoints= (dcfs(8) "Binding a raw directory over its name"): both
 // names, once each (mount options are split at commas).
 std::vector<std::string> MountpointFlags() {
   return {absl::StrCat("mountpoints=", kSnapshotDirectory),
@@ -1136,7 +1136,7 @@ void ExpectEmptyReads(const Layout &l, const std::string &at) {
   EXPECT_EQ(second.ino, parent.st_ino);
 }
 
-// With dcfs.mountpoints, cold then warm with the binds as in a pass; then the
+// With mountpoints=, cold then warm with the binds as in a pass; then the
 // binds are missing at a start: the root lists both names, each an empty
 // directory whose owner and mode are the backing's and whose rest stays what it
 // is while SnapRAID syncs on the raw path, every change at or below it is
@@ -1219,7 +1219,7 @@ TEST(DeploymentSnapshotTest, MountpointsServeAMissingBindEmpty) {
                                     /*snapshots=*/true);
 }
 
-// What the disk is read for at a name of dcfs.mountpoints, whose attributes are
+// What the disk is read for at a name of mountpoints=, whose attributes are
 // the backing's: at a boot, before the bind, the directory that the bind reads
 // anyway (systemd asks whether the place is a directory, and whether it is
 // empty); with the bind there, nothing: a listing of the root gives the name
@@ -1310,7 +1310,7 @@ TEST(DeploymentSnapshotTest, ANameAsksTheDiskNoMoreThanItsBind) {
                                     /*snapshots=*/true);
 }
 
-// dcfs.mountpoints' names must be directories of SOURCE's root, or dcfs
+// the `mountpoints=` names must be directories of SOURCE's root, or dcfs
 // refuses to start. One made on the backing while dcfs served the root
 // without it (MadeNativelyWhileServedIsNotSeen), which the cache has as
 // absent, is found again at the start: the cache's answer is known wrong,
@@ -1332,7 +1332,7 @@ TEST(DeploymentDirectoryTest, MountpointsMustExistAndAreFoundAgain) {
                        StartDaemon(l, MountpointFlags()));
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   EXPECT_THAT(log, HasSubstr(absl::StrCat(
-                       "dcfs.mountpoints: ", kSnapshotDirectory,
+                       "mountpoints: ", kSnapshotDirectory,
                        " is a directory of SOURCE's root, which the cache had "
                        "as absent")));
   EXPECT_THAT(ListDirectory(l.cached),
@@ -1342,11 +1342,11 @@ TEST(DeploymentDirectoryTest, MountpointsMustExistAndAreFoundAgain) {
   ASSERT_THAT(mount->Unmount(), IsOk());
 }
 
-// A cache built without dcfs.mountpoints holds rows below kSnapshotDirectory:
+// A cache built without mountpoints= holds rows below kSnapshotDirectory:
 // a listing of it with its snapshots' stubs (pinned in that run), a
 // directory, and a file written into it through dcfs, its row and its
 // directory's dirty when the run is killed. The next start with
-// dcfs.mountpoints forgets what they say before serving (ForgetSides), logged
+// mountpoints= forgets what they say before serving (ForgetSides), logged
 // once at INFO with the count; serves the name empty; holds no snapshot, so one
 // deleted on the raw path is let go at once; and keeps the dirty rows until
 // its sync point's syncfs, which clears them.
