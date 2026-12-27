@@ -632,8 +632,7 @@ TEST(MovedFamiliesTest,
            dcfs::RequiredVariable("SUITE_TESTS"), ' ', absl::SkipEmpty())) {
     std::pair<std::string_view, std::string_view> pair =
         absl::StrSplit(word, '=');
-    absl::StatusOr<std::string> text =
-        dcfs::ReadFileToString(std::string(pair.second));
+    absl::StatusOr<std::string> text = dcfs::ReadFileToString(pair.second);
     EXPECT_TRUE(text.ok()) << pair.second << ": " << text.status();
     for (std::string_view test :
          absl::StrSplit(text.value_or(""), '\n', absl::SkipEmpty())) {

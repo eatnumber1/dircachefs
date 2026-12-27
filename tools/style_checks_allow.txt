@@ -381,7 +381,6 @@ dcfs/fsck_test.cc|<file scope>|pointer_without_nullability|2
 dcfs/fsck_test.cc|__wrap_unlinkat|pointer_without_nullability|1
 dcfs/fsck_test.cc|__wrap_waitpid|pointer_without_nullability|1
 dcfs/fuse_dispatch.cc|LogRequest|const_local_value|2
-dcfs/fsck_test.cc|<file scope>|misc-include-cleaner|1
 dcfs/fsck_test.cc|Create|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/fsck_test.cc|Install|const_local_value|1
 dcfs/fsck_test.cc|Install|cppcoreguidelines-avoid-magic-numbers|2
@@ -594,7 +593,7 @@ bedrock/syscalls.cc|FuseDeviceOption|syscalls_helper|1
 bedrock/syscalls.cc|capget|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/syscalls.cc|capset|cppcoreguidelines-avoid-magic-numbers|1
 bedrock/syscalls.cc|chdir|const_local_value|1
-bedrock/syscalls.cc|clock_gettime|misc-include-cleaner|2
+bedrock/syscalls.cc|clock_gettime|misc-include-cleaner|1
 bedrock/syscalls.cc|fchmodat|const_local_value|1
 bedrock/syscalls.cc|fgetxattr|pointer_without_nullability|1
 bedrock/syscalls.cc|flistxattr|pointer_without_nullability|1
@@ -614,7 +613,6 @@ bedrock/syscalls.cc|mount|google-runtime-int|1
 bedrock/syscalls.cc|mount|pointer_without_nullability|3
 bedrock/syscalls.cc|msync|pointer_without_nullability|1
 bedrock/syscalls.cc|munmap|pointer_without_nullability|1
-bedrock/syscalls.cc|nanosleep|misc-include-cleaner|1
 bedrock/syscalls.cc|poll|const_local_value|1
 bedrock/syscalls.cc|poll|google-runtime-int|3
 bedrock/syscalls.cc|pread|pointer_without_nullability|1
@@ -629,7 +627,6 @@ bedrock/syscalls.cc|readv|pointer_without_nullability|1
 bedrock/syscalls.cc|realpath|const_local_value|1
 bedrock/syscalls.cc|realpath|misc-include-cleaner|1
 bedrock/syscalls.cc|removexattr|const_local_value|2
-bedrock/syscalls.cc|renameat2|misc-include-cleaner|1
 bedrock/syscalls.cc|send|const_local_value|1
 bedrock/syscalls.cc|send|pointer_without_nullability|1
 bedrock/syscalls.cc|setfsgid|modernize-use-integer-sign-comparison|1

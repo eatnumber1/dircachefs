@@ -161,9 +161,10 @@ std::string UmlMakeImage(const UmlMkfsTools &tools,
   if (disk.fstype == "btrfs") {
     return Run({tools.mkfs_btrfs, "-q", "-f", path}, environment, {});
   }
-  if (std::string refusal = XfsOptionsRefusal(disk, tools.mkfs_xfs_options);
+  if (std::string_view refusal =
+          XfsOptionsRefusal(disk, tools.mkfs_xfs_options);
       !refusal.empty()) {
-    return refusal;
+    return std::string(refusal);
   }
   if (disk.fstype == "xfs") {
     // --mkfs-xfs-options (xfs_mkfs_options.bzl): the features xfsprogs 7.0

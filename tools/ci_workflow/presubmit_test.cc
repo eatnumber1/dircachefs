@@ -226,8 +226,7 @@ TEST(QueueTest, AQueueWithoutALimitOfItsOwnIsRejected) {
   constexpr std::string_view kLimit = "    checks_timeout: 6 hours\n";
   for (std::string_view other : {"", "    checks_timeout: auto\n"}) {
     EXPECT_THAT(
-        QueueProblems(Edited(mergify, {.old_text = std::string(kLimit),
-                                       .new_text = std::string(other)})),
+        QueueProblems(Edited(mergify, {.old_text = kLimit, .new_text = other})),
         ElementsAre(HasSubstr("checks_timeout")))
         << other;
   }
@@ -250,8 +249,7 @@ TEST(QueueTest, AQueueThatTakesAPullRequestNobodyLabelledIsRejected) {
         "  auto_merge_conditions:\n    - label = submit\n"
         "    - -check-failure = take-off\n"}) {
     EXPECT_THAT(
-        QueueProblems(Edited(mergify, {.old_text = std::string(kLabel),
-                                       .new_text = std::string(other)})),
+        QueueProblems(Edited(mergify, {.old_text = kLabel, .new_text = other})),
         ElementsAre(HasSubstr("label = submit")))
         << other;
   }

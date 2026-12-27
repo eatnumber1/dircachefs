@@ -17,8 +17,9 @@
 
 namespace dcfs {
 
-// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves the names that
-// are given by `__asm__`.
+// The linker resolves the names that are given by `__asm__`, and each returns
+// the type that its symbol returns.
+// NOLINTBEGIN(misc-use-internal-linkage,modernize-use-string-view)
 absl::Status CloseIt(FileDescriptor) __asm__(
     "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE");
 absl::Status CloseIt(FileDescriptor fd) {
@@ -72,6 +73,6 @@ int GuardAcquire(const uint8_t *absl_nonnull guard) {
 }
 void GuardRelease(uint8_t *absl_nonnull guard) __asm__("__cxa_guard_release");
 void GuardRelease(uint8_t *absl_nonnull guard) { *guard = 1; }
-// NOLINTEND(misc-use-internal-linkage)
+// NOLINTEND(misc-use-internal-linkage,modernize-use-string-view)
 
 }  // namespace dcfs

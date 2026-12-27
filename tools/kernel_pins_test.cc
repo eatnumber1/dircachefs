@@ -401,7 +401,7 @@ TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
   for (std::string_view path : absl::StrSplit(
            RequiredVariable("PRODUCT_SOURCES"), ' ', absl::SkipEmpty())) {
     if (!IsProductSource(path)) continue;
-    absl::StatusOr<std::string> text = ReadFileToString(std::string(path));
+    absl::StatusOr<std::string> text = ReadFileToString(path);
     ASSERT_TRUE(text.ok()) << path << ": " << text.status();
     for (PinnedCase &pin : PinnedCasesOf(path, *text)) {
       pins.push_back(std::move(pin));
@@ -410,7 +410,7 @@ TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
   absl::btree_map<std::string, std::vector<std::string>> defined;
   for (std::string_view path : absl::StrSplit(RequiredVariable("TEST_SOURCES"),
                                               ' ', absl::SkipEmpty())) {
-    absl::StatusOr<std::string> text = ReadFileToString(std::string(path));
+    absl::StatusOr<std::string> text = ReadFileToString(path);
     ASSERT_TRUE(text.ok()) << path << ": " << text.status();
     for (const std::string &name : DefinedCasesOf(*text)) {
       defined[name].emplace_back(path);
@@ -428,8 +428,7 @@ TEST(RealTree, EveryPinnedCaseExistsAndRunsWithoutDcfsOnEveryKernel) {
                                               ' ', absl::SkipEmpty())) {
     std::pair<std::string_view, std::string_view> pair =
         absl::StrSplit(word, '=');
-    absl::StatusOr<std::string> tests =
-        ReadFileToString(std::string(pair.second));
+    absl::StatusOr<std::string> tests = ReadFileToString(pair.second);
     ASSERT_TRUE(tests.ok()) << pair.second << ": " << tests.status();
     for (std::string_view test :
          absl::StrSplit(*tests, '\n', absl::SkipEmpty())) {

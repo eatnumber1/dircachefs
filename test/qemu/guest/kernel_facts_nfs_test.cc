@@ -4023,7 +4023,7 @@ TEST_F(NfsFactsTest, PassthroughOnAnNfsFile) {
 // The NFS client refuses an append with O_DIRECT (EINVAL), which makes the
 // server's own open fail; every other open is a passthrough open on which the
 // server is asked for no data.
-std::string ExpectedPassthroughOpen(int flags) {
+std::string_view ExpectedPassthroughOpen(int flags) {
   if (flags == (O_RDWR | O_DIRECT | O_APPEND)) return "EINVAL server_asked=0";
   switch (flags & O_ACCMODE) {
     case O_RDONLY:

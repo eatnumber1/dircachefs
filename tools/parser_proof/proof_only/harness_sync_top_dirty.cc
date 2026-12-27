@@ -70,8 +70,9 @@ union Storage {
 // The ids, the root's first. Their order says nothing to a climb.
 constexpr std::array<InodeId, kDirectories> kIds = {kRootInode, 5, 4, 3};
 
-// The directory that the last climb named, or 0.
-InodeId g_named = 0;
+// The directory that the last climb named, or 0. Only the vacuity proofs read
+// it.
+[[maybe_unused]] InodeId g_named = 0;
 
 // Directory 1 is asked about; i is held by i + 1, and the last, `length`, by
 // directory `last_above`.

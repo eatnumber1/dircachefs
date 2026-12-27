@@ -18,8 +18,8 @@ namespace {
 TEST(LlvmSupportTest, ReportsTheVersionOfThePinnedSource) {
   // Not LLVM_VERSION_STRING: the overlay's configure.bzl does not parse the
   // empty LLVM_VERSION_SUFFIX of cmake/Modules/LLVMVersion.cmake and joins
-  // "None", so that macro is "22.1.8None".
-  EXPECT_EQ(LLVM_VERSION_MAJOR, 22);
+  // "None", so that macro is "23.1.8None".
+  EXPECT_EQ(LLVM_VERSION_MAJOR, 23);
   EXPECT_EQ(LLVM_VERSION_MINOR, 1);
   EXPECT_EQ(LLVM_VERSION_PATCH, 8);
 }

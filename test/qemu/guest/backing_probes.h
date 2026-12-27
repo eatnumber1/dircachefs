@@ -23,7 +23,7 @@ namespace dcfs {
 std::string Path(std::string_view dir, std::string_view name);
 
 // "yes" or "no".
-std::string YesNo(bool b);
+std::string_view YesNo(bool b);
 
 // A syscall's result as text: the value (yes or no for a bool), or "-1 " and
 // the errno's name, as "-1 EINVAL".
@@ -34,7 +34,7 @@ std::string Outcome(const absl::StatusOr<T> &result) {
                         ErrnoToErrorName(StatusToErrno(result.status())));
   }
   if constexpr (std::is_same_v<T, bool>) {
-    return YesNo(*result);
+    return std::string(YesNo(*result));
   } else {
     return absl::StrCat(*result);
   }

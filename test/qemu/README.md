@@ -2230,7 +2230,7 @@ fail every ASan build.
 `--config=ubsan` is `-fsanitize=undefined -fsanitize=vptr` with
 `-fno-sanitize-recover=all` (any report kills the process, so the test fails)
 and the C++ runtime linked (`-fsanitize-link-c++-runtime`). Named explicitly
-because clang 22's `undefined` omits `vptr`, so `//dcfs:ubsan_runtime_test`
+because clang 23's `undefined` omits `vptr`, so `//dcfs:ubsan_runtime_test`
 would not catch the misuse. Deliberately left out: `implicit-conversion`
 (measured 2026-10-07: the first report of every unit test is SQLite's
 `sqlite3.c:190778`, a defined `int` to `unsigned` sign change, and it ends the

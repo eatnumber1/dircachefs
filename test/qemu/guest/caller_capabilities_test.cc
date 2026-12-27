@@ -420,7 +420,7 @@ TEST(CallerCapabilitiesTest,
               done += Outcome(
                   syscalls::open(Path(dir, "userns-otrunc"), O_WRONLY | O_TRUNC)
                       .status());
-              done += " ";
+              done += ' ';
             }
             return done;
           }),
@@ -451,7 +451,7 @@ TEST(CallerCapabilitiesTest,
                         std::string done;
                         for (const FileDescriptor &fd : held) {
                           done += Outcome(BackingTruncate(ProcFdPath(fd), 4));
-                          done += " ";
+                          done += ' ';
                         }
                         return done;
                       }),
@@ -481,7 +481,7 @@ TEST(CallerCapabilitiesTest, ANamespacedHolderKeepsSetgidOnAnUnlinkedOpenFile) {
                                 std::string done;
                                 for (const FileDescriptor &fd : held) {
                                   done += Outcome(BackingFtruncate(fd, 4));
-                                  done += " ";
+                                  done += ' ';
                                 }
                                 return done;
                               }),

@@ -208,8 +208,8 @@ std::optional<char> UmlRootfsLetter(const std::vector<UmlDisk> &disks,
   return static_cast<char>(highest + 1);
 }
 
-std::string XfsOptionsRefusal(const UmlDisk &disk,
-                              std::string_view mkfs_xfs_options) {
+std::string_view XfsOptionsRefusal(const UmlDisk &disk,
+                                   std::string_view mkfs_xfs_options) {
   if (disk.fstype == "xfs" && mkfs_xfs_options.empty()) {
     return "an xfs disk needs --mkfs-xfs-options (xfs_mkfs_options.bzl)";
   }
@@ -222,8 +222,8 @@ std::optional<std::string> UmlUbdWord(bool time_travel_ext, char letter,
   return absl::StrCat("ubd", letter - 'a', "=", image);
 }
 
-std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
-                                bool has_append) {
+std::string_view ShellOptionsRefusal(bool has_script, bool has_rootfs,
+                                     bool has_append) {
   if (!has_script && (has_rootfs || has_append)) {
     return "--rootfs and --append are for a shell test (--e2e)";
   }
@@ -544,8 +544,9 @@ RequestFields ReadRequest(const std::string &line) {
       static_cast<void>(absl::SimpleAtoi(word, &fields.bytes));
     } else if (absl::ConsumePrefix(&word, "sector=")) {
       if (absl::SimpleAtoi(word, &number)) fields.sector = number;
-    } else if (absl::ConsumePrefix(&word, "submit_ns=")) {
-      if (absl::SimpleAtoi(word, &number)) fields.submit_ns = number;
+    } else if (absl::ConsumePrefix(&word, "submit_ns=") &&
+               absl::SimpleAtoi(word, &number)) {
+      fields.submit_ns = number;
     }
   }
   return fields;
@@ -932,7 +933,7 @@ std::string UmlBootsDifference(
                             : absl::StrCat("the boots differ: ", difference);
 }
 
-std::string UmlUnseededBootsProblem(
+std::string_view UmlUnseededBootsProblem(
     const std::vector<std::vector<std::string>> &logs) {
   if (logs.size() < 2) return "fewer than two boots to compare";
   if (logs[0].empty()) return "boot 1 printed no TT-LOG lines";
@@ -942,9 +943,9 @@ std::string UmlUnseededBootsProblem(
   return "every boot logged the same bytes";
 }
 
-std::string UmlExpectOptionsRefusal(std::string_view expect,
-                                    std::string_view build, bool request_log,
-                                    int boots) {
+std::string_view UmlExpectOptionsRefusal(std::string_view expect,
+                                         std::string_view build,
+                                         bool request_log, int boots) {
   if (expect.empty() && build.empty()) return "";
   if (expect.empty() || build.empty()) {
     return "--expect and --build go together";
@@ -956,8 +957,8 @@ std::string UmlExpectOptionsRefusal(std::string_view expect,
   return "";
 }
 
-std::string UmlScheduleOptionsRefusal(bool time_travel_ext,
-                                      std::string_view schedule) {
+std::string_view UmlScheduleOptionsRefusal(bool time_travel_ext,
+                                           std::string_view schedule) {
   if (!time_travel_ext && !schedule.empty()) {
     return "--schedule needs --time-travel=ext";
   }
@@ -1015,8 +1016,9 @@ std::string UmlSkipsProblem(std::string_view expected, const SkipReport &seen,
                       absl::StrJoin(comparison.problems, "; "));
 }
 
-std::string UmlSeedOptionsRefusal(bool time_travel_ext, std::string_view seed,
-                                  bool unseeded, int boots) {
+std::string_view UmlSeedOptionsRefusal(bool time_travel_ext,
+                                       std::string_view seed, bool unseeded,
+                                       int boots) {
   if (!time_travel_ext && !seed.empty()) {
     return "--seed needs --time-travel=ext";
   }
@@ -1299,7 +1301,7 @@ std::string UmlVerdict::FailureReason(int wait_status) const {
   return "";
 }
 
-std::string UmlRowsNotJudgedNote(bool noisy) {
+std::string_view UmlRowsNotJudgedNote(bool noisy) {
   if (!noisy) return "";
   return "the expected rows were not judged: the run is noisy (DCFS_NOISY=1) "
          "and they are the quiet kernel's";

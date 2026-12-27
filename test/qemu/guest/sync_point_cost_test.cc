@@ -813,7 +813,7 @@ class Settle {
       size_t end = 0;
       while ((end = pending_.find('\n')) != std::string::npos) {
         std::string_view line(pending_.data(), end);
-        if (!line.empty() && !line.starts_with("#")) {
+        if (!line.empty() && !line.starts_with('#')) {
           RETURN_IF_ERROR(Consume(line));
         }
         pending_.erase(0, end + 1);

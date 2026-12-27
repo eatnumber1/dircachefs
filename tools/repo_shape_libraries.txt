@@ -138,10 +138,10 @@ repository:valgrind | - | outside | a program the guest runs; only the client-re
 repository:xfsprogs | libhandle | linked | libhandle alone, built into the testonly src/t_immutable of xfstests
 repository:xfstests | xfstests | linked | fsstress and fsx are built from it as test binaries
 
-# The toolchain tarball (LLVM 22.1.8) and its Debian packages. libc++,
+# The toolchain tarball (LLVM 23.1.8) and its Debian packages. libc++,
 # libc++abi, libunwind and compiler-rt are static in every binary; the
 # prebuilt tools run during the build and carry their own copies of LLVM and
-# clang (clang-22, lld, clang-tidy, clang-query, clangd, ...), which stay
+# clang (clang-23, lld, clang-tidy, clang-query, clangd, ...), which stay
 # outside while the Tooling libraries are built from source: repository:llvm-raw
 # is the one linked copy (the llvm-from-source slices of
 # docs/plan/phases/25-style-convergence.md).
@@ -149,14 +149,11 @@ toolchain:llvm-project | c++-stdlib | linked | libc++ and libc++abi are static i
 toolchain:llvm-project | unwinder | linked | LLVM's libunwind is static in every binary
 toolchain:llvm-project | compiler-rt | linked | the builtins are static in every binary
 toolchain:llvm-project | llvm-clang | outside | each prebuilt tool carries a static copy: a host tool
-toolchain:llvm-project | zstd | outside | static inside clang-22, clang-tidy and lld: host tools
+toolchain:llvm-project | zstd | outside | static inside clang-23, clang-tidy and lld: host tools
 toolchain-deb:glibc | glibc | linked | the sysroot's headers and libc.a, linked statically
 toolchain-deb:linux | linux-uapi | linked | UAPI headers compiled into dcfs
 toolchain-deb:gcc-12 | c++-stdlib | outside | libstdc++ runs the prebuilt tools: a host tool's library
 toolchain-deb:gcc-12 | unwinder | outside | libgcc_s runs the prebuilt tools: a host tool's library
-toolchain-deb:icu | icu | outside | loaded by libxml2 for the prebuilt lld
-toolchain-deb:libxml2 | libxml2 | outside | loaded by the prebuilt lld
-toolchain-deb:xz-utils | xz | outside | liblzma, loaded by libxml2 for the prebuilt lld
 toolchain-deb:zlib | zlib | outside | zlib1g, loaded by the prebuilt tools
 # Guest userlands and host tools stay outside until linked or loaded (the
 # scope note of F115 in docs/plan/phases/25-style-convergence.md, which

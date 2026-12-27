@@ -85,7 +85,7 @@ TEST(UmlMconsoleTest, DumpIsCompleteWithHeadersATaskATraceAndTheEnd) {
   }
   EXPECT_EQ(dump.Problem(), "the dump lacks its end line");
   EXPECT_FALSE(dump.Ended());
-  dump.Feed(std::string(kUmlDumpEndLine));
+  dump.Feed(kUmlDumpEndLine);
   EXPECT_TRUE(dump.Ended());
   EXPECT_THAT(dump.Problem(), IsEmpty());
 }
@@ -109,7 +109,7 @@ TEST(UmlMconsoleTest, DumpNamesAWantedLineOrSaysItIsMissing) {
         "tt: 12 syscalls since the last step, last nr=21 ret=0"}) {
     dump.Feed(line);
   }
-  dump.Feed(std::string(kUmlDumpEndLine));
+  dump.Feed(kUmlDumpEndLine);
   EXPECT_EQ(dump.Problem(),
             "the dump lacks a line matching tt: [0-9]+ syscalls .* ret=-2$");
   dump.Feed(

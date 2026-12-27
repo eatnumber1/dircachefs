@@ -29,7 +29,7 @@ absl::StatusOr<std::string> VariantFilesystem();
 // The mount options of the variant's filesystem for these tests: btrfs gets a
 // commit interval that no test outlasts (an hour), so that no commit but the
 // ones the test asks for happens on its own.
-std::string MountOptions(std::string_view filesystem);
+std::string_view MountOptions(std::string_view filesystem);
 
 // Sectors of a disk.
 struct DiskRange {

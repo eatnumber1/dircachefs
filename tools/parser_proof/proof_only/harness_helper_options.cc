@@ -330,7 +330,7 @@ void ProveOption(std::string_view start, size_t equals, bool remount) {
 // MOST_BYTES, and a first mount and a remount.
 template <typename Prove, size_t... kMore>
 void ForEachCase(Prove prove, std::index_sequence<kMore...>) {
-  auto either = [&]<size_t kLength>() {
+  auto either = [&]<size_t kLength> {
     bool first_mount = Either();
     if (!first_mount && !Either()) return false;
     prove.template operator()<kLength>(!first_mount);

@@ -12,7 +12,7 @@
     "rules_cc+": "C++ build rules (link_extra_lib is an empty library by default): no code in the binaries"
   },
   "toolchain_runtime": {
-    "llvm-project": {"version": "22.1.8", "repo": "https://github.com/llvm/llvm-project", "tag": "llvmorg-22.1.8", "commit": "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1", "osv": "no-records"}
+    "llvm-project": {"version": "23.1.8", "repo": "https://github.com/llvm/llvm-project", "tag": "llvmorg-23.1.8", "commit": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3", "osv": "no-records"}
   },
   "shipped_debs": {
     "libc6-dev": "glibc 2.41 (Debian 13, trixie) of the sysroot (third_party/llvm), scoped to its startfiles Scrt1.o, crti.o and crtn.o, which every dynamic link takes (tools/sysroot_objects.txt, checked by //tools:sysroot_objects_test); the glibc libraries are linked dynamically and are the installing host's, so a glibc record that is not about those startfiles does not affect the binary. The other packages of the sysroot and the runtime libraries run the toolchain or the sanitizer guests and are test-only"

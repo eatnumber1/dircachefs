@@ -58,6 +58,7 @@ BackingFilesystem BackingFilesystemFor(int64_t, std::string_view) {
 }
 void AskHowToSync(int64_t, const FileDescriptor &, BackingFilesystem &) {}
 // A line of the log.
+// NOLINTNEXTLINE(modernize-use-string-view): the type the program calls it by
 std::string GenericWayWarning(int64_t) { return {}; }
 
 absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &) {

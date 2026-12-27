@@ -188,11 +188,10 @@ std::string_view KindOf(const clang::Decl &declaration) {
 
 // The name of `declaration`, or that of the typedef that names it.
 std::string NameOfDeclaration(const clang::NamedDecl &declaration) {
-  if (const auto *tag = llvm::dyn_cast<clang::TagDecl>(&declaration)) {
-    if (tag->getIdentifier() == nullptr) {
-      const clang::TypedefNameDecl *alias = tag->getTypedefNameForAnonDecl();
-      return alias == nullptr ? "(unnamed)" : alias->getNameAsString();
-    }
+  if (const auto *tag = llvm::dyn_cast<clang::TagDecl>(&declaration);
+      tag != nullptr && tag->getIdentifier() == nullptr) {
+    const clang::TypedefNameDecl *alias = tag->getTypedefNameForAnonDecl();
+    return alias == nullptr ? "(unnamed)" : alias->getNameAsString();
   }
   return declaration.getNameAsString();
 }

@@ -123,7 +123,7 @@ void Spawn(const std::vector<std::string> &argv, SpawnResult *run) {
 }
 
 // What is wrong with the ELF header `header` of a file of `size` bytes, or "".
-std::string HeaderProblem(const Elf64_Ehdr &header, std::size_t size) {
+std::string_view HeaderProblem(const Elf64_Ehdr &header, std::size_t size) {
   if (!std::ranges::equal(std::span(header.e_ident).first(SELFMAG),
                           std::string_view(ELFMAG))) {
     return "is no ELF";
@@ -157,8 +157,8 @@ std::string NotStaticBecause(const fs::path &path) {
   if (bytes.size() < sizeof(Elf64_Ehdr)) return "is too short for an ELF";
   std::span<const char> image(bytes);
   auto header = dcfs::Load<Elf64_Ehdr>(image);
-  std::string problem = HeaderProblem(header, bytes.size());
-  if (!problem.empty()) return problem;
+  std::string_view problem = HeaderProblem(header, bytes.size());
+  if (!problem.empty()) return std::string(problem);
   bool loads = false;
   for (Elf64_Half index = 0; index < header.e_phnum; ++index) {
     auto program = dcfs::Load<Elf64_Phdr>(

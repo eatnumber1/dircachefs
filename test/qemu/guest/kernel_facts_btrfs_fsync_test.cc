@@ -97,7 +97,7 @@ class BtrfsAbortFactsTest : public FailingDiskTest {
 // asks for it.
 enum class Trigger { kSyncfs, kStartSync, kFsyncOfTheFile };
 
-std::string Name(Trigger trigger) {
+std::string_view Name(Trigger trigger) {
   switch (trigger) {
     case Trigger::kSyncfs:
       return "syncfs";
@@ -270,8 +270,7 @@ absl::Status LetPagesStayDirty() {
   // chosen: percent of the threshold; any share is above one page, and the
   // disks' 40 and this for two file systems stay under the 100 of all.
   constexpr std::string_view kShare = "10";
-  ASSIGN_OR_RETURN(std::vector<std::string> entries,
-                   ListDirectory(std::string(kSysfs)));
+  ASSIGN_OR_RETURN(std::vector<std::string> entries, ListDirectory(kSysfs));
   for (const std::string &entry : entries) {
     if (entry == "features") continue;  // The one that is no file system.
     RETURN_IF_ERROR(

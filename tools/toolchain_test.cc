@@ -21,8 +21,8 @@ namespace {
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
-// Moves together with tools/toolchain_fixtures/llvm_22.txt.
-constexpr std::string_view kExpectedVersion = "22.1.8";
+// Moves together with tools/toolchain_fixtures/llvm_23.txt.
+constexpr std::string_view kExpectedVersion = "23.1.8";
 
 // Why the compiler that `info` describes is not the pinned clang, or "" if it
 // is.
@@ -37,7 +37,7 @@ std::string ToolchainProblem(std::string_view info) {
   if (!pinned_repository) {
     return absl::StrCat("the compiler is not from @llvm_toolchain:\n", info);
   }
-  // The space ends the version: 22.1.80 is another one.
+  // The space ends the version: 23.1.80 is another one.
   if (!absl::StrContains(
           info, absl::StrCat("clang version ", kExpectedVersion, " "))) {
     return absl::StrCat("expected clang version ", kExpectedVersion, ":\n",
@@ -58,7 +58,7 @@ TEST(ToolchainTest, TheToolchainIsThePinnedClang) {
 
 TEST(ToolchainTest, ThePinnedClangsInfoIsAccepted) {
   ASSERT_OK_AND_ASSIGN(std::string info,
-                       ScriptReadFile(Fixture("llvm_22.txt")));
+                       ScriptReadFile(Fixture("llvm_23.txt")));
   EXPECT_THAT(ToolchainProblem(info), IsEmpty());
 }
 
@@ -69,13 +69,13 @@ TEST(ToolchainTest, AHostGccIsRejected) {
 
 TEST(ToolchainTest, AnotherClangVersionIsRejected) {
   ASSERT_OK_AND_ASSIGN(std::string info,
-                       ScriptReadFile(Fixture("llvm_23.txt")));
+                       ScriptReadFile(Fixture("llvm_22.txt")));
   EXPECT_THAT(ToolchainProblem(info), HasSubstr("expected clang version"));
 }
 
 TEST(ToolchainTest, AVersionThatOnlyStartsLikeThePinnedOneIsRejected) {
   ASSERT_OK_AND_ASSIGN(std::string info,
-                       ScriptReadFile(Fixture("llvm_22.txt")));
+                       ScriptReadFile(Fixture("llvm_23.txt")));
   std::string longer = absl::StrReplaceAll(
       info, {{kExpectedVersion, absl::StrCat(kExpectedVersion, "0")}});
   EXPECT_THAT(ToolchainProblem(longer), HasSubstr("expected clang version"));

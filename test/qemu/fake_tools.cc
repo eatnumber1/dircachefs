@@ -188,7 +188,7 @@ int Testutil(const Environment &environment,
 std::string ArgumentsAfterTheName(const std::vector<std::string> &arguments) {
   std::string joined;
   for (std::size_t i = 1; i < arguments.size(); ++i) {
-    if (i > 1) joined += " ";
+    if (i > 1) joined += ' ';
     joined += arguments[i];
   }
   return joined;

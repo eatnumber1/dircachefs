@@ -240,7 +240,7 @@ class FsckSourceTest : public ::testing::Test {
   absl::Status RunSql(std::string_view sql) const {
     sqlite3::ConnectionFactory factory = {.path = cache_, .vfs_name = ""};
     ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
-    return db.ExecScript(std::string(sql));
+    return db.ExecScript(sql);
   }
 
   // The one number that `sql` gives.

@@ -2143,6 +2143,13 @@ SUPPRESSION_ENTRIES = (
      "it wants every enumerator even with a default, and "
      "absl::StatusCode carries a reserved enumerator Abseil says to "
      "cover with default"),
+    (".bazelrc", "-Wno-lifetime-safety",
+     "every compile of ours (phase 7.3's deny-list)",
+     "it calls a reference to a container dangling once the container "
+     "grows (F4102)"),
+    (".bazelrc", "-Wno-lifetime-safety-suggestions",
+     "every compile of ours (phase 7.3's deny-list)",
+     "it asks for the annotations of -Wlifetime-safety, which is off"),
     (".bazelrc", "-Wno-covered-switch-default",
      "every compile of ours (phase 7.3's deny-list)",
      "the exhaustive-switches rule asks for a default on a switch over "

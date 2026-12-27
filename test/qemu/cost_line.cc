@@ -138,7 +138,8 @@ std::string DaemonCountsReport(
   return report;
 }
 
-std::string MissingCountersVerdict(std::string_view cmdline, size_t files) {
+std::string_view MissingCountersVerdict(std::string_view cmdline,
+                                        size_t files) {
   if (files > 0) return "";
   for (std::string_view word :
        absl::StrSplit(cmdline, absl::ByAsciiWhitespace(), absl::SkipEmpty())) {

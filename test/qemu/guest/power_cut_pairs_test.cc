@@ -121,10 +121,10 @@ absl::StatusOr<uint64_t> BytesOf(std::string_view device) {
 }
 
 // Both disks' filesystem.
-std::string Fstype() { return DCFS_BACKING_FSTYPE; }
+std::string_view Fstype() { return DCFS_BACKING_FSTYPE; }
 
 // Commits only when asked: what a cut finds is the workload's.
-std::string MountData() {
+std::string_view MountData() {
   if (Fstype() == "ext4") return "commit=2147483,no_prefetch_block_bitmaps";
   if (Fstype() == "btrfs") return "commit=2147483";
   return "";
@@ -166,8 +166,9 @@ class PairDisk {
   }
 
   absl::Status Mount(uint64_t flags) const {
-    return BackingMount(dm_->path().c_str(), mountpoint_, Fstype().c_str(),
-                        flags, MountData().c_str());
+    return BackingMount(dm_->path().c_str(), mountpoint_,
+                        std::string(Fstype()).c_str(), flags,
+                        std::string(MountData()).c_str());
   }
   // Not lazily: the disk's next mount must read what is on it.
   absl::Status Unmount() const { return BackingUmount2(mountpoint_, 0); }
