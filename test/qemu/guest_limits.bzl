@@ -923,6 +923,7 @@ GUEST_LIMITS = {
     "//test/qemu:trace_setattr_test": ("long", 30, 39.5, 143.9, "2026-12-26", "plain"),
     "//test/qemu:trace_write_test": ("eternal", 28, 161.2, 588.4, "2026-12-26", "asan"),
     "//test/qemu:tt_bound_test_uml": ("eternal", 14, 154, 656.9, "2026-12-26", "plain"),
+    "//test/qemu:update_from_release_test": ("moderate", 11, 6.4, 10.7, "2026-12-26", "asan"),
     "//test/qemu:xfstests_ext_generic_192_test_btrfs_uml": ("long", 8, 19.7, 35.3, "2026-12-26", "asan"),
     "//test/qemu:xfstests_ext_generic_192_test_ext4_journal_uml": ("long", 8, 23.95, 36, "2026-12-26", "asan"),
     "//test/qemu:xfstests_ext_generic_192_test_ext4_uml": ("moderate", 12, 8, 31.3, "2026-12-26", "plain"),

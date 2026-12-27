@@ -782,6 +782,17 @@ http_archive(
     urls = ["https://github.com/jgm/pandoc/releases/download/3.12/pandoc-3.12-linux-amd64.tar.gz"],
 )
 
+# dcfs v0.3.0 as released, for the test of an update from it
+# (//test/qemu:update_from_release_test). The sha256 is the release's own
+# SHA256SUMS'; a release never changes, so neither does this pin.
+http_file(
+    name = "dcfs_v0_3_0",
+    downloaded_file_path = "dcfs",
+    executable = True,
+    sha256 = "29dfd745976b64f922fbad3621f8f2e3197e6a29784a8f557304fc58263951cc",
+    urls = ["https://github.com/eatnumber1/dircachefs/releases/download/v0.3.0/dcfs"],
+)
+
 # Step 25.83: buildozer, which //tools:test_scope_test uses to read the
 # statements of a BUILD file that Bazel cannot load. The static Linux
 # release binary, pinned by sha256; see third_party/buildozer/README.md for the
