@@ -32,10 +32,11 @@ constexpr std::string_view kDiskCache = "bazel-disk-cache";
 constexpr std::string_view kRecordEpoch =
     R"re(echo "epoch=$(date +%s)" >>"$GITHUB_OUTPUT")re";
 constexpr std::string_view kBuildTrim = "//tools:trim_disk_cache";
-// A job that takes builds from BuildBuddy's cache leaves what it builds there
-// without the flag (.bazelrc, --remote_download_outputs=minimal).
+// A job that takes builds from BuildBuddy's cache may leave them there without
+// the flag. With `toplevel` the build fails: it leaves a compile's .d file
+// there, which .bazelrc has Bazel read from the disk (remote_cache).
 constexpr std::string_view kBringTrim =
-    "bazel build --remote_download_outputs=toplevel //tools:trim_disk_cache";
+    "bazel build --remote_download_outputs=all //tools:trim_disk_cache";
 constexpr std::string_view kCopyTrim =
     R"(cp bazel-bin/tools/trim_disk_cache "$RUNNER_TEMP/trim_disk_cache")";
 
@@ -188,8 +189,13 @@ Problems TestResultJobProblems(const Workflow &workflow,
   Problems problems;
   Require(absl::StrContains(block, "\n          cache-only: true\n"),
           absl::StrCat(save.job, ": saves no builds and takes none"), problems);
-  Require(absl::StrContains(block, " --remote_download_outputs=minimal\n"),
+  Require(absl::StrContains(block, " --remote_download_outputs=minimal"),
           absl::StrCat(save.job, ": downloads builds that it does not save"),
+          problems);
+  // .bazelrc has Bazel read a compile's .d file from the disk (remote_cache),
+  // where `minimal` does not put it: each compile taken from BuildBuddy fails.
+  Require(absl::StrContains(block, " --experimental_inmemory_dotd_files\n"),
+          absl::StrCat(save.job, ": cannot take a compile from BuildBuddy"),
           problems);
   Require(absl::StrContains(
               block, "endsWith(github.run_number, '0') && 'presubmit-0' || "),
