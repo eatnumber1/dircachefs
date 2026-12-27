@@ -2066,14 +2066,29 @@ bool Listed(const SqlEntry &entry, std::string_view description) {
   });
 }
 
+// OK if SQLite takes the schema with `script`, a trigger of `table` in it.
+// It looks at a trigger's statements only when it compiles one that fires it.
+absl::Status RunsWith(const SqlEntry &entry, std::string_view script,
+                      std::string_view table) {
+  ASSIGN_OR_RETURN(sqlite3::Connection conn,
+                   EmptyConnection(WithSchema(entry, script)));
+  RETURN_IF_ERROR(
+      sqlite3::Statement::Prepare(
+          conn, absl::StrCat("INSERT INTO ", table, " DEFAULT VALUES"))
+          .status());
+  return sqlite3::Statement::Prepare(conn, absl::StrCat("DELETE FROM ", table))
+      .status();
+}
+
 // Each trigger the program has in it, dropped, and its statements mutated
 // (a trigger listed as changing nothing is not, its statements would not).
 absl::Status TriggerMutants(const SqlEntry &entry, const Plan &plan,
                             sqlite3::Connection &conn,
                             std::vector<Mutant> &out) {
   ASSIGN_OR_RETURN(sqlite3::Statement * triggers,
-                   conn.Prepared("SELECT name, sql FROM sqlite_schema WHERE "
-                                 "type = 'trigger' ORDER BY name"));
+                   conn.Prepared("SELECT name, sql, tbl_name FROM "
+                                 "sqlite_schema WHERE type = 'trigger' "
+                                 "ORDER BY name"));
   return triggers->ForEachRow([&](sqlite3::Statement &row) {
     std::string name = row.Column<std::string>(0);
     if (!plan.triggers.contains(name)) {
@@ -2089,7 +2104,7 @@ absl::Status TriggerMutants(const SqlEntry &entry, const Plan &plan,
       m.script = absl::StrCat(drop, m.to);
       m.from.clear();
       m.to.clear();
-      if (EmptyConnection(WithSchema(entry, m.script)).ok()) {
+      if (RunsWith(entry, m.script, row.Column<std::string>(2)).ok()) {
         out.push_back(std::move(m));
       }
     }

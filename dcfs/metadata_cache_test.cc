@@ -4604,6 +4604,21 @@ TEST_F(ANodeidComesBackTest, AnotherObjectHasNoneOfTheOldOnesFailure) {
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
 }
 
+// Nor after a restart, when only the database knows of the failure.
+TEST_F(ANodeidComesBackTest, AnotherObjectsRowDropsTheOldOnesMark) {
+  auto insert = [&](uint32_t gen) {
+    return db_.Exec(absl::StrCat(
+        "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen) VALUES (",
+        id_, ", 31, 0, ", gen, ")"));
+  };
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(insert(old_gen_), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(id_)));
+  ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());
+  ASSERT_THAT(insert(AnotherGen()), IsOk());
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(IsEmpty()));
+}
+
 // Its row was dropped and is read again: the program is still to be told.
 TEST_F(ANodeidComesBackTest, TheSameObjectKeepsItsFailure) {
   ASSERT_THAT(DeleteInode(ctx_, id_), IsOk());

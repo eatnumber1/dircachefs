@@ -199,8 +199,6 @@ dcfs/clone_source_test.cc|WrapMount|pointer_without_nullability|3
 dcfs/clone_source_test.cc|WrapReadlinkat|pointer_without_nullability|1
 dcfs/clone_source_test.cc|WrapThinMount|pointer_without_nullability|3
 dcfs/context.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/context.h|<file scope>|pointer_without_nullability|8
-dcfs/context.h|Observe|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|<file scope>|google-runtime-int|2
 dcfs/device_id_fault_test.cc|<file scope>|pointer_without_nullability|1
 dcfs/device_id_fault_test.cc|GetFaults|static_new_state|1
@@ -776,8 +774,8 @@ dcfs/testonly/syscalls_extra_test.cc|SecondByteOf|pointer_without_nullability|2
 dcfs/testonly/trace_recorder.cc|Compare|pointer_without_nullability|1
 dcfs/testonly/trace_recorder.cc|FdJson|readability-avoid-nested-conditional-operator|1
 dcfs/testonly/trace_recorder.cc|ModeOf|pointer_without_nullability|1
-dcfs/testonly/trace_recorder.cc|TraceRecorder::After|const_local_value|5
-dcfs/testonly/trace_recorder.cc|TraceRecorder::After|readability-function-cognitive-complexity|34
+dcfs/testonly/trace_recorder.cc|TraceRecorder::After|const_local_value|4
+dcfs/testonly/trace_recorder.cc|TraceRecorder::After|readability-function-cognitive-complexity|33
 dcfs/testonly/trace_recorder.cc|TraceRecorder::AllDirs|readability-convert-member-functions-to-static|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|const_local_value|2
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Close|readability-function-cognitive-complexity|31

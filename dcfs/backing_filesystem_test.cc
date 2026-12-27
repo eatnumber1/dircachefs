@@ -41,9 +41,10 @@ TEST(BackingFilesystemTest, AFileSystemNotNamedGetsTheGenericAnswers) {
             has_generations, derived_xattrs, two_named_xattrs, xattrs_of_flags,
             mount_flags_rule_atime, attributes_come_with_names,
             removal_renames_held_files, nfs4_acls, checks_the_requester,
-            sync_scheme, syncfs_leaves_commits, has_own_choices] =
-          BackingFilesystemFor(f_type, release);
+            sync_scheme, syncfs_leaves_commits, handle_format,
+            has_own_choices] = BackingFilesystemFor(f_type, release);
       EXPECT_EQ(identity, DeviceIdentity::kFsUuid) << f_type;
+      EXPECT_FALSE(handle_format.has_value()) << f_type;
       EXPECT_FALSE(syncfs_fails_when_stopped) << f_type << " " << release;
       EXPECT_EQ(trusted_names, f_type == TMPFS_MAGIC
                                    ? TrustedNamesListedTo::kCapSysAdmin
@@ -230,9 +231,10 @@ TEST(BackingFilesystemTest, NfsHasOnlyItsTypeForAnIdentity) {
           has_generations, derived_xattrs, two_named_xattrs, xattrs_of_flags,
           mount_flags_rule_atime, attributes_come_with_names,
           removal_renames_held_files, nfs4_acls, checks_the_requester,
-          sync_scheme, syncfs_leaves_commits, has_own_choices] =
+          sync_scheme, syncfs_leaves_commits, handle_format, has_own_choices] =
         BackingFilesystemFor(NFS_SUPER_MAGIC, release);
     EXPECT_EQ(identity, DeviceIdentity::kNfsType);
+    EXPECT_FALSE(handle_format.has_value());
     EXPECT_FALSE(syncfs_fails_when_stopped) << release;
     EXPECT_EQ(trusted_names, TrustedNamesListedTo::kUnknown);
     EXPECT_FALSE(empty_subvolume_dir_ino.has_value());

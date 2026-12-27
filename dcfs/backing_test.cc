@@ -318,14 +318,18 @@ TEST_F(BackingTest, RepopulationTracksChangesOnDisk) {
               ElementsAre("dir", "file", "hl1", "hl2", "link", "new"));
 }
 
+// ... under the nodeid that the number makes, with the new object's generation.
 TEST_F(BackingTest, RecycledInodeNumberGetsANewRow) {
   ASSERT_OK_AND_ASSIGN(InodeId old_id, Id("file"));
+  ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, old_id));
   if (!Recreate("file")) GTEST_SKIP() << "the inode number was not reused";
 
   ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId new_id, Id("file"));
-  EXPECT_NE(new_id, old_id);
-  EXPECT_THAT(GetAttr(ctx_, old_id), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_EQ(new_id, old_id);
+  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, new_id));
+  EXPECT_NE(after.fuse_gen, before.fuse_gen);
+  EXPECT_NE(after.backing_gen, before.backing_gen);
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
 }
 
@@ -1655,10 +1659,10 @@ TEST_F(BackingTest, ParentOfAnUnknownDentryIsResolvedFromTheBacking) {
   EXPECT_THAT(ParentOf(ctx_, sub, std::nullopt), IsOkAndHolds(dir));
 
   // The parent's row itself gone (its children's dentries with it): a new
-  // row for the same backing directory.
+  // row for the same backing directory, under the same nodeid.
   ASSERT_THAT(InvalidateInode(ctx_, dir), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId parent, ParentOf(ctx_, sub, std::nullopt));
-  EXPECT_NE(parent, dir);
+  EXPECT_EQ(parent, dir);
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, parent));
   EXPECT_TRUE(S_ISDIR(attr.st.st_mode));
   EXPECT_EQ(attr.backing_ino, StatPath(Path("dir")).stx_ino);

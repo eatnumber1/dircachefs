@@ -9409,12 +9409,12 @@ call_proof(
             "written_file_let_go",
             "not-a-written-file",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a " +
             "new file or of\n",
             "  written_.Take(child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a " +
             "new file or of\n",
         ),
@@ -9422,7 +9422,7 @@ call_proof(
             "lookup_not_counted",
             "lookup",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a " +
             "new file or of\n",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
@@ -9656,29 +9656,29 @@ call_proof(
             "written_file_let_go",
             "not-a-written-file",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
             "  written_.Take(child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
         ),
         (
             "writes_ended",
             "open-for-write",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
             "  open_for_write_.erase(child.id);\n" +
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
         ),
         (
             "lookup_not_counted",
             "lookup",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
             "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
@@ -14891,9 +14891,7 @@ LINK_PLANTS = {
         (
             "lookup_not_counted",
             "lookup-not-counted",
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{\n" +
-            "                             .id = static_cast<InodeId>(" +
-            "entry.nodeid)});\n",
+            "  CountLookup(static_cast<InodeId>(entry.nodeid));\n",
             "",
         ),
         (
@@ -15342,8 +15340,7 @@ MAKE_PLANTS = {
         (
             "lookup_not_counted",
             "lookup-not-counted",
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{" +
-            ".id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  // The revalidation model's OpenF (formal/reval.tla), of a new",
             "  // The revalidation model's OpenF (formal/reval.tla), of a new",
         ),
@@ -15528,8 +15525,7 @@ call_proof(
         (
             "lookup_not_counted",
             "lookup-not-counted",
-            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{" +
-            ".id = child.id});\n" +
+            "  CountLookup(child.id);\n" +
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, " +
             "/*shared=*/false,",
             "  ctx_.events->FileOpened(ctx_, child.id, open_flags, " +
@@ -16135,9 +16131,16 @@ PARENT_OF_PLANTS = [
     (
         "reserved_number_taken",
         "reserved-number",
-        "  RETURN_IF_ERROR(RefuseReservedIno(stx, what));\n",
-        "  RETURN_IF_ERROR(stx.stx_ino == 0 ? RefuseReservedIno(stx, what)\n" +
-        "                                   : absl::OkStatus());\n",
+        "  RETURN_IF_ERROR(RefuseReservedIno(ctx.filesystem, stx, what));\n",
+        "  RETURN_IF_ERROR(stx.stx_ino == 0\n" +
+        "                      ? RefuseReservedIno(ctx.filesystem, stx, what)\n" +
+        "                      : absl::OkStatus());\n",
+    ),
+    (
+        "number_past_the_derived_ids_taken",
+        "reserved-number",
+        "  uint64_t limit = filesystem.handle_format.has_value()\n",
+        "  uint64_t limit = !filesystem.handle_format.has_value()\n",
     ),
     (
         "snapshot_after_the_read",

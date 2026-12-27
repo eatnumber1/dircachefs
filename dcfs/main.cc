@@ -860,6 +860,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   RETURN_IF_ERROR(Migrate(db, root,
                           {.boot_id = boot_id,
                            .mount_id = mount_id,
+                           .handle_format = ctx.filesystem.handle_format,
                            .look_at = look_at,
                            .may_start_cold = may_start_cold}));
   // Row F1630 (option 1): while a FUSE connection of an earlier run lives,

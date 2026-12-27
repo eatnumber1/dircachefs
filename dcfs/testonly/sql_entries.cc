@@ -2975,14 +2975,20 @@ SqlOutcome TheFailedWriteIsTold(const SqlDb &db,
   return out;
 }
 
-// StartClean: the dirty row that an inode row of another generation left goes.
+// The dirty row that an inode row of another generation than `fuse_gen` left
+// goes.
+void DropDirtyOfAnother(SqlDb &db, int64_t id, int64_t fuse_gen) {
+  SqlEraseIf(db, "dirty", [&](const SqlRow &row) {
+    return row.Int("inode") == id && row["fuse_gen"] != SqlCell{} &&
+           row["fuse_gen"] != SqlCell{fuse_gen};
+  });
+}
+
+// StartClean, of a nodeid that this run has marked.
 SqlOutcome WithoutAnothersDirtyRow(const SqlDb &db,
                                    std::span<const SqlCell> args) {
   SqlOutcome out{.after = db};
-  SqlEraseIf(out.after, "dirty", [&](const SqlRow &row) {
-    return row.Int("inode") == Number(args[0]) &&
-           row["fuse_gen"] != SqlCell{} && row["fuse_gen"] != args[1];
-  });
+  DropDirtyOfAnother(out.after, Number(args[0]), Number(args[1]));
   return out;
 }
 
@@ -3259,6 +3265,7 @@ std::vector<SqlEntry> MakeMarkEntries() {
       .arguments = "ib",
       .function = [](Context &ctx, std::span<const SqlCell> args)
           -> absl::StatusOr<std::vector<SqlCells>> {
+        ctx.dirty.unrecorded_failures.insert(Number(args[0]));
         RETURN_IF_ERROR(StartClean(ctx, Number(args[0]),
                                    static_cast<uint32_t>(Number(args[1]))));
         return std::vector<SqlCells>{};
@@ -4450,6 +4457,7 @@ SqlOutcome Upserted(const SqlDb &db, std::span<const SqlCell> args) {
                                       handle, stx, generation));
     SqlRow("inodes", inodes.columns, inodes.rows.back())["attrs_valid"] =
         int64_t{0};
+    DropDirtyOfAnother(out.after, kRemovedId, kRemovedFuseGen);
     MutationRows(out.after, {kRemovedId}, kNeedsWritten);
     out.after.at("held_inodes")
         .rows.push_back(BareHold(out.after, kRemovedId, /*written=*/1));
@@ -4463,6 +4471,7 @@ SqlOutcome Upserted(const SqlDb &db, std::span<const SqlCell> args) {
   int64_t id = last_id + 1;
   out.after.at("inodes").rows.push_back(
       NewInodeRow(out.after, id, fuse_gen, handle, stx, generation));
+  DropDirtyOfAnother(out.after, id, fuse_gen);
   out.rows = {{id, int64_t{fuse_gen}, int64_t{1}, int64_t{0}}};
   return out;
 }
@@ -6069,7 +6078,10 @@ std::vector<SqlEquivalent> MigrateEquivalents() {
       {.mutant = "SELECT backing_ino, handle_type, handle,: LIMIT one less",
        .reason = "a scope has two objects and the limit is 16; "
                  "NfsProofTest.ACacheOfWhichNothingIsAsItWasIsRefused "
-                 "(dcfs/migrate_test.cc) finds it"}};
+                 "(dcfs/migrate_test.cc) finds it"},
+      {.mutant = "drop trigger inodes_inserted_dirty",
+       .reason = "a start inserts the root's row alone, in a cold cache, "
+                 "which has no dirty row; UpsertInode finds it"}};
 }
 
 SqlEntry MakeMigrateEntry() {

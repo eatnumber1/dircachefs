@@ -19,6 +19,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -29,6 +30,8 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/device_id.h"
+#include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/migrate.h"
 #include "dcfs/schema.h"
 #include "dcfs/sqlite.h"
@@ -43,6 +46,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::Contains;
+using ::testing::ContainsRegex;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -120,6 +124,14 @@ TEST_F(MadeUpStepsTest, OnlyThoseFromItsVersionOnAreTaken) {
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kOldest + 1));
   EXPECT_THAT(Things(), IsOkAndHolds(ElementsAre("10|a|3", "20|b|3")));
   ASSERT_THAT(TakeSchemaSteps(db_, kOldest + 1, kSteps), IsOk());
+  EXPECT_THAT(Things(), IsOkAndHolds(ElementsAre("10|a|13", "20|b|23")));
+}
+
+// Over a filesystem whose handles dcfs reads, a step that gives no nodeids
+// reads none.
+TEST_F(MadeUpStepsTest, AStepWithNoNodeidsIsTheSameOverEachFilesystem) {
+  ASSERT_THAT(TakeSchemaSteps(db_, kOldest, kSteps, HandleFormat::kExt4),
+              IsOk());
   EXPECT_THAT(Things(), IsOkAndHolds(ElementsAre("10|a|13", "20|b|23")));
 }
 
@@ -433,6 +445,233 @@ TEST(SchemaStepsTest, AReleasesSchemaIsKept) {
   }
   EXPECT_EQ(versions.empty(), std::string_view(kVersion) == "0.3.0-dev")
       << "no release has left its schema: dcfs/released_schemas/README.md";
+}
+
+// A cache of v0.3.0 on ext4: d (nodeid 5, inode number 50) with the link l (6,
+// 60) and a subvolume's name, and the file f (7, 70), written and held.
+class DerivedNodeidsTest : public ::testing::Test {
+ protected:
+  static constexpr int kVersion = 21;
+  static constexpr uint64_t kD = kDerivedNodeidBase + 50;
+  static constexpr uint64_t kL = kDerivedNodeidBase + 60;
+  static constexpr uint64_t kF = kDerivedNodeidBase + 70;
+
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(db_, ReleasedDatabase(kVersion));
+    ASSERT_THAT(
+        db_.ExecScript(
+            "INSERT INTO cache_state (id, schema_version, source_identity, "
+            "clean_shutdown) VALUES (1, 21, x'00', 1);"
+            // The generations 0x04030201, 0xfffffffe and 0.
+            "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen, "
+            "handle_type, handle) VALUES "
+            "(1, 2, 0, 0, 1, x'0200000000000000'), "
+            "(5, 50, 9, 111, 1, x'3200000001020304'), "
+            "(6, 60, 0, 222, 1, x'3c000000feffffff'), "
+            "(7, 70, 9, 333, 1, x'4600000000000000');"
+            "INSERT INTO directories (inode, children_complete) VALUES "
+            "(1, 1), (5, 1);"
+            "INSERT INTO dentries VALUES (1, x'64', 'present', 5), "
+            "(5, x'6c', 'present', 6), (1, x'66', 'present', 7), "
+            "(5, x'6e', 'absent', NULL), (5, x'73', 'refused', NULL);"
+            "INSERT INTO subvolumes VALUES (5, x'73', -9, 1, 0, 0, 0, 0, 0, 0, "
+            "0, 0, 0, 0, 0, 0, 0, 0, 0, 0);"
+            "INSERT INTO symlinks VALUES (6, x'74');"
+            "INSERT INTO xattrs (inode, name, state, value) VALUES "
+            "(7, x'6b', 'present', x'76');"
+            "INSERT INTO held_inodes (inode, copied) VALUES (7, 0);"
+            // 8 has no inode.
+            "INSERT INTO dirty (inode, seq, needs, untold) VALUES "
+            "(1, 1, 1, 0), (7, 2, 3, 5), (8, 3, 3, 5)"),
+        IsOk());
+  }
+  absl::Status Take() {
+    return TakeSchemaSteps(db_, kVersion, kSchemaSteps, HandleFormat::kExt4);
+  }
+  void ExpectAsBefore() {
+    EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kVersion));
+    EXPECT_THAT(Rows(db_, "SELECT id, fuse_gen FROM inodes ORDER BY id", 2),
+                IsOkAndHolds(ElementsAre("1|0", "5|111", "6|222", "7|333")));
+    EXPECT_THAT(Rows(db_, "SELECT inode FROM dirty ORDER BY inode"),
+                IsOkAndHolds(ElementsAre("1", "7", "8")));
+    ExpectSettingsAsBefore();
+  }
+  void ExpectSettingsAsBefore() {
+    EXPECT_THAT(Rows(db_, "PRAGMA foreign_keys"),
+                IsOkAndHolds(ElementsAre("1")));
+    EXPECT_THAT(Rows(db_, "PRAGMA cache_size"),
+                IsOkAndHolds(ElementsAre("-2000")));
+  }
+
+  sqlite3::Connection db_;
+};
+
+TEST_F(DerivedNodeidsTest, EveryRowNamesItsInodeByTheNewId) {
+  ASSERT_THAT(Rows(db_, "PRAGMA cache_size"),
+              IsOkAndHolds(ElementsAre("-2000")));
+  ASSERT_THAT(Take(), IsOk());
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
+  EXPECT_THAT(
+      Rows(db_,
+           "SELECT id, backing_ino, backing_gen, fuse_gen FROM inodes "
+           "ORDER BY id",
+           4),
+      IsOkAndHolds(ElementsAre("1|2|0|0", absl::StrCat(kD, "|50|9|67305985"),
+                               absl::StrCat(kL, "|60|0|4294967294"),
+                               absl::StrCat(kF, "|70|9|0"))));
+  // In the order of their rowids, which is a listing's.
+  EXPECT_THAT(
+      Rows(db_,
+           "SELECT parent, name, state, inode FROM dentries "
+           "ORDER BY rowid",
+           4),
+      IsOkAndHolds(ElementsAre(
+          absl::StrCat("1|d|present|", kD), absl::StrCat(kD, "|l|present|", kL),
+          absl::StrCat("1|f|present|", kF), absl::StrCat(kD, "|n|absent|NULL"),
+          absl::StrCat(kD, "|s|refused|NULL"))));
+  EXPECT_THAT(Rows(db_, "SELECT parent, id FROM subvolumes", 2),
+              IsOkAndHolds(ElementsAre(absl::StrCat(kD, "|-9"))));
+  EXPECT_THAT(Rows(db_, "SELECT inode FROM directories ORDER BY inode"),
+              IsOkAndHolds(ElementsAre("1", absl::StrCat(kD))));
+  EXPECT_THAT(Rows(db_, "SELECT inode FROM symlinks"),
+              IsOkAndHolds(ElementsAre(absl::StrCat(kL))));
+  EXPECT_THAT(Rows(db_, "SELECT inode FROM xattrs"),
+              IsOkAndHolds(ElementsAre(absl::StrCat(kF))));
+  EXPECT_THAT(Rows(db_, "SELECT inode FROM held_inodes"),
+              IsOkAndHolds(ElementsAre(absl::StrCat(kF))));
+  EXPECT_THAT(
+      Rows(db_, "SELECT inode, needs, untold FROM dirty ORDER BY seq", 3),
+      IsOkAndHolds(ElementsAre("1|1|0", absl::StrCat(kF, "|3|5"), "8|3|5")));
+  ExpectSettingsAsBefore();
+}
+
+// A statement changes a share of a large table (kRowsAtOnce, 10,000 rows).
+TEST_F(DerivedNodeidsTest, NoRowOfALargeCacheIsLeftOut) {
+  ASSERT_THAT(
+      db_.ExecScript(
+          "INSERT INTO inodes (id, backing_ino, backing_gen, fuse_gen, "
+          "handle_type, handle) WITH RECURSIVE n(i) AS (SELECT 1000 UNION ALL "
+          "SELECT i + 1 FROM n WHERE i < 21500) "
+          "SELECT i, 50000 - i, 0, 1, 1, x'0000000007000000' FROM n;"
+          "INSERT INTO symlinks SELECT id, CAST(backing_ino AS BLOB) "
+          "FROM inodes WHERE id >= 1000"),
+      IsOk());
+  ASSERT_THAT(Take(), IsOk());
+  EXPECT_THAT(Rows(db_,
+                   absl::StrCat("SELECT count(*), sum(fuse_gen = 7), "
+                                "sum(id = backing_ino + ",
+                                kDerivedNodeidBase,
+                                ") FROM inodes WHERE backing_ino > 1000"),
+                   3),
+              IsOkAndHolds(ElementsAre("20501|20501|20501")));
+  EXPECT_THAT(
+      Rows(db_, absl::StrCat("SELECT count(*) FROM symlinks WHERE inode = ",
+                             kDerivedNodeidBase,
+                             " + CAST(CAST(target AS TEXT) AS INTEGER)")),
+      IsOkAndHolds(ElementsAre("20501")));
+}
+
+TEST_F(DerivedNodeidsTest, WhereHandlesAreOfAnUnknownFormTheIdsStay) {
+  ASSERT_THAT(TakeSchemaSteps(db_, kVersion, kSchemaSteps), IsOk());
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
+  EXPECT_THAT(Rows(db_, "SELECT id, fuse_gen FROM inodes ORDER BY id", 2),
+              IsOkAndHolds(ElementsAre("1|0", "5|111", "6|222", "7|333")));
+}
+
+TEST_F(DerivedNodeidsTest, AHandleThatIsNoneOfTheFilesystemsUndoesIt) {
+  ASSERT_THAT(db_.Exec("UPDATE inodes SET handle = x'01' WHERE id = 7"),
+              IsOk());
+  EXPECT_THAT(Take(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               AllOf(HasSubstr("a file handle of type 1"),
+                                     HasSubstr("delete the database"))));
+  ExpectAsBefore();
+}
+
+// No dcfs writes two rows of one inode number, but a damaged cache may have
+// them.
+TEST_F(DerivedNodeidsTest, TwoRowsOfOneInodeNumberUndoIt) {
+  ASSERT_THAT(db_.Exec("UPDATE inodes SET backing_ino = 60 WHERE id = 7"),
+              IsOk());
+  EXPECT_THAT(Take(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               AllOf(HasSubstr("inodes.id"),
+                                     HasSubstr("delete the database"))));
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kVersion));
+  EXPECT_THAT(Rows(db_, "SELECT id, backing_ino FROM inodes ORDER BY id", 2),
+              IsOkAndHolds(ElementsAre("1|2", "5|50", "6|60", "7|60")));
+  ExpectSettingsAsBefore();
+}
+
+// The other two layouts of a handle.
+TEST_F(DerivedNodeidsTest, TheGenerationIsReadFromEachFilesystemsHandles) {
+  constexpr uint32_t kGeneration = 77;
+  for (HandleFormat format : {HandleFormat::kXfs, HandleFormat::kBtrfs}) {
+    ASSERT_NO_FATAL_FAILURE(SetUp());
+    for (uint64_t ino : {uint64_t{50}, uint64_t{60}, uint64_t{70}}) {
+      ASSERT_OK_AND_ASSIGN(
+          FileHandle handle,
+          MakeHandle(format,
+                     {.ino = ino, .generation = kGeneration, .tree_id = 5}));
+      std::string bytes(handle.bytes.begin(), handle.bytes.end());
+      ASSERT_THAT(db_.Exec(absl::StrCat(
+                      "UPDATE inodes SET handle_type = ", handle.handle_type,
+                      ", handle = x'", absl::BytesToHexString(bytes),
+                      "' WHERE backing_ino = ", ino)),
+                  IsOk());
+    }
+    ASSERT_THAT(TakeSchemaSteps(db_, kVersion, kSchemaSteps, format), IsOk());
+    EXPECT_THAT(
+        Rows(db_, "SELECT id, fuse_gen FROM inodes ORDER BY id", 2),
+        IsOkAndHolds(ElementsAre("1|0", absl::StrCat(kD, "|", kGeneration),
+                                 absl::StrCat(kL, "|", kGeneration),
+                                 absl::StrCat(kF, "|", kGeneration))));
+  }
+}
+
+TEST_F(DerivedNodeidsTest, ACacheWithNoRootUndoesIt) {
+  ASSERT_THAT(db_.ExecScript("PRAGMA foreign_keys = OFF;"
+                             "DELETE FROM inodes WHERE id = 1;"
+                             "PRAGMA foreign_keys = ON"),
+              IsOk());
+  EXPECT_THAT(Take(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               AllOf(HasSubstr("names a row that is not there"),
+                                     HasSubstr("delete the database"))));
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kVersion));
+  ExpectSettingsAsBefore();
+}
+
+// Damage that SQLite lets be until foreign keys are looked at.
+TEST_F(DerivedNodeidsTest, ARowThatNamesNothingUndoesIt) {
+  ASSERT_THAT(db_.ExecScript("PRAGMA foreign_keys = OFF;"
+                             "INSERT INTO symlinks VALUES (1000, x'74');"
+                             "DELETE FROM inodes WHERE id = 6;"
+                             "INSERT INTO inodes (id, backing_ino, "
+                             "backing_gen, fuse_gen) VALUES (6, 60, 0, 222);"
+                             "UPDATE inodes SET handle_type = 1, "
+                             "handle = x'3c000000feffffff' WHERE id = 6;"
+                             "PRAGMA foreign_keys = ON"),
+              IsOk());
+  EXPECT_THAT(Take(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("delete the database")));
+  ExpectAsBefore();
+}
+
+// SQLite answers a full disk and a file at its largest with one error.
+TEST_F(DerivedNodeidsTest, WithNoRoomTheCacheStaysAsItWas) {
+  ASSERT_THAT(
+      db_.ExecScript(
+          "INSERT INTO xattrs (inode, name, state, value) "
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n "
+          "WHERE i < 2000) SELECT 7, CAST('n' || i AS BLOB), 'present', "
+          "zeroblob(500) FROM n"),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> pages,
+                       Rows(db_, "PRAGMA page_count"));
+  ASSERT_THAT(
+      db_.ExecScript(absl::StrCat("PRAGMA max_page_count = ", pages.front())),
+      IsOk());
+  EXPECT_THAT(Take(), StatusIs(absl::StatusCode::kResourceExhausted,
+                               ContainsRegex("needs about [2-9] MiB free")));
+  ExpectAsBefore();
 }
 
 }  // namespace

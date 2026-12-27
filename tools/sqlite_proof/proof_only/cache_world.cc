@@ -187,7 +187,8 @@ bool HasDirectories(Context &ctx, Context &reader) {
 bool RecordsObjects(Context &ctx) {
   return absl::c_all_of(
       std::array{kSqlFindMatchingInodes, kSqlUpdateMatchingRow,
-                 kSqlUpdateMatchingHandle, kSqlInsertNewRow},
+                 kSqlUpdateMatchingHandle, kSqlInsertNewRow,
+                 kSqlReinstateInode},
       [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
 }
 

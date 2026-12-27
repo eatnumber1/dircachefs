@@ -38,6 +38,7 @@
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/context.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/migrate.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/rename_plan.h"
@@ -1063,11 +1064,28 @@ absl::Status UpdateMatchingRow(Context &ctx, InodeId id,
   return update->ExecuteOnce();
 }
 
-// No existing row matched: insert a fresh one with a new random fuse_gen.
+// No existing row matched: insert a fresh one. Its nodeid and generation are
+// the backing's inode number and generation where the handle holds them
+// (BackingFilesystem::handle_format), else the next one up and a random one.
 absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx, uint64_t ino,
                                           uint64_t backing_gen,
                                           const FileHandle &handle,
                                           const struct statx &stx) {
+  if (ctx.filesystem.handle_format.has_value()) {
+    ASSIGN_OR_RETURN(HandleIdentity identity,
+                     ReadHandle(*ctx.filesystem.handle_format, handle));
+    InodeId id = static_cast<InodeId>(kDerivedNodeidBase + ino);
+    RETURN_IF_ERROR(StartClean(ctx, id, identity.generation));
+    ASSIGN_OR_RETURN(Statement * insert, ctx.db.Prepared(kSqlReinstateInode));
+    RETURN_IF_ERROR(
+        insert->BindAll(id, ino, backing_gen, int64_t{identity.generation}));
+    RETURN_IF_ERROR(BindHandle(*insert, 5, handle));
+    RETURN_IF_ERROR(BindAttrs(*insert, 7, stx));
+    RETURN_IF_ERROR(insert->ExecuteOnce());
+    RETURN_IF_ERROR(NoteUncachedTimes(ctx, id, stx));
+    return UpsertResult{
+        .id = id, .fuse_gen = identity.generation, .created = true};
+  }
   // Random, never 0 (the root's): see schema.sql's identity model.
   const uint32_t fuse_gen = absl::Uniform(absl::IntervalClosedClosed, ctx.rng,
                                           uint32_t{1}, UINT32_MAX);
@@ -1695,7 +1713,18 @@ absl::Status InvalidateInodeThen(Context &ctx, InodeId id,
 
 }  // namespace
 
+void NoteHeldGeneration(Context &ctx, InodeId id, uint32_t fuse_gen) {
+  if (!ctx.filesystem.handle_format.has_value()) return;
+  if (ctx.lookup_counts == nullptr || !ctx.lookup_counts->contains(id)) return;
+  // The first one stays: the kernel has been told of none since.
+  ctx.held_generations.try_emplace(id, fuse_gen);
+}
+
 absl::Status InvalidateInode(Context &ctx, InodeId id) {
+  if (ctx.lookup_counts != nullptr && ctx.lookup_counts->contains(id)) {
+    absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
+    if (row.ok()) NoteHeldGeneration(ctx, id, row->fuse_gen);
+  }
   return InvalidateInodeThen(ctx, id, [] {});
 }
 
@@ -2762,12 +2791,17 @@ absl::Status StartClean(Context &ctx, InodeId id, uint32_t fuse_gen) {
       at != mountpoints.ids.end() && at->second.fuse_gen != fuse_gen) {
     mountpoints.ids.erase(at);
   }
+  DirtyState &dirty = ctx.dirty;
+  if (!dirty.durable.contains(id) && !dirty.write_errors.contains(id) &&
+      !dirty.unrecorded_failures.contains(id)) {
+    return absl::OkStatus();  // the insert's trigger drops the row, if any
+  }
   ASSIGN_OR_RETURN(int64_t dropped,
                    Execute(ctx, kSqlDropDirtyOfAnother, id, int64_t{fuse_gen}));
   if (dropped == 0) return absl::OkStatus();
-  ctx.dirty.durable.erase(id);
-  ctx.dirty.write_errors.erase(id);
-  ctx.dirty.unrecorded_failures.erase(id);
+  dirty.durable.erase(id);
+  dirty.write_errors.erase(id);
+  dirty.unrecorded_failures.erase(id);
   return absl::OkStatus();
 }
 

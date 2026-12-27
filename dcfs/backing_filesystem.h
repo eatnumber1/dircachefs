@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/fd.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/handle_identity.h"
 #include "dcfs/subvolume.h"  // IWYU pragma: export
 
 namespace dcfs {
@@ -227,6 +228,14 @@ struct BackingFilesystem {
   // The next one waits for that COMMIT, and is told if it failed.
   // Pinned: NfsFactsTest.AnEvictedInodeTakesItsCommitErrorWithIt
   bool syncfs_leaves_commits = false;
+
+  // How the filesystem's file handles hold an object's inode number and
+  // generation, by which alone the object opens. dcfs then makes the nodeid and
+  // the generation that it gives the kernel from these, so a handle that an NFS
+  // client has outlives the cache. Generically not known: the nodeids count up,
+  // the generations are random, and the cache alone knows whose they are.
+  // Pinned: HandleBytesTest.TheHandleHoldsTheInodeNumberAndTheGenerationOfTheFile
+  std::optional<HandleFormat> handle_format = std::nullopt;
 
   // Whether the type has choices of its own above (and tests on them): false
   // for a type that is served the generic way, of which the start warns

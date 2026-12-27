@@ -761,12 +761,44 @@ inline constexpr std::string_view kSqlUnknownRows =
 inline constexpr std::string_view kSqlTableExists =
     "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?";
 
-// The root row's part of the start's check (migrate.cc, ReadRootRow): its
-// identity, its change time if its attributes are known, and whether it is
-// dirty. A change time in second 0 is none: a filesystem that keeps none for
-// its root makes that up (fs/fat/inode.c:fat_read_root, Linux v6.18), so two
-// have it alike; so in kSqlRowsToTry.
-// Read, not pinned: FAT, which no kernel we build has.
+inline constexpr std::string_view kSqlDatabaseBytes =
+    "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size";
+
+// SchemaStep::gives_derived_nodeids, in order: the tables that name an inode,
+// which find its new id by the old one, so `inodes` is last. ?1 is
+// kDerivedNodeidBase; 1 is the root, and `but` the rows that keep what they
+// have.
+struct SqlRenumber {
+  std::string_view table;
+  std::string_view set;
+  std::string_view but;
+};
+inline constexpr std::string_view kSqlNewIdOfInode =
+    "inode = (SELECT ?1 + i.backing_ino FROM inodes AS i WHERE i.id = inode)";
+inline constexpr std::array<SqlRenumber, 8> kSqlGiveDerivedNodeids = {{
+    {.table = "dentries",
+     .set = "inode = (SELECT ?1 + i.backing_ino FROM inodes AS i "
+            "WHERE i.id = dentries.inode), "
+            "parent = CASE parent WHEN 1 THEN 1 ELSE (SELECT ?1 + "
+            "i.backing_ino FROM inodes AS i WHERE i.id = dentries.parent) END",
+     .but = "FALSE"},
+    {.table = "subvolumes",
+     .set = "parent = (SELECT ?1 + i.backing_ino FROM inodes AS i "
+            "WHERE i.id = subvolumes.parent)",
+     .but = "parent = 1"},
+    {.table = "directories", .set = kSqlNewIdOfInode, .but = "inode = 1"},
+    {.table = "symlinks", .set = kSqlNewIdOfInode, .but = "inode = 1"},
+    {.table = "xattrs", .set = kSqlNewIdOfInode, .but = "inode = 1"},
+    {.table = "held_inodes", .set = kSqlNewIdOfInode, .but = "inode = 1"},
+    {.table = "dirty",
+     .set = kSqlNewIdOfInode,
+     .but = "inode = 1 OR inode NOT IN (SELECT id FROM inodes)"},
+    {.table = "inodes",
+     .set = "id = ?1 + backing_ino, "
+            "fuse_gen = handle_generation(handle_type, handle)",
+     .but = "id = 1"},
+}};
+
 inline constexpr std::string_view kSqlRootRow =
     "SELECT backing_ino, backing_gen, handle_type, handle, "
     "btime_s, btime_ns, "
@@ -906,7 +938,8 @@ inline constexpr std::string_view kSqlFsckDamagedFlags =
 inline constexpr std::string_view kSqlIsCarried =
     "SELECT 1 FROM dirty WHERE inode = ? AND carried = 1";
 
-// SQL statements prepared by dcfs/fsck_source.cc.
+// SQL statements prepared by dcfs/fsck_source.cc, and kSqlCountInodes by
+// dcfs/migrate.cc too.
 inline constexpr std::string_view kSqlCountInodes =
     "SELECT COUNT(*) FROM inodes";
 

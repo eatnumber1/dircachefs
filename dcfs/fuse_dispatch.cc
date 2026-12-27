@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/fuse_dispatch.h"
 
+#include <asm-generic/errno.h>
 #include <linux/fs.h>  // FS_IOC_SETFLAGS
 #include <sys/types.h>
 
@@ -107,8 +108,10 @@ void Serve(const Incoming &in, const ProtocolRequest &unnumbered,
       fs.LookAtSides(request);
     }
     std::optional<absl::Status> failed = fs.TakeFailedMake(fr, request);
+    bool of_another = !EndsAnOpen(request.op) && fs.MeansAnotherObject(request);
     absl::Status status = scope.Finish([&]() -> absl::Status {
       if (failed.has_value()) return *std::move(failed);
+      if (of_another) return fr.ReplyErrno(ESTALE);
       absl::Status followed = fs.FollowOverflowIds();
       if (!followed.ok()) {
         if (!EndsAnOpen(request.op)) return followed;

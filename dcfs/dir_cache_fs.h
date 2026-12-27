@@ -374,6 +374,11 @@ class DirCacheFS : private Bookkeeping {
   // itself in SOURCE's root (its LOOKUP is any name's, answered with its
   // empty directory by EntryFor).
   std::optional<std::string> MountpointOf(const ProtocolRequest &request) const;
+  // Whether `request` is on a nodeid that the kernel has from an object that is
+  // gone, while its row is another's, which has the inode number now
+  // (Context::held_generations): only a LOOKUP of "." means that one, which the
+  // kernel sends for a file handle that it knows no inode of.
+  bool MeansAnotherObject(const ProtocolRequest &request) const;
   // The error to answer `req` with in place of serving it, if it is what the
   // thread of failed_make_ sends for that make again: a LOOKUP of the name, or
   // the same make (overlayfs repeats it with no LOOKUP before it). Taken once.
@@ -1701,6 +1706,11 @@ class DirCacheFS : private Bookkeeping {
   // removed records until they move into it (row F2004, slice 1), so its
   // Of(id) shows only `lookups`.
   DaemonLifetimes lookups_;
+  // Counts an entry reply of `id`, which tells the kernel its generation too.
+  void CountLookup(InodeId id);
+  // Whether the kernel holds the object of `entry`, and not one that had its
+  // inode number before it.
+  bool KernelHolds(const EntryReply &entry) const;
 
   // Objects removed from the backing filesystem (no link left, no dcfs
   // open) whose nodeid the kernel still holds: a process's removed working
