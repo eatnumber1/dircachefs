@@ -16,9 +16,10 @@ CI analyzes the targets on every push (the job `static-analyzer`), which takes
 about a minute and finds a refused extension, a wrong label
 and a package that does not resolve. It builds nothing, so a patch that is
 lost or a wrong path in a command shows only in the build above, which is run
-by hand. So is `bazel test //:bedrock_test`, which uses each public library of
-[bedrock](../../bedrock/README.md); the analysis alone refuses a library that
-is closed again.
+by hand. So is `bazel test //...`: `bedrock_test` uses each public library of
+[bedrock](../../bedrock/README.md), and `guest_test` and pynfs run in guests on
+a file system of this module's own (`file_system.bzl`). The analysis alone
+refuses a library or a part of the harness that is closed again.
 
 `MODULE.bazel` is the example of what such a module has to write. The three
 lines that register the toolchain are part of it: a dependency's toolchains

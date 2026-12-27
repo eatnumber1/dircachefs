@@ -40,6 +40,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/trim_label_probes.h"
 
@@ -104,11 +105,10 @@ class TrimLabelTest : public ::testing::Test {
     ASSERT_THAT(Mkdir(source), IsOk());
     ASSERT_THAT(WriteFile(Path(source, "f"), "data"), IsOk());
     ASSERT_OK_AND_ASSIGN(
-        mount_,
-        DcfsMount::Start({.source = source,
-                          .mountpoint = std::string(kMnt),
-                          .cache_db = absl::StrCat("/tmp/", name, ".db"),
-                          .flags = {}}));
+        mount_, StartDcfsMount({.source = source,
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat("/tmp/", name, ".db"),
+                                .flags = {}}));
     ASSERT_OK_AND_ASSIGN(native_, Open(TestTmp()));
     ASSERT_OK_AND_ASSIGN(served_, Open(kMnt));
   }
@@ -162,7 +162,7 @@ class TrimLabelTest : public ::testing::Test {
   }
 
   bool btrfs_ = false;
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
   FileDescriptor native_;
   FileDescriptor served_;
   bool read_only_ = false;
@@ -227,12 +227,11 @@ TEST_F(TrimLabelTest, ADiskWithoutDiscardIsNotSupportedAsNatively) {
   std::string source = Path(kNoDiscardDir, "src");
   ASSERT_THAT(Mkdir(source), IsOk());
   ASSERT_THAT(Mkdir(kNoDiscardMnt), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> mount,
-      DcfsMount::Start({.source = source,
-                        .mountpoint = std::string(kNoDiscardMnt),
-                        .cache_db = "/tmp/nodiscard.db",
-                        .flags = {}}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = source,
+                                       .mountpoint = std::string(kNoDiscardMnt),
+                                       .cache_db = "/tmp/nodiscard.db",
+                                       .flags = {}}));
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor native, Open(kNoDiscardDir));
     ASSERT_OK_AND_ASSIGN(FileDescriptor served, Open(kNoDiscardMnt));
@@ -333,11 +332,11 @@ TEST_F(TrimLabelTest, AMountStartedReadOnlyDoesNotRefuseALabelSet) {
   std::string mountpoint = "/tmp/started_ro";
   ASSERT_THAT(Mkdir(source), IsOk());
   ASSERT_THAT(Mkdir(mountpoint), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> ro,
-                       DcfsMount::Start({.source = source,
-                                         .mountpoint = mountpoint,
-                                         .cache_db = "/tmp/started_ro.db",
-                                         .flags = {"ro"}}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> ro,
+                       StartDcfsMount({.source = source,
+                                       .mountpoint = mountpoint,
+                                       .cache_db = "/tmp/started_ro.db",
+                                       .flags = {"ro"}}));
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd, Open(mountpoint));
     EXPECT_EQ(SetOutcome(SetFsLabel(fd, "ro_served")), "0");

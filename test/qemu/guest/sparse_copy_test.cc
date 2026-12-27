@@ -35,6 +35,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -66,11 +67,10 @@ class SparseCopyTest : public ::testing::Test {
     // Two data blocks, at the start and at the end, with a hole between.
     ASSERT_THAT(MakeSparse(Path(source_, "sparse")), IsOk());
     ASSERT_OK_AND_ASSIGN(
-        mount_,
-        DcfsMount::Start({.source = source_,
-                          .mountpoint = std::string(kMnt),
-                          .cache_db = absl::StrCat("/tmp/", name, ".db"),
-                          .flags = {}}));
+        mount_, StartDcfsMount({.source = source_,
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat("/tmp/", name, ".db"),
+                                .flags = {}}));
   }
 
   void TearDown() override {
@@ -164,7 +164,7 @@ class SparseCopyTest : public ::testing::Test {
   }
 
   std::string source_;
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
 };
 
 // lseek(SEEK_DATA) and lseek(SEEK_HOLE) walk the same ranges through dcfs as

@@ -62,6 +62,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/acl_naming.h"
 #include "test/qemu/guest/coarse_clock.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/trim_label_probes.h"
 #include "test/qemu/guest/user_namespace.h"
@@ -166,11 +167,11 @@ absl::Status ChownNothing(std::string_view path) {
                          static_cast<gid_t>(-1), 0);
 }
 
-// What DcfsMount::Start of `spec` says: its error, or "mounted" (and then it
+// What StartDcfsMount of `spec` says: its error, or "mounted" (and then it
 // is unmounted).
 absl::StatusOr<std::string> StartOutcome(MountSpec spec) {
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount =
-      DcfsMount::Start(std::move(spec));
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount =
+      StartDcfsMount(std::move(spec));
   if (!mount.ok()) return absl::StrCat(mount.status());
   RETURN_IF_ERROR((*mount)->Unmount());
   return std::string("mounted");
@@ -1364,12 +1365,12 @@ class DiskUnderDcfs {
     RETURN_IF_ERROR(prepare(spec.source));
     RETURN_IF_ERROR(Mkdir(spec.mountpoint));
     mounted->dirs_.mounted = spec.mountpoint;
-    ASSIGN_OR_RETURN(mounted->dcfs_, DcfsMount::Start(std::move(spec)));
+    ASSIGN_OR_RETURN(mounted->dcfs_, StartDcfsMount(std::move(spec)));
     return mounted;
   }
 
   // Unmounts dcfs, then the disk, however the test ended, and removes the
-  // cache database once the daemon is gone (DcfsMount's destructor kills
+  // cache database once the daemon is gone (DaemonMount's destructor kills
   // one that did not unmount).
   ~DiskUnderDcfs() {
     if (dcfs_ != nullptr) EXPECT_THAT(dcfs_->Unmount(), IsOk());
@@ -1397,7 +1398,7 @@ class DiskUnderDcfs {
   std::string disk_;
   CaseDirs dirs_;
   std::string cache_db_;
-  std::unique_ptr<DcfsMount> dcfs_;
+  std::unique_ptr<DaemonMount> dcfs_;
 };
 
 // The test's xfs and btrfs disks, under dcfs as DiskUnderDcfs.
@@ -2548,7 +2549,7 @@ absl::StatusOr<std::string> WithProcCovered(
     // The cover, and the dcfs mount, stay in this namespace.
     RETURN_IF_ERROR(
         BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
-    ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount, DcfsMount::Start(spec));
+    ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> mount, StartDcfsMount(spec));
     ASSIGN_OR_RETURN(pid_t daemon, mount->Running());
     ASSIGN_OR_RETURN(std::string outcomes, run(spec, [&] {
                        return CoverProcButFor(daemon, staging);
@@ -2705,13 +2706,13 @@ class CallerCapabilitiesEnvironment : public ::testing::Environment {
   absl::Status Prepare() {
     RETURN_IF_ERROR(Mkdir(Src()));
     RETURN_IF_ERROR(Mkdir(Native()));
-    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Src(),
-                                               .mountpoint = std::string(kMnt),
-                                               .cache_db = "/cache/dcfs.db"}));
+    ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = Src(),
+                                             .mountpoint = std::string(kMnt),
+                                             .cache_db = "/cache/dcfs.db"}));
     return absl::OkStatus();
   }
 
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
 };
 
 ::testing::Environment *const kEnvironment =

@@ -51,6 +51,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 
@@ -239,10 +240,9 @@ class NfsSourceTest : public Cthon04Test {
   }
 
   absl::Status StartTheDaemon() const {
-    return DcfsMount::Start(
-               {.source = Outside(kNfs),
-                .mountpoint = Outside(kMnt),
-                .cache_db = absl::StrCat("/cache/daemon_", child_)})
+    return StartDcfsMount({.source = Outside(kNfs),
+                           .mountpoint = Outside(kMnt),
+                           .cache_db = absl::StrCat("/cache/daemon_", child_)})
         .status();
   }
 

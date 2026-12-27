@@ -52,6 +52,7 @@
 #include "dcfs/file_handle.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fault_disk.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_release.h"
@@ -157,7 +158,7 @@ class FaultLookupTest : public ::testing::Test {
   }
 
   absl_nullable std::unique_ptr<FaultDisk> disk_;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
   bool backing_mounted_ = false;
 };
 
@@ -209,9 +210,9 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
   ASSERT_OK_AND_ASSIGN(
       mount_,
-      DcfsMount::Start({.source = std::string(kSrc),
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
+      StartDcfsMount({.source = std::string(kSrc),
+                      .mountpoint = std::string(kMnt),
+                      .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
   ASSERT_THAT(ListDirectory(kMnt), IsOk());
 
   ASSERT_THAT(DropCachesQuiesced(kSrc), IsOk());
@@ -277,7 +278,7 @@ TEST_F(FaultLookupTest, AListingNamesAFileWhoseInodeCannotBeRead) {
   // dcfs learns the names in a run before, and the backing is then mounted
   // afresh, so that nothing has read the file's inode since (as in
   // MountOverANameTest).
-  ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start(options));
+  ASSERT_OK_AND_ASSIGN(mount_, StartDcfsMount(options));
   ASSERT_THAT(ListDirectory(served_dir), IsOkAndHolds(ElementsAre("known")));
   ASSERT_THAT(mount_->Unmount(), IsOk());
   mount_.reset();
@@ -285,7 +286,7 @@ TEST_F(FaultLookupTest, AListingNamesAFileWhoseInodeCannotBeRead) {
   backing_mounted_ = false;
   ASSERT_THAT(MountBacking(*disk_), IsOk());
   backing_mounted_ = true;
-  ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start(options));
+  ASSERT_OK_AND_ASSIGN(mount_, StartDcfsMount(options));
 
   // The directory's own blocks are in memory; the file's inode is not.
   ASSERT_THAT(Entries(backing_dir), IsOk());
@@ -331,7 +332,7 @@ TEST_F(FaultLookupTest, AFileNotReadAtAStartKeepsItsHandle) {
                     .cache_db = absl::StrCat(TestTmp(), "/unread.db")};
   ASSERT_NO_FATAL_FAILURE(MakeLayout());
   ASSERT_OK_AND_ASSIGN(QuietWriteback quiet, QuietWriteback::Pin());
-  ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(mount_, StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(FileHandle native,
                        handle_of(absl::StrCat(kSrc, kKnown)));
   ASSERT_OK_AND_ASSIGN(FileHandle served, handle_of(served_known));
@@ -345,7 +346,7 @@ TEST_F(FaultLookupTest, AFileNotReadAtAStartKeepsItsHandle) {
   backing_mounted_ = true;
 
   ASSERT_THAT(disk_->ErrorReads(), IsOk());
-  ASSERT_OK_AND_ASSIGN(mount_, DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(mount_, StartDcfsMount(spec));
   ASSERT_EQ(StatusToErrno(open(kSrc, native)), ESTALE) << "it was in memory";
   EXPECT_EQ(StatusToErrno(open(kMnt, served)), ESTALE);
   ASSERT_THAT(disk_->Heal(), IsOk());
@@ -485,10 +486,10 @@ class MountOverANameTest : public FaultLookupTest {
 
   void StartDcfs(std::string_view source, std::vector<std::string> flags) {
     ASSERT_OK_AND_ASSIGN(
-        mount_, DcfsMount::Start({.source = std::string(source),
-                                  .mountpoint = std::string(kMnt),
-                                  .cache_db = absl::StrCat(cache_dir_, "/db"),
-                                  .flags = std::move(flags)}));
+        mount_, StartDcfsMount({.source = std::string(source),
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat(cache_dir_, "/db"),
+                                .flags = std::move(flags)}));
   }
 
   // Serves `source` with something mounted on each of `names_`, and natively on

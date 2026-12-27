@@ -27,9 +27,9 @@
 #include "bedrock/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "bedrock/testonly/process.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/deployment_checks.h"
 #include "test/qemu/guest/forget_harness.h"
-#include "test/qemu/guest/guest.h"
 
 namespace dcfs {
 namespace {
@@ -133,10 +133,10 @@ absl::Status WipeWorld::WipeCache() const {
 absl::Status WipeWorld::StartDaemon() {
   RETURN_IF_ERROR(RemoveIfThere(Counters()));
   RETURN_IF_ERROR(CountInto(Counters()));
-  ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Source(),
-                                             .mountpoint = Mount(),
-                                             .cache_db = CacheDb(),
-                                             .flags = flags_}));
+  ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = Source(),
+                                           .mountpoint = Mount(),
+                                           .cache_db = CacheDb(),
+                                           .flags = flags_}));
   return absl::OkStatus();
 }
 

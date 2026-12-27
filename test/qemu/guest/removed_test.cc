@@ -40,6 +40,7 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -312,7 +313,7 @@ struct References {
 struct SuiteState {
   std::string src;
   References ref;
-  std::unique_ptr<DcfsMount> mount;
+  std::unique_ptr<DaemonMount> mount;
 };
 
 SuiteState &Suite() {
@@ -367,9 +368,9 @@ class RemovedTest : public ::testing::Test {
     Suite().src = absl::StrCat(TestTmp(), "/src");
     ASSERT_THAT(MeasureReferences(), IsOk());
     ASSERT_OK_AND_ASSIGN(Suite().mount,
-                         DcfsMount::Start({.source = Suite().src,
-                                           .mountpoint = std::string(kMnt),
-                                           .cache_db = "/cache/dcfs.db"}));
+                         StartDcfsMount({.source = Suite().src,
+                                         .mountpoint = std::string(kMnt),
+                                         .cache_db = "/cache/dcfs.db"}));
   }
 
   static void TearDownTestSuite() {

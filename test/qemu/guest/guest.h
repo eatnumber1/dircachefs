@@ -2,10 +2,10 @@
 #ifndef TEST_QEMU_GUEST_GUEST_H_
 #define TEST_QEMU_GUEST_GUEST_H_
 
-// The helpers of a guest test written in C++: what a scenario that mounts
-// dcfs, does things to it as some user, crashes it and compares trees needs.
-// A test is a `qemu_cc_test` that links this library; `dcfs = True` puts the
-// dcfs binary in the guest (kDcfsBinary). Nothing here waits for a time: the
+// The helpers of a guest test written in C++: what a scenario that mounts a
+// file system, does things to it as some user, crashes it and compares trees
+// needs. A test is a `qemu_cc_test` that links this library; what only dcfs's
+// tests need is in dcfs_mount.h. Nothing here waits for a time: the
 // mount is awaited on the mount table and the daemon's exit, a child on its
 // exit. Every call that can fail returns a Status that names what it did.
 
@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -48,42 +47,22 @@ absl::StatusOr<std::string> InChild(
     absl::FunctionRef<absl::StatusOr<std::string>()> fn,
     absl::optional_ref<const Identity> as = std::nullopt);
 
-// Where a dcfs mount is and how it is started: mount options are
-// the dcfs mount options of the mount helper (docs/design.md, mount helper).
-struct MountSpec {
-  std::string source;      // the backing directory
+// The daemon of a file system, and the mount it makes.
+struct DaemonSpec {
+  std::string program;            // an absolute path
+  std::vector<std::string> argv;  // argv[0] included
+  // The mount's type, as the mount table names it ("fuse.<subtype>").
+  std::string type;
   std::string mountpoint;  // an existing directory
-  std::string cache_db;    // the cache database, in a directory that exists
-  // e.g. "max_file_size=1G".
-  std::vector<std::string> flags = {};
-  // mount(8)'s generic flags, as given to the helper (e.g. "nosuid").
-  std::vector<std::string> generic_flags = {};
-  // Flags of the mount helper itself, before -o (e.g. "-N", "1").
-  std::vector<std::string> helper_flags = {};
-  // A command the daemon runs under (a tracer: strace ... --), empty for
-  // none. Its last word is the program to run in place of kDcfsBinary, a
-  // path whose last component is mount.dcfs, which the binary's argv[0]
-  // dispatch reads; the mount helper's arguments follow it. The daemon's pid
-  // is then the command's, and its exit status the command's.
-  std::vector<std::string> run_under = {};
-  // A directory the daemon runs chrooted at (with kDcfsBinary below it), or
-  // empty for none. `source`, `mountpoint` and `cache_db` are then paths
-  // under it, given to the daemon as seen from it.
+  // A directory the daemon runs chrooted at, or empty for none. `program` and
+  // `argv` are then as seen from it; `mountpoint` is not.
   std::string root = {};
-  // false: no foreground, so the wrapper forks the daemon (which logs to
-  // syslog) and exits once it serves. Only under a `run_under` tracer that
-  // follows forks (strace -f), whose pid lives as long as the daemon does.
-  bool foreground = true;
-  // The daemon's stdout and stderr are a socket whose other end the DcfsMount
-  // keeps, unread, until CloseLog(): then its later log lines are writes to a
-  // socket with no reader (EPIPE, and SIGPIPE), as when `dcfs | tee` loses
-  // its tee. Log() then reads nothing.
+  // The daemon's stdout and stderr are a socket whose other end the
+  // DaemonMount keeps, unread, until CloseLog(): then its later log lines are
+  // writes to a socket with no reader (EPIPE, and SIGPIPE), as when
+  // `daemon | tee` loses its tee. Log() then reads nothing.
   bool log_to_socket = false;
 };
-
-// Where guest/init puts the dcfs binary of a `qemu_cc_test` with `dcfs = True`
-// (its data is under /test/data).
-inline constexpr std::string_view kDcfsBinary = "/test/data/dcfs";
 
 // The users credentials.sh names: alice is uid and gid 1000 and in group 2000;
 // bob is not in group 2000. chosen: 1000 is the lowest uid useradd(8) gives a
@@ -104,29 +83,23 @@ inline constexpr int kExitExecFailed = 127;
 // (inode(7)).
 inline constexpr mode_t kModeBits = 07777;
 
-// A running dcfs daemon (foreground, a child of the test) and its mount.
-class DcfsMount {
+// A running file system daemon (in the foreground, a child of the test) and its
+// mount. dcfs's is StartDcfsMount()'s (dcfs_mount.h).
+class DaemonMount {
  public:
-  // Starts mount.dcfs (kDcfsBinary) and returns once the mount is in the
-  // table and the daemon answers a stat of it. If the daemon exits first, the
-  // error carries its exit and its stderr.
-  static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Start(
-      MountSpec spec);
-
-  // The same for the daemon of another file system: starts `program` with
-  // `argv`, which must mount a file system of type `type` (as the mount table
-  // names it, "fuse.<subtype>") on `mountpoint` and stay in the foreground.
-  static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> StartProgram(
-      const std::string &program, const std::vector<std::string> &argv,
-      std::string_view type, std::string mountpoint);
+  // Starts the daemon, which must stay in the foreground, and returns once the
+  // mount is in the table and the daemon answers a stat of it. If the daemon
+  // exits first, the error carries its exit and its stderr.
+  static absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> Start(
+      DaemonSpec spec);
 
   // A mount that was not Unmount()ed or Crash()ed has its daemon killed and
   // reaped, so a failed test leaves no process behind.
-  ~DcfsMount();
-  DcfsMount(const DcfsMount &) = delete;
-  DcfsMount &operator=(const DcfsMount &) = delete;
-  DcfsMount(DcfsMount &&) = delete;
-  DcfsMount &operator=(DcfsMount &&) = delete;
+  ~DaemonMount();
+  DaemonMount(const DaemonMount &) = delete;
+  DaemonMount &operator=(const DaemonMount &) = delete;
+  DaemonMount(DaemonMount &&) = delete;
+  DaemonMount &operator=(DaemonMount &&) = delete;
 
   // `umount` of the mountpoint, then waits for the daemon to exit; its exit
   // status must be 0. An error if the daemon is already gone.
@@ -162,32 +135,28 @@ class DcfsMount {
   // error if the daemon is already gone.
   absl::Status Crash();
 
-  // Closes this end of the daemon's log socket (MountSpec::log_to_socket).
+  // Closes this end of the daemon's log socket (DaemonSpec::log_to_socket).
   absl::Status CloseLog();
 
   // What the daemon wrote to stdout and stderr so far.
   absl::StatusOr<std::string> Log() const;
 
  private:
-  DcfsMount(MountSpec spec, pid_t pid, std::string log_path,
-            FileDescriptor log_reader);
+  DaemonMount(DaemonSpec spec, pid_t pid, std::string log_path,
+              FileDescriptor log_reader);
 
-  static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Spawn(
-      MountSpec spec);
-  static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> Spawn(
-      MountSpec spec, const std::string &program,
-      std::span<const std::string> argv);
-  // Returns `daemon` once it answers on its mountpoint, where a mount of type
-  // `type` appears. `mounts` is the open mount table, opened before the daemon
-  // was started.
-  static absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> AwaitServing(
-      std::unique_ptr<DcfsMount> absl_nonnull daemon,
-      const FileDescriptor &mounts, std::string_view type);
+  static absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> Spawn(
+      DaemonSpec spec);
+  // Returns `daemon` once it answers on its mountpoint. `mounts` is the open
+  // mount table, opened before the daemon was started.
+  static absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> AwaitServing(
+      std::unique_ptr<DaemonMount> absl_nonnull daemon,
+      const FileDescriptor &mounts);
   // The error for a daemon that ended as `wait_status` says `when`, with its
   // log.
   absl::Status DaemonEnded(int wait_status, std::string_view when) const;
 
-  MountSpec spec_;
+  DaemonSpec spec_;
   std::optional<pid_t> pid_;  // empty once reaped
   std::string log_path_;
   FileDescriptor log_reader_;

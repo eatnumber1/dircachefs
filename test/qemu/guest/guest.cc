@@ -25,7 +25,6 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -205,70 +204,41 @@ absl::StatusOr<std::string> InChild(
   return DecodeChildMessage(got);
 }
 
-DcfsMount::DcfsMount(MountSpec spec, pid_t pid, std::string log_path,
-                     FileDescriptor log_reader)
+DaemonMount::DaemonMount(DaemonSpec spec, pid_t pid, std::string log_path,
+                         FileDescriptor log_reader)
     : spec_(std::move(spec)),
       pid_(pid),
       log_path_(std::move(log_path)),
       log_reader_(std::move(log_reader)) {}
 
-absl::Status DcfsMount::CloseLog() { return log_reader_.Close(); }
+absl::Status DaemonMount::CloseLog() { return log_reader_.Close(); }
 
 // NOLINTNEXTLINE(bugprone-exception-escape): dcfs does not use exceptions
-DcfsMount::~DcfsMount() {
+DaemonMount::~DaemonMount() {
   // Every step runs, whatever the one before it did.
   if (pid_.has_value()) {
     if (absl::Status s = syscalls::kill(*pid_, SIGKILL); !s.ok()) {
-      LOG(ERROR) << "Cleaning up the dcfs mount on " << spec_.mountpoint << ": "
+      LOG(ERROR) << "Cleaning up the mount on " << spec_.mountpoint << ": "
                  << s;
     }
     if (absl::Status s = Wait(*pid_).status(); !s.ok()) {
-      LOG(ERROR) << "Cleaning up the dcfs mount on " << spec_.mountpoint << ": "
+      LOG(ERROR) << "Cleaning up the mount on " << spec_.mountpoint << ": "
                  << s;
     }
     if (absl::Status s = RunCommand({"/bin/umount", "-l", spec_.mountpoint});
         !s.ok()) {
-      LOG(ERROR) << "Cleaning up the dcfs mount on " << spec_.mountpoint << ": "
+      LOG(ERROR) << "Cleaning up the mount on " << spec_.mountpoint << ": "
                  << s;
     }
   }
   if (absl::Status s = syscalls::unlink(log_path_); !s.ok()) {
-    LOG(ERROR) << "Cleaning up the dcfs mount on " << spec_.mountpoint << ": "
-               << s;
+    LOG(ERROR) << "Cleaning up the mount on " << spec_.mountpoint << ": " << s;
   }
 }
 
-absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
-    MountSpec spec) {
-  // A path as the daemon sees it: below its root, if it has one.
-  auto inside = [&spec](const std::string &path) {
-    return std::string(absl::StripPrefix(path, spec.root));
-  };
-  std::string options = absl::StrCat("cache_db=", inside(spec.cache_db),
-                                     spec.foreground ? ",foreground" : "");
-  for (const std::string &flag : spec.flags) {
-    absl::StrAppend(&options, ",", flag);
-  }
-  for (const std::string &flag : spec.generic_flags) {
-    absl::StrAppend(&options, ",", flag);
-  }
-  std::vector<std::string> argv = spec.run_under;
-  if (argv.empty()) argv.emplace_back("mount.dcfs");
-  argv.insert(argv.end(), spec.helper_flags.begin(), spec.helper_flags.end());
-  argv.emplace_back("-o");
-  argv.push_back(std::move(options));
-  argv.push_back(inside(spec.source));
-  argv.push_back(inside(spec.mountpoint));
-  std::string program =
-      spec.run_under.empty() ? std::string(kDcfsBinary) : spec.run_under[0];
-
-  return Spawn(std::move(spec), program, argv);
-}
-
-absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
-    MountSpec spec, const std::string &program,
-    std::span<const std::string> argv) {
-  std::string log_path = "/tmp/dcfs-XXXXXX";
+absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> DaemonMount::Spawn(
+    DaemonSpec spec) {
+  std::string log_path = "/tmp/daemon-XXXXXX";
   ASSIGN_OR_RETURN(FileDescriptor log, syscalls::mkstemp(log_path));
   absl::Cleanup remove_log = [&log_path] {
     syscalls::unlink(log_path).IgnoreError();
@@ -291,46 +261,34 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
          (!syscalls::chroot(spec.root).ok() || !syscalls::chdir("/").ok()))) {
       syscalls::_exit(kExitSetupFailed);
     }
-    syscalls::execv(program, argv).IgnoreError();
+    syscalls::execv(spec.program, spec.argv).IgnoreError();
     syscalls::_exit(kExitExecFailed);
   }
   std::move(remove_log).Cancel();
-  return std::unique_ptr<DcfsMount>(new DcfsMount(
+  return std::unique_ptr<DaemonMount>(new DaemonMount(
       std::move(spec), pid, std::move(log_path), std::move(log_reader)));
 }
 
-absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Start(
-    MountSpec spec) {
+absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull> DaemonMount::Start(
+    DaemonSpec spec) {
   // The table is opened, not read, before the daemon starts: the open records
   // the table's event count, so a mount that happens after it is reported by
   // the poll in WaitForMount, whatever the daemon does in between. That
   // ordering is what makes the wait race-free.
   ASSIGN_OR_RETURN(FileDescriptor mounts,
                    syscalls::open("/proc/self/mounts", O_RDONLY));
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> daemon, Spawn(std::move(spec)));
-  return AwaitServing(std::move(daemon), mounts, "fuse.dcfs");
+  ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> daemon, Spawn(std::move(spec)));
+  return AwaitServing(std::move(daemon), mounts);
 }
 
-absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::StartProgram(
-    const std::string &program, const std::vector<std::string> &argv,
-    std::string_view type, std::string mountpoint) {
-  // Opened before the daemon starts, as in Start().
-  ASSIGN_OR_RETURN(FileDescriptor mounts,
-                   syscalls::open("/proc/self/mounts", O_RDONLY));
-  MountSpec spec;
-  spec.mountpoint = std::move(mountpoint);
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> daemon,
-                   Spawn(std::move(spec), program, argv));
-  return AwaitServing(std::move(daemon), mounts, type);
-}
-
-absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::AwaitServing(
-    std::unique_ptr<DcfsMount> absl_nonnull daemon,
-    const FileDescriptor &mounts, std::string_view type) {
+absl::StatusOr<std::unique_ptr<DaemonMount> absl_nonnull>
+DaemonMount::AwaitServing(std::unique_ptr<DaemonMount> absl_nonnull daemon,
+                          const FileDescriptor &mounts) {
   ASSIGN_OR_RETURN(pid_t pid, daemon->Running());
   ASSIGN_OR_RETURN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
   ASSIGN_OR_RETURN(MountWait waited,
-                   WaitForMount(mounts, pidfd, daemon->spec_.mountpoint, type));
+                   WaitForMount(mounts, pidfd, daemon->spec_.mountpoint,
+                                daemon->spec_.type));
   if (waited == MountWait::kMounted) {
     // The mount is in the table before the daemon serves it, from
     // fs/fuse/inode.c:fuse_fill_super, which sends FUSE_INIT without waiting
@@ -344,16 +302,16 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::AwaitServing(
       wait_status, absl::StrCat("without mounting ", daemon->spec_.mountpoint));
 }
 
-absl::StatusOr<pid_t> DcfsMount::Running() const {
+absl::StatusOr<pid_t> DaemonMount::Running() const {
   if (!pid_.has_value()) {
     return FailedPreconditionErrorBuilder()
-           << "The dcfs daemon of " << spec_.mountpoint
+           << "The daemon of " << spec_.mountpoint
            << " was already unmounted or crashed";
   }
   return *pid_;
 }
 
-absl::Status DcfsMount::Alive() const {
+absl::Status DaemonMount::Alive() const {
   ASSIGN_OR_RETURN(pid_t pid, Running());
   ASSIGN_OR_RETURN(syscalls::WaitIdResult ended,
                    syscalls::waitid(pid, WEXITED | WNOHANG | WNOWAIT));
@@ -367,16 +325,16 @@ absl::Status DcfsMount::Alive() const {
   return DaemonEnded(wait_status, "before the check that it was running");
 }
 
-absl::Status DcfsMount::DaemonEnded(int wait_status,
-                                    std::string_view when) const {
+absl::Status DaemonMount::DaemonEnded(int wait_status,
+                                      std::string_view when) const {
   absl::StatusOr<std::string> log = Log();
   return InternalErrorBuilder()
-         << "dcfs " << DescribeWaitStatus(wait_status) << " " << when
-         << "; its stderr: "
+         << "The daemon of " << spec_.mountpoint << " "
+         << DescribeWaitStatus(wait_status) << " " << when << "; its stderr: "
          << (log.ok() ? *log : absl::StrCat("unreadable (", log.status(), ")"));
 }
 
-absl::Status DcfsMount::Unmount() {
+absl::Status DaemonMount::Unmount() {
   ASSIGN_OR_RETURN(pid_t pid, Running());
   RETURN_IF_ERROR(RunCommand({"/bin/umount", spec_.mountpoint}));
   ASSIGN_OR_RETURN(int wait_status, Wait(pid));
@@ -387,36 +345,36 @@ absl::Status DcfsMount::Unmount() {
   return absl::OkStatus();
 }
 
-absl::Status DcfsMount::Kill() const {
+absl::Status DaemonMount::Kill() const {
   ASSIGN_OR_RETURN(pid_t pid, Running());
   return syscalls::kill(pid, SIGKILL);
 }
 
-absl::Status DcfsMount::Stop() const {
+absl::Status DaemonMount::Stop() const {
   ASSIGN_OR_RETURN(pid_t pid, Running());
   RETURN_IF_ERROR(syscalls::kill(pid, SIGSTOP));
   return syscalls::waitid(pid, WSTOPPED).status();
 }
 
-absl::Status DcfsMount::Continue() const {
+absl::Status DaemonMount::Continue() const {
   ASSIGN_OR_RETURN(pid_t pid, Running());
   return syscalls::kill(pid, SIGCONT);
 }
 
-absl::StatusOr<int> DcfsMount::Reap() {
+absl::StatusOr<int> DaemonMount::Reap() {
   ASSIGN_OR_RETURN(pid_t pid, Running());
   ASSIGN_OR_RETURN(int wait_status, Wait(pid));
   pid_.reset();
   return wait_status;
 }
 
-absl::Status DcfsMount::Crash() {
+absl::Status DaemonMount::Crash() {
   RETURN_IF_ERROR(Kill());
   RETURN_IF_ERROR(Reap().status());
   return RunCommand({"/bin/umount", "-l", spec_.mountpoint});
 }
 
-absl::StatusOr<std::string> DcfsMount::Log() const {
+absl::StatusOr<std::string> DaemonMount::Log() const {
   return ReadFileToString(log_path_);
 }
 

@@ -1,5 +1,12 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@dircachefs//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load(
+    "@dircachefs//third_party/pynfs:pynfs_test.bzl",
+    "pynfs_guest_tests",
+    "pynfs_rootfs",
+)
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+load(":file_system.bzl", "FILE_SYSTEM")
 
 # Compiles only with the pinned toolchain.
 cc_binary(
@@ -44,4 +51,37 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+# A guest test of a file system of this module's own.
+qemu_cc_test(
+    name = "guest_test",
+    size = "small",
+    srcs = ["guest_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    fs = FILE_SYSTEM,
+    deps = [
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@dircachefs//bedrock/testonly:assert_ok_and_assign",
+        "@dircachefs//bedrock/testonly:files",
+        "@dircachefs//test/qemu:guest",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# pynfs's locking groups against it.
+pynfs_rootfs(
+    name = "rootfs_pynfs",
+    filesystem = "@dircachefs//examples/loopback",
+)
+
+pynfs_guest_tests(
+    cmdline = "dcfs_pynfs_daemon=/opt/pynfs/loopback",
+    fs = FILE_SYSTEM,
+    guest_binary = "/opt/pynfs/runner",
+    no_dcfs = True,
+    rootfs = ":rootfs_pynfs",
 )

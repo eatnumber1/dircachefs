@@ -25,6 +25,7 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -93,11 +94,11 @@ absl::StatusOr<std::string> StartAndLog(const std::string &name,
                                         const std::string &cache_db) {
   std::string src = absl::StrCat(TestTmp(), "/src_", name);
   RETURN_IF_ERROR(Mkdir(src));
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
-                   DcfsMount::Start({.source = src,
-                                     .mountpoint = std::string(kMnt),
-                                     .cache_db = cache_db,
-                                     .flags = {"stderrthreshold=0"}}));
+  ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> mount,
+                   StartDcfsMount({.source = src,
+                                   .mountpoint = std::string(kMnt),
+                                   .cache_db = cache_db,
+                                   .flags = {"stderrthreshold=0"}}));
   ASSIGN_OR_RETURN(std::string log, mount->Log());
   RETURN_IF_ERROR(mount->Unmount());
   return log;
@@ -160,19 +161,19 @@ TEST(CacheFsRegimeTest, ACacheOnAnotherDcfsWarnsAndRuns) {
   ASSERT_THAT(Mkdir(inner_src), IsOk());
   ASSERT_THAT(Mkdir(inner_mnt), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> inner,
-      DcfsMount::Start({.source = inner_src,
-                        .mountpoint = inner_mnt,
-                        .cache_db = absl::StrCat(TestTmp(), "/inner.db"),
-                        .flags = {"stderrthreshold=0"}}));
+      std::unique_ptr<DaemonMount> inner,
+      StartDcfsMount({.source = inner_src,
+                      .mountpoint = inner_mnt,
+                      .cache_db = absl::StrCat(TestTmp(), "/inner.db"),
+                      .flags = {"stderrthreshold=0"}}));
   std::string outer_db = absl::StrCat(inner_mnt, "/outer.db");
   MountSpec outer_spec = {.source = outer_src,
                           .mountpoint = std::string(kMnt),
                           .cache_db = outer_db,
                           .flags = {"stderrthreshold=0"}};
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> outer,
-                       DcfsMount::Start(outer_spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> outer,
+                       StartDcfsMount(outer_spec));
   ASSERT_OK_AND_ASSIGN(std::string log, outer->Log());
   EXPECT_TRUE(
       absl::StrContains(log, absl::StrCat("the cache database ", outer_db,
@@ -187,7 +188,7 @@ TEST(CacheFsRegimeTest, ACacheOnAnotherDcfsWarnsAndRuns) {
               IsOk());
   ASSERT_THAT(outer->Unmount(), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(outer, DcfsMount::Start(outer_spec));
+  ASSERT_OK_AND_ASSIGN(outer, StartDcfsMount(outer_spec));
   ASSERT_OK_AND_ASSIGN(log, outer->Log());
   EXPECT_TRUE(absl::StrContains(log, "recovery: the last run ended cleanly"))
       << log;

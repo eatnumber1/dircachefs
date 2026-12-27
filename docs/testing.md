@@ -291,8 +291,9 @@ dm-error, dm-delay, dm-log-writes).
 initramfs (`test/qemu/qemu_cc_test.bzl`). `qemu_test` runs a guest shell
 script against the real daemon (`test/qemu/guest/*.sh`, libraries among them,
 in `lib.sh`). From step 25.34 new guest tests are C++: `test/qemu/guest/guest.h`
-provides `DcfsMount::Start/Unmount/Crash/Log` (a mount awaited on the mount
-table and the daemon's exit, never on a time), `InChild` (run a function in a
+provides `DaemonMount::Start/Unmount/Crash/Log` (a mount awaited on the mount
+table and the daemon's exit, never on a time; `StartDcfsMount` of
+`dcfs_mount.h` starts dcfs's), `InChild` (run a function in a
 forked child, optionally as another uid/gid/groups, with its `Status` carried
 back whole), `Snapshot`, `CompareTrees` and `ExpectSameAsBacking`. A new
 `*.sh` under `test/qemu/` is refused by `tools/repo_shape.py` unless

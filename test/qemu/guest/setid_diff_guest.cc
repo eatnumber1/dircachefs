@@ -61,6 +61,7 @@
 #include "dcfs/testonly/glob_match.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/setid_diff.h"
 
@@ -1392,13 +1393,13 @@ class SetidDiffEnvironment : public ::testing::Environment {
     RETURN_IF_ERROR(Mkdir(Src()));
     RETURN_IF_ERROR(Mkdir(Native()));
     RETURN_IF_ERROR(Mkdir(MountDir()));
-    ASSIGN_OR_RETURN(mount_, DcfsMount::Start({.source = Src(),
-                                               .mountpoint = std::string(kMnt),
-                                               .cache_db = "/cache/dcfs.db"}));
+    ASSIGN_OR_RETURN(mount_, StartDcfsMount({.source = Src(),
+                                             .mountpoint = std::string(kMnt),
+                                             .cache_db = "/cache/dcfs.db"}));
     return absl::OkStatus();
   }
 
-  std::unique_ptr<DcfsMount> mount_;
+  std::unique_ptr<DaemonMount> mount_;
 };
 
 ::testing::Environment *const kEnvironment =

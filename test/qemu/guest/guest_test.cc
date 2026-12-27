@@ -5,6 +5,8 @@
 #include <fcntl.h>
 #include <linux/fuse.h>
 #include <sched.h>
+
+#include "test/qemu/guest/dcfs_mount.h"
 // include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
 #include <signal.h>
@@ -404,7 +406,7 @@ TEST(StatTopmostRootTest, AsksTheServerOfAMountOnTheProcessRoot) {
 TEST(DcfsMountTest, ServesTheBackingAndUnmountsCleanly) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("serve"));
   ASSERT_THAT(WriteFile(absl::StrCat(spec.source, "/f"), "data"), IsOk());
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartDcfsMount(spec);
   ASSERT_THAT(mount, IsOk());
   EXPECT_THAT(ListDirectory(spec.mountpoint), IsOkAndHolds(ElementsAre("f")));
   ASSERT_THAT(WriteFile(absl::StrCat(spec.mountpoint, "/g"), "through"),
@@ -424,7 +426,7 @@ TEST(DcfsMountTest, EachDaemonWritesItsCostCountersToAFileOfItsOwn) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
                        ListDirectory(kDirectory));
   for (int daemon = 0; daemon < 2; ++daemon) {
-    absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
+    absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartDcfsMount(spec);
     ASSERT_THAT(mount, IsOk());
     ASSERT_THAT(WriteFile(absl::StrCat(spec.mountpoint, "/f"), "x"), IsOk());
     EXPECT_THAT((*mount)->Unmount(), IsOk());
@@ -451,12 +453,12 @@ TEST(DcfsMountTest, EachDaemonWritesItsCostCountersToAFileOfItsOwn) {
 
 TEST(DcfsMountTest, ACrashedDaemonLeavesTheBackingAndItCanBeMountedAgain) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("crash"));
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartDcfsMount(spec);
   ASSERT_THAT(mount, IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(spec.mountpoint, "/f"), "x"), IsOk());
   ASSERT_THAT((*mount)->Crash(), IsOk());
   EXPECT_THAT(ListDirectory(spec.mountpoint), IsOkAndHolds(IsEmpty()));
-  absl::StatusOr<std::unique_ptr<DcfsMount>> again = DcfsMount::Start(spec);
+  absl::StatusOr<std::unique_ptr<DaemonMount>> again = StartDcfsMount(spec);
   ASSERT_THAT(again, IsOk());
   EXPECT_THAT(ListDirectory(spec.mountpoint), IsOkAndHolds(ElementsAre("f")));
   EXPECT_THAT((*again)->Unmount(), IsOk());
@@ -466,7 +468,7 @@ TEST(DcfsMountTest, ACrashedDaemonLeavesTheBackingAndItCanBeMountedAgain) {
 // Alive() is the check that a daemon has not died unnoticed.
 TEST(DcfsMountTest, AnExitedButUnreapedDaemonIsNotAlive) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("alive"));
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartDcfsMount(spec);
   ASSERT_THAT(mount, IsOk());
   EXPECT_THAT((*mount)->Alive(), IsOk());
   ASSERT_OK_AND_ASSIGN(pid_t pid, (*mount)->Running());
@@ -485,8 +487,8 @@ TEST(DcfsMountTest, AnExitedButUnreapedDaemonIsNotAlive) {
 TEST(DcfsMountTest, ADaemonThatExitsWithoutMountingIsReported) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("bad"));
   absl::StrAppend(&spec.source, "-missing");
-  EXPECT_THAT(DcfsMount::Start(spec), StatusIs(absl::StatusCode::kInternal,
-                                               HasSubstr("without mounting")));
+  EXPECT_THAT(StartDcfsMount(spec), StatusIs(absl::StatusCode::kInternal,
+                                             HasSubstr("without mounting")));
 }
 
 // The helper looks at the mount point before anything is made
@@ -495,7 +497,7 @@ TEST(DcfsMountTest, AMountPointThatDoesNotExistIsNamed) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("nowhere"));
   absl::StrAppend(&spec.mountpoint, "-missing");
   EXPECT_THAT(
-      DcfsMount::Start(spec),
+      StartDcfsMount(spec),
       StatusIs(absl::StatusCode::kInternal,
                AllOf(HasSubstr(absl::StrCat("MOUNTPOINT ", spec.mountpoint)),
                      HasSubstr("No such file or directory"))));
@@ -504,13 +506,13 @@ TEST(DcfsMountTest, AMountPointThatDoesNotExistIsNamed) {
 TEST(DcfsMountTest, TheErrorCarriesWhatTheDaemonWrote) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("log"));
   spec.flags = {"no_such_option"};
-  EXPECT_THAT(DcfsMount::Start(spec), StatusIs(absl::StatusCode::kInternal,
-                                               HasSubstr("no_such_option")));
+  EXPECT_THAT(StartDcfsMount(spec), StatusIs(absl::StatusCode::kInternal,
+                                             HasSubstr("no_such_option")));
 }
 
 TEST(DcfsMountTest, AMountThatIsGoneCannotBeUnmountedOrCrashedAgain) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("twice"));
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartDcfsMount(spec);
   ASSERT_THAT(mount, IsOk());
   ASSERT_THAT((*mount)->Unmount(), IsOk());
   EXPECT_THAT((*mount)->Unmount(),
@@ -523,7 +525,7 @@ TEST(DcfsMountTest, AMountThatIsGoneCannotBeUnmountedOrCrashedAgain) {
 
 TEST(DcfsMountTest, ADaemonKilledAtUnmountIsReported) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("killed"));
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartDcfsMount(spec);
   ASSERT_THAT(mount, IsOk());
   ASSERT_THAT(RunCommand({"/bin/busybox", "killall", "-9", "dcfs"}), IsOk());
   EXPECT_THAT((*mount)->Unmount(),
@@ -533,12 +535,12 @@ TEST(DcfsMountTest, ADaemonKilledAtUnmountIsReported) {
 
 TEST(DcfsMountTest, ALogThatCannotBeReadIsSaidSoInTheError) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("nolog"));
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartDcfsMount(spec);
   ASSERT_THAT(mount, IsOk());
   // The only log in /tmp is this mount's: the others are gone with theirs.
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, ListDirectory("/tmp"));
   for (const std::string &name : names) {
-    if (absl::StartsWith(name, "dcfs-")) {
+    if (absl::StartsWith(name, "daemon-")) {
       ASSERT_THAT(syscalls::unlink(absl::StrCat("/tmp/", name)), IsOk());
     }
   }
@@ -551,14 +553,14 @@ TEST(DcfsMountTest, ALogThatCannotBeReadIsSaidSoInTheError) {
 
 TEST(DcfsMountTest, ADestroyedMountThatCannotBeCleanedUpSaysSo) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("leftover"));
-  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
+  absl::StatusOr<std::unique_ptr<DaemonMount>> mount = StartDcfsMount(spec);
   ASSERT_THAT(mount, IsOk());
   // The daemon exits by itself; the destructor's lazy umount then finds
   // nothing mounted.
   ASSERT_THAT(RunCommand({"/bin/umount", spec.mountpoint}), IsOk());
   absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
   EXPECT_CALL(log, Log(absl::LogSeverity::kError, testing::_,
-                       AllOf(HasSubstr("Cleaning up the dcfs mount on"),
+                       AllOf(HasSubstr("Cleaning up the mount on"),
                              HasSubstr("/bin/umount -l"))));
   log.StartCapturingLogs();
   mount->reset();

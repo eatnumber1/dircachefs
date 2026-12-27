@@ -44,6 +44,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -281,10 +282,10 @@ TEST(DioAlignmentTest, DcfsDoesTheSameDirectIoAsTheBackingOnBtrfs) {
   ASSERT_THAT(Mkdir(native), IsOk());
   ASSERT_THAT(Mkdir(served_source), IsOk());
   ASSERT_THAT(Mkdir(mnt), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start({.source = served_source,
-                                         .mountpoint = mnt,
-                                         .cache_db = "/tmp/dio_alignment.db"}));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> mount,
+                       StartDcfsMount({.source = served_source,
+                                       .mountpoint = mnt,
+                                       .cache_db = "/tmp/dio_alignment.db"}));
 
   // (a) What generic/551 would size its operations by, on each side. The
   // mount has no device, as the xfstests of dcfs name it.

@@ -30,6 +30,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cut_removal.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fault_disk.h"
 #include "test/qemu/guest/guest.h"
 
@@ -98,9 +99,9 @@ class RemovalPowerLossTest : public ::testing::Test {
   absl::Status StartDcfs(std::string_view tag) {
     ASSIGN_OR_RETURN(
         mount_,
-        DcfsMount::Start({.source = std::string(kSrc),
-                          .mountpoint = std::string(kMnt),
-                          .cache_db = absl::StrCat(kCacheDir, "/", tag)}));
+        StartDcfsMount({.source = std::string(kSrc),
+                        .mountpoint = std::string(kMnt),
+                        .cache_db = absl::StrCat(kCacheDir, "/", tag)}));
     return absl::OkStatus();
   }
 
@@ -165,7 +166,7 @@ class RemovalPowerLossTest : public ::testing::Test {
 
   absl_nullable std::unique_ptr<FaultDisk> backing_;
   absl_nullable std::unique_ptr<FaultDisk> cache_;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
   int boots_ = 0;
 };
 

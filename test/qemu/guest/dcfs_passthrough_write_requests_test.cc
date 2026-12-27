@@ -25,6 +25,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -98,10 +99,10 @@ absl::StatusOr<std::string> RequestsOver(std::string_view name,
   for (const Writes &writes : kCases) {
     RETURN_IF_ERROR(WriteFile(absl::StrCat(source, "/", writes.name), ""));
   }
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
-                   DcfsMount::Start({.source = source,
-                                     .mountpoint = mnt,
-                                     .cache_db = absl::StrCat(cache, "/db")}));
+  ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> mount,
+                   StartDcfsMount({.source = source,
+                                   .mountpoint = mnt,
+                                   .cache_db = absl::StrCat(cache, "/db")}));
   ASSIGN_OR_RETURN(pid_t pid, mount->Running());
   DaemonCounters daemon = {.counters = counters, .mount = mnt, .pid = pid};
   std::string seen;

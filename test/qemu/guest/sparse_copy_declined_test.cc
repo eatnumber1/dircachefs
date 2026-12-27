@@ -35,6 +35,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -74,7 +75,7 @@ struct Declined {
   // The file on the backing, and as dcfs serves it.
   std::string backing;
   std::string served;
-  absl_nullable std::unique_ptr<DcfsMount> mount;
+  absl_nullable std::unique_ptr<DaemonMount> mount;
 };
 
 // `name` tells the tests' directories apart.
@@ -99,10 +100,10 @@ absl::StatusOr<Declined> MountDeclined(std::string_view name) {
   RETURN_IF_ERROR(BackingFsync(made));
   ASSIGN_OR_RETURN(
       declined.mount,
-      DcfsMount::Start({.source = top,
-                        .mountpoint = mnt,
-                        .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
-                        .flags = {"stderrthreshold=0"}}));
+      StartDcfsMount({.source = top,
+                      .mountpoint = mnt,
+                      .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
+                      .flags = {"stderrthreshold=0"}}));
   return declined;
 }
 

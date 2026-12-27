@@ -185,7 +185,7 @@ def qemu_cc_test(
             (test/qemu/guest/fault_disk.h; the target also needs
             modules = ["dm_flakey"]).
         strace: put /usr/bin/strace and glibc in the guest, at their Debian
-            paths, for a test that traces the daemon (DcfsMount's run_under,
+            paths, for a test that traces the daemon (MountSpec's run_under,
             test/qemu/guest/guest.h).
         snapraid: put the statically linked SnapRAID v15.2 (@snapraid//:snapraid)
             in the guest at /usr/bin/snapraid (F1613); no other guest has it.

@@ -82,6 +82,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/fault_disk.h"
 #include "test/qemu/guest/guest.h"
 
@@ -333,11 +334,11 @@ class SyncCallsFactsTest : public ::testing::Test {
     std::string served = source_;
     if (through != Through::kNative) {
       ASSERT_OK_AND_ASSIGN(
-          mount_, DcfsMount::Start(
-                      {.source = source_,
-                       .mountpoint = std::string(kMnt),
-                       .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
-                       .flags = {"stderrthreshold=0"}}));
+          mount_,
+          StartDcfsMount({.source = source_,
+                          .mountpoint = std::string(kMnt),
+                          .cache_db = absl::StrCat(TestTmp(), "/", name, ".db"),
+                          .flags = {"stderrthreshold=0"}}));
       served = kMnt;
       ASSERT_THAT(LetPagesStayDirty(), IsOk());
     }
@@ -457,7 +458,7 @@ class SyncCallsFactsTest : public ::testing::Test {
   std::vector<std::string> overlays_;
   bool backing_mounted_ = false;
   bool daemon_stopped_ = false;
-  absl_nullable std::unique_ptr<DcfsMount> mount_;
+  absl_nullable std::unique_ptr<DaemonMount> mount_;
   FileDescriptor mapped_;
   FileDescriptor written_;
   bool closed_ = false;  // both

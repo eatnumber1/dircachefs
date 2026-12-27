@@ -61,6 +61,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/daemon_costs.h"
+#include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -81,8 +82,8 @@ TEST(DestroyWithOpenFileTest, TheShutdownWithAWriterLeftIsNotClean) {
   ASSERT_THAT(WriteStringToFile(absl::StrCat(src, "/w"), ""), IsOk());
   MountSpec spec = {.source = src, .mountpoint = mnt, .cache_db = cache};
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   // The OPEN has been replied to when open returns: the daemon holds the file.
   // One file is held for reading and one for writing: Destroy takes a
@@ -107,8 +108,8 @@ TEST(DestroyWithOpenFileTest, TheShutdownWithAWriterLeftIsNotClean) {
   std::string w = absl::StrCat(src, "/w");
   EXPECT_THAT(ReadFileToString(w), IsOkAndHolds("written+more"));
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
   EXPECT_TRUE(absl::StrContains(log, "did not shut down cleanly")) << log;
   // The written file's attributes are read again, not served from DESTROY's
@@ -188,8 +189,8 @@ TEST(DestroyWithOpenFileTest, ACapabilityAWriteAfterItRemovedIsNotServed) {
       IsOk());
   MountSpec spec = {.source = src, .mountpoint = mnt, .cache_db = cache};
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        syscalls::open(absl::StrCat(mnt, "/c"), O_WRONLY));
@@ -203,8 +204,8 @@ TEST(DestroyWithOpenFileTest, ACapabilityAWriteAfterItRemovedIsNotServed) {
   ASSERT_THAT(RunCommand({"/bin/umount", mnt}), IsOk());
   ASSERT_EQ(Capability(c), "ENODATA");
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   EXPECT_EQ(Capability(absl::StrCat(mnt, "/c")), "ENODATA");
   EXPECT_THAT(again->Unmount(), IsOk());
 }
@@ -227,8 +228,8 @@ TEST(DestroyWithOpenFileTest, TheAccessTimeOfAReadBeforeItIsKept) {
   ASSERT_THAT(BackingUtimensat(DirFd::kCwd, f, times, 0), IsOk());
   MountSpec spec = {.source = src, .mountpoint = mnt, .cache_db = cache};
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
                        syscalls::open(absl::StrCat(mnt, "/f"), O_RDONLY));
@@ -243,8 +244,8 @@ TEST(DestroyWithOpenFileTest, TheAccessTimeOfAReadBeforeItIsKept) {
   EXPECT_THAT(reader.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   ASSERT_THAT(RunCommand({"/bin/umount", mnt}), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(struct stat served,
                        BackingFstatat(DirFd::kCwd, absl::StrCat(mnt, "/f")));
   ASSERT_OK_AND_ASSIGN(struct stat stored, BackingFstatat(DirFd::kCwd, f));
@@ -262,7 +263,7 @@ constexpr std::string_view kTestutil = "/test/data/testutil";
 // request's reply, or an IN_DELETE of its fusectl mount (Linux 6.17 on;
 // kernel_facts_fusectl_test), so the caller makes a request first.
 absl::Status WaitForDeadConnectionsGone(const std::string &counters,
-                                        const DcfsMount &daemon) {
+                                        const DaemonMount &daemon) {
   ASSIGN_OR_RETURN(pid_t pid, daemon.Running());
   return RunCommand({std::string(kTestutil), "waitcount", counters,
                      "dead_connections_gone>=1", "--", absl::StrCat(pid)});
@@ -298,8 +299,8 @@ void ExpectTheDeadWriterKept(Stop stop) {
                     .cache_db = cache,
                     .flags = {"stderrthreshold=0"}};
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        syscalls::open(absl::StrCat(mnt, "/w"), O_WRONLY));
   if (stop == Stop::kDestroy) {
@@ -314,8 +315,8 @@ void ExpectTheDeadWriterKept(Stop stop) {
 
   std::string counters = absl::StrCat("/tmp/kept_", tag, "-counters");
   ASSERT_THAT(CountInto(counters), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
   EXPECT_TRUE(absl::StrContains(log, absl::StrCat("1 ", kKept))) << log;
   std::string served_w = absl::StrCat(mnt, "/w");
@@ -343,8 +344,8 @@ void ExpectTheDeadWriterKept(Stop stop) {
   ASSERT_THAT(again->Unmount(), IsOk());
 
   // A clean stop with nothing open: the next start keeps nothing.
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> third,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> third,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(log, third->Log());
   EXPECT_FALSE(absl::StrContains(log, kKept)) << log;
   EXPECT_FALSE(absl::StrContains(log, "did not shut down cleanly")) << log;
@@ -380,8 +381,8 @@ TEST(DeadWriterTest, AReaderIsKeptUntilItGoes) {
   struct timespec times[2] = {{.tv_sec = 1, .tv_nsec = 0},
                               {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
   ASSERT_THAT(BackingUtimensat(DirFd::kCwd, r, times, 0), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor reader,
       syscalls::open(absl::StrCat(spec.mountpoint, "/r"), O_RDONLY));
@@ -391,8 +392,8 @@ TEST(DeadWriterTest, AReaderIsKeptUntilItGoes) {
 
   std::string counters = "/tmp/kept_read-counters";
   ASSERT_THAT(CountInto(counters), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
   EXPECT_TRUE(absl::StrContains(log, absl::StrCat("1 ", kKept))) << log;
   std::string served_r = absl::StrCat(spec.mountpoint, "/r");
@@ -437,8 +438,8 @@ TEST(DeadWriterTest, TheCapabilityItsWriteRemovesIsNotServed) {
       IsOk());
   MountSpec spec = {.source = src, .mountpoint = mnt, .cache_db = cache};
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        syscalls::open(absl::StrCat(mnt, "/c"), O_WRONLY));
@@ -446,8 +447,8 @@ TEST(DeadWriterTest, TheCapabilityItsWriteRemovesIsNotServed) {
   ASSERT_THAT(daemon->Reap(), IsOk());
   ASSERT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   std::string served_c = absl::StrCat(mnt, "/c");
   ASSERT_EQ(Capability(served_c), "cap");
   ASSERT_THAT(BackingPwrite(writer, "x", 1, 0), IsOkAndHolds(1));
@@ -489,16 +490,16 @@ TEST(DeadWriterTest, WithoutFusectlAtSysTheStartStillKeeps) {
                     .mountpoint = mnt,
                     .cache_db = "/cache/no_fusectl.db",
                     .flags = {"stderrthreshold=0"}};
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        syscalls::open(absl::StrCat(mnt, "/w"), O_WRONLY));
   ASSERT_THAT(daemon->Kill(), IsOk());
   ASSERT_THAT(daemon->Reap(), IsOk());
   ASSERT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
   EXPECT_TRUE(absl::StrContains(log, absl::StrCat("1 ", kKept))) << log;
   ASSERT_OK_AND_ASSIGN(pid_t pid, again->Running());
@@ -527,7 +528,7 @@ absl::Status SetCapability(std::string_view path) {
 absl::StatusOr<FileDescriptor> LeaveAWriter(const MountSpec &spec,
                                             std::string_view name, int flags,
                                             Stop stop) {
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> daemon, DcfsMount::Start(spec));
+  ASSIGN_OR_RETURN(std::unique_ptr<DaemonMount> daemon, StartDcfsMount(spec));
   ASSIGN_OR_RETURN(
       FileDescriptor writer,
       syscalls::open(absl::StrCat(spec.mountpoint, "/", name), flags));
@@ -564,7 +565,7 @@ absl::StatusOr<uint64_t> ReleasesEnded(const std::string &counters) {
 // later synchronous request could overtake it.
 absl::Status CloseAndWaitForRelease(FileDescriptor &fd,
                                     const std::string &counters,
-                                    const DcfsMount &daemon) {
+                                    const DaemonMount &daemon) {
   ASSIGN_OR_RETURN(pid_t pid, daemon.Running());
   ASSIGN_OR_RETURN(uint64_t before, ReleasesEnded(counters));
   RETURN_IF_ERROR(fd.Close());
@@ -577,7 +578,7 @@ absl::Status CloseAndWaitForRelease(FileDescriptor &fd,
 // those whose /proc/PID/fd link reaches its inode (stat follows the link;
 // its text names the daemon's clone of the source, not `path`). Its other
 // descriptors come and go on their own (the counters file it rewrites).
-absl::StatusOr<size_t> DaemonFdsOn(const DcfsMount &mount,
+absl::StatusOr<size_t> DaemonFdsOn(const DaemonMount &mount,
                                    const std::string &path) {
   ASSIGN_OR_RETURN(pid_t pid, mount.Running());
   ASSIGN_OR_RETURN(struct stat want, BackingFstatat(DirFd::kCwd, path));
@@ -607,7 +608,7 @@ MountSpec DeadWriterSpec(std::string_view tag) {
 // `daemon` counting into `counters`, whose open's RELEASE is waited for
 // (CloseAndWaitForRelease), so that no hold of it is left at a stop.
 absl::Status IoctlSync(const std::string &path, const std::string &counters,
-                       const DcfsMount &daemon) {
+                       const DaemonMount &daemon) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::kCwd, path, O_RDONLY));
   RETURN_IF_ERROR(BackingIoctl<kDcfsIocSync>(fd).status());
@@ -634,8 +635,8 @@ void ExpectTheMapping(Stop stop, bool sync, std::string_view tag) {
   ASSERT_THAT(WriteStringToFile(absl::StrCat(spec.source, "/s"), ""), IsOk());
   std::string counters = absl::StrCat("/tmp/", tag, "-counters");
   ASSERT_THAT(CountInto(counters), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   int64_t vm_page = sysconf(_SC_PAGESIZE);
   ASSERT_NE(vm_page, -1);
   size_t length = static_cast<size_t>(vm_page);
@@ -662,8 +663,8 @@ void ExpectTheMapping(Stop stop, bool sync, std::string_view tag) {
   ASSERT_THAT(daemon->Reap(), IsOk());
   ASSERT_THAT(BackingUmount2(spec.mountpoint, MNT_DETACH), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
   EXPECT_TRUE(absl::StrContains(log, absl::StrCat("1 ", kKept))) << log;
   ASSERT_THAT(BackingFstatat(DirFd::kCwd, served_m), IsOk());
@@ -776,8 +777,8 @@ TEST(WrittenFileTest, AfterItsLastCloseNothingReadsTheBacking) {
   ASSERT_THAT(SetCapability(c), IsOk());
   std::string counters = "/tmp/forgotten-counters";
   ASSERT_THAT(CountInto(counters), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   DaemonCounters served{
       .counters = counters, .mount = spec.mountpoint, .pid = pid};
@@ -895,8 +896,8 @@ TEST(DeadWriterTest, ALookupAfterACrashDoesNotRecordTheCapability) {
   ASSERT_THAT(SetCapability(c), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        LeaveAWriter(spec, "c", O_WRONLY, Stop::kCrash));
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   std::string served = absl::StrCat(spec.mountpoint, "/c");
   ASSERT_THAT(BackingFstatat(DirFd::kCwd, served), IsOk());
   ASSERT_THAT(BackingPwrite(writer, "x", 1, 0), IsOkAndHolds(1));
@@ -916,8 +917,8 @@ TEST(DeadWriterTest, ASetxattrDoesNotRecordTheCapability) {
   ASSERT_THAT(WriteStringToFile(c, "content"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        LeaveAWriter(spec, "c", O_WRONLY, Stop::kDestroy));
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   std::string served = absl::StrCat(spec.mountpoint, "/c");
   ASSERT_THAT(SetCapability(served), IsOk());
   ASSERT_THAT(BackingPwrite(writer, "x", 1, 0), IsOkAndHolds(1));
@@ -940,8 +941,8 @@ TEST(DeadWriterTest, AnOwnReleaseLeavesTheFileKept) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        LeaveAWriter(spec, "w", O_WRONLY, Stop::kDestroy));
   ASSERT_THAT(CountInto(counters), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   std::string served = absl::StrCat(spec.mountpoint, "/w");
   ASSERT_OK_AND_ASSIGN(FileDescriptor own, syscalls::open(served, O_WRONLY));
   ASSERT_THAT(CloseAndWaitForRelease(own, counters, *again), IsOk());
@@ -973,8 +974,8 @@ TEST(DeadWriterTest, AnOwnReleaseClosesItsWriteDescriptor) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        LeaveAWriter(spec, "w", O_WRONLY, Stop::kDestroy));
   ASSERT_THAT(CountInto(counters), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                       StartDcfsMount(spec));
   std::string served = absl::StrCat(spec.mountpoint, "/w");
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader, syscalls::open(served, O_RDONLY));
   ASSERT_OK_AND_ASSIGN(FileDescriptor own, syscalls::open(served, O_WRONLY));
@@ -1004,8 +1005,8 @@ TEST(DeadWriterTest, TheStopKeepsAKeptFilesRow) {
   std::string served = absl::StrCat(spec.mountpoint, "/w");
   ASSERT_THAT(CountInto(counters), IsOk());
   {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                         DcfsMount::Start(spec));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                         StartDcfsMount(spec));
     ASSERT_OK_AND_ASSIGN(FileDescriptor own, syscalls::open(served, O_WRONLY));
     ASSERT_THAT(BackingPwrite(own, "c", 1, 2), IsOkAndHolds(1));
     // Its RELEASE ended before the unmount: without a DESTROY (a fuse, not
@@ -1017,8 +1018,8 @@ TEST(DeadWriterTest, TheStopKeepsAKeptFilesRow) {
   // The dead mount's last hold: its connection goes with it
   // (kernel_facts_fusectl_test).
   EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> third,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> third,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, third->Log());
   EXPECT_FALSE(absl::StrContains(log, kKept)) << log;
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::kCwd, served));
@@ -1036,8 +1037,8 @@ TEST(DeadWriterTest, AFileStillKeptAtTheStopIsKeptAgain) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        LeaveAWriter(spec, "w", O_WRONLY, Stop::kDestroy));
   for (int start = 0; start < 2; ++start) {
-    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
-                         DcfsMount::Start(spec));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> again,
+                         StartDcfsMount(spec));
     ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
     EXPECT_TRUE(absl::StrContains(log, absl::StrCat("1 ", kKept)))
         << "start " << start << ": " << log;
@@ -1058,8 +1059,8 @@ TEST(DeadWriterTest, TwoCrashesLeaveTwoConnectionsBothLookedAt) {
                        LeaveAWriter(spec, "a", O_WRONLY, Stop::kCrash));
   ASSERT_OK_AND_ASSIGN(FileDescriptor second,
                        LeaveAWriter(spec, "b", O_WRONLY, Stop::kCrash));
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> third,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> third,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(std::string log, third->Log());
   EXPECT_TRUE(absl::StrContains(log, absl::StrCat("2 ", kKept))) << log;
   EXPECT_THAT(first.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
@@ -1120,8 +1121,8 @@ TEST(DestroyWithOpenFileTest, TheServingThreadOfADaemonBlocksTheSignals) {
   ASSERT_THAT(Mkdir(src), IsOk());
   MountSpec spec = {
       .source = src, .mountpoint = "/mnt", .cache_db = "/cache/mask.db"};
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
-                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DaemonMount> daemon,
+                       StartDcfsMount(spec));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ExpectTheTasksBlockTheSignals(pid, 1);
   EXPECT_THAT(daemon->Unmount(), IsOk());
