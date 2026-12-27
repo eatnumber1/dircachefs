@@ -977,9 +977,9 @@ A test that outgrows its allowance fails visibly instead of hanging:
   print at boot, such as AMD's SRSO, contain "WARNING:" and are not
   failures), then the kernel log around the first of them (20 lines before,
   40 after) as `KERNEL-LOG: ...` lines, for the reader (`guest/kernel_oops.h`);
-  the one exception is `casefold_tune_oops_test` (`kernel_failure =
-  "expected"`, `run-qemu.sh --expect-kernel-failure <its script>`, refused
-  for any other script): it reproduces a Linux bug on purpose (below), and
+  the exception is a test with `kernel_failure = "expected"` (`run-qemu.sh
+  --expect-kernel-failure <its script>`, or `unit` for a test program), such as
+  `casefold_tune_oops_test`: it reproduces a Linux bug on purpose (below), and
   its oops is tolerated only when the guest itself reports it as `would
   FAIL (kernel: ...)`; a warning or panic still fails it;
 - a guest too small for its own initramfs says `Initramfs unpacking failed`
@@ -2424,14 +2424,16 @@ ext4, xfs and btrfs.
   outside dcfs (a kernel gap) is kept and disabled googletest-style:
   `disabled` (`guest/lib.sh`) reports it as `TEST DISABLED_<name>
   DISABLED (<reason>)` and its would-be verdict ("would PASS"/"would
-  FAIL") on the next line, never failing the run. The one kernel
-  bug kept this way is `casefold_tune_oops_test`'s
-  `DISABLED_casefold-tune-online-oops`, the reproducer (Linux 6.18 to
-  7.3-rc): `EXT4_IOC_SET_TUNE_SB_PARAM` (`testutil ext4-tune-casefold`)
+  FAIL") on the next line, never failing the run.
+- `casefold_tune_oops_test` (`guest/casefold_tune_oops_test.cc`): the
+  reproducer of a Linux bug (6.18 to 7.3-rc), run from
+  `tools/kernel_bugs/ext4_casefold_tune`: `EXT4_IOC_SET_TUNE_SB_PARAM`
   switches casefold on under a mounted ext4 without loading `sb->s_encoding`
   (only mount does), `chattr +F` checks only the feature bit, and the next
-  readdir of the directory dereferences NULL in `utf8byte`. It would PASS
-  when the listing works or the kernel refuses the ioctl or `+F`.
+  readdir of the directory dereferences NULL in `utf8byte`. It skips on a
+  kernel with the bug, and passes when the listing works or the kernel refuses
+  the ioctl or `+F`. `kernel_bug_btrfs_failed_inode_read_test` (manual) runs
+  the reproducer of btrfs's warning after a failed inode read the same way.
 - `setattr_test` (`guest/setattr_test.cc`): `Setattr`'s write-through --
   chmod on a regular file, a directory, and a fifo (the three dispatch
   paths in `SetAttr`), plus `EOPNOTSUPP` chmod-ing a symlink

@@ -30,8 +30,8 @@
 #       prints ALL-TESTS-PASSED or TEST-FAILED. Exit 0 iff the former.
 #       --cpus <n> (step 26.14): the vCPU count; qemu_test passes it, 1
 #       unless the test is a stress or cancellation test.
-#       --expect-kernel-failure <dcfs_test-basename> (step 23.7; e2e only,
-#       and the name must be the test's own): the one guest whose job is to
+#       --expect-kernel-failure <dcfs_test-basename> (step 23.7; the name must
+#       be the test's own; "unit" with --unit): a guest whose job is to
 #       reproduce a kernel bug (casefold_tune_oops_test). See "A kernel
 #       failure" below.
 #
@@ -572,11 +572,11 @@ if [ "$UNIT" -eq 0 ]; then
 fi
 
 # The opt-in is deliberate: it names the guest script, which must be this
-# test's own, and it exists only for an e2e test.
+# test's own, or says "unit" for a test program.
 if [ -n "$EXPECT_KERNEL_FAILURE" ] &&
-	{ [ "$UNIT" -eq 1 ] || [ "$EXPECT_KERNEL_FAILURE" != "$DCFS_TEST" ]; }; then
+	[ "$EXPECT_KERNEL_FAILURE" != "${DCFS_TEST:-unit}" ]; then
 	echo "run-qemu.sh: --expect-kernel-failure must name this test's guest script" \
-		"(an e2e test; got '$EXPECT_KERNEL_FAILURE', test '${DCFS_TEST:-<unit>}')" >&2
+		"(or 'unit'; got '$EXPECT_KERNEL_FAILURE', test '${DCFS_TEST:-unit}')" >&2
 	exit 1
 fi
 
@@ -1362,9 +1362,9 @@ fi
 # warnings (guest/init lists them; hardware-vulnerability advisories are not
 # among them) arrive as a KERNEL-OOPS: line).
 KERNEL_FAIL=$KERNEL_FAIL_RE
-# A kernel failure under --expect-kernel-failure (step 23.7): the guest
-# script is a reproducer of a kernel bug (guest/casefold_tune_oops.sh, a
-# DISABLED_ check) and the oops is what it demonstrates. Tolerated only if
+# A kernel failure under --expect-kernel-failure (step 23.7): the guest's
+# test is a reproducer of a kernel bug (guest/kernel_bug.h, or a DISABLED_
+# check of a script) and the oops is what it demonstrates. Tolerated only if
 # the guest reported it itself ("would FAIL (kernel: ..."), and only an oops
 # or the one WARNING of btrfs's failed inode read (step 11.3,
 # guest/fault_recover.sh with dcfs_pin=0: btrfs_destroy_inode at fs/btrfs/inode.c,

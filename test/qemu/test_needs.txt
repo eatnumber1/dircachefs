@@ -271,8 +271,8 @@
 //test/qemu:cancel_inventory_test_uml | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:cancel_test_uml | io_counters | guest/slow_backing.cc reads a block device's stat file
 //test/qemu:cancel_test_uml | module_dm_delay | the modules bundle has dm_delay
-//test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
-//test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (guest/casefold_tune_oops.sh)
+//test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (tools/kernel_bugs/ext4_casefold_tune/reproduce.sh)
+//test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (tools/kernel_bugs/ext4_casefold_tune/reproduce.sh)
 //test/qemu:copy_test_btrfs | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
 //test/qemu:copy_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:copy_test_ext4 | io_counters | guest/copy_test.cc:TearDown compares the disk's read requests for a verdict
@@ -607,7 +607,6 @@
 //test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:kernel_bug_ext4_casefold_tune_test | unicode | the reproducer turns the casefold feature on and lists a +F directory (guest/kernel_bug_repro.sh ext4_casefold_tune)
 //test/qemu:kernel_facts_blocked_disk_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_blocked_disk_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:kernel_facts_blocked_disk_test | module_virtio_scsi | the modules bundle has virtio_scsi

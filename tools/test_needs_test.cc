@@ -2947,8 +2947,7 @@ TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
     declared.emplace(row.label, row.need);
   }
   for (std::string label :
-       {"//test/qemu:copy_test_ext4", "//test/qemu:casefold_tune_oops_test",
-        "//test/qemu:kernel_bug_ext4_casefold_tune_test"}) {
+       {"//test/qemu:copy_test_ext4", "//test/qemu:casefold_tune_oops_test"}) {
     EXPECT_TRUE(declared.contains({label, "unicode"}))
         << label << " lacks its option need unicode; fix: add the row `"
         << label << " | unicode | evidence` to test/qemu/test_needs.txt";

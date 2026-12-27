@@ -878,6 +878,5 @@ not do. The [manual](manual.md) says how to run it.
   `EXT4_IOC_SET_TUNE_SB_PARAM` turns the casefold feature on under a
   mounted ext4 without loading the filesystem's encoding, so the next
   `readdir` of a `chattr +F` directory dereferences NULL (Linux 6.18 to
-  7.3-rc). It needs no dcfs; the guest check
-  `casefold-tune-online-oops` (`DISABLED_casefold-tune-online-oops`)
-  reproduces it and is kept disabled.
+  7.3-rc). It needs no dcfs; the guest test
+  `casefold_tune_oops_test` reproduces it, and skips while the kernel has it.

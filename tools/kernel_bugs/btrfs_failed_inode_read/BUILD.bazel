@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Step 26.15: the standalone reproducer of the btrfs_destroy_inode WARNING
-# after a failed inode read (see README.md). No dcfs in it; //test/qemu
-# installs the files in the guest under /kernel_bugs/btrfs_failed_inode_read/
-# (scripts/mkinitramfs.sh) for
+# after a failed inode read (see README.md). No dcfs in it; run by
 # //test/qemu:kernel_bug_btrfs_failed_inode_read_test.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
@@ -36,19 +34,10 @@ stripped(
     name = "handle_helper_stripped",
     src = ":handle_helper_with_debug",
     out = "handle_helper",
+    visibility = ["//test/qemu:__pkg__"],
 )
 
-filegroup(
-    name = "guest_files",
-    testonly = True,
-    srcs = [
-        "handle_helper",
-        "reproduce.sh",
-    ],
-    visibility = ["//tools/kernel_bugs:__pkg__"],
-)
-
-# The reproducer itself, for //test/qemu:guest_syntax_test.
+# The reproducer itself, for its test and //test/qemu:guest_syntax_test.
 exports_files(
     ["reproduce.sh"],
     visibility = ["//test/qemu:__pkg__"],

@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Step 26.15: the standalone reproducer of the ext4 casefold tune oops (see
-# README.md). No dcfs in it; //test/qemu installs the files in the guest
-# under /kernel_bugs/ext4_casefold_tune/ (scripts/mkinitramfs.sh) for
-# //test/qemu:kernel_bug_ext4_casefold_tune_test.
+# README.md). No dcfs in it; run by //test/qemu:casefold_tune_oops_test.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//test/qemu:stripped.bzl", "stripped")
@@ -35,19 +33,10 @@ stripped(
     name = "casefold_helper_stripped",
     src = ":casefold_helper_with_debug",
     out = "casefold_helper",
+    visibility = ["//test/qemu:__pkg__"],
 )
 
-filegroup(
-    name = "guest_files",
-    testonly = True,
-    srcs = [
-        "casefold_helper",
-        "reproduce.sh",
-    ],
-    visibility = ["//tools/kernel_bugs:__pkg__"],
-)
-
-# The reproducer itself, for //test/qemu:guest_syntax_test.
+# The reproducer itself, for its test and //test/qemu:guest_syntax_test.
 exports_files(
     ["reproduce.sh"],
     visibility = ["//test/qemu:__pkg__"],

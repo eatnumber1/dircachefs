@@ -89,14 +89,12 @@ test/qemu/BUILD.bazel 5
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1
 test/qemu/guest/boot.sh 6
-test/qemu/guest/casefold_tune_oops.sh 2
 test/qemu/guest/cost_lib.sh 7
 test/qemu/guest/fault_dcfs_lib.sh 1
 test/qemu/guest/fault_freeze.sh 16
 test/qemu/guest/fault_lib.sh 1
 test/qemu/guest/fault_recover.sh 37
 test/qemu/guest/fault_selftest.sh 2
-test/qemu/guest/kernel_bug_repro.sh 2
 test/qemu/guest/lib.sh 6
 test/qemu/guest/ramdisk_lib.sh 3
 test/qemu/guest/ram_disks_lib.sh 4

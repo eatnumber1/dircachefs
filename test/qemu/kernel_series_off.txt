@@ -22,7 +22,6 @@
 //test/qemu:expected_skips_fixture_cc_test
 //test/qemu:expected_skips_fixture_test
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test
-//test/qemu:kernel_bug_ext4_casefold_tune_test
 //test/qemu:kernel_facts_*
 //test/qemu:memory_selection_test_unit_fixture_test
 //test/qemu:noisy_kernel_test
