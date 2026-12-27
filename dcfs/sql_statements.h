@@ -761,6 +761,10 @@ inline constexpr auto kSqlRecoverResetSymlinksText =
 inline constexpr std::string_view kSqlRecoverResetSymlinks =
     kSqlRecoverResetSymlinksText;
 
+inline constexpr std::string_view kSqlNextWithUnknownNames =
+    "SELECT parent FROM dentries WHERE state = 'unknown' AND parent > ? "
+    "ORDER BY parent LIMIT 1";
+
 inline constexpr std::string_view kSqlUnknownRows =
     "SELECT rowid, name FROM dentries WHERE parent = ? AND rowid > ? "
     "AND state = 'unknown' ORDER BY rowid LIMIT ?";
@@ -1083,6 +1087,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlForgetAllAttributes,
     kSqlForgetAllXattrValues,
     kSqlRecoverResetSymlinks,
+    kSqlNextWithUnknownNames,
     kSqlUnknownRows,
     kSqlTableExists,
     kSqlRootRow,

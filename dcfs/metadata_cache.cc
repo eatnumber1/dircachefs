@@ -864,6 +864,14 @@ absl::StatusOr<std::optional<NamedIn>> PresentName(Context &ctx, InodeId id) {
   });
 }
 
+absl::StatusOr<std::optional<InodeId>> NextWithUnknownNames(Context &ctx,
+                                                            InodeId after) {
+  ASSIGN_OR_RETURN(Statement * stmt,
+                   Query(ctx, kSqlNextWithUnknownNames, after));
+  return ReadRow<InodeId>(
+      *stmt, [](Statement &row) { return row.Column<int64_t>(0); });
+}
+
 absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
                                                       InodeId dir) {
   if (dir == kRootInode) return kRootInode;

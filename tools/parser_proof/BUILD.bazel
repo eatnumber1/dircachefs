@@ -17633,6 +17633,7 @@ OPEN_NODE_STUBS = [
     "_ZN4absl12lts_2026081719str_format_internal10FormatPackENS1_21Unty" +
     "pedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
     "_ZN4absl12lts_202608176Status15PrepareToModifyEm",
+    "_ZN4dcfs15AskForLostNamesERNS_7ContextEl",
     "_ZN4dcfs10FileHandle12FromDirEntryERKN7bedrock14FileDescriptorENSt" +
     "3__117basic_string_viewIcNS5_11char_traitsIcEEEE",
     "_ZN4dcfs10FileHandle6FromFdERKN7bedrock14FileDescriptorE",
@@ -17810,6 +17811,12 @@ OPEN_NODE_PLANTS = {
             "reopen-another",
             "  if (there != handle) {\n",
             "  if (there != handle && there.bytes.empty()) {\n",
+        ),
+        (
+            "the_lost_names_not_asked_for",
+            "lost-names-not-asked-for",
+            "  AskForLostNames(ctx, id);\n",
+            "",
         ),
     ],
 }

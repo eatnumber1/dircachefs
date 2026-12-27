@@ -19876,6 +19876,101 @@ TEST_F(DirCacheFSTest, ARemovedFileStaysByAHiddenNameUntilItsForget) {
   EXPECT_EQ(Getattr(file).first.error, -ESTALE);
 }
 
+// A rename whose outcome could not be recorded leaves a file without a name in
+// the cache. An open of it asks for the names that it does not know, so that
+// the client knows it by one; a name that cannot be read is no matter.
+TEST_F(DirCacheFSTest, AnOpenAsksForTheNamesThatTheCacheLost) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/after"), "text");
+  Start();
+  HideRemovedFiles();
+  InodeId dir = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  InodeId file = static_cast<InodeId>(Lookup(dir, "after").second.nodeid);
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"gone"}),
+              IsOk());
+  ASSERT_THAT(
+      MarkUnknown(ctx_, dir, std::vector<std::string>{"before", "after"}),
+      IsOk());
+  ASSERT_THAT(PresentName(ctx_, file),
+              IsOkAndHolds(::testing::Eq(std::nullopt)));
+
+  RootOpenFailure() = EIO;
+  ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
+  RootOpenFailure() = 0;
+  EXPECT_EQ(Cached(kRootInode, "gone").first, LookupResult::Kind::kUnknown);
+  EXPECT_EQ(Cached(dir, "after").first, LookupResult::Kind::kFound);
+  // The hidden name keeps the file for the program, as it was opened by one.
+  EXPECT_EQ(Unlink(dir, "after").error, 0);
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(1)));
+}
+
+// After a crash every name of a changed directory is unknown. One that cannot
+// be listed is tried once by an open, not once for each, and what is below a
+// name of mountpoints= is not asked for, as nothing of it is recorded.
+TEST_F(DirCacheFSTest, AnOpenListsADirectoryWithLostNamesOnce) {
+  constexpr std::array<std::string_view, 4> kDirectories = {"1", "2", "3", "4"};
+  for (std::string_view name : kDirectories) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+    WriteFile(Path(absl::StrCat(name, "/f")), "text");
+  }
+  Start();
+  HideRemovedFiles();
+  // In the order in which they are asked for, whatever ids they got.
+  std::array<std::pair<InodeId, std::string_view>, kDirectories.size()> by_id;
+  for (size_t i = 0; i < kDirectories.size(); ++i) {
+    ASSERT_OK_AND_ASSIGN(by_id.at(i).first, Id(kDirectories.at(i)));
+    by_id.at(i).second = kDirectories.at(i);
+  }
+  std::ranges::sort(by_id);
+  auto [below_and_name, bad_and_name, other_and_name, good_and_name] = by_id;
+  auto [below, below_name] = below_and_name;
+  InodeId bad = bad_and_name.first;
+  InodeId other = other_and_name.first;
+  InodeId good = good_and_name.first;
+  InodeId file = static_cast<InodeId>(Lookup(good, "f").second.nodeid);
+  ctx_.mountpoints.names.insert(std::string(below_name));
+  ASSERT_THAT(NoteInRoot(ctx_, below_name, below), IsOk());
+  std::vector<std::string> lost = {"a", "b", "c"};
+  for (InodeId dir : {below, bad, other}) {
+    ASSERT_THAT(MarkUnknown(ctx_, dir, lost), IsOk());
+  }
+  ASSERT_THAT(MarkUnknown(ctx_, good, std::vector<std::string>{"f"}), IsOk());
+
+  OpenByHandleFailures() = {EIO};
+  ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty());
+  for (const std::string &name : lost) {
+    SCOPED_TRACE(name);
+    EXPECT_EQ(Cached(below, name).first, LookupResult::Kind::kUnknown);
+    EXPECT_EQ(Cached(bad, name).first, LookupResult::Kind::kUnknown);
+    EXPECT_EQ(Cached(other, name).first, LookupResult::Kind::kNegative);
+  }
+  EXPECT_EQ(Cached(good, "f").first, LookupResult::Kind::kFound);
+}
+
+// What it cannot read of the cache, it leaves for the open to tell.
+TEST_F(DirCacheFSTest, LostNamesThatCannotBeReadAreNotAskedFor) {
+  WriteFile(Path("f"), "text");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("f"));
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"f"}),
+              IsOk());
+  for (const auto &[damage, repair] :
+       std::to_array<std::pair<std::string, std::string>>(
+           {{"ALTER TABLE dentries RENAME COLUMN name TO taken",
+             "ALTER TABLE dentries RENAME COLUMN taken TO name"},
+            {"ALTER TABLE directories RENAME TO taken",
+             "ALTER TABLE taken RENAME TO directories"}})) {
+    SCOPED_TRACE(damage);
+    ASSERT_THAT(ctx_.db.Exec(damage), IsOk());
+    AskForLostNames(ctx_, file);
+    ASSERT_THAT(ctx_.db.Exec(repair), IsOk());
+    EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
+  }
+  AskForLostNames(ctx_, file);
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kFound);
+}
+
 // The daemon's loop serves that FORGET before a request that the kernel sent
 // after it, though it read that first.
 TEST_F(DirCacheFSTest, TheForgetOfARemovedFileComesFirst) {

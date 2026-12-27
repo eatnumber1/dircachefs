@@ -301,12 +301,20 @@ absl::StatusOr<std::optional<NamedIn>> PresentName(Context &, InodeId id) {
       g_identities.failed && level != kRoot && !RowOf(level).present;
   bool needed = IsStale(level) || row_gone_unknown ||
                 (g_identities.by_name && level == g_identities.lowest);
+  Check(!g_identities.by_name || g_identities.asked_for_lost_names,
+        "lost-names-not-asked-for");
   Check(needed, "name-asked-for-nothing");
   Assume(needed);
   if (!GoesOnAbove(level) && Either("present-name")) return ReadFailed();
   if (level == kRoot || !g_identities.levels[level].named) return std::nullopt;
   return NamedIn{.parent = level + 1 == kRoot ? kRootInode : IdOf(level + 1),
                  .name = std::string(1, kTexts[level])};
+}
+
+// What the cache knows of names after it is any (AnyWayUp).
+void AskForLostNames(Context &, InodeId id) {
+  Check(LevelOrRoot(id) == g_identities.lowest, "lost-names-of-another");
+  g_identities.asked_for_lost_names = true;
 }
 
 // The row goes, and what the database knows by it.
