@@ -64,10 +64,12 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `mark_dirty`, `mark_dirty_new`, `mark_dirty_new_for_writing`, `mark_dirty_after_a_store` | one system call that fails with EIO, or none, for a file that is not dirty, marked for a change, as a new object, or as one open for writing, and for a file that waits for its fsync | after `MarkDirty` the file has a mutation's row, which needs what was asked, or what it did if that is more, and a sync point is asked for; without OK all is as it was | 21 to 28 s, 3.8 GB; 28 s, 7.3 GB |
 | `upsert_root`, `upsert_root_with_no_time` | one system call that fails with EIO, or none, for a root of another number; the statx of a directory, or one with a time that is no time | after `UpsertRoot` the root's row has the number, the generation and the handle that were given, and is what the statx says, or not known in the second case; every other is as it was; an error only if a call failed, and then all is | 46 s, 14.4 GB; 43 s, 7.6 GB |
 | `upsert_root_reused`, `upsert_root_reused_early_calls` | the same, for a root that has the number of another row | the same, but that the other's row is gone and its name is unknown | 93 s, 14.5 GB; 80 s, 14.9 GB |
+| `upsert_inode`, `upsert_inode_made` | one system call that fails with EIO, or none; an object that is the file of a row, and one that has no row | `UpsertInode` names the row of the object, which has the number, the generation and the handle that were given, and is what the statx says; that is the file's own, with its nodeid and its generation for FUSE, or a new one, and it says which; the rows of inode 2 and of the file, and the file's name, are else as they were; an error only if a call failed, and then they are too, and there is no new row | 38 s, 7.6 GB; 60 s, 14.7 GB |
+| `upsert_inode_reused`, `upsert_inode_reused_early_calls` | the same, for an object that has the number of a row, but another generation | the row is a new one, the other is gone and its name is unknown | 84 s, 14.4 GB; 78 s, 14.9 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last ninety-four are what the stand-ins of `tools/parser_proof` say of these
-functions. The connection that the reads and the transactions ask has read
+The last ninety-eight are what the stand-ins of `tools/parser_proof` say of
+these functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
 (`cache_world.h`).
@@ -113,14 +115,16 @@ another inode, a failure taken for no dirty row, a listing forgotten, or one
 said to be whole that is not, a change marked as a store, for another need or a
 lower one, or with no sync point asked for, a root recorded in two transactions,
 a root with another generation or kind of handle, or known though it is not, a
-row left that has its number, and a row without its handle answered. SQLite says
-of a read that fails with EIO that the database is corrupt (`SQLITE_CORRUPT`),
-so the failed call said to be no row is broken in dcfs's code for that. A failed
-step taken for done is not found in the reads, and does no harm there: `ReadRow`
-asks `sqlite3_reset` too, which says it again. In SQLite: a comparison of keys
-that reads one byte of two, a row in conflict left as it was, a failed commit
-reported as done, and, for one nodeid of the 2^64, a read and a write one byte
-past a block of the heap.
+row left that has its number, an object taken for another, or for a file whose
+number it has, with its old attributes, another generation, or the file's row
+left, a new row left behind by an error, and a row without its handle answered.
+SQLite says of a read that fails with EIO that the database is corrupt
+(`SQLITE_CORRUPT`), so the failed call said to be no row is broken in dcfs's
+code for that. A failed step taken for done is not found in the reads, and does
+no harm there: `ReadRow` asks `sqlite3_reset` too, which says it again. In
+SQLite: a comparison of keys that reads one byte of two, a row in conflict left
+as it was, a failed commit reported as done, and, for one nodeid of the 2^64, a
+read and a write one byte past a block of the heap.
 
 ## How
 
@@ -285,6 +289,13 @@ past a block of the heap.
   transaction, as it is made. Of `UpsertRoot` nothing is said of a statx of
   other numbers or without a time of birth, of a root whose times are known, of
   a handle of another length, or of two rows with its number.
+- Of `UpsertInode` nothing is said of a statx of other numbers, with a time that
+  is no time or without one of birth, of an object that its handle or its time
+  of birth tells from the row with its number, of a row without either, of a
+  generation that is not known, of two rows with one number, of an object that a
+  removed record holds, of the rules for mountpoint names, or of a call in an
+  open transaction, as it is made. What it draws at random is another
+  generator's here.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld`, `EndHold` and `EndWrittenHold`
   are called: they are proved alone.
