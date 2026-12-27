@@ -166,17 +166,32 @@ check that a moved case's destination is built by a test counts a
   `STREQ`, or one of the Python `assertEqual`, `assertListEqual`,
   `assertDictEqual`, `assertSequenceEqual`, `assertTupleEqual`; it is the
   same on both sides or moves within `{EQ, STREQ}` or within those five.
-  No other kind qualifies: not `THAT` (whatever its matchers), `STRCASEEQ`,
-  `NE`, `LE`, `assertIn`, `assertCountEqual` or any other; a bare `assert`
-  has the rule just above.
+  No other kind qualifies for this step: not `THAT` (whatever its matchers),
+  `STRCASEEQ`, `NE`, `LE`, `assertIn`, `assertCountEqual` or any other; a
+  bare `assert` has the rule just above.
 - **The literal.** The text outside the macro's arguments is the same on
   both sides, and every top-level argument that differs (split on the
   commas that are in no bracket and no literal) is only literals: one
   number (a minus sign allowed) or one or several adjacent string or char
   literals, a raw or triple-quoted one across lines included. A literal
-  inside a call, an operator expression, braces or brackets is a finding
-  (`f("x")`, `offset % 4096`, `std::min(a, 100)`, `{1, 2}`), and so is a
-  differing argument of a call the statement leaves open.
+  inside a call or an operator expression is a finding (`f("x")`,
+  `offset % 4096`, `std::min(a, 100)`), and so is a differing argument of a
+  call the statement leaves open.
+- **As strict.** A lost statement that no new one is free of pairs with the
+  first left one that checks as much (`tools/weakens_strict.cc`). The text
+  around the two calls and the subject are the same, and what is wanted now is
+  one of: another exact value (a literal, the name of a constant, or a list,
+  tuple, dict, braced value or `StrCat` of the same shape, which may gain
+  elements and loses none; a literal, an errno or a constant of the language
+  does not become the name of another constant, which may be the product's own),
+  bare, in `Eq`, or in an `ElementsAre`, `Pair`, `IsOkAndHolds`, `StatusIs` and
+  their like, which hold when each part does; a longer text that has the old
+  one in it, for `HasSubstr`, `StartsWith` and `EndsWith`; an exact text that
+  has it; `IsOkAndHolds` for `IsOk`; one exact value for "not" another; and an
+  `AllOf` with a part that is as strict. Any other matcher (`Contains`,
+  `AnyOf`, `Not`) is as strict only as itself, and so is any other expression
+  (a variable, a call), so a renamed function stays a finding: the text does
+  not say that the two do the same.
 - **A swap.** `TRUE` and `FALSE` (`assertTrue` and `assertFalse`), the rest
   of the text identical whatever its argument, is free; with a changed
   literal it is a finding.
@@ -228,7 +243,9 @@ literals, numbers and names alike), and the pair is
 a finding unless it changes only a literal argument of an exact kind (the
 kind and the literal above); a line of only string literals is always a
 finding when paired and changed, since only a statement can free it. A
-removed line that pairs with nothing is no finding. All lines pair this way
+removed line that pairs with nothing is no finding. A docstring (a statement
+of a Python or Starlark file that is one string) is no such line when it is
+removed. All lines pair this way
 in a file whose language has no reader, a BUILD file and a file whose
 contents are absent; the expectation files are judged by their own rules
 (`tools/weakens_build.cc` and `tools/weakens_lists.cc`).
@@ -244,8 +261,12 @@ russ (russ, 2026-11-27: "In the future, test weakening must go to you,
 and _may_ go to me subject to your judgement, *except* for dcfs tests
 which must go to me."). A change that checks as much as before does not (russ,
 2026-12-18, to Main, on F1583, a dcfs test whose expectation went from one
-exact value to another: "If it is not a loosening it does not need me"). russ
-is also asked in the cases the rule names.
+exact value to another: "If it is not a loosening it does not need me"). Nor
+does one that demands what the backing guarantees, even where the old test
+forbade it (russ, 2026-12-27, on a test of an interrupted listing: "If it turns
+out that the backing guarantees one page of results, then changing this test is
+a _strengthening_, not a weakening"): the line names the guarantee, and the
+reviewer checks it. russ is also asked in the cases the rule names.
 A dcfs test is any test that checks dcfs's behaviour, wherever it lives, the
 guest tests and the models of dcfs's own protocol among them, not the
 tooling's.

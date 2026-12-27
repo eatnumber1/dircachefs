@@ -38,6 +38,7 @@
 #include "tools/weakens_lines.h"
 #include "tools/weakens_lists.h"
 #include "tools/weakens_skips.h"
+#include "tools/weakens_strict.h"
 #include "tools/weakens_text.h"
 
 namespace dcfs {
@@ -1936,10 +1937,36 @@ FunctionChange Difference(const StatementList &before,
   return change;
 }
 
+// Whether the statement `to` checks as much as `from`: the text around the two
+// calls is the same and the call of `to` is as strict (IsAsStrict).
+bool IsStatementAsStrict(std::string_view from, std::string_view to,
+                         Lang lang) {
+  std::optional<Call> before = ParseCall(from, lang);
+  std::optional<Call> after = ParseCall(to, lang);
+  if (!before || !after || before->close == std::string_view::npos ||
+      after->close == std::string_view::npos ||
+      from.substr(0, before->name) != to.substr(0, after->name) ||
+      from.substr(before->close) != to.substr(after->close)) {
+    return false;
+  }
+  auto read = [](std::string_view text, const Call &call) {
+    std::vector<std::string> args;
+    args.reserve(call.args.size());
+    for (auto [begin, end] : call.args) {
+      args.emplace_back(
+          absl::StripAsciiWhitespace(text.substr(begin, end - begin)));
+    }
+    return AssertionCall{
+        .name = std::string(text.substr(call.name, call.name_end - call.name)),
+        .args = std::move(args)};
+  };
+  return IsAsStrict(read(from, *before), read(to, *after));
+}
+
 // What the change leaves unpaired: each removed statement pairs with the
-// first added one that is free of it (FreeKey), once; `lost` are the
-// removed ones that pair with none, `extra` the added ones that pair with
-// none.
+// first added one that is free of it (FreeKey), once, and each left then with
+// the first that checks as much (IsStatementAsStrict); `lost` are the removed
+// ones that pair with none, `extra` the added ones that pair with none.
 struct Unpaired {
   StatementList lost;
   StatementList extra;
@@ -1947,20 +1974,35 @@ struct Unpaired {
 
 Unpaired PairStatements(const FunctionChange &change, Lang lang) {
   absl::FixedArray<bool> used(change.added.size(), false);
+  // The statements of `removed` that pair with no unused added one.
+  auto pair_each =
+      [&](const StatementList &removed,
+          absl::FunctionRef<bool(const std::string &, const std::string &)>
+              pairs) {
+        StatementList left;
+        for (const AssertionStatement *statement : removed) {
+          size_t k = 0;
+          while (k < used.size() &&
+                 (used[k] || !pairs(statement->text, change.added[k]->text))) {
+            ++k;
+          }
+          if (k == used.size()) {
+            left.push_back(statement);
+          } else {
+            used[k] = true;
+          }
+        }
+        return left;
+      };
   Unpaired unpaired;
-  for (const AssertionStatement *removed : change.removed) {
-    std::string key = FreeKey(removed->text, lang);
-    size_t k = 0;
-    while (k < used.size() &&
-           (used[k] || FreeKey(change.added[k]->text, lang) != key)) {
-      ++k;
-    }
-    if (k == used.size()) {
-      unpaired.lost.push_back(removed);
-    } else {
-      used[k] = true;
-    }
-  }
+  unpaired.lost = pair_each(
+      change.removed, [lang](const std::string &from, const std::string &to) {
+        return FreeKey(from, lang) == FreeKey(to, lang);
+      });
+  unpaired.lost = pair_each(
+      unpaired.lost, [lang](const std::string &from, const std::string &to) {
+        return IsStatementAsStrict(from, to, lang);
+      });
   for (size_t k = 0; k < used.size(); ++k) {
     if (!used[k]) unpaired.extra.push_back(change.added[k]);
   }
@@ -2247,6 +2289,61 @@ void LeaveToStatements(const StatementVerdict &statements, Lang lang,
   }
 }
 
+// Where each string literal that starts a statement of a Python or Starlark
+// file begins and ends.
+std::vector<std::pair<size_t, size_t>> LeadingLiterals(
+    std::string_view contents) {
+  std::vector<std::pair<size_t, size_t>> literals;
+  int depth = 0;
+  bool starts = true;  // at the start of a logical line
+  for (size_t i = 0; i < contents.size();) {
+    char c = contents[i];
+    size_t end = TokenEnd(contents, i, Lang::kHash);
+    if (IsOpening(c)) ++depth;
+    if (IsClosing(c)) --depth;
+    bool quote = c == '"' || c == '\'';
+    if (starts && quote) literals.emplace_back(i, end);
+    if (c == '\n') {
+      starts = depth == 0 && !absl::EndsWith(contents.substr(0, i), "\\");
+    } else if (c != ' ' && c != '\t') {
+      starts = false;
+    }
+    i = end;
+  }
+  return literals;
+}
+
+// The lines (counted from 1) of the docstrings of a Python or Starlark file: a
+// statement that is one string literal has no effect, so it expects nothing.
+absl::flat_hash_set<int> DocstringLines(std::string_view contents) {
+  LineIndex index(contents);
+  absl::flat_hash_set<int> lines;
+  for (auto [begin, end] : LeadingLiterals(contents)) {
+    size_t rest = contents.find_first_not_of(" \t", end);
+    if (rest != std::string_view::npos && contents[rest] != '\n') continue;
+    for (int line = index.LineOf(begin); line <= index.LineOf(end - 1);
+         ++line) {
+      lines.insert(line);
+    }
+  }
+  return lines;
+}
+
+// Takes the lines of docstrings from what the line pairing reads of the hunks
+// of a Python or Starlark file.
+void LeaveOutDocstrings(const FileDiff &file, std::vector<HunkSides> &hunks) {
+  if (!IsBuildFile(file.path) && !file.path.ends_with(".py") &&
+      !file.path.ends_with(".bzl")) {
+    return;
+  }
+  absl::flat_hash_set<int> before = DocstringLines(file.old_contents);
+  for (HunkSides &sides : hunks) {
+    std::erase_if(sides.assertions, [&](const SideLine &line) {
+      return before.contains(line.line->old_line);
+    });
+  }
+}
+
 // The findings of one file's diff: the test cases it deletes (not re-added
 // with the same identity in the commit) and the expected values it changes.
 std::vector<WeakensFinding> FileFindings(
@@ -2284,6 +2381,7 @@ std::vector<WeakensFinding> FileFindings(
   StatementVerdict statements =
       StatementsOf(file, reading, DeletedIdentities(findings), moves);
   LeaveToStatements(statements, LangOf(file.path), hunks);
+  LeaveOutDocstrings(file, hunks);
   findings.insert(findings.end(), statements.findings.begin(),
                   statements.findings.end());
   std::vector<WeakensFinding> changed = ChangedValues(file, std::move(hunks));
