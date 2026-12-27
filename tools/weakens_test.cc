@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
@@ -168,6 +169,10 @@ ScriptedRunner TwoCommits(std::string diff, std::string message) {
       Exit(0, std::move(message));
   r.answers[std::string("git log -1 --format=%B ") + kFirst] =
       Exit(0, "1.0: the base\n");
+  r.answers[absl::StrCat("git log -1 --format=%as ", kLast)] =
+      Exit(0, "2026-12-24\n");
+  r.answers[absl::StrCat("git log -1 --format=%as ", kFirst)] =
+      Exit(0, "2026-12-24\n");
   return r;
 }
 
@@ -1421,6 +1426,83 @@ TEST(Weakens, FormatReportShowsAChangedValueAndAWaiver) {
 
 TEST(Weakens, ACommitWithoutFindingsIsAccepted) {
   EXPECT_TRUE(WeakensCommit{}.Accepted());
+}
+
+// A slice whose first commit changes nothing and whose last is `diff`, with
+// `entries` as its `Weakens:` lines.
+ScriptedRunner WithEntries(std::string diff,
+                           std::initializer_list<std::string_view> entries) {
+  std::string message = "1.1: a change\n\n";
+  for (std::string_view entry : entries) {
+    absl::StrAppend(&message, "Weakens: ", entry, "\n");
+  }
+  return TwoCommits(std::move(diff), std::move(message));
+}
+
+// The history gate takes a waiver of a lost test in its own grammar only, so
+// one that breaks the grammar is refused here, where the commit-msg hook
+// looks, whether the diff has a finding or none.
+TEST(Weakens, AWaiverThatTheGateCannotUseIsRefused) {
+  for (std::string_view entry :
+       {"//dcfs:foo_test: subsumed by //dcfs:bar_test.",
+        "//dcfs:foo_test: subject deleted: dcfs/foo_test.cc",
+        "//dcfs:foo_test: russ 2026-12-25: \"after the commit\"",
+        "dcfs/foo_test.cc //dcfs:foo_test: moved to //dcfs:bar_test"}) {
+    for (std::string_view diff : {kDeletedFileDiff, ""}) {
+      ScriptedRunner runner = WithEntries(std::string(diff), {entry});
+      ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                           CheckWeakens(runner, MakeOptions()));
+      EXPECT_FALSE(report.Accepted()) << entry;
+      EXPECT_THAT(FormatWeakensReport(report),
+                  AllOf(HasSubstr("weakens: REJECTED"),
+                        HasSubstr(absl::StrCat("`Weakens: ", entry,
+                                               "` waives no test: "))));
+    }
+  }
+}
+
+// Each refused line is said to be of the commit that has it, whichever commits
+// of the slice have others.
+TEST(Weakens, AnUnusableWaiverNamesItsCommit) {
+  ScriptedRunner runner =
+      WithEntries("", {"//dcfs:a_test: moved to //dcfs:b_test",
+                       "//dcfs:c_test: moved to //dcfs:d_test."});
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0,
+           "1.0: the base\n\nWeakens: none: docs\n"
+           "Weakens: //dcfs:e_test: moved to //dcfs:f_test.\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+  EXPECT_THAT(FormatWeakensReport(report),
+              AllOf(HasSubstr("\naaaaaaaaaaaa: `Weakens: //dcfs:e_test: "),
+                    HasSubstr("\nbbbbbbbbbbbb: `Weakens: //dcfs:c_test: "),
+                    Not(HasSubstr("`Weakens: //dcfs:a_test: "))));
+}
+
+TEST(Weakens, AWaiverInTheGrammarOfTheGateIsAccepted) {
+  for (std::string_view entry :
+       {"//dcfs:foo_test: subsumed by //dcfs:bar_test, the same cases",
+        "//dcfs:foo_test: subject deleted: dcfs/foo.cc",
+        "//dcfs:foo_test: russ 2026-12-24: \"Yes please\"",
+        "dcfs/foo_test.cc FooTest.Works: its check moved to //dcfs:bar_test"}) {
+    ScriptedRunner runner = WithEntries(kDeletedFileDiff, {entry});
+    ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                         CheckWeakens(runner, MakeOptions()));
+    EXPECT_TRUE(report.Accepted()) << FormatWeakensReport(report);
+  }
+}
+
+// The messages of a range without a finding are read for their waivers too.
+TEST(Weakens, AnUnreadableMessageOrDateIsNoAcceptedRange) {
+  for (std::string_view format : {"%B", "%as"}) {
+    ScriptedRunner runner =
+        WithEntries("", {"//dcfs:foo_test: moved to //dcfs:bar_test"});
+    runner.answers[absl::StrCat("git log -1 --format=", format, " ", kLast)] =
+        Exit(kFatal, "fatal: bad object\n");
+    EXPECT_THAT(CheckWeakens(runner, MakeOptions()),
+                StatusIs(absl::StatusCode::kInternal, HasSubstr("bad object")))
+        << format;
+  }
 }
 
 TEST(Weakens, AFailingGitLogIsAnError) {

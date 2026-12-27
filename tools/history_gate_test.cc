@@ -5297,8 +5297,10 @@ class WaiverTest : public RunSetTest {
   void RefusedByItsForm(std::string_view entry, std::string_view why) {
     DropUForV(absl::StrCat("Weakens: ", entry, "\n"));
     ForgetLogs();
-    Refuses(absl::StrCat("history gate: REFUSED: ", ShortId(Rev("HEAD")),
-                         ": `Weakens: ", entry, "` waives no test: ", why));
+    Result run = Refuses("weakens_tool refused");
+    EXPECT_THAT(run.out, HasSubstr(absl::StrCat(ShortId(Rev("HEAD")),
+                                                ": `Weakens: ", entry,
+                                                "` waives no test: ", why)));
     EXPECT_EQ(Log(".runset"), "") << "the run set was listed after a refusal";
   }
 };
@@ -5327,10 +5329,12 @@ TEST_F(WaiverTest, ANightOnlyReasonInProseIsRefused) {
 TEST_F(WaiverTest, AWaiverWhoseLabelIsNotFirstIsRefusedWithTheRangeChecks) {
   DropUForV("Weakens: run_set.txt //a:u: moved to //a:v\n");
   ForgetLogs();
-  Result run = Refuses(absl::StrCat(
-      "history gate: REFUSED: ", ShortId(Rev("HEAD")),
-      ": `Weakens: run_set.txt //a:u: moved to //a:v` waives no test, since "
-      "its label does not come first; fix: "));
+  Result run = Refuses("weakens_tool refused");
+  EXPECT_THAT(run.out,
+              HasSubstr(absl::StrCat(
+                  ShortId(Rev("HEAD")),
+                  ": `Weakens: run_set.txt //a:u: moved to //a:v` waives "
+                  "no test: its label does not come first")));
   EXPECT_THAT(run.out, HasSubstr("`Weakens: //a:t: moved to //x:t[, WHY]`"));
   EXPECT_EQ(Log(".runset"), "") << "the run set was listed after a refusal";
 }

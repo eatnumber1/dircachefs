@@ -33,13 +33,13 @@
 //   - //tools:gated_files_tool: the coverage baseline never drops (a raise
 //     cites a run in a `Coverage-run:` line);
 //   - //tools:weakens_tool: a commit that deletes a test case or changes an
-//     expected value carries a `Weakens: REASON` trailer;
+//     expected value carries a `Weakens: REASON` trailer, and no `Weakens:`
+//     entry gives a reason that waives a lost test to a label that does not
+//     come first, or gives it in a wrong form (tools/weakens_waiver.h): it
+//     waives nothing;
 //   - //tools:grows_tool: a commit that adds a row to a list that only shrinks
 //     (a `# shrink-only:` line in its header), or raises a count in one,
-//     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h);
-//   - no `Weakens:` entry gives a reason that waives a lost test to a label
-//     that does not come first (dcfs::MisplacedWaiver), or gives it in a wrong
-//     form (dcfs::UnusableWaivers): it waives nothing.
+//     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h).
 //
 // Group 2, at TIP, in the order that brings the verdicts soonest. A refusal,
 // here and in the groups after, is said whole, text and fix, the moment it is
@@ -263,6 +263,7 @@
 #include "tools/process_runner.h"
 #include "tools/unchanged_lines.h"
 #include "tools/weakens_lines.h"
+#include "tools/weakens_waiver.h"
 
 namespace {
 
@@ -785,7 +786,6 @@ class Gate {
                                    const std::vector<std::string> &roots);
   void KeepList(const std::string &repo);
   void KeepTipList();
-  bool WaiverForms();
   bool WeakensLines(
       std::vector<std::pair<std::string, dcfs::WeakensEntry>> *lines);
   std::vector<std::string> BazelTestArguments(
@@ -1483,31 +1483,6 @@ bool Gate::RunRangeTools() {
                                        "; fix: the report above from ", name,
                                        " says what to change"));
     }
-  }
-  return WaiverForms();
-}
-
-// The entries that waive no test because their label does not come first or
-// their reason is written wrongly: the messages alone say so, and the run set
-// would only minutes later.
-bool Gate::WaiverForms() {
-  std::vector<std::pair<std::string, dcfs::WeakensEntry>> weakens;
-  if (!WeakensLines(&weakens)) return false;
-  std::vector<dcfs::WeakensEntry> entries;
-  entries.reserve(weakens.size());
-  for (const auto &[commit, entry] : weakens) {
-    entries.push_back(entry);
-    if (!dcfs::MisplacedWaiver(entry.text)) continue;
-    refusals_.push_back(absl::StrCat(
-        Short(commit), ": `Weakens: ", entry.text,
-        "` waives no test, since its label does not come first; fix: ",
-        dcfs::WaiverGrammar()));
-  }
-  for (const dcfs::UnusableWaiver &unusable : dcfs::UnusableWaivers(entries)) {
-    const auto &[commit, entry] = weakens[unusable.entry];
-    refusals_.push_back(absl::StrCat(Short(commit), ": `Weakens: ", entry.text,
-                                     "` waives no test: ", unusable.problem,
-                                     "; fix: ", dcfs::WaiverGrammar()));
   }
   return true;
 }
