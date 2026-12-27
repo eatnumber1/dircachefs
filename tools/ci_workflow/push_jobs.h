@@ -70,11 +70,11 @@ inline constexpr int kRunnersOfAPush = 15;
 // Why a run of a push could hold more than kRunnersOfAPush runners.
 Problems RunnerProblems(const Workflow &ci);
 
-// Which of the jobs that a pull request from this repository runs would also
-// run on the pull requests that the merge queue makes to test others. The
-// queue waits for `//:presubmit` alone (.mergify.yml), and the push to main
-// runs these jobs over the same commits.
-Problems QueueBranchProblems(const Workflow &ci);
+// Which jobs run on a pull request from a branch of this repository, the merge
+// queue's own among them. None may: `//:presubmit` alone judges it
+// (presubmit.yml), the push to main runs every job over the same commits, and
+// each job would take one of the account's runners from the presubmits.
+Problems OwnPullRequestProblems(const Workflow &ci);
 
 // What is wrong with the job `reports`, which alone runs the tools that make
 // the badges and the time tables: each is C++, and built in every job it
