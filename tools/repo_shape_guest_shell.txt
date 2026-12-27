@@ -29,7 +29,6 @@ test/qemu/guest/strace_lib.sh
 test/qemu/guest/syscall_traces.sh
 test/qemu/guest/systemd_install.sh
 test/qemu/guest/systemd_run.sh
-test/qemu/guest/write.sh
 test/qemu/ram_disks_lib_test.sh
 test/qemu/scripts/cov-lcov.sh
 test/qemu/scripts/mkinitramfs.sh

@@ -183,6 +183,7 @@ GUEST_LIMITS = {
     "//test/qemu:crash_test_traced": ("moderate", 10, 5, 8.8, "2026-12-27", "plain"),
     "//test/qemu:power_test_traced": ("moderate", 10, 5, 13, "2026-12-27", "plain"),
     "//test/qemu:setattr_test_traced": ("moderate", 10, 5, 9.1, "2026-12-27", "plain"),
+    "//test/qemu:write_test_traced": ("moderate", 10, 9, 14.3, "2026-12-27", "plain"),
     "//test/qemu:credentials_test_btrfs": ("moderate", 166, 6.7, 27.8, "2026-12-19", "plain"),
     "//test/qemu:counters_move_test": ("short", 1, 5.0, 11.9, "2026-12-25", "plain"),
     "//test/qemu:credentials_test_ext4": ("moderate", 165, 6.6, 45.8, "2026-12-19", "plain"),

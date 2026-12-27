@@ -1241,7 +1241,7 @@ TEST(Weakens, ShellTestFindsShellTestFunctions) {
   EXPECT_EQ(ShellTest("function test_foo {"), "test_foo");
   EXPECT_EQ(ShellTest("foo_test() {"), "foo_test");
   // The check functions of the repo's guest scripts (docs/style.md, section
-  // 2: check_cold in write.sh).
+  // 2: check_cold in rename.sh).
   EXPECT_EQ(ShellTest("check_cold() {"), "check_cold");
   EXPECT_EQ(ShellTest("function check_held {"), "check_held");
   // Not a test name.

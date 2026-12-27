@@ -20,7 +20,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -30,6 +29,7 @@
 #include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/dcfs_mount.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/tree_listing.h"
 
 namespace dcfs {
 namespace {
@@ -52,31 +52,6 @@ std::string Text() {
 }
 
 std::string Mnt(std::string_view name) { return absl::StrCat(kMnt, "/", name); }
-
-// `path`, a symlink's own and not its target's, as a listing shows it.
-absl::StatusOr<std::string> Entry(const std::string &path) {
-  ASSIGN_OR_RETURN(struct stat st,
-                   BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW));
-  std::string target;
-  if (S_ISLNK(st.st_mode)) {
-    ASSIGN_OR_RETURN(target, syscalls::readlink(path));
-  }
-  return absl::StrFormat("%d %o links=%d %d:%d size=%d -> '%s'", st.st_ino,
-                         st.st_mode, st.st_nlink, st.st_uid, st.st_gid,
-                         st.st_size, target);
-}
-
-// Each path below `root` with its Entry, and the root's own.
-absl::StatusOr<std::vector<std::string>> Listing(std::string_view root) {
-  ASSIGN_OR_RETURN(std::string own, Entry(std::string(root)));
-  std::vector<std::string> listing = {own};
-  ASSIGN_OR_RETURN(std::vector<std::string> paths, ListTree(root));
-  for (const std::string &path : paths) {
-    ASSIGN_OR_RETURN(std::string entry, Entry(path));
-    listing.push_back(absl::StrCat(path.substr(root.size()), " ", entry));
-  }
-  return listing;
-}
 
 absl::StatusOr<struct stat> Stat(const std::string &path) {
   return BackingFstatat(DirFd::kCwd, path, AT_SYMLINK_NOFOLLOW);

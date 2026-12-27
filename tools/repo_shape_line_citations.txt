@@ -87,7 +87,7 @@ docs/rules/style/bazel-comments.md 1
 docs/rules/style/bazel-target-names.md 1
 docs/rules/style/context-first.md 1
 docs/rules/style/fakes-not-mocks.md 1
-docs/rules/style/guest-script-line-protocol.md 2
+docs/rules/style/guest-script-line-protocol.md 1
 docs/rules/style/integer-types.md 1
 docs/rules/style/no-globals.md 1
 docs/rules/style/signature-says-can-fail.md 1
