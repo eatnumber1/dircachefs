@@ -641,9 +641,9 @@ absl::Status WriteDuringASyncPoint() {
     RETURN_IF_ERROR(Append(Mnt(Written(i)), kOneBlock));
   }
   RETURN_IF_ERROR(DropKernelCaches());
-  // As testutil's sync-point: a point begins after the next request, and no
-  // other after it. Each written file is a step of it, which waits for the
-  // disk.
+  // A point begins after the next request that dcfs serves by the new setting,
+  // and no other after it. Each written file is a step of it, which waits for
+  // the disk.
   constexpr std::string_view kExpiry = "/proc/sys/vm/dirty_expire_centisecs";
   ASSIGN_OR_RETURN(std::string expiry, ReadFileToString(kExpiry));
   RETURN_IF_ERROR(WriteStringToFile(kExpiry, "0"));
@@ -654,7 +654,11 @@ absl::Status WriteDuringASyncPoint() {
     EXPECT_THAT(syscalls::sched_setscheduler(0, SCHED_OTHER, 0), IsOk());
   };
   RETURN_IF_ERROR(Mark(kPointBegins));
-  RETURN_IF_ERROR(syscalls::statfs(kMnt).status());
+  // dcfs may have looked for a new setting just before this one came, and then
+  // serves the first request by the old one. It looks again before the second.
+  for (int i = 0; i < 2; ++i) {
+    RETURN_IF_ERROR(syscalls::statfs(kMnt).status());
+  }
   RETURN_IF_ERROR(WriteStringToFile(kExpiry, expiry));
   RETURN_IF_ERROR(Append(Mnt(Written(0)), kSomeBytes));
   // The kernel forgets the file before the commit too: that is the last change
