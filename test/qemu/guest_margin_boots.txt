@@ -52,3 +52,8 @@
 1024 1 Memory: 982916K/1048184K available (11910K kernel code, 2288K rwdata, 7444K rodata, 1332K init, 332K bss, 62432K reserved, 0K cma-reserved)
 1024 2 Memory: 982456K/1048184K available (11910K kernel code, 2288K rwdata, 7444K rodata, 1332K init, 332K bss, 62620K reserved, 0K cma-reserved)
 1984 1 Memory: 1948004K/2031224K available (11910K kernel code, 2288K rwdata, 7444K rodata, 1332K init, 332K bss, 80352K reserved, 0K cma-reserved)
+# The boot below is of a guest with another image, that of
+# //test/qemu:xfstests_20_native_test_xfs (2026-12-27, the same kernel). At
+# 1024 MiB with one CPU that image gives the 11189 pages of the line above.
+# Freeing initrd memory: 15024K
+3072 1 Memory: 3045640K/3145336K available (11910K kernel code, 2288K rwdata, 7444K rodata, 1332K init, 332K bss, 96764K reserved, 0K cma-reserved)

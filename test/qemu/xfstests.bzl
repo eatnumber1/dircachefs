@@ -52,12 +52,17 @@ XFSTESTS_KERNEL_SERIES = "xfstests: expensive, which the owner of CI sizes"
 
 _KERNEL_MODULES = ["loop", "overlay"]
 
+# MiB, plain and for --config=asan/ubsan builds (measured: README.md, "Guest
+# memory").
+XFSTESTS_MEM = 1024
+XFSTESTS_ASAN_MEM = 1984
+
 def xfstests_test(
         name,
         fstype,
         tags = [],
-        mem = 1024,
-        asan_mem = 1984,
+        mem = XFSTESTS_MEM,
+        asan_mem = XFSTESTS_ASAN_MEM,
         cpus = 1,
         sanitized = False,
         journal = True,
