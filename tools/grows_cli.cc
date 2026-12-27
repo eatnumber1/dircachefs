@@ -8,8 +8,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/syscalls.h"
-#include "tools/command_runner.h"
 #include "tools/grows.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 

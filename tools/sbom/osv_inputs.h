@@ -10,9 +10,9 @@
 #include "absl/container/btree_map.h"
 #include "absl/status/statusor.h"
 #include "absl/time/civil_time.h"
-#include "tools/command_runner.h"
 #include "tools/sbom/pins.h"
 #include "tools/sbom/sbom.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 

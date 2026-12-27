@@ -18,8 +18,8 @@
 #include "absl/strings/str_split.h"
 #include "bedrock/syscalls.h"
 #include "groundrules/refusal.h"
-#include "tools/command_runner.h"
 #include "tools/commit_subjects.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {
@@ -31,12 +31,12 @@ struct HookTool {
   std::string_view sources;  // a pathspec (gitglossary(7))
 };
 
-// The exit code of a tool that refuses (tools/weakens.h kWeakensRejected and
+// The exit code of a tool that refuses (kWeakensRejected of groundrules and
 // tools/grows.h kGrowsRefused, which are the same); 2 is no verdict.
 constexpr int kRefusedExit = 3;
 
 constexpr std::array<HookTool, 2> kTools = {{
-    {.name = "weakens_tool", .sources = "tools/weakens*"},
+    {.name = "weakens_tool", .sources = "tools/weakens_*"},
     {.name = "grows_tool", .sources = "tools/grows*"},
 }};
 

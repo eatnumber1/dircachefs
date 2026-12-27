@@ -13,8 +13,8 @@
 #include "absl/strings/str_cat.h"
 #include "bedrock/status.h"
 #include "re2/re2.h"
-#include "tools/command_runner.h"
 #include "tools/mutation/mutant.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 

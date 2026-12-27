@@ -22,8 +22,8 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/command_runner.h"
 #include "tools/grows_cli.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {

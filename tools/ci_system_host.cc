@@ -32,8 +32,8 @@
 #include "tools/ci_test_driver.h"
 #include "tools/ci_test_logs.h"
 #include "tools/directories.h"
-#include "tools/process_runner.h"
 #include "tools/text_files.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {

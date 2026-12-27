@@ -8,8 +8,8 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "tools/command_runner.h"
 #include "tools/mutation/mutant.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 

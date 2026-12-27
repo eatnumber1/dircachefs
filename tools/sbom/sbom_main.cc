@@ -31,10 +31,10 @@
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
-#include "tools/process_runner.h"
 #include "tools/sbom/osv_inputs.h"
 #include "tools/sbom/pins.h"
 #include "tools/sbom/sbom.h"
+#include "weakens/process_runner.h"
 
 namespace {
 

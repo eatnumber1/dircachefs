@@ -42,7 +42,6 @@ TargetUtils	Bazel 9.2.0, lib/packages
 TestTargetUtils	Bazel 9.2.0, lib/packages
 TestExpansionFunction	Bazel 9.2.0, lib/skyframe
 UnitTestFilter	googletest, gtest.cc
-WillOnce	googletest, gmock
 MixingHashState	Abseil, absl/hash
 IsAccessibleMemoryRange	LLVM compiler-rt, sanitizer_common
 TimeoutError	Python, the exception pynfs raises

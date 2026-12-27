@@ -19,7 +19,7 @@
 #include "bedrock/fd.h"
 #include "bedrock/syscalls.h"
 #include "groundrules/refusal.h"
-#include "tools/command_runner.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {

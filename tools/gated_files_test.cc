@@ -28,8 +28,8 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/command_runner.h"
 #include "tools/gated_files_cli.h"
+#include "weakens/command_runner.h"
 
 namespace dcfs {
 namespace {

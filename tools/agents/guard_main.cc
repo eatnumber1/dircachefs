@@ -25,7 +25,7 @@
 #include "tools/agents/installed_guard.h"
 #include "tools/agents/process_table.h"
 #include "tools/mutation/json_text.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {

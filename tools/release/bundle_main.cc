@@ -24,8 +24,8 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/files.h"
 #include "dcfs/version.h"
-#include "tools/process_runner.h"
 #include "tools/release/notices.h"
+#include "weakens/process_runner.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
 // are looked up by name from other translation units

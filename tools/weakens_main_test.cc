@@ -12,6 +12,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "bedrock/backing_syscalls.h"
@@ -22,8 +23,8 @@
 #include "bedrock/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/command_runner.h"
-#include "tools/process_runner.h"
+#include "weakens/command_runner.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {
@@ -41,6 +42,10 @@ constexpr char kDiff[] = "/tmp/weakens-diff";
 constexpr char kMessage[] = "/tmp/weakens-message";
 // chosen: the usual executable/directory mode, rwxr-xr-x.
 constexpr mode_t kExecutableMode = 0755;
+
+// The files that a commit loosens in one of the tests.
+constexpr char kLoosenedList[] = ":test/qemu/guest/io_budgets.txt";
+constexpr char kLoosenedSkips[] = ":a/skips.bzl";
 
 constexpr char kGitFails[] = "/tmp/weakens-git-fails";
 constexpr char kDeletedTest[] =
@@ -66,7 +71,7 @@ absl::StatusOr<std::string> ReadFile(const std::string &path) {
 }
 
 // Invoked through the git symlink, this executable answers a one-commit slice.
-absl::Status FakeGit(std::string_view command) {
+absl::Status FakeGit(std::string_view command, std::string_view argument) {
   if (syscalls::stat(kGitFails).ok()) {
     return absl::InternalError("git failed");
   }
@@ -82,6 +87,21 @@ absl::Status FakeGit(std::string_view command) {
     return absl::OkStatus();
   }
   if (command == "rev-list") return absl::OkStatus();
+  if (command == "show" && argument.ends_with(":tools/weakens.conf")) {
+    absl::PrintF("judge | the judge of weakens.conf\n");
+    return absl::OkStatus();
+  }
+  if (command == "show" && argument.ends_with(kLoosenedList)) {
+    absl::PrintF("read calls %d\n", absl::StrContains(argument, "^:") ? 1 : 2);
+    return absl::OkStatus();
+  }
+  if (command == "show" && argument.ends_with(kLoosenedSkips)) {
+    absl::PrintF("x_test(\n    name = \"x\",\n%s)\n",
+                 absl::StrContains(argument, "^:")
+                     ? ""
+                     : "    expected_skips = {\"a\": \"why\"},\n");
+    return absl::OkStatus();
+  }
   ASSIGN_OR_RETURN(std::string text,
                    ReadFile(command == "diff-tree" ? kDiff : kMessage));
   absl::PrintF("%s", text);
@@ -150,6 +170,26 @@ TEST_F(MainTest, ADeletedTestWithoutATrailerExitsThree) {
   EXPECT_EQ(result.exit_code, 3) << result.output;
   EXPECT_THAT(result.output, HasSubstr("weakens: REJECTED"));
   EXPECT_THAT(result.output, HasSubstr("deleted test case: Suite.Removed"));
+  EXPECT_THAT(result.output, HasSubstr("the judge of weakens.conf"));
+}
+
+TEST_F(MainTest, ALoosenedListAndANewSkipAreRefused) {
+  ASSERT_THAT(WriteExecutable(kDiff,
+                              "diff --git a/test/qemu/guest/io_budgets.txt "
+                              "b/test/qemu/guest/io_budgets.txt\n"
+                              "--- a/test/qemu/guest/io_budgets.txt\n"
+                              "+++ b/test/qemu/guest/io_budgets.txt\n"
+                              "@@ -1 +1 @@\n-read calls 1\n+read calls 2\n"
+                              "diff --git a/a/skips.bzl b/a/skips.bzl\n"
+                              "--- a/a/skips.bzl\n"
+                              "+++ b/a/skips.bzl\n"
+                              "@@ -2,0 +3 @@\n"
+                              "+    expected_skips = {\"a\": \"why\"},\n"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
+  EXPECT_EQ(result.exit_code, 3) << result.output;
+  EXPECT_THAT(result.output, HasSubstr("test/qemu/guest/io_budgets.txt"));
+  EXPECT_THAT(result.output, HasSubstr("an added skip"));
 }
 
 TEST_F(MainTest, TheWorkspaceFlagOverridesTheEnvironmentAndKeepsTheRefusal) {
@@ -233,7 +273,7 @@ int main(int argc, char **argv) {
   std::span<char *> argv_span = dcfs::SpanOf(argv, static_cast<size_t>(argc));
   std::vector<std::string> args(argv_span.begin(), argv_span.end());
   if (args.front() == "git") {
-    absl::Status result = dcfs::FakeGit(args[1]);
+    absl::Status result = dcfs::FakeGit(args[1], args.back());
     if (!result.ok()) {
       absl::FPrintF(stderr, "%s\n", result.ToString());
       return 1;

@@ -17,8 +17,8 @@
 #include "tools/mutation/mutate_commands.h"
 #include "tools/mutation/test_mutants.h"
 #include "tools/mutation/test_repository.h"
-#include "tools/process_runner.h"
 #include "tools/script_test.h"
+#include "weakens/process_runner.h"
 
 namespace dcfs {
 namespace {

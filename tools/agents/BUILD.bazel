@@ -173,7 +173,7 @@ cc_binary(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "//tools:process_runner",
+        "@groundrules//weakens:process_runner",
         "@groundrules//groundrules:refusal",
         "//tools/mutation:json_text",
         "@absl//absl/status:status_macros",

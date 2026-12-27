@@ -26,7 +26,7 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/syscalls.h"
 #include "tools/grows_cli.h"
-#include "tools/process_runner.h"
+#include "weakens/process_runner.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
 // are looked up by name from other translation units

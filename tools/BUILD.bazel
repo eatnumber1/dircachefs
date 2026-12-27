@@ -81,7 +81,7 @@ cc_library(
     srcs = ["format.cc"],
     hdrs = ["format.h"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:files",
@@ -115,7 +115,7 @@ cc_binary(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":format_lib",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:environment",
@@ -165,9 +165,9 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":format_lib",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         ":script_test",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -216,7 +216,7 @@ cc_library(
     hdrs = ["banned_symbols.h"],
     visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:status",
         "//dcfs/testonly:glob_match",
         "@absl//absl/algorithm:container",
@@ -279,7 +279,7 @@ cc_test(
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
         ":banned_symbols",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         ":test_environment",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock/testonly:files",
@@ -322,8 +322,8 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":banned_symbols",
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         ":test_environment",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -478,7 +478,6 @@ SHIPPED_BINARIES = [
     "//tools:repro_date_fixture",
     "//tools:trim_disk_cache",
     "//tools:unchanged_lines",
-    "//tools:weakens_input_keys_gen",
     "//tools:weakens_tool",
 ]
 
@@ -578,8 +577,8 @@ cc_test(
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
         ":shipped_glibc",
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         ":test_environment",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -622,8 +621,8 @@ cc_test(
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [
         "@absl//absl/container:btree",
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         ":test_environment",
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
@@ -1222,7 +1221,7 @@ cc_library(
     srcs = ["git_hook.cc"],
     hdrs = ["git_hook.h"],
     deps = [
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@absl//absl/status:status_macros",
@@ -1238,7 +1237,7 @@ cc_binary(
     deps = [
         ":commit_subjects_hook",
         ":git_hook",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         ":text_files",
         "@bedrock//bedrock:environment",
         "@bedrock//bedrock:span_of",
@@ -1291,7 +1290,7 @@ cc_binary(
     deps = [
         ":git_hook",
         "@bedrock//bedrock:environment",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
@@ -1355,6 +1354,7 @@ cc_test(
     data = [
         "githooks/commit-msg",
         "githooks/reference-transaction",
+        "weakens.conf",
         ":commit_msg_hook",
         ":fake_hook_bazel",
         ":faulty_git",
@@ -1370,13 +1370,14 @@ cc_test(
         "FAULTY_GIT": "$(rootpath :faulty_git)",
         "INSTALL_HOOKS": "$(rootpath :install_hooks)",
         "REFERENCE_TRANSACTION": "$(rootpath githooks/reference-transaction)",
+        "WEAKENS_CONF": "$(rootpath weakens.conf)",
     },
     timeout = "short",
     shard_count = 4,
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":git_hook",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         ":script_test",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -1436,7 +1437,7 @@ cc_library(
     srcs = ["commit_subjects.cc"],
     hdrs = ["commit_subjects.h"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@groundrules//groundrules:refusal",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
@@ -1453,7 +1454,7 @@ cc_library(
     srcs = ["commit_subjects_hook.cc"],
     hdrs = ["commit_subjects_hook.h"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":commit_subjects_lib",
         "@groundrules//groundrules:refusal",
         "@bedrock//bedrock:syscalls",
@@ -1471,7 +1472,7 @@ cc_test(
     srcs = ["commit_subjects_hook_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":commit_subjects_hook",
         ":script_test",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -1494,7 +1495,7 @@ cc_binary(
         ":commit_subjects_hook",
         ":commit_subjects_lib",
         "@bedrock//bedrock:environment",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@groundrules//groundrules:refusal",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
@@ -1519,7 +1520,7 @@ cc_test(
     ],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":commit_subjects_lib",
         "@groundrules//groundrules:refusal_testonly",
         "@absl//absl/status:statusor",
@@ -1537,7 +1538,7 @@ cc_library(
     deps = [
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@absl//absl/container:flat_hash_map",
@@ -1593,7 +1594,7 @@ cc_library(
     srcs = ["last_judged.cc"],
     hdrs = ["last_judged.h"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
@@ -1610,7 +1611,7 @@ cc_binary(
     deps = [
         "@bedrock//bedrock:environment",
         ":last_judged_lib",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -1626,7 +1627,7 @@ cc_test(
     timeout = "short",
     srcs = ["last_judged_test.cc"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":last_judged_lib",
         "@absl//absl/base:nullability",
         "@absl//absl/container:flat_hash_map",
@@ -1647,7 +1648,7 @@ cc_library(
     srcs = ["disk_cache_artifact.cc"],
     hdrs = ["disk_cache_artifact.h"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:statusor",
@@ -1662,7 +1663,7 @@ cc_binary(
     deps = [
         "@bedrock//bedrock:environment",
         ":disk_cache_artifact_lib",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -1675,7 +1676,7 @@ cc_test(
     timeout = "short",
     srcs = ["disk_cache_artifact_test.cc"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":disk_cache_artifact_lib",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
@@ -1733,7 +1734,7 @@ cc_binary(
     deps = [
         ":buildbuddy_log_lib",
         "@bedrock//bedrock:environment",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
@@ -1791,15 +1792,6 @@ cc_test(
     ],
 )
 
-# How a `Weakens:` line names a test target by its label, for the gate and
-# the weakens check (test_label.h).
-cc_library(
-    name = "test_label",
-    srcs = ["test_label.cc"],
-    hdrs = ["test_label.h"],
-    deps = ["@absl//absl/strings"],
-)
-
 # The history gate (history_gate.h, history_gate_main.cc): what its command
 # reads out of the files and of Bazel's output.
 cc_library(
@@ -1807,10 +1799,11 @@ cc_library(
     srcs = ["history_gate.cc"],
     hdrs = ["history_gate.h"],
     deps = [
-        ":command_runner",
-        ":test_label",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:test_label",
         ":verdict_lines",
-        ":weakens",
+        "@groundrules//weakens",
+        "@groundrules//weakens:weakens_config",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/container:btree",
@@ -1834,11 +1827,13 @@ cc_test(
         "testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl",
         "testdata/run_set/bazel_9_2_0_nobuild.jsonl",
         "testdata/run_set/bazel_9_2_0_test_filters.jsonl",
+        "weakens.conf",
         "//:.bazelrc",
     ],
     env = {
         "AFTER_LOST_INPUTS": "$(rootpath testdata/after_attempts/bazel_9_2_0_lost_inputs.log)",
         "BAZELRC": "$(rootpath //:.bazelrc)",
+        "WEAKENS_CONF": "$(rootpath weakens.conf)",
         "RUN_SET_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_nobuild.jsonl)",
         "RUN_SET_EVENTS_EXPLICIT": "$(rootpath testdata/run_set/bazel_9_2_0_coverage_explicit.jsonl)",
         "RUN_SET_FILTER_EVENTS": "$(rootpath testdata/run_set/bazel_9_2_0_test_filters.jsonl)",
@@ -1846,12 +1841,14 @@ cc_test(
     deps = [
         ":history_gate_lib",
         ":test_environment",
-        ":weakens",
+        "@groundrules//weakens",
+        "@groundrules//weakens:weakens_config",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -1867,7 +1864,7 @@ cc_library(
     hdrs = ["gate_child.h"],
     visibility = ["//tools/mutation:__pkg__"],
     deps = [
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
@@ -1922,7 +1919,7 @@ cc_binary(
     deps = [
         "@absl//absl/container:btree",
         "@bedrock//bedrock:environment",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         ":unchanged_lines_lib",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:subprocess",
@@ -1948,7 +1945,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "@absl//absl/container:btree",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         ":script_test",
         ":unchanged_lines_lib",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -1975,14 +1972,15 @@ cc_binary(
     visibility = ["//visibility:public"],
     deps = [
         ":analyzer_dependents",
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:environment",
         ":gate_child",
         ":history_gate_lib",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         ":unchanged_lines_lib",
-        ":weakens",
-        ":weakens_lines",
+        "@groundrules//weakens",
+        "@groundrules//weakens:weakens_config",
+        "@groundrules//weakens:weakens_lines",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:dirents",
         "@bedrock//bedrock:span_of",
@@ -2011,7 +2009,7 @@ cc_binary(
     testonly = True,
     srcs = ["history_gate_bazel.cc"],
     deps = [
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         ":script_test",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
@@ -2100,6 +2098,7 @@ cc_test(
         ":weakens_tool",
         "//:.github/workflows/ci.yml",
         "githooks/reference-transaction",
+        "weakens.conf",
     ],
     env = {
         "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
@@ -2114,12 +2113,13 @@ cc_test(
         "JUDGE_SUBMITS": "$(rootpath :judge_submits)",
         "SCRIPTED_PROGRAM": "$(rootpath :scripted_program)",
         "UNCHANGED_LINES": "$(rootpath :unchanged_lines)",
+        "WEAKENS_CONF": "$(rootpath weakens.conf)",
         "WEAKENS_TOOL": "$(rootpath :weakens_tool)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         ":script_test",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
@@ -2534,7 +2534,7 @@ cc_library(
         ":ci_driver",
         ":ci_test_logs",
         ":directories",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
@@ -2634,9 +2634,9 @@ qemu_cc_test(
         ":ci_test_driver_static",
     ],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":directories",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
@@ -2814,8 +2814,8 @@ cc_binary(
     srcs = ["toolchain_probe_main.cc"],
     testonly = True,
     deps = [
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         ":toolchain_hermetic",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:status",
@@ -4335,8 +4335,8 @@ cc_test(
     env = {"BUILDOZER": "$(rootpath //third_party/buildozer)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         ":test_environment",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -4775,8 +4775,8 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         "@groundrules//groundrules:refusal",
         ":test_environment",
         ":wrap_binds",
@@ -5466,245 +5466,30 @@ cc_test(
     ],
 )
 
-# How the tools that run git start a program, so that their unit tests script
-# the processes.
-cc_library(
-    name = "command_runner",
-    srcs = ["command_runner.cc"],
-    hdrs = ["command_runner.h"],
-    visibility = [
-        "//test/qemu:__pkg__",
-        "//tools/agents:__pkg__",
-        "//tools/diff_coverage:__pkg__",
-        "//tools/mutation:__pkg__",
-        "//tools/release:__pkg__",
-        "//tools/sbom:__pkg__",
-    ],
-    deps = ["@absl//absl/status:statusor"],
-)
-
-# Runs git as a child process for the weakens and gated-files checks.
-cc_library(
-    name = "process_runner",
-    srcs = ["process_runner.cc"],
-    hdrs = ["process_runner.h"],
-    visibility = [
-        "//test/qemu:__pkg__",
-        "//third_party/debian:__pkg__",
-        "//third_party/linux:__pkg__",
-        "//tools/agents:__pkg__",
-        "//tools/diff_coverage:__pkg__",
-        "//tools/mutation:__pkg__",
-        "//tools/release:__pkg__",
-        "//tools/sbom:__pkg__",
-        "//tools/style:__pkg__",
-    ],
-    deps = [
-        ":command_runner",
-        "@bedrock//bedrock:status",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-# The runner of child processes, over the busybox programs of the guest.
-qemu_cc_test(
-    name = "process_runner_test",
-    size = "small",
-    srcs = ["process_runner_test.cc"],
-    deps = [
-        ":process_runner",
-        ":command_runner",
-        "@bedrock//bedrock:syscalls",
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # ---- F282: the test-weakening check -----------------------------------------
 
-# The check of a slice's commits (weakens.h): every commit lists the test
-# cases it deletes and the expected values it changes, and the slice is
-# refused unless each such commit carries a `Weakens:` trailer with a reason.
-# The table of test inputs a cmdline may change (weakens_input_keys.txt) is
-# turned into a C++ array at build time: the history gate runs the base's build
-# of the tool on a range, so the table in force is the base's, and a table
-# that does not fit fails the build with the generator's refusal.
+# What the weakens check (@groundrules//weakens) reads of dcfs alone: the
+# expectation files and the skip lists of the guest tests. weakens.conf has the
+# rest.
 cc_library(
-    name = "weakens_input_keys_gen_lib",
-    srcs = ["weakens_input_keys_gen.cc"],
-    hdrs = ["weakens_input_keys_gen.h"],
-    deps = [
-        "@absl//absl/container:flat_hash_set",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-cc_binary(
-    name = "weakens_input_keys_gen",
-    srcs = ["weakens_input_keys_gen_main.cc"],
-    deps = [
-        ":weakens_input_keys_gen_lib",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-genrule(
-    name = "weakens_input_keys_table",
-    srcs = ["weakens_input_keys.txt"],
-    outs = ["weakens_input_keys_table.cc"],
-    cmd = "$(location :weakens_input_keys_gen) $< > $@",
-    tools = [":weakens_input_keys_gen"],
-)
-
-cc_library(
-    name = "weakens_input_keys",
-    srcs = [":weakens_input_keys_table"],
-    hdrs = ["weakens_input_keys.h"],
-)
-
-cc_test(
-    name = "weakens_input_keys_gen_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["weakens_input_keys_gen_test.cc"],
-    deps = [
-        ":weakens_input_keys_gen_lib",
-        "@bedrock//bedrock/testonly:assert_ok_and_assign",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The generator linked statically for its CLI test in a guest with no loader.
-cc_binary(
-    name = "weakens_input_keys_gen_static",
-    testonly = 1,
-    srcs = ["weakens_input_keys_gen_main.cc"],
-    features = select({
-        "@bedrock//tools/build_settings:asan_build": [],
-        "@bedrock//tools/build_settings:ubsan_build": [],
-        "@bedrock//tools/build_settings:msan_build": [],
-        "@bedrock//tools/build_settings:tsan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    linkstatic = True,
-    deps = [
-        ":weakens_input_keys_gen_lib",
-        "@bedrock//bedrock:span_of",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-qemu_cc_test(
-    name = "weakens_input_keys_gen_main_test",
-    size = "small",
-    srcs = ["weakens_input_keys_gen_main_test.cc"],
-    cov_objects = [":weakens_input_keys_gen_static"],
-    data = [":weakens_input_keys_gen_static"],
-    deps = [
-        "@bedrock//bedrock:backing_syscalls",
-        "@bedrock//bedrock:subprocess",
-        "@bedrock//bedrock:syscalls",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The `Weakens:` lines of a commit message, read one way for the weakens check
-# and the history gate (weakens_lines.h).
-cc_library(
-    name = "weakens_lines",
-    srcs = ["weakens_lines.cc"],
-    hdrs = ["weakens_lines.h"],
-    deps = [
-        "@absl//absl/strings",
-    ],
-)
-
-cc_test(
-    name = "weakens_lines_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["weakens_lines_test.cc"],
-    deps = [
-        ":weakens_lines",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_library(
-    name = "weakens",
+    name = "weakens_judges",
     srcs = [
-        "weakens.cc",
-        "weakens_build.cc",
         "weakens_lists.cc",
-        "weakens_rosters.cc",
         "weakens_skips.cc",
-        "weakens_strict.cc",
-        "weakens_text.cc",
-        "weakens_waiver.cc",
     ],
     hdrs = [
-        "weakens.h",
-        "weakens_build.h",
         "weakens_lists.h",
-        "weakens_rosters.h",
         "weakens_skips.h",
-        "weakens_strict.h",
-        "weakens_text.h",
-        "weakens_waiver.h",
     ],
     deps = [
-        ":command_runner",
-        ":test_label",
         ":test_needs_vocabulary",
-        ":weakens_input_keys",
-        ":weakens_lines",
-        "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
-        "@absl//absl/container:fixed_array",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
         "@absl//absl/strings",
-        "@absl//absl/time",
-        "@absl//absl/types:optional_ref",
-        "@absl//absl/types:span",
+        "@groundrules//weakens",
+        "@groundrules//weakens:weakens_config",
     ],
 )
 
@@ -5715,8 +5500,10 @@ cc_binary(
     name = "weakens_tool",
     srcs = ["weakens_main.cc"],
     deps = [
-        ":process_runner",
-        ":weakens",
+        "@groundrules//weakens:process_runner",
+        ":weakens_judges",
+        "@groundrules//weakens",
+        "@groundrules//weakens:weakens_config",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@absl//absl/flags:flag",
@@ -5736,17 +5523,22 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["weakens_test.cc"],
+    data = ["weakens.conf"],
+    env = {"WEAKENS_CONF": "$(rootpath weakens.conf)"},
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":test_needs_vocabulary",
-        ":weakens",
-        ":weakens_input_keys",
+        ":test_environment",
+        ":weakens_judges",
+        "@bedrock//bedrock/testonly:files",
+        "@groundrules//weakens",
+        "@groundrules//weakens:weakens_config",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
@@ -5768,8 +5560,10 @@ cc_binary(
     }),
     linkstatic = True,
     deps = [
-        ":process_runner",
-        ":weakens",
+        "@groundrules//weakens:process_runner",
+        ":weakens_judges",
+        "@groundrules//weakens",
+        "@groundrules//weakens:weakens_config",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@absl//absl/flags:flag",
@@ -5790,8 +5584,8 @@ qemu_cc_test(
     cov_objects = [":weakens_tool_static"],
     data = [":weakens_tool_static"],
     deps = [
-        ":process_runner",
-        ":command_runner",
+        "@groundrules//weakens:process_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
@@ -5815,7 +5609,7 @@ cc_library(
     srcs = ["gated_files.cc"],
     hdrs = ["gated_files.h"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
@@ -5832,7 +5626,7 @@ cc_library(
     hdrs = ["gated_files_cli.h"],
     deps = [
         ":gated_files",
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -5848,7 +5642,7 @@ cc_binary(
     deps = [
         "@bedrock//bedrock:environment",
         ":gated_files_cli",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/flags:flag",
         "@absl//absl/flags:parse",
@@ -5868,7 +5662,7 @@ qemu_cc_test(
     deps = [
         ":gated_files",
         ":gated_files_cli",
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -5894,7 +5688,7 @@ cc_library(
     hdrs = ["grows.h"],
     visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
@@ -5911,7 +5705,7 @@ cc_library(
     srcs = ["grows_cli.cc"],
     hdrs = ["grows_cli.h"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":grows",
         "@bedrock//bedrock:syscalls",
         "@absl//absl/status",
@@ -5928,7 +5722,7 @@ cc_binary(
     srcs = ["grows_main.cc"],
     deps = [
         ":grows_cli",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@absl//absl/flags:flag",
@@ -5957,7 +5751,7 @@ cc_binary(
     linkstatic = True,
     deps = [
         ":grows_cli",
-        ":process_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
         "@absl//absl/flags:flag",
@@ -5978,8 +5772,8 @@ qemu_cc_test(
     cov_objects = [":grows_tool_static"],
     data = [":grows_tool_static"],
     deps = [
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:span_of",
         "@bedrock//bedrock:subprocess",
@@ -6001,7 +5795,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["grows_test.cc"],
     deps = [
-        ":command_runner",
+        "@groundrules//weakens:command_runner",
         ":grows",
         ":grows_cli",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -6126,8 +5920,8 @@ qemu_cc_test(
     cov_objects = [":graph_diff_tool_static"],
     data = [":graph_diff_tool_static"],
     deps = [
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
         "@bedrock//bedrock:syscalls",
@@ -6626,8 +6420,8 @@ qemu_cc_test(
     cov_objects = [":atime_results_static"],
     data = [":atime_results_static"],
     deps = [
-        ":process_runner",
-        ":command_runner",
+        "@groundrules//weakens:process_runner",
+        "@groundrules//weakens:command_runner",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:syscalls",
         "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -7091,8 +6885,8 @@ qemu_cc_test(
         ":stage_static",
     ],
     deps = [
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         ":stage_lib",
         "@bedrock//bedrock:backing_syscalls",
         "@bedrock//bedrock:status",
@@ -7163,8 +6957,8 @@ cc_test(
     env = {"TESTS_FILES": "$(rootpaths @pjdfstest//:tests)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
-        ":command_runner",
-        ":process_runner",
+        "@groundrules//weakens:command_runner",
+        "@groundrules//weakens:process_runner",
         ":test_environment",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",

@@ -307,7 +307,7 @@ cc_library(
         "@bedrock//bedrock:status",
         "@bedrock//bedrock:subprocess",
         "@bedrock//bedrock:syscalls",
-        "//tools:process_runner",
+        "@groundrules//weakens:process_runner",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",
         "@absl//absl/container:btree",

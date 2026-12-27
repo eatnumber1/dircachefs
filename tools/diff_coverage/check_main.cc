@@ -30,8 +30,8 @@
 #include "bedrock/subprocess.h"
 #include "bedrock/testonly/files.h"
 #include "tools/diff_coverage/diff_coverage.h"
-#include "tools/process_runner.h"
 #include "tools/unchanged_lines.h"
+#include "weakens/process_runner.h"
 
 namespace {
 
