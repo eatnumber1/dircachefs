@@ -315,6 +315,22 @@ does not hold, and says the three forms. What the gate cannot know (that
   `TEST_P` or `TYPED_TEST`, a Python `def test_`, a shell test function, or
   a Starlark test macro call in a BUILD file, not re-added with the same
   name anywhere in the same commit.
+- An entry lost from a list that tests are made from is a finding too
+  (`tools/weakens_rosters.h`): a list, tuple or dict that a comprehension
+  around a test rule goes over, or a loop of a macro that calls one, written
+  there or as a constant, in the same file or loaded; and a constant that is
+  the `srcs`, `data` or `tests` of a test. Free are an entry that moves to
+  another such list in the same commit; one that only gets another name, if its
+  other words stay and no other entry has them; and the name of a deleted file
+  that has test cases, since those are judged. Not read are the condition of a
+  comprehension (`if x not in SKIPPED`), the number of a `range`, a loop that
+  calls `fail` and no test rule, a list given to a macro by position, a constant
+  that reaches the test through a second .bzl file, and another attribute of a
+  test, such as its `args`.
+- The checks of a proof by crux (`Check(...)` and the like, in `bedrock/proof/`,
+  `tools/kernel_proof/`, `tools/parser_proof/` and `tools/sqlite_proof/`) are
+  judged like the macros of gtest. A proof also gets weaker by one more
+  assumption, which is not read.
 - A lost assertion or a changed expected value is a statement of a C++ or
   Python test file judged as above, or a line outside every statement (a
   table row, an expected-output literal) paired as in "What stays of the

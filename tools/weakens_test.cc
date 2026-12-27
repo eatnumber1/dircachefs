@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
@@ -30,6 +31,7 @@
 #include "tools/test_needs_vocabulary.h"
 #include "tools/weakens_build.h"
 #include "tools/weakens_input_keys.h"
+#include "tools/weakens_rosters.h"
 #include "tools/weakens_skips.h"
 #include "tools/weakens_strict.h"
 
@@ -7767,6 +7769,580 @@ TEST(WeakensBuild, ABracketInAQuotedCommandHidesNoTargetBelow) {
                                               "    tags = [\"manual\"],\n"}})),
                 HasSubstr("+     tags = [\"manual\"],"))
         << command;
+  }
+}
+
+// ---- The lists that tests are made from (weakens_rosters.h) ----------------
+
+// The diff of `edits`: every old line removed and every new one added.
+std::string WholeDiff(const std::vector<FileEdit> &edits) {
+  std::string diff;
+  for (const FileEdit &edit : edits) {
+    auto lines = [](std::string_view text) {
+      return absl::c_count(text, '\n');
+    };
+    absl::StrAppend(&diff, "diff --git a/", edit.path, " b/", edit.path,
+                    "\n--- a/", edit.path, "\n+++ b/", edit.path, "\n@@ -1,",
+                    lines(edit.before), " +1,", lines(edit.after), " @@\n");
+    for (auto [text, marker] :
+         {std::pair<std::string_view, std::string_view>(edit.before, "-"),
+          {edit.after, "+"}}) {
+      for (std::string_view line :
+           absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+        absl::StrAppend(&diff, marker, line, "\n");
+      }
+    }
+  }
+  return diff;
+}
+
+// The report of a commit that makes `edits`.
+absl::StatusOr<WeakensReport> CheckWhole(
+    const std::vector<FileEdit> &edits, std::string message = "1.1: change\n") {
+  ScriptedRunner runner = EditCommit(edits, std::move(message));
+  runner
+      .answers[absl::StrCat("git diff-tree -p -U0 --no-commit-id "
+                            "--no-renames --root ",
+                            kLast)] = Exit(0, WholeDiff(edits));
+  return CheckWeakens(runner, MakeOptions());
+}
+
+// The names of what `edits` take from the lists that tests are made from, or
+// the error of the check.
+std::vector<std::string> LostFromRosters(
+    const std::vector<FileEdit> &edits,
+    const absl::flat_hash_map<std::string, CommandResult> &more = {}) {
+  ScriptedRunner runner = EditCommit(edits);
+  runner
+      .answers[absl::StrCat("git diff-tree -p -U0 --no-commit-id "
+                            "--no-renames --root ",
+                            kLast)] = Exit(0, WholeDiff(edits));
+  std::string bzl_files;
+  for (const FileEdit &edit : edits) {
+    if (edit.path.ends_with(".bzl")) {
+      absl::StrAppend(&bzl_files, edit.path, "\n");
+    }
+    runner.answers[ShowBase(edit.path)] = Exit(0, edit.before);
+  }
+  runner.answers[absl::StrCat("git ls-tree -r --name-only ", kLast)] =
+      Exit(0, bzl_files);
+  for (const auto &[command, answer] : more) runner.answers[command] = answer;
+  absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
+  if (!report.ok()) return {report.status().ToString()};
+  std::vector<std::string> names;
+  for (const WeakensCommit &commit : report->commits) {
+    for (const WeakensFinding &finding : commit.findings) {
+      if (finding.from_roster) names.push_back(finding.name);
+    }
+  }
+  return names;
+}
+
+// The same for one BUILD file.
+std::vector<std::string> LostFrom(std::string before, std::string after) {
+  return LostFromRosters(
+      {Edit("a/BUILD.bazel", std::move(before), std::move(after))});
+}
+
+constexpr char kLoop[] =
+    "[cc_test(\n    name = \"t_\" + c,\n) for c in CASES]\n";
+
+TEST(WeakensRosters, AnEntryLostFromAListOfTestsIsAFinding) {
+  for (const auto &[before, after] :
+       std::vector<std::pair<std::string, std::string>>{
+           // Written in the comprehension.
+           {"[cc_test(name = \"t_\" + c) for c in [\n    \"x\",\n    "
+            "\"y\",\n]]\n",
+            "[cc_test(name = \"t_\" + c) for c in [\n    \"x\",\n]]\n"},
+           {"[\n    cc_test(\n        name = c,\n    )\n    for c in (\"x\", "
+            "\"y\")\n]\n",
+            "[\n    cc_test(\n        name = c,\n    )\n    for c in "
+            "(\"x\",)\n]\n"},
+           // A constant, on one line or many, and one that it is made from.
+           {absl::StrCat("CASES = [\"x\", \"y\"]\n", kLoop),
+            absl::StrCat("CASES = [\"x\"]\n", kLoop)},
+           {absl::StrCat("CASES = [\n    \"x\",\n    \"y\",\n]\n", kLoop),
+            absl::StrCat("CASES = [\n    \"x\",\n]\n", kLoop)},
+           {absl::StrCat("MORE = [\"y\"]\nCASES = [\"x\"] + MORE\n", kLoop),
+            absl::StrCat("MORE = []\nCASES = [\"x\"] + MORE\n", kLoop)},
+           {absl::StrCat("MORE = [\"y\"]\nCASES = [m for m in MORE]\n", kLoop),
+            absl::StrCat("MORE = []\nCASES = [m for m in MORE]\n", kLoop)},
+           // A dict, through a function or a method, and a tuple.
+           {"CASES = {\"x\": [\"1\"], \"y\": [\"2\"]}\n"
+            "[cc_test(name = c, size = s) for c, s in CASES.items()]\n",
+            "CASES = {\"x\": [\"1\"]}\n"
+            "[cc_test(name = c, size = s) for c, s in CASES.items()]\n"},
+           {"CASES = [(\"x\", 1), (\"y\", 2)]\n"
+            "[cc_test(name = c) for c, n in sorted(CASES)]\n",
+            "CASES = [(\"x\", 1)]\n"
+            "[cc_test(name = c) for c, n in sorted(CASES)]\n"},
+           // The second loop of one comprehension.
+           {"[cc_test(name = a + b) for a in [\"p\"] for b in [\"x\", "
+            "\"y\"]]\n",
+            "[cc_test(name = a + b) for a in [\"p\"] for b in [\"x\"]]\n"},
+           // The sources of a test by the name of a constant.
+           {"CASES = [\"x\", \"y\"]\ncc_test(\n    name = \"t\",\n    srcs = "
+            "CASES,\n"
+            ")\n",
+            "CASES = [\"x\"]\ncc_test(\n    name = \"t\",\n    srcs = "
+            "CASES,\n)\n"},
+           {"CASES = [\"x\", \"y\"]\ntest_suite(\n    name = \"t\",\n    tests "
+            "= "
+            "CASES,\n)\n",
+            "CASES = [\"x\"]\ntest_suite(\n    name = \"t\",\n    tests = "
+            "CASES,\n"
+            ")\n"},
+       }) {
+    EXPECT_THAT(LostFrom(before, after), ElementsAre("y")) << before;
+    EXPECT_THAT(LostFrom(after, before), IsEmpty()) << before;
+  }
+}
+
+TEST(WeakensRosters, AListThatMakesNoTestIsNone) {
+  for (const auto &[before, after] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"CASES = [\"x\", \"y\"]\n", "CASES = [\"x\"]\n"},
+           {"[cc_library(name = c) for c in [\"x\", \"y\"]]\n",
+            "[cc_library(name = c) for c in [\"x\"]]\n"},
+           // The loop is inside an attribute that says what the test needs.
+           {"cc_test(\n    name = \"t\",\n    deps = [d for d in [\"x\", "
+            "\"y\"]],\n"
+            ")\n",
+            "cc_test(\n    name = \"t\",\n    deps = [d for d in "
+            "[\"x\"]],\n)\n"},
+           {"CASES = [\"x\", \"y\"]\ncc_test(\n    name = \"t\",\n    deps = "
+            "CASES,\n"
+            ")\n",
+            "CASES = [\"x\"]\ncc_test(\n    name = \"t\",\n    deps = "
+            "CASES,\n)\n"},
+       }) {
+    EXPECT_THAT(LostFrom(before, after), IsEmpty()) << before;
+  }
+}
+
+TEST(WeakensRosters, AnEntryThatOnlyMovedIsFree) {
+  // To another place, to another line, and to another list.
+  EXPECT_THAT(
+      LostFrom(absl::StrCat("CASES = [\"x\", \"y\"]\n", kLoop),
+               absl::StrCat("CASES = [\n    \"y\",\n    \"x\",\n]\n", kLoop)),
+      IsEmpty());
+  std::string more = "[sh_test(name = m) for m in MORE]\n";
+  EXPECT_THAT(
+      LostFrom(absl::StrCat("CASES = [\"x\", \"y\"]\nMORE = []\n", kLoop, more),
+               absl::StrCat("CASES = [\"x\"]\nMORE = [\"y\"]\n", kLoop, more)),
+      IsEmpty());
+  // To the list of another file, and of a constant with another name.
+  EXPECT_THAT(
+      LostFromRosters({Edit("a/BUILD.bazel",
+                            absl::StrCat("CASES = [\"x\", \"y\"]\n", kLoop),
+                            absl::StrCat("CASES = [\"x\"]\n", kLoop)),
+                       Edit("b/BUILD.bazel", "MORE = [\"z\"]\n" + more,
+                            "OTHER = [\"z\", \"y\"]\n"
+                            "[sh_test(name = m) for m in OTHER]\n")}),
+      IsEmpty());
+}
+
+TEST(WeakensRosters, AMoveToAListThatMakesNoTestIsALoss) {
+  EXPECT_THAT(
+      LostFrom(absl::StrCat("CASES = [\"x\", \"y\"]\n", kLoop),
+               absl::StrCat("CASES = [\"x\"]\nBROKEN = [\"y\"]\n", kLoop)),
+      ElementsAre("y"));
+}
+
+TEST(WeakensRosters, OneOfTwoEqualEntriesGoneIsALoss) {
+  std::string loops =
+      "[cc_test(name = a) for a in A]\n[sh_test(name = b) for b in B]\n";
+  EXPECT_THAT(LostFrom("A = [\"x\"]\nB = [\"x\"]\n" + loops,
+                       "A = [\"x\"]\nB = []\n" + loops),
+              ElementsAre("x"));
+}
+
+TEST(WeakensRosters, AnEntryThatOnlyGotAnotherNameIsFree) {
+  std::string loop = "[cc_test(name = c) for c, m in CASES.items()]\n";
+  EXPECT_THAT(
+      LostFrom(
+          absl::StrCat("CASES = {\n    \"x\": \"model.cfg\",\n}\n", loop),
+          absl::StrCat("CASES = {\n    \"x_2\": \"model.cfg\",\n}\n", loop)),
+      IsEmpty());
+  // Two gone for one new: which one got its name is not known.
+  EXPECT_THAT(
+      LostFrom(
+          absl::StrCat("CASES = {\"x\": \"a.cfg\", \"y\": \"a.cfg\"}\n", loop),
+          absl::StrCat("CASES = {\"z\": \"a.cfg\"}\n", loop)),
+      ElementsAre("x", "y"));
+  // A number does not tell which test it is.
+  EXPECT_THAT(LostFrom(absl::StrCat("CASES = {\"x\": 1}\n", loop),
+                       absl::StrCat("CASES = {\"z\": 1}\n", loop)),
+              ElementsAre("x"));
+}
+
+TEST(WeakensRosters, ADeletedTestFileIsJudgedByItsOwnCases) {
+  std::string loop = "[cc_test(name = c, srcs = [c]) for c in CASES]\n";
+  std::vector<FileEdit> edits = {
+      Edit("a/BUILD.bazel",
+           absl::StrCat("CASES = [\"x_test.cc\", \"y_test.cc\"]\n", loop),
+           absl::StrCat("CASES = [\"x_test.cc\"]\n", loop))};
+  EXPECT_THAT(LostFromRosters(edits), ElementsAre("y_test.cc"));
+  edits.push_back(Edit("a/y_test.cc", "TEST(Y, Y) {}\n", ""));
+  EXPECT_THAT(LostFromRosters(edits), IsEmpty());
+}
+
+TEST(WeakensRosters, AMacroMakesTestsFromItsOwnListsAndItsParameters) {
+  std::string macro =
+      "KERNELS = [\"k1\", \"k2\"]\n\n"
+      "def on_kernels(name, cases, deps):\n"
+      "    for k in KERNELS:\n"
+      "        for c in cases:\n"
+      "            cc_test(name = name + k + c, deps = deps)\n";
+  std::string fewer = absl::StrReplaceAll(macro, {{", \"k2\"", ""}});
+  EXPECT_THAT(LostFromRosters({Edit("a/d.bzl", macro, fewer)}),
+              ElementsAre("k2"));
+  // The macro's caller gives fewer cases, and fewer deps.
+  std::string call =
+      "on_kernels(\n    name = \"t\",\n    cases = [\"x\", \"y\"],\n"
+      "    deps = [\"p\", \"q\"],\n)\n";
+  std::string less =
+      "on_kernels(\n    name = \"t\",\n    cases = [\"x\"],\n"
+      "    deps = [\"p\"],\n)\n";
+  EXPECT_THAT(LostFromRosters({Edit("a/d.bzl", macro, macro + "# more\n"),
+                               Edit("a/BUILD.bazel", call, less)}),
+              ElementsAre("y"));
+}
+
+// A loop that only refuses a wrong argument makes no test: the tag that a
+// matrix gives one file system's variant can go.
+TEST(WeakensRosters, ALoopThatOnlyRefusesMakesNoTest) {
+  std::string macro =
+      "def matrix(name, kinds, tags_of):\n"
+      "    for kind in tags_of:\n"
+      "        if kind not in kinds:\n"
+      "            fail(\n                kind,\n            )\n"
+      "    for kind in kinds:\n"
+      "        cc_test(name = name + kind, tags = tags_of.get(kind, []))\n";
+  std::string call =
+      "matrix(\n    name = \"t\",\n    kinds = [\"x\", \"y\"],\n"
+      "    tags_of = {\"x\": [\"manual\"]},\n)\n";
+  auto lost = [&](std::string_view from, std::string_view to) {
+    return LostFromRosters(
+        {Edit("a/d.bzl", macro, macro + "# more\n"),
+         Edit("a/BUILD.bazel", call, absl::StrReplaceAll(call, {{from, to}}))});
+  };
+  EXPECT_THAT(lost("    tags_of = {\"x\": [\"manual\"]},\n", ""), IsEmpty());
+  EXPECT_THAT(lost(", \"y\"", ""), ElementsAre("y"));
+  // One that makes a test too is a list of tests.
+  EXPECT_THAT(LostFromRosters({Edit(
+                  "a/d.bzl",
+                  "def m(name):\n    for k in [\"x\", \"y\"]:\n        if k "
+                  "== name:\n            fail(k)\n        cc_test(name = k)\n",
+                  "def m(name):\n    for k in [\"x\"]:\n        if k == name:\n"
+                  "            fail(k)\n        cc_test(name = k)\n")}),
+              ElementsAre("y"));
+}
+
+TEST(WeakensRosters, AListThatIsNoLongerNamedIsLostWhole) {
+  std::string lists = "A = [\"x\"]\nM = [\"y\"]\n";
+  // The line that goes has no string in it.
+  EXPECT_THAT(
+      LostFromRosters(
+          {Edit("a/BUILD.bazel", absl::StrCat(lists, "CASES = A + M\n", kLoop),
+                absl::StrCat(lists, "CASES = A\n", kLoop))},
+          {{absl::StrCat("git diff-tree -p -U0 --no-commit-id "
+                         "--no-renames --root ",
+                         kLast),
+            Exit(0,
+                 "diff --git a/a/BUILD.bazel b/a/BUILD.bazel\n"
+                 "--- a/a/BUILD.bazel\n+++ b/a/BUILD.bazel\n"
+                 "@@ -3 +3 @@\n-CASES = A + M\n+CASES = A\n")}}),
+      ElementsAre("y"));
+  EXPECT_THAT(LostFrom(absl::StrCat(lists, "CASES = A + M\n", kLoop),
+                       absl::StrCat(lists, "CASES = A\n", kLoop)),
+              ElementsAre("y"));
+  EXPECT_THAT(LostFrom(lists + "[cc_test(name = k) for k in A + M]\n",
+                       lists + "[cc_test(name = k) for k in A]\n"),
+              ElementsAre("y"));
+  EXPECT_THAT(LostFrom("[cc_test(name = \"t%s\" % n) for n in [\n1,\n2,\n]]\n",
+                       "[cc_test(name = \"t%s\" % n) for n in [\n1,\n]]\n"),
+              ElementsAre("2"));
+}
+
+TEST(WeakensRosters, OneNewEntryIsTheMoveOrTheNewNameOfOneLostEntry) {
+  std::string a = "[cc_test(name = c) for c, m in A.items()]\n";
+  std::string b = "[cc_test(name = c) for c, m in B.items()]\n";
+  // `z` moves to where an `x` with the same other words goes.
+  EXPECT_THAT(
+      LostFromRosters({Edit("a/BUILD.bazel", "A = {\"x\": \"m.cfg\"}\n" + a,
+                            "A = {\"z\": \"m.cfg\"}\n" + a),
+                       Edit("b/BUILD.bazel", "B = {\"z\": \"n.cfg\"}\n" + b,
+                            "B = {}\n" + b)}),
+      ElementsAre("x"));
+}
+
+TEST(WeakensRosters, WordsThatOthersHaveTooTellNoNewName) {
+  for (std::string_view word : {"True", "False", "None", "3"}) {
+    EXPECT_THAT(
+        LostFrom(absl::StrCat("CASES = [(\"y\", ", word, ")]\n", kLoop),
+                 absl::StrCat("CASES = [(\"z\", ", word, ")]\n", kLoop)),
+        ElementsAre("y"))
+        << word;
+  }
+  // They changed too, or two new entries have them.
+  std::string y = absl::StrCat("CASES = [(\"y\", \"m\")]\n", kLoop);
+  EXPECT_THAT(LostFrom(y, absl::StrCat("CASES = [(\"z\", \"n\")]\n", kLoop)),
+              ElementsAre("y"));
+  EXPECT_THAT(
+      LostFrom(
+          y, absl::StrCat("CASES = [(\"z\", \"m\"), (\"w\", \"m\")]\n", kLoop)),
+      ElementsAre("y"));
+  // Another entry of the list has them.
+  EXPECT_THAT(
+      LostFrom(absl::StrCat("CASES = [(\"x\", \"long\"), (\"y\", \"long\")]\n",
+                            kLoop),
+               absl::StrCat("CASES = [(\"x\", \"long\"), (\"z\", \"long\")]\n",
+                            kLoop)),
+      ElementsAre("y"));
+}
+
+TEST(WeakensRosters, ADeletedFileWithNoCasesDoesNotFreeItsEntry) {
+  std::string loop = "[sh_test(name = c, srcs = [c]) for c in CASES]\n";
+  std::vector<FileEdit> edits = {
+      Edit("a/BUILD.bazel",
+           absl::StrCat("CASES = [\"x_test.sh\", \"y_test.sh\"]\n", loop),
+           absl::StrCat("CASES = [\"x_test.sh\"]\n", loop)),
+      Edit("a/y_test.sh", "set -e\ndiff a b\n", "")};
+  EXPECT_THAT(LostFromRosters(edits), ElementsAre("y_test.sh"));
+}
+
+TEST(WeakensRosters, TheDefaultOfAMacrosParameterIsAList) {
+  std::string macro =
+      "def on(name, kinds = [\"x\", \"y\"]):\n"
+      "    for k in kinds:\n"
+      "        cc_test(name = name + k)\n";
+  EXPECT_THAT(
+      LostFromRosters({Edit("a/d.bzl", macro,
+                            absl::StrReplaceAll(macro, {{", \"y\"", ""}}))}),
+      ElementsAre("y"));
+}
+
+// The answers of git when b/BUILD.bazel, with the text `user`, is what the
+// search for CASES finds, or when the search ends with another `found`.
+absl::flat_hash_map<std::string, CommandResult> UserAnswers(
+    const CommandResult &found, std::string_view user) {
+  absl::flat_hash_map<std::string, CommandResult> answers;
+  for (const std::string &revision :
+       {absl::StrCat(kLast, "^"), std::string(kLast)}) {
+    CommandResult at = found;
+    if (at.exit_code == 0) {
+      at.output = absl::StrCat(revision, ":b/BUILD.bazel\n");
+    }
+    answers[absl::StrCat("git grep -l -w -F -e CASES ", revision,
+                         " -- *BUILD.bazel *.bzl")] = at;
+    answers[absl::StrCat("git show ", revision, ":b/BUILD.bazel")] =
+        Exit(0, std::string(user));
+  }
+  return answers;
+}
+
+constexpr char kUser[] =
+    "load(\"//a:cases.bzl\", \"OTHER\", C = \"CASES\")\n"
+    "[cc_test(name = c) for c in C + OTHER]\n";
+
+TEST(WeakensRosters, AConstantOfABzlFileIsJudgedByWhoLoadsIt) {
+  std::vector<FileEdit> edits = {
+      Edit("a/cases.bzl", "CASES = [\"x\", \"y\"]\n", "CASES = [\"x\"]\n")};
+  EXPECT_THAT(LostFromRosters(edits, UserAnswers(Exit(0), kUser)),
+              ElementsAre("y"));
+  EXPECT_THAT(
+      LostFromRosters(edits, UserAnswers(Exit(0),
+                                         "load(\"//a:cases.bzl\", \"CASES\")\n"
+                                         "filegroup(srcs = CASES)\n")),
+      IsEmpty());
+  // Nobody names it.
+  EXPECT_THAT(LostFromRosters(edits, UserAnswers(Exit(1), "")), IsEmpty());
+  // The whole constant goes.
+  EXPECT_THAT(
+      LostFromRosters({Edit("a/cases.bzl", "CASES = [\"x\"]\n", "f()\n")},
+                      UserAnswers(Exit(0), kUser)),
+      ElementsAre("x"));
+}
+
+TEST(WeakensRosters, AGitThatFailsIsNoVerdict) {
+  std::vector<FileEdit> edits = {
+      Edit("a/cases.bzl", "CASES = [\"x\", \"y\"]\n", "CASES = [\"x\"]\n")};
+  absl::flat_hash_map<std::string, CommandResult> answers =
+      UserAnswers(Exit(0), kUser);
+  std::vector<std::string> commands = {
+      absl::StrCat("git ls-tree -r --name-only ", kLast),
+      ShowBase("a/cases.bzl")};
+  for (const auto &[command, answer] : answers) commands.push_back(command);
+  for (const std::string &command : commands) {
+    absl::flat_hash_map<std::string, CommandResult> broken = answers;
+    broken[command] = Exit(kFatal, "fatal: broken\n");
+    EXPECT_THAT(LostFromRosters(edits, broken),
+                ElementsAre(HasSubstr("broken")))
+        << command;
+  }
+  // The search itself does not run.
+  ScriptedRunner runner = EditCommit(edits);
+  runner
+      .answers[absl::StrCat("git diff-tree -p -U0 --no-commit-id "
+                            "--no-renames --root ",
+                            kLast)] = Exit(0, WholeDiff(edits));
+  runner.answers[absl::StrCat("git ls-tree -r --name-only ", kLast)] =
+      Exit(0, "a/cases.bzl\n");
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("git grep")));
+}
+
+TEST(WeakensRosters, AFileThatIsNoTestAndNoStarlarkIsNotRead) {
+  ScriptedRunner runner = TwoCommits(
+      WholeDiff({Edit("a/x.cc", "f(\"x\");\n", "f();\n")}), "1.1: change\n");
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+  EXPECT_THAT(report.commits, IsEmpty());
+}
+
+TEST(WeakensRosters, TheFormsOfAListAreRead) {
+  auto names = [](std::string_view text) {
+    std::vector<std::string> entries;
+    for (const RosterEntry &entry :
+         RostersOf(text, {.macros = {"proof"},
+                          .parameters = {"_on.cases"},
+                          .constants = {"USED"}})
+             .entries) {
+      entries.push_back(entry.name);
+    }
+    return entries;
+  };
+  // Loops of a macro that `macros` lists, and with a condition.
+  EXPECT_THAT(names("[proof(name = c) for c in ['x'] if c]\n"),
+              ElementsAre("x"));
+  EXPECT_THAT(names("[native.sh_test(name = c) for (c, d) in ['x']]\n"),
+              ElementsAre("x"));
+  // Two strings in an entry, an entry with none, and a long string.
+  EXPECT_THAT(names("USED = [('x', 'y'), 3, NAME, \"\"\"z\"\"\"]\n"),
+              ElementsAre("x", "3", "NAME", "z"));
+  // Groups, calls with a keyword, indexes and methods.
+  EXPECT_THAT(names("USED = (['x'] + dict(k = ['y']) + f(['z']))\n"),
+              ElementsAre("x", "y", "z"));
+  EXPECT_THAT(names("OTHER = {'k': ['x']}\nUSED = OTHER['k'].copy()\n"),
+              ElementsAre("k"));
+  EXPECT_THAT(names("USED = USED + ['x']\n"), ElementsAre("x"));
+  EXPECT_THAT(names("USED = [f(x) for x in ['x', 'y']]\n"),
+              ElementsAre("x", "y"));
+  // Names that start with `_`, and a macro called with a parameter by place.
+  EXPECT_THAT(names("_C = ['x']\n_on(C, cases = _C)\n"), ElementsAre("x"));
+  // A `data` that is a call with a list in it is judged by its lines.
+  EXPECT_THAT(names("proof(data = glob(['x']))\n"), IsEmpty());
+  // Text that no Starlark reads makes no crash.
+  for (std::string_view text :
+       {"  x = 1", "def", "def f", "load", "load(", "[proof(x) for",
+        "USED =", "[proof(x) for c in", "USED = [", "USED = [\"", "USED = [,]",
+        ")", "", "[proof(x) for c]", "def f(x):\n  proof(", "x"}) {
+    EXPECT_THAT(names(text).size(), ::testing::Le(1u)) << text;
+  }
+}
+
+TEST(WeakensRosters, AnEntryThatTheRangeAddedItselfIsFree) {
+  std::vector<FileEdit> edits = {
+      Edit("a/BUILD.bazel", absl::StrCat("CASES = [\"x\", \"y\"]\n", kLoop),
+           absl::StrCat("CASES = [\"x\"]\n", kLoop))};
+  EXPECT_THAT(LostFromRosters(
+                  edits, {{ShowBase("a/BUILD.bazel"),
+                           Exit(0, absl::StrCat("CASES = [\"x\"]\n", kLoop))}}),
+              IsEmpty());
+}
+
+TEST(WeakensRosters, TheReportSaysWhatWasLostAndAReasonThatNamesItWaives) {
+  std::vector<FileEdit> edits = {
+      Edit("a/BUILD.bazel",
+           absl::StrCat("CASES = [\n    \"x\",\n    \"y\",\n]\n", kLoop),
+           absl::StrCat("CASES = [\n    \"x\",\n]\n", kLoop))};
+  ASSERT_OK_AND_ASSIGN(WeakensReport silent, CheckWhole(edits));
+  ASSERT_OK_AND_ASSIGN(WeakensReport waived,
+                       CheckWhole(edits, "1.1: c\n\nWeakens: x covers y\n"));
+
+  EXPECT_FALSE(silent.Accepted());
+  EXPECT_THAT(FormatWeakensReport(silent),
+              HasSubstr("  lost from a list that tests are made from: y at "
+                        "a/BUILD.bazel:3\n    - \"y\"\n"));
+  EXPECT_TRUE(waived.Accepted());
+}
+
+// ---- The checks of the proofs by crux --------------------------------------
+
+constexpr char kHarness[] =
+    "inline void Check(bool condition, const char *what) {\n"
+    "  CrucibleAssert(condition, what);\n"
+    "}\n"
+    "\n"
+    "void Prove() {\n"
+    "  Check(taken == 1, \"base\");\n"
+    "  if (taken) {\n"
+    "    CheckRow(piece != 0,\n"
+    "             \"empty\");\n"
+    "  }\n"
+    "  check(taken, \"end\");\n"
+    "  Reached();\n"
+    "}\n";
+
+// What a commit that puts `to` for `from` in kHarness, the file `path`, is
+// told, or the error of the check.
+std::vector<std::string> HarnessFindings(
+    std::string_view from, std::string_view to,
+    std::string_view path = "tools/parser_proof/proof_only/harness_x.cc") {
+  absl::StatusOr<WeakensReport> report =
+      CheckWhole({Edit(std::string(path), kHarness,
+                       absl::StrReplaceAll(kHarness, {{from, to}}))});
+  if (!report.ok()) return {report.status().ToString()};
+  std::vector<std::string> told;
+  for (const WeakensCommit &commit : report->commits) {
+    for (const WeakensFinding &finding : commit.findings) {
+      told.push_back(finding.kind == WeakensFindingKind::kRemovedAssertion
+                         ? absl::StrCat("removed in ", finding.name)
+                         : absl::StrCat("changed to ", finding.new_text));
+    }
+  }
+  return told;
+}
+
+TEST(WeakensProofs, ACheckThatIsGoneOrChecksLessIsAFinding) {
+  for (std::string_view gone :
+       {"  Check(taken == 1, \"base\");\n", "  check(taken, \"end\");\n",
+        "    CheckRow(piece != 0,\n             \"empty\");\n",
+        "  CrucibleAssert(condition, what);\n"}) {
+    EXPECT_THAT(HarnessFindings(gone, ""),
+                ElementsAre(HasSubstr("removed in ")))
+        << gone;
+  }
+  EXPECT_THAT(HarnessFindings("taken == 1", "x || taken == 1"),
+              ElementsAre("changed to   Check(x || taken == 1, \"base\");"));
+  EXPECT_THAT(HarnessFindings("CrucibleAssert(", "crucible_assert("),
+              ElementsAre("changed to   crucible_assert(condition, what);"));
+}
+
+TEST(WeakensProofs, WhatChecksAsMuchIsFree) {
+  EXPECT_THAT(
+      HarnessFindings("  Reached();", "  Check(a, \"b\");\n  Reached();"),
+      IsEmpty());
+  EXPECT_THAT(HarnessFindings("CheckRow(piece != 0,\n             \"empty\")",
+                              "CheckRow(piece != 0, \"empty\")"),
+              IsEmpty());
+  // The function that checks is no check itself.
+  EXPECT_THAT(HarnessFindings("bool condition", "bool holds, bool condition"),
+              IsEmpty());
+}
+
+TEST(WeakensProofs, OnlyTheFilesOfAProofHaveThem) {
+  std::string_view gone = "  Check(taken == 1, \"base\");\n";
+  for (std::string_view path :
+       {"tools/parser_proof/x_ghost.h", "tools/kernel_proof/harness_x.cc",
+        "tools/sqlite_proof/proof_only/heap.cc", "bedrock/proof/crucible.h"}) {
+    EXPECT_THAT(HarnessFindings(gone, "", path), SizeIs(1)) << path;
+  }
+  for (std::string_view path :
+       {"tools/parser_proof/x_text.cc", "tools/parser_proof/proofs.bzl",
+        "tools/x.h", "dcfs/x_test.cc"}) {
+    EXPECT_THAT(HarnessFindings(gone, "", path), IsEmpty()) << path;
   }
 }
 

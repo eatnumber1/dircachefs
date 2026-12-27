@@ -137,6 +137,9 @@ struct WeakensFinding {
   // the test ran at BASE and does not at TIP (tools/test_label.h). Empty when
   // the call has no name attribute: a macro names what it builds.
   std::string label = {};
+  // For a kDeletedTest: `name` is no test case but an entry that a list of a
+  // BUILD or .bzl file lost, from which tests are made (weakens_rosters.h).
+  bool from_roster = false;
 };
 
 // What waives a finding: the reason of its own commit, or the reason of
