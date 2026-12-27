@@ -230,12 +230,12 @@ under `dcfs/`) is listed by the text `(no coverage record)`. A changed file
 with no record is also listed when rows match every one of its changed lines,
 as a line row lists a changed line of a file that has a record; one changed
 line no row matches leaves the file unlisted. A changed `.cc` under
-`bedrock/proof/proof_only/` or `tools/parser_proof/proof_only/` (the harnesses
-and stubs that only crux-llvm runs on bitcode) with no record needs no row: it
-is listed by its directory, and one that has a record is judged by it. A row
-without a reason is an error, and so is a table that is missing. The rows of
-"Gaps that cannot be covered" above are prose: when a change touches one of
-those lines, add its row here.
+`bedrock/proof/proof_only/`, `tools/parser_proof/proof_only/` or
+`tools/sqlite_proof/proof_only/` (the harnesses and stubs that only crux-llvm
+runs on bitcode) with no record needs no row: it is listed by its directory, and
+one that has a record is judged by it. A row without a reason is an error, and
+so is a table that is missing. The rows of "Gaps that cannot be covered" above
+are prose: when a change touches one of those lines, add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|

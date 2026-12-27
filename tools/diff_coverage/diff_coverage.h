@@ -68,7 +68,7 @@ struct DiffCoverageVerdict {
 //
 // A .cc or .c file that the report does not have is a finding: nothing that
 // was measured links it. It passes if rows match every one of its changed
-// lines, or if it is in the directory of what only proofs run. A header without
+// lines, or if it is in a directory of what only proofs run. A header without
 // a record is none: its lines are in the records of what includes it.
 DiffCoverageVerdict JudgeDiffCoverage(const ChangedLines &changed,
                                       const CoverageReport &report,
