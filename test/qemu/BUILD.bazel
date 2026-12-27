@@ -8470,7 +8470,7 @@ genrule(
     testonly = 1,
     srcs = ["@dcfs_v0_3_0//file"],
     outs = ["released_dcfs/v0.3.0/mount.dcfs"],
-    cmd = "cp $< $@ && chmod +x $@",
+    cmd = "install -m 755 $< $@",
 )
 
 # This build's start over a cache that the released v0.3.0 filled in the same
@@ -10486,20 +10486,28 @@ cc_test(
 )
 
 genrule(
-    name = "fstools_cpio",
+    name = "fstools_cpio_raw",
     testonly = 1,
     srcs = [
         "//third_party/e2fsprogs:mke2fs.conf",
         "//test/env:fstools_root",
     ],
-    outs = ["fstools.cpio.gz"],
+    outs = ["fstools.cpio"],
     cmd = " ".join([
         "$(location :mkfstools)",
         "$(location //test/env:fstools_root)",
         "$(location //third_party/e2fsprogs:mke2fs.conf)",
-        "/dev/stdout | gzip -n -1 >$@",
+        "$@",
     ]),
     tools = [":mkfstools"],
+)
+
+genrule(
+    name = "fstools_cpio",
+    testonly = 1,
+    srcs = ["fstools.cpio"],
+    outs = ["fstools.cpio.gz"],
+    cmd = "gzip -n -1 <$< >$@",
     visibility = ["//visibility:public"],
 )
 
@@ -12834,19 +12842,19 @@ qemu_cc_test(
 # from the .gz files themselves.
 LTP_LOCKS_MODULES_ARCHIVE = modules_cpio(test_modules(LTP_LOCKS_DISKS))
 
-genrule(
-    name = "ltp_locks_initramfs_cpio",
-    testonly = 1,
-    srcs = [
-        ":ltp_locks_test_ext4_initramfs",
-        LTP_LOCKS_MODULES_ARCHIVE,
-    ],
-    outs = ["ltp_locks_initramfs.cpio", "ltp_locks_modules.cpio"],
-    cmd = "gzip -dc $(location :ltp_locks_test_ext4_initramfs) " +
-          ">$(location ltp_locks_initramfs.cpio) && " +
-          "gzip -dc $(location %s) >$(location ltp_locks_modules.cpio)" %
-          LTP_LOCKS_MODULES_ARCHIVE,
-)
+[
+    genrule(
+        name = "ltp_locks_%s_cpio" % part,
+        testonly = 1,
+        srcs = [archive],
+        outs = ["ltp_locks_%s.cpio" % part],
+        cmd = "gzip -dc $< >$@",
+    )
+    for part, archive in [
+        ("initramfs", ":ltp_locks_test_ext4_initramfs"),
+        ("modules", LTP_LOCKS_MODULES_ARCHIVE),
+    ]
+]
 
 cc_test(
     name = "ltp_locks_initramfs_test",

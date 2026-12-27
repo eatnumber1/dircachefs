@@ -207,7 +207,7 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
     ] + (
         ["--ram-disks"] if ram_disks else []
     ) + (["--systemd"] if systemd else []) + [
-        "$(SRCS) | gzip -n -1 >$(location :" + name + ".cpio.gz)",
+        "$(SRCS) >$(location :" + name + ".cpio)",
     ])
     existing = native.existing_rule(name + "_cpio")
     refusal = scripts_cpio_refusal(
@@ -225,10 +225,18 @@ def scripts_cpio(script, ram_disks, systemd, helpers):
                 own("//test/qemu:guest_bin/" + h)
                 for h in helpers
             ],
-            outs = [name + ".cpio.gz", name + ".list"],
+            outs = [name + ".cpio", name + ".list"],
             cmd = cmd,
             visibility = ["//visibility:public"],
             tools = [own("//test/qemu:make_scripts_archive")],
+        )
+        native.genrule(
+            name = name + "_gz",
+            testonly = 1,
+            srcs = [":" + name + ".cpio"],
+            outs = [name + ".cpio.gz"],
+            cmd = "gzip -n -1 <$< >$@",
+            visibility = [own("//examples/loopback:__pkg__")],
         )
     return ":" + name + ".cpio.gz"
 

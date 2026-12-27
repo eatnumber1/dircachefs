@@ -28,14 +28,10 @@ genrule(
     name = "fuse_h_" + series,
     srcs = ["@linux_%s_tarball//file" % series],
     outs = ["kernel_%s/include/linux/fuse.h" % series],
-    cmd = """
-set -eu
-tar=$(execpath //third_party/debian:tar)
-PATH="$$PWD/$${tar%%/*}"
-export PATH
-tar -xJOf $(location @linux_%s_tarball//file) --occurrence=1 \\
-    linux-%s/include/uapi/linux/fuse.h > $@
-""" % (series, release),
+    cmd = ("PATH=$$PWD/$$(dirname $(execpath //third_party/debian:xz)) " +
+           "$$PWD/$(execpath //third_party/debian:tar) " +
+           "-xJOf $< --occurrence=1 " +
+           "linux-%s/include/uapi/linux/fuse.h > $@") % release,
     tools = [
         "//third_party/debian:tar",
         "//third_party/debian:trixie_host_tree",
@@ -61,18 +57,10 @@ genrule(
         ":fuse_h_latest",
     ],
     outs = ["pin_is_newest_kernel.h"],
-    cmd = """
-set -eu
-cmp=$(execpath //third_party/debian:cmp)
-PATH="$$PWD/$${cmp%/*}"
-export PATH
-if ! cmp -s $(location :fuse_h) $(location :fuse_h_latest); then
-  echo "third_party/linux_uapi: the vendored fuse.h differs from the header" >&2
-  echo "of the newest built kernel (linux_latest_tarball): update the pin" >&2
-  exit 1
-fi
-echo "// The vendored fuse.h is the newest built kernel's." > $@
-""",
+    # cmp says nothing of equal files, so the header is empty. Of others it
+    # says where they differ: update the pin.
+    cmd = "$(execpath //third_party/debian:cmp) " +
+          "$(location :fuse_h) $(location :fuse_h_latest) > $@",
     tools = [
         "//third_party/debian:cmp",
         "//third_party/debian:trixie_host_tree",

@@ -68,17 +68,29 @@ _DEV_LIBS = [
     "libgdbm_compat.a",
 ]
 
-genrule(
+_DEV_FILES = {
+    "dev/include/" + h: "usr/include/" + h
+    for h in _DEV_INCLUDES
+} | {
+    "dev/lib/" + l: "usr/lib/x86_64-linux-gnu/" + l
+    for l in _DEV_LIBS
+}
+
+[
+    genrule(
+        name = copy.replace("/", "_") + "_copy",
+        testonly = 1,
+        srcs = ["//third_party/debian:trixie_xfstests_build_tree"],
+        outs = [copy],
+        cmd = "cp $(location //third_party/debian:trixie_xfstests_build_tree)/%s $@" % file,
+    )
+    for copy, file in _DEV_FILES.items()
+]
+
+filegroup(
     name = "dev_files",
     testonly = 1,
-    srcs = ["//third_party/debian:trixie_xfstests_build_tree"],
-    outs = ["dev/include/" + h for h in _DEV_INCLUDES] +
-           ["dev/lib/" + l for l in _DEV_LIBS],
-    cmd = "T=$(location //third_party/debian:trixie_xfstests_build_tree); " +
-          "".join(["mkdir -p $(@D)/dev/include/%s && cp $$T/usr/include/%s $(@D)/dev/include/%s; " % (
-              h.rpartition("/")[0] or ".", h, h) for h in _DEV_INCLUDES]) +
-          "mkdir -p $(@D)/dev/lib; " +
-          "".join(["cp $$T/usr/lib/x86_64-linux-gnu/%s $(@D)/dev/lib/%s; " % (l, l) for l in _DEV_LIBS]),
+    srcs = _DEV_FILES.keys(),
 )
 
 # <uuid/uuid.h>, which xfsprogs' <xfs/linux.h> includes (libhandle's headers).

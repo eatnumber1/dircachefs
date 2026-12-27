@@ -11,16 +11,24 @@ tree_files()
 # TODO(Phase 24): add a `groff -man -ww -z` render check once groff is
 # pinned (a Debian package of third_party/debian); no host groff is called.
 genrule(
+    name = "manual_and_limitations",
+    srcs = [
+        "//:docs/manual.md",
+        "//:docs/limitations.md",
+    ],
+    outs = ["manual_and_limitations.md"],
+    cmd = "cat $(SRCS) > $@",
+)
+
+genrule(
     name = "dcfs_8_md",
     srcs = [
-        "//:docs/limitations.md",
-        "//:docs/manual.md",
+        ":manual_and_limitations",
         "//dcfs:version.h",
     ],
     outs = ["dcfs.8.md"],
-    cmd = "cat $(location //:docs/manual.md) " +
-          "$(location //:docs/limitations.md) > $@.in && " +
-          "$(location //tools:man_source) $@.in " +
+    cmd = "$(location //tools:man_source) " +
+          "$(location :manual_and_limitations) " +
           "$(location //dcfs:version.h) Usage Options Flags Example " +
           "Remounting 'Making a dcfs mount durable' Logging " +
           "'The bind form and the native bind recipe' " +
