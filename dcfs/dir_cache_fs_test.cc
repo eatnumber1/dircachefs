@@ -4346,6 +4346,22 @@ TEST_F(DirCacheFSTest, AWhiteoutRenameLeavesTheWhiteoutAtTheOldName) {
   EXPECT_NE(whiteout, a);
 }
 
+// The same onto a file that has another link: the old name does not get the
+// object that the new one held, which only an exchange gives it.
+TEST_F(DirCacheFSTest, AWhiteoutRenameOntoALinkedFileLeavesNoneAtTheOldName) {
+  WriteFile(Path("a"));
+  WriteFile(Path("b"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("b"), DirFd::Cwd(), Path("c"), 0),
+      IsOk());
+  Start();
+  ASSERT_THAT(Id("a"), IsOk());
+  ASSERT_THAT(Id("b"), IsOk());
+  EXPECT_EQ(Rename2(kRootInode, "a", kRootInode, "b", RENAME_WHITEOUT).error,
+            0);
+  EXPECT_EQ(Cached(kRootInode, "a").first, LookupResult::Kind::kUnknown);
+}
+
 // A rename out of or into a stub, or across one, is EXDEV
 // (DirCacheFS::Rename's RefuseStub calls; the model has no rename that meets
 // a stub): the parent or the new parent is a stub, or the source or the
@@ -11773,6 +11789,19 @@ TEST_F(DirCacheFSTest, AListingKnowsAMountpointByItsNameInTheRootAlone) {
   EXPECT_EQ(Mkdir(below.id, "x").first.error, 0);
 }
 
+// Nor does a lookup of it there.
+TEST_F(DirCacheFSTest, ALookupKnowsAMountpointByItsNameInTheRootAlone) {
+  for (std::string_view name : {"d", "d/mp"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  ctx_.mountpoints.names = {"mp"};
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  auto [lookup, entry] = Lookup(d, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(Mkdir(static_cast<InodeId>(entry.nodeid), "x").first.error, 0);
+}
+
 // The argument an FS_IOC_SETFLAGS carries to the request's protocol event
 // (ProtocolRequest::ioctl_arg) is its input's int, and 0 for an input too
 // short to hold one (none the kernel sends: the command's size is fixed).
@@ -18749,6 +18778,8 @@ TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {
   EXPECT_EQ(TruncateAs(kStranger, secret, FATTR_FH), 0)
       << "by the descriptor's open";
 
+  EXPECT_EQ(ListxattrAs(kStranger, program), 0) << "it has no user.* names";
+
   // Each open asks for what it is for.
   EXPECT_EQ(OpenAs(kStranger, program, O_RDONLY), -EACCES);
   EXPECT_EQ(OpenAs(kStranger, program, O_RDONLY | kForExec), 0);
@@ -22358,6 +22389,21 @@ TEST_F(DirCacheFSTest, ForgetMultiTakesOffEachEntrysCount) {
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
   ASSERT_EQ(Lookup(f, ".").first.error, 0);
   Forget(f, 2);
+}
+
+// One that leaves the kernel a lookup of a removed file leaves its record too.
+TEST_F(DirCacheFSTest, ForgetMultiOfSomeLookupsKeepsTheRemovedRecord) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  auto f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  BatchForget({{f, 1}});
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  BatchForget({{f, 1}});
+  EXPECT_EQ(Getattr(f).first.error, -ESTALE);
 }
 
 // A rename over an open file keeps its row until its last release (with
@@ -41472,6 +41518,43 @@ TEST_F(SyncPointTest, AClockThatIsSetClearsNothingUnsynced) {
       EXPECT_THAT(Dirty(), ElementsAre(f));
     }
   }
+}
+
+// The close of an open that has been told leaves the failure for one that has
+// not.
+TEST_F(SyncPointTest, ADirectorysCloseLeavesItsFailureToTheOtherOpen) {
+  Start();
+  InodeId d = MadeDir("d");
+  std::array<uint64_t, 2> opens = {};
+  for (uint64_t &fh : opens) {
+    Reply reply = Opendir(d);
+    ASSERT_EQ(reply.error, 0);
+    struct fuse_open_out opened{};
+    ReadBytes(reply.payload, opened);
+    fh = opened.fh;
+  }
+  auto [told, other] = opens;
+  FsyncFailsFor() = InoOf(Path("d"));
+  EXPECT_EQ(Fsyncdir(d, /*fsync_flags=*/0, told).error, -EIO);
+  FsyncFailsFor() = 0;
+  EXPECT_EQ(Releasedir(d, told).error, 0);
+  EXPECT_EQ(Fsyncdir(d, /*fsync_flags=*/0, other).error, -EIO);
+  EXPECT_EQ(Releasedir(d, other).error, 0);
+}
+
+// What one open for writing stored drives a sync point, though a second one
+// came after it.
+TEST_F(SyncPointTest, AStoreBeforeASecondWriterDrivesASyncPoint) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  uint64_t first = Open(f, O_RDWR).second;
+  WriteFile(Path("f"), "stored through the first");
+  uint64_t second = Open(f, O_RDWR).second;
+  EXPECT_EQ(Release(f, first).error, 0);
+  EXPECT_FALSE(ctx_.dirty.any);
+  EXPECT_EQ(Release(f, second).error, 0);
+  EXPECT_TRUE(ctx_.dirty.any);
 }
 
 // With no journal a directory's blocks are written like a file's data, and an
