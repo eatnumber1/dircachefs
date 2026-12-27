@@ -3552,7 +3552,7 @@ tlc_test(
     name = "listing_reads_fail_test",
     resources = "default",
     size = "medium",
-    timeout = "moderate",
+    timeout = "long",
     config = "MC_listing_reads_fail.cfg",
     spec = "listing.tla",
 )
@@ -3567,9 +3567,12 @@ LISTING_VIOLATIONS = {
     "known_bugs/listing_ends_early": "Invariant GivenByTheEnd is violated",
     "known_bugs/listing_forget_deletes": "Invariant GivenByTheEnd is violated",
     "known_bugs/listing_gives_unknown": "Invariant NoneThatNeverWas is violated",
+    "known_bugs/listing_loses_place": "Temporal properties were violated.",
+    "known_bugs/listing_part_is_whole": "Invariant RowsTrue is violated",
     "known_bugs/listing_passes_unknown": "Invariant GivenByTheEnd is violated",
     "known_bugs/listing_probes_on": "Temporal properties were violated.",
     "known_bugs/listing_prunes_unlisted": "Invariant RowsTrue is violated",
+    "known_bugs/listing_reads_none": "Temporal properties were violated.",
     "known_bugs/listing_renumbers": "Invariant GivenOnce is violated",
     "MC_listing_reach_fill_ended": "Invariant NoFillEndedReached is violated",
     "MC_listing_reach_renamed_twice": "Invariant NoRenamedTwiceReached is violated",
@@ -3592,13 +3595,13 @@ LISTING_VIOLATIONS = {
     for config, violation in LISTING_VIOLATIONS.items()
 ]
 
-# What it does not keep yet (limitations/listing_limits.tla; F3120).
+# What it does not keep (limitations/listing_limits.tla; F3120).
 tlc_test(
-    name = "limitation_listing_reading_interrupted_test",
+    name = "limitation_listing_reading_dropped_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "limitations/listing_reading_interrupted.cfg",
+    config = "limitations/listing_reading_dropped.cfg",
     expect_violation = "Temporal properties were violated.",
     spec = "limitations/listing_limits.tla",
     srcs = ["listing.tla"],

@@ -6655,9 +6655,17 @@ The rules:
    ends.** So each request brings the listing on, and a program that is
    interrupted at every one comes to the end. One interrupted before the first
    probe has recorded that the names are there.
-   (`InterruptedPopulationTest.KeepsWhatItProbed`.) One interrupted amid the
-   reading of the names (`ReadingInterrupted`) records nothing: it does not
-   know them all. (`DirCacheFSTest.ListingIsInterruptedBetweenItsReads`.)
+   (`InterruptedPopulationTest.KeepsWhatItProbed`.)
+
+   One interrupted amid the reading of the names (`ReadingInterrupted`) does
+   not know them all, so the directory stays incomplete. It leaves the place
+   it read to, in the memory of the daemon, and the next goes on from there
+   (row F3120, not yet in the code). Each request reads at least one part
+   before it can be interrupted. A change of names meanwhile leaves the place:
+   an open directory gives a name that does not change exactly once
+   (`kernel_facts_listing_test.cc`), and the row that a change wrote is not
+   pruned at the end. The place may be lost all the same (`ReadingLost`), for
+   the memory it takes; the next population then begins again.
 5. **After a read that fails, no inode is read for the reader** (F3126). A
    probe that fails ends its population as an interrupt does. For the reader
    the directory's names are then read alone, once: getdents64 reads no inode,
@@ -6679,7 +6687,7 @@ What it claims:
 | `GivenOnce`, `GivenByTheEnd` | a name that is there from the reader's start to its end is given exactly once |
 | `NoneThatNeverWas` | a name that was there at no time in between is not given: one removed before the start, say; nor is one that a power loss took, once the directory was read for the reader alone |
 | `RowsTrue` | a known row's name is there, or a power loss took it; an absent one's is not, nor, with the listing complete, one with no row |
-| `ReadingEnds` | the reader comes to its end, or to the error of rule 6, however many populations are interrupted or fail, if the interrupts amid the reading of the names stop coming (`ReadingsGetThrough`, an assumption) |
+| `ReadingEnds` | the reader comes to its end, or to the error of rule 6, however many populations are interrupted or fail, if from some time on no place is lost while it waits (`ReadingsAreKept`, an assumption) |
 
 A name renamed meanwhile may be given under both its names or under neither,
 as natively.
@@ -6687,14 +6695,16 @@ as natively.
 A change of the directory drops a population under way (`CanFill`;
 `InterruptedPopulationTest.IsDroppedIfTheDirectoryChanged`). For these
 properties it need not: a change writes its name's row first, so a listed name
-with no row is still as it was. The model has both.
+with no row is still as it was. The model has both. While the names are
+still being read, a change never drops it: a program that changes the
+directory at each turn would keep the reader from its end.
 
-Distinct states and TLC's time on a remote executor (2026-12-26):
+Distinct states and TLC's time on a remote executor (2026-12-27):
 
 | Configuration | Checks | States | Time |
 |---|---|---|---|
-| `MC_listing.cfg` | every property; three names, two changes, one forgetting; no read fails | 853,737 | 60 s |
-| `MC_listing_reads_fail.cfg` | the same with reads that fail, one change, and one forgetting or name lost | 1,816,305 | 181 s |
+| `MC_listing.cfg` | every property; three names, two changes, one forgetting; no read fails | 924,140 | 91 s |
+| `MC_listing_reads_fail.cfg` | the same with reads that fail, one change, and one forgetting or name lost | 2,650,035 | 261 s |
 
 The witnesses, `MC_listing_reach_*.cfg`: a reader amid a directory whose
 population was interrupted (`fill_ended`), one that is given a name no probe
@@ -6711,13 +6721,16 @@ names (`renamed_twice`).
 | `gives_unknown` | `NoneThatNeverWas` | a name removed before the reader's start is given, its row unknown (rule 1) |
 | `drops_all` | `ReadingEnds` | the code before F3068: what an interrupted population had probed is dropped, and the next starts from nothing (rule 4) |
 | `ends_at_once` | `ReadingEnds` | a population ends before its first probe, at each request (rule 4) |
+| `loses_place` | `ReadingEnds` | the code before F3120: a population interrupted amid the reading of the names begins again, at each request (rule 4) |
+| `reads_none` | `ReadingEnds` | a request is interrupted before it has read a part, each time (rule 4) |
+| `part_is_whole` | `RowsTrue` | the listing is complete with names not read, and a name with no row is there (rule 4) |
 | `cut_is_end` | `GivenByTheEnd` | the reading of the names fails, the reader gets those before the error, and then the end (rule 6) |
 | `probes_on` | `ReadingEnds` | a reader whose probe failed waits for the next one: on a disk that fails each it gets no name and no end (rule 5) |
 | `alone_gives_known` | `NoneThatNeverWas` | a name that a power loss took is given from its row after the directory was read without it (rule 5) |
 
 | `limitations/listing_*` | Violates | The counterexample |
 |---|---|---|
-| `reading_interrupted` | `ReaderEnds`, which is `ReadingEnds` without the assumption | each request is interrupted amid the reading of the names, and the next begins again: a program whose timer is shorter than the reading. Not yet mended (row F3120) |
+| `reading_dropped` | `ReaderEnds`, which is `ReadingEnds` without the assumption | each request is interrupted amid the reading of the names, and its place is lost each time before the next |
 
 Not covered: a crash amid a listing. It ends the readers with the daemon; an
 NFS client's reader goes on over it, and a recovery deletes rows (row F3123).
