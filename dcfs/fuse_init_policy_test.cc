@@ -13,12 +13,12 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "bedrock/proof/proved_test.h"
 #include "bedrock/span_of.h"
 #include "fusewire/fuse_wire.h"
 #include "fusewire/init_choice.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/parser_proof/proved_test.h"
 
 namespace dcfs {
 namespace {

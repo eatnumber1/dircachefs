@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The switch to the caller and back (as_caller.h), on a real kernel. The
-// PROVED_TEST (tools/parser_proof/proved_test.h) is also proved, for every
+// PROVED_TEST (bedrock/proof/proved_test.h) is also proved, for every
 // value and every call that the kernel may refuse, over stand-ins for the
 // kernel's calls (//tools/parser_proof:run_as_caller_proof_test). The proof
 // assumes of the thread what tools/kernel_proof/credential_calls.h says, so one
@@ -23,6 +23,7 @@
 #include "absl/status/statusor.h"
 #include "bedrock/capability_set.h"
 #include "bedrock/credentials.h"
+#include "bedrock/proof/proved_test.h"
 #include "bedrock/status.h"
 #include "bedrock/syscalls.h"
 #include "bedrock/testonly/assert_ok_and_assign.h"
@@ -30,7 +31,6 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/kernel_proof/credential_calls.h"
-#include "tools/parser_proof/proved_test.h"
 #include "tools/parser_proof/real_thread.h"
 
 namespace dcfs {

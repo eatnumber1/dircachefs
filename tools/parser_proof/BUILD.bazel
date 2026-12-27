@@ -791,49 +791,6 @@ cc_library(
     ],
 )
 
-# A test that is a proof as well (proved_test.h). A proof links the headers
-# alone, and stubs over them; the native test links the _native libraries too.
-cc_library(
-    name = "proved_test",
-    hdrs = ["proved_test.h"],
-    visibility = ["//dcfs:__pkg__"],
-    deps = [
-        "@absl//absl/base:nullability",
-        "@absl//absl/functional:function_ref",
-        "@googletest//:gtest",
-    ],
-)
-
-cc_library(
-    name = "proved_test_native",
-    srcs = ["proved_test_native.cc"],
-    visibility = ["//dcfs:__pkg__"],
-    deps = [
-        ":proved_test",
-        "@absl//absl/base:no_destructor",
-        "@absl//absl/base:nullability",
-        "@absl//absl/container:btree",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-    ],
-)
-
-cc_test(
-    name = "proved_test_native_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["proved_test_native_test.cc"],
-    deps = [
-        ":proved_test",
-        ":proved_test_native",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/strings:str_format",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
 cc_library(
     name = "real_thread",
     hdrs = ["real_thread.h"],
@@ -871,13 +828,13 @@ cc_library(
 )
 
 # The PROVED_TEST of RunAsCaller, in the test of as_caller.h.
-AS_CALLER_TEST_ENTRY = (
-    "proof_RunAsCallerTest_" +
+AS_CALLER_TEST = (
+    "RunAsCallerTest." +
     "TheBodyRunsAsTheCallerOrNotAtAllAndRootIsBack"
 )
 
 AS_CALLER_TEST_DEPS = [
-    ":proved_test",
+    "@bedrock//bedrock/proof:proved_test",
     ":real_thread",
     "@bedrock//bedrock:status",
     "@bedrock//bedrock/testonly:assert_ok_and_assign",
@@ -893,7 +850,7 @@ call_proof(
     source = "//dcfs:as_caller_test.cc",
     src = "as_caller.cc",
     deps = AS_CALLER_TEST_DEPS,
-    entry = AS_CALLER_TEST_ENTRY,
+    test = AS_CALLER_TEST,
     rewrite = SETGROUPS_REWRITE,
     sometimes = [
         "answer.ok()",
@@ -1040,9 +997,8 @@ call_proof(
 outside_plants(
     name = "run_as_caller_wrapper",
     src = "@bedrock//bedrock:syscalls.cc",
-    defines = ["DCFS_PROOF"],
     dep = "@bedrock//bedrock:syscalls",
-    entry = AS_CALLER_TEST_ENTRY,
+    test = AS_CALLER_TEST,
     last = [":credential_stubs"],
     plants = [
         (
@@ -1065,12 +1021,10 @@ outside_plants(
 
 # The answer to INIT: the PROVED_TEST of dcfs/fuse_init_policy_test.cc, over no
 # stand-in.
-REPLY_INIT_ENTRY = (
-    "proof_FuseInitPolicyTest_EveryKernelReadsTheAnswerAsDcfsMeantIt"
-)
+REPLY_INIT_TEST = "FuseInitPolicyTest.EveryKernelReadsTheAnswerAsDcfsMeantIt"
 
 REPLY_INIT_DEPS = [
-    ":proved_test",
+    "@bedrock//bedrock/proof:proved_test",
     "@bedrock//bedrock:span_of",
     "//dcfs:fuse_init_policy",
     "//fusewire:fuse_wire",
@@ -1082,7 +1036,7 @@ REPLY_INIT_DEPS = [
 call_proof(
     name = "reply_init",
     src = "fuse_init_policy.cc",
-    entry = REPLY_INIT_ENTRY,
+    test = REPLY_INIT_TEST,
     plants = [
         # FUSE_PARALLEL_DIROPS: a kernel offers it, and dcfs is not written for
         # it.
@@ -1139,9 +1093,8 @@ call_proof(
 outside_plants(
     name = "reply_init_wire",
     src = "//fusewire:fuse_wire.cc",
-    defines = ["DCFS_PROOF"],
     dep = "//fusewire:fuse_wire",
-    entry = REPLY_INIT_ENTRY,
+    test = REPLY_INIT_TEST,
     plants = [
         (
             "a_grant_of_what_was_not_offered",
@@ -1179,18 +1132,18 @@ cc_library(
             "21UntypedFormatSpecImplENS0_4SpanIKNS1_13FormatArgImplEEE",
         ],
         deps = [
-            ":proved_test",
+            "@bedrock//bedrock/proof:proved_test",
             "//dcfs:time_convert",
             "@absl//absl/base:nullability",
             "@absl//absl/status:status_matchers",
             "@absl//absl/time",
             "@googletest//:gtest",
         ],
-        entry = "proof_TimeConvertProof_" + entry,
+        test = "TimeConvertProof." + test,
         plants = plants,
         sometimes = sometimes,
     )
-    for name, entry, sometimes, plants in [
+    for name, test, sometimes, plants in [
         (
             "round_trip",
             "ATimespecRoundTripsExactlyOrIsRefused",
@@ -15594,35 +15547,6 @@ verdict_test(
     run = "no_body",
     args = ["found", "no-body"],
 )
-
-# A check of gtest that proved_test.h does not redefine is not passed over where
-# it fails: crux stops in what prints the failure.
-[
-    [
-        call_run(
-            name = "other_checks_" + name,
-            source = "proof_only/harness_other_checks.cc",
-            defines = ["DCFS_PROOF"],
-            entry = "proof_OtherChecks_" + entry,
-            keep = what,
-            deps = [
-                ":proved_test",
-                "@googletest//:gtest",
-            ],
-        ),
-        verdict_test(
-            name = "other_checks_%s_canary_test" % name,
-            run = "other_checks_" + name,
-            args = ["found", what],
-        ),
-    ]
-    for name, entry, what in [
-        ("expect_ne", "ExpectNe", "no-body"),
-        ("expect_that", "ExpectThat", "matcher"),
-        ("assert_eq", "AssertEq", "no-body"),
-        ("add_failure", "AddFailure", "no-body"),
-    ]
-]
 
 cc_library(
     name = "linked_licences_lib",
