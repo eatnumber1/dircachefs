@@ -215,7 +215,6 @@ cc_library(
         "//bedrock/proof:crucible",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
-        "@absl//absl/random",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/time",
@@ -403,6 +402,9 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
             (plant, what, src, old, new)
             for what, (plant, src, old, new) in plants
         ],
+        # What is told of a failed fsync is in a B-tree, whose asserts ask how
+        # addresses are aligned.
+        asserts = not name.endswith("_failed"),
         source = "proof_only/harness_get_row.cc",
         vacuity = ["accept", "refuse"],
     )
@@ -416,6 +418,113 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
                     "//dcfs:metadata_cache.cc",
                     "Query(ctx, kSqlIsHeld, id)",
                     "Query(ctx, kSqlIsHeld, id & 0xff)",
+                )),
+            ],
+        ),
+        (
+            "cached_parent_of",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "of_every_inode",
+                    "//dcfs:metadata_cache.cc",
+                    "if (!inode_exists) return NoInode(dir);",
+                    "",
+                )),
+                ("the-row", (
+                    "another_inode_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "Query(ctx, kSqlParentOf, dir)",
+                    "Query(ctx, kSqlParentOf, dir == 4 ? 2 : dir)",
+                )),
+                ("the-row", (
+                    "the_root_has_none",
+                    "//dcfs:metadata_cache.cc",
+                    "if (dir == kRootInode) return kRootInode;",
+                    "",
+                )),
+            ],
+        ),
+        (
+            "holders_of",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "its_own_row_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "Query(ctx, kSqlHolders, id)",
+                    "Query(ctx, kSqlHolders, id == 1 ? 2 : id)",
+                )),
+                ("the-row", (
+                    "one_too_many",
+                    "//dcfs:metadata_cache.cc",
+                    "static_cast<uint64_t>(row.Column<int64_t>(1));",
+                    "static_cast<uint64_t>(row.Column<int64_t>(1)) + 1;",
+                )),
+            ],
+        ),
+        (
+            "holders_of_failed",
+            [
+                ("the-row", (
+                    "a_failure_is_no_row",
+                    "//dcfs:metadata_cache.cc",
+                    "static_cast<uint64_t>(row.Column<int64_t>(1));",
+                    "row.Column<int64_t>(1) < 0 ? 0 : " +
+                    "row.Column<uint64_t>(1);",
+                )),
+            ],
+        ),
+        (
+            "dirty_since",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "another_nodeid_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "ReadNumber(ctx, kSqlDirtySince, id)",
+                    "ReadNumber(ctx, kSqlDirtySince, id & 0xff)",
+                )),
+            ],
+        ),
+        (
+            "dirty_since_failed",
+            [
+                ("the-row", (
+                    "a_failure_is_no_row",
+                    "//dcfs:metadata_cache.cc",
+                    "kSqlDirtySince, id));\n",
+                    "kSqlDirtySince, id));\n  if (seq < 0) seq = 0;\n",
+                )),
+            ],
+        ),
+        (
+            "xattrs_recorded_whole",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "another_nodeid_asked",
+                    "//dcfs:metadata_cache.cc",
+                    "Query(ctx, kSqlXattrsRecordedWhole, id,",
+                    "Query(ctx, kSqlXattrsRecordedWhole, id & 0xff,",
+                )),
+            ],
+        ),
+        (
+            "get_subvolume",
+            [
+                ("not-found-though-there", _A_FAILED_CALL_IS_NOT_FOUND),
+                ("the-row", (
+                    "a_parent_beside_the_right_one",
+                    "//dcfs:metadata_cache.cc",
+                    "row.Column<int64_t>(kSubvolumeParent);",
+                    "row.Column<int64_t>(kSubvolumeParent) + 1;",
+                )),
+                ("an-error-with-no-failure", (
+                    "no_row_is_an_error_of_its_own",
+                    "//dcfs:metadata_cache.cc",
+                    "NotFoundErrorBuilder() << \"No boundary stub \"",
+                    "InternalErrorBuilder() << \"No boundary stub \"",
                 )),
             ],
         ),
@@ -1245,7 +1354,28 @@ _MARK_STORE = """return Execute(ctx, kSqlMarkUnseenStore, id,
 _MARK_STORE_AS_A_FAILURE = """return Execute(ctx, kSqlMarkSyncFailed, id,
                  static_cast<int64_t>(++ctx.dirty.seq), 0)"""
 
-# The end of an object's fsync.
+_MARK_ATIME = "RETURN_IF_ERROR(Execute(ctx, kSqlMarkAtimeDirty, id,"
+
+_INSERTS_DIRTY = """Execute(ctx, kSqlInsertDirty, id, seq,
+                            static_cast<int64_t>(NeedsOf(ctx, id, needs)))"""
+
+# (For the inode of the proof alone: the setup inserts some.)
+_INSERTS_A_STORE = "(id == 4 ? Execute(ctx, kSqlMarkUnseenStore, id, seq) : " + \
+                   _INSERTS_DIRTY + ")"
+
+_MARK_ATIME_ALL = _MARK_ATIME + """
+                          static_cast<int64_t>(++ctx.dirty.seq))"""
+
+_MARK_ATIME_AS_A_MUTATION = """RETURN_IF_ERROR(Execute(ctx, kSqlInsertDirty, id,
+                          static_cast<int64_t>(++ctx.dirty.seq), 1)"""
+
+_MOVES_THE_GUARD = """  Touch(ctx.fills, id);
+  return absl::OkStatus();
+}
+
+absl::Status HoldInode("""
+
+# The end of an object's fsync, and what else marks one inode dirty.
 [
     snapshot_proof(
         name = name,
@@ -1362,6 +1492,144 @@ _MARK_STORE_AS_A_FAILURE = """return Execute(ctx, kSqlMarkSyncFailed, id,
                     "its-dirty-row",
                     _MARK_STORE,
                     _MARK_STORE_AS_A_FAILURE,
+                ),
+            ],
+        ),
+        (
+            "mark_dirty",
+            ["MARK_DIRTY"],
+            [
+                (
+                    "as_an_unseen_store",
+                    "its-reason",
+                    _INSERTS_DIRTY,
+                    _INSERTS_A_STORE,
+                ),
+                (
+                    "no_sync_point_asked_for",
+                    "whether-a-sync-point-is-due",
+                    "    NoteMutationRow(ctx);\n  } else if",
+                    "    ++ctx.dirty.changes;\n  } else if",
+                ),
+            ],
+        ),
+        (
+            "mark_dirty_new",
+            [
+                "MARK_DIRTY",
+                "NEW_OBJECT",
+            ],
+            [
+                (
+                    "as_a_change",
+                    "its-dirty-row",
+                    _INSERTS_DIRTY,
+                    _INSERTS_DIRTY.replace("needs)))", "needs)) | 1)"),
+                ),
+            ],
+        ),
+        (
+            "mark_dirty_new_for_writing",
+            [
+                "FOR_WRITING",
+                "MARK_DIRTY",
+            ],
+            [
+                (
+                    "as_a_change",
+                    "its-dirty-row",
+                    _INSERTS_DIRTY,
+                    _INSERTS_DIRTY.replace("needs)))", "needs)) & 1)"),
+                ),
+            ],
+        ),
+        (
+            "mark_dirty_after_a_store",
+            [
+                "MARK_DIRTY",
+                "STORE_BEFORE",
+            ],
+            [
+                (
+                    "a_need_lowered",
+                    "its-dirty-row",
+                    "Execute(ctx, kSqlInsertDirty, id, seq,",
+                    "Execute(ctx, \"INSERT INTO dirty (inode, reason, seq, " +
+                    "needs) VALUES (?, 'mutation', ?, ?) ON CONFLICT " +
+                    "(inode) DO UPDATE SET reason = 'mutation', " +
+                    "carried = 0, needs = excluded.needs\", id, seq,",
+                ),
+                (
+                    "a_store_from_then_on",
+                    "its-reason",
+                    _INSERTS_DIRTY,
+                    _INSERTS_A_STORE,
+                ),
+            ],
+        ),
+        (
+            "mark_atime_dirty",
+            ["MARK_ATIME"],
+            [
+                (
+                    "as_a_mutation",
+                    "its-reason",
+                    _MARK_ATIME_ALL,
+                    _MARK_ATIME_AS_A_MUTATION,
+                ),
+                (
+                    "as_an_unseen_store",
+                    "its-dirty-row",
+                    _MARK_ATIME,
+                    _MARK_ATIME.replace("AtimeDirty", "UnseenStore"),
+                ),
+                (
+                    "a_sync_point_asked_for",
+                    "a-sync-point-is-due",
+                    "ctx.dirty.atime = true;",
+                    "ctx.dirty.atime = ctx.dirty.any = true;",
+                ),
+                (
+                    "its_guard_not_moved",
+                    "whether-its-guard-moved",
+                    _MOVES_THE_GUARD,
+                    _MOVES_THE_GUARD.replace("  Touch(ctx.fills, id);\n", ""),
+                ),
+                (
+                    "a_failure_told_early",
+                    "whether-a-time-is-to-be-synced",
+                    _MARK_ATIME,
+                    "ctx.dirty.atime = true;\n  " + _MARK_ATIME,
+                ),
+            ],
+        ),
+        (
+            "mark_atime_dirty_after_a_store",
+            [
+                "MARK_ATIME",
+                "STORE_BEFORE",
+            ],
+            [
+                (
+                    "a_mutation_from_then_on",
+                    "its-reason",
+                    _MARK_ATIME_ALL,
+                    _MARK_ATIME_AS_A_MUTATION,
+                ),
+            ],
+        ),
+        (
+            "mark_atime_dirty_again",
+            [
+                "DIRTY_BEFORE",
+                "MARK_ATIME",
+            ],
+            [
+                (
+                    "taken_for_a_store",
+                    "its-dirty-row",
+                    _MARK_ATIME,
+                    _MARK_ATIME.replace("AtimeDirty", "UnseenStore"),
                 ),
             ],
         ),
@@ -1953,6 +2221,519 @@ _MARKS_THE_WRITTEN = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Stat
                 "EARLY_CALLS",
             ],
             [],
+        ),
+    ]
+]
+
+_ENSURES = "return Execute(ctx, kSqlEnsureDirectory, dir).status();"
+
+_ENSURES_ALL = """  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(RequireInode(ctx, dir));
+    """ + _ENSURES + """
+  });
+"""
+
+# What makes a row that of a directory.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 7500,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_ensure_directory.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, defines, plants in [
+        (
+            "ensure_directory",
+            [],
+            [
+                (
+                    "its_listing_forgotten",
+                    "a-whole-listing",
+                    _ENSURES,
+                    "return Execute(ctx, kSqlMarkDirComplete, dir, false)" +
+                    ".status();",
+                ),
+                (
+                    "another_one_made",
+                    "the-other-rows",
+                    _ENSURES,
+                    _ENSURES.replace("dir)", "dir == 4 ? 2 : dir)"),
+                ),
+                (
+                    "of_every_inode",
+                    "an-error-with-no-failure",
+                    "RETURN_IF_ERROR(RequireInode(ctx, dir));\n    " +
+                    _ENSURES,
+                    _ENSURES,
+                ),
+                (
+                    "said_to_be_whole",
+                    "the-other-rows",
+                    _ENSURES,
+                    "return Execute(ctx, kSqlMarkDirComplete, dir, true)" +
+                    ".status();",
+                ),
+            ],
+        ),
+        (
+            "ensure_directory_fails",
+            ["A_CALL_FAILS"],
+            [
+                (
+                    "a_failure_passed_over",
+                    "the-other-rows",
+                    _ENSURES_ALL,
+                    _ENSURES_ALL.replace(
+                        "return ctx",
+                        "absl::Status passed_over = ctx",
+                    ) + "  return passed_over.ok() ? passed_over : " +
+                    "absl::OkStatus();\n",
+                ),
+            ],
+        ),
+    ]
+]
+
+_RECORDS_THE_ROOT = """  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(RequireInode(ctx, kRootInode));"""
+
+_BINDS_THE_ROOT = """ctx.db.Prepared(kSqlUpdateRoot));
+    RETURN_IF_ERROR(
+        update->BindAll(static_cast<uint64_t>(stx.stx_ino), backing_gen));"""
+
+_FORGETS_THE_STALE = """    for (InodeId id : stale) {
+      RETURN_IF_ERROR(InvalidateInode(ctx, id));
+    }
+
+    if (!StatxTimesAreTimes(stx)) {"""
+
+# What records the root of an empty cache.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_upsert_root.cc",
+        vacuity = ["refuse"] +
+                  (["accept"] if "EARLY_CALLS" not in defines else []),
+    )
+    for name, defines, plants in [
+        (
+            "upsert_root",
+            [],
+            [
+                (
+                    "another_kind_of_handle",
+                    "the-roots-handle",
+                    "stmt.Bind(first, handle.handle_type)",
+                    "stmt.Bind(first, handle.handle_type + 1)",
+                ),
+                (
+                    "another_generation",
+                    "what-the-root-is",
+                    _BINDS_THE_ROOT,
+                    _BINDS_THE_ROOT.replace("backing_gen)", "backing_gen + 1)"),
+                ),
+                (
+                    "in_two_transactions",
+                    "what-the-root-is",
+                    _RECORDS_THE_ROOT,
+                    """  struct statx identity = stx;
+  identity.stx_mtime.tv_nsec = UINT32_MAX;
+  if (StatxTimesAreTimes(stx)) {
+    RETURN_IF_ERROR(UpsertRoot(ctx, handle, identity, backing_gen));
+  }
+""" + _RECORDS_THE_ROOT,
+                ),
+            ],
+        ),
+        (
+            "upsert_root_reused",
+            ["REUSED"],
+            [
+                (
+                    "the_other_stays",
+                    "another-row",
+                    _FORGETS_THE_STALE,
+                    "    if (!StatxTimesAreTimes(stx)) {",
+                ),
+            ],
+        ),
+        (
+            "upsert_root_reused_early_calls",
+            [
+                "EARLY_CALLS",
+                "REUSED",
+            ],
+            [],
+        ),
+        (
+            "upsert_root_with_no_time",
+            ["NO_TIME"],
+            [
+                (
+                    "taken_for_known",
+                    "what-the-root-is",
+                    "ctx.db.Prepared(kSqlUpdateRootIdentity));",
+                    "ctx.db.Prepared(\"UPDATE inodes SET backing_ino = ?, " +
+                    "backing_gen = ?, handle_type = ?, handle = ?, " +
+                    "attrs_valid = 1, mode = ?, nlink = ? WHERE id = ?\"));",
+                ),
+            ],
+        ),
+    ]
+]
+
+_RECORDS_AN_OBJECT = """  const uint64_t ino = stx.stx_ino;
+  UpsertResult result;
+"""
+
+_SAME_GENERATION = "stored_gen == backing_gen || stored_gen == 0 || " + \
+                   "backing_gen == 0;"
+
+_RETURNS_THE_OBJECT = """    return JudgeRecord(ctx, result.id, stx);
+  }));
+  return result;
+"""
+
+# What records an object that was found.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        # The generation of a row that is found is in a StatusOr that is moved.
+        fill_locals = True,
+        source = "proof_only/harness_upsert_inode.cc",
+        vacuity = ["refuse"] +
+                  (["accept"] if "EARLY_CALLS" not in defines else []),
+    )
+    for name, defines, plants in [
+        (
+            "upsert_inode",
+            [],
+            [
+                (
+                    "taken_for_another",
+                    "whether-it-is-made",
+                    _SAME_GENERATION,
+                    "stored_gen != backing_gen;",
+                ),
+                (
+                    "another_generation_told",
+                    "which-row-it-is",
+                    ".id = id, .fuse_gen = fuse_gen, .created = false",
+                    ".id = id, .fuse_gen = fuse_gen + 1, .created = false",
+                ),
+                (
+                    "in_two_transactions",
+                    "the-files-row",
+                    _RECORDS_AN_OBJECT,
+                    """  struct statx identity = stx;
+  identity.stx_mtime.tv_nsec = UINT32_MAX;
+  if (StatxTimesAreTimes(stx)) {
+    RETURN_IF_ERROR(
+        UpsertInode(ctx, handle, identity, backing_gen, born).status());
+  }
+""" + _RECORDS_AN_OBJECT,
+                ),
+                (
+                    "its_old_attributes",
+                    "what-it-is",
+                    "return UpdateMatchingRow(ctx, id, handle, stx);",
+                    "return handle.handle_type < 0 " +
+                    "? UpdateMatchingRow(ctx, id, handle, stx) " +
+                    ": absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_made",
+            ["MADE"],
+            [
+                (
+                    "another_kind_of_handle",
+                    "its-handle",
+                    "stmt.Bind(first, handle.handle_type)",
+                    "stmt.Bind(first, handle.handle_type + 1)",
+                ),
+                (
+                    "another_generation_told",
+                    "what-it-is",
+                    ".id = id, .fuse_gen = fuse_gen, .created = true",
+                    ".id = id, .fuse_gen = fuse_gen / 2 + 1, .created = true",
+                ),
+                (
+                    "in_two_transactions",
+                    "a-row-left-behind",
+                    _RETURNS_THE_OBJECT,
+                    """    return JudgeRecord(ctx, result.id, stx);
+  }));
+  RETURN_IF_ERROR(UpdateAttr(ctx, result.id, stx));
+  return result;
+""",
+                ),
+                (
+                    "told_as_found",
+                    "whether-it-is-made",
+                    ".id = id, .fuse_gen = fuse_gen, .created = true",
+                    ".id = id, .fuse_gen = fuse_gen, .created = false",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_reused",
+            ["REUSED"],
+            [
+                (
+                    "the_file_stays",
+                    "the-files-row-stays",
+                    """    for (InodeId id : rows.stale) {
+      RETURN_IF_ERROR(InvalidateInode(ctx, id));
+    }
+""",
+                    "",
+                ),
+                (
+                    "taken_for_the_file",
+                    "whether-it-is-made",
+                    _SAME_GENERATION,
+                    "stored_gen + 1 != backing_gen;",
+                ),
+            ],
+        ),
+        (
+            "upsert_inode_reused_early_calls",
+            [
+                "EARLY_CALLS",
+                "REUSED",
+            ],
+            [],
+        ),
+    ]
+]
+
+_COUNT_OFF = "return Execute(ctx, kSqlCountLinkOff, id).status();"
+
+# What counts a link off the row of an inode.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 7500,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", _COUNT_OFF, new)
+            for plant, what, new in plants
+        ],
+        source = "proof_only/harness_count_link_off.cc",
+        vacuity = vacuity,
+    )
+    for name, defines, vacuity, plants in [
+        (
+            "count_link_off",
+            [],
+            ["accept"],
+            [
+                (
+                    "none_counted",
+                    "its-row",
+                    "if (id == 4) return absl::OkStatus();\n  " + _COUNT_OFF,
+                ),
+                (
+                    "another_row_counted",
+                    "another-row",
+                    _COUNT_OFF.replace("id)", "id == 2 ? 3 : id)"),
+                ),
+                (
+                    "no_row_is_an_error",
+                    "an-error-with-no-failure",
+                    "ASSIGN_OR_RETURN(int64_t changed, " +
+                    "Execute(ctx, kSqlCountLinkOff, id));\n" +
+                    "  return changed == 0 ? NoInode(id) : absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "count_link_off_fails",
+            ["A_CALL_FAILS"],
+            [
+                "accept",
+                "refuse",
+            ],
+            [
+                (
+                    "a_failure_passed_over",
+                    "its-row",
+                    "(void)Execute(ctx, kSqlCountLinkOff, id);\n" +
+                    "  return absl::OkStatus();",
+                ),
+            ],
+        ),
+        (
+            "count_link_off_none_left",
+            ["NONE_LEFT"],
+            ["accept"],
+            [
+                (
+                    "counted_below_none",
+                    "its-row",
+                    "return Execute(ctx, \"UPDATE inodes SET nlink = " +
+                    "nlink - 1 WHERE id = ?\", id).status();",
+                ),
+            ],
+        ),
+    ]
+]
+
+_DELETES_THE_OLD = (
+    "RETURN_IF_ERROR(Execute(ctx, kSqlDeleteAllXattrs, id).status());\n" +
+    "    for ("
+)
+
+_KEEPS_THE_SET = "return SetXattrsComplete(ctx, id, true);"
+
+_FILLS = """  RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
+    if (!CanFillXattrs(ctx, snapshot, id)) return absl::OkStatus();
+    RETURN_IF_ERROR(RecordXattrSet(ctx, id, xattrs));
+    filled = true;
+    return absl::OkStatus();
+  }));
+"""
+
+_FILLS_WHATEVER_IT_SAYS = _FILLS.replace(
+    "RETURN_IF_ERROR(ctx.db",
+    "absl::Status passed_over = (ctx.db",
+) + "  (void)passed_over;\n"
+
+# What records the xattrs of a file that were read.
+[
+    snapshot_proof(
+        name = name,
+        defines = defines,
+        memory_mb = 15000,
+        plants = [
+            (plant, what, "//dcfs:metadata_cache.cc", old, new)
+            for plant, what, old, new in plants
+        ],
+        source = "proof_only/harness_fill_xattrs.cc",
+        vacuity = [
+            "accept",
+            "refuse",
+        ],
+    )
+    for name, defines, plants in [
+        (
+            "fill_xattrs",
+            [],
+            [
+                (
+                    "the_set_not_whole",
+                    "whether-its-set-is-whole",
+                    _KEEPS_THE_SET,
+                    "return absl::OkStatus();",
+                ),
+                (
+                    "a_name_for_its_value",
+                    "its-capability",
+                    "PutXattr(ctx, id, name, \"present\", value)",
+                    "PutXattr(ctx, id, name, \"present\", " +
+                    "value.empty() ? value : name)",
+                ),
+                (
+                    "anothers_set_whole_too",
+                    "another-files-set",
+                    _KEEPS_THE_SET,
+                    "RETURN_IF_ERROR(SetXattrsComplete(ctx, 2, true));\n" +
+                    "    " + _KEEPS_THE_SET,
+                ),
+                (
+                    "a_failure_passed_over",
+                    "whether-its-set-is-whole",
+                    _FILLS,
+                    _FILLS_WHATEVER_IT_SAYS,
+                ),
+                (
+                    "one_left_out",
+                    "its-other-one",
+                    "for (const auto &[name, value] : xattrs) {",
+                    "for (const auto &[name, value] : xattrs.first(1)) {",
+                ),
+            ],
+        ),
+        (
+            "fill_xattrs_with_none",
+            ["NONE_GIVEN"],
+            [
+                (
+                    "the_old_ones_kept",
+                    "its-capability",
+                    _DELETES_THE_OLD,
+                    "for (",
+                ),
+                (
+                    "of_another_file_too",
+                    "another-files",
+                    _DELETES_THE_OLD,
+                    _DELETES_THE_OLD.replace(
+                        "RETURN",
+                        "RETURN_IF_ERROR(Execute(ctx, kSqlDeleteAllXattrs, " +
+                        "2).status());\n    RETURN",
+                        1,
+                    ),
+                ),
+            ],
+        ),
+        (
+            "fill_xattrs_withheld",
+            ["WITHHELD"],
+            [
+                (
+                    "recorded_all_the_same",
+                    "its-capability",
+                    "if (!MayBePunched(ctx, id)) return true;",
+                    "if (id != 0) return true;",
+                ),
+                (
+                    "as_if_not_read",
+                    "whether-its-set-is-whole",
+                    "/*recorded=*/true);",
+                    "/*recorded=*/false);",
+                ),
+            ],
+        ),
+        (
+            "fill_xattrs_refused",
+            ["REFUSED"],
+            [
+                (
+                    "a_dead_mounts_file_filled",
+                    "whether-it-is-filled",
+                    "if (ctx.dead_held.contains(id)) return false;",
+                    "",
+                ),
+                (
+                    "an_old_set_filled",
+                    "whether-it-is-filled",
+                    "it->second <= snapshot.seq;",
+                    "it->second <= snapshot.seq + 1;",
+                ),
+            ],
         ),
     ]
 ]
