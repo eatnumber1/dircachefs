@@ -363,6 +363,20 @@ TEST(StackDepthInTest, AnUnknownLayerStillCountsTheKnownOnes) {
             AtLeast(2));
 }
 
+// An upperdir with a backslash names one directory if its mounter wrote it, and
+// another if the kernel did, for one given as a descriptor: neither is asked
+// for.
+TEST(StackDepthInTest, AnUpperdirWithABackslashIsUnknown) {
+  std::string mountinfo =
+      absl::StrCat(kStackMountinfo,
+                   "80 22 0:80 / /o rw - overlay overlay "
+                   "rw,lowerdir=/l,upperdir=/a\\134b,workdir=/w\n");
+  FakeMounts mounts(
+      {{"/l", kRootMount}, {"/ab", kOverlayOne}, {"/a\\b", kOverlayOne}});
+  EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)),
+            AtLeast(1));
+}
+
 TEST(StackDepthInTest, LowerLayersSplitAtUnescapedColons) {
   // The mounter's lowerdir "/a\:b:/c\\d::/e" (a colon and a backslash in
   // names, escaped for overlayfs; "::" before a data layer), with

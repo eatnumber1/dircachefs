@@ -57,6 +57,11 @@ absl::Status Cachestat(const FileDescriptor &fd,
                        const struct cachestat_range &range,
                        struct cachestat &cstat, unsigned int flags);
 
+// fsconfig(2) of FSCONFIG_SET_FD: gives the filesystem context `context` the
+// open file of `value` as its parameter `key`.
+absl::Status FsconfigFd(const FileDescriptor &context, std::string_view key,
+                        const FileDescriptor &value);
+
 // madvise(2) of MADV_DONTFORK: a child forked from now on has nothing mapped
 // at the `length` bytes from `address` (page aligned).
 absl::Status MadviseDontFork(void *address, size_t length);

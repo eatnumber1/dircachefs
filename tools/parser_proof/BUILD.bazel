@@ -4046,10 +4046,16 @@ text_proof(
             "layers.push_back(OverlayUnescape(value));",
         ),
         (
-            "an_upperdir_as_it_is",
-            "layers-path",
+            "an_upperdir_unescaped",
+            "layers-more",
+            "layers.push_back(absl::StrContains(value, '\\\\') ? \"\" : std::move(value));",
             "layers.push_back(OverlayUnescape(value));",
-            "layers.push_back(value);",
+        ),
+        (
+            "an_upperdir_as_it_is",
+            "layers-more",
+            "layers.push_back(absl::StrContains(value, '\\\\') ? \"\" : std::move(value));",
+            "layers.push_back(std::move(value));",
         ),
     ],
 )
