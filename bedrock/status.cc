@@ -55,7 +55,7 @@ bool ProducedByDcfs(const absl::Status &status) {
 }
 
 absl::Status MarkProducedByDcfs(absl::Status status) {
-  if (!status.ok()) status.SetPayload(kOriginTypeUrl, absl::Cord("dcfs"));
+  status.SetPayload(kOriginTypeUrl, absl::Cord("dcfs"));
   return status;
 }
 
