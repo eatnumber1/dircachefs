@@ -827,7 +827,7 @@ redzones and allocator metadata. The unchanged-code backing OOM reported
 99.8 MiB anonymous RSS, not terabytes of physical shadow.
 
 `qemu_cc_test(dcfs=True)` has both the GoogleTest process and the daemon
-(`guest/guest.cc`, `DcfsMount::Spawn` forks and execs it). Ordinary unit
+(`guest/guest.cc`, `DaemonMount::Spawn` forks and execs it). Ordinary unit
 guests have only the former. dcfs serves requests on `SessionLoop::Run`'s
 calling thread (`fusewire/session_loop.cc`), not a libfuse worker pool: do not
 multiply its thread-local quarantine by a hypothetical worker count. Small
@@ -1943,7 +1943,7 @@ counters (`dcfs/testonly/cost_counter.h`: `daemon_steps`,
 `daemon_cache_durable_points`, `daemon_backing_calls` and
 `daemon_requests_<OPCODE>`, summed over the daemons the guest started, one
 counters file each in `/tmp/cost-counters`, which `start_daemon` and
-`DcfsMount::Spawn` make), on the guest's `COST-DAEMON` lines. FORGET and
+`DaemonMount::Spawn` make), on the guest's `COST-DAEMON` lines. FORGET and
 BATCH_FORGET are not counted: the kernel chooses how it groups them (6 or 8
 in identical runs).
 
@@ -2120,9 +2120,10 @@ A test that mounts dcfs, runs as a user, crashes the daemon or compares
 trees is a `qemu_cc_test` in `test/qemu/guest/` with `dcfs = True` (the
 dcfs binary, the checking build for the small and medium tiers, lands at
 `/test/data/dcfs`) and a `disks` entry for the backing filesystem. It links
-`//test/qemu:guest`, whose `guest.h` has the helpers: `DcfsMount`
-(`Start`, `Unmount`, `Crash`, `Log`), `InChild` (a function as a uid, gid and
-groups, in a forked child), `Snapshot`, `CompareTrees`,
+`//test/qemu:dcfs_mount`, whose `StartDcfsMount` starts dcfs, and
+`//test/qemu:guest`, whose `guest.h` has what the tests of any file system
+use: `DaemonMount` (`Start`, `Unmount`, `Crash`, `Log`), `InChild` (a function
+as a uid, gid and groups, in a forked child), `Snapshot`, `CompareTrees`,
 `ExpectSameAsBacking`; `dcfs/testonly` has `ListDirectory`, `ListTree` and
 `RunCommand`. `removed_test` is the first port (from `guest/removed.sh`);
 `guest_test` tests the helpers. There is no new guest shell:
