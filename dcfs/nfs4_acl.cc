@@ -243,6 +243,32 @@ bool ModeSaysAll(std::string_view posix, mode_t mode) {
   return true;
 }
 
+bool ModeIsOfAcl(std::string_view posix, mode_t mode) {
+  std::span<const char> left(posix);
+  if (left.empty()) return false;
+  left = left.subspan(sizeof(struct posix_acl_xattr_header));
+  mode_t of_acl = 0;
+  for (; !left.empty();
+       left = left.subspan(sizeof(struct posix_acl_xattr_entry))) {
+    auto entry = Load<struct posix_acl_xattr_entry>(left);
+    mode_t given = le16toh(entry.e_perm);
+    switch (le16toh(entry.e_tag)) {
+      case ACL_USER_OBJ:
+        of_acl |= given << kOwnerShift;
+        break;
+      case ACL_MASK:
+        of_acl |= given << kGroupShift;
+        break;
+      case ACL_OTHER:
+        of_acl |= given;
+        break;
+      default:
+        break;
+    }
+  }
+  return of_acl == (mode & (S_IRWXU | S_IRWXG | S_IRWXO));
+}
+
 bool KernelSearchesAsServer(uid_t owner, gid_t group, mode_t mode,
                             std::string_view posix) {
   bool owner_searches = true;

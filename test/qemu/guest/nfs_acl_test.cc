@@ -12,7 +12,9 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -58,6 +60,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
 using ::testing::StartsWith;
 
 constexpr uid_t kOwner = 1000;
@@ -190,6 +193,16 @@ std::string ModeOf(const std::string &path) {
       BackingStatx(DirFd::kCwd, path, AT_STATX_FORCE_SYNC, STATX_MODE);
   if (!stx.ok()) return Outcome(stx.status());
   return absl::StrFormat("%o", stx->stx_mode & kModeBits);
+}
+
+// Lets a program that `path` holds open raw sockets.
+absl::Status SetCapability(std::string_view path) {
+  vfs_cap_data capability = {};
+  capability.magic_etc = VFS_CAP_REVISION_2;
+  capability.data[0].permitted = 1U << CAP_NET_RAW;
+  return BackingSetxattr(
+      path, "security.capability",
+      std::bit_cast<std::array<uint8_t, sizeof(capability)>>(capability), 0);
 }
 
 // The names of `path`'s xattrs, as listxattr(2) gives them.
@@ -514,6 +527,8 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
   ASSERT_THAT(MakeFile("changed", 0660), IsOk());
   ASSERT_THAT(MakeFile("narrowed", 0600, OneMoreReader()), IsOk());
   ASSERT_THAT(MakeFile("widened", 0600), IsOk());
+  ASSERT_THAT(MakeFile("capable", 0600), IsOk());
+  ASSERT_THAT(SetCapability(OnServer("capable")), IsOk());
   // Now, as Linux 7.3's client gets a delegation of the directory, which the
   // server would recall for a new name in it.
   for (std::string_view name : {"stale_native", "stale_through"}) {
@@ -533,36 +548,32 @@ void NfsAclTest::AChangeOfTheListIsSeenAtOnce() {
   ASSERT_THAT(BackingSetxattr(Through("changed"), kList, BlobOf(list), 0),
               IsOk());
   ExpectTheSame("changed", " with a list");
-  // The mode is the client's, which may not be the server's: it does not mark
-  // the mode when it sets a list (fs/nfs/nfs4proc.c:__nfs4_proc_set_acl, Linux
-  // v6.18), and with a delegation asks for no more than what is marked. Who
-  // gets in goes by the list all the same.
-  LOG(INFO) << "FACT the mode with a list: server "
-            << ModeOf(OnServer("changed")) << " natively "
-            << ModeOf(Natively("changed"));
+  EXPECT_EQ(ModeOf(Through("changed")), ModeOf(OnServer("changed")));
 
-  // Widened from a mode that gives the group nothing, which is what the client
-  // goes on showing: the kernel asks for no ACL, and refuses whom it lets in
-  // (dcfs(8), "Who gets in"), until the owner's chmod.
+  // Widened from a mode that gives the group nothing: with that one the kernel
+  // would ask for no ACL, and refuse whom it lets in. So dcfs has the client
+  // ask for the mode, whether it has a delegation of the file or not (row
+  // F3136).
   Identity listed = {.uid = kListed, .gid = kNoGroup, .groups = {}};
   ASSERT_THAT(BackingSetxattr(Through("widened"), kList, BlobOf(list), 0),
               IsOk());
   ASSERT_THAT(NoRecallYet(), IsOk());
   EXPECT_EQ(ModeOf(OnServer("widened")), "640");
   EXPECT_THAT(Fares(listed, Natively("widened")), StartsWith("read=ok"));
-  ASSERT_OK_AND_ASSIGN(bool delegated, NfsdDelegatesAWriteOnlyOpen());
-  if (delegated) {
-    EXPECT_EQ(ModeOf(Natively("widened")), "600");
-    EXPECT_THAT(Fares(listed, Through("widened")), StartsWith("read=EACCES"));
-  } else {
-    // The client has no delegation of the file, so it asks for the mode too
-    // (fs/nfs/nfs4proc.c:nfs4_bitmap_copy_adjust, Linux v6.12).
-    EXPECT_EQ(ModeOf(Natively("widened")), "640");
-    ExpectTheSame("widened", " with a list");
-  }
+  EXPECT_EQ(ModeOf(Through("widened")), "640");
+  EXPECT_THAT(Fares(listed, Through("widened")), StartsWith("read=ok"));
+  ExpectTheSame("widened", " with a list");
   ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Through("widened"), 0640, 0),
               IsOk());
   ExpectTheSame("widened", " after a chmod to 0640");
+
+  // A chown takes a file's capability on the server, so there is none where the
+  // client shows the mode that the ACL made: nobody has written the file, so it
+  // has no delegation of it and has asked.
+  ASSERT_THAT(BackingSetxattr(Through("capable"), kList, BlobOf(list), 0),
+              IsOk());
+  EXPECT_EQ(ModeOf(Through("capable")), "640");
+  EXPECT_THAT(Names(OnServer("capable")), HasSubstr("security.capability"));
 
   // A chmod is one of the list's mask.
   ASSERT_THAT(BackingFchmodat(DirFd::kCwd, Through("narrowed"), 0600, 0),

@@ -124,13 +124,22 @@ with a file's `user.*` xattrs. Some differences are left:
   server alone is refused what the group may do, though the NFS mount lets
   them; and one who is in a group on this machine alone gets nothing by it, and
   is refused where the group may do less than everybody else (0604).
-- After a set of `system.nfs4_acl`, `stat` may go on showing the mode from
-  before it if the file had been open for writing: the NFS client does not ask
-  for it, and dcfs keeps what it was told until the file changes again. If that
-  mode gives the group nothing (0600), somebody whom the new ACL lets in is
-  refused until then. A `chmod` by the owner to a mode that gives the group
-  what the ACL gives (0640) ends it; a `chmod` to the mode that `stat` shows
-  takes the new right away on the server. Nobody gets in whom the ACL refuses.
+- After a set of `system.nfs4_acl` on a setuid or setgid file, or on one whose
+  owner shows as `nobody`, `stat` may go on showing the mode from before it if
+  the file had been open for writing: the NFS client does not ask for it, and
+  dcfs keeps what it was told until the file changes again. If that mode gives
+  the group nothing (0600), somebody whom the new ACL lets in is refused until
+  then. A `chmod` by the owner to a mode that gives the group what the ACL gives
+  (0640) ends it; a `chmod` to the mode that `stat` shows takes the new right
+  away on the server. Nobody gets in whom the ACL refuses.
+- For any other file dcfs has the client ask where the mode shown is not the one
+  that the ACL makes: the rights of the owner and of the others, and for the
+  group all that the ACL gives to any group or named user. It does so by a
+  `chown` to the owner that the file has. If the file has a capability
+  (`setcap(8)`) on the server, which the NFS mount does not show, that takes it
+  away. On a Linux server this comes only after a program has had the file open
+  for writing; one that makes the mode in another way may see it at each such
+  set.
 - A write to a setuid or setgid file whose owner shows as `nobody` and whose
   group as `nogroup` fails with `EPERM`: dcfs cannot take the bits from it
   without naming one of them to the server.

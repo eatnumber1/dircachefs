@@ -766,6 +766,23 @@ ssize_t GetFakeNfs4Acl(const std::string &list, std::span<char> value) {
   return static_cast<ssize_t>(list.size());
 }
 
+// Whether a setxattr(2) or fsetxattr(2) is one of FakeNfs4Acl, which is then
+// `value`.
+bool SetFakeNfs4Acl(const auto & /*file*/, std::string_view name,
+                    const void *absl_nonnull value, size_t size,
+                    int /*flags*/) {
+  if (!FakeNfs4Acl().has_value() || name != "system.nfs4_acl") return false;
+  FakeNfs4Acl().emplace(static_cast<const char *>(value), size);
+  return true;
+}
+// Whether a wrapped call with `args` is one, and so is done.
+bool IsFaked(const auto &...args) {
+  if constexpr (requires { SetFakeNfs4Acl(args...); }) {
+    return SetFakeNfs4Acl(args...);
+  }
+  return false;
+}
+
 // The failure asked for an openat(2) of `path` with `flags`, taken: 0 if none.
 int TakeReopenFailure(std::string_view path, int flags) {
   if (path == ".") return std::exchange(RootOpenFailure(), 0);
@@ -1277,6 +1294,7 @@ ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
     calls.Fired();                                                          \
     dcfs::NoTransactionAt(#name);                                           \
     if (dcfs::FailInjected(#name)) return -1;                               \
+    if (dcfs::IsFaked args) return 0;                                       \
     return dcfs::Answer<ret>(#name, [&] { return __real_##name args; });    \
   }
 DCFS_BACKSTOP(kSuite, "", int, unlinkat, (int d, const char *p, int f),
@@ -18514,6 +18532,111 @@ TEST_F(Nfs4AclsTest, TheAclOfADescriptor) {
   Nfs4AclFailures() = {EIO};
   EXPECT_EQ(SetAtime(f, absl::FromUnixSeconds(1)).error, 0);
   EXPECT_THAT(Nfs4AclFailures(), testing::SizeIs(1)) << "not asked";
+}
+
+// A StatxHook that fails the statx after `left` others.
+struct FailStatxAfter {
+  void operator()() const {
+    if (left > 0) {
+      StatxHook() = FailStatxAfter{left - 1};
+    } else {
+      StatxFailure() = EIO;
+    }
+  }
+  size_t left = 0;
+};
+
+// A new ACL is followed by a chown to the same owner, which has the client ask
+// the server for the mode, only where the mode shown is not the ACL's. It would
+// take a capability, setuid and setgid, and its failure is not the call's.
+TEST_F(Nfs4AclsTest, ANewAclIsFollowedByAChownWhereTheModeIsNotItsOwn) {
+  constexpr uid_t kNobody = 65534;
+  FakeNfs4Acl() = Nfs4AclRefusing({});
+  struct vfs_cap_data capability = {};
+  capability.magic_etc = htole32(VFS_CAP_REVISION_2);
+  std::string bytes;
+  AppendBytes(bytes, capability);
+  bytes.resize(XATTR_CAPS_SZ_2);
+  auto make = [&](std::string_view name, mode_t mode) {
+    MakeFile(name, mode);
+    ASSERT_THAT(
+        BackingSetxattr(Path(name), "security.capability", BlobOf(bytes), 0),
+        IsOk());
+  };
+  auto chowned = [&](std::string_view name) {
+    std::array<char, XATTR_CAPS_SZ_2> value{};
+    return !BackingGetxattr(Path(name), "security.capability", value.data(),
+                            value.size())
+                .ok();
+  };
+  make("agrees", kAllRead);
+  make("other_mode", kGroupless);
+  make("setuid", kGroupless | S_ISUID);
+  make("unmapped", kGroupless);
+  make("fails", kGroupless);
+  ASSERT_THAT(
+      BackingFchownat(DirFd::Cwd(), Path("unmapped"), kNobody, kNobody, 0),
+      IsOk());
+  ASSERT_THAT(BackingSetxattr(Path("unmapped"), "security.capability",
+                              BlobOf(bytes), 0),
+              IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("dir"), 0705), IsOk());
+  StartOnNfs();
+  auto set = [&](std::string_view name) {
+    ASSERT_OK_AND_ASSIGN(InodeId id, Id(name));
+    EXPECT_EQ(
+        Setxattr(id, "system.nfs4_acl", Nfs4AclRefusing({kRefused})).error, 0);
+  };
+  for (std::string_view name :
+       {"agrees", "other_mode", "setuid", "unmapped", "dir"}) {
+    SCOPED_TRACE(name);
+    set(name);
+  }
+  EXPECT_FALSE(chowned("agrees"));
+  EXPECT_TRUE(chowned("other_mode"));
+  EXPECT_FALSE(chowned("setuid"));
+  EXPECT_FALSE(chowned("unmapped"));
+
+  // An ACL that says what the mode says, and another xattr.
+  ASSERT_OK_AND_ASSIGN(InodeId agrees, Id("agrees"));
+  EXPECT_EQ(Setxattr(agrees, "system.nfs4_acl", Nfs4AclRefusing({})).error, 0);
+  EXPECT_EQ(Setxattr(agrees, "user.k", "v").error, 0);
+  EXPECT_FALSE(chowned("agrees"));
+
+  // The file cannot be opened or looked at, or the ACL not read: the set is
+  // done all the same. How many of the first calls of a kind, each failed in
+  // its turn, are such.
+  ASSERT_OK_AND_ASSIGN(InodeId fails, Id("fails"));
+  auto told_of = [&](absl::FunctionRef<void(size_t nth)> fail) {
+    constexpr size_t kMostCalls = 8;
+    int told = 0;
+    for (size_t nth = 0; nth < kMostCalls; ++nth) {
+      AllLogCapture log;
+      fail(nth);
+      int error =
+          Setxattr(fails, "system.nfs4_acl", Nfs4AclRefusing({kRefused})).error;
+      if (error == 0 && log.Count(absl::LogSeverity::kWarning,
+                                  "the mode that a new ACL gave") > 0) {
+        ++told;
+      }
+    }
+    return told;
+  };
+  EXPECT_GE(told_of([](size_t nth) {
+              OpenByHandleFailures().assign(nth, 0);
+              OpenByHandleFailures().push_back(EIO);
+            }),
+            1);
+  OpenByHandleFailures().clear();
+  EXPECT_GE(told_of([](size_t nth) {
+              Nfs4AclFailures().assign(nth, 0);
+              Nfs4AclFailures().push_back(EIO);
+            }),
+            1);
+  Nfs4AclFailures().clear();
+  EXPECT_GE(told_of([](size_t nth) { StatxHook() = FailStatxAfter{nth}; }), 2)
+      << "the open's and its own";
+  StatxHook() = {};
 }
 
 // A write takes setuid and setgid by what the server has, and has the kernel

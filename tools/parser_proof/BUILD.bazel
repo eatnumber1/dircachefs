@@ -5345,18 +5345,16 @@ call_proof(
         (
             "the_value_asked_for",
             "read-back",
-            "                               &read_back));\n" +
-            "  return read_back;",
-            "                               &read_back));\n" +
+            "shown later\");\n  }\n  return read_back;",
+            "shown later\");\n  }\n" +
             "  read_back = std::string(value);\n" +
             "  return read_back;",
         ),
         (
             "unread_is_none",
             "read-back-though-unread",
-            "                               &read_back));\n" +
-            "  return read_back;",
-            "                               &read_back));\n" +
+            "shown later\");\n  }\n  return read_back;",
+            "shown later\");\n  }\n" +
             "  if (!read_back.ok()) read_back = std::nullopt;\n" +
             "  return read_back;",
         ),
@@ -5369,9 +5367,8 @@ call_proof(
         (
             "unread_for_another_errno",
             "read-back-errno",
-            "                               &read_back));\n" +
-            "  return read_back;",
-            "                               &read_back));\n" +
+            "shown later\");\n  }\n  return read_back;",
+            "shown later\");\n  }\n" +
             "  if (!read_back.ok()) read_back = ErrnoToStatus(EIO, \"\");\n" +
             "  return read_back;",
         ),

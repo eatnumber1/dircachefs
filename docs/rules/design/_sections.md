@@ -769,12 +769,17 @@ may be.
 After a set of `system.nfs4_acl` the client may show the mode from before it:
 it does not mark the mode then, and while it holds a delegation of the file it
 asks only for what is marked (`fs/nfs/nfs4proc.c:__nfs4_proc_set_acl`,
-`nfs4_bitmap_copy_adjust`, Linux v6.18), `AT_STATX_FORCE_SYNC` or not. dcfs
-shows and keeps that mode. It does not make one of the ACL instead: that would
-be right for a Linux server, whose group bits are the ACL's mask, and wrong for
-one that takes them from `GROUP@`. Where that mode gives the group nothing, the
-kernel does not ask for the ACL, so it goes on refusing somebody whom the ACL
-lets in now.
+`nfs4_bitmap_copy_adjust`, Linux v6.18), `AT_STATX_FORCE_SYNC` or not. With a
+mode that gives the group nothing the kernel does not ask for the ACL, and
+would go on refusing somebody whom it lets in now. A chown does have the client
+ask, so where the mode shown is not the one that the ACL makes on a Linux
+server (`ModeIsOfAcl`), dcfs sends one to the owner that the file has
+(`AskForModeAfterAcl`). The server takes setuid, setgid and a capability at a
+chown, so dcfs sends none for a file with one of the two bits, nor for one
+whose owner the client may have failed to map: it shows and keeps that mode. It
+does not make one of the ACL instead: that would be right for a Linux server,
+whose group bits are the ACL's mask, and wrong for one that takes them from
+`GROUP@`.
 
 The removal of the setuid and setgid bits by a write is dcfs's own, as root:
 the write goes to the server with dcfs's identity, for which it leaves them. A
