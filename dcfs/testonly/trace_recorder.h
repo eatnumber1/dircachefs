@@ -180,6 +180,7 @@ class TraceRecorder final : public ProtocolEvents {
   void PopulateCommitted(Context &ctx, Ino dir, uint64_t snapshot,
                          bool recorded) override;
   void ListChecked(Context &ctx, Ino dir, bool complete) override;
+  void NamesReadAlone(Context &ctx, Ino dir) override;
   void ListResolves(Context &ctx, Ino dir, std::string_view name) override;
   void AttrsStatted(Context &ctx, Ino id, bool bad) override;
   void AttrsFilled(Context &ctx, Ino id, bool recorded) override;

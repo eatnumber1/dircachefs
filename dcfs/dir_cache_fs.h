@@ -732,17 +732,34 @@ class DirCacheFS : private Bookkeeping {
   absl::StatusOr<EntryReply> EntryFor(
       InodeId id,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
+  // An open of a directory: how far it has been told of writes that failed
+  // (WriteError), and how it is listed.
+  struct OpenDirectory {
+    InodeId ino = 0;
+    uint64_t write_errors_seen = 0;
+    // A read that its listing needed failed. No inode is read for it any more:
+    // a disk that fails may take seconds each time, and the backing's
+    // getdents64 reads none. Its listings are of `reading` from then on.
+    bool read_failed = false;
+    // The read that its access time needed failed: that alone is asked no more.
+    // (Its names may all be known, and are listed from the cache as before.)
+    bool stamp_failed = false;
+    // Read again by each listing from the start (rewinddir(3)).
+    std::optional<DirectoryReading> reading = std::nullopt;
+  };
   // A READDIRPLUS's entry for `id`: EntryFor's or, if the attributes cannot be
   // read, the row's inode number and type, as READDIR gives them, with nodeid
   // 0, for which the kernel links nothing (fs/fuse/readdir.c:
   // fuse_direntplus_link, Linux v7.3). The backing's getdents64 reads no inode
   // of what it names, so no error of reading one is a listing's, ENOMEM
   // included: it lists such a name too. An interrupt (EINTR) is not about the
-  // name, and still the caller's to answer.
+  // name, and still the caller's to answer. After the first such failure `open`
+  // reads no inode.
   // Pinned: KernelFactsFuseRequestsTest.AnEntryWithNoNodeIdIsAskedForWhenUsed
   // Pinned: BlockedCallTest.AListingWaitsForNoInodeOnExt4
   absl::StatusOr<EntryReply> EntryToList(
-      InodeId id, std::optional<InterruptionPoint> interruption_point);
+      InodeId id, OpenDirectory &open,
+      std::optional<InterruptionPoint> interruption_point);
   // The ACL that the server decides by about `id` (ReadAclFd), from the cache,
   // or read and recorded.
   absl::StatusOr<std::string> AclOf(InodeId id);
@@ -940,24 +957,29 @@ class DirCacheFS : private Bookkeeping {
   // One reply's worth of `dir`'s entries after `cursor` (a ListDir cursor), as
   // many as fit in `budget` bytes by `entry_size`, populating `dir` first if
   // its listing is not complete (once, then EAGAIN) and resolving the unknown
-  // names among them. Fewer if one could not be read or the request is
-  // interrupted, but none only at the end of the listing. Taken from the cache
+  // names among them. Fewer if one could not be recorded or the request is
+  // interrupted, but none only at the end of the listing. An error that
+  // IsReadFailure if the backing could not read what it needs. Taken from the
+  // cache
   // with no backing syscall after the last look for unknown names (see the
   // definition): callers do everything that needs a syscall ("." and "..",
   // EntryFor) afterwards.
   struct Listed {
     std::string name;
-    InodeId child = 0;
+    InodeId child = 0;  // 0: `alone`
     int64_t next_cursor = 0;
     // The child's attributes if the cache had them valid (read with the
     // dentry), else nullopt: the caller reads them its own way.
-    std::optional<CachedAttr> attr;
+    std::optional<CachedAttr> attr = std::nullopt;
+    // What the backing's listing says of a name that the cache does not know.
+    std::optional<BackingDirent> alone = std::nullopt;
   };
   absl::StatusOr<std::vector<Listed>> ListCached(
       InodeId dir, int64_t cursor, size_t budget,
       absl::FunctionRef<size_t(std::string_view)> entry_size);
   // ListCached's walk: the known entries after `cursor` and before the row
   // `end`, until one does not fit in `room` bytes (`full`); what is left of it.
+  // With `reading`, those that it has.
   struct KnownRows {
     std::vector<Listed> listed;
     size_t room = 0;
@@ -965,7 +987,25 @@ class DirCacheFS : private Bookkeeping {
   };
   absl::StatusOr<KnownRows> ListKnown(
       InodeId dir, int64_t cursor, int64_t end, size_t room,
-      absl::FunctionRef<size_t(std::string_view)> entry_size);
+      absl::FunctionRef<size_t(std::string_view)> entry_size,
+      absl::optional_ref<const DirectoryReading> reading);
+  // ListCached for a listing whose reads failed (formal/listing.tla,
+  // ReadAlone): the names of `reading` after `cursor`, known or not.
+  absl::StatusOr<std::vector<Listed>> ListAlone(
+      InodeId dir, int64_t cursor, size_t budget,
+      absl::FunctionRef<size_t(std::string_view)> entry_size,
+      const DirectoryReading &reading);
+  // The names of `open`'s listing of `dir` from offset `off` on, the one way or
+  // the other.
+  absl::StatusOr<std::vector<Listed>> ListFrom(
+      InodeId dir, off_t off, size_t budget,
+      absl::FunctionRef<size_t(std::string_view)> entry_size,
+      OpenDirectory &open);
+  // The parent of `dir` for the ".." of a listing; none if it is not known and
+  // `open`'s listing may read no inode.
+  absl::StatusOr<std::optional<InodeId>> ParentToList(
+      InodeId dir, const OpenDirectory &open,
+      std::optional<InterruptionPoint> interruption_point);
   // How far a request has come with the unknown names of its listing.
   struct Resolved {
     // The row of the last one resolved, which the listing may go past: it is
@@ -978,15 +1018,15 @@ class DirCacheFS : private Bookkeeping {
   // order, until those that are there fill `room` bytes. Stops at one that
   // could not be read, or is there and could not be recorded, and, once the
   // listing has an entry (`has_entry`, or one resolved here), at an interrupt,
-  // with EINTR. An error if the listing can give no name at all: the backing
-  // cannot read the directory.
+  // with EINTR. An error if the directory cannot be opened.
   absl::Status ResolveForListing(
       InodeId dir, const std::vector<UnknownRow> &unknown, size_t room,
       absl::FunctionRef<size_t(std::string_view)> entry_size, bool has_entry,
       Resolved &resolved);
   // The listing's state after that. If the names resolved showed that `dir` has
   // changed, it is read again first, which is then why the listing has stopped,
-  // if it has, and what was `asked` goes back to `cursor`.
+  // if it has, and what was `asked` goes back to `cursor`. The error if that
+  // reading fails.
   absl::StatusOr<ListingState> StateAfterResolving(InodeId dir, int64_t cursor,
                                                    Resolved &resolved);
   // A READDIR's (READDIRPLUS's) entries from offset `off`: "." and ".." if
@@ -995,16 +1035,30 @@ class DirCacheFS : private Bookkeeping {
   // entries built so far kept (docs/design.md, "Cancellation").
   absl::Status AppendDirEntries(InodeId dir, off_t off,
                                 const std::vector<Listed> &listed,
+                                const OpenDirectory &open,
                                 std::vector<FuseDirEntry> &entries);
+  // The first two of them, for a READDIRPLUS.
+  absl::Status AppendDotsPlus(InodeId dir, off_t off, OpenDirectory &open,
+                              std::vector<FuseDirEntryPlus> &entries);
   // READDIRPLUS's end early, OK, before a name whose object it finds gone: the
   // name is unknown then, and the next listing from there resolves it.
   absl::Status AppendDirEntriesPlus(InodeId dir, off_t off,
                                     const std::vector<Listed> &listed,
+                                    OpenDirectory &open,
                                     std::vector<FuseDirEntryPlus> &entries);
-  // A READDIRPLUS's entries from offset `off`, `size` bytes at most, into the
-  // empty `entries`: none only at the end of the listing.
+  // A READDIR's (READDIRPLUS's) entries from offset `off`, `size` bytes at
+  // most, into the empty `entries`: none only at the end of the listing.
+  absl::Status ListNames(InodeId dir, size_t size, off_t off,
+                         OpenDirectory &open,
+                         std::vector<FuseDirEntry> &entries);
   absl::Status ListPlus(InodeId dir, size_t size, off_t off,
+                        OpenDirectory &open,
                         std::vector<FuseDirEntryPlus> &entries);
+  // Runs `list`, a READDIR's or READDIRPLUS's, for the open `fh`; once more,
+  // with no inode read, if the backing fails a read that it needs.
+  absl::Status ListForOpen(
+      InodeId dir, uint64_t fh,
+      absl::FunctionRef<absl::Status(OpenDirectory &)> list);
 
   // `current` (id's row, or a removed object's statx) if valid, else
   // refreshed (RefreshAttrsOf) and answered from the fresh statx itself,
@@ -1024,12 +1078,20 @@ class DirCacheFS : private Bookkeeping {
       InodeId id, ReplyAttr current,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
 
+  // What StampAtime may read of the source. A disk that fails may take seconds
+  // each time.
+  enum class SourceReads { kNone, kUntilOneFails, kAll };
   // Directory or symlink `id` was read by a program (READDIR, READDIRPLUS,
   // READLINK), from the cache or not: the access time that read natively gives
   // it, recorded in the cache only (TouchAtime). dcfs's own reads of the
   // backing move none. If the cache cannot record it, which is logged, the
   // object is read once more so that the source takes it (StampOnSource).
-  void StampAtime(InodeId id);
+  // With kNone, a time whose rule needs the source is not recorded. False if
+  // the source failed to read the attributes that it was asked for.
+  bool StampAtime(InodeId id, SourceReads reads = SourceReads::kAll);
+  // StampAtime for a listing of `dir` through `fh`, which asks no more once a
+  // read for that open directory has failed.
+  void StampListing(InodeId dir, uint64_t fh);
 
   // Registers a writable open of `id` (phase 1 of the write-through rule
   // for writes the kernel makes through the passthrough fd, which dcfs
@@ -1527,12 +1589,7 @@ class DirCacheFS : private Bookkeeping {
   // Pinned: FuseSyncOpenFactsTest.NoFsyncFollowsACopyOrAnAllocation
   absl::Status SyncIfAsked(OpenFile &open, int sync_flags);
 
-  // The opens of directories, by handle: how far each has been told of writes
-  // that failed (WriteError). In order, for a walk.
-  struct OpenDirectory {
-    InodeId ino = 0;
-    uint64_t write_errors_seen = 0;
-  };
+  // The opens of directories, by handle. In order, for a walk.
   absl::btree_map<uint64_t, OpenDirectory> open_directories_;
 
   // The descriptor a declined READ or WRITE of `open` goes through, given
