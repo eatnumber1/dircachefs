@@ -1104,9 +1104,9 @@ jobs:
     # on a pull request it checks out GitHub's merge commit, and this job
     # judges the head commit. The same gate runs before
     # main moves on russ's machine (tools/githooks/reference-transaction), with
-    # AFTER; this job is the check of what got pushed. A pull request, a new branch (an all-zero `before`)
-    # or a `before` this clone lacks is judged from where the tip left main;
-    # a push that rewrote main is refused.
+    # AFTER; this job is the check of what got pushed. A pull request
+    # whose base this clone lacks is judged from where the tip left main; a push
+    # that rewrote main is refused.
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     # Only to end a hang. The range starts at the last commit this job passed,
@@ -1167,40 +1167,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: tools/bazel run //tools:last_judged -- --branch=main --marker=history-judged --head=${{ github.sha }} --fallback=05d6d33c0c14520f6ef3b83e51ce41a3d5137937 --submits >>"$GITHUB_OUTPUT"
       - name: History gate over the pushed range
-        run: |
-          # --pushed and --pull-request pick the base (the script says how);
-          # the gate runs in this checkout, whose output base the caches
-          # above restore.
-          if [[ $PULL_REQUEST == true ]]; then mode=--pull-request; else mode=--pushed; fi
-          start=$BEFORE
-          if [[ $start =~ ^0+$ ]] || ! git cat-file -e "${start}^{commit}" 2>/dev/null; then
-            # On main a lost BEFORE means main was created or rewritten.
-            [[ $PULL_REQUEST == true ]] || { echo "history: main was created or rewritten" >&2; exit 1; }
-            start=$(git merge-base origin/main "$TIP")
-          fi
-          # A pull request is one range.
-          if [[ $PULL_REQUEST == true ]]; then SUBMITS=$TIP; fi
-          [[ " $SUBMITS" == *" $TIP" ]] || { echo "history: the submits do not end at the tip" >&2; exit 1; }
-          # On main, origin/main is the tip: never let the tip judge itself.
-          [[ $start != "$TIP" ]] || { echo "history: the range starts at its tip" >&2; exit 1; }
-          # The gate that runs is the start's: built from the start commit,
-          # then the tip is checked out again. A tip may not choose what
-          # judges it.
-          # GitHub has KVM and no BuildBuddy key (russ, 2026-12-11), so the
-          # gate runs --local: every test here, the guest tests on KVM
-          # (prepare.sh above). A script_path run builds it without holding
-          # Bazel's lock, which the gate's own Bazel commands need.
-          # A refused submit does not hide what is wrong with the next.
-          failed=0
-          for tip in $SUBMITS; do
-            echo "history: judging $start..$tip"
-            git checkout -q --detach "$start"
-            tools/bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
-            git checkout -q --detach "$tip"
-            "$RUNNER_TEMP/history_gate" --local "$mode" "$start" "$tip" || failed=1
-            start=$tip
-          done
-          exit "$failed"
+        run: exec tools/bazel run //tools:judge_submits
         id: gate
         env:
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || steps.base.outputs.base }}

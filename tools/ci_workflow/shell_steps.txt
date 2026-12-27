@@ -3,7 +3,6 @@
 # A list that only shrinks: a new step runs one statement, or a program.
 # shrink-only: lines
 .github/actions/buildbuddy-key/action.yml||Write the key into ~/.bazelrc
-.github/workflows/ci.yml|history|History gate over the pushed range
 .github/workflows/mutation-drop-branch-backfill.yml|mutate|Run shard ${{ matrix.shard }} of ${{ needs.plan.outputs.shards }}
 .github/workflows/mutation-drop-branch-backfill.yml|plan|Plan the shards (the files from the build graph, every mutant)
 .github/workflows/mutation.yml|group|Choose the group

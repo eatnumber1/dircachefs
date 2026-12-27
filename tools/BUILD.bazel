@@ -2263,6 +2263,7 @@ cc_test(
         ":history_gate_bazel",
         ":history_gate_fixture",
         ":install_hooks",
+        ":judge_submits",
         ":scripted_program",
         ":unchanged_lines",
         ":weakens_tool",
@@ -2279,6 +2280,7 @@ cc_test(
         "HISTORY_GATE": "$(rootpath :history_gate)",
         "HOOK": "$(rootpath githooks/reference-transaction)",
         "INSTALL_HOOKS": "$(rootpath :install_hooks)",
+        "JUDGE_SUBMITS": "$(rootpath :judge_submits)",
         "SCRIPTED_PROGRAM": "$(rootpath :scripted_program)",
         "UNCHANGED_LINES": "$(rootpath :unchanged_lines)",
         "WEAKENS_TOOL": "$(rootpath :weakens_tool)",
@@ -3648,6 +3650,58 @@ cc_library(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "judge_submits_lib",
+    testonly = True,
+    srcs = ["judge_submits.cc"],
+    hdrs = ["judge_submits.h"],
+    deps = [
+        ":ci_driver",
+        "@bedrock//bedrock:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The step of CI's history job. history_gate_test runs it.
+cc_binary(
+    name = "judge_submits",
+    testonly = True,
+    srcs = ["judge_submits_main.cc"],
+    deps = [
+        ":ci_driver",
+        ":ci_program",
+        ":ci_system_host",
+        ":judge_submits_lib",
+    ],
+)
+
+cc_test(
+    name = "judge_submits_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["judge_submits_test.cc"],
+    data = [":judge_submits"],
+    env = {"JUDGE_SUBMITS": "$(rootpath :judge_submits)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":ci_driver",
+        ":judge_submits_lib",
+        ":script_test",
+        ":text_files",
+        "@bedrock//bedrock:status",
+        "@bedrock//bedrock/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
     ],
 )
 
