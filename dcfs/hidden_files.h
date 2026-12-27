@@ -17,9 +17,11 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "bedrock/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/hidden_name_notes.h"
 #include "dcfs/hidden_names.h"
@@ -43,6 +45,14 @@ struct NameInDirectory {
 
 class HiddenFiles {
  public:
+  // Those of a start on `boot_id`: the notes are in `notes`, the database
+  // beside the cache's (HiddenNameNotesFor), with the key of `new_key` if they
+  // are new. `mountstats` is OpenMountStats's, of SOURCE.
+  static absl::StatusOr<HiddenFiles> Open(
+      sqlite3::Connection notes, std::string_view boot_id,
+      FileDescriptor mountstats,
+      absl::FunctionRef<absl::StatusOr<HiddenNameKey>()> new_key);
+
   // Of a run on `boot_id`, on the client that counts its silly renames in
   // `silly_renames`.
   HiddenFiles(HiddenNameNotes notes, std::string_view boot_id,
