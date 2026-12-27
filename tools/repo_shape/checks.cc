@@ -7,8 +7,10 @@
 #include "tools/repo_shape/citation_checks.h"
 #include "tools/repo_shape/comment_checks.h"
 #include "tools/repo_shape/cxx_checks.h"
+#include "tools/repo_shape/guest_table_checks.h"
 #include "tools/repo_shape/licence_checks.h"
 #include "tools/repo_shape/list_checks.h"
+#include "tools/repo_shape/model_checks.h"
 #include "tools/repo_shape/rule_checks.h"
 #include "tools/repo_shape/shell_checks.h"
 #include "tools/repo_shape/source_tree.h"
@@ -36,6 +38,8 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "first_person_in_docs", .refusals = FirstPersonInDocs(tree)},
       {.name = "fixed_arrays", .refusals = FixedArrays(tree)},
       {.name = "followup_defects", .refusals = FollowupDefects(tree)},
+      {.name = "formal_model_registry", .refusals = FormalModelRegistry(tree)},
+      {.name = "guest_limit_table", .refusals = GuestLimitTable(tree)},
       {.name = "guest_scripts_used", .refusals = GuestScriptsUsed(tree)},
       {.name = "guest_shell_lines", .refusals = GuestShellLines(tree)},
       {.name = "guest_sleeps", .refusals = GuestSleeps(tree)},
@@ -68,6 +72,7 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "unsafe_buffer_pragma", .refusals = UnsafeBufferPragma(tree)},
       {.name = "unseeded_random", .refusals = UnseededRandom(tree)},
       {.name = "warning_suppressions", .refusals = WarningSuppressions(tree)},
+      {.name = "xfstests_slow_shards", .refusals = XfstestsSlowShards(tree)},
   };
 }
 

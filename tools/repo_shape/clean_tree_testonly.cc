@@ -25,6 +25,8 @@ absl::btree_map<std::string, std::string> CleanTree() {
   files["tools/carried_copies.txt"] = kEmpty;
   files["tools/licenses_allowed.txt"] =
       absl::StrCat(kEmpty, "PolyForm-Noncommercial-1.0.0 | ours\n");
+  files["tools/repo_shape_models.txt"] = absl::StrCat(
+      kEmpty, "all | tools | - | -\ngap: all | nothing here has a state\n");
   return files;
 }
 

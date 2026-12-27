@@ -70,6 +70,7 @@ std::vector<SourceFile> FilesOf(
 }
 
 std::vector<std::string_view> TextLines(std::string_view text) {
+  if (text.empty()) return {};
   std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
   if (lines.back().empty()) lines.pop_back();
   return lines;

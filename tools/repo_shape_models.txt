@@ -1,6 +1,6 @@
 # The stateful or concurrent components of the repository and the formal/
 # model and trace spec that cover each (docs/rules/process/formal-model-
-# everything.md). tools/repo_shape.py, formal_model_registry.
+# everything.md). //tools/repo_shape, formal_model_registry.
 #
 # FORMAT, one row per component:
 #   component | sources | model | trace spec

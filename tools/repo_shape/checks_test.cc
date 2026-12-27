@@ -104,6 +104,11 @@ absl::btree_map<std::string, Fault> Faults() {
         .text = "void f(int n) {\n  std::vector<int> v(n);\n}\n"}},
       {"followup_defects",
        {.path = "docs/plan/followups/F1.tsv", .text = "x\n"}},
+      {"formal_model_registry",
+       {.path = "tools/repo_shape_models.txt", .text = "a | gone | - | -\n"}},
+      {"guest_limit_table",
+       {.path = "test/qemu/guest_limits_unmeasured.txt",
+        .text = "//a:gone_test\n"}},
       {"guest_scripts_used", {.path = "test/qemu/guest/a.sh", .text = ""}},
       {"guest_shell_lines",
        {.path = "test/qemu/guest/a.sh", .text = "echo one\n"}},
@@ -155,6 +160,8 @@ absl::btree_map<std::string, Fault> Faults() {
        {.path = "dcfs/a_test.cc", .text = "absl::BitGen rng;\n"}},
       {"warning_suppressions",
        {.path = "tools/a.bzl", .text = "x = [\"-w\"]\n"}},
+      {"xfstests_slow_shards",
+       {.path = "test/qemu/guest/xfstests.slow", .text = "generic/001\n"}},
   };
 }
 

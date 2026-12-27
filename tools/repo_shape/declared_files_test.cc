@@ -12,6 +12,7 @@
 #include "tools/refusal.h"
 #include "tools/repo_shape/checks.h"
 #include "tools/repo_shape/list_checks.h"
+#include "tools/repo_shape/model_checks.h"
 #include "tools/repo_shape/source_tree.h"
 #include "tools/rule_tree.h"
 #include "tools/test_environment.h"
@@ -19,9 +20,11 @@
 namespace dcfs {
 namespace {
 
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::IsSupersetOf;
 using ::testing::Not;
+using ::testing::Optional;
 
 TEST(RepoShape, EveryCheckOfTheDeclaredFilesHolds) {
   ASSERT_OK_AND_ASSIGN(std::string manifest,
@@ -42,6 +45,12 @@ TEST(RepoShape, EveryFileWithoutACommentIsThere) {
   std::vector<std::string> paths =
       absl::StrSplit(manifest, '\n', absl::SkipEmpty());
   EXPECT_THAT(paths, IsSupersetOf(FilesWithoutComment()));
+}
+
+TEST(RepoShape, TheModelsListHasTheProtocol) {
+  ASSERT_OK_AND_ASSIGN(SourceTree tree,
+                       ReadSourceTree(".", {std::string(kModelsList)}));
+  EXPECT_THAT(tree.Text(kModelsList), Optional(HasSubstr("\ndcfs_protocol |")));
 }
 
 }  // namespace
