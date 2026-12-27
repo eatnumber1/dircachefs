@@ -9375,8 +9375,37 @@ call_proof(
         (
             "undo_leaves_the_row",
             "failed-ones-row",
-            "    LogPhase3Failure(\"Tmpfile undo\", ForgetRemoved(child.id));\n",
+            "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
+            "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
+            "      refused_deletes_.insert_or_assign(child.id, std::nullopt);\n" +
+            "    }\n",
             "",
+        ),
+        (
+            "refused_delete_dropped",
+            "refused-delete-not-kept",
+            "      refused_deletes_.insert_or_assign(child.id, std::nullopt);\n",
+            "",
+        ),
+        (
+            "good_delete_tried_again",
+            "refused-delete-not-kept",
+            "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
+            "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
+            "    refused_deletes_.insert_or_assign(child.id, std::nullopt);\n" +
+            "    if (absl::Status forgotten = ForgetRemoved(child.id); !forgotten.ok()) {\n" +
+            "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n",
+        ),
+        (
+            "live_file_to_be_deleted",
+            "to-be-deleted",
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
+            "  refused_deletes_.insert_or_assign(child.id, std::nullopt);\n" +
+            "  RETURN_IF_ERROR(req.ReplyCreate(*entry, opened));\n" +
+            "  StepLifetime(lookups_, DaemonLifetimes::EntryReplied{.id = child.id});\n" +
+            "  ctx_.events->FileOpened(ctx_, child.id, open_flags, /*shared=*/false,\n",
         ),
         (
             "failed_mark_not_undone",
@@ -15309,8 +15338,11 @@ call_proof(
         (
             "row_left_after_a_failure",
             "row-left",
-            "    LogPhase3Failure(\"Tmpfile undo\", " +
-            "ForgetRemoved(child.id));\n",
+            "    if (absl::Status forgotten = ForgetRemoved(child.id); " +
+            "!forgotten.ok()) {\n" +
+            "      LogPhase3Failure(\"Tmpfile undo\", forgotten);\n" +
+            "      refused_deletes_.insert_or_assign(child.id, std::nullopt);\n" +
+            "    }\n",
             "",
         ),
         (

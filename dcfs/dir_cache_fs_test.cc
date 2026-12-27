@@ -5729,6 +5729,17 @@ TEST_F(EstaleParentTest, AParentWhoseStatxIsStaleKeepsTheChild) {
 // Row F3078: the rows of objects that are gone go. One of a live object that
 // the backing cannot read may go too, and is made again when the object is met.
 
+// The number of rows in `inodes`.
+absl::StatusOr<int64_t> InodeRows(sqlite3::Connection &db) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                   db.Prepared("SELECT COUNT(*) FROM inodes"));
+  ASSIGN_OR_RETURN(bool row, stmt->Step());
+  if (!row) return absl::InternalError("no row");
+  const int64_t n = stmt->Column<int64_t>(0);
+  RETURN_IF_ERROR(stmt->Reset());
+  return n;
+}
+
 // The database refuses every delete of a row while one of these lives.
 class RefusedDeletes {
  public:
@@ -5912,6 +5923,24 @@ TEST_F(GoneRowsTest, ARefusedDeleteOfALastReleaseIsTriedAgain) {
   ASSERT_TRUE(HasRow(one));
   EXPECT_EQ(Unlink(kRootInode, "two").error, 0);
   EXPECT_FALSE(HasRow(one));
+}
+
+// So is the delete of an O_TMPFILE file's row after its create failed.
+TEST_F(GoneRowsTest, ARefusedDeleteOfAFailedTmpfileIsTriedAgain) {
+  WriteFile(Path("one"));
+  Start();
+  {
+    RefusedDeletes refused(db_);
+    ASSERT_THAT(
+        db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+                 "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+        IsOk());
+    EXPECT_NE(Tmpfile(kRootInode, O_RDWR).reply.error, 0);
+    ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  }
+  ASSERT_THAT(InodeRows(db_), IsOkAndHolds(2));  // The root's and the file's.
+  EXPECT_EQ(Unlink(kRootInode, "one").error, 0);
+  EXPECT_THAT(InodeRows(db_), IsOkAndHolds(1));
 }
 
 // A program that holds a removed file by an O_PATH descriptor stats it as
@@ -6463,16 +6492,7 @@ TEST_F(DirCacheFSTest, TmpfileUndoForgetsItsRow) {
     EXPECT_NE(tmp.reply.error, 0);
     if (!c.refuse_hold) EXPECT_EQ(tmp.reply.error, -EIO);
     ASSERT_THAT(db_.Exec("DROP TRIGGER IF EXISTS refuse_held"), IsOk());
-    ASSERT_OK_AND_ASSIGN(int64_t rows, [&]() -> absl::StatusOr<int64_t> {
-      ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                       db_.Prepared("SELECT COUNT(*) FROM inodes"));
-      ASSIGN_OR_RETURN(bool row, stmt->Step());
-      if (!row) return absl::InternalError("no row");
-      int64_t n = stmt->Column<int64_t>(0);
-      RETURN_IF_ERROR(stmt->Reset());
-      return n;
-    }());
-    EXPECT_EQ(rows, 1);  // The root only.
+    EXPECT_THAT(InodeRows(db_), IsOkAndHolds(1));  // The root only.
     EXPECT_TRUE(ctx_.open_for_write->empty());
     EXPECT_TRUE(ctx_.open_files->empty());
     EXPECT_EQ(ctx_.written->entries(), 0u);
@@ -22138,17 +22158,6 @@ TEST_F(DirCacheFSTest, AForgetEndsLikeAnyRequest) {
   auto ended = counter_.counts().ended.find("FORGET");
   ASSERT_NE(ended, counter_.counts().ended.end());
   EXPECT_EQ(ended->second, 1);
-}
-
-// The number of rows in `inodes`.
-absl::StatusOr<int64_t> InodeRows(sqlite3::Connection &db) {
-  ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
-                   db.Prepared("SELECT COUNT(*) FROM inodes"));
-  ASSIGN_OR_RETURN(bool row, stmt->Step());
-  if (!row) return absl::InternalError("no row");
-  const int64_t n = stmt->Column<int64_t>(0);
-  RETURN_IF_ERROR(stmt->Reset());
-  return n;
 }
 
 // A crash between an unlink's backing syscall and its phase 3 (here: phase
