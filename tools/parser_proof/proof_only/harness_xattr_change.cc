@@ -103,7 +103,7 @@ void ARequest(const Case &c) {
   g_xattr_change.type = TypeOf(c.kind);
   g_xattr_change.after = {.name = stored.name,
                           .value = AnyLongValue(c.gone ? 0 : c.length),
-                          .gone = c.gone};
+                          .gone = c.gone ? 1U : 0U};
 }
 
 struct Answer {
@@ -141,7 +141,7 @@ Answer Ask(const Credentials &caller, By by) {
 
 void CheckStored(absl::optional_ref<const std::string> stored) {
   const StoredXattr &after = g_xattr.xattrs[0];
-  bool none = after.gone || g_xattr.failed == FailedCall::kValue;
+  bool none = after.gone != 0 || g_xattr.failed == FailedCall::kValue;
   Check(stored.has_value() == !none, "read-back");
   if (none || !stored.has_value()) return;
   Check(*stored == after.value.view(), "read-back");
