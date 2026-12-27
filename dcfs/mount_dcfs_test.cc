@@ -735,9 +735,11 @@ TEST(SuperblockReadOnlyTest, ReadsTheSuperOptions) {
       "40 26 0:35 / /rw rw shared:9 - fuse.dcfs /dev/vdb rw,user_id=0\n"
       "41 26 0:36 / /ro rw - fuse.dcfs /dev/vdc ro,user_id=0\n"
       "42 26 0:37 / /bind ro - fuse.dcfs /dev/vdd rw\n"
-      "43 26 0:38 / /short rw - fuse.dcfs\n";
+      "43 26 0:38 / /short rw - fuse.dcfs\n"
+      "44 26 0:39 / /nameless rw - tmpfs  ro\n";
   EXPECT_FALSE(SuperblockReadOnly(kInfo, "/rw"));
   EXPECT_TRUE(SuperblockReadOnly(kInfo, "/ro"));
+  EXPECT_TRUE(SuperblockReadOnly(kInfo, "/nameless"));  // Mounted from "".
   EXPECT_FALSE(SuperblockReadOnly(kInfo, "/bind"));
   // No super options (no kernel's line), or no mount: read-write.
   EXPECT_FALSE(SuperblockReadOnly(kInfo, "/short"));

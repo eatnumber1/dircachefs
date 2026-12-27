@@ -28,6 +28,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "bedrock/mountinfo.h"
 #include "bedrock/status.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/mount_flags.h"
@@ -68,39 +69,15 @@ absl::StatusOr<bool> ParseBoolOption(std::string_view option,
   return BadOption(option, "takes 0, 1, true or false");
 }
 
-// The mountinfo line for the topmost mount at `mountpoint`: the fields up to
-// the "-" separator (index of the separator in `dash`), or nullopt.
-struct MountinfoLine {
-  std::vector<std::string_view> fields;
-  size_t dash = 0;
-};
+// The mountinfo line for the topmost mount at `mountpoint`, or nullopt.
 std::optional<MountinfoLine> TopmostMountAt(std::string_view mountinfo,
                                             std::string_view mountpoint) {
-  // The fields before the optional ones are mount ID, parent ID, major:minor,
-  // root, mount point and mount options (show_mountinfo,
-  // fs/proc_namespace.c:143-156, Linux v7.3-rc7; proc_pid_mountinfo(5) fields
-  // 1 to 6), so indexes 0 to 5; the optional fields, then the "-" separator,
-  // follow from index 6.
-  // Pinned: MountinfoFactsTest.ALineHasTheIdTheTypeAndTheSource
-  constexpr size_t kMountinfoFixedFields = 6;
-  // The mount point is the fifth field, index 4: it follows mount ID, parent
-  // ID, major:minor and root (show_mountinfo prints it with seq_path_root,
-  // fs/proc_namespace.c:151; proc_pid_mountinfo(5) field 5).
-  // Pinned: MountFlagFactsTest.ARemountKeepsOnlyTheAtimeModeItDoesNotName
-  constexpr size_t kMountinfoMountPointField = 4;
   std::optional<MountinfoLine> found;
   for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
-    std::vector<std::string_view> fields =
-        absl::StrSplit(line, ' ', absl::SkipEmpty());
-    if (fields.size() < kMountinfoFixedFields) continue;
-    if (UnescapeMountinfoPath(fields[kMountinfoMountPointField]) !=
-        mountpoint) {
-      continue;
-    }
-    for (size_t i = kMountinfoFixedFields; i + 1 < fields.size(); ++i) {
-      if (fields[i] != "-") continue;
-      found = MountinfoLine{.fields = std::move(fields), .dash = i};
-      break;
+    std::optional<MountinfoLine> mount = ParseMountinfoLine(line);
+    if (mount.has_value() &&
+        UnescapeMountinfoPath(mount->mount_point) == mountpoint) {
+      found = mount;
     }
   }
   return found;
@@ -696,9 +673,9 @@ std::optional<MountEntry> TopmostMountEntry(std::string_view mountinfo,
                                             std::string_view mountpoint) {
   std::optional<MountinfoLine> line = TopmostMountAt(mountinfo, mountpoint);
   if (!line.has_value()) return std::nullopt;
-  return MountEntry{.mount_id = std::string(line->fields[0]),
-                    .device = std::string(line->fields[2]),
-                    .fstype = std::string(line->fields[line->dash + 1])};
+  return MountEntry{.mount_id = std::string(line->mount_id),
+                    .device = std::string(line->device),
+                    .fstype = std::string(line->type)};
 }
 
 std::optional<std::string> MountDeviceOfFuseDcfs(std::string_view mountinfo,
@@ -727,44 +704,34 @@ std::optional<unsigned long> RemountFlags(std::string_view mountinfo,
                                           std::string_view mountpoint,
                                           bool read_only) {
   std::optional<MountinfoLine> line = TopmostMountAt(mountinfo, mountpoint);
-  if (!line.has_value() || line->fields[line->dash + 1] != "fuse.dcfs") {
+  if (!line.has_value() || line->type != "fuse.dcfs") {
     return std::nullopt;
   }
-  // Mount options: the sixth field (proc_pid_mountinfo(5)).
-  constexpr size_t kMountOptionsField = 5;
-  unsigned long flags =
-      MS_REMOUNT | KeptPerMountFlags(line->fields[kMountOptionsField]);
+  unsigned long flags = MS_REMOUNT | KeptPerMountFlags(line->mount_options);
   if (read_only) flags |= MS_RDONLY;
   return flags;
 }
 
 bool MountReadOnly(std::string_view mountinfo, std::string_view mountpoint) {
   std::optional<MountinfoLine> line = TopmostMountAt(mountinfo, mountpoint);
-  // Mount options, the sixth field (proc_pid_mountinfo(5)), start with "ro"
-  // or "rw" (show_mountinfo's show_vfsmnt_opts, fs/proc_namespace.c, Linux
-  // v7.3-rc7).
-  // Pinned: MountFlagFactsTest.ARemountKeepsOnlyTheAtimeModeItDoesNotName
-  constexpr size_t kMountOptionsField = 5;
   if (!line.has_value()) return false;
-  std::string_view options = line->fields[kMountOptionsField];
+  // They start with "ro" or "rw" (show_mountinfo's show_vfsmnt_opts,
+  // fs/proc_namespace.c, Linux v7.3-rc7).
+  // Pinned: MountFlagFactsTest.ARemountKeepsOnlyTheAtimeModeItDoesNotName
+  std::string_view options = line->mount_options;
   return options.substr(0, options.find(',')) == "ro";
 }
 
 bool SuperblockReadOnly(std::string_view mountinfo,
                         std::string_view mountpoint) {
   std::optional<MountinfoLine> line = TopmostMountAt(mountinfo, mountpoint);
-  // The super options are the third field after the separator, after the
-  // filesystem type and the source, and start with "ro" or "rw"
-  // (show_mountinfo, fs/proc_namespace.c, Linux v7.3-rc7, prints them for
-  // every mount). A line without them is no kernel's; taken as read-write,
-  // it only costs a remount its sync.
+  // Taken as read-write, a mount that is not listed only costs a remount its
+  // sync.
+  if (!line.has_value()) return false;
+  // They start with "ro" or "rw" (show_mountinfo, fs/proc_namespace.c, Linux
+  // v7.3-rc7).
   // Pinned: MountFlagFactsTest.ARemountKeepsOnlyTheAtimeModeItDoesNotName
-  constexpr size_t kSuperOptionsAfterDash = 3;
-  if (!line.has_value() ||
-      line->fields.size() <= line->dash + kSuperOptionsAfterDash) {
-    return false;
-  }
-  std::string_view super = line->fields[line->dash + kSuperOptionsAfterDash];
+  std::string_view super = line->superblock_options;
   return super.substr(0, super.find(',')) == "ro";
 }
 

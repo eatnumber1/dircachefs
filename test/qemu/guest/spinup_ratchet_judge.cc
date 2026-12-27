@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,6 +23,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "absl/types/span.h"
+#include "bedrock/mountinfo.h"
 #include "bedrock/status.h"
 
 namespace dcfs {
@@ -383,25 +385,14 @@ std::vector<std::string> Judge(std::string_view platform, std::string_view fs,
 
 absl::StatusOr<std::string> DiscardOptionInEffect(std::string_view mountinfo,
                                                   std::string_view mountpoint) {
-  // A line is `ID PARENT MAJ:MIN ROOT MOUNTPOINT OPTIONS [FIELD...] - FSTYPE
-  // SOURCE SUPER-OPTIONS`; the last mount at a path is the one in effect.
+  // The last mount at a path is the one in effect.
   std::vector<std::string_view> found;
   bool mounted = false;
   for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
-    std::vector<std::string_view> words =
-        absl::StrSplit(line, ' ', absl::SkipEmpty());
-    constexpr size_t kMountpointAt = 4;
-    if (words.size() <= kMountpointAt || words[kMountpointAt] != mountpoint) {
-      continue;
-    }
-    size_t dash = 0;
-    while (dash < words.size() && words[dash] != "-") ++dash;
-    constexpr size_t kSuperOptionsAfterDash = 3;
+    std::optional<MountinfoLine> mount = ParseMountinfoLine(line);
+    if (!mount.has_value() || mount->mount_point != mountpoint) continue;
     mounted = true;
-    found.clear();
-    if (dash + kSuperOptionsAfterDash < words.size()) {
-      found = absl::StrSplit(words[dash + kSuperOptionsAfterDash], ',');
-    }
+    found = absl::StrSplit(mount->superblock_options, ',');
   }
   if (!mounted) {
     return NotFoundErrorBuilder()

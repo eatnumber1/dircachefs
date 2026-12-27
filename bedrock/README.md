@@ -22,6 +22,7 @@ table says otherwise. The header has the details.
 | `termination_signals` | A flag that SIGHUP, SIGINT and SIGTERM set, for a daemon's loop, and a SIGPIPE that does not kill it |
 | `environment` | The process's environment as a map |
 | `proc_file` | A file of `/proc` or `/sys` as a string, and the mount table |
+| `mountinfo` | A line of the mount table, taken apart |
 | `proc_status` | A task's ids, groups and capabilities, from its `/proc` status file |
 | `capability_set` | A set of `CAP_*` |
 | `clock_reading` | The time, or the errno of the failure to read it, in two registers |

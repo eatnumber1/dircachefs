@@ -29,6 +29,7 @@
 #include "bedrock/backing_syscalls.h"
 #include "bedrock/escape.h"
 #include "bedrock/fd.h"
+#include "bedrock/mountinfo.h"
 #include "bedrock/proc_file.h"
 #include "bedrock/status.h"
 
@@ -71,28 +72,14 @@ bool HasRo(std::string_view options, bool emergency = false) {
   return false;
 }
 
-struct OptionsOfAMount {
-  std::string_view mount;
-  std::string_view superblock;
-};
-
-// Those of the mount `mount_id` in the text of /proc/self/mountinfo. The fields
-// of a line: the mount's number, ..., its options (the sixth), optional fields,
-// "-", the type, the mount's source, and the superblock's options.
-std::optional<OptionsOfAMount> FindOptions(std::string_view mountinfo,
-                                           uint64_t mount_id) {
-  constexpr size_t kMountOptions = 5;
-  constexpr ptrdiff_t kFromSeparator = 4;
+// What mountinfo says of the mount `mount_id`, or nullopt if it is not listed
+// or its line is malformed.
+std::optional<MountinfoLine> FindMount(std::string_view mountinfo,
+                                       uint64_t mount_id) {
   std::string id = absl::StrCat(mount_id);
   for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
-    std::vector<std::string_view> fields =
-        absl::StrSplit(line, ' ', absl::SkipEmpty());
-    if (fields.size() <= kMountOptions || fields[0] != id) continue;
-    auto separator =
-        std::find(fields.begin() + kMountOptions + 1, fields.end(), "-");
-    if (fields.end() - separator < kFromSeparator) return std::nullopt;
-    return OptionsOfAMount{.mount = fields[kMountOptions],
-                           .superblock = separator[kFromSeparator - 1]};
+    std::optional<MountinfoLine> mount = ParseMountinfoLine(line);
+    if (mount.has_value() && mount->mount_id == id) return mount;
   }
   return std::nullopt;
 }
@@ -100,15 +87,15 @@ std::optional<OptionsOfAMount> FindOptions(std::string_view mountinfo,
 }  // namespace
 
 bool ForcedReadOnlyIn(std::string_view mountinfo, uint64_t mount_id) {
-  std::optional<OptionsOfAMount> options = FindOptions(mountinfo, mount_id);
-  return options.has_value() && !HasRo(options->mount) &&
-         HasRo(options->superblock, /*emergency=*/true);
+  std::optional<MountinfoLine> mount = FindMount(mountinfo, mount_id);
+  return mount.has_value() && !HasRo(mount->mount_options) &&
+         HasRo(mount->superblock_options, /*emergency=*/true);
 }
 
 absl::StatusOr<std::string> SuperblockOptionsIn(std::string_view mountinfo,
                                                 uint64_t mount_id) {
-  std::optional<OptionsOfAMount> options = FindOptions(mountinfo, mount_id);
-  if (options.has_value()) return std::string(options->superblock);
+  std::optional<MountinfoLine> mount = FindMount(mountinfo, mount_id);
+  if (mount.has_value()) return std::string(mount->superblock_options);
   return FailedPreconditionErrorBuilder()
          << "SOURCE's mount is not in this process's /proc/self/mountinfo, so "
             "that dcfs cannot tell how it is mounted";
@@ -231,43 +218,6 @@ StackDepth Above(StackDepth layers) {
 
 constexpr StackDepth kUnknown = {.at_least = 0, .exact = false};
 
-// What mountinfo says of one mount's filesystem.
-struct MountedFilesystem {
-  std::string_view fstype;
-  std::string_view source;
-  std::string_view super_options;
-};
-
-// The line for `mount_id` in `mountinfo`, or nullopt if it is not listed or
-// is malformed. Fields: (1) mount id, ..., (7...) optional fields, "-",
-// fstype, mount source, super options (fs/proc_namespace.c:show_mountinfo,
-// Linux v7.3-rc7).
-// Pinned: MountinfoFactsTest.ALineHasTheIdTheTypeAndTheSource
-std::optional<MountedFilesystem> FindMount(std::string_view mountinfo,
-                                           uint64_t mount_id) {
-  constexpr size_t kFirstOptionalField = 6;  // after the six fixed ones
-  // After the "-": fstype, source, super options.
-  constexpr size_t kFstype = 1;
-  constexpr size_t kSource = 2;
-  constexpr size_t kSuperOptions = 3;
-  constexpr size_t kFieldsAfterSeparator = kSuperOptions;
-  std::string id = absl::StrCat(mount_id);
-  for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
-    std::vector<std::string_view> fields =
-        absl::StrSplit(line, ' ', absl::SkipEmpty());
-    if (fields.empty() || fields[0] != id) continue;
-    for (size_t i = kFirstOptionalField;
-         i + kFieldsAfterSeparator < fields.size(); ++i) {
-      if (fields[i] != "-") continue;
-      return MountedFilesystem{.fstype = fields[i + kFstype],
-                               .source = fields[i + kSource],
-                               .super_options = fields[i + kSuperOptions]};
-    }
-    return std::nullopt;
-  }
-  return std::nullopt;
-}
-
 // A stacking filesystem whose layers are being followed.
 struct Following {
   uint64_t mount_id;
@@ -292,16 +242,16 @@ std::optional<StackDepth> Enter(
       })) {
     return kUnknown;
   }
-  std::optional<MountedFilesystem> fs = FindMount(mountinfo, mount_id);
-  if (!fs.has_value() || IsFuse(fs->fstype)) return kUnknown;
-  if (fs->fstype == "ecryptfs") {
-    following.push_back(
-        {.mount_id = mount_id, .layers = {UnescapeMountinfoPath(fs->source)}});
+  std::optional<MountinfoLine> mount = FindMount(mountinfo, mount_id);
+  if (!mount.has_value() || IsFuse(mount->type)) return kUnknown;
+  if (mount->type == "ecryptfs") {
+    following.push_back({.mount_id = mount_id,
+                         .layers = {UnescapeMountinfoPath(mount->source)}});
     return std::nullopt;
   }
-  if (fs->fstype == "overlay") {
-    following.push_back(
-        {.mount_id = mount_id, .layers = OverlayLayers(fs->super_options)});
+  if (mount->type == "overlay") {
+    following.push_back({.mount_id = mount_id,
+                         .layers = OverlayLayers(mount->superblock_options)});
     return std::nullopt;
   }
   return StackDepth{};
