@@ -42,10 +42,17 @@ Problems SavesOnAPullRequest(const Workflow &ci);
 // entry is reused or fetched again, never wrong.
 Problems LlvmRestoresOfOneKey(const Workflow &workflow);
 
-// What is wrong with the repository cache: the LLVM archive is dropped from
-// it before a save (ci.yml, which has `saves`), and no key brings the old,
-// bigger cache back.
+// What is wrong with the repository cache. One job of ci.yml, which has
+// `saves`, saves it, after it has loaded every package of the tree: a cache
+// cannot be replaced, and one saved with less than the jobs load made each of
+// them download the rest again (run 52156989292). The LLVM archive is dropped
+// from it before the save, and no key brings the old, bigger cache back.
 Problems RepositoryCacheProblems(const Workflow &workflow, bool saves);
+
+// What is wrong with the options that `prepare` (.github/ci/prepare.sh) gives
+// every Bazel: `bazel query` takes none that is for `build`, so it downloaded
+// what the restored repository cache held.
+Problems RepositoryOptionProblems(std::string_view prepare);
 
 // What is wrong with the action that builds the program of that drop
 // (.github/actions/llvm-archive-drop).

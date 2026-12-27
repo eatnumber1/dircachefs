@@ -105,7 +105,9 @@ echo "DCFS_DISK_CACHE_MAX_BYTES=$((SAVED_DISK_CACHE_GIB * 1024 * 1024 * 1024))" 
 {
 	echo "# Written by .github/ci/prepare.sh."
 	echo "build --disk_cache=$HOME/.cache/bazel-disk-cache"
-	echo "build --repository_cache=$HOME/.cache/bazel-repo-cache"
+	# common, not build: `bazel query` takes no option that is for build, and
+	# downloaded again what the restored cache held (run 52156989292).
+	echo "common --repository_cache=$HOME/.cache/bazel-repo-cache"
 	# Bazel 9 keeps the extracted repositories (the "repo contents cache")
 	# under the repository cache by default ({--repository_cache}/contents,
 	# bazel.build/versions/9.2.0/reference/command-line-reference), 37 GB
@@ -114,7 +116,7 @@ echo "DCFS_DISK_CACHE_MAX_BYTES=$((SAVED_DISK_CACHE_GIB * 1024 * 1024 * 1024))" 
 	# and the LLVM save in ci.yml tarred the link, not the tree (354 bytes
 	# in run 50621104275). With it off, external/ holds real directories,
 	# which ci.yml saves (section 4 below).
-	echo "build --repo_contents_cache="
+	echo "common --repo_contents_cache="
 	# The disk cache's limit: one restore holds the archive and the extracted
 	# tree on the 14 GB runner at once (2 x 8.30 GB failed in run
 	# 40418654162, 2 x 7.15 GB passed; both figures are the compressed
