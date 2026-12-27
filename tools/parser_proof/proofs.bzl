@@ -249,7 +249,8 @@ def call_proof(
     green only if crux finds an answer that is OK and one that is an error; and
     for each of `plants`, a break in `src` (a file of //dcfs; `source` includes
     a header as PROVED_HEADER) that crux must find: its name, what the disproved
-    check is named, the text and what is put in its place; and
+    check is named, the text, what is put in its place and, if it is in another
+    file than `src`, that file (one that is not a header); and
     `NAME_replaced_names_test`: the stubs replace of dcfs's code what
     replaced_names.txt and the engine's stubs_replaced_names.txt say, and
     nothing else.
@@ -360,11 +361,13 @@ def call_proof(
             stop_at_first = stop_at_first,
         )
         verdict_test(run + "_test", run, ["found", "vacuity-" + side])
-    for plant, what, old, new in plants:
+    for fields in plants:
+        plant, what, old, new = fields[:4]
+        planted = fields[4] if len(fields) > 4 else src
         run = "%s_plant_%s" % (name, plant)
         plant_source(
             name = run + "_plant",
-            src = "//dcfs:" + src,
+            src = "//dcfs:" + planted,
             substitutions = {old: new},
         )
         plant_lib = [":" + run + "_plant_lib"]
@@ -372,7 +375,7 @@ def call_proof(
             name = run + "_plant_lib",
             srcs = [] if header else [":" + run + "_plant"],
             textual_hdrs = [":" + run + "_plant"] if header else [],
-            deps = ["//dcfs:" + src.rsplit(".")[0]],
+            deps = ["//dcfs:" + planted.rsplit(".")[0]],
             target_compatible_with = HOST_ONLY_COMPATIBLE,
         )
         call_run(
