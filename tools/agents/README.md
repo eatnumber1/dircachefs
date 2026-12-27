@@ -292,7 +292,7 @@ bazel run //tools/diff_coverage:check -- --base=FIRST^ [--lcov=PATH]
   `bench/` and `tools/`); it must have been made at `HEAD`: the line numbers of
   the diff are the line numbers of the report. Take it from the CI run of the
   pushed commit (artifact `coverage-lcov`) or make it by running
-  `.github/ci/coverage.sh --config=presubmit`, whose report is then
+  `.github/ci/coverage.sh --test_size_filters=small,medium`, whose report is then
   `--lcov=ci-coverage/coverage.lcov`: 40:50 with the test cache off
   and the build cache warm, 12 s when nothing changed (F277c cost note).
 - Why it is not a Bazel test any more: a test's inputs are declared files, and

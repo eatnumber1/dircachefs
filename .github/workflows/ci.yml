@@ -521,7 +521,7 @@ jobs:
         run: python3 -I tools/agents/bazel_gate.py bazel build --remote_download_outputs=all --disk_cache=$HOME/.cache/bazel-kernel-cache $DCFS_KERNEL_TARGETS
       - name: Test (shard ${{ matrix.shard }} of 3)
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit --sizes=small,medium --shard=${{ matrix.shard }}/3
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --sizes=small,medium --shard=${{ matrix.shard }}/3
       # What `//...` builds that no test needs (the `fast` job built it, and
       # nothing else does): the IR reports, the tools' binaries, the filegroups.
       # Every other rule is a test's dependency or a test, built by the shards;
@@ -713,7 +713,7 @@ jobs:
           path: ~/.cache/bazel-clang-cache
           key: ${{ steps.clangcache.outputs.cache-primary-key }}
       - name: Test
-        run: ./.github/ci/coverage.sh --config=presubmit
+        run: ./.github/ci/coverage.sh --test_size_filters=small,medium
       # Step 25.39a: every line and branch this push or pull request adds or
       # touches has a hit in the report just made, or is listed in
       # docs/coverage.md (tools/diff_coverage/BUILD.bazel). The diff is of the
@@ -985,7 +985,7 @@ jobs:
           save: ${{ github.event_name == 'push' }}
       - name: Test
         id: test
-        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit --tag=clang_tidy
+        run: exec python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --test_size_filters=small,medium --tag=clang_tidy
       - name: Upload the Bazel profile
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1165,9 +1165,9 @@ jobs:
           [[ " $SUBMITS" == *" $TIP" ]] || { echo "history: the submits do not end at the tip" >&2; exit 1; }
           # On main, origin/main is the tip: never let the tip judge itself.
           [[ $start != "$TIP" ]] || { echo "history: the range starts at its tip" >&2; exit 1; }
-          # The gate that runs is the start's: built from the start commit
-          # (a start that predates the C++ gate runs its own script), then
-          # the tip is checked out again. A tip may not choose what judges it.
+          # The gate that runs is the start's: built from the start commit,
+          # then the tip is checked out again. A tip may not choose what
+          # judges it.
           # GitHub has KVM and no BuildBuddy key (russ, 2026-12-11), so the
           # gate runs --local: every test here, the guest tests on KVM
           # (prepare.sh above). A script_path run builds it without holding
@@ -1177,15 +1177,9 @@ jobs:
           for tip in $SUBMITS; do
             echo "history: judging $start..$tip"
             git checkout -q --detach "$start"
-            if git cat-file -e "$start:tools/history_gate.cc" 2>/dev/null; then
-              python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
-              git checkout -q --detach "$tip"
-              "$RUNNER_TEMP/history_gate" --local "$mode" "$start" "$tip" || failed=1
-            else
-              git show "$start:tools/history_gate.sh" >"$RUNNER_TEMP/history_gate.sh"
-              git checkout -q --detach "$tip"
-              bash "$RUNNER_TEMP/history_gate.sh" --local "$mode" "$start" "$tip" || failed=1
-            fi
+            python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
+            git checkout -q --detach "$tip"
+            "$RUNNER_TEMP/history_gate" --local "$mode" "$start" "$tip" || failed=1
             start=$tip
           done
           exit "$failed"

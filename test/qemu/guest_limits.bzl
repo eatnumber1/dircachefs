@@ -16,8 +16,8 @@ test shows its time). A GitHub runner can be slower than both, up to five times
 (2026-12-23), so an entry whose limit is under twice the longest run of CI's
 jobs takes that run, its date and its build. Bazel's `timeout` is not
 configurable, so one class serves every build and is sized from the slowest. A
-test that a build does not run (incompatible, or outside `--config=presubmit`
-for coverage) is sized from the builds that ran it. The class is the smallest
+test that a build does not run (incompatible, or large or enormous for
+coverage) is sized from the builds that ran it. The class is the smallest
 whose limit, as the guest has it (pressure_probe --guest-limit, which
 run-qemu.sh and uml_runner both use: Bazel's limit less the smaller of 60 s and
 a quarter of it: short 45 s, moderate 240 s, long 840 s, eternal 3540 s), is at

@@ -160,7 +160,7 @@ Problems PresubmitJobProblems(const Workflow &ci, std::string_view bazelrc) {
   static const absl::NoDestructor<RE2> kFlags(R"((?m)^test:presubmit (.*)$)");
   constexpr std::string_view kCommand =
       "\n        run: exec python3 -I tools/agents/bazel_gate.py bazel run "
-      "//tools:ci_test_driver -- --config=presubmit --sizes=small,medium "
+      "//tools:ci_test_driver -- --sizes=small,medium "
       "--shard=${{ matrix.shard }}/3\n";
   Problems problems;
   for (std::string_view event : kChangeEvents) {
@@ -174,7 +174,7 @@ Problems PresubmitJobProblems(const Workflow &ci, std::string_view bazelrc) {
   }
   std::string_view block = JobBlock(ci, "presubmit");
   Require(absl::StrContains(block, kCommand),
-          "presubmit has no unfiltered `ci_test_driver -- --config=presubmit "
+          "presubmit has no unfiltered `ci_test_driver -- "
           "--sizes=small,medium --shard=I/3` step",
           problems);
   Require(absl::StrContains(block, "\n        shard: [0, 1, 2]\n"),
@@ -227,10 +227,6 @@ Problems LookupProblems(const Judge &judge, const WorkflowStep &lookup) {
 // judged commit as a range of its own (SubmitsSince in tools/last_judged.h).
 Problems SubmitProblems(const WorkflowStep &lookup,
                         const WorkflowStep &verdict) {
-  // The start's own gate, or the script of an old start.
-  static const absl::NoDestructor<RE2> kGateRun(
-      R"re((--local "\$mode" "\$start" "\$tip" \|\| failed=1)\n)re");
-  constexpr size_t kGateRuns = 2;
   Problems problems;
   Require(absl::StrContains(lookup.script, " --submits"),
           "history: the lookup lacks --submits", problems);
@@ -242,7 +238,9 @@ Problems SubmitProblems(const WorkflowStep &lookup,
   Require(
       absl::StrContains(verdict.script, R"([[ " $SUBMITS" == *" $TIP" ]] ||)"),
       "history: the last submit may end before the tip", problems);
-  Require(AllGroups(verdict.script, *kGateRun).size() == kGateRuns &&
+  Require(absl::StrContains(
+              verdict.script,
+              "--local \"$mode\" \"$start\" \"$tip\" || failed=1\n") &&
               absl::StrContains(verdict.script, R"(exit "$failed")"),
           "history: a refused submit does not fail the job", problems);
   return problems;

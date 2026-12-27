@@ -53,9 +53,10 @@ process (its waves and file ownership table) is in `history.md`.
   minutes for the full ext4/xfs/btrfs matrix; `bazel test //dcfs:...` or
   single targets during development; `--config=asan` at the end of each
   phase.
-- From Phase 6: `--config=fast` while developing, `--config=presubmit`
-  before review, everything (CI) before a phase is marked done. Before a
-  merge, `--config=presubmit //...` whole in the lane, through
+- From Phase 6: `--config=fast` while developing,
+  `--test_size_filters=small,medium` before review, everything (CI) before
+  a phase is marked done. Before a merge,
+  `--test_size_filters=small,medium //...` whole in the lane, through
   `tools/agents/bazel_gate.py`: [broken
   main](/docs/rules/process/broken-main-blocks-merges.md) has what the
   merge requires.
