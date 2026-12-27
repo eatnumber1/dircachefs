@@ -74,30 +74,26 @@ def _source(tarball, kbuild):
 def _locations(labels):
     return ["$(execpath %s)" % label for label in labels]
 
-# What LLVM's binaries load besides the host's glibc (their RUNPATH is
-# $ORIGIN/../lib; third_party/llvm/README.md, "What @dcfs_llvm is"), declared
-# so that an executor loads these and not its own (uml_toolenv_test checks
-# it with LD_DEBUG=libs). A hand list, the third copy of lib/*.so* (also
-# tools/BUILD.bazel's clang_tidy_inventory_test): it becomes the filegroup that the dcfs_llvm repository
-# emits once third_party/llvm/llvm.bzl does.
-_LLVM_LIBS = [
-    "@dcfs_llvm//:lib/%s" % name
-    for name in [
-        "libgcc_s.so.1",
-        "libstdc++.so.6",
-        "libstdc++.so.6.0.30",
-        "libz.so.1",
-        "libz.so.1.2.13",
-    ]
-]
+def llvm_tools(names):
+    """The labels of programs of the pinned LLVM, each with what it needs.
 
-# What the build runs of LLVM: the compiler (a link to clang-23; clang.cfg
-# beside it names the sysroot and the lld linker), which links the kernel's
-# own host programs; the kernel itself is linked by GNU ld.
-_LLVM_TOOLS = [
-    "@dcfs_llvm//:bin/%s" % name
-    for name in ["clang", "clang-23", "ld.lld", "lld"]
-]
+    Args:
+      names: of the programs, such as llvm-nm.
+
+    Returns:
+      For each, the program that an action runs and the target of the files it
+      starts and loads (third_party/llvm/README.md).
+    """
+    return [
+        "@dcfs_llvm//:%s%s" % (directory, name)
+        for name in names
+        for directory in ["bin/", ""]
+    ]
+
+# What the build runs of LLVM: the compiler (clang.cfg beside it names the
+# sysroot and the lld linker), which links the kernel's own host programs; the
+# kernel itself is linked by GNU ld.
+_LLVM_TOOLS = llvm_tools(["clang", "clang-23", "ld.lld", "lld"])
 
 # What the compiler reads: its configuration, the glibc sysroot, its own
 # headers and compiler-rt and libunwind (the cfg's `--rtlib` and
@@ -260,7 +256,7 @@ def linux_kernel(
     kbuild_root = kbuild + ":trixie_host_tree"
     tools = ([_ACTION] + _LLVM_TOOLS + extra_tools + [kbuild_root] +
              ["%s:%s" % (kbuild, t) for t in _KBUILD_TOOLS])
-    llvm_inputs = _LLVM_LIBS + _LLVM_DATA
+    llvm_inputs = _LLVM_DATA
     keys = list(outputs.keys())
     native.genrule(
         name = name + "_config",
@@ -374,18 +370,18 @@ def _linux_prepared_tree_run_impl(
         "%s:%s" % (kbuild, tool)
         for tool in ["trixie_host_tree"] + _KBUILD_TOOLS + ["diff", "pahole"]
     ]
-    llvm_binutils = ["@dcfs_llvm//:bin/" + n for n in [
+    llvm_binutils = llvm_tools([
         "llvm-ar",
         "llvm-nm",
         "llvm-objcopy",
         "llvm-objdump",
         "llvm-readelf",
         "llvm-strip",
-    ]]
+    ])
     native.genrule(
         name = name,
         srcs = [tarball, config] +
-               [_own(label) for label in _LLVM_LIBS + _LLVM_DATA] + srcs,
+               [_own(label) for label in _LLVM_DATA] + srcs,
         outs = [out] + outs,
         cmd = " ".join([
             _action("run", _source(tarball, kbuild) + [

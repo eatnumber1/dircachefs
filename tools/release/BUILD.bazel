@@ -97,6 +97,7 @@ genrule(
         "//tools:bazel",
         "//tools/sbom:debian_sources.tsv",
         "//tools/sbom:pins.json",
+        "//tools/sbom:toolchain_files.txt",
     ],
     outs = [
         "sboms/shipped-debs.cdx.json",
@@ -112,6 +113,7 @@ genrule(
         "--debian-sources=$(location //tools/sbom:debian_sources.tsv)",
         "--bazel-launcher=$(location //tools:bazel)",
         "--pins=$(location //tools/sbom:pins.json)",
+        "--toolchain-files=$(location //tools/sbom:toolchain_files.txt)",
         "--out-dir=$(RULEDIR)/sboms >/dev/null",
     ]),
     tools = ["//tools/sbom:sbom"],
@@ -187,6 +189,7 @@ cc_test(
         ":bundle",
         "//:LICENSE",
         "@dcfs_llvm//:bin/llvm-readelf",
+        "@dcfs_llvm//:llvm-readelf",
         "@dcfs_llvm//:runtime_libs",
     ],
     env = {

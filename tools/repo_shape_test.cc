@@ -77,10 +77,10 @@ TEST(RepoShape, TheLibrariesListHasTheSecondCopies) {
   }
   EXPECT_THAT(rows["c++-stdlib"],
               UnorderedElementsAre("toolchain:llvm-project linked",
-                                   "toolchain-deb:gcc-12 outside"));
+                                   "toolchain-deb:gcc-14 outside"));
   EXPECT_THAT(rows["unwinder"],
               UnorderedElementsAre(StartsWith("toolchain:llvm-project "),
-                                   StartsWith("toolchain-deb:gcc-12 ")));
+                                   StartsWith("toolchain-deb:gcc-14 ")));
   EXPECT_THAT(rows["zlib"],
               UnorderedElementsAre(StartsWith("module:zlib "),
                                    StartsWith("repository:tcl "),

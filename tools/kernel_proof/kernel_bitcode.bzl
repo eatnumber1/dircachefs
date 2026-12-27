@@ -9,7 +9,7 @@ the glue's definitions over the kernel's.
 """
 
 load("@bedrock//bedrock/proof:crux.bzl", "TARGETS")
-load("//third_party/linux:linux.bzl", "linux_kernel")
+load("//third_party/linux:linux.bzl", "linux_kernel", "llvm_tools")
 load("//tools/parser_proof:linked_licences.bzl", "KERNEL_CODE")
 
 # Of the credential calls: the calls (kernel/), the capability rules
@@ -53,14 +53,14 @@ _TOOLCHAIN = [
     "KCFLAGS=" + _FLAGS,
 ]
 
-_LLVM_BINUTILS = ["@dcfs_llvm//:bin/" + name for name in [
+_LLVM_BINUTILS = llvm_tools([
     "llvm-ar",
     "llvm-nm",
     "llvm-objcopy",
     "llvm-objdump",
     "llvm-readelf",
     "llvm-strip",
-]]
+])
 
 # Of the kernel's text: crux-llvm 0.12 knows no struct without fields, and
 # refuses an asm, of which these sources have only the empty one that is a
@@ -137,7 +137,7 @@ def kernel_bitcode(
         cmd = ("$(location @dcfs_llvm//:bin/llvm-link) -S -o $@ " +
                " ".join([text % key for key in keys]) +
                " --override=" + text % "glue"),
-        tools = ["@dcfs_llvm//:bin/llvm-link"],
+        tools = ["@dcfs_llvm//:bin/llvm-link", "@dcfs_llvm//:llvm-link"],
         **settings
     )
     native.genrule(
@@ -153,6 +153,6 @@ def kernel_bitcode(
         outs = [name + ".bc"],
         cmd = "$(location @dcfs_llvm//:bin/llvm-as) -o $@ " +
               "$(location " + name + "_rewritten.ll)",
-        tools = ["@dcfs_llvm//:bin/llvm-as"],
+        tools = ["@dcfs_llvm//:bin/llvm-as", "@dcfs_llvm//:llvm-as"],
         **settings
     )

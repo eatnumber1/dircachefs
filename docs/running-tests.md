@@ -100,9 +100,9 @@ Bazel output bases (one with its own repository contents cache) and without a
 disk cache, and fails unless the outputs are byte-identical (it prints the
 strings that differ). CI runs it as the `reproducible` job. The binary builds
 against a pinned glibc and Linux headers (the Debian sysroot of `@dcfs_llvm`,
-step 7.1b) and the compiler runs on pinned libraries; the host's glibc, which
-runs clang and lld, is what is left of the host, so the comparison should hold
-across hosts as well (only one host has been measured). They are identical with
+step 7.1b) and the compiler runs on pinned libraries, its glibc included, so the
+comparison should hold across hosts as well (only one host has been measured).
+They are identical with
 nothing special: the toolchain redacts `__DATE__`/`__TIME__`, compiles with
 paths relative to the execroot, and the man page carries no date.
 

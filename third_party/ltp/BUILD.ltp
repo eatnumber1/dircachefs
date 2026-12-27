@@ -100,6 +100,7 @@ genrule(
     ],
     tools = [
         "@dcfs_llvm//:bin/clang",
+        "@dcfs_llvm//:clang",
         # -fuse-ld=lld: clang finds ld.lld in its own directory.
         "@dcfs_llvm//:ld",
         # The pkg-config stub, copied to $$T/bin by the cmd.

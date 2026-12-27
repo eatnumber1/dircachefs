@@ -7,7 +7,7 @@ def _bundle_impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._strip,
         arguments = ["-o", stripped.path, binary.path],
-        inputs = depset([binary], transitive = [ctx.attr._runtime_libs.files]),
+        inputs = depset([binary], transitive = [ctx.attr._strip_files.files]),
         outputs = [stripped],
         mnemonic = "StripDcfs",
         progress_message = "Stripping %s" % binary.short_path,
@@ -65,12 +65,13 @@ release_bundle = rule(
             cfg = "exec",
             executable = True,
         ),
-        "_runtime_libs": attr.label(default = "@dcfs_llvm//:runtime_libs", cfg = "exec"),
         "_strip": attr.label(
             default = "@dcfs_llvm//:bin/llvm-strip",
             cfg = "exec",
             executable = True,
             allow_single_file = True,
         ),
+        # The program, which _strip starts, and its libraries.
+        "_strip_files": attr.label(default = "@dcfs_llvm//:llvm-strip", cfg = "exec"),
     },
 )

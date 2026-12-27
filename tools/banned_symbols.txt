@@ -299,9 +299,9 @@ allow sqlite3+/_objs/sqlite3/sqlite3.pic.o getenv | rows: env SQLITE_TMPDIR; env
 # stay."; "LLVM's C++ runtime is also a permitted set of knobs."). An input
 # of the binary in neither class is refused, naming it
 # (//tools:banned_symbols_test).
-input llvm_runtime +llvm_distribution+dcfs_llvm/lib/x86_64-unknown-linux-gnu/libc++.a | libc++
-input llvm_runtime +llvm_distribution+dcfs_llvm/lib/x86_64-unknown-linux-gnu/libc++abi.a | libc++abi
-input llvm_runtime +llvm_distribution+dcfs_llvm/lib/x86_64-unknown-linux-gnu/libunwind.a | libunwind: reads LIBUNWIND_PRINT_APIS, _DWARF and _UNWINDING with getenv (libunwind.cpp.o)
+input llvm_runtime bedrock++toolchain+llvm_release/lib/x86_64-unknown-linux-gnu/libc++.a | libc++
+input llvm_runtime bedrock++toolchain+llvm_release/lib/x86_64-unknown-linux-gnu/libc++abi.a | libc++abi
+input llvm_runtime bedrock++toolchain+llvm_release/lib/x86_64-unknown-linux-gnu/libunwind.a | libunwind: reads LIBUNWIND_PRINT_APIS, _DWARF and _UNWINDING with getenv (libunwind.cpp.o)
 input glibc needed:ld-linux-x86-64.so.* | the dynamic loader
 input glibc needed:libc.so.* | glibc
 input glibc needed:libm.so.* | glibc's libm

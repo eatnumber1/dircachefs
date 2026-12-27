@@ -41,6 +41,7 @@ constexpr std::string_view kModule = "MODULE.bazel";
 constexpr std::string_view kModuleLock = "MODULE.bazel.lock";
 constexpr std::string_view kPins = "tools/sbom/pins.json";
 constexpr std::string_view kSources = "tools/sbom/debian_sources.tsv";
+constexpr std::string_view kToolchain = "tools/sbom/toolchain_files.txt";
 
 // The packages of the NFS rootfs and of the guests.
 constexpr std::string_view kDebLocks[] = {
@@ -157,9 +158,9 @@ std::vector<Refusal> AddProviders(const SourceTree &tree,
       ParseModuleFile(TextOf(tree, kModule));
   if (!calls.ok()) return {Unreadable(kModule, calls.status())};
   AddRepositories(*calls, providers);
-  absl::StatusOr<std::vector<DebianPackage>> toolchain =
-      ReadDebianPackages(ToolchainDebs(*calls), TextOf(tree, kSources));
-  if (!toolchain.ok()) return {Unreadable(kModule, toolchain.status())};
+  absl::StatusOr<std::vector<DebianPackage>> toolchain = ReadDebianPackages(
+      ToolchainDebs(TextOf(tree, kToolchain)), TextOf(tree, kSources));
+  if (!toolchain.ok()) return {Unreadable(kToolchain, toolchain.status())};
   for (const DebianPackage &package : *toolchain) {
     providers.names.insert(absl::StrCat("toolchain-deb:", package.source));
   }
@@ -452,7 +453,7 @@ void CompareCopies(const LinkedCopies &copies, const LinkedCopies &exceptions,
 std::vector<Refusal> OneCopyOfEachLibrary(const SourceTree &tree) {
   std::vector<std::string_view> inputs = {kLibraries, kExceptions, kShippedDeps,
                                           kModule,    kModuleLock, kPins,
-                                          kSources};
+                                          kSources,   kToolchain};
   absl::c_copy(kDebLocks, std::back_inserter(inputs));
   std::vector<Refusal> refusals;
   for (std::string_view path : inputs) {

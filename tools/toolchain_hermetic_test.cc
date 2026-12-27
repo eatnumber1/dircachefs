@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Nothing a C/C++ action takes from outside the Bazel workspace
-// comes from the host but glibc's runtime (third_party/llvm/README.md). The
+// comes from the host (third_party/llvm/README.md). The
 // probe is tools/cc_toolchain_probe.txt (PROBE), which the genrule of that
 // name makes with the toolchain's $(CC); PROBE_TOOLS are the tools it must
 // have run (tools/toolchain_probe.bzl). toolchain_hermetic_self_check_test
@@ -66,14 +66,24 @@ std::string Probe(std::string_view roots, std::string_view linker,
       linker, "== loaded\n", loaded, "== link\nLINK-OK\n== end\n");
 }
 
-TEST(ToolchainHermeticTest, OwnAndGlibcLibrariesAreHermetic) {
+TEST(ToolchainHermeticTest, ItsOwnLibrariesAreHermetic) {
+  EXPECT_THAT(
+      CheckToolchainProbe(Probe(kRoots, kRecords,
+                                "  60:\tcalling init: /w/lib/libm.so.6\n"
+                                "real: /cache/lib/libm.so.6\n"
+                                "  61:\tcalling init: /w/lib/libz.so\n"
+                                "real: /cache/lib/libz.so\n"),
+                          Tools()),
+      IsEmpty());
+}
+
+TEST(ToolchainHermeticTest, TheMachinesCLibraryIsFound) {
   EXPECT_THAT(CheckToolchainProbe(
                   Probe(kRoots, kRecords,
-                        "  60:\tcalling init: /lib/x86_64-linux-gnu/libm.so.6\n"
-                        "  61:\tcalling init: /w/lib/libz.so\n"
-                        "real: /cache/lib/libz.so\n"),
+                        "  60:\tcalling init: /lib/x86_64-linux-gnu/libc.so.6\n"
+                        "real: /usr/lib/x86_64-linux-gnu/libc.so.6\n"),
                   Tools()),
-              IsEmpty());
+              ElementsAre(HasSubstr("loads /lib/x86_64-linux-gnu/libc.so.6")));
 }
 
 TEST(ToolchainHermeticTest, ALibraryWithNoDirectoryIsJudgedByItsName) {
@@ -107,7 +117,7 @@ TEST(ToolchainHermeticTest, ALibraryOutsideTheRepositoryIsFound) {
                                 "real: /elsewhere/libq.so\n"),
                           Tools()),
       ElementsAre(HasSubstr(
-          "loads /w/lib/libq.so (/elsewhere/libq.so), neither glibc's")));
+          "loads /w/lib/libq.so (/elsewhere/libq.so), which is not in")));
 }
 
 TEST(ToolchainHermeticTest, AProbeWithNoRootsSaysSo) {

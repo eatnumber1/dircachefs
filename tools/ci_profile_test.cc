@@ -114,13 +114,13 @@ TEST(CiProfileTest, AnActionWithoutATargetGoesByItsOutput) {
 }
 
 TEST(CiProfileTest, LlvmIsFoundByTheRepositorysName) {
-  EXPECT_EQ(PartOf(Fetch("+llvm_distribution+dcfs_llvm", 0, 1)),
+  EXPECT_EQ(PartOf(Fetch("bedrock++toolchain+llvm_release", 0, 1)),
             ProfilePart::kLlvm);
-  EXPECT_EQ(PartOf(Fetch("dcfs_llvm", 0, 1)), ProfilePart::kLlvm);
-  EXPECT_EQ(PartOf(Event("Fetching repository", "dcfs_llvm", 0, 1)),
+  EXPECT_EQ(PartOf(Fetch("llvm_release", 0, 1)), ProfilePart::kLlvm);
+  EXPECT_EQ(PartOf(Event("Fetching repository", "llvm_release", 0, 1)),
             ProfilePart::kLlvm);
   EXPECT_EQ(PartOf(Fetch("toolchains_llvm+", 0, 1)), ProfilePart::kFetch);
-  EXPECT_EQ(PartOf(Fetch("+x+dcfs_llvm_extra", 0, 1)), ProfilePart::kFetch);
+  EXPECT_EQ(PartOf(Fetch("+x+llvm_release_extra", 0, 1)), ProfilePart::kFetch);
 }
 
 TEST(CiProfileTest, OtherEventsCountNowhere) {
@@ -152,7 +152,7 @@ TEST(CiProfileTest, EveryRowOfOneProfile) {
               R"("ph":"i","ts":100000000})"),
           Fetch("a+", 0, 10 * kSecond),
           Fetch("b+", 5 * kSecond, 10 * kSecond),
-          Fetch("+llvm_distribution+dcfs_llvm", 0, 40 * kSecond),
+          Fetch("bedrock++toolchain+llvm_release", 0, 40 * kSecond),
           Action(50 * kSecond, 2 * kSecond, "@@gawk+//:gawk"),
           Action(50 * kSecond, 3 * kSecond, "//dcfs:main"),
           Action(52 * kSecond, 1 * kSecond, "//tools:t"),

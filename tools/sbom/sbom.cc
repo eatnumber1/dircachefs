@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <iterator>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -18,6 +17,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
@@ -259,9 +259,13 @@ struct ModulePins {
   std::string llvm_version;
 };
 
-ModulePins PinsOf(const std::vector<ModuleCall> &calls) {
-  static const absl::NoDestructor<RE2> kRelease("LLVM-([0-9.]+)-Linux-X64");
+// `toolchain` is toolchain_files.txt.
+ModulePins PinsOf(const std::vector<ModuleCall> &calls,
+                  std::string_view toolchain) {
+  static const absl::NoDestructor<RE2> kRelease(
+      R"((?m)^LLVM-([0-9.]+)-Linux-X64\.tar\.xz )");
   ModulePins pins;
+  RE2::PartialMatch(toolchain, *kRelease, &pins.llvm_version);
   for (const ModuleCall &call : calls) {
     if (call.function == "bazel_dep") {
       pins.modules.insert_or_assign(call.Text("name"), call.Text("version"));
@@ -271,9 +275,6 @@ ModulePins PinsOf(const std::vector<ModuleCall> &calls) {
     } else if (call.function == "git_override") {
       pins.overrides.insert_or_assign(call.Text("module_name"),
                                       call.Text("commit"));
-    }
-    if (call.function == "llvm_distribution") {
-      RE2::FullMatch(call.Text("strip_prefix"), *kRelease, &pins.llvm_version);
     }
   }
   return pins;
@@ -341,7 +342,7 @@ absl::StatusOr<std::vector<SbomComponent>> LinkedComponents(
   for (const auto &[name, pin] : pins.toolchain_runtime) {
     if (module.llvm_version.empty()) {
       return InvalidArgumentErrorBuilder()
-             << "MODULE.bazel has no strip_prefix of an LLVM release for "
+             << "tools/sbom/toolchain_files.txt has no LLVM release for "
                 "'toolchain_runtime'";
     }
     ASSIGN_OR_RETURN(SbomComponent component,
@@ -404,11 +405,11 @@ absl::StatusOr<std::vector<SbomComponent>> TestComponents(
 }
 
 // Adds the Debian packages of `files` to the document each belongs in.
-absl::Status AddDebianPackages(const PinFiles &files,
-                               std::span<const ModuleCall> calls,
-                               const Pins &pins, SbomPair &sboms) {
-  ASSIGN_OR_RETURN(std::vector<DebianPackage> toolchain,
-                   ReadDebianPackages(ToolchainDebs(calls), files.sources));
+absl::Status AddDebianPackages(const PinFiles &files, const Pins &pins,
+                               SbomPair &sboms) {
+  ASSIGN_OR_RETURN(
+      std::vector<DebianPackage> toolchain,
+      ReadDebianPackages(ToolchainDebs(files.toolchain), files.sources));
   ASSIGN_OR_RETURN(std::vector<DebianPackage> testonly,
                    ReadDebianPackages(files.debs, files.sources));
   for (const auto &[binary, note] : pins.shipped_debs) {
@@ -419,8 +420,9 @@ absl::Status AddDebianPackages(const PinFiles &files,
     }
     return InvalidArgumentErrorBuilder()
            << "pins.json lists " << binary
-           << " as a shipped Debian package but the llvm_distribution call in "
-              "MODULE.bazel has none; fix: delete it from shipped_debs in "
+           << " as a shipped Debian package but "
+              "tools/sbom/toolchain_files.txt has none; fix: delete it from "
+              "shipped_debs in "
               "tools/sbom/pins.json; "
            << kSeeReadme;
   }
@@ -552,17 +554,10 @@ absl::StatusOr<std::vector<DebianPackage>> ReadDebianPackages(
   return packages;
 }
 
-std::string ToolchainDebs(std::span<const ModuleCall> calls) {
+std::string ToolchainDebs(std::string_view files) {
   std::string debs;
-  for (const ModuleCall &call : calls) {
-    if (call.function != "llvm_distribution") continue;
-    for (std::string_view argument : {"sysroot_debs", "runtime_debs"}) {
-      auto urls = call.arguments.find(argument);
-      if (urls == call.arguments.end()) continue;
-      for (std::string_view url : urls->second) {
-        absl::StrAppend(&debs, url.substr(url.rfind('/') + 1), "\n");
-      }
-    }
+  for (std::string_view line : absl::StrSplit(files, '\n')) {
+    if (absl::StrContains(line, ".deb ")) absl::StrAppend(&debs, line, "\n");
   }
   return debs;
 }
@@ -611,14 +606,14 @@ absl::StatusOr<SbomPair> MakeSboms(const PinFiles &files, const Pins &pins,
                                    std::optional<std::string_view> graph) {
   ASSIGN_OR_RETURN(std::vector<ModuleCall> calls,
                    ParseModuleFile(files.module));
-  ModulePins module = PinsOf(calls);
+  ModulePins module = PinsOf(calls, files.toolchain);
   SbomPair sboms{.shipped = {.name = "dcfs-shipped", .components = {}},
                  .testonly = {.name = "dcfs-testonly", .components = {}}};
   ASSIGN_OR_RETURN(sboms.shipped.components,
                    LinkedComponents(files, module, pins, graph));
   ASSIGN_OR_RETURN(sboms.testonly.components,
                    TestComponents(files, module, pins));
-  RETURN_IF_ERROR(AddDebianPackages(files, calls, pins, sboms));
+  RETURN_IF_ERROR(AddDebianPackages(files, pins, sboms));
   sboms.testonly.components = MergeByPurl(std::move(sboms.testonly.components));
   return sboms;
 }

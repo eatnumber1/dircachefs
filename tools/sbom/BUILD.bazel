@@ -12,6 +12,7 @@ tree_files()
 exports_files([
     "debian_sources.tsv",
     "pins.json",
+    "toolchain_files.txt",
 ])
 
 # What pins.json says of each pin.
@@ -120,11 +121,13 @@ cc_test(
     data = [
         "debian_sources.tsv",
         "pins.json",
+        "toolchain_files.txt",
         "//:MODULE.bazel",
         "//:MODULE.bazel.lock",
         "//dcfs:linked_deps",
         "//third_party/debian:sbom_debs.lock",
         "//tools:bazel",
+        "@bedrock//third_party/llvm:toolchain.bzl",
     ],
     env = {
         "BAZEL_LAUNCHER": "$(rootpath //tools:bazel)",
@@ -134,6 +137,8 @@ cc_test(
         "MODULE": "$(rootpath //:MODULE.bazel)",
         "PINS": "$(rootpath pins.json)",
         "SOURCES": "$(rootpath debian_sources.tsv)",
+        "TOOLCHAIN": "$(rootpath @bedrock//third_party/llvm:toolchain.bzl)",
+        "TOOLCHAIN_FILES": "$(rootpath toolchain_files.txt)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -217,6 +222,7 @@ cc_test(
     srcs = ["sbom_tool_test.cc"],
     data = [
         "debian_sources.tsv",
+        "toolchain_files.txt",
         "pins.json",
         "testdata/seeded_vulnerable.cdx.json",
         ":fake_git",
