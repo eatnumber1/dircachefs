@@ -11,6 +11,7 @@
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/statusor.h"
+#include "absl/types/span.h"
 
 namespace dcfs {
 
@@ -47,6 +48,13 @@ absl::StatusOr<SourceTree> ReadSourceTree(
 
 // The lines of `text`, without the empty one after the last newline.
 std::vector<std::string_view> TextLines(std::string_view text);
+
+// Whether `path` begins with one of `tops`, such as "dcfs/".
+bool IsBelowOneOf(std::string_view path,
+                  absl::Span<const std::string_view> tops);
+
+// Whether `path` ends in .cc or .h.
+bool IsCxxFile(std::string_view path);
 
 // The last component of `path`.
 std::string_view BaseName(std::string_view path);

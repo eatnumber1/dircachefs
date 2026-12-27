@@ -43,13 +43,12 @@ for tests.
   "so that a test can". Describe a seam by what it does in production
   ("the bound trades memory against how often a prune happens"), never by
   who calls it.
-- **Enforced** by `tools/repo_shape.py` (`no_test_only_comments`, run by
-  `//tools:repo_shape_test` over `dcfs/` and `bench/` minus `*_test.cc` and
+- **Enforced** by `//tools/repo_shape` (`no_test_only_comments`, over
+  `bedrock/`, `dcfs/`, `fusewire/` and `bench/` minus `*_test.cc` and
   `testonly/`): a comment that gives tests as the reason for code
   (`only in/for/by tests`, `for (the) tests`, `test-only`, `for testing`,
   `so (that) a test can`, `a test that`) or a `ForTest`/`_for_test` name
   fails the build. Sentences about the suite itself ("the test suite", "the
-  testonly builds") pass. An allowlist entry (`TEST_REASON_ALLOWLIST`) needs
-  a reason; there are none. The check cannot see a seam with a neutral
+  testonly builds") pass. The check cannot see a seam with a neutral
   name: the reviewer asks of every new knob "what does this do in
   production?".

@@ -39,6 +39,7 @@ cc_library(
     testonly = True,
     srcs = ["cxx_text.cc"],
     hdrs = ["cxx_text.h"],
+    visibility = ["//tools/repo_shape:__pkg__"],
     deps = [
         "@absl//absl/algorithm:container",
         "@absl//absl/base:no_destructor",

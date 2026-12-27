@@ -7,12 +7,14 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/btree_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/types/span.h"
 #include "simdjson.h"
 #include "tools/rule_tree.h"
 
@@ -59,6 +61,16 @@ std::vector<std::string_view> TextLines(std::string_view text) {
   std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
   if (lines.back().empty()) lines.pop_back();
   return lines;
+}
+
+bool IsBelowOneOf(std::string_view path,
+                  absl::Span<const std::string_view> tops) {
+  return absl::c_any_of(
+      tops, [path](std::string_view top) { return path.starts_with(top); });
+}
+
+bool IsCxxFile(std::string_view path) {
+  return path.ends_with(".cc") || path.ends_with(".h");
 }
 
 std::string_view BaseName(std::string_view path) {

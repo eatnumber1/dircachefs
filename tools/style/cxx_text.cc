@@ -105,18 +105,31 @@ std::vector<Span> Spans(std::string_view text) {
   return spans;
 }
 
-}  // namespace
+enum class Blank { kComments, kCommentsAndLiterals };
 
-std::string CodeText(std::string_view text) {
-  std::string code(text);
+std::string WithBlanks(std::string_view text, Blank blank) {
+  std::string blanked(text);
   for (const Span &span : Spans(text)) {
+    if (blank == Blank::kComments && !span.comment) {
+      continue;
+    }
     for (size_t at = span.begin; at < span.end; ++at) {
-      if (code[at] != '\n') {
-        code[at] = ' ';
+      if (blanked[at] != '\n') {
+        blanked[at] = ' ';
       }
     }
   }
-  return code;
+  return blanked;
+}
+
+}  // namespace
+
+std::string CodeText(std::string_view text) {
+  return WithBlanks(text, Blank::kCommentsAndLiterals);
+}
+
+std::string WithoutComments(std::string_view text) {
+  return WithBlanks(text, Blank::kComments);
 }
 
 std::vector<CxxComment> CxxComments(std::string_view text) {

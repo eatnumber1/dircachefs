@@ -3,18 +3,28 @@
 
 #include <vector>
 
+#include "tools/repo_shape/cxx_checks.h"
 #include "tools/repo_shape/shell_checks.h"
 #include "tools/repo_shape/source_tree.h"
+#include "tools/repo_shape/testonly_friends.h"
 #include "tools/repo_shape/text_checks.h"
 
 namespace dcfs {
 
 std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
   return {
+      {.name = "absl_prefixed_status_macros",
+       .refusals = AbslPrefixedStatusMacros(tree)},
+      {.name = "absl_std_aliases", .refusals = AbslStdAliases(tree)},
       {.name = "agents_md_links", .refusals = AgentsMdLinks(tree)},
+      {.name = "debug_logging", .refusals = DebugLogging(tree)},
       {.name = "disabled_checks_listed",
        .refusals = DisabledChecksListed(tree)},
+      {.name = "errno_outside_wrappers",
+       .refusals = ErrnoOutsideWrappers(tree)},
+      {.name = "filesystem_choices", .refusals = FilesystemChoices(tree)},
       {.name = "first_person_in_docs", .refusals = FirstPersonInDocs(tree)},
+      {.name = "fixed_arrays", .refusals = FixedArrays(tree)},
       {.name = "guest_scripts_used", .refusals = GuestScriptsUsed(tree)},
       {.name = "guest_shell_lines", .refusals = GuestShellLines(tree)},
       {.name = "guest_sleeps", .refusals = GuestSleeps(tree)},
@@ -23,9 +33,17 @@ std::vector<CheckResult> DeclaredFileChecks(const SourceTree &tree) {
       {.name = "new_guest_script_thin_glue",
        .refusals = NewGuestScriptThinGlue(tree)},
       {.name = "no_new_guest_shell", .refusals = NoNewGuestShell(tree)},
+      {.name = "no_test_only_comments", .refusals = NoTestOnlyComments(tree)},
+      {.name = "no_testonly_friends", .refusals = NoTestonlyFriends(tree)},
+      {.name = "node_hash_without_reason",
+       .refusals = NodeHashWithoutReason(tree)},
+      {.name = "nodiscard_on_status", .refusals = NodiscardOnStatus(tree)},
+      {.name = "project_prefix", .refusals = ProjectPrefix(tree)},
       {.name = "shell_absent_defaults", .refusals = ShellAbsentDefaults(tree)},
       {.name = "split_code_spans", .refusals = SplitCodeSpans(tree)},
       {.name = "third_party_readmes", .refusals = ThirdPartyReadmes(tree)},
+      {.name = "unsafe_buffer_pragma", .refusals = UnsafeBufferPragma(tree)},
+      {.name = "unseeded_random", .refusals = UnseededRandom(tree)},
   };
 }
 

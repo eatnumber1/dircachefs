@@ -27,5 +27,5 @@ in as a pinned Bazel external (sha256-checked, as
 "Binary" is git's own classification: `git ls-files --eol` shows
 `i/-text` for the index side. Every such tracked file is listed in
 `tools/approved_binaries.txt` (path, approver and date, reason), and
-`tools/repo_shape.py` fails on a binary that is not listed and on a row
+`//tools/repo_shape` fails on a binary that is not listed and on a row
 whose file is gone or no longer binary (step 25.86).

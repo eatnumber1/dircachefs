@@ -53,10 +53,32 @@ cc_library(
     srcs = ["checks.cc"],
     hdrs = ["checks.h"],
     deps = [
+        ":cxx_checks",
         ":shell_checks",
         ":source_tree",
+        ":testonly_friends",
         ":text_checks",
         "//tools:refusal",
+    ],
+)
+
+cc_library(
+    name = "cxx_checks",
+    testonly = True,
+    srcs = ["cxx_checks.cc"],
+    hdrs = ["cxx_checks.h"],
+    deps = [
+        ":carried_copies",
+        ":known_counts",
+        ":source_tree",
+        "//tools:refusal",
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:btree",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/strings",
+        "@re2",
     ],
 )
 
@@ -145,12 +167,31 @@ cc_library(
     hdrs = ["source_tree.h"],
     deps = [
         "//tools:rule_tree",
+        "@absl//absl/algorithm:container",
         "@absl//absl/container:btree",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/types:span",
         "@simdjson",
+    ],
+)
+
+cc_library(
+    name = "testonly_friends",
+    testonly = True,
+    srcs = ["testonly_friends.cc"],
+    hdrs = ["testonly_friends.h"],
+    deps = [
+        ":source_tree",
+        "//tools:refusal",
+        "//tools/style:cxx_text",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:no_destructor",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+        "@re2",
     ],
 )
 
@@ -183,6 +224,23 @@ cc_test(
     deps = [
         ":carried_copies",
         ":source_tree",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "cxx_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cxx_checks_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":cxx_checks",
+        ":source_tree",
+        "//tools:refusal_testonly",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
@@ -334,6 +392,22 @@ cc_test(
         "//tools:rule_tree",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "testonly_friends_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["testonly_friends_test.cc"],
+    data = ["//:rule_files"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":source_tree",
+        ":testonly_friends",
+        "//tools:refusal_testonly",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
