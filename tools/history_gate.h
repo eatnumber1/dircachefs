@@ -328,6 +328,22 @@ bool MisplacedWaiver(std::string_view text);
 std::string WaiverProblem(std::string_view reason, std::string_view label,
                           std::string_view date, const WaiverFacts &facts);
 
+// An entry that is written as a waiver and can waive no test, by its words
+// alone.
+struct UnusableWaiver {
+  size_t entry = 0;  // its index
+  std::string problem;
+};
+
+// The entries whose reason is one of the three of WaiverProblem but breaks its
+// form, or gives a test file as the subject: no list of tests is needed to say
+// so. Judged only where the words are surely a waiver's (`moved to` a label,
+// `russ` and a year), since prose of a living test may begin alike; and not
+// where another entry of a sound form names every one of its labels.
+// JudgeLostTest judges all of them again, with the run set.
+std::vector<UnusableWaiver> UnusableWaivers(
+    const std::vector<WeakensEntry> &entries);
+
 // What the entries say of `label`, a test that BASE ran and TIP does not.
 struct WaiverJudgement {
   // The index of the first entry that names `label` and gives a reason that

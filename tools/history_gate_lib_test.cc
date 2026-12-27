@@ -743,6 +743,7 @@ TEST(WaiverProblem, MovedAndSubsumedNeedATestInTheRunSetAtTip) {
   EXPECT_THAT(Problem("moved to "), HasSubstr("takes one label"));
   EXPECT_THAT(Problem("moved to //x:"), HasSubstr("takes one label"));
   EXPECT_THAT(Problem("moved to //x:t,y"), HasSubstr("takes one label"));
+  EXPECT_THAT(Problem("moved to //x:t."), HasSubstr("not even a full stop"));
   EXPECT_THAT(Problem("Moved to //x:t"), HasSubstr("none of the three"));
 }
 
@@ -755,6 +756,8 @@ TEST(WaiverProblem, ADeletedSubjectExistsAtBaseAndNotAtTip) {
   EXPECT_THAT(Problem("subject deleted: never/was.cc"),
               HasSubstr("never/was.cc does not exist at BASE"));
   EXPECT_THAT(Problem("subject deleted: "), HasSubstr("takes one path"));
+  EXPECT_THAT(Problem("subject deleted: old/subject.cc."),
+              HasSubstr("not even a full stop"));
   // The test is no subject: not a test file, nor a file the lost test names.
   for (std::string_view path : {"tools/foo_test.cc", "test/qemu/guest/x.sh",
                                 "a/BUILD.bazel", "old/own.cc"}) {
@@ -816,6 +819,59 @@ TEST(MisplacedWaiver, NoOtherEntryIsOne) {
         "tools/x_test.cc X.Y: its check moved to //a:v", "//a:u:", ""}) {
     EXPECT_FALSE(MisplacedWaiver(text)) << text;
   }
+}
+
+// The indices of the entries that UnusableWaivers names.
+std::vector<size_t> Unusable(const std::vector<std::string_view> &texts) {
+  std::vector<WeakensEntry> entries;
+  entries.reserve(texts.size());
+  for (std::string_view text : texts) entries.push_back(Entry(text));
+  std::vector<size_t> found;
+  for (const UnusableWaiver &unusable : UnusableWaivers(entries)) {
+    EXPECT_FALSE(unusable.problem.empty());
+    found.push_back(unusable.entry);
+  }
+  return found;
+}
+
+TEST(UnusableWaivers, AReasonInAWrongForm) {
+  for (std::string_view text :
+       {"//a:u: subsumed by //a:v.",
+        "//a:u: subsumed by //a:v: it reads the lists itself",
+        "//a:u: moved to //a:v and more",
+        "//a:u: moved to //a:", "//a:u: subject deleted: tools/x.py.",
+        "//a:u: subject deleted: a.cc and b.cc",
+        "//a:u: subject deleted: test/qemu/guest/x.sh, whose log it read",
+        "//a:u: subject deleted: formal/known_bugs/x.cfg",
+        "//a:u: russ 2026-12-25: \"Yes please\"",
+        "//a:u: russ 2026-12-24: Yes please", "//a:u: russ 2026-12-24: \"\""}) {
+    EXPECT_THAT(Unusable({text}), ::testing::ElementsAre(0)) << text;
+  }
+}
+
+// What needs the list of tests or the trees is the run set's to judge, and
+// prose of a living test may begin with a waiver's words.
+TEST(UnusableWaivers, NoOtherEntryIsOne) {
+  for (std::string_view text :
+       {"//a:u: moved to //a:v", "//a:u: subsumed by //a:nowhere, WHY.",
+        "//a:u: subject deleted: never/was.cc",
+        "//a:u: russ 2026-12-24: \"Yes please\"",
+        "//a:u: no gate runs it any more", "//a:u: moved to a file of its own",
+        "//a:u: russ asked for it", "none: docs", ""}) {
+    EXPECT_THAT(Unusable({text}), ::testing::IsEmpty()) << text;
+  }
+}
+
+TEST(UnusableWaivers, AnotherEntryOfASoundFormMakesUpForIt) {
+  EXPECT_THAT(Unusable({"//a:u: moved to //a:v.", "//a:u: moved to //a:v"}),
+              ::testing::IsEmpty());
+  // An ordinary line about the test is no waiver of it.
+  EXPECT_THAT(Unusable({"//a:u: one row fewer", "//a:u: moved to //a:v."}),
+              ::testing::ElementsAre(1));
+  // Of two labels, one is left without.
+  EXPECT_THAT(
+      Unusable({"//a:t, //a:u: moved to //a:v.", "//a:u: moved to //a:v"}),
+      ::testing::ElementsAre(0));
 }
 
 TEST(WaiverProblem, AnythingElseIsNoneOfTheThree) {

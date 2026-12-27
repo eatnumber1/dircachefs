@@ -5268,6 +5268,16 @@ class WaiverTest : public RunSetTest {
     EXPECT_THAT(run.out, HasSubstr(why));
     return run;
   }
+
+  // The refusal of an entry whose words alone show that it waives nothing: it
+  // comes with the range checks, before the run set is listed.
+  void RefusedByItsForm(std::string_view entry, std::string_view why) {
+    DropUForV(absl::StrCat("Weakens: ", entry, "\n"));
+    ForgetLogs();
+    Refuses(absl::StrCat("history gate: REFUSED: ", ShortId(Rev("HEAD")),
+                         ": `Weakens: ", entry, "` waives no test: ", why));
+    EXPECT_EQ(Log(".runset"), "") << "the run set was listed after a refusal";
+  }
 };
 
 TEST_F(WaiverTest, AMovedTestWhoseTargetRunsIsWaivedAndTheGateSaysSo) {
@@ -5300,6 +5310,10 @@ TEST_F(WaiverTest, AWaiverWhoseLabelIsNotFirstIsRefusedWithTheRangeChecks) {
       "its label does not come first; fix: "));
   EXPECT_THAT(run.out, HasSubstr("`Weakens: //a:t: moved to //x:t[, WHY]`"));
   EXPECT_EQ(Log(".runset"), "") << "the run set was listed after a refusal";
+}
+
+TEST_F(WaiverTest, AFullStopAfterTheLabelIsRefusedWithTheRangeChecks) {
+  RefusedByItsForm("//a:u: subsumed by //a:v.", "`subsumed by ` takes one");
 }
 
 TEST_F(WaiverTest, ASubsumedByAManualTestIsRefused) {
@@ -5346,6 +5360,18 @@ class DeletedFileTest : public WaiverTest {
     return base;
   }
 
+  // A test file is known by its name: nothing was asked of Bazel, and the run
+  // set was not listed.
+  void RefusedAsATestByName(const std::string &base) {
+    ForgetLogs();
+    Result run = Gate({base, "HEAD"});
+    EXPECT_EQ(run.code, 1) << run.out;
+    EXPECT_THAT(run.out, HasSubstr("` waives no test: "));
+    EXPECT_THAT(run.out, HasSubstr("is the test, not what it tests"));
+    EXPECT_EQ(Log(".ownsources"), "");
+    EXPECT_EQ(Log(".runset"), "");
+  }
+
   Result RefusedAsTheTest(const std::string &base, const Vars &extra = {}) {
     Result run = Gate({base, "HEAD"}, extra);
     EXPECT_EQ(run.code, 1) << run.out;
@@ -5357,14 +5383,11 @@ class DeletedFileTest : public WaiverTest {
 };
 
 TEST_F(DeletedFileTest, ADeletedTestFileIsTheTestNotWhatItTests) {
-  std::string base = DeleteSubject("tools/foo_test.cc");
-  RefusedAsTheTest(base);
-  // A test file is known by its name: nothing was asked of Bazel.
-  EXPECT_EQ(Log(".ownsources"), "");
+  RefusedAsATestByName(DeleteSubject("tools/foo_test.cc"));
 }
 
 TEST_F(DeletedFileTest, ADeletedGuestScriptIsTheTestNotWhatItTests) {
-  RefusedAsTheTest(DeleteSubject("test/qemu/guest/x.sh"));
+  RefusedAsATestByName(DeleteSubject("test/qemu/guest/x.sh"));
 }
 
 TEST_F(DeletedFileTest, ASourceOfTheTestThatIsNoTestByNameIsRefusedToo) {
@@ -5453,13 +5476,12 @@ TEST_F(WaiverTest, RussWithARealDateAndWordsWaives) {
 }
 
 TEST_F(WaiverTest, ADateAfterTheCommitsIsRefused) {
-  DropUForV("Weakens: //a:u: russ 2999-01-01: \"Yes please\"\n");
-  RefusedBecause("is after the commit's");
+  RefusedByItsForm("//a:u: russ 2999-01-01: \"Yes please\"",
+                   "the date 2999-01-01 is after the commit's");
 }
 
 TEST_F(WaiverTest, EmptyWordsAreRefused) {
-  DropUForV("Weakens: //a:u: russ 2020-01-02: \"\"\n");
-  RefusedBecause("words are empty");
+  RefusedByItsForm("//a:u: russ 2020-01-02: \"\"", "russ's words are empty");
 }
 
 TEST_F(WaiverTest, TheRefusalSaysTheThreeFormsAndThatTheThirdMeansAskingRuss) {

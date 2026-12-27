@@ -1140,7 +1140,9 @@ Named NamedWord(std::string_view rest) {
   std::string_view word = rest.substr(0, end);
   bool more = end != std::string_view::npos;
   bool comma = absl::ConsumeSuffix(&word, ",");
-  return {.word = word, .well_formed = !word.empty() && (comma || !more)};
+  return {.word = word,
+          .well_formed =
+              !word.empty() && (comma || !more) && !absl::EndsWith(word, ".")};
 }
 
 }  // namespace
@@ -1172,15 +1174,21 @@ std::optional<ParsedWeakens> ParseWeakensEntry(std::string_view text) {
 
 namespace {
 
+// A problem of how `moved to` or `subsumed by` is written.
+std::string MovedFormProblem(std::string_view form, std::string_view rest) {
+  Named x = NamedWord(rest);
+  if (x.well_formed && IsLabel(x.word)) return "";
+  return absl::StrCat("`", form,
+                      "` takes one label of a test, then `, WHY` or nothing, "
+                      "not even a full stop");
+}
+
 // A problem of `moved to` or `subsumed by`: its test is in TIP's run set.
 std::string MovedProblem(std::string_view form, std::string_view rest,
                          const WaiverFacts &facts) {
+  std::string written = MovedFormProblem(form, rest);
+  if (!written.empty()) return written;
   Named x = NamedWord(rest);
-  if (!x.well_formed || !IsLabel(x.word)) {
-    return absl::StrCat("`", form,
-                        "` takes one label of a test, then `, WHY` or "
-                        "nothing");
-  }
   if (!facts.tip_run.contains(x.word)) {
     return absl::StrCat(x.word,
                         " is not in the run set at TIP (a test of the tree "
@@ -1189,17 +1197,27 @@ std::string MovedProblem(std::string_view form, std::string_view rest,
   return "";
 }
 
-// A problem of `subject deleted:`: its path was at BASE and is not at TIP, and
-// is no part of the test.
-std::string DeletedProblem(std::string_view rest, std::string_view label,
-                           const WaiverFacts &facts) {
+// A problem of how `subject deleted:` is written, or of a path that is a test
+// by its name alone.
+std::string DeletedFormProblem(std::string_view rest) {
   Named path = NamedWord(rest);
   if (!path.well_formed) {
-    return "`subject deleted: ` takes one path, then `, WHY` or nothing";
+    return "`subject deleted: ` takes one path, then `, WHY` or nothing, not "
+           "even a full stop";
   }
   if (IsTestFile(path.word)) {
     return absl::StrCat(path.word, " is the test, not what it tests");
   }
+  return "";
+}
+
+// A problem of `subject deleted:`: its path was at BASE and is not at TIP, and
+// is no part of the test.
+std::string DeletedProblem(std::string_view rest, std::string_view label,
+                           const WaiverFacts &facts) {
+  std::string written = DeletedFormProblem(rest);
+  if (!written.empty()) return written;
+  Named path = NamedWord(rest);
   if (!facts.exists_at_base(path.word)) {
     return absl::StrCat(path.word, " does not exist at BASE");
   }
@@ -1239,6 +1257,28 @@ std::string RussProblem(std::string_view rest, std::string_view date) {
   return "";
 }
 
+// What the words of `reason` alone show to be wrong with it as a waiver: empty
+// when nothing is, nothing when they are not surely a waiver's.
+std::optional<std::string> WaiverFormProblem(std::string_view reason,
+                                             std::string_view date) {
+  for (std::string_view form : {"moved to ", "subsumed by "}) {
+    std::string_view rest = reason;
+    if (!absl::ConsumePrefix(&rest, form)) continue;
+    if (!absl::StartsWith(rest, "//")) return std::nullopt;
+    return MovedFormProblem(form, rest);
+  }
+  std::string_view rest = reason;
+  if (absl::ConsumePrefix(&rest, "subject deleted: ")) {
+    return DeletedFormProblem(rest);
+  }
+  // A year, so no prose about what russ said.
+  if (absl::StartsWith(rest, "russ 2")) {
+    absl::ConsumePrefix(&rest, "russ ");
+    return RussProblem(rest, date);
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 bool MisplacedWaiver(std::string_view text) {
@@ -1273,6 +1313,34 @@ std::string WaiverProblem(std::string_view reason, std::string_view label,
   }
   if (absl::ConsumePrefix(&rest, "russ ")) return RussProblem(rest, date);
   return "the reason is none of the three forms";
+}
+
+std::vector<UnusableWaiver> UnusableWaivers(
+    const std::vector<WeakensEntry> &entries) {
+  std::vector<std::pair<UnusableWaiver, std::vector<std::string>>> wrong;
+  absl::btree_set<std::string> soundly_named;
+  for (size_t n = 0; n < entries.size(); ++n) {
+    std::optional<ParsedWeakens> parsed = ParseWeakensEntry(entries[n].text);
+    if (!parsed.has_value()) continue;
+    std::optional<std::string> problem =
+        WaiverFormProblem(parsed->reason, entries[n].date);
+    if (!problem.has_value()) continue;
+    if (problem->empty()) {
+      soundly_named.insert(parsed->labels.begin(), parsed->labels.end());
+    } else {
+      wrong.emplace_back(UnusableWaiver{.entry = n, .problem = *problem},
+                         parsed->labels);
+    }
+  }
+  std::vector<UnusableWaiver> unusable;
+  for (const auto &[waiver, labels] : wrong) {
+    if (!absl::c_all_of(labels, [&](const std::string &label) {
+          return soundly_named.contains(label);
+        })) {
+      unusable.push_back(waiver);
+    }
+  }
+  return unusable;
 }
 
 WaiverJudgement JudgeLostTest(std::string_view label,
