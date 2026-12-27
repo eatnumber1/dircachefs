@@ -23,10 +23,9 @@ and the two sanitizer suites:
 | `badges` | main only: commits the JSON of the README's coverage badge to the `badges` branch (`.github/ci/badges.sh`) | `reports` |
 
 These jobs run for a push to main, by the schedules, and for a pull request
-from a fork. For a pull request from a branch of this repository only `osv` and
-`reports` do: the check below judges it. On the pull requests that the merge
-queue makes to test others, those two don't run either: the push to main runs
-them.
+from a fork. For a pull request from a branch of this repository, the merge
+queue's own among them, none does: the check below judges it, and the push to
+main runs the rest. So a new finding of `osv` shows on main, not before.
 
 ## The presubmit
 

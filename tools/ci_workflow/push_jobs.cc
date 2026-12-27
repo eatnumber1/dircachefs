@@ -31,6 +31,9 @@ namespace {
 constexpr auto kChangeEvents =
     std::to_array<std::string_view>({"push", kForkPullRequest});
 
+// What JobRuns calls a pull request from a branch of this repository.
+constexpr std::string_view kOwnPullRequest = "pull_request";
+
 // A tag that the driver leaves out, and the job that runs its tests; no job
 // for the tests that run by name only.
 struct TagOwner {
@@ -158,14 +161,20 @@ bool RunsOn(const Workflow &ci, std::string_view name, std::string_view result,
   return runs.ok() && *runs;
 }
 
-// Whether a push may run `job`. A condition that cannot be read counts.
-bool MayRunOnAPush(const WorkflowJob &job) {
+// Whether `event`, a push to main or a pull request from a branch here, may
+// run `job`. A condition that cannot be read counts.
+bool MayRunOn(const WorkflowJob &job, std::string_view event) {
   static const absl::NoDestructor<RE2> kInput(R"(inputs\.\w+)");
-  // A push has no schedule and no inputs.
-  std::string condition =
-      absl::StrReplaceAll(job.condition, {{"github.event.schedule", "''"}});
+  // Neither event has a schedule or inputs. The job `kernels` has no run for a
+  // pull request from here to wait for.
+  bool pull_request = event == kOwnPullRequest;
+  std::string condition = absl::StrReplaceAll(
+      job.condition, {{"github.event.schedule", "''"},
+                      {"github.ref ", pull_request ? "'refs/pull/1/merge' "
+                                                   : "'refs/heads/main' "}});
   RE2::GlobalReplace(&condition, *kInput, "'' == 'true'");
-  absl::StatusOr<bool> runs = JobRuns(condition, "success", "push");
+  absl::StatusOr<bool> runs =
+      JobRuns(condition, pull_request ? "skipped" : "success", event);
   return !runs.ok() || *runs;
 }
 
@@ -475,7 +484,7 @@ Problems RunnerProblems(const Workflow &ci) {
   int runners = 0;
   std::vector<std::string> each;
   for (const WorkflowJob &job : ci.jobs) {
-    if (absl::c_linear_search(kNotBeside, job.name) || !MayRunOnAPush(job)) {
+    if (absl::c_linear_search(kNotBeside, job.name) || !MayRunOn(job, "push")) {
       continue;
     }
     std::string code = CodeLines(job.block);
@@ -498,14 +507,12 @@ Problems RunnerProblems(const Workflow &ci) {
   return problems;
 }
 
-Problems QueueBranchProblems(const Workflow &ci) {
+Problems OwnPullRequestProblems(const Workflow &ci) {
   Problems problems;
-  for (std::string_view name : {"osv", "reports"}) {
-    const WorkflowJob *job = FindJob(ci, name);
-    Require(job != nullptr && absl::EndsWith(job->condition,
-                                             " && !startsWith(github.head_ref, "
-                                             "'mergify/merge-queue/')"),
-            absl::StrCat("job ", name, " runs on the merge queue's branches"),
+  for (const WorkflowJob &job : ci.jobs) {
+    Require(!MayRunOn(job, kOwnPullRequest),
+            absl::StrCat("job ", job.name,
+                         " runs on a pull request from a branch here"),
             problems);
   }
   return problems;

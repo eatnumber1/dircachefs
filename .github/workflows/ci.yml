@@ -245,10 +245,10 @@
 # restore-keys do not bring the old one back; the old one ages out by itself.
 #
 # Pull requests: one from a branch of this repository is judged by the check
-# `//:presubmit` of presubmit.yml, on BuildBuddy, and here only `osv` and
-# `reports` run for it. One from a fork gets no BuildBuddy key, so the jobs of a push run
-# for it here (the `if:` of `kernels`, which the other test jobs wait for, and
-# of the jobs that wait for nothing).
+# `//:presubmit` of presubmit.yml, on BuildBuddy, and no job here runs for it.
+# One from a fork gets no BuildBuddy key, so the jobs of a push run for it here
+# (the `if:` of `kernels`, which the other test jobs wait for, and of the jobs
+# that wait for nothing).
 name: CI
 
 on:
@@ -1770,9 +1770,11 @@ jobs:
     # restored read-only, never saved from here. The limit is 45
     # minutes for what a slow mirror costs (a run was cancelled at the former
     # 20).
-    # Not on the merge queue's branches: it waits for //:presubmit alone, and
-    # the push to main scans the same commits.
-    if: ${{ github.event.schedule != '11 8 * * *' && !startsWith(github.head_ref, 'mergify/merge-queue/') }}
+    # Not for a pull request from a branch here: //:presubmit alone judges it,
+    # the push to main scans the same commits, and the account's 20 runners are
+    # what the presubmits wait for (osv and reports held 1.8 of them on
+    # 2026-12-27).
+    if: ${{ github.event.schedule != '11 8 * * *' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -2741,7 +2743,7 @@ jobs:
     # went (step 26.16, bazel-profile-*). One job, so that the tools are built
     # once and not in each producer; not in `badges`, whose token may write. An
     # input that is not there costs its own table, or the badge, only.
-    if: ${{ !cancelled() && !startsWith(github.head_ref, 'mergify/merge-queue/') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository) }}
     needs:
       - presubmit
       - coverage
