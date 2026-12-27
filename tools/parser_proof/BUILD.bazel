@@ -15,6 +15,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
+load(":acl_proofs.bzl", "acl_proof")
 load(
     ":proofs.bzl",
     "call_proof",
@@ -2815,6 +2816,221 @@ call_proof(
 
 # The flags of every proof that has no `config`.
 heap_canaries()
+
+# dcfs/nfs4_acl.cc (acl_proofs.bzl). FIRST and SECOND are entries of a list of
+# one or two, by their place in the harness's kKinds.
+acl_proof(
+    name = "acl_access",
+    source = "proof_only/harness_acl_access.cc",
+    parts = 24,
+    one = [
+        "FIRST=3",
+        "SECOND=2",
+    ],
+    plants = [
+        (
+            "a_refusal_decides_nothing",
+            "let-in",
+            [
+                "FIRST=2",
+                "SECOND=2",
+            ],
+            "    decided |= entry.rights;",
+            "    if (entry.allows) decided |= entry.rights;",
+        ),
+        (
+            "a_name_refused",
+            "let-in",
+            [
+                "FIRST=7",
+                "SECOND=2",
+            ],
+            "if (of.who == Who::kUnknown) return true;",
+            "if (of.who == Who::kUnknown) return false;",
+        ),
+        (
+            "a_name_with_a_sign_is_a_number",
+            "let-in",
+            [
+                "FIRST=7",
+                "NAMES_ARE_USERS",
+            ],
+            "!absl::c_all_of(name, absl::ascii_isdigit) ||",
+            "",
+        ),
+        (
+            "a_group_of_the_owner_refused",
+            "let-in",
+            [
+                "FIRST=5",
+                "SECOND=0",
+            ],
+            "return asking != Who::kEveryone;",
+            "return asking != Who::kEveryone && asking != Who::kOwner;",
+        ),
+        (
+            "another_group_refused",
+            "let-in",
+            [
+                "FIRST=5",
+                "SECOND=6",
+            ],
+            "return asking != Who::kEveryone;",
+            "return asking != Who::kEveryone && asking != Who::kGroup;",
+        ),
+        (
+            "the_owning_group_refused",
+            "let-in",
+            [
+                "FIRST=1",
+                "SECOND=5",
+            ],
+            "if (of.who == Who::kOwningGroup || of.who == Who::kGroup) {",
+            "if (of.who == Who::kGroup) {",
+        ),
+        (
+            "the_owner_refused_by_number",
+            "let-in",
+            [
+                "FIRST=3",
+                "SECOND=0",
+            ],
+            "return of.who == Who::kUser && asking == Who::kOwner;",
+            "return of.who == Who::kUser && asking == Who::kUnknown;",
+        ),
+        (
+            "one_right_to_write_is_enough",
+            "let-in",
+            ["FIRST=2"],
+            "if ((rights & write) == write) permissions |= ACL_WRITE;",
+            "if ((rights & write) != 0) permissions |= ACL_WRITE;",
+        ),
+        (
+            "removing_from_a_directory",
+            "let-in",
+            ["FIRST=2"],
+            "if (directory) write |= NFS4_ACE_DELETE_CHILD;",
+            "if (directory) write |= NFS4_ACE_WRITE_DATA;",
+        ),
+        (
+            "an_entry_for_new_children",
+            "let-in",
+            ["FIRST=8"],
+            "    if ((flags & NFS4_ACE_INHERIT_ONLY_ACE) != 0) continue;\n",
+            "",
+        ),
+        (
+            "an_entry_for_the_log",
+            "let-in",
+            ["FIRST=8"],
+            "bool allows = type == NFS4_ACE_ACCESS_ALLOWED_ACE_TYPE;",
+            "bool allows = type != NFS4_ACE_ACCESS_DENIED_ACE_TYPE;",
+        ),
+        (
+            "a_user_left_out",
+            "let-in",
+            [
+                "FIRST=3",
+                "SECOND=2",
+            ],
+            "    if (entry.principal.who != Who::kUser &&\n        entry",
+            "    if (entry",
+        ),
+        (
+            "a_group_left_out",
+            "let-in",
+            [
+                "FIRST=5",
+                "SECOND=2",
+            ],
+            "Who::kUser &&\n        entry.principal.who != Who::kGroup) {",
+            "Who::kUser) {",
+        ),
+        (
+            "a_user_for_a_group",
+            "let-in",
+            ["FIRST=3"],
+            ".who = group ? Who::kGroup : Who::kUser",
+            ".who = group ? Who::kUser : Who::kGroup",
+        ),
+        (
+            "refused_at_the_end",
+            "refused",
+            ["FIRST=2"],
+            "if (list.size() < padded) {",
+            "if (list.size() <= padded) {",
+        ),
+        (
+            "wide_permissions",
+            "size",
+            ["FIRST=3"],
+            "AppendLittleEndian(posix, permissions, sizeof(uint16_t));",
+            "AppendLittleEndian(posix, permissions, sizeof(uint32_t));",
+        ),
+        (
+            "another_version",
+            "version",
+            ["FIRST=2"],
+            "AppendLittleEndian(posix, POSIX_ACL_XATTR_VERSION,",
+            "AppendLittleEndian(posix, POSIX_ACL_XATTR_VERSION + 1,",
+        ),
+        (
+            "an_unknown_tag",
+            "tag",
+            ["FIRST=2"],
+            "posix[{ACL_MASK, kNoId}] = mask;",
+            "posix[{ACL_MASK - 1, kNoId}] = mask;",
+        ),
+        (
+            "none_for_the_others",
+            "no-entry-for-the-others",
+            ["FIRST=2"],
+            "posix[{ACL_OTHER, kNoId}] =",
+            "posix[{ACL_MASK, kNoId}] =",
+        ),
+    ],
+)
+
+acl_proof(
+    name = "acl_number",
+    source = "proof_only/harness_acl_access.cc",
+    defines = ["ANY_NUMBER"],
+    parts = 5,
+    one = [],
+    plants = [
+        (
+            "too_large_a_number",
+            "let-in",
+            [],
+            "!absl::SimpleAtoi(name, &id)) {",
+            "(static_cast<void>(absl::SimpleAtoi(name, &id)), false)) {",
+        ),
+        (
+            "half_a_number",
+            "let-in",
+            [],
+            "Who::kUser, .id = id};",
+            "Who::kUser, .id = id & 0xffffU};",
+        ),
+    ],
+)
+
+cc_library(
+    name = "acl_common",
+    hdrs = ["acl_common.h"],
+    deps = ["//bedrock/proof:crucible"],
+)
+
+cc_library(
+    name = "acl_stubs",
+    srcs = ["proof_only/acl_stubs.cc"],
+    deps = [
+        "//bedrock:span_of",
+        "//bedrock:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+    ],
+)
 
 # Making things durable (durable_stubs.cc): a program's sync, and what a sync
 # point asks of the backing filesystem.
