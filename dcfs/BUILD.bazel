@@ -4655,6 +4655,25 @@ qemu_cc_test(
     ],
 )
 
+# The sanitizer builds check the bounds of a std::span: the release does not
+# (russ, 2026-12-22).
+qemu_cc_test(
+    name = "sanitizer_hardening_test",
+    size = "small",
+    srcs = ["sanitizer_hardening_test.cc"],
+    kernel_series = "it checks a sanitizer build's flags, not a kernel",
+    target_compatible_with = select({
+        "//tools/build_settings:asan_build": [],
+        "//tools/build_settings:ubsan_build": [],
+        "//tools/build_settings:msan_build": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "@absl//absl/base:nullability",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The direct dependents of //bedrock:backing_syscalls, for
 # //tools:backing_syscalls_users_test (step 26.7): which targets may reach the
 # backing filesystem through syscalls is a golden list

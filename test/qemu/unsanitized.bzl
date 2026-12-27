@@ -21,6 +21,7 @@ _COPTS = {
         "-fsanitize=memory",
         "-fsanitize-memory-track-origins=2",
         "-DMEMORY_SANITIZER",
+        "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
         "-O1",
         "-g",
         "-fno-omit-frame-pointer",

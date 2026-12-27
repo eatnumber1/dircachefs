@@ -153,7 +153,8 @@ agent work is H, unmerged quality work is Q, and 24.4-24.11 are M1.
     2026-10-24). Queued.
 0c. 25.113 standard-library hardening in test builds, not production
     (russ, 2026-10-24: "Also agreed to add standard-library hardening in test
-    builds"). Queued.
+    builds"). Done 2026-12-27 in the asan, ubsan and msan builds; the plain
+    test build has none.
 0d. 25.114 lifetime annotations and dangling checks (russ, 2026-10-24: "also
     adding lifetime annotations"). Queued.
 0e. 25.116 parse, don't validate: inventory the input boundaries, then convert
