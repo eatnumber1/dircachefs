@@ -35,6 +35,14 @@ report lists. Measured on //tools/fuse_extract:analysis_test (aquery with
 its compilations carry no profile instrumentation, and the code that links
 it is measured as before. In every other build the setting is already off,
 so the transition leaves their configuration unchanged.
+
+It also turns on the toolchain's `no_dotd_file` feature (`_FEATURES`;
+rules_cc, docs/features.md: "disabling `.d` file generating and parsing by
+bazel"). Bazel downloads the dependency file of every compile it takes from a
+remote cache, so each machine with an empty output base fetched LLVM's, about
+400 MB. Bazel uses the file to rerun a compile only for the headers it read.
+LLVM's headers change only with the pin, when nearly all of it compiles again
+anyway. A compile still sees only the headers its target declares.
 """
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
@@ -49,16 +57,24 @@ _UNINSTRUMENTED = {
     "//command_line_option:collect_code_coverage": False,
 }
 
+# The second is what Bazel makes `features` for the tools LLVM's build runs.
+_FEATURES = [
+    "//command_line_option:features",
+    "//command_line_option:host_features",
+]
+
 def _without_optional_dependencies_impl(settings, attr):
-    _ignore = (settings, attr)
+    _ignore = attr
     out = dict(_SETTINGS)
     out.update(_UNINSTRUMENTED)
+    for option in _FEATURES:
+        out[option] = settings[option] + ["no_dotd_file"]
     return out
 
 _without_optional_dependencies = transition(
     implementation = _without_optional_dependencies_impl,
-    inputs = [],
-    outputs = list(_SETTINGS.keys()) + list(_UNINSTRUMENTED.keys()),
+    inputs = _FEATURES,
+    outputs = list(_SETTINGS.keys()) + list(_UNINSTRUMENTED.keys()) + _FEATURES,
 )
 
 def _llvm_library_impl(ctx):

@@ -4,6 +4,7 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE", "NOT_SANITIZER_COMPATIBLE")
 load(":overlay.bzl", "llvm_library")
+load(":overlay_test.bzl", "no_dotd_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
@@ -83,6 +84,16 @@ llvm_library(
     name = "support",
     dep = "@llvm-project//llvm:Support",
     visibility = ["//visibility:public"],
+)
+
+# A machine with an empty output base downloads the dependency file of every
+# cached compile, so LLVM's compiles write none (overlay.bzl).
+no_dotd_test(
+    name = "no_dotd_test",
+    size = "small",
+    timeout = "short",
+    tags = ["llvm_static_analyzer"],
+    target_under_test = ":clang_analysis",
 )
 
 # Clang's Static Analyzer, with the libraries it needs (ast, basic, lex,
