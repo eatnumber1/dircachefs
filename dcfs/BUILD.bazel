@@ -319,6 +319,98 @@ cc_test(
     ],
 )
 
+# Those that a run knows.
+cc_library(
+    name = "hidden_files",
+    srcs = ["hidden_files.cc"],
+    hdrs = ["hidden_files.h"],
+    deps = [
+      ":file_handle",
+      ":hidden_name_notes",
+      ":hidden_names",
+      ":silly_renames",
+      ":sqlite",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/container:btree",
+      "@absl//absl/container:flat_hash_map",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/time",
+    ],
+)
+
+cc_test(
+    name = "hidden_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["hidden_files_test.cc"],
+    deps = [
+      "//bedrock:backing_syscalls",
+      ":file_handle",
+      ":hidden_files",
+      ":hidden_name_notes",
+      ":hidden_names",
+      ":silly_renames",
+      ":sqlite",
+      "//bedrock:syscalls",
+      "//bedrock/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:mount_stats_text",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/time",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# The database beside the cache's with the key of those names.
+cc_library(
+    name = "hidden_name_notes",
+    srcs = ["hidden_name_notes.cc"],
+    hdrs = ["hidden_name_notes.h"],
+    deps = [
+      ":file_handle",
+      ":hidden_names",
+      "//bedrock:span_of",
+      ":sqlite",
+      "//bedrock:status",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "hidden_name_notes_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["hidden_name_notes_test.cc"],
+    deps = [
+      "@sqlite//:sqlite3",
+      ":file_handle",
+      ":hidden_name_notes",
+      ":hidden_names",
+      ":sqlite",
+      "//bedrock:status",
+      "//bedrock/testonly:assert_ok_and_assign",
+      "//bedrock/testonly:files",
+      "@absl//absl/base:nullability",
+      "@absl//absl/functional:any_invocable",
+      "@absl//absl/log:globals",
+      "@absl//absl/log:scoped_mock_log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # The cache database's files reached by the directory's held descriptor
 # (docs/rules/design/fds-never-paths.md): SQLite's unix VFS's system calls.
 cc_library(
@@ -829,11 +921,13 @@ qemu_cc_test(
 # Fault-injection test for the group list's growth in backing.cc, the symlink
 # target buffer (see backing_fault_test.cc), a failing capget and a recorded or
 # failing capset, and the start and the stop with each SQLite call failing in
-# turn: link-time --wrap fakes for getgroups/readlinkat/statx/capget/capset and
+# turn: link-time --wrap fakes for
+# getgroups/getrandom/readlinkat/statx/capget/capset and
 # SQLite's prepare, step and bind, in a target of its own so the wrapping cannot
 # affect any other test.
 BACKING_FAULT_LINKOPTS = [
       "-Wl,--wrap=getgroups",
+      "-Wl,--wrap=getrandom",
       "-Wl,--wrap=readlinkat",
       "-Wl,--wrap=statx",
       "-Wl,--wrap=capget",
@@ -1543,8 +1637,6 @@ cc_library(
       "//bedrock:syscalls_process",
       "@absl//absl/cleanup",
       "@absl//absl/log",
-      "@absl//absl/random",
-      "@absl//absl/random:distributions",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -2093,6 +2185,8 @@ cc_library(
       ":sync_point",
       "//bedrock:credentials",
       "//bedrock:fusectl",
+      ":hidden_files",
+      ":hidden_names",
       ":migrate",
       ":mount_fds",
       ":mounts_below",
@@ -2153,6 +2247,12 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//fusewire:init_choice",
     "//fusewire:fuse_wire",
     "//bedrock:fusectl",
+    ":file_handle",
+    ":hidden_files",
+    ":hidden_name_notes",
+    ":silly_renames",
+    "//dcfs/testonly:mount_stats_text",
+    ":hidden_names",
     "//fusewire:linux_uapi_fuse",
     ":mounts_below",
     "//fusewire:interrupts",
@@ -2218,6 +2318,8 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@absl//absl/types:span",
     "@googletest//:gtest_main",
     "@sqlite//:sqlite3",
+    "@absl//absl/debugging:stacktrace",
+    "@absl//absl/hash",
 ]
 
 # bedrock::syscalls::setgroups(std::span<const gid_t>), mangled with libc++.
@@ -2298,6 +2400,7 @@ DIR_CACHE_FS_TEST_WRAPS = [
 # The tests of dir_cache_fs_test.cc that have targets of their own.
 DIR_CACHE_FS_OWN_TARGETS = [
     "FaultSitesTest.*",
+    "NfsFaultSitesTest.*",
     "CrashSitesTest.*",
     "InterruptSweepTest.*",
     "SlopeTest.*",
@@ -2500,6 +2603,25 @@ wrapped_qemu_cc_test(
     args = ["--gtest_filter=FaultSitesTest.*"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    deps = DIR_CACHE_FS_TEST_DEPS,
+)
+
+# The same of a source on NFS, whose removed files dcfs hides
+# (NfsFaultSitesTest): each step of a statement is failed too, at the end of
+# each path of calls to it, which makes well over 2000 sites. Seven tests, in a
+# shard each.
+wrapped_qemu_cc_test(
+    name = "dir_cache_fs_fault_sites_nfs_test",
+    # Off: sharded. A sweep fails if a fault that it asks for does not happen.
+    wrappers = "off",
+    size = "small",
+    asan_mem = 896,  # as dir_cache_fs_fault_sites_test
+    srcs = ["dir_cache_fs_test.cc"],
+    args = ["--gtest_filter=NfsFaultSitesTest.*"],
+    disks = [("vdb", "ext4", "32M")],
+    linkopts = DIR_CACHE_FS_TEST_WRAPS + ["-Wl,--wrap=sqlite3_step"],
+    local_defines = ["DCFS_NFS_FAULT_SITES"],
+    shard_count = 7,
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
@@ -3041,11 +3163,16 @@ cc_library(
     srcs = ["clone_namespace.cc"],
     hdrs = ["clone_namespace.h"],
     deps = [
+      ":mounts_below",
+      "//bedrock:proc_file",
+      "//bedrock:ret_check",
       "//bedrock:syscalls",
+      "@absl//absl/algorithm:container",
       "@absl//absl/functional:function_ref",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
     ],
 )
 
@@ -3127,6 +3254,7 @@ wrapped_qemu_cc_test(
       "//bedrock/testonly:wrapper_calls",
       "//bedrock:backing_syscalls",
       ":clone_source",
+      "//bedrock:proc_file",
       "//bedrock:status",
       "//bedrock:syscalls",
       "//bedrock:syscalls_process",
@@ -3261,6 +3389,40 @@ cc_test(
     ],
 )
 
+
+cc_library(
+    name = "silly_renames",
+    srcs = ["silly_renames.cc"],
+    hdrs = ["silly_renames.h"],
+    visibility = ["//test/qemu:__pkg__"],
+    deps = [
+        "//bedrock:proc_file",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/log",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "silly_renames_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["silly_renames_test.cc"],
+    deps = [
+        "//bedrock:backing_syscalls",
+        ":silly_renames",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:mount_stats_text",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
 
 cc_library(
     name = "nfs_client",
@@ -3525,6 +3687,7 @@ cc_library(
       ":backing_filesystem",
       "//bedrock:clock_reading",
       ":dirty_ages",
+      ":hidden_files",
       "//bedrock:syscalls",
       ":write_error",
       "//fusewire:interrupts",
@@ -3746,11 +3909,14 @@ cc_library(
       ":file_handle",
       "//fusewire:fuse_wire",
       "//fusewire:proc_dir",
+      ":hidden_files",
+      ":hidden_names",
       ":metadata_cache",
       ":migrate",
       ":mount_fds",
       ":mount_flags",
       "//bedrock:ret_check",
+      ":silly_renames",
       "//bedrock:span_of",
       "//bedrock:termination_signals",
       "//bedrock:status",
@@ -3770,6 +3936,7 @@ cc_library(
       "@absl//absl/log",
       "@absl//absl/log:check",
       "@absl//absl/log:vlog_is_on",
+      "@absl//absl/random:distributions",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -4164,6 +4331,36 @@ cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
+)
+
+cc_test(
+    name = "hidden_name_notes_sync_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["hidden_name_notes_sync_test.cc"],
+    linkopts = IO_COUNTS_WRAPS,
+    # A sanitizer's build counts nothing.
+    target_compatible_with = select({
+        "//tools/build_settings:asan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:ubsan_build": ["@platforms//:incompatible"],
+        "//tools/build_settings:msan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":hidden_name_notes",
+        ":hidden_names",
+        ":sqlite",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//dcfs/testonly:io_counts",
+        "//dcfs/testonly:io_counts_wraps",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+    # wrap_manifest reads the linked binary.
+    visibility = ["//tools:__pkg__"],
 )
 
 cc_binary(

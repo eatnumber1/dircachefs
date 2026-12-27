@@ -37,6 +37,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
+#include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/parent_ghost.h"
 
@@ -103,7 +104,7 @@ void Prove() {
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
   Events events;
-  new (&ctx.value)
+  new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.events = &events;
   ctx.value.first_backing_call = "first";

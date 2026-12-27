@@ -122,8 +122,14 @@ absl::StatusOr<std::string> BazeliskVersion(std::string_view bazel_gate) {
          << "PIN_VERSION not found in tools/agents/bazel_gate.py";
 }
 
-// The shipped modules that `graph` links. Every repository it links is
-// shipped or build-only, and every one of those is linked.
+// The canonical name of the repository of the shipped `pin`, `name`.
+std::string RepositoryOf(std::string_view name, const ShippedPin &pin) {
+  return pin.http_archive ? absl::StrCat("+http_archive+", name)
+                          : absl::StrCat(name, "+");
+}
+
+// The shipped modules and archives that `graph` links. Every repository it
+// links is shipped or build-only, and every one of those is linked.
 absl::StatusOr<std::vector<std::string>> LinkedModules(std::string_view graph,
                                                        const Pins &pins) {
   absl::btree_set<std::string> linked = ExternalRepositories(graph);
@@ -135,7 +141,7 @@ absl::StatusOr<std::vector<std::string>> LinkedModules(std::string_view graph,
   absl::btree_set<std::string> known = pins.build_only;
   std::vector<std::string> modules;
   for (const auto &[module, pin] : pins.shipped) {
-    known.insert(absl::StrCat(module, "+"));
+    known.insert(RepositoryOf(module, pin));
     modules.push_back(module);
   }
   for (const std::string &repository : linked) {
@@ -168,9 +174,10 @@ absl::StatusOr<SbomComponent> ShippedComponent(std::string_view module,
       R"(https://github\.com/([^/]+/[^/]+))");
   if (pin.version != version) {
     return InvalidArgumentErrorBuilder()
-           << module << ": pins.json says version " << pin.version
-           << " but MODULE.bazel.lock resolved " << version
-           << ": update the tag and commit in tools/sbom/pins.json";
+           << module << ": pins.json says version " << pin.version << " but "
+           << (pin.http_archive ? "MODULE.bazel has "
+                                : "MODULE.bazel.lock resolved ")
+           << version << ": update the tag and commit in tools/sbom/pins.json";
   }
   if (!RE2::FullMatch(pin.commit, *kCommit)) {
     return InvalidArgumentErrorBuilder() << module << ": commit '" << pin.commit
@@ -266,6 +273,42 @@ ModulePins PinsOf(const std::vector<ModuleCall> &calls) {
   return pins;
 }
 
+// The shipped module or archive `name`; `versions` are those of the lockfile.
+absl::StatusOr<SbomComponent> LinkedComponent(
+    std::string_view name, const ModulePins &module, const Pins &pins,
+    const absl::btree_map<std::string, std::string> &versions) {
+  const ShippedPin &pin = pins.shipped.at(name);
+  if (pin.http_archive) {
+    auto call = module.repositories.find(name);
+    if (call == module.repositories.end()) {
+      return InvalidArgumentErrorBuilder()
+             << name
+             << ": MODULE.bazel has no such http_archive; fix: remove its "
+                "entry from tools/sbom/pins.json; "
+             << kSeeReadme;
+    }
+    ASSIGN_OR_RETURN(std::string version,
+                     RepositoryVersion(call->second, "strip_prefix"));
+    return ShippedComponent(name, pin, version,
+                            absl::StrCat("repository:", name));
+  }
+  if (pins.bazel_dep.contains(name)) {
+    return InvalidArgumentErrorBuilder()
+           << name
+           << " is shipped: remove it from 'bazel_dep' in "
+              "tools/sbom/pins.json; fix: delete that bazel_dep entry; "
+           << kSeeReadme;
+  }
+  auto version = versions.find(name);
+  if (version == versions.end()) {
+    return InvalidArgumentErrorBuilder()
+           << name << ": not selected in MODULE.bazel.lock";
+  }
+  std::string label = absl::StrCat(
+      module.modules.contains(name) ? "bazel_dep:" : "module:", name);
+  return ShippedComponent(name, pin, version->second, label);
+}
+
 // What the toolchain and the graph link into the binary, by git commit.
 absl::StatusOr<std::vector<SbomComponent>> LinkedComponents(
     const PinFiles &files, const ModulePins &module, const Pins &pins,
@@ -280,23 +323,8 @@ absl::StatusOr<std::vector<SbomComponent>> LinkedComponents(
   ASSIGN_OR_RETURN(versions, SelectedVersions(files.lock));
   std::vector<SbomComponent> components;
   for (const std::string &name : linked) {
-    if (pins.bazel_dep.contains(name)) {
-      return InvalidArgumentErrorBuilder()
-             << name
-             << " is shipped: remove it from 'bazel_dep' in "
-                "tools/sbom/pins.json; fix: delete that bazel_dep entry; "
-             << kSeeReadme;
-    }
-    auto version = versions.find(name);
-    if (version == versions.end()) {
-      return InvalidArgumentErrorBuilder()
-             << name << ": not selected in MODULE.bazel.lock";
-    }
-    std::string label = absl::StrCat(
-        module.modules.contains(name) ? "bazel_dep:" : "module:", name);
-    ASSIGN_OR_RETURN(
-        SbomComponent component,
-        ShippedComponent(name, pins.shipped.at(name), version->second, label));
+    ASSIGN_OR_RETURN(SbomComponent component,
+                     LinkedComponent(name, module, pins, versions));
     components.push_back(std::move(component));
   }
   // libc++, libc++abi, libunwind and compiler-rt's builtins are linked
@@ -337,6 +365,7 @@ absl::StatusOr<std::vector<SbomComponent>> TestComponents(
                                        absl::StrCat("bazel_dep:", name)));
   }
   for (const auto &[name, call] : module.repositories) {
+    if (pins.shipped.contains(name)) continue;
     auto pin = pins.repository.find(name);
     if (pin == pins.repository.end()) {
       return InvalidArgumentErrorBuilder()

@@ -45,6 +45,11 @@ struct Principal {
   bool operator==(const Principal &) const = default;
 };
 
+// Of no user or group: the kernel refuses a whole POSIX ACL with an entry of it
+// (fs/posix_acl.c:posix_acl_from_xattr, Linux v6.12 and v6.18).
+// Read, not pinned: if it did not, the entry would be one of nobody's
+constexpr uint32_t kNoId = static_cast<uint32_t>(ACL_UNDEFINED_ID);
+
 struct Entry {
   bool allows = false;
   uint32_t rights = 0;  // NFS4_ACE_READ_DATA and so on
@@ -83,7 +88,7 @@ Principal PrincipalOf(std::string_view name, bool group) {
   if (name == "EVERYONE@") return {.who = Who::kEveryone};
   uint32_t id = 0;
   if (!absl::c_all_of(name, absl::ascii_isdigit) ||
-      !absl::SimpleAtoi(name, &id)) {
+      !absl::SimpleAtoi(name, &id) || id == kNoId) {
     return {.who = Who::kUnknown};
   }
   return {.who = group ? Who::kGroup : Who::kUser, .id = id};
@@ -187,7 +192,6 @@ absl::StatusOr<std::string> PosixAclOf(std::span<const char> nfs4,
   auto permissions = [&](const Principal &asking) {
     return PermissionsFor(asking, entries, is_directory);
   };
-  constexpr uint32_t kNoId = static_cast<uint32_t>(ACL_UNDEFINED_ID);
   mode_t group = permissions({.who = Who::kOwningGroup});
   PosixEntries posix;
   // The mask lets each entry through.
@@ -237,6 +241,44 @@ bool ModeSaysAll(std::string_view posix, mode_t mode) {
     }
   }
   return true;
+}
+
+bool KernelSearchesAsServer(uid_t owner, gid_t group, mode_t mode,
+                            std::string_view posix) {
+  bool owner_searches = true;
+  bool group_searches = true;
+  bool others_search = true;  // each one named too
+  std::span<const char> left(posix);
+  if (!left.empty()) {
+    left = left.subspan(sizeof(struct posix_acl_xattr_header));
+  }
+  for (; !left.empty();
+       left = left.subspan(sizeof(struct posix_acl_xattr_entry))) {
+    auto entry = Load<struct posix_acl_xattr_entry>(left);
+    if ((le16toh(entry.e_perm) & ACL_EXECUTE) != 0) continue;
+    switch (le16toh(entry.e_tag)) {
+      case ACL_USER_OBJ:
+        owner_searches = false;
+        break;
+      case ACL_GROUP_OBJ:
+        group_searches = false;
+        break;
+      case ACL_MASK:  // it lets each entry through (PosixAclOf)
+        break;
+      default:
+        others_search = false;
+    }
+  }
+  constexpr mode_t kAllSearch = S_IXUSR | S_IXGRP | S_IXOTH;
+  // Then it does not matter who is who.
+  if (owner_searches && group_searches && others_search &&
+      (mode & kAllSearch) == kAllSearch) {
+    return true;
+  }
+  if (IsUnmappedId(owner) || IsUnmappedId(group)) return false;
+  if ((mode & S_IXUSR) != 0 && !owner_searches) return false;
+  bool by_mode_alone = (mode & S_IRWXG) == 0;
+  return !by_mode_alone || (mode & S_IXOTH) == 0 || others_search;
 }
 
 bool IsUnmappedId(uint32_t id) {

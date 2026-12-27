@@ -113,8 +113,10 @@
 #include "absl/container/fixed_array.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/debugging/stacktrace.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
+#include "absl/hash/hash.h"
 #include "absl/log/check.h"
 #include "absl/log/globals.h"
 #include "absl/log/initialize.h"
@@ -166,8 +168,12 @@
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
 #include "dcfs/exit_status.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/fuse_dispatch.h"
 #include "dcfs/fuse_init_policy.h"
+#include "dcfs/hidden_files.h"
+#include "dcfs/hidden_name_notes.h"
+#include "dcfs/hidden_names.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
@@ -175,6 +181,7 @@
 #include "dcfs/mountpoints.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/silly_renames.h"
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/subvolume.h"
@@ -186,6 +193,7 @@
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "dcfs/testonly/fuse_wire_cases.h"
 #include "dcfs/testonly/invariant_checker.h"
+#include "dcfs/testonly/mount_stats_text.h"
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/phase1_order_log.h"
 #include "dcfs/testonly/trace_recorder.h"
@@ -351,6 +359,23 @@ int &NameToHandleFailure() {
 std::optional<int64_t> &FakeFilesystemType() {
   static std::optional<int64_t> type;
   return type;
+}
+
+// How the next calls of renameat2 and linkat go, in order, whichever is called.
+enum class NameChange : uint8_t {
+  kDone,
+  kRefused,        // EIO, and not done
+  kDoneButFailed,  // EIO, though it is done
+  kExists,         // EEXIST, and not done
+};
+std::deque<NameChange> &NameChanges() {
+  static absl::NoDestructor<std::deque<NameChange>> changes;
+  return *changes;
+}
+// As NameChanges, of unlinkat and mkdirat.
+std::deque<NameChange> &OtherChanges() {
+  static absl::NoDestructor<std::deque<NameChange>> changes;
+  return *changes;
 }
 
 // While set, every fstatvfs reports the filesystem read-only (ST_RDONLY):
@@ -797,6 +822,9 @@ struct FaultSweep {
     std::string hook;
     std::string call;
     int j = 0;
+    size_t path = 0;  // PathHere, if by_path
+
+    friend bool operator==(const Site &, const Site &) = default;
   };
   bool recording = false;
   std::vector<Site> sites;
@@ -808,6 +836,13 @@ struct FaultSweep {
   std::optional<Site> target;
   int err = 0;
   std::string fired;  // The call that failed ("" until one has).
+  // Each step of a statement of dcfs's is a call too, and a site is a hook, a
+  // call and the calls of functions that lead there, not a place in an order:
+  // a helper's call fails once for each path to it.
+  bool by_path = false;
+  // The frames below the workload's, which are not of a path: the recording and
+  // the replay are called from two places.
+  int frames_below = 0;
 };
 
 FaultSweep &Sweep() {
@@ -825,6 +860,9 @@ void SweepAtHook(absl::SourceLocation where) {
   }
 }
 
+// What a site's call begins with that is a step of a statement.
+constexpr std::string_view kStepOf = "sqlite3_step ";
+
 // How many wrapped libc calls (the backing filesystem's, see
 // NoTransactionAt) were made: the slope tests' backing syscalls.
 int64_t &WrappedCalls() {
@@ -832,23 +870,31 @@ int64_t &WrappedCalls() {
   return calls;
 }
 
+constexpr int kMaxFrames = 64;  // chosen: more than any path has
+
+// The functions that are being run from the workload on, as a number.
+size_t PathHere() {
+  std::array<void *, kMaxFrames> frames = {};
+  int depth = absl::GetStackTrace(frames.data(), kMaxFrames, /*skip_count=*/1);
+  CHECK_GT(depth, Sweep().frames_below);
+  CHECK_LT(depth, kMaxFrames);
+  return absl::HashOf(absl::MakeConstSpan(frames).first(
+      static_cast<size_t>(depth - Sweep().frames_below)));
+}
+
 // In every wrapped libc call: the errno to fail it with, or 0.
-int InjectedFault(const char *call) {
-  ++WrappedCalls();
+int InjectedFault(std::string_view call) {
+  if (!absl::StartsWith(call, kStepOf)) ++WrappedCalls();
   FaultSweep &f = Sweep();
   if (f.at.empty()) return 0;  // Not after a hook (the test's own calls).
-  const int j = f.seen[call]++;
-  if (f.recording) {
-    bool known = false;
-    for (const FaultSweep::Site &s : f.sites) {
-      known = known || (s.hook == f.at && s.call == call && s.j == j);
-    }
-    if (!known) f.sites.push_back({.hook = f.at, .call = call, .j = j});
+  FaultSweep::Site site = {.hook = f.at, .call = std::string(call)};
+  if (f.by_path) {
+    site.path = PathHere();
+  } else {
+    site.j = f.seen[call]++;
   }
-  if (!f.target.has_value() || !f.fired.empty()) return 0;
-  if (f.target->hook != f.at || f.target->call != call || f.target->j != j) {
-    return 0;
-  }
+  if (f.recording && !absl::c_contains(f.sites, site)) f.sites.push_back(site);
+  if (f.target != site || !f.fired.empty()) return 0;
   f.fired = call;
   return f.err;
 }
@@ -862,8 +908,63 @@ bool FailWith(int error) {
 }
 bool FailInjected(const char *call) { return FailWith(InjectedFault(call)); }
 
+// What `call`, the libc call `name`, answers: as NameChanges or OtherChanges
+// says, if that is about it.
+template <typename Result>
+Result Answer(std::string_view name, absl::FunctionRef<Result()> call) {
+  bool is_other = name == "unlinkat" || name == "mkdirat";
+  if (!is_other && name != "renameat2" && name != "linkat") return call();
+  std::deque<NameChange> &changes = is_other ? OtherChanges() : NameChanges();
+  if (changes.empty()) return call();
+  NameChange change = changes.front();
+  changes.pop_front();
+  if (change == NameChange::kExists && FailWith(EEXIST)) return -1;
+  Result result = change == NameChange::kRefused ? -1 : call();
+  if (change != NameChange::kDone && FailWith(EIO)) return -1;
+  return result;
+}
+
 }  // namespace
 }  // namespace dcfs
+
+// Built for NfsFaultSitesTest alone: other targets link a wrapper of their own.
+#ifdef DCFS_NFS_FAULT_SITES
+namespace dcfs {
+namespace {
+
+// Whether this step of `stmt` is the call to fail. The checker's statements
+// (kCheckerSql in dcfs/testonly/invariant_checker.cc) are not dcfs's, a
+// rollback that is not made leaves nothing to check, and the release of a
+// savepoint within a transaction does no I/O.
+bool FailStep(sqlite3_stmt *stmt) {
+  std::string_view sql = absl::NullSafeStringView(sqlite3_sql(stmt));
+  if (!Sweep().by_path || absl::StartsWith(sql, "/*invariant-checker*/") ||
+      absl::StartsWith(sql, "ROLLBACK") || absl::StartsWith(sql, "RELEASE")) {
+    return false;
+  }
+  return InjectedFault(absl::StrCat(kStepOf, sql)) != 0;
+}
+
+}  // namespace
+}  // namespace dcfs
+
+extern "C" {
+
+int __real_sqlite3_step(sqlite3_stmt *stmt);
+decltype(__real_sqlite3_step) __wrap_sqlite3_step;
+int __wrap_sqlite3_step(sqlite3_stmt *stmt) {
+  if (!dcfs::FailStep(stmt)) return __real_sqlite3_step(stmt);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm("__dcfs_wrapper_calls_sqlite3_step"){
+          dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
+  sqlite3_set_errmsg(sqlite3_db_handle(stmt), SQLITE_IOERR_READ, "injected");
+  return SQLITE_IOERR_READ;
+}
+
+}  // extern "C"
+#endif  // DCFS_NFS_FAULT_SITES
 
 extern "C" int __real_fstatfs64(int d, struct statfs64 *b);
 
@@ -1171,7 +1272,7 @@ ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
     calls.Fired();                                                          \
     dcfs::NoTransactionAt(#name);                                           \
     if (dcfs::FailInjected(#name)) return -1;                               \
-    return __real_##name args;                                              \
+    return dcfs::Answer<ret>(#name, [&] { return __real_##name args; });    \
   }
 DCFS_BACKSTOP(kSuite, "", int, unlinkat, (int d, const char *p, int f),
               (d, p, f))
@@ -1968,6 +2069,8 @@ class DirCacheFSTest : public ::testing::Test {
     OpenByHandleFailures().clear();
     OpenByHandleToWriteFailure() = 0;
     NameToHandleHook() = {};
+    NameChanges().clear();
+    OtherChanges().clear();
     SyncfsHook() = {};
     SyncfsFailure() = 0;
     FakeFilesystemType().reset();
@@ -2016,7 +2119,13 @@ class DirCacheFSTest : public ::testing::Test {
     // guest's TEST_TMPDIR; best effort, as the source tree's.
     if (db_.Get() != nullptr) {
       EXPECT_THAT(db_.Close(), IsOk());
-      RemoveAll(DbPath());
+      ctx_.hidden_files.reset();  // Which closes its database.
+      // A close after a failure that a test made leaves the WAL.
+      for (std::string_view suffix : {"", "-wal", "-shm"}) {
+        RemoveAll(absl::StrCat(DbPath(), suffix));
+        RemoveAll(absl::StrCat(NamesDbPath(), suffix));
+      }
+      RemoveAll(MountStatsPath());
     }
     if (!source_.empty()) RemoveAll(source_);
   }
@@ -2963,6 +3072,65 @@ class DirCacheFSTest : public ::testing::Test {
     }
     return part;
   }
+
+  // As on NFS, whose server forgets a file with its last name: dcfs keeps a
+  // removed one by a hidden name.
+  void HideRemovedFiles(std::string_view boot_id = "boot") {
+    HideRemovedFilesIn(ctx_, boot_id);
+    hidden_ = ctx_.hidden_files.has_value() ? &*ctx_.hidden_files : nullptr;
+    ASSERT_NE(hidden_, nullptr);
+  }
+  void HideRemovedFilesIn(Context &ctx, std::string_view boot_id) {
+    ctx.filesystem.removal_renames_held_files = true;
+    ASSERT_OK_AND_ASSIGN(
+        sqlite3::Connection db,
+        sqlite3::ConnectionFactory{.path = NamesDbPath()}.Open());
+    ASSERT_OK_AND_ASSIGN(
+        HiddenNameNotes notes,
+        HiddenNameNotes::Open(
+            std::move(db),
+            []() -> absl::StatusOr<HiddenNameKey> { return HiddenNameKey(); }));
+    ClientMade(0);
+    ASSERT_OK_AND_ASSIGN(FileDescriptor stats,
+                         syscalls::open(MountStatsPath(), O_RDONLY));
+    ASSERT_OK_AND_ASSIGN(SillyRenames renames,
+                         SillyRenames::Make(std::move(stats)));
+    ctx.hidden_files.emplace(std::move(notes), boot_id, std::move(renames));
+  }
+  // A new daemon on `boot_id`, as main.cc starts it, after a stop that was not
+  // clean, over a source whose removed files are hidden.
+  absl::Status StopAndStart(std::string_view boot_id) {
+    if (se_ != nullptr) EndSession(se_);
+    se_ = nullptr;
+    fs_.reset();
+    ctx_.mounts = MountFds();
+    RETURN_IF_ERROR(SetNoAtime(ctx_.mounts));
+    Sweep().at.clear();  // The test's calls, up to the start's own.
+    HideRemovedFiles(boot_id);
+    ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
+    Sweep().at = "Startup";
+    absl::Status started = Startup(ctx_, std::move(source), boot_id, kMountId);
+    Sweep().at.clear();
+    return started;
+  }
+
+  // The NFS client has made `count` names of its own for removed files.
+  void ClientMade(uint64_t count) {
+    std::string at = std::exchange(Sweep().at, "");  // No call of dcfs's.
+    WriteFile(MountStatsPath(), MountStatsText(count));
+    Sweep().at = std::move(at);
+  }
+  // The backing inode of the file `rel`.
+  ino_t BackingIno(std::string_view rel) const {
+    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path(rel));
+    EXPECT_THAT(st, IsOk());
+    return st.ok() ? st->st_ino : 0;
+  }
+  std::string NamesDbPath() const { return absl::StrCat(DbPath(), ".names"); }
+  std::string MountStatsPath() const {
+    return absl::StrCat(DbPath(), ".mountstats");
+  }
+  HiddenFiles *absl_nullable hidden_ = nullptr;  // HideRemovedFiles's
 
   // The names ListPart returns.
   absl::StatusOr<std::vector<std::string>> List(InodeId dir, bool plus,
@@ -4790,6 +4958,22 @@ TEST_F(DirCacheFSTest, TmpfileNeverLinkedLeavesNoRow) {
   EXPECT_EQ(Getattr(tmp.id).first.error, -ESTALE);
   EXPECT_THAT(List(kRootInode, false),
               IsOkAndHolds(UnorderedElementsAre(".", "..")));
+}
+
+// One whose attributes cannot be read was not made, for the program; and an
+// open file's, that its GETATTR fails.
+TEST_F(DirCacheFSTest, AnUnnamedFileThatCannotBeReadIsAFailure) {
+  Start();
+  StatxFailure() = EIO;
+  EXPECT_EQ(Tmpfile(kRootInode, O_RDWR).reply.error, -EIO);
+  EXPECT_EQ(StatxFailure(), 0) << "no statx";
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  StatxFailure() = EIO;
+  EXPECT_EQ(Getattr(tmp.id).first.error, -EIO);
+  EXPECT_EQ(StatxFailure(), 0) << "no statx";
+  EXPECT_EQ(Getattr(tmp.id).first.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
 }
 
 // An unnamed file left by a crash (no release ever came) is forgotten at
@@ -7988,6 +8172,18 @@ TEST_F(FailedMakeTest, WhereNobodyRepeatsTheBackingsErrorIsTheAnswer) {
     ExpectFound(name);
     request_pid_.reset();
   }
+}
+
+// On NFS too, but that where nobody repeats the call it is EEXIST, on which the
+// kernel drops its entry: the server may have made a name and not said so.
+TEST_F(FailedMakeTest, OnNfsAMakeThatNobodyRepeatsSaysThatTheNameIsThere) {
+  Start();
+  HideRemovedFiles();
+  EXPECT_EQ(AskAndMake(Creat("file")), -ESTALE);
+  EXPECT_EQ(LookupError("file"), -EACCES);
+  ExpectFound("file");
+  EXPECT_EQ(AskAndMake(Mknod("socket", S_IFSOCK)), -EEXIST);
+  ExpectFound("socket");
 }
 
 // A LOOKUP answered ENOENT would have the repeated O_CREAT make the name.
@@ -14750,6 +14946,10 @@ TEST_F(UnrecordableStampTest, AReadlinkThatNothingCanStampIsServed) {
               ElementsAre(HasSubstr("Could not record the access time"),
                           HasSubstr("could not take the access time either")));
   observers_->Remove(&refused);
+  AtBackingCall unread("statx, readlinkat", [](int) { StatxFailure() = EIO; });
+  observers_->Add(&unread);
+  EXPECT_THAT(StampOnSource(ctx_, s_), Not(IsOk()));
+  observers_->Remove(&unread);
   EXPECT_EQ(BackingAtime(Path("s")), old_link_);
 }
 
@@ -18056,6 +18256,99 @@ class AskedAsTheCallerTest : public DirCacheFSTest {
   }
 };
 
+// Where the kernel may let in one whom the server refuses it keeps no name, and
+// each LOOKUP asks the server whether its caller may search (row F3093).
+TEST_F(AskedAsTheCallerTest, AWalkIsAskedAboutWhereTheKernelMayBeWrong) {
+  constexpr uid_t kNobody = 65534;
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("closed"), 0700), IsOk());
+  WriteFile(Path("closed/f"));
+  Start();
+  ctx_.filesystem.nfs4_acls = true;
+  ctx_.filesystem.checks_the_requester = true;
+  auto look_up_as = [&](uid_t uid, InodeId dir, std::string_view name) {
+    std::string body(name);
+    body.push_back('\0');
+    return Send(FUSE_LOOKUP, static_cast<uint64_t>(dir), body, uid, uid).error;
+  };
+  // The list says what the mode does, which the kernel checks itself.
+  ASSERT_OK_AND_ASSIGN(InodeId closed, Id("closed"));
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), 0);
+  auto [kept, f] = Lookup(closed, "f");
+  ASSERT_EQ(kept.error, 0);
+  EXPECT_GT(f.entry_valid, 0u);
+  EXPECT_GT(Lookup(closed, "none").second.entry_valid, 0u);
+  Forget(static_cast<InodeId>(f.nodeid), 1);
+
+  // Of an owner whom the client cannot map, known after the chmod.
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("closed"), kNobody, 0, 0),
+              IsOk());
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  EXPECT_EQ(look_up_as(kStranger, closed, "f"), -EACCES);
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), -EACCES);
+  auto [found, asked] = Lookup(closed, "f");
+  ASSERT_EQ(found.error, 0);
+  EXPECT_EQ(asked.entry_valid, 0u);
+  EXPECT_EQ(asked.entry_valid_nsec, 0u);
+  auto [missed, none] = Lookup(closed, "none");
+  ASSERT_EQ(missed.error, 0);
+  EXPECT_EQ(none.nodeid, 0u);
+  EXPECT_EQ(none.entry_valid, 0u);
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(closed));
+  EXPECT_EQ(entries["f"].entry_valid, 0u);
+  // The kernel holds the name now, and any error but this one and EINTR has it
+  // detach what is mounted there.
+  EXPECT_EQ(look_up_as(kStranger, closed, "f"), -ENOMEM);
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), -EACCES);
+
+  // The server lets the owner in, whoever it is.
+  EXPECT_EQ(look_up_as(kNobody, closed, "f"), 0);
+  EXPECT_EQ(look_up_as(kNobody, closed, "none"), 0);
+
+  // An error of the question detaches them no more than a refusal does, but
+  // for an interrupted one, at which the kernel keeps them.
+  OpenByHandleFailures() = {EINTR};
+  EXPECT_EQ(look_up_as(kStranger, closed, "f"), -EINTR);
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(look_up_as(kStranger, closed, "f"), -ENOMEM);
+  OpenByHandleFailures() = {EIO};
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), -EIO);
+
+  // With an ACL that cannot be read the kernel may be wrong too.
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), Path("closed"), 0, 0, 0), IsOk());
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  EXPECT_GT(Lookup(closed, "none").second.entry_valid, 0u);
+  FakeNfs4Acl() = "no list";
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  EXPECT_EQ(Lookup(closed, "none").second.entry_valid, 0u);
+  // As with attributes that are not known.
+  FakeNfs4Acl().reset();
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  EXPECT_GT(Lookup(closed, "none").second.entry_valid, 0u);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, closed), IsOk());
+  EXPECT_EQ(Lookup(closed, "none").second.entry_valid, 0u);
+
+  // One that is removed is asked about by its descriptor, and what the kernel
+  // holds of its names is not known.
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("removed"), 0700), IsOk());
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  InodeId removed =
+      static_cast<InodeId>(Lookup(kRootInode, "removed").second.nodeid);
+  ASSERT_EQ(
+      Send(FUSE_RMDIR, static_cast<uint64_t>(kRootInode), NameBody("removed"))
+          .error,
+      0);
+  EXPECT_EQ(look_up_as(kStranger, removed, "none"), -ENOMEM);
+
+  // Of a directory that is gone the walk says so.
+  FakeNfs4Acl() = "no list";
+  EXPECT_EQ(Chmod(closed, S_IFDIR | 0700).error, 0);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("closed/f"), 0), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("closed"), AT_REMOVEDIR),
+              IsOk());
+  EXPECT_EQ(look_up_as(kStranger, closed, "none"), -ESTALE);
+}
+
 // The kernel let the caller through, by what the server does not know of; the
 // file is dcfs's to open, and in the cache.
 TEST_F(AskedAsTheCallerTest, WhatTheServerRefusesIsRefused) {
@@ -18489,27 +18782,1660 @@ TEST_F(DirCacheFSTest, AListingKeepsTheOrderOfItsBoundaries) {
   EXPECT_THAT(refused.names, testing::ContainerEq(backing));
 }
 
-// Where the backing renames a removed file that something holds
-// (BackingFilesystem::removal_renames_held_files), dcfs holds none over the
-// removal: a name that is left still leads to the file, with its count, and
-// what the kernel keeps of one that is gone is ESTALE.
-TEST_F(DirCacheFSTest, ARemovalHoldsNothingWhereThatWouldRenameTheFile) {
-  WriteFile(Path("a"));
+// The names in `dir` on the backing that dcfs gave removed files.
+absl::StatusOr<std::vector<std::string>> HiddenIn(const std::string &dir) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names, InDirectoryOrder(dir));
+  std::erase_if(names,
+                [](const std::string &name) { return !MayBeHiddenName(name); });
+  return names;
+}
+
+// Counts the names that go, and how many descriptors this process has then of
+// the files whose numbers are `files`.
+class DescriptorsAtRemovals final : public ProtocolEvents {
+ public:
+  explicit DescriptorsAtRemovals(absl::flat_hash_set<ino_t> files)
+      : files_(std::move(files)) {}
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    if (what != "unlinkat") return;
+    ++removals_;
+    constexpr std::string_view kDescriptors = "/proc/self/fd";
+    absl::StatusOr<std::vector<std::string>> fds = ListDirectory(kDescriptors);
+    ASSERT_THAT(fds, IsOk());
+    for (const std::string &fd : *fds) {
+      absl::StatusOr<struct stat> st =
+          syscalls::stat(absl::StrCat(kDescriptors, "/", fd));
+      // The listing's own is gone.
+      if (ErrnoOf(st.status()) == ENOENT) continue;
+      ASSERT_THAT(st, IsOk());
+      if (files_.contains(st->st_ino)) ++descriptors_;
+    }
+  }
+  int removals() const { return removals_; }
+  int descriptors() const { return descriptors_; }
+
+ private:
+  absl::flat_hash_set<ino_t> files_;
+  int removals_ = 0;
+  int descriptors_ = 0;
+};
+
+// Where the server forgets a file with its last name, dcfs keeps a removed one
+// by a hidden name for as long as the kernel has it: it is there for a program
+// that has its O_PATH descriptor, as natively, with no link. One that has
+// another name, and that nothing has opened by this one, needs none.
+TEST_F(DirCacheFSTest, ARemovedFileStaysByAHiddenNameUntilItsForget) {
+  WriteFile(Path("a"), "text");
   ASSERT_THAT(
       BackingLinkat(DirFd::Cwd(), Path("a"), DirFd::Cwd(), Path("b"), 0),
       IsOk());
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
-  auto [found, a] = Lookup(kRootInode, "a");
-  ASSERT_EQ(found.error, 0);
+  HideRemovedFiles();
+  InodeId file = static_cast<InodeId>(Lookup(kRootInode, "a").second.nodeid);
   ASSERT_EQ(Lookup(kRootInode, "b").first.error, 0);
-  InodeId file = static_cast<InodeId>(a.nodeid);
   EXPECT_EQ(Unlink(kRootInode, "b").error, 0);
-  auto [left, attr] = Getattr(file);
-  EXPECT_EQ(left.error, 0);
-  EXPECT_EQ(attr.nlink, 1u);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(Getattr(file).second.nlink, 1u);
+  EXPECT_FALSE(fs_->AwaitsForgets());
+
   EXPECT_EQ(Unlink(kRootInode, "a").error, 0);
+  EXPECT_TRUE(fs_->AwaitsForgets());
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(SizeIs(1)));
+  EXPECT_THAT(List(kRootInode, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  auto [kept, attr] = Getattr(file);
+  EXPECT_EQ(kept.error, 0);
+  EXPECT_EQ(attr.nlink, 0u);
+  EXPECT_EQ(attr.size, 4u);
+
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+  EXPECT_FALSE(fs_->AwaitsForgets());
   EXPECT_EQ(Getattr(file).first.error, -ESTALE);
+}
+
+// The daemon's loop serves that FORGET before a request that the kernel sent
+// after it, though it read that first.
+TEST_F(DirCacheFSTest, TheForgetOfARemovedFileComesFirst) {
+  WriteFile(Path("a"), "text");
+  Start();
+  HideRemovedFiles();
+  InodeId file = static_cast<InodeId>(Lookup(kRootInode, "a").second.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "a").error, 0);
+  std::string body;
+  AppendBytes(body, fuse_getattr_in{});
+  uint64_t unique =
+      QueueRequest(FUSE_GETATTR, static_cast<uint64_t>(file), body);
+  body.clear();
+  AppendBytes(body,
+              fuse_forget_in{.nlookup = LookupsHeld(fs_->bookkeeping(), file)});
+  QueueRequest(FUSE_FORGET, static_cast<uint64_t>(file), body);
+  QueueDeviceGone();
+  EXPECT_THAT(LoopFor(se_).Run(), IsOk());
+  EXPECT_EQ(TakeReply(unique).error, -ESTALE);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+}
+
+// A program that names a hidden name itself finds nothing there, and may make
+// its own: the removed file, which another has open, stays by a new one. If the
+// server refuses that, the program's change fails before it can replace it.
+TEST_F(DirCacheFSTest, AHiddenNameGivesWayToAProgramsOwn) {
+  std::vector<std::string> kinds = {"mkdir", "link", "rename", "unlink"};
+  for (const std::string &kind : kinds) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(kind), 0755), IsOk());
+    WriteFile(Path(absl::StrCat(kind, "/file")), "text");
+    WriteFile(Path(absl::StrCat(kind, "/other")));
+  }
+  Start();
+  HideRemovedFiles();
+  for (const std::string &kind : kinds) {
+    SCOPED_TRACE(kind);
+    InodeId dir = static_cast<InodeId>(Lookup(kRootInode, kind).second.nodeid);
+    InodeId file = static_cast<InodeId>(Lookup(dir, "file").second.nodeid);
+    InodeId other = static_cast<InodeId>(Lookup(dir, "other").second.nodeid);
+    ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
+    ASSERT_EQ(Unlink(dir, "file").error, 0);
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> hidden, HiddenIn(Path(kind)));
+    ASSERT_THAT(hidden, SizeIs(1));
+    std::string name = hidden.front();
+    auto change = [&] {
+      if (kind == "mkdir") return Mkdir(dir, name).first.error;
+      if (kind == "link") return Link(other, dir, name).error;
+      if (kind == "rename") return Rename(dir, "other", dir, name).error;
+      return Unlink(dir, name).error;
+    };
+    NameChanges() = {NameChange::kRefused};
+    EXPECT_EQ(change(), -EIO);
+    EXPECT_THAT(HiddenIn(Path(kind)), IsOkAndHolds(ElementsAre(name)));
+    EXPECT_EQ(change(), kind == "unlink" ? -ENOENT : 0);
+    EXPECT_EQ(Lookup(dir, name).second.nodeid == 0, kind == "unlink");
+    EXPECT_EQ(Getattr(file).second.size, 4u);
+    std::vector<HiddenFiles::HiddenName> names = hidden_->Names();
+    EXPECT_THAT(names,
+                Contains(Field(&HiddenFiles::HiddenName::name,
+                               Field(&NameInDirectory::directory, dir))));
+    EXPECT_THAT(names,
+                Not(Contains(Field(&HiddenFiles::HiddenName::name,
+                                   Field(&NameInDirectory::name, name)))));
+  }
+  // The same name in another directory is of nobody.
+  std::string elsewhere = hidden_->Names().front().name.name;
+  EXPECT_EQ(Mkdir(kRootInode, elsewhere).first.error, 0);
+  EXPECT_NE(Lookup(kRootInode, elsewhere).second.nodeid, 0u);
+}
+
+// A name that the NFS client gave a removed file goes when the client will,
+// which tells nobody. Until a listing has none, the kernel keeps nothing of it,
+// of its directory and of its file, and neither does dcfs.
+TEST_F(DirCacheFSTest, ANameOfTheNfsClientsIsAskedForEachTime) {
+  for (std::string_view dir : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  WriteFile(Path("d/file"), "text");
+  for (std::string_view name : {"d/plain", "e/other"}) {
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("d/file"), DirFd::Cwd(),
+                              Path(name), 0),
+                IsOk());
+  }
+  Start();
+  HideRemovedFiles();
+  InodeId d = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  InodeId e = static_cast<InodeId>(Lookup(kRootInode, "e").second.nodeid);
+  uint64_t file = Lookup(e, "other").second.nodeid;
+  EXPECT_THAT(List(d, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "file", "plain")));
+  ASSERT_EQ(Unlink(d, "plain").error, 0);
+  EXPECT_FALSE(hidden_->IsSuspect(d));
+
+  // As the client's rename and its removal of the file.
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("e/other"), DirFd::Cwd(),
+                            Path("d/.nfs01"), 0),
+              IsOk());
+  ClientMade(1);
+  ASSERT_EQ(Unlink(d, "file").error, 0);
+  for (bool plus : {false, true}) {
+    EXPECT_THAT(List(d, plus),
+                IsOkAndHolds(UnorderedElementsAre(".", "..", ".nfs01")));
+  }
+  struct fuse_entry_out name = Lookup(d, ".nfs01").second;
+  EXPECT_EQ(name.nodeid, file);
+  EXPECT_EQ(name.entry_valid, 0u);
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(d));
+  EXPECT_EQ(entries[".nfs01"].entry_valid, 0u);
+  struct fuse_entry_out other = Lookup(e, "other").second;
+  EXPECT_EQ(other.attr.nlink, 2u);
+  EXPECT_EQ(other.attr_valid, 0u);
+  EXPECT_GT(other.entry_valid, 0u);
+  EXPECT_EQ(Lookup(kRootInode, "d").second.attr_valid, 0u);
+
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d/.nfs01"), 0), IsOk());
+  EXPECT_EQ(Lookup(e, "other").second.attr.nlink, 1u);
+  auto [answered, absent] = Lookup(d, ".nfs01");
+  EXPECT_EQ(answered.error, 0);
+  EXPECT_EQ(absent.nodeid, 0u);
+  EXPECT_EQ(absent.entry_valid, 0u);
+  EXPECT_THAT(List(d, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  EXPECT_THAT(hidden_->Marked(), IsEmpty());
+  EXPECT_GT(Lookup(e, "other").second.attr_valid, 0u);
+  EXPECT_GT(Lookup(kRootInode, "d").second.attr_valid, 0u);
+}
+
+// A listing that a change overlapped does not say that the client has none.
+TEST_F(DirCacheFSTest, AListingDuringAChangeEndsNoSuspicion) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  // Nor does a name like the client's that is not there make a directory one
+  // to list again.
+  ASSERT_THAT(List(d, /*plus=*/false), IsOk());
+  ASSERT_THAT(MarkUnknown(ctx_, d, std::vector<std::string>{".nfs01"}), IsOk());
+  EXPECT_EQ(Lookup(d, ".nfs01").second.nodeid, 0u);
+  EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
+
+  hidden_->Suspect(d, {});
+  ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+  AtBackingCall change("getdents64", [&](int count) {
+    if (count == 1) EXPECT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
+  });
+  observers_->Add(&change);
+  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
+  EXPECT_TRUE(hidden_->IsSuspect(d));
+  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
+  observers_->Remove(&change);
+  EXPECT_FALSE(hidden_->IsSuspect(d));
+}
+
+// What is read of a file once the client's name of it is gone. One that has no
+// other goes, however many links its row counted, if a name shows it; else its
+// row waits for that, as does that of one which a program has open.
+TEST_F(DirCacheFSTest, AFileWithoutTheClientsNameIsReadAgain) {
+  for (std::string_view dir : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  WriteFile(Path("d/.nfs01"));
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("d/.nfs01"), DirFd::Cwd(),
+                            Path("e/shown"), 0),
+              IsOk());
+  WriteFile(Path("d/.nfs02"));
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("d/.nfs02"), DirFd::Cwd(),
+                            Path("e/not_shown"), 0),
+              IsOk());
+  WriteFile(Path("d/.nfs03"));
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
+  ASSERT_OK_AND_ASSIGN(InodeId shown, Id(".nfs01", d));
+  ASSERT_OK_AND_ASSIGN(InodeId not_shown, Id(".nfs02", d));
+  ASSERT_OK_AND_ASSIGN(InodeId open, Id(".nfs03", d));
+  ASSERT_THAT(Id("shown", e), IsOkAndHolds(shown));
+  ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = "
+                       "CAST('not_shown' AS BLOB)"),
+              IsOk());
+  ASSERT_EQ(Open(open, O_WRONLY).first.error, 0);
+  InodeId closed[] = {shown, not_shown};
+  hidden_->Suspect(d, closed);
+  for (std::string_view name :
+       {"d/.nfs01", "e/shown", "d/.nfs02", "e/not_shown", "d/.nfs03"}) {
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(name), 0), IsOk());
+  }
+  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
+  EXPECT_FALSE(hidden_->IsSuspect(d));
+  EXPECT_THAT(GetAttr(ctx_, shown), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetAttr(ctx_, not_shown), IsOk());
+
+  // The server has it no more, though dcfs's own descriptor holds it here.
+  InodeId files[] = {open};
+  hidden_->Suspect(d, files);
+  AtBackingCall opens("open_by_handle_at", [&](int) {
+    if (hidden_->IsSuspect(open)) return;
+    OpenByHandleFailures() = {ESTALE};
+  });
+  observers_->Add(&opens);
+  EXPECT_THAT(PopulateDirectory(ctx_, d), IsOk());
+  observers_->Remove(&opens);
+  OpenByHandleFailures().clear();
+  EXPECT_FALSE(hidden_->IsSuspect(d));
+  EXPECT_THAT(GetAttr(ctx_, open), IsOk());
+}
+
+// A file whose last name the server would not have dcfs hide, and that the
+// client gave one of its own: its row goes as that of any removed file, once
+// nothing has it open, though the server counts a link. What dcfs had open
+// answers the kernel until its FORGET.
+TEST_F(DirCacheFSTest, ARemovedFileThatTheNfsClientKeepsHasNoRow) {
+  WriteFile(Path("open"), "text");
+  WriteFile(Path("path"), "text");
+  Start();
+  HideRemovedFiles();
+  uint64_t made = 0;
+  for (std::string name : {"open", "path"}) {
+    SCOPED_TRACE(name);
+    InodeId id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+    uint64_t fh = 0;
+    if (name == "open") {
+      auto [opened, handle] = Open(id, O_RDONLY);
+      ASSERT_EQ(opened.error, 0);
+      fh = handle;
+    }
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(absl::StrCat(".nfs", name)), 0),
+                IsOk());
+    ClientMade(++made);
+    NameChanges() = {NameChange::kRefused};
+    ASSERT_EQ(Unlink(kRootInode, name).error, 0);
+    EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+    if (name == "open") {
+      EXPECT_THAT(GetAttr(ctx_, id), IsOk());
+      ASSERT_EQ(Release(id, fh).error, 0);
+    }
+    EXPECT_THAT(GetAttr(ctx_, id), StatusIs(absl::StatusCode::kNotFound));
+    EXPECT_EQ(Getattr(id).first.error, name == "open" ? 0 : -ESTALE);
+    Forget(id, LookupsHeld(fs_->bookkeeping(), id));
+    EXPECT_EQ(Getattr(id).first.error, -ESTALE);
+  }
+  // Nor has what the client's name was looked up as, once that has gone.
+  InodeId kept =
+      static_cast<InodeId>(Lookup(kRootInode, ".nfspath").second.nodeid);
+  EXPECT_THAT(GetAttr(ctx_, kept), IsOk());
+  for (std::string_view name : {".nfsopen", ".nfspath"}) {
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(name), 0), IsOk());
+  }
+  EXPECT_THAT(List(kRootInode, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  EXPECT_THAT(GetAttr(ctx_, kept), StatusIs(absl::StatusCode::kNotFound));
+}
+
+// Every call that removes a name asks, one that fails too. A directory that is
+// gone has none.
+TEST_F(DirCacheFSTest, EachRemovalAsksForANameOfTheNfsClients) {
+  for (std::string_view dir : {"over", "forgotten"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  for (std::string_view name : {"over/a", "over/b", "forgotten/f", ".nfs01"}) {
+    WriteFile(Path(name));
+  }
+  Start();
+  HideRemovedFiles();
+  auto id = [&](InodeId dir, std::string_view name) {
+    return static_cast<InodeId>(Lookup(dir, name).second.nodeid);
+  };
+  InodeId over = id(kRootInode, "over");
+  InodeId replaced = id(over, "b");
+  uint64_t made = 0;
+  ClientMade(++made);
+  ASSERT_EQ(Rename(over, "a", over, "b").error, 0);
+  EXPECT_THAT(hidden_->Marked(), testing::IsSupersetOf({over, replaced}));
+  EXPECT_TRUE(hidden_->IsSuspect(over));
+  EXPECT_TRUE(hidden_->IsSuspect(replaced));
+
+  InodeId forgotten = id(kRootInode, "forgotten");
+  InodeId f = id(forgotten, "f");
+  ASSERT_EQ(Unlink(forgotten, "f").error, 0);
+  EXPECT_FALSE(hidden_->IsSuspect(forgotten));
+  ClientMade(++made);
+  Forget(f, LookupsHeld(fs_->bookkeeping(), f));
+  EXPECT_TRUE(hidden_->IsSuspect(forgotten));
+
+  EXPECT_THAT(hidden_->Marked(), testing::Contains(forgotten));
+  auto rmdir = [&](std::string_view name) {
+    return Send(FUSE_RMDIR, static_cast<uint64_t>(kRootInode), NameBody(name))
+        .error;
+  };
+  ASSERT_EQ(rmdir("forgotten"), 0);
+  EXPECT_FALSE(hidden_->MayHaveClientsName(forgotten));
+
+  EXPECT_FALSE(hidden_->MayHaveClientsName(kRootInode));
+  ClientMade(++made);
+  ASSERT_EQ(rmdir("over"), -ENOTEMPTY);
+  EXPECT_TRUE(hidden_->MayHaveClientsName(kRootInode));
+}
+
+// The same of a file that is open as its last name goes, and that the kernel
+// forgets with others, in a batch.
+TEST_F(DirCacheFSTest, AnOpenFileThatIsRemovedStaysUntilItsForget) {
+  WriteFile(Path("f"), "text");
+  Start();
+  HideRemovedFiles();
+  InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
+  auto [opened, fh] = Open(f, O_WRONLY);
+  ASSERT_EQ(opened.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  EXPECT_EQ(Getattr(f).second.nlink, 0u);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(1)));
+  EXPECT_EQ(Getattr(f).second.nlink, 0u);
+  std::vector<std::pair<InodeId, uint64_t>> forgets = {
+      {f, LookupsHeld(fs_->bookkeeping(), f)}};
+  BatchForget(forgets);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+}
+
+// A file of two names that dcfs has opened by the one that goes, whose
+// descriptor a program may have yet, is hidden too: and also after a rename of
+// that name.
+TEST_F(DirCacheFSTest, ANameThatAFileWasOpenedByIsHidden) {
+  for (std::string_view name : {"by", "moved"}) {
+    WriteFile(Path(name));
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(absl::StrCat("spare_", name)), 0),
+                IsOk());
+  }
+  Start();
+  HideRemovedFiles();
+  size_t hidden = 0;
+  for (std::string_view name : {"by", "moved"}) {
+    SCOPED_TRACE(name);
+    InodeId id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+    auto [opened, fh] = Open(id, O_RDONLY);
+    ASSERT_EQ(opened.error, 0);
+    ASSERT_EQ(Release(id, fh).error, 0);
+    std::string now(name);
+    if (name == "moved") {
+      now = "elsewhere";
+      ASSERT_EQ(Rename(kRootInode, name, kRootInode, now).error, 0);
+      ASSERT_EQ(Getattr(id).first.error, 0);
+    }
+    ASSERT_EQ(Unlink(kRootInode, now).error, 0);
+    EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(++hidden)));
+    EXPECT_EQ(Getattr(id).second.nlink, 1u);
+  }
+}
+
+// And after an exchange of two names. A rename between two names of one file
+// changes nothing, and hides nothing.
+TEST_F(DirCacheFSTest, ANameThatWasExchangedIsHidden) {
+  // The other names, which the cache does not know, so that no file is opened
+  // by them.
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("others"), 0755), IsOk());
+  for (std::string_view name : {"one", "two"}) {
+    WriteFile(Path(name));
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(absl::StrCat("others/", name)), 0),
+                IsOk());
+  }
+  WriteFile(Path("same"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("same"), DirFd::Cwd(), Path("file"), 0),
+      IsOk());
+  Start();
+  HideRemovedFiles();
+  for (std::string_view name : {"one", "two"}) {
+    InodeId id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+    auto [opened, fh] = Open(id, O_RDONLY);
+    ASSERT_EQ(opened.error, 0);
+    ASSERT_EQ(Release(id, fh).error, 0);
+  }
+  uint64_t same = Lookup(kRootInode, "same").second.nodeid;
+  ASSERT_EQ(Lookup(kRootInode, "file").second.nodeid, same);
+  EXPECT_EQ(Rename(kRootInode, "same", kRootInode, "file").error, 0);
+  EXPECT_EQ(Lookup(kRootInode, "same").second.nodeid, same);
+  EXPECT_EQ(
+      Rename2(kRootInode, "one", kRootInode, "two", RENAME_EXCHANGE).error, 0);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+  size_t hidden = 0;
+  for (std::string_view name : {"one", "two"}) {
+    ASSERT_EQ(Unlink(kRootInode, name).error, 0);
+    EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(++hidden)));
+  }
+}
+
+// One that has gone meanwhile, as when the client sent its removal twice, is
+// removed.
+TEST_F(DirCacheFSTest, AHiddenNameThatIsGoneIsForgotten) {
+  WriteFile(Path("f"));
+  Start();
+  HideRemovedFiles();
+  InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, HiddenIn(source_));
+  ASSERT_THAT(names, SizeIs(1));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(names.front()), 0), IsOk());
+  Forget(f, LookupsHeld(fs_->bookkeeping(), f));
+  EXPECT_THAT(hidden_->Names(), IsEmpty());
+}
+
+// A directory whose time is none has none kept; and a file whose row counts no
+// link, as one read between two removals, still has none after another.
+TEST_F(DirCacheFSTest, AFileIsHiddenWhereNothingIsKnownOfTheTimesOrLinks) {
+  WriteFile(Path("f"));
+  Start();
+  HideRemovedFiles();
+  InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE inodes SET nlink = 0 WHERE id = ", f)),
+      IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  NotATime().mtime = true;
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  NotATime().mtime = false;
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(1)));
+  EXPECT_FALSE(hidden_->KeptTime(BackingIno(".")).has_value());
+  EXPECT_EQ(Getattr(f).second.nlink, 0u);
+}
+
+// One whose time cannot be read hides nothing, and nothing is removed.
+TEST_F(DirCacheFSTest, AFileIsNotHiddenWhereTheTimeCannotBeRead) {
+  WriteFile(Path("f"));
+  Start();
+  HideRemovedFiles();
+  InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
+  ASSERT_EQ(Open(f, O_RDONLY).first.error, 0);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  AtBackingCall stat("statx", [](int n) {
+    if (n == 1) StatxFailure() = EIO;
+  });
+  observers_->Add(&stat);
+  EXPECT_EQ(Unlink(kRootInode, "f").error, -EIO);
+  observers_->Remove(&stat);
+  StatxFailure() = 0;
+  EXPECT_GT(stat.count(), 0);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(Lookup(kRootInode, "f").second.nodeid, static_cast<uint64_t>(f));
+}
+
+// A link of a file that has no name: as any other that was made, or was not.
+TEST_F(DirCacheFSTest, ALinkOfAnUnnamedFileAsksWhetherItWasMade) {
+  Start();
+  HideRemovedFiles();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  ASSERT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  NameChanges() = {NameChange::kRefused};
+  EXPECT_EQ(Link(tmp.id, kRootInode, "named").error, -EIO);
+  EXPECT_EQ(Lookup(kRootInode, "named").second.nodeid, 0u);
+  NameChanges() = {NameChange::kDoneButFailed};
+  EXPECT_EQ(Link(tmp.id, kRootInode, "named").error, -ESTALE);
+  EXPECT_EQ(Lookup(kRootInode, "named").first.error, -EIO);
+  EXPECT_NE(Lookup(kRootInode, "named").second.nodeid, 0u);
+}
+
+// A program's sync leaves the rows of a hidden file and its directory.
+TEST_F(DirCacheFSTest, AProgramsSyncKeepsTheRowsOfAHiddenName) {
+  scheme_ = SyncScheme::kEachObjectAndAsk;
+  WriteFile(Path("f"));
+  Start();
+  HideRemovedFiles();
+  InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  EXPECT_THAT(IsDirty(ctx_, kRootInode), IsOkAndHolds(true));
+  Forget(f, LookupsHeld(fs_->bookkeeping(), f));
+  ASSERT_THAT(SyncWhole(ctx_), IsOk());
+  EXPECT_THAT(IsDirty(ctx_, kRootInode), IsOkAndHolds(false));
+}
+
+// The hidden name is there though the server says no to the rename, or it is
+// not, and the file goes at once.
+TEST_F(DirCacheFSTest, AnUnlinkAsksWhatBecameOfARenameThatFailed) {
+  struct Case {
+    std::string name;
+    NameChange change = NameChange::kDone;
+    size_t hidden = 0;
+  };
+  Case cases[] = {
+      {.name = "refused", .change = NameChange::kRefused, .hidden = 0},
+      {.name = "done", .change = NameChange::kDoneButFailed, .hidden = 1}};
+  for (const Case &c : cases) WriteFile(Path(c.name));
+  Start();
+  HideRemovedFiles();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    InodeId id = static_cast<InodeId>(Lookup(kRootInode, c.name).second.nodeid);
+    NameChanges() = {c.change};
+    EXPECT_EQ(Unlink(kRootInode, c.name).error, 0);
+    EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(c.hidden)));
+    EXPECT_EQ(Getattr(id).first.error, c.hidden == 0 ? -ESTALE : 0);
+    EXPECT_EQ(Lookup(kRootInode, c.name).second.nodeid, 0u);
+  }
+}
+
+// A change of names that the server did, though its answer was lost, is told as
+// done, or a program would try again what cannot be done twice. One that made a
+// name is asked again (FailedMakeTest); where nobody asks again, EEXIST has the
+// kernel look the name up again.
+TEST_F(DirCacheFSTest, AChangeThatWasDoneThoughItFailedIsNoFailure) {
+  for (std::string_view name : {"unlinked", "linked", "moved", "over"}) {
+    WriteFile(Path(name));
+  }
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("unlinked"), DirFd::Cwd(),
+                            Path("second"), 0),
+              IsOk());
+  for (std::string_view name : {"removed", "from", "to"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  Start();
+  HideRemovedFiles();
+  auto id = [&](std::string_view name) {
+    return static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+  };
+  auto rmdir = [&](std::string_view name) {
+    return Send(FUSE_RMDIR, static_cast<uint64_t>(kRootInode), NameBody(name))
+        .error;
+  };
+  InodeId unlinked = id("unlinked");
+  InodeId linked = id("linked");
+  ASSERT_NE(id("removed"), 0);
+  struct Case {
+    NameChange change;
+    int removal;    // what a removal and a rename answer
+    int made;       // what a make and a link answer
+    int nfsd_made;  // and one of nfsd's
+    int asked;      // what a lookup of a name made says then
+    uint32_t unlinked_links;
+    uint32_t linked_links;
+  };
+  constexpr Case kRefusedCase = {.change = NameChange::kRefused,
+                                 .removal = -EIO,
+                                 .made = -EIO,
+                                 .nfsd_made = -EIO,
+                                 .asked = 0,
+                                 .unlinked_links = 2,
+                                 .linked_links = 1};
+  constexpr Case kDoneCase = {.change = NameChange::kDoneButFailed,
+                              .removal = 0,
+                              .made = -ESTALE,
+                              .nfsd_made = -EEXIST,
+                              .asked = -EIO,
+                              .unlinked_links = 1,
+                              .linked_links = 3};
+  for (const auto &[change, removal, made, nfsd_made, asked, unlinked_links,
+                    linked_links] : {kRefusedCase, kDoneCase}) {
+    bool done = change == NameChange::kDoneButFailed;
+    SCOPED_TRACE(done);
+    OtherChanges() = {change};
+    EXPECT_EQ(Unlink(kRootInode, "unlinked").error, removal);
+    EXPECT_EQ(Getattr(unlinked).second.nlink, unlinked_links);
+    OtherChanges() = {change};
+    EXPECT_EQ(rmdir("removed"), removal);
+    NameChanges() = {change};
+    EXPECT_EQ(Rename(kRootInode, "from", kRootInode, "to").error, removal);
+    // To no name that is there, and over a file that gets no hidden name.
+    NameChanges() = {change};
+    EXPECT_EQ(Rename(kRootInode, "moved", kRootInode, "new").error, removal);
+    OtherChanges() = {change};
+    EXPECT_EQ(Mkdir(kRootInode, "made").first.error, made);
+    EXPECT_EQ(Lookup(kRootInode, "made").first.error, asked);
+    NameChanges() = {change};
+    EXPECT_EQ(Link(linked, kRootInode, "other").error, made);
+    EXPECT_EQ(Lookup(kRootInode, "other").first.error, asked);
+    // As nfsd's threads, no pid of which dcfs is told.
+    request_pid_ = 0;
+    OtherChanges() = {change};
+    EXPECT_EQ(Mkdir(kRootInode, "nfsd's").first.error, nfsd_made);
+    NameChanges() = {change};
+    WatchDrops();
+    EXPECT_EQ(Link(linked, kRootInode, "nfsd's link").error, nfsd_made);
+    // Its link count, which the kernel would keep.
+    if (done) ExpectDrops({kRootInode, linked, kRootInode});
+    request_pid_.reset();
+    EXPECT_EQ(Getattr(linked).second.nlink, linked_links);
+    for (std::string_view name : {"unlinked", "removed", "from", "moved"}) {
+      EXPECT_EQ(id(name) == 0, done) << name;
+    }
+    for (std::string_view name :
+         {"new", "made", "other", "nfsd's", "nfsd's link"}) {
+      EXPECT_EQ(id(name) != 0, done) << name;
+    }
+  }
+  NameChanges() = {NameChange::kRefused, NameChange::kDoneButFailed};
+  EXPECT_EQ(Rename(kRootInode, "new", kRootInode, "over").error, 0);
+  EXPECT_EQ(id("new"), 0);
+}
+
+// So does a file stay that a rename replaces: by a hidden link of it from
+// before; or, if a program may have it open by the name, the name is renamed
+// first. One with another name needs neither, if it was not opened by this one.
+TEST_F(DirCacheFSTest, AReplacedFileStaysByAHiddenNameUntilItsForget) {
+  constexpr std::string_view kOld = "old";
+  constexpr std::string_view kNew = "newer";
+  struct Case {
+    std::string dir;
+    bool linked = false;
+    bool opened = false;
+    bool is_open = false;
+    size_t hidden = 1;
+  };
+  Case cases[] = {
+      {.dir = "unopened"},
+      {.dir = "opened", .opened = true},
+      {.dir = "open", .opened = true, .is_open = true},
+      {.dir = "linked", .linked = true, .hidden = 0},
+      {.dir = "linked_opened", .linked = true, .opened = true},
+      {.dir = "linked_open", .linked = true, .opened = true, .is_open = true}};
+  // The other names, which the cache does not know, so that no file is opened
+  // by them.
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("others"), 0755), IsOk());
+  for (const Case &c : cases) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(c.dir), 0755), IsOk());
+    WriteFile(Path(absl::StrCat(c.dir, "/file")), kOld);
+    WriteFile(Path(absl::StrCat(c.dir, "/new")), kNew);
+    if (c.linked) {
+      ASSERT_THAT(
+          BackingLinkat(DirFd::Cwd(), Path(absl::StrCat(c.dir, "/file")),
+                        DirFd::Cwd(), Path(absl::StrCat("others/", c.dir)), 0),
+          IsOk());
+    }
+  }
+  Start();
+  HideRemovedFiles();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.dir);
+    InodeId dir = static_cast<InodeId>(Lookup(kRootInode, c.dir).second.nodeid);
+    InodeId old = static_cast<InodeId>(Lookup(dir, "file").second.nodeid);
+    uint64_t fh = 0;
+    if (c.opened) {
+      Reply opened;
+      std::tie(opened, fh) = Open(old, O_RDONLY);
+      ASSERT_EQ(opened.error, 0);
+      if (!c.is_open) ASSERT_EQ(Release(old, fh).error, 0);
+    }
+    ASSERT_EQ(Rename(dir, "new", dir, "file").error, 0);
+    EXPECT_THAT(HiddenIn(Path(c.dir)), IsOkAndHolds(SizeIs(c.hidden)));
+    EXPECT_FALSE(hidden_->unreturned().has_value());
+    EXPECT_THAT(List(dir, /*plus=*/false),
+                IsOkAndHolds(UnorderedElementsAre(".", "..", "file")));
+    EXPECT_EQ(Lookup(dir, "file").second.attr.size, kNew.size());
+    auto [kept, attr] = Getattr(old);
+    EXPECT_EQ(kept.error, 0);
+    EXPECT_EQ(attr.nlink, c.linked ? 1u : 0u);
+    EXPECT_EQ(attr.size, kOld.size());
+    if (c.is_open) ASSERT_EQ(Release(old, fh).error, 0);
+    if (c.linked) continue;
+    Forget(old, LookupsHeld(fs_->bookkeeping(), old));
+    EXPECT_THAT(HiddenIn(Path(c.dir)), IsOkAndHolds(IsEmpty()));
+  }
+}
+
+// What becomes of a replacement if the server says no to a call of it, which it
+// has done all the same or has not: the name is one file's or the other's, and
+// the program is told which, unless the server refuses to give it back too.
+TEST_F(DirCacheFSTest, AReplacementAsksWhatBecameOfACallThatFailed) {
+  using enum NameChange;
+  constexpr uint64_t kOld = 3;
+  constexpr uint64_t kNew = 5;
+  struct Case {
+    std::string dir;
+    bool open = false;  // so its name is renamed first, not linked
+    std::deque<NameChange> changes;
+    int error = 0;
+    size_t hidden = 0;
+    uint64_t size = kNew;  // of the file that has the name after
+  };
+  Case cases[] = {
+      {.dir = "no_link", .changes = {kRefused}},
+      {.dir = "link_done", .changes = {kDoneButFailed}, .hidden = 1},
+      {.dir = "linked_for_nothing",
+       .changes = {kDone, kRefused},
+       .error = -EIO,
+       .size = kOld},
+      {.dir = "linked_and_done",
+       .changes = {kDone, kDoneButFailed},
+       .hidden = 1},
+      {.dir = "not_taken", .open = true, .changes = {kRefused}, .hidden = 1},
+      {.dir = "neither", .open = true, .changes = {kRefused, kRefused}},
+      {.dir = "taken_done",
+       .open = true,
+       .changes = {kDoneButFailed},
+       .hidden = 1},
+      {.dir = "rename_done",
+       .open = true,
+       .changes = {kDone, kDoneButFailed},
+       .hidden = 1},
+      {.dir = "returned",
+       .open = true,
+       .changes = {kDone, kRefused},
+       .error = -EIO,
+       .size = kOld},
+      {.dir = "return_done",
+       .open = true,
+       .changes = {kDone, kRefused, kDoneButFailed},
+       .error = -EIO,
+       .size = kOld},
+      {.dir = "returned_later",
+       .open = true,
+       .changes = {kDone, kRefused, kRefused},
+       .error = -EIO,
+       .size = kOld}};
+  for (const Case &c : cases) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(c.dir), 0755), IsOk());
+    WriteFile(Path(absl::StrCat(c.dir, "/file")), "old");
+    WriteFile(Path(absl::StrCat(c.dir, "/new")), "newer");
+  }
+  Start();
+  HideRemovedFiles();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.dir);
+    InodeId dir = static_cast<InodeId>(Lookup(kRootInode, c.dir).second.nodeid);
+    InodeId old = static_cast<InodeId>(Lookup(dir, "file").second.nodeid);
+    if (c.open) ASSERT_EQ(Open(old, O_RDONLY).first.error, 0);
+    NameChanges() = c.changes;
+    EXPECT_EQ(Rename(dir, "new", dir, "file").error, c.error);
+    EXPECT_THAT(NameChanges(), IsEmpty());
+    EXPECT_THAT(HiddenIn(Path(c.dir)), IsOkAndHolds(SizeIs(c.hidden)));
+    EXPECT_EQ(Lookup(dir, "file").second.attr.size, c.size);
+    EXPECT_FALSE(hidden_->unreturned().has_value());
+  }
+}
+
+// A later run looks for the connection that this one had when it hid a file:
+// while it lives a program may have the file.
+TEST_F(DirCacheFSTest, ANoteOfAHiddenNameHasTheRunsConnection) {
+  WriteFile(Path("file"));
+  Start();
+  HideRemovedFiles();
+  constexpr uint32_t kConnection = 7;
+  fs_->NoteOwnConnection(kConnection);
+  ASSERT_EQ(Lookup(kRootInode, "file").first.error, 0);
+  ASSERT_EQ(Unlink(kRootInode, "file").error, 0);
+  EXPECT_THAT(hidden_->Directories(),
+              IsOkAndHolds(ElementsAre(
+                  Field(&NotedDirectory::connection, kConnection))));
+}
+
+// Where the notes' disk fails, dcfs stops, as when the cache's does
+// (SessionLoop::SetEndCheck).
+TEST_F(DirCacheFSTest, AFailureOfTheNotesDiskIsOneOfTheCaches) {
+  for (std::string_view name : {"file", "replaced"}) {
+    WriteFile(Path(name));
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(absl::StrCat("other_", name)), 0),
+                IsOk());
+  }
+  WriteFile(Path("new"));
+  Start();
+  HideRemovedFiles();
+  for (std::string_view name : {"file", "replaced"}) {
+    InodeId id = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+    ASSERT_EQ(Open(id, O_RDONLY).first.error, 0);
+  }
+  EXPECT_THAT(fs_->CacheFailure(), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      struct statx wal,
+      BackingStatx(DirFd::Cwd(), absl::StrCat(DbPath(), ".names-wal"), 0,
+                   STATX_INO));
+  FsyncFailsFor() = wal.stx_ino;
+  EXPECT_EQ(Unlink(kRootInode, "file").error, 0);
+  EXPECT_EQ(Rename(kRootInode, "new", kRootInode, "replaced").error, 0);
+  FsyncFailsFor() = 0;
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(fs_->CacheFailure(), Not(IsOk()));
+}
+
+// While the server does not give back a name that dcfs took, what needs the
+// directory fails, and no program is told that the name is not there.
+TEST_F(DirCacheFSTest, ANameThatDoesNotComeBackIsNotToldToBeGone) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  WriteFile(Path("d/file"), "old");
+  WriteFile(Path("d/new"), "newer");
+  WriteFile(Path("removed"));
+  Start();
+  HideRemovedFiles();
+  InodeId dir = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  InodeId old = static_cast<InodeId>(Lookup(dir, "file").second.nodeid);
+  InodeId removed =
+      static_cast<InodeId>(Lookup(kRootInode, "removed").second.nodeid);
+  ASSERT_EQ(Open(old, O_RDONLY).first.error, 0);
+  NameChanges() = {NameChange::kDone};
+  constexpr size_t kUntilCleared = 100;
+  NameChanges().resize(kUntilCleared, NameChange::kRefused);
+  EXPECT_EQ(Rename(dir, "new", dir, "file").error, -EINTR);
+  EXPECT_EQ(Lookup(dir, "file").first.error, -EIO);
+  EXPECT_THAT(List(dir, /*plus=*/false), Not(IsOk()));
+  EXPECT_EQ(Unlink(dir, "new").error, -EIO);
+  EXPECT_TRUE(hidden_->unreturned().has_value());
+  // Nor does a hidden name go meanwhile: it may be the file's only one.
+  std::deque<NameChange> refusals = std::exchange(NameChanges(), {});
+  ASSERT_EQ(Unlink(kRootInode, "removed").error, 0);
+  NameChanges() = std::move(refusals);
+  Forget(removed, LookupsHeld(fs_->bookkeeping(), removed));
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(1)));
+
+  NameChanges().clear();
+  EXPECT_EQ(Lookup(dir, "file").second.nodeid, static_cast<uint64_t>(old));
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
+  EXPECT_FALSE(hidden_->unreturned().has_value());
+  // It goes with the next change of its directory.
+  ASSERT_EQ(Mkdir(kRootInode, "made").first.error, 0);
+  EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(IsEmpty()));
+}
+
+// A call that failed, and of which the server did not say either at first what
+// it did: where it was done, the answer is EINTR, on which the kernel asks for
+// the names again, and the time kept for the directory is not put back.
+TEST_F(DirCacheFSTest, AChangeThatWasDoneUnseenHasTheKernelAskAgain) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("directory"), 0755), IsOk());
+  for (std::string_view name : {"kept", "gone", "replaced"}) {
+    WriteFile(Path(name), "old");
+  }
+  WriteFile(Path("new"), "newer");
+  Start();
+  HideRemovedFiles();
+  // The look after call `last` of `syscall` fails.
+  constexpr int64_t kLongAgo = 1'000'000'000;
+  absl::Time kept_time = absl::FromUnixSeconds(kLongAgo);
+  auto unseen = [&](int last, absl::FunctionRef<Reply()> call,
+                    std::string_view syscall = "renameat2") {
+    hidden_->DropTimeOf(BackingIno("."));
+    hidden_->KeepTime(BackingIno("."), kRootInode, kept_time);
+    AtBackingCall renames(syscall, [&](int count) {
+      if (count == last) StatxFailure() = EIO;
+    });
+    observers_->Add(&renames);
+    int error = call().error;
+    observers_->Remove(&renames);
+    return error;
+  };
+  auto id = [&](std::string_view name) {
+    return static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
+  };
+  auto has_kept_time = [&] {
+    auto attr = Getattr(kRootInode).second;
+    return absl::FromUnixSeconds(static_cast<int64_t>(attr.mtime)) == kept_time;
+  };
+  InodeId kept = id("kept");
+  NameChanges() = {NameChange::kRefused};
+  EXPECT_EQ(unseen(1, [&] { return Unlink(kRootInode, "kept"); }), -EIO);
+  EXPECT_EQ(id("kept"), kept);
+  EXPECT_TRUE(has_kept_time());
+
+  InodeId gone = id("gone");
+  ASSERT_NE(gone, 0);
+  uint64_t gone_ino = BackingIno("gone");
+  NameChanges() = {NameChange::kDoneButFailed};
+  EXPECT_EQ(unseen(1, [&] { return Unlink(kRootInode, "gone"); }), -EINTR);
+  EXPECT_FALSE(has_kept_time());
+  EXPECT_EQ(id("gone"), 0);
+  // The file's next look asks for the hidden name, which is there.
+  EXPECT_THAT(hidden_->DoubtedOf(gone_ino), SizeIs(1));
+  EXPECT_EQ(Getattr(gone).second.nlink, 0u);
+  EXPECT_THAT(hidden_->DoubtedOf(gone_ino), IsEmpty());
+
+  ASSERT_NE(id("directory"), 0);
+  OtherChanges() = {NameChange::kDoneButFailed};
+  EXPECT_EQ(
+      unseen(
+          1,
+          [&] { return Send(FUSE_RMDIR, kRootInode, NameBody("directory")); },
+          "unlinkat"),
+      -EINTR);
+  EXPECT_FALSE(has_kept_time());
+  EXPECT_EQ(id("directory"), 0);
+
+  // The kernel has no entry of a name that is to be made, and asks again.
+  OtherChanges() = {NameChange::kDoneButFailed};
+  EXPECT_EQ(unseen(
+                1, [&] { return Mkdir(kRootInode, "made").first; }, "mkdirat"),
+            -ESTALE);
+  EXPECT_FALSE(has_kept_time());
+  // The client sent the call twice.
+  ASSERT_EQ(id("twice"), 0);
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("twice"), 0755), IsOk());
+  EXPECT_EQ(unseen(
+                0, [&] { return Mkdir(kRootInode, "twice").first; }, "mkdirat"),
+            -EEXIST);
+  EXPECT_FALSE(has_kept_time());
+
+  InodeId replaced = id("replaced");
+  ASSERT_EQ(Open(replaced, O_RDONLY).first.error, 0);
+  NameChanges() = {NameChange::kDone, NameChange::kDoneButFailed};
+  EXPECT_EQ(
+      unseen(2,
+             [&] { return Rename(kRootInode, "new", kRootInode, "replaced"); }),
+      -EINTR);
+  EXPECT_FALSE(has_kept_time());
+  EXPECT_NE(id("replaced"), replaced);
+  EXPECT_EQ(id("new"), 0);
+
+  // To a name that was not there.
+  ASSERT_EQ(id("elsewhere"), 0);
+  NameChanges() = {NameChange::kDoneButFailed};
+  EXPECT_EQ(unseen(1,
+                   [&] {
+                     return Rename(kRootInode, "kept", kRootInode, "elsewhere");
+                   }),
+            -EINTR);
+  EXPECT_FALSE(has_kept_time());
+  EXPECT_EQ(id("elsewhere"), kept);
+}
+
+// The hidden name of a file that has another name waits for the next change of
+// its directory once the kernel has forgotten the file: it holds no space, and
+// its removal would move the directory's times.
+TEST_F(DirCacheFSTest, AHiddenNameOfAFileWithAnotherWaitsForAChange) {
+  for (std::string_view name : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  WriteFile(Path("d/a"));
+  // The cache does not know it yet, so the file is opened by the other one.
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("d/a"), DirFd::Cwd(), Path("e/b"), 0),
+      IsOk());
+  Start();
+  HideRemovedFiles();
+  InodeId dir = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  InodeId file = static_cast<InodeId>(Lookup(dir, "a").second.nodeid);
+  auto [opened, fh] = Open(file, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+  ASSERT_EQ(Release(file, fh).error, 0);
+  ASSERT_EQ(Unlink(dir, "a").error, 0);
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(1)));
+  InodeId other = static_cast<InodeId>(Lookup(kRootInode, "e").second.nodeid);
+  EXPECT_EQ(Lookup(other, "b").second.attr.nlink, 1u);
+  ASSERT_EQ(Mkdir(dir, "made").first.error, 0);
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(Lookup(other, "b").second.attr.nlink, 1u);
+}
+
+// An rmdir takes a directory whose names are all hidden, as natively: a file
+// that a program has moves to the directory above, one that nobody needs goes.
+// A rename of another directory over it does the same.
+TEST_F(DirCacheFSTest, ADirectoryOfHiddenNamesCanBeRemoved) {
+  struct Case {
+    std::string dir;
+    bool by_rename = false;
+    bool other_file = false;
+    std::deque<NameChange> changes = {};
+    int error = 0;
+  };
+  Case cases[] = {
+      {.dir = "removed"},
+      {.dir = "answered_late", .changes = {NameChange::kDoneButFailed}},
+      {.dir = "replaced", .by_rename = true},
+      // A server may say so of a directory that is not empty.
+      {.dir = "exists", .by_rename = true, .changes = {NameChange::kExists}},
+      {.dir = "refused",
+       .changes = {NameChange::kRefused},
+       .error = -ENOTEMPTY},
+      {.dir = "not_empty", .other_file = true, .error = -ENOTEMPTY}};
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("others"), 0755), IsOk());
+  for (const Case &c : cases) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(c.dir), 0755), IsOk());
+    ASSERT_THAT(
+        BackingMkdirat(DirFd::Cwd(), Path(absl::StrCat(c.dir, "/d")), 0755),
+        IsOk());
+    ASSERT_THAT(
+        BackingMkdirat(DirFd::Cwd(), Path(absl::StrCat(c.dir, "/new")), 0755),
+        IsOk());
+    WriteFile(Path(absl::StrCat(c.dir, "/d/open")), "text");
+    WriteFile(Path(absl::StrCat(c.dir, "/d/linked")));
+    ASSERT_THAT(
+        BackingLinkat(DirFd::Cwd(), Path(absl::StrCat(c.dir, "/d/linked")),
+                      DirFd::Cwd(), Path(absl::StrCat("others/", c.dir)), 0),
+        IsOk());
+  }
+  Start();
+  HideRemovedFiles();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.dir);
+    InodeId above =
+        static_cast<InodeId>(Lookup(kRootInode, c.dir).second.nodeid);
+    InodeId dir = static_cast<InodeId>(Lookup(above, "d").second.nodeid);
+    InodeId open = static_cast<InodeId>(Lookup(dir, "open").second.nodeid);
+    InodeId linked = static_cast<InodeId>(Lookup(dir, "linked").second.nodeid);
+    auto [opened, fh] = Open(open, O_RDONLY);
+    ASSERT_EQ(opened.error, 0);
+    auto [opened_linked, linked_fh] = Open(linked, O_RDONLY);
+    ASSERT_EQ(opened_linked.error, 0);
+    ASSERT_EQ(Release(linked, linked_fh).error, 0);
+    ASSERT_EQ(Unlink(dir, "open").error, 0);
+    ASSERT_EQ(Unlink(dir, "linked").error, 0);
+    Forget(linked, LookupsHeld(fs_->bookkeeping(), linked));
+    ASSERT_THAT(HiddenIn(Path(absl::StrCat(c.dir, "/d"))),
+                IsOkAndHolds(SizeIs(2)));
+    if (c.other_file) WriteFile(Path(absl::StrCat(c.dir, "/d/other")));
+
+    NameChanges() = c.changes;
+    // The rename itself comes first.
+    int error = c.by_rename ? Rename(above, "new", above, "d").error
+                            : Send(FUSE_RMDIR, static_cast<uint64_t>(above),
+                                   NameBody("d"))
+                                  .error;
+    EXPECT_EQ(error, c.error);
+    EXPECT_THAT(NameChanges(), IsEmpty());
+    EXPECT_THAT(HiddenIn(Path(c.dir)),
+                IsOkAndHolds(SizeIs(error == 0 ? 1 : 0)));
+    // It has no name that a program sees, and is there.
+    EXPECT_EQ(Getattr(open).second.nlink, 0u);
+    EXPECT_THAT(List(above, /*plus=*/false),
+                IsOkAndHolds(
+                    Not(Contains(::testing::ResultOf(MayBeHiddenName, true)))));
+    ASSERT_EQ(Release(open, fh).error, 0);
+    Forget(open, LookupsHeld(fs_->bookkeeping(), open));
+    EXPECT_THAT(HiddenIn(Path(c.dir)), IsOkAndHolds(IsEmpty()));
+  }
+  // The notes of those that are gone went with them. Left are those of the two
+  // others, and of the five directories above that a file was to move to.
+  EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(SizeIs(7)));
+}
+
+// No program sees the modification time of a directory move by what dcfs does
+// there for itself: a hidden name that goes, or one that is made for a rename
+// which the server then refuses. That of a program's own change stays.
+TEST_F(DirCacheFSTest, ADirectoryKeepsItsTimeWhereNoProgramChangedIt) {
+  constexpr timespec kLongAgo = {.tv_sec = 1'000'000'000, .tv_nsec = 7};
+  for (std::string_view name : {"forgotten", "refused", "taken", "link",
+                                "mkdir", "made", "untouched", "changed"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+    WriteFile(Path(absl::StrCat(name, "/file")), "old");
+    WriteFile(Path(absl::StrCat(name, "/new")), "newer");
+    timespec times[] = {kLongAgo, kLongAgo};
+    ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path(name), times, 0), IsOk());
+  }
+  Start();
+  HideRemovedFiles();
+  auto modified = [&](std::string_view name) -> absl::StatusOr<absl::Time> {
+    ASSIGN_OR_RETURN(struct statx stx,
+                     BackingStatx(DirFd::Cwd(), Path(name), 0, STATX_MTIME));
+    return absl::TimeFromTimespec(
+        {.tv_sec = stx.stx_mtime.tv_sec, .tv_nsec = stx.stx_mtime.tv_nsec});
+  };
+  auto told = [&](InodeId dir) {
+    auto attr = Getattr(dir).second;
+    return absl::TimeFromTimespec(
+        {.tv_sec = static_cast<time_t>(attr.mtime), .tv_nsec = attr.mtimensec});
+  };
+  auto id = [&](InodeId dir, std::string_view name) {
+    return static_cast<InodeId>(Lookup(dir, name).second.nodeid);
+  };
+
+  // The unlink moves it, and the FORGET does not.
+  InodeId dir = id(kRootInode, "forgotten");
+  InodeId file = id(dir, "file");
+  ASSERT_EQ(Unlink(dir, "file").error, 0);
+  absl::Time unlinked = told(dir);
+  EXPECT_GT(unlinked, absl::TimeFromTimespec(kLongAgo));
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  EXPECT_THAT(HiddenIn(Path("forgotten")), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(told(dir), unlinked);
+  EXPECT_THAT(modified("forgotten"), IsOkAndHolds(unlinked));
+
+  for (std::string_view name : {"refused", "taken"}) {
+    SCOPED_TRACE(name);
+    dir = id(kRootInode, name);
+    file = id(dir, "file");
+    if (name == "taken") ASSERT_EQ(Open(file, O_RDONLY).first.error, 0);
+    NameChanges() = {NameChange::kDone, NameChange::kRefused};
+    ASSERT_EQ(Rename(dir, "new", dir, "file").error, -EIO);
+    EXPECT_EQ(told(dir), absl::TimeFromTimespec(kLongAgo));
+    EXPECT_THAT(modified(name), IsOkAndHolds(absl::TimeFromTimespec(kLongAgo)));
+  }
+
+  // Nor do changes that the server refuses, though a hidden name that waited
+  // goes before them.
+  for (std::string_view name : {"link", "mkdir"}) {
+    SCOPED_TRACE(name);
+    dir = id(kRootInode, name);
+    file = id(dir, "file");
+    ASSERT_EQ(Link(file, kRootInode, name).error, -EEXIST);
+    ASSERT_EQ(Link(file, kRootInode, absl::StrCat(name, "ed")).error, 0);
+    auto [opened, fh] = Open(file, O_RDONLY);
+    ASSERT_EQ(opened.error, 0);
+    ASSERT_EQ(Release(file, fh).error, 0);
+    ASSERT_EQ(Unlink(dir, "file").error, 0);
+    Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+    ASSERT_THAT(HiddenIn(Path(name)), IsOkAndHolds(SizeIs(1)));
+    absl::Time before = told(dir);
+    if (name == "link") {
+      NameChanges() = {NameChange::kRefused};
+      EXPECT_EQ(Link(id(dir, "new"), dir, "made").error, -EIO);
+    } else {
+      OtherChanges() = {NameChange::kDone, NameChange::kRefused};
+      EXPECT_EQ(Mkdir(dir, "made").first.error, -EIO);
+    }
+    EXPECT_THAT(HiddenIn(Path(name)), IsOkAndHolds(IsEmpty()));
+    EXPECT_EQ(told(dir), before);
+    EXPECT_THAT(modified(name), IsOkAndHolds(before));
+  }
+
+  // One that the server made, though it said no, has the last word.
+  dir = id(kRootInode, "made");
+  file = id(dir, "file");
+  ASSERT_EQ(Unlink(dir, "file").error, 0);
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  ASSERT_TRUE(hidden_->KeptTime(BackingIno("made")).has_value());
+  hidden_->DropTimeOf(BackingIno("made"));
+  hidden_->KeepTime(BackingIno("made"), dir, absl::TimeFromTimespec(kLongAgo));
+  OtherChanges() = {NameChange::kDoneButFailed};
+  EXPECT_EQ(Mkdir(dir, "made").first.error, -ESTALE);
+  EXPECT_GT(told(dir), absl::TimeFromTimespec(kLongAgo));
+
+  // Nothing is given back where the server refused all of it.
+  dir = id(kRootInode, "untouched");
+  ASSERT_NE(id(dir, "file"), 0);
+  NameChanges() = {NameChange::kRefused};
+  OtherChanges() = {NameChange::kRefused};
+  BackingCalls calls;
+  observers_->Add(&calls);
+  EXPECT_EQ(Unlink(dir, "file").error, -EIO);
+  observers_->Remove(&calls);
+  EXPECT_THAT(calls.calls, Not(Contains("utimensat, statx")));
+  EXPECT_FALSE(hidden_->KeptTime(BackingIno("untouched")).has_value());
+
+  // A program's change after the FORGET, of names or of the time, has the last
+  // word.
+  dir = id(kRootInode, "changed");
+  file = id(dir, "file");
+  ASSERT_EQ(Unlink(dir, "file").error, 0);
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  ASSERT_EQ(Mkdir(dir, "made").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(absl::Time made, modified("changed"));
+  EXPECT_EQ(told(dir), made);
+  file = id(dir, "new");
+  ASSERT_EQ(Unlink(dir, "new").error, 0);
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  struct fuse_setattr_in in = {};
+  in.valid = FATTR_MTIME;
+  in.mtime = static_cast<uint64_t>(kLongAgo.tv_sec);
+  in.mtimensec = static_cast<uint32_t>(kLongAgo.tv_nsec);
+  std::string body;
+  AppendBytes(body, in);
+  ASSERT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(dir), body).error, 0);
+  EXPECT_EQ(told(dir), absl::TimeFromTimespec(kLongAgo));
+  EXPECT_THAT(modified("changed"),
+              IsOkAndHolds(absl::TimeFromTimespec(kLongAgo)));
+}
+
+// Removing many files gives the time back once, when it is asked for: not after
+// each hidden name that goes, as the next change of a program's has the last
+// word.
+TEST_F(DirCacheFSTest, TheTimesOfADirectoryAreGivenBackOnce) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  for (std::string_view name : {"a", "b", "c", "left"}) {
+    WriteFile(Path(absl::StrCat("d/", name)));
+  }
+  Start();
+  HideRemovedFiles();
+  ASSERT_OK_AND_ASSIGN(InodeId dir, Id("d"));
+  BackingCalls calls;
+  observers_->Add(&calls);
+  for (std::string_view name : {"a", "b", "c"}) {
+    ASSERT_OK_AND_ASSIGN(InodeId file, Id(name, dir));
+    ASSERT_EQ(Unlink(dir, name).error, 0);
+    Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  }
+  EXPECT_EQ(absl::c_count(calls.calls, "utimensat, statx"), 0);
+  Getattr(dir);
+  Getattr(dir);
+  EXPECT_EQ(absl::c_count(calls.calls, "utimensat, statx"), 1);
+  observers_->Remove(&calls);
+}
+
+// The hidden names that a run leaves, as a kill does or a stop while programs
+// have the files: the next one knows them by the directory's note, and tells no
+// program of them.
+class LeftHiddenNamesTest : public DirCacheFSTest {
+ protected:
+  // A run that ends with "removed" removed, which a program had, and "linked"
+  // too, which has another name.
+  void LeaveNames() {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    WriteFile(Path("d/removed"), "text");
+    WriteFile(Path("d/linked"));
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("d/linked"), DirFd::Cwd(),
+                              Path("e/other"), 0),
+                IsOk());
+    Start();
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    HideRemovedFiles();
+    InodeId dir = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+    for (std::string_view name : {"removed", "linked"}) {
+      InodeId id = static_cast<InodeId>(Lookup(dir, name).second.nodeid);
+      ASSERT_EQ(Open(id, O_RDONLY).first.error, 0);
+      ASSERT_EQ(Unlink(dir, name).error, 0);
+    }
+    ASSERT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
+  }
+
+  // The start of a run on `boot_id` that knows only what the notes say, with a
+  // cache whose last run was on `cache_boot_id`.
+  absl::Status Find(std::string_view boot_id,
+                    std::optional<std::string> cache_boot_id = "boot") {
+    HideRemovedFiles(boot_id);
+    RETURN_IF_ERROR(hidden_->BeginRun(std::move(cache_boot_id)));
+    return FindNamesOfEarlierRuns(ctx_, *hidden_, boot_id);
+  }
+
+  // How long the kernel may keep what a LOOKUP of `name` in `dir` tells of it:
+  // 0, or for ever.
+  bool IsKept(InodeId dir, std::string_view name) {
+    struct fuse_entry_out entry = Lookup(dir, name).second;
+    EXPECT_NE(entry.nodeid, 0u) << name;
+    return entry.attr_valid != 0;
+  }
+
+  uint32_t LinksOfOther() {
+    InodeId e = static_cast<InodeId>(Lookup(kRootInode, "e").second.nodeid);
+    return Lookup(e, "other").second.attr.nlink;
+  }
+};
+
+TEST_F(LeftHiddenNamesTest, AfterACrashTheyGoOnceNoProgramHasTheFiles) {
+  LeaveNames();
+  ASSERT_THAT(Find("boot"), IsOk());
+  EXPECT_TRUE(hidden_->HasPrior());
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
+  EXPECT_EQ(LinksOfOther(), 1u);
+  FileDescriptor fusectl;
+  fs_->KeepForDeadConnections({}, fusectl);
+  // The one of a file with another name waits for a change.
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(1)));
+  EXPECT_EQ(LinksOfOther(), 1u);
+  InodeId dir = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  ASSERT_EQ(Mkdir(dir, "made").first.error, 0);
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
+  EXPECT_EQ(LinksOfOther(), 1u);
+  // Its change time moved with the count of its links.
+  InodeId e = static_cast<InodeId>(Lookup(kRootInode, "e").second.nodeid);
+  struct fuse_attr attr = Lookup(e, "other").second.attr;
+  ASSERT_OK_AND_ASSIGN(
+      struct statx stx,
+      BackingStatx(DirFd::Cwd(), Path("e/other"), 0, STATX_CTIME));
+  EXPECT_EQ(std::pair(attr.ctime, attr.ctimensec),
+            std::pair(static_cast<uint64_t>(stx.stx_ctime.tv_sec),
+                      stx.stx_ctime.tv_nsec));
+  // The next start finds none, and forgets the note.
+  ASSERT_THAT(Find("boot"), IsOk());
+  EXPECT_FALSE(hidden_->HasPrior());
+  EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(IsEmpty()));
+}
+
+// A program of an earlier run's mount may have the files for as long as that
+// has its connection: neither this run's own removal of their other names, nor
+// its stop, takes theirs.
+class HiddenNamesOfALiveMountTest : public LeftHiddenNamesTest {
+ protected:
+  static constexpr uint32_t kConnection = 7;
+
+  void TearDown() override {
+    LeftHiddenNamesTest::TearDown();
+    if (!connections_path_.empty()) RemoveAll(connections_path_);
+  }
+
+  void StartBesideIt() {
+    LeaveNames();
+    ASSERT_THAT(StopAndStart("boot"), IsOk());
+    ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+    connections_path_ = absl::StrCat(source_, "-connections");
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), connections_path_, 0700), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        connections_,
+        BackingOpenat(DirFd::Cwd(), connections_path_, O_RDONLY | O_DIRECTORY));
+    ASSERT_THAT(BackingMkdirat(connections_, absl::StrCat(kConnection), 0700),
+                IsOk());
+    std::optional<DeadConnection> seen =
+        LookAtConnection(connections_, kConnection);
+    std::vector<DeadConnection> live;
+    if (seen.has_value()) live.push_back(*seen);
+    ASSERT_THAT(live, SizeIs(1));
+    fs_->KeepForDeadConnections(std::move(live), connections_);
+
+    InodeId e = static_cast<InodeId>(Lookup(kRootInode, "e").second.nodeid);
+    InodeId other = static_cast<InodeId>(Lookup(e, "other").second.nodeid);
+    ASSERT_EQ(Unlink(e, "other").error, 0);
+    Forget(other, LookupsHeld(fs_->bookkeeping(), other));
+    fs_->CheckDeadConnections();
+    EXPECT_THAT(HiddenIn(Path("e")), IsOkAndHolds(IsEmpty()));
+    EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
+  }
+
+  std::string connections_path_;
+  FileDescriptor connections_;
+};
+
+TEST_F(HiddenNamesOfALiveMountTest, TheyGoWithTheConnection) {
+  ASSERT_NO_FATAL_FAILURE(StartBesideIt());
+  ASSERT_THAT(
+      BackingUnlinkat(connections_, absl::StrCat(kConnection), AT_REMOVEDIR),
+      IsOk());
+  fs_->CheckDeadConnections();
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
+}
+
+// Where no earlier run hid a file, its connection holds nothing.
+TEST_F(HiddenNamesOfALiveMountTest, WithoutHiddenNamesNothingWaitsForIt) {
+  Start();
+  HideRemovedFiles();
+  connections_path_ = absl::StrCat(source_, "-connections");
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), connections_path_, 0700), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      connections_,
+      BackingOpenat(DirFd::Cwd(), connections_path_, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingMkdirat(connections_, absl::StrCat(kConnection), 0700),
+              IsOk());
+  std::optional<DeadConnection> seen =
+      LookAtConnection(connections_, kConnection);
+  std::vector<DeadConnection> live;
+  if (seen.has_value()) live.push_back(*seen);
+  ASSERT_THAT(live, SizeIs(1));
+  fs_->KeepForDeadConnections(std::move(live), connections_);
+  EXPECT_FALSE(fs_->DeadConnectionEvents().valid());
+}
+
+TEST_F(HiddenNamesOfALiveMountTest, AStopLeavesThem) {
+  ASSERT_NO_FATAL_FAILURE(StartBesideIt());
+  fs_->NoteMountGone();
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
+  EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(Not(IsEmpty())));
+}
+
+TEST_F(LeftHiddenNamesTest, AfterAnotherBootTheyWaitForAChange) {
+  LeaveNames();
+  ASSERT_THAT(Find("later boot"), IsOk());
+  EXPECT_FALSE(hidden_->HasPrior());
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
+  EXPECT_EQ(LinksOfOther(), 1u);
+  InodeId dir = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  ASSERT_EQ(Mkdir(dir, "made").first.error, 0);
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
+}
+
+// The daemon's own start does that, and before anything is told of a file.
+TEST_F(LeftHiddenNamesTest, AStartFindsThem) {
+  LeaveNames();
+  ASSERT_THAT(StopAndStart("boot"), IsOk());
+  EXPECT_TRUE(hidden_->HasPrior());
+  EXPECT_EQ(hidden_->before(), (HiddenNameNotes::Before{.on_this_boot = true}));
+  ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  EXPECT_EQ(LinksOfOther(), 1u);
+}
+
+// What the cache had for its last run is asked before the start writes that it
+// is this one.
+TEST_F(LeftHiddenNamesTest, AStartSeesThatItsCacheMissedARun) {
+  LeaveNames();
+  ASSERT_THAT(StopAndStart("boot"), IsOk());
+  HideRemovedFiles("later boot");
+  ASSERT_THAT(hidden_->BeginRun("boot"), IsOk());
+  ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+  ASSERT_THAT(StopAndStart("later boot"), IsOk());
+  EXPECT_TRUE(hidden_->before().cache_missed_removals);
+  ASSERT_NO_FATAL_FAILURE(Start(/*after_startup=*/true));
+}
+
+// The NFS client's own name for a removed file, which it removes when it will:
+// a start on the same boot looks for them in the dirty directories before it
+// tells anything of the file. After another boot no client has them, and they
+// are files as any other.
+TEST_F(LeftHiddenNamesTest, AStartListsForNamesOfTheClient) {
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("e"), 0755), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("gone"), 0755), IsOk());
+  WriteFile(Path("d/file"));
+  ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("d/file"), DirFd::Cwd(),
+                            Path("e/.nfs01"), 0),
+              IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
+  ASSERT_OK_AND_ASSIGN(InodeId gone, Id("gone"));
+  InodeId dirty[] = {e, gone};
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
+  // An access time says nothing of a removal.
+  ASSERT_THAT(MarkAtimeDirty(ctx_, d), IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("gone"), AT_REMOVEDIR),
+              IsOk());
+
+  HideRemovedFiles();
+  ASSERT_THAT(hidden_->BeginRun("boot"), IsOk());
+  ASSERT_THAT(Find("later boot"), IsOk());
+  EXPECT_FALSE(hidden_->MayHaveClientsName(e));
+
+  ASSERT_THAT(Find("later boot", "later boot"), IsOk());
+  EXPECT_TRUE(hidden_->MayHaveClientsName(e));
+  EXPECT_FALSE(hidden_->MayHaveClientsName(gone));
+  EXPECT_FALSE(hidden_->MayHaveClientsName(d));
+  EXPECT_FALSE(IsKept(d, "file"));
+  EXPECT_EQ(Lookup(d, "file").second.attr.nlink, 2u);
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("e/.nfs01"), 0), IsOk());
+  EXPECT_EQ(Lookup(d, "file").second.attr.nlink, 1u);
+
+  // Without the listing a link count could be wrong, so there is no start.
+  StatxFailure() = EIO;
+  EXPECT_THAT(Find("later boot", "later boot"), Not(IsOk()));
+}
+
+// A cache that was made after a run of this boot knows no directory where the
+// client may have a name: it records the times of one only once it was listed,
+// and nothing of a file with several names.
+TEST_F(LeftHiddenNamesTest, ACacheThatMissedRemovalsListsBeforeItRecords) {
+  for (std::string_view dir : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  WriteFile(Path("d/one"));
+  WriteFile(Path("d/two"));
+  for (std::string_view name : {"d/other", "e/.nfs01"}) {
+    ASSERT_THAT(
+        BackingLinkat(DirFd::Cwd(), Path("d/two"), DirFd::Cwd(), Path(name), 0),
+        IsOk());
+  }
+  WriteFile(Path("e/.nfs02"));
+  Start();
+  ASSERT_THAT(Find("boot"), IsOk());
+  ASSERT_THAT(Find("boot", std::nullopt), IsOk());
+  ASSERT_TRUE(hidden_->before().cache_missed_removals);
+
+  EXPECT_FALSE(IsKept(kRootInode, "d"));
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_OK_AND_ASSIGN(InodeId e, Id("e"));
+  EXPECT_TRUE(IsKept(d, "one"));
+  EXPECT_FALSE(IsKept(d, "two"));
+  EXPECT_THAT(IsDirty(ctx_, e), IsOkAndHolds(false));
+  ASSERT_THAT(List(d, /*plus=*/false), IsOk());
+  ASSERT_THAT(List(e, /*plus=*/false), IsOk());
+  // The first look after the listing records them.
+  Getattr(d);
+  Getattr(e);
+  EXPECT_TRUE(IsKept(kRootInode, "d"));
+  EXPECT_FALSE(IsKept(kRootInode, "e"));
+  EXPECT_THAT(IsDirty(ctx_, e), IsOkAndHolds(true));
+
+  // The client removes its names.
+  for (std::string_view name : {"e/.nfs01", "e/.nfs02"}) {
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path(name), 0), IsOk());
+  }
+  EXPECT_EQ(Lookup(d, "two").second.attr.nlink, 2u);
+  EXPECT_THAT(List(e, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  Getattr(e);
+  EXPECT_TRUE(IsKept(kRootInode, "e"));
+}
+
+// A directory that is gone takes its note with it.
+TEST_F(LeftHiddenNamesTest, ANotedDirectoryThatIsGoneIsForgotten) {
+  LeaveNames();
+  ASSERT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, HiddenIn(Path("d")));
+  for (const std::string &name : names) {
+    ASSERT_THAT(
+        BackingUnlinkat(DirFd::Cwd(), Path(absl::StrCat("d/", name)), 0),
+        IsOk());
+  }
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
+  ASSERT_THAT(Find("boot"), IsOk());
+  EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(IsEmpty()));
+}
+
+// So does one that goes while the start looks into it. Where it cannot be read
+// there is no start: the names could be told to a program.
+TEST_F(LeftHiddenNamesTest, ANotedDirectoryThatGoesMeanwhileIsForgotten) {
+  LeaveNames();
+  ASSERT_OK_AND_ASSIGN(std::vector<NotedDirectory> noted,
+                       hidden_->Directories());
+  ASSERT_THAT(noted, SizeIs(1));
+  auto note = [&] {
+    return hidden_->Note(noted.front().directory, sqlite3::Durability::kNormal);
+  };
+  // Where two runs noted it, it is still listed once.
+  BackingCalls one_note;
+  observers_->Add(&one_note);
+  ASSERT_THAT(Find("boot"), IsOk());
+  observers_->Remove(&one_note);
+  hidden_->SetConnection(1);
+  ASSERT_THAT(note(), IsOk());
+  ASSERT_THAT(hidden_->Directories(), IsOkAndHolds(SizeIs(2)));
+  BackingCalls two_notes;
+  observers_->Add(&two_notes);
+  ASSERT_THAT(Find("boot"), IsOk());
+  observers_->Remove(&two_notes);
+  EXPECT_THAT(hidden_->Names(), SizeIs(2));
+  EXPECT_EQ(absl::c_count(two_notes.calls, "getdents64"),
+            absl::c_count(one_note.calls, "getdents64"));
+  auto before_listing =
+      std::count(two_notes.calls.begin(),
+                 absl::c_find(two_notes.calls, "getdents64"), "statx");
+
+  ShortGetdents() = true;
+  EXPECT_THAT(Find("boot"), Not(IsOk()));
+  ShortGetdents() = false;
+  ASSERT_GT(before_listing, 1);
+  for (ptrdiff_t gone_at : {ptrdiff_t{1}, before_listing}) {
+    SCOPED_TRACE(gone_at);
+    ASSERT_THAT(note(), IsOk());
+    AtBackingCall gone("statx", [&](int count) {
+      if (count == gone_at) StatxFailure() = ESTALE;
+    });
+    observers_->Add(&gone);
+    EXPECT_THAT(Find("boot"), IsOk());
+    observers_->Remove(&gone);
+    EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(IsEmpty()));
+    EXPECT_FALSE(hidden_->HasPrior());
+  }
+}
+
+// A run that ended between the two renames of a replacement: the file gets its
+// name back, unless the other one has it already.
+TEST_F(LeftHiddenNamesTest, AStartGivesANameBackThatWasTaken) {
+  for (std::string_view name : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  WriteFile(Path("d/hidden"), "old");
+  WriteFile(Path("e/hidden"), "old");
+  WriteFile(Path("e/file"), "newer");
+  Start();
+  HideRemovedFiles();
+  for (std::string name : {"d", "e"}) {
+    SCOPED_TRACE(name);
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::Cwd(), Path(name), O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(FileHandle handle, FileHandle::FromFd(fd));
+    ASSERT_THAT(hidden_->Take({.name = {.directory = 0, .name = "file"},
+                               .hidden_name = "hidden"},
+                              handle),
+                IsOk());
+    ASSERT_THAT(Find("boot"), IsOk());
+    EXPECT_THAT(hidden_->TakenBefore(),
+                IsOkAndHolds(testing::Eq(std::nullopt)));
+    EXPECT_THAT(ReadFileToString(Path(absl::StrCat(name, "/file"))),
+                IsOkAndHolds(name == "d" ? "old" : "newer"));
+  }
+}
+
+// A stop leaves them if the mount is there, and a program may have the files;
+// with the mount gone it leaves none, nor a note.
+TEST_F(LeftHiddenNamesTest, AStopLeavesThemToPrograms) {
+  LeaveNames();
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(SizeIs(2)));
+  EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(SizeIs(1)));
+}
+// Nor has dcfs a file open as its name goes, which the NFS client would keep
+// then; and the directory gets its time back.
+TEST_F(LeftHiddenNamesTest, AStopWithTheMountGoneLeavesNone) {
+  LeaveNames();
+  constexpr timespec kLongAgo = {.tv_sec = 1'000'000'000, .tv_nsec = 7};
+  timespec times[] = {kLongAgo, kLongAgo};
+  InodeId dir = static_cast<InodeId>(Lookup(kRootInode, "d").second.nodeid);
+  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("d"), times, 0), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, dir), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, HiddenIn(Path("d")));
+  absl::flat_hash_set<ino_t> files;
+  for (const std::string &name : names) {
+    files.insert(BackingIno(absl::StrCat("d/", name)));
+  }
+  DescriptorsAtRemovals removal(std::move(files));
+  observers_->Add(&removal);
+  // As there, where an unmount leaves the files open.
+  ctx_.filesystem.inode_answers_from_memory = false;
+  fs_->NoteMountGone();
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  observers_->Remove(&removal);
+  EXPECT_EQ(removal.removals(), 2);
+  EXPECT_EQ(removal.descriptors(), 0);
+  ASSERT_OK_AND_ASSIGN(struct statx stx,
+                       BackingStatx(DirFd::Cwd(), Path("d"), 0, STATX_MTIME));
+  EXPECT_EQ(stx.stx_mtime.tv_sec, kLongAgo.tv_sec);
+  EXPECT_THAT(HiddenIn(Path("d")), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(hidden_->Directories(), IsOkAndHolds(IsEmpty()));
 }
 
 // There a file is opened by the name that the cache has, so that what is open
@@ -18569,7 +20495,7 @@ TEST_F(DirCacheFSTest, AFileIsOpenedByNameWhereARemovalRenamesIt) {
     return {read, absl::c_linear_search(calls.calls, "ReopenFd")};
   };
   EXPECT_THAT(opened("top"), testing::Pair("top", false)) << "on a disk";
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   for (const std::string &name : names) {
     EXPECT_THAT(opened(name),
                 testing::Pair(name, name == "top" || name == "d/below"))
@@ -18593,16 +20519,17 @@ TEST_F(DirCacheFSTest, AFileIsOpenedByNameWhereARemovalRenamesIt) {
 }
 
 // Between a program's LOOKUP there and its OPEN another takes the name away. A
-// file that has a name still is opened by that. One that has none is stale: the
-// kernel then looks the name up again, once (fs/namei.c:do_filp_open, Linux
-// v6.18), and finds what is there now, as if the other had come first.
+// file that has a name still, if a hidden one, is opened by that. One that has
+// none is stale: the kernel then looks the name up again, once
+// (fs/namei.c:do_filp_open, Linux v6.18), and finds what is there now, as if
+// the other had come first.
 TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
   std::vector<std::string> names = {"unlinked", "replaced", "renamed",
                                     "linked"};
   for (const std::string &name : names) WriteFile(Path(name), name);
   WriteFile(Path("new"), "new");
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   absl::flat_hash_map<std::string, InodeId> ids;
   for (const std::string &name : names) {
     ids[name] = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
@@ -18610,6 +20537,8 @@ TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
   ASSERT_EQ(Link(ids["linked"], kRootInode, "second").error, 0);
   ASSERT_EQ(Unlink(kRootInode, "unlinked").error, 0);
   ASSERT_EQ(Unlink(kRootInode, "linked").error, 0);
+  // Its hidden name is refused.
+  NameChanges() = {NameChange::kRefused};
   ASSERT_EQ(Rename(kRootInode, "new", kRootInode, "replaced").error, 0);
   ASSERT_EQ(Rename(kRootInode, "renamed", kRootInode, "elsewhere").error, 0);
 
@@ -18622,9 +20551,8 @@ TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
     EXPECT_THAT(calls.calls, Contains("ReopenFd")) << name;
     EXPECT_EQ(Release(ids[name], fh).error, 0);
   }
-  for (std::string_view name : {"unlinked", "replaced"}) {
-    EXPECT_EQ(Open(ids[name], O_RDONLY).first.error, -ESTALE) << name;
-  }
+  EXPECT_EQ(Open(ids["unlinked"], O_RDONLY).first.error, 0);
+  EXPECT_EQ(Open(ids["replaced"], O_RDONLY).first.error, -ESTALE);
   EXPECT_EQ(Lookup(kRootInode, "unlinked").second.nodeid, 0u);
   InodeId there =
       static_cast<InodeId>(Lookup(kRootInode, "replaced").second.nodeid);
@@ -18632,20 +20560,118 @@ TEST_F(DirCacheFSTest, AnOpenAfterItsNameWentIsByAnotherNameOrStale) {
   EXPECT_EQ(Open(there, O_RDONLY).first.error, 0);
 }
 
-// A file that a program has open there loses its only name: the backing keeps
-// it under another until the close, so its row is left, with that link. Once it
-// is gone the kernel's handle of it says so, as natively.
+// A listing may read a file by its own name before it finds a hidden one that
+// this run did not know: what it read counts that link. (Of eight files one is
+// listed so, whatever the order.)
+TEST_F(DirCacheFSTest, AListingRecordsNoCountFromBeforeItFoundAHiddenName) {
+  constexpr HiddenNameKey kKey = {};
+  constexpr int kFiles = 8;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       BackingOpenat(DirFd::Cwd(), source_, O_RDONLY));
+  std::vector<std::string> names;
+  for (int i = 0; i < kFiles; ++i) {
+    std::string name = absl::StrCat("f", i);
+    WriteFile(Path(name));
+    HiddenNameFile of;
+    of.ino = BackingIno(name);
+    ASSERT_OK_AND_ASSIGN(of.handle, FileHandle::FromDirEntry(root, name));
+    ASSERT_OK_AND_ASSIGN(of.directory, FileHandle::FromFd(root));
+    ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                              Path(MakeHiddenName(kKey, of, /*random=*/1)), 0),
+                IsOk());
+    names.push_back(std::move(name));
+  }
+  Start();
+  HideRemovedFiles();
+  EXPECT_THAT(List(kRootInode, /*plus=*/true), IsOk());
+  for (const std::string &name : names) {
+    ASSERT_OK_AND_ASSIGN(InodeId id, Id(name));
+    EXPECT_EQ(Getattr(id).second.nlink, 1u) << name;
+  }
+}
+
+// What a program is told of the names that dcfs gave removed files there:
+// nothing, neither of the name nor of the link. One that is no more than like
+// them, as a copy's in another directory is, is a file's as any other.
+TEST_F(DirCacheFSTest, NoProgramIsToldOfAHiddenName) {
+  constexpr HiddenNameKey kKey = {};
+  struct Hidden {
+    std::string name;
+    uint64_t ino = 0;
+  };
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  // The hidden name of `file` in the root.
+  auto hidden = [&](std::string_view file) -> absl::StatusOr<Hidden> {
+    HiddenNameFile of;
+    ASSIGN_OR_RETURN(struct statx stx,
+                     BackingStatx(DirFd::Cwd(), Path(file), 0, STATX_INO));
+    of.ino = stx.stx_ino;
+    ASSIGN_OR_RETURN(FileDescriptor root,
+                     BackingOpenat(DirFd::Cwd(), source_, O_RDONLY));
+    ASSIGN_OR_RETURN(of.handle, FileHandle::FromDirEntry(root, file));
+    ASSIGN_OR_RETURN(of.directory, FileHandle::FromFd(root));
+    return Hidden{.name = MakeHiddenName(kKey, of, /*random=*/1),
+                  .ino = of.ino};
+  };
+  auto link = [&](std::string_view from, const std::string &to) {
+    return BackingLinkat(DirFd::Cwd(), Path(from), DirFd::Cwd(), Path(to), 0);
+  };
+  WriteFile(Path("kept"));
+  WriteFile(Path("gone"));
+  ASSERT_OK_AND_ASSIGN(Hidden kept, hidden("kept"));
+  ASSERT_OK_AND_ASSIGN(Hidden gone, hidden("gone"));
+  std::string copy = absl::StrCat("d/", kept.name);
+  ASSERT_THAT(link("kept", kept.name), IsOk());
+  ASSERT_THAT(link("kept", copy), IsOk());
+  ASSERT_THAT(BackingRenameat2(DirFd::Cwd(), Path("gone"), DirFd::Cwd(),
+                               Path(gone.name), 0),
+              IsOk());
+  Start();
+  HideRemovedFiles();
+  hidden_->Add(kept.ino, {.directory = kRootInode, .name = kept.name});
+
+  EXPECT_THAT(List(kRootInode, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "d", "kept")));
+  // The run knows now of the one that an earlier run had left.
+  EXPECT_EQ(hidden_->LinksOf(gone.ino), 1u);
+  for (const std::string &name : {kept.name, gone.name}) {
+    ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector{name}), IsOk());
+    EXPECT_EQ(Lookup(kRootInode, name).second.nodeid, 0u) << name;
+  }
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  EXPECT_THAT(List(d, /*plus=*/false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", kept.name)));
+
+  // "kept" and its copy, by the listing's read, by a later one, and by that of
+  // a file that is open for writing.
+  ASSERT_OK_AND_ASSIGN(InodeId id, Id("kept"));
+  EXPECT_EQ(Getattr(id).second.nlink, 2u);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, id), IsOk());
+  EXPECT_EQ(Getattr(id).second.nlink, 2u);
+  auto [opened, fh] = Open(id, O_WRONLY);
+  ASSERT_EQ(opened.error, 0);
+  EXPECT_EQ(Getattr(id).second.nlink, 2u);
+  EXPECT_EQ(Release(id, fh).error, 0);
+  EXPECT_THAT(BackingNlink(ctx_, id), IsOkAndHolds(testing::Eq(2u)));
+}
+
+// A file that a program has open there is replaced, and the server refuses it a
+// hidden name: the backing keeps it under another until the close, so its row
+// is left, with that link. Once it is gone the kernel's handle of it says so,
+// as natively.
 TEST_F(DirCacheFSTest, AFileRenamedForItsOpenIsStaleOnceItIsGone) {
   WriteFile(Path("f"));
+  WriteFile(Path("new"));
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   InodeId f = static_cast<InodeId>(Lookup(kRootInode, "f").second.nodeid);
   auto [opened, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(opened.error, 0);
   ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(),
                             Path(".nfs000000000000000c00000001"), 0),
               IsOk());
-  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  NameChanges() = {NameChange::kRefused, NameChange::kRefused};
+  ASSERT_EQ(Rename(kRootInode, "new", kRootInode, "f").error, 0);
   EXPECT_EQ(Getattr(f).second.nlink, 1u);
   ASSERT_EQ(Release(f, fh).error, 0);
   ASSERT_THAT(
@@ -18676,7 +20702,7 @@ TEST_F(DirCacheFSTest, AWrittenFileIsLetGoOfBeforeItsRemovalWouldRenameIt) {
                             Path("other"), 0),
               IsOk());
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   absl::flat_hash_map<std::string_view, InodeId> ids;
   for (std::string_view name : kNames) {
     ids[name] = static_cast<InodeId>(Lookup(kRootInode, name).second.nodeid);
@@ -18730,7 +20756,7 @@ TEST_F(DirCacheFSTest, AFileThatLostANameIsNotHeldUntilItsForget) {
                 IsOk());
   }
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   auto held = [&] { return fs_->bookkeeping().HeldFdCount(); };
   auto write = [&](InodeId id) {
     auto [opened, fh] = Open(id, O_WRONLY);
@@ -20743,8 +22769,8 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
 
 // The same where a removal holds nothing (BackingFilesystem::
 // removal_renames_held_files) and the kernel has the nodeid: ESTALE of a file
-// that had two links, or whose count was unknown, keeps its row, and the name
-// that is left leads to it.
+// that had two links keeps its row, and the name that is left leads to it. One
+// whose count was unknown may lose its last name, so it is hidden, and is held.
 TEST_F(DirCacheFSTest, EstaleOfAnUnheldFileKeepsTheRowUnlessItHadOneLink) {
   WriteFile(Path("two"));
   WriteFile(Path("unknown"));
@@ -20754,22 +22780,25 @@ TEST_F(DirCacheFSTest, EstaleOfAnUnheldFileKeepsTheRowUnlessItHadOneLink) {
                 IsOk());
   }
   Start();
-  ctx_.filesystem.removal_renames_held_files = true;
+  HideRemovedFiles();
   for (std::string_view name : {"two", "unknown"}) {
     SCOPED_TRACE(name);
     auto [found, entry] = Lookup(kRootInode, name);
     ASSERT_EQ(found.error, 0);
     InodeId file = static_cast<InodeId>(entry.nodeid);
-    if (name == "unknown") {
+    bool unknown = name == "unknown";
+    if (unknown) {
       // As a LINK whose phase 3 failed leaves it.
       ASSERT_OK_AND_ASSIGN(Mutation link, BeginAttrChange(ctx_, file));
       link.End();
+    } else {
+      OpenByHandleFailures().push_back(ESTALE);
     }
-    OpenByHandleFailures().push_back(ESTALE);
     EXPECT_EQ(Unlink(kRootInode, name).error, 0);
     EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
+    EXPECT_THAT(HiddenIn(source_), IsOkAndHolds(SizeIs(unknown ? 1 : 0)));
     ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, file));
-    EXPECT_FALSE(row.valid);
+    EXPECT_EQ(row.valid, unknown);
     auto [left, attr] = Getattr(file);
     EXPECT_EQ(left.error, 0);
     EXPECT_EQ(attr.nlink, 1u);
@@ -23537,13 +25566,6 @@ class IoOrderTest : public DirCacheFSTest {
       names.push_back(name);
     }
   }
-
-  // The backing inode of the file `rel`.
-  ino_t BackingIno(std::string_view rel) {
-    absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), Path(rel));
-    EXPECT_THAT(st, IsOk());
-    return st.ok() ? st->st_ino : 0;
-  }
 };
 
 // DESTROY keeps the files still open for writing one inode after the
@@ -24116,6 +26138,8 @@ TEST_F(DirCacheFSTest,
   int64_t refused = NativeLseek(native, -1, SEEK_HOLE);
   EXPECT_EQ(Lseek(f, fh, -1, SEEK_DATA), refused < 0 ? refused : 0);
   EXPECT_EQ(Lseek(f, fh, -1, SEEK_HOLE), refused < 0 ? refused : kLseekSize);
+  StatxFailure() = EIO;
+  EXPECT_EQ(Lseek(f, fh, 0, SEEK_DATA), -EIO);
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
@@ -27243,8 +29267,9 @@ TEST_F(DirCacheFSDeathTest, UnhookedBackingSyscallInATransaction) {
                        BackingOpenat(DirFd::Cwd(), source_, O_PATH));
   EXPECT_DEATH(
       {
-        ASSERT_THAT(ctx_.db.Transaction(
-                        [&]() -> absl::Status { return StatFd(fd).status(); }),
+        ASSERT_THAT(ctx_.db.Transaction([&]() -> absl::Status {
+          return StatFd(ctx_, fd).status();
+        }),
                     IsOk());
       },
       "invariant violated: no-transaction-at-backing-call "
@@ -28859,6 +30884,7 @@ class LiveHandler final : public RequestHandler {
     }
   }
   bool AfterRequest() override { return false; }
+  bool ForgetsFirst() const override { return false; }
   // The live session's INIT and end are DirCacheFS's, as the daemon's.
   absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
     return Live().fs->Init(offer);
@@ -31704,12 +33730,27 @@ TEST(InterruptSweepTest, AWhiteoutRenameInterruptedAtItsSyscallStillReplies0) {
 // fatal).
 class FaultIteration : public DirCacheFSTest {
  public:
+  static constexpr std::string_view kMissedRemovals = "missed-removals-on-nfs";
+
   void TestBody() override {}
 
-  void Begin() {
+  void Begin(std::string_view workload) {
     SetUp();
     MakeTree();
+    if (workload == kMissedRemovals) {
+      ASSERT_THAT(BackingLinkat(DirFd::Cwd(), Path("f3"), DirFd::Cwd(),
+                                Path("e1/.nfs01"), 0),
+                  IsOk());
+    }
     Start();
+    if (OnNfs(workload)) {
+      ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+      HideRemovedFiles();
+      if (workload == kMissedRemovals) {
+        ASSERT_THAT(hidden_->BeginRun(/*cache_boot_id=*/std::nullopt), IsOk());
+      }
+      Sweep().by_path = true;
+    }
     checker_->RecordViolations(true);
     checker_->ObserveBackingCalls(SweepAtHook);
   }
@@ -31717,6 +33758,15 @@ class FaultIteration : public DirCacheFSTest {
   void End() {
     checker_->ObserveBackingCalls({});
     TearDown();
+  }
+
+  // Whether `workload` is of a source whose removed files dcfs hides.
+  static bool OnNfs(std::string_view workload) {
+    return absl::EndsWith(workload, "-on-nfs");
+  }
+
+  void RunAny(std::string_view workload) {
+    OnNfs(workload) ? RunOnNfs(workload) : Run(workload);
   }
 
   // For the self-check: the in-memory flag says the dirty set is empty.
@@ -31909,26 +33959,254 @@ class FaultIteration : public DirCacheFSTest {
     }
   }
 
+  // Not inlined, as frames_below counts from here.
+  [[gnu::noinline]] void RunOnNfs(std::string_view workload) {
+    std::array<void *, kMaxFrames> frames = {};
+    Sweep().frames_below =
+        absl::GetStackTrace(frames.data(), kMaxFrames, /*skip_count=*/1);
+    if (workload == "removals-on-nfs") {
+      RemovalsOnNfs();
+    } else if (workload == "refused-replacements-on-nfs") {
+      using enum NameChange;
+      std::deque<NameChange> changes[] = {{kDone, kRefused},
+                                          {kDone, kRefused, kRefused}};
+      ReplaceOnNfs(changes);
+    } else if (workload == "unanswered-replacements-on-nfs") {
+      using enum NameChange;
+      std::deque<NameChange> changes[] = {{kDone, kDoneButFailed},
+                                          {kDoneButFailed}};
+      ReplaceOnNfs(changes);
+    } else if (workload == "refused-hidden-names-on-nfs") {
+      using enum NameChange;
+      std::deque<NameChange> changes[] = {{kRefused, kDone, kRefused},
+                                          {kRefused, kDone, kRefused, kRefused},
+                                          {kRefused, kRefused}};
+      ReplaceOnNfs(changes);
+    } else if (workload == "directories-on-nfs") {
+      DirectoriesOnNfs();
+    } else if (workload == "start-on-nfs") {
+      StartOnNfs();
+    } else if (workload == "doubts-on-nfs") {
+      DoubtsOnNfs();
+    } else if (workload == kMissedRemovals) {
+      MissedRemovalsOnNfs();
+    }
+  }
+
+  // Opens `name`, a file with a name that a program then removes: it keeps the
+  // file.
+  InodeId Hold(InodeId dir, std::string_view name) {
+    InodeId id = dir == 0 ? 0 : L(dir, name);
+    if (id == 0) return 0;
+    if (auto [open, fh] = Open(id, O_RDONLY); open.error == 0) {
+      auto [reply, attr] = Getattr(id);
+      std::optional<uint64_t> size;
+      if (reply.error == 0) size = attr.size;
+      held_[id] = {.fh = fh, .size = size};
+    }
+    return id;
+  }
+  void LetGo(InodeId id) {
+    auto held = held_.extract(id);
+    if (held.empty()) return;
+    Release(id, held.mapped().fh);
+    Forget(id, LookupsHeld(fs_->bookkeeping(), id));
+  }
+
+  // A listing that may be the call that fails.
+  void TryList(InodeId dir) {
+    bedrock::LogIfFailed(List(dir, true), "the workload goes on without it");
+  }
+
+  void RemovalsOnNfs() {
+    InodeId d = L(kRootInode, "d");
+    InodeId f1 = Hold(kRootInode, "f1");
+    Unlink(kRootInode, "f1");
+    TryList(kRootInode);
+    if (f1 != 0) Getattr(f1);
+    // One with another name.
+    InodeId f2 = Hold(kRootInode, "f2");
+    if (f2 != 0 && d != 0) Link(f2, d, "f2");
+    Unlink(kRootInode, "f2");
+    if (d != 0) L(d, "f2");
+    // One that another replaces.
+    InodeId g1 = Hold(d, "g1");
+    if (d != 0) Rename(kRootInode, "f3", d, "g1");
+    // A program's own use of a hidden name.
+    absl::StatusOr<std::vector<std::string>> hidden = HiddenIn(source_);
+    if (hidden.ok() && !hidden->empty()) Mkdir(kRootInode, hidden->front());
+    // A removal of which the NFS client makes a name too.
+    ClientMade(1);
+    if (d != 0) {
+      Unlink(d, "g2");
+      TryList(d);
+    }
+    for (InodeId id : {f1, f2, g1}) LetGo(id);
+    // The next change takes those that waited for one.
+    Mkdir(kRootInode, "made");
+    if (d != 0) Mkdir(d, "made");
+    Hold(d, "g1");
+    if (d != 0) Unlink(d, "g1");
+  }
+
+  // Replacements that the server refuses, or does though it says no: of each
+  // of dcfs's own calls and of the program's.
+  void ReplaceOnNfs(std::span<const std::deque<NameChange>> all_changes) {
+    InodeId d = L(kRootInode, "d");
+    if (d == 0) return;
+    for (const std::deque<NameChange> &changes : all_changes) {
+      InodeId replaced = Hold(d, "g1");
+      Created made = Create(kRootInode, "new", O_RDWR);
+      if (made.reply.error == 0) Release(made.id, made.fh);
+      NameChanges() = changes;
+      Rename(kRootInode, "new", d, "g1");
+      NameChanges().clear();
+      Mkdir(d, "made");
+      if (replaced != 0) Getattr(replaced);
+    }
+  }
+
+  // A hidden name that the server may not have, as a call left it that it did
+  // not answer; and one that it does not let give way.
+  void DoubtsOnNfs() {
+    InodeId f1 = Hold(kRootInode, "f1");
+    Unlink(kRootInode, "f1");
+    std::vector<HiddenFiles::HiddenName> names = hidden_->Names();
+    if (f1 == 0 || names.empty()) return;
+    const HiddenFiles::HiddenName &hidden = names.front();
+    hidden_->Doubt(hidden.ino, hidden.name);
+    Getattr(f1);
+    NameChanges() = {NameChange::kRefused};
+    Mkdir(kRootInode, hidden.name.name);
+    NameChanges().clear();
+    Getattr(f1);
+  }
+
+  // A cache that was made after a run of this boot: a file with a name of the
+  // NFS client's, which goes while a program writes to the file.
+  void MissedRemovalsOnNfs() {
+    if (InodeId d = L(kRootInode, "d"); d != 0) Getattr(d);
+    InodeId e1 = L(kRootInode, "e1");
+    InodeId f3 = L(kRootInode, "f3");
+    if (e1 == 0 || f3 == 0) return;
+    L(e1, ".nfs01");
+    auto [open, fh] = Open(f3, O_RDWR);
+    TryList(e1);
+    std::string at = std::exchange(Sweep().at, "");  // The client's own.
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), Path("e1/.nfs01"), 0), IsOk());
+    // Its coarse clock may be behind the last listing's: so each run finds an
+    // access time due at the next.
+    ASSERT_OK_AND_ASSIGN(struct timespec now,
+                         syscalls::clock_gettime(CLOCK_REALTIME));
+    struct timespec times[] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+                               {.tv_sec = now.tv_sec + 1, .tv_nsec = 0}};
+    ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), Path("e1"), times, 0), IsOk());
+    // And that it is another than the last listing's.
+    ASSERT_THAT(WaitOutEveryStamp(), IsOk());
+    Sweep().at = std::move(at);
+    TryList(e1);
+    if (open.error == 0) Release(f3, fh);
+    Getattr(e1);
+  }
+
+  void DirectoriesOnNfs() {
+    for (std::string_view name : {"e1", "e2"}) {
+      InodeId dir = L(kRootInode, name);
+      if (dir == 0) continue;
+      Created made = Create(dir, "open", O_RDWR);
+      if (made.reply.error != 0) continue;
+      held_[made.id] = {.fh = made.fh, .size = 0};
+      Unlink(dir, "open");
+    }
+    Simple(FUSE_RMDIR, kRootInode, "e1");
+    Mkdir(kRootInode, "new");
+    Rename(kRootInode, "new", kRootInode, "e2");
+    TryList(kRootInode);
+    std::vector<InodeId> held;
+    for (const auto &[id, file] : held_) held.push_back(id);
+    if (!held.empty()) LetGo(held.front());
+  }
+
+  // A daemon that dies with two files hidden, and with a name taken from a
+  // third that it was to replace; and the one after it.
+  void StartOnNfs() {
+    InodeId d = L(kRootInode, "d");
+    Hold(kRootInode, "f1");
+    InodeId f2 = Hold(kRootInode, "f2");
+    if (f2 != 0 && d != 0) Link(f2, d, "f2");
+    Unlink(kRootInode, "f1");
+    Unlink(kRootInode, "f2");
+    held_.clear();  // The kernel's, which goes with the daemon.
+    // As a replacement leaves it between its two renames. The calls are the
+    // test's own.
+    Sweep().at.clear();
+    WriteFile(Path("e1/taken"), "text");
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::Cwd(), Path("e1"), O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(FileHandle e1, FileHandle::FromFd(fd));
+    bedrock::LogIfFailed(
+        hidden_->Take(
+            {.name = {.directory = 0, .name = "file"}, .hidden_name = "taken"},
+            e1),
+        "the next start finds no name that was taken");
+    if (!StopAndStart("boot").ok()) {
+      started_ = false;
+      return;
+    }
+    Start(/*after_startup=*/true);
+    FileDescriptor fusectl;
+    fs_->KeepForDeadConnections({}, fusectl);
+    Mkdir(kRootInode, "made");
+    if (d = L(kRootInode, "d"); d != 0) L(d, "f2");
+  }
+
+  // Whatever failed, a program keeps the file that it has open: those that are
+  // lost.
+  std::vector<std::string> LostFiles() {
+    std::vector<std::string> lost;
+    for (const auto &[id, file] : held_) {
+      auto [reply, attr] = Getattr(id);
+      if (reply.error != 0 || attr.size != file.size.value_or(attr.size)) {
+        lost.push_back(absl::StrCat("the open file ", id, " is lost: error ",
+                                    reply.error, ", size ", attr.size));
+      }
+    }
+    return lost;
+  }
+
   // The invariants now, then after an unclean start on the same database
   // (Startup in a new Context: the process died right here). Every
   // violation, as found.
   std::vector<std::string> CheckAndRecover() {
-    std::vector<std::string> found;
-    if (absl::Status s = checker_->CheckAll(ctx_, Book()); !s.ok()) {
+    std::vector<std::string> found = LostFiles();
+    if (sqlite3_get_autocommit(db_.Get()) == 0) {
+      found.emplace_back("a transaction is left open");
+    }
+    // One whose start failed served nobody.
+    if (absl::Status s =
+            started_ ? checker_->CheckAll(ctx_, Book()) : absl::OkStatus();
+        !s.ok()) {
       found.push_back(absl::StrCat("after the workload: ", s));
     }
     MountFds mounts;
-    Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+    // Its own connection: one whose commit failed says so for good.
+    absl::StatusOr<sqlite3::Connection> db =
+        sqlite3::ConnectionFactory{.path = DbPath()}.Open();
+    if (!db.ok()) return {db.status().ToString()};
+    sqlite3::Connection &recovered = recovered_.emplace(*std::move(db));
+    Context ctx{.db = recovered, .mounts = mounts, .rng = bitgen_};
     ctx.events = observers_.get();
+    if (ctx_.hidden_files.has_value()) HideRemovedFilesIn(ctx, "boot");
     if (absl::Status set = SetNoAtime(mounts); !set.ok()) {
       return {set.ToString()};
     }
     absl::StatusOr<FileDescriptor> source = OpenSource();
-    absl::Status started =
-        !source.ok() ? source.status()
-        : SetCleanShutdown(db_, false).ok()
-            ? Startup(ctx, *std::move(source), "boot", kMountId)
-            : absl::InternalError("SetCleanShutdown");
+    absl::Status started = source.status();
+    if (started.ok()) started = SetCleanShutdown(recovered, false);
+    if (started.ok()) {
+      started = Startup(ctx, *std::move(source), "boot", kMountId);
+    }
     if (!started.ok()) {
       found.push_back(absl::StrCat("recovery failed: ", started.ToString()));
     } else if (absl::Status s = checker_->CheckAll(ctx, nullptr); !s.ok()) {
@@ -31941,6 +34219,18 @@ class FaultIteration : public DirCacheFSTest {
     observers_->Remove(checker_.get());
     return found;
   }
+
+ private:
+  struct HeldFile {
+    uint64_t fh = 0;
+    std::optional<uint64_t> size;  // none if the program was not told
+  };
+  // The files that a program has open.
+  absl::btree_map<InodeId, HeldFile> held_;
+  // Whether the daemon that the workload started runs.
+  bool started_ = true;
+  // The recovery's, which the checker has a hook on.
+  std::optional<sqlite3::Connection> recovered_;
 };
 
 // `err`'s name, for a finding.
@@ -31963,9 +34253,16 @@ std::vector<int> ErrnosFor(std::string_view call) {
   return {EIO};
 }
 
-constexpr const char *kWorkloads[] = {
+constexpr std::string_view kWorkloads[] = {
     "lookup", "create",  "write", "unlink",  "rename",       "mkdir",
     "rmdir",  "setattr", "xattr", "readdir", "open-release", "forget"};
+
+// Which of the calls by one name after a hook `site` is.
+std::string PlaceOf(const FaultSweep::Site &site) {
+  std::string place = absl::StrCat(" #", site.j);
+  if (site.path != 0) absl::StrAppend(&place, " path ", site.path);
+  return place;
+}
 
 struct SweepResult {
   int hooks = 0;  // hook locations reached
@@ -31988,10 +34285,11 @@ SweepResult SweepWorkload(
   f = FaultSweep();
   {
     FaultIteration it;
-    it.Begin();
+    it.Begin(workload);
     f.recording = true;
-    it.Run(workload);
+    it.RunAny(workload);
     f.recording = false;
+    f.by_path = false;
     f.at.clear();
     for (const std::string &v : it.CheckAndRecover()) {
       result.findings.push_back(absl::StrCat(workload, " (no fault): ", v));
@@ -32010,16 +34308,17 @@ SweepResult SweepWorkload(
   for (const FaultSweep::Site &site : sites) {
     if (result.iterations == max_iterations) break;
     const std::string key =
-        absl::StrCat(site.hook, " ", site.call, " #", site.j);
+        absl::StrCat(site.hook, " ", site.call, PlaceOf(site));
     if (!done.insert(key).second) continue;
     ++result.calls;
     for (int err : ErrnosFor(site.call)) {
       f = FaultSweep();
       FaultIteration it;
-      it.Begin();  // (Start's own backing calls are not the workload's.)
+      it.Begin(
+          workload);  // (Start's own backing calls are not the workload's.)
       f.target = site;
       f.err = err;
-      it.Run(workload);
+      it.RunAny(workload);
       const std::string fired = f.fired;
       f = FaultSweep();  // Nothing fails during the checks and recovery.
       if (breaker) breaker(it);
@@ -32047,12 +34346,13 @@ absl::Time ClockNow() {
   return absl::TimeFromTimespec(*now);
 }
 
-TEST(FaultSitesTest, EveryBackingCallSiteFailedOnce) {
-  const absl::Time start = ClockNow();
+// Every site of `workloads` failed once, with no finding.
+void SweepWorkloads(std::span<const std::string_view> workloads) {
+  absl::Time start = ClockNow();
   SweepResult all;
   absl::flat_hash_set<std::string> done;
-  for (const char *workload : kWorkloads) {
-    const absl::Time began = ClockNow();
+  for (std::string_view workload : workloads) {
+    absl::Time began = ClockNow();
     SweepResult r = SweepWorkload(workload, done);
     absl::PrintF(
         "FAULT-SWEEP %s: %d hooks reached, %d new sites, %d iterations, %d "
@@ -32071,8 +34371,39 @@ TEST(FaultSitesTest, EveryBackingCallSiteFailedOnce) {
       "wrapped call after them (not failed): %s\n",
       all.calls, all.iterations, absl::ToInt64Milliseconds(ClockNow() - start),
       absl::StrJoin(all.silent, " "));
+  // The matcher below prints the first 32 of them alone.
+  absl::PrintF("FAULT-SWEEP findings: %d\n", all.findings.size());
   EXPECT_GT(all.calls, 0);
   EXPECT_THAT(all.findings, ::testing::IsEmpty());
+}
+
+TEST(FaultSitesTest, EveryBackingCallSiteFailedOnce) {
+  SweepWorkloads(kWorkloads);
+}
+
+// On NFS, where dcfs keeps a removed file by a hidden name: every backing call
+// and every step of a statement, of the cache's database and of the notes', by
+// the backing call before it.
+TEST(NfsFaultSitesTest, EveryCallOfARemovalOnNfsFailedOnce) {
+  SweepWorkloads({{"removals-on-nfs"}});
+}
+TEST(NfsFaultSitesTest, EveryCallOfARefusedReplacementOnNfsFailedOnce) {
+  SweepWorkloads({{"refused-replacements-on-nfs"}});
+}
+TEST(NfsFaultSitesTest, EveryCallOfAnUnansweredReplacementOnNfsFailedOnce) {
+  SweepWorkloads({{"unanswered-replacements-on-nfs"}});
+}
+TEST(NfsFaultSitesTest, EveryCallOfARefusedHiddenNameOnNfsFailedOnce) {
+  SweepWorkloads({{"refused-hidden-names-on-nfs"}});
+}
+TEST(NfsFaultSitesTest, EveryCallOfADirectorysRemovalOnNfsFailedOnce) {
+  SweepWorkloads({{"directories-on-nfs"}});
+}
+TEST(NfsFaultSitesTest, EveryCallOfAStartOnNfsFailedOnce) {
+  SweepWorkloads({{"start-on-nfs"}});
+}
+TEST(NfsFaultSitesTest, EveryCallAboutWhatIsNotSureOnNfsFailedOnce) {
+  SweepWorkloads({{"doubts-on-nfs", "missed-removals-on-nfs"}});
 }
 
 // The sweep's self-check: an iteration that breaks an invariant is
@@ -37815,6 +40146,37 @@ TEST_F(SyncPointTest, AFileOpenForWritingIsLeftAlone) {
   ASSERT_EQ(Release(f, fh).error, 0);
   SyncAll();
   EXPECT_THAT(TakeSynced(), ElementsAre(f));
+  EXPECT_THAT(Dirty(), IsEmpty());
+}
+
+// A hidden name of a removed file keeps the rows of its directory and of the
+// file: a crash would leave what they say wrong. They drive no point meanwhile.
+TEST_F(SyncPointTest, WhatHasAHiddenNameKeepsItsRow) {
+  for (std::string_view name : {"d", "e"}) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  WriteFile(Path("d/f"));
+  ASSERT_THAT(
+      BackingLinkat(DirFd::Cwd(), Path("d/f"), DirFd::Cwd(), Path("e/f"), 0),
+      IsOk());
+  Start();
+  HideRemovedFiles();
+  InodeId dir = Look("d");
+  InodeId file = static_cast<InodeId>(Lookup(dir, "f").second.nodeid);
+  auto [open, fh] = Open(file, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Unlink(dir, "f").error, 0);
+  SyncAll();
+  EXPECT_THAT(Dirty(), ElementsAre(dir, file));
+  EXPECT_FALSE(ctx_.dirty.any);
+
+  ASSERT_EQ(Release(file, fh).error, 0);
+  Forget(file, LookupsHeld(fs_->bookkeeping(), file));
+  SyncAll();
+  EXPECT_THAT(Dirty(), ElementsAre(dir, file));
+  // The hidden name goes with the next change.
+  ASSERT_EQ(Mkdir(dir, "made").first.error, 0);
+  SyncAll();
   EXPECT_THAT(Dirty(), IsEmpty());
 }
 

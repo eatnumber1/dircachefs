@@ -134,6 +134,10 @@ struct Script {
   bool exited = false;
   // Whether Run found the device gone (SessionLoop::DeviceGone).
   bool device_gone = false;
+  // Whether the handler wants the FORGETs first (RequestHandler::ForgetsFirst),
+  // now, or once it has served a statfs.
+  bool forgets_first = false;
+  bool forgets_first_after_statfs = false;
   // Whether the first draining statfs sends the process SIGTERM once its
   // drain has read a request ahead.
   bool term_after_drain = false;
@@ -278,6 +282,12 @@ class FakeStatfs final : public RequestHandler {
   explicit FakeStatfs(Script &script) : script_(script) {}
   void Serve(const DecodedRequest &request, ReplySink &sink) override {
     FuseRequest fr(sink, request);
+    if (std::holds_alternative<ForgetRequest>(request.body) ||
+        std::holds_alternative<BatchForgetRequest>(request.body)) {
+      script_.events.emplace_back("forget");
+      fr.ReplyNone();
+      return;
+    }
     script_.uniques.push_back(script_.slot);
     if (const auto *lookup = std::get_if<LookupRequest>(&request.body)) {
       script_.lookup_names.emplace_back(lookup->name);
@@ -305,7 +315,9 @@ class FakeStatfs final : public RequestHandler {
       script_.drops.push_back(script_.loop->DropAttributes(FUSE_ROOT_ID));
     }
     EXPECT_THAT(fr.ReplyErrno(ENOENT), IsOk());
+    if (script_.forgets_first_after_statfs) script_.forgets_first = true;
   }
+  bool ForgetsFirst() const override { return script_.forgets_first; }
   absl::StatusOr<InitChoice> Init(const InitOffer &offer) override {
     script_.events.emplace_back("init");
     script_.uniques.push_back(script_.slot);
@@ -1214,6 +1226,90 @@ TEST(SessionLoopDrainTest, AnInterruptOfARequestReadAheadMarksIt) {
               ElementsAre(false, false, false, false, true));
   EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write",
                                          "write", "write"));
+}
+
+// A handler that asks for it gets every FORGET that is on the device before the
+// request that was read, an earlier one read ahead too; the requests after it
+// keep their order, and an INTERRUPT of it finds it. One that does not ask gets
+// them as they come.
+TEST(SessionLoopDrainTest, TheForgetsComeBeforeARequestIfTheHandlerAsks) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  constexpr uint64_t kThird = kSecond + kUniqueStep;
+  struct fuse_forget_in one = {.nlookup = 1};
+  std::string args;
+  Append(args, one);
+  std::string forget = RawMessage(FUSE_FORGET, /*unique=*/0, args);
+  auto run = [&](bool now, bool after_statfs) {
+    Script script;
+    script.forgets_first = now;
+    script.forgets_first_after_statfs = after_statfs;
+    script.requests = {InitRequest(),
+                       StatfsRequest(kFirst),
+                       StatfsRequest(kSecond),
+                       StatfsRequest(kThird),
+                       InterruptMessage(kFirst),
+                       forget,
+                       ""};
+    EXPECT_THAT(RunLoop(script), IsOk());
+    EXPECT_THAT(script.uniques,
+                ElementsAre(kInitUnique, kFirst, kSecond, kThird));
+    EXPECT_THAT(script.interrupted, ElementsAre(now));
+    return script.events;
+  };
+  EXPECT_THAT(run(false, false),
+              ElementsAre("init", "write", "on_init", "write", "write", "write",
+                          "forget"));
+  EXPECT_THAT(run(true, false),
+              ElementsAre("init", "write", "on_init", "forget", "write",
+                          "write", "write"));
+  EXPECT_THAT(run(false, true), ElementsAre("init", "write", "on_init", "write",
+                                            "forget", "write", "write"));
+}
+
+// A batch of them too. What was read with them and cannot be decoded is refused
+// in its turn, and an INTERRUPT is no request that they come before.
+TEST(SessionLoopDrainTest, OnlyForgetsComeBeforeARequest) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  std::string args;
+  struct fuse_batch_forget_in batch = {};
+  batch.count = 1;
+  Append(args, batch);
+  Append(args, fuse_forget_one{.nodeid = FUSE_ROOT_ID, .nlookup = 1});
+  Script script;
+  script.forgets_first = true;
+  script.requests = {InitRequest(), InterruptMessage(kFirst),
+                     StatfsRequest(kFirst),
+                     // No request: its header is of a longer message.
+                     WithLen(StatfsRequest(kFirst), sizeof(fuse_in_header) + 1),
+                     WithAnExtension(StatfsRequest(kSecond)),
+                     RawMessage(FUSE_BATCH_FORGET, /*unique=*/0, args), ""};
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst));
+  EXPECT_THAT(script.events,
+              ElementsAre("init", "write", "on_init", "forget", "write",
+                          absl::StrCat("EIO to ", kSecond)));
+}
+
+// One that the interruption points of an earlier request read ahead, behind the
+// next request, comes before that too.
+TEST(SessionLoopDrainTest, AForgetReadAheadComesBeforeTheRequestsReadWithIt) {
+  constexpr uint64_t kFirst = kInitUnique + kUniqueStep;
+  constexpr uint64_t kSecond = kFirst + kUniqueStep;
+  struct fuse_forget_in one = {.nlookup = 1};
+  std::string args;
+  Append(args, one);
+  Script script;
+  script.points_in_first_statfs = 2;
+  script.forgets_first_after_statfs = true;
+  script.requests = {InitRequest(), StatfsRequest(kFirst),
+                     StatfsRequest(kSecond),
+                     RawMessage(FUSE_FORGET, /*unique=*/0, args), ""};
+  EXPECT_THAT(RunLoop(script), IsOk());
+  EXPECT_THAT(script.uniques, ElementsAre(kInitUnique, kFirst, kSecond));
+  EXPECT_THAT(script.events, ElementsAre("init", "write", "on_init", "write",
+                                         "forget", "write"));
 }
 
 // An INTERRUPT naming no request read and not answered cannot come from a

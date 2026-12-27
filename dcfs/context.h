@@ -24,6 +24,7 @@
 #include "bedrock/proc_status.h"
 #include "dcfs/backing_filesystem.h"
 #include "dcfs/dirty_ages.h"
+#include "dcfs/hidden_files.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
@@ -452,6 +453,9 @@ struct Context {
   // from the cache (LookupOrPopulate). The default is what a
   // Context nothing has initialised has.
   size_t name_max = NAME_MAX;
+  // The removed files that dcfs keeps by hidden names, where `filesystem`
+  // renames a held file that is removed; elsewhere none.
+  std::optional<HiddenFiles> hidden_files = std::nullopt;
   // the `mountpoints=` names, and the nodeids found at them.
   MountpointNames mountpoints = {};
   // The protocol events (dcfs/protocol_events.h): records nothing in

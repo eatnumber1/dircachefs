@@ -8,6 +8,7 @@
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -18,6 +19,7 @@
 #include <sys/utsname.h>
 #include <time.h>
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -548,6 +550,17 @@ absl::StatusOr<IoctlResult<kRequest>> ioctl(const FileDescriptor &fd) {
   } else {
     return ioctl_named(fd, IoctlRequest<kRequest>::kName, kRequest);
   }
+}
+
+// getrandom(2) with no flags: fills `bytes` with random numbers fit for a key.
+// The kernel gives up to 256 whole and lets no signal end that, but for one
+// early in a boot, while it waits until it has them: EINTR.
+inline constexpr size_t kMostRandomBytes = 256;
+template <size_t kSize>
+  requires(kSize <= kMostRandomBytes)
+absl::Status getrandom(std::array<uint8_t, kSize> &bytes) {
+  if (::getrandom(bytes.data(), bytes.size(), 0) != -1) return absl::OkStatus();
+  return ErrnoToStatus(errno, "getrandom");
 }
 
 // The record getdents64(2) writes into the caller's buffer. The kernel

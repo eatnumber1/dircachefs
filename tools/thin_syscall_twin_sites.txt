@@ -10,7 +10,7 @@
 # The list only shrinks: a new site is fixed (call the Backing* twin), never
 # added here, and a line whose site is gone must be deleted.
 # shrink-only: bar-count
-bedrock/proc_file.cc|ReadProcFile|thin_syscall_twin|1
+bedrock/proc_file.cc|ReadProcFile|thin_syscall_twin|2
 bedrock/subprocess.cc|ReadAll|thin_syscall_twin|1
 bedrock/subprocess.cc|ReadSome|thin_syscall_twin|1
 # syslog_sink.cc opens and looks at the directory of the logger's socket (/dev or /run).

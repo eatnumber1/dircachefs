@@ -133,6 +133,13 @@ TEST(TagProblemsTest, TheTagIsAtThePinnedCommit) {
               IsOkAndHolds(ElementsAre("mod: tag v1 not found in https://r")));
 }
 
+TEST(TagProblemsTest, APinWithoutATagIsNotAskedFor) {
+  CannedRunner runner(absl::NotFoundError("asked"));
+  ShippedPin pin = Pin();
+  pin.tag = "";
+  EXPECT_THAT(TagProblems(runner, {{"mod", pin}}), IsOkAndHolds(IsEmpty()));
+}
+
 TEST(TagProblemsTest, GitIsAskedForTheTagAndItsCommit) {
   constexpr int kFatal = 128;
   CannedRunner runner(

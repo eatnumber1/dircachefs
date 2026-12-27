@@ -624,7 +624,7 @@ absl::StatusOr<off_t> LseekFd(const FileDescriptor &fd, off_t offset,
   Assume(g_data.found >= 0);
   return g_data.found;
 }
-absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd) {
+absl::StatusOr<struct statx> StatFd(Context &, const FileDescriptor &fd) {
   CheckMayRead(NumberOf(fd));
   g_data.sized = true;
   RETURN_IF_ERROR(AnswerOf("statx"));

@@ -15,13 +15,14 @@
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/time/time.h"
-#include "bedrock/proof/crucible.h"
 #include "bedrock/status.h"
 #include "dcfs/context.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/sqlite.h"
 #include "fusewire/fuse_request.h"
+#include "fusewire/fuse_wire.h"
+#include "tools/parser_proof/cleared.h"
 #include "tools/parser_proof/io_ghost.h"
 #include "tools/parser_proof/names_ghost.h"
 
@@ -93,7 +94,7 @@ absl::Status Serve(Call call) {
   Storage<absl::BitGen> numbers;
   Storage<Context> ctx;
   NamesKernel kernel;
-  new (&ctx.value)
+  new (Cleared(ctx.value))
       Context{.db = db.value, .mounts = mounts.value, .rng = numbers.value};
   ctx.value.kernel_cache = &kernel;
   ctx.value.filesystem.checks_the_requester = Either("checks-the-requester");
@@ -104,8 +105,14 @@ absl::Status Serve(Call call) {
   options.value.max_held_fds = 1;
   new (&fs.value) DirCacheFS(ctx.value, options.value, absl::UnixEpoch());
   Storage<FuseRequest> request;
-  // Any caller, which dcfs asks for by the request's header.
-  CrucibleHavocMemory(&request, sizeof(request));
+  // Any caller, which dcfs asks for by the request's header; and the directory
+  // of the first name, by which a reply with an entry goes.
+  new (Cleared(request.value)) FuseRequest(
+      NoSink(), DecodedRequest{.header = {.nodeid = kIds[kOldDirectory],
+                                          .uid = Any32("uid"),
+                                          .gid = Any32("gid"),
+                                          .pid = Any32("pid")},
+                               .body = {}});
   return call(fs.value, request.value);
 }
 

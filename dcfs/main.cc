@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -799,7 +800,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // What only looks at the source does it through this one.
   const FileDescriptor &look_through = mounts.SetNoAtime(
       std::move(prepared.no_atime_fd), std::move(prepared.id_map));
-  absl::BitGen bitgen;
+  constexpr size_t kSeedBytes = 32;
+  std::array<uint8_t, kSeedBytes> seed = {};
+  RETURN_IF_ERROR(syscalls::getrandom(seed));
+  absl::BitGen bitgen(std::seed_seq(seed.begin(), seed.end()));
   Context ctx{.db = db, .mounts = mounts, .rng = bitgen};
   ASSIGN_OR_RETURN(ctx.overflow_ids,
                    OverflowIdsOver(mounts, request.dirs.proc));
@@ -859,9 +863,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   FileDescriptor device;
   // From the time that the start counts the rows' ages from (Startup).
   DirCacheFS fs(ctx, opts, ctx.dirty.moved_at);
-  if (!dead_connections.empty()) {
-    fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
-  }
+  fs.KeepForDeadConnections(std::move(dead_connections), fusectl);
   // The mount's data (fusewire/fuse_mount.h): dcfs's own options, then
   // the context= option's label. What the kernel shows for the mount
   // (mountinfo, df, findmnt) is the spec as written, with the type fuse.dcfs.
