@@ -680,14 +680,14 @@ TEST(CheckCacheDatabaseTest, AVersionNoDcfsWroteIsCorrupt) {
   }
 }
 
-TEST(CheckCacheDatabaseTest, ARebuildRemovesTheWalAndSharedMemoryToo) {
+TEST(CheckCacheDatabaseTest, ARebuildRemovesTheFilesBesideTheDatabaseToo) {
   const std::string path = TestFile("fsck_companions.db");
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
         BackingOpenat(DirFd::kCwd, path, O_WRONLY | O_CREAT, 0600));
     ASSERT_THAT(BackingWrite(fd, "not sqlite", 10), IsOk());
-    for (const char *suffix : {"-wal", "-shm"}) {
+    for (const char *suffix : {"-wal", "-shm", "-recorded"}) {
       ASSERT_THAT(
           BackingOpenat(DirFd::kCwd, path + suffix, O_WRONLY | O_CREAT, 0600),
           IsOk());
@@ -695,7 +695,7 @@ TEST(CheckCacheDatabaseTest, ARebuildRemovesTheWalAndSharedMemoryToo) {
   }
   CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
   EXPECT_EQ(report.status, kFsckCorrected) << Joined(report);
-  for (const char *suffix : {"", "-wal", "-shm"}) {
+  for (const char *suffix : {"", "-wal", "-shm", "-recorded"}) {
     EXPECT_FALSE(Exists(path + suffix)) << suffix;
   }
 }

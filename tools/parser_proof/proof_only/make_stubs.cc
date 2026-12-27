@@ -66,7 +66,9 @@ NewChild Made() {
 
 EntryReply Entry(InodeId id) {
   Check(id == g_open.id, "entry-inode");
-  Check(g_open.held, "entry-before-the-hold");
+  Check(g_open.held ||
+            (g_make.only_reads && (g_open.mark_gone || g_make.needs_no_row)),
+        "entry-before-the-hold");
   EntryReply entry;
   entry.nodeid = static_cast<uint64_t>(id);
   entry.attr.st_mode = S_IFREG;

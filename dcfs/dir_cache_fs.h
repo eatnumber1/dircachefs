@@ -323,8 +323,9 @@ class DirCacheFS : private Bookkeeping {
   // answers for the nodeid. Nothing to do, and no query, if none was.
   void SettleReinstated();
   // At every request's end, after SettleReinstated: ReconcileHold of each
-  // hold whose held_inodes row could not be written (unmarked_holds_).
-  // Nothing to do, and no query, if none is.
+  // hold whose held_inodes row could not be written (unmarked_holds_), up to
+  // the first that still cannot be and to a bound; once none is left,
+  // RemakeMark. Nothing to do, and no query, if none is.
   void ReconcileUnmarked();
   // The syscall of `mutation` has returned `status`; `journaled` as NoteProof
   // wants it: one that succeeds did so over a working journal, if there is one.
@@ -901,9 +902,10 @@ class DirCacheFS : private Bookkeeping {
   // cap (FreshAttr then stats it by handle, recording nothing).
   absl::optional_ref<const FileDescriptor> UnseenFdOf(InodeId id) const;
 
-  // The attribute timeout to reply for `id`: 0 while KernelMayWrite holds
-  // or it is a removed object (removed_), else kKernelCacheTimeout.
-  absl::Duration AttrTimeoutFor(InodeId id) const;
+  // The attribute timeout to reply for `id`, of `mode`: 0 while KernelMayWrite
+  // holds, it is a removed object (removed_), or a dead mount may read it
+  // unknown to dcfs (Context::files_unseen), else kKernelCacheTimeout.
+  absl::Duration AttrTimeoutFor(InodeId id, mode_t mode) const;
   // Whether `id` is known to be outside every mountpoint name (KnownOutside),
   // or there is none. False if the cache cannot say.
   bool IsKnownOutside(InodeId id) const;
@@ -1230,6 +1232,23 @@ class DirCacheFS : private Bookkeeping {
   absl::Status ReconcileHold(InodeId id);
   // ReconcileHold's rule, applied.
   absl::Status ReconcileHoldRow(InodeId id);
+  // The hold of an open for reading, before its reply: a new one's row
+  // (HoldInode), or one it joins (ReconcileHold). If that cannot be written the
+  // open goes on all the same, unmarked (unmarked_holds_), once nothing on the
+  // disk says that every open has its row: the cache's mark is gone, durably
+  // (CacheMark::Remove; formal/full_cache.tla), or at once if no read moves an
+  // access time (ReadsMoveNoAtime). Fails, with what kept the row from being
+  // written, only if the mark cannot be removed.
+  absl::Status HoldForReading(InodeId id, bool joins);
+  // `id` has just left unmarked_holds_: if a mutation's row was kept for it, a
+  // sync point may clear that now, and is due for it. One that was only read
+  // has none, and wakes no disk. Returns whether it had one.
+  bool NoteNoLongerKept(InodeId id);
+  // Makes the cache's mark again, if it is missing: every hold has its row,
+  // durable first, and no dead mount may read what nothing recorded
+  // (formal/full_cache.tla, SpellOver to MarkSynced). If it cannot be made, the
+  // next request's end tries again.
+  void RemakeMark();
 
   // A REMOVEXATTR of `name` from `id` succeeded, or was put off to the change
   // that it comes before: if it was security.capability and `id` is open for
@@ -1718,6 +1737,9 @@ class DirCacheFS : private Bookkeeping {
   // A writer's whose row DESTROY could not write too (KeepHolds), which
   // keeps the stop from being clean (FinishRun).
   absl::flat_hash_set<int64_t> unmarked_holds_;
+  // Those of them that ReconcileUnmarked has still to look at, the next one
+  // last, so that a request's end does not sort them all.
+  std::vector<InodeId> to_reconcile_;
   bool mount_gone_ = false;  // NoteMountGone
   DeadConnections dead_connections_;
   PeriodicSync periodic_sync_;

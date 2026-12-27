@@ -85,6 +85,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
 #include "dcfs/as_caller.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
@@ -367,12 +368,13 @@ bool MayHaveNameOfClient(const Context &ctx, std::string_view name) {
          absl::StartsWith(name, kSillyNamePrefix);
 }
 
-bool MayStoreUnseen(const Context &ctx, InodeId id) {
+bool MayStoreUnseen(const Context &ctx, InodeId id, mode_t mode) {
   return (ctx.open_files != nullptr && ctx.open_files->contains(id)) ||
          (ctx.open_for_write != nullptr && ctx.open_for_write->contains(id)) ||
          (ctx.written != nullptr && ctx.written->Contains(id)) ||
          (ctx.removed != nullptr && ctx.removed->Reinstated(id)) ||
-         ctx.dead_held.contains(id) || IsSuspect(ctx, id);
+         (ctx.files_unseen && S_ISREG(mode)) || ctx.dead_held.contains(id) ||
+         IsSuspect(ctx, id);
 }
 
 namespace {
@@ -395,7 +397,7 @@ absl::StatusOr<bool> MissedRemovalsIn(Context &ctx, InodeId dir) {
 // have anywhere.
 absl::StatusOr<bool> MayChangeUnseen(Context &ctx, InodeId id,
                                      const struct statx &stx) {
-  if (MayStoreUnseen(ctx, id)) return true;
+  if (MayStoreUnseen(ctx, id, stx.stx_mode)) return true;
   if (S_ISDIR(stx.stx_mode)) return MissedRemovalsIn(ctx, id);
   return stx.stx_nlink > 1 && ctx.hidden_files.has_value() &&
          ctx.hidden_files->before().cache_missed_removals;
@@ -2019,7 +2021,10 @@ absl::Status FillReleasedAttrs(Context &ctx, InodeId id,
     // held_inodes row stays, its written hold, which the kernel's last
     // FORGET ends (formal/dcfs_atime.tla, HeldFill's `kh`).
     RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-      if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
+      // An open that the cache could not record left the row as it was, perhaps
+      // known (DirCacheFS::HoldForReading).
+      RETURN_IF_ERROR(record.fill ? WriteAttrs(ctx, id, *stx)
+                                  : MarkAttrsUnknown(ctx, id));
       // Guarded by the same snapshot as the attributes (CanFillXattrs).
       if (set.has_value()) {
         RETURN_IF_ERROR(FillXattrs(ctx, snapshot, id, *set).status());
@@ -3127,7 +3132,8 @@ absl::Status AfterClientsName(Context &ctx, InodeId file) {
   if (absl::IsNotFound(row.status())) return absl::OkStatus();
   RETURN_IF_ERROR(row.status());
   absl::Status read = RefreshAttrs(ctx, file);
-  if (MayBeGone(read) && row->st.st_nlink <= 1 && !MayStoreUnseen(ctx, file)) {
+  if (MayBeGone(read) && row->st.st_nlink <= 1 &&
+      !MayStoreUnseen(ctx, file, row->st.st_mode)) {
     return ForgetStale(ctx, file);
   }
   return absl::IsNotFound(read) ? absl::OkStatus() : read;
@@ -3811,7 +3817,8 @@ absl::Status RecordByNumber(Context &ctx, const ProcDir &proc, InodeId id) {
       RETURN_IF_ERROR(ForgetSide(ctx, id));
       return ctx.unnamed_rows ? absl::OkStatus() : SetUnnamedRows(ctx.db);
     }
-    if (!CanFill(ctx, snapshot, id) || MayStoreUnseen(ctx, id) ||
+    if (!CanFill(ctx, snapshot, id) ||
+        MayStoreUnseen(ctx, id, found.stx.stx_mode) ||
         !StatxTimesAreTimes(found.stx)) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     }
@@ -4244,7 +4251,8 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
     // durability covers its create (schema.sql's dirty.needs).
     const InodeId new_id[] = {row.id};
     RETURN_IF_ERROR(MarkDirty(ctx, new_id, needs));
-    if (open_for_write || MayStoreUnseen(ctx, row.id) || !child_ok) {
+    if (open_for_write || !child_ok ||
+        MayStoreUnseen(ctx, row.id, record.stx.stx_mode)) {
       RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
     }
     result =
@@ -5696,6 +5704,14 @@ absl::Status RootAnswers(Context &ctx, const FileDescriptor &root) {
 
 }  // namespace
 
+absl::Status EndUnseenReads(Context &ctx) {
+  if (!ctx.files_unseen) return absl::OkStatus();
+  RETURN_IF_ERROR(SyncEveryBacking(ctx))
+      << "the sync after the last read through a dead mount";
+  ctx.files_unseen = false;
+  return absl::OkStatus();
+}
+
 absl::Status CheckStillRunning(Context &ctx) {
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd, ctx.mounts.Get());
   RETURN_IF_ERROR(CanMakeDurable(ctx, *fd));
@@ -6263,6 +6279,29 @@ absl::Status ForgetOwnersMappedOtherwise(Context &ctx, bool first_start,
   });
 }
 
+// Without its mark (dcfs/cache_mark.h) the cache may lack the record of a file
+// that a program had open for reading: the kernel read it with no request and
+// moved its access time, on SOURCE's disk or not yet. So no file's attributes
+// are known, and SOURCE is synced before the cache records any (InitRoot).
+// With a dead connection that may still read (`dead_open`), this goes on
+// (Context::files_unseen; formal/full_cache.tla, Start). The mark stays away
+// until this is durable (DirCacheFS::RemakeMark), so a start that ends early
+// leaves it all to the next.
+absl::Status ForgetUnrecordedReads(Context &ctx, bool dead_open) {
+  ctx.files_unseen = false;
+  if (ctx.mark == nullptr) return absl::OkStatus();
+  ASSIGN_OR_RETURN(bool there, ctx.mark->IsThere());
+  if (there) return absl::OkStatus();
+  ctx.files_unseen = dead_open;
+  LOG(WARNING) << "the last run read files that it could not record, as the "
+                  "cache's disk was full: the attributes of every file are "
+                  "read again when used";
+  return ctx.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(ForgetEveryFilesAttrs(ctx));
+    return SetSyncOwed(ctx.db, true);
+  });
+}
+
 LastRun HowItEnded(bool unclean, bool rebooted) {
   if (rebooted) return LastRun::kAnotherBoot;
   return unclean ? LastRun::kDied : LastRun::kStopped;
@@ -6330,6 +6369,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   // earlier boot lives: a connection that seems to (its number's directory
   // in fusectl) is another mount's, and the held_mounts rows go below.
   bool dead_open = dead_connection_lives && !rebooted;
+  RETURN_IF_ERROR(ForgetUnrecordedReads(ctx, dead_open));
   // What the start probes (ProbeRecoveredRows) and reads again
   // (RereadRecovered) once the mount fds exist: nothing of the rows it
   // carries.
@@ -6438,19 +6478,20 @@ absl::Status ChangeOverflowIds(Context &ctx, const OverflowIds &now) {
 
 namespace {
 
-// The sync a fresh database owes (cache_state.sync_owed, which every fresh
-// database starts with: migrate.cc, CreateSchema): each backing filesystem
+// The sync that a fresh database owes (cache_state.sync_owed, which every fresh
+// database starts with: migrate.cc, CreateSchema), and one that may lack a
+// record of what was read (ForgetUnrecordedReads): each backing filesystem
 // synced and checked as a sync point's (SyncEveryBacking), before
 // the start caches anything (InitRoot), then the debt cleared durably. A
 // failure fails the start and leaves the debt for the next.
 absl::Status SyncIfOwed(Context &ctx) {
   ASSIGN_OR_RETURN(bool owed, GetSyncOwed(ctx.db));
   if (!owed) return absl::OkStatus();
-  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << "the sync a fresh start owes";
+  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << "the sync the start owes";
   RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncOwed(ctx.db, false); },
                                      sqlite3::Durability::kSync));
-  LOG(INFO) << "startup: synced the backing once, before a fresh cache "
-               "records anything";
+  LOG(INFO) << "startup: synced the backing once, before the cache records "
+               "anything";
   return absl::OkStatus();
 }
 

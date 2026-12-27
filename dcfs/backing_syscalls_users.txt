@@ -57,6 +57,9 @@ bedrock+//bedrock:fusectl
 //dcfs:umount_helper
 # SQLite's unix VFS's open, stat, access, unlink and directory open of the cache database's files, made with *at calls on its directory held from startup (docs/rules/design/fds-never-paths.md); a failed credential restore's exit leaves them, and SQLite keeps the -wal for the next start
 //dcfs:sqlite_files_at
+# the mark beside the cache database (row F3122): made, removed and looked for with *at calls on the same directory, held from startup
+//dcfs:cache_mark
+//dcfs:cache_mark_test_bin
 
 # testonly code and benchmark driver (trace file, invariant-violation console line, fault wraps, test fixtures)
 //dcfs/testonly:backing_fixture
@@ -356,6 +359,7 @@ fusewire+//fusewire/testonly:raw_fuse
 //test/qemu:listing_atime_test_bin
 //test/qemu:source_id_map_test_bin
 //test/qemu:update_from_release_test_bin
+//test/qemu:full_cache_read_test_bin
 //test/qemu:sync_open_test_btrfs_bin
 //test/qemu:sync_open_test_ext4_bin
 //test/qemu:spinup_actions

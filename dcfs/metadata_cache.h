@@ -1367,6 +1367,10 @@ absl::StatusOr<int64_t> CarryDirty(Context &ctx);
 // transaction.
 absl::Status ForgetEveryOwner(Context &ctx);
 
+// Makes the attributes of every regular file unknown, in the caller's
+// transaction.
+absl::Status ForgetEveryFilesAttrs(Context &ctx);
+
 // Before RecoverDirty, at a start that may trust no row (another boot,
 // another instance of the backing filesystem, or a dead connection alive):
 // no row is carried any more. In a commit of its own: a crash after it only

@@ -21,8 +21,12 @@
 //   with, the latter only while there is a writer, and nothing else: none is
 //   lost and none is closed twice;
 // - the file is in Context::open_for_write exactly while an open may write;
-// - a replied create of a file has the hold's row, and one that may write has
-//   marked the file before the reply, and made it a written file.
+// - a replied create of a file has the hold's row; one that only reads may be
+//   without it, but then dcfs keeps the hold as unmarked, and the cache's mark
+//   is durably gone, or no read moves an access time, or the open joined others
+//   and a mutation's row is there;
+// - one that may write has marked the file before the reply, and made it a
+//   written file.
 //
 // A create that fails after its phase 1 leaves the file among the written ones,
 // with its hold's row, though the kernel may not know the inode. Its attributes
@@ -36,7 +40,8 @@
 // Not covered: CreateChild itself; a removed object that a link made behind
 // dcfs gave the name (its row comes back with a hold: ReinstateInode); which
 // error a failed create is answered with; what else an open remembers
-// (harness_open_file.cc says it); Context::unmarked_holds after the create;
+// (harness_open_file.cc says it); Context::unmarked_holds after another create;
+// a dcfs without a mark (Context::mark is null), as a unit test has;
 // another id than this one, whose hash crux would have to follow; that each
 // stub is what its function does.
 
@@ -68,7 +73,12 @@ void CheckReplied(DirCacheFS &fs, const Before &before, const SharedFd &now,
   }
   Check(g_open.with_backing_id == g_open.kernel.registered,
         "reply-registration");
-  Check(g_open.held && OpenFilesHeld(fs).contains(kId), "replied-with-no-hold");
+  Check(OpenFilesHeld(fs).contains(kId), "replied-with-no-hold");
+  if (!g_open.held) {
+    Check(!writes && (g_open.mark_gone || g_make.needs_no_row),
+          "replied-with-no-hold");
+    Check(UnmarkedHolds(fs).contains(kId), "missing-hold-not-kept");
+  }
   Check(!writes || Written(fs).Contains(kId), "not-a-written-file");
 }
 
@@ -96,6 +106,9 @@ void Prove() {
   NamedRequest request;
   uint32_t flags = Any32("open-flags");
   bool writes = (flags & O_ACCMODE) != O_RDONLY;
+  g_make.only_reads = !writes;
+  g_make.needs_no_row =
+      before.reads_move_nothing || (before.refs > 0 && g_open.mutation_row);
   absl::Status answer =
       fs.Create(request.value(), kParent, {.name = "f", .flags = flags});
 

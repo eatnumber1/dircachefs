@@ -12,7 +12,7 @@ op/lookup 2379272
 op/getattr 1193226
 op/create 52068372
 op/write4k 9519063
-op/fsync 211687
+op/fsync 208087
 op/readdir100 162520577
 op/rename 59599088
 op/unlink 44906327

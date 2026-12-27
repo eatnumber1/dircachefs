@@ -6725,7 +6725,8 @@ numbers given in them, which an NFS client's reader may have got.
 disk is full. The kernel reads an open file with no request to dcfs, and the
 backing moves its access time, so an open first records that the file's
 attributes are not known. When that cannot be written the open is answered all
-the same. The model comes before the code.
+the same (`DirCacheFS::HoldForReading`; docs/design.md, "An open for reading
+that cannot be recorded").
 
 It is a module of its own: one file, its row, and the mark below, whose steps
 would multiply with everything `dcfs.tla` has. The row's own protocol is
@@ -6735,7 +6736,8 @@ The rules:
 
 1. In the run dcfs remembers the file and answers for its attributes from the
    backing, whatever the row says, until a record of it succeeds. That record
-   makes the row unknown too.
+   makes the row unknown too, and so does a last release that could not read
+   the file.
 2. Beside the database is a file, the mark, made while there was space. Before
    the first such open is answered it is removed, and the removal is made
    durable. That needs no free block (`kernel_facts_full_disk_unlink_test.cc`

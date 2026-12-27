@@ -1128,8 +1128,14 @@ call_proof(
         (
             "a_dead_mounts_writer",
             "known-though-stored-to-unseen",
-            "ctx.dead_held.contains(id) || IsSuspect(ctx, id);",
-            "IsSuspect(ctx, id);",
+            "|| ctx.dead_held.contains(id) ||\n",
+            "||\n",
+        ),
+        (
+            "a_dead_mounts_reader",
+            "known-though-stored-to-unseen",
+            "(ctx.files_unseen && S_ISREG(mode)) || ",
+            "(ctx.files_unseen && S_ISREG(mode) && id == 0) || ",
         ),
         (
             "removed_file",
@@ -1558,8 +1564,8 @@ call_proof(
         (
             "a_dead_mounts_writer",
             "known-though-stored-to-unseen",
-            "ctx.dead_held.contains(id) || IsSuspect(ctx, id);",
-            "IsSuspect(ctx, id);",
+            "|| ctx.dead_held.contains(id) ||\n",
+            "||\n",
         ),
         (
             "failed_statx_an_error",
@@ -1604,12 +1610,14 @@ call_proof(
         (
             "fill_not_asked",
             "record-not-allowed",
-            "      if (record.fill) RETURN_IF_ERROR(WriteAttrs(ctx, id, " +
-            "*stx));\n" +
-            "      // Guarded",
-            "      if (stx.ok()) RETURN_IF_ERROR(WriteAttrs(ctx, id, " +
-            "*stx));\n" +
-            "      // Guarded",
+            "      RETURN_IF_ERROR(record.fill ? WriteAttrs(",
+            "      RETURN_IF_ERROR(stx.ok() ? WriteAttrs(",
+        ),
+        (
+            "unrecorded_opens_row_left",
+            "record-current",
+            ": MarkAttrsUnknown(ctx, id));\n      // Guarded",
+            ": absl::OkStatus());\n      // Guarded",
         ),
         (
             "decided_before_the_xattrs",
@@ -1799,9 +1807,10 @@ cc_library(
 HOLD_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
     "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
+    "_ZN4dcfs15HasMutationMarkERNS_7ContextEl",
     "_ZN4dcfs15MarkWrittenHeldERNS_7ContextEl",
     "_ZN4dcfs6IsHeldERNS_7ContextEl",
-    "_ZN4dcfs8MarkHeldERNS_7ContextElNS_7sqlite310DurabilityE",
+    "_ZN4dcfs9HoldInodeERNS_7ContextEl",
 ]
 
 call_proof(
@@ -1892,8 +1901,8 @@ call_proof(
         (
             "writers_unmarked_left",
             "unmarked-left",
-            "  } else if (unmarked_holds_.erase(id) == 1) {",
-            "  } else if (unmarked_holds_.contains(id)) {",
+            "  } else if (unmarked_holds_.erase(id) == 1 &&",
+            "  } else if (unmarked_holds_.contains(id) &&",
         ),
         (
             "unmarked_lost",
@@ -1906,7 +1915,7 @@ call_proof(
             "no_sync_point",
             "no-sync-point-for-the-row",
             "unmarked_holds_.erase(id) == 1) {\n" +
-            "      NoteMutationRow(ctx_);\n" +
+            "      NoteNoLongerKept(id);\n" +
             "    }",
             "unmarked_holds_.erase(id) == 1) {\n" +
             "    }",
@@ -8242,15 +8251,15 @@ call_proof(
         (
             "a_failed_sync_passed_over",
             "debt-cleared-though-failed",
-            "  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << \"the sync a fr" +
-            "esh start owes\";\n",
+            "  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << \"the sync the " +
+            "start owes\";\n",
             "  SyncEveryBacking(ctx).IgnoreError();\n",
         ),
         (
             "synced_after_the_debt",
             "debt-cleared-not-durable",
-            "  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << \"the sync a fr" +
-            "esh start owes\";\n" +
+            "  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << \"the sync the " +
+            "start owes\";\n" +
             "  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncO" +
             "wed(ctx.db, false); },\n" +
             "                                     sqlite3::Durability::" +
@@ -8259,8 +8268,8 @@ call_proof(
             "wed(ctx.db, false); },\n" +
             "                                     sqlite3::Durability::" +
             "kSync));\n" +
-            "  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << \"the sync a fr" +
-            "esh start owes\";\n",
+            "  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << \"the sync the " +
+            "start owes\";\n",
         ),
         (
             "synced_though_not_owed",
@@ -8371,6 +8380,7 @@ cc_library(
         ":open_ghost",
         "@bedrock//bedrock:syscalls",
         "//dcfs:backing",
+        "//dcfs:cache_mark",
         "//dcfs:context",
         "//dcfs:dir_cache_fs",
         "//dcfs:metadata_cache",
@@ -8411,6 +8421,7 @@ OPEN_STUBS = [
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIPKcEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsIlEERS2_RKT_",
     "_ZN4absl12lts_2026081712log_internal10LogMessagelsImEERS2_RKT_",
+    "_ZN4absl12lts_2026081712log_internal17LogEveryNSecState9ShouldLogEd",
     "_ZN4absl12lts_2026081712log_internal8VLogSite13SlowIsEnabledEii",
     "_ZN4absl12lts_2026081712log_internal8VLogSite14SlowIsEnabled1Ei",
     "_ZN4absl12lts_2026081718container_internal17NextHashTableSeedEv",
@@ -8431,6 +8442,7 @@ OPEN_STUBS = [
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
     "_ZN4dcfs14MarkSyncFailedERNS_7ContextEli",
+    "_ZN4dcfs15HasMutationMarkERNS_7ContextEl",
     "_ZN4dcfs15MarkWrittenHeldERNS_7ContextEl",
     "_ZN4dcfs15OpenNodeToServeERNS_7ContextEli",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
@@ -8452,6 +8464,7 @@ OPEN_STUBS = [
     "_ZN7bedrock8syscalls5closeENS_14FileDescriptorE",
     "_ZN4dcfs9BackingId8RegisterERKN7bedrock14FileDescriptorES4_",
     "_ZN4dcfs9BackingIdD1Ev",
+    "_ZN4dcfs9CacheMark6RemoveEv",
     "_ZN4dcfs9EndWritesERNS_7ContextEl",
     "_ZN4dcfs9HoldInodeERNS_7ContextEl",
 ]
@@ -8499,12 +8512,30 @@ call_proof(
         (
             "failed_hold_ignored",
             "granted-without-a-hold",
-            "      RETURN_IF_ERROR(HoldInode(ctx_, id));\n" +
-            "    }\n" +
-            "    backing_it",
-            "      HoldInode(ctx_, id).IgnoreError();\n" +
-            "    }\n" +
-            "    backing_it",
+            "      RETURN_IF_ERROR(HoldForReading(id, /*joins=*/false));\n",
+            "      HoldForReading(id, /*joins=*/false).IgnoreError();\n",
+        ),
+        (
+            "mark_left",
+            "granted-without-a-hold",
+            "  if (absl::Status removed = ctx_.mark->Remove(); " +
+            "!removed.ok()) {",
+            "  if (absl::Status removed; !removed.ok()) {",
+        ),
+        (
+            "servers_atime_overlooked",
+            "granted-without-a-hold",
+            "  if (ReadsMoveNoAtime(ctx_)) {",
+            "  if (ctx_.atime == AtimePolicy::kNever) {",
+        ),
+        (
+            "missing_hold_forgotten",
+            "missing-hold-not-kept",
+            "  unmarked_holds_.insert(id);\n" +
+            "  return absl::OkStatus();\n" +
+            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "  return absl::OkStatus();\n" +
+            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
         ),
         (
             "hold_not_this_opens",
@@ -8647,8 +8678,15 @@ call_proof(
         (
             "missing_hold_not_written",
             "granted-without-a-hold",
-            "    if (!writable) RETURN_IF_ERROR(ReconcileHold(id));\n",
+            "    if (!writable) RETURN_IF_ERROR(HoldForReading(id, " +
+            "/*joins=*/true));\n",
             "",
+        ),
+        (
+            "any_unmarked_hold_joined",
+            "granted-without-a-hold",
+            "    if (mutation.ok() && *mutation) return absl::OkStatus();",
+            "    if (mutation.ok()) return absl::OkStatus();",
         ),
         (
             "registration_not_told",
@@ -9263,8 +9301,8 @@ call_proof(
         (
             "stored_to_unseen",
             "known-though-stored-to-unseen",
-            "ctx.dead_held.contains(id) || IsSuspect(ctx, id);",
-            "IsSuspect(ctx, id);",
+            "|| ctx.dead_held.contains(id) ||\n",
+            "||\n",
         ),
         (
             "a_file_relisted",
@@ -9839,6 +9877,22 @@ call_proof(
             "    // of this open.\n",
         ),
         (
+            "mark_left",
+            "entry-before-the-hold",
+            "  if (absl::Status removed = ctx_.mark->Remove(); " +
+            "!removed.ok()) {",
+            "  if (absl::Status removed; !removed.ok()) {",
+        ),
+        (
+            "missing_hold_forgotten",
+            "missing-hold-not-kept",
+            "  unmarked_holds_.insert(id);\n" +
+            "  return absl::OkStatus();\n" +
+            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+            "  return absl::OkStatus();\n" +
+            "}\n\nvoid DirCacheFS::ReconcileUnmarked",
+        ),
+        (
             "write_mode_not_said",
             "made-for-writing",
             "      &req, writable);\n",
@@ -9953,8 +10007,8 @@ call_proof(
         (
             "missing_hold_not_written",
             "replied-with-no-hold",
-            "  return joins ? ReconcileHold(id) : HoldInode(ctx_, id);\n",
-            "  return joins ? absl::OkStatus() : HoldInode(ctx_, id);\n",
+            "  return HoldForReading(id, joins);\n",
+            "  return joins ? absl::OkStatus() : HoldForReading(id, joins);\n",
         ),
         (
             "failure_ends_the_registration",
@@ -12378,6 +12432,7 @@ START_STUBS = [
     "1615EEE",
     "_ZN4dcfs11PresentNameERNS_7ContextEl",
     "_ZN4dcfs11ReviseNeedsERNS_7ContextENS_7LastRunEb",
+    "_ZN4dcfs11SetSyncOwedERNS_7sqlite310ConnectionEb",
     "_ZN7bedrock12BackingFsyncERKNS_14FileDescriptorE",
     "_ZN7bedrock12FileClockNowEv",
     "_ZN4dcfs12RecountDirtyERNS_7ContextE",
@@ -12412,6 +12467,7 @@ START_STUBS = [
     "_ZN4dcfs20GetClosedMountpointsERNS_7sqlite310ConnectionE",
     "_ZN4dcfs20SetClosedMountpointsERNS_7sqlite310ConnectionENSt3__117bas" +
     "ic_string_viewIcNS3_11char_traitsIcEEEE",
+    "_ZN4dcfs21ForgetEveryFilesAttrsERNS_7ContextE",
     "_ZN4dcfs7CanFillERKNS_7ContextENS_12FillSnapshotEl",
     "_ZN4dcfs7EndHoldERNS_7ContextEl",
     "_ZN4dcfs7GetAttrERNS_7ContextEl",
@@ -12421,6 +12477,7 @@ START_STUBS = [
     "_ZN4dcfs8ListHeldERNS_7ContextE",
     "_ZN4dcfs8StatNodeERNS_7ContextEl",
     "_ZN4dcfs9BeginFillERKNS_7ContextE",
+    "_ZN4dcfs9CacheMark7IsThereEv",
     "_ZN4dcfs9GetBootIdERNS_7sqlite310ConnectionE",
     "_ZN4dcfs9SameAttrsERKNS_10CachedAttrERK5statx",
     "_ZN4dcfs9SetBootIdERNS_7sqlite310ConnectionENSt3__117basic_string_vi" +
@@ -12433,6 +12490,7 @@ START_STUBS = [
 START_DEPS = [
     ":cleared",
     ":start_ghost",
+    "//dcfs:cache_mark",
     "//dcfs:context",
     "//dcfs:metadata_cache",
     "//dcfs:mount_fds",
@@ -12644,6 +12702,8 @@ STARTS = {
     "trusted": ("kTrusted", LEFT_ROWS | NAMED_ROWS | MAPPED_ROWS),
     "died": ("kDied", LEFT_ROWS | NAMED_ROWS | {
         "carried": ("kCarried, true, true", "kCarried, false, true"),
+        # A directory, which a start without the cache's mark leaves alone.
+        "directory": ("kOther, false, true", "kNone, false, false"),
         "ids_other": MAPPED_ROWS["ids_other"],
     }),
     "rebooted": ("kRebooted", LEFT_ROWS | NAMED_ROWS | {
@@ -12970,6 +13030,26 @@ START_PLANTS = {
     ],
     "died_read": [
         (
+            "unrecorded_reads_passed_over",
+            "old-attributes-served",
+            "  RETURN_IF_ERROR(ForgetUnrecordedReads(ctx, dead_open));\n",
+            "  if (dead_open) {\n" +
+            "    RETURN_IF_ERROR(ForgetUnrecordedReads(ctx, dead_open));\n" +
+            "  }\n",
+        ),
+        (
+            "unrecorded_reads_not_synced",
+            "sync-not-owed",
+            "    return SetSyncOwed(ctx.db, true);\n",
+            "    return absl::OkStatus();\n",
+        ),
+        (
+            "forgotten_though_recorded",
+            "files-forgotten",
+            "  if (there) return absl::OkStatus();\n",
+            "  if (there && dead_open) return absl::OkStatus();\n",
+        ),
+        (
             "bystander_forgotten",
             "bystander-forgotten",
             "  RETURN_IF_ERROR(SetDriving(ctx, {}));",
@@ -13012,6 +13092,12 @@ START_PLANTS = {
             "lost-names-not-read",
             "ListNamesToForget(ctx, dead_open)",
             "ListNamesToForget(ctx, false)",
+        ),
+        (
+            "dead_may_read_unseen",
+            "files-unseen",
+            "  ctx.files_unseen = dead_open;\n",
+            "  ctx.files_unseen = !dead_open;\n",
         ),
         (
             "dead_connection_passed_over",
@@ -14807,7 +14893,7 @@ NAMES_STUBS = LOG_STUBS + SMALL_TABLE_STUB + NO_SQLITE_STUBS + [
     "1615EEEN4absl12lts_2026081711FunctionRefIFNS7_6StatusEvEEENS_10DirtyNe" +
     "edsES5_",
     "_ZN4dcfs10LookAtSideERNS_7ContextEl",
-    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextEl",
+    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
     "_ZN4dcfs15ReadPhase3AttrsERNS_7ContextElN4absl12lts_2026081712optional" +
     "_refIKN7bedrock14FileDescriptorEEE",
     "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE",
@@ -15243,15 +15329,16 @@ RENAME_RUNS = {
         "REPLACED_HAS_A_RUN",
     ]
     for unreadable in range(16)
-    if unreadable & 7 and unreadable != 7
+    if unreadable & 7 and unreadable not in [3, 7]
 } | {
-    # Of the set with the most to read apart, a run for each kind of filesystem,
-    # too: one of both took over 15 minutes.
-    "rename_onto_a_file_unreadable_7_held_files_%s" % what: [
-        "UNREADABLE=7",
+    # Of two sets a run for each kind of filesystem, too: one of both took over
+    # 15 minutes.
+    "rename_onto_a_file_unreadable_%d_held_files_%s" % (unreadable, what): [
+        "UNREADABLE=%d" % unreadable,
         "REPLACED_HAS_A_RUN",
         "RENAMES_HELD=" + renames,
     ]
+    for unreadable in [3, 7]
     for what, renames in {
         "renamed": "true",
         "removed": "false",
@@ -15623,7 +15710,7 @@ OPENING_STUBS = [
     "hMapPolicyImN4dcfs10DirCacheFS8OpenFileEEEJEE22find_or_prepare_insertI" +
     "mEENSt3__14pairIPNS1_13map_slot_typeImS6_EEbEERKT_",
     "_ZN4dcfs10DirCacheFS12BeginWritingEl",
-    "_ZN4dcfs10DirCacheFS13ReconcileHoldEl",
+    "_ZN4dcfs10DirCacheFS14HoldForReadingElb",
     "_ZN4dcfs10DirCacheFS16CountCreatedOpenElib",
     "_ZN4dcfs10DirCacheFS18GiveBackFailedOpenElbbNS0_7HoldRowE",
     "_ZN4dcfs10OpenFileAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileD" +
@@ -15632,7 +15719,6 @@ OPENING_STUBS = [
     "_ZN4dcfs16SampleWriteErrorERKNS_7ContextEl",
     "_ZN4dcfs8CreateAtERNS_7ContextERKN7bedrock11CredentialsERKNS2_14FileDe" +
     "scriptorENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEEij",
-    "_ZN4dcfs9HoldInodeERNS_7ContextEl",
 ]
 
 # What a proof of a request that makes an object has beside.
@@ -15728,8 +15814,8 @@ MAKE_PLANTS = {
         (
             "object_not_recorded",
             "attributes-not-recorded",
-            "    if (open_for_write || MayStoreUnseen(ctx, row.id) || " +
-            "!child_ok) {",
+            "    if (open_for_write || !child_ok ||\n" +
+            "        MayStoreUnseen(ctx, row.id, record.stx.stx_mode)) {",
             "    if (row.id != 0) {",
             "backing.cc",
         ),
@@ -15768,9 +15854,10 @@ MAKE_PLANTS = {
         (
             "known_though_overlapped",
             "known-though-overlapped",
-            "    if (open_for_write || MayStoreUnseen(ctx, row.id) || " +
-            "!child_ok) {",
-            "    if (open_for_write || MayStoreUnseen(ctx, row.id)) {",
+            "    if (open_for_write || !child_ok ||\n" +
+            "        MayStoreUnseen(ctx, row.id, record.stx.stx_mode)) {",
+            "    if (open_for_write ||\n" +
+            "        MayStoreUnseen(ctx, row.id, record.stx.stx_mode)) {",
             "backing.cc",
         ),
         (
@@ -15799,8 +15886,8 @@ MAKE_PLANTS = {
         (
             "known_though_written",
             "known-though-written-unseen",
-            "    if (open_for_write || MayStoreUnseen(ctx, row.id) || " +
-            "!child_ok) {",
+            "    if (open_for_write || !child_ok ||\n" +
+            "        MayStoreUnseen(ctx, row.id, record.stx.stx_mode)) {",
             "    if (open_for_write || !child_ok) {",
             "backing.cc",
         ),
@@ -17279,7 +17366,7 @@ PARENT_OF_STUBS = [
     "_ZN7bedrock13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcN" +
     "S1_11char_traitsIcEEEEij",
     "_ZN4dcfs14CachedParentOfERNS_7ContextEl",
-    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextEl",
+    "_ZN4dcfs14MayStoreUnseenERKNS_7ContextElj",
     "_ZN4dcfs14ReadGenerationERKN7bedrock14FileDescriptorEj",
     "_ZN4dcfs14ReconcileAttrsERNS_7ContextENS_12FillSnapshotElRKNS_10Ca" +
     "chedAttrERK5statx",

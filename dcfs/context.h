@@ -37,6 +37,8 @@
 
 namespace dcfs {
 
+class CacheMark;
+
 // What has to be made durable before a dirty row may go (schema.sql's
 // dirty.needs, which holds the numbers): a later value covers the earlier
 // ones, and a row's only rises.
@@ -355,11 +357,14 @@ struct Context {
   // takes the inode out of here and records them (FillReleasedAttrs).
   const absl::flat_hash_set<int64_t> *absl_nullable open_files = nullptr;
   // The held inode ids whose held_inodes row could not be written when the
-  // last writer left (DirCacheFS::ReconcileHold) or at DESTROY for a writer
-  // left (DirCacheFS::KeepHolds), owned by DirCacheFS
-  // likewise; null means none. Their dirty rows outlive a sync point
-  // (SyncBacking keeps them, as open_for_write's), so that a hold is never
-  // without either, until a later reconcile writes the row.
+  // last writer left (DirCacheFS::ReconcileHold), at DESTROY for a writer
+  // left (DirCacheFS::KeepHolds), or at an open for reading (DirCacheFS::
+  // HoldForReading), owned by DirCacheFS likewise; null means none. Their dirty
+  // rows outlive a sync point (SyncBacking keeps them, as open_for_write's), so
+  // that a writer's hold is never without either, until a later reconcile
+  // writes the row. One only read may have neither, and a row that says its
+  // attributes are known: the next start goes by `mark`, and this run reads
+  // them as unknown (GetAttr, GetAttrAndHandle, ListDir).
   const absl::flat_hash_set<int64_t> *absl_nullable unmarked_holds = nullptr;
   // The objects DirCacheFS's removed records hold (RemovedIdentities),
   // owned by DirCacheFS likewise; null means none. UpsertInode notes in it
@@ -390,6 +395,16 @@ struct Context {
   // (SyncBacking) and no release ends its held_inodes row
   // (FillReleasedAttrs, DirCacheFS::ReconcileHoldRow).
   absl::flat_hash_set<int64_t> dead_held = {};
+  // The mark beside the cache database (dcfs/cache_mark.h), without which an
+  // open that cannot be recorded fails. Not owned; null means none (a unit
+  // test's).
+  CacheMark *absl_nullable mark = nullptr;
+  // Whether a program may read any regular file through the dead mount of an
+  // earlier run that did not record which it had open (StartRun: no mark).
+  // While so, no regular file's attributes are recorded as known
+  // (MayStoreUnseen), nor kept by the kernel (DirCacheFS::AttrTimeoutFor).
+  // DirCacheFS::CheckDeadConnections ends it (EndUnseenReads).
+  bool files_unseen = false;
   // Whether a recovering start is reading what it forgot (Startup): no request
   // waits for what a look-up finds, so one that cannot be recorded has failed
   // (ResolveName).
@@ -538,6 +553,14 @@ struct Context {
 inline void Observe(Context &ctx, ProtocolEvents *absl_nonnull events) {
   ctx.events = events;
   ctx.db.set_observer(events);
+}
+
+// Whether reading a file of the source moves no access time, whoever reads it
+// through dcfs: the source's mount has noatime, and with it dcfs's own clone of
+// it, through which every read goes. (Not on NFS, whose server decides.)
+inline bool ReadsMoveNoAtime(const Context &ctx) {
+  return ctx.atime == AtimePolicy::kNever &&
+         ctx.filesystem.mount_flags_rule_atime;
 }
 
 }  // namespace dcfs

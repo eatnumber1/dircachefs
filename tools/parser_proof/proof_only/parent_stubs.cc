@@ -311,8 +311,9 @@ bool CanFill(const Context &, FillSnapshot snapshot, InodeId id) {
   g_parent.snapshot = snapshot.seq;
   return !g_parent.overlapped;
 }
-bool MayStoreUnseen(const Context &, InodeId id) {
+bool MayStoreUnseen(const Context &, InodeId id, mode_t mode) {
   Writes(id);
+  Check(S_ISDIR(mode), "unseen-mode");
   return g_parent.unseen;
 }
 bool StatxTimesAreTimes(const struct statx &stx) {

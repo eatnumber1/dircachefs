@@ -576,9 +576,10 @@ _A_FAILED_CALL_IS_NOT_FOUND = (
                 ("an-error-with-no-failure", (
                     "no_row_is_an_error_of_its_own",
                     "//dcfs:metadata_cache.cc",
-                    "  if (!found) return NoInode(id);\n  return attr;",
+                    "  if (!found) return NoInode(id);\n" +
+                    "  if (IsHeldUnmarked(ctx, id)) attr.valid = false;",
                     "  if (!found) return absl::InternalError(\"\");\n" +
-                    "  return attr;",
+                    "  if (IsHeldUnmarked(ctx, id)) attr.valid = false;",
                 )),
             ],
         ),

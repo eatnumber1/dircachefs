@@ -31,6 +31,7 @@
 #include "bedrock/escape.h"
 #include "bedrock/fd.h"
 #include "bedrock/status.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/context.h"
 #include "dcfs/fixed_string.h"
 #include "dcfs/metadata_cache.h"
@@ -304,6 +305,16 @@ absl::StatusOr<std::vector<std::pair<InodeId, bool>>> ReadHeldRows(
     return absl::OkStatus();
   }));
   return rows;
+}
+
+// Whether `id` may be held with no row that says so, and with attributes that
+// its own row says are known: its open for reading could not be recorded, and
+// either no read moves an access time, or the cache's mark is gone, durably, so
+// that the next start knows (DirCacheFS::HoldForReading;
+// formal/full_cache.tla, UnrecordedHasNoMark).
+bool HeldWithoutItsRow(const Context &ctx, InodeId id) {
+  return ctx.unmarked_holds != nullptr && ctx.unmarked_holds->contains(id) &&
+         (ReadsMoveNoAtime(ctx) || (ctx.mark != nullptr && ctx.mark->IsGone()));
 }
 
 // Whether `id` has a mutation's dirty row.
@@ -1100,7 +1111,7 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
             kCheckerSql +
             FixedString("SELECT id, attrs_valid, fuse_gen, nlink, ") +
             kAttrMissing + FixedString(", ") + kHalfBtime +
-            FixedString(" FROM inodes")));
+            FixedString(", COALESCE(mode & 0xf000, 0) = 0x8000 FROM inodes")));
     absl::Status found;
     RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
       if (found.ok()) found = CheckInodeRow(ctx, fs, row);
@@ -1172,7 +1183,8 @@ absl::Status InvariantChecker::CheckInode(Context &ctx, const Bookkeeping *fs,
             kCheckerSql +
             FixedString("SELECT id, attrs_valid, fuse_gen, nlink, ") +
             kAttrMissing + FixedString(", ") + kHalfBtime +
-            FixedString(" FROM inodes WHERE id = ?")));
+            FixedString(", COALESCE(mode & 0xf000, 0) = 0x8000 FROM inodes "
+                        "WHERE id = ?")));
     RETURN_IF_ERROR(stmt->Bind(1, id));
     absl::Status found;
     RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
@@ -1251,18 +1263,30 @@ absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
   // file at any moment, which moves its access time on the backing
   // filesystem alone, so its attributes are unknown from its cold open to
   // its last release.
-  if (valid && !removed && Held(ctx, id)) {
+  if (valid && !removed && Held(ctx, id) && !HeldWithoutItsRow(ctx, id)) {
     return Violation(kHeldUnknown, "inode ", id,
                      " is held but its attributes are recorded as current");
   }
+  constexpr int kIsFileColumn = 6;  // S_ISREG, in the statement.
+  ASSIGN_OR_RETURN(bool is_file, row.ColumnInRange<bool>(kIsFileColumn));
+  return valid ? CheckDeadMounts(ctx, id, is_file) : absl::OkStatus();
+}
+
+absl::Status InvariantChecker::CheckDeadMounts(const Context &ctx, InodeId id,
+                                               bool is_file) {
   // dead-conn-unknown (formal/dcfs.tla, DeadConnUnknown, HeldUnknown's
   // `dheld`): a file kept for a dead connection may be read or written
   // through its dead mount at any moment, so its attributes are unknown
   // until DeadGone.
-  if (valid && ctx.dead_held.contains(id)) {
+  if (ctx.dead_held.contains(id)) {
     return Violation(kDeadConnUnknown, "inode ", id,
                      " is kept for a dead connection but its attributes are "
                      "recorded as current");
+  }
+  if (is_file && ctx.files_unseen) {
+    return Violation(kDeadConnUnknown, "inode ", id,
+                     " may be read through a dead connection, as any file may, "
+                     "but its attributes are recorded as current");
   }
   return absl::OkStatus();
 }
@@ -1392,7 +1416,7 @@ absl::Status InvariantChecker::CheckHolds(Context &ctx, const Bookkeeping *fs,
     if (held && !row && !OpenForWrite(ctx, id) &&
         !absl::c_binary_search(last_unopened_, id)) {
       ASSIGN_OR_RETURN(bool has_inode, HasInodeRow(ctx, id));
-      if (has_inode) {
+      if (has_inode && !HeldWithoutItsRow(ctx, id)) {
         return Violation(kHeldRow, "inode ", id,
                          " is held for reading but has no held_inodes row");
       }
@@ -1446,10 +1470,11 @@ absl::Status InvariantChecker::CheckHeldRowOf(Context &ctx,
   if (held && !has_row && !OpenForWrite(ctx, id) &&
       !absl::c_binary_search(last_unopened_, id)) {
     ASSIGN_OR_RETURN(bool has_inode, HasInodeRow(ctx, id));
-    if (has_inode) {
+    if (has_inode && !HeldWithoutItsRow(ctx, id)) {
       return Violation(kHeldRow, "inode ", id,
                        " is held for reading but has no held_inodes row");
     }
+    if (has_inode) allowed_.insert(id);
   }
   return absl::OkStatus();
 }

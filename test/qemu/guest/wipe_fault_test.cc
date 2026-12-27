@@ -98,8 +98,7 @@ class WipeFaultTest : public FailingDiskTest {
     if (wipe) RETURN_IF_ERROR(world.WipeCache());
     absl::Status first = world.StartDaemon();
     if (first.ok()) return "ok";
-    if (!absl::StrContains(absl::StrCat(first),
-                           "the sync a fresh start owes")) {
+    if (!absl::StrContains(absl::StrCat(first), "the sync the start owes")) {
       return first;
     }
     RETURN_IF_ERROR(world.StartDaemon());

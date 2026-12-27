@@ -165,6 +165,7 @@
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_filesystem.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dcfs_ioctl.h"
@@ -10563,6 +10564,8 @@ class DeadConnectionTest : public AtimeTest {
     se_ = nullptr;
     FinishRun(ctx_).IgnoreError();  // Not clean with writers left.
     fs_.reset();
+    if (ctx_.mark != nullptr) ASSERT_NO_FATAL_FAILURE(NewMark());
+    if (between_runs_) std::exchange(between_runs_, {})();
     // A new process's MountFds is empty (Startup sets the source's).
     ctx_.mounts = MountFds();
     ASSERT_THAT(SetNoAtime(ctx_.mounts), IsOk());
@@ -10574,6 +10577,23 @@ class DeadConnectionTest : public AtimeTest {
     if (!connections.empty()) {
       fs_->KeepForDeadConnections(std::move(connections), connections_);
     }
+  }
+
+  std::string DbDirectory() const {
+    std::string db = DbPath();
+    return db.substr(0, db.rfind('/'));
+  }
+
+  // The mark beside the cache database, as a new process has it: with no
+  // memory of what it was.
+  void NewMark() {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor dir,
+        BackingOpenat(DirFd::Cwd(), DbDirectory(), O_RDONLY | O_DIRECTORY));
+    std::string db = DbPath();
+    mark_.emplace(std::move(dir),
+                  std::string_view(db).substr(DbDirectory().size() + 1));
+    ctx_.mark = &*mark_;
   }
 
   // The file "f" (made by the caller) held for reading at a stop, and a
@@ -10591,6 +10611,9 @@ class DeadConnectionTest : public AtimeTest {
 
   std::string connections_path_;
   FileDescriptor connections_;
+  std::optional<CacheMark> mark_;
+  // What StopAndStart does between the two processes, once.
+  absl::AnyInvocable<void()> between_runs_;
 };
 
 // The same start with nothing dirty: keeping the file makes its name
@@ -42602,6 +42625,554 @@ TEST_F(DeadConnectionTest, ARowInPlaceOfAKeptFilesIsSeenWithTheFlagFalse) {
               Contains(HasSubstr("dirty-set: Context::dirty.any is false "
                                  "but the dirty table has rows")));
   ctx_.dirty.any = true;
+}
+
+// Files read while the cache cannot record that they are open (row F3122;
+// formal/full_cache.tla, whose known bugs these tests are). Every write to the
+// database is refused, as a full disk refuses it; what is beside the database
+// can be removed, as on a full disk (kernel_facts_full_disk_unlink_test).
+class FullCacheTest : public DeadConnectionTest {
+ protected:
+  // "f" and "g" (old), looked up and so with known attributes, in a cache with
+  // its mark.
+  void StartWithMark() {
+    for (std::string_view name : {"f", "g"}) MakeOldFileAt(Path(name));
+    ASSERT_NO_FATAL_FAILURE(NewMark());
+    ASSERT_THAT(ctx_.mark->Make(), IsOk());
+    Start();
+    // For the start after this run: the same boot and mount.
+    ASSERT_THAT(SetBootId(db_, "boot"), IsOk());
+    ASSERT_THAT(SetMountId(db_, kMountId), IsOk());
+    ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
+    ASSERT_OK_AND_ASSIGN(f_, Id("f"));
+    ASSERT_OK_AND_ASSIGN(g_, Id("g"));
+  }
+
+  void TearDown() override {
+    RefuseWrites(false);
+    DeadConnectionTest::TearDown();
+    ctx_.mark = nullptr;
+    if (mark_.has_value()) EXPECT_THAT(mark_->Remove(), IsOk());
+  }
+
+  void RefuseWrites(bool refuse) {
+    if (db_.Get() == nullptr) return;
+    ASSERT_THAT(db_.Exec(absl::StrCat("PRAGMA query_only = ", refuse ? 1 : 0)),
+                IsOk());
+  }
+
+  // Opens, reads and releases `name`, of nodeid `id`.
+  void ReadThrough(InodeId id, std::string_view name) {
+    auto [open, fh] = Open(id, O_RDONLY);
+    ASSERT_EQ(open.error, 0);
+    ReadBacking(Path(name));
+    ASSERT_EQ(Release(id, fh).error, 0);
+  }
+
+  // How long the kernel may keep what a GETATTR of `id` replies.
+  absl::Duration AttrTimeout(InodeId id) {
+    std::string body;
+    AppendBytes(body, fuse_getattr_in{});
+    Reply reply = Send(FUSE_GETATTR, static_cast<uint64_t>(id), body);
+    EXPECT_EQ(reply.error, 0);
+    struct fuse_attr_out out{};
+    if (reply.payload.size() < sizeof(out)) return absl::InfiniteDuration();
+    ReadBytes(reply.payload, out);
+    return absl::Seconds(out.attr_valid) +
+           absl::Nanoseconds(out.attr_valid_nsec);
+  }
+
+  // Whether `id` alone has a hold without a row; and whether none has.
+  bool OnlyUnmarked(InodeId id) const {
+    return ctx_.unmarked_holds->size() == 1 &&
+           ctx_.unmarked_holds->contains(id);
+  }
+  bool NoneUnmarked() const { return ctx_.unmarked_holds->empty(); }
+
+  bool MarkIsThere() const {
+    return BackingFstatat(DirFd::Cwd(),
+                          absl::StrCat(DbPath(), CacheMark::kSuffix))
+        .ok();
+  }
+
+  // What the row itself says, whatever GetAttr makes of it.
+  absl::StatusOr<bool> RowSaysKnown(InodeId id) {
+    ASSIGN_OR_RETURN(
+        sqlite3::Statement * stmt,
+        db_.Prepared("SELECT attrs_valid FROM inodes WHERE id = ?"));
+    RETURN_IF_ERROR(stmt->Bind(1, id));
+    ASSIGN_OR_RETURN(bool found, stmt->Step());
+    bool known = found && stmt->Column<int64_t>(0) != 0;
+    RETURN_IF_ERROR(stmt->Reset());
+    return known;
+  }
+
+  // f read with its open not recorded, and the daemon gone without a last
+  // write; the next start finds `connections` alive.
+  void ReadUnrecordedAndStart(std::vector<DeadConnection> connections) {
+    ASSERT_NO_FATAL_FAILURE(StartWithMark());
+    ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+    ASSERT_NO_FATAL_FAILURE(ReadThrough(f_, "f"));
+    StopFullAndStart(std::move(connections));
+  }
+  void StopFullAndStart(std::vector<DeadConnection> connections) {
+    between_runs_ = [this] { RefuseWrites(false); };
+    StopAndStart("boot", std::move(connections));
+  }
+
+  InodeId f_ = 0;
+  InodeId g_ = 0;
+};
+
+TEST_F(FullCacheTest, AnUnrecordedOpenIsAnsweredOnceTheMarkIsGone) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  absl::Time before = BackingAtime(Path("f"));
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  ASSERT_TRUE(MarkIsThere());
+  auto [open, fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_FALSE(MarkIsThere());
+  EXPECT_TRUE(ctx_.mark->IsGone());
+  // Its row still says the old time, and is not believed: by a stat, by a
+  // listing, or by one that joins the open.
+  ReadBacking(Path("f"));
+  absl::Time read = BackingAtime(Path("f"));
+  ASSERT_GT(read, before);
+  EXPECT_THAT(RowSaysKnown(f_), IsOkAndHolds(true));
+  EXPECT_EQ(ServedAtime(f_), read);
+  EXPECT_THAT(GetAttrAndHandle(ctx_, f_),
+              IsOkAndHolds(Field(&AttrAndHandle::attr,
+                                 Field(&CachedAttr::valid, false))));
+  std::vector<InodeId> known;
+  ASSERT_THAT(
+      ListDir(
+          ctx_, kRootInode, 0,
+          [&](std::string_view, InodeId id, int64_t,
+              const CachedAttr *absl_nullable attr) -> absl::StatusOr<bool> {
+            if (attr != nullptr) known.push_back(id);
+            return true;
+          }),
+      IsOk());
+  EXPECT_THAT(known, ElementsAre(g_));
+  auto [joined, joined_fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(joined.error, 0);
+  EXPECT_EQ(Release(f_, joined_fh).error, 0);
+  // Nor after the last release, which cannot be recorded either.
+  EXPECT_EQ(Release(f_, fh).error, 0);
+  EXPECT_EQ(ServedAtime(f_), read);
+}
+
+// A read moves no access time then: the row stays right without a word to the
+// next start.
+TEST_F(FullCacheTest, WithNoatimeTheMarkStays) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ctx_.atime = AtimePolicy::kNever;
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  auto [open, fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_TRUE(MarkIsThere());
+  EXPECT_TRUE(OnlyUnmarked(f_));
+  auto [joined, joined_fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(joined.error, 0);
+  EXPECT_EQ(Release(f_, joined_fh).error, 0);
+  // Its row is written once it can be, as any other's.
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(false));
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_TRUE(NoneUnmarked());
+  EXPECT_THAT(HeldRow(f_), IsOkAndHolds(Not(::testing::Eq(std::nullopt))));
+  EXPECT_TRUE(MarkIsThere());
+  EXPECT_EQ(Release(f_, fh).error, 0);
+}
+
+// An NFS server moves access times whatever the client's mount says.
+TEST_F(FullCacheTest, WhereTheServerDecidesNoatimeChangesNothing) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ctx_.atime = AtimePolicy::kNever;
+  ctx_.filesystem.mount_flags_rule_atime = false;
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  auto [open, fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  EXPECT_FALSE(MarkIsThere());
+  EXPECT_EQ(Release(f_, fh).error, 0);
+}
+
+// The mark cannot be removed durably: the open fails as it did, and the next
+// one, when it can be, does not.
+TEST_F(FullCacheTest, WithTheMarkNotDurablyGoneTheOpenFails) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  ASSERT_OK_AND_ASSIGN(struct stat dir,
+                       BackingFstatat(DirFd::Cwd(), DbDirectory()));
+  FsyncFailsFor() = dir.st_ino;
+  EXPECT_NE(Open(f_, O_RDONLY).first.error, 0);
+  EXPECT_FALSE(Book()->SharedFileOf(f_).has_value());
+  EXPECT_TRUE(NoneUnmarked());
+  FsyncFailsFor() = 0;
+  auto [open, fh] = Open(f_, O_RDONLY);
+  EXPECT_EQ(open.error, 0);
+  EXPECT_EQ(Release(f_, fh).error, 0);
+}
+
+// An open for writing still has to be recorded first.
+TEST_F(FullCacheTest, AnOpenForWritingFails) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  EXPECT_NE(Open(f_, O_RDWR).first.error, 0);
+  EXPECT_TRUE(MarkIsThere());
+}
+
+// The first request once the cache can record: the row says that the file is
+// held and that its attributes are not known, and then the mark is there again.
+// No disk of the source is woken for a file that was only read.
+TEST_F(FullCacheTest, ALateRecordMakesTheRowUnknownAndTheMarkAgain) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  auto [open, fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ReadBacking(Path("f"));
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(false));
+  ctx_.dirty.any = false;
+  EXPECT_EQ(Getattr(g_).first.error, 0);
+  EXPECT_THAT(RowSaysKnown(f_), IsOkAndHolds(false));
+  EXPECT_THAT(HeldRow(f_), IsOkAndHolds(Not(::testing::Eq(std::nullopt))));
+  EXPECT_TRUE(NoneUnmarked());
+  EXPECT_TRUE(MarkIsThere());
+  EXPECT_FALSE(ctx_.mark->IsGone());
+  EXPECT_FALSE(ctx_.dirty.any);
+  // The hold is as any other: its last release records what was read.
+  EXPECT_EQ(Release(f_, fh).error, 0);
+  EXPECT_EQ(CachedAtime(f_), BackingAtime(Path("f")));
+}
+
+// A last release that can record, but could not read the file, does not leave
+// the row as an unrecorded open left it: known.
+TEST_F(FullCacheTest, ALastReleaseThatReadsNothingLeavesTheRowUnknown) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  auto [open, fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ReadBacking(Path("f"));
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(false));
+  StatxFailure() = EIO;
+  EXPECT_EQ(Release(f_, fh).error, 0);
+  EXPECT_EQ(StatxFailure(), 0) << "no statx";
+  EXPECT_EQ(ServedAtime(f_), BackingAtime(Path("f")));
+}
+
+// While one of two files has no row, there is no mark.
+TEST_F(FullCacheTest, TheMarkWaitsForEveryRow) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
+  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(false));
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "CREATE TEMP TRIGGER refuse_f BEFORE INSERT ON held_inodes "
+                  "WHEN NEW.inode = ",
+                  f_, " BEGIN SELECT RAISE(FAIL, 'refused'); END")),
+              IsOk());
+  // One that is refused keeps no other from its row: a request's end stops at
+  // it, and the next goes on behind it.
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(HeldRow(g_), IsOkAndHolds(Not(::testing::Eq(std::nullopt))));
+  EXPECT_TRUE(OnlyUnmarked(f_));
+  EXPECT_FALSE(MarkIsThere());
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_f"), IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_TRUE(NoneUnmarked());
+  EXPECT_TRUE(MarkIsThere());
+}
+
+// The rows are on the disk before the mark is: the WAL's fsync, then the
+// directory's.
+TEST_F(FullCacheTest, TheRowsAreDurableBeforeTheMark) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  ASSERT_NO_FATAL_FAILURE(ReadThrough(f_, "f"));
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(false));
+  ASSERT_OK_AND_ASSIGN(struct stat dir,
+                       BackingFstatat(DirFd::Cwd(), DbDirectory()));
+  Syncs() = SyncCalls();
+  Syncs().recording = true;
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_TRUE(MarkIsThere());
+  EXPECT_THAT(Syncs().fsync, ElementsAre(WalInode(), dir.st_ino));
+}
+
+// A start without the mark believes no file's attributes, also of one that the
+// lost record was not of, and syncs the source before it records any.
+TEST_F(FullCacheTest, AStartWithoutTheMarkForgetsEveryFileAndSyncs) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  ASSERT_NO_FATAL_FAILURE(ReadThrough(f_, "f"));
+  std::vector<bool> known_at_syncs;
+  SyncfsHook() = [&] {
+    known_at_syncs.push_back(*RowSaysKnown(f_) || *RowSaysKnown(g_));
+  };
+  ASSERT_NO_FATAL_FAILURE(StopFullAndStart({}));
+  ASSERT_THAT(known_at_syncs, Not(::testing::IsEmpty()));
+  EXPECT_FALSE(known_at_syncs.back());
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+  EXPECT_EQ(ServedAtime(f_), BackingAtime(Path("f")));
+  EXPECT_EQ(CachedAtime(f_), BackingAtime(Path("f")));
+  // The names stay.
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "g"),
+              IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
+  // Nothing is unrecorded any more: the next start forgets nothing.
+  EXPECT_TRUE(MarkIsThere());
+  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
+  EXPECT_THAT(RowSaysKnown(f_), IsOkAndHolds(true));
+}
+
+// A cache of the last version without the mark, version 23, has not lost it:
+// the update makes the mark, and what the cache knows of its files stays.
+TEST_F(FullCacheTest, ACacheOfVersion23GetsTheMarkAndForgetsNothing) {
+  constexpr int kLastWithout = 23;
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  between_runs_ = [this] {
+    ASSERT_THAT(ctx_.mark->Remove(), IsOk());
+    ASSERT_THAT(db_.Exec(absl::StrCat(
+                    "UPDATE cache_state SET schema_version = ", kLastWithout)),
+                IsOk());
+    ASSERT_NO_FATAL_FAILURE(NewMark());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+    ASSERT_THAT(Migrate(db_, root, StartFacts{.mark = ctx_.mark}), IsOk());
+  };
+  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {}));
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
+  EXPECT_TRUE(MarkIsThere());
+  EXPECT_THAT(RowSaysKnown(f_), IsOkAndHolds(true));
+  EXPECT_THAT(RowSaysKnown(g_), IsOkAndHolds(true));
+}
+
+// The files whose opens that run did record are closed as at any start on the
+// same boot: what was read of them is a dirty row, which no sync that wrote
+// nothing (of a source that is read-only, F3163) takes away.
+TEST_F(FullCacheTest, AStartWithoutTheMarkLeavesTheRecordedReadsDirty) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_EQ(Open(g_, O_RDONLY).first.error, 0);
+  ReadBacking(Path("g"));
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  ASSERT_NO_FATAL_FAILURE(ReadThrough(f_, "f"));
+  std::vector<std::vector<InodeId>> dirty_at_syncs;
+  SyncfsHook() = [&] { dirty_at_syncs.push_back(Dirty()); };
+  ASSERT_NO_FATAL_FAILURE(StopFullAndStart({}));
+  ASSERT_THAT(dirty_at_syncs, Not(::testing::IsEmpty()));
+  EXPECT_THAT(dirty_at_syncs.back(), Contains(g_));
+  EXPECT_THAT(HeldRow(g_), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_EQ(ServedAtime(g_), BackingAtime(Path("g")));
+}
+
+// A hold that goes on since a last release that could not be recorded has its
+// row: another open of the file needs no more, and the mark stays.
+TEST_F(FullCacheTest, AnOpenOfAFileThatIsRecordedLeavesTheMark) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  auto [open, fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  ASSERT_EQ(Release(f_, fh).error, 0);
+  auto [again, again_fh] = Open(f_, O_RDONLY);
+  EXPECT_EQ(again.error, 0);
+  EXPECT_TRUE(MarkIsThere());
+  EXPECT_TRUE(NoneUnmarked());
+}
+
+// A file created for reading whose hold cannot be recorded, though the create
+// could (the disk filled in between).
+TEST_F(FullCacheTest, ACreateForReadingIsAnsweredOnceTheMarkIsGone) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER refuse_held BEFORE INSERT ON "
+                       "held_inodes BEGIN SELECT RAISE(FAIL, 'refused'); END"),
+              IsOk());
+  Created made = Create(kRootInode, "n", O_RDONLY);
+  EXPECT_EQ(made.reply.error, 0);
+  EXPECT_FALSE(MarkIsThere());
+  EXPECT_TRUE(OnlyUnmarked(made.id));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(HeldRow(made.id), IsOkAndHolds(Not(::testing::Eq(std::nullopt))));
+  EXPECT_TRUE(MarkIsThere());
+}
+
+// A program that an earlier run did not record may still read: no file's
+// attributes are recorded or left to the kernel until its connection has gone,
+// and then the source is synced first.
+TEST_F(FullCacheTest, NoFileIsKnownWhileADeadMountMayRead) {
+  ASSERT_OK_AND_ASSIGN(DeadConnection conn, MakeConnection(kConnection));
+  ASSERT_NO_FATAL_FAILURE(ReadUnrecordedAndStart({conn}));
+  ASSERT_TRUE(ctx_.files_unseen);
+  // (A directory is known: a dead mount has no request for it.)
+  ASSERT_EQ(Mkdir(kRootInode, "sub").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(InodeId sub, Id("sub"));
+  EXPECT_THAT(RowSaysKnown(sub), IsOkAndHolds(true));
+  EXPECT_EQ(AttrTimeout(f_), absl::ZeroDuration());
+  // Through the dead mount.
+  MakeOldFileAt(Path("f"));
+  ReadBacking(Path("f"));
+  EXPECT_EQ(ServedAtime(f_), BackingAtime(Path("f")));
+  EXPECT_THAT(RowSaysKnown(f_), IsOkAndHolds(false));
+  ASSERT_NO_FATAL_FAILURE(ReadThrough(g_, "g"));
+  EXPECT_THAT(RowSaysKnown(g_), IsOkAndHolds(false));
+  // A mark would vouch for that program's reads.
+  EXPECT_FALSE(MarkIsThere());
+
+  ASSERT_NO_FATAL_FAILURE(EndConnection(kConnection));
+  SyncfsFailure() = EIO;
+  fs_->CheckDeadConnections();
+  EXPECT_TRUE(ctx_.files_unseen) << "the source is not synced";
+  std::vector<bool> known_at_syncs;
+  SyncfsHook() = [&] { known_at_syncs.push_back(*RowSaysKnown(f_)); };
+  fs_->CheckDeadConnections();
+  EXPECT_THAT(known_at_syncs, Not(::testing::IsEmpty()));
+  EXPECT_FALSE(ctx_.files_unseen);
+  EXPECT_EQ(ServedAtime(f_), BackingAtime(Path("f")));
+  EXPECT_THAT(RowSaysKnown(f_), IsOkAndHolds(true));
+  EXPECT_TRUE(MarkIsThere());
+}
+
+// The invariant check's own: a row that says otherwise is a violation.
+TEST_F(FullCacheTest, AKnownFileWhileADeadMountMayReadIsAViolation) {
+  ASSERT_OK_AND_ASSIGN(DeadConnection conn, MakeConnection(kConnection));
+  ASSERT_NO_FATAL_FAILURE(ReadUnrecordedAndStart({conn}));
+  checker_->RecordViolations(true);
+  ASSERT_THAT(db_.Exec(absl::StrCat(
+                  "UPDATE inodes SET attrs_valid = 1 WHERE id = ", g_)),
+              IsOk());
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr("as any file may, but its attributes are "
+                                 "recorded as current")));
+}
+
+// A reader that joins a hold whose row the last writer could not leave: the
+// writer's dirty row tells the next start, and the mark stays. That start keeps
+// the file for the reader, which outlives the daemon.
+TEST_F(FullCacheTest, AReaderJoiningAWritersHoldLeavesTheMark) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  auto [rw, rw_fh] = Open(f_, O_RDWR);
+  ASSERT_EQ(rw.error, 0);
+  auto [ro, ro_fh] = Open(f_, O_RDONLY);
+  ASSERT_EQ(ro.error, 0);
+  checker_->RecordViolations(true);  // That the row is missing.
+  ASSERT_NO_FATAL_FAILURE(LoseTheHeldRowOf(f_));
+  ASSERT_EQ(Release(f_, rw_fh).error, 0);
+  auto [joined, joined_fh] = Open(f_, O_RDONLY);
+  EXPECT_EQ(joined.error, 0);
+  EXPECT_TRUE(MarkIsThere());
+  EXPECT_THAT(HeldRow(f_), IsOkAndHolds(::testing::Eq(std::nullopt)));
+  ASSERT_OK_AND_ASSIGN(DeadConnection conn, MakeConnection(kConnection));
+  between_runs_ = [this] {
+    ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_held"), IsOk());
+  };
+  ASSERT_NO_FATAL_FAILURE(StopAndStart("boot", {conn}));
+  EXPECT_FALSE(ctx_.files_unseen);
+  EXPECT_EQ(ctx_.dead_held.size(), 1);
+  EXPECT_TRUE(ctx_.dead_held.contains(f_));
+}
+
+// Whatever the cache cannot be asked at a further open of such a file, it stays
+// one whose row is not believed, whether that open is answered or fails.
+TEST_F(FullCacheTest, AFurtherOpenThatCannotAskTheCacheLeavesItUnmarked) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  ASSERT_EQ(Open(f_, O_RDONLY).first.error, 0);
+  FailEachStatement(
+      [&] {
+        if (auto [open, fh] = Open(f_, O_RDONLY); open.error == 0) {
+          EXPECT_EQ(Release(f_, fh).error, 0);
+        }
+      },
+      [] {},
+      [&] {
+        EXPECT_TRUE(OnlyUnmarked(f_));
+        EXPECT_FALSE(MarkIsThere());
+      });
+}
+
+// A late record that fails at any statement leaves the file unmarked, or done:
+// the next request does the rest.
+TEST_F(FullCacheTest, ALateRecordThatFailsIsMadeAtTheNextRequest) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  uint64_t fh = 0;
+  FailEachStatement([&] { Getattr(kRootInode); },
+                    [&] {
+                      ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+                      Reply open;
+                      std::tie(open, fh) = Open(f_, O_RDONLY);
+                      ASSERT_EQ(open.error, 0);
+                      ASSERT_NO_FATAL_FAILURE(RefuseWrites(false));
+                    },
+                    [&] {
+                      EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+                      EXPECT_THAT(
+                          HeldRow(f_),
+                          IsOkAndHolds(Not(::testing::Eq(std::nullopt))));
+                      EXPECT_THAT(RowSaysKnown(f_), IsOkAndHolds(false));
+                      EXPECT_TRUE(MarkIsThere());
+                      EXPECT_EQ(Release(f_, fh).error, 0);
+                    });
+}
+
+// A disk that does not take the rows gets no mark for them.
+TEST_F(FullCacheTest, RowsThatAreNotDurableGetNoMark) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  ASSERT_NO_FATAL_FAILURE(ReadThrough(f_, "f"));
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(false));
+  FsyncFailsFor() = WalInode();
+  Getattr(kRootInode);
+  FsyncFailsFor() = 0;
+  EXPECT_FALSE(MarkIsThere());
+}
+
+// A start that cannot look for the mark (here its directory is none) does not
+// go on: it cannot tell what to believe.
+TEST_F(FullCacheTest, AStartThatCannotLookForTheMarkFails) {
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
+  CacheMark nowhere(std::move(file), "db");
+  MountFds mounts;
+  Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
+  ctx.mark = &nowhere;
+  ASSERT_THAT(SetNoAtime(mounts), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  EXPECT_THAT(Startup(ctx, std::move(source), "boot", kMountId),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("looking for db-recorded")));
+}
+
+// More files than one request's end records: each request does some, and the
+// mark waits for the last.
+TEST_F(FullCacheTest, ManyLateRecordsAreSharedOutOverRequests) {
+  // chosen: more than ReconcileUnmarked's kMostInOneRequest, less than twice.
+  constexpr int kFiles = 100;
+  for (int i = 0; i < kFiles; ++i) MakeOldFileAt(Path(absl::StrCat("many", i)));
+  ASSERT_NO_FATAL_FAILURE(StartWithMark());
+  std::vector<InodeId> ids;
+  for (int i = 0; i < kFiles; ++i) {
+    ASSERT_OK_AND_ASSIGN(InodeId id, Id(absl::StrCat("many", i)));
+    ids.push_back(id);
+  }
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(true));
+  absl::c_sort(ids);  // The order in which they are recorded.
+  // One of the last, that ends before its row is written.
+  InodeId ended = ids[kFiles - 2];
+  uint64_t ended_fh = 0;
+  for (InodeId id : ids) {
+    auto [open, fh] = Open(id, O_RDONLY);
+    ASSERT_EQ(open.error, 0);
+    if (id == ended) ended_fh = fh;
+  }
+  ASSERT_NO_FATAL_FAILURE(RefuseWrites(false));
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_TRUE(ctx_.unmarked_holds->contains(ended));
+  EXPECT_FALSE(MarkIsThere());
+  EXPECT_EQ(Release(ended, ended_fh).error, 0);
+  EXPECT_TRUE(NoneUnmarked());
+  EXPECT_TRUE(MarkIsThere());
 }
 
 // Row F3061, what a dirty row needs before a sync point may clear it

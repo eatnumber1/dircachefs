@@ -31,6 +31,7 @@
 #include "bedrock/syscalls.h"
 #include "bedrock/termination_signals.h"
 #include "dcfs/backing.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
@@ -127,15 +128,21 @@ absl::Status Serve(SourceClones clones, FileDescriptor mount_stats,
   ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
   ASSIGN_OR_RETURN(ctx.overflow_ids, proc.ReadOverflowIds());
   ASSIGN_OR_RETURN(RootIdentity identity, ProbeRoot(ctx, root));
-  RETURN_IF_ERROR(Migrate(db, identity));
+  // As main.cc has it: without it the next start would believe no file's row.
+  std::string_view name = cache_db;
+  name.remove_prefix(name.rfind('/') + 1);
+  std::string_view directory = cache_db;
+  directory.remove_suffix(name.size());
+  ASSIGN_OR_RETURN(FileDescriptor cache_dir,
+                   BackingOpenat(DirFd::kCwd, directory,
+                                 O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  CacheMark mark(std::move(cache_dir), name);
+  ctx.mark = &mark;
+  RETURN_IF_ERROR(Migrate(db, identity, StartFacts{.mark = &mark}));
   constexpr std::string_view kBootId = "boot";
   // For NFS alone, whose server forgets a file with its last name.
   if (identity.source.kind == SourceIdentity::Kind::kNfs) {
     // Beside the cache's, as the daemon's.
-    std::string_view name = cache_db;
-    name.remove_prefix(name.rfind('/') + 1);
-    std::string_view directory = cache_db;
-    directory.remove_suffix(name.size());
     std::string path = absl::StrCat(directory, HiddenNameNotesFor(name));
     ASSIGN_OR_RETURN(bool is_new, IsMissing(path));
     if (is_new) RETURN_IF_ERROR(NoteAnEarlierBoot(path));

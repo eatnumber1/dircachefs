@@ -26,6 +26,7 @@
 #include "bedrock/ret_check.h"
 #include "bedrock/span_of.h"
 #include "bedrock/status.h"
+#include "dcfs/cache_mark.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/handle_identity.h"
@@ -644,6 +645,14 @@ absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root,
   // instance lock), so no reader holds the checkpoint back.
   RETURN_IF_ERROR(db.Checkpoint())
       << "the start's checkpoint of the cache database";
+  // Before the commit that says there is one: the other way round, a crash
+  // between the two would leave a cache that seems to have lost its mark
+  // (formal/known_bugs/full_cache_version_first). (A cold cache in the place of
+  // one that has lost it goes on without: made now, the mark would vouch for
+  // the old one if a crash left that.)
+  if (facts.mark != nullptr && (!exists || version < kFirstWithMark)) {
+    RETURN_IF_ERROR(facts.mark->Make());
+  }
   if (exists && why_cold.empty()) {
     return TakeSchemaSteps(db, version, kSchemaSteps, facts.handle_format);
   }
