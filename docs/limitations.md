@@ -688,7 +688,11 @@ not do. The [manual](manual.md) says how to run it.
   file was open, the next start leaves its attributes unknown and reads
   nothing; the first stat then shows what the backing filesystem kept,
   which may be the access time from before the last reads (the backing
-  filesystem had not written theirs back). `st_blocks` can lag
+  filesystem had not written theirs back). A power loss soon after a file was
+  opened or read can also do the opposite: the backing filesystem kept the new
+  access time, and dcfs shows the one from before the read until the file is
+  next opened and closed. The cache's disk had not yet stored that the file was
+  opened. `st_blocks` can lag
   behind delayed allocation until the file's attributes are next refreshed
   (not while the file is open).
 - **Under atime or relatime, a read can spin the backing disk up later.**

@@ -3292,7 +3292,7 @@ cc_test(
         "loop",
     ],
     # A guest, and so new disks, for each test.
-    shard_count = 6,
+    shard_count = 11,
     deps = [
         ":disk_history",
         ":guest",
@@ -3315,6 +3315,7 @@ cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 ) for fstype in SUPPORTED_FILESYSTEMS]

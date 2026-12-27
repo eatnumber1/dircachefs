@@ -5018,8 +5018,10 @@ lists the user-visible ones.
 
 - **Access times of directories and symlinks are the cache's.** See
   [Access times](#access-times): stamped in the database only, lost with
-  it; and a power loss while a file is open and has been read may leave its
-  access time behind until its next open and close.
+  it; and a power loss after a file was opened or read, before the
+  cache's disk has the open's mark, may leave its access time behind until its
+  next open and close, whether it was still open or not (`power_cut_pairs_test`,
+  `AReadMovesAnAccessTime`).
   `st_blocks` may lag behind delayed allocation until the next attribute
   refresh, when dcfs no longer holds the file.
 - **A residual "ahead" window depends on the backing filesystem.** The
