@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/sqlite_proof/proof_only/cache_world.h"
 
+#include <linux/stat.h>
+#include <sys/sysmacros.h>
+
 #include <array>
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <random>
 #include <span>
@@ -170,6 +174,14 @@ bool HasDirectories(Context &ctx, Context &reader) {
          reader.db.Prepared(kSqlDirtySeq).ok();
 }
 
+// Prepares what records the root.
+bool RecordsTheRoot(Context &ctx) {
+  return absl::c_all_of(
+      std::array{kSqlFindStaleRootInodes, kSqlUpdateRootIdentity,
+                 kSqlUpdateRoot},
+      [&](std::string_view sql) { return ctx.db.Prepared(sql).ok(); });
+}
+
 // Prepares what records the xattrs of a file, what counts a link off, and what
 // marks an access time.
 bool Records(Context &ctx) {
@@ -266,6 +278,7 @@ void ProofPrefix() {
   Check(g_world->ctx.db.Prepared(kSqlUpdateAttr).ok(), "setup: an update");
   Check(EndsASync(g_world->ctx), "setup: the end of a sync");
   Check(Records(g_world->ctx), "setup: a record");
+  Check(RecordsTheRoot(g_world->ctx), "setup: a record of the root");
   Check(Holds(g_world->ctx), "setup: a hold");
   Check(SetNegative(g_world->ctx, 1, kAbsent).ok(), "setup: a negative");
   g_reader = Opened();
@@ -274,6 +287,9 @@ void ProofPrefix() {
   }
   Check(GetAttr(g_world->ctx, 1).ok() && GetAttr(g_reader->ctx, 1).ok(),
         "setup: a row of each");
+  Check(GetAttrAndHandle(g_world->ctx, 1).ok() &&
+            GetAttrAndHandle(g_reader->ctx, 1).ok(),
+        "setup: a handle of each");
   Check(ReadsHolds(g_world->ctx) && ReadsHolds(g_reader->ctx),
         "setup: the holds");
   Check(MarkSyncFailed(g_world->ctx, kGoneAgain, 1).ok(), "setup: a failure");
@@ -326,6 +342,32 @@ bool DirtyRowIs(Context &ctx, InodeId id, const DirtySays *absl_nullable row) {
          read.Column<int64_t>(1) == row->untold;
   }
   return read.Reset().ok() && is;
+}
+
+struct statx StatxOf(const WorldRow &row) {
+  auto time = [](timespec at) {
+    struct statx_timestamp stamp = {};
+    stamp.tv_sec = at.tv_sec;
+    stamp.tv_nsec = static_cast<uint32_t>(at.tv_nsec);
+    return stamp;
+  };
+  struct statx stx = {};
+  stx.stx_mask = STATX_BASIC_STATS | STATX_BTIME;
+  stx.stx_ino = row.backing_ino;
+  stx.stx_mode = static_cast<uint16_t>(row.mode);
+  stx.stx_nlink = row.nlink;
+  stx.stx_uid = row.uid;
+  stx.stx_gid = row.gid;
+  stx.stx_rdev_major = gnu_dev_major(row.rdev);
+  stx.stx_rdev_minor = gnu_dev_minor(row.rdev);
+  stx.stx_size = static_cast<uint64_t>(row.size);
+  stx.stx_blocks = static_cast<uint64_t>(row.blocks);
+  stx.stx_blksize = static_cast<uint32_t>(row.blksize);
+  stx.stx_atime = time(row.times.atime);
+  stx.stx_mtime = time(row.times.mtime);
+  stx.stx_ctime = time(row.times.ctime);
+  stx.stx_btime = time(row.times.btime);
+  return stx;
 }
 
 uint64_t DirtySeqOf(InodeId id) {

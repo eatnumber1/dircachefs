@@ -9,7 +9,6 @@
 // A_CALL_FAILS, of a file while any one system call fails with EIO.
 #include <linux/stat.h>
 #include <sys/stat.h>
-#include <sys/sysmacros.h>
 
 #include <cstdint>
 #include <ctime>
@@ -64,29 +63,11 @@ constexpr WorldRow kOfFile = {
 constexpr int64_t kNoNanoseconds = 1'000'000'000;
 
 struct statx TheStatx() {
-  auto time = [](timespec at) {
-    struct statx_timestamp stamp = {};
-    stamp.tv_sec = at.tv_sec;
-    stamp.tv_nsec = static_cast<uint32_t>(at.tv_nsec);
-    return stamp;
-  };
-  struct statx stx = {};
-  stx.stx_mask = kKind == Kind::kDirectory ? STATX_BASIC_STATS
-                                           : STATX_BASIC_STATS | STATX_BTIME;
-  stx.stx_mode = static_cast<uint16_t>(
-      kKind == Kind::kDirectory ? S_IFDIR | S_IRWXU : kOfFile.mode);
-  stx.stx_nlink = kOfFile.nlink;
-  stx.stx_uid = kOfFile.uid;
-  stx.stx_gid = kOfFile.gid;
-  stx.stx_rdev_major = gnu_dev_major(kOfFile.rdev);
-  stx.stx_rdev_minor = gnu_dev_minor(kOfFile.rdev);
-  stx.stx_size = static_cast<uint64_t>(kOfFile.size);
-  stx.stx_blocks = static_cast<uint64_t>(kOfFile.blocks);
-  stx.stx_blksize = static_cast<uint32_t>(kOfFile.blksize);
-  stx.stx_atime = time(kOfFile.times.atime);
-  stx.stx_mtime = time(kOfFile.times.mtime);
-  stx.stx_ctime = time(kOfFile.times.ctime);
-  stx.stx_btime = time(kOfFile.times.btime);
+  struct statx stx = StatxOf(kOfFile);
+  if (kKind == Kind::kDirectory) {
+    stx.stx_mask = STATX_BASIC_STATS;
+    stx.stx_mode = S_IFDIR | S_IRWXU;
+  }
   if (kKind == Kind::kNoTime) stx.stx_mtime.tv_nsec = kNoNanoseconds;
   return stx;
 }

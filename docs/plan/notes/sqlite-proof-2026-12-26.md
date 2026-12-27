@@ -61,9 +61,12 @@ stand-ins for Linux and libc. `tools/sqlite_proof` proves (measured):
 | `holders_of`, `dirty_since`, and each with `_failed` | the same; and once the root's fsync has failed | `HoldersOf` says whether a name of the inode is known, and the number of the dirty row of the directory that it is in, 0 if there is none; `DirtySince` says that of the inode's own; that of a failure stands before any other | 13 s, 3.9 GB; 11 s, 2.3 GB; 17 s, 3.7 GB; 11 s, 2.2 GB |
 | `ensure_directory` | nodeid | `EnsureDirectory` says OK only of a row that is there, which is a directory's from then on; the listing of one that was stays whole; NotFound only where there is none; the other rows are as they were | 18 s, 3.9 GB |
 | `ensure_directory_fails` | one system call that fails with EIO, or none, for one file | the same; any other error only if a call failed, and then all is as it was | 27 s, 3.9 GB |
+| `mark_dirty`, `mark_dirty_new`, `mark_dirty_new_for_writing`, `mark_dirty_after_a_store` | one system call that fails with EIO, or none, for a file that is not dirty, marked for a change, as a new object, or as one open for writing, and for a file that waits for its fsync | after `MarkDirty` the file has a mutation's row, which needs what was asked, or what it did if that is more, and a sync point is asked for; without OK all is as it was | 21 to 28 s, 3.8 GB; 28 s, 7.3 GB |
+| `upsert_root`, `upsert_root_with_no_time` | one system call that fails with EIO, or none, for a root of another number; the statx of a directory, or one with a time that is no time | after `UpsertRoot` the root's row has the number, the generation and the handle that were given, and is what the statx says, or not known in the second case; every other is as it was; an error only if a call failed, and then all is | 46 s, 14.4 GB; 43 s, 7.6 GB |
+| `upsert_root_reused`, `upsert_root_reused_early_calls` | the same, for a root that has the number of another row | the same, but that the other's row is gone and its name is unknown | 93 s, 14.5 GB; 80 s, 14.9 GB |
 | `is_held` | nodeid; one system call that fails with EIO, or none | `IsHeld` says what is held; an error only if a call failed | 9 s, 2.2 GB |
 
-The last eighty-six are what the stand-ins of `tools/parser_proof` say of these
+The last ninety-four are what the stand-ins of `tools/parser_proof` say of these
 functions. The connection that the reads and the transactions ask has read
 nothing since the last change, so its reads come from the files. `present_name`
 leaves out inode 2, whose name of two bytes crux cannot see moved
@@ -107,7 +110,10 @@ or of a file that changed since, an access time marked as a store or a mutation,
 with a sync point asked for, or with what was read before still recorded, a
 stub's parent read as another, the holders, the parent or the dirty row of
 another inode, a failure taken for no dirty row, a listing forgotten, or one
-said to be whole that is not, and a row without its handle answered. SQLite says
+said to be whole that is not, a change marked as a store, for another need or a
+lower one, or with no sync point asked for, a root recorded in two transactions,
+a root with another generation or kind of handle, or known though it is not, a
+row left that has its number, and a row without its handle answered. SQLite says
 of a read that fails with EIO that the database is corrupt (`SQLITE_CORRUPT`),
 so the failed call said to be no row is broken in dcfs's code for that. A failed
 step taken for done is not found in the reads, and does no harm there: `ReadRow`
@@ -274,6 +280,11 @@ past a block of the heap.
   directory with two names, which it refuses. Of `EnsureDirectory` nothing is
   said of the root's row, of the epoch of a listing, or of a call in an open
   transaction, as it is made.
+- Of `MarkDirty` nothing is said of two inodes at once, of a failure that no
+  sync clears, of one that dcfs has open for writing, or of a call in an open
+  transaction, as it is made. Of `UpsertRoot` nothing is said of a statx of
+  other numbers or without a time of birth, of a root whose times are known, of
+  a handle of another length, or of two rows with its number.
 - Of the holds nothing is said of `MarkHeld` at `Durability::kSync`, or of one
   in an open transaction, as `MarkWrittenHeld`, `EndHold` and `EndWrittenHold`
   are called: they are proved alone.
