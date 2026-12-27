@@ -15231,20 +15231,20 @@ MAKE_PLANTS = {
         (
             "writes_not_foretold",
             "dirty-needs",
-            "                             .status();\n" +
-            "                       },\n" +
-            "                       &req, writable));",
-            "                             .status();\n" +
-            "                       },\n" +
-            "                       &req, false));",
+            "            .status();\n" +
+            "      },\n" +
+            "      &req, writable);",
+            "            .status();\n" +
+            "      },\n" +
+            "      &req, false);",
         ),
         (
             "another_flag",
             "create-flags",
             "open_flags, request.mode)\n" +
-            "                             .status();",
+            "            .status();",
             "open_flags | O_EXCL, request.mode)\n" +
-            "                             .status();",
+            "            .status();",
         ),
         (
             "not_opened_but_another_error",
