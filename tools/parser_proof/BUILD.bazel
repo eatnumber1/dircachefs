@@ -8000,6 +8000,161 @@ call_proof(
     ],
 )
 
+# A close (flush_stubs.cc).
+cc_library(
+    name = "flush_ghost",
+    hdrs = ["flush_ghost.h"],
+    deps = [
+        "//bedrock:syscalls",
+        "@absl//absl/base:nullability",
+    ],
+)
+
+cc_library(
+    name = "flush_stubs",
+    srcs = ["proof_only/flush_stubs.cc"],
+    deps = [
+        ":flush_ghost",
+        ":io_ghost",
+        ":open_ghost",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//dcfs:backing",
+        "//dcfs:context",
+        "//dcfs:metadata_cache",
+        "@absl//absl/status",
+    ],
+)
+
+call_proof(
+    name = "flush_file",
+    source = "proof_only/harness_flush.cc",
+    src = "dir_cache_fs.cc",
+    stubs = [
+        ":flush_stubs",
+        "//bedrock/proof:log_stubs",
+        ":open_stubs",
+        ":small_table_stub",
+    ],
+    replaced = OPEN_STUBS + [
+        "_ZN4dcfs16UntoldWriteErrorERKNS_7ContextEl",
+        "_ZN4dcfs7FlushFdERKN7bedrock14FileDescriptorE",
+    ],
+    deps = OPEN_DEPS + [
+        ":flush_ghost",
+        "//bedrock:status",
+    ],
+    plants = [
+        (
+            "readers_close_asks",
+            "server-asked",
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (ctx_.filesystem.flushes_at_close) {\n",
+        ),
+        (
+            "asks_where_no_close_tells",
+            "server-asked",
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (it->second.writable) {\n",
+        ),
+        (
+            "asked_through_the_shared",
+            "asked-through",
+            "    RETURN_IF_ERROR(FlushFd(backing_files_.at(it->second.ino).WriteFd()));\n",
+            "    RETURN_IF_ERROR(FlushFd(backing_files_.at(it->second.ino).fd));\n",
+        ),
+        (
+            "servers_error_ignored",
+            "error-not-told",
+            "    RETURN_IF_ERROR(FlushFd(backing_files_.at(it->second.ino).WriteFd()));\n",
+            "    FlushFd(backing_files_.at(it->second.ino).WriteFd()).IgnoreError();\n",
+        ),
+        (
+            "untold_error_ignored",
+            "error-not-told",
+            "    if (int untold = UntoldWriteError(ctx_, it->second.ino); untold != 0) {\n" +
+            "      return",
+            "    if (int untold = UntoldWriteError(ctx_, it->second.ino); untold < 0) {\n" +
+            "      return",
+        ),
+        (
+            "written_file_let_go",
+            "holds",
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  written_.Take(it->second.ino);\n" +
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+        ),
+        (
+            "counted_off",
+            "counts",
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  --backing_files_.at(it->second.ino).refs;\n" +
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+        ),
+        (
+            "untold_error_not_looked_for",
+            "untold-error-not-looked-for",
+            "    if (int untold = UntoldWriteError(ctx_, it->second.ino); untold != 0) {\n",
+            "    if (int untold = 0; untold != 0) {\n",
+        ),
+        (
+            "another_untold_error",
+            "another-error",
+            "      return ErrnoToStatus(untold,\n" +
+            "                           \"an earlier write of",
+            "      return ErrnoToStatus(EIO,\n" +
+            "                           \"an earlier write of",
+        ),
+        (
+            "no_reply",
+            "no-reply",
+            "  return req.ReplyErrno(0);\n" +
+            "}\n" +
+            "\n" +
+            "void DirCacheFS::EndLastOpen(",
+            "  static_cast<void>(req);\n" +
+            "  return absl::OkStatus();\n" +
+            "}\n" +
+            "\n" +
+            "void DirCacheFS::EndLastOpen(",
+        ),
+        (
+            "readers_close_refused",
+            "answer-of-an-error",
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  if (!it->second.writable) return ErrnoToStatus(EBADF, \"\");\n" +
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+        ),
+        (
+            "handle_let_go",
+            "handle",
+            "  return req.ReplyErrno(0);\n" +
+            "}\n" +
+            "\n" +
+            "void DirCacheFS::EndLastOpen(",
+            "  open_files_.erase(it);\n" +
+            "  return req.ReplyErrno(0);\n" +
+            "}\n" +
+            "\n" +
+            "void DirCacheFS::EndLastOpen(",
+        ),
+        (
+            "registration_ended",
+            "descriptors",
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  backing_files_.at(it->second.ino).backing_id.reset();\n" +
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+        ),
+        (
+            "hold_reconciled",
+            "rows",
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+            "  ReconcileHold(it->second.ino).IgnoreError();\n" +
+            "  if (it->second.writable && ctx_.filesystem.flushes_at_close) {\n",
+        ),
+    ],
+)
+
 # The symbols that forget_stubs.cc defines.
 FORGET_STUBS = [
     "_ZN4dcfs10DirCacheFS11LogBadTimesElRKNS_9ReplyAttrE",
