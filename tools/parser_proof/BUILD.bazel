@@ -3813,6 +3813,108 @@ text_proof(
     ],
 )
 
+cc_library(
+    name = "hex_text_stub",
+    srcs = ["proof_only/hex_text_stub.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = ["@llvm-raw//:c++_proof"],
+)
+
+# The identity of a source, as the cache's database stores it.
+text_proof(
+    name = "source_identity",
+    source = "proof_only/harness_source_identity.cc",
+    # crux stops at the pointer without a value ("poison") that an unrolled loop
+    # of string::append takes along.
+    flags = MOVED_STRINGS_FLAGS + ["-fno-unroll-loops"],
+    last = [":hex_text_stub"] + MOVED_STRINGS_STUBS,
+    lib = "//dcfs:device_id",
+    plants = [
+        (
+            "a_kind_that_is_none",
+            "identity-verdict",
+            "  if (data.size() != kFsUuidSize ||\n" +
+            "      data.front() != static_cast<char>(Kind::kFsUuid)) {",
+            "  if (data.size() != kFsUuidSize) {",
+        ),
+        (
+            "a_longer_one_taken",
+            "identity-verdict",
+            "data.size() != kFsUuidSize ||",
+            "data.size() < kFsUuidSize ||",
+        ),
+        (
+            "a_shorter_one_taken",
+            "identity-verdict",
+            "data.size() != kFsUuidSize ||",
+            "data.size() < kUuidEnd ||",
+        ),
+        (
+            "no_bytes_looked_at",
+            "memory",
+            "data.size() == 1 && data.front()",
+            "data.size() <= 1 && data.front()",
+        ),
+        (
+            "another_code",
+            "identity-code",
+            "return InvalidArgumentErrorBuilder()\n" +
+            "           << \"SourceIdentity::Parse",
+            "return UnimplementedErrorBuilder()\n" +
+            "           << \"SourceIdentity::Parse",
+        ),
+        (
+            "nfs_refused",
+            "identity-taken",
+            "data.size() == 1 && data.front()",
+            "data.size() == 2 && data.front()",
+        ),
+        (
+            "nfs_taken_for_a_uuid",
+            "identity-kind",
+            "return SourceIdentity{.kind = Kind::kNfs};",
+            "return SourceIdentity{};",
+        ),
+        (
+            "seven_bits_written",
+            "identity-round-trip",
+            "rest & UINT8_MAX",
+            "rest & INT8_MAX",
+        ),
+        (
+            "nfs_with_more_after_it",
+            "identity-verdict",
+            "data.size() == 1 && data.front()",
+            "!data.empty() && data.front()",
+        ),
+        (
+            "the_highest_byte_first",
+            "identity-parts",
+            "std::views::reverse(data.substr(kUuidEnd))",
+            "data.substr(kUuidEnd)",
+        ),
+        (
+            "a_signed_byte",
+            "identity-parts",
+            "static_cast<uint8_t>(byte);",
+            "static_cast<uint64_t>(byte);",
+        ),
+        (
+            "nfs_written_as_a_uuid",
+            "identity-written-again",
+            "  if (kind == Kind::kNfs) return out;\n",
+            "",
+        ),
+    ],
+    rewrite = ANY_STACK_REWRITE,
+    src = "//dcfs:device_id.cc",
+    deps = [
+        "//bedrock/proof:crucible",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
 text_proof(
     name = "mountinfo_line",
     source = "proof_only/harness_mountinfo_line.cc",

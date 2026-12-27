@@ -1069,6 +1069,7 @@ exports_files(
       "as_caller.cc",
       "as_caller_test.cc",
       "backing.cc",
+      "device_id.cc",
       "dir_cache_fs.cc",
       "fuse_dispatch.cc",
       "fuse_init_policy.cc",
