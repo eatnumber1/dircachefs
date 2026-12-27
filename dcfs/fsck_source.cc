@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/fsck_source.h"
 
+#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <deque>
+#include <iterator>
 #include <optional>
 #include <random>
 #include <span>
@@ -72,6 +76,28 @@ struct ListedName {
   uint64_t ino = 0;
   std::string name;
 };
+struct Listing {
+  // Its ".." is itself: only a filesystem's root is its own parent, and a
+  // directory's ".." is not the mount's but the filesystem's.
+  // Pinned: CloneFactsTest.OnlyAFilesystemsRootIsItsOwnParent
+  bool IsOwnParent() const { return self == parent; }
+
+  std::vector<ListedName> names;
+  // The inode numbers of "." and "..". They differ where a listing has neither.
+  uint64_t self = 0;
+  uint64_t parent = 1;
+};
+
+void AddDirent(const Dirent &dirent, Listing &listing) {
+  if (dirent.name == ".") {
+    listing.self = dirent.ino;
+  } else if (dirent.name == "..") {
+    listing.parent = dirent.ino;
+  } else {
+    listing.names.push_back(
+        {.ino = dirent.ino, .name = std::string(dirent.name)});
+  }
+}
 
 // A directory that was found and is still to be read.
 struct DirectoryToRead {
@@ -83,25 +109,23 @@ struct DirectoryToRead {
 
 // All names of `dir`, in the order of their inode numbers, in which most
 // filesystems have the inodes on the disk (ProbeNames in backing.cc).
-absl::StatusOr<std::vector<ListedName>> ReadNames(const FileDescriptor &dir) {
-  std::vector<ListedName> names;
+absl::StatusOr<Listing> ReadNames(const FileDescriptor &dir) {
+  Listing listing;
   absl::FixedArray<uint64_t> buffer(kDirentBufferBytes / sizeof(uint64_t));
   std::span<uint64_t> room(buffer);
   for (ssize_t got = 1; got > 0;) {
     ASSIGN_OR_RETURN(got,
                      BackingGetdents64(dir, room.data(), room.size_bytes()));
-    RETURN_IF_ERROR(ForEachDirent(
+    RETURN_IF_ERROR(ForEveryDirent(
         SpanOf(reinterpret_cast<const char *>(room.data()),
                static_cast<size_t>(got)),
-        [&](uint64_t ino, std::string_view name) {
-          names.push_back({.ino = ino, .name = std::string(name)});
-        }));
+        [&](const Dirent &dirent) { AddDirent(dirent, listing); }));
   }
-  absl::c_sort(names, [](const ListedName &a, const ListedName &b) {
+  absl::c_sort(listing.names, [](const ListedName &a, const ListedName &b) {
     return std::pair(a.ino, std::string_view(a.name)) <
            std::pair(b.ino, std::string_view(b.name));
   });
-  return names;
+  return listing;
 }
 
 // The target of the symlink `link`, of `size` bytes.
@@ -229,11 +253,18 @@ class Comparison {
                                        const std::string &path);
   // What Run found that can be made unknown.
   const std::deque<Repair> &repairs() const { return repairs_; }
+  // The rows that Run found can be deleted: their objects are gone.
+  const std::vector<InodeId> &gone() const { return gone_; }
 
  private:
   // Failures of the cache are returned, of the source are said and counted
   // (Unread): what they hide may be all that is wrong with it.
   absl::Status ReadDirectory(DirectoryToRead dir);
+  // Why no row may be deleted for its object having no name, as
+  // SourceComparison::rows_stay. An error if the source does not say.
+  absl::StatusOr<std::string> WhyRowsStay() const;
+  // Asks the handle of each row that no name led to.
+  absl::Status FindGoneRows();
   absl::Status CompareName(const DirectoryToRead &dir, const FileDescriptor &fd,
                            const struct statx &dir_stx,
                            const std::string &name);
@@ -295,6 +326,12 @@ class Comparison {
   absl::flat_hash_set<InodeId> seen_;
   // Empty once there would be more than `most_repairs_`.
   std::deque<Repair> repairs_;
+  std::vector<InodeId> gone_;
+  // The source is a whole filesystem, or a btrfs subvolume, which no link
+  // crosses either.
+  bool is_whole_ = false;
+  // The walk passed over what the cache cannot say (OrDiffers).
+  bool met_damage_ = false;
   int64_t most_repairs_ = 0;
 };
 
@@ -327,6 +364,7 @@ void Comparison::Unread(std::string_view path, const absl::Status &why) {
 absl::Status Comparison::OrDiffers(std::string_view path,
                                    const absl::Status &read) {
   if (read.ok() || !SaysDamage(read)) return read;
+  met_damage_ = true;
   Differs(path, absl::StrCat("the cache has what dcfs never writes: ",
                              StatusToString(read)));
   return absl::OkStatus();
@@ -385,7 +423,45 @@ absl::StatusOr<SourceComparison> Comparison::Run(const FileHandle &root,
     RETURN_IF_ERROR(ReadDirectory(std::move(dir)));
   }
   found_.nameless_rows = rows - found_.objects;
+  if (found_.nameless_rows == 0) return found_;
+  absl::StatusOr<std::string> why = WhyRowsStay();
+  if (!why.ok()) Unread(path, why.status());
+  found_.rows_stay =
+      why.ok() ? *std::move(why) : "the source could not be asked";
+  if (found_.rows_stay.empty()) RETURN_IF_ERROR(FindGoneRows());
   return found_;
+}
+
+absl::StatusOr<std::string> Comparison::WhyRowsStay() const {
+  if (found_.unread != 0) return "a part of the source could not be read";
+  if (met_damage_) return "the cache has what dcfs never writes";
+  if (found_.too_many_to_repair) return "too much differs for a repair";
+  if (!is_whole_) {
+    return "the source is only a directory in its filesystem, and may have "
+           "a link outside";
+  }
+  ASSIGN_OR_RETURN(struct statvfs vfs, BackingFstatvfs(source_));
+  if ((vfs.f_flag & ST_RDONLY) != 0) {
+    return "the source is read-only, so a sync would not show that what is "
+           "gone stays gone";
+  }
+  return "";
+}
+
+absl::Status Comparison::FindGoneRows() {
+  RETURN_IF_ERROR(ListInodes(ctx_, [&](InodeId id) -> absl::Status {
+    if (seen_.contains(id)) return absl::OkStatus();
+    ASSIGN_OR_RETURN(FileHandle handle, GetHandle(ctx_, id));
+    absl::Status opened = handle.OpenOn(source_, O_PATH | O_CLOEXEC).status();
+    if (CarriedErrno(opened) == ESTALE) {
+      gone_.push_back(id);
+    } else if (!opened.ok()) {
+      Unread(absl::StrCat("the object of row ", id), opened);
+    }
+    return absl::OkStatus();
+  }));
+  found_.gone_rows = std::ssize(gone_);
+  return absl::OkStatus();
 }
 
 absl::Status Comparison::ReadDirectory(DirectoryToRead dir) {
@@ -396,20 +472,25 @@ absl::Status Comparison::ReadDirectory(DirectoryToRead dir) {
     return absl::OkStatus();
   }
   absl::StatusOr<struct statx> stx = StatFd(*fd);
-  absl::StatusOr<std::vector<ListedName>> names = ReadNames(*fd);
-  if (!stx.ok() || !names.ok()) {
-    Unread(dir.path, stx.ok() ? names.status() : stx.status());
+  absl::StatusOr<Listing> listing = ReadNames(*fd);
+  if (!stx.ok() || !listing.ok()) {
+    Unread(dir.path, stx.ok() ? listing.status() : stx.status());
     return absl::OkStatus();
+  }
+  if (dir.row == kRootInode) {
+    is_whole_ = listing->IsOwnParent() ||
+                ctx_.filesystem.subvolume_root_ino == stx->stx_ino;
   }
   if (dir.row.has_value()) {
     ASSIGN_OR_RETURN(bool serves_names, ServesNamesIn(*dir.row));
     if (!serves_names) dir.row = std::nullopt;
   }
-  for (const ListedName &listed : *names) {
+  for (const ListedName &listed : listing->names) {
     RETURN_IF_ERROR(CompareName(dir, *fd, *stx, listed.name));
   }
   if (!dir.row.has_value()) return absl::OkStatus();
-  return OrDiffers(dir.path, CompareNamesGone(*dir.row, dir.path, *names));
+  return OrDiffers(dir.path,
+                   CompareNamesGone(*dir.row, dir.path, listing->names));
 }
 
 absl::Status Comparison::CompareName(const DirectoryToRead &dir,
@@ -711,27 +792,43 @@ absl::Status Forget(Context &ctx, const Repair &repair) {
   }
 }
 
-// Makes all of `repairs` unknown, or nothing. What lost its name behind dcfs
-// may be below one of `guarded` now, with all that is in it, though its row
-// says that it is known to be outside and nothing else of it differs. So a
-// forgotten name has the cache doubt that of all that its names do not show to
-// be so, as a start with another name does.
+// Makes durable what was changed of the source: what is gone does not come back
+// with a power loss. The syncfs of a filesystem that has stopped may succeed
+// and do nothing (SyncfsMadeDurable in backing.cc); what follows it fails then.
+absl::Status MakeDurable(const BackingFilesystem &filesystem,
+                         const FileDescriptor &source) {
+  RETURN_IF_ERROR(BackingSyncfs(source));
+  if (filesystem.sync_scheme == SyncScheme::kOneCommit) {
+    return StartFilesystemCommit(source).status();
+  }
+  return BackingFsync(source);
+}
+
+// Makes all of `repairs` unknown and deletes the rows `gone`, or nothing. What
+// lost its name behind dcfs may be below one of `guarded` now, with all that is
+// in it, though its row says that it is known to be outside and nothing else of
+// it differs. So a forgotten name has the cache doubt that of all that its
+// names do not show to be so, as a start with another name does. A deleted row
+// takes names along too.
 absl::Status MakeUnknown(const std::string &cache_db,
                          const std::deque<Repair> &repairs,
+                         std::span<const InodeId> gone,
                          const absl::btree_set<std::string> &guarded) {
   ASSIGN_OR_RETURN(sqlite3::Connection db,
                    sqlite3::ConnectionFactory{.path = cache_db}.Open());
   MountFds mounts;
   absl::BitGen no_row_is_made{std::seed_seq{0}};
   Context ctx{.db = db, .mounts = mounts, .rng = no_row_is_made};
-  bool forgets_a_name = absl::c_any_of(repairs, [](const Repair &repair) {
-    return repair.kind == Repair::Kind::kName;
-  });
+  bool forgets_a_name =
+      !gone.empty() || absl::c_any_of(repairs, [](const Repair &repair) {
+        return repair.kind == Repair::Kind::kName;
+      });
   return db.Transaction(
       [&]() -> absl::Status {
         for (const Repair &repair : repairs) {
           RETURN_IF_ERROR(Forget(ctx, repair));
         }
+        for (InodeId id : gone) RETURN_IF_ERROR(DeleteInode(ctx, id));
         if (!forgets_a_name || guarded.empty()) return absl::OkStatus();
         ASSIGN_OR_RETURN(std::vector<InodeId> rows,
                          ListNotShownOutside(ctx, guarded));
@@ -750,6 +847,13 @@ absl::StatusOr<int64_t> CountInodes(Context &ctx) {
     return absl::OkStatus();
   }));
   return counts.front();  // An aggregate gives one row, always.
+}
+
+absl::Status ListInodes(Context &ctx,
+                        absl::FunctionRef<absl::Status(InodeId)> visit) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, ctx.db.Prepared(kSqlListInodes));
+  return stmt->ForEachRow(
+      [&](sqlite3::Statement &row) { return visit(row.Column<InodeId>(0)); });
 }
 
 absl::StatusOr<SourceComparison> CompareWithSource(
@@ -793,10 +897,16 @@ absl::StatusOr<SourceComparison> CompareWithSource(
   Comparison comparison(ctx, source, std::move(next), say);
   ASSIGN_OR_RETURN(SourceComparison found,
                    comparison.Run(root.handle, what.source));
-  if (what.repair && found.repairable > 0) {
-    found.repair = MakeUnknown(what.cache_db, comparison.repairs(), guarded);
-    if (found.repair.ok()) found.repaired = found.repairable;
-  }
+  if (!what.repair) return found;
+  std::span<const InodeId> gone = comparison.gone();
+  if (!gone.empty()) found.deletion = MakeDurable(ctx.filesystem, source);
+  if (!found.deletion.ok()) gone = {};
+  if (found.repairable == 0 && gone.empty()) return found;
+  found.repair =
+      MakeUnknown(what.cache_db, comparison.repairs(), gone, guarded);
+  if (!found.repair.ok()) return found;
+  found.repaired = found.repairable;
+  found.deleted_rows = std::ssize(gone);
   return found;
 }
 

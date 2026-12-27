@@ -660,6 +660,9 @@ inline constexpr auto kSqlListNamesOfInodesText =
     kRecoveredMutationInodes + FixedString(" ORDER BY i.id");
 inline constexpr std::string_view kSqlListNamesOfInodes =
     kSqlListNamesOfInodesText;
+// ListInodes (dcfs/fsck_source.h).
+inline constexpr std::string_view kSqlListInodes =
+    "SELECT id FROM inodes ORDER BY backing_ino";
 inline constexpr std::string_view kSqlHasRowBelowRoot =
     "SELECT EXISTS (SELECT 1 FROM inodes WHERE id > 1)";
 inline constexpr std::string_view kSqlHasDoubtedRow =
@@ -933,6 +936,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSelectDentryNamesInParent,
     kSqlDirectoriesIn,
     kSqlListNamesOfInodes,
+    kSqlListInodes,
     kSqlHasRowBelowRoot,
     kSqlHasDoubtedRow,
     kSqlKnownOutside,

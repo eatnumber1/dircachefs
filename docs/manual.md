@@ -717,12 +717,22 @@ gives, are refused with it.
   more than a tenth of the cache, and more than 1000 things, are wrong, nothing
   is repaired: wipe the cache ([Wiping the cache of one
   instance](#wiping-the-cache-of-one-instance)).
+- **`-y` deletes the cache's rows of files that are gone**, which a crash in the
+  middle of a removal can leave. It keeps them all, and says why, if a part of
+  the source could not be read, if the source is read-only or could not be
+  synced, if it is a directory and not a whole filesystem or btrfs subvolume (a
+  file may have a link outside), or if the cache is too wrong to be repaired. A
+  row whose file a program still holds open stays too.
+- **Nothing else may write to the source** while `-y` runs. A file that is moved
+  meanwhile, and that the disk cannot read, could be taken for gone, and an NFS
+  client's handle of it would then be stale.
 
-The exit status is `fsck(8)`'s: 0 no errors, 1 errors corrected (the cache was
-deleted, or has forgotten what was wrong), 4 errors left uncorrected (a
-difference from the source too), 8 operational error (the database is in use or
-could not be checked, a part of the source could not be read, no fstab line, no
-`cache_db`), 16 usage, 32 cancelled; several are added together.
+The exit status is `fsck(8)`'s: 0 no errors (rows of files that are gone are
+none, kept or deleted), 1 errors corrected (the cache was deleted, or has
+forgotten what was wrong), 4 errors left uncorrected (a difference from the
+source too), 8 operational error (the database is in use or could not be
+checked, a part of the source could not be read, no fstab line, no `cache_db`),
+16 usage, 32 cancelled; several are added together.
 
 ### Wiping the cache of one instance
 

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // fsck.dcfs --with-source (row F3220) while a read of the source or of the
 // cache fails: what it could not read it says, and takes for no difference.
+#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>
 #include <linux/capability.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
 
@@ -42,6 +44,7 @@
 #include "bedrock/testonly/files.h"
 #include "bedrock/testonly/wrapper_calls.h"
 #include "dcfs/fsck_source.h"
+#include "dcfs/sqlite.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -60,10 +63,15 @@ struct FaultState {
   std::string failed = {};
   // statx gives a modification time that is none.
   bool mtime_is_no_time = false;
-  // Every subvolume but the file system's top one has an id past dcfs's range.
+  // Every subvolume inside SOURCE has an id past dcfs's range.
   bool tree_ids_too_large = false;
   // In place of the failure the program dies, as by a SIGKILL.
   bool dies = false;
+  // An open of this name in its directory fails, each time. Empty: of none.
+  std::string unreadable = {};
+  // Each handle that is asked whether its object is there says ESTALE, as that
+  // of one that is gone and that of one that the disk cannot read.
+  bool handles_are_stale = false;
 };
 
 FaultState &GetFaultState() {
@@ -78,13 +86,19 @@ constexpr uint32_t kNoNanoseconds = 1'000'000'000;
 // syscall(2) passes at most this many on.
 constexpr size_t kMostArguments = 6;
 
+// What a fake answers for a call that fails with `error`.
+int FailWith(int error) {
+  errno = error;
+  return -1;
+}
+
 // As a disk that cannot be read.
 bool FailsNow(std::string_view what) {
   FaultState &state = GetFaultState();
   if (!state.counting || ++state.calls != state.fail_at) return false;
   if (state.dies) syscalls::_exit(0);
   state.failed = std::string(what);
-  errno = EIO;
+  FailWith(EIO);
   return true;
 }
 
@@ -95,6 +109,11 @@ extern "C" {
 int __real_openat64(int dirfd, const void *absl_nonnull path, int flags, ...);
 decltype(__real_openat64) __wrap_openat64;
 int __wrap_openat64(int dirfd, const void *absl_nonnull path, int flags, ...) {
+  const dcfs::FaultState &state = dcfs::GetFaultState();
+  if (state.counting && !state.unreadable.empty() &&
+      state.unreadable == static_cast<const char *>(path)) {
+    return dcfs::FailWith(EIO);
+  }
   if (dcfs::FailsNow("openat64")) {
     [[gnu::section("dcfs_wrappers"),
       gnu::used]] static constinit dcfs::WrapperCalls
@@ -169,6 +188,11 @@ int __wrap_open_by_handle_at(int mount_fd,
             "open_by_handle_at"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
     return -1;
+  }
+  const dcfs::FaultState &state = dcfs::GetFaultState();
+  // The walk opens the directories it reads otherwise.
+  if (state.counting && state.handles_are_stale && (flags & O_PATH) != 0) {
+    return dcfs::FailWith(ESTALE);
   }
   return __real_open_by_handle_at(mount_fd, handle, flags);
 }
@@ -298,11 +322,42 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
   if (result >= 0 && request == BTRFS_IOC_GET_SUBVOL_INFO &&
       dcfs::GetFaultState().tree_ids_too_large) {
     auto &info = *static_cast<btrfs_ioctl_get_subvol_info_args *>(arg);
-    if (info.treeid != BTRFS_FS_TREE_OBJECTID) {
+    // The file system's top one has no parent, and SOURCE that one.
+    if (info.parent_id > BTRFS_FS_TREE_OBJECTID) {
       info.treeid = dcfs::kTreeIdTooLarge;
     }
   }
   return result;
+}
+
+int __real_fstatvfs64(int fd, struct statvfs64 *absl_nonnull vfs);
+decltype(__real_fstatvfs64) __wrap_fstatvfs64;
+int __wrap_fstatvfs64(int fd, struct statvfs64 *absl_nonnull vfs) {
+  if (dcfs::FailsNow("fstatvfs64")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fstatvfs64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_fstatvfs64(fd, vfs);
+}
+
+int __real_syncfs(int fd);
+decltype(__real_syncfs) __wrap_syncfs;
+int __wrap_syncfs(int fd) {
+  if (dcfs::FailsNow("syncfs")) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "syncfs"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_syncfs(fd);
 }
 
 int64_t __real_syscall(int64_t number, ...);
@@ -378,6 +433,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::testing::AnyOf;
 using ::testing::Each;
 using ::testing::ElementsAre;
@@ -414,9 +470,11 @@ struct Compared {
 class FsckSourceFaultTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    for (const std::string &dir : {root_, src_, mnt_}) {
+    for (const std::string &dir : {root_, mnt_}) {
       ASSERT_THAT(Mkdir(dir), IsOk());
     }
+    // Whole, so that no link can be outside and rows may be deleted.
+    ASSERT_THAT(MakeSubvolume(root_, "src"), IsOk());
     ASSERT_THAT(Mkdir(src_ + "/d"), IsOk());
     ASSERT_THAT(Mkdir(src_ + "/becomes-subvolume"), IsOk());
     for (std::string_view name :
@@ -502,6 +560,21 @@ class FsckSourceFaultTest : public ::testing::Test {
     return absl::OkStatus();
   }
 
+  // The ids of the cache's rows.
+  absl::StatusOr<std::vector<int64_t>> Rows() const {
+    sqlite3::ConnectionFactory factory = {
+        .path = cache_, .flags = SQLITE_OPEN_READONLY, .vfs_name = ""};
+    ASSIGN_OR_RETURN(sqlite3::Connection db, factory.Open());
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                     db.Prepared("SELECT id FROM inodes ORDER BY id"));
+    std::vector<int64_t> ids;
+    RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
+      ids.push_back(row.Column<int64_t>(0));
+      return absl::OkStatus();
+    }));
+    return ids;
+  }
+
   std::string root_ = absl::StrCat(
       TestTmp(), "/",
       ::testing::UnitTest::GetInstance()->current_test_info()->name());
@@ -548,12 +621,73 @@ TEST_F(FsckSourceFaultTest, WhatCannotBeReadIsNoDifference) {
   EXPECT_GT(unread, 0);
 }
 
+// What CrashAndChange leaves the rows of: three files and a directory.
+constexpr int kGone = 4;
+
+// Each call of the walk fails once, and the repair goes on with what it has:
+// the row of each object that is there stays, for the file handles of NFS
+// clients.
+TEST_F(FsckSourceFaultTest, WhatIsThereKeepsItsRowWhateverFails) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(CrashAndChange(), IsOk());
+  ASSERT_OK_AND_ASSIGN(CacheFiles before, ReadCache());
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> rows, Rows());
+  ASSERT_THAT(Compare().found, IsOk());
+  int calls = GetFaultState().calls;
+  Compared repaired = Compare(0, /*repair=*/true);
+  ASSERT_THAT(repaired.found, IsOk());
+  ASSERT_EQ(repaired.found->deleted_rows, kGone);
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> there, Rows());
+  ASSERT_EQ(there.size() + kGone, rows.size());
+  int some_deleted = 0;
+  for (int call = 1; call <= calls; ++call) {
+    SCOPED_TRACE(absl::StrCat("call ", call, " of ", calls));
+    ASSERT_THAT(WriteCache(before), IsOk());
+    Compared compared = Compare(call, /*repair=*/true);
+    ASSERT_OK_AND_ASSIGN(std::vector<int64_t> left, Rows());
+    EXPECT_THAT(left, IsSupersetOf(there)) << GetFaultState().failed;
+    if (!compared.found.ok() || !compared.found->rows_stay.empty()) {
+      EXPECT_EQ(left, rows) << GetFaultState().failed;
+    } else {
+      ++some_deleted;
+    }
+  }
+  // Where the handle of one that is gone could not be asked, the others go.
+  EXPECT_GE(some_deleted, kGone);
+}
+
+// A handle says ESTALE of what the disk cannot read as of what is gone. Only
+// that the walk met no error tells them apart.
+TEST_F(FsckSourceFaultTest, WhatTheDiskCannotReadKeepsItsRow) {
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(CrashAndChange(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> rows, Rows());
+  GetFaultState().handles_are_stale = true;
+  GetFaultState().unreadable = "capable";
+  Compared unread = Compare(0, /*repair=*/true);
+  ASSERT_THAT(unread.found, IsOk());
+  EXPECT_EQ(unread.found->unread, 1);
+  EXPECT_EQ(unread.found->rows_stay, "a part of the source could not be read");
+  EXPECT_EQ(unread.found->deleted_rows, 0);
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+  // What was read is repaired all the same.
+  EXPECT_THAT(unread.found->repair, IsOk());
+  EXPECT_GT(unread.found->repaired, 0);
+  GetFaultState().unreadable = {};
+  Compared read = Compare(0, /*repair=*/true);
+  ASSERT_THAT(read.found, IsOk());
+  EXPECT_EQ(read.found->deleted_rows, kGone);
+}
+
 // Each call of the repair fails once, and then the program dies at each: the
-// cache is as it was, or all that differed is unknown.
+// cache is as it was, or all that differed is unknown and the rows of what is
+// gone are deleted. Without a sync of the source no row is, and the rest is
+// repaired.
 TEST_F(FsckSourceFaultTest, ARepairIsWholeOrNone) {
   ASSERT_THAT(CacheAll(), IsOk());
   ASSERT_THAT(CrashAndChange(), IsOk());
   ASSERT_OK_AND_ASSIGN(CacheFiles before, ReadCache());
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> rows, Rows());
   Compared whole = Compare();
   ASSERT_THAT(whole.found, IsOk());
   int walk = GetFaultState().calls;
@@ -564,7 +698,10 @@ TEST_F(FsckSourceFaultTest, ARepairIsWholeOrNone) {
   int calls = GetFaultState().calls;
   ASSERT_GT(calls, walk);
   EXPECT_THAT(Compare().lines, IsEmpty());
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> there, Rows());
+  ASSERT_EQ(there.size() + kGone, rows.size());
   int failed = 0;
+  int unsynced = 0;
   int undone = 0;
   for (int call = walk + 1; call <= calls; ++call) {
     SCOPED_TRACE(absl::StrCat("call ", call, " of ", calls));
@@ -572,12 +709,21 @@ TEST_F(FsckSourceFaultTest, ARepairIsWholeOrNone) {
     Compared compared = Compare(call, /*repair=*/true);
     ASSERT_THAT(compared.found, IsOk()) << GetFaultState().failed;
     EXPECT_EQ(compared.lines, whole.lines);
-    if (compared.found->repair.ok()) {
+    if (!compared.found->deletion.ok()) {
+      ++unsynced;
+      EXPECT_THAT(compared.found->repair, IsOk());
+      EXPECT_EQ(compared.found->deleted_rows, 0);
       EXPECT_THAT(Compare().lines, IsEmpty());
+      EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+    } else if (compared.found->repair.ok()) {
+      EXPECT_THAT(Compare().lines, IsEmpty());
+      EXPECT_THAT(Rows(), IsOkAndHolds(there));
     } else {
       ++failed;
       EXPECT_EQ(compared.found->repaired, 0);
+      EXPECT_EQ(compared.found->deleted_rows, 0);
       EXPECT_EQ(Compare().lines, whole.lines);
+      EXPECT_THAT(Rows(), IsOkAndHolds(rows));
     }
 
     ASSERT_THAT(WriteCache(before), IsOk());
@@ -594,8 +740,11 @@ TEST_F(FsckSourceFaultTest, ARepairIsWholeOrNone) {
     std::vector<std::string> left = Compare().lines;
     EXPECT_THAT(left, AnyOf(IsEmpty(), Eq(whole.lines)));
     if (!left.empty()) ++undone;
+    EXPECT_THAT(Rows(), IsOkAndHolds(left.empty() ? there : rows));
   }
   EXPECT_GT(failed, 0);
+  // syncfs, and btrfs's start of a commit.
+  EXPECT_EQ(unsynced, 2);
   EXPECT_GT(undone, 0);
 }
 

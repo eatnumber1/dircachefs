@@ -21,12 +21,19 @@
 // mutation's mark that was carried (ListNotShownOutside), and the check still
 // does. With -y that costs one read.
 //
-// A repair writes only "unknown", never what was read of the source, and
-// deletes no row, so that the file handles of NFS clients stay valid. What it
-// is to forget is noted during the walk, which reads the cache, and forgotten
-// after it in one durable transaction: a crash leaves the cache as it was or
-// repaired. A note takes 40 bytes, and a name of more than 22 bytes its own.
-// A symlink's target, and what dcfs never writes, it cannot make unknown.
+// A repair writes only "unknown", never what was read of the source. It deletes
+// a row only if its object is certainly gone, so that the file handles of NFS
+// clients stay valid (formal/gone_rows.tla, rules 4 to 7): the walk read all of
+// the source and led to no name of it, the source is a whole filesystem or
+// btrfs subvolume, so that no link can be outside, and the row's handle says
+// ESTALE; and the source is synced before. That nothing else writes to the
+// source meanwhile is assumed, as ever: the walk could miss the name of an
+// object that moves, and if the disk cannot read that object either, its handle
+// says ESTALE too. What it is to forget is noted during the walk, which reads
+// the cache, and forgotten after it in one durable transaction: a crash leaves
+// the cache as it was or repaired. A note takes 40 bytes, and a name of more
+// than 22 bytes its own. A symlink's target, and what dcfs never writes, it
+// cannot make unknown.
 
 #include <cstdint>
 #include <string>
@@ -37,6 +44,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
+#include "dcfs/metadata_cache.h"
 
 namespace dcfs {
 
@@ -71,6 +79,15 @@ struct SourceComparison {
   // Rows whose object no name led to. With `unread` not 0, it may be behind
   // what could not be read.
   int64_t nameless_rows = 0;
+  // Why none of them may be deleted. Empty if each was judged by its handle:
+  // then `gone_rows` of them can be, their object being gone.
+  std::string rows_stay = {};
+  int64_t gone_rows = 0;
+  // All of the gone ones or, if it failed or was not asked for, none. That the
+  // source could not be synced keeps only them, and is said in `deletion`; what
+  // else fails is in `repair`.
+  int64_t deleted_rows = 0;
+  absl::Status deletion = absl::OkStatus();
 };
 
 // Compares them, saying each difference and each failed read of the source as a
@@ -83,6 +100,11 @@ absl::StatusOr<SourceComparison> CompareWithSource(
 // How many inodes the cache has. For CompareWithSource, and the exhaustive test
 // of its statement.
 absl::StatusOr<int64_t> CountInodes(Context &ctx);
+// Calls `visit` with the id of each, in the order of their backing inode
+// numbers, in which their handles are opened with the fewest seeks. For the
+// same two.
+absl::Status ListInodes(Context &ctx,
+                        absl::FunctionRef<absl::Status(InodeId)> visit);
 
 }  // namespace dcfs
 

@@ -4009,6 +4009,7 @@ cc_library(
         ":source_clone",
         "//dcfs:backing_filesystem",
         "//bedrock:backing_syscalls",
+        "//bedrock:dirents",
         "//dcfs:file_handle",
         "//bedrock:status",
         "//bedrock:syscalls",
@@ -12643,7 +12644,11 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/fsck_source_test.cc"],
     dcfs = True,
-    disks = [("vdb", fstype, "64M" if fstype == "ext4" else "320M")],
+    # vdc: a source that is a whole filesystem.
+    disks = [
+        ("vdb", fstype, "64M" if fstype == "ext4" else "320M"),
+        ("vdc", fstype, "64M" if fstype == "ext4" else "320M"),
+    ],
     deps = [
         ":guest",
         "//bedrock:backing_syscalls",
@@ -12677,6 +12682,7 @@ wrapped_qemu_cc_test(
     disks = [("vdb", "btrfs", "320M")],
     linkopts = ["-Wl,--wrap=" + call for call in [
         "fsopen",
+        "fstatvfs64",
         "getxattr",
         "ioctl",
         "listxattr",
@@ -12689,6 +12695,7 @@ wrapped_qemu_cc_test(
         "sqlite3_prepare_v3",
         "sqlite3_step",
         "statx",
+        "syncfs",
         "syscall",
     ]],
     deps = [
@@ -12701,6 +12708,7 @@ wrapped_qemu_cc_test(
         "//bedrock/testonly:files",
         "//bedrock/testonly:wrapper_calls",
         "//dcfs:fsck_source",
+        "//dcfs:sqlite",
         "@absl//absl/base:no_destructor",
         "@absl//absl/base:nullability",
         "@absl//absl/status",

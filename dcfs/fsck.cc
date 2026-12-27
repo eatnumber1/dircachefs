@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/container/fixed_array.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -423,6 +424,27 @@ std::string CuresOf(const SourceComparison &found,
   return cures;
 }
 
+// Says what became of the rows whose object has no name, and why.
+void SayNamelessRows(const SourceComparison &found, const SourceToCompare &what,
+                     FILE *absl_nonnull out) {
+  if (found.deleted_rows != 0) {
+    absl::FPrintF(out, "fsck.dcfs: deleted %s, whose object is gone\n",
+                  Count(found.deleted_rows, "row"));
+  }
+  int64_t stay = found.nameless_rows - found.deleted_rows;
+  if (stay == 0) return;
+  std::string why = found.rows_stay;
+  if (why.empty()) {
+    why = "their objects may still be there";
+    if (found.gone_rows != found.deleted_rows) {
+      why = absl::StrCat(found.gone_rows, " of them can go, their objects ",
+                         "being gone", what.repair ? "" : ": -y deletes them");
+    }
+  }
+  absl::FPrintF(out, "fsck.dcfs: kept %s whose object has no name: %s\n",
+                Count(stay, "row"), why);
+}
+
 // Compares the cache with its source and says what it found. The exit status.
 int ReportAgainstSource(const SourceToCompare &what) {
   absl::StatusOr<SourceComparison> found =
@@ -451,6 +473,12 @@ int ReportAgainstSource(const SourceToCompare &what) {
                   "fsck.dcfs: repaired %s: the cache has forgotten what was "
                   "wrong, and the next mount reads it from the source\n",
                   Count(found->repaired, "difference"));
+  }
+  SayNamelessRows(*found, what, same ? stdout : stderr);
+  if (!found->deletion.ok()) {
+    status |= kFsckOperational;
+    LOG(ERROR) << "no row was deleted, as the source could not be synced: "
+               << found->deletion;
   }
   if (!found->repair.ok()) {
     status |= kFsckOperational;

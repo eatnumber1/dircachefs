@@ -4358,12 +4358,28 @@ are unknown. An object moved behind dcfs may be below such a name now, with all
 that is in it, while its row still says that it is outside; it has lost its old
 name, so whenever a name is forgotten, what the names left do not show to be
 outside is forgotten too, as a start with another name does
-(`ListNotShownOutside`, `ForgetSides`). No row is deleted: its id is in the file
-handles of NFS clients. Where more than a tenth of the rows, and more than 1000,
-are to be made unknown, nothing is, and the report advises to delete the cache:
-a forgotten name costs a read of its whole directory, so about as much would be
-read again. That also bounds the memory of the notes. A symlink's target cannot
-be made unknown, nor a value that dcfs never writes.
+(`ListNotShownOutside`, `ForgetSides`). Where more than a tenth of the rows, and
+more than 1000, are to be made unknown, nothing is, and the report advises to
+delete the cache: a forgotten name costs a read of its whole directory, so about
+as much would be read again. That also bounds the memory of the notes. A
+symlink's target cannot be made unknown, nor a value that dcfs never writes.
+
+*The rows it deletes.* A row's id is in the file handles of NFS clients, so `-y`
+deletes a row only if its object is certainly gone (`formal/gone_rows.tla`,
+rules 4 to 7; a crash in the middle of a removal leaves such rows, which no
+start can tell from those of objects that the disk cannot read). The walk met no
+error and no damaged row, and led to no name of the object. SOURCE is a whole
+filesystem, its root being its own parent, or a btrfs subvolume, whose root has
+the inode number 256: below a directory of one the object may have a link
+outside, and a recorded link count of 1 may be that one's. Its handle, opened
+after the walk, says `ESTALE`; any other error keeps the row. SOURCE is not
+read-only, and is synced after the walk, so that no power loss brings the object
+back. The deletions are in the transaction of the repairs; if the sync fails,
+only the repairs are made. Nothing asks the directories again whether they
+changed during the walk: that nothing else changes SOURCE is dcfs's assumption
+at all times (see Assumptions). One that moved an object from a directory not
+yet read to one already read would have the walk miss it, and if the disk could
+not read the object either, its row would go.
 
 *Statuses* are fsck(8)'s bits, the backing's and the cache's or'ed as fsck(8)
 combines several checkers: 0 ok, 1 corrected, 4 uncorrected, 8 operational,

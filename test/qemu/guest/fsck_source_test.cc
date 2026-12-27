@@ -598,6 +598,7 @@ TEST_F(FsckSourceTest, ACacheThatIsWrongAboutMostIsNotRepaired) {
   for (int i = 0; i < kFiles; ++i) {
     ASSERT_THAT(WriteFile(absl::StrCat(src_, "/", i), ""), IsOk());
   }
+  ASSERT_THAT(WriteFile(src_ + "/gone", ""), IsOk());
   ASSERT_THAT(CacheAll(), IsOk());
   for (int i = 0; i < kFiles; ++i) {
     ASSERT_THAT(syscalls::chmod(absl::StrCat(src_, "/", i), 0600), IsOk());
@@ -613,6 +614,15 @@ TEST_F(FsckSourceTest, ACacheThatIsWrongAboutMostIsNotRepaired) {
               AllOf(HasSubstr(" 1002 differences"),
                     HasSubstr("-y repairs nothing here, as too much differs"),
                     HasSubstr("delete the database")));
+  // As a crash in the middle of a removal leaves it.
+  ASSERT_THAT(syscalls::unlink(src_ + "/gone"), IsOk());
+  ASSERT_THAT(RunSql("DELETE FROM dentries WHERE name = CAST('gone' AS BLOB)"),
+              IsOk());
+  ASSERT_THAT(RunSql("UPDATE inodes SET attrs_valid = 0 WHERE id = 1"), IsOk());
+  ASSERT_OK_AND_ASSIGN(checked, Check(src_, "", "-y"));
+  EXPECT_THAT(checked.output,
+              HasSubstr("kept 1 row whose object has no name: too much "
+                        "differs for a repair"));
   // As many as always are.
   for (std::string name : {"0", "1"}) {
     ASSERT_THAT(syscalls::chmod(absl::StrCat(src_, "/", name), 0644), IsOk());
@@ -982,6 +992,181 @@ TEST_F(FsckSourceTest, WhatCannotBeComparedIsRefused) {
   ASSERT_OK_AND_ASSIGN(Checked older, Check(src_));
   EXPECT_EQ(older.status, kOperationalError);
   EXPECT_THAT(older.output, HasSubstr("mount it once first"));
+}
+
+// SOURCE is a whole filesystem, or a directory of one.
+class WholeSourceTest : public FsckSourceTest {
+ protected:
+  void SetUp() override {
+    FsckSourceTest::SetUp();
+    ASSERT_THAT(Mkdir(disk_), IsOk());
+    // Both disks have the same.
+    ASSERT_OK_AND_ASSIGN(bool xfs, IsOn(root_, XFS_SUPER_MAGIC));
+    ASSERT_OK_AND_ASSIGN(bool btrfs, IsOn(root_, BTRFS_SUPER_MAGIC));
+    std::string type = "ext4";
+    if (xfs) type = "xfs";
+    if (btrfs) type = "btrfs";
+    ASSERT_THAT(BackingMount("/dev/vdc", disk_, type.c_str(), 0, nullptr),
+                IsOk());
+    ASSERT_THAT(Mkdir(dir_), IsOk());
+  }
+  void TearDown() override {
+    if (bound_) EXPECT_THAT(BackingUmount2(src_, 0), IsOk());
+    EXPECT_THAT(BackingUmount2(disk_, 0), IsOk());
+  }
+
+  // Has `dir` be SOURCE.
+  absl::Status Bind(const std::string &dir) {
+    RETURN_IF_ERROR(BackingMount(dir.c_str(), src_, nullptr, MS_BIND, nullptr));
+    bound_ = true;
+    return absl::OkStatus();
+  }
+
+  // Has the cache lose the name `name` of a file, as a start does after a crash
+  // that cut its removal short.
+  absl::Status LoseName(std::string_view name) const {
+    return RunSql(absl::StrCat("DELETE FROM dentries WHERE name = CAST('", name,
+                               "' AS BLOB)"));
+  }
+  absl::StatusOr<int64_t> Rows() const {
+    return NumberIn("SELECT COUNT(*) FROM inodes");
+  }
+
+  std::string disk_ = root_ + "/disk";
+  std::string dir_ = absl::StrCat(
+      disk_, "/",
+      ::testing::UnitTest::GetInstance()->current_test_info()->name());
+  bool bound_ = false;
+};
+
+// A crash in the middle of a removal leaves the row of an object that is gone.
+// Only the check can tell, and only where nothing else can name the object.
+TEST_F(WholeSourceTest, TheRowOfWhatIsGoneIsDeleted) {
+  ASSERT_THAT(Bind(disk_), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/stays", "stays"), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/gone", "gone"), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_OK_AND_ASSIGN(int64_t rows, Rows());
+  ASSERT_THAT(syscalls::unlink(dir_ + "/gone"), IsOk());
+  ASSERT_THAT(LoseName("gone"), IsOk());
+  // (The directory's times differ, as its change was behind dcfs.)
+  ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_));
+  EXPECT_THAT(checked.output,
+              HasSubstr("kept 1 row whose object has no name: 1 of them can "
+                        "go, their objects being gone: -y deletes them"));
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+  ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, "", "-y"));
+  EXPECT_EQ(repaired.status, kCorrected) << repaired.output;
+  EXPECT_THAT(repaired.output,
+              AllOf(HasSubstr("deleted 1 row, whose object is gone"),
+                    Not(HasSubstr("kept "))));
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows - 1));
+  ExpectNoDifference();
+}
+
+// Both names of a difference and the row go, and what was in a directory that
+// is gone keeps its handle where it is now.
+TEST_F(WholeSourceTest, WhatIsInADirectoryThatIsGoneKeepsItsHandle) {
+  ASSERT_THAT(Bind(disk_), IsOk());
+  ASSERT_THAT(Mkdir(dir_ + "/d"), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/d/f", "f"), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
+  std::string below = dir_.substr(disk_.size());
+  ASSERT_OK_AND_ASSIGN(FileHandle handle,
+                       HandleOf(absl::StrCat(mnt_, below, "/d/f")));
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(int64_t rows, Rows());
+  ASSERT_THAT(syscalls::rename(dir_ + "/d/f", dir_ + "/f"), IsOk());
+  ASSERT_THAT(syscalls::rmdir(dir_ + "/d"), IsOk());
+  ExpectRepaired();
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows - 1));
+  ASSERT_THAT(Mount(), IsOk());
+  EXPECT_THAT(OpenIn(mnt_, handle), IsOk());
+  ASSERT_THAT(Unmount(), IsOk());
+}
+
+// Another program may hold what has no name any more.
+TEST_F(WholeSourceTest, WhatIsHeldOpenKeepsItsRow) {
+  ASSERT_THAT(Bind(disk_), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/held", "held"), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_OK_AND_ASSIGN(int64_t rows, Rows());
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                         BackingOpenat(DirFd::kCwd, dir_ + "/held", O_RDONLY));
+    ASSERT_THAT(syscalls::unlink(dir_ + "/held"), IsOk());
+    ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, "", "-y"));
+    EXPECT_EQ(repaired.status, kCorrected) << repaired.output;
+    EXPECT_THAT(repaired.output,
+                HasSubstr("kept 1 row whose object has no name: their objects "
+                          "may still be there"));
+    EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+  }
+  ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, "", "-y"));
+  EXPECT_EQ(repaired.status, kNoErrors) << repaired.output;
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows - 1));
+}
+
+// A file may have a link outside the directory, and nothing shows whether it
+// does: its recorded link count can say 1 for that one alone.
+TEST_F(WholeSourceTest, ABindMountOfADirectoryKeepsItsRows) {
+  ASSERT_THAT(Bind(dir_), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/linked", "linked"), IsOk());
+  ASSERT_THAT(Link(dir_ + "/linked", disk_ + "/outside"), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/gone", "gone"), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+  ASSERT_THAT(Snapshot(mnt_), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileHandle handle, HandleOf(mnt_ + "/linked"));
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_OK_AND_ASSIGN(int64_t rows, Rows());
+  for (std::string_view name : {"/linked", "/gone"}) {
+    ASSERT_THAT(syscalls::unlink(absl::StrCat(dir_, name)), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, "", "-y"));
+  EXPECT_EQ(repaired.status, kCorrected) << repaired.output;
+  EXPECT_THAT(repaired.output,
+              HasSubstr("kept 2 rows whose object has no name: the source is "
+                        "only a directory in its filesystem"));
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+  ASSERT_THAT(Mount(), IsOk());
+  EXPECT_THAT(OpenIn(mnt_, handle), IsOk());
+  ASSERT_THAT(Unmount(), IsOk());
+}
+
+// What a read-only filesystem says is gone may be back after a power loss: a
+// disk error makes one read-only with its last changes in memory alone.
+TEST_F(WholeSourceTest, AReadOnlySourceKeepsItsRows) {
+  ASSERT_THAT(Bind(disk_), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/gone", "gone"), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_OK_AND_ASSIGN(int64_t rows, Rows());
+  ASSERT_THAT(syscalls::unlink(dir_ + "/gone"), IsOk());
+  ASSERT_THAT(BackingMount(nullptr, src_, nullptr,
+                           MS_REMOUNT | MS_BIND | MS_RDONLY, nullptr),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, "", "-y"));
+  EXPECT_THAT(repaired.output, HasSubstr("the source is read-only"));
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows));
+}
+
+// So does one of which the cache holds what dcfs never writes: the walk passed
+// over it.
+TEST_F(WholeSourceTest, ADamagedRowKeepsTheRows) {
+  ASSERT_THAT(Bind(disk_), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/damaged", "damaged"), IsOk());
+  ASSERT_THAT(WriteFile(dir_ + "/gone", "gone"), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_OK_AND_ASSIGN(int64_t rows, Rows());
+  ASSERT_THAT(syscalls::unlink(dir_ + "/gone"), IsOk());
+  ASSERT_THAT(RunSql("UPDATE inodes SET mtime_ns = 1000000000 WHERE id = "
+                     "(SELECT inode FROM dentries WHERE name = "
+                     "CAST('damaged' AS BLOB))"),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(Checked repaired, Check(src_, "", "-y"));
+  EXPECT_THAT(repaired.output, HasSubstr("the cache has what dcfs never "
+                                         "writes\n"));
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows));
 }
 
 }  // namespace

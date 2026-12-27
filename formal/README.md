@@ -6778,8 +6778,8 @@ clean one of a change that the disk may not have. Three rules:
    and at the stop.
 
 Some rows still outlive their file ("What stays", below).
-`fsck.dcfs --with-source -y`, run while dcfs does not, is to delete them (row
-F3220; the code does not yet). By four rules no row of a file that exists goes:
+`fsck.dcfs --with-source -y`, run while dcfs does not, deletes them (row F3220,
+`dcfs/fsck_source.cc`). By four rules no row of a file that exists goes:
 
 4. **It has read all of SOURCE with no error**, and no name led to the file.
 5. **SOURCE is a whole file system** (or btrfs subvolume), so that the file has
@@ -6809,7 +6809,7 @@ handle finds the file, or `ESTALE`, which decides nothing: no row goes by it.
 | `Sync` | a sync point |
 | `Stop`, `Crash`, `PowerLoss` | the ends of a run |
 | `StartTrusting`, `StartRecovering` | `StartRun`, with its sweep |
-| `Check` | `fsck.dcfs --with-source -y` (to be written, F3220) |
+| `Check` | `fsck.dcfs --with-source -y` (`FindGoneRows`, `MakeDurable`, `MakeUnknown`) |
 
 | Property | Says |
 |---|---|

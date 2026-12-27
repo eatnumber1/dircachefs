@@ -393,6 +393,17 @@ SqlOutcome InodesCounted(const SqlDb &db, std::span<const SqlCell>) {
   return out;
 }
 
+SqlOutcome InodesListed(const SqlDb &db, std::span<const SqlCell>) {
+  SqlOutcome out{.after = db};
+  std::vector<std::pair<int64_t, int64_t>> by_number;
+  for (const SqlRow &row : SqlRowsOf(out.after, "inodes")) {
+    by_number.emplace_back(row.Int("backing_ino"), row.Int("id"));
+  }
+  absl::c_sort(by_number);
+  for (const auto &[number, id] : by_number) out.rows.push_back({id});
+  return out;
+}
+
 // PresentName: a present name of the inode (its parent and name), any one of
 // them, or none if there is none.
 SqlOutcome OnePresentName(const SqlDb &db, std::span<const SqlCell> args) {
@@ -1485,6 +1496,29 @@ std::vector<SqlEntry> MakeEntries() {
                  return std::vector<SqlCells>{{rows}};
                },
                .spec = InodesCounted});
+  entries.push_back(
+      SqlEntry{.name = "ListInodes",
+               .group = SqlGroup::kNames,
+               .tables = {"inodes"},
+               .statements = {kSqlListInodes},
+               .arguments = "",
+               .function = [](Context &ctx, std::span<const SqlCell>)
+                   -> absl::StatusOr<std::vector<SqlCells>> {
+                 std::vector<SqlCells> rows;
+                 RETURN_IF_ERROR(ListInodes(ctx, [&](InodeId id) {
+                   rows.push_back({id});
+                   return absl::OkStatus();
+                 }));
+                 return rows;
+               },
+               .spec = InodesListed,
+               .vary = {"inodes.backing_ino"},
+               .equivalent = {{.mutant = "SELECT id FROM inodes ORDER BY "
+                                         "backing_i: drop ORDER BY term "
+                                         "backing_ino",
+                               .reason = "SQLite reads the ids from the index "
+                                         "of (backing_ino, backing_gen), the "
+                                         "smallest, and so in its order"}}});
   entries.push_back(
       SqlEntry{.name = "HasRowBelowRoot",
                .group = SqlGroup::kNames,
