@@ -387,6 +387,10 @@ struct NamedIn {
 // A present dentry pointing at `id`, if there is one: the name to ask the
 // backing filesystem about when `id`'s handle fails with ESTALE (OpenNode).
 absl::StatusOr<std::optional<NamedIn>> PresentName(Context &ctx, InodeId id);
+// The first directory after `after`, by inode id, that has an unknown name, if
+// there is one. No name is read, of which a directory may have very many.
+absl::StatusOr<std::optional<InodeId>> NextWithUnknownNames(Context &ctx,
+                                                            InodeId after);
 
 // --- Writes (each is one transaction) --------------------------------------
 

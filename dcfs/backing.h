@@ -192,9 +192,16 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags);
 // a held file renames it (BackingFilesystem::removal_renames_held_files), which
 // the backing knows by the name that it is held by, it is opened by the name
 // that the cache has, if that leads to it: so the program keeps the file when
-// the name goes. Else by its handle.
+// the name goes. If the cache has none, it first asks for the names that it has
+// lost (AskForLostNames). Else by its handle.
 absl::StatusOr<FileDescriptor> OpenNodeToServe(Context &ctx, InodeId id,
                                                int flags);
+// Where the cache has no name of `id`: looks up the names that it holds as
+// unknown, as after a change whose outcome it could not record, until one leads
+// to `id`. Each is recorded, so none is asked for twice, and a directory that
+// cannot be listed is tried once. What cannot be read is no matter: the open
+// that follows tells what is wrong with the object.
+void AskForLostNames(Context &ctx, InodeId id);
 // Whether OpenNode's error `status` is of an object that may be gone: its
 // handle is stale, and no name in the cache can tell. (Not one whose name still
 // holds it, or could not be read: that is there, or the backing filesystem has

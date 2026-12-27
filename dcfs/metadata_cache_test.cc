@@ -2280,6 +2280,25 @@ TEST_F(MetadataCacheTest, APlaceholderWithoutItsCounterIsNotMade) {
               StatusIs(absl::StatusCode::kInternal));
 }
 
+// The directories with unknown names, one after the other, or why they cannot
+// be read.
+TEST_F(MetadataCacheTest, TheDirectoriesWithUnknownNamesAreFoundInOrder) {
+  ASSERT_OK_AND_ASSIGN(InodeId first, MakeDir(kRootInode, "first", 40));
+  ASSERT_OK_AND_ASSIGN(InodeId second, MakeDir(kRootInode, "second", 41));
+  ASSERT_THAT(db_.Exec("ALTER TABLE dentries RENAME TO taken"), IsOk());
+  EXPECT_THAT(NextWithUnknownNames(ctx_, 0), Not(IsOk()));
+  ASSERT_THAT(db_.Exec("ALTER TABLE taken RENAME TO dentries"), IsOk());
+  EXPECT_THAT(NextWithUnknownNames(ctx_, 0), IsOkAndHolds(Eq(std::nullopt)));
+  for (InodeId dir : {second, first}) {
+    ASSERT_THAT(MarkUnknown(ctx_, dir, std::vector<std::string>{"a", "b"}),
+                IsOk());
+  }
+  EXPECT_THAT(NextWithUnknownNames(ctx_, 0), IsOkAndHolds(first));
+  EXPECT_THAT(NextWithUnknownNames(ctx_, first), IsOkAndHolds(second));
+  EXPECT_THAT(NextWithUnknownNames(ctx_, second),
+              IsOkAndHolds(Eq(std::nullopt)));
+}
+
 // Recovery forgets a dirty directory's dentries, stubs included.
 TEST_F(MetadataCacheTest, RecoveryForgetsStubs) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 40));

@@ -135,6 +135,22 @@ SqlOutcome UnknownRowsAfter(const SqlDb &db, std::span<const SqlCell> args) {
   return out;
 }
 
+// NextWithUnknownNames: the first directory after an id that has an unknown
+// name.
+SqlOutcome NextWithUnknown(const SqlDb &db, std::span<const SqlCell> args) {
+  SqlOutcome out{.after = db};
+  std::optional<int64_t> next;
+  for (const SqlRow &row : SqlRowsOf(out.after, "dentries")) {
+    int64_t parent = row.Int("parent");
+    if (Is(row["state"], "unknown") && parent > Number(args[0]) &&
+        parent < next.value_or(std::numeric_limits<int64_t>::max())) {
+      next = parent;
+    }
+  }
+  if (next.has_value()) out.rows = {{*next}};
+  return out;
+}
+
 // GetListingState: the directory's flag (no row: 0; a damaged one is refused),
 // and, if it has a row, the first unknown name after the cursor.
 SqlOutcome TheListingState(const SqlDb &db, std::span<const SqlCell> args) {
@@ -1333,6 +1349,29 @@ std::vector<SqlEntry> MakeEntries() {
                      "drop ORDER BY term rowid",
            .reason = "the partial index on unknown names lists a directory's "
                      "names in the order they were made"}}});
+  entries.push_back(SqlEntry{
+      .name = "NextWithUnknownNames",
+      .tables = {"dentries"},
+      .statements = {kSqlNextWithUnknownNames},
+      .arguments = "b",
+      .function = [](Context &ctx, std::span<const SqlCell> args)
+          -> absl::StatusOr<std::vector<SqlCells>> {
+        ASSIGN_OR_RETURN(std::optional<InodeId> next,
+                         NextWithUnknownNames(ctx, Number(args[0])));
+        if (!next.has_value()) return std::vector<SqlCells>{};
+        return std::vector<SqlCells>{{*next}};
+      },
+      .spec = NextWithUnknown,
+      // (Of a present name, which has one: dentries' CHECK.)
+      .vary = {"dentries.inode"},
+      .equivalent = {
+          {.mutant = "SELECT parent FROM dentries WHERE state : "
+                     "drop ORDER BY term parent",
+           .reason = "the partial index on unknown names is by directory"},
+          {.mutant = "SELECT parent FROM dentries WHERE state : "
+                     "parent -> inode #3",
+           .reason = "an unknown name has no inode, so the names stay as the "
+                     "partial index has them, by directory"}}});
   entries.push_back(SqlEntry{
       .name = "ListUnknownRows",
       .tables = {"dentries"},
