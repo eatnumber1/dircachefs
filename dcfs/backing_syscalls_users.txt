@@ -359,6 +359,9 @@
 //test/qemu:fault_lookup_test_ext4_bin
 //test/qemu:pynfs_rpc_timeout_probes
 //test/qemu:fault_lookup_test_xfs_bin
+//test/qemu:fault_write_test_btrfs_bin
+//test/qemu:fault_write_test_ext4_bin
+//test/qemu:fault_write_test_xfs_bin
 //test/qemu:flight_pages_test_bin
 //test/qemu:flight_probe_test_bin
 //test/qemu:flight_reader_test_bin

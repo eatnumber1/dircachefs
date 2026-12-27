@@ -29831,7 +29831,7 @@ TEST_F(ListingPartsTest, ANameThatCannotBeReadEndsTheListingBeforeIt) {
 
 // But if the directory itself cannot be read any more, the listing gives
 // nothing, as the backing's, and says so: it is not that name alone. (A failed
-// write ends btrfs so: fault_backing_test.)
+// write ends btrfs so: fault_write_test.)
 TEST_F(ListingPartsTest, ADirectoryThatCannotBeReadGivesNoNames) {
   Build();
   Lose({Name(1)});

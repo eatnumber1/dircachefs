@@ -4,7 +4,7 @@
 # cached as having succeeded), goes back to the caller as an error, and the
 # cache is consistent once the device recovers (design.md, "The write-through
 # protocol", phases 2 and 3; docs/plan/phases/11-crash-stress-failure-
-# testing.md, 11.3). The gap table of what guest/fault_backing.sh and the
+# testing.md, 11.3). The gap table of what guest/fault_write_test.cc and the
 # other fault tests already cover is in test/qemu/README.md, "Fault
 # injection"; this script closes the rest of it.
 #
@@ -436,7 +436,7 @@ run_mode() {
 	# Held: the writer's file, its directory wd and the mode's tree $R.
 	quiet 3 "$WRITER_PID" && cp "$DCFS_COUNTERS_FILE" /tmp/counters.before
 	# 2. inject. A mode that fails writes needs the filesystem's journal to
-	# meet the errors: a change and a sync (as guest/fault_backing.sh).
+	# meet the errors: a change and a sync (as guest/fault_write_test.cc).
 	# The failure of MODE, from now on: error-io and dead start as error-writes.
 	case "$MODE" in
 	fsynced-then-error-reads) FIRST=error-reads ;;

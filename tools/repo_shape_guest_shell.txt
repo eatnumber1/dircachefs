@@ -14,8 +14,6 @@ test/qemu/guest/cost_lib.sh
 test/qemu/guest/crash.sh
 test/qemu/guest/create.sh
 test/qemu/guest/fault_ace.sh
-test/qemu/guest/fault_backing.sh
-test/qemu/guest/fault_cache.sh
 test/qemu/guest/fault_dcfs_lib.sh
 test/qemu/guest/fault_freeze.sh
 test/qemu/guest/fault_lib.sh

@@ -3033,45 +3033,6 @@ qemu_test(
     uml_sanitizers = True,
 )
 
-# Step 11.1: I/O errors on the backing disk, through dm-flakey (guest/fault_lib.sh).
-qemu_test_matrix(
-    name = "fault_backing_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_backing.sh",
-    # Peaks with the kernel's reservation, 3 runs each on 6.18.65
-    # (reclaim_scans=0), sized by test/qemu/README.md's allowance rule
-    # (peak plus 50% or 128 MiB, whichever is more, rounded up to 64 MiB).
-    # Plain 243 MiB (xfs; ext4 192, btrfs 174) + 128 = 371 -> mem 384.
-    # ASan 468 MiB (xfs; btrfs 444, ext4 434) x 1.5 = 702 -> asan_mem 704.
-    # vdb's 320M clears mkfs.xfs's 300 MB floor for the xfs variant; each
-    # run took under 15 s of the 240 s moderate timeout.
-    asan_mem = 704,
-    mem = 384,
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "small",
-    other_size = "medium",
-)
-
-# Step 11.1: I/O errors on the cache database's disk.
-qemu_test_matrix(
-    name = "fault_cache_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
-    guest_script = "guest/fault_cache.sh",
-    asan_mem = 640,  # ASan with RAM disks: peak 380 MiB (xfs; ext4 and btrfs not run)
-    mem = 448,  # RAM disks (step 26.17): peak 176-243 MiB (xfs the most)
-    modules = ["dm_flakey"],
-    ram_disks = True,
-    size = "small",
-    other_size = "medium",
-)
-
 # Step 11.1: power cuts on real disks: both disks drop writes at one instant,
 # placed in a mutation's phases or a sync point with fsfreeze.
 qemu_test_matrix(
@@ -12708,6 +12669,48 @@ qemu_cc_test(
             "//bedrock/testonly:files",
             "@absl//absl/base:nullability",
             "@absl//absl/container:btree",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest_main",
+        ],
+    )
+    for fstype in SUPPORTED_FILESYSTEMS
+]
+
+# guest/fault_write_test.cc: failed writes of the backing filesystem's disk and
+# of the cache's. sdb is TEST_TMPDIR, sdc the backing filesystem and sdd the
+# cache's, each of the two behind a FaultDisk.
+[
+    qemu_cc_test(
+        name = "fault_write_test_" + fstype,
+        size = "small",
+        srcs = ["guest/fault_write_test.cc"],
+        data = ["//tools/base:testutil"],
+        dcfs = True,
+        dmsetup = True,
+        disks = [
+            ("sdb", "ext4", "64M"),
+            ("sdc", fstype, "320M"),
+            ("sdd", "ext4", "64M"),
+        ],
+        # The value is a C string literal (fault_lookup_test's).
+        local_defines = ["'DCFS_BACKING_FSTYPE=\"%s\"'" % fstype],
+        modules = ["dm_flakey"],
+        deps = [
+            ":fault_disk",
+            ":guest",
+            ":reclaim",
+            "//bedrock:backing_syscalls",
+            "//bedrock:status",
+            "//bedrock:syscalls",
+            "//bedrock/testonly:assert_ok_and_assign",
+            "//bedrock/testonly:files",
+            "//bedrock/testonly:process",
+            "@absl//absl/base:nullability",
+            "@absl//absl/log",
             "@absl//absl/status",
             "@absl//absl/status:status_macros",
             "@absl//absl/status:status_matchers",

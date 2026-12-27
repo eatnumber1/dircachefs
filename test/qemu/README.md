@@ -1314,9 +1314,8 @@ the request's client has ended without that.
 | Test | What it injects | What must hold |
 |---|---|---|
 | `fault_selftest_test` | each mode on a plain filesystem | the mode does what it says |
-| `fault_backing_test` | backing write errors until the journal aborts, then a create | the error goes back; the name is not served; the daemon lives; after a restart the dirty rows are recovered and the served tree matches the backing filesystem |
+| `fault_write_test` (C++, `guest/fault_write_test.cc`) | backing write errors until the journal aborts, then a create; cache-disk write errors during a create's phase 1; the cache filesystem aborted, then a sync point | the error goes back; the name is not served; a create that the cache cannot record never reaches the backing filesystem; the daemon lives, but ends at the failed sync point; after a restart the dirty rows are recovered and dcfs serves what the backing filesystem holds and takes changes |
 | `fault_lookup_test` (C++, `guest/fault_lookup_test.cc`) | backing read errors during a cold lookup | the backing filesystem's own lookup fails (the lookup is cold); dcfs's replies EIO; nothing is recorded as present or absent (the lookup after healing answers the truth); the daemon lives |
-| `fault_cache_test` | cache-disk write errors during a create's phase 1; the cache filesystem aborted, then a periodic sync point | the mutation never reaches the backing filesystem; the dirty set survives the failed clearing; after a restart everything served matches the backing filesystem and mutations work |
 | `fault_recover_test` | each failure mode (backing reads, writes, both, no device) over every operation class (11.3) | the error goes back, the database never says the operation succeeded, after the recovery the same operations work and the served tree is the backing filesystem's |
 | `fault_power_test`, `fault_power_kill_test` | a power cut (drop-writes, or a real kill of QEMU) before a create, between phases 1 and 2, between 2 and 3 (backing durable), after the cache has what the backing filesystem lost ("cache ahead"), and inside a sync point | after a restart every entry served matches the backing filesystem (type, size, mode, listings), and the recovery names the dirty rows that survived; a comparison that never differs would pass everything, so the last check adds a name behind dcfs's back and requires the comparison to fail |
 
@@ -1387,10 +1386,10 @@ named is the cell's failure-met check:
 
 | Operation | Covered before 11.3 | Checks of `fault_recover.sh` | Cell outcome |
 |---|---|---|---|
-| lookup fill | `fault_backing:lookup-read-error-replied`, `lookup-after-heal-present` (error-reads only; now `fault_lookup_test`) | `lookup-fails`, `lookup-not-recorded-absent`, `lookup-after-recovery` | truth-only: pass on an error; SKIP if answered without a device read |
+| lookup fill | `fault_lookup_test` (error-reads only) | `lookup-fails`, `lookup-not-recorded-absent`, `lookup-after-recovery` | truth-only: pass on an error; SKIP if answered without a device read |
 | getattr fill | gap | `getattr-fails` (a stat of the link's target after the failed link and a cache drop, a process holding `ln` so only the target is looked up: the target's inode has an inode-table block of its own, so its refresh failed and the row says attributes unknown (`attrs_valid` 0); where reads fail the stat must reach the device and say `I/O error`, never ENOENT or ESTALE, and with the row valid the cell fails; where reads work or btrfs pins the inode it answers, a pass), `getattr-record` (a stat of the chmod's target: the truth, from the row), `setattr-name-not-recorded-absent`, `getattr-after-recovery` | asserted (the first), truth-only (the second: it follows a chmod that may have worked) |
-| readdir fill | `fault_backing:listing-after-heal` (error-reads only, after the heal; now `fault_lookup_test`) | `readdir-fails`, `readdir-not-marked-complete`, `listed-names-not-recorded-absent`, `readdir-after-recovery` | truth-only; the first readdir after a failing read replies EIO (ESTALE before 11.3b) |
-| create | `fault_backing:create-error-replied`, `-name-not-present`, `-listing`, `restart-recovers-dirty` (error-writes only) | `create-fails`, `create-not-recorded-present`, `create-after-recovery` | asserted |
+| readdir fill | `fault_lookup_test` (error-reads only, after the heal) | `readdir-fails`, `readdir-not-marked-complete`, `listed-names-not-recorded-absent`, `readdir-after-recovery` | truth-only; the first readdir after a failing read replies EIO (ESTALE before 11.3b) |
+| create | `fault_write_test` (error-writes only) | `create-fails`, `create-not-recorded-present`, `create-after-recovery` | asserted |
 | mkdir | gap | `mkdir-fails`, `mkdir-not-recorded-present`, `mkdir-after-recovery` | asserted |
 | unlink | gap | `unlink-fails`, `unlink-not-recorded-absent`, `unlink-after-recovery` | asserted |
 | rename | gap | `rename-fails`, `rename-source-not-recorded-absent`, `rename-target-not-recorded-present`, `rename-after-recovery` | asserted |
@@ -1474,11 +1473,10 @@ complete, and `norow-incomplete`). The shipped script has neither change.
 
 Step 11.2 added three things:
 
-- **The tests over three backing filesystems.** `fault_backing_test`,
-  `fault_cache_test` and `fault_power_test` are `qemu_test_matrix` (ext4
-  small, xfs and btrfs medium); the cache disk stays ext4. A failed xfs
-  answers every access with EIO and a failed btrfs lists nothing, so
-  `fault_backing` requires that dcfs's listing equal the backing
+- **The tests over three backing filesystems.** `fault_write_test` and
+  `fault_power_test` have a target for each; the cache disk stays ext4. A
+  failed xfs answers every access with EIO and a failed btrfs lists nothing, so
+  `fault_write_test` requires that dcfs's listing equal the backing
   filesystem's own and never show the failed create.
 - **Real power cuts** (`fault_power_kill_test`, `run-qemu.sh --power-cut`). The
   same `guest/fault_power.sh` and checks as `fault_power_test`, with the cut a
@@ -1536,11 +1534,11 @@ targets). Each uses the default guest memory (every MEM line shows
 ASan, of 256 and 384). The cache disk's I/O errors (`SQLITE_IOERR`, and
 `SQLITE_READONLY` from a cache filesystem that aborted its journal) reach the
 caller as EIO: `sqlite.cc` attaches the errno payload and keeps the status code
-`UNAVAILABLE`; `fault_cache_test` requires it (it first said EAGAIN, "Resource
+`UNAVAILABLE`; `fault_write_test` requires it (it first said EAGAIN, "Resource
 temporarily unavailable"). So does a read the cache filesystem refuses, which
 SQLite reports as `SQLITE_CORRUPT` (its unix VFS turns a `pread`'s EIO into a
 malformed database; it was ELIBBAD). A failed commit of a sync point poisons the
-cache (`docs/rules/design/sync-points.md`): `fault_cache_test`'s sync point case
+cache (`docs/rules/design/sync-points.md`): `fault_write_test`'s sync point case
 requires that the daemon serves nothing after the request that ran the sync
 point, that the listing's next request fails with `ECONNABORTED` or `ENOTCONN`,
 that the daemon exits 32, and that after the remount and a restart the dirty set
