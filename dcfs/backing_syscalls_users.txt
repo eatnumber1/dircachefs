@@ -68,7 +68,9 @@
 //dcfs/testonly:snapshot_after_syncfs
 //dcfs/testonly:trace_recorder
 //dcfs/testonly:trace_recorder_test_bin
-# the builder of the guests' disk images (testonly): writes the tree of an image into its own scratch directory, with the packages' times, and reads the files it adds
+# the builders of the guests' disk images (testonly) and a test of one: they write the tree of an image into a scratch directory, with the packages' times, and read the files they add
+//test/qemu:guest_rootfs
+//test/qemu:guest_rootfs_test
 //third_party/debian:mkrootfs_lib
 //third_party/debian:rootfs_tree
 
