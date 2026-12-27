@@ -171,22 +171,22 @@ both.
 For each `.cc` and `.h` file of `tools/` the range changes (not
 `tools/agents/`), and each `.cc` and `.h` file of `bench/`, it takes the tests
 CI's coverage job would run for it: the tests that depend on it, small and
-medium, not tagged manual and not incompatible with a
-coverage build, guest (QEMU) tests included. For a file of `bench/` those are
-the host tests and the guest tests named `bench_*` only: `dcfs_bench` is carried
-in the initramfs of every guest test, which makes about 760 of them depend on
-it, and the others run at most its helper subcommands (`mktree`, `dm-delay`),
-which the host tests and `bench.sh` cover (F4042). A line of a helper that is
-refused here needs a host test. However many files the range changes, Bazel is
-asked once for these tests, once for those the run holds and once for the files
-that those depend on; a query and a listing for each file took 16 minutes for
-137 files on 2026-12-26. The gate runs `bazel coverage` of their union
-with the flags of CI's coverage job, then this check, BASE's version,
-over those files alone: the same tests, tiers and check as CI's. A file none of
-whose tests CI would run (no test, or only `HOST_ONLY_COMPATIBLE` ones) has no
-record there either, and the gate leaves it to CI with a line saying why. Its
-refusal refuses the range, with the check's own message; its "no verdict" is the
-gate's. A range that changes no such file pays nothing.
+medium, not tagged manual and not incompatible with a coverage build, guest
+(QEMU) tests included. For a file of `bench/` those are the host tests and the
+guest tests named `bench_*` only: `dcfs_bench` is carried in the initramfs of
+every guest test, which makes about 760 of them depend on it, and the others run
+at most its helper subcommands (`mktree`, `dm-delay`), which the host tests and
+`bench_test.cc` cover (F4042). A line of a helper that is refused here needs a
+host test. However many files the range changes, Bazel is asked once for these
+tests, once for those the run holds and once for the files that those depend on;
+a query and a listing for each file took 16 minutes for 137 files on 2026-12-26.
+The gate runs `bazel coverage` of their union with the flags of CI's coverage
+job, then this check, BASE's version, over those files alone: the same tests,
+tiers and check as CI's. A file none of whose tests CI would run (no test, or
+only `HOST_ONLY_COMPATIBLE` ones) has no record there either, and the gate
+leaves it to CI with a line saying why. Its refusal refuses the range, with the
+check's own message; its "no verdict" is the gate's. A range that changes no
+such file pays nothing.
 
 To know what this stage says of a range before taking a slot, run the gate with
 `--record-in ~/Sources/dircachefs --before-tests MAIN HEAD`
@@ -381,7 +381,7 @@ are prose: when a change touches one of those lines, add its row here.
 | `tools/history_gate_fixture.cc` | `if (name == "history_gate_serve")` | the fixture as a "server" (a stand-in for a Bazel server) waits in pause(2) until its wrapper kills it with SIGKILL, so the process that takes this arm never writes its coverage profile; LaneServers is tested through it |
 | `tools/history_gate_fixture.cc` | `while (true) syscalls::pause()` | the fixture as a "server" (a stand-in for a Bazel server) waits in pause(2) until its wrapper kills it with SIGKILL, so the process that takes this arm never writes its coverage profile; LaneServers is tested through it |
 | `tools/style_checks.bzl` | `(no coverage record)` | Starlark, run by Bazel's analysis; the change renames `_flags` to `compile_flags`, used by style_checks and by tools/dedup/functions.bzl |
-| `bench/dcfs_bench.cc` | `if (!Cfg().slow_src.empty()) {` | every guest script that runs the benchmarks passes --slow_src (test/qemu/guest/bench.sh makes the delay device before it starts dcfs_bench); without it SetupBench builds only the two plain targets, and running it needs a mounted dcfs, which no host test has |
+| `bench/dcfs_bench.cc` | `if (!Cfg().slow_src.empty()) {` | the guest test that runs the benchmarks passes --slow_src (test/qemu/guest/bench_test.cc makes the delay device before it starts dcfs_bench); without it SetupBench builds only the two plain targets, and running it needs a mounted dcfs, which no host test has |
 | `bench/dcfs_bench.cc` | `for (uint64_t i = 0; ok && i < Cfg().dirty; ++i) {` | the loop leaves early only when the daemon's start or the mkdir failed, the failure above |
 | `bench/dcfs_bench.cc` | `if (!StartDcfs("memory", Cfg().src, {})) {` | StartDcfs failing for BM_Memory's own instance: the failure of the daemon's start, as above |
 | `bench/dcfs_bench.cc` | `if (BenchSkipWithoutRss(state, rss0)) return;` | the daemon has just mounted, so its status file has a VmRSS line; the skip itself is tested in bench_error_reporter_test (NoResidentSetSkipsWithAnErrorThatSaysSo) and the parse in bench_process_test |

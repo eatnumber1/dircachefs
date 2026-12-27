@@ -13,11 +13,6 @@
 # shrink-only: count approval=russ
 
 test/qemu/cost_report_test.sh 70
-test/qemu/guest/bench.sh 37
-test/qemu/guest/bench_full.sh 2
-test/qemu/guest/bench_readdir.sh 3
-test/qemu/guest/bench_smoke.sh 1
-test/qemu/guest/bench_write.sh 14
 test/qemu/guest/boot.sh 214
 test/qemu/guest/cancel.sh 112
 test/qemu/guest/cancel_inventory.sh 113

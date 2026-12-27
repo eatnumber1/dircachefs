@@ -3290,8 +3290,8 @@ of the files it also opened to read, for an xattr, and all else is as on 6.18
 ## Benchmarks
 
 Phase 10. `//bench:dcfs_bench` (google/benchmark, BCR `google_benchmark`)
-is installed in the e2e initramfs as `/bin/dcfs_bench` and run by
-`guest/bench.sh`; it starts dcfs itself. Its cases (names are
+is run by `guest/bench_test.cc`, whose `--run=` names a set of its flags; it
+starts dcfs itself. Its cases (names are
 `Case/target`):
 
 - `Stat`, `OpenClose`, `SmallRead` (a 100-byte read), `Lookup` (an
@@ -3300,7 +3300,7 @@ is installed in the e2e initramfs as `/bin/dcfs_bench` and run by
   expire, so a repeat is the kernel's own; the drops below make each case
   reach dcfs); and the same two over
   a **slow backing**: a filesystem on `vdc` seen through a device-mapper
-  `delay` target (`SLOW_MS`, 5 ms per read and write), as `slow_backing`
+  `delay` target (5 ms per read and write), as `slow_backing`
   and `slow_dcfs`. dcfs's database is warm for every `dcfs*`
   target (a `find` before the run). `Stat`/`OpenClose`/`SmallRead` cycle
   through the entries so that every operation touches a new inode block
@@ -3313,7 +3313,7 @@ is installed in the e2e initramfs as `/bin/dcfs_bench` and run by
   object.
 
 `bench_readdir_test` (small tier, the build that ships) runs only the three
-`Readdir` cases on a `READDIR_ENTRIES`-entry directory (default 10000), for the
+`Readdir` cases on a 10000-entry directory, for the
 readdir performance work. The default build has `-O2` and its asserts
 (`.bazelrc`; `-O1` under the sanitizers). To measure without the asserts,
 without rebuilding the kernel and QEMU (`-c opt` does, and the QEMU build then
@@ -3339,7 +3339,7 @@ ioctls; the guest has no dmsetup) are subcommands of the same binary.
 |---|---|---|
 | `bench_smoke_test` (matrix) | small (ext4), medium | every benchmark, one iteration, tiny trees |
 | `bench_full_test` | large | 100000-entry trees, real iteration counts; prints the numbers for `docs/plan/log.md` |
-| `bench_readdir_test` | small | only the three `Readdir` cases, on a `READDIR_ENTRIES`-entry directory; prints the numbers |
+| `bench_readdir_test` | small | only the three `Readdir` cases, on a 10000-entry directory; prints the numbers |
 | `bench_write_test` | large, manual | only `Write` and `SetidWrite` with the request log on; prints request counts by operation, never fails on them (step 17.2c) |
 | `idle_short_test` (matrix) | medium | pass/fail, 60 s: the backing device's `/proc/diskstats` read and write counts do not move while a warm dcfs serves `statfs`, `stat` and `ls` of cached paths (after the kernel's caches were dropped) |
 | `idle_long_test` | large | the same for 600 s of virtual time: UML only, with time travel, about a minute of wall time (see "A UML guest with time travel"); its UML target is in the weekly ASan and UBSan runs; no QEMU run |

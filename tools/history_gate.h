@@ -137,9 +137,9 @@ bool BringsOwnTests(std::string_view path);
 // file of bench/: the tests outside //test/qemu (host tests) and the guest
 // tests named bench_*, since dcfs_bench is carried in the initramfs of every
 // guest test (which makes 760 of them depend on it) and the others run its
-// helper subcommands at most, which host tests and bench.sh cover: a line of a
-// helper refused for want of a test needs a host test. Any other file keeps
-// them all.
+// helper subcommands at most, which host tests and bench_test.cc cover: a line
+// of a helper refused for want of a test needs a host test. Any other file
+// keeps them all.
 std::vector<std::string> TestsThatCover(std::string_view file,
                                         const std::vector<std::string> &tests);
 

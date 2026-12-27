@@ -50,7 +50,6 @@ fusewire/fuse_request_channel_test.cc 1
 test/qemu/BUILD.bazel 68
 test/qemu/cost_report_test.sh 1
 test/qemu/crash_states.c 1
-test/qemu/guest/bench_write.sh 1
 test/qemu/guest/boot.sh 1
 test/qemu/guest/cancel_inventory.sh 2
 test/qemu/guest/casefold_tune_oops.sh 1
