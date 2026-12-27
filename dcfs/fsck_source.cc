@@ -721,7 +721,7 @@ absl::Status Comparison::CompareObject(InodeId id, const std::string &path,
                                            : Repair::Kind::kAttributes,
                      .row = id});
     }
-  } else if (count_too_low) {
+  } else if (count_too_low && !next_.forgotten.contains(id)) {
     // Unknown attributes leave it (schema.sql, inodes.nlink), and with it that
     // the object is known to be outside every name of mountpoints=, which the
     // next record of them then does not judge again (RecordAttrs).

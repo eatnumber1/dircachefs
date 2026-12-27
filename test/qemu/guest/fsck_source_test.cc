@@ -898,6 +898,19 @@ TEST_F(FsckSourceTest, WhatANewMountpointHasTheStartForgetIsNotCompared) {
                       ",mountpoints=d");
 }
 
+// Nor is the link count of such an object, which that start forgets too.
+TEST_F(FsckSourceTest, ALinkCountThatANewMountpointHasForgottenIsNotCompared) {
+  ASSERT_THAT(MakeTree(src_), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_THAT(BackingLinkat(DirFd::kCwd, src_ + "/d/c", DirFd::kCwd,
+                            src_ + "/d/linked", 0),
+              IsOk());
+  ExpectNoDifference(",mountpoints=d");
+  ASSERT_OK_AND_ASSIGN(Checked checked, Check(src_));
+  EXPECT_THAT(checked.output, HasSubstr("/d/c: the cache has link count 1, "
+                                        "not 2"));
+}
+
 // The cache has a mountpoint made since as absent: the start with its name
 // makes that unknown.
 TEST_F(FsckSourceTest, AMountpointMadeSinceIsNoDifference) {
