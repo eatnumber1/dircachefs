@@ -9,6 +9,7 @@ load(
     "HOST_ONLY_CC_COMPATIBLE",
     "HOST_ONLY_COMPATIBLE",
 )
+load("//bedrock/proof:bitcode.bzl", "NOT_BUILT_NATIVELY")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
@@ -176,6 +177,7 @@ cc_library(
 cc_library(
     name = "status_stubs",
     srcs = ["proof_only/status_stubs.cc"],
+    tags = NOT_BUILT_NATIVELY,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:sqlite",
@@ -188,6 +190,7 @@ cc_library(
 cc_library(
     name = "log_line_stubs",
     srcs = ["proof_only/log_line_stubs.cc"],
+    tags = NOT_BUILT_NATIVELY,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:sqlite",
