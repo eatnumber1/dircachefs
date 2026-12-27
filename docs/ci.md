@@ -51,6 +51,11 @@ has moved since, Mergify joins main, the pull requests ahead of it in the queue
 and this one in a draft pull request, and waits for `//:presubmit` there. It
 submits the commits by a rebase: each keeps its message, but its id changes.
 
+A queue request covers only the commits pushed before it. If Mergify holds one
+at "Waiting to learn when the head commit was pushed" for minutes, comment
+`@mergifyio dequeue` and queue it again; this happened to the first pull request
+that it saw.
+
 A ruleset on `main` keeps everyone else out: it restricts updates, and only
 Mergify's app may bypass it, in the mode `exempt` (as Mergify's [page on
 rulesets](https://docs.mergify.com/merge-queue/github-rulesets/) advises). The
