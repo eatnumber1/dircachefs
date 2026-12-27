@@ -19,6 +19,7 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -78,6 +79,9 @@ struct FaultState {
   bool cache_syncs_fail = false;
   // The disk that SOURCE is on takes none either.
   bool source_syncs_fail = false;
+  // A listing gives each name the same inode number, as that of a filesystem
+  // without any does.
+  bool listings_have_no_numbers = false;
 };
 
 FaultState &GetFaultState() {
@@ -408,8 +412,19 @@ int64_t __wrap_syscall(int64_t number, ...) {
   va_start(args, number);
   for (int64_t &arg : passed) arg = va_arg(args, int64_t);
   va_end(args);
-  return std::apply(
+  int64_t result = std::apply(
       [&](auto... each) { return __real_syscall(number, each...); }, passed);
+  if (number == SYS_getdents64 &&
+      dcfs::GetFaultState().listings_have_no_numbers) {
+    auto *records = std::bit_cast<uint8_t *>(passed[1]);
+    for (int64_t at = 0; at < result;) {
+      auto *record = reinterpret_cast<dcfs::syscalls::linux_dirent64 *>(
+          std::next(records, at));
+      record->d_ino = UINT32_MAX;
+      at += record->d_reclen;
+    }
+  }
+  return result;
 }
 
 // (The text pointers as void: only their address is passed on.)
@@ -843,6 +858,22 @@ TEST_F(FsckSourceFaultTest, ASourceThatCannotBeSyncedKeepsItsRows) {
   EXPECT_EQ(Fsck(), kFsckOk);
   ASSERT_OK_AND_ASSIGN(std::vector<int64_t> left, Rows());
   EXPECT_EQ(left.size() + kGone, rows.size());
+}
+
+// Then "." and ".." are alike in any directory, and no sign of a whole
+// filesystem, below which no link is.
+TEST_F(FsckSourceFaultTest, ListingsWithoutNumbersKeepTheRows) {
+  src_ += "/d";
+  ASSERT_THAT(Mkdir(src_ + "/d"), IsOk());
+  ASSERT_THAT(CacheAll(), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<int64_t> rows, Rows());
+  ASSERT_THAT(syscalls::unlink(src_ + "/f"), IsOk());
+  GetFaultState().listings_have_no_numbers = true;
+  Compared compared = Compare(0, /*repair=*/true);
+  ASSERT_THAT(compared.found, IsOk());
+  EXPECT_EQ(compared.found->nameless_rows, 1);
+  EXPECT_THAT(compared.found->rows_stay, HasSubstr("only a directory"));
+  EXPECT_THAT(Rows(), IsOkAndHolds(rows));
 }
 
 TEST_F(FsckSourceFaultTest, ATimeThatIsNoneIsADifference) {

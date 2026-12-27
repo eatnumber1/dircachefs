@@ -4452,17 +4452,18 @@ deletes a row only if its object is certainly gone (`formal/gone_rows.tla`,
 rules 4 to 7; a crash in the middle of a removal leaves such rows, which no
 start can tell from those of objects that the disk cannot read). The walk met no
 error and no damaged row, and led to no name of the object. SOURCE is a whole
-filesystem, its root being its own parent, or a btrfs subvolume, whose root has
-the inode number 256: below a directory of one the object may have a link
-outside, and a recorded link count of 1 may be that one's. Its handle, opened
-after the walk, says `ESTALE`; any other error keeps the row. SOURCE is not
-read-only, and is synced after the walk, so that no power loss brings the object
-back. The deletions are in the transaction of the repairs; if the sync fails,
-only the repairs are made. Nothing asks the directories again whether they
-changed during the walk: that nothing else changes SOURCE is dcfs's assumption
-at all times (see Assumptions). One that moved an object from a directory not
-yet read to one already read would have the walk miss it, and if the disk could
-not read the object either, its row would go.
+filesystem, its root being its own parent (both listed with the root's own
+number, as a filesystem may list numbers that are none), or a btrfs subvolume,
+whose root has the inode number 256: below a directory of one the object may
+have a link outside, and a recorded link count of 1 may be that one's. Its
+handle, opened after the walk, says `ESTALE`; any other error keeps the row.
+SOURCE is not read-only, and is synced after the walk, so that no power loss
+brings the object back. The deletions are in the transaction of the repairs; if
+the sync fails, only the repairs are made. Nothing asks the directories again
+whether they changed during the walk: that nothing else changes SOURCE is dcfs's
+assumption at all times (see Assumptions). One that moved an object from a
+directory not yet read to one already read would have the walk miss it, and if
+the disk could not read the object either, its row would go.
 
 *A cache whose disk fails.* A sync of the repair's transaction that fails leaves
 the write-ahead log with what may be a gap, which no later sync mends or tells
