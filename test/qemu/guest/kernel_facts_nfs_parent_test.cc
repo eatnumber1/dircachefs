@@ -9,16 +9,12 @@
 #include <linux/btrfs.h>
 #include <linux/fs.h>
 #include <linux/stat.h>
-#include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
 
 #include <cerrno>
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
 
-#include "absl/base/no_destructor.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -33,10 +29,9 @@
 #include "bedrock/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/guest/cthon04_test.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/kernel_facts_nfs.h"
-#include "test/qemu/guest/nfs_server.h"
+#include "test/qemu/guest/kernel_facts_served_disk.h"
 
 namespace dcfs {
 namespace {
@@ -99,69 +94,8 @@ absl::StatusOr<int> MoveAnOpenFileUp(const std::string &parent) {
   return error;
 }
 
-// A disk of the server, exported whole, and an NFSv4.2 mount of it.
-class NfsParentTest : public testing::Test {
+class NfsParentTest : public ServedDiskTest {
  protected:
-  static void SetUpTestSuite() {
-    absl::StatusOr<std::unique_ptr<NfsStack>> stack = NfsStack::Start();
-    SuiteStatus() = stack.status();
-    if (stack.ok()) StackPointer() = *std::move(stack);
-  }
-  static void TearDownTestSuite() { StackPointer().reset(); }
-
-  void SetUp() override { ASSERT_THAT(SuiteStatus(), IsOk()); }
-
-  void ServeDevice(const std::string &device, const std::string &fstype) {
-    ASSERT_THAT(Mkdir(Server()), IsOk());
-    ASSERT_THAT(
-        BackingMount(device.c_str(), Server(), fstype.c_str(), 0, nullptr),
-        IsOk());
-    ASSERT_NO_FATAL_FAILURE(Serve());
-  }
-  // The test's own disk, which EnterDebian mounts at kSrc.
-  void ServeTestDisk() {
-    ASSERT_THAT(Mkdir(Server()), IsOk());
-    ASSERT_THAT(BackingMount(Outside(kSrc).c_str(), Server(), nullptr, MS_BIND,
-                             nullptr),
-                IsOk());
-    ASSERT_NO_FATAL_FAILURE(Serve());
-  }
-
-  // Exports what is mounted at Server(), and mounts it at Client().
-  void Serve() {
-    disk_mounted_ = true;
-    ASSERT_THAT(InDebian({"/usr/sbin/exportfs", "-o",
-                          absl::StrCat("rw,sync,no_subtree_check,",
-                                       "no_root_squash,fsid=", kFsid),
-                          absl::StrCat("127.0.0.1:", kExport)}),
-                IsOk());
-    ASSERT_THAT(Mkdir(Client()), IsOk());
-    ASSERT_THAT(
-        InDebian(Command(
-            "/bin/mount",
-            NfsMountArgs(NfsClientVersion::kV42,
-                         absl::StrCat("127.0.0.1:", kExport), kMount, ""))),
-        IsOk());
-    client_mounted_ = true;
-  }
-
-  void TearDown() override {
-    if (client_mounted_) {
-      EXPECT_THAT(InDebian({"/bin/umount", "-f", std::string(kMount)}), IsOk());
-      EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Client(), AT_REMOVEDIR), IsOk());
-    }
-    if (disk_mounted_) {
-      EXPECT_THAT(InDebian({"/usr/sbin/exportfs", "-u",
-                            absl::StrCat("127.0.0.1:", kExport)}),
-                  IsOk());
-      EXPECT_THAT(InDebian({"/usr/sbin/exportfs", "-f"}), IsOk());
-      // Detached: nfsd keeps references to what it served, as cthon04_test.h's
-      // StopNfsd says.
-      EXPECT_THAT(BackingUmount2(Server(), MNT_DETACH), IsOk());
-      EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, Server(), AT_REMOVEDIR), IsOk());
-    }
-  }
-
   // Makes the directory `parent` with "d" in it, and `prepare`s them. Expects
   // the move of an open file, which that or else this made in "d", up to
   // `parent` to end with `error`, on the server's file system and through the
@@ -238,27 +172,6 @@ class NfsParentTest : public testing::Test {
     ASSERT_THAT(held.Close(), IsOk());
     EXPECT_THAT(BackingUnlinkat(DirFd::kCwd, file, 0), IsOk());
   }
-
-  static std::string Server() { return Outside(kExport); }
-  static std::string Client() { return Outside(kMount); }
-
- private:
-  static constexpr int kFsid = 100;
-  static constexpr std::string_view kExport = "/disk";
-  static constexpr std::string_view kMount = "/nfs/parent";
-
-  // Suite-wide state, never destroyed: the process ends with the guest.
-  static absl::Status &SuiteStatus() {
-    static absl::NoDestructor<absl::Status> status(absl::OkStatus());
-    return *status;
-  }
-  static std::unique_ptr<NfsStack> &StackPointer() {
-    static absl::NoDestructor<std::unique_ptr<NfsStack>> stack;
-    return *stack;
-  }
-
-  bool disk_mounted_ = false;
-  bool client_mounted_ = false;
 };
 
 // fs/btrfs/inode.c:btrfs_rename and btrfs_link: the parents are of two roots.

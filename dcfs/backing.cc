@@ -4873,6 +4873,7 @@ absl::StatusOr<RowsToRecover> StartRun(Context &ctx, std::string_view boot_id,
   RowsToRecover rows;
   if (!trusted) {
     ASSIGN_OR_RETURN(rows, ListRowsToRecover(ctx));
+    ASSIGN_OR_RETURN(rows.names, ListNamesToForget(ctx, dead_open));
   }
   int64_t recovered = 0;
   if (trusted) {
@@ -5041,22 +5042,59 @@ int64_t RereadXattrs(Context &ctx, InodeId id) {
   return RereadFailed(id, "xattrs", RefreshXattrs(ctx, id));
 }
 
-// The re-read of the unknown names in listings the recovery left complete:
-// one probe each (LookupOrPopulate resolves such a name alone), which records
-// the object's attributes, xattrs and target too.
-int64_t RereadNames(Context &ctx) {
-  absl::StatusOr<std::vector<NamedIn>> names = ListUnknownNamesInListings(ctx);
-  if (!names.ok()) {
-    LOG(WARNING) << "recovery: could not read which names it made unknown "
-                    "(each is looked up when next accessed): "
-                 << names.status();
-    return 1;
-  }
+// The most names whose rows a start records in one commit: what it holds of
+// them until then (a name's xattrs are 64 KiB at most) is bounded so. chosen: a
+// commit writes some ten pages however little it records, so that more names in
+// one gain nothing.
+constexpr size_t kNamesOfOneCommit = 1024;
+
+// ResolveNames for `names` of the listing `dir`, in a frame of its own (as
+// RereadListing's: to the model a readdir that resolves them on its way).
+absl::StatusOr<ResolvedNames> RereadTogether(
+    Context &ctx, InodeId dir, std::span<const std::string> names) {
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::RereadBegin,
+              &ProtocolEvents::RereadEnd, dir);
+  absl::StatusOr<ResolvedNames> resolved =
+      ResolveNames(ctx, dir, names, /*has_entry=*/false);
+  if (resolved.ok()) ctx.events->ListChecked(ctx, dir, true);
+  return scope.Finish(std::move(resolved));
+}
+
+// The re-read of the unknown `names` of `dir`: how many failed (logged), or 1
+// if the directory did. One that fails keeps none of the others back.
+int64_t RereadNamesOf(Context &ctx, InodeId dir,
+                      std::span<const std::string> names) {
   int64_t failed = 0;
-  for (const NamedIn &unknown : *names) {
-    failed += RereadFailed(
-        unknown.parent, absl::StrCat("name ", EscapeBytes(unknown.name)),
-        LookupOrPopulate(ctx, unknown.parent, unknown.name).status());
+  while (!names.empty()) {
+    absl::StatusOr<ResolvedNames> resolved = RereadTogether(
+        ctx, dir, names.first(std::min(names.size(), kNamesOfOneCommit)));
+    if (!resolved.ok()) {
+      return failed + RereadFailed(dir, "names", resolved.status());
+    }
+    size_t done = resolved->results.size();
+    if (!resolved->stopped.ok()) {
+      failed +=
+          RereadFailed(dir, absl::StrCat("name ", EscapeBytes(names[done])),
+                       resolved->stopped);
+      ++done;
+    }
+    names = names.subspan(done);
+  }
+  return failed;
+}
+
+// The re-read of the names that the recovery made unknown, in the listings it
+// left complete: one probe each, which records the object's attributes, xattrs
+// and target too. Not those in a directory that was never listed, or is to be
+// listed again: a lookup there lists it, recovery or not.
+int64_t RereadNames(Context &ctx, const NamesByDirectory &names) {
+  int64_t failed = 0;
+  for (const auto &[dir, unknown] : names) {
+    // False too if the directory's row went. An error is one that the names
+    // meet as well, and that is logged for them.
+    absl::StatusOr<bool> listed = ChildrenComplete(ctx, dir);
+    if (listed.ok() && !*listed) continue;
+    failed += RereadNamesOf(ctx, dir, unknown);
   }
   return failed;
 }
@@ -5066,12 +5104,13 @@ int64_t RereadNames(Context &ctx) {
 // recommendation, the recovering start."), and no more. Names and listings
 // first: their probes fill most rows, and only what is still unknown is then
 // read by handle. Invariants: after RecoveryDone and before any request, so
-// to the model a name is a lookup, a listing a readdir (RereadListing) and a
-// refresh a getattr (GetattrWhole); rows kept for a dead connection stay
-// unknown; best effort: a failed part stays unknown, no retry.
+// to the model the names of a directory are a readdir that resolves them
+// (RereadTogether), a listing one too (RereadListing) and a refresh a getattr
+// (GetattrWhole); rows kept for a dead connection stay unknown; best effort: a
+// failed part stays unknown, no retry.
 void RereadRecovered(Context &ctx, const RowsToRecover &rows,
                      std::span<const InodeId> alive) {
-  int64_t failed = RereadNames(ctx);
+  int64_t failed = RereadNames(ctx, rows.names);
   for (InodeId id : alive) {
     if (!absl::c_binary_search(rows.listed, id)) continue;
     failed += RereadFailed(id, "side", LookAtSide(ctx, id));
