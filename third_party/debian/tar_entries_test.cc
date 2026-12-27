@@ -96,9 +96,10 @@ TEST(ReadTarTest, ReadsWhatAnotherProgramWrites) {
   ASSERT_THAT(BackingLinkat(DirFd::kCwd, file, DirFd::kCwd,
                             absl::StrCat(directory, "/d/c"), 0),
               IsOk());
-  ASSERT_THAT(
-      Busybox({"tar", "-cf", "out.tar", "d", "d/a", "d/b", "d/c"}, directory),
-      IsOkAndHolds(FieldsAre(0, "")));
+  // d/a comes first by name: within d, tar takes the files as the directory
+  // lists them, and only the first name of a file is not a hard link.
+  ASSERT_THAT(Busybox({"tar", "-cf", "out.tar", "d/a", "d"}, directory),
+              IsOkAndHolds(FieldsAre(0, "")));
   ASSERT_OK_AND_ASSIGN(std::string tar,
                        ScriptReadFile(absl::StrCat(directory, "/out.tar")));
   ASSERT_OK_AND_ASSIGN(std::vector<TarEntry> entries, ReadTar(tar));
