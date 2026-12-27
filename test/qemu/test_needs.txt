@@ -355,7 +355,6 @@
 //test/qemu:drop_caches_reads_device_test | io_counters | guest/drop_caches_reads_device_test.cc compares the cost cgroup's io.stat read count (CostCgroupReadRequests) for its verdict
 //test/qemu:enospc_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:enospc_backing_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:enospc_cache_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_a_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_a_test | module_loop | the modules bundle has loop
 //test/qemu:fault_ace_b_test | module_dm_flakey | the modules bundle has dm_flakey

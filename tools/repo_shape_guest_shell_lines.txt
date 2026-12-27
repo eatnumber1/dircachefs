@@ -26,7 +26,6 @@ test/qemu/guest/cost_lib.sh 44
 test/qemu/guest/crash.sh 207
 test/qemu/guest/create.sh 255
 test/qemu/guest/credentials.sh 230
-test/qemu/guest/enospc_cache.sh 242
 test/qemu/guest/fault_ace.sh 475
 test/qemu/guest/fault_backing.sh 113
 test/qemu/guest/fault_cache.sh 158

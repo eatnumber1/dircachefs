@@ -33,6 +33,7 @@
 #include "bedrock/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/fill_filesystem.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/reclaim.h"
 
@@ -54,42 +55,6 @@ constexpr size_t kWriteSize = size_t{64} << 10;
 // Larger than the room in an inode.
 constexpr size_t kXattrSize = 2000;
 constexpr std::string_view kXattr = "user.big";
-
-absl::Status Allocate(const std::string &path, off_t length) {
-  ASSIGN_OR_RETURN(FileDescriptor file,
-                   BackingOpenat(DirFd::kCwd, path, O_CREAT | O_WRONLY));
-  return BackingFallocate(file, 0, 0, length);
-}
-
-// Takes every free block of the filesystem of `directory`, root's reserve too:
-// by fallocate(2), then a block at a time.
-absl::Status Fill(const std::string &directory) {
-  RETURN_IF_ERROR(Mkdir(directory));
-  // Made first: later it could fail for want of an inode (xfs).
-  std::string tail_path = absl::StrCat(directory, "/tail");
-  ASSIGN_OR_RETURN(FileDescriptor tail,
-                   BackingOpenat(DirFd::kCwd, tail_path, O_CREAT | O_WRONLY));
-  ASSIGN_OR_RETURN(struct statfs fs, syscalls::statfs(directory));
-  off_t block = fs.f_bsize;
-  int files = 0;
-  for (off_t length = static_cast<off_t>(fs.f_bfree) * block; length >= block;
-       length /= 2) {
-    absl::Status taken = absl::OkStatus();
-    while (taken.ok()) {
-      taken = Allocate(absl::StrCat(directory, "/f", files++), length);
-    }
-    if (StatusToErrno(taken) != ENOSPC) return taken;
-  }
-  std::string zeros(static_cast<size_t>(block), '\0');
-  absl::StatusOr<size_t> written = zeros.size();
-  for (off_t at = 0; written.ok() && *written == zeros.size(); at += block) {
-    written = BackingPwrite(tail, zeros.data(), zeros.size(), at);
-  }
-  if (!written.ok() && StatusToErrno(written.status()) != ENOSPC) {
-    return written.status();
-  }
-  return BackingSyncfs(tail);
-}
 
 // 64 KiB, past the end of the file.
 absl::Status WritePastTheEnd(const std::string &path) {
@@ -119,7 +84,8 @@ std::string BigXattr(const std::string &path) {
 }
 
 // The type, mode and size of each entry below `root`, by its path from there.
-// Not guest.h's Snapshot, which reads the files: Fill's do not fit in memory.
+// Not guest.h's Snapshot, which reads the files: FillFilesystem's do not fit in
+// memory.
 absl::StatusOr<std::vector<std::string>> Entries(std::string_view root) {
   ASSIGN_OR_RETURN(std::vector<std::string> paths, ListTree(root));
   std::vector<std::string> entries;
@@ -141,7 +107,7 @@ class EnospcBackingTest : public ::testing::Test {
     ASSERT_THAT(WriteFile(absl::StrCat(source_, "/d/keep"), "keep\n"), IsOk());
     ASSERT_THAT(WriteFile(absl::StrCat(source_, "/from/r1"), "moved\n"),
                 IsOk());
-    ASSERT_THAT(Fill(absl::StrCat(source_, "/fill")), IsOk());
+    ASSERT_THAT(FillFilesystem(absl::StrCat(source_, "/fill")), IsOk());
     ASSERT_THAT(Start(), IsOk());
   }
 

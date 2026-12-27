@@ -443,6 +443,8 @@
 //test/qemu:enospc_backing_test_btrfs_bin
 //test/qemu:enospc_backing_test_ext4_bin
 //test/qemu:enospc_backing_test_xfs_bin
+//test/qemu:enospc_cache_test_bin
+//test/qemu:fill_filesystem
 //test/qemu:idle_long_test_bin
 //test/qemu:idle_short_test_btrfs_bin
 //test/qemu:idle_short_test_ext4_bin

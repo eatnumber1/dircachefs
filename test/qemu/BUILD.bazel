@@ -3561,6 +3561,23 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
+cc_library(
+    name = "fill_filesystem",
+    testonly = 1,
+    srcs = ["guest/fill_filesystem.cc"],
+    hdrs = ["guest/fill_filesystem.h"],
+    deps = [
+        ":guest",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # The backing filesystem out of space under dcfs.
 [qemu_cc_test(
     name = "enospc_backing_test_" + suffix,
@@ -3574,6 +3591,7 @@ qemu_test_matrix(
     mem = MEM_BIG_MODULES,
     tags = fs_tags,
     deps = [
+        ":fill_filesystem",
         ":guest",
         ":reclaim",
         "//bedrock:backing_syscalls",
@@ -3597,17 +3615,39 @@ qemu_test_matrix(
     SUPPORTED_FILESYSTEMS,
 )]
 
-# Step 11.4 (b): the cache database's filesystem out of space, before a
-# create's phase 1, during its phase 3 and before a sync point.
-qemu_test(
+# The cache database's filesystem out of space, at each phase of a change.
+qemu_cc_test(
     name = "enospc_cache_test",
+    size = "small",
+    srcs = ["guest/enospc_cache_test.cc"],
+    data = ["//tools/base:testutil"],
+    dcfs = True,
     disks = [
         ("vdb", "ext4", "128M"),
         ("vdc", "ext4", "64M"),
     ],
-    guest_script = "guest/enospc_cache.sh",
-    modules = ["dm_flakey"],
-    size = "small",
+    deps = [
+        ":daemon_costs",
+        ":fill_filesystem",
+        ":guest",
+        ":reclaim",
+        "//bedrock:backing_syscalls",
+        "//bedrock:status",
+        "//bedrock:syscalls",
+        "//bedrock/testonly:assert_ok_and_assign",
+        "//bedrock/testonly:files",
+        "//bedrock/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Who can read the cache's files, and which files dcfs refuses.
